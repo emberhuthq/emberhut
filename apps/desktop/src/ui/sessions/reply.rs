@@ -235,7 +235,8 @@ pub(crate) fn composer(
         column = attached(column, &page.files, files, p);
     }
     column = column.child(field_row(page, (running, sending, ready), p, cx));
-    if running && ready && !sending {
+    // A shortcut being picked isn't a message yet: Queue and Send now wait for it.
+    if running && ready && !sending && picks.is_empty() {
         column = column.child(
             div()
                 .flex()

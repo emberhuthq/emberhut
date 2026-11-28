@@ -226,3 +226,105 @@ fn the_box_is_worded_for_the_session_once_it_loads(cx: &mut TestAppContext) {
         std::thread::sleep(Duration::from_millis(5));
     }
 }
+
+/// A session's page in a test window, its session (`r-4`, the assistant's) running.
+fn running_page(cx: &mut TestAppContext) -> (Arc<FakeBackend>, WindowHandle<SessionPage>) {
+    cx.executor().allow_parking();
+    let (backend, store) = setup(cx);
+    backend.sessions.put_transcript(
+        serde_json::from_value(json!({
+            "session": {"id": "r-4", "title": "Session r-4", "status": "running",
+                "running": true, "turn": "r-4:1"},
+            "events": [
+                {"seq": 1, "turn": "r-4:1", "kind": "user", "by": "owner", "text": "Go"},
+                {"seq": 2, "turn": "r-4:1", "kind": "tool", "id": "c1", "name": "Edit",
+                    "summary": "src/view.ts", "diff": "- a\n+ b"}
+            ]
+        }))
+        .unwrap(),
+    );
+    let mut column = None;
+    let window = cx.add_window(|window, cx| {
+        let made = Column::new(store.clone(), window, cx);
+        let page = SessionPage::new(store.clone(), &made, window, cx);
+        column = Some(made);
+        page
+    });
+    let column = column.unwrap();
+    let key = store.update(cx, |store, _| {
+        store.session_key(SessionPlace::Session(SessionRef::whole(SessionId::from(
+            "r-4",
+        ))))
+    });
+    column.update(cx, |column, cx| column.open(Page::Session(key), cx));
+    let deadline = Instant::now() + Duration::from_secs(1);
+    loop {
+        cx.run_until_parked();
+        let running = window
+            .update(cx, |page, _, cx| {
+                page.summary(cx).is_some_and(|s| s.running)
+            })
+            .unwrap();
+        if running || Instant::now() > deadline {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    (backend, window)
+}
+
+#[gpui_kit::test]
+fn send_now_stops_the_running_turn_then_sends(cx: &mut TestAppContext) {
+    let (backend, window) = running_page(cx);
+    window
+        .update(cx, |page, window, cx| {
+            page.reply.restore("Do this first", window, cx);
+            page.send_now(window, cx);
+        })
+        .unwrap();
+    cx.run_until_parked();
+    let calls = backend.calls();
+    let stop = calls
+        .iter()
+        .position(|c| *c == Call::InterruptSession(SessionId::from("r-4")));
+    let send = calls
+        .iter()
+        .position(|c| *c == Call::SendToSession(SessionId::from("r-4"), "Do this first".into()));
+    assert!(
+        matches!((stop, send), (Some(stop), Some(send)) if stop < send),
+        "the turn stops, then the message goes: {calls:?}"
+    );
+}
+
+#[gpui_kit::test]
+fn queue_sends_without_stopping_and_esc_stops(cx: &mut TestAppContext) {
+    let (backend, window) = running_page(cx);
+    window
+        .update(cx, |page, window, cx| {
+            page.reply.restore("After this", window, cx);
+            // What the Queue button does.
+            page.send(window, cx);
+        })
+        .unwrap();
+    cx.run_until_parked();
+    let calls = backend.calls();
+    assert!(calls.contains(&Call::SendToSession(
+        SessionId::from("r-4"),
+        "After this".into()
+    )));
+    assert!(!calls.contains(&Call::InterruptSession(SessionId::from("r-4"))));
+    window
+        .update(cx, |page, window, cx| page.focus_page(window, cx))
+        .unwrap();
+    cx.update_window(window.into(), |_, window, cx| {
+        window.dispatch_action(Box::new(super::EscapeStop), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert!(
+        backend
+            .calls()
+            .contains(&Call::InterruptSession(SessionId::from("r-4"))),
+        "Esc stops the running turn"
+    );
+}

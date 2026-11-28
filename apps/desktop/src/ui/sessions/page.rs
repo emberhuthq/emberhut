@@ -688,6 +688,12 @@ impl SessionPage {
         }
     }
 
+    /// Puts the keyboard on the page, as a click in it does (tests).
+    #[cfg(test)]
+    pub(super) fn focus_page(&self, window: &mut Window, cx: &mut gpui_kit::App) {
+        self.focus.focus(window, cx);
+    }
+
     /// Esc anywhere on the page stops the running turn; with none running it goes on to
     /// whatever else Esc does.
     fn escape_stop(&mut self, _: &EscapeStop, _: &mut Window, cx: &mut Context<'_, Self>) {
