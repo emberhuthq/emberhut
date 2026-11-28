@@ -178,11 +178,14 @@ fn universal(messages: &str, name: &str, dir: &Path) -> anyhow::Result<PathBuf> 
     let out = dir.join(name);
     say(&format!("Joining {name} for arm64 and x86_64 with lipo"));
     cmd::run(&mut lipo_command(&parts, &out))?;
-    cmd::run(
-        Command::new(tool::LIPO)
-            .arg(&out)
-            .args(["-verify_arch", "arm64", "x86_64"]),
-    )?;
+    // One arch per check: newer Xcode `lipo` refuses several arches after -verify_arch.
+    for arch in ["arm64", "x86_64"] {
+        cmd::run(
+            Command::new(tool::LIPO)
+                .arg(&out)
+                .args(["-verify_arch", arch]),
+        )?;
+    }
     Ok(out)
 }
 
