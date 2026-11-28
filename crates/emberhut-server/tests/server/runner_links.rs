@@ -490,3 +490,75 @@ pub(crate) async fn a_paired_runner_that_only_dials_out_is_reached_while_it_is_c
     assert!(!app.state.runner_links().is_connected("laptop"));
     assert_eq!(dial(&at, &token).await.err(), Some(401));
 }
+
+/// An instant as the contract writes it.
+fn written(at: jiff::Timestamp) -> String {
+    at.strftime("%Y-%m-%dT%H:%M:%S%.3fZ").to_string()
+}
+
+/// The runners' list's row for `name`.
+async fn row(app: &TestApp, session: &emberhut_core::session::Session, name: &str) -> Value {
+    let answer = app.call(Call::get("/api/runners").token(session)).await;
+    assert_eq!(answer.status, 200, "{}", answer.text);
+    answer.json()["runners"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["name"] == name)
+        .cloned()
+        .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+pub(crate) async fn the_list_says_whether_each_runner_is_connected_and_when_it_was_last_seen() {
+    let app = app().await;
+    let session = app.sign_in().await;
+    let made = app
+        .call(Call::post("/api/runners/codes").token(&session))
+        .await
+        .read_as::<RunnerCode>();
+    let paired = app
+        .call(Call::post("/api/runner/pair").json(&json!({
+            "code": made.code, "name": "laptop", "platform": "linux", "version": "1.4.0",
+        })))
+        .await;
+    let token = paired.read_as::<PairedRunner>().token;
+    let before = row(&app, &session, "laptop").await;
+    assert_eq!(before["connected"], false);
+    assert!(
+        before.get("lastSeen").is_none(),
+        "not heard from yet: {before}"
+    );
+    assert_eq!(row(&app, &session, "build").await["connected"], false);
+
+    // It dials in: connected, seen as it connected.
+    let at = served(&app).await;
+    let dialed_at = app.clock_now();
+    let runner = stand_in(&at, &token).await;
+    until_connected(&app, "laptop", true).await;
+    let connected = row(&app, &session, "laptop").await;
+    assert_eq!(connected["connected"], true);
+    assert_eq!(connected["lastSeen"], written(dialed_at));
+
+    // It drops: not connected, seen as its connection closed.
+    app.advance_minutes(5);
+    let dropped_at = written(app.clock_now());
+    drop(
+        app.state
+            .runners()
+            .api()
+            .call("laptop", Verb::Get, "/drop", None)
+            .await,
+    );
+    runner.closed.cancelled().await;
+    let mut after = Value::Null;
+    for _ in 0..200 {
+        after = row(&app, &session, "laptop").await;
+        if after["lastSeen"] == dropped_at {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(after["connected"], false, "{after}");
+    assert_eq!(after["lastSeen"], dropped_at, "{after}");
+}

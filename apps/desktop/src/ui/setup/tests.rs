@@ -376,6 +376,8 @@ fn add_another_hut_shows_the_line_to_run_and_says_when_the_hut_joined(cx: &mut T
             platform: Some("macos".to_owned()),
             version: Some("0.1.0".to_owned()),
             created: None,
+            connected: false,
+            last_seen: None,
         });
     cx.executor()
         .advance_clock(std::time::Duration::from_secs(4));

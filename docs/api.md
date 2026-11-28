@@ -834,14 +834,22 @@ order, then the paired ones by name.
 
 ```json
 { "runners": [
-  { "name": "runner", "place": "Linux PC", "url": "http://192.0.2.10:8806", "source": "flag" },
-  { "name": "build", "place": "Build box", "url": "http://192.0.2.7:8806", "source": "paired",
-    "platform": "linux", "version": "1.4.0", "created": "<instant>" }
+  { "name": "runner", "place": "Linux PC", "url": "http://192.0.2.10:8806", "source": "flag",
+    "connected": false, "lastSeen": "<instant>" },
+  { "name": "build", "place": "Build box", "url": "", "source": "paired",
+    "platform": "linux", "version": "1.4.0", "created": "<instant>",
+    "connected": true, "lastSeen": "<instant>" }
 ] }
 ```
 
 `source` is `flag` or `paired` (a client keeps a word it doesn't know). `url` is empty for a
-paired runner that only dials out. Reading passes the session gate as anything else does.
+paired runner that only dials out. `connected` (always written) is `true` while the runner has
+a live connection (`GET /api/runner/connect`); a runner with an empty `url` is reached only
+then, so an app waiting for a new runner polls this list until it shows `connected`.
+`lastSeen` is when the server last heard from the runner (a report, a machine sample, an
+answer to its regular look, its connection opening or closing); it is kept in memory, so it
+is left out until the runner is heard from after the server starts. Reading passes the
+session gate as anything else does.
 
 ### DELETE /api/runners/{name}
 

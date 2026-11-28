@@ -38,8 +38,15 @@ fn the_list_reads_where_each_runner_comes_from() {
     let server = TestServer::start(|_| Reply::Json(200, fixture("runners.json")));
     let client = server.client(fresh("r1"));
     let page = client.runners().unwrap();
-    assert_eq!(page.runners.len(), 2);
-    assert_eq!(page.runner("build").unwrap().source, RunnerSource::Paired);
+    assert_eq!(page.runners.len(), 3);
+    let build = page.runner("build").unwrap();
+    assert_eq!(build.source, RunnerSource::Paired);
+    assert!(build.connected && build.last_seen.is_some());
+    let laptop = page.runner("laptop").unwrap();
+    assert!(
+        laptop.url.is_empty() && !laptop.connected,
+        "it only dials out, and isn't connected"
+    );
     let [sent] = server.requests_to("/api/runners").try_into().unwrap();
     assert_eq!((sent.method.as_str(), sent.query.as_str()), ("GET", ""));
 }

@@ -1,6 +1,13 @@
 {
   "runners": [
-    { "name": "runner", "place": "Linux PC", "url": "http://192.0.2.10:8800", "source": "flag" },
+    {
+      "name": "runner",
+      "place": "Linux PC",
+      "url": "http://192.0.2.10:8800",
+      "source": "flag",
+      "connected": false,
+      "lastSeen": "2026-11-28T10:00:20.000Z"
+    },
     {
       "name": "build",
       "place": "Build box",
@@ -8,7 +15,19 @@
       "source": "paired",
       "platform": "linux",
       "version": "1.4.0",
-      "created": "2026-11-28T10:01:00.000Z"
+      "created": "2026-11-28T10:01:00.000Z",
+      "connected": true,
+      "lastSeen": "2026-11-28T10:02:00.000Z"
+    },
+    {
+      "name": "laptop",
+      "place": "Laptop",
+      "url": "",
+      "source": "paired",
+      "platform": "macos",
+      "version": "1.4.0",
+      "created": "2026-11-28T10:03:00.000Z",
+      "connected": false
     }
   ]
 }

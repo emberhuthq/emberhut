@@ -248,10 +248,15 @@ pub(super) async fn connect(
     };
     app.runners().heard(&machine);
     let links = app.runner_links().clone();
+    let runners = app.runners().clone();
     upgrade
         .max_message_size(MESSAGE_MAX)
         .max_frame_size(MESSAGE_MAX)
-        .on_upgrade(move |socket| async move { links.serve(machine, socket).await })
+        .on_upgrade(move |socket| async move {
+            links.serve(machine.clone(), socket).await;
+            // Last seen as its connection closed.
+            runners.heard(&machine);
+        })
 }
 
 /// The MCP servers the runners' sessions get too, as the server's operator listed them (none

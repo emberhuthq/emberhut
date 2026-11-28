@@ -208,7 +208,8 @@ fn given(text: Option<String>) -> Option<String> {
 }
 
 /// Every runner the server knows: the ones its configuration names, in their order, then the
-/// paired ones, by name. No token is listed.
+/// paired ones, by name, each with whether it is connected now and when the server last heard
+/// from it. No token is listed.
 #[utoipa::path(
     get,
     path = "/api/runners",
@@ -220,7 +221,9 @@ fn given(text: Option<String>) -> Option<String> {
     )
 )]
 pub(super) async fn list(State(app): State<AppState>, _viewer: Viewer) -> Json<RunnersPage> {
-    let runners = app
+    let links = app.runner_links();
+    let mut looks = app.runners().looks();
+    let mut runners: Vec<RunnerRow> = app
         .runner_pairing()
         .list()
         .into_iter()
@@ -233,6 +236,8 @@ pub(super) async fn list(State(app): State<AppState>, _viewer: Viewer) -> Json<R
                 platform: None,
                 version: None,
                 created: None,
+                connected: false,
+                last_seen: None,
             },
             KnownRunner::Paired(paired) => RunnerRow {
                 place: paired
@@ -245,9 +250,18 @@ pub(super) async fn list(State(app): State<AppState>, _viewer: Viewer) -> Json<R
                 platform: paired.pairing.platform,
                 version: paired.pairing.version,
                 created: Some(timestamp_to_api(paired.created)),
+                connected: false,
+                last_seen: None,
             },
         })
         .collect();
+    for row in &mut runners {
+        row.connected = links.is_connected(&row.name);
+        row.last_seen = looks
+            .remove(&row.name)
+            .and_then(|look| look.at)
+            .map(timestamp_to_api);
+    }
     Json(RunnersPage { runners })
 }
 

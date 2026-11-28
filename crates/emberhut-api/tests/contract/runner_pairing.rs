@@ -112,7 +112,24 @@ fn the_list_says_where_each_runner_comes_from() {
     assert_eq!(paired.source, RunnerSource::Paired);
     assert_eq!(paired.source.as_str(), wire::RUNNER_PAIRED);
     assert_eq!(paired.version.as_deref(), Some("1.4.0"));
-    assert!(page.runner("laptop").is_none());
+    assert!(paired.connected);
+    assert_eq!(
+        paired
+            .last_seen
+            .as_ref()
+            .map(emberhut_api::time::Timestamp::as_str),
+        Some("2026-11-28T10:02:00.000Z")
+    );
+    let dials_out = page.runner("laptop").unwrap();
+    assert!(dials_out.url.is_empty() && !dials_out.connected && dials_out.last_seen.is_none());
+    assert!(page.runner("elsewhere").is_none());
+    let older: emberhut_api::runner::pairing::RunnerRow = from_value(serde_json::json!({
+        "name": "runner", "place": "Linux PC", "url": "http://192.0.2.10:8800", "source": "flag"
+    }));
+    assert!(
+        !older.connected,
+        "an older server's row reads as not connected"
+    );
     let later: RunnerSource = from_value(serde_json::json!("discovered"));
     assert!(!later.is_known(), "a newer server's word is kept");
 }

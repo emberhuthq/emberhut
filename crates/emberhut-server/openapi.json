@@ -3721,7 +3721,7 @@
         "tags": [
           "runners"
         ],
-        "summary": "Every runner the server knows: the ones its configuration names, in their order, then the\npaired ones, by name. No token is listed.",
+        "summary": "Every runner the server knows: the ones its configuration names, in their order, then the\npaired ones, by name, each with whether it is connected now and when the server last heard\nfrom it. No token is listed.",
         "operationId": "list",
         "responses": {
           "200": {
@@ -20793,7 +20793,8 @@
           "name",
           "place",
           "url",
-          "source"
+          "source",
+          "connected"
         ],
         "properties": {
           "name": {
@@ -20831,6 +20832,21 @@
               {
                 "$ref": "#/components/schemas/Timestamp",
                 "description": "When it first paired; left out for a configured runner."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "connected": {
+            "type": "boolean",
+            "description": "Whether it has a live connection to the server now ([`crate::runner::link`]): a runner\nthat only dials out (an empty `url`) is reached only while this is `true`. `false` when\nan older server leaves it out; this server always writes it."
+          },
+          "lastSeen": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp",
+                "description": "When the server last heard from it (a report, a sample, an answer to its regular look,\nits connection opening or closing), since the server started; left out when it hasn't\nyet."
               },
               {
                 "type": "null"

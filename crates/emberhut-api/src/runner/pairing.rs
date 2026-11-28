@@ -322,6 +322,7 @@ open_enum! {
 /// One runner the server knows. Its token is never listed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
 pub struct RunnerRow {
     /// The runner's name, the one it reports itself by.
     pub name: String,
@@ -341,6 +342,17 @@ pub struct RunnerRow {
     /// When it first paired; left out for a configured runner.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub created: Option<Timestamp>,
+    /// Whether it has a live connection to the server now ([`crate::runner::link`]): a runner
+    /// that only dials out (an empty `url`) is reached only while this is `true`. `false` when
+    /// an older server leaves it out; this server always writes it.
+    #[serde(default)]
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub connected: bool,
+    /// When the server last heard from it (a report, a sample, an answer to its regular look,
+    /// its connection opening or closing), since the server started; left out when it hasn't
+    /// yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_seen: Option<Timestamp>,
 }
 
 /// `GET /api/runners`: the runners the server's configuration names, in its order, then the

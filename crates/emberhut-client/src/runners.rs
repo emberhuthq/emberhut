@@ -27,7 +27,9 @@ impl Client {
     }
 
     /// Every runner the server knows (`GET /api/runners`): the configured ones, then the paired
-    /// ones.
+    /// ones, each with whether it is connected now and when it was last heard from. A runner
+    /// that only dials out (an empty `url`) can be used only while it is `connected`; polling
+    /// this list is how an app waits for a new runner to come in.
     ///
     /// # Errors
     ///
