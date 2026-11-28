@@ -644,6 +644,15 @@ impl TaskService {
                     now,
                     self.stall_after,
                 );
+                // The alarm says a wake went unanswered: a stall that began before this
+                // process first looked was recorded as told, not woken for.
+                if live.alarm {
+                    live.alarm = self
+                        .stall_after
+                        .and_then(|after| live::stall_began(&live, after))
+                        .zip(self.stalls_from.get())
+                        .is_some_and(|(began, from)| began >= *from);
+                }
                 if let Some(run) = &mut live.run {
                     run.title = if run.worker {
                         Some(t.title.clone())

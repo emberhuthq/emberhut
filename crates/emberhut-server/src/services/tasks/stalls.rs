@@ -5,6 +5,9 @@
 //! Main, an agent in its own room) with the task, how long nothing has run, its last turn's
 //! session and status line, and what can be done ([`live::stall_news`]).
 //!
+//! Only the assistant's own work wakes it ([`live::wakes_on_stall`]): not the person's to do,
+//! tracked work, a finding, or work a unit or a watch does.
+//!
 //! Once per stall: the event's key is the task and its last ended run, so it is told again only
 //! after something has run on the task and stalled once more. A stall that began before this
 //! process first looked (a restart, or the server's first start with plans) is recorded as
@@ -38,7 +41,7 @@ impl TaskService {
             .open()
             .await?
             .into_iter()
-            .filter(|task| task.status == Status::Working)
+            .filter(|task| task.status == Status::Working && live::wakes_on_stall(task))
             .collect();
         let lives = self.lives(&working).await?;
         let mut told = 0;
@@ -57,6 +60,9 @@ impl TaskService {
                 task.id.get(),
                 last.as_ref().map_or(0, |run| run.id.get())
             );
+            if self.events.exists(&key).await? {
+                continue;
+            }
             let session_title = match last {
                 Some(run) if run.kind == RunKind::Thread => self
                     .threads

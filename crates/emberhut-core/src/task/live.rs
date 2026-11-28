@@ -16,7 +16,7 @@ use jiff::{SignedDuration, Timestamp};
 use regex::Regex;
 
 use super::ask::plain_text;
-use super::{RunId, Status, Task, TaskId};
+use super::{Owner, RunId, Status, Task, TaskId};
 
 /// What a run is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -275,6 +275,14 @@ pub fn waiting_on(text: &str) -> Option<String> {
         .map_or(cut.as_str(), |space| &cut[..space])
         .trim_end_matches([',', ';', ':']);
     Some(format!("{cut}…"))
+}
+
+/// Whether a stalled `task` is the assistant's to carry on, so its stall wakes the assistant
+/// and shows the alarm: the assistant's own work, not the person's to do, not tracked work
+/// (done elsewhere), not a finding, and not work a unit or a watch does (`runner`).
+#[must_use]
+pub fn wakes_on_stall(task: &Task) -> bool {
+    task.owner == Owner::Assistant && !task.tracked && !task.finding && task.runner.is_none()
 }
 
 /// When a stalled task's stall began: once [`STALL_AFTER`] (the server's `stall_after`) had
@@ -707,9 +715,10 @@ fn between_or_stalled(
         blocked,
         ..Live::bare(LiveState::Stalled)
     };
-    stalled.alarm = stall_began(&stalled, stall_after)
-        .and_then(|began| began.checked_add(ALARM_AFTER).ok())
-        .is_some_and(|alarm| now >= alarm);
+    stalled.alarm = wakes_on_stall(task)
+        && stall_began(&stalled, stall_after)
+            .and_then(|began| began.checked_add(ALARM_AFTER).ok())
+            .is_some_and(|alarm| now >= alarm);
     stalled
 }
 
@@ -927,6 +936,57 @@ mod tests {
             "{news}"
         );
         assert!(stall_news(&t, None, None, SignedDuration::ZERO).contains("It has had no turn."));
+    }
+
+    #[test]
+    fn only_the_assistants_own_work_shows_the_alarm() {
+        let mut t = task(1);
+        t.status = Status::Working;
+        let last = ended_with("STATUS: working: the build");
+        let after = Some(STALL_AFTER);
+        assert!(wakes_on_stall(&t));
+        assert!(live_of(&t, None, Some(&last), None, minutes(60), after).alarm);
+        let mut person = t.clone();
+        person.owner = Owner::Person;
+        let mut tracked = t.clone();
+        tracked.tracked = true;
+        let mut finding = t.clone();
+        finding.finding = true;
+        let mut watched = t.clone();
+        watched.runner = Some("watch:3".to_owned());
+        for other in [person, tracked, finding, watched] {
+            assert!(!wakes_on_stall(&other), "{other:?}");
+            let live = live_of(&other, None, Some(&last), None, minutes(60), after);
+            assert_eq!(live.state, LiveState::Stalled, "still stalled: {other:?}");
+            assert!(!live.alarm, "{other:?}");
+        }
+    }
+
+    #[test]
+    fn real_status_lines_say_what_they_wait_on() {
+        for (answer, kind, waits) in [
+            (
+                "STATUS: working: merge queue (#10, #17), then deploy",
+                "working",
+                Some("merge queue (#10, #17), then deploy"),
+            ),
+            (
+                "STATUS: working: waiting on the Mac being idle",
+                "working",
+                Some("the Mac being idle"),
+            ),
+            ("**STATUS: working** — tests", "working", Some("tests")),
+            (
+                "STATUS: blocked: needs the certificate",
+                "blocked",
+                Some("needs the certificate"),
+            ),
+            ("Done for now.\n\n**STATUS: working**", "working", None),
+        ] {
+            let status = turn_status(&ended_with(answer)).unwrap();
+            assert_eq!(status.kind, kind, "{answer}");
+            assert_eq!(waiting_on(&status.text).as_deref(), waits, "{answer}");
+        }
     }
 
     #[test]

@@ -218,8 +218,11 @@ three it is, from its runs and the status line its last turn ended with:
   for how long nothing has run, its last turn's session (id, title and machine, or its worker) and
   the status line it ended with, and what to do (carry it on, ask the person, close it). Once per
   stall: the event's key is the task and its last ended run, so it is woken again only after
-  something has run on the task and stalled once more. `live.alarm`, which the apps show red, is
-  set 15 minutes after the stall began: the assistant was woken and nothing ran.
+  something has run on the task and stalled once more. Only the assistant's own work wakes it:
+  not the person's to do, tracked work, a finding, or a task a unit or a watch does (`runner`);
+  those are still shown stalled. `live.alarm`, which the apps show red, is set 15 minutes after
+  the stall began: the assistant was woken and nothing ran (so never for a stall recorded as told
+  at the first look, below, nor for a task that doesn't wake it).
 - **After a restart**, the stalls that began before the process first looked (at its first
   tick, at start-up) are recorded as told: the event is stored as already read under the same
   key, so a restart, or the first start with plans, doesn't wake the assistant for every task

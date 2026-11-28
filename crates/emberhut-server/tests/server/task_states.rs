@@ -387,3 +387,245 @@ pub(crate) async fn a_session_briefed_for_another_task_is_not_started() {
         );
     }
 }
+
+/// A task made from `new` and changed by `change` (as the assistant), marked working unless
+/// `change` says otherwise.
+async fn task_as(app: &TestApp, new: NewTask, change: TaskChange) -> TaskId {
+    let tasks = app.state.tasks();
+    let id = tasks.create(new, Who::Assistant).await.unwrap().id;
+    tasks
+        .update(
+            id,
+            TaskChange {
+                status: Some(change.status.unwrap_or(Status::Working)),
+                ..change
+            },
+            Who::Assistant,
+            None,
+        )
+        .await
+        .unwrap();
+    id
+}
+
+/// An assistant's task titled `title`, for [`task_as`].
+fn assistant_task(title: &str) -> NewTask {
+    NewTask {
+        title: title.to_owned(),
+        owner: Some(Owner::Assistant),
+        ..NewTask::default()
+    }
+}
+
+#[tokio::test]
+pub(crate) async fn after_a_deploy_old_stalls_are_recorded_as_told_and_wake_no_one() {
+    let app = app(true).await;
+    let tasks = app.state.tasks();
+    // An imported server: the assistant's tasks marked working, half with an old turn that
+    // ended working, half with no run at all, and the person's own.
+    let mut old = Vec::new();
+    for n in 0..40 {
+        let id = working_task(&app, &format!("old {n}")).await;
+        if n % 2 == 0 {
+            let session = format!("r-old{n}");
+            turn_starts(&app, id, &session, 1).await;
+            turn_ends(&app, id, &session, 1, "STATUS: working: the merge queue").await;
+        }
+        old.push(id);
+    }
+    let theirs_old = task_as(
+        &app,
+        NewTask {
+            owner: Some(Owner::Person),
+            ..assistant_task("their old one")
+        },
+        TaskChange::default(),
+    )
+    .await;
+    app.advance_minutes(3 * 60);
+
+    // The first look at start-up, and two hours of ticks after it: nobody is woken, and
+    // nothing waits to be read.
+    tasks.tick().await.unwrap();
+    for _ in 0..24 {
+        app.advance_minutes(5);
+        tasks.tick().await.unwrap();
+    }
+    assert!(stalled_events(&app).await.is_empty(), "nobody woken");
+    for (n, id) in old.iter().enumerate() {
+        if n % 2 == 1 {
+            assert!(
+                stall_recorded(&app, &format!("stalled:{}:0", id.get())).await,
+                "kept as told"
+            );
+        }
+        let live = live(&app, *id).await;
+        assert_eq!(live.state, LiveState::Stalled);
+        assert!(!live.alarm, "never woken for: no alarm");
+    }
+    assert!(
+        !stall_recorded(&app, &format!("stalled:{}:0", theirs_old.get())).await,
+        "the person's own task isn't the assistant's to carry on"
+    );
+}
+
+#[tokio::test]
+pub(crate) async fn only_the_assistants_own_work_wakes_it_on_a_stall() {
+    let app = app(true).await;
+    let tasks = app.state.tasks();
+    tasks.tick().await.unwrap();
+    // After the first look: only the assistant's own work, with nothing on it, wakes it.
+    let idle = working_task(&app, "nothing ran").await;
+    let theirs = task_as(
+        &app,
+        NewTask {
+            owner: Some(Owner::Person),
+            ..assistant_task("the person's")
+        },
+        TaskChange::default(),
+    )
+    .await;
+    let tracked = task_as(
+        &app,
+        NewTask {
+            tracked: true,
+            ..assistant_task("tracked")
+        },
+        TaskChange::default(),
+    )
+    .await;
+    let watched = task_as(
+        &app,
+        assistant_task("watched"),
+        TaskChange {
+            runner: Some(Some("watch:1".to_owned())),
+            ..TaskChange::default()
+        },
+    )
+    .await;
+    let parked = task_as(
+        &app,
+        NewTask {
+            parked_until: Some("2099-01-01".to_owned()),
+            ..assistant_task("parked")
+        },
+        TaskChange::default(),
+    )
+    .await;
+    let asked = task_as(
+        &app,
+        assistant_task("asked"),
+        TaskChange {
+            status: Some(Status::Waiting),
+            action: Some(Some("Paste the key".to_owned())),
+            ..TaskChange::default()
+        },
+    )
+    .await;
+    let parent = task_as(
+        &app,
+        assistant_task("waits on the person"),
+        TaskChange {
+            status: Some(Status::Waiting),
+            action: Some(Some("Approve".to_owned())),
+            ..TaskChange::default()
+        },
+    )
+    .await;
+    let held = task_as(
+        &app,
+        NewTask {
+            parent: Some(parent),
+            ..assistant_task("held")
+        },
+        TaskChange::default(),
+    )
+    .await;
+    let done = working_task(&app, "done, its turn open").await;
+    turn_starts(&app, done, "r-done", 1).await;
+    tasks
+        .update(done, TaskChange::status(Status::Done), Who::Assistant, None)
+        .await
+        .unwrap();
+
+    app.advance_minutes(31);
+    for _ in 0..6 {
+        tasks.tick().await.unwrap();
+        app.advance_minutes(5);
+    }
+    assert_eq!(
+        woken_for(&app, idle).await.len(),
+        1,
+        "stalled any other way"
+    );
+    // The person's, tracked, watched, parked, asked, its parent's ask, held, done.
+    for id in [theirs, tracked, watched, parked, asked, parent, held, done] {
+        assert!(woken_for(&app, id).await.is_empty(), "{}", id.key());
+    }
+    for (what, id) in [("the person's", theirs), ("tracked", tracked)] {
+        let live = live(&app, id).await;
+        assert_eq!(live.state, LiveState::Stalled, "{what}");
+        assert!(!live.alarm, "{what}");
+    }
+    assert!(live(&app, idle).await.alarm, "woken, and nothing ran");
+    assert_eq!(stalled_events(&app).await.len(), 1, "one wake in all");
+}
+
+#[tokio::test]
+pub(crate) async fn a_stall_told_once_isnt_told_again_on_a_change_or_a_restart() {
+    let app = app(true).await;
+    let tasks = app.state.tasks();
+    tasks.tick().await.unwrap();
+    let idle = working_task(&app, "nothing ran").await;
+    app.advance_minutes(31);
+    tasks.tick().await.unwrap();
+    assert_eq!(woken_for(&app, idle).await.len(), 1);
+
+    // A change to the task that runs nothing wakes no one again.
+    tasks
+        .update(
+            idle,
+            TaskChange {
+                priority: Some(2),
+                ..TaskChange::default()
+            },
+            Who::Person,
+            None,
+        )
+        .await
+        .unwrap();
+    app.advance_minutes(45);
+    tasks.tick().await.unwrap();
+    assert_eq!(woken_for(&app, idle).await.len(), 1, "once per stall");
+
+    // A task between turns when the server stops, stalled while it was down.
+    let between = working_task(&app, "between at the stop").await;
+    turn_starts(&app, between, "r-stop", 1).await;
+    turn_ends(&app, between, "r-stop", 1, "STATUS: working: CI").await;
+    app.advance_minutes(45);
+
+    // A restart: a new process over the same database.
+    let db = Database::connect(&app.url).await.unwrap();
+    let restarted = emberhut_server::app::AppState::new(
+        &db,
+        Dependencies {
+            clock: std::sync::Arc::clone(&app.clock) as _,
+            task_plans: true,
+            ..Dependencies::default()
+        },
+        AuthMode::Enforce,
+    );
+    restarted.tasks().tick().await.unwrap();
+    app.advance_minutes(5);
+    restarted.tasks().tick().await.unwrap();
+    assert_eq!(
+        woken_for(&app, idle).await.len(),
+        1,
+        "not again after a restart"
+    );
+    assert!(
+        woken_for(&app, between).await.is_empty(),
+        "a stall while it was down is recorded as told"
+    );
+    assert_eq!(stalled_events(&app).await.len(), 1);
+}
