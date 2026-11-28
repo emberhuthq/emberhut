@@ -15,6 +15,11 @@ pub const MCP: &str = "/api/runner/mcp";
 /// The server's route that trades a pairing code for the runner's name and token (`POST`).
 pub const PAIR: &str = "/api/runner/pair";
 
+/// The variable each session's agent gets its session's id in: the session header of the
+/// server's entry in the shared MCP list names it, so the server knows which session (and so
+/// which task) a call is from.
+pub const SESSION_VAR: &str = "EMBERHUT_SESSION";
+
 /// The kinds of event a runner reports. Each carries the session as it is now, so taking one
 /// twice changes nothing.
 pub mod event {

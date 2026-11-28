@@ -430,6 +430,14 @@ async fn a_turn_reports_and_reads_back_in_the_servers_shapes() {
     .await;
     let second = h.engine.launches.lock().unwrap().len();
     assert_eq!(second, 1, "the second turn runs in the same agent process");
+    let launched = h.engine.launches.lock().unwrap()[0].clone();
+    assert!(
+        launched
+            .set_env
+            .iter()
+            .any(|(k, v)| k == emberhut_api::wire::mcp::SESSION_VAR && *v == id),
+        "the agent gets its session's id, which the shared MCP list's session header names"
+    );
 
     let (_, settings) = h
         .call(

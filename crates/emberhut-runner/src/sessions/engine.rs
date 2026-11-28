@@ -756,6 +756,9 @@ impl Sessions {
             .env_for(&a, self.config.skills_dir.as_deref());
         let mut set_env = env.set;
         set_env.push(("CLAUDE_CODE_ENABLE_TODO_TOOLS".to_owned(), "1".to_owned()));
+        // The session's id, which the shared MCP list's session header names: the server
+        // knows which session (and so which task) a call is from.
+        set_env.push((wire::SESSION_VAR.to_owned(), l.id.clone()));
         let launch = Launch {
             cwd: cwd.clone(),
             set_env,
