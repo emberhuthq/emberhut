@@ -289,8 +289,12 @@ pub struct TaskQueryAnswer {
 pub struct NeedsCount {
     /// The number shown everywhere: the asks to decide within a month, and the approvals.
     pub total: u32,
-    /// Of those, asks on tasks.
+    /// Of those, asks on tasks (subtasks included).
     pub tasks: u32,
+    /// Of `tasks`, asks on subtasks: the Tasks list shows them inside their parent task, so
+    /// its Needs you section counts `tasks - subtasks`.
+    #[serde(default)]
+    pub subtasks: u32,
     /// Of those, asks from sessions that have no task.
     pub sessions: u32,
     /// Of those, approval requests.
@@ -480,6 +484,7 @@ mod tests {
         let needs = NeedsCount {
             total: 51,
             tasks: 43,
+            subtasks: 7,
             sessions: 2,
             approvals: 6,
             later: 8,

@@ -1507,6 +1507,16 @@ fn runner_area(inputs: RunnerInputs<'_>) -> RunnerArea {
         clock: Arc::clone(clock),
         tasks: tasks.clone(),
     });
+    tasks.name_huts(
+        runner_service
+            .machines()
+            .into_iter()
+            .map(|m| {
+                let place = runner_service.place(&m);
+                (m, place)
+            })
+            .collect(),
+    );
     let machines = MachineService::new(
         db.machines(),
         db.threads(),

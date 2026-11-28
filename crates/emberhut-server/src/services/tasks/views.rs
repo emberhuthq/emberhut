@@ -26,6 +26,8 @@ const MAX_LIMIT: u32 = 500;
 const DEFAULT_LIMIT: u32 = 200;
 /// How long the state's view counts are kept before they are counted again.
 const VIEWS_FRESH: jiff::SignedDuration = jiff::SignedDuration::from_secs(20);
+/// How long the tasks the board doesn't list are kept shaped.
+const EXTRA_FRESH: jiff::SignedDuration = jiff::SignedDuration::from_secs(60);
 
 /// A saved view's id as the API words it, and back.
 fn view_id(id: i64) -> String {
@@ -40,41 +42,62 @@ impl TaskService {
         let (board, listed, _, family) = self.board().await?;
         let shaped_listed = self.shape_with(&listed, Some(&board), &family).await?;
         let listed_ids: BTreeSet<TaskId> = listed.iter().map(|t| t.id).collect();
-        let since = now.checked_sub((CLOSED_DAYS * 24).hours()).unwrap_or(now);
-        let mut extra: Vec<Task> = self
-            .tasks
-            .filter_extra(since, now)
-            .await?
-            .into_iter()
-            .filter(|t| !listed_ids.contains(&t.id))
-            .collect();
-        if !words.trim().is_empty() {
-            let mut search = TaskSearch::new(words).limited(Some(100));
-            search.statuses = Vec::new();
-            for t in self.tasks.search(&search).await? {
-                if t.parent.is_none()
-                    && !t.finding
-                    && !listed_ids.contains(&t.id)
-                    && !extra.iter().any(|e| e.id == t.id)
-                {
-                    extra.push(t);
-                }
-            }
-        }
         let mut issues: Vec<api::tasks::Issue> = shaped_listed
             .into_iter()
             .filter(|i| i.parent.is_none() && i.kind.is_none())
             .collect();
-        issues.extend(self.shape_with(&extra, Some(&board), &family).await?);
+        // The tasks the board doesn't list (parked, finished before this week, put away) change
+        // seldom and are many: shaped at most every EXTRA_FRESH.
+        let cached = self
+            .extras_cache
+            .lock()
+            .map_or(None, |c| c.clone())
+            .filter(|(at, _)| now.duration_since(*at) < EXTRA_FRESH);
+        let extras = match cached {
+            Some((_, extras)) => extras,
+            None => {
+                let since = now.checked_sub((CLOSED_DAYS * 24).hours()).unwrap_or(now);
+                let extra = self.tasks.filter_extra(since, now).await?;
+                let shaped = self.shape_with(&extra, Some(&board), &family).await?;
+                if let Ok(mut cache) = self.extras_cache.lock() {
+                    *cache = Some((now, shaped.clone()));
+                }
+                shaped
+            }
+        };
+        issues.extend(
+            extras
+                .into_iter()
+                .filter(|i| !listed_ids.contains(&TaskId::new(i.id.get()))),
+        );
+        if !words.trim().is_empty() {
+            let mut search = TaskSearch::new(words).limited(Some(100));
+            search.statuses = Vec::new();
+            let found: Vec<Task> = self
+                .tasks
+                .search(&search)
+                .await?
+                .into_iter()
+                .filter(|t| {
+                    t.parent.is_none()
+                        && !t.finding
+                        && !issues.iter().any(|i| i.id.get() == t.id.get())
+                })
+                .collect();
+            issues.extend(self.shape_with(&found, Some(&board), &family).await?);
+        }
         let ids: Vec<TaskId> = issues.iter().map(|i| TaskId::new(i.id.get())).collect();
         let links = self.links.of_each(&ids).await?;
         let facts = self.facts(now).await?;
         let profiled = issues
             .into_iter()
             .map(|issue| {
-                let mut kinds: BTreeSet<String> = links
-                    .get(&TaskId::new(issue.id.get()))
+                let mine = links.get(&TaskId::new(issue.id.get()));
+                let mut kinds: BTreeSet<String> = mine
                     .map(|l| l.iter().map(|l| l.kind.clone()).collect())
+                    .unwrap_or_default();
+                let huts: BTreeSet<String> = mine
+                    .map(|l| l.iter().filter_map(|l| l.machine.clone()).collect())
                     .unwrap_or_default();
                 if issue
                     .artifacts
@@ -87,6 +110,7 @@ impl TaskService {
                     Candidate {
                         issue,
                         links: kinds,
+                        huts,
                     },
                     &facts,
                 )
@@ -129,7 +153,11 @@ impl TaskService {
             projects,
             areas,
             goals,
-            huts: BTreeMap::new(),
+            huts: self
+                .hut_names
+                .read()
+                .map(|names| names.clone())
+                .unwrap_or_default(),
         })
     }
 
@@ -174,16 +202,44 @@ impl TaskService {
     /// [`TaskError::Db`].
     pub async fn state_views(&self) -> Result<Vec<TaskView>, TaskError> {
         let now = self.now();
-        if let Some((at, views)) = self.views_cache.lock().map_or(None, |c| c.clone())
-            && now.duration_since(at) < VIEWS_FRESH
-        {
-            return Ok(views);
+        let cached = self.views_cache.lock().map_or(None, |c| c.clone());
+        match cached {
+            Some((at, views)) if now.duration_since(at) < VIEWS_FRESH => Ok(views),
+            // Older: these now, counted again behind them for the next look.
+            Some((_, views)) => {
+                if !self
+                    .views_counting
+                    .swap(true, std::sync::atomic::Ordering::AcqRel)
+                {
+                    let service = self.clone();
+                    tokio::spawn(async move {
+                        if let Ok(fresh) = service.views().await {
+                            if let Ok(mut cache) = service.views_cache.lock() {
+                                *cache = Some((service.now(), fresh.views));
+                            }
+                        }
+                        service
+                            .views_counting
+                            .store(false, std::sync::atomic::Ordering::Release);
+                    });
+                }
+                Ok(views)
+            }
+            None => {
+                let views = self.views().await?.views;
+                if let Ok(mut cache) = self.views_cache.lock() {
+                    *cache = Some((now, views.clone()));
+                }
+                Ok(views)
+            }
         }
-        let views = self.views().await?.views;
-        if let Ok(mut cache) = self.views_cache.lock() {
-            *cache = Some((now, views.clone()));
+    }
+
+    /// Names the huts the filters show (`machine` → its name in words).
+    pub fn name_huts(&self, names: BTreeMap<String, String>) {
+        if let Ok(mut huts) = self.hut_names.write() {
+            *huts = names;
         }
-        Ok(views)
     }
 
     /// Counts the views again at the next look (one was saved, changed or dropped).
@@ -274,20 +330,28 @@ impl TaskService {
     }
 }
 
-/// The huts the tasks run on, named from their ids ("pc" → "Pc") unless named already.
+/// The huts the tasks run on, named unless named already: its run's words ("the Mac"), else
+/// its id ("pc" → "Pc").
 fn add_huts(facts: &mut Facts, profiled: &[Profiled]) {
     for t in profiled {
-        let live = t.issue.live.as_ref();
-        let hut = live
-            .and_then(|l| l.run.as_ref().map(|r| r.machine.as_str().to_owned()))
-            .or_else(|| live.and_then(|l| l.runner.clone()));
-        if let Some(hut) = hut {
+        let place = t
+            .issue
+            .live
+            .as_ref()
+            .and_then(|l| l.run.as_ref())
+            .and_then(|r| r.place.clone());
+        for hut in t.hut_values() {
+            if hut == "none" {
+                continue;
+            }
             facts.huts.entry(hut.clone()).or_insert_with(|| {
-                let mut chars = hut.chars();
-                chars
-                    .next()
-                    .map(|c| c.to_uppercase().chain(chars).collect())
-                    .unwrap_or_default()
+                place.clone().unwrap_or_else(|| {
+                    let mut chars = hut.chars();
+                    chars
+                        .next()
+                        .map(|c| c.to_uppercase().chain(chars).collect())
+                        .unwrap_or_default()
+                })
             });
         }
     }

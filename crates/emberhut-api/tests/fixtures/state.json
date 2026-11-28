@@ -311,7 +311,7 @@
     }
   ],
   "earlier": true,
-  "needs": { "total": 3, "tasks": 1, "sessions": 1, "approvals": 1, "later": 1 },
+  "needs": { "total": 3, "tasks": 1, "subtasks": 0, "sessions": 1, "approvals": 1, "later": 1 },
   "taskViews": [
     {
       "id": "needs-today", "name": "Needs you today", "builtin": true, "pinned": true, "position": 0,

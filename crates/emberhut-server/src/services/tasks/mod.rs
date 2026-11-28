@@ -263,6 +263,12 @@ pub struct TaskService {
     task_views: TaskViewStore,
     /// The state's view counts and when they were counted.
     views_cache: Arc<std::sync::Mutex<Option<(Timestamp, Vec<api::task_filter::TaskView>)>>>,
+    /// The huts' names, by machine id, for the filters.
+    hut_names: Arc<std::sync::RwLock<BTreeMap<String, String>>>,
+    /// The state's view counts are being counted again.
+    views_counting: Arc<std::sync::atomic::AtomicBool>,
+    /// The filters' tasks the board doesn't list, shaped, and when.
+    extras_cache: Arc<std::sync::Mutex<Option<(Timestamp, Vec<api::tasks::Issue>)>>>,
     runs: RunStore,
     events: EventStore,
     threads: ThreadStore,
@@ -330,6 +336,9 @@ impl TaskService {
             links: db.links(),
             task_views: db.task_views(),
             views_cache: Arc::default(),
+            extras_cache: Arc::default(),
+            hut_names: Arc::default(),
+            views_counting: Arc::default(),
             runs: db.runs(),
             events: db.events(),
             threads: db.threads(),

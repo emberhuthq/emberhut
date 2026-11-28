@@ -92,6 +92,13 @@ pub(crate) fn needs_count(
             needs.sessions += 1;
         } else {
             needs.tasks += 1;
+            let sub = row
+                .task
+                .and_then(|t| issues.iter().find(|i| i.id == t))
+                .is_some_and(|i| i.parent.is_some());
+            if sub {
+                needs.subtasks += 1;
+            }
         }
     }
     needs.approvals = u32::try_from(
@@ -180,6 +187,7 @@ mod tests {
             NeedsCount {
                 total: 3,
                 tasks: 1,
+                subtasks: 0,
                 sessions: 1,
                 approvals: 1,
                 later: 2

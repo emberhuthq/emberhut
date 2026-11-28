@@ -62,6 +62,7 @@ fn profiled(list: Vec<(Issue, &[&str])>) -> Vec<Profiled> {
                 Candidate {
                     issue,
                     links: links.iter().map(|l| (*l).to_owned()).collect(),
+                    huts: BTreeSet::new(),
                 },
                 &facts,
             )

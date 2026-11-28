@@ -62,6 +62,8 @@ pub(crate) struct Candidate {
     pub issue: Issue,
     /// `thread`, `ticket`, `chat` (its links), and `pr` (a pull request among its results).
     pub links: BTreeSet<String>,
+    /// The machines its linked threads run on.
+    pub huts: BTreeSet<String>,
 }
 
 /// A task worked out: its section, its last movement and its value for each facet.
@@ -220,10 +222,16 @@ pub(crate) fn profile(c: Candidate, facts: &Facts) -> Profiled {
         goal.map_or_else(|| "none".to_owned(), |g| g.to_string()),
     );
     let live = task.live.as_ref();
-    let hut = live
-        .and_then(|l| l.run.as_ref().map(|r| r.machine.as_str().to_owned()))
-        .or_else(|| live.and_then(|l| l.runner.clone()));
-    put("hut", hut.unwrap_or_else(|| "none".to_owned()));
+    // Where it runs: its run's machine, else the machines its threads run on.
+    match live.and_then(|l| l.run.as_ref()) {
+        Some(run) => put("hut", run.machine.as_str().to_owned()),
+        None if c.huts.is_empty() => put("hut", "none".to_owned()),
+        None => {
+            for hut in &c.huts {
+                put("hut", hut.clone());
+            }
+        }
+    }
     let open = state.is_open();
     if let Some(l) = last {
         let moved = l.to_zoned_datetime(facts.zone.clone()).date();
@@ -277,6 +285,11 @@ fn quiet_hours(value: &str) -> Option<i64> {
 }
 
 impl Profiled {
+    /// The huts it runs on (`none` when it has none).
+    pub(crate) fn hut_values(&self) -> &[String] {
+        self.values(&Facet::Hut)
+    }
+
     fn values(&self, facet: &Facet) -> &[String] {
         self.values.get(facet.as_str()).map_or(&[], Vec::as_slice)
     }
