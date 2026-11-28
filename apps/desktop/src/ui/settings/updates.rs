@@ -1,12 +1,13 @@
 //! Settings' Updates page, a page of its own opened from Advanced's Updates row (and from the
 //! app menu's Check for Updates…): this copy's version (its build in a small muted line), the channel
-//! (Stable or Release candidates), Check for updates with what it is doing, Install and restart
+//! (Alpha, Beta or Stable), Check for updates with what it is doing, Install and restart
 //! once a build is ready, what's new (the offered build's verified notes, the ones it skips
 //! folded; or this copy's own when nothing is offered), and the Check automatically switch. A
 //! copy that doesn't update itself (a development build, Linux) shows its version and why.
 
 use gpui_kit::TestSupportExt as _;
 use gpui_kit::assets::IconName;
+use gpui_kit::component::Icon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{Disableable as _, Sizable as _};
@@ -14,13 +15,14 @@ use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, Div, FontWeight, div, px};
 
 use super::SettingsView;
-use super::appearance::{labelled, segment};
-use super::parts::{nav_row, note, page_body, problem_line, section};
+use super::appearance::labelled;
+use super::parts::{nav_row, note, page_body, problem_line, section, stage_tag};
 use crate::store::Store;
 use crate::store::settings::SettingsPane;
 use crate::store::settings::chrome::Health;
 use crate::store::settings::entries::Fold;
 use crate::store::updates::{Panel, WhatsNew};
+use crate::ui::a11y::Accessible as _;
 use crate::ui::palette::{Pal, category_color};
 use crate::updates::channel::Channel;
 
@@ -33,8 +35,14 @@ pub(super) const INSTALL: &str = "updates-install";
 /// The Check automatically switch.
 pub(super) const AUTOMATIC: &str = "updates-automatic";
 
-/// The line under the channel: what release candidates are.
-const CANDIDATES: &str = "Release candidates are previews of the next version, a few days early.";
+/// A channel's row, for tests to find: `updates-channel-alpha`.
+pub(super) fn channel_id(channel: Channel) -> &'static str {
+    match channel {
+        Channel::Alpha => "updates-channel-alpha",
+        Channel::Beta => "updates-channel-beta",
+        Channel::Stable => "updates-channel-stable",
+    }
+}
 
 impl SettingsView {
     /// The Updates page's scrolling body: the version, then the channel, the check and what's
@@ -80,31 +88,36 @@ impl SettingsView {
         section(p, "", None, vec![row.into_any_element()], None)
     }
 
-    /// The channel: Stable or Release candidates, and why a candidate on Stable stays put.
+    /// The channel: Alpha, Beta or Stable, each with its line, and why a copy on a later channel
+    /// than its own stays put.
     fn channel(&self, panel: &Panel, p: &Pal) -> Div {
-        let mut choice = div()
-            .flex()
-            .flex_none()
-            .gap(px(2.))
-            .p(px(2.))
-            .rounded(px(9.))
-            .bg(p.surface_raised);
-        for (id, channel) in [
-            ("updates-channel-stable", Channel::Stable),
-            ("updates-channel-rc", Channel::Candidates),
-        ] {
-            let store = self.store.clone();
-            // Seen by the headless tests (a no-op outside them).
-            choice = choice.child(
-                segment(id, channel.name(), panel.channel == channel, p)
+        let mut rows: Vec<AnyElement> = Channel::ALL
+            .into_iter()
+            .map(|channel| {
+                let store = self.store.clone();
+                let on = panel.channel == channel;
+                labelled(p, channel.name(), channel.line())
+                    .id(channel_id(channel))
+                    .button_named(format!("{} channel: {}", channel.name(), channel.line()))
+                    .aria_selected(on)
+                    .cursor_pointer()
+                    .child(
+                        Icon::new(if on {
+                            IconName::CircleDot
+                        } else {
+                            IconName::Circle
+                        })
+                        .size(px(15.))
+                        .text_color(if on { p.text } else { p.faint }),
+                    )
                     .on_click(move |_, _, cx| {
                         store.update(cx, |store, cx| store.set_update_channel(channel, cx));
                     })
-                    .test_support(),
-            );
-        }
-        let row = labelled(p, "Channel", CANDIDATES).child(choice);
-        let mut rows = vec![row.into_any_element()];
+                    // Seen by the headless tests (a no-op outside them).
+                    .test_support()
+                    .into_any_element()
+            })
+            .collect();
         if let Some(waiting) = &panel.waiting {
             rows.push(note(p, waiting.clone()).into_any_element());
         }
@@ -270,6 +283,16 @@ fn row_words(panel: &Panel) -> ((String, Health), String) {
     ((version, Health::Fine), detail)
 }
 
+/// The version over the page, with the channel when this copy follows one:
+/// `0.1.0-alpha.1 · Alpha channel`.
+fn version_title(panel: &Panel) -> String {
+    if panel.updates {
+        format!("{} · {} channel", panel.version, panel.channel.name())
+    } else {
+        panel.version.clone()
+    }
+}
+
 fn version(panel: &Panel, p: &Pal) -> Div {
     let mut rows = vec![
         div()
@@ -278,11 +301,18 @@ fn version(panel: &Panel, p: &Pal) -> Div {
             .gap(px(2.))
             .child(
                 div()
-                    .id("updates-version")
-                    .text_size(px(15.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(panel.version.clone())
-                    .test_support(),
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(
+                        div()
+                            .id("updates-version")
+                            .text_size(px(15.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(version_title(panel))
+                            .test_support(),
+                    )
+                    .children(stage_tag(panel.running, p)),
             )
             .child(note(p, panel.build.clone()))
             .into_any_element(),

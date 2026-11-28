@@ -23,7 +23,7 @@ use ureq::config::AutoHeaderValue;
 
 use super::channel::Channel;
 use super::choose::PRODUCT;
-use super::tag::{self, Tag};
+use super::tag::{self, Stage, Tag};
 use super::version::VERSION;
 
 /// The repository releases are published in.
@@ -50,12 +50,12 @@ const LIMIT_WAIT: Duration = Duration::from_mins(1);
 /// A release as GitHub lists it: only what choosing needs.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub(crate) struct Listed {
-    /// Its tag (`v0.1.0-rc.1`).
+    /// Its tag (`v0.1.0-alpha.1`).
     pub(crate) tag_name: String,
     /// A draft, not published yet.
     #[serde(default)]
     pub(crate) draft: bool,
-    /// Marked a pre-release: a release candidate.
+    /// Marked a pre-release (an alpha, a beta or a release candidate).
     #[serde(default)]
     pub(crate) prerelease: bool,
     /// The files attached to it.
@@ -89,8 +89,9 @@ pub(crate) fn feed_name(platform: &Platform) -> String {
 
 /// The releases of `listed` on `channel` with a feed for `platform`, the highest build first.
 /// Drafts, tags that aren't release tags, and releases without that feed are left out. A
-/// release is a candidate when GitHub marks it a pre-release or its tag says so, so a candidate
-/// published without the mark still stays off Stable.
+/// release's channel comes from its tag's suffix (GitHub's pre-release mark can't tell an alpha
+/// from a beta); a final's tag marked a pre-release counts as a release candidate, so it stays
+/// off Stable.
 #[must_use]
 pub(crate) fn on_channel<'a>(
     listed: &'a [Listed],
@@ -103,7 +104,11 @@ pub(crate) fn on_channel<'a>(
         .filter(|release| !release.draft)
         .filter_map(|release| {
             let tag = tag::parse(&release.tag_name)?;
-            if !channel.takes(release.prerelease || tag.candidate) {
+            let stage = match tag.stage {
+                Stage::Final if release.prerelease => Stage::Candidate,
+                stage => stage,
+            };
+            if !channel.takes(stage) {
                 return None;
             }
             let feed = release.assets.iter().find(|asset| asset.name == name)?;
@@ -490,8 +495,9 @@ mod tests {
     use super::*;
     use crate::backend::test_server::{Reply, TestServer};
 
-    /// GitHub's list, as its API answers: a stable release, two candidates (one newer than the
-    /// final), a draft, a release without a Windows feed, and a tag that isn't a release's.
+    /// GitHub's list, as its API answers: a stable release, an alpha newer than it, a beta, a
+    /// release candidate, a draft, a release without a Windows feed, and a tag that isn't a
+    /// release's.
     pub(crate) fn listed() -> Vec<Listed> {
         let release = |tag: &str, prerelease: bool, draft: bool, platforms: &[&str]| {
             let assets: Vec<_> = platforms
@@ -508,12 +514,14 @@ mod tests {
                 "body": "- Rooms open faster (#12)", "assets": assets})
         };
         serde_json::from_value(json!([
-            release("v0.2.0-rc.1", true, false, &["macos", "windows"]),
+            release("v0.2.0-alpha.1", true, false, &["macos", "windows"]),
             release("v0.1.0", false, false, &["macos", "windows"]),
             release("v0.3.0", false, true, &["macos", "windows"]),
-            release("v0.1.0-rc.2", true, false, &["macos"]),
-            release("v0.1.0-rc.1", true, false, &["macos", "windows"]),
-            release("v0.1.1-rc.1", false, false, &["macos", "windows"]),
+            release("v0.1.0-rc.1", true, false, &["macos"]),
+            release("v0.1.0-beta.1", true, false, &["macos", "windows"]),
+            release("v0.1.0-alpha.1", true, false, &["macos", "windows"]),
+            release("v0.1.1-beta.1", false, false, &["macos", "windows"]),
+            release("v0.1.2", true, false, &["macos", "windows"]),
             release("nightly", true, false, &["macos", "windows"]),
         ]))
         .unwrap()
@@ -527,17 +535,22 @@ mod tests {
     }
 
     #[test]
-    fn stable_takes_finals_and_candidates_take_every_release_the_highest_build_first() {
+    fn each_channel_takes_its_stages_by_tag_the_highest_build_first() {
         let listed = listed();
-        // v0.1.1-rc.1 isn't marked a pre-release, but its tag is a candidate's.
+        // v0.1.1-beta.1 isn't marked a pre-release, but its tag is a beta's; v0.1.2 is a final's
+        // tag marked a pre-release, so it stays off Stable.
         assert_eq!(builds(&listed, Channel::Stable, &Platform::Macos), [10099]);
         assert_eq!(
-            builds(&listed, Channel::Candidates, &Platform::Macos),
-            [20001, 10101, 10099, 10002, 10001]
+            builds(&listed, Channel::Beta, &Platform::Macos),
+            [10299, 10133, 10099, 10065, 10033]
         );
         assert_eq!(
-            builds(&listed, Channel::Candidates, &Platform::Windows),
-            [20001, 10101, 10099, 10001],
+            builds(&listed, Channel::Alpha, &Platform::Macos),
+            [20001, 10299, 10133, 10099, 10065, 10033, 10001]
+        );
+        assert_eq!(
+            builds(&listed, Channel::Alpha, &Platform::Windows),
+            [20001, 10299, 10133, 10099, 10033, 10001],
             "a release without this platform's feed is passed over"
         );
         let first = &on_channel(&listed, Channel::Stable, &Platform::Windows)[0];

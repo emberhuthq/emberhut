@@ -1,6 +1,6 @@
 //! The app updating itself (ADR 0005, "The update", as ADR 0032 moves releases to GitHub): the
 //! repository's GitHub Releases, read at launch and then once a day when automatic checks are
-//! on; the newest release on the chosen channel (Stable, or Release candidates) whose build is
+//! on; the newest release on the chosen channel (Alpha, Beta or Stable) whose build is
 //! above this one; its payload for this computer downloaded under a hard cap and checked (size,
 //! SHA-256, and the update signature with its trusted comment; on macOS also the bundle's code
 //! signature, team, notarization and `Info.plist`) before anything of the running app is

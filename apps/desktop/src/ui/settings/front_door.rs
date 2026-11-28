@@ -230,8 +230,33 @@ impl SettingsView {
             .children(list)
             .child(note(p, "↑↓ to move · Return to open · or pick a group above").px(px(4.)))
             .children(problem)
+            .child(version_line(p))
     }
 }
+
+/// The front door's last line: the app's name and version, with its stage's tag
+/// (`Emberhut 0.1.0-alpha.1 [Alpha]`).
+fn version_line(p: &Pal) -> Div {
+    let running = crate::updates::version::Running::this();
+    div()
+        .flex()
+        .items_center()
+        .gap(px(6.))
+        .pt(px(10.))
+        .px(px(4.))
+        .child(
+            div()
+                .id(VERSION_LINE)
+                .text_size(px(12.))
+                .text_color(p.muted)
+                .child(format!("{} {}", crate::brand::APP_NAME, running.version))
+                .test_support(),
+        )
+        .children(super::parts::stage_tag(running, p))
+}
+
+/// The version line, for tests to find.
+pub(super) const VERSION_LINE: &str = "settings-version";
 
 /// A row of the list: its icon, its title and line with the matches marked, where it lives;
 /// lit when highlighted. A click opens it.

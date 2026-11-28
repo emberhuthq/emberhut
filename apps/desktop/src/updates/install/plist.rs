@@ -1,5 +1,5 @@
 //! The new bundle's `Info.plist`: it must be this app (`com.emberhut.desktop`), of the release's
-//! version (`EmberhutVersion` the whole of it, `0.1.0-rc.1`, and `CFBundleShortVersionString` its
+//! version (`EmberhutVersion` the whole of it, `0.1.0-alpha.1`, and `CFBundleShortVersionString` its
 //! plain numbers, `0.1.0`, the only form Apple takes there), with `CFBundleVersion` the release's
 //! build.
 
@@ -127,21 +127,21 @@ mod tests {
     }
 
     #[test]
-    fn a_candidates_bundle_says_its_whole_version_beside_the_plain_one() {
+    fn a_pre_releases_bundle_says_its_whole_version_beside_the_plain_one() {
         let mut info = BundleInfo {
             id: "com.emberhut.desktop".into(),
             version: "0.1.0".into(),
-            full: Some("0.1.0-rc.2".into()),
+            full: Some("0.1.0-alpha.2".into()),
             build: "10002".into(),
         };
-        matches(&info, "0.1.0-rc.2", Build::new(10002)).unwrap();
+        matches(&info, "0.1.0-alpha.2", Build::new(10002)).unwrap();
         assert!(
             matches(&info, "0.1.0", Build::new(10002)).is_err(),
-            "the final isn't its candidate"
+            "the final isn't its alpha"
         );
         info.full = None;
         assert!(
-            matches(&info, "0.1.0-rc.2", Build::new(10002)).is_err(),
+            matches(&info, "0.1.0-alpha.2", Build::new(10002)).is_err(),
             "a bundle without its whole version isn't taken"
         );
     }

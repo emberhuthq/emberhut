@@ -1,11 +1,13 @@
 //! This copy's version and build. A release is built in CI with `EMBERHUT_VERSION` (the tag
-//! without its `v`: `0.1.0-rc.1` or `0.1.0`) and `EMBERHUT_BUILD` (the number the tag gives,
+//! without its `v`: `0.1.0-alpha.1` or `0.1.0`) and `EMBERHUT_BUILD` (the number the tag gives,
 //! [`super::tag`]); every other build is a development build, which never checks for updates
 //! and never installs one, and shows the workspace's version.
 
 use std::fmt;
 
 use emberhut_api::releases::Build;
+
+use super::tag::Stage;
 
 /// The version: the release's tag without its `v`, or the workspace's `MAJOR.MINOR.PATCH`.
 pub(crate) const VERSION: &str = match option_env!("EMBERHUT_VERSION") {
@@ -43,17 +45,37 @@ impl Running {
         Self { version, build }
     }
 
-    /// Whether this copy is a release candidate (`0.1.0-rc.1`).
+    /// This copy's stage, from its version's suffix (`0.1.0-alpha.1`).
     #[must_use]
-    pub(crate) fn is_candidate(&self) -> bool {
-        is_candidate(self.version)
+    pub(crate) fn stage(&self) -> Stage {
+        Stage::of_version(self.version)
+    }
+
+    /// The stage the app says it is at, beside its name: this release's, or for a development
+    /// build the product's ([`crate::brand::PRODUCT_STAGE`]); none for a final release.
+    #[must_use]
+    pub(crate) fn shown_stage(&self) -> Option<Stage> {
+        let stage = if self.build.is_some() {
+            self.stage()
+        } else {
+            crate::brand::PRODUCT_STAGE
+        };
+        stage.word().map(|_| stage)
     }
 }
 
-/// Whether `version` names a release candidate (`0.1.0-rc.1`).
-#[must_use]
-pub(crate) fn is_candidate(version: &str) -> bool {
-    version.contains("-rc.")
+impl Running {
+    /// The version with the stage the app shows beside its name, and the build:
+    /// `0.1.0-alpha.1 · Alpha (build 10001)`, `0.1.0 · Alpha (development build)`,
+    /// `0.2.0 (build 12)`. About says it.
+    #[must_use]
+    pub(crate) fn about_line(&self) -> String {
+        let this = self.to_string();
+        match self.shown_stage().and_then(Stage::word) {
+            Some(word) => this.replacen(self.version, &format!("{} · {word}", self.version), 1),
+            None => this,
+        }
+    }
 }
 
 /// `0.2.0 (build 12)`, or `0.2.0 (development build)`.
@@ -89,9 +111,21 @@ mod tests {
     }
 
     #[test]
-    fn a_candidate_is_told_by_its_version() {
-        assert!(Running::from_parts("0.1.0-rc.1", Some("10001")).is_candidate());
-        assert!(!Running::from_parts("0.1.0", Some("10099")).is_candidate());
-        assert!(!is_candidate("0.1.0"));
+    fn its_stage_is_told_by_its_version_and_a_development_build_shows_the_products() {
+        let alpha = Running::from_parts("0.1.0-alpha.1", Some("10001"));
+        assert_eq!(alpha.stage(), Stage::Alpha);
+        assert_eq!(alpha.shown_stage(), Some(Stage::Alpha));
+        let final_release = Running::from_parts("0.1.0", Some("10099"));
+        assert_eq!(final_release.shown_stage(), None, "a final shows no tag");
+        assert_eq!(alpha.about_line(), "0.1.0-alpha.1 · Alpha (build 10001)");
+        assert_eq!(final_release.about_line(), "0.1.0 (build 10099)");
+        let dev = Running::from_parts("0.1.0", None);
+        assert_eq!(dev.about_line(), "0.1.0 · Alpha (development build)");
+        assert_eq!(
+            dev.shown_stage(),
+            crate::brand::PRODUCT_STAGE
+                .word()
+                .map(|_| crate::brand::PRODUCT_STAGE)
+        );
     }
 }

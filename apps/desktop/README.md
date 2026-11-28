@@ -826,13 +826,17 @@ A release build (one built in CI with `EMBERHUT_VERSION` and `EMBERHUT_BUILD` fr
 checks; `src/updates/`). Settings › Updates, a page of its own opened from Advanced's Updates
 row (or the search's Updates, or the front door's "Install Emberhut 0.3.0 and restart" while a
 build is ready), shows the version, the channel, Check for updates, what's new, Install and
-restart, and Check automatically.
+restart, and Check automatically. The product's stage shows as a small outlined tag ("Alpha")
+beside the version on that page and on the front door's last line, and About says it
+("0.1.0-alpha.1 · Alpha").
 
-- **Channels.** Stable takes final releases (`vX.Y.Z`); Release candidates takes every release
-  (`vX.Y.Z-rc.N` too), so a final newer than the candidates wins. The highest build wins: the
-  build the tag gives (`src/updates/tag.rs`). A copy that is a candidate follows candidates until
-  it is switched; switching checks at once. Back on Stable a candidate never downgrades: it waits
-  for a stable release with a higher build. The channel and the switch are kept per computer in
+- **Channels.** Alpha takes every release; Beta takes `-beta.N`, `-rc.N` and finals; Stable takes
+  finals (`vX.Y.Z`) only. The channel comes from the tag's suffix, and the highest build wins:
+  the build the tag gives (`src/updates/tag.rs`: alpha.N is N, beta.N 32 + N, rc.N 64 + N, a
+  final 99). A copy follows its own stage's channel until it is switched (a development build
+  the product's, `brand::PRODUCT_STAGE`: Alpha for now); switching checks at once. Moving to a
+  later channel never downgrades: the copy waits for a release on it with a higher build. A
+  saved `rc` reads as Beta. The channel and the switch are kept per computer in
   `window.json` (`updates.channel`, `updates.automatic`).
 - **When it checks.** With Check automatically on (the default): at launch, then once a day
   (a minute's tick asks, so a computer waking from sleep checks soon), an hour after a check that

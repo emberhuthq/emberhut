@@ -26,7 +26,8 @@ use crate::updates::channel::Channel;
 use crate::updates::installer::Verdict;
 use crate::updates::platform::{self, PowerOffWatch};
 use crate::updates::record::Record;
-use crate::updates::version::{self, Running};
+use crate::updates::tag::Stage;
+use crate::updates::version::Running;
 use crate::updates::{CheckError, Earlier, Engine, Found, Ready, Unavailable, cadence};
 
 /// How long the computer must go without input before a ready build installs by itself.
@@ -158,7 +159,9 @@ pub(crate) struct Bar {
 /// Settings' Updates page.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Panel {
-    /// This copy's version, `0.1.0-rc.1`.
+    /// This copy.
+    pub(crate) running: Running,
+    /// This copy's version, `0.1.0-alpha.1`.
     pub(crate) version: String,
     /// Its build, `Build 10001`, or `Development build`.
     pub(crate) build: String,
@@ -174,7 +177,7 @@ pub(crate) struct Panel {
     pub(crate) status: Option<String>,
     /// Why the last check failed, instead.
     pub(crate) problem: Option<String>,
-    /// Why a release candidate on Stable stays where it is, when it does.
+    /// Why a copy on a later channel than its own stays where it is, when it does.
     pub(crate) waiting: Option<String>,
     /// Whether Check for updates can be pressed.
     pub(crate) can_check: bool,
@@ -261,13 +264,14 @@ impl Updates {
             Phase::Idle => checked.map(|ago| format!("Last checked {ago}")),
         };
         let waiting = (updates
-            && self.channel == Channel::Stable
-            && self.running.is_candidate()
+            && !self.channel.takes(self.running.stage())
             && self.ready.is_none())
         .then(|| {
             format!(
-                "You're on a release candidate. Emberhut never goes back to an older build: it \
-                 moves to Stable with the first stable release after {}.",
+                "Emberhut never goes back to an older build: it moves to {} with the first {} \
+                 release after {}.",
+                self.channel.name(),
+                self.channel.name().to_lowercase(),
                 self.running.version
             )
         });
@@ -286,6 +290,7 @@ impl Updates {
         }
         .filter(|notes| !notes.text.is_empty() || !notes.earlier.is_empty());
         Panel {
+            running: self.running,
             version: self.running.version.to_owned(),
             build: self.running.build.map_or_else(
                 || "Development build".to_owned(),
@@ -467,21 +472,20 @@ impl Store {
         }
     }
 
-    /// Follows `channel`, kept on this computer, and checks at once. Leaving candidates for
-    /// Stable drops a candidate already downloaded: the copy waits for a stable release above
-    /// itself instead.
+    /// Follows `channel`, kept on this computer, and checks at once. Moving to a later channel
+    /// drops a build already downloaded that isn't on it: the copy waits for a release on it
+    /// above itself instead.
     pub(crate) fn set_update_channel(&mut self, channel: Channel, cx: &mut Context<'_, Self>) {
         if channel == self.updates.channel {
             return;
         }
         self.updates.channel = channel;
         Kept::set_updates(cx, |kept| kept.channel = Some(channel));
-        if channel == Channel::Stable
-            && self
-                .updates
-                .ready
-                .as_ref()
-                .is_some_and(|ready| version::is_candidate(&ready.staged.version))
+        if self
+            .updates
+            .ready
+            .as_ref()
+            .is_some_and(|ready| !channel.takes(Stage::of_version(&ready.staged.version)))
         {
             self.updates.ready = None;
         }

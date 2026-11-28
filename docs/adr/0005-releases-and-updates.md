@@ -187,12 +187,15 @@ to the signing keys. It is not worth it for a single maintainer who releases fro
   Updates row opens it ("Updates · Emberhut 0.2.0 · up to date", or "· 0.3.0 ready to
   install"), and so does the search's Updates ("channel", "beta", "install"...). While a build
   is ready, the front door suggests "Install Emberhut 0.3.0 and restart". The page has the
-  version (the build in a small line), the channel (Stable, or Release candidates: every release, so a final newer than the
-  candidates wins too), Check for updates with what it is doing, Install and restart once a
+  version with the channel followed ("0.1.0-alpha.1 · Alpha channel") and the product's stage
+  as a small tag (the build in a small line), the channel (Alpha: every new build, first; Beta:
+  betas, release candidates and finals; Stable: finals only; read from the tag's suffix, the
+  newest build winning), Check for updates with what it is doing, Install and restart once a
   build is ready, What's new (the offered build's verified notes, the skipped releases' notes
   folded as unverified; or this copy's own notes), and "Check automatically · Once a day". A
-  copy that is a candidate follows candidates until told otherwise. Going back to Stable never
-  downgrades: the copy waits for a stable release with a higher build, and the page says so.
+  copy follows its own stage's channel until told otherwise (a development build the product's:
+  Alpha for now; a saved "Release candidates" reads as Beta). Moving to a later channel never
+  downgrades: the copy waits for a release on it with a higher build, and the page says so.
 - **When it checks.** With automatic checks on (the default): at launch, then once the last
   check is a day old, and when the computer wakes if it is older than that; after a check that
   didn't get through, again an hour later; never while GitHub's rate limit is in force. With

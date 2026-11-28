@@ -1,6 +1,6 @@
 //! The updater in the store, on GPUI's headless test platform with scripted GitHub releases and
 //! a scripted installer: a check that downloads, verifies and stages a build; the bar and its X;
-//! a payload that fails closed; the channels, and a candidate on Stable never going back; GitHub
+//! a payload that fails closed; the channels, and an alpha on Beta never going back; GitHub
 //! limiting requests; the menu's answers; Install and restart; automatic checks and when a build
 //! installs by itself.
 
@@ -204,7 +204,7 @@ fn offer_0_2_0(setup: &Setup) {
     let github = &setup.github;
     github.push_list(Ok(listed(&[
         ("v0.2.0", false),
-        ("v0.2.0-rc.1", true),
+        ("v0.2.0-alpha.1", true),
         ("v0.1.1", false),
         ("v0.1.0", false),
     ])));
@@ -233,7 +233,7 @@ fn a_newer_build_is_downloaded_verified_and_staged_and_the_bar_says_so(cx: &mut 
     assert!(notes.starts_with("- Rooms open faster (#12)"), "{notes}");
     assert!(
         notes.contains("Earlier releases (unverified):\n0.1.1: - A fix (#9)"),
-        "the stable release skipped, not the candidate: {notes}"
+        "the stable release skipped, not the alpha: {notes}"
     );
     assert_eq!(
         setup.github.asked(),
@@ -348,7 +348,7 @@ fn nothing_newer_or_nothing_published_is_up_to_date(cx: &mut TestAppContext) {
     // This copy's own release is the newest: its notes come from its feed.
     setup
         .github
-        .push_list(Ok(listed(&[("v0.1.0", false), ("v0.1.0-rc.1", true)])));
+        .push_list(Ok(listed(&[("v0.1.0", false), ("v0.1.0-alpha.1", true)])));
     setup.github.push_feed(
         &feed_url("v0.1.0"),
         feed(&setup.key, "v0.1.0", 10099, "- The first release."),
@@ -405,82 +405,79 @@ fn a_limit_says_when_it_checks_again_and_nothing_asks_before(cx: &mut TestAppCon
 }
 
 #[gpui_kit::test]
-fn a_candidate_follows_candidates_and_on_stable_never_goes_back(cx: &mut TestAppContext) {
-    let setup = setup_as(cx, ("0.2.0-rc.1", 20001), true);
+fn an_alpha_follows_alpha_and_on_beta_never_goes_back(cx: &mut TestAppContext) {
+    let setup = setup_as(cx, ("0.2.0-alpha.1", 20001), true);
     assert_eq!(
         setup
             .store
             .read_with(cx, |store, _| store.updates().channel()),
-        Channel::Candidates
+        Channel::Alpha
     );
-    // A newer candidate is offered on the candidates' channel.
+    // A newer alpha is offered on Alpha.
     let github = &setup.github;
-    github.push_list(Ok(listed(&[
-        ("v0.2.0-rc.2", true),
-        ("v0.2.0-rc.1", true),
+    let releases = [
+        ("v0.2.0-alpha.2", true),
+        ("v0.2.0-alpha.1", true),
         ("v0.1.0", false),
-    ])));
+    ];
+    github.push_list(Ok(listed(&releases)));
     github.push_feed(
-        &feed_url("v0.2.0-rc.2"),
-        feed(&setup.key, "v0.2.0-rc.2", 20002, "- Candidate notes."),
+        &feed_url("v0.2.0-alpha.2"),
+        feed(&setup.key, "v0.2.0-alpha.2", 20002, "- Alpha notes."),
     );
     github.push_payload(PAYLOAD);
     assert!(matches!(check(&setup, cx), Answer::Ready { .. }));
 
-    // Back to Stable: the candidate ready is dropped, and the check that follows finds only
-    // 0.1.0, older than this copy: nothing is offered, and the page says why.
-    github.push_list(Ok(listed(&[
-        ("v0.2.0-rc.2", true),
-        ("v0.2.0-rc.1", true),
-        ("v0.1.0", false),
-    ])));
+    // On to Beta: the alpha ready is dropped, and the check that follows finds only 0.1.0,
+    // older than this copy: nothing is offered, and the page says why.
+    github.push_list(Ok(listed(&releases)));
     github.push_feed(
-        &feed_url("v0.2.0-rc.1"),
-        feed(&setup.key, "v0.2.0-rc.1", 20001, "- This candidate."),
+        &feed_url("v0.2.0-alpha.1"),
+        feed(&setup.key, "v0.2.0-alpha.1", 20001, "- This alpha."),
     );
     setup.store.update(cx, |store, cx| {
-        store.set_update_channel(Channel::Stable, cx);
+        store.set_update_channel(Channel::Beta, cx);
     });
     cx.run_until_parked();
     setup.store.read_with(cx, |store, _| {
-        assert_eq!(store.updates().bar(), None, "the candidate isn't offered");
+        assert_eq!(store.updates().bar(), None, "the alpha isn't offered");
         let panel = store.updates().panel(SystemTime::now());
-        assert_eq!(panel.channel, Channel::Stable);
+        assert_eq!(panel.channel, Channel::Beta);
         assert_eq!(panel.ready, None);
         let waiting = panel.waiting.unwrap();
         assert!(
-            waiting.contains("first stable release after 0.2.0-rc.1"),
+            waiting.contains("moves to Beta with the first beta release after 0.2.0-alpha.1"),
             "{waiting}"
         );
-        assert_eq!(panel.notes.unwrap().text, "- This candidate.");
+        assert_eq!(panel.notes.unwrap().text, "- This alpha.");
     });
     assert_eq!(downloads(&setup), 1, "nothing older is downloaded");
 
-    // The final 0.2.0 comes out: it is above every candidate, and offered.
+    // The first beta of 0.2.0 comes out: it is above every alpha, and offered.
     github.push_list(Ok(listed(&[
-        ("v0.2.0", false),
-        ("v0.2.0-rc.2", true),
+        ("v0.2.0-beta.1", true),
+        ("v0.2.0-alpha.2", true),
         ("v0.1.0", false),
     ])));
     github.push_feed(
-        &feed_url("v0.2.0"),
-        feed(&setup.key, "v0.2.0", 20099, "- The release."),
+        &feed_url("v0.2.0-beta.1"),
+        feed(&setup.key, "v0.2.0-beta.1", 20033, "- The beta."),
     );
     github.push_payload(PAYLOAD);
     let Answer::Ready { title, .. } = check(&setup, cx) else {
-        panic!("the final is offered")
+        panic!("the beta is offered")
     };
-    assert_eq!(title, "Emberhut 0.2.0 (build 20099) is ready");
+    assert_eq!(title, "Emberhut 0.2.0-beta.1 (build 20033) is ready");
 }
 
 #[gpui_kit::test]
 fn a_feed_that_doesnt_describe_its_tag_is_refused(cx: &mut TestAppContext) {
     let setup = setup(cx, true);
     setup.github.push_list(Ok(listed(&[("v0.2.0", false)])));
-    // The stable tag's feed lists a candidate's build.
+    // The stable tag's feed lists an alpha's build.
     setup.github.push_feed(
         &feed_url("v0.2.0"),
-        feed(&setup.key, "v0.3.0-rc.1", 30001, "- Not this."),
+        feed(&setup.key, "v0.3.0-alpha.1", 30001, "- Not this."),
     );
     assert_eq!(
         check(&setup, cx),

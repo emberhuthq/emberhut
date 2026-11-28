@@ -250,11 +250,12 @@ fn help_menu() -> Menu {
     Menu::new("Help").items([MenuItem::action(format!("{APP_NAME} Help"), ShowHelp)])
 }
 
-/// The About box: the name, the version and the website.
+/// The About box: the name, the version with its stage (`0.1.0-alpha.1 · Alpha`) and the
+/// website.
 fn about(window: &mut Window, cx: &mut App) {
     let detail = format!(
         "{APP_NAME} {}\n{}",
-        crate::updates::version::Running::this(),
+        crate::updates::version::Running::this().about_line(),
         env!("CARGO_PKG_HOMEPAGE")
     );
     // Its one button only closes it: nothing to wait for.

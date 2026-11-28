@@ -583,8 +583,8 @@ fn hidden_agent(
     tab_stop(row, p).test_support()
 }
 
-/// One of the Mode switch's segments (and of every two- or three-way choice in Settings).
-pub(super) fn segment(id: &'static str, label: &'static str, on: bool, p: &Pal) -> Stateful<Div> {
+/// One of the Mode switch's segments.
+fn segment(id: &'static str, label: &'static str, on: bool, p: &Pal) -> Stateful<Div> {
     div()
         .id(id)
         .button_named(label)

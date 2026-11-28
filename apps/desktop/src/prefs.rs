@@ -520,7 +520,7 @@ mod tests {
                 open: vec!["calendar".to_owned()],
             },
             updates: UpdatePrefs {
-                channel: Some(Channel::Candidates),
+                channel: Some(Channel::Beta),
                 automatic: false,
             },
         };

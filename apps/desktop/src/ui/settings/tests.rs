@@ -1063,6 +1063,12 @@ fn appearance_hides_the_agents_moves_them_and_still_opens_their_rooms(cx: &mut T
 }
 
 #[gpui_kit::test]
+fn the_front_door_ends_with_the_apps_version_and_its_stage(cx: &mut TestAppContext) {
+    let (_backend, _store, _main, _view, mut cx) = open_front_door(cx);
+    draws_light_and_dark(&mut cx, &[front_door::VERSION_LINE]);
+}
+
+#[gpui_kit::test]
 fn updates_opens_from_advanceds_row_and_from_the_search(cx: &mut TestAppContext) {
     let (_backend, _store, main, _view, mut cx) = open_front_door(cx);
     cx.update(|window, _| {
@@ -1161,17 +1167,23 @@ fn the_updates_page_switches_the_channel_checks_and_offers_a_ready_build(cx: &mu
         &mut cx,
         &[
             "updates-version",
-            "updates-channel-stable",
-            "updates-channel-rc",
+            updates::channel_id(Channel::Alpha),
+            updates::channel_id(Channel::Beta),
+            updates::channel_id(Channel::Stable),
             updates::CHECK,
             updates::AUTOMATIC,
         ],
     );
-    cx.update(|window, cx| window.click("updates-channel-rc", cx));
+    assert_eq!(
+        store.read_with(&cx, |store, _| store.updates().channel()),
+        Channel::Stable,
+        "a final release follows Stable"
+    );
+    cx.update(|window, cx| window.click(updates::channel_id(Channel::Beta), cx));
     cx.run_until_parked();
     assert_eq!(
         store.read_with(&cx, |store, _| store.updates().channel()),
-        Channel::Candidates
+        Channel::Beta
     );
     assert_eq!(
         github.asked(),

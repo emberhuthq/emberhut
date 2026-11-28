@@ -182,6 +182,29 @@ pub(crate) fn tag(text: impl Into<SharedString>, color: Hsla) -> Div {
         .child(text.into())
 }
 
+/// The product's stage beside the app's name and version (`Alpha`): small, calm and outlined in
+/// muted ink, never the accent (which means "needs you"). None for a final release.
+pub(crate) fn stage_tag(running: crate::updates::version::Running, p: &Pal) -> Option<Div> {
+    let word = running.shown_stage()?.word()?;
+    Some(
+        div()
+            .px(px(5.))
+            .rounded(px(4.))
+            .border_1()
+            .border_color(p.muted)
+            .text_color(p.muted)
+            .text_size(px(11.))
+            .line_height(px(15.))
+            .font_weight(FontWeight::MEDIUM)
+            .font_features(gpui_kit::FontFeatures(std::sync::Arc::new(vec![(
+                "smcp".to_owned(),
+                1,
+            )])))
+            .flex_none()
+            .child(word),
+    )
+}
+
 /// A sheet over the page: a dimmed backdrop and a card with its title, its body and its
 /// closing button (`close`: Done, Cancel) at its foot. It holds the keyboard focus (`focus`):
 /// Return is that button and Esc closes it the same way.
@@ -313,6 +336,17 @@ pub(crate) fn page_body(id: &'static str, content: impl IntoElement) -> Stateful
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_stage_tag_reads_in_paper_light_and_dark() {
+        for dark in [false, true] {
+            let p = Pal::new(&crate::theme::built_in(), dark);
+            for under in [p.card, p.surface, p.background] {
+                let ratio = crate::ui::palette::contrast(p.muted, under);
+                assert!(ratio >= 4.5, "dark {dark}: {ratio}");
+            }
+        }
+    }
 
     #[test]
     fn selectable_text_reads_as_it_is() {

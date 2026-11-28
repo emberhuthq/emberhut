@@ -147,9 +147,9 @@ impl Engine {
             return Ok(Found::NothingPublished);
         };
         if top.tag.build <= self.build {
-            // Nothing newer on the channel (a candidate on Stable waits for a final above it).
+            // Nothing newer on the channel (an alpha on Beta waits for a beta above it).
             // This copy's own notes, from its release's feed: one small file.
-            let own = github::on_channel(&listed, Channel::Candidates, platform);
+            let own = github::on_channel(&listed, Channel::Alpha, platform);
             let notes = own
                 .iter()
                 .find(|release| release.tag.build == self.build)
