@@ -55,6 +55,7 @@ pub(crate) fn live(l: Live) -> api::task_live::TaskLive {
             worker: run.worker,
             requested: run.requested.map(timestamp_to_api),
             started: run.started.map(timestamp_to_api),
+            session: None,
         }),
         runner: None,
         until: l.until.map(api::time::Timestamp::from),

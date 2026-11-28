@@ -6,7 +6,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::ids::{MachineId, TaskId, WatchId};
+use crate::ids::{MachineId, SessionId, TaskId, WatchId};
 use crate::open_enum::open_enum;
 use crate::time::Timestamp;
 
@@ -97,6 +97,11 @@ pub struct LiveRun {
     pub requested: Option<Timestamp>,
     /// When it started; none while queued.
     pub started: Option<Timestamp>,
+    /// The session whose transcript shows it (`r-...`, or `w-<task>` for a worker), at
+    /// `GET /api/runner/sessions/{session}/transcript`; none from an older server, or when
+    /// the server keeps no transcript of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<SessionId>,
 }
 
 /// The last run that ended on a task.

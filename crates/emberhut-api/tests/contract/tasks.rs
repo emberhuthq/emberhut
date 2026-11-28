@@ -28,6 +28,7 @@ fn a_task_page_reads_its_task_and_everything_spread_in() {
     assert_eq!(live.state, LiveState::Running);
     let run = live.run.as_ref().unwrap();
     assert!(run.worker && run.title.is_none());
+    assert_eq!(run.session.as_ref().map(AsRef::as_ref), Some("w-12"));
     assert_eq!(run.place.as_deref(), Some("the example machine"));
     assert_eq!(
         live.last.as_ref().unwrap().line.as_deref(),
@@ -71,6 +72,41 @@ fn a_task_page_reads_its_task_and_everything_spread_in() {
     assert!(lead.running);
     assert_eq!(lead.doing.as_deref(), Some("Planning part 2"));
     assert!((ultra.plan.unwrap().agents - 3.0).abs() < f64::EPSILON);
+}
+
+#[test]
+fn every_run_says_whether_it_is_live_and_how_to_open_it() {
+    let page: TaskPage = read("task_page.json");
+    let runs = page.runs.as_ref().unwrap();
+    let worker = &runs[0];
+    assert!(worker.live && !worker.imported);
+    assert_eq!(worker.account.as_deref(), Some("Example account"));
+    assert_eq!(worker.session.as_ref().map(AsRef::as_ref), Some("w-12"));
+    // An imported run: no transcript here, so what it was asked and its answer are all of it.
+    let imported = &runs[1];
+    assert!(!imported.live && imported.imported);
+    assert!(imported.session.is_none() && imported.account.is_none());
+    assert_eq!(imported.outcome.as_deref(), Some("lost"));
+    assert!(imported.asked.is_some() && imported.answer.is_some());
+}
+
+#[test]
+fn a_run_from_an_older_server_is_not_live_and_opens_nothing() {
+    let mut body = fixture("task_page.json");
+    for run in body["runs"].as_array_mut().unwrap() {
+        let run = run.as_object_mut().unwrap();
+        for field in ["account", "live", "session", "imported"] {
+            run.remove(field);
+        }
+    }
+    body["live"]["run"]
+        .as_object_mut()
+        .unwrap()
+        .remove("session");
+    let page: TaskPage = from_value(body);
+    let run = &page.runs.as_ref().unwrap()[0];
+    assert!(!run.live && !run.imported && run.session.is_none() && run.account.is_none());
+    assert!(page.task.live.unwrap().run.unwrap().session.is_none());
 }
 
 #[test]

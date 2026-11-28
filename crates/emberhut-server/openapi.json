@@ -16145,6 +16145,17 @@
                 "type": "null"
               }
             ]
+          },
+          "session": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SessionId",
+                "description": "The session whose transcript shows it (`r-...`, or `w-<task>` for a worker), at\n`GET /api/runner/sessions/{session}/transcript`; none from an older server, or when\nthe server keeps no transcript of it."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -19372,7 +19383,33 @@
               "string",
               "null"
             ],
-            "description": "How it ended: `completed`, `failed`, `stopped`, ..."
+            "description": "How it ended: `completed`, `failed`, `stopped`, `lost` (closed by the server when no\nprocess was behind it any more), ..."
+          },
+          "account": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The account it ran on, by name; none when the server doesn't know it (a run from an\nolder server or an import, a session that named none)."
+          },
+          "live": {
+            "type": "boolean",
+            "description": "A process is behind it now: a runner session whose turn is queued or running, or a\nworker of this server that still runs. A run that is not live is over, whether or not\nits end was heard; `false` from an older server."
+          },
+          "session": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SessionId",
+                "description": "The session whose transcript shows it, at `GET /api/runner/sessions/{session}/transcript`\n(and, while it is live, its stream at `.../live`): `r-...` for a runner session's turn,\n`w-<task>` for a worker's run (the task's worker session: its turns in order, each step's\n`turn` naming its own). None when this server keeps no transcript of it (an imported\nrun, a coding-thread app's turn): then `asked` and `answer` are all there is of it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "imported": {
+            "type": "boolean",
+            "description": "It came from an import of another installation's archive."
           }
         }
       },

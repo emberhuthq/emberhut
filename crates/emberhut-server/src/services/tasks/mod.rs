@@ -934,6 +934,10 @@ impl TaskService {
                     outcome: run.outcome,
                     machine: api::ids::MachineId::new(run.machine),
                     thread: run.thread,
+                    account: None,
+                    live: false,
+                    session: None,
+                    imported: false,
                 }
             })
             .collect();

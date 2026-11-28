@@ -123,6 +123,10 @@ fn rebuilt_run(i: usize, moment: &Moment) -> Option<Run> {
         started: None,
         ended: Some(moment.at.clone()),
         outcome: Some("completed".to_owned()),
+        account: None,
+        live: false,
+        session: None,
+        imported: false,
     })
 }
 

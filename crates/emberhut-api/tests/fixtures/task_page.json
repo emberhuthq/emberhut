@@ -83,7 +83,8 @@
    "title": null,
    "worker": true,
    "requested": "2026-11-24T20:59:00.000Z",
-   "started": "2026-11-24T21:00:00.000Z"
+   "started": "2026-11-24T21:00:00.000Z",
+   "session": "w-12"
   },
   "last": {
    "ended": "2026-11-24T19:00:00.000Z",
@@ -237,7 +238,11 @@
    "requested": "2026-11-24T20:59:00.000Z",
    "started": "2026-11-24T21:00:00.000Z",
    "ended": null,
-   "outcome": null
+   "outcome": null,
+   "account": "Example account",
+   "live": true,
+   "session": "w-12",
+   "imported": false
   },
   {
    "id": 30,
@@ -251,7 +256,11 @@
    "requested": "2026-11-24T18:00:00.000Z",
    "started": "2026-11-24T18:01:00.000Z",
    "ended": "2026-11-24T19:00:00.000Z",
-   "outcome": "completed"
+   "outcome": "lost",
+   "account": null,
+   "live": false,
+   "session": null,
+   "imported": true
   }
  ],
  "sessions": [

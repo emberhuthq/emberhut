@@ -9,7 +9,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::ids::{MachineId, RunId};
+use crate::ids::{MachineId, RunId, SessionId};
 use crate::open_enum::open_enum;
 use crate::task_plan::Plan;
 use crate::tasks::Issue;
@@ -95,8 +95,28 @@ pub struct Run {
     pub started: Option<Timestamp>,
     /// When it ended; none while it runs.
     pub ended: Option<Timestamp>,
-    /// How it ended: `completed`, `failed`, `stopped`, ...
+    /// How it ended: `completed`, `failed`, `stopped`, `lost` (closed by the server when no
+    /// process was behind it any more), ...
     pub outcome: Option<String>,
+    /// The account it ran on, by name; none when the server doesn't know it (a run from an
+    /// older server or an import, a session that named none).
+    #[serde(default)]
+    pub account: Option<String>,
+    /// A process is behind it now: a runner session whose turn is queued or running, or a
+    /// worker of this server that still runs. A run that is not live is over, whether or not
+    /// its end was heard; `false` from an older server.
+    #[serde(default)]
+    pub live: bool,
+    /// The session whose transcript shows it, at `GET /api/runner/sessions/{session}/transcript`
+    /// (and, while it is live, its stream at `.../live`): `r-...` for a runner session's turn,
+    /// `w-<task>` for a worker's run (the task's worker session: its turns in order, each step's
+    /// `turn` naming its own). None when this server keeps no transcript of it (an imported
+    /// run, a coding-thread app's turn): then `asked` and `answer` are all there is of it.
+    #[serde(default)]
+    pub session: Option<SessionId>,
+    /// It came from an import of another installation's archive.
+    #[serde(default)]
+    pub imported: bool,
 }
 
 open_enum! {
