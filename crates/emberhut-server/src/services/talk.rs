@@ -472,8 +472,10 @@ impl TalkService {
         };
         let messages = &self.inner.messages;
         self.notice(room, &text).await;
-        let reply_to = match reply_to {
-            Some(id) => messages.get(id).await?.map(|quoted| quoted.id),
+        // Read before the message is stored: once it is marked waiting, nothing may fail
+        // before its turn starts, or the mark would outlive it and be replayed at a restart.
+        let quoted = match reply_to {
+            Some(id) => messages.get(id).await?,
             None => None,
         };
         let ids: Vec<FileId> = files.iter().map(|file| file.file.id).collect();
@@ -483,7 +485,7 @@ impl TalkService {
                     room,
                     author: Author::User,
                     text,
-                    reply_to,
+                    reply_to: quoted.as_ref().map(|quoted| quoted.id),
                 },
                 &ids,
                 self.inner.clock.now(),
@@ -502,10 +504,6 @@ impl TalkService {
         if self.inner.live.now(room).is_none() {
             self.sink(room).doing(READING);
         }
-        let quoted = match reply_to {
-            Some(id) => messages.get(id).await?,
-            None => None,
-        };
         let same = self.same_task(room, &said).await;
         let prompt = format!(
             "{}{}{}{same}",
