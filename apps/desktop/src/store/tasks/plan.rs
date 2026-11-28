@@ -323,7 +323,9 @@ pub(crate) fn unplanned_line(summary: &PlanSummary, now: Timestamp) -> Option<St
 /// started when nothing moved since; none for a task that isn't running, or has news.
 #[must_use]
 pub(crate) fn quiet(task: &Issue, sessions: &[&RunnerSession], now: Timestamp) -> Option<String> {
-    if words::doing(task) != Doing::Running {
+    // Only while a run is open on it: with nothing behind it, there is nothing to go quiet.
+    let open = task.live.as_ref().is_some_and(|live| live.run.is_some());
+    if words::doing(task) != Doing::Running || !open {
         return None;
     }
     let plan = task.plan.as_ref().and_then(|plan| plan.updated.as_ref());

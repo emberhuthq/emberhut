@@ -136,12 +136,20 @@ fn a_long_plan_has_one_plain_bar() {
 
 #[test]
 fn a_running_task_goes_quiet_after_twenty_minutes_without_news() {
-    let quiet_task = task(
+    let plan = json!({"done": 1, "total": 3, "updated": "2026-11-28T08:35:00Z"});
+    let quiet_task = issue(
+        1,
         "working",
-        "running",
-        &json!({"done": 1, "total": 3, "updated": "2026-11-28T08:35:00Z"}),
+        json!({"owner": "assistant", "plan": plan, "live": {"state": "running", "run": {
+            "machine": "worker", "thread": "worker-1", "title": null, "worker": true,
+            "requested": null, "started": null}}}),
     );
     assert_eq!(quiet(&quiet_task, &[], now()).as_deref(), Some("quiet 25m"));
+    assert_eq!(
+        quiet(&task("working", "running", &plan), &[], now()),
+        None,
+        "nothing open on it: nothing to go quiet"
+    );
     let session: RunnerSession = serde_json::from_value(json!({"id": "s-1", "machine": "pc",
         "title": "A session", "project": "", "status": "running",
         "updatedAt": "2026-11-28T08:55:00Z", "place": "PC", "doing": null, "account": null,
