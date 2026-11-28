@@ -856,6 +856,7 @@ fn the_launch_agent_runs_the_server_from_the_bundle_at_login_and_keeps_it_alive(
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
   <key>Umask</key><integer>63</integer>
+  <key>ExitTimeOut</key><integer>240</integer>
   <key>StandardOutPath</key><string>/Users/ada/Library/Logs/Emberhut/hut.log</string>
   <key>StandardErrorPath</key><string>/Users/ada/Library/Logs/Emberhut/hut.log</string>
 </dict>
@@ -909,6 +910,8 @@ Environment="PATH=/home/ada/.local/bin:/usr/bin"
 UMask=0077
 Restart=on-failure
 RestartSec=2
+KillMode=mixed
+TimeoutStopSec=240
 StandardOutput=append:/home/ada/.local/state/emberhut/hut.log
 StandardError=append:/home/ada/.local/state/emberhut/hut.log
 

@@ -17,6 +17,11 @@ const SYSTEMCTL: &str = "systemctl";
 /// The umask the hut runs with as a service: what it makes is the user's only.
 const UMASK: u32 = 0o077;
 
+/// How long, in seconds, launchd or systemd waits for the server to stop before it kills it:
+/// longer than the server's drain (by default three minutes, for the assistant's running turns
+/// to finish), its shutdown grace and the closing of its agent sessions together.
+const STOP_TIMEOUT: u32 = 240;
+
 /// Whether the hut stays lit without the app.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -164,6 +169,7 @@ pub(crate) fn launch_agent(serve: &Serve, keep: KeepLit) -> String {
         ("RunAtLoad", Value::Bool(keep.at_login)),
         ("KeepAlive", Value::Bool(keep.at_login)),
         ("Umask", Value::Integer(UMASK)),
+        ("ExitTimeOut", Value::Integer(STOP_TIMEOUT)),
         ("StandardOutPath", Value::String(&log)),
         ("StandardErrorPath", Value::String(&log)),
     ];
@@ -204,7 +210,8 @@ fn unit_path(path: &Path) -> String {
 /// The systemd user unit `emberhut-hut.service` for `serve`: the server restarted when it
 /// fails, its output appended to its log, a umask that keeps what it makes the user's own,
 /// and wanted by the user's `default.target`, which `systemctl --user enable` uses for a
-/// start at login.
+/// start at login. A stop signals the server alone (`KillMode=mixed`), so the agent CLIs it
+/// runs finish their turns while it drains, and waits [`STOP_TIMEOUT`] for it.
 #[must_use]
 pub(crate) fn systemd_unit(serve: &Serve) -> String {
     let command: Vec<String> = std::iter::once(serve.program.to_string_lossy().into_owned())
@@ -225,6 +232,8 @@ pub(crate) fn systemd_unit(serve: &Serve) -> String {
          UMask={UMASK:04o}\n\
          Restart=on-failure\n\
          RestartSec=2\n\
+         KillMode=mixed\n\
+         TimeoutStopSec={STOP_TIMEOUT}\n\
          StandardOutput=append:{log}\n\
          StandardError=append:{log}\n\
          \n\

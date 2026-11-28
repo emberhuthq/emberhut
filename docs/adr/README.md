@@ -8,7 +8,7 @@ accepted ADR are allowed; a changed decision still needs a new ADR. Format:
 | ADR | Title | Status |
 | --- | --- | --- |
 | [0001](0001-workspace-and-quality-bar.md) | Workspace layout and quality bar | Accepted |
-| [0002](0002-rust-server.md) | The server: axum, SeaORM on SQLite, opaque device tokens | Proposed |
+| [0002](0002-rust-server.md) | The server: axum, SeaORM on SQLite, opaque device tokens | Proposed; superseded in part by 0036 |
 | [0003](0003-monorepo-layout.md) | Monorepo layout: Rust, mobile, web and shared packages | Accepted |
 | [0005](0005-releases-and-updates.md) | Releases and updates: semver and build, signed on the Mac, a private feed | Proposed; superseded in part by 0032 |
 | [0006](0006-report-webview.md) | Reports in a web view: gpui-webview, on macOS only | Proposed |
@@ -38,3 +38,4 @@ accepted ADR are allowed; a changed decision still needs a new ADR. Format:
 | [0032](0032-github-releases.md) | GitHub releases: built in CI, signed for macOS on the Mac, versions from the tag | Accepted |
 | [0033](0033-the-runner-in-rust.md) | The runner in Rust, driving Claude Code through its command line | Proposed |
 | [0035](0035-task-plans.md) | Task plans: a task's steps, ticked by its agent as it goes, a row per step | Proposed |
+| [0036](0036-restarts-keep-turns.md) | Restarts keep the person's turns: drain on shutdown, mark and replay | Proposed |
