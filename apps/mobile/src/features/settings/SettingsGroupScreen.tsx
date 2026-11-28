@@ -10,6 +10,7 @@ import { useConnection, useSession } from "@/state/hooks";
 import { useApplySettings, useEmberhutState } from "@/state/queries";
 import { useTheme } from "@/theme";
 import { Button, Chip, ListRow, Screen, Section, Text, Toggle, usePullRefresh } from "@/ui";
+import { StageTag } from "@/ui/StageTag";
 import { Appearance, RoomsList } from "./Appearance";
 import { Devices, PairAnother } from "./Devices";
 import { groupStatus, type GroupId, type Now } from "./entries";
@@ -17,7 +18,7 @@ import { Environments } from "./Environments";
 import { FallbackServer } from "./FallbackServer";
 import { PushRow } from "./PushRow";
 import { Switches } from "./Switches";
-import { storeLink, versionLine } from "./updates";
+import { productStage, storeLink, versionLine } from "./updates";
 import { useSettingsNow } from "./useSettingsNow";
 
 /** Where the agent's model sends what it reads, said once on Privacy. */
@@ -228,7 +229,13 @@ function AdvancedRows() {
     <>
       <Section title="Your ember's home">
         <ListRow key="server" icon="server-outline" title="Server" subtitle={serverUrl ?? "None yet: it's set when this phone pairs"} />
-        <ListRow key="version" icon="information-circle-outline" title="App version" subtitle={versionLine(config?.version, build)} />
+        <ListRow
+          key="version"
+          icon="information-circle-outline"
+          title="App version"
+          subtitle={versionLine(config?.version, build)}
+          trailing={productStage ? <StageTag word={productStage} /> : undefined}
+        />
         <ListRow key="store" icon="download-outline" title={store.title} onPress={openStore} />
       </Section>
       {signedIn ? <FallbackServer /> : null}

@@ -4,6 +4,9 @@
  * Play, so it opens the app's Play listing. The phone never updates itself.
  */
 
+/** Where the product as a whole is, said beside the app's version: one line to change when Emberhut moves on (`null` once it is finished). */
+export const productStage: string | null = "Alpha";
+
 /** The app's id in the stores (`app.config.ts`). */
 export const appId = "com.emberhut.mobile";
 
@@ -26,8 +29,12 @@ export function storeLink(os: string): StoreLink {
   };
 }
 
-/** The version line: `0.1.0 (build 6)`, or the version alone when the build isn't known. */
-export function versionLine(version: string | null | undefined, build: string | number | null | undefined): string {
-  const shown = version ?? "?";
+/** The version line, with the product's stage: `0.1.0 · Alpha (build 6)`, or without the build when it isn't known. */
+export function versionLine(
+  version: string | null | undefined,
+  build: string | number | null | undefined,
+  stage: string | null = productStage,
+): string {
+  const shown = stage ? `${version ?? "?"} · ${stage}` : (version ?? "?");
   return build === null || build === undefined || build === "" ? shown : `${shown} (build ${build})`;
 }

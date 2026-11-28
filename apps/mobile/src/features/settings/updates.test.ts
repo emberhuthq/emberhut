@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { storeLink, versionLine } from "./updates";
+import { productStage, storeLink, versionLine } from "./updates";
 
 describe("where the phone's updates come from", () => {
   it("opens TestFlight on iOS, with its web page to fall back on", () => {
@@ -17,10 +17,12 @@ describe("where the phone's updates come from", () => {
     expect(link.fallback).toBe("https://play.google.com/store/apps/details?id=com.emberhut.mobile");
   });
 
-  it("says the version and the build", () => {
-    expect(versionLine("0.1.0", "6")).toBe("0.1.0 (build 6)");
-    expect(versionLine("0.1.0", 6)).toBe("0.1.0 (build 6)");
-    expect(versionLine("0.1.0", null)).toBe("0.1.0");
-    expect(versionLine(undefined, undefined)).toBe("?");
+  it("says the version with the product's stage, and the build", () => {
+    expect(productStage).toBe("Alpha");
+    expect(versionLine("0.1.0", "6")).toBe("0.1.0 · Alpha (build 6)");
+    expect(versionLine("0.1.0", 6)).toBe("0.1.0 · Alpha (build 6)");
+    expect(versionLine("0.1.0", null)).toBe("0.1.0 · Alpha");
+    expect(versionLine("0.1.0", null, null)).toBe("0.1.0");
+    expect(versionLine(undefined, undefined, null)).toBe("?");
   });
 });
