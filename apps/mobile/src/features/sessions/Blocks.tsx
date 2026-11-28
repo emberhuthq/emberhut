@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { monoFont, useTheme } from "@/theme";
+import { mix } from "@/theme/colors";
 import { Markdown, Text } from "@/ui";
 import { isLong } from "./transcript";
 
@@ -29,13 +30,19 @@ export function CodeBlock({ title, text, error = false }: { title: string; text:
   );
 }
 
-/** An edit's changed lines: removed in red, added in green, a few until "More". */
-export function DiffBlock({ text, limit = 16 }: { text: string; limit?: number }) {
+/**
+ * An edit's changed lines: removed in red, added in green, a few until "More". `bare`: inside a card, each line on its
+ * own tint, edge to edge.
+ */
+export function DiffBlock({ text, limit = 16, bare = false }: { text: string; limit?: number; bare?: boolean }) {
   const { colors, radius, spacing } = useTheme();
   const [all, setAll] = useState(false);
-  const lines = text.split("\n");
+  const lines = bare ? text.split("\n").filter((l) => l.startsWith("+ ") || l.startsWith("- ") || l === "…") : text.split("\n");
+  const tint = { add: mix(colors.done, colors.surface, 0.14), del: mix(colors.danger, colors.surface, 0.14) };
   return (
-    <View style={{ padding: spacing.sm, borderRadius: radius.sm, backgroundColor: colors.surfaceRaised }}>
+    <View
+      style={bare ? { paddingBottom: spacing.xs } : { padding: spacing.sm, borderRadius: radius.sm, backgroundColor: colors.surfaceRaised }}
+    >
       {(all ? lines : lines.slice(0, limit)).map((l, i) => {
         const removed = l.startsWith("- ");
         const added = l.startsWith("+ ");
@@ -44,13 +51,21 @@ export function DiffBlock({ text, limit = 16 }: { text: string; limit?: number }
             key={i}
             variant="caption"
             numberOfLines={all ? undefined : 1}
-            style={[styles.mono, { color: removed ? colors.danger : added ? colors.done : colors.textSecondary }]}
+            style={[
+              styles.mono,
+              { color: removed ? colors.danger : added ? colors.done : colors.textSecondary },
+              bare && { paddingHorizontal: spacing.sm + 2, backgroundColor: added ? tint.add : removed ? tint.del : undefined },
+            ]}
           >
             {l === "" ? " " : l}
           </Text>
         );
       })}
-      {lines.length > limit && <More open={all} onPress={() => setAll((a) => !a)} label={`${lines.length - limit} more lines`} />}
+      {lines.length > limit && (
+        <View style={bare ? { paddingHorizontal: spacing.sm + 2 } : undefined}>
+          <More open={all} onPress={() => setAll((a) => !a)} label={`${lines.length - limit} more lines`} />
+        </View>
+      )}
     </View>
   );
 }

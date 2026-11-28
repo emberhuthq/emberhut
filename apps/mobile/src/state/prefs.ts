@@ -37,6 +37,10 @@ export interface PrefsState {
   agentsPlace: AgentsPlace;
   /** The server's last word on whether it keeps task plans (state.ui.taskPlans), so the tabs are right before it answers. */
   taskPlans: boolean;
+  /** A session's screen shows every step, thinking, timers and tokens, as it did before the calm view. */
+  sessionDetails: boolean;
+  /** A session's screen shows its thinking in the calm view too. */
+  sessionThinking: boolean;
   setTheme: (theme: ThemePreference) => void;
   setThemeCache: (page: ThemePage | null) => void;
   setThemePending: (change: ThemeChange | null) => void;
@@ -47,6 +51,8 @@ export interface PrefsState {
   setShowAgents: (show: boolean) => void;
   setAgentsPlace: (place: AgentsPlace) => void;
   setTaskPlans: (on: boolean) => void;
+  setSessionDetails: (on: boolean) => void;
+  setSessionThinking: (on: boolean) => void;
 }
 
 /** What this device keeps for itself (not secrets: those are in secure storage). */
@@ -64,6 +70,8 @@ export function createPrefsStore(storage: StateStorage) {
         showAgents: true,
         agentsPlace: "below",
         taskPlans: false,
+        sessionDetails: false,
+        sessionThinking: false,
         setTheme: (theme) => set({ theme }),
         setThemeCache: (themeCache) => set({ themeCache }),
         setThemePending: (themePending) => set({ themePending }),
@@ -74,10 +82,12 @@ export function createPrefsStore(storage: StateStorage) {
         setShowAgents: (showAgents) => set({ showAgents }),
         setAgentsPlace: (agentsPlace) => set({ agentsPlace }),
         setTaskPlans: (taskPlans) => set({ taskPlans }),
+        setSessionDetails: (sessionDetails) => set({ sessionDetails }),
+        setSessionThinking: (sessionThinking) => set({ sessionThinking }),
       }),
       {
         name: "emberhut.prefs",
-        // Still 1: the theme fields, sessionFilter, showAgents, agentsPlace and taskPlans are new keys, filled with their
+        // Still 1: the theme fields, sessionFilter, showAgents, agentsPlace, taskPlans, sessionDetails and sessionThinking are new keys, filled with their
         // defaults on an older save.
         version: 1,
         storage: createJSONStorage(() => storage),
@@ -92,6 +102,8 @@ export function createPrefsStore(storage: StateStorage) {
           showAgents,
           agentsPlace,
           taskPlans,
+          sessionDetails,
+          sessionThinking,
         }) => ({
           theme,
           themeCache,
@@ -103,6 +115,8 @@ export function createPrefsStore(storage: StateStorage) {
           showAgents,
           agentsPlace,
           taskPlans,
+          sessionDetails,
+          sessionThinking,
         }),
       },
     ),

@@ -20,6 +20,7 @@ export function useSettingsNow(): Now {
   const local = usePrefs((s) => s.theme);
   const showAgents = usePrefs((s) => s.showAgents);
   const agentsPlace = usePrefs((s) => s.agentsPlace);
+  const sessionDetails = usePrefs((s) => s.sessionDetails);
   const appearance = currentTheme({ themeCache: cache, theme: local }).choice.appearance;
   const devices = state.data?.auth?.devices;
   const sources = (environments.data?.groups ?? []).flatMap((g) => g.items).filter((e) => e.group === "connections");
@@ -41,5 +42,6 @@ export function useSettingsNow(): Now {
     hasAccount: accountConfig !== null,
     showAgents,
     agentsPlace,
+    sessionDetails,
   };
 }

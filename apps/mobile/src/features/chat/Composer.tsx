@@ -3,7 +3,7 @@ import * as Haptics from "expo-haptics";
 import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import type { ChatFile, ChatQuote } from "@/api";
 import { inBackground } from "@/log";
-import { useTheme } from "@/theme";
+import { monoFont, useTheme } from "@/theme";
 import { ActionSheet, Glass, Icon, Text, type IconName } from "@/ui";
 import { appendSaid, sendAction, slopFor } from "./composerText";
 import { QuoteView } from "./QuoteView";
@@ -33,6 +33,35 @@ export interface ComposerProps {
    * Its glass is made again when it's shown: see the field below.
    */
   hidden?: boolean;
+  /**
+   * A session's turn runs: Stop always shows, and once something is typed, two equal buttons say what sending does:
+   * Queue (it runs after this turn) or Send now (the turn stops, then yours runs).
+   */
+  turn?: TurnSend | null;
+  /** Shortcuts offered while the words are a "/" and the start of one: picking it writes its words in. */
+  slash?: readonly SlashShortcut[];
+}
+
+/** What a running turn's composer does with a message, and its Stop. */
+export interface TurnSend {
+  onQueue: (text: string, files: ChatFile[]) => Promise<boolean>;
+  onSendNow: (text: string, files: ChatFile[]) => Promise<boolean>;
+  onStop: () => void;
+}
+
+export interface SlashShortcut {
+  /** "/test". */
+  command: string;
+  /** What it asks, in a few words. */
+  label: string;
+  /** The words it writes into the box. */
+  text: string;
+}
+
+/** The shortcuts that start with what's typed, while it's a lone "/word". */
+export function slashMatches(text: string, slash: readonly SlashShortcut[]): SlashShortcut[] {
+  if (!/^\/\S*$/.test(text)) return [];
+  return slash.filter((s) => s.command.startsWith(text.toLowerCase()));
 }
 
 /**
@@ -53,16 +82,26 @@ export function Composer({
   onSend,
   disabled = false,
   hidden = false,
+  turn = null,
+  slash = [],
 }: ComposerProps) {
   const { colors, radius, spacing, type } = useTheme();
   const [attaching, setAttaching] = useState(false);
   const uploads = useUploads();
   const voice = useDictation(useCallback((said: string) => setText((typed) => appendSaid(typed, said)), [setText]));
-  const action = sendAction({ text, files: uploads.files.length, sending: uploads.sending, working: working && onStop !== undefined });
+  const action = sendAction({
+    text,
+    files: uploads.files.length,
+    sending: uploads.sending,
+    working: (working && onStop !== undefined) || turn !== null,
+  });
+  // A turn runs and something is typed: the round button gives way to Stop, Queue and Send now under the box.
+  const choosing = turn !== null && action === "send";
+  const shortcuts = slashMatches(text, slash);
 
-  const send = () => {
+  const send = (how: "send" | "queue" | "now" = "send") => {
     if (action === "stop") {
-      onStop?.();
+      (turn?.onStop ?? onStop)?.();
       return;
     }
     if (action !== "send") return;
@@ -75,7 +114,12 @@ export function Composer({
       voice.discard();
     };
     inBackground(Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light), "Composer: haptic");
-    const sent = onSend(words, uploads.files);
+    const sent =
+      how === "queue" && turn
+        ? turn.onQueue(words, uploads.files)
+        : how === "now" && turn
+          ? turn.onSendNow(words, uploads.files)
+          : onSend(words, uploads.files);
     if (sent instanceof Promise)
       inBackground(
         sent.then((ok) => ok && clear()),
@@ -94,6 +138,7 @@ export function Composer({
           <IconButton icon="close" label="Don't reply to it" onPress={() => onUnquote?.()} small />
         </View>
       )}
+      {shortcuts.length > 0 && <Shortcuts items={shortcuts} onPick={(s) => setText(s.text)} />}
       {uploads.uploads.length > 0 && <UploadStrip uploads={uploads.uploads} onRemove={uploads.remove} />}
       {voice.error && <ErrorLine text={voice.error} onHide={voice.clearError} />}
       {uploads.error && <ErrorLine text={uploads.error} onHide={uploads.clearError} />}
@@ -129,8 +174,30 @@ export function Composer({
             )}
           </Pressable>
         )}
-        {action !== "none" && <SendButton action={action} onPress={send} stopLabel={stopLabel} disabled={disabled} />}
+        {action !== "none" && !choosing && (
+          <SendButton action={action} onPress={() => send()} stopLabel={turn ? "Stop this turn" : stopLabel} disabled={disabled} />
+        )}
       </Glass>
+      {choosing && (
+        <View style={[styles.row, { gap: spacing.sm }]}>
+          <TurnButton label="Stop" icon="stop" tone="danger" onPress={() => turn.onStop()} a11y="Stop this turn" disabled={disabled} />
+          <View style={styles.fill} />
+          <TurnButton
+            label="Queue"
+            icon="time-outline"
+            onPress={() => send("queue")}
+            a11y="Queue it: runs after this turn"
+            disabled={disabled}
+          />
+          <TurnButton
+            label="Send now"
+            icon="arrow-up"
+            onPress={() => send("now")}
+            a11y="Send now: stops this turn, then runs yours"
+            disabled={disabled}
+          />
+        </View>
+      )}
       <ActionSheet
         visible={attaching}
         actions={[
@@ -139,6 +206,83 @@ export function Composer({
         ]}
         onClose={() => setAttaching(false)}
       />
+    </View>
+  );
+}
+
+/** A running turn's choice under the box: Stop, Queue or Send now, outlined and equal, none filled as the default. */
+function TurnButton({
+  label,
+  icon,
+  onPress,
+  a11y,
+  tone,
+  disabled,
+}: {
+  label: string;
+  icon: IconName;
+  onPress: () => void;
+  a11y: string;
+  tone?: "danger";
+  disabled?: boolean;
+}) {
+  const { colors, spacing } = useTheme();
+  const tint = tone === "danger" ? colors.danger : colors.text;
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={a11y}
+      hitSlop={6}
+      style={({ pressed }) => [
+        styles.turnButton,
+        { gap: spacing.xs, borderColor: tone === "danger" ? colors.danger : colors.border, backgroundColor: colors.surface },
+        pressed && styles.pressed,
+      ]}
+    >
+      <Icon name={icon} size={14} color={tint} />
+      <Text variant="footnote" weight="600" style={{ color: tint }}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+/** The "/" shortcuts that match what's typed, above the box; a tap writes one in. */
+function Shortcuts({ items, onPick }: { items: readonly SlashShortcut[]; onPick: (s: SlashShortcut) => void }) {
+  const { colors, radius, spacing } = useTheme();
+  return (
+    <View
+      style={{
+        borderRadius: radius.md,
+        borderWidth: StyleSheet.hairlineWidth,
+        borderColor: colors.border,
+        backgroundColor: colors.surface,
+        overflow: "hidden",
+      }}
+    >
+      {items.map((s, i) => (
+        <Pressable
+          key={s.command}
+          onPress={() => onPick(s)}
+          accessibilityRole="button"
+          accessibilityLabel={`${s.command}: ${s.label}`}
+          style={({ pressed }) => [
+            styles.row,
+            { gap: spacing.md, paddingHorizontal: spacing.md, minHeight: 40 },
+            i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+            pressed && { backgroundColor: colors.surfaceRaised },
+          ]}
+        >
+          <Text variant="callout" tone="accent" style={[styles.slash]}>
+            {s.command}
+          </Text>
+          <Text variant="footnote" tone="secondary" numberOfLines={1} style={styles.fill}>
+            {s.label}
+          </Text>
+        </Pressable>
+      ))}
     </View>
   );
 }
@@ -273,6 +417,8 @@ const styles = StyleSheet.create({
   inline: { width: inlineSize, height: inlineSize, alignItems: "center", justifyContent: "center" },
   send: { width: inlineSize, height: inlineSize, borderRadius: inlineSize / 2, alignItems: "center", justifyContent: "center" },
   pressed: { opacity: 0.6 },
+  turnButton: { flexDirection: "row", alignItems: "center", height: 34, paddingHorizontal: 14, borderRadius: 17, borderWidth: 1 },
+  slash: { width: 92, fontFamily: monoFont },
   thumb: { width: 64, height: 64, overflow: "hidden" },
   veil: { backgroundColor: "rgba(0,0,0,0.35)" },
   remove: {

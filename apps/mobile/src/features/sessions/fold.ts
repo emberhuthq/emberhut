@@ -1,4 +1,4 @@
-import type { SessionStep, TodoItem } from "@/api";
+import type { PlanStep, SessionStep, TodoItem } from "@/api";
 import type { ToolCall } from "./transcript";
 
 // A session read the way Claude Code reads: the agent's words first, and the tool work between them folded into one
@@ -105,10 +105,13 @@ export function groupLabel(calls: readonly ToolCall[]): string {
         if (f.length !== 1) parts.push(`${byKind.has("edit") ? "edited" : "created"} ${f.length} files`);
         else if (!byKind.has("edit")) parts.push(`created ${f[0]}`);
         else {
-          const { add, del } = changed.reduce((a, c) => {
-            const n = diffCounts(c.call.diff);
-            return { add: a.add + n.add, del: a.del + n.del };
-          }, { add: 0, del: 0 });
+          const { add, del } = changed.reduce(
+            (a, c) => {
+              const n = diffCounts(c.call.diff);
+              return { add: a.add + n.add, del: a.del + n.del };
+            },
+            { add: 0, del: 0 },
+          );
           parts.push(add + del > 0 ? `edited ${f[0]} +${add} −${del}` : `edited ${f[0]}`);
         }
         break;
@@ -345,6 +348,21 @@ export function todoChecklist(steps: readonly SessionStep[]): Checklist | null {
       id: x.id ?? String(i),
       title: x.status === "in_progress" && x.activeForm ? x.activeForm : x.content,
       state: x.status === "completed" ? "done" : x.status === "in_progress" ? "doing" : "todo",
+    })),
+  };
+}
+
+/** A task's plan as the checklist: its top-level steps (sub-steps fold into them), skipped ones left out. */
+export function planChecklist(steps: readonly PlanStep[] | null | undefined): Checklist | null {
+  const top = (steps ?? []).filter((x) => x.parent === null || x.parent === undefined);
+  if (top.length === 0) return null;
+  const known = new Set(["done", "doing", "todo", "blocked", "skipped"]);
+  return {
+    source: "plan",
+    items: top.map((x) => ({
+      id: String(x.id),
+      title: x.title,
+      state: (known.has(x.state) ? x.state : "todo") as Checklist["items"][number]["state"],
     })),
   };
 }

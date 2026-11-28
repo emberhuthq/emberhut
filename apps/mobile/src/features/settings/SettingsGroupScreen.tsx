@@ -11,7 +11,7 @@ import { useApplySettings, useEmberhutState } from "@/state/queries";
 import { useTheme } from "@/theme";
 import { Button, Chip, ListRow, Screen, Section, Text, Toggle, usePullRefresh } from "@/ui";
 import { StageTag } from "@/ui/StageTag";
-import { Appearance, RoomsList } from "./Appearance";
+import { Appearance, RoomsList, SessionsLook } from "./Appearance";
 import { Devices, PairAnother } from "./Devices";
 import { groupStatus, type GroupId, type Now } from "./entries";
 import { Environments } from "./Environments";
@@ -57,6 +57,7 @@ function GroupRows({ group, now }: { group: GroupId; now: Now }) {
         <>
           <Appearance />
           <RoomsList />
+          <SessionsLook />
         </>
       );
     case "devices":

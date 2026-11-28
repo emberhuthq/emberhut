@@ -12,17 +12,18 @@ export function QuestionCard({ step, answer }: { step: SessionStep; answer: ((te
       <View style={[styles.row, { gap: spacing.xs }]}>
         <Icon name="help-circle-outline" size={16} color={colors.needsYou} />
         <Text variant="caption" weight="600" tone="needsYou">
-          {answer ? "It asks you" : "It asked you"}
+          {answer ? "Needs your answer" : "It asked you"}
+          {questions.length === 1 && questions[0]?.header ? ` · ${questions[0].header}` : ""}
         </Text>
       </View>
       {questions.map((q, i) => (
         <View key={i} style={{ gap: spacing.xs + 2 }}>
-          {q.header ? (
+          {q.header && questions.length > 1 ? (
             <Text variant="caption" tone="secondary" weight="600">
               {q.header.toUpperCase()}
             </Text>
           ) : null}
-          <Markdown text={q.question} variant="callout" />
+          <Markdown text={q.question} variant="body" />
           {q.options.map((o) => (
             <Pressable
               key={o.label}

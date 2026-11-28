@@ -16,7 +16,8 @@ import {
 } from "./fold";
 import { turns, type ToolCall } from "./transcript";
 
-const fixture = (name: string): unknown => JSON.parse(readFileSync(fileURLToPath(new URL(`../../../../fixtures/${name}`, import.meta.url)), "utf8"));
+const fixture = (name: string): unknown =>
+  JSON.parse(readFileSync(fileURLToPath(new URL(`../../../../fixtures/${name}`, import.meta.url)), "utf8"));
 
 /** A recorded Claude Code session (two turns on a small example repo, then a question), as the runner writes it. */
 const recorded = fixture("session-steps.json") as SessionStep[];
@@ -24,7 +25,13 @@ const recorded = fixture("session-steps.json") as SessionStep[];
 const expected = fixture("session-folds.json") as { turn: string; items: string[] }[];
 
 const s = (seq: number, kind: string, extra: Partial<SessionStep> = {}): SessionStep => ({ seq, turn: "r-a:1", at: null, kind, ...extra });
-const call = (seq: number, name: string, summary: string, extra: Partial<SessionStep> = {}, result: Partial<SessionStep> | null = {}): ToolCall => ({
+const call = (
+  seq: number,
+  name: string,
+  summary: string,
+  extra: Partial<SessionStep> = {},
+  result: Partial<SessionStep> | null = {},
+): ToolCall => ({
   call: s(seq, "tool", { name, summary, id: `c${seq}`, ...extra }),
   result: result === null ? null : s(seq + 1000, "result", { id: `c${seq}`, ...result }),
   inside: [],
@@ -66,7 +73,12 @@ describe("calmItems on a recorded session", () => {
 
 describe("a live turn", () => {
   it("says what the running call does, in the present tense", () => {
-    const steps = [s(1, "user", { by: "owner", text: "go" }), s(2, "tool", { name: "Read", summary: "src/a.ts", id: "r" }), s(3, "result", { id: "r" }), s(4, "tool", { name: "Edit", summary: "src/view.ts", id: "e", diff: "- a\n+ b" })];
+    const steps = [
+      s(1, "user", { by: "owner", text: "go" }),
+      s(2, "tool", { name: "Read", summary: "src/a.ts", id: "r" }),
+      s(3, "result", { id: "r" }),
+      s(4, "tool", { name: "Edit", summary: "src/view.ts", id: "e", diff: "- a\n+ b" }),
+    ];
     const g = calmItems(steps, true)[1] as Group;
     expect(g.running).toBe(true);
     expect(g.now).toBe("Editing view.ts");
@@ -101,16 +113,24 @@ describe("groupLabel", () => {
   });
 
   it("puts a single edit with its line counts first", () => {
-    expect(groupLabel([call(1, "Read", "a.ts"), call(2, "Edit", "src/view.ts", { diff: "- x\n+ y\n+ z" })])).toBe("Edited view.ts +2 −1, read a.ts");
+    expect(groupLabel([call(1, "Read", "a.ts"), call(2, "Edit", "src/view.ts", { diff: "- x\n+ y\n+ z" })])).toBe(
+      "Edited view.ts +2 −1, read a.ts",
+    );
   });
 
   it("names a test run, a new file and the web", () => {
-    expect(groupLabel([call(1, "Bash", "cd app && pnpm test -- --run"), call(2, "Write", "test/view.test.js")])).toBe("Created view.test.js, ran the tests");
-    expect(groupLabel([call(3, "WebSearch", "q"), call(4, "WebFetch", "https://x"), call(5, "WebFetch", "https://y")])).toBe("Searched the web, read 2 pages");
+    expect(groupLabel([call(1, "Bash", "cd app && pnpm test -- --run"), call(2, "Write", "test/view.test.js")])).toBe(
+      "Created view.test.js, ran the tests",
+    );
+    expect(groupLabel([call(3, "WebSearch", "q"), call(4, "WebFetch", "https://x"), call(5, "WebFetch", "https://y")])).toBe(
+      "Searched the web, read 2 pages",
+    );
   });
 
   it("counts helper agents and other tools", () => {
-    expect(groupLabel([call(1, "Agent", "Explore"), call(2, "Task", "Review"), call(3, "mcp__x__y", "")])).toBe("Ran 2 helper agents, used a tool");
+    expect(groupLabel([call(1, "Agent", "Explore"), call(2, "Task", "Review"), call(3, "mcp__x__y", "")])).toBe(
+      "Ran 2 helper agents, used a tool",
+    );
   });
 });
 
@@ -125,7 +145,11 @@ describe("failures", () => {
 
 describe("editCards", () => {
   it("merges a file's edits into one card and counts its lines", () => {
-    const cards = editCards([call(1, "Edit", "src/a.ts", { diff: "- x\n+ y" }), call(2, "Write", "src/n.ts", { diff: "+ 1\n+ 2" }), call(3, "Edit", "src/a.ts", { diff: "+ z" })]);
+    const cards = editCards([
+      call(1, "Edit", "src/a.ts", { diff: "- x\n+ y" }),
+      call(2, "Write", "src/n.ts", { diff: "+ 1\n+ 2" }),
+      call(3, "Edit", "src/a.ts", { diff: "+ z" }),
+    ]);
     expect(cards.map((c) => [c.file, c.add, c.del, c.created])).toEqual([
       ["a.ts", 2, 1, false],
       ["n.ts", 2, 0, true],
@@ -144,9 +168,13 @@ describe("editCards", () => {
 
 describe("presentWords", () => {
   it("uses the agent's own description of a command, never the command", () => {
-    expect(presentWords(s(1, "tool", { name: "Bash", summary: "git log -3", doing: "Running: Check the last commits" }))).toBe("Check the last commits");
+    expect(presentWords(s(1, "tool", { name: "Bash", summary: "git log -3", doing: "Running: Check the last commits" }))).toBe(
+      "Check the last commits",
+    );
     expect(presentWords(s(1, "tool", { name: "Bash", summary: "ls | head", doing: "Running: ls | head" }))).toBe("Running a command");
-    expect(presentWords(s(1, "tool", { name: "Bash", summary: "cargo test -p x", doing: "Running: cargo test -p x" }))).toBe("Running the tests");
+    expect(presentWords(s(1, "tool", { name: "Bash", summary: "cargo test -p x", doing: "Running: cargo test -p x" }))).toBe(
+      "Running the tests",
+    );
   });
 });
 

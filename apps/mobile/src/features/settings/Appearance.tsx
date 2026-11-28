@@ -126,6 +126,32 @@ export function RoomsList() {
   );
 }
 
+/** How a session's screen reads: calm (the agent's words, its work folded), or every step with its details. */
+export function SessionsLook() {
+  const sessionDetails = usePrefs((s) => s.sessionDetails);
+  const sessionThinking = usePrefs((s) => s.sessionThinking);
+  const prefs = prefsStore.getState();
+  return (
+    <Section
+      title="Sessions"
+      footer="Calm shows the agent's words and folds its tool work into a line per group. Details also show its commands, timers and tokens."
+    >
+      <ListRow
+        key="details"
+        icon="code-slash-outline"
+        title="Show technical details"
+        trailing={<Toggle value={sessionDetails} onChange={prefs.setSessionDetails} label="Show technical details" />}
+      />
+      <ListRow
+        key="thinking"
+        icon="bulb-outline"
+        title="Show thinking"
+        trailing={<Toggle value={sessionThinking} onChange={prefs.setSessionThinking} label="Show thinking" />}
+      />
+    </Section>
+  );
+}
+
 // Each preset's colour in the appearance on screen; the chosen one ringed and ticked.
 function Presets({ page }: { page: ThemePage }) {
   const { colors, spacing, scheme } = useTheme();

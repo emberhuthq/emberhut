@@ -71,6 +71,8 @@ export interface Now {
   showAgents: boolean;
   /** Where the agents' rooms sit in the rooms list: after the paused fold, or before it. */
   agentsPlace: "below" | "above";
+  /** A session's screen shows every step, thinking, timers and tokens (this device's choice). */
+  sessionDetails: boolean;
 }
 
 /** Nothing known yet. */
@@ -89,6 +91,7 @@ export const nothingKnown: Now = {
   hasAccount: false,
   showAgents: true,
   agentsPlace: "below",
+  sessionDetails: false,
 };
 
 /** Where opening a setting goes: its group's screen, or a screen of its own. */
@@ -235,6 +238,16 @@ export const entries: readonly Entry[] = [
     synonyms: ["agents below rooms", "agents above rooms", "below", "above", "move agents", "order", "sidebar order", "agents"],
     to: { group: "appearance" },
     icon: "swap-vertical-outline",
+  },
+  {
+    id: "session-details",
+    title: "Session details",
+    line: (now) => (now.sessionDetails ? "Every step, thinking, timers and tokens" : "Calm: the agent's words, its work folded"),
+    group: "appearance",
+    place: "Sessions",
+    synonyms: ["technical details", "show details", "tool calls", "thinking", "tokens", "verbose", "session view", "steps"],
+    to: { group: "appearance" },
+    icon: "code-slash-outline",
   },
   {
     id: "devices",
