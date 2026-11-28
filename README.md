@@ -38,6 +38,7 @@ crates/emberhut-core    domain logic, no I/O
 crates/emberhut-db      SeaORM entities and migrations
 crates/emberhut-api     the API types and their OpenAPI schemas
 crates/emberhut-client  the Rust client the desktop app uses
+crates/emberhut-cli     emberhut, the command line: your ember from the terminal
 crates/emberhut-runner  the runner: coding-agent sessions on each of your machines (crates/emberhut-runner/README.md)
 packages/           TypeScript packages: the generated API client, design tokens
 deploy/             Docker image and compose file for self-hosting
@@ -67,6 +68,18 @@ cargo run -p emberhut-server             # the server
 ```
 
 The desktop app needs a few system libraries on Linux; see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## From the terminal
+
+```sh
+curl -fsSL https://github.com/emberhuthq/emberhut/releases/latest/download/install-cli.sh | sh
+emberhut login
+emberhut status
+emberhut ask "what's waiting on me?"
+```
+
+`emberhut` checks your hut, asks and chats, and follows tasks, as text or `--json` for scripts.
+See [docs/cli.md](docs/cli.md) (Windows: `install-cli.ps1`).
 
 ## Quality bar
 

@@ -1,0 +1,248 @@
+//! A hut for the commands' tests: answers from the contract's own fixtures, and a record of
+//! what was asked of it.
+
+use std::path::Path;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, SystemTime};
+
+use emberhut_api::auth::AuthStatus;
+use emberhut_api::chat::{ChatMessage, ChatPage, HistoryQuery};
+use emberhut_api::connect::MachineIdentity;
+use emberhut_api::health::Health;
+use emberhut_api::ids::{DeviceId, MessageId, RoomId, TaskId};
+use emberhut_api::live::LiveEvent;
+use emberhut_api::machines::MachinesPage;
+use emberhut_api::state::State;
+use emberhut_api::talk::{TalkReply, TalkRequest};
+use emberhut_api::task_page::TaskPage;
+use emberhut_api::task_search::{FoundTasks, TaskQuery};
+use emberhut_client::{Error, LiveEnd};
+use emberhut_identity::MachineId;
+use serde::de::DeserializeOwned;
+
+use crate::config::Dirs;
+use crate::connect::Connector;
+use crate::credentials::Keychain;
+use crate::hut::Hut;
+
+/// A contract fixture, read as `T`.
+pub(crate) fn fixture<T: DeserializeOwned>(name: &str) -> T {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../emberhut-api/tests/fixtures")
+        .join(name);
+    serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap()
+}
+
+/// What the fake holds and heard.
+pub(crate) struct Inner {
+    pub(crate) signed_in: bool,
+    pub(crate) reachable: bool,
+    pub(crate) server_time: Option<SystemTime>,
+    pub(crate) auth: AuthStatus,
+    pub(crate) state: State,
+    pub(crate) machines: MachinesPage,
+    pub(crate) found: FoundTasks,
+    pub(crate) page: TaskPage,
+    pub(crate) paired: Vec<String>,
+    pub(crate) revoked: u32,
+    pub(crate) said: Vec<TalkRequest>,
+    pub(crate) queries: Vec<TaskQuery>,
+    /// The chat after the person's message, as `history` gives it once the answer is in.
+    pub(crate) answer: Vec<ChatMessage>,
+    /// The live stream's events while it is followed.
+    pub(crate) live: Vec<LiveEvent>,
+}
+
+/// The fake hut; its clones share one [`Inner`].
+#[derive(Clone)]
+pub(crate) struct FakeHut(Arc<Mutex<Inner>>);
+
+impl FakeHut {
+    /// A hut this computer isn't signed in to.
+    pub(crate) fn new() -> Self {
+        Self(Arc::new(Mutex::new(Inner {
+            signed_in: false,
+            reachable: true,
+            server_time: Some(SystemTime::now()),
+            auth: fixture("auth_status.json"),
+            state: fixture("state.json"),
+            machines: fixture("machines.json"),
+            found: fixture("tasks_found.json"),
+            page: fixture("task_page.json"),
+            paired: Vec::new(),
+            revoked: 0,
+            said: Vec::new(),
+            queries: Vec::new(),
+            answer: Vec::new(),
+            live: Vec::new(),
+        })))
+    }
+
+    /// A hut this computer is signed in to.
+    pub(crate) fn signed_in() -> Self {
+        let fake = Self::new();
+        fake.inner().signed_in = true;
+        fake
+    }
+
+    /// What it holds, to change or read.
+    pub(crate) fn inner(&self) -> MutexGuard<'_, Inner> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The codes it was paired with.
+    pub(crate) fn paired_with(&self) -> Vec<String> {
+        self.inner().paired.clone()
+    }
+
+    /// How many devices it signed out.
+    pub(crate) fn revoked(&self) -> u32 {
+        self.inner().revoked
+    }
+}
+
+/// A connector whose every client is `fake`, with its folder at `dir` and no keychain.
+pub(crate) fn connector_with(dir: &Path, fake: &FakeHut) -> Connector {
+    let fake = fake.clone();
+    Connector::with_open(Dirs::at(dir), Keychain::none(), move |_, _| {
+        Ok(Box::new(fake.clone()) as Box<dyn Hut>)
+    })
+}
+
+/// A message in a room's chat.
+pub(crate) fn message(id: i64, mine: bool, text: &str) -> ChatMessage {
+    let mut message: ChatMessage = fixture::<ChatPage>("history.json").chat.remove(0);
+    message.id = MessageId::new(id);
+    message.mine = mine;
+    message.event = false;
+    message.text = text.to_owned();
+    message
+}
+
+fn unreachable() -> Error {
+    Error::Status {
+        status: 503,
+        message: Some("down".to_owned()),
+    }
+}
+
+impl Hut for FakeHut {
+    fn address(&self) -> String {
+        "https://hut.example.com".to_owned()
+    }
+
+    fn health(&self, _within: Duration) -> Result<Health, Error> {
+        if self.inner().reachable {
+            Ok(fixture("health.json"))
+        } else {
+            Err(unreachable())
+        }
+    }
+
+    fn server_time(&self, _within: Duration) -> Result<Option<SystemTime>, Error> {
+        let inner = self.inner();
+        if inner.reachable {
+            Ok(inner.server_time)
+        } else {
+            Err(unreachable())
+        }
+    }
+
+    fn is_signed_in(&self) -> bool {
+        self.inner().signed_in
+    }
+
+    fn device(&self) -> Option<DeviceId> {
+        self.inner().signed_in.then(|| DeviceId::new(7))
+    }
+
+    fn pair(&self, code: &str) -> Result<(), Error> {
+        let mut inner = self.inner();
+        inner.paired.push(code.to_owned());
+        inner.signed_in = true;
+        Ok(())
+    }
+
+    fn pair_with_machine(
+        &self,
+        code: &str,
+        _machine: &MachineId,
+    ) -> Result<MachineIdentity, Error> {
+        self.inner().paired.push(code.to_owned());
+        Err(Error::WrongMachine)
+    }
+
+    fn auth_status(&self) -> Result<AuthStatus, Error> {
+        let inner = self.inner();
+        let mut auth = inner.auth.clone();
+        auth.signed_in = inner.signed_in;
+        Ok(auth)
+    }
+
+    fn state(&self, _room: RoomId) -> Result<State, Error> {
+        Ok(self.inner().state.clone())
+    }
+
+    fn machines(&self) -> Result<MachinesPage, Error> {
+        Ok(self.inner().machines.clone())
+    }
+
+    fn find_tasks(&self, query: &TaskQuery) -> Result<FoundTasks, Error> {
+        let mut inner = self.inner();
+        inner.queries.push(query.clone());
+        Ok(inner.found.clone())
+    }
+
+    fn task(&self, id: TaskId) -> Result<TaskPage, Error> {
+        let inner = self.inner();
+        if inner.page.task.id == id {
+            Ok(inner.page.clone())
+        } else {
+            Err(Error::Status {
+                status: 404,
+                message: Some("No such task.".to_owned()),
+            })
+        }
+    }
+
+    fn talk(&self, request: &TalkRequest) -> Result<TalkReply, Error> {
+        self.inner().said.push(request.clone());
+        Ok(TalkReply {
+            ok: true,
+            started: true,
+            id: Some(MessageId::new(100)),
+        })
+    }
+
+    fn history(&self, _query: &HistoryQuery) -> Result<ChatPage, Error> {
+        let mut page: ChatPage = fixture("history.json");
+        page.chat = self.inner().answer.clone();
+        Ok(page)
+    }
+
+    fn follow_live(
+        &self,
+        _room: RoomId,
+        stop: &mut dyn FnMut() -> bool,
+        on_event: &mut dyn FnMut(LiveEvent),
+    ) -> Result<LiveEnd, Error> {
+        let events = self.inner().live.clone();
+        for event in events {
+            if stop() {
+                return Ok(LiveEnd::Stopped);
+            }
+            on_event(event);
+        }
+        Ok(LiveEnd::Closed)
+    }
+
+    fn revoke_device(&self, _device: DeviceId) -> Result<(), Error> {
+        self.inner().revoked += 1;
+        Ok(())
+    }
+
+    fn sign_out_here(&self) -> Result<(), Error> {
+        self.inner().signed_in = false;
+        Ok(())
+    }
+}

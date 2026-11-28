@@ -1,0 +1,144 @@
+//! What the commands ask of a hut's server: the client calls they use, behind a trait so the
+//! commands are tested against a fake.
+
+use std::time::{Duration, SystemTime};
+
+use emberhut_api::auth::AuthStatus;
+use emberhut_api::chat::{ChatPage, HistoryQuery};
+use emberhut_api::connect::MachineIdentity;
+use emberhut_api::health::Health;
+use emberhut_api::ids::{DeviceId, RoomId, TaskId};
+use emberhut_api::live::LiveEvent;
+use emberhut_api::machines::MachinesPage;
+use emberhut_api::state::State;
+use emberhut_api::talk::{TalkReply, TalkRequest};
+use emberhut_api::task_page::TaskPage;
+use emberhut_api::task_search::{FoundTasks, TaskQuery};
+use emberhut_client::{Client, Error, LiveEnd, StatePoll, StateReply};
+use emberhut_identity::MachineId;
+
+/// A hut's server, as the commands use it.
+pub(crate) trait Hut: Send + Sync {
+    /// Its address.
+    fn address(&self) -> String;
+    /// Whether it answers, within `within`.
+    fn health(&self, within: Duration) -> Result<Health, Error>;
+    /// Its clock, by its `Date` header.
+    fn server_time(&self, within: Duration) -> Result<Option<SystemTime>, Error>;
+    /// Whether this computer holds a session for it.
+    fn is_signed_in(&self) -> bool;
+    /// This device's row, while signed in.
+    fn device(&self) -> Option<DeviceId>;
+    /// Trades a pairing code for a session.
+    fn pair(&self, code: &str) -> Result<(), Error>;
+    /// Trades a pairing link's code, kept only when the answer is the named machine's.
+    fn pair_with_machine(&self, code: &str, machine: &MachineId) -> Result<MachineIdentity, Error>;
+    /// The sign-in state, and whether this session is a signed-in device's.
+    fn auth_status(&self) -> Result<AuthStatus, Error>;
+    /// A room's whole state.
+    fn state(&self, room: RoomId) -> Result<State, Error>;
+    /// The machines page: every hut and its runner.
+    fn machines(&self) -> Result<MachinesPage, Error>;
+    /// Tasks from the whole list.
+    fn find_tasks(&self, query: &TaskQuery) -> Result<FoundTasks, Error>;
+    /// One task's page.
+    fn task(&self, id: TaskId) -> Result<TaskPage, Error>;
+    /// Says something in a room.
+    fn talk(&self, request: &TalkRequest) -> Result<TalkReply, Error>;
+    /// A page of a room's chat.
+    fn history(&self, query: &HistoryQuery) -> Result<ChatPage, Error>;
+    /// Follows a room's live stream until `stop` says so or it ends.
+    fn follow_live(
+        &self,
+        room: RoomId,
+        stop: &mut dyn FnMut() -> bool,
+        on_event: &mut dyn FnMut(LiveEvent),
+    ) -> Result<LiveEnd, Error>;
+    /// Signs a device out on the server.
+    fn revoke_device(&self, device: DeviceId) -> Result<(), Error>;
+    /// Forgets this device's session here.
+    fn sign_out_here(&self) -> Result<(), Error>;
+}
+
+impl Hut for Client {
+    fn address(&self) -> String {
+        self.base_url().into_owned()
+    }
+
+    fn health(&self, within: Duration) -> Result<Health, Error> {
+        Client::health(self, within)
+    }
+
+    fn server_time(&self, within: Duration) -> Result<Option<SystemTime>, Error> {
+        Client::server_time(self, within)
+    }
+
+    fn is_signed_in(&self) -> bool {
+        Client::is_signed_in(self)
+    }
+
+    fn device(&self) -> Option<DeviceId> {
+        Client::device(self)
+    }
+
+    fn pair(&self, code: &str) -> Result<(), Error> {
+        Client::pair(self, code)
+    }
+
+    fn pair_with_machine(&self, code: &str, machine: &MachineId) -> Result<MachineIdentity, Error> {
+        Client::pair_with_machine(self, code, machine)
+    }
+
+    fn auth_status(&self) -> Result<AuthStatus, Error> {
+        Client::auth_status(self)
+    }
+
+    fn state(&self, room: RoomId) -> Result<State, Error> {
+        match Client::state(self, &StatePoll::new(room))? {
+            StateReply::Fresh { state, .. } => Ok(*state),
+            StateReply::SignInRequired => Err(Error::SignInRequired),
+            // Only a poll that holds a state hears it is unchanged, and this one holds none.
+            _ => Err(Error::Status {
+                status: 304,
+                message: Some("the server sent no state".to_owned()),
+            }),
+        }
+    }
+
+    fn machines(&self) -> Result<MachinesPage, Error> {
+        Client::machines(self)
+    }
+
+    fn find_tasks(&self, query: &TaskQuery) -> Result<FoundTasks, Error> {
+        Client::find_tasks(self, query)
+    }
+
+    fn task(&self, id: TaskId) -> Result<TaskPage, Error> {
+        Client::task(self, id)
+    }
+
+    fn talk(&self, request: &TalkRequest) -> Result<TalkReply, Error> {
+        Client::talk(self, request)
+    }
+
+    fn history(&self, query: &HistoryQuery) -> Result<ChatPage, Error> {
+        Client::history(self, query)
+    }
+
+    fn follow_live(
+        &self,
+        room: RoomId,
+        stop: &mut dyn FnMut() -> bool,
+        on_event: &mut dyn FnMut(LiveEvent),
+    ) -> Result<LiveEnd, Error> {
+        Client::follow_live(self, room, stop, on_event)
+    }
+
+    fn revoke_device(&self, device: DeviceId) -> Result<(), Error> {
+        Client::revoke_device(self, device)
+    }
+
+    fn sign_out_here(&self) -> Result<(), Error> {
+        Client::sign_out_here(self)
+    }
+}

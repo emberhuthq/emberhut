@@ -38,6 +38,7 @@ emberhut/
 │   ├── emberhut-db/          SeaORM entities and migrations
 │   ├── emberhut-api/         request and response types, the OpenAPI schemas
 │   ├── emberhut-client/      the Rust HTTP client the desktop app uses
+│   ├── emberhut-cli/         the `emberhut` command line, on emberhut-client
 │   ├── emberhut-identity/    machine keys, machine ids and signed statements
 │   ├── emberhut-relay/       the relay and the account directory: one binary (the directory so far)
 │   └── emberhut-runner/      the runner: runs coding-agent sessions on each machine for the server
@@ -70,6 +71,7 @@ emberhut/
 | `crates/emberhut-db` | SeaORM entities, migrations and repositories in one place, the only crate that knows the server's schema. |
 | `crates/emberhut-api` | The contract types every Rust side shares, and their OpenAPI schemas (optional feature). |
 | `crates/emberhut-client` | A blocking Rust client for the contract, used by the desktop app on background threads. |
+| `crates/emberhut-cli` | The `emberhut` command line ([docs/cli.md](cli.md)): sign in with a pairing code, status, doctor, huts, rooms, ask, chat and tasks, as text or `--json`. A binary on `emberhut-client`, so it speaks the contract exactly as the desktop app does. |
 | `crates/emberhut-identity` | A machine's Ed25519 keys, the machine id derived from the public key, and the one encoding of every signed statement ([ADR 0007](adr/0007-connectivity.md)), with no I/O, so every side signs and checks the same bytes. |
 | `crates/emberhut-relay` | The relay machines dial out to and the account directory, one binary ([ADR 0007](adr/0007-connectivity.md)). The directory is built (`src/directory/`, with its own SQLite file and migrations, since the server's schema in `emberhut-db` is not the relay's); the gateway is planned. |
 | `crates/emberhut-runner` | The runner on each machine, the other side of the runner protocol ([ADR 0017](adr/0017-runners-machines-and-accounts.md), [ADR 0033](adr/0033-the-runner-in-rust.md)): Claude Code sessions through its command line, accounts and their limits, machine samples, and the service it installs as. Its own SQLite file, as the relay has. |
@@ -91,6 +93,7 @@ emberhut-desktop ──► emberhut-client ──► emberhut-api ──► embe
       ├────────────────────────────► emberhut-api
       ├──► emberhut-core
       └──► packages/design-tokens/tokens.json (read by build.rs)
+emberhut-cli ──► emberhut-client, emberhut-api, emberhut-identity
 emberhut-server ──► emberhut-api, emberhut-core, emberhut-db
 emberhut-relay ──► emberhut-api, emberhut-identity
 emberhut-runner ──► (tests only) emberhut-api
