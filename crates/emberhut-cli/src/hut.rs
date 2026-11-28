@@ -10,6 +10,7 @@ use emberhut_api::health::Health;
 use emberhut_api::ids::{DeviceId, RoomId, TaskId};
 use emberhut_api::live::LiveEvent;
 use emberhut_api::machines::MachinesPage;
+use emberhut_api::runner::pairing::{RunnerCode, RunnersPage};
 use emberhut_api::state::State;
 use emberhut_api::talk::{TalkReply, TalkRequest};
 use emberhut_api::task_page::TaskPage;
@@ -54,6 +55,12 @@ pub(crate) trait Hut: Send + Sync {
         stop: &mut dyn FnMut() -> bool,
         on_event: &mut dyn FnMut(LiveEvent),
     ) -> Result<LiveEnd, Error>;
+    /// A one-time code a new runner pairs with, and the lines that install it.
+    fn runner_pair_code(&self, server: Option<&str>) -> Result<RunnerCode, Error>;
+    /// Every runner the server knows: the configured ones, then the paired ones.
+    fn runners(&self) -> Result<RunnersPage, Error>;
+    /// Forgets the paired runner `name`.
+    fn forget_runner(&self, name: &str) -> Result<(), Error>;
     /// Signs a device out on the server.
     fn revoke_device(&self, device: DeviceId) -> Result<(), Error>;
     /// Forgets this device's session here.
@@ -132,6 +139,18 @@ impl Hut for Client {
         on_event: &mut dyn FnMut(LiveEvent),
     ) -> Result<LiveEnd, Error> {
         Client::follow_live(self, room, stop, on_event)
+    }
+
+    fn runner_pair_code(&self, server: Option<&str>) -> Result<RunnerCode, Error> {
+        Client::runner_pair_code(self, server)
+    }
+
+    fn runners(&self) -> Result<RunnersPage, Error> {
+        Client::runners(self)
+    }
+
+    fn forget_runner(&self, name: &str) -> Result<(), Error> {
+        Client::forget_runner(self, name)
     }
 
     fn revoke_device(&self, device: DeviceId) -> Result<(), Error> {

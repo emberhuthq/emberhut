@@ -12,6 +12,7 @@ use emberhut_api::health::Health;
 use emberhut_api::ids::{DeviceId, MessageId, RoomId, TaskId};
 use emberhut_api::live::LiveEvent;
 use emberhut_api::machines::MachinesPage;
+use emberhut_api::runner::pairing::{RunnerCode, RunnerSource, RunnersPage};
 use emberhut_api::state::State;
 use emberhut_api::talk::{TalkReply, TalkRequest};
 use emberhut_api::task_page::TaskPage;
@@ -43,6 +44,9 @@ pub(crate) struct Inner {
     pub(crate) machines: MachinesPage,
     pub(crate) found: FoundTasks,
     pub(crate) page: TaskPage,
+    pub(crate) runners: RunnersPage,
+    pub(crate) forgotten: Vec<String>,
+    pub(crate) codes_for: Vec<Option<String>>,
     pub(crate) paired: Vec<String>,
     pub(crate) revoked: u32,
     pub(crate) said: Vec<TalkRequest>,
@@ -69,6 +73,9 @@ impl FakeHut {
             machines: fixture("machines.json"),
             found: fixture("tasks_found.json"),
             page: fixture("task_page.json"),
+            runners: fixture("runners.json"),
+            forgotten: Vec::new(),
+            codes_for: Vec::new(),
             paired: Vec::new(),
             revoked: 0,
             said: Vec::new(),
@@ -234,6 +241,32 @@ impl Hut for FakeHut {
             on_event(event);
         }
         Ok(LiveEnd::Closed)
+    }
+
+    fn runner_pair_code(&self, server: Option<&str>) -> Result<RunnerCode, Error> {
+        self.inner().codes_for.push(server.map(str::to_owned));
+        Ok(fixture("runner_code.json"))
+    }
+
+    fn runners(&self) -> Result<RunnersPage, Error> {
+        Ok(self.inner().runners.clone())
+    }
+
+    fn forget_runner(&self, name: &str) -> Result<(), Error> {
+        let mut inner = self.inner();
+        let paired = inner
+            .runners
+            .runners
+            .iter()
+            .any(|row| row.name == name && row.source == RunnerSource::Paired);
+        if !paired {
+            return Err(Error::Status {
+                status: 404,
+                message: Some("No paired runner has that name.".to_owned()),
+            });
+        }
+        inner.forgotten.push(name.to_owned());
+        Ok(())
     }
 
     fn revoke_device(&self, _device: DeviceId) -> Result<(), Error> {

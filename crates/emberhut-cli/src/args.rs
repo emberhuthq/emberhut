@@ -122,6 +122,23 @@ pub(crate) enum HutsCommand {
     List,
     /// One hut in full: its machine, its runner and what runs on it.
     Show(HutArgs),
+    /// Add a computer as a hut: a one-time code (ten minutes) and the line that installs its
+    /// runner and pairs it.
+    Add(AddArgs),
+    /// Forget a paired hut: its runner's token stops working at once.
+    Forget(HutArgs),
+}
+
+/// `emberhut huts add`.
+#[derive(Debug, Args)]
+pub(crate) struct AddArgs {
+    /// The address the new computer reaches this server at, when it isn't the one the server
+    /// would pick (`https://hut.example.com`).
+    #[arg(long, value_name = "URL")]
+    pub(crate) reach: Option<String>,
+    /// Show the install line as a QR code too.
+    #[arg(long)]
+    pub(crate) qr: bool,
 }
 
 /// One hut, by name.
@@ -129,6 +146,15 @@ pub(crate) enum HutsCommand {
 pub(crate) struct HutArgs {
     /// Its name, as `emberhut huts list` shows it.
     pub(crate) name: String,
+}
+
+#[cfg(test)]
+impl HutArgs {
+    pub(crate) fn named(name: &str) -> Self {
+        Self {
+            name: name.to_owned(),
+        }
+    }
 }
 
 /// `emberhut ask`.

@@ -2578,6 +2578,7 @@ dependencies = [
  "emberhut-client",
  "emberhut-identity",
  "keyring-core",
+ "qrcode",
  "rustix",
  "rustyline",
  "serde",

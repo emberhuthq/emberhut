@@ -271,6 +271,18 @@ fn pairs_reads_asks_chats_and_signs_out() {
     );
     assert_eq!(cli.json(&["task", "T-999"], 5)["error"]["kind"], "notFound");
     assert!(cli.json(&["huts", "list"], 0).is_array());
+    let added = cli.json(&["huts", "add", "--reach", "http://192.168.1.10:18990"], 0);
+    assert!(added["code"].as_str().is_some_and(|code| !code.is_empty()));
+    assert!(
+        added["install"]["shell"]
+            .as_str()
+            .unwrap()
+            .contains("--server http://192.168.1.10:18990")
+    );
+    assert_eq!(
+        cli.json(&["huts", "forget", "nowhere"], 5)["error"]["kind"],
+        "notFound"
+    );
     assert_eq!(
         cli.json(&["huts", "show", "nowhere"], 5)["error"]["kind"],
         "notFound"

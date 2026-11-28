@@ -22,6 +22,8 @@ emberhut-api.workspace = true
 emberhut-client.workspace = true
 # The pairing link a code may come in, and the machine id it names.
 emberhut-identity.workspace = true
+# `huts add`'s install line as a QR code in the terminal.
+qrcode.workspace = true
 # The keychain item's errors and the platform stores below share this crate's API.
 keyring-core = "1.1.0"
 # `emberhut chat`: line editing and a history kept between runs.
