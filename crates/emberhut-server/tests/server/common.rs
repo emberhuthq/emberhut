@@ -85,6 +85,8 @@ pub(crate) struct FakeTaskWorkers {
     pub(crate) started: Mutex<Vec<i64>>,
     /// The tasks whose worker was stopped, in order.
     pub(crate) stopped: Mutex<Vec<i64>>,
+    /// The worker units that no longer run: every other one runs, on the account `a-1`.
+    pub(crate) gone: Mutex<Vec<String>>,
 }
 
 impl TaskWorkers for FakeTaskWorkers {
@@ -96,6 +98,18 @@ impl TaskWorkers for FakeTaskWorkers {
     fn stop(&self, task: emberhut_core::task::TaskId) -> BoxFuture<'_, Result<(), String>> {
         self.stopped.lock().unwrap().push(task.get());
         Box::pin(async { Ok(()) })
+    }
+
+    fn working(
+        &self,
+        _task: emberhut_core::task::TaskId,
+        unit: &str,
+    ) -> Option<emberhut_server::services::tasks::WorkerNow> {
+        (!self.gone.lock().unwrap().iter().any(|gone| gone == unit)).then(|| {
+            emberhut_server::services::tasks::WorkerNow {
+                account: Some("a-1".to_owned()),
+            }
+        })
     }
 }
 

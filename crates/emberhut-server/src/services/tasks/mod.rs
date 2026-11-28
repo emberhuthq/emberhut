@@ -18,11 +18,12 @@ use emberhut_core::task::live::{self, live_of};
 use emberhut_core::task::rollup::Family;
 use emberhut_core::task::search::TaskSearch;
 use emberhut_core::task::{Owner, ProjectId, Status, Task, TaskChange, TaskId, TaskRefusal, Who};
+use emberhut_core::thread::ThreadStatus;
 use emberhut_core::{Clock, RoomId};
 use emberhut_db::{
     AgentStore, AreaStore, AreaStoreError, ArtifactStore, Database, DbError, EventStore, LinkStore,
     NewTask, ProjectStore, ProjectStoreError, RunStore, SettingStore, TaskStore, TaskStoreError,
-    ThreadStore,
+    ThreadStore, UsageStore,
 };
 use futures_util::future::BoxFuture;
 use jiff::tz::TimeZone;
@@ -43,6 +44,7 @@ pub mod rooms;
 mod session_tasks;
 mod sessions;
 mod shape;
+pub mod stale;
 
 pub use asks::{AskInput, MessageFile};
 pub use changes::{FindingsItem, ProgressItem, reply_posts};
@@ -51,6 +53,7 @@ pub use plan::{ASSISTANT_RULE, WORKER_RULE, lane_rule, session_rule};
 pub use rooms::RoomTask;
 pub use session_tasks::{SessionMove, SessionMoveError, SessionTask};
 pub use sessions::SessionTurn;
+pub use stale::{StaleReport, StaleRun, StaleRuns, Workers};
 
 /// `GET /api/tasks`'s query, read leniently: every value is
 /// text, and one that isn't what it should be narrows nothing.
@@ -157,6 +160,16 @@ pub trait TaskWorkers: fmt::Debug + Send + Sync {
     /// Stops the worker's session on the task; the task's side (its run, its status) is the
     /// tasks' own.
     fn stop(&self, task: TaskId) -> BoxFuture<'_, Result<(), String>>;
+    /// The task's worker, when the one `unit` names runs now in this server, or the task's
+    /// worker is being started (its unit isn't kept yet); none when it doesn't run.
+    fn working(&self, task: TaskId, unit: &str) -> Option<WorkerNow>;
+}
+
+/// A worker running now, as tasks see it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WorkerNow {
+    /// The account it runs on, by id, when it was given one.
+    pub account: Option<String>,
 }
 
 /// Another area that may take the person's answer on a task as its own (the assistant's own
@@ -181,6 +194,10 @@ impl TaskWorkers for NoWorkers {
 
     fn stop(&self, _task: TaskId) -> BoxFuture<'_, Result<(), String>> {
         Box::pin(async { Ok(()) })
+    }
+
+    fn working(&self, _task: TaskId, _unit: &str) -> Option<WorkerNow> {
+        None
     }
 }
 
@@ -239,6 +256,8 @@ pub struct TaskService {
     events: EventStore,
     threads: ThreadStore,
     settings: SettingStore,
+    usage: UsageStore,
+    stale: StaleRuns,
     activity: ActivityLog,
     plan: PlanService,
     clock: Arc<dyn Clock>,
@@ -250,6 +269,18 @@ pub struct TaskService {
     /// The areas that may take the person's answers first, in the order they were handed
     /// them (they are built after the tasks, over them).
     answers: Arc<std::sync::RwLock<Vec<Arc<dyn AnswerTaker>>>>,
+}
+
+/// The records of the sessions read for one answer, by machine and session.
+type Records = BTreeMap<(String, String), Option<emberhut_core::thread::CodingThread>>;
+
+/// What is behind a run now ([`TaskService::run_now`]).
+#[derive(Clone, Debug, Default)]
+struct RunNow {
+    /// A process is behind it.
+    live: bool,
+    /// The account it runs (or ran) on, by id, when known.
+    account: Option<String>,
 }
 
 /// The days of the weekly report's chart.
@@ -280,6 +311,8 @@ impl TaskService {
             events: db.events(),
             threads: db.threads(),
             settings: db.settings(),
+            usage: db.usage(),
+            stale: StaleRuns::new(&db),
             activity,
             plan,
             clock,
@@ -484,6 +517,7 @@ impl TaskService {
             .flatten()
             .collect();
         let runs = self.runs.latest(&ids).await?;
+        let at_work = self.at_work(&ids).await?;
         let parent_ids: Vec<TaskId> = tasks
             .iter()
             .filter_map(|t| t.parent)
@@ -504,7 +538,21 @@ impl TaskService {
         Ok(tasks
             .iter()
             .map(|t| {
-                let (open, last) = runs.get(&t.id).cloned().unwrap_or_default();
+                let (_, last) = runs.get(&t.id).cloned().unwrap_or_default();
+                // Only a run with a process behind it, and a worker that runs, is work going on.
+                let open = at_work.get(&t.id);
+                let gone = t
+                    .worker
+                    .as_deref()
+                    .is_some_and(|unit| self.workers.working(t.id, unit).is_none());
+                let as_is = if gone {
+                    std::borrow::Cow::Owned(Task {
+                        worker: None,
+                        ..t.clone()
+                    })
+                } else {
+                    std::borrow::Cow::Borrowed(t)
+                };
                 let (requested, requested_by) = asked.get(&t.id).cloned().unwrap_or_default();
                 let shown = artifacts.get(&t.id).map_or_default(|list| {
                     list.iter()
@@ -523,8 +571,8 @@ impl TaskService {
                         sub: family.rollup(t.id),
                         artifacts: shown,
                         live: Some(live_of(
-                            t,
-                            open.as_ref(),
+                            &as_is,
+                            open,
                             last.as_ref(),
                             t.parent.and_then(|p| parents.get(&p)),
                             now,
@@ -538,6 +586,87 @@ impl TaskService {
                 )
             })
             .collect())
+    }
+
+    /// For each of `tasks` with one, the open run with a process behind it now
+    /// ([`Self::run_now`]): a started one before a queued one, the newest first.
+    async fn at_work(&self, tasks: &[TaskId]) -> Result<BTreeMap<TaskId, live::Run>, DbError> {
+        let open = self.runs.open_of(tasks).await?;
+        let every: Vec<live::Run> = open.values().flatten().cloned().collect();
+        let imported = self.runs.imported(&every).await?;
+        let mut records = Records::new();
+        let mut found = BTreeMap::new();
+        for (task, runs) in open {
+            let mut best = None;
+            for run in runs {
+                if !self
+                    .run_now(&run, imported.contains(&run.id), &mut records)
+                    .await?
+                    .live
+                {
+                    continue;
+                }
+                if run.started.is_some() {
+                    best = Some(run);
+                    break;
+                }
+                best.get_or_insert(run);
+            }
+            if let Some(run) = best {
+                found.insert(task, run);
+            }
+        }
+        Ok(found)
+    }
+
+    /// What is behind `run` now. A thread's open run is live while its session's record (kept
+    /// from the runners' events) says it is queued or running, or says a status the server
+    /// doesn't know (as the sweep reads it); the account is the record's. A worker's open run is
+    /// live while its worker runs in this server, on the account it runs on; an `imported` one
+    /// never is, its worker having run in the other installation. `records` keeps the records
+    /// read, by machine and session.
+    async fn run_now(
+        &self,
+        run: &live::Run,
+        imported: bool,
+        records: &mut Records,
+    ) -> Result<RunNow, DbError> {
+        match run.kind {
+            live::RunKind::Thread => {
+                let key = (run.machine.clone(), run.thread.clone());
+                let record = if let Some(record) = records.get(&key) {
+                    record.clone()
+                } else {
+                    let record = self.threads.get(&run.machine, &run.thread).await?;
+                    records.insert(key, record.clone());
+                    record
+                };
+                Ok(RunNow {
+                    live: run.ended.is_none()
+                        && record.as_ref().is_some_and(|thread| {
+                            matches!(
+                                thread.status,
+                                ThreadStatus::Queued
+                                    | ThreadStatus::Running
+                                    | ThreadStatus::Other(_)
+                            )
+                        }),
+                    account: record.and_then(|thread| thread.account),
+                })
+            }
+            live::RunKind::Worker => {
+                let now = match run.task {
+                    Some(task) if run.ended.is_none() && !imported => {
+                        self.workers.working(task, &run.thread)
+                    }
+                    _ => None,
+                };
+                Ok(RunNow {
+                    live: now.is_some(),
+                    account: now.and_then(|now| now.account),
+                })
+            }
+        }
     }
 
     /// Who asked for each of `tasks`: the person's request and someone else's, each its own or
@@ -901,12 +1030,41 @@ impl TaskService {
                 machine: link.machine.map(api::ids::MachineId::new),
             });
         }
-        let runs = self
-            .runs
-            .of_task(id, 40)
-            .await?
+        let runs = self.page_runs(id).await?;
+        Ok(Some(api::task_page::TaskPage {
+            task,
+            history,
+            subtasks: self.shape_with(&subtasks, None, &family).await?,
+            findings: self.shape_with(&findings, None, &family).await?,
+            links,
+            runs: Some(runs),
+            sessions: Vec::new(),
+            ultra_run: None,
+            plan: self.plan_of(id).await?,
+        }))
+    }
+
+    /// A task's runs as its page lists them, newest first, 40 at most: each with the account
+    /// it ran on, whether a process is behind it now, the session that shows it and whether it
+    /// was imported.
+    async fn page_runs(&self, id: TaskId) -> Result<Vec<api::task_page::Run>, TaskError> {
+        let found = self.runs.of_task(id, 40).await?;
+        let imported = self.runs.imported(&found).await?;
+        let accounts = self.usage.all().await?;
+        let mut records = Records::new();
+        let mut now = Vec::with_capacity(found.len());
+        for run in &found {
+            now.push(
+                self.run_now(run, imported.contains(&run.id), &mut records)
+                    .await?,
+            );
+        }
+        Ok(found
             .into_iter()
-            .map(|run| {
+            .zip(now)
+            .map(|(run, now)| {
+                let imported = imported.contains(&run.id);
+                let session = live::session_of(&run, imported).map(api::ids::SessionId::from);
                 let clip = |text: Option<&str>, n: usize| {
                     text.map(|t| t.split_whitespace().collect::<Vec<_>>().join(" "))
                         .map(|t| t.chars().take(n).collect::<String>())
@@ -932,26 +1090,19 @@ impl TaskService {
                     started: run.started.map(timestamp_to_api),
                     ended: run.ended.map(timestamp_to_api),
                     outcome: run.outcome,
+                    account: now
+                        .account
+                        .as_deref()
+                        .filter(|id| !id.is_empty())
+                        .map(|id| crate::services::runners::name_in(&accounts, &run.machine, id)),
+                    live: now.live,
+                    session,
+                    imported,
                     machine: api::ids::MachineId::new(run.machine),
                     thread: run.thread,
-                    account: None,
-                    live: false,
-                    session: None,
-                    imported: false,
                 }
             })
-            .collect();
-        Ok(Some(api::task_page::TaskPage {
-            task,
-            history,
-            subtasks: self.shape_with(&subtasks, None, &family).await?,
-            findings: self.shape_with(&findings, None, &family).await?,
-            links,
-            runs: Some(runs),
-            sessions: Vec::new(),
-            ultra_run: None,
-            plan: self.plan_of(id).await?,
-        }))
+            .collect())
     }
 
     /// A file a task produced, opened, and its content type, when it may be served: its path

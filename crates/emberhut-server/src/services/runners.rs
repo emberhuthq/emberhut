@@ -1630,7 +1630,7 @@ fn account_of(machine: &str, item: &Value) -> Option<AccountUse> {
 }
 
 /// The account `id`'s name: `machine`'s runner's, else another runner's, else the id.
-fn name_in(accounts: &[AccountUse], machine: &str, id: &str) -> String {
+pub(crate) fn name_in(accounts: &[AccountUse], machine: &str, id: &str) -> String {
     accounts
         .iter()
         .find(|account| account.machine == machine && account.id == id)

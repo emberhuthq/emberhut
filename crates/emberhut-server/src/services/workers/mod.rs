@@ -44,7 +44,7 @@ use crate::services::claude::{CliSpawner, Said};
 use crate::services::guard::Guard;
 use crate::services::machines::MachineService;
 use crate::services::runners::RunnerService;
-use crate::services::tasks::{AskInput, TaskService, TaskWorkers};
+use crate::services::tasks::{AskInput, TaskService, TaskWorkers, WorkerNow};
 use crate::services::workers_view::WorkerSessions;
 
 pub mod steps;
@@ -116,6 +116,7 @@ struct Running {
     unit: String,
     session: Option<String>,
     started: Timestamp,
+    account: Option<String>,
 }
 
 /// What a worker's lead did last, as its stream says.
@@ -489,6 +490,7 @@ How you work:
         let file = folder.join(format!("turn-{ms}.json"));
         let unit = format!("worker-{}-{ms}", id.get());
         let account = runtime.config.accounts.first().map(|a| a.id.clone());
+        let kept_account = account.clone();
         let session = if resume { t.session.clone() } else { None };
         if t.ultra {
             self.begin_run(id, session.clone(), account.clone(), resume)
@@ -552,6 +554,7 @@ How you work:
             unit: unit.clone(),
             session,
             started: self.now(),
+            account: kept_account,
         });
         let me = self.clone();
         tokio::spawn(async move {
@@ -1030,6 +1033,16 @@ impl TaskWorkers for WorkerService {
         Self::stop(self, task);
         Box::pin(async { Ok(()) })
     }
+
+    fn working(&self, task: TaskId, unit: &str) -> Option<WorkerNow> {
+        let live = self.live();
+        if let Some(running) = live.running.get(&task.get()) {
+            return (running.unit == unit).then(|| WorkerNow {
+                account: running.account.clone(),
+            });
+        }
+        live.starting.contains(&task.get()).then(WorkerNow::default)
+    }
 }
 
 impl WorkerSessions for WorkerService {
@@ -1145,6 +1158,12 @@ impl TaskWorkers for LateWorkers {
                 None => Ok(()),
             }
         })
+    }
+
+    fn working(&self, task: TaskId, unit: &str) -> Option<WorkerNow> {
+        self.0
+            .get()
+            .and_then(|workers| TaskWorkers::working(workers, task, unit))
     }
 }
 
