@@ -52,6 +52,8 @@ mod requests;
 #[cfg(test)]
 mod runner;
 #[cfg(test)]
+mod runner_link;
+#[cfg(test)]
 mod runner_pairing;
 #[cfg(test)]
 mod settings;

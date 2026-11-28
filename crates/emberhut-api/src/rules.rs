@@ -66,6 +66,16 @@ pub(crate) fn runner_url(value: &str, _context: &()) -> garde::Result {
     }
 }
 
+/// A pairing runner's address: a [`runner_url`], or empty or
+/// [`crate::runner::link::CONNECT_ONLY`] for a runner that only dials out.
+pub(crate) fn runner_url_or_connect(value: &str, context: &()) -> garde::Result {
+    if crate::runner::pairing::dials_out_only(value) {
+        Ok(())
+    } else {
+        runner_url(value, context)
+    }
+}
+
 /// An optional [`runner_url`].
 pub(crate) fn runner_url_opt(value: &Option<String>, context: &()) -> garde::Result {
     value

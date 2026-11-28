@@ -1,0 +1,41 @@
+{
+  "toRunner": [
+    {
+      "type": "request",
+      "id": 1,
+      "method": "POST",
+      "path": "/sessions/r-1a2b3c4d/send",
+      "headers": { "authorization": "Bearer <token>", "content-type": "application/json" },
+      "body": "{\"prompt\":\"Go on\",\"by\":\"owner\"}"
+    },
+    {
+      "type": "request",
+      "id": 2,
+      "method": "GET",
+      "path": "/sessions/r-1a2b3c4d/live",
+      "query": "after=12",
+      "headers": { "authorization": "Bearer <token>" }
+    },
+    {
+      "type": "request",
+      "id": 3,
+      "method": "PUT",
+      "path": "/sessions/r-1a2b3c4d/files",
+      "query": "name=notes.txt&by=owner",
+      "headers": {
+        "authorization": "Bearer <token>",
+        "content-length": "11",
+        "content-type": "application/octet-stream"
+      },
+      "streamed": true
+    },
+    { "type": "end", "id": 3 },
+    { "type": "cancel", "id": 2 }
+  ],
+  "fromRunner": [
+    { "type": "head", "id": 1, "status": 200, "headers": { "content-type": "application/json" } },
+    { "type": "end", "id": 1 },
+    { "type": "head", "id": 4, "status": 404 },
+    { "type": "end", "id": 5, "error": "the file couldn't be read" }
+  ]
+}

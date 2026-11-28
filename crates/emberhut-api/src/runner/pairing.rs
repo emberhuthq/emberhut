@@ -80,6 +80,21 @@ pub fn is_runner_url(url: &str) -> bool {
     })
 }
 
+/// Whether a pairing runner's `url` says it has no address of its own and only dials out: empty
+/// or [`CONNECT_ONLY`](crate::runner::link::CONNECT_ONLY), white space around it aside.
+///
+/// ```
+/// use emberhut_api::runner::pairing::dials_out_only;
+///
+/// assert!(dials_out_only("") && dials_out_only("connect") && dials_out_only(" connect "));
+/// assert!(!dials_out_only("http://192.0.2.7:8806"));
+/// ```
+#[must_use]
+pub fn dials_out_only(url: &str) -> bool {
+    let url = url.trim();
+    url.is_empty() || url == crate::runner::link::CONNECT_ONLY
+}
+
 /// The highest number [`free_name`] tries after a name (`build-99`).
 pub const FREE_NAME_MAX: u32 = 99;
 
@@ -218,8 +233,14 @@ pub struct PairRunner {
     #[cfg_attr(feature = "validate", garde(custom(crate::rules::runner_name)))]
     pub name: String,
     /// The runner's API, `http://` or `https://` and a host, at most 2048 characters, without
-    /// `?` or `#` ([`is_runner_url`]); a final `/` is dropped.
-    #[cfg_attr(feature = "validate", garde(custom(crate::rules::runner_url)))]
+    /// `?` or `#` ([`is_runner_url`]); a final `/` is dropped. Empty, left out or `connect`
+    /// ([`dials_out_only`]) for a runner that has no address of its own and only dials out
+    /// ([`crate::runner::link`]): the server reaches it only while it is connected.
+    #[serde(default)]
+    #[cfg_attr(
+        feature = "validate",
+        garde(custom(crate::rules::runner_url_or_connect))
+    )]
     pub url: String,
     /// Its machine in words (`Build box`), on one line, at most 60 characters. Left out or blank,
     /// the machine is called by the runner's name.
@@ -306,7 +327,8 @@ pub struct RunnerRow {
     pub name: String,
     /// Its machine in words (its name when it has none).
     pub place: String,
-    /// Its API's address.
+    /// Its API's address; empty for a paired runner that only dials out, which the server
+    /// reaches only while it is connected ([`crate::runner::link`]).
     pub url: String,
     /// Where the server knows it from.
     pub source: RunnerSource,

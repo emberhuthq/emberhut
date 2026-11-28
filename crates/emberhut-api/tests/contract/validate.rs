@@ -119,6 +119,12 @@ fn a_runner_pairs_with_a_code_a_name_and_an_address() {
         "url",
         &json!("build.example.com"),
     );
+    for connect_only in ["", "connect"] {
+        let mut body = crate::support::fixture("runner_pair_request.json");
+        body["url"] = json!(connect_only);
+        from_value::<PairRunner>(body).validate().unwrap();
+    }
+    fails::<PairRunner>("runner_pair_request.json", "url", &json!("connected"));
     fails::<PairRunner>("runner_pair_request.json", "place", &json!("p".repeat(61)));
     fails::<PairRunner>("runner_pair_request.json", "place", &json!("Build\nbox"));
     fails::<PairRunner>(

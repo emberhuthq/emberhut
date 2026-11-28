@@ -166,6 +166,9 @@ pub const RUNNERS: &str = "/api/runners";
 /// `POST`: a one-time code a new runner pairs with
 /// ([`crate::runner::pairing::RunnerCode`]), for a signed-in device.
 pub const RUNNER_CODES: &str = "/api/runners/codes";
+/// `GET`: a runner's own connection to the server, a WebSocket opened with its token
+/// ([`crate::runner::link`]).
+pub const RUNNER_CONNECT: &str = crate::runner::link::CONNECT_PATH;
 /// `POST`: a new runner trades a one-time code for its token
 /// ([`crate::runner::pairing::PairRunner`]); no session, the code is the proof.
 pub const RUNNER_PAIR: &str = "/api/runner/pair";
