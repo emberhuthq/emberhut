@@ -65,7 +65,7 @@
   <li><b>Notifications on Android.</b> If you turn them on, your hut sends them through Google's Firebase Cloud Messaging, from your own Firebase project. Each one carries the room's name and the start of the reply.</li>
   <li><b>The optional account.</b> If you sign in with an emberhut.com account (optional, and not part of builds from source), our directory keeps your account id and, for each computer you add, its id, public key, name and when you added it, so your apps can find it. It never receives your messages or data and gives no one access to your computers. Sign-in is handled by Clerk.</li>
   <li><b>No telemetry.</b> The software doesn't send usage analytics or crash reports to us. If that ever changes, it will be opt-in and described here first.</li>
-  <li><b>Updates.</b> The desktop app checks your own hut for updates, not our servers.</li>
+  <li><b>Updates.</b> The desktop app looks for updates on Emberhut's public GitHub Releases page once a day, or when you ask it to. GitHub sees your IP address, as for any download; the app sends no account, device or usage data with the request. You can turn the daily check off in Settings → Updates.</li>
 </ul>
 
 <h2 id="chrome-extension">The Chrome extension</h2>
