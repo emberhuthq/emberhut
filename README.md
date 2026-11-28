@@ -14,79 +14,39 @@ and the server it talks to, both written in Rust. Website: [emberhut.com](https:
 
 ## Status
 
-**Alpha**: early and changing fast; expect rough edges. Your data stays on your own hut.
+**Alpha**: early and changing fast; expect rough edges. Your data stays on your own hut. What works today
+and what's coming is in [Getting started](https://emberhut.com/docs/getting-started/). Downloads are on
+[GitHub Releases](https://github.com/emberhuthq/emberhut/releases) and
+[emberhut.com/download](https://emberhut.com/download/). Report issues in
+[GitHub Issues](https://github.com/emberhuthq/emberhut/issues); security issues as [SECURITY.md](SECURITY.md) says.
 
-- **Works today:** the desktop app for macOS and Windows with the hut inside, the phone app in
-  testing, pairing, your ember with Claude or another model provider, Gmail (read-only), Slack
-  (sends only after you OK them), Chrome in its own tab group, the Mac helper, in-app updates,
-  and the hut on its own for Linux, macOS and Windows. Downloads are on
-  [GitHub Releases](https://github.com/emberhuthq/emberhut/releases).
-- **Coming:** the beta, the relay (so the phone reaches your hut from anywhere), signed Windows
-  builds, and the store apps.
-- **Issues:** report them in [GitHub Issues](https://github.com/emberhuthq/emberhut/issues);
-  security issues as [SECURITY.md](SECURITY.md) says.
+## Docs
 
-## What's here
+The docs are at [emberhut.com/docs](https://emberhut.com/docs/), built from [`docs/`](docs/README.md) in this
+repository:
 
-```
-apps/desktop        the desktop app Emberhut (GPUI), macOS first, Linux and Windows next
-apps/hands          Emberhut Hands, the helper on the owner's Mac (Accessibility, screen, recording)
-apps/mobile         the React Native app for iOS and Android (moving in)
-apps/web            the web app, TypeScript and React (coming)
-crates/emberhut-server  the server (axum)
-crates/emberhut-core    domain logic, no I/O
-crates/emberhut-db      SeaORM entities and migrations
-crates/emberhut-api     the API types and their OpenAPI schemas
-crates/emberhut-client  the Rust client the desktop app uses
-crates/emberhut-cli     emberhut, the command line: your ember from the terminal
-crates/emberhut-runner  the runner: coding-agent sessions on each of your machines (crates/emberhut-runner/README.md)
-packages/           TypeScript packages: the generated API client, design tokens
-deploy/             Docker image and compose file for self-hosting
-site/               the website, emberhut.com: static HTML on Cloudflare Pages
-xtask/              cargo xtask: macOS bundle, release (docs/releasing.md)
-docs/               architecture.md, releasing.md and the ADRs
-assets/brand/       the Emberhut mark: vector masters, lockups and the social preview
-```
+- [Getting started](https://emberhut.com/docs/getting-started/), [Install](https://emberhut.com/docs/install/)
+  and [the command line](https://emberhut.com/docs/cli/), `emberhut`, for your ember from the terminal
+- Using it: [huts and runners](https://emberhut.com/docs/huts/), [rooms](https://emberhut.com/docs/rooms/),
+  [tasks](https://emberhut.com/docs/tasks/), [memory](https://emberhut.com/docs/memory/),
+  [connections](https://emberhut.com/docs/connections/)
+- How it's built: [architecture](https://emberhut.com/docs/architecture/), [the API](https://emberhut.com/docs/api/)
+  and the [decision records](https://emberhut.com/docs/adr/)
+- [Contributing](CONTRIBUTING.md) and [writing docs and research](https://emberhut.com/docs/writing/)
 
-The Rust server is the single source of truth for the API. The OpenAPI document and the
-TypeScript client will be generated from it, with tests and CI holding both to it. See
-[docs/architecture.md](docs/architecture.md). Releases are GitHub releases; how they are made is
-in [docs/releasing.md](docs/releasing.md).
-
-## Install
-
-Download the Mac or Windows app, or the server on its own, from the
-[releases](https://github.com/emberhuthq/emberhut/releases) or [emberhut.com/download](https://emberhut.com/download/).
-Install: [docs/install.md](docs/install.md).
+Research write-ups from the project are at [emberhut.com/research](https://emberhut.com/research/), from
+[`research/`](research/README.md).
 
 ## Build
 
 ```sh
 cargo build --workspace              # everything
-cargo run -p emberhut-desktop            # the desktop app (Emberhut)
-cargo run -p emberhut-server             # the server
+cargo run -p emberhut-desktop        # the desktop app
+cargo run -p emberhut-server         # the server
 ```
 
-The desktop app needs a few system libraries on Linux; see [CONTRIBUTING.md](CONTRIBUTING.md).
-
-## From the terminal
-
-```sh
-TAG=v0.1.0-alpha.1   # the newest release, from the releases page
-curl -fsSL "https://github.com/emberhuthq/emberhut/releases/download/$TAG/install-cli.sh" | sh
-emberhut login
-emberhut status
-emberhut ask "what's waiting on me?"
-```
-
-`emberhut` checks your hut, asks and chats, and follows tasks, as text or `--json` for scripts.
-See [docs/cli.md](docs/cli.md) (Windows: `install-cli.ps1`).
-
-## Quality bar
-
-Every change passes `rustfmt`, `clippy` (pedantic, warnings denied), the test suite,
-`cargo deny` and `cargo machete` in CI. See [CONTRIBUTING.md](CONTRIBUTING.md) and
-[ADR 0001](docs/adr/0001-workspace-and-quality-bar.md).
+The toolchain, the system libraries and the quality bar every change passes are in
+[CONTRIBUTING.md](CONTRIBUTING.md); the repository's layout is in [docs/architecture.md](docs/architecture.md).
 
 ## License
 

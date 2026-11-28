@@ -2,7 +2,7 @@
 
 How an installation that runs the reference server moves to `emberhut-server`, as far as paired
 devices go. The data itself moves with `emberhut-server import`
-([ADR 0004](adr/0004-import-from-reference-server.md)); this page covers what the import
+(ADR 0004); this page covers what the import
 deliberately does not carry: every app, browser profile and helper pairs with the new server
 once.
 

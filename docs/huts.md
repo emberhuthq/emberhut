@@ -1,0 +1,109 @@
+---
+description: What a hut is, the hut inside the desktop app, runners on other machines, and the accounts your ember uses.
+---
+
+# Huts and runners
+
+Your hut is the computer your ember lives on. It runs `emberhut-server`, which keeps your chats,
+tasks and accounts and runs your ember. Every app you use, on the desktop or the phone, is a
+window onto that one hut. Runners are optional: they let your ember run coding sessions on other
+machines of yours.
+
+## The hut
+
+The hut is Emberhut's server. You can have it in two places:
+
+- **Inside the desktop app.** The Mac and Windows apps carry the server in their bundle. Choose
+  **Here, on this computer** when you first open the app, and it starts the hut and pairs itself
+  with it.
+- **On its own.** Run the `emberhut-server` archive for Linux, macOS or Windows on a computer that
+  stays on, such as a home server or a spare Mac, and pair your apps with it. See
+  [Installing Emberhut](install.md#the-server-on-its-own).
+
+Either way it's the same program, with the same data and the same rules for who gets in. The
+first device gets in with a pairing code made on the hut's own computer (`emberhut-server pair`);
+later devices with a code from a device that is already signed in, or another one from the hut.
+
+## The hut inside the app
+
+When the app runs your hut, it keeps the hut's files apart from its own:
+
+| System | Data | Log |
+| --- | --- | --- |
+| macOS | `~/Library/Application Support/Emberhut/Hut/` | `~/Library/Logs/Emberhut/hut.log` |
+| Windows | `%LOCALAPPDATA%\Emberhut\Hut\` | `%LOCALAPPDATA%\Emberhut\Logs\hut.log` |
+| Linux | `~/.local/share/emberhut/hut/` | `~/.local/state/emberhut/hut.log` |
+
+The data folder holds the database, the machine's key and the secrets folder. On macOS and Linux
+it's readable by your user account only.
+
+- **Its port.** The hut listens on `127.0.0.1:18990`, on this computer only. If something else
+  already uses that port, the app tries the next ones and remembers the one it picked. A hut left
+  running from an earlier start is found and reused, but only once it proves it's this hut.
+- **Keeping it lit.** Two switches: **Stays lit when the window is closed** and **Lights up when
+  you log in**. On macOS the hut then runs as a launch agent, and on Linux as a systemd user unit.
+  With both off, or on Windows for now, it runs only while Emberhut is open.
+- **Updates.** An app update brings a newer server. The next start restarts the hut once on the
+  new build.
+- **Your ember.** The app runs the hut with Claude Code when it finds `claude` on this computer.
+  Without it, the hut starts but your ember stays silent until Claude Code is installed.
+
+## Where the work runs
+
+Your ember runs on the hut. Each room has its own Claude Code session, kept between turns, and
+each task your ember works on gets a worker: a session of its own whose tools reach only that
+task. You can pause your ember, or stop one room's turn, from the apps.
+
+## Runners
+
+A runner is a program on another of your machines that runs coding-agent sessions. The hut drives
+each runner over the runner's own HTTP API, and the runner tells the hut what happens: each
+session's changes, and a sample of its machine every 20 seconds.
+
+What you get with runners:
+
+- **Sessions.** Your ember can start a coding session on a runner for a task, follow it, read its
+  transcript and reply. You can open your own sessions too, picking the machine, folder and branch.
+- **Machines.** **Settings › Devices › Machines** shows each machine's state and capacity. Your
+  ember skips a machine that is offline or too full.
+- **Switches.** The MCP servers and skills you turn off in Settings are pushed to every runner, so
+  their sessions follow them too.
+
+How a runner is set up:
+
+- The hut reaches each runner at an address you give it: `--runner NAME=URL`, with
+  `--runner-name NAME=WORDS` for how the apps name its machine.
+- Each runner has its own token, listed in the file `--runner-tokens` names, one `NAME=TOKEN`
+  line per runner. A new line works without a restart, and deleting a line revokes it.
+- The path between them has to be one you trust: HTTPS with a certificate that is checked, or a
+  network that already limits who connects, such as loopback, a VPN or a private network. A
+  runner never goes through the relay.
+
+Emberhut's own runner program isn't in this repository yet. The hut's side, the runner API, is
+built and specified in [ADR 0017](adr/0017-runners-machines-and-accounts.md) and
+[api.md](api.md#runners).
+
+## Accounts
+
+Your ember thinks through a model provider you choose in the app, or through Claude Code logins
+on the hut. You can give the hut several logins (`EMBERHUT_AGENT_ACCOUNTS`). When one runs out of
+usage in the middle of a turn, the session moves to the next login with room and carries on.
+
+Runners keep their own accounts and check their own use. The hut reads each runner's list every
+minute, and **Settings › Your ember › Claude usage** shows how much of each account's week is
+used and which one your ember runs on. You can pin your ember to one account there.
+
+Some builds also have an optional emberhut.com account, under **Settings › Account**. It lists
+your machines on every device you sign in on, and is how machines will use the relay. It never
+lets anyone into a hut: devices still get in only by pairing.
+
+## See also
+
+- [Getting started](getting-started.md)
+- [Tasks and plans](tasks.md)
+- [Connections](connections.md)
+- [Installing Emberhut](install.md)
+- [ADR 0030: the hut inside the app](adr/0030-the-hut-inside-the-app.md)
+- [ADR 0017: runners, machines and accounts](adr/0017-runners-machines-and-accounts.md)
+- [ADR 0014: the agent runtime](adr/0014-agent-runtime-and-wake-rule.md)
+- [Architecture](architecture.md)
