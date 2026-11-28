@@ -6,6 +6,7 @@ import { minTap, useTheme } from "@/theme";
 import { Icon, Text, type TextTone } from "@/ui";
 import { currentLine, isEmptyPlan, isRunningTask, planFraction, planTicks } from "./plan";
 import { isBlocked, quietText, summarySegments, taskRowKey } from "./planView";
+import { runningLine } from "./liveWords";
 import { SegmentBar, TaskLead } from "./PlanMarks";
 
 /** A task's one line under its title while the server keeps plans, and how it reads. */
@@ -44,6 +45,8 @@ function PlanTaskRowView({ task, project, quiet = null }: PlanTaskRowProps) {
   const navigation = useNavigation();
   const summary = task.plan;
   const detail = detailOf(task);
+  // Which session or worker has a turn running now, and where.
+  const who = runningLine(task);
   const planned = summary && !isEmptyPlan(summary) ? summary : null;
   // The bar once something is done or a run is going; before that the ticks sit on the line above, quietly.
   const bar = planned != null && (planned.done > 0 || isRunningTask(task));
@@ -57,7 +60,7 @@ function PlanTaskRowView({ task, project, quiet = null }: PlanTaskRowProps) {
           : "open";
   const label = [
     task.title,
-    state,
+    who ?? state,
     detail.text,
     quiet != null ? `quiet for ${quietText(quiet)}` : null,
     planned ? `${planned.done} of ${planned.total} steps done` : null,
@@ -100,6 +103,11 @@ function PlanTaskRowView({ task, project, quiet = null }: PlanTaskRowProps) {
             </View>
           ) : null}
         </View>
+        {who ? (
+          <Text variant="footnote" tone="warning" numberOfLines={1}>
+            {who}
+          </Text>
+        ) : null}
         {project ? (
           <Text variant="caption" tone="tertiary" numberOfLines={1}>
             {project}

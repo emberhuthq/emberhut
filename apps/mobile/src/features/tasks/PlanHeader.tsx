@@ -10,6 +10,7 @@ import { useMoveToTask, useSessionMenu } from "@/features/sessions/SessionMenu";
 import { api } from "@/services";
 import { useTheme } from "@/theme";
 import { Icon, Text, type TextTone } from "@/ui";
+import { runningLine } from "./liveWords";
 import { statusName } from "./model";
 import { isPlanless, planFraction } from "./plan";
 import { countLine, currentPath, isBlocked, nextSteps, planSegments, quietMinutes, quietText } from "./planView";
@@ -67,7 +68,7 @@ export function PlanHeader({
         <View style={[styles.line, { gap: spacing.xs }]}>
           <TaskLead task={task} />
           <Text variant="callout" style={styles.shrink}>
-            {noOne ? NO_ONE : statusName(task)}
+            {noOne ? NO_ONE : (runningLine(task) ?? statusName(task))}
           </Text>
           {quiet != null ? (
             <View style={[styles.line, { gap: 3, marginLeft: spacing.sm }]} accessible accessibilityLabel={`quiet for ${quietText(quiet)}`}>

@@ -46,7 +46,8 @@ function area(id: number, pid: number, tree: AreaNode[], fields: Partial<AreaTre
 describe("where a task stands", () => {
   it("reads its live state, not the label Emberhut last set", () => {
     expect(statusName(issue(1, { status: "working" }))).toBe("Nothing running");
-    expect(statusName(issue(1, { status: "working", live: { state: "running", alarm: false } }))).toBe("Emberhut is working");
+    expect(statusName(issue(1, { status: "working", live: { state: "running", alarm: false } }))).toBe("Running");
+    expect(statusName(issue(1, { status: "working", live: { state: "stalled", alarm: false } }))).toBe("Stalled");
     expect(statusName(issue(1, { status: "waiting" }))).toBe("Needs you");
     expect(statusName(issue(1, { live: { state: "todo", alarm: false } }))).toBe("Not started");
     expect(statusName(issue(1))).toBe("To do");

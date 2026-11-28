@@ -1,6 +1,7 @@
 import { OWNER, taskKey, type AreaTree, type Issue, type EmberhutState, type PlanSummary, type Project, type TaskRollup } from "@/api";
 import { parseInstant, relative, shortDate } from "@/format/time";
 import { needsRows, rowWhen } from "@/features/needsYou/model";
+import { runningLine } from "./liveWords";
 
 // Tasks as the app reads them: where each stands and the lists by project.
 // A project's areas are in laneModel.ts, a task's own page in taskPage.ts.
@@ -56,11 +57,12 @@ export function statusName(task: Issue): string {
     case "waiting":
       return "Needs you";
     case "running":
-      return "Emberhut is working";
+      return "Running";
     case "queued":
       return "Queued";
     case "stalled":
-      return "Nothing running";
+      // An older server sends no live state: its open task only says nothing runs.
+      return task.live ? "Stalled" : "Nothing running";
     case "scheduled":
       return task.live?.checking ? "Checking now" : "Scheduled";
     case "parked":
@@ -166,6 +168,7 @@ export function planLine(summary: PlanSummary | null | undefined): string | null
 export function taskLine(task: Issue, project?: string | null, plans = false): string {
   return [
     task.status === "canceled" ? "Archived" : null,
+    runningLine(task),
     project,
     isMine(task) || task.parent != null ? null : "Emberhut",
     task.status === "waiting" ? (task.action ?? task.decision?.question) : null,
