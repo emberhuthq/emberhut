@@ -90,7 +90,8 @@ use crate::services::recall::{Embedder, NoEmbedder, RecallParts, RecallService};
 use crate::services::report::ReportLog;
 use crate::services::rooms::RoomsService;
 use crate::services::routines::RoutineService;
-use crate::services::runner_api::{HttpRunners, NoRunners, RunnerApi};
+use crate::services::runner_api::{HttpRunners, LinkedRunners, NoRunners, RunnerApi};
+use crate::services::runner_links::RunnerLinks;
 use crate::services::runner_pairing::{RunnerPairingParts, RunnerPairingService};
 use crate::services::runner_registry::RunnerRegistry;
 use crate::services::runners::{RunnerParts, RunnerService};
@@ -174,6 +175,7 @@ struct Inner {
     context: ContextService,
     runners: RunnerService,
     runner_pairing: RunnerPairingService,
+    runner_links: RunnerLinks,
     machines: MachineService,
     accounts: AccountService,
     transfer: TransferService,
@@ -729,6 +731,7 @@ impl AppState {
             transfer,
             runner_service,
             runner_pairing,
+            runner_links,
             machines,
             jobs,
             accounts,
@@ -937,6 +940,7 @@ impl AppState {
                 context,
                 runners: runner_service,
                 runner_pairing,
+                runner_links,
                 machines,
                 accounts,
                 transfer,
@@ -1287,6 +1291,12 @@ impl AppState {
         &self.inner.runner_pairing
     }
 
+    /// The runners' own connections to the server, for runners it can't call.
+    #[must_use]
+    pub fn runner_links(&self) -> &RunnerLinks {
+        &self.inner.runner_links
+    }
+
     /// The runner machines' samples and states.
     #[must_use]
     pub fn machines(&self) -> &MachineService {
@@ -1466,6 +1476,7 @@ struct RunnerArea {
     transfer: TransferService,
     runner_service: RunnerService,
     runner_pairing: RunnerPairingService,
+    runner_links: RunnerLinks,
     machines: MachineService,
     jobs: JobService,
     accounts: AccountService,
@@ -1504,18 +1515,11 @@ fn runner_area(inputs: RunnerInputs<'_>) -> RunnerArea {
         own,
     } = inputs;
     let paired = PairedRunners::new(db.paired_runners());
-    let paired_api: Arc<dyn RunnerApi> = match crate::http::shared_client() {
-        Ok(client) => Arc::new(HttpRunners::over(client, Arc::new(paired.clone()))),
-        Err(error) => {
-            tracing::error!(error = %crate::error::chain(&error), "paired runners can't be reached");
-            Arc::new(NoRunners)
-        }
-    };
-    let runners: Arc<dyn RunnerApi> =
-        Arc::new(RunnerRegistry::new(Arc::clone(&configured), paired_api));
+    let (runners, runner_links) = linked_runners(&configured, &paired);
     let runner_pairing = RunnerPairingService::new(RunnerPairingParts {
         paired,
         configured,
+        links: runner_links.clone(),
         clock: Arc::clone(clock),
         random: Arc::clone(random),
         advertised,
@@ -1579,12 +1583,31 @@ fn runner_area(inputs: RunnerInputs<'_>) -> RunnerArea {
         transfer,
         runner_service,
         runner_pairing,
+        runner_links,
         machines,
         jobs,
         accounts,
         switches,
         environments,
     }
+}
+
+/// Every runner, configured or paired, reached over its own connection while it has one and at
+/// its address otherwise, and the registry of those connections.
+fn linked_runners(
+    configured: &Arc<dyn RunnerApi>,
+    paired: &PairedRunners,
+) -> (Arc<dyn RunnerApi>, RunnerLinks) {
+    let paired_api: Arc<dyn RunnerApi> = match crate::http::shared_client() {
+        Ok(client) => Arc::new(HttpRunners::over(client, Arc::new(paired.clone()))),
+        Err(error) => {
+            tracing::error!(error = %crate::error::chain(&error), "paired runners can't be reached");
+            Arc::new(NoRunners)
+        }
+    };
+    let registry = Arc::new(RunnerRegistry::new(Arc::clone(configured), paired_api));
+    let links = RunnerLinks::new();
+    (Arc::new(LinkedRunners::new(registry, links.clone())), links)
 }
 
 /// What the browser is wired from.

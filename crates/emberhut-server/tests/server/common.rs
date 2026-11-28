@@ -52,6 +52,15 @@ pub(crate) fn statuses_got() -> BTreeSet<(String, String, u16)> {
     STATUSES_GOT.lock().unwrap().clone()
 }
 
+/// Notes a status a request over a real socket got (a WebSocket upgrade's), for the check that
+/// every status the document lists is one a test gets.
+pub(crate) fn note_status(method: &str, path: &str, status: u16) {
+    STATUSES_GOT
+        .lock()
+        .unwrap()
+        .insert((method.to_owned(), path.to_owned(), status));
+}
+
 /// A reqwest client for plain `http://` on loopback. The server's reqwest has no default
 /// crypto provider (it is given ring's, ready-made), so the tests give theirs the same way.
 pub(crate) fn http_client() -> reqwest::Client {

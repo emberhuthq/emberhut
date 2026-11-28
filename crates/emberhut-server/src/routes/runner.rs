@@ -1,5 +1,6 @@
 //! The runners: what they report (`POST /api/runner/events`, `POST /api/runner/machine`, `GET
-//! /api/runner/mcp`, with their own token), the Machines view (`GET /api/machines`), the sessions
+//! /api/runner/mcp`, with their own token), their own connection to the server (`GET
+//! /api/runner/connect`, for a runner the server can't call), the Machines view (`GET /api/machines`), the sessions
 //! list and the person's own new sessions (`/api/runner/sessions`), the folder and branch
 //! pickers, and one session's transcript, live stream, reply, stop, interrupt, settings and
 //! task (`/api/runner/sessions/r-{id}/...`), and one of the assistant's workers watched the same way
@@ -13,6 +14,8 @@
 use axum::Json;
 use axum::body::Body;
 use axum::extract::rejection::{PathRejection, QueryRejection};
+use axum::extract::ws::WebSocketUpgrade;
+use axum::extract::ws::rejection::WebSocketUpgradeRejection;
 use axum::extract::{FromRequestParts, Path, Query, State};
 use axum::http::request::Parts;
 use axum::http::{HeaderName, HeaderValue, StatusCode, header};
@@ -35,6 +38,7 @@ use crate::error::ApiError;
 use crate::extract::{JsonBody, SignedIn, Viewer};
 use crate::services::machines::MachineError;
 use crate::services::runner_api::RunnerError;
+use crate::services::runner_links::MESSAGE_MAX;
 use crate::services::runners::{DEFAULT_RUNNER, DirectSession, Filter, SessionError, SessionId};
 use crate::services::tasks::SessionMoveError;
 
@@ -217,6 +221,37 @@ pub(super) async fn machine(
             ))
         }
     }
+}
+
+/// A runner's own connection to the server, a WebSocket opened with its token, for a runner
+/// the server can't call (behind NAT, or with no address of its own). The server sends its
+/// requests for the runner's API over it, in `emberhut_api::runner::link`'s frames, for as
+/// long as it stays open; a new one from the same runner replaces the old.
+#[utoipa::path(
+    get,
+    path = "/api/runner/connect",
+    tag = "runners",
+    security(("bearer" = [])),
+    responses(
+        (status = 101, description = "Switching protocols: the runner's connection, over which the server sends its requests"),
+        (status = 400, description = "Not a WebSocket upgrade", body = ErrorBody),
+        (status = 401, description = "No runner's token", body = ErrorBody),
+    )
+)]
+pub(super) async fn connect(
+    State(app): State<AppState>,
+    Runner(machine): Runner,
+    upgrade: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
+) -> Response {
+    let Ok(upgrade) = upgrade else {
+        return Refusal::plain(StatusCode::BAD_REQUEST, "Not a WebSocket request").into_response();
+    };
+    app.runners().heard(&machine);
+    let links = app.runner_links().clone();
+    upgrade
+        .max_message_size(MESSAGE_MAX)
+        .max_frame_size(MESSAGE_MAX)
+        .on_upgrade(move |socket| async move { links.serve(machine, socket).await })
 }
 
 /// The MCP servers the runners' sessions get too, as the server's operator listed them (none

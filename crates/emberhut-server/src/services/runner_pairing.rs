@@ -31,6 +31,7 @@ use crate::services::paired_runners::PairedRunners;
 use crate::services::pairing::{CodeMaker, IssuedCode};
 use crate::services::runner_api::RunnerApi;
 use crate::services::runner_install::{AddressSources, ServerAddress, pick_server};
+use crate::services::runner_links::RunnerLinks;
 
 /// Why a runner was not paired or forgotten, or a code could not be made.
 #[derive(Debug, thiserror::Error)]
@@ -63,7 +64,7 @@ pub struct PairingAsk {
     pub code: String,
     /// The name the runner asked for.
     pub name: String,
-    /// Its API's address, without a final `/`.
+    /// Its API's address, without a final `/`; empty for a runner that only dials out.
     pub url: String,
     /// Its machine in words.
     pub words: Option<String>,
@@ -106,6 +107,8 @@ pub struct RunnerPairingParts {
     pub paired: PairedRunners,
     /// The runners the server's configuration names.
     pub configured: Arc<dyn RunnerApi>,
+    /// The runners' own connections: a forgotten runner's is closed.
+    pub links: RunnerLinks,
     /// What time it is.
     pub clock: Arc<dyn Clock>,
     /// Where codes and tokens get their randomness.
@@ -300,6 +303,7 @@ impl RunnerPairingService {
         let _writing = self.writing.lock().await;
         if self.parts.paired.store().forget(name).await? {
             self.parts.paired.drop_runner(name);
+            self.parts.links.close(name);
             tracing::info!(runner = %name, "forgot a paired runner");
             Ok(())
         } else if self.is_configured(name) {

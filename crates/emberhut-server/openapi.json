@@ -3539,6 +3539,45 @@
         ]
       }
     },
+    "/api/runner/connect": {
+      "get": {
+        "tags": [
+          "runners"
+        ],
+        "summary": "A runner's own connection to the server, a WebSocket opened with its token, for a runner\nthe server can't call (behind NAT, or with no address of its own). The server sends its\nrequests for the runner's API over it, in `emberhut_api::runner::link`'s frames, for as\nlong as it stays open; a new one from the same runner replaces the old.",
+        "operationId": "connect",
+        "responses": {
+          "101": {
+            "description": "Switching protocols: the runner's connection, over which the server sends its requests"
+          },
+          "400": {
+            "description": "Not a WebSocket upgrade",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No runner's token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/runners/codes": {
       "post": {
         "tags": [
@@ -3601,7 +3640,7 @@
         "tags": [
           "runners"
         ],
-        "summary": "A new runner trades a one-time code for its name and token. A name another runner has is\nnot taken over: the runner is paired under the first free one near it (`build-2`), which\nthe answer gives.",
+        "summary": "A new runner trades a one-time code for its name and token. A name another runner has is\nnot taken over: the runner is paired under the first free one near it (`build-2`), which\nthe answer gives. A runner with no address of its own sends an empty `url` or `connect`:\nit only dials out (`GET /api/runner/connect`), and the server reaches it while it is\nconnected.",
         "operationId": "pair",
         "requestBody": {
           "content": {
@@ -18412,7 +18451,6 @@
         "required": [
           "code",
           "name",
-          "url",
           "platform",
           "version"
         ],
@@ -18427,7 +18465,7 @@
           },
           "url": {
             "type": "string",
-            "description": "The runner's API, `http://` or `https://` and a host, at most 2048 characters, without\n`?` or `#` ([`is_runner_url`]); a final `/` is dropped."
+            "description": "The runner's API, `http://` or `https://` and a host, at most 2048 characters, without\n`?` or `#` ([`is_runner_url`]); a final `/` is dropped. Empty, left out or `connect`\n([`dials_out_only`]) for a runner that has no address of its own and only dials out\n([`crate::runner::link`]): the server reaches it only while it is connected."
           },
           "place": {
             "type": [
@@ -20768,7 +20806,7 @@
           },
           "url": {
             "type": "string",
-            "description": "Its API's address."
+            "description": "Its API's address; empty for a paired runner that only dials out, which the server\nreaches only while it is connected ([`crate::runner::link`])."
           },
           "source": {
             "$ref": "#/components/schemas/RunnerSource",

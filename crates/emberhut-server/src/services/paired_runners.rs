@@ -103,7 +103,9 @@ impl RunnerBook for PairedRunners {
     }
 
     fn url(&self, name: &str) -> Option<String> {
+        // An empty address: the runner only dials out (`services::runner_links`).
         self.with(name, |row| row.pairing.url.clone())
+            .filter(|url| !url.is_empty())
     }
 
     fn tokens(&self) -> BoxFuture<'_, BTreeMap<String, String>> {

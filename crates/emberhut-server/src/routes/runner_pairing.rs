@@ -11,6 +11,7 @@ use axum::{Extension, Json};
 use emberhut_api::error::{ErrorBody, OkReply};
 use emberhut_api::runner::pairing::{
     NewRunnerCode, PairRunner, PairedRunner, RunnerCode, RunnerRow, RunnerSource, RunnersPage,
+    dials_out_only,
 };
 use emberhut_core::pairing::PairingRefusal;
 use serde_json::Value;
@@ -138,7 +139,9 @@ pub(super) async fn new_code(
 
 /// A new runner trades a one-time code for its name and token. A name another runner has is
 /// not taken over: the runner is paired under the first free one near it (`build-2`), which
-/// the answer gives.
+/// the answer gives. A runner with no address of its own sends an empty `url` or `connect`:
+/// it only dials out (`GET /api/runner/connect`), and the server reaches it while it is
+/// connected.
 #[utoipa::path(
     post,
     path = "/api/runner/pair",
@@ -181,7 +184,12 @@ pub(super) async fn pair(
         .pair(PairingAsk {
             code: ask.code,
             name: ask.name,
-            url: ask.url.trim_end_matches('/').to_owned(),
+            // A runner that only dials out has no address: kept empty.
+            url: if dials_out_only(&ask.url) {
+                String::new()
+            } else {
+                ask.url.trim_end_matches('/').to_owned()
+            },
             words: given(ask.place),
             platform: given(Some(ask.platform)),
             version: given(Some(ask.version)),

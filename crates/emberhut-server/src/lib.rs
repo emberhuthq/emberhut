@@ -1398,6 +1398,7 @@ pub async fn make_runner_code(config: &PairRunnerConfig) -> Result<RunnerCodeLin
         services::runner_pairing::RunnerPairingParts {
             paired: services::paired_runners::PairedRunners::new(db.paired_runners()),
             configured: Arc::new(services::runner_api::NoRunners),
+            links: services::runner_links::RunnerLinks::new(),
             clock: Arc::new(SystemClock),
             random: Arc::new(OsRandom),
             advertised: services::advertise::runner_routes(

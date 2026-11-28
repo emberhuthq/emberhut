@@ -16,11 +16,18 @@
 //! (`services::paired_runners`). Both are reached by [`HttpRunners`], each over its own
 //! [`RunnerBook`], and `services::runner_registry` makes one [`RunnerApi`] of the two.
 //!
+//! A runner may also dial out to the server and keep a connection open (`GET
+//! /api/runner/connect`, `services::runner_links`), for one the server can't reach: behind
+//! NAT, or with no address of its own. [`LinkedRunners`] sends every call to a runner that has
+//! a live connection over it, with the same timeouts and refusals, and every other call to its
+//! address as before.
+//!
 //! Runners don't prove the machine on a route as devices do (ADR 0007): they don't pin its key.
 //! A runner's address must be a trusted one (TLS the caller checks, or a network that limits
 //! who connects), and never the relay, which reads every header (ADR 0017).
 //!
-//! [`RunnerApi`] is the seam: [`HttpRunners`] is the real one; tests use a fake.
+//! [`RunnerApi`] is the seam: [`LinkedRunners`] over [`HttpRunners`] is the real one; tests use
+//! a fake.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -36,6 +43,7 @@ use serde_json::{Map, Value};
 use tokio::io::AsyncWriteExt as _;
 
 use crate::http::read_body;
+use crate::services::runner_links::{RunnerLink, RunnerLinks};
 
 /// How long a call to a runner may take.
 pub const CALL_WAIT: Duration = Duration::from_secs(30);
@@ -47,10 +55,10 @@ pub const FILE_WAIT: Duration = Duration::from_mins(20);
 pub const HEALTH_WAIT: Duration = Duration::from_secs(5);
 
 /// The longest answer read from a runner's API (a session's log page is the largest).
-const ANSWER_LIMIT: usize = 16 << 20;
+pub(crate) const ANSWER_LIMIT: usize = 16 << 20;
 
 /// The longest refusal read from a runner: its error, in a few words.
-const REFUSAL_LIMIT: usize = 64 << 10;
+pub(crate) const REFUSAL_LIMIT: usize = 64 << 10;
 
 /// Who a turn is from, in the runners' words.
 pub mod by {
@@ -430,7 +438,7 @@ fn cause(error: &reqwest::Error) -> String {
 }
 
 /// A runner's refusal: its `error`, or its status.
-fn refusal(body: &[u8], status: u16) -> RunnerError {
+pub(crate) fn refusal(body: &[u8], status: u16) -> RunnerError {
     let error = match serde_json::from_slice::<Value>(body) {
         Ok(Value::Object(answer)) => match answer.get("error") {
             Some(Value::String(error)) => Some(error.clone()),
@@ -443,7 +451,7 @@ fn refusal(body: &[u8], status: u16) -> RunnerError {
 }
 
 /// A runner's JSON answer; anything that isn't JSON reads as `{}`.
-fn answer_of(body: &[u8]) -> Value {
+pub(crate) fn answer_of(body: &[u8]) -> Value {
     serde_json::from_slice(body).unwrap_or_else(|_| Value::Object(Map::new()))
 }
 
@@ -633,6 +641,137 @@ impl RunnerApi for HttpRunners {
                 Ok(response) if response.status().is_success() => Ok(()),
                 Ok(response) => Err(format!("answered {}", response.status().as_u16())),
                 Err(error) => Err(format!("not reachable ({})", cause(&error))),
+            }
+        })
+    }
+}
+
+/// The runners of `inner`, each reached over its own connection while it has one
+/// ([`RunnerLinks`]) and at its address otherwise.
+///
+/// A call that is under way when the connection drops fails as unanswered; the next one goes
+/// to the runner's address, if it has one. A runner that only dials out (a paired one without
+/// an address) and isn't connected is unanswered too, rather than unknown.
+#[derive(Debug)]
+pub struct LinkedRunners {
+    inner: Arc<dyn RunnerApi>,
+    links: RunnerLinks,
+}
+
+impl LinkedRunners {
+    /// The runners of `inner`, over the connections of `links` when they have one.
+    #[must_use]
+    pub fn new(inner: Arc<dyn RunnerApi>, links: RunnerLinks) -> Self {
+        Self { inner, links }
+    }
+
+    /// `machine`'s connection and the token it is sent with, when it has a connection.
+    async fn link(&self, machine: &str) -> Option<(RunnerLink, Option<String>)> {
+        let link = self.links.get(machine)?;
+        Some((link, self.inner.tokens().await.remove(machine)))
+    }
+
+    /// Whether `machine` is a runner known only by its connection: it has no address.
+    fn dials_out_only(&self, machine: &str) -> bool {
+        self.inner.address(machine).is_none()
+            && self.inner.machines().iter().any(|known| known == machine)
+    }
+
+    /// What a call to a runner that only dials out, and isn't connected, fails with.
+    fn not_connected(machine: &str) -> RunnerError {
+        RunnerError::Unreachable {
+            machine: machine.to_owned(),
+            cause: "it isn't connected".to_owned(),
+        }
+    }
+}
+
+impl RunnerApi for LinkedRunners {
+    fn machines(&self) -> Vec<String> {
+        self.inner.machines()
+    }
+
+    fn place(&self, machine: &str) -> String {
+        self.inner.place(machine)
+    }
+
+    fn address(&self, machine: &str) -> Option<String> {
+        self.inner.address(machine)
+    }
+
+    fn tokens(&self) -> BoxFuture<'_, BTreeMap<String, String>> {
+        self.inner.tokens()
+    }
+
+    fn call<'a>(
+        &'a self,
+        machine: &'a str,
+        verb: Verb,
+        path: &'a str,
+        body: Option<Value>,
+    ) -> BoxFuture<'a, Result<Value, RunnerError>> {
+        Box::pin(async move {
+            match self.link(machine).await {
+                Some((link, token)) => link.call(verb, path, body, token.as_deref()).await,
+                None if self.dials_out_only(machine) => Err(Self::not_connected(machine)),
+                None => self.inner.call(machine, verb, path, body).await,
+            }
+        })
+    }
+
+    fn stream<'a>(
+        &'a self,
+        machine: &'a str,
+        path: &'a str,
+    ) -> BoxFuture<'a, Result<ByteStream, RunnerError>> {
+        Box::pin(async move {
+            match self.link(machine).await {
+                Some((link, token)) => link.stream(path, token.as_deref()).await,
+                None if self.dials_out_only(machine) => Err(Self::not_connected(machine)),
+                None => self.inner.stream(machine, path).await,
+            }
+        })
+    }
+
+    fn upload<'a>(
+        &'a self,
+        machine: &'a str,
+        path: &'a str,
+        file: &'a Path,
+    ) -> BoxFuture<'a, Result<Value, RunnerError>> {
+        Box::pin(async move {
+            match self.link(machine).await {
+                Some((link, token)) => link.upload(path, file, token.as_deref()).await,
+                None if self.dials_out_only(machine) => Err(Self::not_connected(machine)),
+                None => self.inner.upload(machine, path, file).await,
+            }
+        })
+    }
+
+    fn download<'a>(
+        &'a self,
+        machine: &'a str,
+        path: &'a str,
+        to: &'a Path,
+        limit: u64,
+    ) -> BoxFuture<'a, Result<u64, RunnerError>> {
+        Box::pin(async move {
+            match self.link(machine).await {
+                Some((link, token)) => link.download(path, to, limit, token.as_deref()).await,
+                None if self.dials_out_only(machine) => Err(Self::not_connected(machine)),
+                None => self.inner.download(machine, path, to, limit).await,
+            }
+        })
+    }
+
+    fn health<'a>(&'a self, machine: &'a str) -> BoxFuture<'a, Result<(), String>> {
+        Box::pin(async move {
+            match self.link(machine).await {
+                Some((link, token)) => link.health(token.as_deref()).await,
+                None if self.dials_out_only(machine) => {
+                    Err("not connected (it dials out to the server)".to_owned())
+                }
+                None => self.inner.health(machine).await,
             }
         })
     }

@@ -194,6 +194,7 @@ fn api() -> OpenApiRouter<AppState> {
         .routes(routes!(runner::events))
         .routes(routes!(runner::machine))
         .routes(routes!(runner::mcp))
+        .routes(routes!(runner::connect))
         .routes(routes!(runner_pairing::new_code))
         .routes(routes!(runner_pairing::pair))
         .routes(routes!(runner_pairing::list))

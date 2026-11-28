@@ -61,6 +61,7 @@ pub mod rooms;
 pub mod routines;
 pub mod runner_api;
 pub mod runner_install;
+pub mod runner_links;
 pub mod runner_pairing;
 pub mod runner_registry;
 pub mod runners;
