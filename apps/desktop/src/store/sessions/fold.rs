@@ -101,7 +101,9 @@ fn has_words(text: &str, phrase: &str) -> bool {
 /// Whether a command runs tests.
 #[must_use]
 pub(crate) fn is_test_command(command: &str) -> bool {
-    TEST_COMMANDS.iter().any(|phrase| has_words(command, phrase))
+    TEST_COMMANDS
+        .iter()
+        .any(|phrase| has_words(command, phrase))
 }
 
 /// The last part of a path, whichever separator it uses.
@@ -187,7 +189,10 @@ fn says_failed(text: &str) -> bool {
             after
                 && digits > 0
                 && !before[start..].starts_with('0')
-                && before[..start].chars().next_back().is_none_or(|c| !is_word(c))
+                && before[..start]
+                    .chars()
+                    .next_back()
+                    .is_none_or(|c| !is_word(c))
         })
     })
 }
@@ -276,11 +281,7 @@ pub(crate) fn group_label(calls: &[ToolCall<'_>]) -> String {
         calls.iter().filter(|c| call_kind(c.call) == kind).collect()
     };
     let edits = of(CallKind::Edit);
-    let changed: Vec<&ToolCall<'_>> = edits
-        .iter()
-        .copied()
-        .chain(of(CallKind::Write))
-        .collect();
+    let changed: Vec<&ToolCall<'_>> = edits.iter().copied().chain(of(CallKind::Write)).collect();
     let mut parts: Vec<String> = Vec::new();
     for kind in WEIGHT {
         let these = of(kind);
@@ -295,7 +296,11 @@ pub(crate) fn group_label(calls: &[ToolCall<'_>]) -> String {
                 }
                 let f = files(&changed);
                 if f.len() != 1 {
-                    let verb = if edits.is_empty() { "created" } else { "edited" };
+                    let verb = if edits.is_empty() {
+                        "created"
+                    } else {
+                        "edited"
+                    };
                     parts.push(format!("{verb} {} files", f.len()));
                 } else if edits.is_empty() {
                     parts.push(format!("created {}", f[0]));
@@ -325,16 +330,10 @@ pub(crate) fn group_label(calls: &[ToolCall<'_>]) -> String {
                     format!("read {} files", f.len())
                 });
             }
-            CallKind::Search => parts.push(counted(
-                n,
-                "searched the code",
-                "searched the code # times",
-            )),
-            CallKind::Web => parts.push(counted(
-                n,
-                "searched the web",
-                "searched the web # times",
-            )),
+            CallKind::Search => {
+                parts.push(counted(n, "searched the code", "searched the code # times"));
+            }
+            CallKind::Web => parts.push(counted(n, "searched the web", "searched the web # times")),
             CallKind::Fetch => parts.push(counted(n, "read a page", "read # pages")),
             CallKind::Other => parts.push(counted(n, "used a tool", "used # tools")),
         }
@@ -365,10 +364,7 @@ fn without_cd(command: &str) -> &str {
     ends.reverse();
     for end in ends {
         let after = folder[end..].trim_start();
-        if let Some(rest) = after
-            .strip_prefix("&&")
-            .or_else(|| after.strip_prefix(';'))
-        {
+        if let Some(rest) = after.strip_prefix("&&").or_else(|| after.strip_prefix(';')) {
             return rest.trim_start();
         }
     }
@@ -445,9 +441,10 @@ pub(crate) fn present_words(call: &SessionStep) -> String {
             "Helper agent: {}",
             call.summary.as_deref().unwrap_or("working")
         ),
-        CallKind::Other => call.doing.clone().unwrap_or_else(|| {
-            format!("Using {}", call.name.as_deref().unwrap_or("a tool"))
-        }),
+        CallKind::Other => call
+            .doing
+            .clone()
+            .unwrap_or_else(|| format!("Using {}", call.name.as_deref().unwrap_or("a tool"))),
     }
 }
 
@@ -546,6 +543,7 @@ pub(crate) enum CalmItem<'a> {
 
 impl CalmItem<'_> {
     /// Its first step's place, as its key.
+    #[cfg(test)]
     #[must_use]
     pub(crate) fn seq(&self) -> u64 {
         match self {
@@ -807,6 +805,8 @@ pub(crate) fn checklist_now(list: &Checklist) -> ChecklistNow<'_> {
 
 #[cfg(test)]
 mod tests {
+    use std::fmt::Write as _;
+
     use emberhut_api::ids::TurnId;
     use emberhut_api::runner::steps::TodoItem;
 
@@ -819,7 +819,7 @@ mod tests {
             CalmItem::Group(g) => {
                 let mut line = format!("group: {}", g.label);
                 if g.failed > 0 {
-                    line.push_str(&format!(" · {} failed", g.failed));
+                    write!(line, " · {} failed", g.failed).unwrap();
                 }
                 if !g.edits.is_empty() {
                     let cards: Vec<String> = g
@@ -827,14 +827,13 @@ mod tests {
                         .iter()
                         .map(|e| format!("{} {}", e.file, e.counts.words()))
                         .collect();
-                    line.push_str(&format!(" [{}]", cards.join(", ")));
+                    write!(line, " [{}]", cards.join(", ")).unwrap();
                 }
                 line
             }
-            CalmItem::Said(step) => format!(
-                "said by {}",
-                step.by.as_ref().map_or("?", |by| by.as_str())
-            ),
+            CalmItem::Said(step) => {
+                format!("said by {}", step.by.as_ref().map_or("?", |by| by.as_str()))
+            }
             CalmItem::Note(step) => format!(
                 "note: {}",
                 step.outcome
@@ -1080,7 +1079,7 @@ mod tests {
         assert_eq!(short, [("a.ts", 2, 1, false), ("n.ts", 2, 0, true)]);
         assert_eq!(cards[0].diff, "- x\n+ y\n…\n+ z");
         let failed = [with_diff(tool(1, "Edit", "a.ts"), "+ y")];
-        assert!(edit_cards(&calls(&failed, &[result(1, 1, true, "")])).is_empty());
+        assert_eq!(edit_cards(&calls(&failed, &[result(1, 1, true, "")])), []);
         assert_eq!(
             diff_counts(Some("- a\n+ b\n+ c\n  d\n…")),
             Counts { add: 2, del: 1 }
@@ -1109,7 +1108,10 @@ mod tests {
     fn a_call_line_is_plain() {
         let line = |step: SessionStep| call_line(&calls(&[step], &[])[0]);
         assert_eq!(line(tool(1, "Read", "src/store.js")), "Read store.js");
-        assert_eq!(line(tool(2, "Bash", "cd /w/x && npm test\nmore")), "$ npm test");
+        assert_eq!(
+            line(tool(2, "Bash", "cd /w/x && npm test\nmore")),
+            "$ npm test"
+        );
         assert_eq!(line(tool(3, "Bash", "cd x;ls")), "$ ls");
         assert_eq!(line(tool(4, "Bash", "cdx && ls")), "$ cdx && ls");
         assert_eq!(
