@@ -30,6 +30,49 @@ export interface SessionGroups {
   picks: SessionPicks;
   /** Rows the filter leaves out. */
   hidden: number;
+  /** The running and recent sessions by the task they work on (see sessionsByTask). */
+  byTask: TaskSessions[];
+  /** The running and recent sessions on no task: running first, then as `recent` orders them. */
+  noTask: RunnerSession[];
+}
+
+/** A task's sessions on the Sessions tab: its key and title (null when the state doesn't list the task), running ones first. */
+export interface TaskSessions {
+  task: number;
+  key: string;
+  title: string | null;
+  running: RunnerSession[];
+  rest: RunnerSession[];
+}
+
+/**
+ * The sessions by the task they work on (a session on several, under its first): a task with a session running first, then
+ * one with a session waiting on you, then the one that moved last. `running` and `rest` keep the order they come in. The
+ * task's title comes from the state's tasks.
+ */
+export function sessionsByTask(
+  running: readonly RunnerSession[],
+  rest: readonly RunnerSession[],
+  issues: readonly { id: number; title: string }[] = [],
+): { byTask: TaskSessions[]; noTask: RunnerSession[] } {
+  const groups = new Map<number, TaskSessions>();
+  const noTask: RunnerSession[] = [];
+  const put = (s: RunnerSession, list: "running" | "rest") => {
+    const task = s.tasks[0];
+    if (task === undefined) return noTask.push(s);
+    let group = groups.get(task);
+    if (!group) {
+      group = { task, key: taskKey(task), title: issues.find((i) => i.id === task)?.title ?? null, running: [], rest: [] };
+      groups.set(task, group);
+    }
+    group[list].push(s);
+  };
+  running.forEach((s) => put(s, "running"));
+  rest.forEach((s) => put(s, "rest"));
+  const rank = (g: TaskSessions) => (g.running.length > 0 ? 0 : g.rest.some((s) => s.status === "waiting") ? 1 : 2);
+  const latest = (g: TaskSessions) => [...g.running, ...g.rest].reduce((at, s) => (s.updatedAt > at ? s.updatedAt : at), "");
+  const byTask = [...groups.values()].sort((a, b) => rank(a) - rank(b) || latest(b).localeCompare(latest(a)));
+  return { byTask, noTask };
 }
 
 /**
@@ -55,7 +98,7 @@ export function groupSessions(state: EmberhutState | undefined, filter: SessionF
     names,
   );
   const hidden = allAgents.length + all.length + allExternal.length - agents.length - shown.length - external.length;
-  return { agents, running, recent, external, picks, hidden };
+  return { agents, running, recent, external, picks, hidden, ...sessionsByTask(running, recent, state?.issues ?? []) };
 }
 
 /** Agents by the task they work on, each task's lead first. */

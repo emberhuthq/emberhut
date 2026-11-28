@@ -7,6 +7,7 @@ import {
   modelName,
   fallbackModels,
   groupSessions,
+  sessionsByTask,
   sessionModels,
   plainSessionText,
   sessionMeta,
@@ -90,6 +91,33 @@ describe("groupSessions", () => {
       ["lead", "x"],
       ["y"],
     ]);
+  });
+});
+
+describe("sessionsByTask", () => {
+  it("groups by the first task, a running one's task first, then a waiting one's, then the newest; no task apart", () => {
+    const run = session("run", "running", "2026-11-24T07:00:00Z", { tasks: [7] });
+    const wait = session("wait", "waiting", "2026-11-24T06:00:00Z", { tasks: [8] });
+    const old = session("old", "completed", "2026-11-24T05:00:00Z", { tasks: [7, 9] });
+    const fresh = session("fresh", "completed", "2026-11-24T10:00:00Z", { tasks: [9] });
+    const loose = session("loose", "completed", "2026-11-24T11:00:00Z");
+    const g = sessionsByTask([run], [wait, fresh, loose, old], [{ id: 7, title: "Ship the build" }]);
+    expect(g.byTask.map((t) => [t.key, t.title, t.running.map((s) => s.id), t.rest.map((s) => s.id)])).toEqual([
+      [taskKey(7), "Ship the build", ["run"], ["old"]],
+      [taskKey(8), null, [], ["wait"]],
+      [taskKey(9), null, [], ["fresh"]],
+    ]);
+    expect(g.noTask.map((s) => s.id)).toEqual(["loose"]);
+  });
+
+  it("comes with the screen's lists", () => {
+    const state = {
+      sessions: [session("a", "running", "2026-11-24T09:00:00Z", { tasks: [3] }), session("b", "completed", "2026-11-24T08:00:00Z")],
+      issues: [{ id: 3, title: "Three" }],
+    } as unknown as EmberhutState;
+    const g = groupSessions(state);
+    expect(g.byTask.map((t) => [t.title, t.running.length])).toEqual([["Three", 1]]);
+    expect(g.noTask.map((s) => s.id)).toEqual(["b"]);
   });
 });
 

@@ -5,6 +5,7 @@ import { shortAgo } from "@/features/chat/rooms";
 import { useTheme } from "@/theme";
 import { Icon, Text } from "@/ui";
 import { Elapsed } from "./Elapsed";
+import { isMovable } from "./moveToTask";
 import { sessionMeta, sessionStatusText, sessionSummary, shortTitle } from "./sessionList";
 import { useSessionMenu, type MoveTo, type SessionMenu } from "./SessionMenu";
 import { LiveDot, StatusMark } from "./StatusMark";
@@ -42,14 +43,55 @@ function Row({
   );
 }
 
+/**
+ * The mark on a session that works on no task: "No task", and a visible Move to task… where the session can be moved
+ * (a server that keeps plans, a runner's or a worker's session).
+ */
+export function NoTaskMark({ session, onMove }: { session: RunnerSession; onMove?: MoveTo }) {
+  const { colors, spacing } = useTheme();
+  const movable = onMove !== undefined && isMovable(session.id);
+  return (
+    <View style={[styles.line, { gap: spacing.sm }]}>
+      <View style={[styles.mark, { borderColor: colors.warning, paddingHorizontal: spacing.xs + 2 }]}>
+        <Text variant="caption" weight="600" tone="warning">
+          No task
+        </Text>
+      </View>
+      {movable ? (
+        <Pressable
+          onPress={() => onMove(session)}
+          accessibilityRole="button"
+          accessibilityLabel={`Move ${shortTitle(session.title)} to a task`}
+          hitSlop={8}
+        >
+          <Text variant="caption" weight="600" tone="accent">
+            Move to task…
+          </Text>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
 /** Running: its live line under the title, how long it's been at it. A long press offers `onMove` (Move to task…). */
-export function RunningRow({ session, onOpen, onMove }: { session: RunnerSession; onOpen: () => void; onMove?: MoveTo }) {
+export function RunningRow({
+  session,
+  onOpen,
+  onMove,
+  noTask = false,
+}: {
+  session: RunnerSession;
+  onOpen: () => void;
+  onMove?: MoveTo;
+  /** It works on no task: its "No task" mark shows. */
+  noTask?: boolean;
+}) {
   const { colors, spacing } = useTheme();
   const title = shortTitle(session.title);
   const menu = useSessionMenu(session, onMove);
   return (
     <>
-      <Row onPress={onOpen} label={`${title}, running, ${session.doing ?? ""}`} press={menu.press}>
+      <Row onPress={onOpen} label={`${title}, running, ${noTask ? "no task, " : ""}${session.doing ?? ""}`} press={menu.press}>
         <View style={[styles.line, { gap: spacing.sm }]}>
           <StatusMark status={session.status} />
           <Text weight="500" numberOfLines={1} style={styles.fill}>
@@ -63,6 +105,7 @@ export function RunningRow({ session, onOpen, onMove }: { session: RunnerSession
         <Text variant="caption" tone="tertiary" numberOfLines={1}>
           {sessionMeta(session)}
         </Text>
+        {noTask ? <NoTaskMark session={session} onMove={onMove} /> : null}
       </Row>
       {menu.sheet}
     </>
@@ -73,7 +116,18 @@ export function RunningRow({ session, onOpen, onMove }: { session: RunnerSession
  * Finished, stopped, failed or waiting: one line; the chevron shows what it said last, the row opens it, a long press
  * offers `onMove` (Move to task…).
  */
-export function RecentRow({ session, onOpen, onMove }: { session: RunnerSession; onOpen: () => void; onMove?: MoveTo }) {
+export function RecentRow({
+  session,
+  onOpen,
+  onMove,
+  noTask = false,
+}: {
+  session: RunnerSession;
+  onOpen: () => void;
+  onMove?: MoveTo;
+  /** It works on no task: its "No task" mark shows. */
+  noTask?: boolean;
+}) {
   const { colors, spacing } = useTheme();
   const [open, setOpen] = useState(false);
   const menu = useSessionMenu(session, onMove);
@@ -96,7 +150,7 @@ export function RecentRow({ session, onOpen, onMove }: { session: RunnerSession;
           {...menu.press}
           onPress={onOpen}
           accessibilityRole="button"
-          accessibilityLabel={`${title}, ${sessionStatusText(session.status)}`}
+          accessibilityLabel={`${title}, ${sessionStatusText(session.status)}${noTask ? ", no task" : ""}`}
           style={({ pressed }) => [
             styles.line,
             styles.fill,
@@ -111,6 +165,7 @@ export function RecentRow({ session, onOpen, onMove }: { session: RunnerSession;
             <Text variant="caption" tone="tertiary" numberOfLines={1}>
               {sessionMeta(session)}
             </Text>
+            {noTask ? <NoTaskMark session={session} onMove={onMove} /> : null}
           </View>
           {ago && (
             <Text variant="caption" tone="tertiary">
@@ -199,5 +254,6 @@ export function ExternalThreadRow({ thread, place }: { thread: ExternalThread; p
 const styles = StyleSheet.create({
   line: { flexDirection: "row", alignItems: "center" },
   fill: { flex: 1 },
+  mark: { borderWidth: StyleSheet.hairlineWidth * 2, borderRadius: 4, paddingVertical: 1 },
   chevron: { width: 28, height: 44, alignItems: "center", justifyContent: "center" },
 });

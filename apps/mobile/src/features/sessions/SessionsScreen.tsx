@@ -11,19 +11,30 @@ import { useTheme } from "@/theme";
 import { Button, EmptyState, Icon, Loading, Screen, Text, usePullRefresh } from "@/ui";
 import { SessionFilterBar } from "./SessionFilterBar";
 import { isFiltered } from "./sessionFilters";
-import { agentsByTask, groupSessions, shortTitle } from "./sessionList";
+import { agentsByTask, groupSessions, isRunning, shortTitle } from "./sessionList";
 import { useMoveToTask } from "./SessionMenu";
 import { AgentRow, RecentRow, RunningRow, ExternalThreadRow } from "./SessionRows";
 
 type Entry =
   | { kind: "agent"; agent: AgentNow; alone: boolean }
-  | { kind: "running"; session: RunnerSession }
+  | { kind: "running"; session: RunnerSession; noTask: boolean }
   | { kind: "external"; thread: ExternalThread }
-  | { kind: "recent"; session: RunnerSession };
+  | { kind: "recent"; session: RunnerSession; noTask: boolean };
+
+interface Group {
+  key: string;
+  title: string;
+  /** A green count: what runs in it. */
+  count: number;
+  /** A task's group: its header opens the task. */
+  task?: number;
+  data: Entry[];
+}
 
 /**
- * Every room's sessions: the agents working on your tasks, then every session running (yours and Emberhut's), external threads still
- * running, then the recent ones, waiting on you first. New session at the top. A tab of its own, or a page from More while
+ * Every room's sessions: the agents working on your tasks, then the sessions (yours and Emberhut's) by the task they work on
+ * (a task's header opens it; a task with something running first), then those on no task, each marked "No task" with Move
+ * to task…, then external threads still running. New session at the top. A tab of its own, or a page from More while
  * the server keeps task plans: only its header comes from where it's shown.
  */
 export function SessionsScreen({
@@ -61,7 +72,12 @@ export function SessionsScreen({
   const groups = groupSessions(state.data, filter, names);
   const external = groups.external;
   const filtered = isFiltered(filter);
-  const sections = [
+  const rows = (running: RunnerSession[], rest: RunnerSession[], noTask: boolean): Entry[] => [
+    ...running.map((session): Entry => ({ kind: "running", session, noTask })),
+    ...rest.map((session): Entry => ({ kind: "recent", session, noTask })),
+  ];
+  const noTaskRunning = groups.noTask.filter((s) => isRunning(s.status));
+  const sections: Group[] = [
     {
       key: "agents",
       title: "Working now",
@@ -70,14 +86,24 @@ export function SessionsScreen({
         group.map((agent): Entry => ({ kind: "agent", agent, alone: !group.some((a) => a.lead) })),
       ),
     },
+    ...groups.byTask.map((g): Group => ({
+      key: `task-${g.task}`,
+      title: g.title ? `${g.key} ${g.title}` : g.key,
+      count: g.running.length,
+      task: g.task,
+      data: rows(g.running, g.rest, false),
+    })),
     {
-      key: "running",
-      title: "Running",
-      count: groups.running.length,
-      data: groups.running.map((session): Entry => ({ kind: "running", session })),
+      key: "no-task",
+      title: "No task",
+      count: noTaskRunning.length,
+      data: rows(
+        noTaskRunning,
+        groups.noTask.filter((s) => !isRunning(s.status)),
+        true,
+      ),
     },
     { key: "external", title: "External threads", count: 0, data: external.map((thread): Entry => ({ kind: "external", thread })) },
-    { key: "recent", title: "Recent", count: 0, data: groups.recent.map((session): Entry => ({ kind: "recent", session })) },
   ].filter((s) => s.data.length > 0);
 
   const open = (s: RunnerSession) => navigation.navigate("Session", { id: s.id, title: shortTitle(s.title) });
@@ -104,36 +130,52 @@ export function SessionsScreen({
                 />
               );
             case "running":
-              return <RunningRow session={item.session} onOpen={() => open(item.session)} onMove={move} />;
+              return <RunningRow session={item.session} onOpen={() => open(item.session)} onMove={move} noTask={item.noTask} />;
             case "external":
               return <ExternalThreadRow thread={item.thread} place={machineLabel(names, item.thread.machine)} />;
             case "recent":
-              return <RecentRow session={item.session} onOpen={() => open(item.session)} onMove={move} />;
+              return <RecentRow session={item.session} onOpen={() => open(item.session)} onMove={move} noTask={item.noTask} />;
           }
         }}
-        renderSectionHeader={({ section }) => (
-          <View
-            style={[
-              styles.header,
-              {
-                gap: spacing.sm,
-                paddingHorizontal: spacing.lg,
-                paddingTop: spacing.lg,
-                paddingBottom: spacing.sm,
-                backgroundColor: colors.background,
-              },
-            ]}
-          >
-            <Text variant="footnote" tone="secondary" weight="600">
-              {section.title}
-            </Text>
-            {section.count > 0 && (
-              <Text variant="caption" weight="700" tone="done">
-                {section.count}
+        renderSectionHeader={({ section }) => {
+          const task = section.task;
+          return (
+            <Pressable
+              onPress={task !== undefined ? () => navigation.navigate("Task", { id: task }) : undefined}
+              disabled={task === undefined}
+              accessibilityRole={task !== undefined ? "button" : "header"}
+              accessibilityLabel={`${section.title}${section.count > 0 ? `, ${section.count} running` : ""}`}
+              accessibilityHint={task !== undefined ? "Opens the task" : undefined}
+              style={({ pressed }) => [
+                styles.header,
+                {
+                  gap: spacing.sm,
+                  paddingHorizontal: spacing.lg,
+                  paddingTop: spacing.lg,
+                  paddingBottom: spacing.sm,
+                  backgroundColor: colors.background,
+                  opacity: pressed ? 0.6 : 1,
+                },
+              ]}
+            >
+              <Text
+                variant="footnote"
+                tone={section.key === "no-task" ? "warning" : "secondary"}
+                weight="600"
+                numberOfLines={1}
+                style={task !== undefined ? styles.shrink : undefined}
+              >
+                {section.title}
               </Text>
-            )}
-          </View>
-        )}
+              {section.count > 0 && (
+                <Text variant="caption" weight="700" tone="done">
+                  {section.count}
+                </Text>
+              )}
+              {task !== undefined ? <Icon name="chevron-forward" size={13} color={colors.textTertiary} /> : null}
+            </Pressable>
+          );
+        }}
         renderSectionFooter={({ section }) =>
           section.key === "external" ? (
             <Text variant="caption" tone="tertiary" style={{ paddingHorizontal: spacing.lg, paddingTop: spacing.xs }}>
@@ -177,4 +219,4 @@ export function SessionsScreen({
   );
 }
 
-const styles = StyleSheet.create({ header: { flexDirection: "row", alignItems: "center" } });
+const styles = StyleSheet.create({ header: { flexDirection: "row", alignItems: "center" }, shrink: { flexShrink: 1 } });
