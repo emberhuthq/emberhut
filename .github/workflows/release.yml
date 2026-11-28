@@ -39,6 +39,7 @@ on:
       - xtask/**
       - apps/desktop/wix/**
       - crates/emberhut-api/src/releases.rs
+      - docs/releases/**
 
 permissions: {}
 
@@ -79,6 +80,7 @@ jobs:
       prerelease: ${{ steps.numbers.outputs.EMBERHUT_PRERELEASE }}
       msi-version: ${{ steps.numbers.outputs.EMBERHUT_MSI_VERSION }}
       previous-tag: ${{ steps.numbers.outputs.EMBERHUT_PREVIOUS_TAG }}
+      title: ${{ steps.numbers.outputs.EMBERHUT_TITLE }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -94,9 +96,9 @@ jobs:
         run: |
           case "$EVENT" in
             pull_request)
-              # A dry run builds as the workspace version's first release candidate would.
+              # A dry run builds as the workspace version's first alpha would.
               version=$(cargo metadata --no-deps --format-version 1 --locked | jq -r '.packages[] | select(.name == "xtask") | .version')
-              tag="v${version}-rc.1"; ref=""; stage=dry-run ;;
+              tag="v${version}-alpha.1"; ref=""; stage=dry-run ;;
             push)
               tag="$GITHUB_REF_NAME"; ref="refs/tags/$tag"; stage=build ;;
             workflow_dispatch)
@@ -305,7 +307,10 @@ jobs:
           cargo xtask release keygen --out-dir "$RUNNER_TEMP/key" > "$RUNNER_TEMP/key.txt"
           public=$(sed -n 's/^public key: //p' "$RUNNER_TEMP/key.txt")
           printf '%s\n' '## What'"'"'s Changed' '* ci: a dry run of the release by @example in https://github.com/emberhuthq/emberhut/pull/1' > "$RUNNER_TEMP/body.md"
-          cargo xtask release notes --github-body "$RUNNER_TEMP/body.md" --out "$RUNNER_TEMP/notes.txt"
+          hand=()
+          if [ -f "docs/releases/$TAG.md" ]; then hand=(--hand-written "docs/releases/$TAG.md"); fi
+          cargo xtask release notes --github-body "$RUNNER_TEMP/body.md" "${hand[@]}" --out "$RUNNER_TEMP/notes.txt"
+          cat "$RUNNER_TEMP/notes.txt"
           cargo xtask release feed --tag "$TAG" --notes-file "$RUNNER_TEMP/notes.txt" \
             --key-file "$RUNNER_TEMP/key/emberhut-update.key" --out-dir dist dist/*
           expect=()
@@ -331,6 +336,7 @@ jobs:
       GH_REPO: ${{ github.repository }}
       TAG: ${{ needs.plan.outputs.tag }}
       VERSION: ${{ needs.plan.outputs.version }}
+      TITLE: ${{ needs.plan.outputs.title }}
       PRERELEASE: ${{ needs.plan.outputs.prerelease }}
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -345,7 +351,7 @@ jobs:
               echo "::error::$TAG is published already; a published release isn't changed"; exit 1
             fi
           else
-            args=(--draft --verify-tag --title "Emberhut $VERSION"
+            args=(--draft --verify-tag --title "$TITLE"
               --notes "Draft: the macOS assets come from the Mac, then the publish stage writes the notes.")
             if [ "$PRERELEASE" = true ]; then args+=(--prerelease); fi
             gh release create "$TAG" "${args[@]}"
@@ -375,6 +381,8 @@ jobs:
       GH_REPO: ${{ github.repository }}
       TAG: ${{ needs.plan.outputs.tag }}
       VERSION: ${{ needs.plan.outputs.version }}
+      TITLE: ${{ needs.plan.outputs.title }}
+      CHANNEL: ${{ needs.plan.outputs.channel }}
       PRERELEASE: ${{ needs.plan.outputs.prerelease }}
       PREVIOUS_TAG: ${{ needs.plan.outputs.previous-tag }}
     steps:
@@ -438,7 +446,14 @@ jobs:
           args=(-f "tag_name=$TAG")
           if [ -n "$PREVIOUS_TAG" ]; then args+=(-f "previous_tag_name=$PREVIOUS_TAG"); fi
           gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" "${args[@]}" --jq .body > "$RUNNER_TEMP/generated.md"
-          cargo xtask release notes --github-body "$RUNNER_TEMP/generated.md" --out "$RUNNER_TEMP/feed-notes.txt"
+          # A release's hand-written notes, when the tagged commit has them, top the release page
+          # and are the feed's notes; otherwise the feed lists the merged pull requests.
+          hand=()
+          if [ -f "docs/releases/$TAG.md" ]; then
+            cp "docs/releases/$TAG.md" "$RUNNER_TEMP/hand-written.md"
+            hand=(--hand-written "$RUNNER_TEMP/hand-written.md")
+          fi
+          cargo xtask release notes --github-body "$RUNNER_TEMP/generated.md" "${hand[@]}" --out "$RUNNER_TEMP/feed-notes.txt"
           cat "$RUNNER_TEMP/feed-notes.txt"
       - name: The update key
         env:
@@ -459,13 +474,20 @@ jobs:
           meta="$RUNNER_TEMP/release-meta"
           mkdir -p "$meta"
           cp dist/*.json dist/SHA256SUMS "$RUNNER_TEMP/feed-notes.txt" "$RUNNER_TEMP/generated.md" "$meta/"
+          if [ -f "$RUNNER_TEMP/hand-written.md" ]; then cp "$RUNNER_TEMP/hand-written.md" "$meta/"; fi
           "$RUNNER_TEMP/gitleaks-bin/gitleaks" dir --no-banner --config .gitleaks.toml --redact --verbose "$meta"
           "$RUNNER_TEMP/gitleaks-bin/gitleaks" dir --no-banner --config "$RUNNER_TEMP/private-words.toml" --redact "$meta"
       - name: Publish
         run: |
           {
-            if [ "$PRERELEASE" = true ]; then
-              echo "> This is a release candidate (preview) of Emberhut $VERSION: the \"Release candidates\" update channel installs it; \"Stable\" waits for the final release."
+            case "$CHANNEL" in
+              alpha) echo "> Alpha: early and changing fast; expect rough edges." ;;
+              beta) echo "> Beta: close to done and being tried; please report what you find." ;;
+              rc) echo "> Release candidate: this becomes the final release unless something turns up." ;;
+            esac
+            if [ "$PRERELEASE" = true ]; then echo; fi
+            if [ -f "$RUNNER_TEMP/hand-written.md" ]; then
+              cat "$RUNNER_TEMP/hand-written.md"
               echo
             fi
             echo "## Install"
@@ -479,7 +501,7 @@ jobs:
             echo
             cat "$RUNNER_TEMP/generated.md"
           } > "$RUNNER_TEMP/release-notes.md"
-          gh release edit "$TAG" --title "Emberhut $VERSION" --notes-file "$RUNNER_TEMP/release-notes.md"
+          gh release edit "$TAG" --title "$TITLE" --notes-file "$RUNNER_TEMP/release-notes.md"
           gh release upload "$TAG" --clobber dist/emberhut-desktop-macos.json dist/emberhut-desktop-windows.json dist/SHA256SUMS dist/SHA256SUMS.minisig
           if [ "$PRERELEASE" = true ]; then
             gh release edit "$TAG" --draft=false --prerelease
