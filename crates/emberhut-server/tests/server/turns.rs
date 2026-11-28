@@ -145,15 +145,19 @@ pub(crate) async fn a_room_takes_eight_turns_at_once_and_refuses_the_ninth() {
 }
 
 #[tokio::test]
-pub(crate) async fn shutdown_lets_the_running_turn_finish_and_drops_the_queued_ones() {
+async fn shutdown_lets_the_running_turn_finish_and_keeps_the_rest_for_the_restart() {
     let app = TestApp::new().await;
     let talk = app.state.talk();
     app.assistant.answers(&["Thinking"], Some("Finished."));
     app.assistant.hold();
+    let mut said = Vec::new();
     for text in ["first", "second", "third"] {
-        talk.talk(RoomId::MAIN, text.to_owned(), None)
-            .await
-            .unwrap();
+        said.push(
+            talk.talk(RoomId::MAIN, text.to_owned(), None)
+                .await
+                .unwrap()
+                .id,
+        );
     }
     // The first turn is running (held); the other two wait for it.
     while app.assistant.turns().is_empty() {
@@ -164,23 +168,28 @@ pub(crate) async fn shutdown_lets_the_running_turn_finish_and_drops_the_queued_o
         app.assistant.turns()[0].stopping.is_cancelled(),
         "the running turn is told the server is stopping"
     );
-    let refused = talk.talk(RoomId::MAIN, "late".to_owned(), None).await;
-    assert!(
-        matches!(refused, Err(TalkError::ShuttingDown)),
-        "{refused:?}"
+    // A message said now is kept, without a turn, for the restart; so it is over HTTP.
+    said.push(
+        talk.talk(RoomId::MAIN, "late".to_owned(), None)
+            .await
+            .unwrap()
+            .id,
     );
     let session = app.sign_in().await;
     let over_http = app
         .call(
             Call::post("/api/talk")
                 .token(&session)
-                .json(&json!({ "text": "late" })),
+                .json(&json!({ "text": "later" })),
         )
         .await;
-    assert_eq!(over_http.status, 503);
-    assert_eq!(
-        over_http.read_as::<ErrorBody>(),
-        ErrorBody::new("The server is restarting. Try again in a moment.")
+    assert_eq!(over_http.status, 200, "{}", over_http.text);
+    assert!(
+        matches!(
+            talk.post(RoomId::MAIN, "an event".to_owned()).await,
+            Err(TalkError::ShuttingDown)
+        ),
+        "the server's own events start no turn"
     );
 
     app.assistant.release();
@@ -191,7 +200,16 @@ pub(crate) async fn shutdown_lets_the_running_turn_finish_and_drops_the_queued_o
     assert_eq!(app.assistant.turns().len(), 1, "the queued turns never ran");
     let chat = app.state.state().state(RoomId::MAIN).await.unwrap().chat;
     let texts: Vec<&str> = chat.iter().map(|m| m.text.as_str()).collect();
-    assert_eq!(texts, ["first", "second", "third", "Finished."]);
+    assert_eq!(
+        texts,
+        ["first", "second", "third", "late", "later", "Finished."]
+    );
+    let db = emberhut_db::Database::connect(&app.url).await.unwrap();
+    let marked = db.messages().turn_marks(&said).await.unwrap();
+    assert!(!marked.contains_key(&said[0]), "the first was answered");
+    for id in &said[1..] {
+        assert_eq!(marked.get(id), Some(&emberhut_db::TurnMark::Interrupted));
+    }
 }
 
 #[tokio::test]

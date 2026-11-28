@@ -498,7 +498,7 @@
         "tags": [
           "talk"
         ],
-        "summary": "Says something in a room. The message is stored at once; the reply comes with the next\npolls and on the live stream.",
+        "summary": "Says something in a room. The message is stored at once; the reply comes with the next\npolls and on the live stream. While the server is stopping, the message is stored and\nanswered right after the restart.",
         "operationId": "talk",
         "requestBody": {
           "content": {
@@ -512,7 +512,7 @@
         },
         "responses": {
           "200": {
-            "description": "Said; the assistant's turn has started",
+            "description": "Said; the assistant's turn has started, or (while the server restarts) is kept for right after the restart",
             "content": {
               "application/json": {
                 "schema": {
@@ -553,16 +553,6 @@
           },
           "429": {
             "description": "Eight messages in this room are waiting for an answer already",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The server is shutting down",
             "content": {
               "application/json": {
                 "schema": {

@@ -35,6 +35,7 @@ pub(crate) struct FakeCli {
     launches: Mutex<Vec<Launch>>,
     lines: Arc<Mutex<Vec<(usize, Value)>>>,
     stops: Mutex<Vec<CancellationToken>>,
+    kills: Mutex<Vec<CancellationToken>>,
 }
 
 impl std::fmt::Debug for FakeCli {
@@ -53,6 +54,7 @@ impl FakeCli {
             launches: Mutex::default(),
             lines: Arc::default(),
             stops: Mutex::default(),
+            kills: Mutex::default(),
         })
     }
 
@@ -62,6 +64,12 @@ impl FakeCli {
         (0..stops.len())
             .filter(|index| stops[*index].is_cancelled())
             .collect()
+    }
+
+    /// A signal from outside ends launch `index`'s CLI now (as a service manager stopping the
+    /// server's processes together does).
+    pub(crate) fn kill(&self, index: usize) {
+        self.kills.lock().unwrap()[index].cancel();
     }
 
     /// Every launch so far.
@@ -99,9 +107,21 @@ impl CliSpawner for FakeCli {
         let stop = CancellationToken::new();
         let exited = CancellationToken::new();
         let killed = CancellationToken::new();
+        let kill = CancellationToken::new();
+        self.kills.lock().unwrap().push(kill.clone());
         let (gone, signalled) = (exited.clone(), killed.clone());
         tokio::spawn(async move {
-            'lines: while let Some(line) = written.recv().await {
+            'lines: loop {
+                let line = tokio::select! {
+                    line = written.recv() => line,
+                    () = kill.cancelled() => {
+                        signalled.cancel();
+                        break 'lines;
+                    }
+                };
+                let Some(line) = line else {
+                    break;
+                };
                 let line: Value = serde_json::from_str(&line).unwrap();
                 lines.lock().unwrap().push((index, line.clone()));
                 for out in script(&launch, &line) {

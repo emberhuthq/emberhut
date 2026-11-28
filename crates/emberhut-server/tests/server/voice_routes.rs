@@ -172,7 +172,16 @@ pub(crate) async fn a_voice_request_the_room_cant_take_is_502_and_a_bad_body_is_
             .await;
         assert_eq!(bad.status, 400, "{path}");
     }
-    app.state.stopping().cancel();
+    // The room has as many turns as it takes: the first is held at its step.
+    app.assistant.answers(&["Thinking"], None);
+    app.assistant.hold();
+    for n in 0..emberhut_server::services::talk::MAX_WAITING {
+        app.state
+            .talk()
+            .talk(RoomId::MAIN, format!("message {n}"), None)
+            .await
+            .unwrap();
+    }
     let refused = app
         .call(
             Call::post(paths::VOICE_ASK)
@@ -182,6 +191,28 @@ pub(crate) async fn a_voice_request_the_room_cant_take_is_502_and_a_bad_body_is_
         .await;
     assert_eq!(refused.status, 502);
     assert_eq!(refused.json()["ok"], false);
+    app.assistant.release();
+}
+
+#[tokio::test]
+async fn a_voice_request_while_the_server_stops_is_kept_for_after_the_restart() {
+    let app = TestApp::with_fakes(&Fakes::default()).await;
+    let session = app.sign_in().await;
+    app.state.talk().drain();
+    let asked = app
+        .call(
+            Call::post(paths::VOICE_ASK)
+                .token(&session)
+                .json(&json!({ "request": "hello" })),
+        )
+        .await;
+    assert_eq!(asked.status, 200);
+    assert!(
+        asked.text.contains("restarting"),
+        "told at once: {}",
+        asked.text
+    );
+    assert!(app.assistant.turns().is_empty(), "no turn while draining");
 }
 
 #[tokio::test]

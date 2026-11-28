@@ -77,6 +77,7 @@ mod push_apns;
 mod push_fcm;
 mod push_looking;
 mod refs;
+mod restart_turns;
 mod room_tools;
 mod runner_pairing;
 mod runner_plans;

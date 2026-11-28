@@ -165,7 +165,8 @@ pub(crate) struct TestApp {
     pub(crate) dark_cloud: Arc<FakeModel>,
     /// The off-the-record room's local model, tried first.
     pub(crate) dark_local: Arc<FakeModel>,
-    _dir: TempDir,
+    /// The directory itself, deleted with the app.
+    folder: TempDir,
 }
 
 impl TestApp {
@@ -216,13 +217,51 @@ impl TestApp {
         .await
     }
 
+    /// This app's database and directory, served by a new app as after a restart: its
+    /// services start afresh, with a scripted assistant of their own. What this app still runs
+    /// goes on, unseen, until the test ends.
+    pub(crate) async fn restart(self) -> Self {
+        Self::build_in(
+            self.folder,
+            AuthMode::Enforce,
+            PushSenders::default(),
+            None,
+            None,
+        )
+        .await
+    }
+
+    /// [`Self::restart`], answering with the assistant `agent` makes.
+    pub(crate) async fn restart_with_agent(
+        self,
+        agent: impl FnOnce(&Database, Arc<ManualClock>) -> Arc<dyn Assistant>,
+    ) -> Self {
+        Self::build_in(
+            self.folder,
+            AuthMode::Enforce,
+            PushSenders::default(),
+            Some(Box::new(move |db, clock, _| agent(db, clock))),
+            None,
+        )
+        .await
+    }
+
     async fn build(
         mode: AuthMode,
         push: PushSenders,
         agent: Option<AgentMaker<'_>>,
         change: Option<Change<'_>>,
     ) -> Self {
-        let dir = tempfile::tempdir().unwrap();
+        Self::build_in(tempfile::tempdir().unwrap(), mode, push, agent, change).await
+    }
+
+    async fn build_in(
+        dir: TempDir,
+        mode: AuthMode,
+        push: PushSenders,
+        agent: Option<AgentMaker<'_>>,
+        change: Option<Change<'_>>,
+    ) -> Self {
         let url: DatabaseUrl = DatabaseUrl::from_path(&dir.path().join("emberhut.db")).unwrap();
         let db = Database::connect(&url).await.unwrap();
         let clock = Arc::new(ManualClock::new(Timestamp::now()));
@@ -294,7 +333,7 @@ impl TestApp {
             party_model,
             dark_cloud,
             dark_local,
-            _dir: dir,
+            folder: dir,
         }
     }
 

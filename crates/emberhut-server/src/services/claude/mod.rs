@@ -505,8 +505,8 @@ impl ClaudeAssistant {
             provider.as_ref(),
             name.as_deref(),
         );
-        // A session kept from an earlier turn may have died since (the CLI crashed or was
-        // updated): if it ends before writing a line for this turn, and the turn was not
+        // A session kept from an earlier turn may have died since (the CLI crashed, was
+        // updated or was killed): if it ends before writing a line for this turn, and the turn was not
         // stopped, the turn starts it again once. Once it said something (a tool may have run),
         // the turn fails instead: sending the message again could do the work twice.
         let mut kept_open = taken.is_some();
@@ -527,7 +527,7 @@ impl ClaudeAssistant {
             let unheard = session.heard == heard
                 && !turn.stopping.is_cancelled()
                 && !turn.interrupt.is_cancelled();
-            if kept_open && unheard && matches!(read, Err(ClaudeError::SessionEnded)) {
+            if kept_open && unheard && died(&read) {
                 kept_open = false;
                 tracing::info!(%room, "the room's agent session had ended; starting it again");
                 let account = session.account.clone();
@@ -1255,6 +1255,11 @@ impl Drop for InTurn<'_> {
     fn drop(&mut self) {
         self.assistant.state().busy.remove(&self.room);
     }
+}
+
+/// Whether a turn's `read` ended because its session's CLI was gone (exited or killed).
+fn died(read: &Result<Ending, ClaudeError>) -> bool {
+    matches!(read, Err(ClaudeError::SessionEnded | ClaudeError::Stopped))
 }
 
 /// How long a session whose output ended is given to be waited for, so its exit says why.

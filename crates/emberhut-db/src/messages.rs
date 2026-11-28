@@ -129,7 +129,9 @@ impl MessageStore {
         message::Entity::update_many()
             .col_expr(
                 message::Column::Turn,
-                Expr::value(mark.map(|mark| sea_orm::ActiveEnum::to_value(&message::Turn::from(mark)))),
+                Expr::value(
+                    mark.map(|mark| sea_orm::ActiveEnum::to_value(&message::Turn::from(mark))),
+                ),
             )
             .filter(message::Column::Id.is_in(ids.iter().map(|id| id.get())))
             .exec(&self.conn)
@@ -150,7 +152,9 @@ impl MessageStore {
             return Ok(Vec::new());
         }
         message::Entity::find()
-            .filter(message::Column::Turn.is_in(marks.iter().map(|mark| message::Turn::from(*mark))))
+            .filter(
+                message::Column::Turn.is_in(marks.iter().map(|mark| message::Turn::from(*mark))),
+            )
             .order_by_asc(message::Column::Id)
             .all(&self.conn)
             .await?

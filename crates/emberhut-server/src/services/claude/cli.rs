@@ -240,36 +240,13 @@ impl CliSpawner for ProcessSpawner {
                 }
             }
         });
-        let stopping = stop.clone();
-        let exited = CancellationToken::new();
-        let killed = CancellationToken::new();
-        let gone = exited.clone();
-        let signalled = killed.clone();
-        let grace = self.grace;
-        let grant = launch.bridge.clone();
-        tokio::spawn(async move {
-            tokio::select! {
-                status = child.wait() => {
-                    match status {
-                        Ok(status) if !status.success() => {
-                            tracing::warn!(%status, "the agent CLI exited");
-                            if by_signal(status) {
-                                signalled.cancel();
-                            }
-                        }
-                        Ok(_) => tracing::debug!("the agent CLI exited"),
-                        Err(error) => tracing::warn!(%error, "the agent CLI could not be waited for"),
-                    }
-                }
-                () = stopping.cancelled() => {
-                    stop_child(&mut child, group, grace).await;
-                    signalled.cancel();
-                }
-            }
-            // The bridge's token lives as long as the CLI it was given to.
-            drop(grant);
-            gone.cancel();
-        });
+        let (exited, killed) = watch(
+            child,
+            group,
+            self.grace,
+            stop.clone(),
+            launch.bridge.clone(),
+        );
         Ok(CliPipes {
             input,
             output,
@@ -278,6 +255,46 @@ impl CliSpawner for ProcessSpawner {
             killed,
         })
     }
+}
+
+/// Waits for `child` (the leader of process group `group`) on a task of its own, or stops it
+/// when `stop` is cancelled ([`stop_child`], with `grace`), holding `grant` until it is gone.
+/// The tokens: cancelled once it has exited, and before that when a signal ended it.
+fn watch(
+    mut child: tokio::process::Child,
+    group: Option<u32>,
+    grace: Duration,
+    stop: CancellationToken,
+    grant: Option<BridgeGrant>,
+) -> (CancellationToken, CancellationToken) {
+    let exited = CancellationToken::new();
+    let killed = CancellationToken::new();
+    let gone = exited.clone();
+    let signalled = killed.clone();
+    tokio::spawn(async move {
+        tokio::select! {
+            status = child.wait() => {
+                match status {
+                    Ok(status) if !status.success() => {
+                        tracing::warn!(%status, "the agent CLI exited");
+                        if by_signal(status) {
+                            signalled.cancel();
+                        }
+                    }
+                    Ok(_) => tracing::debug!("the agent CLI exited"),
+                    Err(error) => tracing::warn!(%error, "the agent CLI could not be waited for"),
+                }
+            }
+            () = stop.cancelled() => {
+                stop_child(&mut child, group, grace).await;
+                signalled.cancel();
+            }
+        }
+        // The bridge's token lives as long as the CLI it was given to.
+        drop(grant);
+        gone.cancel();
+    });
+    (exited, killed)
 }
 
 /// Whether `status` says a signal ended the process that ran: `SIGTERM`, `SIGKILL`, `SIGINT`
@@ -289,7 +306,10 @@ fn by_signal(status: std::process::ExitStatus) -> bool {
     #[cfg(unix)]
     {
         use std::os::unix::process::ExitStatusExt as _;
-        if status.signal().is_some_and(|signal| STOPS.contains(&signal)) {
+        if status
+            .signal()
+            .is_some_and(|signal| STOPS.contains(&signal))
+        {
             return true;
         }
     }
@@ -536,6 +556,9 @@ mod tests {
         assert!(by_signal(exit(143)) && by_signal(exit(137)) && by_signal(exit(130)));
         assert!(!by_signal(exit(1)) && !by_signal(exit(0)) && !by_signal(exit(139)));
         assert!(by_signal(ExitStatus::from_raw(15)) && by_signal(ExitStatus::from_raw(9)));
-        assert!(!by_signal(ExitStatus::from_raw(11)), "a crash is not a stop");
+        assert!(
+            !by_signal(ExitStatus::from_raw(11)),
+            "a crash is not a stop"
+        );
     }
 }

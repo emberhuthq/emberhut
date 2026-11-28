@@ -519,7 +519,8 @@ impl VoiceService {
     /// The call asks the assistant: `request` goes into `room`'s chat (through `talk`) as the
     /// person's words
     /// (marked as voice), and the assistant's first answer after it comes back (two minutes at
-    /// most; after that, a line saying the answer will be in the chat).
+    /// most; after that, a line saying the answer will be in the chat). While the server stops,
+    /// the request is kept for right after the restart, and the call is told so at once.
     ///
     /// # Errors
     ///
@@ -533,6 +534,11 @@ impl VoiceService {
         let said = talk
             .talk(room, format!("(by voice) {request}"), None)
             .await?;
+        if talk.is_draining() {
+            return Ok(
+                "The server is restarting; the answer will be in the chat right after.".to_owned(),
+            );
+        }
         let deadline = tokio::time::Instant::now() + ASK_WAIT;
         while tokio::time::Instant::now() < deadline {
             tokio::time::sleep(ASK_POLL).await;

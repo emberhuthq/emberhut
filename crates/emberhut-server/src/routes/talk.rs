@@ -12,7 +12,8 @@ use crate::error::ApiError;
 use crate::extract::{Valid, Viewer};
 
 /// Says something in a room. The message is stored at once; the reply comes with the next
-/// polls and on the live stream.
+/// polls and on the live stream. While the server is stopping, the message is stored and
+/// answered right after the restart.
 #[utoipa::path(
     post,
     path = "/api/talk",
@@ -20,7 +21,12 @@ use crate::extract::{Valid, Viewer};
     security(("bearer" = [])),
     request_body = TalkRequest,
     responses(
-        (status = 200, description = "Said; the assistant's turn has started", body = TalkReply),
+        (
+            status = 200,
+            description = "Said; the assistant's turn has started, or (while the server \
+                restarts) is kept for right after the restart",
+            body = TalkReply
+        ),
         (
             status = 400,
             description = "A body the route refuses, or a blank message without files the \
@@ -33,7 +39,6 @@ use crate::extract::{Valid, Viewer};
             description = "Eight messages in this room are waiting for an answer already",
             body = ErrorBody
         ),
-        (status = 503, description = "The server is shutting down", body = ErrorBody),
         (
             status = 401,
             description = "Sign-in is enforced and there is no session",

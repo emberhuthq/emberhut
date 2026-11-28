@@ -839,9 +839,7 @@ impl TalkService {
         };
         let slot = self.reserve(room)?;
         // Before the turn: whatever becomes of it, these are never replayed again.
-        messages
-            .mark_turns(&ids, Some(TurnMark::Replaying))
-            .await?;
+        messages.mark_turns(&ids, Some(TurnMark::Replaying)).await?;
         self.inner
             .redelivered
             .lock()
@@ -1120,31 +1118,9 @@ impl TalkService {
             .tracker
             .spawn(async move { assistant.respond(turn, sink).await })
             .await;
-        let reply = match answered {
-            // Told to stop by the shutdown, it ended without a word: cut off, not answered.
-            Ok(Ok(None)) if self.inner.stopping.is_cancelled() => {
-                tracing::info!(%room, "a turn was cut off by the shutdown");
-                return Ok(Ended::CutOff);
-            }
-            Ok(Ok(reply)) => reply.unwrap_or_default(),
-            Ok(Err(error)) if self.shut_down_by(&error).await => {
-                tracing::info!(
-                    %room,
-                    error = %error_chain(&error),
-                    "a turn was cut off by the shutdown"
-                );
-                return Ok(Ended::CutOff);
-            }
-            Ok(Err(error)) => {
-                tracing::error!(%room, error = %error_chain(&error), "the assistant failed");
-                self.note_failure(room).await?;
-                return Ok(Ended::Settled);
-            }
-            Err(join) => {
-                tracing::error!(%room, error = %join, "the assistant panicked");
-                self.note_failure(room).await?;
-                return Ok(Ended::Settled);
-            }
+        let reply = match self.reply_of(room, answered).await? {
+            Ok(reply) => reply,
+            Err(ended) => return Ok(ended),
         };
         let sent = std::mem::take(&mut self.turns().entry(room).or_default().outbox);
         let quiet = reply.trim() == NO_REPLY;
@@ -1196,6 +1172,41 @@ impl TalkService {
             });
         }
         Ok(Ended::Settled)
+    }
+
+    /// The reply of `room`'s turn as its assistant `answered`, or how the turn ended without
+    /// one: cut off by the shutdown (told to stop, it said nothing; or it failed because the
+    /// shutdown stopped it), or failed, with the note in the chat.
+    async fn reply_of(
+        &self,
+        room: RoomId,
+        answered: Result<Result<Option<String>, AssistantError>, tokio::task::JoinError>,
+    ) -> Result<Result<String, Ended>, TalkError> {
+        match answered {
+            Ok(Ok(None)) if self.inner.stopping.is_cancelled() => {
+                tracing::info!(%room, "a turn was cut off by the shutdown");
+                Ok(Err(Ended::CutOff))
+            }
+            Ok(Ok(reply)) => Ok(Ok(reply.unwrap_or_default())),
+            Ok(Err(error)) if self.shut_down_by(&error).await => {
+                tracing::info!(
+                    %room,
+                    error = %error_chain(&error),
+                    "a turn was cut off by the shutdown"
+                );
+                Ok(Err(Ended::CutOff))
+            }
+            Ok(Err(error)) => {
+                tracing::error!(%room, error = %error_chain(&error), "the assistant failed");
+                self.note_failure(room).await?;
+                Ok(Err(Ended::Settled))
+            }
+            Err(join) => {
+                tracing::error!(%room, error = %join, "the assistant panicked");
+                self.note_failure(room).await?;
+                Ok(Err(Ended::Settled))
+            }
+        }
     }
 
     /// A turn whose assistant failed: a note in the chat in place of a reply.

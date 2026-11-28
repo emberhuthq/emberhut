@@ -822,13 +822,6 @@ const COVERED: &[Covered] = &[
     },
     Covered {
         method: "POST",
-        path: paths::TALK,
-        status: 503,
-        name: "shutdown_lets_the_running_turn_finish_and_drops_the_queued_ones",
-        test: crate::turns::shutdown_lets_the_running_turn_finish_and_drops_the_queued_ones,
-    },
-    Covered {
-        method: "POST",
         path: paths::SEEN,
         status: 200,
         name: "seeing_a_room_clears_its_unread",

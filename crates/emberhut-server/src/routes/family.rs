@@ -390,7 +390,6 @@ pub(super) async fn live(
         (status = 403, description = "Not from this machine", body = ErrorBody),
         (status = 413, description = "The body is over the server's limit", body = ErrorBody),
         (status = 429, description = "Too many messages wait in the room", body = ErrorBody),
-        (status = 503, description = "The server is shutting down", body = ErrorBody),
     )
 )]
 pub(super) async fn talk(
