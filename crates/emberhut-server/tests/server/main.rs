@@ -98,6 +98,7 @@ mod settings_workers;
 mod setup_route;
 mod slack;
 mod slack_live;
+mod stale_runs;
 mod state_route;
 mod talk_routes;
 mod task_plans;

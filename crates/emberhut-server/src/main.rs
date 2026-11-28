@@ -1,7 +1,8 @@
 //! `emberhut-server`: serves the emberhut API, prints a pairing code and its link (`emberhut-server pair`,
 //! or `pair --json` for a program), a runner's pairing code (`emberhut-server pair-runner`) or the
 //! machine's id (`emberhut-server id`), links the machine to an emberhut.com account
-//! (`emberhut-server link`, `emberhut-server unlink`).
+//! (`emberhut-server link`, `emberhut-server unlink`), closes the runs with no process behind
+//! them (`emberhut-server runs close-stale [--dry-run]`).
 //!
 //! Configuration comes from flags and `EMBERHUT_*` environment variables (`emberhut-server --help`).
 
@@ -9,7 +10,7 @@ use std::io::Write;
 
 use anyhow::Context as _;
 use clap::Parser as _;
-use emberhut_server::config::{Cli, Command};
+use emberhut_server::config::{Cli, Command, RunsCommand};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -57,6 +58,11 @@ async fn main() -> anyhow::Result<()> {
         Command::Unlink(config) => emberhut_server::link::unlink(&config, &mut std::io::stdout())
             .await
             .context("the machine was not unlinked")?,
+        Command::Runs(RunsCommand::CloseStale(config)) => {
+            emberhut_server::close_stale::run(&config, &mut std::io::stdout())
+                .await
+                .with_context(|| format!("no runs were closed in {}", config.database.url))?;
+        }
     }
     Ok(())
 }

@@ -70,6 +70,37 @@ pub enum Command {
     /// Take this machine off its emberhut.com account, with no sign-in: the machine signs its own
     /// unlink.
     Unlink(UnlinkConfig),
+    /// Look after the runs of work on tasks in the database.
+    #[command(subcommand)]
+    Runs(RunsCommand),
+}
+
+/// `emberhut-server runs ...`.
+#[derive(Debug, Subcommand)]
+pub enum RunsCommand {
+    /// Close, as `lost`, every open run with no process behind it any more (a worker's run
+    /// whose task no longer names it, an imported worker's run, a thread's run whose session
+    /// is over or gone), at its last known moment; print how many, by kind, and a sample. Safe
+    /// while the server serves: each run is closed in a short transaction of its own, and a
+    /// worker's run its task still names is left to the server, which alone sees its workers.
+    CloseStale(CloseStaleConfig),
+}
+
+/// `emberhut-server runs close-stale`.
+#[derive(Clone, Debug, Args)]
+pub struct CloseStaleConfig {
+    /// The database: an existing one, its migrations applied (the command changes no schema).
+    #[command(flatten)]
+    pub database: DatabaseConfig,
+    /// Find and print the stale runs, write nothing.
+    #[arg(long)]
+    pub dry_run: bool,
+    /// How many stale runs the sample prints, the oldest first.
+    #[arg(long, value_name = "N", default_value_t = 10)]
+    pub sample: usize,
+    /// A task whose stale runs the sample prints as well (its number or key), repeated.
+    #[arg(long = "task", value_name = "TASK")]
+    pub tasks: Vec<String>,
 }
 
 /// How to serve.

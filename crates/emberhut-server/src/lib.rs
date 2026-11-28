@@ -19,6 +19,7 @@ pub use http::HttpSetupError;
 use tokio::net::TcpListener;
 
 pub mod app;
+pub mod close_stale;
 pub mod config;
 mod convert;
 pub mod error;
@@ -155,6 +156,9 @@ pub enum RunError {
         #[source]
         source: std::io::Error,
     },
+    /// A command's report could not be printed.
+    #[error("cannot print the report")]
+    Print(#[source] std::io::Error),
 }
 
 /// Serves the API as `config` says until `stop` resolves, then lets open requests and streams
