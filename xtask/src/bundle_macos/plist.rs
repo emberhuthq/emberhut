@@ -65,7 +65,7 @@ pub(crate) fn info_plist(version: &str) -> String {
 
 /// The `Info.plist` XML of Emberhut.app at `version`: `CFBundleShortVersionString` is the plain
 /// `X.Y.Z`, `CFBundleVersion` the build number of a release, and `EmberhutVersion` the full
-/// version (`0.1.0-rc.1`).
+/// version (`0.1.0-alpha.1`).
 #[must_use]
 pub(crate) fn info_plist_for(version: &BundleVersion) -> String {
     let entries = [
@@ -177,7 +177,7 @@ mod tests {
 
     #[test]
     fn a_release_carries_its_build_and_full_version() {
-        let version = BundleVersion::release(&Tag::parse("v0.1.0-rc.1").unwrap());
+        let version = BundleVersion::release(&Tag::parse("v0.1.0-alpha.1").unwrap());
         let xml = info_plist_for(&version);
         assert_eq!(
             string_after(&xml, "CFBundleShortVersionString").as_deref(),
@@ -189,7 +189,7 @@ mod tests {
         );
         assert_eq!(
             string_after(&xml, "EmberhutVersion").as_deref(),
-            Some("0.1.0-rc.1")
+            Some("0.1.0-alpha.1")
         );
         assert_eq!(
             string_after(&info_plist("0.1.0"), "EmberhutVersion").as_deref(),

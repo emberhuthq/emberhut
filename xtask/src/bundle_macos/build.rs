@@ -305,7 +305,7 @@ mod tests {
         }
         .plan()
         .unwrap();
-        plan.version = BundleVersion::release(&Tag::parse("v0.1.0-rc.1").unwrap());
+        plan.version = BundleVersion::release(&Tag::parse("v0.1.0-alpha.1").unwrap());
         let layout = Layout::new(Workspace::new("/w".into(), "/t".into()));
         let command = build_command("cargo".into(), &plan, &layout);
         assert!(
@@ -323,7 +323,7 @@ mod tests {
                 .and_then(|(_, value)| value)
                 .map(|value| value.to_string_lossy().into_owned())
         };
-        assert_eq!(env("EMBERHUT_VERSION").as_deref(), Some("0.1.0-rc.1"));
+        assert_eq!(env("EMBERHUT_VERSION").as_deref(), Some("0.1.0-alpha.1"));
         assert_eq!(env("EMBERHUT_BUILD").as_deref(), Some("10001"));
         let development = build_command("cargo".into(), &plan_without_version(), &layout);
         assert!(

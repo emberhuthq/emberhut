@@ -187,8 +187,8 @@ mod tests {
     #[test]
     fn the_disk_image_and_the_universal_binaries_have_fixed_places() {
         assert_eq!(
-            dmg_name("0.1.0-rc.1", "universal"),
-            "Emberhut-0.1.0-rc.1-macos-universal.dmg"
+            dmg_name("0.1.0-alpha.1", "universal"),
+            "Emberhut-0.1.0-alpha.1-macos-universal.dmg"
         );
         let layout = layout();
         assert_eq!(

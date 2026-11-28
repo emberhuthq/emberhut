@@ -76,7 +76,7 @@ pub(crate) const UNIVERSAL_TARGETS: [&str; 2] = ["aarch64-apple-darwin", "x86_64
 /// The versions the bundle carries, and whether this is a release build.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct BundleVersion {
-    /// The full version (`EmberhutVersion`, and the file names): `0.1.0-rc.1`.
+    /// The full version (`EmberhutVersion`, and the file names): `0.1.0-alpha.1`.
     pub(crate) full: String,
     /// `CFBundleShortVersionString`: plain `X.Y.Z`, the only form Apple accepts there.
     pub(crate) short: String,
@@ -243,14 +243,15 @@ mod tests {
 
     #[test]
     fn a_release_carries_the_plain_version_the_build_and_the_full_version() {
-        let version = BundleVersion::resolve(Some("0.1.0-rc.2"), Some("10002"), "0.1.0").unwrap();
+        let version =
+            BundleVersion::resolve(Some("0.1.0-alpha.2"), Some("10002"), "0.1.0").unwrap();
         assert_eq!(version.short, "0.1.0");
         assert_eq!(version.bundle, "10002");
-        assert_eq!(version.full, "0.1.0-rc.2");
-        assert_eq!(version.release, Some(("0.1.0-rc.2".to_owned(), 10002)));
+        assert_eq!(version.full, "0.1.0-alpha.2");
+        assert_eq!(version.release, Some(("0.1.0-alpha.2".to_owned(), 10002)));
         assert_eq!(
             version,
-            BundleVersion::release(&Tag::parse("v0.1.0-rc.2").unwrap())
+            BundleVersion::release(&Tag::parse("v0.1.0-alpha.2").unwrap())
         );
     }
 

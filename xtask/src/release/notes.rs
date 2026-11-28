@@ -1,5 +1,6 @@
-//! The feed's notes: the merged pull requests GitHub lists for a release, as plain
-//! `- title (#N)` lines without author handles or links, which the app shows as they are.
+//! The feed's notes, which the app shows as they are: a release's hand-written notes
+//! (`docs/releases/<tag>.md`) as plain lines when it has them, else the merged pull requests
+//! GitHub lists for it, as plain `- title (#N)` lines without author handles or links.
 
 /// The most the feed's notes hold, in bytes; whole lines past it are left out.
 pub(crate) const MAX_NOTES: usize = 4_000;
@@ -24,6 +25,62 @@ pub(crate) fn feed_notes(body: &str) -> String {
         }
     }
     cap(&lines, MAX_NOTES)
+}
+
+/// The plain notes of `markdown`, a release's hand-written notes: headings without their `#`s,
+/// emphasis and code marks dropped, links as their text, comments and runs of blank lines left
+/// out, at most [`MAX_NOTES`] bytes of whole lines.
+#[must_use]
+pub(crate) fn plain_notes(markdown: &str) -> String {
+    let mut lines: Vec<String> = Vec::new();
+    let mut in_comment = false;
+    for line in markdown.lines() {
+        let line = line.trim_end();
+        if in_comment || line.trim_start().starts_with("<!--") {
+            in_comment = !line.contains("-->");
+            continue;
+        }
+        let text = line.trim_start_matches('#');
+        let text = if text.len() < line.len() {
+            text.trim_start()
+        } else {
+            line
+        };
+        let text = plain_inline(text);
+        if text.is_empty() && lines.last().is_none_or(String::is_empty) {
+            continue;
+        }
+        lines.push(text);
+    }
+    while lines.last().is_some_and(String::is_empty) {
+        lines.pop();
+    }
+    cap(&lines, MAX_NOTES)
+}
+
+/// `text` without `**`, `__` and backticks, and with `[label](target)` as `label`.
+fn plain_inline(text: &str) -> String {
+    let text = text.replace("**", "").replace("__", "").replace('`', "");
+    let mut plain = String::with_capacity(text.len());
+    let mut rest = text.as_str();
+    while let Some(open) = rest.find('[') {
+        let after = &rest[open + 1..];
+        let link = after.find("](").and_then(|close| {
+            after[close + 2..]
+                .find(')')
+                .map(|end| (close, close + 2 + end))
+        });
+        if let Some((close, end)) = link {
+            plain.push_str(&rest[..open]);
+            plain.push_str(&after[..close]);
+            rest = &after[end + 1..];
+        } else {
+            plain.push_str(&rest[..=open]);
+            rest = after;
+        }
+    }
+    plain.push_str(rest);
+    plain
 }
 
 /// `* title by @login in https://github.com/owner/repo/pull/N` as `- title (#N)`.
@@ -54,7 +111,7 @@ fn cap(lines: &[String], max: usize) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{MAX_NOTES, feed_notes};
+    use super::{MAX_NOTES, feed_notes, plain_notes};
 
     const BODY: &str = "<!-- Release notes generated using configuration in .github/release.yml at main -->\n\
         \n\
@@ -69,7 +126,7 @@ mod tests {
         ## New Contributors\n\
         * @other made their first contribution in https://github.com/emberhuthq/emberhut/pull/15\n\
         \n\
-        **Full Changelog**: https://github.com/emberhuthq/emberhut/compare/v0.1.0-rc.1...v0.1.0-rc.2\n";
+        **Full Changelog**: https://github.com/emberhuthq/emberhut/compare/v0.1.0-alpha.1...v0.1.0-alpha.2\n";
 
     #[test]
     fn each_pull_request_becomes_a_plain_line() {
@@ -79,6 +136,28 @@ mod tests {
              - server: a title that names by @mention (#15)\n\
              - ci: the cache key includes the lock file (#9)\n"
         );
+    }
+
+    #[test]
+    fn hand_written_notes_become_plain_lines() {
+        let markdown = "<!-- shown above the generated list -->\n\
+            # Emberhut 0.1.0 alpha 1\n\
+            \n\
+            \n\
+            ## What's in it\n\
+            - The **desktop app** for macOS and Windows, see [the guide](https://example.com/guide).\n\
+            - `cargo` builds it; a [bracket] stays.\n\
+            \n";
+        assert_eq!(
+            plain_notes(markdown),
+            "Emberhut 0.1.0 alpha 1\n\
+             \n\
+             What's in it\n\
+             - The desktop app for macOS and Windows, see the guide.\n\
+             - cargo builds it; a [bracket] stays.\n"
+        );
+        let long = "- a line of hand-written notes that goes on for a while\n".repeat(200);
+        assert!(plain_notes(&long).len() <= MAX_NOTES);
     }
 
     #[test]

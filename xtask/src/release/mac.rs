@@ -41,7 +41,7 @@ const SERVER_EXTRAS: [&str; 3] = ["LICENSE-MIT", "LICENSE-APACHE", "README.md"];
 #[derive(Debug, Clone, PartialEq, Eq, Args)]
 #[command(group(ArgGroup::new("notary").required(true).args(["keychain_profile", "notary_key"])))]
 pub(crate) struct MacArgs {
-    /// The release tag, e.g. v0.1.0-rc.1. The checkout must be exactly at it.
+    /// The release tag, e.g. v0.1.0-alpha.1. The checkout must be exactly at it.
     #[arg(long)]
     pub(crate) tag: String,
 
@@ -473,7 +473,7 @@ mod tests {
     fn the_mac_leg_plans_a_notarized_universal_disk_image() {
         let args = parse(&[
             "--tag",
-            "v0.1.0-rc.1",
+            "v0.1.0-alpha.1",
             "--sign",
             "Developer ID Application: Example (ABCDE12345)",
             "--keychain-profile",
@@ -482,7 +482,7 @@ mod tests {
         .unwrap();
         assert_eq!(args.jobs, 4);
         assert!(!args.no_publish);
-        let plan = args.plan(&tag("v0.1.0-rc.1")).unwrap();
+        let plan = args.plan(&tag("v0.1.0-alpha.1")).unwrap();
         assert!(plan.universal && plan.dmg && plan.hut && !plan.install);
         assert_eq!(plan.profile.name(), "dist");
         assert_eq!(
@@ -496,7 +496,7 @@ mod tests {
             })
         );
         assert_eq!(plan.version.bundle, "10001");
-        assert_eq!(plan.version.full, "0.1.0-rc.1");
+        assert_eq!(plan.version.full, "0.1.0-alpha.1");
     }
 
     #[test]
@@ -531,10 +531,10 @@ mod tests {
     #[test]
     fn the_server_archive_is_named_for_the_version() {
         assert_eq!(
-            server_archive("0.1.0-rc.1"),
+            server_archive("0.1.0-alpha.1"),
             (
-                "emberhut-server-0.1.0-rc.1-macos-universal.tar.gz".to_owned(),
-                "emberhut-server-0.1.0-rc.1-macos-universal".to_owned()
+                "emberhut-server-0.1.0-alpha.1-macos-universal.tar.gz".to_owned(),
+                "emberhut-server-0.1.0-alpha.1-macos-universal".to_owned()
             )
         );
     }
@@ -552,37 +552,37 @@ mod tests {
             remote_tag_commit(light, "v0.1.0").as_deref(),
             Some("3333333333333333333333333333333333333333")
         );
-        assert_eq!(remote_tag_commit(light, "v0.1.0-rc.1"), None);
+        assert_eq!(remote_tag_commit(light, "v0.1.0-alpha.1"), None);
         assert_eq!(remote_tag_commit("", "v0.1.0"), None);
     }
 
     #[test]
     fn only_a_green_build_run_of_the_tag_counts() {
         let runs = r#"[
-            {"headBranch":"v0.1.0-rc.1","displayTitle":"Release v0.1.0-rc.1 (publish)","status":"completed","conclusion":"success"},
-            {"headBranch":"v0.1.0-rc.1","displayTitle":"Release v0.1.0-rc.1 (build)","status":"completed","conclusion":"failure"},
-            {"headBranch":"v0.1.0-rc.1","displayTitle":"Release v0.1.0-rc.1 (build)","status":"in_progress","conclusion":""},
-            {"headBranch":"main","displayTitle":"Release v0.1.0-rc.1 (build)","status":"completed","conclusion":"success"}
+            {"headBranch":"v0.1.0-alpha.1","displayTitle":"Release v0.1.0-alpha.1 (publish)","status":"completed","conclusion":"success"},
+            {"headBranch":"v0.1.0-alpha.1","displayTitle":"Release v0.1.0-alpha.1 (build)","status":"completed","conclusion":"failure"},
+            {"headBranch":"v0.1.0-alpha.1","displayTitle":"Release v0.1.0-alpha.1 (build)","status":"in_progress","conclusion":""},
+            {"headBranch":"main","displayTitle":"Release v0.1.0-alpha.1 (build)","status":"completed","conclusion":"success"}
         ]"#;
-        assert!(!tag_run_succeeded(runs, "v0.1.0-rc.1"));
-        let green = r#"[{"headBranch":"v0.1.0-rc.1","displayTitle":"Release v0.1.0-rc.1 (build)","status":"completed","conclusion":"success"}]"#;
-        assert!(tag_run_succeeded(green, "v0.1.0-rc.1"));
+        assert!(!tag_run_succeeded(runs, "v0.1.0-alpha.1"));
+        let green = r#"[{"headBranch":"v0.1.0-alpha.1","displayTitle":"Release v0.1.0-alpha.1 (build)","status":"completed","conclusion":"success"}]"#;
+        assert!(tag_run_succeeded(green, "v0.1.0-alpha.1"));
         assert!(!tag_run_succeeded(green, "v0.1.0"));
         assert!(!tag_run_succeeded("not json", "v0.1.0"));
     }
 
     #[test]
     fn the_release_must_be_a_draft_of_the_right_kind() {
-        let rc = tag("v0.1.0-rc.1");
-        let draft = r#"{"tagName":"v0.1.0-rc.1","isDraft":true,"isPrerelease":true}"#;
+        let rc = tag("v0.1.0-alpha.1");
+        let draft = r#"{"tagName":"v0.1.0-alpha.1","isDraft":true,"isPrerelease":true}"#;
         assert_eq!(draft_problem(draft, &rc), None);
-        let published = r#"{"tagName":"v0.1.0-rc.1","isDraft":false,"isPrerelease":true}"#;
+        let published = r#"{"tagName":"v0.1.0-alpha.1","isDraft":false,"isPrerelease":true}"#;
         assert!(
             draft_problem(published, &rc)
                 .unwrap()
                 .contains("published already")
         );
-        let full = r#"{"tagName":"v0.1.0-rc.1","isDraft":true,"isPrerelease":false}"#;
+        let full = r#"{"tagName":"v0.1.0-alpha.1","isDraft":true,"isPrerelease":false}"#;
         assert!(draft_problem(full, &rc).unwrap().contains("a pre-release"));
         assert!(draft_problem(draft, &tag("v0.1.0")).is_some());
         assert!(draft_problem("", &rc).is_some());
@@ -590,7 +590,7 @@ mod tests {
 
     #[test]
     fn the_gh_commands_name_the_repository_and_the_tag() {
-        let rc = tag("v0.1.0-rc.1");
+        let rc = tag("v0.1.0-alpha.1");
         assert_eq!(
             describe(&run_list_command("abc123")),
             "gh run list --workflow release.yml --commit abc123 --json \
@@ -598,11 +598,11 @@ mod tests {
         );
         assert_eq!(
             describe(&upload_command(&rc, &["a.dmg".into(), "b.tar.gz".into()])),
-            "gh release upload v0.1.0-rc.1 a.dmg b.tar.gz --clobber --repo emberhuthq/emberhut"
+            "gh release upload v0.1.0-alpha.1 a.dmg b.tar.gz --clobber --repo emberhuthq/emberhut"
         );
         assert_eq!(
             describe(&publish_command(&rc)),
-            "gh workflow run release.yml --ref v0.1.0-rc.1 -f tag=v0.1.0-rc.1 -f stage=publish \
+            "gh workflow run release.yml --ref v0.1.0-alpha.1 -f tag=v0.1.0-alpha.1 -f stage=publish \
              --repo emberhuthq/emberhut"
         );
     }

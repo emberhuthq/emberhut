@@ -258,18 +258,18 @@ mod tests {
     #[test]
     fn only_this_versions_runner_archives_for_macos_are_picked() {
         let release = r#"{"assets":[
-            {"name":"emberhut-runner-0.1.0-rc.1-macos-x64.tar.gz"},
-            {"name":"emberhut-runner-0.1.0-rc.1-macos-arm64.tar.gz"},
-            {"name":"emberhut-runner-0.1.0-rc.1-linux-x64.tar.gz"},
-            {"name":"emberhut-runner-0.1.0-rc.10-macos-arm64.tar.gz"},
-            {"name":"emberhut-runner-0.1.0-rc.1-macos-.tar.gz"},
-            {"name":"emberhut-server-0.1.0-rc.1-macos-universal.tar.gz"}
+            {"name":"emberhut-runner-0.1.0-alpha.1-macos-x64.tar.gz"},
+            {"name":"emberhut-runner-0.1.0-alpha.1-macos-arm64.tar.gz"},
+            {"name":"emberhut-runner-0.1.0-alpha.1-linux-x64.tar.gz"},
+            {"name":"emberhut-runner-0.1.0-alpha.10-macos-arm64.tar.gz"},
+            {"name":"emberhut-runner-0.1.0-alpha.1-macos-.tar.gz"},
+            {"name":"emberhut-server-0.1.0-alpha.1-macos-universal.tar.gz"}
         ]}"#;
         assert_eq!(
-            runner_assets(release, "0.1.0-rc.1"),
+            runner_assets(release, "0.1.0-alpha.1"),
             [
-                "emberhut-runner-0.1.0-rc.1-macos-arm64.tar.gz",
-                "emberhut-runner-0.1.0-rc.1-macos-x64.tar.gz"
+                "emberhut-runner-0.1.0-alpha.1-macos-arm64.tar.gz",
+                "emberhut-runner-0.1.0-alpha.1-macos-x64.tar.gz"
             ]
         );
         assert_eq!(

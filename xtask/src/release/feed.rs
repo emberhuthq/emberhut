@@ -605,8 +605,8 @@ mod tests {
     #[test]
     fn the_feeds_list_the_installers_and_verify_as_the_app_would() {
         let dir = tempfile::tempdir().unwrap();
-        let tag = Tag::parse("v0.1.0-rc.1").unwrap();
-        let assets = assets(dir.path(), "0.1.0-rc.1");
+        let tag = Tag::parse("v0.1.0-alpha.1").unwrap();
+        let assets = assets(dir.path(), "0.1.0-alpha.1");
         let key = new_key();
         let notes = "- desktop: rooms open faster (#12)\n";
         let input = FeedInput {
@@ -626,7 +626,7 @@ mod tests {
         assert_eq!(mac.product, "emberhut-desktop");
         assert_eq!(mac.published.as_str(), "2026-11-28T09:30:15.123Z");
         let release = &mac.releases[0];
-        assert_eq!(release.version, "0.1.0-rc.1");
+        assert_eq!(release.version, "0.1.0-alpha.1");
         assert_eq!(release.build.get(), 10001);
         assert_eq!(release.notes, notes);
         assert_eq!(release.minimum_os.as_deref(), Some("13.0"));
@@ -637,11 +637,11 @@ mod tests {
         assert_eq!(arm.url, intel.url);
         assert_eq!(
             arm.url,
-            "https://github.com/emberhuthq/emberhut/releases/download/v0.1.0-rc.1/\
-             Emberhut-0.1.0-rc.1-macos-universal.dmg"
+            "https://github.com/emberhuthq/emberhut/releases/download/v0.1.0-alpha.1/\
+             Emberhut-0.1.0-alpha.1-macos-universal.dmg"
         );
         assert!(arm.signature.contains(
-            "trusted comment: emberhut-desktop macos arm64 0.1.0-rc.1 build 10001 sha256:"
+            "trusted comment: emberhut-desktop macos arm64 0.1.0-alpha.1 build 10001 sha256:"
         ));
         assert!(
             intel
@@ -661,7 +661,7 @@ mod tests {
         assert!(
             windows.releases[0].assets[0]
                 .signature
-                .contains(" windows x86_64 0.1.0-rc.1 ")
+                .contains(" windows x86_64 0.1.0-alpha.1 ")
         );
 
         let sums = fs::read_to_string(dir.path().join("SHA256SUMS")).unwrap();
@@ -669,12 +669,12 @@ mod tests {
         assert_eq!(
             names,
             [
-                "Emberhut-0.1.0-rc.1-macos-universal.dmg",
-                "Emberhut-0.1.0-rc.1-windows-x64.msi",
+                "Emberhut-0.1.0-alpha.1-macos-universal.dmg",
+                "Emberhut-0.1.0-alpha.1-windows-x64.msi",
                 "emberhut-desktop-macos.json",
                 "emberhut-desktop-windows.json",
-                "emberhut-server-0.1.0-rc.1-linux-x64.tar.gz",
-                "emberhut-server-0.1.0-rc.1-windows-x64.zip",
+                "emberhut-server-0.1.0-alpha.1-linux-x64.tar.gz",
+                "emberhut-server-0.1.0-alpha.1-windows-x64.zip",
             ]
         );
 
@@ -685,7 +685,7 @@ mod tests {
         );
         let stranger = new_key();
         assert!(verify(dir.path(), &tag, &stranger.public_base64(), &both).is_err());
-        let other = Tag::parse("v0.1.0-rc.2").unwrap();
+        let other = Tag::parse("v0.1.0-alpha.2").unwrap();
         assert!(verify(dir.path(), &other, &key.public_base64(), &both).is_err());
     }
 

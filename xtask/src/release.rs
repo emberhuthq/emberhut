@@ -44,23 +44,27 @@ pub(crate) struct ReleaseArgs {
 #[derive(Debug, Subcommand)]
 pub(crate) enum Step {
     /// Check a release tag and print `EMBERHUT_VERSION`, `EMBERHUT_BUILD`, `EMBERHUT_CHANNEL`,
-    /// `EMBERHUT_PRERELEASE`, `EMBERHUT_MSI_VERSION` and `EMBERHUT_PREVIOUS_TAG` as `KEY=value`
-    /// lines.
+    /// `EMBERHUT_PRERELEASE`, `EMBERHUT_MSI_VERSION`, `EMBERHUT_PREVIOUS_TAG` and `EMBERHUT_TITLE`
+    /// as `KEY=value` lines.
     ///
-    /// The tag is `vX.Y.Z-rc.N` (N from 1 to 98) or `vX.Y.Z`, and `X.Y.Z` must be the workspace's
-    /// version. The previous tag is the latest earlier release tag in this clone (empty without
-    /// git or tags).
+    /// The tag is `vX.Y.Z-alpha.N`, `vX.Y.Z-beta.N` or `vX.Y.Z-rc.N` (N from 1 to 32) or
+    /// `vX.Y.Z`, and `X.Y.Z` must be the workspace's version. The previous tag is the latest
+    /// earlier release tag in this clone (empty without git or tags).
     Version {
-        /// The tag, e.g. v0.1.0-rc.1.
+        /// The tag, e.g. v0.1.0-alpha.1.
         tag: String,
     },
 
-    /// Turn the Markdown of GitHub's generated release notes into the feed's notes: one
-    /// `- title (#N)` line per pull request, at most 4,000 bytes.
+    /// Write the feed's notes, at most 4,000 bytes: the release's hand-written notes as plain
+    /// lines when `--hand-written` names them, else one `- title (#N)` line per pull request of
+    /// GitHub's generated release notes.
     Notes {
         /// The generated notes' body, as `gh api …/releases/generate-notes --jq .body` writes it.
         #[arg(long, value_name = "FILE")]
         github_body: PathBuf,
+        /// The release's hand-written notes (`docs/releases/<tag>.md`), used instead when given.
+        #[arg(long, value_name = "FILE")]
+        hand_written: Option<PathBuf>,
         /// Where to write the feed's notes.
         #[arg(long, value_name = "FILE")]
         out: PathBuf,
@@ -138,10 +142,19 @@ pub(crate) fn run(args: &ReleaseArgs) -> anyhow::Result<()> {
             emit(&tag::env_lines(&tag, previous.as_ref()));
             Ok(())
         }
-        Step::Notes { github_body, out } => {
-            let body = fs::read_to_string(github_body)
-                .with_context(|| format!("reading {}", github_body.display()))?;
-            let notes = notes::feed_notes(&body);
+        Step::Notes {
+            github_body,
+            hand_written,
+            out,
+        } => {
+            let read = |path: &Path| {
+                fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))
+            };
+            let body = read(github_body)?;
+            let notes = match hand_written {
+                Some(path) => notes::plain_notes(&read(path)?),
+                None => notes::feed_notes(&body),
+            };
             fs::write(out, &notes).with_context(|| format!("writing {}", out.display()))?;
             say(&format!(
                 "Wrote {} ({} lines)",
@@ -268,7 +281,7 @@ mod tests {
 
     #[test]
     fn a_tag_must_release_the_workspaces_version() {
-        let tag = release_tag(&format!("v{WORKSPACE_VERSION}-rc.1")).unwrap();
+        let tag = release_tag(&format!("v{WORKSPACE_VERSION}-alpha.1")).unwrap();
         assert_eq!(tag.base(), WORKSPACE_VERSION);
         let err = release_tag("v99.0.0").unwrap_err().to_string();
         assert!(err.contains("the workspace's version is"), "{err}");
