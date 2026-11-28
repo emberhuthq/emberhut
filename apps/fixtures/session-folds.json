@@ -1,0 +1,29 @@
+[
+ {
+  "turn": "shelf-session:1",
+  "items": [
+   "said by assistant",
+   "group: Edited 4 files, ran the tests and 2 more · 1 failed [store.js +6 −0, view.js +5 −1, view.test.js +24 −0, store.test.js +15 −0]",
+   "text",
+   "group: Edited package.json +1 −1, ran the tests [package.json +1 −1]",
+   "text"
+  ]
+ },
+ {
+  "turn": "shelf-session:2",
+  "items": [
+   "said by owner",
+   "group: Edited 4 files, ran the tests [store.js +1 −1, view.js +2 −1, store.test.js +4 −4, view.test.js +10 −0]",
+   "text"
+  ]
+ },
+ {
+  "turn": "shelf-session:3",
+  "items": [
+   "said by assistant",
+   "group: Ran a command, read package.json",
+   "text",
+   "question"
+  ]
+ }
+]
