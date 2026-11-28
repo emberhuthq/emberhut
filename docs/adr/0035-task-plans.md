@@ -141,6 +141,52 @@ it works, after twelve hours with no event from it (a working session reports ev
 and the record cannot be checked against anything fresher). A turn's end that comes late finds
 its run closed already, and leaves it as it is.
 
+### Every run is listed, and only live runs count
+
+A run that is open in the database is not always work going on: a worker that ended while the
+server was down, or a run brought in by an import of another installation's archive (its worker
+ran there), stays open with nothing behind it, and its task showed running for good, with no
+way to see who had worked on it. So a task's page lists every run with what the apps need to
+show it, and only a run with a process behind it counts:
+
+- **Each run on a task's page** (`GET /api/tasks/{id}`, newest first) says `account` (the
+  account it ran on, by name, when known: a runner session's from the server's record of the
+  session, a worker's while it runs), `live` (a process is behind it now: a runner session whose
+  record says it is queued or running, or says a status the server doesn't know, as the sweep
+  reads it; a worker that runs in this server), `session` (the session whose transcript shows
+  it, at `GET /api/runner/sessions/{session}/transcript`: the runner session, `r-...`, or the
+  task's worker session, `w-<task>`, whose transcript is the task's turn files in order; none
+  for an imported worker's run, whose turns this server never had, or a coding-thread app's
+  turn) and `imported`. With no transcript, what it was asked and its answer are what the apps
+  show. The run at work on a task (`live.run`) carries its `session` too.
+- **A run is imported** when the import's archive holds a row of a `runs` table (the table the
+  runs mapping reads) with the run's id as its key and the run's thread as its `thread`: an
+  import keeps a run's id, and the archive is what says where a row came from. A database
+  nothing was imported into has no such rows.
+- **No fake "running".** A task's live state reads only a live run as its open run, and its
+  worker only while that worker runs; else it falls through to its status: `done` when done,
+  `stalled` when it is open with nothing behind it (which the apps word as nobody being on it,
+  with a way to start it: the person's reply on the task, `POST /api/tasks/{id}/message`, which
+  resumes an assistant's task's worker with it, or tells the assistant to carry the task on).
+- **Stale runs are closed** as `lost`, by one rule (the server's `tasks::stale`): a thread's run
+  as before (above); a worker's run whose worker doesn't run in this server, judged by the
+  workers themselves; an imported worker's run, always. The end is its last known moment, not
+  when it was noticed: its session's last event (a thread's run), else its worker's last line in
+  the task's history while it ran, else its task's done time, else its task's last change, else
+  its start; never before it started, nor after now or the start of the task's next run. A run
+  with no answer gets its worker's last line as one, so an imported run shows what it came to.
+  A closed worker's run its task still names as its worker clears that, as a worker's end does.
+  The tasks' tick does this on a server that keeps plans.
+- **The admin command** `emberhut-server runs close-stale [--dry-run] [--sample N] [--task T]`
+  runs the same rule over the whole database and prints how many runs it closed (or, with
+  `--dry-run`, would close, writing nothing) by kind, and a sample: task, run, kind, start, the
+  end chosen and where it came from. It opens the database as its server left it (a database
+  with migrations pending is refused) and closes each run in a write transaction of its own,
+  so it is safe while the server serves. From outside the server the running workers can't be
+  seen, so a worker's run of this server's is closed only when its task no longer names it as
+  its worker and it opened ten minutes ago or more; the others are left to the server, and the
+  report says how many.
+
 ### Every session works for a task
 
 With tasks shown as the work running, a session linked to no task sits in a fallback list the
@@ -211,6 +257,8 @@ plans together.
 
 - Agents are asked, in every brief, to keep the plan instead of making progress pages; the
   `STATUS` line a runner session ends its replies with is asked for and read as before.
+- A run the server closed as `lost` ended at the last moment the server knows of, which may be
+  earlier than its process really stopped; nothing later is known of it.
 - A plan is only as true as its agent keeps it; the unplanned-turn note and the plan's `updated`
   time show when it is not kept.
 - Matching steps by title means renaming a step through `plan_set` makes it a new step; renaming
