@@ -618,7 +618,9 @@ pub(super) fn history(
 /// `Stop Emberhut's worker` on a working task, asked first: its current run ends where it is.
 pub(super) fn stop(body: Div, part: &Part<'_>, view: &TaskView, cx: &Context<'_, TaskView>) -> Div {
     let (p, task) = (part.p, part.task);
-    if task.status != TaskStatus::Working {
+    // With nothing behind it (with plans: no one is on it), there is no worker to stop.
+    let idle = part.read.keeps_plans() && crate::store::tasks::run_list::no_one_on_it(task);
+    if task.status != TaskStatus::Working || idle {
         return body;
     }
     if !view.stopping {

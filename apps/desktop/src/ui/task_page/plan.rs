@@ -12,9 +12,12 @@
 //! - an empty plan's "No plan yet", and quietly when a turn of work ended without one;
 //! - the decision in a card of its own when the task waits on the user.
 
+use emberhut_api::ids::SessionId;
 use emberhut_api::task_plan::{PlanStep, StepState};
 use emberhut_api::tasks::TaskStatus;
 use gpui_kit::assets::IconName;
+use gpui_kit::component::Sizable as _;
+use gpui_kit::component::button::Button;
 use gpui_kit::prelude::*;
 use gpui_kit::{Div, ElementId, FontWeight, Hsla, div, px};
 
@@ -26,7 +29,7 @@ use crate::store::sessions::view::SessionRef;
 use crate::store::sessions::words::short_title;
 use crate::store::tasks::moving::Moving;
 use crate::store::tasks::plan::{self, Item, StepRow};
-use crate::store::tasks::{clock, words};
+use crate::store::tasks::{clock, run_list, words};
 use crate::ui::a11y::Accessible as _;
 use crate::ui::controls::tab_stop;
 use crate::ui::move_to_task;
@@ -147,13 +150,7 @@ fn state_line(part: &Part<'_>, turn: u8) -> Div {
     } else {
         status_icon(p, task).into_any_element()
     };
-    let since = task
-        .live
-        .as_ref()
-        .and_then(|live| live.since.as_ref())
-        .and_then(clock::instant)
-        .map(|since| clock::span(since, now));
-    let name = [Some(words::name(task)), since]
+    let name = [Some(words::name(task)), since_of(part)]
         .into_iter()
         .flatten()
         .collect::<Vec<_>>()
@@ -162,6 +159,17 @@ fn state_line(part: &Part<'_>, turn: u8) -> Div {
         let sessions = crate::store::sessions::lists::all(state);
         plan::quiet(task, &sessions, now)
     });
+    // An open task with nothing behind it says so, and offers to start it.
+    let no_one = run_list::no_one_on_it(task);
+    let name = if no_one {
+        [Some(run_list::NO_ONE.to_owned()), since_of(part)]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(" · ")
+    } else {
+        name
+    };
     div()
         .flex()
         .items_center()
@@ -182,21 +190,79 @@ fn state_line(part: &Part<'_>, turn: u8) -> Div {
                 .child(glyph(IconName::Clock, p.muted, 11.))
                 .child(quiet)
         }))
+        .when(no_one, |d| d.child(start_it(part)))
+}
+
+/// How long it has been in its live state: `3h`.
+fn since_of(part: &Part<'_>) -> Option<String> {
+    part.task
+        .live
+        .as_ref()
+        .and_then(|live| live.since.as_ref())
+        .and_then(clock::instant)
+        .map(|since| clock::span(since, part.now.timestamp()))
+}
+
+/// `Start it`: sends the task `Start it`, so its worker starts (or the assistant carries it
+/// on); a spinner while it goes out, and the reply box's note says where it went.
+fn start_it(part: &Part<'_>) -> gpui_kit::AnyElement {
+    let (p, id) = (part.p, part.task.id);
+    if part.read.tasks().reply(id).sending {
+        return div()
+            .ml(px(6.))
+            .text_size(px(12.))
+            .text_color(p.muted)
+            .child("Starting…")
+            .into_any_element();
+    }
+    let store = part.store.clone();
+    div()
+        .ml(px(6.))
+        .child(
+            Button::new("task-start-it")
+                .label(run_list::START_IT)
+                .icon(glyph(IconName::Play, p.accent, 12.))
+                .xsmall()
+                .outline()
+                .tooltip(format!(
+                    "Asks {} to start on it now",
+                    crate::brand::APP_NAME
+                ))
+                .on_click(move |_, _, cx| {
+                    store.update(cx, |store, cx| store.start_task(id, cx));
+                }),
+        )
+        .into_any_element()
 }
 
 /// The session at work: `<title> on <machine> · updated 1 minute ago · Open session ›`; a
-/// running one first, else the newest.
+/// running one first, then a live worker run (`Emberhut's worker · started 5 minutes ago`),
+/// else the newest.
 fn session_line(part: &Part<'_>) -> Option<Div> {
-    let p = part.p;
-    let sessions = &part.page?.sessions;
-    let session = sessions
-        .iter()
-        .find(|session| session.is_running())
-        .or_else(|| {
-            sessions
-                .iter()
-                .max_by(|a, b| a.updated_at.as_str().cmp(b.updated_at.as_str()))
-        })?;
+    let sessions = part.page.map_or_default(|page| page.sessions.as_slice());
+    let running = sessions.iter().find(|session| session.is_running());
+    if running.is_none()
+        && let Some((session, started)) = run_list::worker_at_work(part.task, part.page)
+    {
+        let mut words = format!("{}'s worker", crate::brand::APP_NAME);
+        if let Some(at) = started {
+            words = format!(
+                "{words} · started {}",
+                clock::relative(at, part.now.timestamp())
+            );
+        }
+        return Some(
+            div()
+                .mt(px(6.))
+                .flex()
+                .child(open_session(part, session, words)),
+        );
+    }
+    let session = running.or_else(|| {
+        sessions
+            .iter()
+            .max_by(|a, b| a.updated_at.as_str().cmp(b.updated_at.as_str()))
+    })?;
     let mut words = short_title(&session.title).to_owned();
     if !session.place.is_empty() {
         words = format!("{words} on {}", session.place);
@@ -207,9 +273,27 @@ fn session_line(part: &Part<'_>) -> Option<Div> {
             clock::relative(at, part.now.timestamp())
         );
     }
-    let place = SessionPlace::Session(SessionRef::whole(session.id.clone()));
+    let open = open_session(part, session.id.clone(), words);
+    let moving = Moving::on_task(session, part.task.id);
+    Some(
+        div()
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .mt(px(6.))
+            .child(open)
+            .when(part.read.keeps_plans(), |d| {
+                d.child(move_to_task::link("task-head-session-move", moving, part.p))
+            }),
+    )
+}
+
+/// The head's session line: what is at work, and `Open session ›` opening its transcript.
+fn open_session(part: &Part<'_>, session: SessionId, words: String) -> gpui_kit::Stateful<Div> {
+    let p = part.p;
+    let place = SessionPlace::Session(SessionRef::whole(session));
     let store = part.store.clone();
-    let open = tab_stop(
+    tab_stop(
         div()
             .id("task-head-session")
             .button_named(format!("Open session: {words}"))
@@ -245,18 +329,6 @@ fn session_line(part: &Part<'_>) -> Option<Div> {
                 sessions::push(&store, Open::Place(place.clone()), window, cx);
             }),
         p,
-    );
-    let moving = Moving::on_task(session, part.task.id);
-    Some(
-        div()
-            .flex()
-            .items_center()
-            .gap(px(6.))
-            .mt(px(6.))
-            .child(open)
-            .when(part.read.keeps_plans(), |d| {
-                d.child(move_to_task::link("task-head-session-move", moving, p))
-            }),
     )
 }
 

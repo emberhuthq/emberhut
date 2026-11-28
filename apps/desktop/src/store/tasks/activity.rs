@@ -115,7 +115,8 @@ pub(crate) struct Turn {
     pub(crate) state: Option<RunState>,
     /// It is still going.
     pub(crate) live: bool,
-    /// The session it ran in, when the page lists it: its id and `<title> on <machine>`.
+    /// The session it ran in, when the page lists it or the server names it (a worker's
+    /// `w-<task>`): its id and `<title> on <machine>`, or `Emberhut's worker`.
     pub(crate) session: Option<(SessionId, String)>,
     /// What it ticked, skipped, blocked and made, oldest first.
     pub(crate) receipts: Vec<Event>,
@@ -232,6 +233,12 @@ fn turn(page: &TaskPage, run: &Run, now: &ZonedDateTime) -> Turn {
                     format!("{name} on {}", session.place)
                 };
                 (session.id.clone(), label)
+            })
+            // A worker's run, or a session the page doesn't list: the session the server names.
+            .or_else(|| {
+                run.session
+                    .clone()
+                    .map(|session| (session, super::run_list::who(run, page)))
             }),
         receipts: Vec::new(),
     }

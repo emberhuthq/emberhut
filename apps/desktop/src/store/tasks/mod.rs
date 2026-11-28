@@ -19,6 +19,7 @@ pub(crate) mod pages;
 pub(crate) mod plan;
 pub(crate) mod rename;
 pub(crate) mod replies;
+pub(crate) mod run_list;
 pub(crate) mod runs;
 pub(crate) mod search;
 #[cfg(test)]
@@ -605,6 +606,37 @@ impl Store {
             text: text.trim().to_owned(),
             files: reply.files.clone(),
         };
+        self.post_task_message(task, request, true, cx);
+        true
+    }
+
+    /// Start it, on an open task with nothing behind it: the task is sent `Start it` (its worker
+    /// starts or resumes with it, else the assistant carries it on), and its reply box's note
+    /// says where it went; what the user was writing there stays. Whether it went out.
+    pub(crate) fn start_task(&mut self, task: TaskId, cx: &mut Context<'_, Self>) -> bool {
+        let reply = self.tasks.replies.of(task);
+        if reply.sending {
+            return false;
+        }
+        reply.sending = true;
+        reply.note = None;
+        let request = TaskMessageRequest {
+            text: run_list::START_IT.to_owned(),
+            files: Vec::new(),
+        };
+        self.post_task_message(task, request, false, cx);
+        true
+    }
+
+    /// Posts `request` on `task`, then its page again so what it started shows. `from_box`: it
+    /// is the reply box's own, whose photos go and whose field empties once it arrived.
+    fn post_task_message(
+        &mut self,
+        task: TaskId,
+        request: TaskMessageRequest,
+        from_box: bool,
+        cx: &mut Context<'_, Self>,
+    ) {
         let (backend, kicker) = (Arc::clone(&self.backend), self.kicker.clone());
         let sending = self.in_flight.start();
         cx.spawn(async move |this, cx| {
@@ -621,8 +653,10 @@ impl Store {
                 reply.sending = false;
                 let went = match sent {
                     Ok(answer) => {
-                        reply.files.clear();
-                        reply.sent += 1;
+                        if from_box {
+                            reply.files.clear();
+                            reply.sent += 1;
+                        }
                         reply.note = Some(history::sent_note(&answer));
                         true
                     }
@@ -646,7 +680,6 @@ impl Store {
         })
         .detach();
         cx.notify();
-        true
     }
 
     /// Talk about `task`: its project's room opens (the open room when it has none) with the

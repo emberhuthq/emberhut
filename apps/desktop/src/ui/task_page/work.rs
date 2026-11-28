@@ -5,6 +5,7 @@
 use emberhut_api::ids::TaskId;
 use emberhut_api::task_page::Run;
 use emberhut_api::tasks::TaskStatus;
+use emberhut_api::work::RunnerSession;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::menu::ContextMenuExt as _;
 use gpui_kit::prelude::*;
@@ -16,9 +17,12 @@ use super::{Part, TaskView, fold, fold_row, section};
 use crate::store::Page;
 use crate::store::files::RemoteFile;
 use crate::store::tasks::moving::Moving;
+use crate::store::tasks::run_list::{self, Opens, Phase, RunRow};
 use crate::store::tasks::runs::{self, RunState, RunStatus};
 use crate::store::tasks::{counts, findings};
+use crate::ui::a11y::Accessible as _;
 use crate::ui::column;
+use crate::ui::controls::tab_stop;
 use crate::ui::move_to_task;
 use crate::ui::palette::Pal;
 use crate::ui::tasks::marks::{glyph, landed_mark, progress};
@@ -464,6 +468,180 @@ fn run_media(
     Some(thumbs)
 }
 
+/// How many runs show under Sessions before `Show all`.
+const SESSIONS_SHOWN: usize = 6;
+
+/// With plans, every run of work on the task under Sessions, whether or not anything runs now,
+/// the heading saying how many and when the last one finished (`2 · last finished 27 Nov`):
+/// each one's mark, who ran it, its state, account and times, and `Open` (its transcript, a
+/// worker's too, else a sheet with what it was asked and answered); a runner session's
+/// right-click menu has Move to task…. The task's sessions no run names follow, as before.
+pub(super) fn run_sessions(
+    mut body: Div,
+    part: &Part<'_>,
+    view: &TaskView,
+    cx: &Context<'_, TaskView>,
+) -> Div {
+    let Some(page) = part.page else {
+        return body;
+    };
+    let rows = run_list::rows(part.task, Some(page), part.now);
+    let named: Vec<&str> = rows
+        .iter()
+        .filter_map(|row| match &row.opens {
+            Opens::Session(id) => Some(id.as_str()),
+            Opens::Sheet => None,
+        })
+        .collect();
+    let rest: Vec<&RunnerSession> = page
+        .sessions
+        .iter()
+        .filter(|session| !named.contains(&session.id.as_str()))
+        .collect();
+    if rows.is_empty() && rest.is_empty() {
+        return body;
+    }
+    let p = part.p;
+    let note = run_list::heading_note(&rows, &runs::timeline(Some(page)), part.now);
+    body = body.child(
+        div()
+            .flex()
+            .items_end()
+            .gap(px(8.))
+            .child(section(p, "Sessions"))
+            .child(div().flex_1())
+            .children(note.map(|note| {
+                div()
+                    .pb(px(6.))
+                    .text_size(px(11.5))
+                    .text_color(p.faint)
+                    .child(note)
+            })),
+    );
+    let shown = if view.is_open(fold::ALL_SESSIONS) {
+        rows.len()
+    } else {
+        SESSIONS_SHOWN.min(rows.len())
+    };
+    for row in rows.iter().take(shown) {
+        body = body.child(listed_run(part, row, cx));
+    }
+    if rows.len() > shown {
+        body = body.child(div().pt(px(4.)).child(
+            link_button(p, "all-sessions".into(), format!("Show all {}", rows.len())).on_click(
+                cx.listener(|this, _, _, cx| {
+                    this.set_open(fold::ALL_SESSIONS);
+                    cx.notify();
+                }),
+            ),
+        ));
+    }
+    for session in rest {
+        body = body.child(session_row(part, session, true));
+    }
+    body
+}
+
+/// A run under Sessions: its mark, who ran it, the line under it and `Open`.
+fn listed_run(part: &Part<'_>, row: &RunRow, cx: &Context<'_, TaskView>) -> gpui_kit::AnyElement {
+    let p = part.p;
+    let color = match row.phase {
+        Phase::Running => p.warn,
+        Phase::Finished => p.success,
+        Phase::Failed | Phase::Lost => p.danger,
+        Phase::Stopped => p.muted,
+    };
+    let id = ElementId::Name(format!("task-run-{}", row.run).into());
+    let entry = tab_stop(
+        div()
+            .id(id)
+            .button_named(format!("Open: {}, {}", row.who, row.line))
+            .hint(match row.opens {
+                Opens::Session(_) => "Opens its transcript",
+                Opens::Sheet => "Shows what it was asked and what it answered",
+            })
+            .border_1()
+            .rounded(px(8.))
+            .cursor_pointer()
+            .hover(|d| d.bg(p.hover))
+            .flex()
+            .items_start()
+            .gap(px(10.))
+            .py(px(5.))
+            .px(px(4.))
+            .child(div().pt(px(5.)).child(crate::ui::widgets::dot(color, 8.)))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .child(div().truncate().text_size(px(13.)).child(row.who.clone()))
+                    .child(
+                        div()
+                            .truncate()
+                            .text_size(px(11.5))
+                            .text_color(p.muted)
+                            .child(row.line.clone()),
+                    ),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .pt(px(2.))
+                    .text_size(px(11.5))
+                    .text_color(p.accent)
+                    .child("Open"),
+            ),
+        p,
+    );
+    let entry = match &row.opens {
+        Opens::Session(session) => {
+            let place = crate::store::sessions::places::SessionPlace::Session(
+                crate::store::sessions::view::SessionRef::whole(session.clone()),
+            );
+            let store = part.store.clone();
+            entry.on_click(move |_, window, cx| {
+                crate::ui::sessions::push(
+                    &store,
+                    crate::ui::sessions::Open::Place(place.clone()),
+                    window,
+                    cx,
+                );
+            })
+        }
+        Opens::Sheet => {
+            let sheet = part.page.and_then(|page| {
+                run_list::find(Some(page), row.run)
+                    .map(|run| run_list::sheet(&run, part.task, page, part.now))
+            });
+            entry.on_click(cx.listener(move |this, _, _, cx| {
+                if let Some((title, text)) = sheet.clone() {
+                    this.read_full(title, text);
+                    cx.notify();
+                }
+            }))
+        }
+    };
+    let moving = match (&row.opens, row.movable) {
+        (Opens::Session(session), true) => Some(
+            part.page
+                .and_then(|page| page.sessions.iter().find(|s| &s.id == session))
+                .map_or_else(
+                    || Moving::new(session.clone(), &row.who, vec![part.task.id]),
+                    |listed| Moving::on_task(listed, part.task.id),
+                ),
+        ),
+        _ => None,
+    };
+    match moving {
+        Some(moving) => entry
+            .context_menu(move |menu, _, _| menu.item(move_to_task::menu_item(moving.clone())))
+            .into_any_element(),
+        None => entry.into_any_element(),
+    }
+}
+
 /// The task's sessions on the runners: each one's state, title, where it runs and what it does;
 /// with plans, an `Open session` at its end says what a click does, and its right-click menu has
 /// Move to task….
@@ -476,9 +654,17 @@ pub(super) fn sessions(mut body: Div, part: &Part<'_>) -> Div {
     else {
         return body;
     };
-    let p = part.p;
-    body = body.child(section(p, "Sessions"));
+    body = body.child(section(part.p, "Sessions"));
     for session in sessions {
+        body = body.child(session_row(part, session, plans));
+    }
+    body
+}
+
+/// A session of the task's on the runners; `plans`: with `Open session` and Move to task….
+fn session_row(part: &Part<'_>, session: &RunnerSession, plans: bool) -> gpui_kit::AnyElement {
+    let p = part.p;
+    {
         let running = session.status == "running";
         let waits = session.ask.is_some();
         let color = if waits {
@@ -543,15 +729,13 @@ pub(super) fn sessions(mut body: Div, part: &Part<'_>) -> Div {
                 )
             });
         let entry = crate::ui::sessions::link(part.store, place, id, row, p);
-        body =
-            if plans {
-                let moving = Moving::on_task(session, part.task.id);
-                body.child(entry.context_menu(move |menu, _, _| {
-                    menu.item(move_to_task::menu_item(moving.clone()))
-                }))
-            } else {
-                body.child(entry)
-            };
+        if plans {
+            let moving = Moving::on_task(session, part.task.id);
+            entry
+                .context_menu(move |menu, _, _| menu.item(move_to_task::menu_item(moving.clone())))
+                .into_any_element()
+        } else {
+            entry.into_any_element()
+        }
     }
-    body
 }

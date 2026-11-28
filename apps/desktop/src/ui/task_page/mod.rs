@@ -62,6 +62,8 @@ pub(super) mod fold {
     pub(crate) const FINDINGS: &str = "fold:findings";
     /// Every run, not only the latest.
     pub(crate) const ALL_RUNS: &str = "fold:all-runs";
+    /// Every run under Sessions, not only the latest.
+    pub(crate) const ALL_SESSIONS: &str = "fold:all-sessions";
     /// Files and results under an ask.
     pub(crate) const RESULTS: &str = "fold:results";
     /// The plan's steps folded before the current one.
@@ -619,7 +621,7 @@ impl TaskView {
     /// (state, now, needs you or blocked, ETA, the session at work), the plan, what needs the
     /// user (the ask in its card, the reply box), then the activity (the turns of work with
     /// the plan's changes, the files and the history, under one filter), the files and results,
-    /// subtasks, findings, agents, sessions, then the rest folded (since the ask, details,
+    /// subtasks, findings, agents, every run under Sessions, then the rest folded (since the ask, details,
     /// notes) and Stop on a working task.
     fn planned_body(&self, part: &Part<'_>, cx: &Context<'_, Self>) -> AnyElement {
         let mut body = div().flex().flex_col();
@@ -632,7 +634,7 @@ impl TaskView {
         body = work::subtasks(body, part, cx);
         body = work::finding(body, part, self, cx);
         body = agents::section(body, part);
-        body = work::sessions(body, part);
+        body = work::run_sessions(body, part, self, cx);
         body = details::since_asked(body, part, self, cx);
         body = details::details(body, part, self, cx);
         body = details::notes(body, part, self, cx);

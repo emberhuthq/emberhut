@@ -239,7 +239,9 @@ fn turn_row(part: &Part<'_>, turn: &Turn, quarter: u8) -> AnyElement {
 fn session_entry(part: &Part<'_>, turn: &Turn) -> Option<Div> {
     let p = part.p;
     let (session, label) = turn.session.clone()?;
-    let moving = part.read.keeps_plans().then(|| {
+    // A runner's session can move to another task; a worker's stays with its own.
+    let movable = part.read.keeps_plans() && !session.as_str().starts_with("w-");
+    let moving = movable.then(|| {
         part.page
             .and_then(|page| page.sessions.iter().find(|s| s.id == session))
             .map_or_else(

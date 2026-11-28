@@ -430,6 +430,41 @@ fn a_message_on_a_task_says_where_it_went(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn start_it_sends_the_task_start_it_and_leaves_the_reply_box_alone(cx: &mut TestAppContext) {
+    let backend = Arc::new(FakeBackend::new([]));
+    backend.put_task(task_page(1, json!({})));
+    backend.push_task_message(Ok(TaskMessageReply {
+        ok: true,
+        to: MessageTo::Worker,
+        session: None,
+        queued: Some(false),
+    }));
+    let store = store(cx, &backend);
+    column(&store, cx, &[ONE]);
+    store.update(cx, |store, cx| {
+        assert!(store.start_task(ONE, cx));
+        assert!(!store.start_task(ONE, cx), "once while it goes out");
+    });
+    cx.run_until_parked();
+    store.read_with(cx, |store, _| {
+        let reply = store.tasks().reply(ONE);
+        assert!(!reply.sending);
+        assert_eq!(reply.sent, 0, "what the user was writing stays");
+        assert!(reply.note.is_some(), "the note says where it went");
+    });
+    cx.executor().advance_clock(Duration::from_secs(1));
+    cx.run_until_parked();
+    assert_eq!(
+        task_calls(&backend),
+        [
+            Call::Task(ONE),
+            Call::MessageTask(ONE, "Start it".into()),
+            Call::Task(ONE)
+        ]
+    );
+}
+
+#[gpui_kit::test]
 fn talk_opens_the_tasks_project_room_with_the_composer_started(cx: &mut TestAppContext) {
     let backend = Arc::new(FakeBackend::new([]));
     let store = store(cx, &backend);
