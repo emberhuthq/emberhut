@@ -16,7 +16,7 @@ use gpui_kit::{AnyElement, Div, FontWeight, div, px};
 
 use super::SettingsView;
 use super::appearance::labelled;
-use super::parts::{nav_row, note, page_body, problem_line, section, stage_tag};
+use super::parts::{LIFT_BESIDE_15, nav_row, note, page_body, problem_line, section, stage_tag};
 use crate::store::Store;
 use crate::store::settings::SettingsPane;
 use crate::store::settings::chrome::Health;
@@ -302,7 +302,7 @@ fn version(panel: &Panel, p: &Pal) -> Div {
             .child(
                 div()
                     .flex()
-                    .items_center()
+                    .items_baseline()
                     .gap(px(8.))
                     .child(
                         div()
@@ -312,7 +312,7 @@ fn version(panel: &Panel, p: &Pal) -> Div {
                             .child(version_title(panel))
                             .test_support(),
                     )
-                    .children(stage_tag(panel.running, p)),
+                    .children(stage_tag(panel.running, LIFT_BESIDE_15, p)),
             )
             .child(note(p, panel.build.clone()))
             .into_any_element(),

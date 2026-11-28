@@ -240,7 +240,7 @@ fn version_line(p: &Pal) -> Div {
     let running = crate::updates::version::Running::this();
     div()
         .flex()
-        .items_center()
+        .items_baseline()
         .gap(px(6.))
         .pt(px(10.))
         .px(px(4.))
@@ -252,7 +252,11 @@ fn version_line(p: &Pal) -> Div {
                 .child(format!("{} {}", crate::brand::APP_NAME, running.version))
                 .test_support(),
         )
-        .children(super::parts::stage_tag(running, p))
+        .children(super::parts::stage_tag(
+            running,
+            super::parts::LIFT_BESIDE_12,
+            p,
+        ))
 }
 
 /// The version line, for tests to find.

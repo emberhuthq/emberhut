@@ -182,28 +182,38 @@ pub(crate) fn tag(text: impl Into<SharedString>, color: Hsla) -> Div {
         .child(text.into())
 }
 
-/// The product's stage beside the app's name and version (`Alpha`): small, calm and outlined in
-/// muted ink, never the accent (which means "needs you"). None for a final release.
-pub(crate) fn stage_tag(running: crate::updates::version::Running, p: &Pal) -> Option<Div> {
+/// The product's stage beside the app's name and version (`ALPHA`): a small capitals label with
+/// square-ish corners, outlined in muted ink, never the accent (which means "needs you"), so it
+/// reads as a label and not a button. Set in a row aligned on its baseline, raised by `lift`
+/// (in points), since the layout's baseline sits lower than the font's next to larger text:
+/// [`LIFT_BESIDE_15`], [`LIFT_BESIDE_12`]. None for a final release.
+pub(crate) fn stage_tag(
+    running: crate::updates::version::Running,
+    lift: f32,
+    p: &Pal,
+) -> Option<Div> {
     let word = running.shown_stage()?.word()?;
     Some(
         div()
-            .px(px(5.))
-            .rounded(px(4.))
+            .relative()
+            .top(px(-lift))
+            .px(px(4.))
+            .rounded(px(2.5))
             .border_1()
             .border_color(p.muted)
             .text_color(p.muted)
-            .text_size(px(11.))
-            .line_height(px(15.))
+            .text_size(px(10.))
+            .line_height(px(14.))
             .font_weight(FontWeight::MEDIUM)
-            .font_features(gpui_kit::FontFeatures(std::sync::Arc::new(vec![(
-                "smcp".to_owned(),
-                1,
-            )])))
             .flex_none()
-            .child(word),
+            .child(word.to_uppercase()),
     )
 }
+
+/// The stage tag's lift beside 15 pt text (measured: its letters then sit on the text's baseline).
+pub(crate) const LIFT_BESIDE_15: f32 = 2.5;
+/// The stage tag's lift beside 12 pt text.
+pub(crate) const LIFT_BESIDE_12: f32 = 1.;
 
 /// A sheet over the page: a dimmed backdrop and a card with its title, its body and its
 /// closing button (`close`: Done, Cancel) at its foot. It holds the keyboard focus (`focus`):
