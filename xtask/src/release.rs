@@ -13,8 +13,8 @@ pub(crate) mod feed;
 mod keygen;
 mod mac;
 pub(crate) mod notes;
-mod runner;
 pub(crate) mod tag;
+mod tools;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -124,8 +124,9 @@ pub(crate) enum Step {
     /// the universal app and server, sign them with the Keychain's Developer ID identity,
     /// notarize them, upload `Emberhut-<version>-macos-universal.dmg` and
     /// `emberhut-server-<version>-macos-universal.tar.gz` to the draft release, sign and notarize
-    /// the runner binaries in the draft's `emberhut-runner-<version>-macos-*.tar.gz` and upload
-    /// them again, and start the release workflow's publish stage. Runs on macOS only.
+    /// the runner's and the command line's binaries in the draft's
+    /// `emberhut-runner-<version>-macos-*.tar.gz` and `emberhut-<version>-macos-*.tar.gz` and
+    /// upload them again, and start the release workflow's publish stage. Runs on macOS only.
     Mac(MacArgs),
 }
 

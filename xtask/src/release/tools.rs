@@ -1,10 +1,10 @@
-//! The runner's macOS archives, signed on the Mac. CI uploads
-//! `emberhut-runner-<version>-macos-<arch>.tar.gz` to the draft unsigned (one binary, the two
-//! licence files and a README in one top folder); an unsigned binary hangs behind the macOS
-//! firewall, so `release mac` downloads each, signs the binary with the Developer ID identity
-//! and the hardened runtime, notarizes it (as a zip: a bare binary can't be stapled, and
-//! Gatekeeper's online check covers it), repacks it with exactly the same entries and uploads
-//! it again, before the publish stage sums and scans it.
+//! The command-line tools' macOS archives, signed on the Mac: the runner's and the `emberhut`
+//! command line's ([`TOOLS`]). CI uploads `<name>-<version>-macos-<arch>.tar.gz` to the draft
+//! unsigned (one binary and the licence files, and a README for the runner, in one top folder);
+//! an unsigned binary hangs behind the macOS firewall, so `release mac` downloads each, signs the
+//! binary with the Developer ID identity and the hardened runtime, notarizes it (as a zip: a bare
+//! binary can't be stapled, and Gatekeeper's online check covers it), repacks it with exactly the
+//! same entries and uploads it again, before the publish stage sums and scans it.
 
 use std::fs::{self, DirBuilder};
 use std::path::{Path, PathBuf};
@@ -20,14 +20,44 @@ use crate::release::feed::REPOSITORY;
 use crate::release::tag::Tag;
 use crate::say;
 
-/// The runner binary's code signing identifier.
-pub(crate) const RUNNER_IDENTIFIER: &str = "com.emberhut.runner";
+/// A tool whose macOS archives CI puts on the draft unsigned, for `release mac` to sign.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Tool {
+    /// What it is, in words (`the runner`).
+    pub(crate) what: &'static str,
+    /// Its archives' names before `-<version>-macos-<arch>.tar.gz`. The version comes right
+    /// after, so `emberhut` never takes `emberhut-runner-…` or `emberhut-server-…` for its own.
+    pub(crate) asset: &'static str,
+    /// Its binary's file name in the archive's top folder.
+    pub(crate) binary: &'static str,
+    /// Its code signing identifier.
+    pub(crate) identifier: &'static str,
+}
 
-/// The runner's macOS archives among the draft's asset names in `release_json`
+/// The runner (crates/emberhut-runner).
+pub(crate) const RUNNER: Tool = Tool {
+    what: "the runner",
+    asset: "emberhut-runner",
+    binary: "emberhut-runner",
+    identifier: "com.emberhut.runner",
+};
+
+/// The command line (crates/emberhut-cli).
+pub(crate) const CLI: Tool = Tool {
+    what: "the command line",
+    asset: "emberhut",
+    binary: "emberhut",
+    identifier: "com.emberhut.cli",
+};
+
+/// Every tool `release mac` signs, in order.
+pub(crate) const TOOLS: [Tool; 2] = [RUNNER, CLI];
+
+/// `tool`'s macOS archives among the draft's asset names in `release_json`
 /// (`gh release view --json assets`), for `version`, sorted.
 #[must_use]
-pub(crate) fn runner_assets(release_json: &str, version: &str) -> Vec<String> {
-    let prefix = format!("emberhut-runner-{version}-macos-");
+pub(crate) fn assets(release_json: &str, tool: Tool, version: &str) -> Vec<String> {
+    let prefix = format!("{}-{version}-macos-", tool.asset);
     let Ok(release) = serde_json::from_str::<serde_json::Value>(release_json) else {
         return Vec::new();
     };
@@ -60,16 +90,13 @@ pub(crate) fn entries(listing: &str) -> Vec<String> {
         .collect()
 }
 
-/// The runner binary's file name in its archive.
-pub(crate) const RUNNER_BINARY: &str = "emberhut-runner";
-
-/// The entry of `entries` that is the binary: `<top folder>/emberhut-runner`, the only thing
+/// The entry of `entries` that is the binary `binary`: `<top folder>/<binary>`, the only thing
 /// that is signed (the licences and the README are left as they are).
 ///
 /// # Errors
 ///
 /// Fails unless the archive holds one top folder with exactly one such binary in it.
-pub(crate) fn binary_entry(entries: &[String]) -> anyhow::Result<String> {
+pub(crate) fn binary_entry(entries: &[String], binary: &str) -> anyhow::Result<String> {
     let tops: Vec<&str> = entries
         .iter()
         .filter_map(|entry| entry.split('/').next())
@@ -78,19 +105,19 @@ pub(crate) fn binary_entry(entries: &[String]) -> anyhow::Result<String> {
         !tops.is_empty() && tops.iter().all(|top| *top == tops[0]),
         "the archive doesn't hold one top folder"
     );
-    let binary = format!("{}/{RUNNER_BINARY}", tops[0]);
+    let binary = format!("{}/{binary}", tops[0]);
     let found = entries.iter().filter(|entry| **entry == binary).count();
     ensure!(found == 1, "the archive holds {found} `{binary}`, not one");
     Ok(binary)
 }
 
-/// The `codesign` command that signs the runner binary at `path` as `identity`.
+/// The `codesign` command that signs the binary at `path` as `identity`, with `identifier`.
 #[must_use]
-pub(crate) fn codesign_command(identity: &str, path: &Path) -> Command {
+pub(crate) fn codesign_command(identity: &str, identifier: &str, path: &Path) -> Command {
     let mut command = Command::new(tool::CODESIGN);
     command
         .args(["--force", "--options", "runtime", "--timestamp"])
-        .args(["--identifier", RUNNER_IDENTIFIER, "--sign", identity])
+        .args(["--identifier", identifier, "--sign", identity])
         .arg(path);
     command
 }
@@ -146,16 +173,16 @@ fn set_mode(path: &Path, mode: u32) -> anyhow::Result<()> {
         .with_context(|| format!("setting the mode of {}", path.display()))
 }
 
-/// Never called: the runner is signed on macOS only.
+/// Never called: the tools are signed on macOS only.
 #[cfg(not(unix))]
 fn file_mode(_: &Path) -> anyhow::Result<u32> {
-    bail!("the runner is signed on macOS")
+    bail!("the tools are signed on macOS")
 }
 
-/// Never called: the runner is signed on macOS only.
+/// Never called: the tools are signed on macOS only.
 #[cfg(not(unix))]
 fn set_mode(_: &Path, _: u32) -> anyhow::Result<()> {
-    bail!("the runner is signed on macOS")
+    bail!("the tools are signed on macOS")
 }
 
 /// The entries of the archive at `path`.
@@ -165,33 +192,58 @@ fn list(path: &Path) -> anyhow::Result<Vec<String>> {
     )?))
 }
 
-/// Signs, notarizes, repacks and uploads again every runner macOS archive on `tag`'s draft;
-/// says so and does nothing when there is none.
+/// Signs, notarizes, repacks and uploads again every macOS archive of every tool in [`TOOLS`]
+/// on `tag`'s draft; for a tool with none, says so and goes on.
 ///
 /// # Errors
 ///
 /// Fails when any archive can't be downloaded, signed, notarized, repacked as it was, or
 /// uploaded.
-pub(crate) fn sign_runners(plan: &BundlePlan, layout: &Layout, tag: &Tag) -> anyhow::Result<()> {
-    let name = tag.name();
+pub(crate) fn sign_tools(plan: &BundlePlan, layout: &Layout, tag: &Tag) -> anyhow::Result<()> {
     let release = cmd::stdout(Command::new("gh").args([
-        "release", "view", &name, "--json", "assets", "--repo", REPOSITORY,
+        "release",
+        "view",
+        &tag.name(),
+        "--json",
+        "assets",
+        "--repo",
+        REPOSITORY,
     ]))?;
-    let archives = runner_assets(&release, &tag.version());
+    for tool in TOOLS {
+        sign_tool(plan, layout, tag, &release, tool)?;
+    }
+    Ok(())
+}
+
+/// Signs `tool`'s macOS archives among the draft's assets in `release`, as [`sign_tools`] does.
+fn sign_tool(
+    plan: &BundlePlan,
+    layout: &Layout,
+    tag: &Tag,
+    release: &str,
+    tool: Tool,
+) -> anyhow::Result<()> {
+    let name = tag.name();
+    let archives = assets(release, tool, &tag.version());
     if archives.is_empty() {
         say(&format!(
-            "No runner archives (emberhut-runner-{}-macos-*.tar.gz) on the draft; nothing more to sign",
+            "No archives of {} ({}-{}-macos-*.tar.gz) on the draft; nothing to sign for it",
+            tool.what,
+            tool.asset,
             tag.version()
         ));
         return Ok(());
     }
     let Signing::Identity(identity) = &plan.signing else {
-        bail!("the runner is signed with a Developer ID identity, not ad hoc");
+        bail!(
+            "{} is signed with a Developer ID identity, not ad hoc",
+            tool.what
+        );
     };
-    let work = layout.out_dir().join("runner");
+    let work = layout.out_dir().join(tool.binary);
     private_dir(&work)?;
     for archive in archives {
-        say(&format!("Signing the runner in {archive}"));
+        say(&format!("Signing {} in {archive}", tool.what));
         let dir = work.join(archive.trim_end_matches(".tar.gz"));
         let (download, unpacked, out) =
             (dir.join("download"), dir.join("unpacked"), dir.join("out"));
@@ -206,7 +258,7 @@ pub(crate) fn sign_runners(plan: &BundlePlan, layout: &Layout, tag: &Tag) -> any
         )?;
         let original = download.join(&archive);
         let before = list(&original)?;
-        let binary = unpacked.join(binary_entry(&before)?);
+        let binary = unpacked.join(binary_entry(&before, tool.binary)?);
         cmd::run(
             Command::new(tool::TAR)
                 .arg("-xpzf")
@@ -215,7 +267,7 @@ pub(crate) fn sign_runners(plan: &BundlePlan, layout: &Layout, tag: &Tag) -> any
                 .arg(&unpacked),
         )?;
         let mode = file_mode(&binary)?;
-        cmd::run(&mut codesign_command(identity, &binary))?;
+        cmd::run(&mut codesign_command(identity, tool.identifier, &binary))?;
         // codesign rewrites the file; the archive keeps its mode (755) all the same.
         set_mode(&binary, mode)?;
         cmd::run(
@@ -252,7 +304,7 @@ pub(crate) fn sign_runners(plan: &BundlePlan, layout: &Layout, tag: &Tag) -> any
 mod tests {
     use std::path::Path;
 
-    use super::{binary_entry, codesign_command, entries, repack_command, runner_assets};
+    use super::{CLI, RUNNER, assets, binary_entry, codesign_command, entries, repack_command};
     use crate::cmd::describe;
 
     #[test]
@@ -266,17 +318,41 @@ mod tests {
             {"name":"emberhut-server-0.1.0-alpha.1-macos-universal.tar.gz"}
         ]}"#;
         assert_eq!(
-            runner_assets(release, "0.1.0-alpha.1"),
+            assets(release, RUNNER, "0.1.0-alpha.1"),
             [
                 "emberhut-runner-0.1.0-alpha.1-macos-arm64.tar.gz",
                 "emberhut-runner-0.1.0-alpha.1-macos-x64.tar.gz"
             ]
         );
         assert_eq!(
-            runner_assets(r#"{"assets":[]}"#, "0.1.0"),
+            assets(r#"{"assets":[]}"#, RUNNER, "0.1.0"),
             [] as [String; 0]
         );
-        assert_eq!(runner_assets("not json", "0.1.0"), [] as [String; 0]);
+        assert_eq!(assets("not json", RUNNER, "0.1.0"), [] as [String; 0]);
+    }
+
+    #[test]
+    fn the_command_lines_archives_are_its_own_not_the_runners_or_the_servers() {
+        let release = r#"{"assets":[
+            {"name":"emberhut-0.1.0-alpha.1-macos-x64.tar.gz"},
+            {"name":"emberhut-0.1.0-alpha.1-macos-arm64.tar.gz"},
+            {"name":"emberhut-0.1.0-alpha.1-linux-x64.tar.gz"},
+            {"name":"emberhut-0.1.0-alpha.1-windows-x64.zip"},
+            {"name":"emberhut-runner-0.1.0-alpha.1-macos-arm64.tar.gz"},
+            {"name":"emberhut-server-0.1.0-alpha.1-macos-universal.tar.gz"},
+            {"name":"Emberhut-0.1.0-alpha.1-macos-universal.dmg"}
+        ]}"#;
+        assert_eq!(
+            assets(release, CLI, "0.1.0-alpha.1"),
+            [
+                "emberhut-0.1.0-alpha.1-macos-arm64.tar.gz",
+                "emberhut-0.1.0-alpha.1-macos-x64.tar.gz"
+            ]
+        );
+        assert_eq!(
+            assets(release, RUNNER, "0.1.0-alpha.1"),
+            ["emberhut-runner-0.1.0-alpha.1-macos-arm64.tar.gz"]
+        );
     }
 
     fn listing() -> Vec<String> {
@@ -292,17 +368,28 @@ mod tests {
     #[test]
     fn only_the_runner_binary_is_signed() {
         assert_eq!(
-            binary_entry(&listing()).unwrap(),
+            binary_entry(&listing(), RUNNER.binary).unwrap(),
             "emberhut-runner-0.1.0-macos-arm64/emberhut-runner"
         );
         let mut loose = listing();
         loose.push("elsewhere/emberhut-runner".into());
-        assert!(binary_entry(&loose).is_err());
+        assert!(binary_entry(&loose, RUNNER.binary).is_err());
         let without: Vec<String> = listing()
             .into_iter()
             .filter(|entry| !entry.ends_with("/emberhut-runner"))
             .collect();
-        assert!(binary_entry(&without).is_err());
+        assert!(binary_entry(&without, RUNNER.binary).is_err());
+        let cli = entries(
+            "emberhut-0.1.0-macos-x64/\n\
+             emberhut-0.1.0-macos-x64/emberhut\n\
+             emberhut-0.1.0-macos-x64/LICENSE-MIT\n\
+             emberhut-0.1.0-macos-x64/LICENSE-APACHE\n",
+        );
+        assert_eq!(
+            binary_entry(&cli, CLI.binary).unwrap(),
+            "emberhut-0.1.0-macos-x64/emberhut"
+        );
+        assert!(binary_entry(&cli, RUNNER.binary).is_err());
     }
 
     /// The repack against real files: the layout CI uploads, packed by the same arguments,
@@ -388,11 +475,20 @@ mod tests {
         assert_eq!(
             describe(&codesign_command(
                 "Developer ID Application: Example (ABCDE12345)",
+                RUNNER.identifier,
                 Path::new("r/emberhut-runner")
             )),
             "/usr/bin/codesign --force --options runtime --timestamp --identifier \
              com.emberhut.runner --sign 'Developer ID Application: Example (ABCDE12345)' \
              r/emberhut-runner"
+        );
+        assert!(
+            describe(&codesign_command(
+                "X",
+                CLI.identifier,
+                Path::new("c/emberhut")
+            ))
+            .contains("--identifier com.emberhut.cli --sign X c/emberhut")
         );
     }
 }

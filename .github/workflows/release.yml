@@ -34,6 +34,8 @@ on:
   pull_request:
     paths:
       - .github/workflows/release.yml
+      - .github/workflows/runner-release.yml
+      - .github/workflows/cli-release.yml
       - .github/actions/release-scan/**
       - .github/release.yml
       - xtask/**
@@ -318,11 +320,39 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # The runner's downloads (runner-release.yml): an archive per platform and its two
+  # installers, as artifacts the draft (or the dry run's scan) takes with the rest. Its macOS
+  # archives go on the draft unsigned; `release mac` signs them.
+  runner:
+    name: runner
+    needs: plan
+    if: needs.plan.outputs.stage == 'build' || needs.plan.outputs.stage == 'dry-run'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/runner-release.yml
+    with:
+      version: ${{ needs.plan.outputs.version }}
+      dry-run: ${{ needs.plan.outputs.stage == 'dry-run' }}
+
+  # The command line's downloads (cli-release.yml): an archive per platform and the two
+  # installers, as artifacts the draft (or the dry run's scan) takes with the rest. Its macOS
+  # archives go on the draft unsigned; `release mac` signs them as it does the runner's.
+  cli:
+    name: command line
+    needs: plan
+    if: needs.plan.outputs.stage == 'build' || needs.plan.outputs.stage == 'dry-run'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/cli-release.yml
+    with:
+      version: ${{ needs.plan.outputs.version }}
+      dry-run: ${{ needs.plan.outputs.stage == 'dry-run' }}
+
   # Dry run only: the publish stage's scan and feed over the dry run's artifacts, the feed
   # signed with a key made for this run.
   dry-run-publish:
     name: scan and feed (dry run)
-    needs: [plan, server, windows, macos, extension]
+    needs: [plan, server, windows, macos, extension, runner, cli]
     if: ${{ !cancelled() && needs.plan.outputs.stage == 'dry-run' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -365,7 +395,7 @@ jobs:
   # draft, then starts the publish stage.
   draft:
     name: draft release
-    needs: [plan, server, windows, extension]
+    needs: [plan, server, windows, extension, runner, cli]
     if: needs.plan.outputs.stage == 'build'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -451,6 +481,14 @@ jobs:
             "emberhut-extension-$VERSION.zip"
             "emberhut-extension-$VERSION-store.zip"
           )
+          # The runner's and the command line's downloads: an archive per platform each, and their
+          # installers (runner-release.yml, cli-release.yml).
+          for tool in emberhut-runner emberhut; do
+            for target in linux-arm64.tar.gz linux-x64.tar.gz macos-arm64.tar.gz macos-x64.tar.gz windows-x64.zip; do
+              required+=("$tool-$VERSION-$target")
+            done
+          done
+          required+=(install-runner.sh install-runner.ps1 install-cli.sh install-cli.ps1)
           # A rerun after a failed publish finds the feeds and sums it wrote; they're made anew.
           written='^(emberhut-desktop-(macos|windows)\.json|SHA256SUMS|SHA256SUMS\.minisig)$'
           jq -r '.assets[].name' "$RUNNER_TEMP/draft.json" | grep -Ev "$written" | sort > "$RUNNER_TEMP/assets.txt" || true

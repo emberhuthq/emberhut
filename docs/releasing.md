@@ -74,7 +74,8 @@ On the tag (the **plan** job), before building anything:
 Before publishing (the **publish** job):
 
 - the release is still a draft, marked pre-release exactly when the tag is an alpha, beta or RC;
-- it holds at least the six built assets below; whatever else is on the draft is downloaded,
+- it holds every built asset below but the feeds and sums (the desktop apps, the servers, and the
+  runner's and the command line's archives and installers); whatever else is on the draft is downloaded,
   scanned and listed in `SHA256SUMS` too (feeds and sums from an earlier attempt are made anew);
 - every asset, unpacked (archives, the disk image, the installer), and every binary's strings
   pass gitleaks with the repository's `.gitleaks.toml` (through
@@ -121,9 +122,10 @@ starts the publish stage. Before starting it, it signs the runner: CI puts
 unsigned binary hangs behind the macOS firewall), and `release mac` downloads each into a
 private folder, signs `emberhut-runner` (hardened runtime, timestamp, identifier
 `com.emberhut.runner`), notarizes it as a zip, repacks it with the same folder, names and modes
-(checking that `tar -tzf` lists the same entries) and uploads it again with `--clobber`. With no
-runner archives on the draft it says so and skips this. `--no-publish` stops before starting the
-publish stage.
+(checking that `tar -tzf` lists the same entries) and uploads it again with `--clobber`. It does
+the same for the command line's `emberhut-V-macos-arm64.tar.gz` and `…-macos-x64.tar.gz`
+(binary `emberhut`, identifier `com.emberhut.cli`). For a tool with no archives on the draft it
+says so and skips it. `--no-publish` stops before starting the publish stage.
 
 ## The assets
 
@@ -136,11 +138,18 @@ V is the full version (`0.1.0-alpha.1`).
 | `emberhut-server-V-linux-x64.tar.gz`, `…-linux-arm64.tar.gz` | The server alone, for Linux | CI |
 | `emberhut-server-V-macos-universal.tar.gz` | The server alone, for macOS; signed and notarized | the Mac |
 | `emberhut-server-V-windows-x64.zip` | The server alone, for Windows | CI |
+| `emberhut-runner-V-linux-x64.tar.gz`, `…-linux-arm64.tar.gz`, `emberhut-runner-V-windows-x64.zip` | The runner for Linux and Windows | CI (runner-release.yml) |
 | `emberhut-runner-V-macos-arm64.tar.gz`, `…-macos-x64.tar.gz` | The runner for macOS; signed and notarized | CI builds, the Mac signs |
+| `install-runner.sh`, `install-runner.ps1` | The runner's installers, with V written in | CI (runner-release.yml) |
+| `emberhut-V-linux-x64.tar.gz`, `…-linux-arm64.tar.gz`, `emberhut-V-windows-x64.zip` | The `emberhut` command line ([cli.md](cli.md)) for Linux and Windows | CI (cli-release.yml) |
+| `emberhut-V-macos-arm64.tar.gz`, `…-macos-x64.tar.gz` | The command line for macOS; signed and notarized | CI builds, the Mac signs |
+| `install-cli.sh`, `install-cli.ps1` | The command line's installers, with V written in: they fetch this release's archive and check it against `SHA256SUMS` | CI (cli-release.yml) |
 | `emberhut-desktop-macos.json`, `emberhut-desktop-windows.json` | The updater's feeds: the release, its notes, and each installer's URL, size, SHA-256 and minisign signature | the publish stage |
 | `SHA256SUMS`, `SHA256SUMS.minisig` | The SHA-256 of every other asset, and its signature by the update key | the publish stage |
 
-Each server archive holds the binary, `LICENSE-MIT`, `LICENSE-APACHE` and `README.md`.
+Each server archive holds the binary, `LICENSE-MIT`, `LICENSE-APACHE` and `README.md`. Each command line
+archive holds `emberhut` (`emberhut.exe` on Windows), `LICENSE-MIT` and `LICENSE-APACHE` in one
+folder named like the archive.
 
 ## When a step fails
 

@@ -290,7 +290,7 @@ pub(crate) fn run(args: &MacArgs) -> anyhow::Result<()> {
 
     say(&format!("Uploading to the draft release {}", tag.name()));
     cmd::run(&mut upload_command(&tag, &[dmg, archive]))?;
-    super::runner::sign_runners(&plan, &layout, &tag)?;
+    super::tools::sign_tools(&plan, &layout, &tag)?;
     if args.no_publish {
         say(&format!(
             "Uploaded; start the publish stage with `{}`",

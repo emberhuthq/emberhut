@@ -13,14 +13,14 @@ Take the newest release's tag from the [releases page](https://github.com/emberh
 reach). macOS and Linux:
 
 ```sh
-TAG=v0.1.0-alpha.1   # the newest release
+TAG=v0.1.0-alpha.2   # the newest release
 curl -fsSL "https://github.com/emberhuthq/emberhut/releases/download/$TAG/install-cli.sh" | sh
 ```
 
 Windows (PowerShell):
 
 ```powershell
-$Tag = "v0.1.0-alpha.1"   # the newest release
+$Tag = "v0.1.0-alpha.2"   # the newest release
 irm "https://github.com/emberhuthq/emberhut/releases/download/$Tag/install-cli.ps1" | iex
 ```
 

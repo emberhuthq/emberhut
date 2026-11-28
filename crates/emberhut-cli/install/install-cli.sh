@@ -1,6 +1,6 @@
 #!/bin/sh
 # Installs the emberhut command line for this user on Linux or macOS, from a release's own copy
-# of this script (TAG: the release, e.g. v0.1.0-alpha.1):
+# of this script (TAG: the release, e.g. v0.1.0-alpha.2):
 #
 #   curl -fsSL https://github.com/emberhuthq/emberhut/releases/download/TAG/install-cli.sh | sh
 #
