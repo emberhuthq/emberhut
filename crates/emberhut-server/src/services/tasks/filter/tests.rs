@@ -1,5 +1,3 @@
-#![expect(clippy::unwrap_used, reason = "test fixtures")]
-
 use super::*;
 
 const NOW: &str = "2026-11-28T12:00:00Z";

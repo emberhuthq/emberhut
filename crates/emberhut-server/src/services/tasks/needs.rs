@@ -114,8 +114,6 @@ pub(crate) fn needs_count(
 
 #[cfg(test)]
 mod tests {
-    #![expect(clippy::unwrap_used, reason = "test fixtures")]
-
     use super::*;
 
     fn row(id: &str, kind: &str, task: Option<i64>, extra: &serde_json::Value) -> WorkRow {

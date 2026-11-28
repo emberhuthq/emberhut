@@ -251,6 +251,9 @@ pub struct TaskParts {
     pub stall_after: SignedDuration,
 }
 
+/// A list kept with when it was made.
+type Kept<T> = Arc<std::sync::Mutex<Option<(Timestamp, Vec<T>)>>>;
+
 /// The tasks.
 #[derive(Clone, Debug)]
 pub struct TaskService {
@@ -262,13 +265,13 @@ pub struct TaskService {
     links: LinkStore,
     task_views: TaskViewStore,
     /// The state's view counts and when they were counted.
-    views_cache: Arc<std::sync::Mutex<Option<(Timestamp, Vec<api::task_filter::TaskView>)>>>,
+    views_cache: Kept<api::task_filter::TaskView>,
     /// The huts' names, by machine id, for the filters.
     hut_names: Arc<std::sync::RwLock<BTreeMap<String, String>>>,
     /// The state's view counts are being counted again.
     views_counting: Arc<std::sync::atomic::AtomicBool>,
     /// The filters' tasks the board doesn't list, shaped, and when.
-    extras_cache: Arc<std::sync::Mutex<Option<(Timestamp, Vec<api::tasks::Issue>)>>>,
+    extras_cache: Kept<api::tasks::Issue>,
     runs: RunStore,
     events: EventStore,
     threads: ThreadStore,

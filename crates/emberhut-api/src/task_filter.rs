@@ -465,7 +465,7 @@ mod tests {
         let back: TaskFilter = serde_json::from_value(json).expect("and reads back");
         assert_eq!(back, filter);
         assert_eq!(back.values(&Facet::State), ["blocked"]);
-        assert!(back.values(&Facet::Hut).is_empty());
+        assert_eq!(back.values(&Facet::Hut), [] as [String; 0]);
     }
 
     #[test]

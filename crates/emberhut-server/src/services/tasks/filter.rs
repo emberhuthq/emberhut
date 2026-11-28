@@ -154,6 +154,7 @@ fn bucket(days: i64) -> &'static str {
 
 /// Works out each facet's values for a task.
 #[must_use]
+#[expect(clippy::too_many_lines, reason = "one block per facet")]
 pub(crate) fn profile(c: Candidate, facts: &Facts) -> Profiled {
     let task = &c.issue;
     let state = state_of(task);
@@ -460,6 +461,7 @@ fn sort_tasks(tasks: &mut [&Profiled], sort: &TaskSort, facts: &Facts) {
 }
 
 /// A value's words.
+#[expect(clippy::too_many_lines, reason = "one arm per facet")]
 fn label(facet: &Facet, value: &str, facts: &Facts) -> String {
     let none = |what: &str| format!("No {what}");
     let named = |map: &BTreeMap<i64, String>, what: &str| {

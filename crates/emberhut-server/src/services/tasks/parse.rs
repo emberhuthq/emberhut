@@ -37,6 +37,7 @@ const FILLER: &[&str] = &[
 ];
 
 /// Every phrase the keyword reading knows: the fixed ones and the names in `facts`.
+#[expect(clippy::too_many_lines, reason = "one line per known phrase")]
 fn lexicon(facts: &Facts) -> Vec<Entry> {
     let fixed: &[(&str, Facet, &[&str], &str)] = &[
         ("needs me", Facet::State, &["needs_you"], "Needs you"),
@@ -390,8 +391,6 @@ pub(crate) fn from_model(answer: &str, facts: &Facts) -> Option<ParsedFilter> {
 
 #[cfg(test)]
 mod tests {
-    #![expect(clippy::unwrap_used, reason = "test fixtures")]
-
     use std::collections::BTreeMap;
 
     use super::*;
@@ -451,7 +450,7 @@ mod tests {
             chips(&me),
             [("state".to_owned(), vec!["needs_you".to_owned()])]
         );
-        assert!(me.rest.is_empty());
+        assert_eq!(me.rest, "");
     }
 
     #[test]

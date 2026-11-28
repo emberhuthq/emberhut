@@ -200,6 +200,40 @@ impl StateService {
         Ok(state)
     }
 
+    /// The approvals waiting, the one needs-you count over them and the work rows, and the
+    /// Tasks list's views with their counts.
+    async fn needs_and_views(
+        &self,
+        now: jiff::Timestamp,
+        working: &[emberhut_api::work::WorkRow],
+        issues: &[emberhut_api::tasks::Issue],
+    ) -> Result<
+        (
+            Vec<emberhut_api::approvals::Approval>,
+            emberhut_api::task_filter::NeedsCount,
+            Vec<emberhut_api::task_filter::TaskView>,
+        ),
+        StateError,
+    > {
+        let approvals = self
+            .sections
+            .approvals
+            .pending()
+            .await
+            .map_err(StateError::section)?;
+        let today = now
+            .to_zoned_datetime(self.sections.tasks.zone().clone())
+            .date();
+        let needs = crate::services::tasks::needs_count(working, issues, &approvals, today);
+        let views = self
+            .sections
+            .tasks
+            .state_views()
+            .await
+            .map_err(StateError::section)?;
+        Ok((approvals, needs, views))
+    }
+
     /// The state for `room` (which must exist: see [`Self::resolve`]), as a signed-in device
     /// reads it.
     ///
@@ -229,22 +263,8 @@ impl StateService {
 
         let rows = self.room_rows(&snapshot, &plan, now);
         let working = self.sections.workers.working(&plan.issues, &threads);
-        let approvals = self
-            .sections
-            .approvals
-            .pending()
-            .await
-            .map_err(StateError::section)?;
-        let today = now
-            .to_zoned_datetime(self.sections.tasks.zone().clone())
-            .date();
-        let needs = crate::services::tasks::needs_count(&working, &plan.issues, &approvals, today);
-        let task_views = self
-            .sections
-            .tasks
-            .state_views()
-            .await
-            .map_err(StateError::section)?;
+        let (approvals, needs, task_views) =
+            self.needs_and_views(now, &working, &plan.issues).await?;
         Ok(State {
             room: room_to_api(room),
             rooms: rows,

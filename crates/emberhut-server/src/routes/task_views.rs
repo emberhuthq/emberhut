@@ -173,14 +173,14 @@ pub(super) async fn change(
     let Some(id) = view_id(path) else {
         return refusal(StatusCode::NOT_FOUND, "no such view");
     };
-    let patch = match body {
-        Ok(Valid(patch)) => patch,
+    let wanted = match body {
+        Ok(Valid(wanted)) => wanted,
         Err(invalid) => return ApiError::from(invalid).into_response(),
     };
-    if patch.name.as_deref().is_some_and(|n| n.trim().is_empty()) {
+    if wanted.name.as_deref().is_some_and(|n| n.trim().is_empty()) {
         return refusal(StatusCode::BAD_REQUEST, "a view's name can't be blank");
     }
-    match app.tasks().change_view(id, &patch).await {
+    match app.tasks().change_view(id, &wanted).await {
         Ok(Some(view)) => Json(view).into_response(),
         Ok(None) => refusal(StatusCode::NOT_FOUND, "no such view"),
         Err(error) => answer(error),

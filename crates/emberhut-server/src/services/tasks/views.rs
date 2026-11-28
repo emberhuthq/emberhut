@@ -53,17 +53,16 @@ impl TaskService {
             .lock()
             .map_or(None, |c| c.clone())
             .filter(|(at, _)| now.duration_since(*at) < EXTRA_FRESH);
-        let extras = match cached {
-            Some((_, extras)) => extras,
-            None => {
-                let since = now.checked_sub((CLOSED_DAYS * 24).hours()).unwrap_or(now);
-                let extra = self.tasks.filter_extra(since, now).await?;
-                let shaped = self.shape_with(&extra, Some(&board), &family).await?;
-                if let Ok(mut cache) = self.extras_cache.lock() {
-                    *cache = Some((now, shaped.clone()));
-                }
-                shaped
+        let extras = if let Some((_, extras)) = cached {
+            extras
+        } else {
+            let since = now.checked_sub((CLOSED_DAYS * 24).hours()).unwrap_or(now);
+            let extra = self.tasks.filter_extra(since, now).await?;
+            let shaped = self.shape_with(&extra, Some(&board), &family).await?;
+            if let Ok(mut cache) = self.extras_cache.lock() {
+                *cache = Some((now, shaped.clone()));
             }
+            shaped
         };
         issues.extend(
             extras
@@ -93,12 +92,10 @@ impl TaskService {
             .into_iter()
             .map(|issue| {
                 let mine = links.get(&TaskId::new(issue.id.get()));
-                let mut kinds: BTreeSet<String> = mine
-                    .map(|l| l.iter().map(|l| l.kind.clone()).collect())
-                    .unwrap_or_default();
-                let huts: BTreeSet<String> = mine
-                    .map(|l| l.iter().filter_map(|l| l.machine.clone()).collect())
-                    .unwrap_or_default();
+                let mut kinds: BTreeSet<String> =
+                    mine.map_or_default(|l| l.iter().map(|l| l.kind.clone()).collect());
+                let huts: BTreeSet<String> =
+                    mine.map_or_default(|l| l.iter().filter_map(|l| l.machine.clone()).collect());
                 if issue
                     .artifacts
                     .iter()
@@ -153,11 +150,7 @@ impl TaskService {
             projects,
             areas,
             goals,
-            huts: self
-                .hut_names
-                .read()
-                .map(|names| names.clone())
-                .unwrap_or_default(),
+            huts: self.hut_names.read().map_or_default(|names| names.clone()),
         })
     }
 
@@ -213,10 +206,10 @@ impl TaskService {
                 {
                     let service = self.clone();
                     tokio::spawn(async move {
-                        if let Ok(fresh) = service.views().await {
-                            if let Ok(mut cache) = service.views_cache.lock() {
-                                *cache = Some((service.now(), fresh.views));
-                            }
+                        if let Ok(fresh) = service.views().await
+                            && let Ok(mut cache) = service.views_cache.lock()
+                        {
+                            *cache = Some((service.now(), fresh.views));
                         }
                         service
                             .views_counting
@@ -349,8 +342,7 @@ fn add_huts(facts: &mut Facts, profiled: &[Profiled]) {
                     let mut chars = hut.chars();
                     chars
                         .next()
-                        .map(|c| c.to_uppercase().chain(chars).collect())
-                        .unwrap_or_default()
+                        .map_or_default(|c| c.to_uppercase().chain(chars).collect())
                 })
             });
         }
