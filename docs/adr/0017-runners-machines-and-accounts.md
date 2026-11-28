@@ -56,7 +56,8 @@ made every coding thread, the runners' sessions included, a row of `threads`.
   for itself (another runner's name is 400). The tokens are kept as text rather than as hashes
   (ADR 0002's suggestion for program keys) because the server presents the same token to the
   runner when it calls it; the file's permissions are the operator's to set.
-- **The server calls a runner at its configured address.** `--runner NAME=URL`
+- **The server calls a runner at its configured address, or over the runner's own
+  connection** (below, "The runner's own connection"). `--runner NAME=URL`
   (`EMBERHUT_RUNNER`) for each, `--runner-name NAME=WORDS` (`EMBERHUT_RUNNER_NAMES`) for its machine in
   words, as the Mac helper (ADR 0012) and the coding-thread app (ADR 0013) are configured, not
   discovered. A runner the server can't reach still reports; what needs the server to call it
@@ -99,6 +100,47 @@ made every coding thread, the runners' sessions included, a row of `threads`.
   loopback address is known the answer says it isn't reachable from elsewhere, rather than
   hand out lines that can't work on another machine. The transport rules above still hold:
   the address must be a trusted path.
+
+### The runner's own connection
+
+- **A runner the server can't call dials out instead.** The server calling each runner at an
+  address fails for the usual home machine: behind NAT, with no address another machine
+  reaches. Such a runner (its `connect` setting, on by default when it names no address
+  another machine reaches) opens a WebSocket to the server, `GET /api/runner/connect` with its
+  token, and keeps it open, dialing again after a drop (1 s, then twice as long each time, 30
+  s at most). The route takes the token as `/api/runner/events` does, and keeps one
+  connection per runner: a new one replaces the old.
+- **What goes over it is the runner's HTTP API, unchanged.** The server sends the very
+  requests it would make at the runner's address (`{ type: "request", id, method, path,
+  query, headers, body | streamed }`, its token in `headers` as over HTTP), and the runner
+  runs each through its own router, so every route, the token check included, answers as it
+  does over HTTP. Answers come back as frames: a head (`status`, `headers`), the body in binary
+  messages (a kind byte, the request's id in 8 bytes, at most 64 KiB of the body), and an end
+  (with `error` when the body broke off). An upload's body goes the same way from the server,
+  with its own end; the server's `cancel` drops a request on the runner (an app closed a live
+  stream). Binary rather than base64 in text: a 200 MB file stays 200 MB on the way and neither
+  side encodes it. Many requests run at once, each under its id; a caller that falls 5 s behind
+  reading its answer loses that request rather than hold up the others. The runner pings every
+  20 s; either side counts a connection silent for 60 s as gone. The frames are
+  `emberhut_api::runner::link`.
+- **The server prefers the connection, then the address.** `services::runner_links` keeps the
+  live connection of each runner; `LinkedRunners` (in `services::runner_api`, over the
+  configured and paired runners) sends every call to a connected runner over it, with the same
+  timeouts (30 s for a call, 20 minutes for a file, 5 s for health) and the same refusals (the
+  runner's status and `{ error }`). A call under way when the connection drops fails as
+  unanswered ("didn't answer (the connection dropped)"); the next goes to the runner's address,
+  if it has one. Health over the connection counts as reachable.
+- **A paired runner may have no address at all.** Pairing's `url` may be empty or `connect`:
+  the runner is kept with an empty address and reached only while it is connected; a call
+  otherwise fails as unanswered ("it isn't connected"). Forgetting it closes its connection.
+  The code's `reachable` still says whether another machine reaches the server's address: the
+  runner must reach it to dial out.
+- **The relay still isn't used.** The connection carries the runner's token (in the upgrade)
+  and, in each request, the server's; through the relay, which ends TLS and reads every header
+  (ADR 0007), both would be readable there. The rules of "Transport" hold for the server's
+  address the runner dials: `https://` with a certificate the runner checks, or a network that
+  limits who connects. The runner dials the same address it reports to; the relay becomes a
+  route for runners only when it carries sealed traffic and the runner pins the machine's key.
 
 ### Sessions
 

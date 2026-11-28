@@ -739,7 +739,9 @@ A runner is a program on one of the person's machines that runs coding-agent ses
 (a `NAME=TOKEN` line of `--runner-tokens`), which the server sends it and it presents back. A
 runner can also be paired at run time with a one-time code (below): the server keeps its
 address and token in its database, and it is a runner like a configured one, on every route
-here.
+here. A runner the server can't call (behind NAT, or with no address of its own) dials out
+instead and keeps a connection open (`GET /api/runner/connect`, below): while it is
+connected, the server reaches it over that connection, and at its address otherwise.
 
 The routes below that act (opening a session, a reply, stop, interrupt and settings, a move
 to another task, a worker's reply and stop, stopping a job, pinning the assistant's account, a switch), and
@@ -804,7 +806,9 @@ A new runner trades the code for its name and token. No session: the code is the
 `PairRunner`. `code` is read as a device code is (case, spaces and the dash don't matter).
 `name` is 1 to 40 of `A-Z`, `a-z`, `0-9`, `-` and `_`, not `codes`; `url` is the address the
 server calls the runner at, `http://` or `https://` with a host, without `?` or `#`, its final
-`/` dropped; `place` (optional) is its machine in words, one line, at most 60 characters;
+`/` dropped, or empty, left out or `connect` for a runner with no address of its own, which
+only dials out (`GET /api/runner/connect`) and is kept with an empty address; `place`
+(optional) is its machine in words, one line, at most 60 characters;
 `platform` and `version` are one line each, 1 to 40 characters.
 
 | Status | Body |
@@ -836,8 +840,8 @@ order, then the paired ones by name.
 ] }
 ```
 
-`source` is `flag` or `paired` (a client keeps a word it doesn't know). Reading passes the
-session gate as anything else does.
+`source` is `flag` or `paired` (a client keeps a word it doesn't know). `url` is empty for a
+paired runner that only dials out. Reading passes the session gate as anything else does.
 
 ### DELETE /api/runners/{name}
 
@@ -845,6 +849,35 @@ Forgets a paired runner, on a signed-in device (401 `signIn` without one): its t
 working at once and the server no longer calls it. 200 `{ "ok": true }`; 404 `{ "error" }` for a
 name no paired runner has; 409 `{ "error" }` for a runner only the server's configuration
 names (`--runner`), which is changed there.
+
+### GET /api/runner/connect
+
+A runner's own connection to the server: a WebSocket upgrade with the runner's token
+(`Authorization: Bearer <token>`, as on `/api/runner/events`), for a
+runner the server can't call. 101 opens it; 401 `{ "error": "runners use their token" }`
+without a runner's token (a device's session included); 400 `{ "error": "Not a WebSocket
+request" }` without an upgrade. One connection per runner: a new one replaces the old, whose
+requests fail as unanswered. Forgetting a paired runner closes its connection.
+
+Over it the server sends the requests it would make of the runner's API, and the runner
+answers each as its API does (`emberhut_api::runner::link`). Text messages are JSON:
+
+| From | Message |
+|---|---|
+| server | `{ "type": "request", "id": 1, "method": "POST", "path": "/sessions/r-1a2b3c4d/send", "query": "", "headers": { "authorization": "Bearer <token>", "content-type": "application/json" }, "body": "{...}" }`; an upload has `"streamed": true` and no `body` |
+| server | `{ "type": "end", "id": 3 }`: an upload's body is all sent |
+| server | `{ "type": "cancel", "id": 2 }`: the answer isn't wanted any more (an app closed a live stream) |
+| runner | `{ "type": "head", "id": 1, "status": 200, "headers": { "content-type": "application/json" } }` |
+| runner | `{ "type": "end", "id": 1 }`, or with `"error"` when the body broke off |
+
+A body's parts (an answer's, or an upload's) are binary messages: the byte `b`, the request's
+id as 8 bytes big-endian, then at most 64 KiB of the body. `query`, `headers`, `body` and
+`streamed` are left out when empty; a message of a type a side doesn't know is skipped, as is
+a part or an end for an id it no longer has. The runner pings every 20 s; either side counts
+a connection silent for 60 s as gone. A call has the same timeouts and refusals over the
+connection as at the address (a non-2xx status and `{ error }`); a call under way when the
+connection drops fails with "didn't answer (the connection dropped)", and the next goes to the
+runner's address if it has one. The relay is never a route for it (ADR 0017).
 
 ### POST /api/runner/events
 

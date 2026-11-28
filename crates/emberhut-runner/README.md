@@ -44,8 +44,8 @@ emberhut-runner install --server https://your-server.example.com --pair ABCD-123
 ```
 
 Its options: `--name` (the runner's name on the server, default the machine's), `--place` (where the machine is, in
-words), `--advertise URL` (the address the server calls the runner at, see [Network](#network)), `--force` (replace
-a service file the runner didn't write).
+words), `--advertise URL` (the address the server calls the runner at, see [Network](#network); without it the
+runner dials out to the server instead), `--force` (replace a service file the runner didn't write).
 
 After installing:
 
@@ -133,6 +133,7 @@ writes `name` and `server`; the rest is optional.
 | `port`           | `8806`                      | The port its API listens on.                                                                                                                                                                               |
 | `listen`         | `["127.0.0.1"]`             | The addresses it listens on.                                                                                                                                                                               |
 | `advertise`      | `http://<listen[0]>:<port>` | The address the server calls it at.                                                                                                                                                                        |
+| `connect`        | `true`                      | Whether it dials out to the server and keeps a connection open, over which the server reaches it; `true` unless `advertise` names an address another machine reaches (see [Network](#network)).            |
 | `accountsFile`   | `accounts.json`             | The accounts.                                                                                                                                                                                              |
 | `defaultAccount` |                             | An account that goes first for any work it may take.                                                                                                                                                       |
 | `groups`         | `{}`                        | Work groups: `{ "client": { "projects": "regex", "folders": "regex" } }`.                                                                                                                                  |
@@ -153,11 +154,20 @@ The environment overrides a few, for service managers and tests: `EMBERHUT_RUNNE
 
 ## Network
 
-The runner and the server each call the other at a configured address with the runner's token, so each address must
-be one you trust ([ADR 0017](../../docs/adr/0017-runners-machines-and-accounts.md), "Transport"): `https://` with a
-certificate the caller checks, or a network that already limits who can connect (loopback, a VPN such as WireGuard or
-Tailscale, a private network). The relay is never used for runners. A runner on the server's own machine needs
-nothing more (`listen` stays loopback); on another machine, set `listen` to its address on that network (or
+Most machines can't be called from elsewhere (a home network behind NAT), so by default the runner calls the server
+instead: it opens one WebSocket to the server (`GET /api/runner/connect`, with its token) and keeps it open, and the
+server sends its requests over it, answered by the same API as over HTTP. After a drop it dials again (1 s, then twice
+as long each time, 30 s at most) and says so in the log once, not at every try. Pairing without `--advertise` tells
+the server the runner has no address of its own, so the server reaches it only while it is connected. This is the
+`connect` setting: on unless `advertise` names an address another machine reaches. Set `"connect": false` to only be
+called at `advertise`; set it `true` with an `advertise` address to have both (the server uses the connection while
+it is open, and the address otherwise).
+
+Either way the runner and the server reach each other at addresses they are configured with, with the runner's token,
+so each address must be one you trust ([ADR 0017](../../docs/adr/0017-runners-machines-and-accounts.md),
+"Transport"): `https://` with a certificate the caller checks, or a network that already limits who can connect
+(loopback, a VPN such as WireGuard or Tailscale, a private network). The relay is never used for runners, the
+connection included. For the server to call the runner instead, set `listen` to its address on such a network (or
 `0.0.0.0` behind a firewall that allows only the server) and pair with `--advertise http://<that address>:8806`.
 
 ## Security: what the runner can touch
@@ -196,7 +206,9 @@ cargo run -p emberhut-runner -- run      # the daemon, with the settings in EMBE
 
 `tests/contract/` drives a whole runner in-process over its API, with a stand-in agent speaking Claude Code's
 stream-json and a stand-in server that keeps what it is sent, and reads every answer and event with the server's own
-types (`emberhut-api`). `tests/parity/` plays one scenario of the server's calls against two running runners and
+types (`emberhut-api`); there the stand-in server also takes the runner's connection and sends requests over it in
+the server's frames, and one test pairs the runner with the real server (`emberhut-server`) and reads a session
+through it over that connection only. `tests/parity/` plays one scenario of the server's calls against two running runners and
 compares the shapes of what they answer and report (ignored by default; its docs say how to run it).
 `tests/engine_live.rs` runs the Claude Code driver against the real command line when `EMBERHUT_LIVE_CLAUDE` names it.
 
@@ -208,6 +220,7 @@ macOS (arm64 and x64) and Windows (x64), each with the installers.
 | `src/cli.rs`, `src/main.rs`                | The command line: `run`, `install`, `pair`, `service`, `accounts`, `status`.   |
 | `src/runner.rs`                            | One runner, put together.                                                      |
 | `src/http.rs`                              | The API the server calls.                                                      |
+| `src/link.rs`                              | The runner's own connection to the server, which the API is reached over.      |
 | `src/engine/`                              | The coding agent behind a trait: Claude Code through its command line.         |
 | `src/sessions/`                            | Sessions and turns, the live stream, folders and worktrees, the prompts.       |
 | `src/accounts/`                            | The accounts list, logins and each session's environment, use and picking.     |
