@@ -14,6 +14,60 @@ import { sidebar } from "./sidebar.mjs";
 
 const v = siteVersion();
 
+// Mermaid diagrams in the site's paper: drawn twice at build time, for light and for dark paper.
+const mermaidFont = '"Helvetica Neue", Helvetica, Arial, sans-serif';
+const mermaidPaper = {
+  light: {
+    theme: "base",
+    fontFamily: mermaidFont,
+    themeVariables: {
+      fontFamily: mermaidFont,
+      fontSize: "15px",
+      background: "#fffaf2",
+      primaryColor: "#f5ede0",
+      primaryBorderColor: "#b9a58c",
+      primaryTextColor: "#1d1712",
+      secondaryColor: "#f7dcc8",
+      tertiaryColor: "#fffaf2",
+      lineColor: "#65574c",
+      textColor: "#1d1712",
+      noteBkgColor: "#f7dcc8",
+      noteBorderColor: "#a8380a",
+      noteTextColor: "#1d1712",
+      actorBkg: "#f5ede0",
+      actorBorder: "#b9a58c",
+      actorTextColor: "#1d1712",
+      signalColor: "#3b3029",
+      signalTextColor: "#1d1712",
+    },
+  },
+  dark: {
+    theme: "base",
+    fontFamily: mermaidFont,
+    themeVariables: {
+      darkMode: true,
+      fontFamily: mermaidFont,
+      fontSize: "15px",
+      background: "#211b16",
+      primaryColor: "#2c241d",
+      primaryBorderColor: "#6b5a4a",
+      primaryTextColor: "#f6eee5",
+      secondaryColor: "#3a2215",
+      tertiaryColor: "#211b16",
+      lineColor: "#bdae9f",
+      textColor: "#f6eee5",
+      noteBkgColor: "#3a2215",
+      noteBorderColor: "#ff9a5a",
+      noteTextColor: "#f6eee5",
+      actorBkg: "#2c241d",
+      actorBorder: "#6b5a4a",
+      actorTextColor: "#f6eee5",
+      signalColor: "#e4d8cc",
+      signalTextColor: "#f6eee5",
+    },
+  },
+};
+
 export default defineConfig({
   site: SITE_URL,
   publicDir: "../site",
@@ -24,7 +78,7 @@ export default defineConfig({
       remarkPlugins: [remarkEmberhut, remarkMermaid, remarkMath],
       rehypePlugins: [
         [rehypeKatex, { strict: false, output: "htmlAndMathml" }],
-        [rehypeMermaid, { strategy: "img-svg", dark: true, mermaidConfig: { fontFamily: "Helvetica, Arial, sans-serif", theme: "neutral" } }],
+        [rehypeMermaid, { strategy: "img-svg", mermaidConfig: mermaidPaper.light, dark: mermaidPaper.dark }],
         rehypeFigures,
         rehypeReferences,
       ],
@@ -58,6 +112,7 @@ export default defineConfig({
         ThemeSelect: "./src/components/ThemeSelect.astro",
         Footer: "./src/components/Footer.astro",
         PageTitle: "./src/components/PageTitle.astro",
+        Sidebar: "./src/components/Sidebar.astro",
         MobileMenuFooter: "./src/components/MobileMenuFooter.astro",
       },
     }),

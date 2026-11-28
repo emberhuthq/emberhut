@@ -15,6 +15,17 @@ const page = (slug, label) => {
 };
 const group = (label, items, extra = {}) => ({ label, ...extra, items: items.flat() });
 
+/** Every page in a folder of docs/, in file-name order, labelled by its first heading. */
+const folder = (dir, label = (t) => t) =>
+  fs
+    .readdirSync(path.join(DOCS_DIR, dir))
+    .filter((f) => /\.mdx?$/.test(f) && !/^README\.md$/i.test(f))
+    .sort()
+    .map((f) => {
+      const h1 = fs.readFileSync(path.join(DOCS_DIR, dir, f), "utf8").match(/^#\s+(.+?)\s*$/m)?.[1]?.replace(/`/g, "");
+      return { slug: `docs/${dir}/${f.replace(/\.mdx?$/, "").toLowerCase()}`, label: label(h1 ?? f) };
+    });
+
 export const sidebar = [
   group("Start here", [page("", "Overview"), page("getting-started", "Getting started"), page("install", "Install")]),
   group("Using Emberhut", [page("huts", "Huts and runners"), page("rooms", "Rooms"), page("tasks", "Tasks and plans"), page("memory", "Memory"), page("connections", "Connections")]),
@@ -29,6 +40,7 @@ export const sidebar = [
       page("switch-over", "Switching servers"),
   ]),
   group("Contributing", [page("contributing", "Contributing"), page("writing", "Writing docs and research"), page("releasing", "Releasing")]),
-  { label: "Release notes", collapsed: true, items: [{ autogenerate: { directory: "docs/releases" } }] },
-  { label: "Decisions (ADRs)", collapsed: true, items: [{ autogenerate: { directory: "docs/adr" } }] },
+  group("Release notes", [folder("releases")], { collapsed: true }),
+  // "ADR 0007: Connectivity: direct routes first…" → "0007 Connectivity", short enough for the sidebar.
+  group("Decisions (ADRs)", [page("adr", "All decisions"), folder("adr", (t) => t.replace(/^ADR\s+/i, "").replace(/^(\d+)[.:]?\s*/, "$1 ").replace(/:.*$/, ""))], { collapsed: true }),
 ];

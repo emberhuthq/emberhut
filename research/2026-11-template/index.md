@@ -13,9 +13,9 @@ bibliography: references.bib
 template: true
 method:
   summary: >-
-    analysis.cs draws 60 synthetic timings for each of three kinds of tool call from a fixed seed, takes each kind's
-    median with a 95% bootstrap interval, and writes the CSV and the figure. Run it again with dotnet run analysis.cs
-    in this piece's folder; it gives the same numbers every time.
+    `analysis.cs` draws 60 synthetic timings for each of three kinds of tool call from a fixed seed, takes each
+    kind's median with a 95% bootstrap interval, and writes the CSV and the figure, for light and dark paper. Run
+    `dotnet run analysis.cs` in this piece's folder to get the same numbers again.
   code: ./analysis.cs
   data: ./data/tool-calls.csv
 tags: [template, method]

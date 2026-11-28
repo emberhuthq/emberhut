@@ -39,15 +39,20 @@ export function rehypeFigures() {
       }
       if (node.tagName !== "p") return;
       const kids = node.children.filter((c) => !isBlank(c));
-      if (kids.length !== 1 || kids[0].type !== "element") return;
-      const only = kids[0];
-      const img = only.tagName === "img" ? only : null;
-      const title = img?.properties?.title;
-      if (!img || !title) return;
+      const img = kids[0]?.type === "element" && kids[0].tagName === "img" ? kids[0] : null;
+      const darkImg = kids[1]?.tagName === "img" && kids[1].properties?.dataTheme === "dark" ? kids[1] : null;
+      if (!img || kids.length !== (darkImg ? 2 : 1)) return;
+      const title = img.properties?.title;
+      if (!title) return;
       n += 1;
-      const { title: _t, ...props } = img.properties;
+      const { title: _t, dataTheme: _l, ...props } = img.properties;
+      const imgs = [el("img", darkImg ? { ...props, className: ["figure-light"] } : props)];
+      if (darkImg) {
+        const { title: _d, dataTheme: _dt, ...dprops } = darkImg.properties;
+        imgs.push(el("img", { ...dprops, className: ["figure-dark"] }));
+      }
       parent.children[i] = el("figure", { id: `figure-${n}` }, [
-        el("img", props),
+        ...imgs,
         el("figcaption", {}, [el("span", { className: ["fig-n"] }, [text(`Figure ${n}.`)]), text(` ${title}`)]),
       ]);
       return SKIP;
@@ -77,6 +82,14 @@ export function rehypeReferences(options = {}) {
     const footnotes = notes >= 0 ? top.splice(notes, 1)[0] : null;
     const refs = top.findIndex((n) => n.type === "element" && n.properties?.id === "refs");
     if (refs < 0) return;
+    // The reference list's web addresses and DOIs, as links.
+    visit(top[refs], "text", (node, i, parent) => {
+      if (!parent || parent.tagName === "a" || i === undefined) return;
+      const parts = node.value.split(/(https?:\/\/[^\s<>"]+[^\s<>".,;)])/);
+      if (parts.length === 1) return;
+      parent.children.splice(i, 1, ...parts.map((p, k) => (k % 2 ? el("a", { href: p }, [text(p)]) : text(p))).filter((c) => c.type !== "text" || c.value));
+      return [SKIP, i + parts.length];
+    });
     top.splice(refs, 0, ...(footnotes ? [footnotes] : []), el("h2", { id: "references" }, [text("References")]));
   };
 }

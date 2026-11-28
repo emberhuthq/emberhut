@@ -2,6 +2,7 @@
 import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
 import { render } from "astro:content";
 import { authorName, bibtex, fmtDate, isoDate, posts, repoLink, type Post } from "../../lib/research";
+import { siteVersion } from "../../lib/paths.mjs";
 
 export async function getStaticPaths() {
   return (await posts()).map((post) => ({ params: { slug: post.id }, props: { post } }));
@@ -11,6 +12,9 @@ const { post } = Astro.props as { post: Post };
 const { Content, headings } = await render(post);
 const d = post.data;
 const cite = bibtex(post, Astro.site!.toString());
+const v = siteVersion();
+/** `code` in a front matter sentence, as code. */
+const withCode = (t: string) => t.split(/`([^`]+)`/).map((part, i) => ({ part, code: i % 2 === 1 }));
 ---
 
 <StarlightPage
@@ -65,7 +69,7 @@ const cite = bibtex(post, Astro.site!.toString());
         d.method && (
           <aside class="rs-method" aria-labelledby="method-and-data">
             <h2 id="method-and-data">Method and data</h2>
-            <p>{d.method.summary}</p>
+            <p>{withCode(d.method.summary).map(({ part, code }) => (code ? <code>{part}</code> : part))}</p>
             <ul>
               {d.method.code && (
                 <li>
@@ -93,13 +97,18 @@ const cite = bibtex(post, Astro.site!.toString());
     <div class="rs-body">
       <Content />
     </div>
-    <footer class="rs-cite">
-      <h2 id="cite">Cite this piece</h2>
+    <footer class="rs-cite" data-copy-wrap>
+      <div class="rs-cite-head">
+        <h2 id="cite">Cite this piece</h2>
+        <button type="button" data-copy hidden>Copy</button>
+      </div>
       <pre><code>{cite}</code></pre>
-      <p>
+      <p class="rs-cite-links">
         <a href={`https://github.com/emberhuthq/emberhut/tree/main/research/${post.id}`}>The source of this piece</a>
-        · <a href="/research/">All research</a> · <a href="/research/rss.xml">RSS</a>
+        <a href="/research/">All research</a>
+        <a href="/research/rss.xml">RSS</a>
       </p>
     </footer>
   </article>
+  <script is:inline type="module" src={`/shared/copy.js?v=${v}`}></script>
 </StarlightPage>

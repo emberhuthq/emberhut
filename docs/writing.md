@@ -160,8 +160,10 @@ An image alone in its paragraph, with a title in quotes, becomes a numbered figu
 ![What the image shows, for screen readers.](./figure-misses.svg "Recall misses by week, with 95% intervals.")
 ```
 
-Keep figures in the piece's folder, made by its script, as SVG where you can (PNG is fine). They're shown on a light
-print in both themes, so draw them for a light background.
+Keep figures in the piece's folder, made by its script, as SVG where you can (PNG is fine). A figure is shown as a
+light print in both themes, so draw it for a light background. To give it a version for dark paper, put
+`figure-misses.dark.svg` beside `figure-misses.svg`: the page shows the one that matches the reader's theme, as the
+template's script does.
 
 ### Footnotes and citations
 
