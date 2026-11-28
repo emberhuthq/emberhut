@@ -1,7 +1,11 @@
 //! Runs: every turn of work on a task. A thread's turn is opened when it is sent and closed
 //! when it ends; a worker's session is one run from its start to its stop.
+//!
+//! A run brought in by an import of another installation's archive keeps its id: it is
+//! imported when the archive holds a row of a `runs` table (the table the runs mapping reads)
+//! whose key is its id and whose thread is its thread ([`RunStore::imported`]).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use emberhut_core::task::live::{NewRun, Run, RunKind};
 use emberhut_core::task::{RunId, TaskId};
@@ -9,15 +13,18 @@ use jiff::Timestamp;
 use sea_orm::sea_query::Expr;
 use sea_orm::{
     ActiveModelTrait, ActiveValue::Set, ColumnTrait, ConnectionTrait, DatabaseConnection,
-    EntityTrait, IntoActiveModel, QueryFilter, QueryOrder, QuerySelect,
+    EntityName, EntityTrait, IntoActiveModel, QueryFilter, QueryOrder, QuerySelect,
 };
 
-use crate::entity::run;
+use crate::entity::{import_row, import_table, run};
 use crate::time::{instant, millis};
 use crate::{DbError, begin_write};
 
 /// The longest `asked` a run keeps.
 const ASKED: usize = 400;
+
+/// Keys per read of the import's archive.
+const KEYS: usize = 500;
 
 /// Reads and writes runs.
 #[derive(Clone, Debug)]
@@ -129,6 +136,136 @@ impl RunStore {
             .into_iter()
             .map(from_row)
             .collect()
+    }
+
+    /// Every open worker run (a worker's session not closed), the oldest first.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError`].
+    pub async fn open_workers(&self) -> Result<Vec<Run>, DbError> {
+        run::Entity::find()
+            .filter(run::Column::Kind.eq(RunKind::Worker.as_str()))
+            .filter(run::Column::Ended.is_null())
+            .order_by_asc(run::Column::Id)
+            .all(&self.conn)
+            .await?
+            .into_iter()
+            .map(from_row)
+            .collect()
+    }
+
+    /// The open runs of each of `tasks`, the newest first, for those that have any.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError`].
+    pub async fn open_of(&self, tasks: &[TaskId]) -> Result<BTreeMap<TaskId, Vec<Run>>, DbError> {
+        let mut by_task: BTreeMap<TaskId, Vec<Run>> = BTreeMap::new();
+        if tasks.is_empty() {
+            return Ok(by_task);
+        }
+        let rows = run::Entity::find()
+            .filter(run::Column::Task.is_in(tasks.iter().map(|t| t.get())))
+            .filter(run::Column::Ended.is_null())
+            .order_by_desc(run::Column::Id)
+            .all(&self.conn)
+            .await?;
+        for row in rows {
+            let found = from_row(row)?;
+            if let Some(task) = found.task {
+                by_task.entry(task).or_default().push(found);
+            }
+        }
+        Ok(by_task)
+    }
+
+    /// Which of `runs` came from an import: the archive holds a row of a `runs` table with the
+    /// run's id as its key and the run's thread as its `thread`. Empty on a database nothing was
+    /// imported into.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError`].
+    pub async fn imported(&self, runs: &[Run]) -> Result<BTreeSet<RunId>, DbError> {
+        let mut found = BTreeSet::new();
+        if runs.is_empty() {
+            return Ok(found);
+        }
+        let table = run::Entity.table_name();
+        let sources: Vec<String> = import_table::Entity::find()
+            .filter(import_table::Column::Tbl.eq(table))
+            .all(&self.conn)
+            .await?
+            .into_iter()
+            .map(|t| t.source)
+            .collect();
+        if sources.is_empty() {
+            return Ok(found);
+        }
+        let threads: BTreeMap<String, (RunId, &str)> = runs
+            .iter()
+            .map(|r| (r.id.get().to_string(), (r.id, r.thread.as_str())))
+            .collect();
+        let keys: Vec<String> = threads.keys().cloned().collect();
+        for chunk in keys.chunks(KEYS) {
+            let rows = import_row::Entity::find()
+                .filter(import_row::Column::Source.is_in(sources.iter().cloned()))
+                .filter(import_row::Column::Tbl.eq(table))
+                .filter(import_row::Column::Key.is_in(chunk.iter().cloned()))
+                .all(&self.conn)
+                .await?;
+            for row in rows {
+                let Some((id, thread)) = row.key.as_ref().and_then(|key| threads.get(key)) else {
+                    continue;
+                };
+                let same = serde_json::from_str::<serde_json::Value>(&row.row)
+                    .ok()
+                    .and_then(|value| {
+                        value
+                            .get("thread")
+                            .and_then(serde_json::Value::as_str)
+                            .map(|archived| archived == *thread)
+                    })
+                    .unwrap_or(false);
+                if same {
+                    found.insert(*id);
+                }
+            }
+        }
+        Ok(found)
+    }
+
+    /// Closes the open run `id` as `outcome` at `ended`, the moment its end is taken to be,
+    /// keeping its answer or, when it has none, giving it `last`, in one write transaction;
+    /// `false` when it was closed already, or there is no such run.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError`].
+    pub async fn close_at(
+        &self,
+        id: RunId,
+        outcome: &str,
+        last: Option<&str>,
+        ended: Timestamp,
+    ) -> Result<bool, DbError> {
+        let txn = begin_write(&self.conn).await?;
+        let Some(row) = run::Entity::find_by_id(id.get()).one(&txn).await? else {
+            return Ok(false);
+        };
+        if row.ended.is_some() {
+            return Ok(false);
+        }
+        let kept = row.last.clone();
+        let mut active = row.into_active_model();
+        active.ended = Set(Some(millis(ended)));
+        active.outcome = Set(Some(outcome.to_owned()));
+        active.last = Set(kept.or_else(|| last.map(str::to_owned)));
+        active.applied = Set(true);
+        active.update(&txn).await?;
+        txn.commit().await?;
+        Ok(true)
     }
 
     /// Marks a sent run started at `now`; `false` when it had started, or ended, already.
