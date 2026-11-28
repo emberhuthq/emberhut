@@ -8,7 +8,7 @@ import { monoFont, useTheme } from "@/theme";
 import { Collapsible, Icon, Text } from "@/ui";
 import { CodeBlock, DiffBlock } from "./Blocks";
 import { Elapsed } from "./Elapsed";
-import { callFailed, callLine, checklistNow, type Checklist, type EditCard, type Group } from "./fold";
+import { callFailed, callLine, checklistNow, groupLabel, type Checklist, type EditCard, type Group } from "./fold";
 import { brief, tokenCount, whoSaid, type ToolCall } from "./transcript";
 
 // The calm session view's parts: a message to the session, a folded group of tool work with its edits, the one live
@@ -159,7 +159,7 @@ export function GroupView({
   const { colors, spacing } = useTheme();
   const [open, setOpen] = useState(false);
   const finished = group.running ? group.calls.filter((c) => c.result !== null) : group.calls;
-  const words = group.running ? (finished.length > 0 ? `${finished.length} done` : null) : group.label;
+  const words = group.running ? (finished.length > 0 ? groupLabel(finished) : null) : group.label;
   const toggle = () => {
     onToggle?.();
     setOpen((o) => !o);

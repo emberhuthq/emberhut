@@ -161,7 +161,10 @@ export function Composer({
             )}
           </Pressable>
         )}
-        {action !== "none" && !choosing && (
+        {turn !== null && action === "stop" && (
+          <TurnButton label="Stop" icon="stop" tone="danger" onPress={() => turn.onStop()} a11y="Stop this turn" disabled={disabled} />
+        )}
+        {action !== "none" && !choosing && !(turn !== null && action === "stop") && (
           <SendButton action={action} onPress={() => send()} stopLabel={turn ? "Stop this turn" : stopLabel} disabled={disabled} />
         )}
       </Glass>

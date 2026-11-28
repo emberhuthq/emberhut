@@ -146,7 +146,7 @@ export function SessionScreen({ route, navigation }: RootScreenProps<"Session">)
     // The keyboard came up (or went): the end stays in sight while following.
     if (following.current && landed.current) scroll.current?.scrollToEnd({ animated: false });
   };
-  // Opening a session lands on its latest words: their top in sight, not the middle of tool output.
+  // Opening a session lands on its latest message (its words, or one to it): its top in sight, not the middle of tool output.
   useEffect(() => {
     if (!ready || landed.current) return;
     const timer = setTimeout(() => {
@@ -407,7 +407,7 @@ export function SessionScreen({ route, navigation }: RootScreenProps<"Session">)
 
 const rowKey = (item: CalmItem): string => (item.kind === "group" ? `g${item.key}` : `${item.kind}${item.step.seq}`);
 
-/** One item of the calm view. The agent's words report where they sit, so opening the session can land on the last. */
+/** One item of the calm view. Messages and the agent's words report where they sit, so opening lands on the latest. */
 function CalmRow({
   item,
   queued,
@@ -433,7 +433,11 @@ function CalmRow({
 }) {
   switch (item.kind) {
     case "said":
-      return <Said step={item.step} queued={queued} onSendNow={onSendNow} />;
+      return (
+        <View onLayout={(e) => onWordsAt(item.step.seq, e.nativeEvent.layout.y)}>
+          <Said step={item.step} queued={queued} onSendNow={onSendNow} />
+        </View>
+      );
     case "text":
       return (
         <View onLayout={(e) => onWordsAt(item.step.seq, e.nativeEvent.layout.y)}>
