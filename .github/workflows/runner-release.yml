@@ -24,10 +24,11 @@ on:
         required: false
         type: boolean
         default: false
+  # A pull request that changes the runner or this workflow gets the dry run. A lock file change
+  # alone (most Rust pull requests touch it) doesn't: the release builds run on every tag.
   pull_request:
     paths:
       - crates/emberhut-runner/**
-      - Cargo.lock
       - .github/workflows/runner-release.yml
 
 permissions:
