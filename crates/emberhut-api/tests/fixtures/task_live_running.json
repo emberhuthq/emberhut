@@ -1,0 +1,16 @@
+{
+  "state": "running",
+  "since": "2026-11-25T10:00:00.000Z",
+  "alarm": false,
+  "inferred": false,
+  "run": {
+    "machine": "build",
+    "place": "build",
+    "thread": "r-1e8",
+    "title": "The lexer",
+    "worker": false,
+    "requested": "2026-11-25T09:59:58.000Z",
+    "started": "2026-11-25T10:00:00.000Z",
+    "session": "r-1e8"
+  }
+}

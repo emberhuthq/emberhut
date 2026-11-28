@@ -3,11 +3,17 @@
 //! A task's status is the assistant's intent; its live state is the fact: a run open and
 //! started, one queued behind another turn, a watch that looks now and then, nothing running at
 //! all. A client words a task from this, not from its status.
+//!
+//! On a server that keeps plans, a task with no run on it whose last turn ended `STATUS:
+//! working` (or `blocked`) is `between` turns for a while (the server's stall time, 30 minutes
+//! by default), with what it waits on in `waitingOn`; with nothing run by then it is `stalled`,
+//! and its assistant is woken for it once.
 
 use serde::{Deserialize, Serialize};
 
 use crate::ids::{MachineId, SessionId, TaskId, WatchId};
 use crate::open_enum::open_enum;
+use crate::serde_util::is_false;
 use crate::time::Timestamp;
 
 open_enum! {
@@ -21,6 +27,10 @@ open_enum! {
         Scheduled = "scheduled",
         /// It waits on the person.
         Waiting = "waiting",
+        /// Nothing runs, but its last turn ended saying it works on, waiting on something
+        /// (`waitingOn`), a short while ago (since `since`, that turn's end): `Waiting on
+        /// <waitingOn>`, never "Running".
+        Between = "between",
         /// Open, nothing running and nothing asked.
         Stalled = "stalled",
         /// The person's own, not started.
@@ -46,7 +56,8 @@ pub struct TaskLive {
     /// Since when.
     #[serde(default)]
     pub since: Option<Timestamp>,
-    /// Stalled and woken twice with nothing changed: it needs a look.
+    /// Stalled, its assistant woken for it, and still nothing run 15 minutes later: it needs
+    /// a look.
     #[serde(default)]
     pub alarm: bool,
     /// The run's task was guessed from its words rather than named.
@@ -76,6 +87,15 @@ pub struct TaskLive {
     /// The last run that ended, and its first line.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last: Option<LiveLast>,
+    /// Between turns or stalled: what the last turn's `STATUS: working: …` line says it waits
+    /// on, without a leading "waiting for" or "waiting on" (`the merge queue`), 120 characters
+    /// at most; none when the line says nothing more, or the turn didn't end working.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waiting_on: Option<String>,
+    /// Between turns or stalled: the last turn ended `STATUS: blocked: …`, and `waitingOn` is
+    /// what blocks it.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub blocked: bool,
 }
 
 /// The run open on a task.
@@ -89,7 +109,7 @@ pub struct LiveRun {
     pub place: Option<String>,
     /// Its thread or session.
     pub thread: String,
-    /// The thread's title.
+    /// The session's title (a worker's: its task's), when the server knows it.
     pub title: Option<String>,
     /// It is the task's own worker.
     pub worker: bool,

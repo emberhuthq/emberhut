@@ -1,0 +1,11 @@
+{
+  "state": "stalled",
+  "since": "2026-11-25T10:00:00.000Z",
+  "alarm": true,
+  "last": {
+    "ended": "2026-11-25T10:00:00.000Z",
+    "line": "Tried the upload"
+  },
+  "waitingOn": "no key for the store",
+  "blocked": true
+}

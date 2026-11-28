@@ -1,0 +1,10 @@
+{
+  "state": "between",
+  "since": "2026-11-25T10:00:00.000Z",
+  "alarm": false,
+  "last": {
+    "ended": "2026-11-25T10:00:00.000Z",
+    "line": "Pushed the fix and queued it"
+  },
+  "waitingOn": "the merge queue"
+}

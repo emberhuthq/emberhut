@@ -33,6 +33,9 @@ open_enum! {
         Stopped = "stopped",
         /// Sent, waiting behind another turn.
         Queued = "queued",
+        /// Between turns: nothing runs, its last turn said it waits on something (the task's
+        /// `live.waitingOn`).
+        Between = "between",
         /// Open, nothing running and nothing asked.
         Stalled = "stalled",
         /// Nothing runs until its next look.

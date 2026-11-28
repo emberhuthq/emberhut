@@ -5,7 +5,7 @@ use emberhut_api::health_today::HealthToday;
 use emberhut_api::ids::{AgentId, ProjectId, RunId, TaskId};
 use emberhut_api::state::State;
 use emberhut_api::task_actions::{Edit, TaskAction, TaskChange};
-use emberhut_api::task_live::LiveState;
+use emberhut_api::task_live::{LiveState, TaskLive};
 use emberhut_api::task_message::{MessageTo, TaskMessageReply, TaskMessageRequest};
 use emberhut_api::task_page::{LinkKind, TaskPage};
 use emberhut_api::task_plan::StepState;
@@ -14,6 +14,7 @@ use emberhut_api::task_search::{FoundTasks, ProjectScope, TaskQuery};
 use emberhut_api::tasks::{Issue, Landed, TaskSize, TaskStatus};
 use emberhut_api::time::{Day, Timestamp};
 use emberhut_api::ultra::{AgentKind, AgentState, UltraState};
+use emberhut_api::work::WorkState;
 use serde_json::json;
 
 use crate::support::{assert_round_trip, fixture, from_value, read, to_value};
@@ -88,6 +89,58 @@ fn every_run_says_whether_it_is_live_and_how_to_open_it() {
     assert!(imported.session.is_none() && imported.account.is_none());
     assert_eq!(imported.outcome.as_deref(), Some("lost"));
     assert!(imported.asked.is_some() && imported.answer.is_some());
+}
+
+#[test]
+fn a_task_between_turns_says_what_it_waits_on() {
+    let between: TaskLive = assert_round_trip("task_live_between.json");
+    assert_eq!(between.state, LiveState::Between);
+    assert_eq!(between.state.as_str(), "between");
+    assert_eq!(between.waiting_on.as_deref(), Some("the merge queue"));
+    assert!(!between.blocked && !between.alarm && between.run.is_none());
+    assert_eq!(
+        between.since.as_ref().map(Timestamp::as_str),
+        between
+            .last
+            .as_ref()
+            .and_then(|last| last.ended.as_ref())
+            .map(Timestamp::as_str),
+        "since its last turn's end"
+    );
+    assert!(
+        !to_value(&between)
+            .as_object()
+            .unwrap()
+            .contains_key("blocked"),
+        "blocked is sent only when true"
+    );
+
+    let stalled: TaskLive = assert_round_trip("task_live_stalled.json");
+    assert_eq!(stalled.state, LiveState::Stalled);
+    assert!(stalled.blocked && stalled.alarm);
+    assert_eq!(stalled.waiting_on.as_deref(), Some("no key for the store"));
+    assert_eq!(WorkState::from("between"), WorkState::Between);
+}
+
+#[test]
+fn the_run_at_work_names_its_session() {
+    let running: TaskLive = assert_round_trip("task_live_running.json");
+    assert_eq!(running.state, LiveState::Running);
+    let run = running.run.unwrap();
+    assert_eq!(run.title.as_deref(), Some("The lexer"));
+    assert_eq!(run.machine.as_str(), "build");
+    assert_eq!(run.session.as_ref().map(AsRef::as_ref), Some("r-1e8"));
+    assert!(running.waiting_on.is_none() && !running.blocked);
+}
+
+#[test]
+fn a_live_state_from_an_older_server_waits_on_nothing() {
+    let mut body = fixture("task_live_stalled.json");
+    let object = body.as_object_mut().unwrap();
+    object.remove("waitingOn");
+    object.remove("blocked");
+    let live: TaskLive = from_value(body);
+    assert!(live.waiting_on.is_none() && !live.blocked);
 }
 
 #[test]
