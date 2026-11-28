@@ -17622,7 +17622,13 @@
           "tasks": {
             "type": "integer",
             "format": "int32",
-            "description": "Of those, asks on tasks.",
+            "description": "Of those, asks on tasks (subtasks included).",
+            "minimum": 0
+          },
+          "subtasks": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Of `tasks`, asks on subtasks: the Tasks list shows them inside their parent task, so\nits Needs you section counts `tasks - subtasks`.",
             "minimum": 0
           },
           "sessions": {
