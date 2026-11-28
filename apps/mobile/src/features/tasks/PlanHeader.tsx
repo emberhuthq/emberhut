@@ -66,17 +66,26 @@ export function PlanHeader({
   return (
     <View style={{ gap: spacing.sm }}>
       <Fact label="State">
-        <View style={[styles.line, { gap: spacing.xs }]}>
-          <TaskLead task={task} />
-          <Text variant="callout" tone={noOne ? "danger" : "primary"} weight={noOne ? "600" : undefined} style={styles.shrink}>
-            {noOne ? (stalledLine(task, watched, minute) ?? NO_ONE) : (runningLine(task) ?? betweenLine(task, watched) ?? statusName(task))}
-          </Text>
-          {quiet != null ? (
-            <View style={[styles.line, { gap: 3, marginLeft: spacing.sm }]} accessible accessibilityLabel={`quiet for ${quietText(quiet)}`}>
-              <Icon name="time-outline" size={14} color={colors.textSecondary} />
-              <Text variant="footnote" tone="secondary">{`quiet ${quietText(quiet)}`}</Text>
-            </View>
-          ) : null}
+        <View style={{ gap: spacing.xs }}>
+          <View style={[styles.line, { gap: spacing.xs }]}>
+            <TaskLead task={task} />
+            <Text variant="callout" tone={noOne ? "danger" : "primary"} weight={noOne ? "600" : undefined} style={styles.shrink}>
+              {noOne
+                ? (stalledLine(task, watched, minute) ?? NO_ONE)
+                : (runningLine(task) ?? betweenLine(task, watched) ?? statusName(task))}
+            </Text>
+            {quiet != null ? (
+              <View
+                style={[styles.line, { gap: 3, marginLeft: spacing.sm }]}
+                accessible
+                accessibilityLabel={`quiet for ${quietText(quiet)}`}
+              >
+                <Icon name="time-outline" size={14} color={colors.textSecondary} />
+                <Text variant="footnote" tone="secondary">{`quiet ${quietText(quiet)}`}</Text>
+              </View>
+            ) : null}
+          </View>
+          {/* On a line of its own, under how it stalled. */}
           {noOne ? <StartIt task={task.id} /> : null}
         </View>
       </Fact>
@@ -187,7 +196,7 @@ function StartIt({ task }: { task: number }) {
   const start = useMutation({ mutationFn: () => api.tasks.message(task, { text: START_IT, files: [] }) });
   const said = start.isSuccess ? replyNote(start.data) : start.isError ? `Not sent: ${start.error.message}` : null;
   return (
-    <View style={[styles.line, styles.shrink, { gap: spacing.sm, marginLeft: spacing.sm }]}>
+    <View style={[styles.line, styles.shrink, { gap: spacing.sm, marginLeft: spacing.xl }]}>
       {said ? (
         <Text variant="footnote" tone="secondary" numberOfLines={2} style={styles.shrink}>
           {said}
