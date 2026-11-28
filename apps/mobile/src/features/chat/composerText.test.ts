@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { minTap } from "@/theme/tokens";
-import { appendSaid, sendAction, setDraft, slopFor } from "./composerText";
+import { appendSaid, sendAction, setDraft, slashMatches, slopFor } from "./composerText";
 
 describe("composer", () => {
   it("keeps each room's draft: typing in one leaves the others as they were", () => {
@@ -32,5 +32,23 @@ describe("composer", () => {
     for (const size of [18, 20, 32, 44, 60]) expect(size + 2 * slopFor(size)).toBeGreaterThanOrEqual(minTap);
     expect(slopFor(32)).toBe(6);
     expect(slopFor(60)).toBe(0);
+  });
+});
+
+describe("slashMatches", () => {
+  const list = [
+    { command: "/test", label: "t", text: "Run the tests." },
+    { command: "/status", label: "s", text: "Where are you?" },
+    { command: "/plan", label: "p", text: "Plan?" },
+  ];
+  it("offers every shortcut for a lone slash, and narrows as you type", () => {
+    expect(slashMatches("/", list)).toHaveLength(3);
+    expect(slashMatches("/s", list).map((s) => s.command)).toEqual(["/status"]);
+    expect(slashMatches("/T", list).map((s) => s.command)).toEqual(["/test"]);
+  });
+  it("offers none once it's a sentence or doesn't start with a slash", () => {
+    expect(slashMatches("/test now", list)).toEqual([]);
+    expect(slashMatches("a /test", list)).toEqual([]);
+    expect(slashMatches("", list)).toEqual([]);
   });
 });

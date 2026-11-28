@@ -22,3 +22,17 @@ export function sendAction(input: { text: string; files: number; sending: boolea
 
 /** The hit slop on each side that gives a button of `size` points the app's minimum touch area (minTap). */
 export const slopFor = (size: number): number => Math.max(0, (minTap - size) / 2);
+
+/** A "/" shortcut the composer offers: its command, what it asks in a few words, and the words it writes in. */
+export interface SlashShortcut {
+  /** "/test". */
+  command: string;
+  label: string;
+  text: string;
+}
+
+/** The shortcuts that start with what's typed, while it's a lone "/word". */
+export function slashMatches(text: string, slash: readonly SlashShortcut[]): SlashShortcut[] {
+  if (!/^\/\S*$/.test(text)) return [];
+  return slash.filter((s) => s.command.startsWith(text.toLowerCase()));
+}

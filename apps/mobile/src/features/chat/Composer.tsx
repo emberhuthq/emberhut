@@ -5,11 +5,13 @@ import type { ChatFile, ChatQuote } from "@/api";
 import { inBackground } from "@/log";
 import { monoFont, useTheme } from "@/theme";
 import { ActionSheet, Glass, Icon, Text, type IconName } from "@/ui";
-import { appendSaid, sendAction, slopFor } from "./composerText";
+import { appendSaid, sendAction, slashMatches, slopFor, type SlashShortcut } from "./composerText";
 import { QuoteView } from "./QuoteView";
 import type { Upload } from "./uploads";
 import { useDictation } from "./useDictation";
 import { useUploads } from "./useUploads";
+
+export type { SlashShortcut } from "./composerText";
 
 export interface ComposerProps {
   /** What's typed, held by the screen: a starter or a "talk about this" can write into it. */
@@ -47,21 +49,6 @@ export interface TurnSend {
   onQueue: (text: string, files: ChatFile[]) => Promise<boolean>;
   onSendNow: (text: string, files: ChatFile[]) => Promise<boolean>;
   onStop: () => void;
-}
-
-export interface SlashShortcut {
-  /** "/test". */
-  command: string;
-  /** What it asks, in a few words. */
-  label: string;
-  /** The words it writes into the box. */
-  text: string;
-}
-
-/** The shortcuts that start with what's typed, while it's a lone "/word". */
-export function slashMatches(text: string, slash: readonly SlashShortcut[]): SlashShortcut[] {
-  if (!/^\/\S*$/.test(text)) return [];
-  return slash.filter((s) => s.command.startsWith(text.toLowerCase()));
 }
 
 /**
