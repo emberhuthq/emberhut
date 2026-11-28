@@ -1,0 +1,35 @@
+---
+// The site's nav, with the docs' search in the middle and the two sections beside the brand.
+import Search from "virtual:starlight/components/Search";
+
+const path = Astro.url.pathname;
+const section = path.startsWith("/research") ? "research" : "docs";
+---
+
+<div class="eh-header">
+  <a class="brand" href="/" aria-label="Emberhut by Symploc, alpha, home">
+    <img class="brand-mark" src="/shared/brand/mark.svg" alt="" width="28" height="28" />
+    <span class="wordmark">Emberhut</span>
+    <span class="alpha-tag" title="Emberhut is in alpha">Alpha</span>
+  </a>
+  <nav class="eh-sections" aria-label="Sections">
+    <a href="/docs/" aria-current={section === "docs" ? "page" : undefined}>Docs</a>
+    <a href="/research/" aria-current={section === "research" ? "page" : undefined}>Research</a>
+  </nav>
+  <div class="eh-search print:hidden"><Search /></div>
+  <div class="eh-right print:hidden">
+    <a class="nav-gh" href="https://github.com/emberhuthq/emberhut"
+      ><span class="gh-mark"
+        ><img class="on-light" src="/shared/logos/github-mark-black.svg" width="98" height="96" alt="" /><img
+          class="on-dark"
+          src="/shared/logos/github-mark-white.svg"
+          width="98"
+          height="96"
+          alt=""
+          loading="lazy"
+        /></span
+      ><span>GitHub</span></a
+    >
+    <a class="nav-cta" href="/download/">Download</a>
+  </div>
+</div>

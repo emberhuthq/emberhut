@@ -1,0 +1,8 @@
+# The website is its own pnpm workspace, with its own lockfile: its build tools stay out of the apps' install.
+packages:
+  - .
+
+# sharp (Astro's image service) and esbuild ship prebuilt binaries; their install scripts only check them.
+allowBuilds:
+  esbuild: false
+  sharp: false

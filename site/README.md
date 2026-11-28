@@ -1,7 +1,9 @@
 # site
 
-The public website, served at [emberhut.com](https://emberhut.com) by Cloudflare Pages: the home page, the
-download page, the docs placeholder, the privacy and terms pages, the pairing page and the 404 page.
+The public website's hand-written pages, served at [emberhut.com](https://emberhut.com) by Cloudflare Pages: the
+home page, the download page, the privacy and terms pages, the pairing page and the 404 page. The docs
+(`/docs/`, from `docs/`) and the research (`/research/`, from `research/`) are built around these pages by
+`website/`, which publishes this folder as it is beside them; see [website/README.md](../website/README.md).
 
 It's hand-written HTML and CSS with a few small ES modules, no build step and no third-party scripts: fonts,
 images and scripts all load from this site, and nothing tracks visitors. The one request to another site is the
@@ -9,7 +11,7 @@ download section's, to GitHub's public releases API (below).
 
 ```
 index.html              the home page
-privacy/ terms/ docs/   one index.html each; trademarks/ holds the trademark notices
+privacy/ terms/         one index.html each; trademarks/ holds the trademark notices
 download/               the download page: the same download card as the home page, what a release holds,
                         the Windows steps while the installer is unsigned, and checking a download
 pair/                   for a pairing link opened in a browser: shows the code after the "#", which never
@@ -88,19 +90,17 @@ All motion is CSS and stops under `prefers-reduced-motion`. The pages are light 
 setting; the footer's Dark paper button switches to dark (`html[data-theme="dark"]`), and the browser keeps
 that choice in its local storage.
 
-## Preview
+## Preview and deploy
+
+These pages are published together with the docs and the research, by `website/`:
 
 ```sh
-python3 -m http.server 8788 --directory site
+pnpm --dir website install
+pnpm --dir website dev       # http://localhost:4321/, with /docs/ and /research/
+pnpm --dir website build     # the whole site in website/dist/
 ```
 
-## Deploy
-
-```sh
-rsync -a --delete --exclude README.md site/ /tmp/emberhut-site/
-wrangler pages deploy /tmp/emberhut-site --project-name emberhut --branch main
-```
-
-This leaves out this README, which Pages would otherwise serve at `/README.md`. Set `CLOUDFLARE_API_TOKEN`
-(Pages edit) and `CLOUDFLARE_ACCOUNT_ID` first. Any other `--branch` deploys a preview at
-`<branch>.emberhut.pages.dev` without touching the live site.
+A pull request that changes this folder gets a preview link from the Website workflow
+(`.github/workflows/website.yml`), and merging it to `main` publishes it. This README is left out of the
+published site. Nothing here is deployed by hand any more: a deploy of this folder alone would take the docs and
+the research off the site.

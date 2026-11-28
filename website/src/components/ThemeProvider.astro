@@ -1,0 +1,8 @@
+---
+// The site's own theme switch: light paper for everyone, dark paper when a visitor picks it (site/shared/theme.js).
+// Loaded as a file, before the page paints, so there's no flash and no inline script.
+import { siteVersion } from "../lib/paths.mjs";
+const v = siteVersion();
+---
+
+<script is:inline src={`/shared/theme.js?v=${v}`}></script>

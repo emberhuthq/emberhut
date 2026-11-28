@@ -1,0 +1,128 @@
+name: Website
+
+# Builds emberhut.com (website/README.md): the pages in site/, the docs from docs/ and the research from research/.
+# A pull request gets a preview at pr-<number>.emberhut.pages.dev, linked in a comment; a push to main publishes.
+# The build runs the pull request's code with no secrets; the deploy job only uploads the built files, and runs only
+# for branches of this repository (pull requests from forks don't get the deploy token, so they're built, not
+# deployed).
+
+on:
+  pull_request:
+    paths:
+      - "site/**"
+      - "docs/**"
+      - "research/**"
+      - "website/**"
+      - "CONTRIBUTING.md"
+      - ".github/workflows/website.yml"
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+      - "docs/**"
+      - "research/**"
+      - "website/**"
+      - "CONTRIBUTING.md"
+      - ".github/workflows/website.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: website-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # Each docs page shows when it last changed, from git.
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+      # The pnpm website/package.json pins, installed for this job only.
+      - run: |
+          npm install --global --prefix "$RUNNER_TEMP/pnpm" "pnpm@$(node -p "require('./website/package.json').packageManager.replace(/^pnpm@/, '')")"
+          echo "$RUNNER_TEMP/pnpm/bin" >> "$GITHUB_PATH"
+      - run: pnpm --dir website install --frozen-lockfile
+      - name: Chromium, to draw the Mermaid diagrams
+        run: pnpm --dir website exec playwright install --with-deps chromium
+      - name: Build (fails on a broken link)
+        run: pnpm --dir website build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: site
+          path: website/dist
+          include-hidden-files: true
+          retention-days: 7
+
+  deploy:
+    name: deploy
+    needs: build
+    if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write # the preview link comment
+    concurrency:
+      group: website-deploy-${{ github.event.pull_request.number || 'main' }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: site
+          path: dist
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+      - name: Deploy to Cloudflare Pages
+        id: deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::CLOUDFLARE_API_TOKEN isn't set for this repository"; exit 1; }
+          if [ -n "$PR" ]; then branch="pr-$PR"; message="Preview of pull request #$PR"; else branch=main; message="main"; fi
+          npx --yes wrangler@4.169.0 pages deploy dist --project-name emberhut --branch "$branch" \
+            --commit-hash "$SHA" --commit-message "$message" --commit-dirty=true | tee deploy.log
+          url=$(grep -oE 'https://[a-z0-9-]+\.emberhut\.pages\.dev' deploy.log | head -n1 || true)
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "alias=https://$branch.emberhut.pages.dev" >> "$GITHUB_OUTPUT"
+      - name: Link the preview on the pull request
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          ALIAS: ${{ steps.deploy.outputs.alias }}
+          URL: ${{ steps.deploy.outputs.url }}
+        run: |
+          marker='<!-- website-preview -->'
+          body="$marker
+          **Preview:** $ALIAS/docs/ · [research]($ALIAS/research/) · [home]($ALIAS/)
+
+          Built from ${SHA:0:7}. This exact build: $URL"
+          id=$(gh api "repos/$REPO/issues/$PR/comments" --paginate --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" | head -n1)
+          if [ -n "$id" ]; then
+            gh api --method PATCH "repos/$REPO/issues/comments/$id" -f body="$body" > /dev/null
+          else
+            gh api --method POST "repos/$REPO/issues/$PR/comments" -f body="$body" > /dev/null
+          fi

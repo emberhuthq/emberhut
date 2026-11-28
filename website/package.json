@@ -1,0 +1,29 @@
+{
+  "name": "@emberhut/website",
+  "private": true,
+  "type": "module",
+  "description": "emberhut.com: the hand-written pages in site/, with the docs and the research built by Astro and Starlight",
+  "license": "MIT OR Apache-2.0",
+  "packageManager": "pnpm@12.23.0",
+  "engines": {
+    "node": ">=22.23.4"
+  },
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview"
+  },
+  "dependencies": {
+    "@astrojs/markdown-remark": "^7.3.10",
+    "@astrojs/rss": "^4.0.19",
+    "@astrojs/starlight": "0.43.2",
+    "astro": "7.4.13",
+    "katex": "^0.19.1",
+    "playwright": "^1.65.1",
+    "rehype-citation": "^2.3.2",
+    "rehype-katex": "^7.0.1",
+    "rehype-mermaid": "^3.0.0",
+    "remark-math": "^6.0.0",
+    "unist-util-visit": "^5.2.0"
+  }
+}

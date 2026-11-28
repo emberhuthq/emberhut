@@ -1,0 +1,840 @@
+/* The docs and the research in the site's paper: the kraft desk and its grain come from site.css (linked on every
+   page); this file maps the site's tokens onto Starlight's, lays the page on a sheet, and styles what only the docs and
+   the research have. Light paper unless a visitor switches (shared/theme.js sets html[data-theme]). */
+
+:root,
+:root[data-theme="light"] {
+  --sl-font: var(--ui);
+  --sl-font-mono: var(--mono);
+  --sl-color-white: var(--ink);
+  --sl-color-gray-1: #2a211b;
+  --sl-color-gray-2: var(--ink-2);
+  --sl-color-gray-3: var(--muted);
+  --sl-color-gray-4: var(--faint);
+  --sl-color-gray-5: #d9c9b1;
+  --sl-color-gray-6: #ebdfcb;
+  --sl-color-gray-7: #f5ede0;
+  --sl-color-black: var(--card);
+  --sl-color-accent-low: #f7dcc8;
+  --sl-color-accent: var(--ember);
+  --sl-color-accent-high: #6f2405;
+  --sl-color-text: var(--ink-2);
+  --sl-color-text-accent: var(--ember);
+  --sl-color-text-invert: #fff8ef;
+  --sl-color-bg: var(--paper);
+  --sl-color-bg-nav: color-mix(in srgb, var(--paper) 88%, transparent);
+  --sl-color-bg-sidebar: transparent;
+  --sl-color-bg-inline-code: color-mix(in srgb, var(--paper) 55%, var(--card));
+  --sl-color-bg-accent: var(--ember);
+  --sl-color-hairline: var(--paper-line);
+  --sl-color-hairline-light: var(--paper-line);
+  --sl-color-hairline-shade: var(--line-2);
+  --sl-color-backdrop-overlay: rgba(40, 26, 14, 0.42);
+  --sl-shadow-lg: var(--paper-shadow);
+  --sl-sidebar-width: 17.5rem;
+  --sl-content-width: 44rem;
+  --sl-line-height: 1.7;
+  --sl-line-height-headings: 1.15;
+  --sheet-pad: clamp(1.25rem, 4vw, 3.5rem);
+  --print: #fffaf2;
+}
+
+html[data-theme="dark"] {
+  --sl-color-white: var(--ink);
+  --sl-color-gray-1: #efe4d8;
+  --sl-color-gray-2: var(--ink-2);
+  --sl-color-gray-3: var(--muted);
+  --sl-color-gray-4: var(--faint);
+  --sl-color-gray-5: #4a3e33;
+  --sl-color-gray-6: #2f271f;
+  --sl-color-gray-7: #241d17;
+  --sl-color-black: var(--card);
+  --sl-color-accent-low: #3a2215;
+  --sl-color-accent-high: #ffd2b4;
+  --sl-color-text-invert: #1d1206;
+  --sl-color-bg-inline-code: #2c241d;
+  --sl-color-backdrop-overlay: rgba(0, 0, 0, 0.6);
+}
+
+/* ---- the page ---- */
+body {
+  font: 400 16.5px/1.7 var(--ui);
+}
+.page {
+  min-height: 100vh;
+}
+
+/* ---- the header: the site's nav, with the sections and search ---- */
+header.header {
+  border-bottom: 1px solid var(--line);
+  backdrop-filter: blur(12px) saturate(1.2);
+  -webkit-backdrop-filter: blur(12px) saturate(1.2);
+}
+.eh-header {
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+  height: 100%;
+}
+.eh-header .brand {
+  margin-right: 0;
+  flex: none;
+  color: var(--ink);
+}
+.eh-header .wordmark {
+  font-size: 20px;
+}
+.eh-sections {
+  display: flex;
+  gap: 0.25rem;
+  font: 500 14.5px/1 var(--ui);
+}
+.eh-sections a {
+  padding: 8px 10px;
+  border-radius: 8px;
+  color: var(--ink-2);
+  text-decoration: none;
+}
+.eh-sections a:hover {
+  color: var(--ember);
+}
+.eh-sections a[aria-current="page"] {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--card) 70%, transparent);
+  box-shadow: inset 0 0 0 1px var(--paper-line);
+}
+.eh-search {
+  flex: 1;
+  display: flex;
+  justify-content: center;
+  min-width: 0;
+}
+.eh-search site-search {
+  width: 100%;
+  max-width: 26rem;
+}
+.eh-right {
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+  flex: none;
+}
+.eh-right .nav-gh .gh-mark > img {
+  width: 17px;
+  height: auto;
+}
+.eh-right .nav-cta {
+  height: 34px;
+}
+/* the search button: a paper field */
+site-search > button[data-open-modal] {
+  border-radius: 10px;
+  border-color: var(--paper-line);
+  background: color-mix(in srgb, var(--card) 80%, transparent);
+  color: var(--muted);
+  font: 400 14.5px var(--ui);
+}
+site-search > button[data-open-modal]:hover {
+  border-color: var(--line-2);
+  color: var(--ink);
+}
+site-search kbd {
+  font-family: var(--mono);
+  background: var(--paper-2);
+  border-radius: 4px;
+}
+@media (max-width: 64rem) {
+  .eh-right .nav-gh {
+    display: none;
+  }
+}
+@media (max-width: 50rem) {
+  .eh-header {
+    gap: 0.75rem;
+    padding-right: calc(var(--sl-menu-button-size) + 0.25rem);
+  }
+  .eh-right,
+  .eh-sections {
+    display: none;
+  }
+  .eh-search {
+    justify-content: flex-end;
+  }
+  .eh-header .alpha-tag {
+    display: none;
+  }
+  .sl-menu-button {
+    background: var(--card);
+    color: var(--ink);
+    box-shadow: inset 0 0 0 1px var(--paper-line);
+  }
+}
+
+/* ---- the sidebar, on the kraft ---- */
+.sidebar-pane {
+  border-inline-end: 1px solid var(--line);
+}
+.sidebar-content {
+  padding-top: 1.75rem;
+  font-size: 14.5px;
+}
+.sidebar-content .large {
+  font: 600 12px/1.3 var(--ui);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ember);
+}
+.sidebar-content summary {
+  padding-block: 0.35rem;
+}
+.sidebar-content a {
+  border-radius: 6px;
+  padding: 0.28rem 0.6rem;
+  color: var(--ink-2);
+  font-size: 14.5px;
+}
+.sidebar-content a:hover {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--card) 55%, transparent);
+}
+.sidebar-content a[aria-current="page"],
+.sidebar-content a[aria-current="page"]:hover {
+  background: var(--card);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: inset 2px 0 0 var(--ember), 0 1px 2px rgba(80, 52, 22, 0.12);
+}
+.sidebar-content ul ul {
+  border-inline-start-color: var(--paper-line);
+}
+@media (max-width: 49.99rem) {
+  .sidebar-pane {
+    background-color: var(--paper);
+    background-image: var(--grain);
+    background-size: 260px 260px;
+  }
+}
+.eh-mobile-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.25rem;
+  align-items: center;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--paper-line);
+  font-size: 15px;
+}
+.eh-mobile-foot a {
+  color: var(--ink-2);
+  text-decoration: none;
+}
+
+/* ---- the sheet: the page's text is printed on a sheet laid on the kraft ---- */
+.main-pane main {
+  position: relative;
+  margin: 1.5rem 0 3rem;
+  background-color: var(--card);
+  border: 1px solid var(--paper-line);
+  border-radius: 3px;
+  box-shadow: var(--paper-shadow);
+}
+@media (min-width: 50rem) {
+  .main-pane main {
+    margin: 2rem 1.5rem 3.5rem;
+  }
+}
+@media (max-width: 49.99rem) {
+  .main-pane main {
+    margin: 0.75rem 0.6rem 2rem;
+  }
+}
+main .content-panel {
+  padding-inline: var(--sheet-pad);
+  border-top: 0;
+}
+main .content-panel:first-child {
+  padding-top: clamp(1.75rem, 4vw, 3rem);
+}
+main .content-panel + .content-panel {
+  border-top: 0;
+  padding-top: 0.5rem;
+}
+.right-sidebar {
+  border-inline-start: 0;
+}
+.right-sidebar-panel {
+  padding-top: 2.5rem;
+}
+starlight-toc h2,
+#starlight__on-this-page {
+  font: 600 12px/1.3 var(--ui);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+starlight-toc a {
+  color: var(--muted);
+  font-size: 13.5px;
+}
+starlight-toc a:hover {
+  color: var(--ink);
+}
+starlight-toc a[aria-current="true"] {
+  color: var(--ember);
+}
+mobile-starlight-toc nav {
+  background: color-mix(in srgb, var(--paper) 92%, transparent);
+  border-bottom-color: var(--line);
+}
+
+/* ---- titles ---- */
+.eh-kicker {
+  margin: 0 0 0.6rem;
+  font: 600 12px/1.3 var(--ui);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--ember);
+}
+.eh-kicker a {
+  color: inherit;
+  text-decoration: none;
+}
+.eh-kicker a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+main h1#_top {
+  margin: 0;
+  font: 400 clamp(2.5rem, 5.4vw, 3.6rem) / 1.04 var(--display);
+  letter-spacing: -0.012em;
+  color: var(--ink);
+  text-wrap: balance;
+}
+
+/* ---- the text ---- */
+.sl-markdown-content {
+  font-size: 16.5px;
+  color: var(--ink-2);
+}
+.sl-markdown-content :is(h2, h3, h4, h5) {
+  color: var(--ink);
+  scroll-margin-top: 5rem;
+}
+.sl-markdown-content h2 {
+  margin-top: 2.6rem;
+  font: 400 clamp(1.7rem, 3vw, 2rem) / 1.15 var(--display);
+  letter-spacing: 0;
+}
+.sl-markdown-content h3 {
+  margin-top: 2rem;
+  font: 600 1.15rem/1.3 var(--ui);
+  letter-spacing: -0.005em;
+}
+.sl-markdown-content h4 {
+  font: 600 1rem/1.35 var(--ui);
+}
+.sl-markdown-content a:not(:where(.not-content *)) {
+  color: var(--ember);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+.sl-markdown-content a:not(:where(.not-content *)):hover {
+  color: var(--ink);
+}
+.sl-markdown-content strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+.sl-markdown-content :not(pre) > code {
+  padding: 0.12em 0.35em;
+  border-radius: 4px;
+  font-size: 0.86em;
+  color: var(--ink);
+  border: 1px solid var(--paper-line);
+}
+.sl-markdown-content blockquote {
+  margin-inline: 0;
+  padding: 0.85rem 1.1rem;
+  border-inline-start: 3px solid var(--ember);
+  border-radius: 0 3px 3px 0;
+  background: color-mix(in srgb, var(--paper) 45%, var(--card));
+  color: var(--ink-2);
+  font-style: normal;
+}
+.sl-markdown-content blockquote > :first-child {
+  margin-top: 0;
+}
+.sl-markdown-content hr {
+  border-color: var(--paper-line);
+}
+.sl-markdown-content table {
+  display: table;
+  width: 100%;
+  font-size: 15px;
+  border-collapse: collapse;
+}
+.sl-markdown-content :is(th, td) {
+  padding: 0.55rem 0.9rem 0.55rem 0;
+  border: 0;
+  border-bottom: 1px solid var(--paper-line);
+  background: none;
+  vertical-align: top;
+}
+.sl-markdown-content th {
+  color: var(--ink);
+  font-weight: 600;
+  border-bottom-color: var(--line-2);
+}
+.sl-markdown-content .table-wrap,
+.sl-markdown-content table {
+  overflow-x: auto;
+}
+@media (max-width: 49.99rem) {
+  .sl-markdown-content table {
+    display: block;
+  }
+}
+.sl-markdown-content .katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.25rem 0;
+}
+.sl-markdown-content .katex {
+  font-size: 1.08em;
+}
+
+/* code: a flat panel on the sheet */
+.expressive-code .frame {
+  box-shadow: none !important;
+}
+
+/* footnotes */
+.sl-markdown-content section[data-footnotes] {
+  margin-top: 3rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--paper-line);
+  font-size: 14.5px;
+  color: var(--muted);
+}
+.sl-markdown-content section[data-footnotes] h2 {
+  font: 600 12px/1.3 var(--ui);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 0 0 0.75rem;
+}
+.sl-markdown-content [data-footnote-ref]::before {
+  content: "";
+}
+.sl-markdown-content sup a {
+  text-decoration: none;
+  font-weight: 600;
+  padding: 0 0.1em;
+}
+
+/* figures and diagrams: prints laid on the sheet, the same in light and dark */
+.sl-markdown-content figure {
+  margin: 2rem 0;
+}
+.sl-markdown-content figure img,
+.sl-markdown-content .diagram {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 3px;
+  background: var(--print);
+  box-shadow: 0 0 0 1px var(--paper-line), 0 2px 6px -3px rgba(80, 52, 22, 0.2);
+}
+.sl-markdown-content .diagram {
+  margin: 2rem 0;
+  padding: 1.25rem;
+  overflow-x: auto;
+}
+.sl-markdown-content .diagram img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin-inline: auto;
+}
+.sl-markdown-content .diagram-dark {
+  display: none !important;
+}
+html[data-theme="dark"] .sl-markdown-content .diagram {
+  background: color-mix(in srgb, var(--card) 70%, #000);
+}
+html[data-theme="dark"] .sl-markdown-content .diagram-light {
+  display: none !important;
+}
+html[data-theme="dark"] .sl-markdown-content .diagram-dark {
+  display: block !important;
+}
+html[data-theme="dark"] .sl-markdown-content figure img {
+  filter: brightness(0.94);
+}
+.sl-markdown-content figcaption {
+  margin-top: 0.7rem;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.sl-markdown-content .fig-n {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+/* references from BibTeX */
+.sl-markdown-content #references {
+  margin-top: 3rem;
+}
+.sl-markdown-content .references {
+  font-size: 14.5px;
+  line-height: 1.55;
+  color: var(--ink-2);
+}
+.sl-markdown-content .csl-entry {
+  display: flex;
+  gap: 0.6rem;
+  margin: 0 0 0.6rem;
+  scroll-margin-top: 5rem;
+}
+.sl-markdown-content .csl-entry > * {
+  margin-top: 0;
+}
+.sl-markdown-content .csl-left-margin {
+  flex: none;
+  min-width: 2rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.sl-markdown-content .csl-entry a {
+  word-break: break-all;
+}
+
+/* ---- the foot of a docs page ---- */
+.eh-page-foot .meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.75rem 2rem;
+  margin-top: 3.5rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--paper-line);
+  font-size: 14px;
+  color: var(--muted);
+}
+.eh-page-foot .meta a {
+  color: var(--muted);
+}
+.eh-page-foot .meta a:hover {
+  color: var(--ember);
+}
+.eh-page-foot .pagination-links {
+  margin-top: 1.5rem;
+}
+.eh-page-foot .pagination-links a {
+  border-radius: 4px;
+  border-color: var(--paper-line);
+  background: color-mix(in srgb, var(--paper) 35%, var(--card));
+  box-shadow: none;
+}
+.eh-page-foot .pagination-links a:hover {
+  border-color: var(--ember);
+}
+.eh-page-foot .pagination-links .link-title {
+  font: 400 1.35rem/1.2 var(--display);
+  color: var(--ink);
+}
+main footer.eh-foot {
+  margin: 3rem calc(-1 * var(--sheet-pad)) 0;
+  padding: 1.5rem var(--sheet-pad) 1.75rem;
+  border-top: 1px solid var(--paper-line);
+  font-size: 13.5px;
+}
+main footer.eh-foot .foot-in {
+  grid-template-columns: 1fr;
+  gap: 0.9rem;
+}
+main footer.eh-foot .foot-links {
+  gap: 0.5rem 1.1rem;
+}
+main footer.eh-foot .theme-toggle {
+  cursor: pointer;
+}
+
+/* ---- research ---- */
+main:has(.rs-article, .rs-index) {
+  max-width: 50rem;
+  margin-inline: auto;
+}
+main:has(.rs-article, .rs-index) .content-panel:first-child:has(> .sl-container:empty) {
+  display: none;
+}
+main:has(.rs-article, .rs-index) .content-panel:nth-child(2) {
+  padding-top: clamp(1.75rem, 4vw, 3rem);
+}
+.rs-head {
+  padding-bottom: 0.5rem;
+}
+.rs-head h1#_top {
+  font-size: clamp(2.4rem, 5.6vw, 3.4rem);
+}
+.rs-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem 2.25rem;
+  margin: 1.5rem 0 0;
+  padding: 0.9rem 0;
+  border-block: 1px solid var(--paper-line);
+}
+.rs-meta div {
+  margin: 0;
+}
+.rs-meta dt {
+  font: 600 11.5px/1.3 var(--ui);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.rs-meta dd {
+  margin: 0.2rem 0 0;
+  margin-inline-start: 0;
+  color: var(--ink);
+  font-size: 15px;
+}
+.rs-meta dd a {
+  color: var(--ink);
+}
+.sl-markdown-content .rs-template {
+  margin: 1.5rem 0 0;
+  padding: 0.7rem 1rem;
+  border: 1px dashed var(--ember);
+  border-radius: 3px;
+  color: var(--ink-2);
+  font-size: 15px;
+}
+.sl-markdown-content .rs-template b {
+  color: var(--ember);
+}
+.sl-markdown-content .rs-abstract {
+  margin-top: 1.75rem;
+}
+.sl-markdown-content .rs-abstract h2,
+.sl-markdown-content .rs-method h2,
+.sl-markdown-content .rs-cite h2 {
+  margin: 0 0 0.4rem;
+  font: 600 12px/1.3 var(--ui);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--ember);
+}
+.sl-markdown-content .rs-abstract p {
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.65;
+  color: var(--ink);
+}
+/* method and data: a ruled index card, taped to the sheet */
+.sl-markdown-content .rs-method {
+  position: relative;
+  margin: 2.25rem 0 0.5rem;
+  padding: 1.35rem 1.4rem 1.1rem;
+  border-radius: 2px;
+  background-color: var(--sheet, var(--card));
+  box-shadow: var(--paper-shadow);
+  border: 1px solid var(--paper-line);
+}
+.sl-markdown-content .rs-method::before {
+  content: "";
+  position: absolute;
+  top: -12px;
+  left: 50%;
+  translate: -50% 0;
+  rotate: -2deg;
+  width: 96px;
+  height: 24px;
+  background-color: var(--tape, rgba(160, 184, 168, 0.8));
+  background-image: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.17) 0 1px, transparent 1px 6px);
+  clip-path: polygon(0 7%, 3% 0, 97% 0, 100% 10%, 97.6% 24%, 100% 38%, 97.8% 52%, 100% 67%, 97.5% 81%, 100% 93%, 97% 100%, 3% 100%, 0 91%, 2.4% 77%, 0 62%, 2.2% 48%, 0 34%, 2.6% 20%);
+  mix-blend-mode: multiply;
+  pointer-events: none;
+}
+html[data-theme="dark"] .sl-markdown-content .rs-method::before {
+  mix-blend-mode: screen;
+}
+.sl-markdown-content .rs-method h2 {
+  padding-bottom: 0.55rem;
+  border-bottom: 1.5px solid var(--margin-rule);
+}
+.sl-markdown-content .rs-method p {
+  margin: 0.75rem 0 0;
+  font-size: 15px;
+  line-height: 1.6;
+}
+.sl-markdown-content .rs-method ul {
+  list-style: none;
+  margin: 0.25rem 0 0;
+  padding: 0;
+  font-size: 15px;
+  line-height: 28px;
+}
+.sl-markdown-content .rs-method li {
+  display: flex;
+  gap: 0.75rem;
+  margin: 0;
+}
+.sl-markdown-content .rs-method li span {
+  flex: none;
+  width: 3.25rem;
+  font: 600 11.5px/28px var(--ui);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.sl-markdown-content .rs-method li a {
+  font-family: var(--mono);
+  font-size: 13.5px;
+  overflow-wrap: anywhere;
+}
+.sl-markdown-content .rs-body {
+  margin-top: 2.25rem;
+}
+.sl-markdown-content .rs-body > p:first-child::first-letter {
+  float: left;
+  margin: 0.08em 0.1em 0 0;
+  font: 400 3.6em/0.8 var(--display);
+  color: var(--ember);
+}
+.sl-markdown-content .rs-cite {
+  margin-top: 3rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--paper-line);
+}
+.sl-markdown-content .rs-cite pre {
+  margin: 0.5rem 0 0;
+  padding: 0.9rem 1rem;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--paper) 45%, var(--card));
+  border: 1px solid var(--paper-line);
+  font-size: 12.5px;
+  line-height: 1.55;
+  overflow-x: auto;
+}
+.sl-markdown-content .rs-cite pre code {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: inherit;
+  color: var(--ink-2);
+}
+.sl-markdown-content .rs-cite p {
+  font-size: 14px;
+  color: var(--muted);
+}
+
+/* the research index */
+.rs-index-head {
+  padding-bottom: 1.5rem;
+  border-bottom: 1px solid var(--paper-line);
+}
+.sl-markdown-content .rs-lede {
+  margin-top: 1rem;
+  font-size: 18.5px;
+  line-height: 1.6;
+  color: var(--muted);
+  max-width: 36em;
+}
+.sl-markdown-content .rs-index-links {
+  display: flex;
+  gap: 1.25rem;
+  margin-top: 1rem;
+  font-size: 15px;
+}
+.sl-markdown-content .rs-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.sl-markdown-content .rs-item {
+  display: grid;
+  grid-template-columns: 9.5rem minmax(0, 1fr);
+  gap: 0.25rem 1.5rem;
+  margin: 0;
+  padding: 1.75rem 0;
+  border-bottom: 1px solid var(--paper-line);
+}
+.sl-markdown-content .rs-item time {
+  padding-top: 0.55rem;
+  font: 500 13px/1.4 var(--ui);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.sl-markdown-content .rs-item h2 {
+  margin: 0;
+  font: 400 1.85rem/1.15 var(--display);
+}
+.sl-markdown-content .rs-item h2 a {
+  color: var(--ink);
+  text-decoration: none;
+}
+.sl-markdown-content .rs-item h2 a:hover {
+  color: var(--ember);
+}
+.sl-markdown-content .rs-item h2 .badge {
+  vertical-align: 0.35em;
+  margin-left: 0.5rem;
+}
+.sl-markdown-content .rs-by {
+  margin: 0.4rem 0 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+.sl-markdown-content .rs-abs {
+  margin: 0.6rem 0 0;
+  font-size: 15.5px;
+  color: var(--ink-2);
+}
+@media (max-width: 40rem) {
+  .sl-markdown-content .rs-item {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sl-markdown-content .rs-item time {
+    padding-top: 0;
+  }
+}
+
+@media print {
+  .main-pane main {
+    box-shadow: none;
+    border: 0;
+    margin: 0;
+  }
+  main footer.eh-foot {
+    display: none;
+  }
+}
+
+/* code blocks: Expressive Code's own variables, set to the paper (its config can't be used here: the docs' Markdown
+   is rendered without it, so a config would give the pages a stylesheet name that doesn't exist) */
+html .expressive-code {
+  --ec-brdRad: 4px !important;
+  --ec-brdCol: var(--paper-line) !important;
+  --ec-codeFontFml: var(--mono) !important;
+  --ec-codeFontSize: 13.5px !important;
+  --ec-uiFontFml: var(--ui) !important;
+  --ec-codeBg: #f8f0e3 !important;
+  --ec-frm-edBg: #f8f0e3 !important;
+  --ec-frm-trmBg: #f8f0e3 !important;
+  --ec-frm-edTabBarBg: #efe4d3 !important;
+  --ec-frm-edActTabBg: #f8f0e3 !important;
+  --ec-frm-trmTtbBg: #efe4d3 !important;
+  --ec-frm-edTabBarBrdBtmCol: var(--paper-line) !important;
+  --ec-frm-trmTtbBrdBtmCol: var(--paper-line) !important;
+  --ec-frm-frameBoxShdCssVal: none !important;
+}
+html[data-theme="dark"] .expressive-code {
+  --ec-codeBg: #1b1612 !important;
+  --ec-frm-edBg: #1b1612 !important;
+  --ec-frm-trmBg: #1b1612 !important;
+  --ec-frm-edTabBarBg: #221c16 !important;
+  --ec-frm-edActTabBg: #1b1612 !important;
+  --ec-frm-trmTtbBg: #221c16 !important;
+}

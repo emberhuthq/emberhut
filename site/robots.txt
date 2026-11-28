@@ -3,3 +3,4 @@ Allow: /
 Disallow: /pair/
 
 Sitemap: https://emberhut.com/sitemap.xml
+Sitemap: https://emberhut.com/sitemap-index.xml
