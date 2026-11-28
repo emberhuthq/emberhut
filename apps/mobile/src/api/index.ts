@@ -7,6 +7,7 @@ import { chatEndpoints } from "./endpoints/chat";
 import { deviceEndpoints } from "./endpoints/devices";
 import { emberEndpoints } from "./endpoints/ember";
 import { fileEndpoints } from "./endpoints/files";
+import { healthDataEndpoints } from "./endpoints/healthData";
 import { machineEndpoints } from "./endpoints/machines";
 import { partyEndpoints } from "./endpoints/parties";
 import { sessionEndpoints } from "./endpoints/sessions";
@@ -29,6 +30,7 @@ export function createApi(http: EmberhutHttp) {
     sessions: sessionEndpoints(http),
     browser: browserEndpoints(http),
     devices: deviceEndpoints(http),
+    healthData: healthDataEndpoints(http),
     machines: machineEndpoints(http),
     parties: partyEndpoints(http),
     theme: themeEndpoints(http),

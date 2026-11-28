@@ -1,10 +1,12 @@
 import { useStore } from "zustand";
+import type { HealthState } from "@/health/sharing";
 import type { PushState } from "@/push/registration";
 import {
   actionsStore,
   chatStore,
   connectionStore,
   fallbackStore,
+  healthStore,
   liveStore,
   prefsStore,
   pushStore,
@@ -31,6 +33,7 @@ export const useFallback = <T>(select: (s: FallbackState) => T): T => useStore(f
 /** The server requests go to now: a live stream opened on one is opened again on the other when it changes. */
 export const useServerInUse = () => useFallback((s) => s.using);
 export const useActions = <T>(select: (s: ActionsState) => T): T => useStore(actionsStore, select);
+export const useHealth = <T>(select: (s: HealthState) => T): T => useStore(healthStore, select);
 export const usePush = <T>(select: (s: PushState) => T): T => useStore(pushStore, select);
 export const useTalk = <T>(select: (s: TalkState) => T): T => useStore(talkStore, select);
 export const useThemeStore = <T>(select: (s: ThemeState) => T): T => useStore(themeStore, select);

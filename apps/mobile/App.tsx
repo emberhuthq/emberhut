@@ -11,7 +11,8 @@ import { UndoToast } from "@/features/needsYou/UndoToast";
 import { inBackground } from "@/log";
 import { RootStack, linking } from "@/navigation/RootStack";
 import { navigationTheme } from "@/navigation/theme";
-import { actionsStore, fallbackStore, pushStore, sessionStore } from "@/services";
+import { foregroundEvery } from "@/health/sharing";
+import { actionsStore, fallbackStore, healthStore, pushStore, sessionStore } from "@/services";
 import { followAppFocus } from "@/state/appFocus";
 import { usePrefs, useSession } from "@/state/hooks";
 import { queryClient } from "@/state/query";
@@ -21,13 +22,20 @@ import { reduceTransparencyStore } from "@/ui";
 
 followAppFocus();
 inBackground(sessionStore.getState().start(), "App: start");
+// With Share Health on, Health's changes are listened for from launch: Health wakes the app in the background for them.
+inBackground(healthStore.getState().start(), "App: health");
 // The server's health is checked only while the app is in front (src/state/fallback.ts).
 fallbackStore.getState().foreground(AppState.currentState === "active");
-// Leaving the app sends a held action at once instead of after its undo window; coming back registers push if it wasn't.
+// Leaving the app sends a held action at once instead of after its undo window; coming back registers push if it wasn't,
+// and sends Health's days when they last went up a while ago.
 AppState.addEventListener("change", (state) => {
   fallbackStore.getState().foreground(state === "active");
-  if (state !== "active") actionsStore.getState().flush();
-  else if (!pushStore.getState().registered) inBackground(pushStore.getState().sync(), "App: sync");
+  if (state !== "active") {
+    actionsStore.getState().flush();
+    return;
+  }
+  if (!pushStore.getState().registered) inBackground(pushStore.getState().sync(), "App: sync");
+  inBackground(healthStore.getState().sync(foregroundEvery), "App: health sync");
 });
 
 function Navigation() {

@@ -215,6 +215,22 @@ was.
 - **Live**: the list follows the state's poll; an open page is fetched again when the state says its task, its plan or its
   run moved.
 
+## Share Health (iPhone)
+
+- **What goes up**: with Settings, Devices, Share Health on, the last 14 local days' totals (steps, active energy,
+  exercise minutes, resting heart rate, HRV, weight, sleep with bedtime and wake, workouts), never raw samples, as
+  `POST /api/health` with the phone's time zone. Every send covers the 14 days again: the server keeps each day as it
+  last came, so data that syncs late fills in.
+- **When**: when it's turned on (Health's sheet shows the first time), when the app comes to the front and the last send
+  is 30 min old, and when Health has new sleep, steps or workouts: it wakes the app for them in the background, at most
+  hourly (`HKObserverQuery` with background delivery, `modules/health`). Health's wake is let go once the send is done,
+  or after 25 s.
+- **When it can't**: Health's data can't be read while the phone is locked, so nothing is sent then. When Health gives no
+  days (it never says whether reading was refused) or every read fails, the server is told why (`why`), and the row says
+  it too; a tap on it opens the Health app, where access is changed. Turning it off tells the server it's off.
+- **The reader** is the app's own Expo module (`modules/health`, Swift, autolinked from `modules/`); the switch and the
+  sending are `src/health/sharing.ts`, tested in Node with a stand-in phone. Android has no reader, and no row.
+
 ## Manual checks before a store upload
 
 Not run by CI (no Xcode or Android SDK there); record the result in the pull request.
@@ -226,7 +242,9 @@ Not run by CI (no Xcode or Android SDK there); record the result in the pull req
 - iOS, a Release build on iOS 26 (Simulator or device), on a Mac:
   - pairing over `http://` to a private (192.168/16) and a CGNAT (100.64/10) address works;
   - an `http://` address by name is refused by the sign-in screen;
-  - the live browser view opens with the address the server sends.
+  - the live browser view opens with the address the server sends;
+  - on a device, Share Health on shows Health's sheet once, the days reach the server (its `health` tool shows them),
+    and with the app in the background a new workout or walk is sent within the hour.
 - Android, a debug build on an emulator or phone with API 35 or later (edge to edge, where the window doesn't resize for
   the keyboard): the text box rises with the keyboard and stays above it in the chat (with the list dragged down to put
   the keyboard away), on the sign-in screen, in New session (a modal) and in a task's reply box. In the chat, no message

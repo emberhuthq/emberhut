@@ -52,6 +52,8 @@ checkAccountSettings(process.env);
 /** Why the camera is asked for: the in-app scanner reads pairing QR codes, and the app takes no pictures. */
 export const cameraReason = "Emberhut scans the QR code that pairs this phone with your server.";
 const microphoneReason = "Emberhut turns what you dictate into text.";
+/** Why Health is asked for: Share Health sends daily totals, never raw samples, and nothing is written to Health. */
+export const healthReason = "With Share Health on, Emberhut sends your daily steps, sleep, heart and workouts to your own server.";
 
 /**
  * iOS's App Transport Security, as narrow as reaching a self-hosted server by private IP over plain http allows: the
@@ -96,8 +98,16 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     buildNumber: String(IOS_BUILD_NUMBER),
     supportsTablet: false,
     ...(appleTeamId ? { appleTeamId } : {}),
+    // Share Health (modules/health): reading HealthKit, and Health waking the app for new data. Nothing is written to it,
+    // and no clinical records are read, so the access list is empty.
+    entitlements: {
+      "com.apple.developer.healthkit": true,
+      "com.apple.developer.healthkit.access": [],
+      "com.apple.developer.healthkit.background-delivery": true,
+    },
     infoPlist: {
       NSAppTransportSecurity: { NSExceptionDomains: plainHttpExceptions },
+      NSHealthShareUsageDescription: healthReason,
       // No encryption of its own beyond HTTPS: TestFlight needs no export compliance answer.
       ITSAppUsesNonExemptEncryption: false,
     },

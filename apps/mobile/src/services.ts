@@ -21,6 +21,8 @@ import {
 } from "@/api";
 import { createDirectory, type Directory } from "@/account/directory";
 import { accountConfig } from "@/config/account";
+import { appleHealth } from "@/health/native";
+import { createHealthStore, type HealthKept } from "@/health/sharing";
 import { inBackground, logError } from "@/log";
 import { expoPush } from "@/push/native";
 import { createPushStore } from "@/push/registration";
@@ -113,6 +115,20 @@ export const pushStore = createPushStore({
   platform: expoPush,
   register: (address) => api.devices.registerPush(address),
   session: sessionStore,
+});
+// Whether Share Health is on, and when days last went up: this phone's own, not a secret.
+const healthKey = "emberhut.health";
+export const healthStore = createHealthStore({
+  platform: appleHealth,
+  send: (upload) => api.healthData.send(upload),
+  session: sessionStore,
+  keep: {
+    async load() {
+      const text = await AsyncStorage.getItem(healthKey);
+      return text ? (JSON.parse(text) as HealthKept) : null;
+    },
+    save: (kept) => AsyncStorage.setItem(healthKey, JSON.stringify(kept)),
+  },
 });
 export const talkStore = createTalkStore({
   api,

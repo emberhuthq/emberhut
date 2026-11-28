@@ -18,6 +18,7 @@ import { EmberHero } from "./EmberHero";
 import { calledIn, groupStatus, type GroupId, type Now } from "./entries";
 import { Environments } from "./Environments";
 import { FallbackServer } from "./FallbackServer";
+import { HealthRow } from "./HealthRow";
 import { PushRow } from "./PushRow";
 import { Switches } from "./Switches";
 import { productStage, storeLink, versionLine } from "./updates";
@@ -134,6 +135,7 @@ function DevicesRows() {
       {signedIn ? (
         <Section title="This phone">
           <PushRow key="push" />
+          <HealthRow key="health" />
         </Section>
       ) : null}
       <Devices auth={state.data?.auth} />
