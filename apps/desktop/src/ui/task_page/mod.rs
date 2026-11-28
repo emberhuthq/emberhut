@@ -7,6 +7,8 @@ mod actions;
 mod activity;
 mod agents;
 mod decision;
+#[cfg(test)]
+mod decision_tests;
 mod details;
 #[cfg(test)]
 mod media_tests;

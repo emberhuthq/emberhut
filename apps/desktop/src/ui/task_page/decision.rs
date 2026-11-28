@@ -15,11 +15,12 @@ use gpui_kit::{ClipboardItem, Div, ElementId, FontWeight, div, px};
 use super::text::{Long, collapsible, link_button, rich};
 use super::{Part, TaskView, section};
 use crate::brand::APP_NAME;
-use crate::prose::copy;
+use crate::prose::{copy, direction};
 use crate::store::asks;
 use crate::store::decision::{self, DecisionPage, OptionCard, OptionRow, Options};
 use crate::store::files::RemoteFile;
 use crate::ui::palette::Pal;
+use crate::ui::reads::{clamped, flowing, mostly_right, paragraphs};
 use crate::ui::tasks::marks::glyph;
 use crate::ui::viewer::OpenInViewer;
 
@@ -259,21 +260,16 @@ fn rows_of(mut body: Div, p: &Pal, rows: &[OptionRow], cx: &Context<'_, TaskView
                     .flex()
                     .items_center()
                     .gap(px(6.))
+                    .when(mostly_right(&row.text), Styled::flex_row_reverse)
                     .child(
-                        div()
+                        flowing(&row.text)
                             .text_size(px(14.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(row.text.clone()),
+                            .font_weight(FontWeight::SEMIBOLD),
                     )
                     .when(row.pick, |d| d.child(pick_badge(p))),
             );
         if let Some(note) = &row.note {
-            words = words.child(
-                div()
-                    .text_size(px(12.5))
-                    .text_color(p.muted)
-                    .child(note.clone()),
-            );
+            words = words.child(paragraphs(note).text_size(px(12.5)).text_color(p.muted));
         }
         body = body.child(
             div()
@@ -301,6 +297,7 @@ fn rows_of(mut body: Div, p: &Pal, rows: &[OptionRow], cx: &Context<'_, TaskView
 /// `Emberhut's pick`, on the accent.
 fn pick_badge(p: &Pal) -> Div {
     div()
+        .flex_none()
         .px(px(6.))
         .py(px(1.))
         .rounded_full()
@@ -322,12 +319,19 @@ fn option_card(
     let choice = card.choice;
     let more_key = format!("choice-more-{}", card.index);
     let more = view.is_open(&more_key);
+    let rtl = card_reads_right(card);
+    let index = card.index;
     let mut column = div()
         .flex()
         .flex_col()
         .gap(px(10.))
-        .flex_1()
-        .min_w(px(CARD_MIN))
+        .debug_selector(move || card_part("card", index))
+        // Cards sit side by side from this width and stack below it; a card alone in a column
+        // narrower than that shrinks with it rather than running past its edge.
+        .flex_grow(1.)
+        .flex_shrink(1.)
+        .flex_basis(px(CARD_MIN))
+        .min_w_0()
         .max_w(px(CARD_MAX))
         .p(px(14.))
         .rounded(px(16.))
@@ -338,8 +342,8 @@ fn option_card(
         } else {
             p.border
         })
-        .child(card_head(p, card));
-    column = card_words(column, p, card, more);
+        .child(card_head(p, card, rtl));
+    column = card_words(column, p, card, more, rtl);
     if !card.media.is_empty() {
         column = column.child(card_pictures(part, card));
     }
@@ -358,15 +362,25 @@ fn option_card(
         );
     }
     if let Some(then) = choice.then.as_deref().filter(|t| !t.trim().is_empty()) {
+        // What picking it starts, after a turn arrow that points the way the card reads.
         column = column.child(
             div()
                 .flex()
-                .items_center()
+                .items_start()
                 .gap(px(6.))
                 .text_size(px(12.))
                 .text_color(p.muted)
-                .child(glyph(IconName::CornerDownRight, p.muted, 13.))
-                .child(then.to_owned()),
+                .when(rtl, Styled::flex_row_reverse)
+                .child(div().flex_none().pt(px(1.)).child(glyph(
+                    if rtl {
+                        IconName::CornerDownLeft
+                    } else {
+                        IconName::CornerDownRight
+                    },
+                    p.muted,
+                    13.,
+                )))
+                .child(flowing(then).debug_selector(move || card_part("then", index))),
         );
     }
     let answer = choice.label.clone();
@@ -382,14 +396,25 @@ fn option_card(
 }
 
 /// A card's name and its number to compare (in the accent on the pick).
-fn card_head(p: &Pal, card: &OptionCard<'_>) -> Div {
-    let mut head = div().flex().items_center().gap(px(8.)).child(
-        div()
-            .flex_1()
-            .text_size(px(15.))
-            .font_weight(FontWeight::SEMIBOLD)
-            .child(card.title.to_owned()),
-    );
+fn card_head(p: &Pal, card: &OptionCard<'_>, rtl: bool) -> Div {
+    let mut head = div()
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .when(rtl, Styled::flex_row_reverse)
+        .child(
+            div()
+                .debug_selector({
+                    let index = card.index;
+                    move || card_part("title", index)
+                })
+                .flex_1()
+                .min_w_0()
+                .when(rtl, Styled::text_right)
+                .text_size(px(15.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(direction::marked(card.title)),
+        );
     if let Some(badge) = card
         .choice
         .badge
@@ -399,6 +424,7 @@ fn card_head(p: &Pal, card: &OptionCard<'_>) -> Div {
         let tint = if card.pick { p.accent } else { p.muted };
         head = head.child(
             div()
+                .flex_none()
                 .px(px(8.))
                 .py(px(2.))
                 .rounded_full()
@@ -414,50 +440,78 @@ fn card_head(p: &Pal, card: &OptionCard<'_>) -> Div {
 
 /// A card's words: the pick and why, its sentence or two, its facts (four, all with More),
 /// and with More its long version.
-fn card_words(mut column: Div, p: &Pal, card: &OptionCard<'_>, more: bool) -> Div {
+fn card_words(mut column: Div, p: &Pal, card: &OptionCard<'_>, more: bool, rtl: bool) -> Div {
     let choice = card.choice;
     if card.pick {
-        let mut line = div().flex().items_center().gap(px(6.)).child(pick_badge(p));
+        // The badge keeps its size; the reason takes the rest of the line and wraps under it.
+        let mut line = div()
+            .flex()
+            .items_start()
+            .gap(px(6.))
+            .when(rtl, Styled::flex_row_reverse)
+            .child(pick_badge(p));
         if let Some(why) = choice.why.as_deref().filter(|w| !w.trim().is_empty()) {
+            let index = card.index;
             line = line.child(
-                div()
+                flowing(why)
+                    .debug_selector(move || card_part("why", index))
                     .text_size(px(12.))
-                    .text_color(p.accent)
-                    .child(why.to_owned()),
+                    .text_color(p.accent),
             );
         }
         column = column.child(line);
     }
     if let Some(summary) = choice.summary.as_deref().filter(|s| !s.trim().is_empty()) {
-        let text = div().text_size(px(13.)).child(summary.to_owned());
-        column = column.child(if more { text } else { text.line_clamp(4) });
+        let index = card.index;
+        column = column.child(
+            if more {
+                paragraphs(summary)
+            } else {
+                clamped(summary, 4)
+            }
+            .debug_selector(move || card_part("summary", index))
+            .text_size(px(13.)),
+        );
     }
     for field in card.fields(more) {
-        let value = div().text_size(px(13.)).child(field.value.clone());
+        let value = if more {
+            paragraphs(&field.value)
+        } else {
+            clamped(&field.value, 3)
+        };
         column = column.child(
             div()
                 .flex()
                 .flex_col()
                 .gap(px(2.))
+                .min_w_0()
                 .child(
                     div()
+                        .when(rtl || mostly_right(&field.key), Styled::text_right)
                         .text_size(px(10.5))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(p.muted)
-                        .child(field.key.to_uppercase()),
+                        .child(direction::marked(&field.key.to_uppercase())),
                 )
-                .child(if more { value } else { value.line_clamp(3) }),
+                .child(value.text_size(px(13.))),
         );
     }
     if more && let Some(long) = choice.more.as_deref().filter(|m| !m.trim().is_empty()) {
-        column = column.child(
-            div()
-                .text_size(px(13.))
-                .text_color(p.muted)
-                .child(long.to_owned()),
-        );
+        column = column.child(paragraphs(long).text_size(px(13.)).text_color(p.muted));
     }
     column
+}
+
+/// A part of option card `index`, for tests to find: `card`, `title`, `why`, `summary`, `then`.
+pub(super) fn card_part(part: &str, index: usize) -> String {
+    format!("decision-{part}-{index}")
+}
+
+/// Whether a card reads from the right: most letters of its title and summary are Arabic or
+/// Hebrew. Its rows then start at the right edge (the title, the pick, what picking starts).
+fn card_reads_right(card: &OptionCard<'_>) -> bool {
+    let summary = card.choice.summary.as_deref().unwrap_or_default();
+    mostly_right(&format!("{} {summary}", card.title))
 }
 
 /// A card's pictures and videos, small; a click opens one in the system's viewer or player.

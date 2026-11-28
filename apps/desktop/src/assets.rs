@@ -57,6 +57,7 @@ gpui_kit::assets::icon_assets!(
         CloudOff,
         Cog,
         Contact,
+        CornerDownLeft,
         CornerDownRight,
         Disc,
         Download,

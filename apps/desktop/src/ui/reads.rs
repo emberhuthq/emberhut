@@ -4,7 +4,7 @@
 //! session's answer, a party's turn) start from the right edge when their first letter does.
 
 use gpui_kit::prelude::*;
-use gpui_kit::{Div, Styled, div};
+use gpui_kit::{Div, Styled, div, px};
 
 use crate::prose::direction;
 
@@ -15,6 +15,53 @@ pub(crate) fn reads(text: &str) -> Div {
         .w_full()
         .when(mostly_right(text), Styled::text_right)
         .child(direction::marked(text))
+}
+
+/// Words in a row beside something of fixed width (a badge, an icon): they take the room left
+/// and wrap inside it. A bare text child of a flex row is as wide as its whole text and cannot
+/// shrink, so a long line would run past its card; `min_w_0` lets it.
+pub(crate) fn flowing(text: &str) -> Div {
+    div()
+        .flex_1()
+        .min_w_0()
+        .when(starts_right(text), Styled::text_right)
+        .child(direction::marked_by_first(text))
+}
+
+/// A longer text, one block per paragraph, each read and aligned the way it starts: an English
+/// paragraph from the left edge, an Arabic one from the right, whatever the words inside it.
+/// Every block wraps inside the width it is given.
+pub(crate) fn paragraphs(text: &str) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(4.))
+        .w_full()
+        .min_w_0()
+        .children(
+            text.split('\n')
+                .map(str::trim_end)
+                .filter(|line| !line.trim().is_empty())
+                .map(|line| {
+                    div()
+                        .w_full()
+                        .min_w_0()
+                        .when(starts_right(line), Styled::text_right)
+                        .child(direction::marked_by_first(line))
+                }),
+        )
+}
+
+/// A longer text shown in at most `lines` lines (a preview): one block, aligned the way it
+/// starts, each paragraph still read the way it starts.
+pub(crate) fn clamped(text: &str, lines: usize) -> Div {
+    let marked: Vec<String> = text.split('\n').map(direction::marked_by_first).collect();
+    div()
+        .w_full()
+        .min_w_0()
+        .when(starts_right(text), Styled::text_right)
+        .line_clamp(lines)
+        .child(marked.join("\n"))
 }
 
 /// Whether a short text (a title, a name, a line) sits at the right edge: most of its letters

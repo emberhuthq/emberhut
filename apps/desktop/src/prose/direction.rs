@@ -103,6 +103,23 @@ pub(crate) fn marked(text: &str) -> String {
     out
 }
 
+/// `text` with the direction mark of its first letter ([`of_first_letter`]) first: a
+/// paragraph reads the way it starts, as the Unicode bidirectional algorithm takes a
+/// paragraph's direction from its first strong letter, so "Matched «تمام» in every round"
+/// stays a left-to-right line and "تم «Done» اليوم" a right-to-left one.
+#[must_use]
+pub(crate) fn marked_by_first(text: &str) -> String {
+    let mark = if of_first_letter(text).is_rtl() {
+        RLM
+    } else {
+        LRM
+    };
+    let mut out = String::with_capacity(text.len() + mark.len_utf8());
+    out.push(mark);
+    out.push_str(text);
+    out
+}
+
 /// `text` made to read from the right whatever letters it has (a list's `3.` beside Arabic
 /// words reads with its full stop on the left, as in Arabic).
 #[must_use]
