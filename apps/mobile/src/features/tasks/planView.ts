@@ -144,10 +144,11 @@ export const quietAfterMinutes = 20;
 
 /**
  * How many minutes a running task has gone with neither its plan nor its session moving, once that is 20 or more; null
- * while it moves, or when it isn't running. Its session: the run's thread, else a session that names the task.
+ * while it moves, or when it isn't running. Its session: the run's thread, else a session that names the task. Only
+ * while a run is open on it: with nothing behind it, there is nothing to go quiet.
  */
 export function quietMinutes(task: Issue, sessions: readonly RunnerSession[], now: Date = new Date()): number | null {
-  if (!isRunningTask(task) || task.live?.state !== "running") return null;
+  if (!isRunningTask(task) || task.live?.state !== "running" || !task.live.run) return null;
   const thread = task.live.run?.thread;
   const times = [
     task.plan?.updated,

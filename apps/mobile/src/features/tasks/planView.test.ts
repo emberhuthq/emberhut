@@ -183,6 +183,10 @@ describe("a quiet running task", () => {
     expect(quietMinutes({ ...task, live: { state: "queued", alarm: false } }, [], now)).toBeNull();
   });
 
+  it("isn't quiet with no run open on it", () => {
+    expect(quietMinutes({ ...task, live: { ...task.live!, run: null } }, [], now)).toBeNull();
+  });
+
   it("says how long", () => {
     expect(quietText(25)).toBe("25m");
     expect(quietText(65)).toBe("1h 05m");
