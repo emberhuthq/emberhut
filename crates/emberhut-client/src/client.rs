@@ -201,6 +201,23 @@ impl Client {
         }
     }
 
+    /// The server's clock, as the `Date` header of its health answer (`GET /health`, unsigned)
+    /// gives it, within `within`: what a check of this computer's clock against the server's
+    /// compares (tokens expire by the server's clock). `None` from a server that sends no
+    /// `Date`. The header counts whole seconds.
+    ///
+    /// # Errors
+    ///
+    /// The transport's errors (no answer within `within` among them); [`Error::Status`] for an
+    /// answer that isn't a success.
+    pub fn server_time(&self, within: Duration) -> Result<Option<SystemTime>, Error> {
+        let answer = self.http.get_within(paths::HEALTH, within)?;
+        if !answer.status().is_success() {
+            return Err(exchange::refusal(answer));
+        }
+        Ok(exchange::server_date(&answer))
+    }
+
     /// Whether this device holds a session.
     #[must_use]
     pub fn is_signed_in(&self) -> bool {

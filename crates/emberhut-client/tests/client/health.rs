@@ -1,7 +1,7 @@
-//! `GET /health`: whether the server answers, and the dialect each client speaks.
+//! `GET /health`: whether the server answers, its clock, and the dialect each client speaks.
 
 use std::net::TcpListener;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use emberhut_client::dialect::Dialect;
 use emberhut_client::{Client, ClientConfig, Error, MemorySessionStore};
@@ -46,6 +46,38 @@ fn a_failing_or_strange_answer_is_not_health() {
     let server = TestServer::start(|_| Reply::Json(200, json!({"ok": false, "lag": {}})));
     let error = server.client_speaking(false).health(Duration::from_secs(5));
     assert!(error.is_err(), "{error:?}");
+}
+
+#[test]
+fn the_servers_clock_is_its_date_header() {
+    let server = TestServer::start(|_| Reply::Json(200, healthy()));
+    let theirs = server
+        .client_speaking(false)
+        .server_time(Duration::from_secs(5))
+        .unwrap()
+        .expect("the test server sends a Date");
+    let apart = theirs
+        .duration_since(SystemTime::now())
+        .or_else(|ahead| Ok::<_, ()>(ahead.duration()))
+        .unwrap();
+    assert!(
+        apart < Duration::from_secs(5),
+        "{apart:?} apart on one computer"
+    );
+    assert!(
+        server.requests_to("/health")[0]
+            .header("authorization")
+            .is_none()
+    );
+
+    let server = TestServer::start(|_| Reply::Json(503, json!({"error": "starting"})));
+    let error = server
+        .client_speaking(false)
+        .server_time(Duration::from_secs(5));
+    assert!(
+        matches!(error, Err(Error::Status { status: 503, .. })),
+        "{error:?}"
+    );
 }
 
 #[test]
