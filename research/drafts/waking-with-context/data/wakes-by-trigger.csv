@@ -1,0 +1,17 @@
+trigger,wakes,no_reply,usage_share_pct
+Rechecks of waiting tasks,477,455,25.7
+The owner's own messages,727,39,20.5
+Chat news (batched),447,397,13.1
+A coding session finished,514,402,10.6
+A worker needs the owner,189,51,6.0
+App feeds and alerts,109,96,4.3
+An important message,124,96,3.7
+Resumed after compaction,,,3.5
+Handoff from another room,110,57,2.9
+Watch reminder,52,43,2.3
+A worker finished,120,14,2.3
+A task stalled,39,37,1.4
+The agent's own check-in,30,16,1.0
+Routine (brief and similar),20,4,0.9
+Urgent notice,28,11,0.7
+Other,40,31,1.1

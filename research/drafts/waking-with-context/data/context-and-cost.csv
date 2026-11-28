@@ -1,0 +1,16 @@
+measure,value,unit,scope
+Average context per wake (all room sessions),about 200,thousand tokens,both servers
+Average context per wake: rechecks (current server),391,thousand tokens,current server
+Average context per wake: chat news (current server),399,thousand tokens,current server
+Largest session context reached (busiest room),719,thousand tokens,current server
+Compactions of that session,0,count,current server
+Compactions across room sessions (earlier server; compacts near 270k),118,count,earlier server
+Input-equivalent tokens per silent turn,101,thousand,both servers
+Input-equivalent tokens per answered owner turn,97,thousand,both servers
+Share of usage on turns that ended NO_REPLY,57,percent,both servers
+Share of usage on turns that ended NO_REPLY (current server only),49,percent,current server
+Share of usage not started by the owner,80,percent,both servers
+System prompt (instructions + rules + lessons),about 15.5,thousand tokens,current server
+First call of a fresh session (system + tools + first message),44 to 45,thousand tokens,current server
+Turns where the earlier server re-injected a memory summary,611,count,earlier server
+Size of that memory summary (median),about 4.5,thousand tokens,earlier server

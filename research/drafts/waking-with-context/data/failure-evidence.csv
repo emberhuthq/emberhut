@@ -1,0 +1,25 @@
+case,measure,value,scope
+Coding session end wakes no one,followed sessions that ended,41,current server
+Coding session end wakes no one,wakes they produced,0,current server
+Coding session end (earlier server),session-finished wakes in the week,514,earlier server
+Coding session end (earlier server),share of those that ended silent,78%,earlier server
+Coding session end (earlier server),repeats of the same session within 30 min,292,earlier server
+Restart loses a wake,server restarts logged,17,current server (about 38 hours)
+Restart loses a wake,turns killed mid-answer,3,current server
+Restart loses a wake,event wakes never re-run (seen),1,current server
+Restart loses a wake,owner messages re-sent and answered after restart (seen),1,current server
+Rechecks loop,recheck items in the week,572,both servers
+Rechecks loop,distinct tasks rechecked,86,both servers
+Rechecks loop,share that ended silent,95%,both servers
+Rechecks loop,share of all usage,25.7%,both servers
+Rechecks loop,tasks still waiting at week's end,33,both servers
+Rechecks loop,"""still needs the owner"" re-asks on those tasks",355,both servers
+Rechecks in two rooms,pairs within 10 min,35,only while both servers ran
+Rechecks in two rooms,pairs after the earlier server stopped,0,current server
+Job picked up twice,worker started within 60 s of a coding session on the same task,about 10,both servers
+Context not at wake,stored fact files,about 400,install
+Context not at wake,open loops,about 40,install
+Context not at wake,facts-list tool calls in 357 turns,3,current server
+Context not at wake,recall searches in 357 turns,15,current server
+Context not at wake,open-loops tool calls in 357 turns,0,current server
+Context not at wake,chats in news batches with no card for the person,about 55%,current server
