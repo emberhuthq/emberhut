@@ -9,7 +9,7 @@ pub(crate) mod about;
 pub(crate) mod appearance;
 pub(crate) mod chrome;
 pub(crate) mod chrome_install;
-mod ember_name;
+pub(crate) mod ember_name;
 pub(crate) mod entries;
 pub(crate) mod now;
 mod on_duty;
