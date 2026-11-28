@@ -3,8 +3,6 @@ name: CI
 on:
   push:
     branches: [main]
-    # A release tag: CI as on main, and the browser extension's zips attached to its release.
-    tags: ["v*"]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -461,7 +459,7 @@ jobs:
 
   # The browser extension's release (ADR 0031): both zips, the one to load unpacked and the Chrome Web Store's, built
   # twice from a clean dist/ must be the same bytes; the store's has no key, source map, source or dotfile. They are the
-  # run's artifact (with their SHA-256), and a v* tag attaches them to its release (extension-release).
+  # run's artifact (with their SHA-256). A release's zips are built by release.yml.
   extension:
     name: extension (release zips, reproducible)
     runs-on: ubuntu-24.04
@@ -503,27 +501,6 @@ jobs:
             apps/extension/dist/*.zip
             apps/extension/dist/SHA256SUMS
           if-no-files-found: error
-
-  extension-release:
-    name: extension zips on the release
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [ci-ok, extension]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: emberhut-extension
-          path: extension
-      - env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
-        run: |
-          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 \
-            || gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --notes ""
-          gh release upload "$TAG" extension/* --repo "$GITHUB_REPOSITORY" --clobber
 
   # The one check to require: green only when every job above is.
   ci-ok:

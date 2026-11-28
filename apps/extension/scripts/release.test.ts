@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { packProblem, storeManifest, versionProblem, workspaceVersion } from "./release";
+import { packProblem, releaseManifest, storeManifest, versionProblem, workspaceVersion, zipVersion } from "./release";
 
 const here = new URL("..", import.meta.url);
 const read = (path: string): string => readFileSync(new URL(path, here), "utf8");
@@ -44,5 +44,18 @@ describe("the release", () => {
     expect((manifest.content_security_policy as { extension_pages: string }).extension_pages).toMatch(
       /^script-src 'self'; object-src 'none'/,
     );
+  });
+
+  it("numbers a release build from the tag, rising from alpha to the final release", () => {
+    const at = (version: string, build: string): Record<string, unknown> =>
+      JSON.parse(releaseManifest('{"name":"Emberhut","version":"0.1.0"}', version, build)) as Record<string, unknown>;
+    expect(at("0.1.0-alpha.1", "10001")).toEqual({ name: "Emberhut", version: "0.1.0.1", version_name: "0.1.0-alpha.1" });
+    expect(at("0.1.0-beta.2", "10034").version).toBe("0.1.0.34");
+    expect(at("0.1.0-rc.1", "10065").version).toBe("0.1.0.65");
+    expect(at("0.1.0", "10099").version).toBe("0.1.0.99");
+    expect(() => at("0.2.0-alpha.1", "20001")).toThrow(/0\.1\.0/);
+    expect(() => at("0.1.0", "x")).toThrow(/number/);
+    expect(zipVersion({ version: "0.1.0.1", version_name: "0.1.0-alpha.1" })).toBe("0.1.0-alpha.1");
+    expect(zipVersion({ version: "0.1.0" })).toBe("0.1.0");
   });
 });

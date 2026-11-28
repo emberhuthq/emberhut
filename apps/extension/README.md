@@ -150,9 +150,10 @@ The manifest, its key and the extension's id stay the same with any dialect.
   source maps, sources or dotfiles; `scripts/release.ts`). The bundles are not minified.
 - The version is the apps' own: `manifest.json` and `package.json` must say the workspace's `version` in the root
   `Cargo.toml`, or the build fails. Change the three together.
-- CI builds both zips twice and compares them, and keeps them as the run's artifact; a `v*` tag attaches them to its
-  release. The store listing's words, the permissions' reasons and the privacy answers are in
-  [store/listing.md](store/listing.md).
+- CI builds both zips twice and compares them. A release builds them in `release.yml` with its EMBERHUT_VERSION and
+  EMBERHUT_BUILD, which number the manifest `X.Y.Z.S` with the tag's version as `version_name`
+  (`scripts/release.ts`); the zips go on the release's draft. The store listing's words, the permissions' reasons and
+  the privacy answers are in [store/listing.md](store/listing.md).
 - The logic that needs no browser (the rules, the pause, the back-off, pairing links, the transport rule, the
   disclosure, versions, the page scripts, the popup's words, the zip writer and the release rules, the wire dialect)
   has vitest tests; the modules under `src/background/` call Chrome's APIs and are checked by type and lint. The

@@ -8,10 +8,10 @@
 // an empty string and the extension speaks its own words.
 
 import { build } from "esbuild";
-import { cpSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseDialect } from "../src/dialect.ts";
-import { versionProblem } from "./release.ts";
+import { releaseManifest, versionProblem } from "./release.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const dist = `${root}dist`;
@@ -53,7 +53,15 @@ await build({
   logLevel: "warning",
   define: { EMBERHUT_WIRE_DIALECT: JSON.stringify(dialect) },
 });
-cpSync(`${root}manifest.json`, `${dist}/manifest.json`);
+// A release build (EMBERHUT_VERSION and EMBERHUT_BUILD set, as the release workflow does) numbers the manifest from the
+// tag (release.ts); any other build keeps it as committed.
+const releaseVersion = process.env.EMBERHUT_VERSION ?? "";
+const releaseBuild = process.env.EMBERHUT_BUILD ?? "";
+const manifestJson = readFileSync(`${root}manifest.json`, "utf8");
+writeFileSync(
+  `${dist}/manifest.json`,
+  releaseVersion && releaseBuild ? releaseManifest(manifestJson, releaseVersion, releaseBuild) : manifestJson,
+);
 cpSync(`${root}static/popup.html`, `${dist}/popup.html`);
 cpSync(`${root}static/consent.html`, `${dist}/consent.html`);
 cpSync(`${root}icons`, `${dist}/icons`, { recursive: true });

@@ -74,9 +74,13 @@ at, and Chrome honours off-store installs only on managed machines.
 
 - The extension's version is the workspace's (`Cargo.toml`); its build fails when `manifest.json`
   or `package.json` says another.
-- CI builds the two zips (unpacked, and the store's) from a clean checkout twice, checks the
-  bytes are the same, checks the store's zip has no `key`, no source map and no dotfile, and keeps
-  them as the run's artifact; a release tag attaches them to its GitHub release.
+- CI builds the two zips (unpacked, and the store's) twice from a clean checkout, checks the
+  bytes are the same and that the store's zip has no `key`, source map or dotfile, and keeps
+  them as the run's artifact.
+- A release ([ADR 0032](0032-github-releases.md)) builds them in `release.yml` and puts them on
+  its draft beside the apps. Its EMBERHUT_VERSION and EMBERHUT_BUILD number the manifest
+  `X.Y.Z.S` (S rising from alpha to the final release) with the tag's version as `version_name`,
+  so each release is newer than the last in Chrome and on the store.
 - Store installs are updated by Chrome. The extension ignores the hut's `emberhut.update` when
   Chrome installed it from the store (its manifest then has an `update_url`); the Mac helper's
   folder stays for unpacked builds.

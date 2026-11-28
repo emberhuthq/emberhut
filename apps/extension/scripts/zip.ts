@@ -1,4 +1,5 @@
-// Packs dist/ (scripts/build.ts) into two zips, the version read from the manifest; the same files give the same bytes:
+// Packs dist/ (scripts/build.ts) into two zips, named with the manifest's version (a release's own, as `version_name`
+// holds it); the same files give the same bytes:
 // - dist/emberhut-extension-<version>.zip, for loading unpacked: its manifest keeps the `key` that fixes the
 //   extension's id. The server serves it (EMBERHUT_CHROME_EXTENSION_ZIP), and the Mac helper unpacks it.
 // - dist/emberhut-extension-<version>-store.zip, the Chrome Web Store's upload: the same files, the manifest without
@@ -7,14 +8,14 @@
 
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { packProblem, storeManifest } from "./release.ts";
+import { packProblem, storeManifest, zipVersion } from "./release.ts";
 import { zip, type ZipEntry } from "./zip-file.ts";
 
 const dist = fileURLToPath(new URL("../dist/", import.meta.url));
 const manifestJson = readFileSync(`${dist}manifest.json`, "utf8");
-const manifest = JSON.parse(manifestJson) as { version?: unknown };
+const manifest = JSON.parse(manifestJson) as { version?: unknown; version_name?: unknown };
 if (typeof manifest.version !== "string") throw new Error("dist/manifest.json has no version: run the build first");
-const base = `emberhut-extension-${manifest.version}`;
+const base = `emberhut-extension-${zipVersion(manifest)}`;
 
 const entries: ZipEntry[] = readdirSync(dist, { recursive: true, withFileTypes: true })
   .filter((entry) => entry.isFile() && !entry.name.endsWith(".zip"))

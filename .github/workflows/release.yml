@@ -38,6 +38,7 @@ on:
       - .github/release.yml
       - xtask/**
       - apps/desktop/wix/**
+      - apps/extension/scripts/**
       - crates/emberhut-api/src/releases.rs
       - docs/releases/**
 
@@ -247,6 +248,45 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  # The browser extension's two zips (ADR 0031): to load unpacked, and the Chrome Web Store's upload. The release's
+  # EMBERHUT_VERSION and EMBERHUT_BUILD number the manifest (`X.Y.Z.S`, the tag's version as `version_name`), so every
+  # release is newer than the one before it in Chrome and on the store.
+  extension:
+    name: browser extension
+    needs: plan
+    if: needs.plan.outputs.stage == 'build' || needs.plan.outputs.stage == 'dry-run'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      EMBERHUT_VERSION: ${{ needs.plan.outputs.version }}
+      EMBERHUT_BUILD: ${{ needs.plan.outputs.build }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - run: |
+          npm install --global --prefix "$RUNNER_TEMP/pnpm" "pnpm@$(node -p "require('./package.json').packageManager.replace(/^pnpm@/, '')")"
+          echo "$RUNNER_TEMP/pnpm/bin" >> "$GITHUB_PATH"
+      - run: pnpm install --frozen-lockfile
+      - name: Build and pack
+        working-directory: apps/extension
+        run: |
+          pnpm run build && pnpm run zip
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          cp "dist/emberhut-extension-$EMBERHUT_VERSION.zip" "dist/emberhut-extension-$EMBERHUT_VERSION-store.zip" "$GITHUB_WORKSPACE/dist/"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: extension
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+
   # Dry run only: the universal macOS app and server build, unsigned, so a change that breaks
   # the Mac's part shows here. A release's macOS assets are made on the Mac (release mac).
   macos:
@@ -282,7 +322,7 @@ jobs:
   # signed with a key made for this run.
   dry-run-publish:
     name: scan and feed (dry run)
-    needs: [plan, server, windows, macos]
+    needs: [plan, server, windows, macos, extension]
     if: ${{ !cancelled() && needs.plan.outputs.stage == 'dry-run' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -325,7 +365,7 @@ jobs:
   # draft, then starts the publish stage.
   draft:
     name: draft release
-    needs: [plan, server, windows]
+    needs: [plan, server, windows, extension]
     if: needs.plan.outputs.stage == 'build'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -408,6 +448,8 @@ jobs:
             "emberhut-server-$VERSION-linux-x64.tar.gz"
             "emberhut-server-$VERSION-macos-universal.tar.gz"
             "emberhut-server-$VERSION-windows-x64.zip"
+            "emberhut-extension-$VERSION.zip"
+            "emberhut-extension-$VERSION-store.zip"
           )
           # A rerun after a failed publish finds the feeds and sums it wrote; they're made anew.
           written='^(emberhut-desktop-(macos|windows)\.json|SHA256SUMS|SHA256SUMS\.minisig)$'
