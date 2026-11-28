@@ -37,5 +37,6 @@ accepted ADR are allowed; a changed decision still needs a new ADR. Format:
 | [0031](0031-extension-on-the-chrome-web-store.md) | The browser extension on the Chrome Web Store: one listing every hut pairs with | Proposed |
 | [0032](0032-github-releases.md) | GitHub releases: built in CI, signed for macOS on the Mac, versions from the tag | Accepted |
 | [0033](0033-the-runner-in-rust.md) | The runner in Rust, driving Claude Code through its command line | Proposed |
+| [0034](0034-memory-for-shipping.md) | Memory for shipping: a profile in the prompt, facts with provenance and time, trusted writes, real forgetting and an eval | Proposed |
 | [0035](0035-task-plans.md) | Task plans: a task's steps, ticked by its agent as it goes, a row per step | Proposed |
 | [0036](0036-restarts-keep-turns.md) | Restarts keep the person's turns: drain on shutdown, mark and replay | Proposed |
