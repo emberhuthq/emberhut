@@ -1,7 +1,8 @@
 //! Pairing a runner with a server: a one-time code from the server's app (Machines, "Add a hut")
 //! is traded for the runner's name and token; the runner keeps the server's address in its
 //! settings and the token in its token file, and the server keeps the address it calls the
-//! runner at.
+//! runner at. A runner that dials out (`connect`) and was given no address of its own pairs
+//! without one (`url: "connect"`): the server reaches it only over its connection.
 
 use std::time::Duration;
 
@@ -32,8 +33,9 @@ pub struct Paired {
     pub name: String,
     /// The server's address.
     pub server: String,
-    /// The address the server calls the runner at.
-    pub url: String,
+    /// The address the server calls the runner at; `None` when it only dials out, and the
+    /// server reaches it over its connection.
+    pub url: Option<String>,
 }
 
 /// Why pairing didn't work, in words for a person.
@@ -62,18 +64,25 @@ pub async fn pair(c: &Config, ask: &PairAsk, http: &reqwest::Client) -> Result<P
             "name {name:?}: letters, digits, - and _ only"
         )));
     }
-    let url = ask
-        .advertise
-        .clone()
-        .unwrap_or_else(|| c.advertised())
-        .trim_end_matches('/')
-        .to_owned();
-    if !ok_url(&url) {
+    // A runner that dials out and was given no address pairs without one: the server reaches
+    // it over its connection.
+    let url = match &ask.advertise {
+        None if c.connect && c.advertise.is_none() => None,
+        given => Some(
+            given
+                .clone()
+                .unwrap_or_else(|| c.advertised())
+                .trim_end_matches('/')
+                .to_owned(),
+        ),
+    };
+    if let Some(url) = url.as_deref().filter(|url| !ok_url(url)) {
         return Err(PairError(format!(
             "the runner's address must start with http:// or https:// (got {url})"
         )));
     }
-    let mut body = json!({ "code": ask.code.trim(), "name": name, "url": url, "platform": std::env::consts::OS, "version": crate::version() });
+    let sent = url.as_deref().unwrap_or(wire::link::CONNECT_ONLY);
+    let mut body = json!({ "code": ask.code.trim(), "name": name, "url": sent, "platform": std::env::consts::OS, "version": crate::version() });
     if let (Some(p), Value::Object(b)) = (&ask.place, &mut body) {
         b.insert("place".to_owned(), json!(p));
     }
@@ -116,7 +125,7 @@ pub async fn pair(c: &Config, ask: &PairAsk, http: &reqwest::Client) -> Result<P
         .unwrap_or_default();
     settings.insert("name".to_owned(), json!(given));
     settings.insert("server".to_owned(), json!(server));
-    if ask.advertise.is_some() {
+    if let (Some(_), Some(url)) = (&ask.advertise, &url) {
         settings.insert("advertise".to_owned(), json!(url));
     }
     std::fs::create_dir_all(&c.home).map_err(|e| fail("the runner's home", e))?;

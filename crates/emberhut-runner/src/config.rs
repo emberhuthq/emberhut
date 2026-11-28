@@ -81,6 +81,10 @@ pub struct Config {
     pub listen: Vec<IpAddr>,
     /// The address the server calls it at, when pairing (`None`: the first listen address).
     pub advertise: Option<String>,
+    /// Whether the runner dials out to its server and keeps a connection open, over which the
+    /// server reaches it (`crate::link`). By default, when `advertise` doesn't name an address
+    /// another machine reaches: unset, or loopback.
+    pub connect: bool,
     /// The accounts file.
     pub accounts_file: PathBuf,
     /// Where session worktrees are made: `<worktrees_dir>/<repo>/<branch>`.
@@ -160,6 +164,7 @@ struct Stored {
     port: Option<u16>,
     listen: Option<Vec<String>>,
     advertise: Option<String>,
+    connect: Option<bool>,
     accounts_file: Option<String>,
     worktrees_dir: Option<String>,
     branch_prefix: Option<String>,
@@ -258,6 +263,10 @@ impl Config {
     ///
     /// # Errors
     /// A file that can't be read or parsed, or a setting that is wrong.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "every setting read, checked and defaulted in one place, in the file's order"
+    )]
     pub fn load(env: &dyn Fn(&str) -> Option<String>, hostname: &str) -> Result<Self, ConfigError> {
         let user = user_home(env).ok_or(ConfigError::NoHome)?;
         let home = env("EMBERHUT_RUNNER_HOME")
@@ -305,6 +314,9 @@ impl Config {
         if let Some(a) = &advertise {
             check_url("advertise", a)?;
         }
+        let connect = f
+            .connect
+            .unwrap_or_else(|| !advertise.as_deref().is_some_and(reached_from_elsewhere));
         let mut groups = BTreeMap::new();
         for (k, g) in f.groups.unwrap_or_default() {
             let projects = g
@@ -330,6 +342,7 @@ impl Config {
             port,
             listen,
             advertise,
+            connect,
             accounts_file: path(
                 env("EMBERHUT_RUNNER_ACCOUNTS").or(f.accounts_file),
                 "accounts.json",
@@ -418,6 +431,17 @@ pub fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     std::fs::rename(&tmp, path)
 }
 
+/// Whether another machine may reach the address `url`: its host isn't loopback (`localhost`,
+/// `127.0.0.0/8`, `::1`).
+fn reached_from_elsewhere(url: &str) -> bool {
+    match url::Url::parse(url).ok().as_ref().and_then(url::Url::host) {
+        Some(url::Host::Domain(name)) => !name.eq_ignore_ascii_case("localhost"),
+        Some(url::Host::Ipv4(ip)) => !ip.is_loopback(),
+        Some(url::Host::Ipv6(ip)) => !ip.is_loopback(),
+        None => false,
+    }
+}
+
 fn check_url(key: &str, s: &str) -> Result<(), ConfigError> {
     let ok = url::Url::parse(s)
         .is_ok_and(|u| matches!(u.scheme(), "http" | "https") && u.host().is_some());
@@ -468,6 +492,29 @@ mod tests {
         assert_eq!(c.token_file, dir.path().join("token"));
         assert_eq!(c.advertised(), "http://127.0.0.1:8806");
         assert!(c.server.is_none() && c.share_mcp);
+        assert!(c.connect, "no address of its own: it dials out");
+    }
+
+    #[test]
+    fn it_dials_out_unless_it_names_an_address_another_machine_reaches() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().to_str().unwrap();
+        let load = |settings: &str| {
+            std::fs::write(dir.path().join(CONFIG_FILE), settings).unwrap();
+            Config::load(
+                &env_of(&[("HOME", home), ("EMBERHUT_RUNNER_HOME", home)]),
+                "x",
+            )
+            .unwrap()
+            .connect
+        };
+        assert!(load(r#"{"advertise": "http://127.0.0.1:8806"}"#));
+        assert!(load(r#"{"advertise": "http://localhost:8806"}"#));
+        assert!(!load(r#"{"advertise": "http://192.0.2.7:8806"}"#));
+        assert!(load(
+            r#"{"advertise": "http://192.0.2.7:8806", "connect": true}"#
+        ));
+        assert!(!load(r#"{"connect": false}"#));
     }
 
     #[test]

@@ -16,11 +16,12 @@ pub enum ClientError {
     Build(#[from] reqwest::Error),
 }
 
-/// A pooled client for the server.
+/// The TLS settings for the server: ring, the Mozilla roots, HTTP/1.1 (the runner's own
+/// connection, a WebSocket, is an HTTP/1.1 upgrade too).
 ///
 /// # Errors
-/// TLS or the client cannot be set up.
-pub fn client() -> Result<reqwest::Client, ClientError> {
+/// TLS cannot be set up.
+pub fn tls() -> Result<rustls::ClientConfig, ClientError> {
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let roots = rustls::RootCertStore {
         roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
@@ -30,8 +31,16 @@ pub fn client() -> Result<reqwest::Client, ClientError> {
         .with_root_certificates(roots)
         .with_no_client_auth();
     tls.alpn_protocols = vec![b"http/1.1".to_vec()];
+    Ok(tls)
+}
+
+/// A pooled client for the server.
+///
+/// # Errors
+/// TLS or the client cannot be set up.
+pub fn client() -> Result<reqwest::Client, ClientError> {
     Ok(reqwest::Client::builder()
-        .tls_backend_preconfigured(tls)
+        .tls_backend_preconfigured(tls()?)
         .redirect(reqwest::redirect::Policy::none())
         .no_proxy()
         .build()?)

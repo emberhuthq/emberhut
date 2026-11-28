@@ -16,6 +16,7 @@ pub mod engine;
 pub mod files;
 pub mod http;
 pub mod jobs;
+pub mod link;
 pub mod machine;
 pub mod pair;
 pub mod report;

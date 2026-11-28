@@ -439,10 +439,16 @@ async fn pair_and_install(
     if let Some(ask) = ask {
         let http = crate::client::client().map_err(CliError::of)?;
         let p = pair::pair(c, &ask, &http).await.map_err(CliError::of)?;
-        out(&format!(
-            "Paired with {} as {}; the server calls this runner at {}.",
-            p.server, p.name, p.url
-        ));
+        out(&match &p.url {
+            Some(url) => format!(
+                "Paired with {} as {}; the server calls this runner at {url}.",
+                p.server, p.name
+            ),
+            None => format!(
+                "Paired with {} as {}; this runner dials out to the server, which reaches it over that connection.",
+                p.server, p.name
+            ),
+        });
     }
     if install {
         // The settings pairing just wrote.

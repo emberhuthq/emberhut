@@ -20,6 +20,27 @@ pub const PAIR: &str = "/api/runner/pair";
 /// which task) a call is from.
 pub const SESSION_VAR: &str = "EMBERHUT_SESSION";
 
+/// The runner's own connection to its server (a WebSocket), for a runner the server can't call:
+/// the route, and the frames the server's requests and the runner's answers go in. They match
+/// `emberhut-api`'s `runner::link`.
+pub mod link {
+    /// The server's route the runner opens its connection on (`GET`, a WebSocket upgrade).
+    pub const CONNECT: &str = "/api/runner/connect";
+    /// The `url` a runner with no address of its own pairs with: it only dials out.
+    pub const CONNECT_ONLY: &str = "connect";
+    /// A binary frame's first byte when it carries body bytes; the request's id follows (8
+    /// bytes, big-endian), then the bytes.
+    pub const CHUNK_BODY: u8 = b'b';
+    /// A binary frame's header: its kind and its request's id.
+    pub const CHUNK_HEADER: usize = 9;
+    /// The most body bytes one binary frame carries.
+    pub const CHUNK_MAX: usize = 64 * 1024;
+    /// How often the runner pings its connection.
+    pub const PING_EVERY: std::time::Duration = std::time::Duration::from_secs(20);
+    /// How long a connection may be silent before it counts as gone.
+    pub const SILENT: std::time::Duration = std::time::Duration::from_secs(60);
+}
+
 /// The kinds of event a runner reports. Each carries the session as it is now, so taking one
 /// twice changes nothing.
 pub mod event {

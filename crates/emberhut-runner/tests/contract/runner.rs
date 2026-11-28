@@ -8,7 +8,11 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::body::Bytes;
-use axum::http::Uri;
+use axum::extract::State;
+use axum::extract::ws::rejection::WebSocketUpgradeRejection;
+use axum::extract::ws::{WebSocket, WebSocketUpgrade};
+use axum::http::{HeaderMap, StatusCode, Uri};
+use axum::response::{IntoResponse as _, Response};
 use emberhut_api::machines::{Cpu, Memory};
 use emberhut_api::runner::actions::SentToSession;
 use emberhut_api::runner::new_session::{BranchList, FolderList, OpenedSession};
@@ -23,7 +27,7 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 use tokio::sync::mpsc;
 
-const TOKEN: &str = "test-token-0123456789";
+pub(crate) const TOKEN: &str = "test-token-0123456789";
 
 // ── The stand-in agent ──────────────────────────────────────────────────────────────────────────
 
@@ -138,30 +142,81 @@ fn answer() -> Vec<Value> {
 
 // ── The stand-in server ─────────────────────────────────────────────────────────────────────────
 
-type Heard = Arc<Mutex<Vec<(String, Value)>>>;
+pub(crate) type Heard = Arc<Mutex<Vec<(String, Value)>>>;
 
-async fn server() -> (String, Heard) {
-    let heard: Heard = Arc::default();
-    let keep = Arc::clone(&heard);
-    let app = axum::Router::new().fallback(move |uri: Uri, body: Bytes| {
-        let keep = Arc::clone(&keep);
-        async move {
-            let v = serde_json::from_slice(&body).unwrap_or(Value::Null);
-            keep.lock().unwrap().push((uri.path().to_owned(), v));
-            if uri.path() == "/api/runner/mcp" {
-                r#"{"mcpServers":{}}"#
-            } else {
-                r#"{"ok":true}"#
+/// The runner's connections the stand-in server took, as they came.
+pub(crate) type Sockets = Arc<tokio::sync::Mutex<mpsc::UnboundedReceiver<WebSocket>>>;
+
+/// What the stand-in server keeps: what it was sent, and the `Authorization` of each
+/// connection the runner opened.
+#[derive(Clone)]
+struct Kept {
+    heard: Heard,
+    dialed: Arc<Mutex<Vec<String>>>,
+    sockets: mpsc::UnboundedSender<WebSocket>,
+}
+
+/// A stand-in server that keeps everything it is sent, and takes the runner's connection when
+/// it carries the runner's token (401 otherwise), handing each one to the test.
+async fn server() -> (String, Heard, Arc<Mutex<Vec<String>>>, Sockets) {
+    async fn take(
+        State(kept): State<Kept>,
+        uri: Uri,
+        headers: HeaderMap,
+        upgrade: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
+        body: Bytes,
+    ) -> Response {
+        if uri.path() == "/api/runner/connect" {
+            let said = headers
+                .get("authorization")
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or_default()
+                .to_owned();
+            kept.dialed.lock().unwrap().push(said.clone());
+            if said != format!("Bearer {TOKEN}") {
+                return (
+                    StatusCode::UNAUTHORIZED,
+                    r#"{"error":"runners use their token"}"#,
+                )
+                    .into_response();
             }
+            let Ok(upgrade) = upgrade else {
+                return StatusCode::BAD_REQUEST.into_response();
+            };
+            let sockets = kept.sockets.clone();
+            return upgrade.on_upgrade(move |socket| async move {
+                drop(sockets.send(socket));
+            });
         }
-    });
+        let v = serde_json::from_slice(&body).unwrap_or(Value::Null);
+        kept.heard.lock().unwrap().push((uri.path().to_owned(), v));
+        if uri.path() == "/api/runner/mcp" {
+            r#"{"mcpServers":{}}"#.into_response()
+        } else {
+            r#"{"ok":true}"#.into_response()
+        }
+    }
+    let heard: Heard = Arc::default();
+    let dialed = Arc::default();
+    let (sockets, taken) = mpsc::unbounded_channel();
+    let kept = Kept {
+        heard: Arc::clone(&heard),
+        dialed: Arc::clone(&dialed),
+        sockets,
+    };
+    let app = axum::Router::new().fallback(take).with_state(kept);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let at = listener.local_addr().unwrap();
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-    (format!("http://{at}"), heard)
+    (
+        format!("http://{at}"),
+        heard,
+        dialed,
+        Arc::new(tokio::sync::Mutex::new(taken)),
+    )
 }
 
-fn events(heard: &Heard, kind: &str) -> Vec<Value> {
+pub(crate) fn events(heard: &Heard, kind: &str) -> Vec<Value> {
     heard
         .lock()
         .unwrap()
@@ -173,22 +228,42 @@ fn events(heard: &Heard, kind: &str) -> Vec<Value> {
 
 // ── The runner ──────────────────────────────────────────────────────────────────────────────────
 
-struct Hut {
+pub(crate) struct Hut {
     _dir: tempfile::TempDir,
-    work: PathBuf,
+    pub(crate) work: PathBuf,
     base: String,
     http: reqwest::Client,
-    heard: Heard,
+    pub(crate) heard: Heard,
+    /// The `Authorization` of each connection the runner opened to the stand-in server.
+    pub(crate) dialed: Arc<Mutex<Vec<String>>>,
+    /// The runner's connections, as the stand-in server took them.
+    pub(crate) sockets: Sockets,
     engine: Arc<Scripted>,
-    runner: Option<Runner>,
+    pub(crate) runner: Option<Runner>,
 }
 
-async fn hut(limit_first: bool) -> Hut {
+pub(crate) async fn hut(limit_first: bool) -> Hut {
+    hut_with(limit_first, None).await
+}
+
+/// A real server's address and a pairing code it made.
+pub(crate) struct Pairing {
+    pub(crate) server: String,
+    pub(crate) code: String,
+}
+
+/// A runner that reports to the stand-in server with its token already written, or, with
+/// `pairing`, one that pairs with a real server first (as `laptop`, with no address of its own)
+/// and reports there.
+pub(crate) async fn hut_with(limit_first: bool, pairing: Option<Pairing>) -> Hut {
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().join("home");
     let work = dir.path().join("work");
     std::fs::create_dir_all(&work).unwrap();
-    let (server, heard) = server().await;
+    let (stand_in, heard, dialed, sockets) = server().await;
+    let server = pairing
+        .as_ref()
+        .map_or(stand_in, |pairing| pairing.server.clone());
     let accounts: Vec<Value> = ["a", "b"]
         .iter()
         .enumerate()
@@ -205,7 +280,9 @@ async fn hut(limit_first: bool) -> Hut {
         serde_json::to_string(&accounts).unwrap(),
     )
     .unwrap();
-    std::fs::write(home.join("token"), TOKEN).unwrap();
+    if pairing.is_none() {
+        std::fs::write(home.join("token"), TOKEN).unwrap();
+    }
     std::fs::write(
         home.join("config.json"),
         json!({ "name": "build", "server": server, "port": 0, "listen": ["127.0.0.1"], "machineEvery": 1000,
@@ -220,7 +297,22 @@ async fn hut(limit_first: bool) -> Hut {
         "HOME" => Some(user.clone()),
         _ => None,
     };
-    let config = Config::load(&env, "build").unwrap();
+    let mut config = Config::load(&env, "build").unwrap();
+    if let Some(pairing) = pairing {
+        let ask = emberhut_runner::pair::PairAsk {
+            server: pairing.server,
+            code: pairing.code,
+            name: Some("laptop".to_owned()),
+            place: Some("Laptop".to_owned()),
+            advertise: None,
+        };
+        let paired =
+            emberhut_runner::pair::pair(&config, &ask, &emberhut_runner::client::client().unwrap())
+                .await
+                .unwrap();
+        assert_eq!(paired.url, None, "no address of its own: it dials out");
+        config = Config::load(&env, "build").unwrap();
+    }
     let engine = Arc::new(Scripted {
         limited: limit_first.then(|| dir.path().join("agent-a")),
         ..Scripted::default()
@@ -240,6 +332,8 @@ async fn hut(limit_first: bool) -> Hut {
         base,
         http: emberhut_runner::client::client().unwrap(),
         heard,
+        dialed,
+        sockets,
         engine,
         runner: Some(runner),
     }
@@ -259,7 +353,7 @@ impl Hut {
         (status, r.json().await.unwrap_or(Value::Null))
     }
 
-    async fn until(&self, what: &str, done: impl Fn(&Hut) -> bool) {
+    pub(crate) async fn until(&self, what: &str, done: impl Fn(&Hut) -> bool) {
         for _ in 0..200 {
             if done(self) {
                 return;
@@ -269,7 +363,7 @@ impl Hut {
         panic!("never: {what}; heard {:#?}", self.heard.lock().unwrap());
     }
 
-    async fn close(mut self) {
+    pub(crate) async fn close(mut self) {
         if let Some(r) = self.runner.take() {
             r.close().await;
         }

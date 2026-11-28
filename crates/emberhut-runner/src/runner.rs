@@ -168,6 +168,12 @@ impl Runner {
                 }
             }));
         }
+        if config.connect {
+            tasks.push(tokio::spawn(crate::link::run(
+                reporter.link().clone(),
+                http::router(Arc::clone(&api)),
+            )));
+        }
         sessions.boot().await;
         tasks.push(tokio::spawn(Arc::clone(&reporter).run()));
         let r = Arc::clone(&reporter);

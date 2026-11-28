@@ -20,6 +20,7 @@ emberhut-client = { path = "crates/emberhut-client" }
 emberhut-core = { path = "crates/emberhut-core" }
 emberhut-db = { path = "crates/emberhut-db" }
 emberhut-identity = { path = "crates/emberhut-identity" }
+emberhut-server = { path = "crates/emberhut-server" }
 
 anyhow = "1.0.100"
 axum = { version = "0.8.9", default-features = false }
