@@ -161,6 +161,14 @@ jobs:
           tool: cargo-nextest@0.9.152
       - run: cargo nextest run --workspace --all-features --locked --profile ci
       - run: cargo test --workspace --all-features --doc --locked
+      # The command line end to end (crates/emberhut-cli/tests/end_to_end.rs): the built
+      # `emberhut` against a real emberhut-server on a throwaway database, a scripted agent
+      # answering. Linux only: the scripted agent is a shell script.
+      - name: the CLI against a real server (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          cargo build -p emberhut-server --locked
+          EMBERHUT_SERVER_BIN="$PWD/target/debug/emberhut-server" cargo nextest run -p emberhut-cli --all-features --locked --profile ci --run-ignored only
       # The hut for real on Windows (apps/desktop/src/hut/real_tests.rs): a built
       # emberhut-server.exe started by the app's code with its files in a temporary home, a
       # pairing code made and taken, and the hut stopped.
