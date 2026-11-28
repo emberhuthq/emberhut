@@ -26,10 +26,21 @@ pub const MAX_CHARS: usize = 6000;
 /// The keys `text` names, in order, each once, [`MAX_KEYS`] at most.
 #[must_use]
 pub fn named_keys(text: &str) -> Vec<String> {
+    keys_in(text, MAX_KEYS)
+}
+
+/// Every key `text` names, in order, each once.
+#[must_use]
+pub fn all_keys(text: &str) -> Vec<String> {
+    keys_in(text, usize::MAX)
+}
+
+/// The keys `text` names, in order, each once, `max` at most.
+fn keys_in(text: &str, max: usize) -> Vec<String> {
     let mut keys: Vec<String> = Vec::new();
     let chars: Vec<char> = text.chars().collect();
     let mut at = 0;
-    while at < chars.len() && keys.len() < MAX_KEYS {
+    while at < chars.len() && keys.len() < max {
         let starts_word = at == 0 || !chars[at - 1].is_alphanumeric();
         if !(starts_word && chars[at].is_ascii_uppercase()) {
             at += 1;
@@ -106,6 +117,10 @@ mod tests {
             ["TASK-12", "ENG-42"]
         );
         assert_eq!(named_keys("A1-2 B-3 C-4 D-5"), ["A1-2", "B-3", "C-4"]);
+        assert_eq!(
+            all_keys("A1-2 B-3 C-4 D-5 B-3"),
+            ["A1-2", "B-3", "C-4", "D-5"]
+        );
         assert_eq!(
             named_keys("COVID-19x, ABCDEFGHIJK-1, -12, X-"),
             Vec::<String>::new()

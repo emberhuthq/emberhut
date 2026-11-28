@@ -6,7 +6,8 @@
 //! ([`title_from`], [`session_title`]), the history lines the server writes on such tasks and
 //! on a session's move to another task, and which history lines are the server's own
 //! bookkeeping rather than anyone's note ([`is_bookkeeping`]), which decides whether a task
-//! made for a session that moved away is empty enough to be put away.
+//! made for a session that moved away is empty enough to be put away; and the check that a
+//! session started for a task isn't briefed for another ([`brief_names_other`]).
 
 use super::TaskId;
 use super::plan::UNPLANNED_TURN_LINE;
@@ -90,6 +91,48 @@ pub fn is_bookkeeping(line: &str) -> bool {
         || line == UNPLANNED_TURN_LINE
         || line.starts_with(OPENED_FROM)
         || (line.starts_with(SESSION) && (line.contains(MOVED_TO) || line.contains(MOVED_HERE)))
+}
+
+/// The task keys `text` names, in order, each once: keys of this server's prefix only (`T-12`,
+/// not `XT-12`), read as [`super::search::key_of`] reads a key.
+fn task_keys(text: &str) -> Vec<TaskId> {
+    crate::same_task::all_keys(text)
+        .into_iter()
+        .filter(|key| key.starts_with(super::wire::KEY_PREFIX))
+        .filter_map(|key| super::search::key_of(&key))
+        .collect()
+}
+
+/// The other task a session's title or its brief's first line (the line with words that opens
+/// it) names, when the session is started for `task` and neither its title nor its brief names
+/// `task` anywhere: such a session was briefed for that other task, and would show running on
+/// the wrong one. A brief that names other tasks for context and its own key too is its task's.
+#[must_use]
+pub fn brief_names_other(task: TaskId, title: &str, brief: &str) -> Option<TaskId> {
+    let first = brief
+        .lines()
+        .find(|line| line.chars().any(char::is_alphanumeric))
+        .unwrap_or_default();
+    let other = task_keys(title)
+        .into_iter()
+        .chain(task_keys(first))
+        .find(|key| *key != task)?;
+    let own = task_keys(title)
+        .into_iter()
+        .chain(task_keys(brief))
+        .any(|key| key == task);
+    (!own).then_some(other)
+}
+
+/// Why a session briefed for `other` isn't started for `task` ([`brief_names_other`]).
+#[must_use]
+pub fn wrong_task(task: TaskId, other: TaskId) -> String {
+    format!(
+        "The brief is for {} but task_id is {}: pass the right task_id, or name {} in the brief.",
+        other.key(),
+        task.get(),
+        task.key()
+    )
 }
 
 /// The title of a task made for a session on `place` whose first message is `message`: the
@@ -241,6 +284,54 @@ fn shorten(words: &[String]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_session_briefed_for_another_task_is_told_apart_from_one_that_mentions_others() {
+        let own = TaskId::new(13);
+        assert_eq!(
+            brief_names_other(own, "T-12: the parser", "Make the parser read raw strings."),
+            Some(TaskId::new(12)),
+            "its title names another task"
+        );
+        assert_eq!(
+            brief_names_other(
+                own,
+                "The parser",
+                "\n## T-12 the parser\nMake it read raw strings."
+            ),
+            Some(TaskId::new(12)),
+            "its brief's first line does"
+        );
+        assert_eq!(
+            brief_names_other(
+                own,
+                "T-12 follow-up",
+                "For T-13: the lexer, as T-12 left it."
+            ),
+            None,
+            "it names its own key too"
+        );
+        assert_eq!(
+            brief_names_other(
+                own,
+                "The lexer",
+                "Fix the lexer.\nT-12 changed it last week."
+            ),
+            None,
+            "another task named only past the first line is context"
+        );
+        assert_eq!(
+            brief_names_other(own, "XT-12 and ZT-4", "Fix T-13's lexer."),
+            None,
+            "only this server's keys count"
+        );
+        assert_eq!(brief_names_other(own, "The lexer", "Fix it."), None);
+        assert_eq!(
+            wrong_task(own, TaskId::new(12)),
+            "The brief is for T-12 but task_id is 13: pass the right task_id, or name T-13 in \
+             the brief."
+        );
+    }
 
     #[test]
     fn a_title_is_the_first_line_s_first_words() {

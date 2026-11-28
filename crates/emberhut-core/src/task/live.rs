@@ -1,12 +1,18 @@
 //! Runs: every turn of work on a task (one turn of a thread, or one worker session), so a
 //! task's state is a fact, not a label. From its runs, a task's live state: running (a run is
 //! open and started), queued (sent, waiting behind another turn), waiting (an action for the
-//! person), stalled (open, nothing running, nothing asked), done or canceled.
+//! person), between turns (its last turn ended saying it works on, waiting on something, a
+//! short while ago), stalled (open, nothing running, nothing asked), done or canceled.
+//!
+//! Between turns and stalled are told apart by the time since the last turn ended
+//! ([`STALL_AFTER`] by default): a task whose last turn ended `STATUS: working: waiting for the
+//! build` is between turns, waiting on the build, until that long has gone by with nothing run;
+//! then it is stalled, and its assistant is woken for it once ([`stall_began`]).
 
 use std::borrow::Cow;
 use std::sync::LazyLock;
 
-use jiff::Timestamp;
+use jiff::{SignedDuration, Timestamp};
 use regex::Regex;
 
 use super::ask::plain_text;
@@ -101,6 +107,9 @@ pub enum LiveState {
     Queued,
     /// Waiting on the person.
     Waiting,
+    /// Nothing runs, but its last turn ended saying it works on, waiting on something, a
+    /// short while ago.
+    Between,
     /// Open, with nothing running and nothing asked.
     Stalled,
     /// Not started.
@@ -123,6 +132,7 @@ impl LiveState {
             Self::Running => "running",
             Self::Queued => "queued",
             Self::Waiting => "waiting",
+            Self::Between => "between",
             Self::Stalled => "stalled",
             Self::Todo => "todo",
             Self::Parked => "parked",
@@ -150,6 +160,8 @@ pub struct LiveRun {
     pub started: Option<Timestamp>,
     /// The session whose transcript shows it ([`session_of`]).
     pub session: Option<String>,
+    /// Its session's title, when known (the caller's: [`live_of`] leaves it out).
+    pub title: Option<String>,
 }
 
 /// How a task's last run ended.
@@ -178,6 +190,13 @@ pub struct Live {
     pub by: Option<TaskId>,
     /// How its last run ended.
     pub last: Option<LiveLast>,
+    /// Between turns or stalled: what its last turn said it waits on ([`waiting_on`]).
+    pub waiting_on: Option<String>,
+    /// Between turns or stalled: its last turn ended `STATUS: blocked`, and `waiting_on` is
+    /// the blocker.
+    pub blocked: bool,
+    /// Stalled, its assistant woken for it, and still nothing run [`ALARM_AFTER`] later.
+    pub alarm: bool,
 }
 
 impl Live {
@@ -190,8 +209,131 @@ impl Live {
             until: None,
             by: None,
             last: None,
+            waiting_on: None,
+            blocked: false,
+            alarm: false,
         }
     }
+}
+
+/// How long a task sits between turns, nothing run on it, before it is stalled (the default
+/// of the server's setting).
+pub const STALL_AFTER: SignedDuration = SignedDuration::from_mins(30);
+
+/// How long after a stalled task's wake, nothing run, it shows its alarm.
+pub const ALARM_AFTER: SignedDuration = SignedDuration::from_mins(15);
+
+/// The most characters of [`waiting_on`]'s text.
+pub const WAITING_ON_MAX: usize = 120;
+
+/// The status line a run ended with: its own, else the last one of its answer (read by
+/// [`crate::runner::status_line`]).
+#[must_use]
+pub fn turn_status(run: &Run) -> Option<StatusLine> {
+    let line = run
+        .status_line
+        .clone()
+        .or_else(|| run.last.as_deref().and_then(crate::runner::status_line))?;
+    parse_status(&line)
+}
+
+/// What a `working` or `blocked` status line's text says the agent waits on, for `Waiting on
+/// <it>`: without a leading "waiting for" or "waiting on" (or a bare "waiting"), markdown and
+/// extra spaces, and a final full stop; [`WAITING_ON_MAX`] characters at most, cut between
+/// words. None when nothing is left.
+#[must_use]
+pub fn waiting_on(text: &str) -> Option<String> {
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let text = text.trim_start_matches([':', '-', '–', '—', ' ']);
+    let lower = text.to_lowercase();
+    let mut rest = text;
+    for lead in [
+        "waiting for ",
+        "waiting on ",
+        "waits for ",
+        "waits on ",
+        "waiting ",
+    ] {
+        if lower.starts_with(lead) && text.is_char_boundary(lead.len()) {
+            rest = &text[lead.len()..];
+            break;
+        }
+    }
+    if lower == "waiting" {
+        rest = "";
+    }
+    let rest = rest.trim().trim_end_matches('.').trim_end();
+    if rest.is_empty() {
+        return None;
+    }
+    if rest.chars().count() <= WAITING_ON_MAX {
+        return Some(rest.to_owned());
+    }
+    let cut: String = rest.chars().take(WAITING_ON_MAX - 1).collect();
+    let cut = cut
+        .rfind(' ')
+        .map_or(cut.as_str(), |space| &cut[..space])
+        .trim_end_matches([',', ';', ':']);
+    Some(format!("{cut}…"))
+}
+
+/// When a stalled task's stall began: once [`STALL_AFTER`] (the server's `stall_after`) had
+/// gone by since its `since`, nothing run. None for any other state, or with no `since`.
+#[must_use]
+pub fn stall_began(live: &Live, stall_after: SignedDuration) -> Option<Timestamp> {
+    if live.state != LiveState::Stalled {
+        return None;
+    }
+    live.since?.checked_add(stall_after).ok()
+}
+
+/// The news that wakes a stalled task's assistant: the task, how long nothing has run on it,
+/// its last turn (whose: a runner session by id, title and machine, or its worker) and the
+/// status line it ended with, and what the assistant can do. `session_title` is the last
+/// turn's session's title, when known; `idle` how long it has been since `live.since`.
+#[must_use]
+pub fn stall_news(
+    task: &Task,
+    last: Option<&Run>,
+    session_title: Option<&str>,
+    idle: SignedDuration,
+) -> String {
+    let minutes = idle.as_mins().max(0);
+    let head = format!(
+        "{} \"{}\" is stalled: marked working, and nothing has run on it for {minutes} minute{}.",
+        task.key(),
+        task.title,
+        if minutes == 1 { "" } else { "s" }
+    );
+    let turn = match last {
+        Some(run) => {
+            let whose = match run.kind {
+                RunKind::Worker => "its worker's".to_owned(),
+                RunKind::Thread => {
+                    let named = session_title
+                        .map(str::trim)
+                        .filter(|title| !title.is_empty())
+                        .map_or_else(String::new, |title| format!(" \"{title}\""));
+                    format!(
+                        "session {}{named} on {}",
+                        run.thread,
+                        place_of(&run.machine)
+                    )
+                }
+            };
+            let status = turn_status(run).map_or_else(
+                || "with no STATUS line".to_owned(),
+                |status| format!("\"{}\"", status.raw),
+            );
+            format!("Its last turn ({whose}) ended {status}.")
+        }
+        None => "It has had no turn.".to_owned(),
+    };
+    format!(
+        "{head} {turn} Carry it on (session_send to that session, or thread_start with task_id \
+         {}), ask the person (task_ask), or close it (task_update). You hear of this stall once.",
+        task.id.get()
+    )
 }
 
 /// A machine in words, for the app: a worker runs on the server's own machine.
@@ -421,6 +563,11 @@ pub fn stale_end(run: &Run, clues: &EndClues<'_>) -> StaleEnd {
 /// worker session; its worker's unit; an action for the person; not started; parked; held by a
 /// parent that waits on the person; else, when it is marked working, stalled.
 ///
+/// With `stall_after` (a server that keeps plans), a task whose last run ended saying it works
+/// on (`STATUS: working`, or `blocked`) less than that long ago is between turns, since that
+/// end, with what it waits on; after that it is stalled with it, and shows its alarm
+/// [`ALARM_AFTER`] after its stall began ([`stall_began`]), when its assistant was woken.
+///
 /// `open` must be a run with a process behind it, and `task.worker` a worker that runs: a run
 /// whose end was missed (its worker gone, its session over) is not work going on, so the
 /// caller leaves it out, and the task falls through to its real status (stalled when it is
@@ -432,6 +579,7 @@ pub fn live_of(
     last: Option<&Run>,
     parent: Option<&Task>,
     now: Timestamp,
+    stall_after: Option<SignedDuration>,
 ) -> Live {
     match task.status {
         Status::Done => return Live::bare(LiveState::Done),
@@ -462,6 +610,7 @@ pub fn live_of(
                 requested: run.requested,
                 started: run.started,
                 session: session_of(run, false),
+                title: None,
             }),
             last: last_out,
             ..Live::bare(LiveState::Running)
@@ -482,6 +631,7 @@ pub fn live_of(
                     super::wire::WORKER_SESSION_PREFIX,
                     task.id.get()
                 )),
+                title: None,
             }),
             ..Live::bare(LiveState::Running)
         };
@@ -513,11 +663,54 @@ pub fn live_of(
             ..Live::bare(LiveState::Held)
         };
     }
-    Live {
-        since: last.and_then(|run| run.ended).or(Some(task.updated)),
-        last: last_out,
-        ..Live::bare(LiveState::Stalled)
+    between_or_stalled(task, last, last_out, now, stall_after)
+}
+
+/// [`live_of`]'s last case: an open task with nothing running and nothing asked is stalled;
+/// with `stall_after`, between turns first when its last run ended saying it works on.
+fn between_or_stalled(
+    task: &Task,
+    last: Option<&Run>,
+    last_out: Option<LiveLast>,
+    now: Timestamp,
+    stall_after: Option<SignedDuration>,
+) -> Live {
+    let since = last.and_then(|run| run.ended).or(Some(task.updated));
+    let Some(stall_after) = stall_after else {
+        return Live {
+            since,
+            last: last_out,
+            ..Live::bare(LiveState::Stalled)
+        };
+    };
+    let said = last
+        .and_then(turn_status)
+        .filter(|status| status.kind == "working" || status.kind == "blocked");
+    let waiting = said.as_ref().and_then(|status| waiting_on(&status.text));
+    let blocked = said.as_ref().is_some_and(|status| status.kind == "blocked");
+    let ended = last.and_then(|run| run.ended);
+    if let (Some(_), Some(ended)) = (&said, ended)
+        && now.duration_since(ended) < stall_after
+    {
+        return Live {
+            since: Some(ended),
+            last: last_out,
+            waiting_on: waiting,
+            blocked,
+            ..Live::bare(LiveState::Between)
+        };
     }
+    let mut stalled = Live {
+        since,
+        last: last_out,
+        waiting_on: waiting,
+        blocked,
+        ..Live::bare(LiveState::Stalled)
+    };
+    stalled.alarm = stall_began(&stalled, stall_after)
+        .and_then(|began| began.checked_add(ALARM_AFTER).ok())
+        .is_some_and(|alarm| now >= alarm);
+    stalled
 }
 
 #[cfg(test)]
@@ -560,31 +753,205 @@ mod tests {
         let mut t = task(1);
         t.status = Status::Working;
         assert_eq!(
-            live_of(&t, Some(&run(true, false)), None, None, now).state,
+            live_of(&t, Some(&run(true, false)), None, None, now, None).state,
             LiveState::Running
         );
         assert_eq!(
-            live_of(&t, Some(&run(false, false)), None, None, now).state,
+            live_of(&t, Some(&run(false, false)), None, None, now, None).state,
             LiveState::Queued
         );
-        let stalled = live_of(&t, None, Some(&run(true, true)), None, now);
+        let stalled = live_of(&t, None, Some(&run(true, true)), None, now, None);
         assert_eq!(stalled.state, LiveState::Stalled);
         assert_eq!(stalled.last.unwrap().line.as_deref(), Some("Fixed it in"));
         let mut parent = task(2);
         parent.status = Status::Waiting;
         parent.action = Some("Approve".to_owned());
         assert_eq!(
-            live_of(&t, None, None, Some(&parent), now).by,
+            live_of(&t, None, None, Some(&parent), now, None).by,
             Some(TaskId::new(2))
         );
         t.status = Status::Todo;
-        assert_eq!(live_of(&t, None, None, None, now).state, LiveState::Todo);
+        assert_eq!(
+            live_of(&t, None, None, None, now, None).state,
+            LiveState::Todo
+        );
         t.status = Status::Done;
-        assert_eq!(live_of(&t, None, None, None, now).state, LiveState::Done);
+        assert_eq!(
+            live_of(&t, None, None, None, now, None).state,
+            LiveState::Done
+        );
     }
 
     fn at(ms: i64) -> Timestamp {
         Timestamp::from_millisecond(ms).unwrap()
+    }
+
+    fn minutes(n: i64) -> Timestamp {
+        at(n * 60_000)
+    }
+
+    /// A turn that ended at minute 0 with `answer`.
+    fn ended_with(answer: &str) -> Run {
+        Run {
+            ended: Some(minutes(0)),
+            last: Some(answer.to_owned()),
+            ..run(true, true)
+        }
+    }
+
+    #[test]
+    fn a_turn_that_ended_working_is_between_turns_then_stalled_then_alarmed() {
+        let mut t = task(1);
+        t.status = Status::Working;
+        let last = ended_with("Pushed it.\nSTATUS: working: waiting for the merge queue");
+        let after = Some(STALL_AFTER);
+        let between = live_of(&t, None, Some(&last), None, minutes(29), after);
+        assert_eq!(between.state, LiveState::Between);
+        assert_eq!(between.since, Some(minutes(0)), "since the turn's end");
+        assert_eq!(between.waiting_on.as_deref(), Some("the merge queue"));
+        assert!(!between.blocked && !between.alarm);
+
+        let stalled = live_of(&t, None, Some(&last), None, minutes(30), after);
+        assert_eq!(stalled.state, LiveState::Stalled);
+        assert_eq!(stalled.waiting_on.as_deref(), Some("the merge queue"));
+        assert_eq!(stall_began(&stalled, STALL_AFTER), Some(minutes(30)));
+        assert!(!stalled.alarm);
+        assert!(live_of(&t, None, Some(&last), None, minutes(45), after).alarm);
+
+        let open = run(true, false);
+        let running = live_of(&t, Some(&open), Some(&last), None, minutes(45), after);
+        assert_eq!(running.state, LiveState::Running, "a run on it clears it");
+        assert_eq!(stall_began(&running, STALL_AFTER), None);
+
+        assert_eq!(
+            live_of(&t, None, Some(&last), None, minutes(1), None).state,
+            LiveState::Stalled,
+            "without the rule (plans off), as before"
+        );
+    }
+
+    #[test]
+    fn what_a_last_turn_says_decides_between_turns() {
+        let mut t = task(1);
+        t.status = Status::Working;
+        let now = minutes(5);
+        let after = Some(STALL_AFTER);
+        let blocked = live_of(
+            &t,
+            None,
+            Some(&ended_with("STATUS: blocked: **no key** for the store")),
+            None,
+            now,
+            after,
+        );
+        assert_eq!(blocked.state, LiveState::Between);
+        assert!(blocked.blocked);
+        assert_eq!(blocked.waiting_on.as_deref(), Some("no key for the store"));
+
+        let bare = live_of(
+            &t,
+            None,
+            Some(&ended_with("STATUS: working")),
+            None,
+            now,
+            after,
+        );
+        assert_eq!(
+            (bare.state, bare.waiting_on),
+            (LiveState::Between, None),
+            "nothing said: no text"
+        );
+
+        for answer in [
+            "Shipped.\nSTATUS: done",
+            "No status line",
+            "STATUS: needs you: a key",
+        ] {
+            let live = live_of(&t, None, Some(&ended_with(answer)), None, now, after);
+            assert_eq!(live.state, LiveState::Stalled, "{answer}");
+            assert_eq!(live.waiting_on, None, "{answer}");
+            assert_eq!(
+                stall_began(&live, STALL_AFTER),
+                Some(minutes(30)),
+                "{answer}"
+            );
+        }
+
+        t.action = Some("Paste the key".to_owned());
+        let asked = live_of(
+            &t,
+            None,
+            Some(&ended_with("STATUS: needs you: a key")),
+            None,
+            now,
+            after,
+        );
+        assert_eq!(
+            asked.state,
+            LiveState::Waiting,
+            "an ask waits on the person"
+        );
+    }
+
+    #[test]
+    fn a_stalls_news_names_the_task_its_last_turn_and_what_to_do() {
+        let mut t = task(12);
+        t.title = "The lexer".to_owned();
+        let last = ended_with("Pushed.\nSTATUS: working: waiting for the merge queue");
+        let news = stall_news(
+            &t,
+            Some(&last),
+            Some("Lexer work"),
+            SignedDuration::from_mins(31),
+        );
+        assert!(
+            news.starts_with("T-12 \"The lexer\" is stalled: marked working, and nothing has run on it for 31 minutes."),
+            "{news}"
+        );
+        assert!(
+            news.contains(
+                "Its last turn (session r-1 \"Lexer work\" on runner) ended \"STATUS: working: waiting for the merge queue\"."
+            ),
+            "{news}"
+        );
+        assert!(news.contains("thread_start with task_id 12"), "{news}");
+        let worker = Run {
+            kind: RunKind::Worker,
+            last: Some("Drafted it".to_owned()),
+            ..last
+        };
+        let news = stall_news(&t, Some(&worker), None, SignedDuration::from_mins(1));
+        assert!(news.contains("for 1 minute."), "{news}");
+        assert!(
+            news.contains("(its worker's) ended with no STATUS line."),
+            "{news}"
+        );
+        assert!(stall_news(&t, None, None, SignedDuration::ZERO).contains("It has had no turn."));
+    }
+
+    #[test]
+    fn what_a_turn_waits_on_is_cleaned_up() {
+        assert_eq!(
+            waiting_on("Waiting for the merge queue.").as_deref(),
+            Some("the merge queue")
+        );
+        assert_eq!(waiting_on("waiting on  CI").as_deref(), Some("CI"));
+        assert_eq!(
+            waiting_on("- the build to finish").as_deref(),
+            Some("the build to finish")
+        );
+        assert_eq!(waiting_on("waiting"), None);
+        assert_eq!(waiting_on("  "), None);
+        let long = waiting_on(&"word ".repeat(40)).unwrap();
+        assert!(long.chars().count() <= WAITING_ON_MAX, "{long}");
+        assert!(long.ends_with("word…"), "cut between words: {long}");
+        let status = turn_status(&ended_with(
+            "Did it\nSTATUS: working: waiting for review\nbye",
+        ));
+        assert_eq!(
+            status.map(|s| s.text).as_deref(),
+            Some("waiting for review")
+        );
     }
 
     fn clues<'a>(lines: &'a [(Timestamp, &'a str)]) -> EndClues<'a> {
