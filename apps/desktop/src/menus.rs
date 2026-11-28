@@ -28,6 +28,12 @@ use crate::ui::window::{
 /// Where the app's help lives.
 const HELP_URL: &str = "https://emberhut.com";
 
+/// The `emberhut` command line's guide: installing it, and every command.
+const CLI_URL: &str = "https://github.com/emberhuthq/emberhut/blob/main/docs/cli.md";
+
+/// What the Help menu and the About box call the command line.
+const CLI_LINE: &str = "Use your ember from the terminal";
+
 actions!(
     app,
     [
@@ -55,6 +61,8 @@ actions!(
         ToggleFullScreen,
         /// Opens the app's help on its website.
         ShowHelp,
+        /// Opens the command line's guide: `emberhut`, your ember from the terminal.
+        ShowCli,
         /// Checks for a newer build now, and says what it found.
         CheckForUpdates,
     ]
@@ -95,6 +103,7 @@ pub(crate) fn install(cx: &mut App) {
     });
     cx.on_action(|_: &BringAllToFront, cx| bring_all_to_front(cx));
     cx.on_action(|_: &ShowHelp, cx| cx.open_url(HELP_URL));
+    cx.on_action(|_: &ShowCli, cx| cx.open_url(CLI_URL));
     cx.on_action(|_: &CheckForUpdates, cx| {
         with_window(cx, crate::ui::update_dialog::check_for_updates);
     });
@@ -247,14 +256,17 @@ fn window_menu() -> Menu {
 
 /// Help: on macOS, the menu titled Help gets the system's search over every menu item.
 fn help_menu() -> Menu {
-    Menu::new("Help").items([MenuItem::action(format!("{APP_NAME} Help"), ShowHelp)])
+    Menu::new("Help").items([
+        MenuItem::action(format!("{APP_NAME} Help"), ShowHelp),
+        MenuItem::action(CLI_LINE, ShowCli),
+    ])
 }
 
-/// The About box: the name, the version with its stage (`0.1.0-alpha.1 · Alpha`) and the
-/// website.
+/// The About box: the name, the version with its stage (`0.1.0-alpha.1 · Alpha`), the website
+/// and the command line.
 fn about(window: &mut Window, cx: &mut App) {
     let detail = format!(
-        "{APP_NAME} {}\n{}",
+        "{APP_NAME} {}\n{}\n\n{CLI_LINE}: `emberhut` (Help menu)",
         crate::updates::version::Running::this().about_line(),
         env!("CARGO_PKG_HOMEPAGE")
     );
@@ -308,6 +320,17 @@ mod tests {
         assert_eq!(
             names,
             [APP_NAME, "File", "Edit", "View", "Task", "Window", "Help"].map(str::to_owned)
+        );
+    }
+
+    #[test]
+    fn help_has_the_apps_help_and_the_command_line() {
+        assert_eq!(
+            titles(&help_menu()),
+            [
+                format!("{APP_NAME} Help"),
+                "Use your ember from the terminal".to_owned()
+            ]
         );
     }
 
