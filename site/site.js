@@ -1,9 +1,9 @@
-import "./shared/reveal.js?v=de7b90efb0";
-import "./shared/copy.js?v=de7b90efb0";
-import "./shared/download.js?v=de7b90efb0";
-import { mountAll, hop, rest } from "./shared/ember.js?v=de7b90efb0";
-import { demo } from "./shared/demo.js?v=de7b90efb0";
-import { comic } from "./shared/comic.js?v=de7b90efb0";
+import "./shared/reveal.js?v=6536714d24";
+import "./shared/copy.js?v=6536714d24";
+import "./shared/download.js?v=6536714d24";
+import { mountAll, hop, rest } from "./shared/ember.js?v=6536714d24";
+import { demo } from "./shared/demo.js?v=6536714d24";
+import { comic } from "./shared/comic.js?v=6536714d24";
 mountAll();
 
 // the ember perched on the app window reacts to what happens inside it (no speech: the page says it)

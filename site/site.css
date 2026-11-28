@@ -546,3 +546,6 @@ html[data-theme="dark"] .gh-mark img.on-dark { display: block !important; }
 .dl-honest { margin: 10px 0 0; font-size: 15px; color: var(--ink-2); max-width: 36em; }
 .dl-label + .dl-lede { margin-top: 14px; }
 @media (max-width: 680px) { .alpha-tag { font-size: 10px; padding: 2px 5px 1px; } }
+/* the version label is a solid outline, not a dashed placeholder; the Alpha stamp is calmer on dark paper */
+.dl-ver .badge { border: 1px solid var(--muted); background: transparent; color: var(--ink-2); }
+html[data-theme="dark"] .alpha-tag { border-width: 1px; color: color-mix(in srgb, var(--ember) 50%, var(--muted)); border-color: color-mix(in srgb, var(--ember) 50%, var(--muted)); }
