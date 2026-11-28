@@ -6,6 +6,7 @@
 
 pub(crate) mod files;
 pub(crate) mod filter;
+pub(crate) mod fold;
 mod kept;
 pub(crate) mod lists;
 pub(crate) mod places;
