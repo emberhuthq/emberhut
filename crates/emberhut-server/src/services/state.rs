@@ -229,6 +229,22 @@ impl StateService {
 
         let rows = self.room_rows(&snapshot, &plan, now);
         let working = self.sections.workers.working(&plan.issues, &threads);
+        let approvals = self
+            .sections
+            .approvals
+            .pending()
+            .await
+            .map_err(StateError::section)?;
+        let today = now
+            .to_zoned_datetime(self.sections.tasks.zone().clone())
+            .date();
+        let needs = crate::services::tasks::needs_count(&working, &plan.issues, &approvals, today);
+        let task_views = self
+            .sections
+            .tasks
+            .state_views()
+            .await
+            .map_err(StateError::section)?;
         Ok(State {
             room: room_to_api(room),
             rooms: rows,
@@ -293,12 +309,9 @@ impl StateService {
             chrome_pairing: self.sections.browser.chrome().pairings(),
             chrome_latest: Some(self.sections.browser.chrome().latest()),
             agents: self.sections.agents.state_rows().await?,
-            approvals: self
-                .sections
-                .approvals
-                .pending()
-                .await
-                .map_err(StateError::section)?,
+            approvals,
+            needs: Some(needs),
+            task_views,
         })
     }
 

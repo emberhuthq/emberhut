@@ -147,7 +147,7 @@ pub(crate) fn issue(t: &Task, extras: Extras) -> api::tasks::Issue {
         .decision
         .as_deref()
         .and_then(|d| serde_json::from_str::<api::tasks::Decision>(d).ok());
-    api::tasks::Issue {
+    let mut issue = api::tasks::Issue {
         id: task_to_api(t.id),
         key: t.key(),
         title: t.title.clone(),
@@ -195,7 +195,10 @@ pub(crate) fn issue(t: &Task, extras: Extras) -> api::tasks::Issue {
         requested_by: extras.requested_by,
         send: extras.send,
         plan: extras.plan,
-    }
+        section: None,
+    };
+    issue.section = Some(super::filter::state_of(&issue));
+    issue
 }
 
 /// A project as the board shows it.

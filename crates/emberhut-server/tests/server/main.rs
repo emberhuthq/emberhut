@@ -107,6 +107,7 @@ mod task_plans;
 mod task_rename;
 mod task_states;
 mod task_tools;
+mod task_views;
 mod tasks;
 mod theme_route;
 mod threads;

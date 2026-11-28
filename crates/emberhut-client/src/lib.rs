@@ -83,6 +83,7 @@ mod runners;
 mod session;
 mod setup;
 pub mod sse;
+mod task_views;
 pub mod transport;
 mod upload;
 mod working;

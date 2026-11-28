@@ -61,6 +61,7 @@ mod secret_links;
 mod sessions;
 mod settings;
 mod snapshot;
+mod task_views;
 mod tasks;
 mod threads;
 mod time;
@@ -107,6 +108,7 @@ pub use secret_links::SecretLinkStore;
 pub use sessions::SessionStore;
 pub use settings::{MACHINE_ID, SettingKey, SettingStore};
 pub use snapshot::{HistoryPage, RoomLine, Snapshot, SnapshotStore};
+pub use task_views::{StoredView, TaskViewStore, ViewChange};
 pub use tasks::{HistoryLine, NewTask, StoredPlan, TaskLine, TaskStore, TaskStoreError};
 pub use threads::{Recorded, ThreadStore};
 pub use url::{DatabaseUrl, InvalidDatabaseUrl};
@@ -341,6 +343,12 @@ impl Database {
     #[must_use]
     pub fn secret_links(&self) -> SecretLinkStore {
         SecretLinkStore::new(self.conn.clone())
+    }
+
+    /// The person's saved views of the Tasks list.
+    #[must_use]
+    pub fn task_views(&self) -> TaskViewStore {
+        TaskViewStore::new(self.conn.clone())
     }
 
     /// The reader of the app state's snapshots.

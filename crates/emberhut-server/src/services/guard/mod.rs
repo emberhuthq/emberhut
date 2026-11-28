@@ -127,6 +127,13 @@ pub struct GuardParts {
 }
 
 impl Guard {
+    /// The judge model: one turn of the assistant's model, no tools (also what reads a typed
+    /// Tasks filter).
+    #[must_use]
+    pub fn judge(&self) -> Arc<dyn Judge> {
+        Arc::clone(&self.inner.judge)
+    }
+
     /// The guard rails over `parts`.
     #[must_use]
     pub fn new(parts: GuardParts) -> Self {

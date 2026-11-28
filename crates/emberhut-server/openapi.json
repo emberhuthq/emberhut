@@ -2635,6 +2635,342 @@
         ]
       }
     },
+    "/api/tasks/query": {
+      "post": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "The tasks a filter keeps.",
+        "operationId": "query",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskQueryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The tasks kept, sorted, with each value's count",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskQueryAnswer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a query",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/tasks/parse": {
+      "post": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "Typed words read as a filter to offer, never applied on their own.",
+        "operationId": "parse",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ParseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The filter the words make, and the words left",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParsedFilter"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No text, or over 500 characters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/task-views": {
+      "get": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "The views, built in and saved, with their counts.",
+        "operationId": "list",
+        "responses": {
+          "200": {
+            "description": "Every view with its count",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskViews"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "Saves a view.",
+        "operationId": "create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewTaskView"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The view saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No name, or one over 80 characters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No signed-in device",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/task-views/{id}": {
+      "delete": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "Drops a saved view.",
+        "operationId": "drop",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The saved view's number",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Dropped",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkReply"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No signed-in device",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such saved view",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "Changes a saved view: its name, filter, order, pin or place.",
+        "operationId": "change",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The saved view's number",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskViewPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The view, changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A blank name, or one over 80 characters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No signed-in device",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such saved view (built-in views can't be changed)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/events": {
       "post": {
         "tags": [
@@ -14250,6 +14586,98 @@
           }
         }
       },
+      "Facet": {
+        "type": "string",
+        "description": "One of: state, project, area, owner, deadline, hard, decide, goal, hut, fresh, plan, size, priority, link. A newer server may send another word; clients keep it as it is.",
+        "examples": [
+          "state",
+          "project",
+          "area",
+          "owner",
+          "deadline",
+          "hard",
+          "decide",
+          "goal",
+          "hut",
+          "fresh",
+          "plan",
+          "size",
+          "priority",
+          "link"
+        ]
+      },
+      "FacetCounts": {
+        "type": "object",
+        "description": "A facet's values with their counts.",
+        "required": [
+          "facet",
+          "label",
+          "values"
+        ],
+        "properties": {
+          "facet": {
+            "$ref": "#/components/schemas/Facet",
+            "description": "The facet."
+          },
+          "label": {
+            "type": "string",
+            "description": "Its name on the filter bar."
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FacetValue"
+            },
+            "description": "Its values, in the order the menu lists them; a value no task has is left out, unless it\nis picked."
+          }
+        }
+      },
+      "FacetPick": {
+        "type": "object",
+        "description": "One facet's picked values.",
+        "required": [
+          "facet",
+          "values"
+        ],
+        "properties": {
+          "facet": {
+            "$ref": "#/components/schemas/Facet",
+            "description": "The facet."
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Its values; a task with any one of them matches."
+          }
+        }
+      },
+      "FacetValue": {
+        "type": "object",
+        "description": "One value of a facet, as its chip shows it.",
+        "required": [
+          "value",
+          "label",
+          "count"
+        ],
+        "properties": {
+          "value": {
+            "type": "string",
+            "description": "The value, as a filter carries it."
+          },
+          "label": {
+            "type": "string",
+            "description": "Its words: a project's name, \"Overdue\"."
+          },
+          "count": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many tasks the filter would keep with this value picked in place of the facet's\ncurrent picks (the other facets as they are).",
+            "minimum": 0
+          }
+        }
+      },
       "Fact": {
         "type": "object",
         "description": "One fact.",
@@ -15696,6 +16124,17 @@
               {
                 "$ref": "#/components/schemas/PlanSummary",
                 "description": "Its plan at a glance, on a server that keeps plans (empty: no plan yet)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "section": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TaskState",
+                "description": "Where it stands, by what is actually happening on it: the one section of the Tasks list\nit belongs in. Left out by older servers."
               },
               {
                 "type": "null"
@@ -17163,6 +17602,49 @@
           }
         }
       },
+      "NeedsCount": {
+        "type": "object",
+        "description": "What waits on the person, counted once by the server, so every count of it agrees.",
+        "required": [
+          "total",
+          "tasks",
+          "sessions",
+          "approvals",
+          "later"
+        ],
+        "properties": {
+          "total": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The number shown everywhere: the asks to decide within a month, and the approvals.",
+            "minimum": 0
+          },
+          "tasks": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Of those, asks on tasks.",
+            "minimum": 0
+          },
+          "sessions": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Of those, asks from sessions that have no task.",
+            "minimum": 0
+          },
+          "approvals": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Of those, approval requests.",
+            "minimum": 0
+          },
+          "later": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Asks left out of `total`: to decide later than a month from now, or in a paused project\n(the Needs you page folds them as Later).",
+            "minimum": 0
+          }
+        }
+      },
       "NewAgent": {
         "type": "object",
         "description": "`POST /api/agents`: a new agent.",
@@ -17437,6 +17919,39 @@
           }
         }
       },
+      "NewTaskView": {
+        "type": "object",
+        "description": "`POST /api/task-views`'s body: a filter saved under a name.",
+        "required": [
+          "name",
+          "filter"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Its name."
+          },
+          "filter": {
+            "$ref": "#/components/schemas/TaskFilter",
+            "description": "Its filter."
+          },
+          "sort": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TaskSort",
+                "description": "Its order."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pinned": {
+            "type": "boolean",
+            "description": "Pinned to the top of Tasks."
+          }
+        }
+      },
       "Note": {
         "type": "object",
         "description": "One note.",
@@ -17698,6 +18213,100 @@
               "null"
             ],
             "description": "The pairing link for the code (`https://emberhut.com/pair#id=…&code=…&route=…`), to show as\ntext and as a QR code, from a server that has a machine id. A server that predates it\n(or a legacy host) leaves it out."
+          }
+        }
+      },
+      "ParseRequest": {
+        "type": "object",
+        "description": "`POST /api/tasks/parse`'s body.",
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "What the person typed: \"website blocked this week\"."
+          },
+          "quick": {
+            "type": "boolean",
+            "description": "Known words only, at once: a client shows this while the model reads the words."
+          }
+        }
+      },
+      "ParseSource": {
+        "type": "string",
+        "description": "One of: model, keywords. A newer server may send another word; clients keep it as it is.",
+        "examples": [
+          "model",
+          "keywords"
+        ]
+      },
+      "ParsedChip": {
+        "type": "object",
+        "description": "One chip a parse proposes, with the words it was read from.",
+        "required": [
+          "facet",
+          "values",
+          "label",
+          "from"
+        ],
+        "properties": {
+          "facet": {
+            "$ref": "#/components/schemas/Facet",
+            "description": "The facet."
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Its values (\"this week\": `overdue`, `today`, `week`)."
+          },
+          "label": {
+            "type": "string",
+            "description": "The chip's words: \"Website\", \"Blocked\", \"Due this week\"."
+          },
+          "from": {
+            "type": "string",
+            "description": "The words it was read from, as typed."
+          }
+        }
+      },
+      "ParsedFilter": {
+        "type": "object",
+        "description": "`POST /api/tasks/parse`'s answer: a filter to offer, never applied on its own.",
+        "required": [
+          "filter",
+          "chips",
+          "rest",
+          "source"
+        ],
+        "properties": {
+          "filter": {
+            "$ref": "#/components/schemas/TaskFilter",
+            "description": "The filter the words make: the chips, and the words left over as `text`."
+          },
+          "chips": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ParsedChip"
+            },
+            "description": "The chips, in the order the words came."
+          },
+          "rest": {
+            "type": "string",
+            "description": "The words no chip took: searched as words of a title."
+          },
+          "source": {
+            "$ref": "#/components/schemas/ParseSource",
+            "description": "How it was read."
+          },
+          "unsure": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Words that could mean more than one thing, left as words rather than guessed:\n\"garden (a project and a goal)\"."
           }
         }
       },
@@ -21394,6 +22003,24 @@
               "$ref": "#/components/schemas/Approval"
             },
             "description": "The approval requests waiting on an answer, newest first. Left out when there are none."
+          },
+          "needs": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NeedsCount",
+                "description": "What waits on the person, counted once: the Needs you tab, the Tasks list and every\nother count of it read this. Left out by older servers."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "taskViews": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TaskView"
+            },
+            "description": "The Tasks list's views, built in and saved, with their counts; the same on every device."
           }
         }
       },
@@ -21662,6 +22289,23 @@
               "null"
             ],
             "description": "The day it should be decided by, or `null` for none."
+          }
+        }
+      },
+      "TaskFilter": {
+        "type": "object",
+        "description": "A filter over the Tasks list. Empty keeps every open task.",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "A task's key, or words its title or description has (every one of them)."
+          },
+          "facets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FacetPick"
+            },
+            "description": "The facets picked, in the order their chips show."
           }
         }
       },
@@ -21991,6 +22635,67 @@
         ],
         "description": "A task's page."
       },
+      "TaskQueryAnswer": {
+        "type": "object",
+        "description": "`POST /api/tasks/query`'s answer.",
+        "required": [
+          "tasks",
+          "total",
+          "facets"
+        ],
+        "properties": {
+          "tasks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "description": "The tasks kept, sorted, at most the limit; each carries its `section`."
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many the filter keeps in all.",
+            "minimum": 0
+          },
+          "facets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FacetCounts"
+            },
+            "description": "Each facet's values and counts."
+          }
+        }
+      },
+      "TaskQueryRequest": {
+        "type": "object",
+        "description": "`POST /api/tasks/query`'s body.",
+        "properties": {
+          "filter": {
+            "$ref": "#/components/schemas/TaskFilter",
+            "description": "The filter."
+          },
+          "sort": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TaskSort",
+                "description": "The order; the board's when none."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "At most this many tasks (the default 200, at most 500). Counts are over every match.",
+            "minimum": 0
+          }
+        }
+      },
       "TaskSend": {
         "type": "object",
         "description": "What the person's tap on a task's send card (a message to send as them) came to.",
@@ -22034,6 +22739,31 @@
           "XL"
         ]
       },
+      "TaskSort": {
+        "type": "string",
+        "description": "One of: board, deadline, updated, priority, project. A newer server may send another word; clients keep it as it is.",
+        "examples": [
+          "board",
+          "deadline",
+          "updated",
+          "priority",
+          "project"
+        ]
+      },
+      "TaskState": {
+        "type": "string",
+        "description": "One of: archived, done, needs_you, blocked, running, waiting_others, not_started, idle. A newer server may send another word; clients keep it as it is.",
+        "examples": [
+          "archived",
+          "done",
+          "needs_you",
+          "blocked",
+          "running",
+          "waiting_others",
+          "not_started",
+          "idle"
+        ]
+      },
       "TaskStatus": {
         "type": "string",
         "description": "One of: todo, working, waiting, done, canceled. A newer server may send another word; clients keep it as it is.",
@@ -22044,6 +22774,140 @@
           "done",
           "canceled"
         ]
+      },
+      "TaskView": {
+        "type": "object",
+        "description": "A view: a filter and an order with a name, built in or the person's.",
+        "required": [
+          "id",
+          "name",
+          "builtin",
+          "pinned",
+          "position",
+          "filter",
+          "count"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "`needs-today`, `running`, `stuck`, `due-week`, `mine`, `done-recent` for the built-in\nones; the saved ones' own number, as text."
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name."
+          },
+          "builtin": {
+            "type": "boolean",
+            "description": "Built in (it can't be renamed or deleted)."
+          },
+          "pinned": {
+            "type": "boolean",
+            "description": "Shown at the top of Tasks."
+          },
+          "position": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Its place among the pinned ones, lowest first."
+          },
+          "filter": {
+            "$ref": "#/components/schemas/TaskFilter",
+            "description": "Its filter."
+          },
+          "sort": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TaskSort",
+                "description": "Its order; the board's when none."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "count": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many tasks it keeps now.",
+            "minimum": 0
+          },
+          "updated": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp",
+                "description": "When it was last changed (saved views)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "TaskViewPatch": {
+        "type": "object",
+        "description": "`PATCH /api/task-views/{id}`'s body: what changes; the rest stays.",
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A new name."
+          },
+          "filter": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TaskFilter",
+                "description": "A new filter."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sort": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TaskSort",
+                "description": "A new order."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pinned": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Pinned or not."
+          },
+          "position": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "A new place among the pinned ones."
+          }
+        }
+      },
+      "TaskViews": {
+        "type": "object",
+        "description": "`GET /api/task-views`'s answer: the built-in views, then the saved ones by place.",
+        "required": [
+          "views"
+        ],
+        "properties": {
+          "views": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TaskView"
+            },
+            "description": "Every view."
+          }
+        }
       },
       "ThemeChange": {
         "type": "object",

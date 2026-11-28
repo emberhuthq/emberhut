@@ -23,7 +23,7 @@ use emberhut_core::{Clock, RoomId};
 use emberhut_db::{
     AgentStore, AreaStore, AreaStoreError, ArtifactStore, Database, DbError, EventStore, LinkStore,
     NewTask, ProjectStore, ProjectStoreError, RunStore, SettingStore, TaskStore, TaskStoreError,
-    ThreadStore, UsageStore,
+    TaskViewStore, ThreadStore, UsageStore,
 };
 use futures_util::future::BoxFuture;
 use jiff::tz::TimeZone;
@@ -38,7 +38,10 @@ use crate::services::plan::{PlanError, PlanService};
 mod asks;
 mod changes;
 pub mod files;
+mod filter;
+mod needs;
 mod outline;
+mod parse;
 mod plan;
 pub mod rooms;
 mod session_tasks;
@@ -46,10 +49,12 @@ mod sessions;
 mod shape;
 pub mod stale;
 mod stalls;
+mod views;
 
 pub use asks::{AskInput, MessageFile};
 pub use changes::{FindingsItem, ProgressItem, reply_posts};
 pub use files::{ArtifactFiles, Ffmpeg, Thumbnailer};
+pub(crate) use needs::needs_count;
 pub use plan::{ASSISTANT_RULE, WORKER_RULE, lane_rule, session_rule};
 pub use rooms::RoomTask;
 pub use session_tasks::{SessionMove, SessionMoveError, SessionTask};
@@ -255,6 +260,9 @@ pub struct TaskService {
     areas: AreaStore,
     artifacts: ArtifactStore,
     links: LinkStore,
+    task_views: TaskViewStore,
+    /// The state's view counts and when they were counted.
+    views_cache: Arc<std::sync::Mutex<Option<(Timestamp, Vec<api::task_filter::TaskView>)>>>,
     runs: RunStore,
     events: EventStore,
     threads: ThreadStore,
@@ -320,6 +328,8 @@ impl TaskService {
             areas: db.areas(),
             artifacts: db.artifacts(),
             links: db.links(),
+            task_views: db.task_views(),
+            views_cache: Arc::default(),
             runs: db.runs(),
             events: db.events(),
             threads: db.threads(),

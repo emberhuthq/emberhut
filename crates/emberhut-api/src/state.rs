@@ -212,6 +212,13 @@ pub struct State {
     /// The approval requests waiting on an answer, newest first. Left out when there are none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub approvals: Vec<Approval>,
+    /// What waits on the person, counted once: the Needs you tab, the Tasks list and every
+    /// other count of it read this. Left out by older servers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub needs: Option<crate::task_filter::NeedsCount>,
+    /// The Tasks list's views, built in and saved, with their counts; the same on every device.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub task_views: Vec<crate::task_filter::TaskView>,
 }
 
 impl State {

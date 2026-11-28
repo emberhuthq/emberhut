@@ -22,6 +22,7 @@ mod secret_links;
 mod sessions;
 mod settings;
 mod task_plans;
+mod task_views;
 mod tasks;
 mod threads;
 mod workers;

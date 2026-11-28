@@ -107,6 +107,29 @@ impl LinkStore {
             .collect())
     }
 
+    /// The links of each of `tasks` that has any, in one query.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError`].
+    pub async fn of_each(&self, tasks: &[TaskId]) -> Result<BTreeMap<TaskId, Vec<Link>>, DbError> {
+        let mut by_task: BTreeMap<TaskId, Vec<Link>> = BTreeMap::new();
+        if tasks.is_empty() {
+            return Ok(by_task);
+        }
+        for row in link::Entity::find()
+            .filter(link::Column::Issue.is_in(tasks.iter().map(|t| t.get())))
+            .order_by_asc(link::Column::Issue)
+            .order_by_asc(link::Column::Kind)
+            .all(&self.conn)
+            .await?
+        {
+            let link = from_row(row);
+            by_task.entry(link.task).or_default().push(link);
+        }
+        Ok(by_task)
+    }
+
     /// The tasks linked to `reference` of `kind`.
     ///
     /// # Errors

@@ -291,6 +291,10 @@ pub struct Issue {
     /// Its plan at a glance, on a server that keeps plans (empty: no plan yet).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plan: Option<PlanSummary>,
+    /// Where it stands, by what is actually happening on it: the one section of the Tasks list
+    /// it belongs in. Left out by older servers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub section: Option<crate::task_filter::TaskState>,
 }
 
 /// The person's own request for a task: when, and the message and room it was made from.

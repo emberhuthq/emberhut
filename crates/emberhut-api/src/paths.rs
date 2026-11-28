@@ -105,6 +105,17 @@ pub const CHROME: &str = "/api/chrome";
 /// renames it ([`crate::task_rename::RenameTask`]); `POST /{id}/message`: the person writes on
 /// it ([`crate::task_message::TaskMessageRequest`]).
 pub const TASKS: &str = "/api/tasks";
+/// `POST`: the tasks a filter keeps, sorted, with each value's count
+/// ([`crate::task_filter::TaskQueryRequest`] → [`crate::task_filter::TaskQueryAnswer`]).
+pub const TASKS_QUERY: &str = "/api/tasks/query";
+/// `POST`: plain words read as a filter to offer ([`crate::task_filter::ParseRequest`] →
+/// [`crate::task_filter::ParsedFilter`]).
+pub const TASKS_PARSE: &str = "/api/tasks/parse";
+/// `GET`: the built-in and saved views ([`crate::task_filter::TaskViews`]); `POST`: save one
+/// ([`crate::task_filter::NewTaskView`]).
+pub const TASK_VIEWS: &str = "/api/task-views";
+/// `PATCH`: change a saved view ([`crate::task_filter::TaskViewPatch`]); `DELETE`: drop it.
+pub const TASK_VIEW: &str = "/api/task-views/{id}";
 /// `GET ?device=`: the live view of the assistant's browser, its address and sign-in
 /// ([`crate::browser::BrowserSessionQuery`]).
 pub const BROWSER_SESSION: &str = "/api/browser/session";
@@ -121,6 +132,12 @@ pub const BROWSER_FRAME: &str = "/api/browser/frame.jpg";
 #[must_use]
 pub fn task(id: crate::ids::TaskId) -> String {
     format!("{TASKS}/{id}")
+}
+
+/// `PATCH` or `DELETE`: saved view `id`.
+#[must_use]
+pub fn task_view(id: i64) -> String {
+    format!("{TASK_VIEWS}/{id}")
 }
 
 /// `POST`: a message on task `id`.

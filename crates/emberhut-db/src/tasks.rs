@@ -237,6 +237,38 @@ impl TaskStore {
         Ok(tasks)
     }
 
+    /// The top-level tasks the Tasks list's filters look at besides those it lists: open ones
+    /// parked until later, and those finished or put away since `since`. Findings never.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError`].
+    pub async fn filter_extra(
+        &self,
+        since: Timestamp,
+        now: Timestamp,
+    ) -> Result<Vec<Task>, DbError> {
+        let open = [Status::Todo, Status::Working, Status::Waiting].map(Status::as_str);
+        let parked = issue::Column::Status
+            .is_in(open)
+            .and(issue::Column::ParkedUntil.gt(now.to_string()));
+        let finished = Expr::expr(Func::coalesce([
+            Expr::col(issue::Column::DoneAt),
+            Expr::col(issue::Column::Updated),
+        ]));
+        let closed = issue::Column::Status
+            .is_in([Status::Done.as_str(), Status::Canceled.as_str()])
+            .and(finished.gte(millis(since)));
+        rows(
+            issue::Entity::find()
+                .filter(issue::Column::Kind.is_null())
+                .filter(issue::Column::Parent.is_null())
+                .filter(parked.or(closed))
+                .all(&self.conn)
+                .await?,
+        )
+    }
+
     /// Any task, done and canceled ones too: a key that matches first, then tasks with every
     /// word in their title, then the newest (finished, else last touched). A list with no
     /// words leaves findings out; a search finds them too.

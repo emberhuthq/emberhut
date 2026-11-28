@@ -53,6 +53,7 @@ mod settings_pages;
 mod setup;
 mod state;
 mod talk;
+mod task_views;
 mod tasks;
 mod theme;
 mod threads;
@@ -179,6 +180,10 @@ fn api() -> OpenApiRouter<AppState> {
         .routes(routes!(tasks::artifact))
         .routes(routes!(tasks::thumb))
         .routes(routes!(tasks::scheduled))
+        .routes(routes!(task_views::query))
+        .routes(routes!(task_views::parse))
+        .routes(routes!(task_views::list, task_views::create))
+        .routes(routes!(task_views::change, task_views::drop))
         .routes(routes!(events::events))
         .routes(routes!(memory::facts))
         .routes(routes!(memory::forget_preview))
