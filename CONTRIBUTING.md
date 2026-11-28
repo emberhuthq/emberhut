@@ -60,7 +60,9 @@ release build on Windows too, and on macOS once a change is gated for main (when
 Mac app, its hut or a release builds: the `changes` job lists the paths that skip it) and on every
 push to main. Only main and those gating runs save the Rust build cache; on Windows it also runs the app's `--self-check` and
 builds, installs and uninstalls its installer. A maintainer merges a pull request only when the `ci-ok` check,
-which needs every other job, is green.
+which needs every other job, is green. A pull request that changes the release
+machinery (`.github/workflows/release.yml`, `xtask/`) also gets a dry run of the release
+workflow; how a release is cut is in [docs/releasing.md](docs/releasing.md).
 
 ## Code standards
 
