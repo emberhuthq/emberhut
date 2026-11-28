@@ -54,6 +54,8 @@ export const cameraReason = "Emberhut scans the QR code that pairs this phone wi
 const microphoneReason = "Emberhut turns what you dictate into text.";
 /** Why Health is asked for: Share Health sends daily totals, never raw samples, and nothing is written to Health. */
 export const healthReason = "With Share Health on, Emberhut sends your daily steps, sleep, heart and workouts to your own server.";
+/** App Store Connect wants Health's write reason too whenever the HealthKit entitlement is there, though nothing is written. */
+const healthWriteReason = "Emberhut only reads from Health and never writes to it.";
 
 /**
  * iOS's App Transport Security, as narrow as reaching a self-hosted server by private IP over plain http allows: the
@@ -108,6 +110,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     infoPlist: {
       NSAppTransportSecurity: { NSExceptionDomains: plainHttpExceptions },
       NSHealthShareUsageDescription: healthReason,
+      NSHealthUpdateUsageDescription: healthWriteReason,
       // No encryption of its own beyond HTTPS: TestFlight needs no export compliance answer.
       ITSAppUsesNonExemptEncryption: false,
     },
