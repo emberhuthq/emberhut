@@ -2866,6 +2866,7 @@ dependencies = [
  "webpki-roots",
  "winapi-util",
  "zeroize",
+ "zip",
 ]
 
 [[package]]

@@ -248,6 +248,12 @@ pub async fn serve(config: &ServeConfig, stop: impl Future<Output = ()>) -> Resu
             .clone()
             .keep_indexing(RECALL_EVERY, state.stopping().clone()),
     );
+    let reviewing = tokio::spawn(
+        state
+            .nightly()
+            .clone()
+            .keep_running(state.stopping().clone()),
+    );
     let looking = tokio::spawn(
         state
             .runners()
@@ -316,6 +322,7 @@ pub async fn serve(config: &ServeConfig, stop: impl Future<Output = ()>) -> Resu
     waking.abort();
     prepping.abort();
     indexing.abort();
+    reviewing.abort();
     looking.abort();
     calls_work.abort();
     live_ticks.abort();
@@ -775,6 +782,16 @@ fn assistant(
             db.settings(),
             db.conversation(),
             Arc::clone(clock),
+        ))
+        .with_profile(services::profile::ProfileService::new(
+            services::facts::FactService::new(
+                services::facts::FactService::folder_beside(db.path()),
+                Arc::clone(clock),
+                db.events(),
+            ),
+            db.projects(),
+            Arc::clone(clock),
+            time_zone(config.time_zone.as_deref()),
         ))
         .with_accounts(db.prefs())
         .with_provider(agent_provider(config, db, bridge))

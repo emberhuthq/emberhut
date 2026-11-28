@@ -34,6 +34,7 @@ mod m20261127_000003_correction_lesson_to_owner;
 mod m20261128_000001_task_plans;
 mod m20261128_000002_session_tasks;
 mod m20261128_000003_paired_runners;
+mod m20261128_000010_memory_trust;
 mod m20261129_000002_message_turns;
 
 /// Every migration of the server's database.
@@ -69,6 +70,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261128_000001_task_plans::Migration),
             Box::new(m20261128_000002_session_tasks::Migration),
             Box::new(m20261128_000003_paired_runners::Migration),
+            Box::new(m20261128_000010_memory_trust::Migration),
             Box::new(m20261129_000002_message_turns::Migration),
         ]
     }
