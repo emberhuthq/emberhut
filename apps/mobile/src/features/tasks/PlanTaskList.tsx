@@ -2,7 +2,7 @@ import { useNavigation } from "@react-navigation/native";
 import type { ReactNode } from "react";
 import { ActivityIndicator, RefreshControl, SectionList, StyleSheet, View } from "react-native";
 import type { EmberhutState, Issue, RunnerSession } from "@/api";
-import { needsLineText, needsPartsText, type NeedsSummary } from "@/features/needsYou/model";
+import { needsLineText, needsPartsText, subtasksNote, type NeedsSummary } from "@/features/needsYou/model";
 import { useMoveToTask } from "@/features/sessions/SessionMenu";
 import { allSessions } from "@/features/sessions/sessionList";
 import { useTheme } from "@/theme";
@@ -30,6 +30,8 @@ interface Group {
   tone: ChipTone;
   /** The count beside the title; the group's rows when none. */
   count?: number;
+  /** After the count, quieter: "+7 in subtasks". */
+  note?: string;
   footer?: string;
   data: Entry[];
 }
@@ -97,6 +99,7 @@ export function PlanTaskList({
         title: titles[g.key],
         tone: tones[g.key] ?? "muted",
         count: g.key === "found" && narrowed ? narrowed.total : undefined,
+        note: g.key === "needs_you" && !narrowed ? (subtasksNote(needs) ?? undefined) : undefined,
         footer: g.key === "sessions" ? "Every session, with filters: More › Sessions." : undefined,
         data: [
           ...g.tasks.map((task): Entry => ({ kind: "task", task })),
@@ -148,6 +151,11 @@ export function PlanTaskList({
               accessibilityLabel={`${section.count ?? section.data.length} ${section.title}`}
             />
           )}
+          {section.note ? (
+            <Text variant="footnote" tone="secondary">
+              {section.note}
+            </Text>
+          ) : null}
         </View>
       )}
       renderItem={({ item, index, section }) => {

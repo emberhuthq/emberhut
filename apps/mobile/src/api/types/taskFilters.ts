@@ -76,6 +76,8 @@ export interface NeedsCount {
   total: number;
   /** Of the total: asks on tasks. */
   tasks: number;
+  /** Of `tasks`: asks on subtasks, which the Tasks list shows inside their parent task. Left out by older servers. */
+  subtasks?: number | null;
   /** Of the total: asks from sessions with no task. */
   sessions: number;
   /** Of the total: approval requests. */

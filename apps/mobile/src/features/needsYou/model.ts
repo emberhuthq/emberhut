@@ -99,7 +99,7 @@ export interface NeedsSummary {
   total: number;
   later: number;
   /** The server's split of the total; null from an older server. */
-  parts: { tasks: number; sessions: number; approvals: number } | null;
+  parts: { tasks: number; subtasks: number; sessions: number; approvals: number } | null;
 }
 
 /**
@@ -119,8 +119,22 @@ export function needsSummary(state: EmberhutState | undefined, gone: ReadonlySet
   return {
     total: Math.max(0, server.total - answered),
     later: server.later,
-    parts: { tasks: Math.max(0, server.tasks - answered), sessions: server.sessions, approvals: server.approvals },
+    parts: {
+      tasks: Math.max(0, server.tasks - answered),
+      subtasks: server.subtasks ?? 0,
+      sessions: server.sessions,
+      approvals: server.approvals,
+    },
   };
+}
+
+/**
+ * The Tasks list's Needs you section says why it holds fewer than the row's number: asks on subtasks show inside their
+ * parent task. "+7 in subtasks"; null when none (or an older server).
+ */
+export function subtasksNote(needs: NeedsSummary): string | null {
+  const n = needs.parts?.subtasks ?? 0;
+  return n > 0 ? `+${n} in subtasks` : null;
 }
 
 /** "51 need you · 8 later"; null when nothing waits, now or later. */

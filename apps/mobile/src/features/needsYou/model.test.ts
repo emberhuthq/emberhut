@@ -11,6 +11,7 @@ import {
   needsLineText,
   needsPartsText,
   needsSummary,
+  subtasksNote,
   needsGroups,
   needsRows,
   projectGroups,
@@ -230,9 +231,19 @@ describe("the one needs-you number", () => {
   it("is the server's count when it sends one, with its later and its parts", () => {
     const s = { ...state(asks, issues), needs: { total: 51, tasks: 43, sessions: 2, approvals: 6, later: 8 } } as EmberhutState;
     const needs = needsSummary(s, new Set(), now);
-    expect(needs).toEqual({ total: 51, later: 8, parts: { tasks: 43, sessions: 2, approvals: 6 } });
+    expect(needs).toEqual({ total: 51, later: 8, parts: { tasks: 43, subtasks: 0, sessions: 2, approvals: 6 } });
+    expect(subtasksNote(needs)).toBeNull();
     expect(needsLineText(needs)).toBe("51 need you · 8 later");
     expect(needsPartsText(needs)).toBe("43 tasks · 2 sessions · 6 approvals");
+  });
+
+  it("says how many of the asks are on subtasks, shown inside their parent", () => {
+    const s = {
+      ...state(asks, issues),
+      needs: { total: 50, tasks: 43, subtasks: 7, sessions: 1, approvals: 6, later: 0 },
+    } as EmberhutState;
+    expect(subtasksNote(needsSummary(s, new Set(), now))).toBe("+7 in subtasks");
+    expect(subtasksNote({ total: 2, later: 0, parts: null })).toBeNull();
   });
 
   it("less the asks just answered here, until the server's next state", () => {
@@ -254,6 +265,6 @@ describe("the one needs-you number", () => {
   it("says one, and nothing at all when nothing waits", () => {
     expect(needsLineText({ total: 1, later: 0, parts: null })).toBe("1 needs you");
     expect(needsLineText({ total: 0, later: 0, parts: null })).toBeNull();
-    expect(needsPartsText({ total: 1, later: 0, parts: { tasks: 0, sessions: 1, approvals: 0 } })).toBe("1 session");
+    expect(needsPartsText({ total: 1, later: 0, parts: { tasks: 0, subtasks: 0, sessions: 1, approvals: 0 } })).toBe("1 session");
   });
 });
