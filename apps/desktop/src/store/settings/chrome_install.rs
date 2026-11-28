@@ -98,7 +98,11 @@ impl Entry {
                 home.join("Library/Application Support/Google/Chrome/External Extensions")
                     .join(file),
             )),
-            ChromeOs::Linux => Some(Self::Elevated(Path::new(LINUX_FOLDER).join(file))),
+            // A path on Linux, spelled with "/" whatever system plans it (Path::join would use
+            // this host's separator).
+            ChromeOs::Linux => Some(Self::Elevated(PathBuf::from(format!(
+                "{LINUX_FOLDER}/{file}"
+            )))),
             ChromeOs::Windows => Some(Self::Registry(format!(r"{WINDOWS_KEY}\{ID}"))),
             ChromeOs::Other => None,
         }
