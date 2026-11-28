@@ -8,6 +8,9 @@ import {
   cardAnswers,
   draftToCopy,
   needsCount,
+  needsLineText,
+  needsPartsText,
+  needsSummary,
   needsGroups,
   needsRows,
   projectGroups,
@@ -217,5 +220,40 @@ describe("the ask's text", () => {
     expect(draftToCopy("Send it", decision)).toBe(message);
     expect(draftToCopy("Leave it", decision)).toBeNull();
     expect(draftToCopy("Send it", null)).toBeNull();
+  });
+});
+
+describe("the one needs-you number", () => {
+  const asks = [row(1, { decideBy: "2026-11-24" }), row(2, { decideBy: "2026-11-25" }), row(3, { decideBy: "2027-03-01" })];
+  const issues = [issue(1), issue(2), issue(3)];
+
+  it("is the server's count when it sends one, with its later and its parts", () => {
+    const s = { ...state(asks, issues), needs: { total: 51, tasks: 43, sessions: 2, approvals: 6, later: 8 } } as EmberhutState;
+    const needs = needsSummary(s, new Set(), now);
+    expect(needs).toEqual({ total: 51, later: 8, parts: { tasks: 43, sessions: 2, approvals: 6 } });
+    expect(needsLineText(needs)).toBe("51 need you · 8 later");
+    expect(needsPartsText(needs)).toBe("43 tasks · 2 sessions · 6 approvals");
+  });
+
+  it("less the asks just answered here, until the server's next state", () => {
+    const s = { ...state(asks, issues), needs: { total: 51, tasks: 43, sessions: 2, approvals: 6, later: 8 } } as EmberhutState;
+    expect(needsSummary(s, new Set([1]), now).total).toBe(50);
+    // An ask for later answered: the total didn't count it.
+    expect(needsSummary(s, new Set([3]), now).total).toBe(51);
+  });
+
+  it("falls back to the page's own count on an older server", () => {
+    const s = state(asks, issues);
+    const needs = needsSummary(s, new Set(), now);
+    expect(needs).toEqual({ total: needsCount(s, new Set(), now), later: 1, parts: null });
+    expect(needs.total).toBe(2);
+    expect(needsLineText(needs)).toBe("2 need you · 1 later");
+    expect(needsPartsText(needs)).toBeNull();
+  });
+
+  it("says one, and nothing at all when nothing waits", () => {
+    expect(needsLineText({ total: 1, later: 0, parts: null })).toBe("1 needs you");
+    expect(needsLineText({ total: 0, later: 0, parts: null })).toBeNull();
+    expect(needsPartsText({ total: 1, later: 0, parts: { tasks: 0, sessions: 1, approvals: 0 } })).toBe("1 session");
   });
 });

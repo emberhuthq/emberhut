@@ -82,6 +82,32 @@ export function roomNeeds(
   return counts;
 }
 
+/**
+ * The rooms' counts made to add up to `total`, the server's one needs-you count (what the tab's badge says): what the
+ * rooms' split counts short (asks from sessions with no task, say) waits in Main's room; what it counts over is taken from
+ * Main's first, then from the other rooms in turn. Unchanged without a total (an older server).
+ */
+export function roomNeedsTo(counts: ReadonlyMap<number, number>, total: number | null, main: number | undefined): Map<number, number> {
+  const out = new Map(counts);
+  if (total === null) return out;
+  let diff = total - [...out.values()].reduce((n, c) => n + c, 0);
+  if (diff > 0 && main !== undefined) out.set(main, (out.get(main) ?? 0) + diff);
+  const order = [...(main !== undefined && out.has(main) ? [main] : []), ...[...out.keys()].filter((id) => id !== main)];
+  for (const id of order) {
+    if (diff >= 0) break;
+    const take = Math.min(out.get(id) ?? 0, -diff);
+    out.set(id, (out.get(id) ?? 0) - take);
+    diff += take;
+  }
+  return out;
+}
+
+/** The Main room's id among `rooms`: the one that isn't an agent's. */
+export function mainRoomOf(rooms: readonly RoomRow[], agents: readonly AgentRow[] = []): number | undefined {
+  const agentRooms = agentsByRoom(agents);
+  return rooms.find((r) => isMain(r) && !agentRooms.has(r.id))?.id;
+}
+
 /** A room's last line: one line, markdown taken out, "You: " when it was yours. */
 export function roomPreview(room: RoomRow): string | null {
   if (!room.last) return null;

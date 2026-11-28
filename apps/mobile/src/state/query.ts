@@ -1,5 +1,5 @@
 import { QueryClient } from "@tanstack/react-query";
-import type { ApprovalsQuery, RunnerMachine, TasksQuery } from "@/api";
+import type { ApprovalsQuery, RunnerMachine, TaskQueryRequest, TasksQuery } from "@/api";
 
 /** Server data: one cache for the app, importable outside React. */
 export const queryClient = new QueryClient({
@@ -15,6 +15,11 @@ export const queryKeys = {
   allTasks: ["task"] as const,
   task: (id: number) => ["task", id] as const,
   tasks: (query: TasksQuery) => ["tasks", query] as const,
+  /** Every filtered Tasks list: what saving a view or a state change refreshes. */
+  allTaskQueries: ["taskQuery"] as const,
+  taskQuery: (request: TaskQueryRequest) => ["taskQuery", request] as const,
+  /** Typed words read as a filter: at once by known words (`quick`), then by the assistant's model. */
+  taskParse: (text: string, quick: boolean) => ["taskParse", text, quick] as const,
   facts: ["facts"] as const,
   switches: ["switches"] as const,
   environments: ["environments"] as const,

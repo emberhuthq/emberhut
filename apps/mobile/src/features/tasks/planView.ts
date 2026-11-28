@@ -9,6 +9,7 @@ import {
   type RunnerSession,
   type TaskArtifact,
   type TaskMoment,
+  type TaskState,
   type RunInfo,
 } from "@/api";
 import { isRunning } from "@/features/sessions/sessionList";
@@ -19,50 +20,106 @@ import { activity, isRunningTask, stepState, type ActivityItem, type PlanRow } f
 // How the Tasks list and a task's page lay a plan out: the list's groups, each row's segmented bar and quiet clock, the
 // page's counts, the checklist folded around the current step, and the activity feed with its filter.
 
-/** The Tasks list while the server keeps plans. What needs you is counted only: it has a tab of its own. */
-export interface PlanLists {
-  /** Open tasks waiting on you (the Needs you tab lists them). */
-  needs: number;
-  /** A run is going on them; a blocked one stays here, with its red mark. */
-  running: Issue[];
-  /** Blocked with no run going. */
-  blocked: Issue[];
-  /** The rest: Today's first, then the others in their projects' order. */
-  open: Issue[];
-}
+/** The Tasks list's sections, in order: where an open task stands by what is happening on it (the server's `section`). */
+export const SECTION_ORDER = ["needs_you", "blocked", "running", "waiting_others", "idle", "not_started"] as const;
+
+/** A filtered list's sections: the open ones, then Done and Archived (a view of what was finished). */
+export const ALL_SECTIONS = [...SECTION_ORDER, "done", "archived"] as const;
+
+export type ListSection = (typeof ALL_SECTIONS)[number];
+
+export const sectionTitles: Record<ListSection, string> = {
+  needs_you: "Needs you",
+  blocked: "Blocked",
+  running: "Running",
+  waiting_others: "Waiting on others",
+  idle: "Idle",
+  not_started: "Not started",
+  done: "Done",
+  archived: "Archived",
+};
 
 /** Whether a task's plan is stuck: a step is blocked. */
 export const isBlocked = (task: Issue): boolean =>
   Boolean(task.plan?.blocker) || (task.plan?.current != null && stepState(task.plan.current.state) === STEP_STATE.blocked);
 
+/**
+ * Where a task stands, by the server's rule, for a server that doesn't send `section`: the first that holds of archived,
+ * done, needs you, blocked, running, waiting on others, then idle (it ran before) or not started.
+ */
+export function localSection(task: Issue): TaskState {
+  if (task.status === "canceled") return "archived";
+  if (task.status === "done") return "done";
+  if (task.status === "waiting") return "needs_you";
+  if (isBlocked(task)) return "blocked";
+  switch (task.live?.state) {
+    case "running":
+    case "queued":
+      return "running";
+    case "waiting":
+      return "needs_you";
+    case "scheduled":
+    case "held":
+    case "parked":
+      return "waiting_others";
+    default:
+      return task.live?.run || task.live?.last ? "idle" : "not_started";
+  }
+}
+
+const listSection = (state: TaskState | null | undefined): ListSection | null =>
+  (ALL_SECTIONS as readonly string[]).includes(state ?? "") ? (state as ListSection) : null;
+
+/** A task's one section of the list: the server's, else the local rule's (for a word from a newer server too). */
+export function sectionOf(task: Issue): ListSection {
+  return listSection(task.section) ?? listSection(localSection(task)) ?? "not_started";
+}
+
+/** The Tasks list while the server keeps plans: every section in order, each with its tasks (possibly none). */
+export interface PlanLists {
+  sections: { key: ListSection; tasks: Issue[] }[];
+}
+
+/**
+ * `tasks` in their sections, each task in exactly one, their order kept within a section. The board's list has the open
+ * sections only; a filtered one (`closed`) has Done and Archived after them.
+ */
+export function sectionLists(tasks: readonly Issue[], closed = false): PlanLists {
+  const order: readonly ListSection[] = closed ? ALL_SECTIONS : SECTION_ORDER;
+  const by = new Map<ListSection, Issue[]>(order.map((key) => [key, []]));
+  for (const task of tasks) by.get(sectionOf(task))?.push(task);
+  return { sections: order.map((key) => ({ key, tasks: by.get(key)! })) };
+}
+
+/** The open tasks of the board (what needs you first, then Today's, then the rest in their projects' order), in sections. */
 export function planLists(state: EmberhutState | undefined, gone: ReadonlySet<number>): PlanLists {
   const { needs, today, rest } = flatTasks(state, gone);
-  const others = [...today, ...rest];
-  return {
-    needs: needs.length,
-    running: others.filter(isRunningTask),
-    blocked: others.filter((t) => !isRunningTask(t) && isBlocked(t)),
-    open: others.filter((t) => !isRunningTask(t) && !isBlocked(t)),
-  };
+  return sectionLists([...needs, ...today, ...rest]);
 }
+
+/** How many tasks the lists hold. */
+export const listedCount = (lists: PlanLists): number => lists.sections.reduce((n, s) => n + s.tasks.length, 0);
 
 /** One group of the Tasks list with plans: its tasks, then the sessions with no task that belong in it. */
 export interface PlanGroup {
-  key: "running" | "blocked" | "open" | "sessions";
+  /** `found`: a filtered list in an order of its own (by deadline, by priority), one group. */
+  key: ListSection | "sessions" | "found";
   tasks: Issue[];
   sessions: RunnerSession[];
 }
 
 /**
- * The Tasks list's groups, in order: Running (the tasks a run is going on, then the running sessions with no task),
- * Blocked, Open, and Sessions with no task (the rest of `loose`). A group with nothing in it is left out, so Sessions
- * with no task shows only while a session has no task (every new one gets a task: it's there for older ones).
+ * The Tasks list's groups, in the sections' order, the running sessions with no task after Running's tasks, and Sessions
+ * with no task (the rest of `loose`) last. A group with nothing in it is left out, so Sessions with no task shows only
+ * while a session has no task (every new one gets a task: it's there for older ones).
  */
 export function planGroups(lists: PlanLists, loose: readonly RunnerSession[]): PlanGroup[] {
   const groups: PlanGroup[] = [
-    { key: "running", tasks: lists.running, sessions: loose.filter((s) => isRunning(s.status)) },
-    { key: "blocked", tasks: lists.blocked, sessions: [] },
-    { key: "open", tasks: lists.open, sessions: [] },
+    ...lists.sections.map((s) => ({
+      key: s.key,
+      tasks: s.tasks,
+      sessions: s.key === "running" ? loose.filter((r) => isRunning(r.status)) : [],
+    })),
     { key: "sessions", tasks: [], sessions: loose.filter((s) => !isRunning(s.status)) },
   ];
   return groups.filter((g) => g.tasks.length + g.sessions.length > 0);

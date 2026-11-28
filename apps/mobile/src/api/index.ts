@@ -14,6 +14,7 @@ import { sessionEndpoints } from "./endpoints/sessions";
 import { settingsEndpoints } from "./endpoints/settings";
 import { stateEndpoints } from "./endpoints/state";
 import { taskEndpoints } from "./endpoints/tasks";
+import { taskViewEndpoints } from "./endpoints/taskViews";
 import { themeEndpoints } from "./endpoints/theme";
 import type { EmberhutHttp } from "./http";
 
@@ -26,6 +27,7 @@ export function createApi(http: EmberhutHttp) {
     chat: chatEndpoints(http),
     files: fileEndpoints(http),
     tasks: taskEndpoints(http),
+    taskViews: taskViewEndpoints(http),
     settings: settingsEndpoints(http),
     sessions: sessionEndpoints(http),
     browser: browserEndpoints(http),

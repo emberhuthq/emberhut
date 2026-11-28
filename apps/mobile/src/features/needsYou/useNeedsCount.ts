@@ -1,10 +1,15 @@
 import { useActions } from "@/state/hooks";
 import { useEmberhutState } from "@/state/queries";
-import { needsCount } from "./model";
+import { needsSummary, type NeedsSummary } from "./model";
 
-/** The Needs you tab's badge: what waits on you (the asks, Later left out, and the approvals), as the page counts it. */
-export function useNeedsCount(): number {
+/** What waits on you, as every count of it says it (needsSummary): the server's one count when it sends one. */
+export function useNeedsSummary(): NeedsSummary {
   const state = useEmberhutState();
   const gone = useActions((s) => s.gone);
-  return needsCount(state.data, gone);
+  return needsSummary(state.data, gone);
+}
+
+/** The Needs you tab's badge: the same number as the Tasks list's row and the rooms' counts. */
+export function useNeedsCount(): number {
+  return useNeedsSummary().total;
 }

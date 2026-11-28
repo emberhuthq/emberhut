@@ -13,5 +13,6 @@ export type * from "./parties";
 export type * from "./sessions";
 export type * from "./settings";
 export type * from "./state";
+export type * from "./taskFilters";
 export type * from "./tasks";
 export type * from "./theme";

@@ -1,21 +1,60 @@
 import { useNavigation } from "@react-navigation/native";
 import { useLayoutEffect, useState } from "react";
-import { Pressable, View } from "react-native";
-import { taskKey, type Issue, type EmberhutState, type Project } from "@/api";
+import { Platform, Pressable, View } from "react-native";
+import { taskKey, type EmberhutState, type Issue, type Project, type TaskFilter, type TaskSort, type TaskView } from "@/api";
+import { needsSummary } from "@/features/needsYou/model";
 import { inBackground } from "@/log";
 import type { TabScreenProps } from "@/navigation/types";
 import { useActions, useConnection } from "@/state/hooks";
 import { offlineReason } from "@/state/connection";
-import { useApplySettings, useEmberhutState, useTasks } from "@/state/queries";
+import { useApplySettings, useEmberhutState, useTaskQuery, useTasks, useTaskViewChange } from "@/state/queries";
 import { useTheme } from "@/theme";
-import { Button, ErrorState, FoldRow, Icon, ListRow, Loading, Screen, Section, Text, TextField, usePullRefresh } from "@/ui";
+import {
+  ActionSheet,
+  Button,
+  ErrorState,
+  FoldRow,
+  Icon,
+  ListRow,
+  Loading,
+  Screen,
+  Section,
+  Text,
+  TextField,
+  usePullRefresh,
+  type SheetAction,
+} from "@/ui";
 import { AreaRow } from "./AreaRow";
+import { FilterBar } from "./FilterBar";
+import {
+  allPick,
+  filterLabels,
+  filterPills,
+  isBoardSort,
+  isChanged,
+  isNarrowed,
+  keepPick,
+  pickView,
+  SORTS,
+  stripViews,
+  suggestedName,
+  unpinnedViews,
+  viewLine,
+  withoutPill,
+  type FilterPill,
+  type ListPick,
+} from "./filters";
+import { FilterSheet } from "./FilterSheet";
 import { flatTasks, subtasksOf, taskOverview } from "./model";
-import { PlanTaskList } from "./PlanTaskList";
+import { ParseCard } from "./ParseCard";
+import { listedCount, planLists } from "./planView";
+import { PlanTaskList, type NarrowedList } from "./PlanTaskList";
 import { HealthChip, PriorityMark } from "./ProjectMarks";
+import { SaveViewSheet } from "./SaveViewSheet";
 import { TaskRow } from "./TaskRow";
 import { useDebounced } from "./useDebounced";
 import { useTaskPlans } from "./useTaskPlans";
+import { ViewsStrip } from "./ViewsStrip";
 
 /**
  * Your work by project, as the reference client's Projects list: Today (ranked by Emberhut), then each project with its areas and open
@@ -34,6 +73,8 @@ export function TasksScreen({ navigation }: TabScreenProps<"Tasks">) {
   const search = useDebounced(query.trim(), 300);
   const plans = useTaskPlans();
   const gone = useActions((s) => s.gone);
+  const views = state.data?.taskViews ?? [];
+  const filters = useListFilters(views, state.data);
 
   useLayoutEffect(() => {
     navigation.setOptions({
@@ -50,6 +91,11 @@ export function TasksScreen({ navigation }: TabScreenProps<"Tasks">) {
       ),
     });
   }, [navigation, colors.accent, spacing.lg]);
+  // The large title is the view's name; All is Tasks.
+  const viewName = filters.view?.name ?? "Tasks";
+  useLayoutEffect(() => {
+    navigation.setOptions({ title: viewName });
+  }, [navigation, viewName]);
 
   if (!state.data) {
     return (
@@ -62,17 +108,55 @@ export function TasksScreen({ navigation }: TabScreenProps<"Tasks">) {
       </Screen>
     );
   }
+  // A server with views: the strip, the pills and a typed filter's offer.
+  const withViews = plans && views.length > 0;
+  const offer = withViews && search !== "" && filters.wordsOnly !== search;
   const top = (
     <>
       {adding && <NewTask hidden={state.data.ui?.hideProjects === true} onDone={() => setAdding(false)} />}
+      {withViews && filters.line ? (
+        <Text variant="footnote" tone="secondary" style={{ marginTop: -spacing.sm, paddingHorizontal: spacing.xs }}>
+          {filters.line}
+        </Text>
+      ) : null}
       <TextField
         value={query}
         onChangeText={setQuery}
-        placeholder={`Find a task: ${taskKey(212)} or its title`}
+        placeholder={withViews ? "Find a task, or type “website blocked”" : `Find a task: ${taskKey(212)} or its title`}
         accessibilityLabel="Find a task"
         returnKeyType="search"
         autoCorrect={false}
       />
+      {withViews ? (
+        <>
+          <ViewsStrip
+            views={stripViews(views)}
+            all={listedCount(planLists(state.data, gone))}
+            picked={filters.pick.view}
+            onPick={filters.pickView}
+            onMenu={filters.openMenu}
+          />
+          <FilterBar
+            pills={filters.pills}
+            sort={filters.pick.sort}
+            onFilter={filters.openSheet}
+            onRemove={filters.removePill}
+            onClear={filters.clear}
+            onSort={filters.openSort}
+          />
+        </>
+      ) : null}
+      {offer ? (
+        <ParseCard
+          text={search}
+          labels={filters.labels}
+          onApply={(filter) => {
+            filters.apply(filter);
+            setQuery("");
+          }}
+          onWords={() => filters.setWordsOnly(search)}
+        />
+      ) : null}
     </>
   );
   if (plans)
@@ -84,9 +168,12 @@ export function TasksScreen({ navigation }: TabScreenProps<"Tasks">) {
           header={top}
           found={search ? <Found query={search} plans /> : null}
           footer={<ArchivedTasks plans />}
+          needs={needsSummary(state.data, gone)}
+          narrowed={withViews ? filters.narrowed : null}
           refreshing={pull.refreshing}
           onRefresh={pull.onRefresh}
         />
+        {withViews ? <FilterSheets filters={filters} views={views} /> : null}
       </Screen>
     );
   return (
@@ -94,6 +181,146 @@ export function TasksScreen({ navigation }: TabScreenProps<"Tasks">) {
       {top}
       {search ? <Found query={search} /> : <Lists state={state.data} gone={gone} />}
     </Screen>
+  );
+}
+
+type Saving = { filter: TaskFilter; sort: TaskSort | null; renaming?: TaskView };
+
+/** A second sheet waits for the first to go: iOS shows one modal at a time. */
+const nextSheetMs = Platform.OS === "ios" ? 400 : 0;
+
+/**
+ * What the Tasks list is narrowed to (a view, the pills, an order), the server's answer to it, and the sheets and menus
+ * that change it.
+ */
+function useListFilters(views: readonly TaskView[], state: EmberhutState | undefined) {
+  const [picked, setPick] = useState<ListPick>(allPick);
+  const [sheet, setSheet] = useState(false);
+  const [sorting, setSorting] = useState(false);
+  const [saving, setSaving] = useState<Saving | null>(null);
+  const [menu, setMenu] = useState<TaskView | null>(null);
+  const [wordsOnly, setWordsOnly] = useState<string | null>(null);
+  const pick = keepPick(picked, views);
+  const narrowing = views.length > 0 && isNarrowed(pick);
+  const answer = useTaskQuery({ filter: pick.filter, sort: pick.sort, limit: 200 }, narrowing);
+  const labels = filterLabels(answer.data?.facets, [], state ?? undefined);
+  const view = views.find((v) => v.id === pick.view) ?? null;
+  const changed = isChanged(pick, views);
+  const narrowed: NarrowedList | null = narrowing
+    ? {
+        tasks: answer.data?.tasks ?? [],
+        total: answer.data?.total ?? 0,
+        board: isBoardSort(pick.sort),
+        loading: answer.isPending,
+        error: answer.isError && !answer.data ? answer.error.message : null,
+      }
+    : null;
+  const line = view ? `${viewLine(view, labels)}${changed ? " Changed here." : ""}` : null;
+  return {
+    pick,
+    view,
+    labels,
+    narrowed,
+    line,
+    wordsOnly,
+    setWordsOnly,
+    pills: filterPills(pick.filter, labels),
+    pickView: (v: TaskView | null) => setPick(pickView(v)),
+    apply: (filter: TaskFilter) => setPick({ view: null, filter, sort: pick.sort }),
+    removePill: (pill: FilterPill) => setPick({ ...pick, filter: withoutPill(pick.filter, pill) }),
+    clear: () => setPick({ ...pick, view: null, filter: { text: "", facets: [] } }),
+    setSort: (sort: TaskSort | null) => setPick({ ...pick, sort }),
+    show: (filter: TaskFilter, sort: TaskSort | null) => {
+      setSheet(false);
+      setPick({ ...pick, filter, sort });
+    },
+    sheet,
+    openSheet: () => setSheet(true),
+    closeSheet: () => setSheet(false),
+    sorting,
+    openSort: () => setSorting(true),
+    closeSort: () => setSorting(false),
+    saving,
+    startSave: (filter: TaskFilter, sort: TaskSort | null) => {
+      setSheet(false);
+      setTimeout(() => setSaving({ filter, sort }), nextSheetMs);
+    },
+    rename: (v: TaskView) => setSaving({ filter: v.filter, sort: v.sort ?? null, renaming: v }),
+    saved: (v: TaskView) => {
+      setSaving(null);
+      setPick(pickView(v));
+    },
+    closeSave: () => setSaving(null),
+    menu,
+    openMenu: setMenu,
+    closeMenu: () => setMenu(null),
+    dropped: (id: string) => {
+      if (pick.view === id) setPick({ ...pick, view: null });
+    },
+  };
+}
+
+type ListFilters = ReturnType<typeof useListFilters>;
+
+/** The Filter sheet, the Sort menu, the Save view sheet and a saved view's long-press menu. */
+function FilterSheets({ filters, views }: { filters: ListFilters; views: readonly TaskView[] }) {
+  const change = useTaskViewChange();
+  const menu = filters.menu;
+  const sorts: SheetAction[] = SORTS.map((s) => {
+    const on = s.value === "board" ? isBoardSort(filters.pick.sort) : filters.pick.sort === s.value;
+    return {
+      label: `${s.label === "Update" ? "Last update" : s.label === "Board" ? "Board order" : s.label}${on ? "  ✓" : ""}`,
+      icon: on ? "checkmark" : undefined,
+      onPress: () => filters.setSort(s.value === "board" ? null : s.value),
+    };
+  });
+  const menuActions: SheetAction[] = menu
+    ? [
+        { label: "Rename", icon: "create-outline", onPress: () => filters.rename(menu) },
+        {
+          label: menu.pinned ? "Unpin" : "Pin to the top of Tasks",
+          icon: "pin-outline",
+          onPress: () => change.change.mutate({ id: menu.id, patch: { pinned: !menu.pinned } }),
+        },
+        {
+          label: "Delete",
+          icon: "trash-outline",
+          destructive: true,
+          onPress: () => change.drop.mutate(menu.id, { onSuccess: () => filters.dropped(menu.id) }),
+        },
+      ]
+    : [];
+  return (
+    <>
+      {filters.sheet ? (
+        <FilterSheet
+          visible
+          filter={filters.pick.filter}
+          sort={filters.pick.sort}
+          saved={unpinnedViews(views)}
+          onShow={filters.show}
+          onSave={filters.startSave}
+          onOpenView={(v) => {
+            filters.closeSheet();
+            filters.pickView(v);
+          }}
+          onClose={filters.closeSheet}
+        />
+      ) : null}
+      <ActionSheet visible={filters.sorting} title="Sort by" actions={sorts} onClose={filters.closeSort} />
+      <ActionSheet visible={menu !== null} title={menu?.name} actions={menuActions} onClose={filters.closeMenu} />
+      {filters.saving ? (
+        <SaveViewSheet
+          filter={filters.saving.filter}
+          sort={filters.saving.sort}
+          labels={filters.labels}
+          name={filters.saving.renaming?.name ?? suggestedName(filters.saving.filter, filters.labels)}
+          renaming={filters.saving.renaming}
+          onSaved={filters.saved}
+          onClose={filters.closeSave}
+        />
+      ) : null}
+    </>
   );
 }
 

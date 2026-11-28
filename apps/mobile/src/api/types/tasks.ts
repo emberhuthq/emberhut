@@ -1,6 +1,7 @@
 import type { ChatFile } from "./chat";
 import type { Day, Instant } from "./common";
 import type { RunnerSession } from "./sessions";
+import type { TaskState } from "./taskFilters";
 import type { ASSISTANT, Author, StepState } from "../wire";
 
 /** todo, working (a worker is on it), waiting (needs your decision), done, canceled (shown as Archived). */
@@ -361,6 +362,8 @@ export interface Issue {
   ultraRun?: UltraRun | null;
   /** Its plan at a glance, on a server that keeps plans (state.ui.taskPlans); `total` 0: no plan yet. */
   plan?: PlanSummary | null;
+  /** Where it stands by what is happening on it: its one section of the Tasks list. Left out by older servers. */
+  section?: TaskState | null;
 }
 
 /**

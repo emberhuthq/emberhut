@@ -7,6 +7,7 @@ import type { ChatMsg, Live } from "./chat";
 import type { Day, Instant, Reply } from "./common";
 import type { Author } from "../wire";
 import type { AgentNow, RunnerSession, ExternalThread } from "./sessions";
+import type { NeedsCount, TaskView } from "./taskFilters";
 import type { Issue, NeedKind, TaskArtifact, TaskLive } from "./tasks";
 import type { ThemeChoice } from "./theme";
 
@@ -344,4 +345,8 @@ export interface EmberhutState {
   agents?: AgentRow[] | null;
   /** The approval requests waiting on an answer, yours or an approver's, newest first. Left out when there are none. */
   approvals?: Approval[] | null;
+  /** What waits on you, counted once by the server: every count of it reads this. Left out by older servers. */
+  needs?: NeedsCount | null;
+  /** The Tasks list's views, built in and saved, with their counts; the same on every device. Left out by older servers. */
+  taskViews?: TaskView[] | null;
 }

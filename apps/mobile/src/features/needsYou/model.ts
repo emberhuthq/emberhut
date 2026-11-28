@@ -94,6 +94,53 @@ export function needsCount(state: EmberhutState | undefined, gone: ReadonlySet<n
   return asks + approvalsWaitingOnYou(state);
 }
 
+/** What waits on you as every count of it says it: the total, the asks left for later and, from the server, its parts. */
+export interface NeedsSummary {
+  total: number;
+  later: number;
+  /** The server's split of the total; null from an older server. */
+  parts: { tasks: number; sessions: number; approvals: number } | null;
+}
+
+/**
+ * What waits on you: the server's one count (state.needs) when it sends it, so the tab's badge, the Tasks row and the
+ * rooms say the same number; less the asks you just answered here, which the server still counts until its next state.
+ * An older server: counted here, as the Needs you page counts (`needsCount`).
+ */
+export function needsSummary(state: EmberhutState | undefined, gone: ReadonlySet<number>, now: Date = new Date()): NeedsSummary {
+  const later = (rows: readonly WorkRow[]) => rows.filter((r) => rowWhen(r, now) === "later").length;
+  const server = state?.needs;
+  if (!server) {
+    return { total: needsCount(state, gone, now), later: later(needsRows(state, gone)), parts: null };
+  }
+  const kept = needsRows(state, gone);
+  const all = gone.size === 0 ? kept : needsRows(state, new Set());
+  const answered = all.length - later(all) - (kept.length - later(kept));
+  return {
+    total: Math.max(0, server.total - answered),
+    later: server.later,
+    parts: { tasks: Math.max(0, server.tasks - answered), sessions: server.sessions, approvals: server.approvals },
+  };
+}
+
+/** "51 need you · 8 later"; null when nothing waits, now or later. */
+export function needsLineText(needs: NeedsSummary): string | null {
+  if (needs.total === 0 && needs.later === 0) return null;
+  const head = `${needs.total} ${needs.total === 1 ? "needs" : "need"} you`;
+  return needs.later > 0 ? `${head} · ${needs.later} later` : head;
+}
+
+/** "43 tasks · 2 sessions · 6 approvals", the parts that aren't zero; null without the server's split. */
+export function needsPartsText(needs: NeedsSummary): string | null {
+  if (!needs.parts) return null;
+  const { tasks, sessions, approvals } = needs.parts;
+  const part = (n: number, one: string, many: string) => (n > 0 ? `${n} ${n === 1 ? one : many}` : null);
+  const text = [part(tasks, "task", "tasks"), part(sessions, "session", "sessions"), part(approvals, "approval", "approvals")]
+    .filter(Boolean)
+    .join(" · ");
+  return text === "" ? null : text;
+}
+
 export interface NeedsGroup {
   when: When;
   rows: WorkRow[];

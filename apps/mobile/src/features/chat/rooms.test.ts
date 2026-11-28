@@ -2,7 +2,19 @@ import { describe, expect, it } from "vitest";
 import { ASSISTANT, OWNER, type AgentRow, type Approval, type EmberhutState, type RoomRow, type WorkRow } from "@/api";
 import { needsCount, needsRows } from "@/features/needsYou/model";
 import { goalColors } from "@/theme/goalColors";
-import { dayFromNow, foldedRooms, openRooms, roomColor, roomNeeds, roomPreview, roomsSections, shortAgo, splitAgentRooms } from "./rooms";
+import {
+  dayFromNow,
+  foldedRooms,
+  mainRoomOf,
+  openRooms,
+  roomColor,
+  roomNeeds,
+  roomNeedsTo,
+  roomPreview,
+  roomsSections,
+  shortAgo,
+  splitAgentRooms,
+} from "./rooms";
 import { emberhutStatus } from "./status";
 
 const room = (id: number, extra: Partial<RoomRow> = {}): RoomRow => ({
@@ -184,5 +196,40 @@ describe("roomColor", () => {
   it("follows dark mode", () => {
     expect(roomColor(inGoal(7), goals, goalColors("dark"))).toBe("#FF9F0A");
     expect(goalColors("dark").ranks).toHaveLength(goalColors("light").ranks.length);
+  });
+});
+
+describe("the rooms' counts against the server's one count", () => {
+  const split = new Map([
+    [1, 3],
+    [2, 2],
+  ]);
+  const total = (counts: Map<number, number>) => [...counts.values()].reduce((a, b) => a + b, 0);
+
+  it("puts what the split counts short in Main's room, so they add up to the badge", () => {
+    const counts = roomNeedsTo(split, 8, 1);
+    expect(Object.fromEntries(counts)).toEqual({ 1: 6, 2: 2 });
+    expect(total(counts)).toBe(8);
+  });
+
+  it("takes what it counts over from Main's first, then the others", () => {
+    expect(Object.fromEntries(roomNeedsTo(split, 4, 1))).toEqual({ 1: 2, 2: 2 });
+    expect(Object.fromEntries(roomNeedsTo(split, 1, 1))).toEqual({ 1: 0, 2: 1 });
+    expect(total(roomNeedsTo(split, 0, 1))).toBe(0);
+  });
+
+  it("leaves the split as it is on an older server (no total)", () => {
+    expect(Object.fromEntries(roomNeedsTo(split, null, 1))).toEqual({ 1: 3, 2: 2 });
+  });
+
+  it("finds Main's room: not an agent's", () => {
+    const rooms = [room(1, { project: null }), room(9, { project: null, name: "client-a" })];
+    const agents: AgentRow[] = [
+      { id: "main", name: "Emberhut", principal: "the owner", room: 1, enabled: true, pendingApprovals: 0 },
+      { id: "client-a", name: "Example helper", principal: "Example Ltd", room: 9, enabled: true, pendingApprovals: 0 },
+    ];
+    const reversed = [room(9, { project: null, name: "client-a" }), room(1, { project: null })];
+    expect(mainRoomOf(reversed, agents)).toBe(1);
+    expect(mainRoomOf(rooms, agents)).toBe(1);
   });
 });

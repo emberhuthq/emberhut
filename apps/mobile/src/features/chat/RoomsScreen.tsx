@@ -9,7 +9,7 @@ import { inBackground } from "@/log";
 import { openChat } from "@/navigation/openChat";
 import type { RootScreenProps } from "@/navigation/types";
 import { api, prefsStore } from "@/services";
-import { needsRows } from "@/features/needsYou/model";
+import { needsRows, needsSummary } from "@/features/needsYou/model";
 import { useActions, usePrefs } from "@/state/hooks";
 import { useEmberhutState } from "@/state/queries";
 import { queryKeys } from "@/state/query";
@@ -23,7 +23,9 @@ import {
   isPaused,
   openRooms,
   roomColor,
+  mainRoomOf,
   roomNeeds,
+  roomNeedsTo,
   roomPreview,
   roomsSections,
   shortAgo,
@@ -63,10 +65,12 @@ export function RoomsScreen({ navigation }: RootScreenProps<"Rooms">) {
   const split = useMemo(() => splitAgentRooms(all, state.data?.agents), [all, state.data?.agents]);
   const agentOf = useMemo(() => new Map(split.agents.map((a) => [a.room.id, a.agent])), [split.agents]);
   // From what the Needs you tab counts, so the rooms' counts add up to its badge.
-  const needs = useMemo(
-    () => roomNeeds(all, needsRows(state.data, gone), undefined, state.data?.approvals ?? [], state.data?.agents ?? []),
-    [all, state.data, gone],
-  );
+  // Made to add up to the server's one count when it sends it (state.needs), the badge's number.
+  const needs = useMemo(() => {
+    const split = roomNeeds(all, needsRows(state.data, gone), undefined, state.data?.approvals ?? [], state.data?.agents ?? []);
+    const total = state.data?.needs ? needsSummary(state.data, gone).total : null;
+    return roomNeedsTo(split, total, mainRoomOf(all, state.data?.agents ?? []));
+  }, [all, state.data, gone]);
   if (state.data === undefined) return <Loading label="Reaching Emberhut" />;
   const rooms = split.rooms;
   const paused = foldedRooms(rooms);

@@ -1,7 +1,17 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { AppState } from "react-native";
-import { ApiError, followRoomLive, type ApprovalsQuery, type EmberhutState, type SettingsChange, type TasksQuery } from "@/api";
+import {
+  ApiError,
+  followRoomLive,
+  type ApprovalsQuery,
+  type EmberhutState,
+  type NewTaskView,
+  type SettingsChange,
+  type TaskQueryRequest,
+  type TasksQuery,
+  type TaskViewPatch,
+} from "@/api";
 import { renameEmber, type RenameOutcome } from "@/features/ember/name";
 import { inBackground } from "@/log";
 import { api, chatStore, connectionStore, liveStore, themeStore } from "@/services";
@@ -54,6 +64,49 @@ export function useTask(id: number, live = false) {
 /** Tasks from the server's whole list; `enabled` false asks nothing yet (a search not typed, a fold not opened). */
 export function useTasks(query: TasksQuery, enabled = true) {
   return useQuery({ queryKey: queryKeys.tasks(query), queryFn: () => api.tasks.list(query), enabled });
+}
+
+/**
+ * The tasks a filter keeps, sorted, with each value's count (POST /api/tasks/query); asked again every 10 s while
+ * `enabled`, the last answer kept on screen while a changed filter is asked. A 404 (an older server) isn't asked again.
+ */
+export function useTaskQuery(request: TaskQueryRequest, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.taskQuery(request),
+    queryFn: ({ signal }) => api.taskViews.query(request, signal),
+    enabled,
+    placeholderData: keepPreviousData,
+    refetchInterval: (q) => (enabled && !notThere(q.state.error) ? 10_000 : false),
+    retry: (failures, error) => !notThere(error) && failures < 2,
+  });
+}
+
+/**
+ * Typed words read as a filter to offer (POST /api/tasks/parse): `quick` reads known words at once, the other asks the
+ * assistant's model, which can take ten seconds. Nothing is asked for empty words; an answer is kept for the same words.
+ */
+export function useTaskParse(text: string, quick: boolean) {
+  return useQuery({
+    queryKey: queryKeys.taskParse(text, quick),
+    queryFn: ({ signal }) => api.taskViews.parse(text, quick, signal),
+    enabled: text.trim() !== "",
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+}
+
+/** Saves, changes or drops a saved view; then the states (which carry the views and their counts) are fetched again. */
+export function useTaskViewChange() {
+  const client = useQueryClient();
+  const settle = () => client.invalidateQueries({ queryKey: queryKeys.allStates });
+  return {
+    save: useMutation({ mutationFn: (view: NewTaskView) => api.taskViews.save(view), onSettled: settle }),
+    change: useMutation({
+      mutationFn: ({ id, patch }: { id: string; patch: TaskViewPatch }) => api.taskViews.change(id, patch),
+      onSettled: settle,
+    }),
+    drop: useMutation({ mutationFn: (id: string) => api.taskViews.drop(id), onSettled: settle }),
+  };
 }
 
 export function useFacts() {

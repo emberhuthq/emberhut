@@ -1,14 +1,15 @@
 import { useNavigation } from "@react-navigation/native";
 import type { ReactNode } from "react";
-import { RefreshControl, SectionList, StyleSheet, View } from "react-native";
+import { ActivityIndicator, RefreshControl, SectionList, StyleSheet, View } from "react-native";
 import type { EmberhutState, Issue, RunnerSession } from "@/api";
+import { needsLineText, needsPartsText, type NeedsSummary } from "@/features/needsYou/model";
 import { useMoveToTask } from "@/features/sessions/SessionMenu";
 import { allSessions } from "@/features/sessions/sessionList";
 import { useTheme } from "@/theme";
 import { Chip, ListRow, SectionHeading, Text, type ChipTone } from "@/ui";
 import { tasklessSessions } from "./plan";
 import { liveRowLine } from "./liveWords";
-import { planGroups, planLists, quietMinutes, type PlanGroup } from "./planView";
+import { planGroups, planLists, quietMinutes, sectionLists, sectionTitles, type PlanGroup } from "./planView";
 import { PlanTaskRow } from "./PlanTaskRow";
 import { SessionItemRow } from "./SessionItemRow";
 import { useMinute } from "./useMinute";
@@ -16,26 +17,41 @@ import { useMinute } from "./useMinute";
 type Entry = { kind: "task"; task: Issue } | { kind: "session"; session: RunnerSession };
 
 const titles: Record<PlanGroup["key"], string> = {
-  running: "Running",
-  blocked: "Blocked",
-  open: "Open",
+  ...sectionTitles,
   sessions: "Sessions with no task",
+  found: "Tasks",
 };
+
+const tones: Partial<Record<PlanGroup["key"], ChipTone>> = { needs_you: "needsYou", blocked: "danger", running: "running" };
 
 interface Group {
   key: string;
   title: string;
   tone: ChipTone;
+  /** The count beside the title; the group's rows when none. */
+  count?: number;
   footer?: string;
   data: Entry[];
 }
 
+/** A filtered list (a view, the filter's pills, an order of its own): the server's answer to it. */
+export interface NarrowedList {
+  tasks: Issue[];
+  /** How many the filter keeps in all (the list shows at most the query's limit). */
+  total: number;
+  /** In the board's order: the list in its sections. Otherwise one list, in the server's order. */
+  board: boolean;
+  loading: boolean;
+  error: string | null;
+}
+
 /**
  * The Tasks list while the server keeps plans, as a virtualized list (a couple of hundred tasks draw only what's on
- * screen): `header` (the search, a new task), a line to what needs you (its own tab lists it), Running (a blocked task
- * that runs among them, the sessions running with no task after), Blocked, Open, then the other sessions with no task,
- * so nothing that ran leaves the list; `footer` last (the archived tasks). `found`: a search's results, in place of the
- * groups.
+ * screen): `header` (the title's line, the search, the views and the filter's pills), the row to what needs you (the
+ * server's one count, the tab's badge), then the open tasks in their sections by where each stands (Needs you, Blocked,
+ * Running, Waiting on others, Idle, Not started; each task in one), the sessions running with no task under Running and
+ * the other sessions with no task after, so nothing that ran leaves the list; `footer` last (the archived tasks).
+ * `narrowed`: a view or a filter's answer in place of the board. `found`: a search's results, in place of both.
  */
 export function PlanTaskList({
   state,
@@ -43,6 +59,8 @@ export function PlanTaskList({
   header,
   found,
   footer,
+  needs,
+  narrowed,
   refreshing,
   onRefresh,
 }: {
@@ -51,6 +69,8 @@ export function PlanTaskList({
   header: ReactNode;
   found: ReactNode | null;
   footer: ReactNode;
+  needs: NeedsSummary;
+  narrowed: NarrowedList | null;
   refreshing: boolean;
   onRefresh: () => void;
 }) {
@@ -58,24 +78,33 @@ export function PlanTaskList({
   const navigation = useNavigation();
   // Moved on each minute: an unchanged state draws nothing again, and a quiet task is one whose state doesn't change.
   const now = useMinute();
-  const lists = planLists(state, gone);
   const sessions = tasklessSessions(state, now);
   const every = allSessions(state);
   const projects = new Map((state.ui?.hideProjects ? [] : (state.projects ?? [])).map((p) => [p.id, p.name]));
   const move = useMoveToTask();
+  const shown = narrowed ? narrowed.tasks.filter((t) => !gone.has(t.id)) : null;
+  const planned: PlanGroup[] = shown
+    ? narrowed?.board
+      ? planGroups(sectionLists(shown, true), [])
+      : shown.length > 0
+        ? [{ key: "found", tasks: shown, sessions: [] }]
+        : []
+    : planGroups(planLists(state, gone), sessions);
   const groups: Group[] = found
     ? []
-    : planGroups(lists, sessions).map((g) => ({
+    : planned.map((g) => ({
         key: g.key,
         title: titles[g.key],
-        tone: g.key === "blocked" ? "danger" : "muted",
+        tone: tones[g.key] ?? "muted",
+        count: g.key === "found" && narrowed ? narrowed.total : undefined,
         footer: g.key === "sessions" ? "Every session, with filters: More › Sessions." : undefined,
         data: [
           ...g.tasks.map((task): Entry => ({ kind: "task", task })),
           ...g.sessions.map((session): Entry => ({ kind: "session", session })),
         ],
       }));
-  const empty = !found && lists.running.length + lists.blocked.length + lists.open.length === 0;
+  const empty = !found && groups.length === 0 && !narrowed?.loading;
+  const needsLine = needsLineText(needs);
   return (
     <SectionList<Entry, Group>
       sections={groups}
@@ -88,26 +117,36 @@ export function PlanTaskList({
       ListHeaderComponent={
         <View style={{ gap: spacing.md, paddingBottom: groups.length > 0 ? 0 : spacing.md }}>
           {header}
-          {!found && lists.needs > 0 ? (
+          {!found && needsLine ? (
             <View style={{ borderRadius: radius.lg, overflow: "hidden" }}>
               <ListRow
                 icon="hand-left-outline"
-                title={`${lists.needs} ${lists.needs === 1 ? "needs" : "need"} you`}
+                title={needsLine}
+                subtitle={needsPartsText(needs) ?? undefined}
                 onPress={() => navigation.navigate("Tabs", { screen: "NeedsYou" })}
               />
             </View>
           ) : null}
+          {!found && narrowed?.error ? <Text tone="secondary">{`Can't filter here: ${narrowed.error}`}</Text> : null}
+          {!found && narrowed?.loading && groups.length === 0 ? <ActivityIndicator accessibilityLabel="Filtering" /> : null}
         </View>
       }
       renderSectionHeader={({ section }) => (
         <View
           style={[styles.header, { gap: spacing.sm, paddingHorizontal: spacing.xs, paddingTop: spacing.lg, paddingBottom: spacing.sm }]}
         >
-          <SectionHeading tone={section.tone === "danger" ? "danger" : "secondary"} style={styles.fill}>
+          <SectionHeading
+            tone={section.tone === "danger" ? "danger" : section.tone === "needsYou" ? "needsYou" : "secondary"}
+            style={styles.fill}
+          >
             {section.title}
           </SectionHeading>
           {section.key === "sessions" ? null : (
-            <Chip label={String(section.data.length)} tone={section.tone} accessibilityLabel={`${section.data.length} ${section.title}`} />
+            <Chip
+              label={String(section.count ?? section.data.length)}
+              tone={section.tone}
+              accessibilityLabel={`${section.count ?? section.data.length} ${section.title}`}
+            />
           )}
         </View>
       )}
@@ -150,7 +189,7 @@ export function PlanTaskList({
       ListFooterComponent={
         <View style={{ gap: spacing.md, paddingTop: spacing.lg }}>
           {found}
-          {empty ? <Text tone="secondary">Nothing open.</Text> : null}
+          {empty ? <Text tone="secondary">{narrowed ? "No task matches." : "Nothing open."}</Text> : null}
           {found ? null : footer}
         </View>
       }

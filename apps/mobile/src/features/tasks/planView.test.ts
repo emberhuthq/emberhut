@@ -6,12 +6,16 @@ import {
   countLine,
   currentPath,
   foldChecklist,
+  listedCount,
+  localSection,
   nextSteps,
   planGroups,
   planLists,
   planSegments,
   quietMinutes,
   quietText,
+  sectionLists,
+  sectionOf,
   soFar,
   stepResults,
   summarySegments,
@@ -58,8 +62,29 @@ function session(id: string, fields: Partial<RunnerSession> = {}): RunnerSession
 
 const running = { state: "running", alarm: false };
 
-describe("the Tasks list's groups", () => {
-  it("counts what needs you, and puts a blocked task that runs with the running ones", () => {
+describe("the Tasks list's sections", () => {
+  const ids = (lists: ReturnType<typeof planLists>) =>
+    Object.fromEntries(lists.sections.filter((s) => s.tasks.length > 0).map((s) => [s.key, s.tasks.map((t) => t.id)]));
+
+  it("puts each task in the one section the server says, in the list's order", () => {
+    const state = {
+      room: 1,
+      issues: [
+        issue(1, { section: "not_started" }),
+        issue(2, { status: "working", live: running, section: "running" }),
+        issue(3, { status: "waiting", section: "needs_you" }),
+        issue(4, { status: "working", live: running, plan: { done: 1, total: 4, blocker: "No key" }, section: "blocked" }),
+        issue(5, { section: "waiting_others" }),
+        issue(6, { section: "idle" }),
+      ],
+    } as EmberhutState;
+    const lists = planLists(state, new Set());
+    expect(lists.sections.map((s) => s.key)).toEqual(["needs_you", "blocked", "running", "waiting_others", "idle", "not_started"]);
+    expect(ids(lists)).toEqual({ needs_you: [3], blocked: [4], running: [2], waiting_others: [5], idle: [6], not_started: [1] });
+    expect(listedCount(lists)).toBe(6);
+  });
+
+  it("never shows a blocked task under Running, by the local rule on an older server too", () => {
     const state = {
       room: 1,
       issues: [
@@ -68,32 +93,49 @@ describe("the Tasks list's groups", () => {
         issue(3, { status: "working", live: running }),
         issue(4, { status: "working", live: { state: "stalled", alarm: false }, plan: { done: 1, total: 4, blocker: "No key" } }),
         issue(5, { plan: { done: 0, total: 0 } }),
+        issue(6, { live: { state: "scheduled", alarm: false } }),
+        issue(7, { live: { state: "stalled", alarm: false, last: { line: "ran" } } }),
       ],
     } as EmberhutState;
-    const lists = planLists(state, new Set());
-    expect(lists.needs).toBe(1);
-    expect(lists.running.map((t) => t.id)).toEqual([2, 3]);
-    expect(lists.blocked.map((t) => t.id)).toEqual([4]);
-    expect(lists.open.map((t) => t.id)).toEqual([5]);
+    expect(ids(planLists(state, new Set()))).toEqual({
+      needs_you: [1],
+      blocked: [2, 4],
+      running: [3],
+      waiting_others: [6],
+      idle: [7],
+      not_started: [5],
+    });
+  });
+
+  it("keeps the server's word over the local rule, leaves done ones out of the board and reads a newer word by the local rule", () => {
+    expect(sectionOf(issue(1, { status: "working", live: running, section: "blocked" }))).toBe("blocked");
+    expect(sectionOf(issue(2, { section: "done" }))).toBe("done");
+    expect(sectionOf(issue(3, { status: "working", live: running, section: "sleeping" }))).toBe("running");
+    expect(localSection(issue(4, { status: "canceled" }))).toBe("archived");
+    expect(sectionLists([issue(5, { section: "archived" })]).sections.every((s) => s.tasks.length === 0)).toBe(true);
+    expect(sectionLists([issue(5, { section: "archived" })], true).sections.at(-1)).toEqual({
+      key: "archived",
+      tasks: [issue(5, { section: "archived" })],
+    });
   });
 });
 
 describe("the Tasks list's groups with sessions", () => {
-  const lists = { needs: 0, running: [issue(1)], blocked: [], open: [issue(2)] };
+  const lists = sectionLists([issue(1, { section: "running" }), issue(2, { section: "not_started" })]);
 
   it("puts a running session with no task under Running, the rest under Sessions with no task", () => {
     const groups = planGroups(lists, [session("r-run"), session("r-done", { status: "completed" })]);
     expect(groups.map((g) => [g.key, g.tasks.map((t) => t.id), g.sessions.map((s) => s.id)])).toEqual([
       ["running", [1], ["r-run"]],
-      ["open", [2], []],
+      ["not_started", [2], []],
       ["sessions", [], ["r-done"]],
     ]);
   });
 
   it("leaves Sessions with no task out while every session has a task, and any other empty group", () => {
-    expect(planGroups(lists, []).map((g) => g.key)).toEqual(["running", "open"]);
-    expect(planGroups(lists, [session("r-run")]).map((g) => g.key)).toEqual(["running", "open"]);
-    expect(planGroups({ needs: 0, running: [], blocked: [], open: [] }, [])).toEqual([]);
+    expect(planGroups(lists, []).map((g) => g.key)).toEqual(["running", "not_started"]);
+    expect(planGroups(lists, [session("r-run")]).map((g) => g.key)).toEqual(["running", "not_started"]);
+    expect(planGroups(sectionLists([]), [])).toEqual([]);
   });
 });
 
