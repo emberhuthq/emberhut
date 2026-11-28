@@ -187,6 +187,56 @@ show it, and only a run with a process behind it counts:
   its worker and it opened ten minutes ago or more; the others are left to the server, and the
   report says how many.
 
+### Running, between turns, stalled
+
+A task listed as working was shown as work going on whether a turn ran or not, and a task whose
+turns had all ended read the same as one with a turn on it. So a task's live state says which of
+three it is, from its runs and the status line its last turn ended with:
+
+- **Running** (`running`, or `queued` behind another turn) only while a run of its own has a
+  process behind it (above), and `live.run` says which: its machine (and `place`), its session
+  (`session`, `thread`) and the session's `title` (a worker's: its task's title).
+- **Between turns** (`between`): no run on it, and its last run (a runner session's turn or a
+  worker's run) ended with a `STATUS: working` line less than the stall time ago (30 minutes by
+  default, `--stall-after` / `EMBERHUT_STALL_AFTER`, in minutes). `live.since` is that turn's end,
+  and `live.waitingOn` what the line says after `working:`, without a leading "waiting for" or
+  "waiting on", markdown or a final full stop, 120 characters at most, cut between words (none
+  when nothing is left): `STATUS: working: waiting for the merge queue` is "Waiting on the merge
+  queue". `STATUS: blocked: <x>` is between turns the same way, with `live.blocked` and the
+  blocker in `waitingOn`: a plan's blocked step is the agent's own account of one step, while
+  this is what the turn ended on, and both read the same between turns. `STATUS: needs …` is the
+  person's: the task is `waiting` when it has an ask for them, as before, and is not between
+  turns otherwise (nothing on it works on); `STATUS: done` follows the
+  task's status (done when it is, else stalled: the task was left open). The line is read with
+  the runners' status-line reader (`emberhut-core`'s `runner::status_line`), from the run's
+  answer.
+- **Stalled** (`stalled`): open, nothing running, nothing asked, and not between turns: its last
+  turn ended working more than the stall time ago (it keeps its `waitingOn`), or ended any other
+  way. The stall begins once the stall time has gone by since `live.since` with nothing run, and
+  the tasks' tick (every five minutes) wakes whoever the task is for: a `stalled` event in Main
+  for the owner's task, in the agent's own room for an agent's, saying the task's key and title,
+  for how long nothing has run, its last turn's session (id, title and machine, or its worker) and
+  the status line it ended with, and what to do (carry it on, ask the person, close it). Once per
+  stall: the event's key is the task and its last ended run, so it is woken again only after
+  something has run on the task and stalled once more. `live.alarm`, which the apps show red, is
+  set 15 minutes after the stall began: the assistant was woken and nothing ran.
+- **After a restart**, the stalls that began before the process first looked (at its first
+  tick, at start-up) are recorded as told: the event is stored as already read under the same
+  key, so a restart, or the first start with plans, doesn't wake the assistant for every task
+  that stalled while the server was down or was told already. A stall that begins after the
+  first look wakes it as usual. Nothing is stored for this beyond the events: no migration.
+- **The state's working rows** carry `between` too, their `who` saying "Waiting on <x>"
+  ("Blocked: <x>" for a blocker, "Between turns" when the line says nothing more).
+- **A session briefed for another task is not started.** `thread_start` with a `task_id`
+  refuses a session whose title or brief's first line (its first line with words) names another
+  task's key (`T-12`, read as a task search reads a key) while neither its title nor its brief
+  names the `task_id`'s key anywhere: such a session's turns would be runs of the wrong task, one
+  task showing running from another's session and the other stalled while its work ran. A brief
+  that names other tasks for context and its own key too is started. `task_work` takes no brief
+  (a worker's brief is its task's own description), so it has nothing to check.
+
+With the flag off none of this applies: no `between`, no `waitingOn`, no wake, no check.
+
 ### Every session works for a task
 
 With tasks shown as the work running, a session linked to no task sits in a fallback list the
