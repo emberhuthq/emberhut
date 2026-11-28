@@ -13,7 +13,7 @@ use emberhut_api::wire::mcp::{SESSION_HEADER, SESSION_HEADER_VALUE};
 use emberhut_core::task::plan::{AddStep, Edit, NewStep, StepRef, StepState};
 use emberhut_core::task::wire::KEY_PREFIX;
 use emberhut_core::task::{TaskId, Who};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use super::{Tool, ToolContext, ToolError, ToolOutput};
 
@@ -21,7 +21,7 @@ use super::{Tool, ToolContext, ToolError, ToolOutput};
 pub(crate) const PLAN_TOOLS: [&str; 3] = ["plan_set", "plan_step", "plan_read"];
 
 /// A task, by its number or its key (`T-12`).
-#[derive(Clone, Debug, Deserialize, utoipa::ToSchema)]
+#[derive(Clone, Debug, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(untagged)]
 pub(crate) enum TaskArg {
     /// Its number.
@@ -210,7 +210,7 @@ async fn scope(ctx: &ToolContext) -> Result<Scope, ToolError> {
 
 /// The task a call is about: the one it names, else the caller's own (when it has exactly
 /// one). Writing, a task that isn't the caller's own is refused.
-async fn task_of(
+pub(super) async fn task_of(
     ctx: &ToolContext,
     named: Option<&TaskArg>,
     writes: bool,

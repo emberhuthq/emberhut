@@ -45,6 +45,7 @@ mod plan;
 mod recall;
 mod rooms;
 mod routines;
+mod runner_tasks;
 mod runners;
 mod secret_links;
 mod slack;
@@ -265,20 +266,25 @@ pub(crate) fn family_tools() -> ToolSet {
     )
 }
 
-/// The tools the runners' sessions get with the runner sessions' token: their task's plan and
-/// the task in full. Nothing that sends, browses or reaches past tasks.
-const RUNNER_TOOLS: [&str; 4] = ["task", "plan_set", "plan_step", "plan_read"];
+/// The room tools the runners' sessions get with the runner sessions' token: the task in full
+/// and its plan.
+const RUNNER_ROOM_TOOLS: [&str; 4] = ["task", "plan_set", "plan_step", "plan_read"];
 
-/// The tools a runner session gets on its own endpoint: [`RUNNER_TOOLS`], in the room tools'
-/// order.
+/// The tools a runner session gets on its own endpoint: [`RUNNER_ROOM_TOOLS`], in the room
+/// tools' order, then its task's note, ask and done, on the task it works on (as the plan tools
+/// find it). Nothing that sends, browses or reaches past tasks.
 pub(crate) fn runner_tools() -> ToolSet {
-    ToolSet::new(
-        room_tools()
-            .tools
-            .into_iter()
-            .filter(|t| RUNNER_TOOLS.contains(&t.name()))
-            .collect(),
-    )
+    let mut tools: Vec<Box<dyn AnyTool>> = room_tools()
+        .tools
+        .into_iter()
+        .filter(|t| RUNNER_ROOM_TOOLS.contains(&t.name()))
+        .collect();
+    tools.extend([
+        tool(runner_tasks::RunnerNote),
+        tool(runner_tasks::RunnerAsk),
+        tool(runner_tasks::RunnerDone),
+    ]);
+    ToolSet::new(tools)
 }
 
 /// What a tool call runs with: the server's services, and the room whose session called.
@@ -573,9 +579,22 @@ mod tests {
         let names: Vec<&str> = runner_tools().iter().map(AnyTool::name).collect();
         let mut sorted = names.clone();
         sorted.sort_unstable();
-        let mut want = RUNNER_TOOLS.to_vec();
+        let mut want = RUNNER_ROOM_TOOLS.to_vec();
+        want.extend(["task_note", "task_ask", "task_done"]);
         want.sort_unstable();
-        assert_eq!(sorted, want, "every runner tool is a room tool");
+        assert_eq!(sorted, want);
+        for tool in runner_tools().iter() {
+            let schema = tool.input_schema();
+            assert_eq!(schema["type"], "object", "{}", tool.name());
+            assert_refs_resolve(tool.name(), &schema, &schema);
+            if tool.name() != "task" {
+                assert!(
+                    schema["properties"]["task"].is_object(),
+                    "{} takes the task",
+                    tool.name()
+                );
+            }
+        }
     }
 
     #[test]

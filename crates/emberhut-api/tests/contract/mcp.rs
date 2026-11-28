@@ -84,5 +84,10 @@ fn the_runners_shared_list_carries_the_runner_sessions_entry_as_written() {
         list.mcp_servers[SERVER_NAME]["headers"][SESSION_HEADER], "${EMBERHUT_SESSION}",
         "the variable the runner sets, filled in by the agent CLI"
     );
+    assert_eq!(
+        SESSION_HEADER_VALUE,
+        format!("${{{}}}", emberhut_api::wire::mcp::SESSION_VAR),
+        "the header names the variable the runner sets"
+    );
     assert_eq!(to_value(&list), wire);
 }

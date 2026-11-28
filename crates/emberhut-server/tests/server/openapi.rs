@@ -2582,8 +2582,8 @@ const COVERED: &[Covered] = &[
         method: "POST",
         path: paths::MCP_RUNNER,
         status: 200,
-        name: "the_runner_sessions_token_reaches_only_its_task_and_plan_tools",
-        test: crate::runner_plans::the_runner_sessions_token_reaches_only_its_task_and_plan_tools,
+        name: "the_runner_sessions_token_reaches_only_its_task_s_tools",
+        test: crate::runner_plans::the_runner_sessions_token_reaches_only_its_task_s_tools,
     },
     Covered {
         method: "POST",
@@ -2610,8 +2610,8 @@ const COVERED: &[Covered] = &[
         method: "POST",
         path: paths::MCP_RUNNER,
         status: 401,
-        name: "the_runner_sessions_token_reaches_only_its_task_and_plan_tools",
-        test: crate::runner_plans::the_runner_sessions_token_reaches_only_its_task_and_plan_tools,
+        name: "the_runner_sessions_token_reaches_only_its_task_s_tools",
+        test: crate::runner_plans::the_runner_sessions_token_reaches_only_its_task_s_tools,
     },
     Covered {
         method: "POST",

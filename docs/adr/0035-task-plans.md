@@ -101,11 +101,15 @@ names itself to MCP clients):
   this token on the room path, is an unknown caller, and the room endpoint's checks (whose agent,
   a family member's room) stay as they are.
 - **A short list of tools**: `task` (one task in full, read only), `plan_set`, `plan_step` and
-  `plan_read`. Nothing that sends a message, drives a browser, reads threads or reaches past
+  `plan_read`, and the task's own `task_note`, `task_ask` and `task_done`, so a session can say
+  what it found, put its one decision in front of the owner and finish its task instead of
+  ending with all of that only in its transcript. `task_ask` goes through the ask guard first, as
+  a worker's does. Nothing that sends a message, drives a browser, reads threads or reaches past
   tasks: the token is shared by every session on every runner.
-- **A linked session writes only its tasks' plans.** The entry sends the session header with
-  the variable the runner sets per session. A call whose header names a session linked to tasks
-  writes only those tasks' plans (the task may be left out when it is one), as with a room token.
+- **A linked session writes only its tasks.** The entry sends the session header with
+  `EMBERHUT_SESSION`, which the runner sets to each session's id in its agent's environment. A
+  call whose header names a session linked to tasks writes only those tasks (plans, notes, asks,
+  done; the task may be left out when it is one), as with a room token.
   A call with no header, a value left unexpanded, or a session the server doesn't know (or
   linked to no task) has the room token's rule: it reads and writes the task it names, and one
   that leaves the task out is refused with a message saying to name it and that the session

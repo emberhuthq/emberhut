@@ -9,7 +9,8 @@ pub const SERVER_NAME: &str = "emberhut";
 pub const ROOM_PATH: &str = "/mcp/emberhut";
 
 /// The path of the MCP endpoint the runners' sessions call with the token the server lists for
-/// them in the runners' shared MCP list: a task's plan and the task itself, nothing else.
+/// them in the runners' shared MCP list: the task itself, its plan, its notes, its ask and its
+/// end, nothing else.
 pub const RUNNER_PATH: &str = "/mcp/runner";
 
 /// The request header a runner session sends with its calls to the server's MCP endpoints: its
@@ -17,9 +18,12 @@ pub const RUNNER_PATH: &str = "/mcp/runner";
 /// sessions share one token; without the header a call names no session.
 pub const SESSION_HEADER: &str = "x-emberhut-session";
 
-/// The value the server lists for [`SESSION_HEADER`] in the runners' shared MCP list: the
-/// variable the runner sets to each session's id, which the agent CLI fills in when it reads
-/// its MCP configuration. A value still in this form (the variable unset) names no session.
+/// The environment variable a runner sets to each session's id in the session's agent CLI.
+pub const SESSION_VAR: &str = "EMBERHUT_SESSION";
+
+/// The value the server lists for [`SESSION_HEADER`] in the runners' shared MCP list:
+/// [`SESSION_VAR`], which the agent CLI fills in when it reads its MCP configuration. A value
+/// still in this form (the variable unset) names no session.
 pub const SESSION_HEADER_VALUE: &str = "${EMBERHUT_SESSION}";
 
 /// The name of the assistant's tool for the account it runs on, which agents' prompts name.

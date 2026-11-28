@@ -253,44 +253,55 @@ impl Tool for WorkerAsk {
 
     async fn call(&self, ctx: &ToolContext, a: WorkerAskArgs) -> Result<ToolOutput, ToolError> {
         let task = mine(ctx)?;
-        let options: Vec<String> = a
-            .options
-            .iter()
-            .filter_map(|o| match o {
-                Value::String(s) => Some(s.clone()),
-                Value::Object(card) => card.get("label").and_then(Value::as_str).map(str::to_owned),
-                _ => None,
-            })
-            .collect();
-        let check = GuardAsk {
-            action: Some(a.action.clone()),
-            context: a.context.clone(),
-            question: a.question.clone(),
-            brief: a.brief.clone().unwrap_or_default(),
-            options,
-            draft: a.draft.clone(),
-            chat: a.chat.clone(),
-            kind: a.kind.clone(),
-            same: a.same.unwrap_or(false),
-            not_covered: a.not_covered.clone(),
-        };
-        let back = ctx
-            .app
-            .guard()
-            .task_ask(task, Who::Worker, &check)
-            .await
-            .map_err(ToolError::failed)?;
-        if let Some(back) = back {
-            return Ok(ToolOutput::text(back));
-        }
-        let asked = room_call(ctx, "task_ask", &a, "id", task).await?;
-        if asked.is_error {
-            return Ok(asked);
-        }
-        Ok(ToolOutput::text(
-            "Asked. Stop now; you'll be resumed with their answer.",
-        ))
+        ask(ctx, task, Who::Worker, &a).await
     }
+}
+
+/// Asks `task`'s decision with `a`, as `by`: through the ask guard first (an ask the owner's
+/// words already cover comes back unasked), then as the room endpoint's `task_ask` does.
+pub(super) async fn ask(
+    ctx: &ToolContext,
+    task: TaskId,
+    by: Who,
+    a: &WorkerAskArgs,
+) -> Result<ToolOutput, ToolError> {
+    let options: Vec<String> = a
+        .options
+        .iter()
+        .filter_map(|o| match o {
+            Value::String(s) => Some(s.clone()),
+            Value::Object(card) => card.get("label").and_then(Value::as_str).map(str::to_owned),
+            _ => None,
+        })
+        .collect();
+    let check = GuardAsk {
+        action: Some(a.action.clone()),
+        context: a.context.clone(),
+        question: a.question.clone(),
+        brief: a.brief.clone().unwrap_or_default(),
+        options,
+        draft: a.draft.clone(),
+        chat: a.chat.clone(),
+        kind: a.kind.clone(),
+        same: a.same.unwrap_or(false),
+        not_covered: a.not_covered.clone(),
+    };
+    let back = ctx
+        .app
+        .guard()
+        .task_ask(task, by, &check)
+        .await
+        .map_err(ToolError::failed)?;
+    if let Some(back) = back {
+        return Ok(ToolOutput::text(back));
+    }
+    let asked = room_call(ctx, "task_ask", a, "id", task).await?;
+    if asked.is_error {
+        return Ok(asked);
+    }
+    Ok(ToolOutput::text(
+        "Asked. Stop now; you'll be resumed with their answer.",
+    ))
 }
 
 /// `task_runner`'s arguments.

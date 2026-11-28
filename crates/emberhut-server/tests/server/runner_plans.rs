@@ -222,7 +222,7 @@ pub(crate) async fn the_shared_list_has_the_server_s_own_entry_only_with_plans()
 }
 
 #[tokio::test]
-pub(crate) async fn the_runner_sessions_token_reaches_only_its_task_and_plan_tools() {
+pub(crate) async fn the_runner_sessions_token_reaches_only_its_task_s_tools() {
     let app = app(true).await;
     let token = listed_token(&app).await;
     let list = rpc(
@@ -241,7 +241,18 @@ pub(crate) async fn the_runner_sessions_token_reaches_only_its_task_and_plan_too
         .iter()
         .map(|tool| tool["name"].as_str().unwrap().to_owned())
         .collect();
-    assert_eq!(names, ["task", "plan_set", "plan_step", "plan_read"]);
+    assert_eq!(
+        names,
+        [
+            "task",
+            "plan_set",
+            "plan_step",
+            "plan_read",
+            "task_note",
+            "task_ask",
+            "task_done"
+        ]
+    );
     let send = as_runner(
         &app,
         &token,
@@ -401,6 +412,88 @@ pub(crate) async fn a_runner_session_writes_its_linked_task_s_plan_or_the_one_it
     let room_set: CallToolResult =
         serde_json::from_value(answer.read_as::<RpcResponse>().result.unwrap()).unwrap();
     assert!(ok(&room_set).starts_with(&format!("Plan of {}", other.key())));
+}
+
+#[tokio::test]
+pub(crate) async fn a_runner_session_notes_asks_and_finishes_its_task() {
+    let app = app(true).await;
+    let token = listed_token(&app).await;
+    let mine = task(&app, "the lexer").await;
+    let other = task(&app, "the parser").await;
+    let last = |task: TaskId| {
+        let app = &app;
+        async move {
+            let history = app.state.tasks().history_of(task).await.unwrap();
+            let last = history.last().unwrap();
+            (last.text.clone(), last.who)
+        }
+    };
+
+    // Naming no linked session, a call writes the task it names; left out, it is told why.
+    let noted = as_runner(
+        &app,
+        &token,
+        None,
+        "task_note",
+        json!({ "task": other.key(), "text": "Read the grammar" }),
+    )
+    .await;
+    assert_eq!(ok(&noted), format!("Noted on {}.", other.key()));
+    assert_eq!(
+        last(other).await,
+        ("Read the grammar".to_owned(), Who::Assistant)
+    );
+    let unnamed = as_runner(&app, &token, None, "task_note", json!({ "text": "Hm" })).await;
+    assert!(error(&unnamed).contains(SESSION_HEADER), "{unnamed:?}");
+
+    // Linked to its task, it notes, asks and finishes that one, the task left out, and no other.
+    start_turn(&app, mine, "r-1e8").await;
+    let noted = as_runner(
+        &app,
+        &token,
+        Some("r-1e8"),
+        "task_note",
+        json!({ "text": "Tokens done" }),
+    )
+    .await;
+    assert_eq!(ok(&noted), format!("Noted on {}.", mine.key()));
+    assert_eq!(last(mine).await, ("Tokens done".to_owned(), Who::Assistant));
+    let not_its = as_runner(
+        &app,
+        &token,
+        Some("r-1e8"),
+        "task_note",
+        json!({ "task": other.get(), "text": "Nope" }),
+    )
+    .await;
+    assert!(error(&not_its).starts_with(&format!("You work on {}", mine.key())));
+
+    let asked = as_runner(
+        &app,
+        &token,
+        Some("r-1e8"),
+        "task_ask",
+        json!({ "action": "Sign in to the registry", "question": "Only you can sign in.",
+                "options": ["Done", "Not now"], "kind": "do" }),
+    )
+    .await;
+    assert!(ok(&asked).starts_with("Asked."), "{asked:?}");
+    let full = app.state.tasks().task_json(mine).await.unwrap();
+    assert_eq!(full["action"], "Sign in to the registry", "{full}");
+
+    let done = as_runner(
+        &app,
+        &token,
+        Some("r-1e8"),
+        "task_done",
+        json!({ "summary": "The lexer reads every token." }),
+    )
+    .await;
+    assert_eq!(ok(&done), format!("{} is done.", mine.key()));
+    let full = app.state.tasks().task_json(mine).await.unwrap();
+    assert_eq!(full["status"], "done", "{full}");
+    let other_full = app.state.tasks().task_json(other).await.unwrap();
+    assert_ne!(other_full["status"], "done");
 }
 
 #[tokio::test]
