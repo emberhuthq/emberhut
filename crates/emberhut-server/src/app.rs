@@ -59,6 +59,7 @@ use crate::services::coding_app::{CodingThreadApp, NoCodingApp};
 use crate::services::context::ContextService;
 use crate::services::dark::{DarkModels, DarkService};
 use crate::services::display::DisplayService;
+use crate::services::ember_name::EmberNameService;
 use crate::services::environments::EnvironmentService;
 use crate::services::facts::FactService;
 use crate::services::family::{
@@ -142,6 +143,7 @@ struct Inner {
     display: DisplayService,
     theme: ThemeService,
     waitlist: crate::services::waitlist::WaitlistService,
+    ember_name: EmberNameService,
     agent_tokens: AgentTokens,
     history: HistoryService,
     uploads: UploadService,
@@ -557,6 +559,7 @@ impl AppState {
         let display = DisplayService::new(db.settings(), db.log(), Arc::clone(&clock))
             .with_task_plans(task_plans);
         let theme = ThemeService::new(db.settings(), db.log(), Arc::clone(&clock));
+        let ember_name = EmberNameService::new(db.settings(), db.log(), Arc::clone(&clock));
         let browser_secrets = secrets_dir.clone();
         let browser_url = chrome_url.unwrap_or_else(|| public_url.clone());
         let secret_links = SecretLinkService::new(SecretLinkParts {
@@ -575,7 +578,8 @@ impl AppState {
             presence.clone(),
             push,
         )
-        .with_family(db.family());
+        .with_family(db.family())
+        .with_names(db.settings());
         let builds = BuildService::new(db.builds());
         let (browser, kit) = browser_service(
             db,
@@ -760,6 +764,7 @@ impl AppState {
             Sections {
                 display: display.clone(),
                 theme: theme.clone(),
+                ember_name: ember_name.clone(),
                 builds: builds.clone(),
                 threads: threads.clone(),
                 tasks: tasks.clone(),
@@ -860,6 +865,7 @@ impl AppState {
                     db.settings(),
                     Arc::clone(&clock),
                 ),
+                ember_name,
                 agent_tokens,
                 history,
                 uploads,
@@ -1098,6 +1104,12 @@ impl AppState {
     #[must_use]
     pub fn waitlist(&self) -> &crate::services::waitlist::WaitlistService {
         &self.inner.waitlist
+    }
+
+    /// What the owner calls their ember.
+    #[must_use]
+    pub fn ember_name(&self) -> &EmberNameService {
+        &self.inner.ember_name
     }
 
     /// The rooms' agent tokens, which let a room's agent session call the MCP endpoint.
