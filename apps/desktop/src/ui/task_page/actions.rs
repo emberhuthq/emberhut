@@ -282,12 +282,16 @@ pub(super) fn bar(view: &TaskView, part: &Part<'_>, cx: &Context<'_, TaskView>) 
         }
         column = column.child(button);
     }
-    let mut row = div().flex().gap(px(8.));
+    // A long second answer pushes the rest to a line of their own, and ends in "…" past the
+    // bar's width.
+    let mut row = div().flex().flex_wrap().gap(px(8.));
     if offer.others.len() == 1 {
         let choice = offer.others[0].clone();
         row = row.child(
             Button::new("task-answer-2")
+                .max_w_full()
                 .label(answer_label(&choice))
+                .tooltip(answer_label(&choice))
                 .small()
                 .outline()
                 .disabled(waits)

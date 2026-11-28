@@ -20,6 +20,7 @@ use gpui_kit::{Div, ElementId, FontWeight, Hsla, div, px};
 
 use super::text::{follow, rich};
 use super::{Part, TaskView, fold};
+use crate::prose::direction;
 use crate::store::sessions::places::SessionPlace;
 use crate::store::sessions::view::SessionRef;
 use crate::store::sessions::words::short_title;
@@ -30,6 +31,7 @@ use crate::ui::a11y::Accessible as _;
 use crate::ui::controls::tab_stop;
 use crate::ui::move_to_task;
 use crate::ui::palette::Pal;
+use crate::ui::reads::{flowing, starts_right};
 use crate::ui::sessions::{self, Open};
 use crate::ui::tasks::marks::{glyph, status_icon, tone_color};
 use crate::ui::tasks::plan_marks;
@@ -502,14 +504,12 @@ fn step_row(part: &Part<'_>, row: &StepRow<'_>) -> gpui_kit::Stateful<Div> {
         .items_center()
         .gap(px(8.))
         .child(
-            div()
-                .flex_1()
-                .min_w_0()
+            // A step's name, maybe Arabic, reads the way it starts.
+            flowing(&step.title)
                 .text_size(px(if row.nested { 13. } else { 13.5 }))
                 .text_color(title_color)
                 .when(lit, |d| d.font_weight(FontWeight::SEMIBOLD))
-                .when(step.state == StepState::Skipped, Styled::line_through)
-                .child(step.title.clone()),
+                .when(step.state == StepState::Skipped, Styled::line_through),
         )
         .children(step.link.clone().map(|link| result_chip(part, step, link)))
         .children(so_far.map(|so_far| {
@@ -573,7 +573,8 @@ fn below(part: &Part<'_>, step: &PlanStep) -> Option<Div> {
                 .gap(px(4.))
                 .text_color(p.danger)
                 .child(glyph(IconName::TriangleAlert, p.danger, 12.))
-                .child(div().child(note.unwrap_or("Blocked").to_owned()))
+                // What blocks it wraps beside the mark instead of running past the page.
+                .child(flowing(note.unwrap_or("Blocked")))
                 .when(asks, |d| {
                     d.child(
                         div()
@@ -587,7 +588,12 @@ fn below(part: &Part<'_>, step: &PlanStep) -> Option<Div> {
         StepState::Skipped => line
             .text_color(p.faint)
             .child(format!("Skipped: {}", note?)),
-        _ => line.text_color(p.muted).child(note?.to_owned()),
+        _ => {
+            let note = note?;
+            line.text_color(p.muted)
+                .when(starts_right(note), Styled::text_right)
+                .child(direction::marked_by_first(note))
+        }
     })
 }
 

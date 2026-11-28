@@ -11,7 +11,7 @@ use gpui_kit::component::input::{Escape, Input, InputEvent, InputState, MoveDown
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, Div, ElementId, Entity, EventEmitter, FocusHandle, FontWeight, Role, ScrollHandle,
-    Stateful, Window, actions, div, px,
+    Stateful, Window, actions, div, px, relative,
 };
 use jiff::ZonedDateTime;
 
@@ -243,7 +243,16 @@ fn agent_hit(p: &Pal, row: Stateful<Div>, agent: &AgentRow) -> Stateful<Div> {
             15.,
         ))
         .child(div().flex_1().truncate().child(marked(&name)))
-        .child(div().text_size(px(11.5)).text_color(p.muted).child(line))
+        // Whom it works for keeps at most half the row, so the agent's name shows.
+        .child(
+            div()
+                .flex_none()
+                .max_w(relative(0.5))
+                .truncate()
+                .text_size(px(11.5))
+                .text_color(p.muted)
+                .child(marked(&line)),
+        )
 }
 
 /// A person's result: their name, and what is known of them under it.

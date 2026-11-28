@@ -19,6 +19,7 @@ use jiff::tz::TimeZone;
 use super::chrome_sheets;
 use super::parts::{note, page_body, problem_line, section, tag};
 use crate::brand::APP_NAME;
+use crate::prose::direction;
 use crate::store::Store;
 use crate::store::settings::chrome::{ChromeSheet, badge_index, initial, machine_name, waiting};
 use crate::store::settings::words::{clock, seen_ago};
@@ -180,8 +181,9 @@ impl ChromePane {
                                 div()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_size(px(13.))
+                                    .min_w_0()
                                     .truncate()
-                                    .child(profile.label.clone()),
+                                    .child(direction::marked(&profile.label)),
                             )
                             .children(profile_tags(profile, p)),
                     )
@@ -235,11 +237,13 @@ impl ChromePane {
                     .flex_col()
                     .gap(px(2.))
                     .flex_1()
+                    .min_w_0()
                     .child(
                         div()
+                            .truncate()
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_size(px(13.))
-                            .child(pairing.label.clone()),
+                            .child(direction::marked(&pairing.label)),
                     )
                     .child(note(
                         p,

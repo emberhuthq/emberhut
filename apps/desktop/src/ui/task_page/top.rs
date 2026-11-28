@@ -12,6 +12,7 @@ use super::text::{Long, collapsible, rich};
 use super::{Part, TaskView, section};
 use crate::brand::APP_NAME;
 use crate::store::tasks::{clock, runs, words};
+use crate::ui::reads::{clamped, flowing};
 use crate::ui::tasks::marks::{status_icon, tone_color};
 
 /// The title (and its rename), the live card and the decision.
@@ -87,11 +88,8 @@ fn live_card(part: &Part<'_>) -> Div {
                         .child(label),
                 )
                 .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .line_clamp(if label == "When" { 4 } else { 2 })
-                        .child(value),
+                    // What it waits on or was asked may be Arabic: it reads the way it starts.
+                    clamped(&value, if label == "When" { 4 } else { 2 }).flex_1(),
                 ),
         );
     }
@@ -225,14 +223,15 @@ pub(super) fn standing(
         cx,
     ));
     if let Some(left) = standing.left {
+        // What is left wraps beside its label instead of running past the page.
         body = body.child(
             div()
                 .flex()
                 .gap(px(4.))
                 .pt(px(6.))
                 .text_size(px(13.))
-                .child(div().text_color(p.muted).child("Left:"))
-                .child(left),
+                .child(div().flex_none().text_color(p.muted).child("Left:"))
+                .child(flowing(&left)),
         );
     }
     body

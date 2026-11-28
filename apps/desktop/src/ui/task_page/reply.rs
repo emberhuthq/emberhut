@@ -177,8 +177,10 @@ fn photos(mut body: Div, part: &Part<'_>, reply: &Reply) -> Div {
                     .border_1()
                     .border_color(p.border)
                     .text_size(px(12.))
+                    // A long file name ends in "…" inside the chip.
+                    .max_w_full()
                     .child(glyph(IconName::Image, p.muted, 13.))
-                    .child(file.name.clone())
+                    .child(div().min_w_0().truncate().child(file.name.clone()))
                     .child(
                         div()
                             .id(ElementId::Name(format!("remove-{}", file.url).into()))

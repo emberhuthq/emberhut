@@ -15,6 +15,7 @@ use super::controls::tab_stop;
 use super::machines::summary::{RowState, Summary};
 use super::palette::{Pal, room_color};
 use super::qr::Qr;
+use super::reads::reads;
 use super::rooms::with_room_menu;
 use super::widgets::{dot, group};
 use crate::store::devices::{NewCode, device_name, last_seen, sign_in_word};
@@ -136,28 +137,33 @@ fn sign_out(store: &Entity<Store>, id: DeviceId, name: String, asked: bool, p: &
         );
     }
     let cancel = store.clone();
-    row.child(
-        div()
-            .text_size(px(12.))
-            .text_color(p.muted)
-            .child(format!("Sign out {name}? It has to pair again.")),
-    )
-    .child(
-        Button::new(ElementId::Name(format!("sign-out-cancel-{id}").into()))
-            .ghost()
-            .small()
-            .label("Cancel")
-            .on_click(move |_, _, cx| cancel.update(cx, Store::cancel_sign_out)),
-    )
-    .child(
-        Button::new(ElementId::Name(format!("sign-out-confirm-{id}").into()))
-            .danger()
-            .small()
-            .label("Sign out")
-            .on_click(move |_, _, cx| {
-                store.update(cx, |store, cx| store.sign_out_device(id, &name, cx));
-            }),
-    )
+    // The question wraps beside its buttons, however long the device's name.
+    row.flex_1()
+        .min_w_0()
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_size(px(12.))
+                .text_color(p.muted)
+                .child(format!("Sign out {name}? It has to pair again.")),
+        )
+        .child(
+            Button::new(ElementId::Name(format!("sign-out-cancel-{id}").into()))
+                .ghost()
+                .small()
+                .label("Cancel")
+                .on_click(move |_, _, cx| cancel.update(cx, Store::cancel_sign_out)),
+        )
+        .child(
+            Button::new(ElementId::Name(format!("sign-out-confirm-{id}").into()))
+                .danger()
+                .small()
+                .label("Sign out")
+                .on_click(move |_, _, cx| {
+                    store.update(cx, |store, cx| store.sign_out_device(id, &name, cx));
+                }),
+        )
 }
 
 /// "Pair another device": a one-time code to type on it, and until when it works; with the
@@ -236,6 +242,8 @@ fn code_row(store: &Entity<Store>, code: Option<&NewCode>) -> Div {
         .when_some(line, |d, line| {
             d.child(
                 div()
+                    .flex_1()
+                    .min_w_0()
                     .text_size(px(12.5))
                     .font_weight(FontWeight::MEDIUM)
                     .child(line),
@@ -316,7 +324,7 @@ pub(crate) fn archived(store: &Entity<Store>, open: bool, p: &Pal, cx: &App) -> 
                     .flex_col()
                     .flex_1()
                     .min_w_0()
-                    .child(div().text_size(px(13.)).child(room.name.clone()))
+                    .child(reads(&room.name).text_size(px(13.)))
                     .when_some(last, |d, last| {
                         d.child(
                             div()

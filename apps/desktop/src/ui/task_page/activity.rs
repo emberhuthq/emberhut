@@ -12,6 +12,7 @@ use gpui_kit::{AnyElement, Div, ElementId, FontWeight, Hsla, div, px};
 
 use super::text::link_button;
 use super::{Part, TaskView, fold, section};
+use crate::prose::direction;
 use crate::store::sessions::places::SessionPlace;
 use crate::store::sessions::view::SessionRef;
 use crate::store::tasks::activity::{self, Event, EventKind, Filter, Item, Turn};
@@ -21,6 +22,7 @@ use crate::ui::a11y::{self, Accessible as _};
 use crate::ui::controls::tab_stop;
 use crate::ui::move_to_task;
 use crate::ui::palette::Pal;
+use crate::ui::reads::clamped;
 use crate::ui::sessions::{self, Open};
 use crate::ui::tasks::marks::glyph;
 use crate::ui::tasks::plan_marks;
@@ -181,13 +183,10 @@ fn turn_row(part: &Part<'_>, turn: &Turn, quarter: u8) -> AnyElement {
             )
         })
         .child(
-            div()
+            clamped(turn.said.as_deref().unwrap_or_default(), 3)
                 .flex_1()
-                .min_w_0()
                 .text_size(px(13.))
-                .text_color(if turn.live { p.muted } else { p.text })
-                .line_clamp(3)
-                .children(turn.said.clone()),
+                .text_color(if turn.live { p.muted } else { p.text }),
         );
     let mut text = div()
         .flex()
@@ -265,10 +264,23 @@ fn session_entry(part: &Part<'_>, turn: &Turn) -> Option<Div> {
             .text_size(px(11.5))
             .cursor_pointer()
             .hover(|d| d.bg(p.hover))
+            // A long session name ends in "…"; Open session keeps its words.
+            .min_w_0()
             .child(glyph(IconName::SquareTerminal, p.faint, 12.))
-            .child(div().text_color(p.muted).child(label))
-            .child(div().text_color(p.faint).child("·"))
-            .child(div().text_color(p.accent).child("Open session ›"))
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_color(p.muted)
+                    .child(direction::marked(&label)),
+            )
+            .child(div().flex_none().text_color(p.faint).child("·"))
+            .child(
+                div()
+                    .flex_none()
+                    .text_color(p.accent)
+                    .child("Open session ›"),
+            )
             .on_click(move |_, window, cx| {
                 sessions::push(&store, Open::Place(place.clone()), window, cx);
             }),
@@ -291,17 +303,19 @@ fn session_entry(part: &Part<'_>, turn: &Turn) -> Option<Div> {
 /// A receipt under a turn: `✓ Ticked: <step>` and the like, in its colour.
 fn receipt(p: &Pal, event: &Event) -> Div {
     let (icon, color) = mark(p, event.kind);
+    // A long step's name ends in "…" inside the line.
     div()
         .flex()
         .items_center()
         .gap(px(4.))
+        .max_w_full()
         .text_size(px(11.5))
         .text_color(color)
         .child(glyph(icon, color, 11.))
-        .child(match event.kind.word() {
+        .child(div().min_w_0().truncate().child(match event.kind.word() {
             Some(word) => format!("{word}: {}", event.text),
             None => event.text.clone(),
-        })
+        }))
 }
 
 /// An event's icon and colour.
@@ -341,13 +355,6 @@ fn event_row(part: &Part<'_>, event: &Event) -> Div {
                         .text_color(p.text)
                         .child(format!("{word}:"))
                 }))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_color(p.muted)
-                        .line_clamp(2)
-                        .child(event.text.clone()),
-                ),
+                .child(clamped(&event.text, 2).flex_1().text_color(p.muted)),
         )
 }

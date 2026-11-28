@@ -10,6 +10,7 @@ use jiff::Timestamp;
 
 use super::parts::sheet;
 use crate::account::model::{Account, Phase, SignIn};
+use crate::prose::direction;
 use crate::store::devices::relative;
 use crate::ui::palette::Pal;
 use crate::ui::widgets::{dot, group};
@@ -142,7 +143,13 @@ fn machine_row(
                 .flex()
                 .flex_col()
                 .flex_1()
-                .child(div().text_size(px(13.)).child(name.clone()))
+                .min_w_0()
+                .child(
+                    div()
+                        .truncate()
+                        .text_size(px(13.))
+                        .child(direction::marked(&name)),
+                )
                 .child(div().text_size(px(11.5)).text_color(p.muted).child(state)),
         );
     if !asked {
@@ -158,9 +165,17 @@ fn machine_row(
         );
     }
     let (cancel, confirm) = (account.clone(), account.clone());
-    row.child(div().text_size(px(12.)).text_color(p.muted).child(format!(
-        "Unlink {name}? It leaves the relay until it is added again."
-    )))
+    // The question wraps beside its buttons, however long the machine's name.
+    row.child(
+        div()
+            .flex_1()
+            .min_w_0()
+            .text_size(px(12.))
+            .text_color(p.muted)
+            .child(format!(
+                "Unlink {name}? It leaves the relay until it is added again."
+            )),
+    )
     .child(
         Button::new(ElementId::Name(
             format!("account-unlink-cancel-{id}").into(),

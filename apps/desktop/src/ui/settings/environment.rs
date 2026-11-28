@@ -87,13 +87,7 @@ fn sections(store: &Entity<Store>, env: &Environment, p: &Pal, cx: &App) -> Vec<
                 .rounded(px(10.))
                 .bg(p.warn.opacity(0.1))
                 .child(Icon::new(IconName::Info).size(px(14.)).text_color(p.warn))
-                .child(
-                    div()
-                        .flex_1()
-                        .text_size(px(13.))
-                        .when(reads::starts_right(hint), Styled::text_right)
-                        .child(hint.clone()),
-                )
+                .child(reads::flowing(hint).text_size(px(13.)))
                 .into_any_element(),
         );
     }
@@ -269,6 +263,7 @@ fn last_error(env: &Environment, p: &Pal) -> Option<Div> {
             .child(
                 div()
                     .flex_1()
+                    .min_w_0()
                     .text_size(px(13.))
                     .text_color(p.danger)
                     .child(selectable(

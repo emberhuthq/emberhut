@@ -13,6 +13,7 @@ use super::chrome::{ChromePane, account_line, badge, online, profile_tags};
 use super::chrome_sheets::{act, detail, group, icon_line};
 use super::parts::{note, problem_line, selectable};
 use crate::brand::APP_NAME;
+use crate::prose::direction;
 use crate::store::settings::chrome::{grant_line, machine_name, task_name};
 use crate::store::settings::words::{clock_of_millis, day_and_time, seen_ago};
 use crate::ui::palette::Pal;
@@ -113,6 +114,8 @@ fn head(profile: &ChromeProfile, p: &Pal) -> Div {
                 .flex()
                 .flex_col()
                 .gap(px(3.))
+                .flex_1()
+                .min_w_0()
                 .child(
                     div()
                         .flex()
@@ -120,9 +123,11 @@ fn head(profile: &ChromeProfile, p: &Pal) -> Div {
                         .gap(px(6.))
                         .child(
                             div()
+                                .min_w_0()
+                                .truncate()
                                 .font_weight(FontWeight::BOLD)
                                 .text_size(px(16.))
-                                .child(profile.label.clone()),
+                                .child(direction::marked(&profile.label)),
                         )
                         .children(profile_tags(profile, p)),
                 )
@@ -364,7 +369,7 @@ fn unpair_confirm(
         .py(px(8.))
         .rounded(px(9.))
         .bg(p.danger.opacity(0.08))
-        .child(div().flex_1().text_size(px(12.5)).child(format!(
+        .child(div().flex_1().min_w_0().text_size(px(12.5)).child(format!(
             "Unpair {}? {APP_NAME} can't use this Chrome profile until you pair it again.",
             profile.label
         )))

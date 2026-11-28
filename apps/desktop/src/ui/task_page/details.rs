@@ -27,6 +27,7 @@ use crate::store::tasks::{clock, counts, history};
 use crate::store::{Page, lookup};
 use crate::ui::column;
 use crate::ui::palette::Pal;
+use crate::ui::reads::reads;
 use crate::ui::tasks::marks::glyph;
 
 /// A label and its value, one line of the details.
@@ -174,12 +175,12 @@ pub(super) fn details(
         && let Some(goal) =
             state.and_then(|state| state.goals.iter().find(|goal| Some(goal.id) == task.goal))
     {
-        body = body.child(line(p, "Goal", goal.title.clone()));
+        body = body.child(line(p, "Goal", reads(&goal.title)));
     }
     if !part.read.hides_projects()
         && let Some(project) = state.and_then(|state| lookup::project_name(state, task.pid))
     {
-        body = body.child(line(p, "Project", project.to_owned()));
+        body = body.child(line(p, "Project", reads(project)));
     }
     if task.status == TaskStatus::Waiting {
         body = decide_by(body, part, view);

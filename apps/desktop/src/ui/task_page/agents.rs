@@ -267,5 +267,5 @@ fn agent_row(p: &Pal, agent: &UltraAgent, level: usize, now: jiff::Timestamp) ->
         .flex()
         .pl(px(indent + 2.))
         .child(div().w(px(1.5)).flex_none().bg(p.border).mr(px(10.)))
-        .child(row.flex_1())
+        .child(row.flex_1().min_w_0())
 }

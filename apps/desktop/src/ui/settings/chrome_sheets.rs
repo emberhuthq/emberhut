@@ -86,7 +86,7 @@ pub(super) fn icon_line(glyph: IconName, color: Hsla, text: String) -> AnyElemen
         .text_size(px(12.5))
         .text_color(color)
         .child(Icon::new(glyph).size(px(14.)).text_color(color))
-        .child(div().flex_1().child(text))
+        .child(div().flex_1().min_w_0().child(text))
         .into_any_element()
 }
 
@@ -237,8 +237,10 @@ fn pairing_status(paired: Option<&ChromeProfile>, live: bool, p: &Pal) -> Div {
                     .flex()
                     .flex_col()
                     .flex_1()
+                    .min_w_0()
                     .child(
                         div()
+                            .truncate()
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(format!("Paired: {}", profile.label)),
                     )
@@ -365,7 +367,7 @@ fn steps(p: &Pal) -> Vec<AnyElement> {
                     .text_color(p.on_accent)
                     .child(n),
             )
-            .child(div().flex_1().text_size(px(12.5)).child(text))
+            .child(div().flex_1().min_w_0().text_size(px(12.5)).child(text))
             .into_any_element()
     };
     vec![
