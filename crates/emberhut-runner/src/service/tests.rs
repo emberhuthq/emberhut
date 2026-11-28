@@ -136,6 +136,8 @@ fn the_path_keeps_the_shells_absolute_folders_then_the_systems() {
     assert_eq!(service_path(None, &["/usr/bin"]), "/usr/bin");
 }
 
+// Unix paths in a Unix service file: on Windows they'd be written with its separators.
+#[cfg(unix)]
 #[test]
 fn the_systemd_unit_reads_as_written() {
     let c = ServiceCommand {
@@ -172,6 +174,8 @@ WantedBy=default.target
     );
 }
 
+// Unix paths in a Unix service file: on Windows they'd be written with its separators.
+#[cfg(unix)]
 #[test]
 fn the_systemd_unit_quotes_and_escapes_what_systemd_would_expand() {
     let c = ServiceCommand {
@@ -202,6 +206,8 @@ fn the_systemd_unit_quotes_and_escapes_what_systemd_would_expand() {
     );
 }
 
+// Unix paths in a Unix service file: on Windows they'd be written with its separators.
+#[cfg(unix)]
 #[test]
 fn the_launchd_plist_escapes_its_strings() {
     let c = ServiceCommand {
@@ -439,6 +445,8 @@ fn systemd_restart_and_status() {
     assert_eq!(systemd::status(&none).unwrap(), "not installed");
 }
 
+// Unix paths in a Unix service file: on Windows they'd be written with its separators.
+#[cfg(unix)]
 #[test]
 fn launchd_install_writes_the_agent_and_bootstraps_it() {
     let dir = tempfile::tempdir().unwrap();

@@ -28,6 +28,26 @@ pub fn now() -> String {
         .to_string()
 }
 
+/// The URL SQLite opens `path` at, made if missing: every byte outside a URL's plain characters
+/// percent-encoded, so a path with spaces or a Windows drive and backslashes reads back as
+/// itself.
+#[must_use]
+pub fn sqlite_url(path: &Path) -> String {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    let mut url = String::from("sqlite://");
+    for &byte in path.as_os_str().as_encoded_bytes() {
+        if byte.is_ascii_alphanumeric() || b"/-._~".contains(&byte) {
+            url.push(char::from(byte));
+        } else {
+            url.push('%');
+            url.push(char::from(HEX[usize::from(byte >> 4)]));
+            url.push(char::from(HEX[usize::from(byte & 0x0F)]));
+        }
+    }
+    url.push_str("?mode=rwc");
+    url
+}
+
 /// A store failure.
 #[derive(Debug, thiserror::Error)]
 #[error("the runner's database: {0}")]
@@ -72,11 +92,7 @@ impl Store {
     /// # Errors
     /// The file can't be opened, or its tables made.
     pub async fn open(home: &Path) -> Result<Self, StoreError> {
-        Self::connect(&format!(
-            "sqlite://{}?mode=rwc",
-            home.join("runner.db").display()
-        ))
-        .await
+        Self::connect(&sqlite_url(&home.join("runner.db"))).await
     }
 
     /// A store in memory (for tests).
@@ -700,16 +716,25 @@ mod tests {
         assert!(words.iter().any(|w| w.contains("events_kind")), "{words:?}");
     }
 
+    #[test]
+    fn a_database_path_becomes_a_url_that_reads_back_as_itself() {
+        assert_eq!(
+            sqlite_url(Path::new("/srv/my data/runner.db")),
+            "sqlite:///srv/my%20data/runner.db?mode=rwc"
+        );
+        assert_eq!(
+            sqlite_url(Path::new(r"D:\a\runner.db")),
+            "sqlite://D%3A%5Ca%5Crunner.db?mode=rwc"
+        );
+    }
+
     #[tokio::test]
     async fn a_database_without_the_newer_columns_gets_them() {
         let dir = tempfile::tempdir().unwrap();
         {
-            let db = Database::connect(format!(
-                "sqlite://{}?mode=rwc",
-                dir.path().join("runner.db").display()
-            ))
-            .await
-            .unwrap();
+            let db = Database::connect(sqlite_url(&dir.path().join("runner.db")))
+                .await
+                .unwrap();
             db.execute_unprepared(
                 "create table sessions (id text primary key, title text, cwd text not null, project text, model text, effort text,
                  account text, claude text, materialized integer not null default 0, status text not null default 'queued', worktree text,

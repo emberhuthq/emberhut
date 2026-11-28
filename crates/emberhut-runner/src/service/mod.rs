@@ -10,7 +10,7 @@
 //! Every file written here starts with [`MARK`]; a file without it is neither replaced (unless
 //! forced) nor removed, so a unit or agent someone wrote by hand is never lost. The Windows
 //! service carries the same mark in its description. The texts come from pure functions
-//! ([`systemd_unit`], [`launchd_plist`], [`windows_service`]) and the calls to `systemctl`,
+//! ([`systemd_unit`], [`launchd_plist`], [`windows_service()`]) and the calls to `systemctl`,
 //! `loginctl` and `launchctl` go through a small trait, so tests check both without a service
 //! manager.
 

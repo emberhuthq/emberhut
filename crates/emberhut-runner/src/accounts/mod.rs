@@ -260,10 +260,7 @@ impl Accounts {
     ) -> Result<Self, sea_orm::DbErr> {
         Self::connect(
             config,
-            &format!(
-                "sqlite://{}?mode=rwc",
-                config.home.join("accounts.db").display()
-            ),
+            &crate::store::sqlite_url(&config.home.join("accounts.db")),
             logins,
             engine,
         )

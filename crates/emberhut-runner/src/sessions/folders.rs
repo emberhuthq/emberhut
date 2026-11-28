@@ -789,6 +789,8 @@ mod tests {
         assert!(!is_branch_name(""));
     }
 
+    // Unix paths: a Windows path has a drive and its own separators.
+    #[cfg(unix)]
     #[test]
     fn instruction_files_come_from_the_folder_and_those_above_it_in_the_home_folder() {
         let home = tempfile::tempdir().unwrap();
@@ -815,6 +817,8 @@ mod tests {
         );
     }
 
+    // Unix paths: a Windows path has a drive and its own separators.
+    #[cfg(unix)]
     #[test]
     fn resolve_works_out_dots_without_the_disk() {
         assert_eq!(
