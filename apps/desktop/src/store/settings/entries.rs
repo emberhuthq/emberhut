@@ -532,6 +532,29 @@ pub(crate) const ENTRIES: &[Entry] = &[
         "sidebar order",
         "agents",
     ]),
+    everyday(
+        "session-details",
+        "Session details",
+        Line::Live(|now| {
+            if now.session_details {
+                "Every step, thinking, timers and tokens".to_owned()
+            } else {
+                "Calm: the agent's words, its work folded".to_owned()
+            }
+        }),
+        Group::Appearance,
+        Destination::Pane(SettingsPane::Appearance),
+        IconName::ListChecks,
+    )
+    .at("Sessions")
+    .also(&[
+        "technical details",
+        "show details",
+        "tool calls",
+        "thinking",
+        "tokens",
+        "verbose",
+    ]),
     // Devices.
     everyday(
         "devices",
@@ -855,6 +878,11 @@ mod tests {
         (
             "Sidebar › Agents above or below the rooms",
             "agents-place",
+            Group::Appearance,
+        ),
+        (
+            "Sessions › Session details",
+            "session-details",
             Group::Appearance,
         ),
         ("Sign in › pairing form", "sign-in-here", Group::Devices),

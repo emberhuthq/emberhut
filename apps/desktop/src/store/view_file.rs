@@ -1,6 +1,7 @@
 //! How the window was left, kept across launches in `view.json`: the open room, whether the
 //! sidebar's Rooms section is folded, the sidebar's width once its edge was dragged, and
-//! whether the sidebar shows the agents and where. Read
+//! whether the sidebar shows the agents and where, and how a session's page reads (calm, or with
+//! its technical details; its thinking shown or not). Read
 //! before the run loop starts, as [`json_file`] reads; written off the UI thread whenever the
 //! room or the fold changes, and when a drag of the sidebar's edge ends (not on each step of
 //! it). A width read back is kept inside [`SIDEBAR_WIDTHS`].
@@ -32,6 +33,19 @@ pub(crate) struct ViewFile {
     pub(crate) agents_shown: bool,
     /// Where the sidebar lists the agents.
     pub(crate) agents_place: AgentsPlace,
+    /// How a session's page reads.
+    pub(crate) session: SessionLook,
+}
+
+/// How a session's page reads: calm, or with its technical details, and its thinking shown or
+/// not. A file from before the choice reads as calm, its thinking hidden.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct SessionLook {
+    /// Every step, its thinking, timers, tokens and turn ends, as before the calm view.
+    pub(crate) details: bool,
+    /// The agent's thinking inside its groups.
+    pub(crate) thinking: bool,
 }
 
 /// Where the sidebar lists the agents. A file written before the choice existed, or naming a
@@ -56,6 +70,7 @@ impl Default for ViewFile {
             sidebar_width: None,
             agents_shown: true,
             agents_place: AgentsPlace::Below,
+            session: SessionLook::default(),
         }
     }
 }
@@ -134,6 +149,37 @@ impl Store {
     pub(crate) fn place_agents(&mut self, place: AgentsPlace, cx: &mut Context<'_, Self>) {
         if self.view.agents_place != place {
             self.view.agents_place = place;
+            self.keep_view(cx);
+            cx.notify();
+        }
+    }
+
+    /// Whether a session's page shows its technical details: every step, thinking, timers,
+    /// tokens and turn ends.
+    #[must_use]
+    pub(crate) fn session_details(&self) -> bool {
+        self.view.session.details
+    }
+
+    /// Shows a session's technical details, or the calm view; kept across launches.
+    pub(crate) fn show_session_details(&mut self, shown: bool, cx: &mut Context<'_, Self>) {
+        if self.view.session.details != shown {
+            self.view.session.details = shown;
+            self.keep_view(cx);
+            cx.notify();
+        }
+    }
+
+    /// Whether a session's page shows the agent's thinking.
+    #[must_use]
+    pub(crate) fn session_thinking(&self) -> bool {
+        self.view.session.thinking
+    }
+
+    /// Shows the agent's thinking on a session's page, or hides it; kept across launches.
+    pub(crate) fn show_session_thinking(&mut self, shown: bool, cx: &mut Context<'_, Self>) {
+        if self.view.session.thinking != shown {
+            self.view.session.thinking = shown;
             self.keep_view(cx);
             cx.notify();
         }
@@ -248,6 +294,10 @@ mod tests {
             sidebar_width: Some(300.),
             agents_shown: false,
             agents_place: AgentsPlace::Above,
+            session: SessionLook {
+                details: true,
+                thinking: true,
+            },
         };
         write(&files, &view);
         assert_eq!(ViewFile::read(Some(&files)), view);
@@ -268,6 +318,7 @@ mod tests {
                 sidebar_width: None,
                 agents_shown: true,
                 agents_place: AgentsPlace::Below,
+                session: SessionLook::default(),
             },
             "a file from before the agents' choice lists them, below the rooms"
         );
@@ -322,6 +373,7 @@ mod tests {
             store.let_go_of_sidebar(cx);
             store.show_agents(false, cx);
             store.place_agents(AgentsPlace::Above, cx);
+            store.show_session_details(true, cx);
         });
         cx.run_until_parked();
         assert_eq!(
@@ -332,6 +384,10 @@ mod tests {
                 sidebar_width: Some(301.),
                 agents_shown: false,
                 agents_place: AgentsPlace::Above,
+                session: SessionLook {
+                    details: true,
+                    thinking: false,
+                },
             }
         );
     }

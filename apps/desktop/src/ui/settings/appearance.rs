@@ -1,5 +1,6 @@
 //! Appearance: light or dark (or the system's), the sidebar's agents (shown or hidden, above
-//! or below the rooms), the colour presets, a custom colour typed as hex, and a preview of what
+//! or below the rooms), how a session's page reads (calm, or with its technical details), the
+//! colour presets, a custom colour typed as hex, and a preview of what
 //! the colour paints. A typed colour is previewed by the server
 //! (which holds it to WCAG AA) once the typing stops; Apply or Return uses it.
 
@@ -46,6 +47,8 @@ pub(crate) const SHOW_AGENTS: &str = "show-agents-switch";
 pub(crate) const AGENTS_BELOW: &str = "agents-below";
 /// The Above rooms segment, for tests to find.
 pub(crate) const AGENTS_ABOVE: &str = "agents-above";
+/// The Session details switch, for tests to find.
+pub(crate) const SESSION_DETAILS: &str = "session-details-switch";
 /// A hidden agent's row, before its room's id, for tests to find.
 pub(crate) const HIDDEN_AGENT: &str = "hidden-agent";
 
@@ -293,6 +296,7 @@ impl Render for AppearancePane {
                 Some("System follows this device's light or dark setting.".to_owned()),
             ))
             .child(self.sidebar(&p, cx))
+            .child(self.sessions(&p, cx))
             .child(section(
                 &p,
                 "Colour",
@@ -512,6 +516,39 @@ impl AppearancePane {
             )
         };
         section(p, "Sidebar", None, rows, Some(footer))
+    }
+}
+
+impl AppearancePane {
+    /// How a session's page reads: calm (the agent's words, its work folded into plain lines)
+    /// or with every step, thinking, timer and token. Kept on this computer.
+    fn sessions(&self, p: &Pal, cx: &mut Context<'_, Self>) -> Div {
+        let on = self.store.read(cx).session_details();
+        let store = self.store.clone();
+        let row = labelled(
+            p,
+            "Session details",
+            if on {
+                "Every step, thinking, timers and tokens"
+            } else {
+                "Calm: the agent's words, its work folded"
+            },
+        )
+        .child(
+            Switch::new(SESSION_DETAILS)
+                .accessibility_label("Session details")
+                .checked(on)
+                .on_click(move |on, _, cx| {
+                    store.update(cx, |store, cx| store.show_session_details(*on, cx));
+                }),
+        );
+        section(
+            p,
+            "Sessions",
+            None,
+            vec![row.into_any_element()],
+            Some("A session's page has the same switch in its head.".to_owned()),
+        )
     }
 }
 

@@ -85,6 +85,8 @@ pub(crate) struct Now {
     pub(crate) agents_shown: bool,
     /// Where the sidebar lists them.
     pub(crate) agents_place: AgentsPlace,
+    /// Whether a session's page shows its technical details.
+    pub(crate) session_details: bool,
 }
 
 impl Now {
@@ -212,6 +214,7 @@ impl Store {
             has_account,
             agents_shown: self.agents_shown(),
             agents_place: self.agents_place(),
+            session_details: self.session_details(),
         }
     }
 }
