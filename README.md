@@ -51,6 +51,12 @@ TypeScript client will be generated from it, with tests and CI holding both to i
 [docs/architecture.md](docs/architecture.md). Releases are GitHub releases; how they are made is
 in [docs/releasing.md](docs/releasing.md).
 
+## Install
+
+Download the Mac or Windows app, or the server on its own, from the
+[releases](https://github.com/emberhuthq/emberhut/releases) or [emberhut.com/download](https://emberhut.com/download/).
+Install: [docs/install.md](docs/install.md).
+
 ## Build
 
 ```sh
