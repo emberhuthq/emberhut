@@ -97,6 +97,13 @@ area.
   with `EMBERHUT_WORKER_MAX`), and tells the assistant once of a task with a brief that sat three
   minutes with no worker. A worker that ends without `task_done` or `task_ask` asks the owner
   whether to try again; the assistant hears what came of the task (`ask` or `work` events).
+- No worker takes a task a runner session works on: one linked to it that hasn't failed or
+  been stopped, or one `thread_start` is opening for it (held in memory until the runner
+  answers; the link is then written at once, not on the runner's first event). The tick asks
+  again right before it starts each worker, gives a new task 90 seconds first (the assistant
+  often starts a session for a task it has just made; `task_work` starts one at once), and
+  doesn't warn the assistant of such a task. A worker that stops on a task a session works on
+  leaves a line on it and asks the owner nothing.
 - With no agent command configured the server runs no workers, and `Dependencies::workers` and
   `worker_sessions` stand in (the tests' fakes, or `NoWorkers`).
 

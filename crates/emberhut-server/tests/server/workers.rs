@@ -414,3 +414,75 @@ async fn closing_the_workers_stops_each_one_and_waits_for_it() {
     workers.start(three, None).await.unwrap();
     assert_eq!(cli.launches().len(), 2, "none starts once they are closed");
 }
+
+#[tokio::test]
+async fn the_tick_gives_no_worker_to_a_task_a_runner_session_works_on() {
+    let cli = answering_cli("Done.");
+    let app = worker_app(&cli).await;
+    let workers = app.state.workers();
+    let linked = assistant_task(&app, "the build", false).await;
+    let starting = assistant_task(&app, "the import", false).await;
+    let plain = assistant_task(&app, "the review", false).await;
+
+    // Just made: the tick waits, as a session for it may be on its way.
+    workers.tick().await.unwrap();
+    assert!(cli.launches().is_empty(), "a new task waits a moment");
+
+    // One task gets its session's link, another has a session being started for it.
+    app.state
+        .tasks()
+        .link_session(&[linked], "r-1a2b3c4d", "pc")
+        .await
+        .unwrap();
+    let mark = app.state.runners().starting_for(starting);
+    app.advance_minutes(2);
+    workers.tick().await.unwrap();
+    until_ended(&app, plain).await;
+    assert_eq!(cli.launches().len(), 1, "only the task no session works on");
+    assert!(!workers.is_running(linked) && !workers.is_running(starting));
+    let brief = &cli.said()[0];
+    assert!(brief.contains("Do the review end to end."), "{brief}");
+    for task in [linked, starting] {
+        let issue = app.state.tasks().issue(task).await.unwrap().unwrap();
+        assert_eq!(issue.status, emberhut_api::tasks::TaskStatus::Todo);
+    }
+
+    // The session didn't open after all: the next tick takes the task.
+    drop(mark);
+    workers.tick().await.unwrap();
+    until_ended(&app, starting).await;
+    assert_eq!(cli.launches().len(), 2);
+    assert!(!workers.is_running(linked));
+}
+
+#[tokio::test]
+async fn a_worker_that_stops_beside_a_runner_session_asks_the_owner_nothing() {
+    let cli = answering_cli("A runner session already works on this; I changed nothing.");
+    let app = worker_app(&cli).await;
+    let task = assistant_task(&app, "the deploy notes", false).await;
+    app.state
+        .tasks()
+        .link_session(&[task], "r-5e6f7a8b", "pc")
+        .await
+        .unwrap();
+    app.state.tasks().start_worker(task).await.unwrap();
+    until_ended(&app, task).await;
+
+    let issue = app.state.tasks().issue(task).await.unwrap().unwrap();
+    assert_ne!(
+        issue.status,
+        emberhut_api::tasks::TaskStatus::Waiting,
+        "no Try again? card"
+    );
+    let history = app.state.tasks().history_of(task).await.unwrap();
+    assert!(
+        history.iter().any(|h| h
+            .text
+            .starts_with("A worker started on it while a runner session works on it")),
+        "{history:?}"
+    );
+    assert!(
+        !history.iter().any(|h| h.text.contains("Try again?")),
+        "{history:?}"
+    );
+}

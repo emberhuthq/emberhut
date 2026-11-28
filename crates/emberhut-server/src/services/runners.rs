@@ -10,7 +10,7 @@
 //! passed through with what the server knows added. See [`crate::services::runner_api`] for how
 //! runners are reached.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -241,6 +241,26 @@ pub struct RunnerService {
     /// and while a session moves to another task: two events of one session taken at once (a
     /// runner sending again what the server was still taking) make one task, not two.
     tasking: Arc<tokio::sync::Mutex<()>>,
+    /// The tasks a session is being started for now (`thread_start` under way): its link
+    /// lands only once the runner has opened it, and no worker takes the task meanwhile.
+    starting: Arc<Mutex<BTreeSet<i64>>>,
+}
+
+/// A session being started for a task ([`RunnerService::starting_for`]); dropped, the task is
+/// no longer marked.
+#[derive(Debug)]
+pub struct Starting {
+    starting: Arc<Mutex<BTreeSet<i64>>>,
+    task: i64,
+}
+
+impl Drop for Starting {
+    fn drop(&mut self) {
+        self.starting
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&self.task);
+    }
 }
 
 impl RunnerService {
@@ -251,7 +271,55 @@ impl RunnerService {
             parts,
             looks: Arc::default(),
             tasking: Arc::default(),
+            starting: Arc::default(),
         }
+    }
+
+    /// Marks `task` as having a session started for it, until the mark is dropped.
+    #[must_use]
+    pub fn starting_for(&self, task: TaskId) -> Starting {
+        self.starting
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(task.get());
+        Starting {
+            starting: Arc::clone(&self.starting),
+            task: task.get(),
+        }
+    }
+
+    /// Whether a session works for `task`, so no worker should take it: one is being started
+    /// for it, or one linked to it hasn't failed or been stopped (a linked session the server
+    /// no longer sees counts as working).
+    ///
+    /// # Errors
+    ///
+    /// [`DbError`].
+    pub async fn works_on(&self, task: TaskId) -> Result<bool, DbError> {
+        if self
+            .starting
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains(&task.get())
+        {
+            return Ok(true);
+        }
+        let linked = self.parts.tasks.linked_sessions(task).await?;
+        if linked.is_empty() {
+            return Ok(false);
+        }
+        let threads = self.runner_threads().await?;
+        Ok(linked.iter().any(|id| {
+            threads
+                .iter()
+                .find(|thread| thread.id == *id)
+                .is_none_or(|thread| {
+                    !matches!(
+                        thread.status,
+                        ThreadStatus::Failed | ThreadStatus::Interrupted
+                    )
+                })
+        }))
     }
 
     /// The runners.

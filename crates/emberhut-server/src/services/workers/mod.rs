@@ -58,6 +58,11 @@ pub const TICK: Duration = Duration::from_secs(30);
 /// assistant hears of it.
 const UNSTARTED: SignedDuration = SignedDuration::from_mins(3);
 
+/// How long a new task waits before the tick gives it a worker: the assistant often starts a
+/// runner session for a task it has just made, and the session's link lands a moment later.
+/// `task_work` starts one at once.
+pub const PICKUP_GRACE: SignedDuration = SignedDuration::from_secs(90);
+
 /// How often [`WorkerService::close_all`] looks whether every worker has ended.
 const CLOSE_POLL: Duration = Duration::from_millis(50);
 
@@ -662,6 +667,9 @@ How you work:
             // The owner wrote while it ran: the same session carries on with it at the tick.
             return Ok(());
         }
+        if t.status == Status::Working && self.stood_down(id).await? {
+            return Ok(());
+        }
         if t.status == Status::Working {
             let said = said.replace('\0', "");
             let said = said.trim();
@@ -788,6 +796,9 @@ How you work:
             if free == 0 {
                 break;
             }
+            if self.session_owns(t.id).await? {
+                continue;
+            }
             let next = self.inner.db.take_next(t.id).await?;
             match self.start(t.id, next).await {
                 Ok(()) => free -= 1,
@@ -795,27 +806,22 @@ How you work:
             }
             resumed.push(t.id);
         }
-        let parked = |t: &Task| {
-            t.parked_until.as_deref().is_some_and(|p| {
-                p.parse::<Timestamp>().map_or_else(
-                    |_| {
-                        p.parse::<jiff::civil::Date>().is_ok_and(|d| {
-                            d > now.to_zoned_datetime(self.tasks().zone().clone()).date()
-                        })
-                    },
-                    |at| at > now,
-                )
-            })
-        };
+        let parked = |t: &Task| self.parked(t, now);
+        let new = |t: &Task| t.session.is_none() && now.duration_since(t.created) < PICKUP_GRACE;
         let mut fresh: Vec<&Task> = open
             .iter()
             .filter(ours)
-            .filter(|t| t.session.is_none() && !resumed.contains(&t.id) && !parked(t))
+            .filter(|t| t.session.is_none() && !resumed.contains(&t.id) && !parked(t) && !new(t))
             .collect();
         fresh.sort_by_key(|t| (!t.today, t.priority, t.due, t.id));
         for t in fresh {
             if free == 0 {
                 break;
+            }
+            // Asked at the moment it would start: a session's link can land after the list
+            // was read.
+            if self.session_owns(t.id).await? {
+                continue;
             }
             match self.start(t.id, None).await {
                 Ok(()) => free -= 1,
@@ -824,7 +830,10 @@ How you work:
         }
         if free > 0 {
             for t in open.iter().filter(ours).filter(|t| !parked(t)) {
-                if now.duration_since(t.updated) < UNSTARTED || self.is_running(t.id) {
+                if now.duration_since(t.updated) < UNSTARTED
+                    || self.is_running(t.id)
+                    || self.session_owns(t.id).await?
+                {
                     continue;
                 }
                 let key = (t.id.get(), t.updated.as_millisecond());
@@ -858,6 +867,43 @@ How you work:
             }
         }
         Ok(())
+    }
+
+    /// A worker that stopped on a task a runner session works on: a duplicate, so its stop
+    /// isn't the task's. Noted on the task, and `true`, when it was one.
+    async fn stood_down(&self, id: TaskId) -> Result<bool, WorkerError> {
+        if !self.session_owns(id).await? {
+            return Ok(false);
+        }
+        self.tasks()
+            .note(
+                id,
+                Who::Assistant,
+                "A worker started on it while a runner session works on it, and stopped; the session carries on",
+                false,
+            )
+            .await?;
+        Ok(true)
+    }
+
+    /// Whether `t` is parked at `now`: until a time, or a day after today.
+    fn parked(&self, t: &Task, now: Timestamp) -> bool {
+        t.parked_until.as_deref().is_some_and(|p| {
+            p.parse::<Timestamp>().map_or_else(
+                |_| {
+                    p.parse::<jiff::civil::Date>().is_ok_and(|d| {
+                        d > now.to_zoned_datetime(self.tasks().zone().clone()).date()
+                    })
+                },
+                |at| at > now,
+            )
+        })
+    }
+
+    /// Whether a runner session works for `task` (or one is being started for it): then no
+    /// worker takes it.
+    async fn session_owns(&self, task: TaskId) -> Result<bool, WorkerError> {
+        Ok(self.inner.parts.runners.works_on(task).await?)
     }
 
     /// Whether the tick may start workers: a runtime is configured and the agent has something

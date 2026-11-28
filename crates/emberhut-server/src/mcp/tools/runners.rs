@@ -596,6 +596,9 @@ impl Tool for ThreadStart {
             meta.insert(session_meta::TASK.to_owned(), json!(task.get()));
         }
         let why: String = args.title.chars().take(80).collect();
+        // No worker takes the task while its session is being opened, and the link is made
+        // as soon as it is, not when the runner's first event comes back.
+        let starting = runners.starting_for(work.task());
         let started = runners
             .start_work(
                 WorkSession {
@@ -621,8 +624,29 @@ impl Tool for ThreadStart {
             Ok(opened) => opened,
             Err(error) => return Ok(ToolOutput::text(format!("Not started: {error}"))),
         };
+        link_now(ctx, plans, work.task(), &opened.id, &machine).await?;
+        drop(starting);
         started_line(ctx, &machine, &args.title, &opened, work).await
     }
+}
+
+/// Links the session `id` on `machine`, just opened, to `task` (on a server that keeps
+/// plans), before the runner's first event about it comes back.
+async fn link_now(
+    ctx: &ToolContext,
+    plans: bool,
+    task: TaskId,
+    id: &str,
+    machine: &str,
+) -> Result<(), ToolError> {
+    if plans {
+        ctx.app
+            .tasks()
+            .link_session(&[task], id, machine)
+            .await
+            .map_err(ToolError::failed)?;
+    }
+    Ok(())
 }
 
 /// Marks `task`, made for the session `thread_start` just started, as made for it; with no
