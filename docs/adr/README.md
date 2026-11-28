@@ -35,4 +35,5 @@ accepted ADR are allowed; a changed decision still needs a new ADR. Format:
 | [0029](0029-openai-bridge.md) | The OpenAI bridge: Anthropic's Messages API on loopback, answered by a Chat Completions endpoint | Proposed |
 | [0030](0030-the-hut-inside-the-app.md) | The hut inside the app: the desktop app runs the server on its own computer | Proposed |
 | [0032](0032-github-releases.md) | GitHub releases: built in CI, signed for macOS on the Mac, versions from the tag | Accepted |
+| [0033](0033-the-runner-in-rust.md) | The runner in Rust, driving Claude Code through its command line | Proposed |
 | [0035](0035-task-plans.md) | Task plans: a task's steps, ticked by its agent as it goes, a row per step | Proposed |
