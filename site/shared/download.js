@@ -41,11 +41,20 @@ export function detectOs(nav = navigator) {
   return "other";
 }
 
-/** A tag's build number, the same order the release pipeline uses: vX.Y.Z-rc.N and vX.Y.Z (a final beats its RCs). */
+const TAG = /^v?(\d+)\.(\d+)\.(\d+)(?:-(alpha|beta|rc)\.(\d+))?$/;
+const STAGE_BASE = { alpha: 0, beta: 32, rc: 64 };
+
+/** A tag's build number, the order the release pipeline uses: alpha.N, then beta.N, then rc.N, then the final. */
 export function buildOf(tag) {
-  const m = /^v?(\d+)\.(\d+)\.(\d+)(?:-rc\.(\d+))?$/.exec(tag || "");
+  const m = TAG.exec(tag || "");
   if (!m) return -1;
-  return Number(m[1]) * 1e6 + Number(m[2]) * 1e4 + Number(m[3]) * 100 + (m[4] ? Number(m[4]) : 99);
+  const stage = m[4] ? STAGE_BASE[m[4]] + Number(m[5]) : 99;
+  return Number(m[1]) * 1e6 + Number(m[2]) * 1e4 + Number(m[3]) * 100 + stage;
+}
+
+/** A release's stage from its tag's suffix: alpha, beta, rc or stable. */
+export function stageOf(tag) {
+  return TAG.exec(tag || "")?.[4] || "stable";
 }
 
 /** The newest release, and the newest stable one when the newest is a pre-release. */
@@ -53,8 +62,9 @@ export function choose(list) {
   const ok = (Array.isArray(list) ? list : []).filter((r) => r && !r.draft && buildOf(r.tag_name) >= 0)
     .sort((a, b) => buildOf(b.tag_name) - buildOf(a.tag_name));
   const newest = ok[0] || null;
-  const stable = ok.find((r) => !r.prerelease) || null;
-  return { newest, stable: newest && newest.prerelease ? stable : null };
+  const isStable = (r) => !r.prerelease && stageOf(r.tag_name) === "stable";
+  const stable = ok.find(isStable) || null;
+  return { newest, stable: newest && !isStable(newest) ? stable : null };
 }
 
 const asset = (r, suffix, prefix = "Emberhut-") => r?.assets?.find((a) => a.name?.startsWith(prefix) && a.name.endsWith(suffix)) || null;
@@ -94,10 +104,19 @@ const arrow = () => h("span", { class: "arrow", "aria-hidden": "true" }, "→");
 const mb = (bytes) => (bytes > 0 ? `${Math.max(1, Math.round(bytes / 1e6))} MB` : null);
 const date = (iso) => { const d = new Date(iso); return isNaN(d) ? null : d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }); };
 
+const STAGES = {
+  alpha: { name: "Alpha", line: "Early and changing fast. Expect rough edges; your data stays on your own hut.", wait: "the beta" },
+  beta: { name: "Beta", line: "Nearly there: some rough edges remain.", wait: "the finished version" },
+  rc: { name: "Release candidate", line: "Nearly final: may still have rough edges.", wait: "the finished version" },
+  stable: { name: "Stable", line: null, wait: "the finished version" },
+};
+
 function label(r) {
-  return r.prerelease
-    ? h("p", { class: "dl-ver" }, h("span", { class: "badge soon" }, `Preview · ${version(r)}`), h("span", {}, "Release candidate: may have rough edges."))
-    : h("p", { class: "dl-ver" }, h("span", { class: "badge ok" }, `Stable · ${version(r)}`), date(r.published_at) && h("span", {}, `Published ${date(r.published_at)}`));
+  const st = STAGES[stageOf(r.tag_name)];
+  return h("div", { class: "dl-label" },
+    h("p", { class: "dl-ver" }, h("span", { class: `badge ${st.line ? "soon" : "ok"}` }, `${st.name} · ${version(r)}`),
+      date(r.published_at) && h("span", {}, `Published ${date(r.published_at)}`)),
+    st.line && h("p", { class: "dl-honest" }, st.line));
 }
 
 function unsigned() {
@@ -130,8 +149,10 @@ function servers(r) {
 }
 
 function foot(r) {
-  return h("p", { class: "dl-links" }, safe(r?.html_url) ? h("a", { href: r.html_url }, "All downloads and checksums") : h("a", { href: RELEASES }, "All releases"),
-    h("span", { "aria-hidden": "true" }, " · "), h("a", { href: GUIDE }, "Install guide"));
+  const stage = stageOf(r.tag_name);
+  const name = stage === "stable" ? "" : `${STAGES[stage].name} `;
+  return h("p", { class: "dl-links" }, safe(r.html_url) ? h("a", { href: r.html_url }, `${name}release notes, all downloads and checksums`) : h("a", { href: RELEASES }, "All releases"),
+    h("span", { "aria-hidden": "true" }, " · "), h("a", { href: GUIDE }, stage === "stable" ? "Install guide" : `Installing the ${STAGES[stage].name.toLowerCase()}`));
 }
 
 function waitlistButton() {
@@ -146,8 +167,8 @@ export function render(list, os) {
   if (!newest) {
     return h("div", { class: "dl-body", "data-dl-state": "none" },
       h("p", { class: "dl-ver" }, h("span", { class: "badge soon" }, "Coming soon")),
-      h("p", { class: "dl-title" }, "First preview coming soon"),
-      phone ? phoneLine : h("p", { class: "dl-lede" }, "The first preview of the Mac and Windows app goes up here when it's ready. Join the waitlist and we'll write once when it is."),
+      h("p", { class: "dl-title" }, "First alpha coming soon"),
+      phone ? phoneLine : h("p", { class: "dl-lede" }, "The first alpha of the Mac and Windows app goes up here when it's ready. Join the waitlist and we'll write once when it is."),
       waitlistButton());
   }
   if (phone) {
@@ -162,7 +183,7 @@ export function render(list, os) {
       stable ? (secondary(stable, os, `Prefer the stable ${version(stable)}? `)
         || (safe(stable.html_url) && h("li", {}, `Prefer the stable version? `, h("a", { href: stable.html_url }, `Emberhut ${version(stable)}`)))) : null,
       servers(newest));
-    return h("div", { class: "dl-body", "data-dl-state": newest.prerelease ? "preview" : "stable" }, label(newest), main,
+    return h("div", { class: "dl-body", "data-dl-state": stageOf(newest.tag_name) }, label(newest), main,
       more.childElementCount ? more : null, foot(newest));
   }
   // Linux and everything else: the desktop app is Mac and Windows; the hut runs as a server
@@ -181,6 +202,10 @@ export async function mount(root) {
   if (!view) return;
   body.replaceChildren(view);
   root.dataset.dlReady = view.dataset.dlState;
+  // the waitlist is for whoever would rather wait for the next stage
+  const { newest } = choose(list);
+  const wait = root.querySelector("[data-dl-wait]");
+  if (wait && newest) wait.textContent = `Rather wait for ${STAGES[stageOf(newest.tag_name)].wait}? `;
 }
 
 if (typeof document !== "undefined") for (const root of document.querySelectorAll("[data-download]")) mount(root);

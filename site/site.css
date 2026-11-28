@@ -538,3 +538,11 @@ html[data-theme="dark"] .gh-mark img.on-dark { display: block !important; }
   .doc-body tr { display: block; padding: 10px 0; border-top: 1px solid var(--paper-line); }
   .doc-body thead { display: none; }
 }
+
+/* ===== alpha: a small ink stamp beside the wordmark, and the honest line under a release ===== */
+.alpha-tag { display: inline-flex; align-items: center; padding: 2px 6px 1px; border: 1.5px solid var(--ember); border-radius: 3px; color: var(--ember);
+  background-color: color-mix(in srgb, var(--card) 65%, transparent); font: 700 10.5px/1.25 var(--ui); letter-spacing: .14em; text-transform: uppercase;
+  rotate: -4deg; white-space: nowrap; }
+.dl-honest { margin: 10px 0 0; font-size: 15px; color: var(--ink-2); max-width: 36em; }
+.dl-label + .dl-lede { margin-top: 14px; }
+@media (max-width: 680px) { .alpha-tag { font-size: 10px; padding: 2px 5px 1px; } }

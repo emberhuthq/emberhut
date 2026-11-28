@@ -39,7 +39,7 @@ favicon.svg, apple-touch-icon.png, og.png, robots.txt, sitemap.xml
 
 Every claim on the home page describes what the code does today. Things that aren't built yet are marked
 "soon" or "planned" (WhatsApp, calendar and iMessage, the store apps, the relay), and sharing an agent is
-marked as an early preview set up through the API. The Mac and Windows apps are preview downloads; the Windows
+marked as an early preview set up through the API. Emberhut is in alpha: the header carries an Alpha tag, and the Mac and Windows apps are alpha downloads; the Windows
 installer isn't code-signed yet, and the page says so. Change the page when those change.
 
 ## The download card
@@ -50,12 +50,13 @@ install guide and the waitlist. With it:
 
 - it reads `https://api.github.com/repos/emberhuthq/emberhut/releases?per_page=20` (unauthenticated, no cookies,
   no referrer), gives up after 5 seconds, and keeps the answer in session storage for 10 minutes;
-- the newest release wins by its tag (`vX.Y.Z-rc.N` below `vX.Y.Z`). A pre-release is shown as "Preview" with
-  its version, and the newest stable release, if any, is offered beside it;
+- the newest release wins by its tag (`-alpha.N`, then `-beta.N`, then `-rc.N`, then the plain `vX.Y.Z`). A
+  pre-release is labelled by its suffix ("Alpha · 0.1.0-alpha.1", "Beta · …", "Release candidate · …"), and the
+  newest stable release, if any, is offered beside it;
 - the main button matches the visitor's system: the `-macos-universal.dmg` on a Mac, the `-windows-x64.msi`
   on Windows, with the other as a link. Phones get the waitlist (the phone apps are in testing); Linux and
   anything else get the server archives and the release page. With no releases at all it says the first
-  preview is coming, with the waitlist, and never shows a dead button;
+  alpha is coming, with the waitlist, and never shows a dead button;
 - while `WINDOWS_SIGNED` is `false`, the Windows link carries a note about SmartScreen.
 
 Calling the API from the browser sends the visitor's IP address to GitHub; the privacy page says so.
