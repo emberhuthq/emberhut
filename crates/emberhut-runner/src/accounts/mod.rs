@@ -14,8 +14,7 @@ use std::time::Duration;
 use jiff::Timestamp;
 use regex::Regex;
 use sea_orm::{
-    ConnectOptions, ConnectionTrait as _, Database, DatabaseConnection, DbBackend, FromQueryResult,
-    Statement,
+    ConnectionTrait as _, Database, DatabaseConnection, DbBackend, FromQueryResult, Statement,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -285,13 +284,8 @@ impl Accounts {
         logins: Logins,
         engine: Arc<dyn Engine>,
     ) -> Result<Self, sea_orm::DbErr> {
-        let mut o = ConnectOptions::new(url);
-        o.max_connections(1).min_connections(1).sqlx_logging(false);
-        let db = Database::connect(o).await?;
+        let db = Database::connect(crate::store::connect_options(url)).await?;
         for sql in [
-            "PRAGMA journal_mode = WAL",
-            "PRAGMA synchronous = NORMAL",
-            "PRAGMA busy_timeout = 10000",
             "create table if not exists usage (id text primary key, email text, plan text, used5h real, used7d real, resets5h text, \
              resets7d text, limited_until text, limited_why text, checked text, error text)",
         ] {

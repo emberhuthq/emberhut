@@ -143,7 +143,7 @@ async fn handle(
     let path = uri.path().to_owned();
     if path == "/health" {
         return ok(
-            &json!({ "ok": true, "machine": api.config.name, "version": crate::version(), "running": api.sessions.running_count().await }),
+            &json!({ "ok": true, "machine": api.config.name, "version": crate::version(), "running": api.sessions.running_count() }),
         );
     }
     if let Some(why) = unauthorized(&api, &headers) {
@@ -167,7 +167,7 @@ async fn route(
     match (method.as_str(), path) {
         ("GET", "/info") => Ok(ok(&json!({
             "machine": name, "version": crate::version(), "started": api.started,
-            "platform": std::env::consts::OS, "arch": std::env::consts::ARCH, "running": api.sessions.running_count().await,
+            "platform": std::env::consts::OS, "arch": std::env::consts::ARCH, "running": api.sessions.running_count(),
         }))),
         ("POST", "/sessions") => Ok(ok(&api.sessions.open(&json_body(body).await?).await?)),
         ("GET", "/sessions") => {

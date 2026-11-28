@@ -18,7 +18,7 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex as StdMutex, Weak};
 use std::time::{Duration, Instant};
 
@@ -73,6 +73,20 @@ struct AgentInfo {
     ended: Option<Instant>,
 }
 
+/// What the machine sample and `/health` read of a session without waiting for its lock: a
+/// session busy with its agent's messages holds its lock for a while, and counting the running
+/// turns must not queue behind every one of them.
+#[derive(Debug, Default)]
+struct Flags {
+    /// A turn runs.
+    running: AtomicBool,
+    /// Its agent process is open.
+    open: AtomicBool,
+}
+
+/// A session's flags and its live state, as the runner keeps them.
+type Slot = (Arc<Flags>, Arc<Mutex<Live>>);
+
 /// A session's live state while the runner runs it.
 #[derive(Debug)]
 #[expect(
@@ -81,6 +95,8 @@ struct AgentInfo {
 )]
 struct Live {
     id: String,
+    /// Its turn and agent, readable without the lock; kept by `set_turn` and `set_agent`.
+    flags: Arc<Flags>,
     agent: Option<Agent>,
     /// Which agent process is the current one: a process replaced on purpose stops being heard.
     generation: u64,
@@ -108,9 +124,10 @@ struct Live {
 }
 
 impl Live {
-    fn new(id: &str) -> Self {
+    fn new(id: &str, flags: Arc<Flags>) -> Self {
         Self {
             id: id.to_owned(),
+            flags,
             agent: None,
             generation: 0,
             turn: None,
@@ -142,8 +159,26 @@ impl Live {
     }
 
     /// Clears what belonged to the turn that just ended.
+    /// The running turn (or none), with its flag.
+    fn set_turn(&mut self, turn: Option<String>) {
+        self.flags.running.store(turn.is_some(), Ordering::Relaxed);
+        self.turn = turn;
+    }
+
+    /// The agent process (or none), with its flag.
+    fn set_agent(&mut self, agent: Option<Agent>) {
+        self.flags.open.store(agent.is_some(), Ordering::Relaxed);
+        self.agent = agent;
+    }
+
+    /// Takes the agent process out, clearing its flag.
+    fn take_agent(&mut self) -> Option<Agent> {
+        self.flags.open.store(false, Ordering::Relaxed);
+        self.agent.take()
+    }
+
     fn turn_ended(&mut self) {
-        self.turn = None;
+        self.set_turn(None);
         self.last_text.clear();
         self.limit = None;
         self.interrupting = false;
@@ -310,7 +345,7 @@ pub struct Sessions {
     files: Arc<Files>,
     config: Arc<Config>,
     engine: Arc<dyn Engine>,
-    lives: StdMutex<HashMap<String, Arc<Mutex<Live>>>>,
+    lives: StdMutex<HashMap<String, Slot>>,
     /// Who watches each session live.
     pub watchers: Watchers,
     off: StdMutex<Off>,
@@ -351,19 +386,42 @@ impl Sessions {
     }
 
     fn live(&self, id: &str) -> Arc<Mutex<Live>> {
-        let Ok(mut m) = self.lives.lock() else {
-            return Arc::new(Mutex::new(Live::new(id)));
+        let made = || {
+            let flags = Arc::new(Flags::default());
+            (
+                Arc::clone(&flags),
+                Arc::new(Mutex::new(Live::new(id, flags))),
+            )
         };
-        Arc::clone(
-            m.entry(id.to_owned())
-                .or_insert_with(|| Arc::new(Mutex::new(Live::new(id)))),
-        )
+        let Ok(mut m) = self.lives.lock() else {
+            return made().1;
+        };
+        Arc::clone(&m.entry(id.to_owned()).or_insert_with(made).1)
     }
 
     fn all_lives(&self) -> Vec<Arc<Mutex<Live>>> {
-        self.lives
-            .lock()
-            .map_or_else(|_| Vec::new(), |m| m.values().cloned().collect())
+        self.lives.lock().map_or_else(
+            |_| Vec::new(),
+            |m| m.values().map(|(_, l)| Arc::clone(l)).collect(),
+        )
+    }
+
+    /// Every session's flags, by id, read without their locks.
+    fn all_flags(&self) -> Vec<(String, bool, bool)> {
+        self.lives.lock().map_or_else(
+            |_| Vec::new(),
+            |m| {
+                m.iter()
+                    .map(|(id, (f, _))| {
+                        (
+                            id.clone(),
+                            f.running.load(Ordering::Relaxed),
+                            f.open.load(Ordering::Relaxed),
+                        )
+                    })
+                    .collect()
+            },
+        )
     }
 
     async fn session(&self, id: &str) -> Option<session::Model> {
@@ -744,7 +802,7 @@ impl Sessions {
             .await;
         }
         l.generation = self.generations.fetch_add(1, Ordering::Relaxed);
-        l.agent = Some(agent);
+        l.set_agent(Some(agent));
         if let Some(me) = self.me.upgrade() {
             tokio::spawn(listen(me, l.id.clone(), l.generation, rx, a.id.clone()));
         }
@@ -753,7 +811,7 @@ impl Sessions {
 
     /// Closes the session's agent process (on purpose: it is not heard any more).
     async fn close(&self, l: &mut Live, why: &str) {
-        if let Some(agent) = l.agent.take() {
+        if let Some(agent) = l.take_agent() {
             l.moving = true;
             l.generation = 0;
             agent.close().await;
@@ -774,7 +832,7 @@ impl Sessions {
         if l.generation != generation {
             return;
         }
-        l.agent = None;
+        l.set_agent(None);
         if l.moving || l.turn.is_none() {
             return;
         }
@@ -1149,7 +1207,7 @@ impl Sessions {
             },
         )
         .await;
-        l.turn = Some(id);
+        l.set_turn(Some(id));
         self.tell(
             l,
             ev::TURN_STARTED,
@@ -1484,7 +1542,7 @@ impl Sessions {
                 return;
             };
             self.rehome(l).await;
-            l.turn = Some(t.id.clone());
+            l.set_turn(Some(t.id.clone()));
             t.started = Some(now());
             self.save_turn(t.clone()).await;
             if l.agent.is_none()
@@ -2219,7 +2277,7 @@ impl Sessions {
             if l.turn.is_some() {
                 continue;
             }
-            l.turn = Some(t.id.clone());
+            l.set_turn(Some(t.id.clone()));
             self.note(
                 &mut l,
                 Some(&t.id),
@@ -2330,11 +2388,10 @@ impl Sessions {
         let mut running = 0;
         let mut open = 0;
         let mut busy = HashMap::new();
-        for live in self.all_lives() {
-            let l = live.lock().await;
-            running += u64::from(l.turn.is_some());
-            open += u64::from(l.agent.is_some());
-            busy.insert(l.id.clone(), l.turn.is_some());
+        for (id, is_running, is_open) in self.all_flags() {
+            running += u64::from(is_running);
+            open += u64::from(is_open);
+            busy.insert(id, is_running);
         }
         let rows = self.store.sessions(200).await.unwrap_or_default();
         let list = rows
@@ -2352,19 +2409,18 @@ impl Sessions {
     }
 
     /// How many turns run now.
-    pub async fn running_count(&self) -> u64 {
-        let mut n = 0;
-        for live in self.all_lives() {
-            n += u64::from(live.lock().await.turn.is_some());
-        }
-        n
+    pub fn running_count(&self) -> u64 {
+        self.all_flags()
+            .iter()
+            .map(|(_, running, _)| u64::from(*running))
+            .sum()
     }
 
     /// Closes every agent process (running turns resume at the next start).
     pub async fn shutdown(&self) {
         for live in self.all_lives() {
             let mut l = live.lock().await;
-            if let Some(agent) = l.agent.take() {
+            if let Some(agent) = l.take_agent() {
                 l.generation = 0;
                 agent.close().await;
             }
@@ -2430,6 +2486,17 @@ pub fn started_at() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_sessions_flags_follow_its_turn_and_agent() {
+        let flags = Arc::new(Flags::default());
+        let mut l = Live::new("r-00000001", Arc::clone(&flags));
+        l.set_turn(Some("r-00000001:1".to_owned()));
+        assert!(flags.running.load(Ordering::Relaxed));
+        l.turn_ended();
+        assert!(!flags.running.load(Ordering::Relaxed) && l.turn.is_none());
+        assert!(l.take_agent().is_none() && !flags.open.load(Ordering::Relaxed));
+    }
 
     #[test]
     fn ids_and_models_are_what_the_protocol_takes() {

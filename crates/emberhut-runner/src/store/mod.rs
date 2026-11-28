@@ -48,6 +48,36 @@ pub fn sqlite_url(path: &Path) -> String {
     url
 }
 
+/// How the runner opens one of its SQLite files: a few connections, so a session's reads don't
+/// wait behind another's writes (WAL lets readers run beside the one writer), each with WAL,
+/// synchronous=normal (a commit survives the process crashing and is at risk only on power loss,
+/// without an fsync per transcript step) and a 10 s wait for a busy database. A statement slower
+/// than a second is logged. An in-memory database keeps one connection: each would be a database
+/// of its own.
+#[must_use]
+pub fn connect_options(url: &str) -> ConnectOptions {
+    let mut options = ConnectOptions::new(url);
+    let memory = url.contains(":memory:");
+    let connections = if memory { 1 } else { 4 };
+    options
+        .max_connections(connections)
+        .min_connections(1)
+        .sqlx_logging(true)
+        .sqlx_logging_level(log::LevelFilter::Trace)
+        .sqlx_slow_statements_logging_settings(
+            log::LevelFilter::Warn,
+            std::time::Duration::from_secs(1),
+        );
+    if !memory {
+        options.map_sqlx_sqlite_opts(|o| {
+            o.journal_mode(sea_orm::sqlx::sqlite::SqliteJournalMode::Wal)
+                .synchronous(sea_orm::sqlx::sqlite::SqliteSynchronous::Normal)
+                .busy_timeout(std::time::Duration::from_secs(10))
+        });
+    }
+    options
+}
+
 /// A store failure.
 #[derive(Debug, thiserror::Error)]
 #[error("the runner's database: {0}")]
@@ -104,22 +134,12 @@ impl Store {
     }
 
     async fn connect(url: &str) -> Result<Self, StoreError> {
-        let mut options = ConnectOptions::new(url);
-        // One writer: SQLite serialises writes anyway, and one connection keeps an in-memory
-        // database a single database.
-        options
-            .max_connections(1)
-            .min_connections(1)
-            .sqlx_logging(false);
-        let db = Database::connect(options).await?;
-        // WAL with synchronous=normal: a commit survives the process crashing and is at risk only
-        // on power loss, without an fsync per transcript step.
-        for pragma in [
-            "PRAGMA journal_mode = WAL",
-            "PRAGMA synchronous = NORMAL",
-            "PRAGMA busy_timeout = 10000",
-        ] {
-            db.execute_unprepared(pragma).await?;
+        let db = Database::connect(connect_options(url)).await?;
+        if url.contains(":memory:") {
+            // One connection holds the whole database; the pragmas are set on it here.
+            for pragma in ["PRAGMA synchronous = NORMAL", "PRAGMA busy_timeout = 10000"] {
+                db.execute_unprepared(pragma).await?;
+            }
         }
         let store = Self { db };
         store.ensure_schema().await?;
