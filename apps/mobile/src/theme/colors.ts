@@ -45,10 +45,21 @@ export interface Palette {
   /** The assistant's chat bubble and its edge; its words keep the theme's text and link colours. */
   bubbleTheirs: string;
   bubbleTheirsEdge: string;
+  /** A segmented switch's track: set into the row in light, lifted off it in dark. */
+  track: string;
+  /** The chosen segment, raised off the track, and its edge. */
+  raised: string;
+  raisedEdge: string;
+  /** The edge of a choice not chosen (a look's card): the border in light; in dark, a line lifted off the row so it shows. */
+  outline: string;
 }
 
 /** How far the assistant's bubble stands from the chat's background, at least: enough to see where it ends. */
 export const THEIRS_APART = 1.2;
+
+/** In dark, the share of the text colour lifted into a row for a switch's track, its chosen segment, that segment's edge,
+ * and the edge of a choice not chosen. */
+const lifted = { track: 0.05, raised: 0.12, raisedEdge: 0.2, outline: 0.09 } as const;
 
 /** The palette of one appearance. */
 export function paletteFrom(t: ThemeTokens, scheme: "light" | "dark"): Palette {
@@ -82,6 +93,10 @@ export function paletteFrom(t: ThemeTokens, scheme: "light" | "dark"): Palette {
     onBubbleMine: dark ? t.text : t.onAccent,
     bubbleTheirs: theirsFill(t, dark),
     bubbleTheirsEdge: t.border,
+    track: dark ? mix(t.text, t.surface, lifted.track) : t.surfaceRaised,
+    raised: dark ? mix(t.text, t.surface, lifted.raised) : t.surface,
+    raisedEdge: dark ? mix(t.text, t.surface, lifted.raisedEdge) : t.border,
+    outline: dark ? mix(t.text, t.surface, lifted.outline) : t.border,
   };
 }
 
