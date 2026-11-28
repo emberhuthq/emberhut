@@ -2,6 +2,18 @@
 // A release build on Windows is a windowed program, so one started from the Start menu opens no
 // console window; started from a terminal, it still writes there ([`windows_console`]).
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+// All the app's unit tests link into one test binary, and on macOS its unwind tables are now
+// past the size the linker's compact table can point into: ld says so and falls back to the
+// DWARF ones, which work. That note is the only one there, so macOS test builds let linker
+// notes pass; the app's own builds, and every other system's, keep failing on any. Not under
+// clippy, which links nothing.
+#![cfg_attr(
+    all(test, target_os = "macos", not(clippy)),
+    allow(
+        linker_messages,
+        reason = "the test binary's unwind tables outgrow ld's compact table; ld falls back"
+    )
+)]
 
 mod account;
 mod app;
