@@ -62,16 +62,18 @@ file. `emberhut logout` signs this computer out on the server and forgets the se
 | `emberhut login` | Asks for a pairing code or link (and the server), and signs this computer in |
 | `emberhut pair CODE\|LINK` | Signs in without questions |
 | `emberhut logout [--here]` | Signs out, on the server too unless `--here` |
-| `emberhut status` | The server (reachable, how fast), this device, the huts online, each account's room left |
+| `emberhut status` | The server (reachable, how fast, its version), this device, the huts online, each account's room left |
 | `emberhut doctor` | Checks everything and prints each problem with its fix |
 | `emberhut huts list` | Every hut, with its state, sessions and when it was last seen |
 | `emberhut huts show NAME` | One hut in full: platform, CPU, memory, disks, its runner and sessions |
+| `emberhut huts add [--reach URL] [--qr]` | A one-time code for a new computer, and the line that installs its runner and pairs it |
+| `emberhut huts forget NAME` | Forgets a paired hut: its runner's token stops working at once |
 | `emberhut rooms` | Every room, with what waits in it |
 | `emberhut ask "…" [--room R]` | Asks once and prints the answer as it comes |
 | `emberhut chat [--room R]` | Chats line by line, answers streamed, your lines kept in a history |
 | `emberhut tasks [TEXT] [filters]` | Lists tasks: open ones, unless a filter says otherwise |
 | `emberhut task N` | One task: its plan as ticks, what it needs from you, its last activity |
-| `emberhut version` | This program's version and platform, and the server it uses |
+| `emberhut version` | This program's version and platform, and the server it uses (with its version) |
 | `emberhut completions SHELL` | A completion script for bash, zsh, fish or PowerShell |
 
 Every command takes `--json`, `--color auto|always|never` and `--server URL` (or
@@ -107,6 +109,27 @@ Now in Main.
 
 Lines are edited and recalled as in a shell; the history is kept between runs (`chat-history.txt`
 in the CLI's folder, 0600). With stdin piped, each line is one message. `//text` sends `/text`.
+
+### Adding a hut
+
+```console
+$ emberhut huts add --qr
+Pairing code KQ7M-T2XD  (works once, expires in 10m)
+The new hut reaches this server at https://hut.example.com.
+
+On the new computer, in a terminal (macOS, Linux):
+  curl -fsSL https://github.com/emberhuthq/emberhut/releases/download/v0.2.0/install-runner.sh | sh -s -- --server https://hut.example.com --pair KQ7M-T2XD
+Windows, in PowerShell as an administrator:
+  $env:EMBERHUT_SERVER="https://hut.example.com"; $env:EMBERHUT_PAIR_CODE="KQ7M-T2XD"; irm …/install-runner.ps1 | iex
+With the runner already installed:
+  emberhut-runner install --server https://hut.example.com --pair KQ7M-T2XD
+```
+
+`--reach URL` gives the address the new computer reaches the server at, when the server's own
+pick (its public address, else the one it listens on) isn't one that computer can reach; the
+command warns when the address only reaches the server's own computer. `--qr` adds the shell line
+as a QR code. `emberhut huts forget NAME` takes a paired hut off the server: its runner's token
+stops working at once (a runner named in the server's own settings is taken out there instead).
 
 ### Tasks
 

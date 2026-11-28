@@ -245,6 +245,10 @@ fn pairs_reads_asks_chats_and_signs_out() {
 
     let status = cli.json(&["status"], 0);
     assert_eq!(status["signedIn"], true);
+    assert!(
+        status["version"].as_str().is_some(),
+        "the server says its version: {status}"
+    );
     assert!(status["device"]["id"].as_i64().is_some());
 
     let doctor = cli.json(&["doctor"], 0);
@@ -271,18 +275,6 @@ fn pairs_reads_asks_chats_and_signs_out() {
     );
     assert_eq!(cli.json(&["task", "T-999"], 5)["error"]["kind"], "notFound");
     assert!(cli.json(&["huts", "list"], 0).is_array());
-    let added = cli.json(&["huts", "add", "--reach", "http://192.168.1.10:18990"], 0);
-    assert!(added["code"].as_str().is_some_and(|code| !code.is_empty()));
-    assert!(
-        added["install"]["shell"]
-            .as_str()
-            .unwrap()
-            .contains("--server http://192.168.1.10:18990")
-    );
-    assert_eq!(
-        cli.json(&["huts", "forget", "nowhere"], 5)["error"]["kind"],
-        "notFound"
-    );
     assert_eq!(
         cli.json(&["huts", "show", "nowhere"], 5)["error"]["kind"],
         "notFound"
@@ -317,6 +309,7 @@ fn pairs_reads_asks_chats_and_signs_out() {
 
     let version = cli.json(&["version"], 0);
     assert_eq!(version["server"], server.url.as_str());
+    assert!(version["serverVersion"].as_str().is_some());
     let completions = cli.run(&["completions", "bash"]);
     assert!(text(&completions).contains("emberhut"));
 
@@ -356,4 +349,25 @@ fn a_code_needs_its_server_and_a_wrong_one_is_refused() {
     assert_eq!(cli.json(&["status"], 0)["signedIn"], true);
     let gone = cli.json(&["status", "--server", "http://127.0.0.1:9"], 4);
     assert_eq!(gone["reachable"], false);
+}
+
+#[test]
+#[ignore = "needs a built emberhut-server in EMBERHUT_SERVER_BIN"]
+fn a_new_hut_gets_a_code_and_an_unknown_one_cant_be_forgotten() {
+    let server = Server::start();
+    let cli = Cli::new();
+    let code = server.pairing()["code"].as_str().unwrap().to_owned();
+    cli.json(&["pair", &code, "--server", &server.url], 0);
+    let added = cli.json(&["huts", "add", "--reach", "http://192.168.1.10:18990"], 0);
+    assert!(added["code"].as_str().is_some_and(|code| !code.is_empty()));
+    assert!(
+        added["install"]["shell"]
+            .as_str()
+            .unwrap()
+            .contains("--server http://192.168.1.10:18990")
+    );
+    assert_eq!(
+        cli.json(&["huts", "forget", "nowhere"], 5)["error"]["kind"],
+        "notFound"
+    );
 }

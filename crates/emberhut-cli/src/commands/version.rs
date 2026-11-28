@@ -21,6 +21,12 @@ pub(crate) const BUILD: Option<&str> = option_env!("EMBERHUT_BUILD");
 pub(crate) fn run(connector: &Connector, global: &Global, out: &mut Out) -> Result<Exit, CliError> {
     let config = connector.config()?;
     let server = Connector::server(global, &config).ok();
+    // The server's version, when this computer is signed in to it and it says it.
+    let server_version = connector
+        .signed_in(global)
+        .ok()
+        .and_then(|hut| hut.auth_status().ok())
+        .and_then(|auth| auth.version);
     if out.json() {
         out.value(&json!({
             "version": VERSION,
@@ -28,6 +34,7 @@ pub(crate) fn run(connector: &Connector, global: &Global, out: &mut Out) -> Resu
             "os": std::env::consts::OS,
             "arch": std::env::consts::ARCH,
             "server": server,
+            "serverVersion": server_version,
         }))?;
     } else {
         let build = BUILD.map_or_else(String::new, |build| format!(", build {build}"));
@@ -36,8 +43,10 @@ pub(crate) fn run(connector: &Connector, global: &Global, out: &mut Out) -> Resu
             std::env::consts::OS,
             std::env::consts::ARCH
         ))?;
-        if let Some(server) = server {
-            out.line(&format!("server: {server}"))?;
+        match (server, server_version) {
+            (Some(server), Some(version)) => out.line(&format!("server: {server} (v{version})"))?,
+            (Some(server), None) => out.line(&format!("server: {server}"))?,
+            (None, _) => {}
         }
     }
     Ok(Exit::Ok)

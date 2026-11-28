@@ -34,6 +34,8 @@ pub(crate) struct Status {
     pub(crate) error: Option<String>,
     /// This CLI's version.
     pub(crate) cli: &'static str,
+    /// The server's version, when it tells a signed-in device.
+    pub(crate) version: Option<String>,
     /// The server takes this device's session.
     pub(crate) signed_in: bool,
     /// This device, while signed in.
@@ -133,6 +135,7 @@ pub(crate) fn gather(hut: &dyn Hut) -> Status {
         latency_ms: health.is_ok().then_some(latency),
         error: health.err().map(|error| error.to_string()),
         cli: VERSION,
+        version: None,
         signed_in: false,
         device: None,
         huts: Vec::new(),
@@ -145,6 +148,7 @@ pub(crate) fn gather(hut: &dyn Hut) -> Status {
         return status;
     };
     status.signed_in = auth.signed_in;
+    status.version.clone_from(&auth.version);
     if !status.signed_in {
         return status;
     }
@@ -190,7 +194,10 @@ fn show(status: &Status, out: &mut Out) -> Result<(), CliError> {
         let why = status.error.as_deref().unwrap_or("no answer");
         format!("{} ({why})", out.paint(Tone::Bad, "unreachable"))
     };
-    out.line(&format!("Server    {}  {server}", status.server))?;
+    let version = status.version.as_ref().map_or_else(String::new, |version| {
+        format!("  {}", out.paint(Tone::Dim, &format!("v{version}")))
+    });
+    out.line(&format!("Server    {}  {server}{version}", status.server))?;
     out.line(&format!("CLI       emberhut {}", status.cli))?;
     let device = match (&status.device, status.signed_in) {
         (Some(device), true) => format!(
@@ -277,6 +284,11 @@ mod tests {
         let status = gather(&fake);
         assert!(status.reachable && status.signed_in);
         assert_eq!(status.device.as_ref().map(|d| d.id), Some(7));
+        assert_eq!(
+            status.version.as_deref(),
+            Some("0.1.0"),
+            "the server's, from the sign-in status"
+        );
         assert_eq!(status.huts.len(), fake.inner().machines.machines.len());
         assert_eq!(status.accounts.len(), fake.inner().state.usage.len());
         let (mut out, stdout, _) = captured(false);

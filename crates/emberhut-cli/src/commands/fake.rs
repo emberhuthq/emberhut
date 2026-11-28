@@ -183,6 +183,9 @@ impl Hut for FakeHut {
         let inner = self.inner();
         let mut auth = inner.auth.clone();
         auth.signed_in = inner.signed_in;
+        if !inner.signed_in {
+            auth.version = None;
+        }
         Ok(auth)
     }
 
