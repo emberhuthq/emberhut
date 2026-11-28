@@ -148,6 +148,8 @@ pub struct LiveRun {
     pub requested: Option<Timestamp>,
     /// When it started.
     pub started: Option<Timestamp>,
+    /// The session whose transcript shows it ([`session_of`]).
+    pub session: Option<String>,
 }
 
 /// How a task's last run ended.
@@ -199,6 +201,24 @@ pub fn place_of(machine: &str) -> String {
         "this machine".to_owned()
     } else {
         machine.to_owned()
+    }
+}
+
+/// The session whose transcript shows `run`: a runner session's turn is its session (`r-...`);
+/// a worker's run is its task's worker session (`w-<task>`), whose transcript is the turn files
+/// this server keeps, so none for an `imported` one; none for a coding-thread app's turn, whose
+/// steps this server doesn't keep.
+#[must_use]
+pub fn session_of(run: &Run, imported: bool) -> Option<String> {
+    match run.kind {
+        RunKind::Worker if !imported => run
+            .task
+            .map(|task| format!("{}{}", super::wire::WORKER_SESSION_PREFIX, task.get())),
+        RunKind::Worker => None,
+        RunKind::Thread => run
+            .thread
+            .starts_with(super::wire::RUNNER_SESSION_PREFIX)
+            .then(|| run.thread.clone()),
     }
 }
 
@@ -292,9 +312,119 @@ pub fn plain_line(text: &str) -> Option<String> {
     Some(line.chars().take(200).collect())
 }
 
+/// Where the end of a run closed as stale was taken from: the first of these there is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum EndFrom {
+    /// The last event heard from its session (a thread's run).
+    Heard,
+    /// The last line its worker wrote in the task's history while it ran (a worker's run).
+    AgentLine,
+    /// When its task was done.
+    DoneAt,
+    /// When its task last changed.
+    Updated,
+    /// Nothing later is known: when it started.
+    Opened,
+}
+
+impl EndFrom {
+    /// In words, for the admin command's sample.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Heard => "its session's last event",
+            Self::AgentLine => "its worker's last line",
+            Self::DoneAt => "its task's done time",
+            Self::Updated => "its task's last change",
+            Self::Opened => "its start",
+        }
+    }
+}
+
+/// What is known of a stale run's end.
+#[derive(Clone, Copy, Debug)]
+pub struct EndClues<'a> {
+    /// When its session was last heard of (a thread's run with a record of its session).
+    pub heard: Option<Timestamp>,
+    /// Its task's history lines its worker wrote, oldest first, with when (a worker's run; none
+    /// for a thread's, whose lines are the assistant's like every other).
+    pub agent_lines: &'a [(Timestamp, &'a str)],
+    /// When the task's next run started, if one did: this one was over by then.
+    pub next: Option<Timestamp>,
+    /// When its task was done.
+    pub done_at: Option<Timestamp>,
+    /// When its task last changed.
+    pub updated: Option<Timestamp>,
+    /// Its last answer as known elsewhere (its session's record), for a run that has none.
+    pub last: Option<&'a str>,
+    /// Now.
+    pub now: Timestamp,
+}
+
+/// A stale run's end, as [`stale_end`] finds it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StaleEnd {
+    /// When it ended.
+    pub at: Timestamp,
+    /// Where that was taken from.
+    pub from: EndFrom,
+    /// Its answer, for a run that has none: its worker's last line while it ran, else the
+    /// answer known elsewhere.
+    pub last: Option<String>,
+}
+
+/// The end of a run with no process behind it any more, at its last known moment rather than
+/// when it was noticed: the first of its session's last event, its worker's last line in the
+/// task's history while it ran, its task's done time and its task's last change that is not
+/// before it started; else its start. The end is never before its start, nor after now or the
+/// start of the task's next run.
+#[must_use]
+pub fn stale_end(run: &Run, clues: &EndClues<'_>) -> StaleEnd {
+    let opened = run
+        .started
+        .or(run.requested)
+        .unwrap_or(Timestamp::UNIX_EPOCH);
+    let ceiling = clues.next.map_or(clues.now, |next| next.min(clues.now));
+    let ceiling = ceiling.max(opened);
+    let within = |at: &Timestamp| *at >= opened && *at <= ceiling;
+    let line = if run.kind == RunKind::Worker {
+        clues.agent_lines.iter().rev().find(|(at, _)| within(at))
+    } else {
+        None
+    };
+    let after = |at: Option<Timestamp>| at.filter(|at| *at >= opened);
+    let (at, from) = if let Some(heard) = clues.heard {
+        (heard, EndFrom::Heard)
+    } else if let Some((at, _)) = line {
+        (*at, EndFrom::AgentLine)
+    } else if let Some(done) = after(clues.done_at) {
+        (done, EndFrom::DoneAt)
+    } else if let Some(updated) = after(clues.updated) {
+        (updated, EndFrom::Updated)
+    } else {
+        (opened, EndFrom::Opened)
+    };
+    let last = match &run.last {
+        Some(_) => None,
+        None => line
+            .map(|(_, text)| (*text).to_owned())
+            .or_else(|| clues.last.map(str::to_owned)),
+    };
+    StaleEnd {
+        at: at.clamp(opened, ceiling),
+        from,
+        last,
+    }
+}
+
 /// A task's live state from what is actually happening, first match wins: its own open turn or
 /// worker session; its worker's unit; an action for the person; not started; parked; held by a
 /// parent that waits on the person; else, when it is marked working, stalled.
+///
+/// `open` must be a run with a process behind it, and `task.worker` a worker that runs: a run
+/// whose end was missed (its worker gone, its session over) is not work going on, so the
+/// caller leaves it out, and the task falls through to its real status (stalled when it is
+/// still marked working, done when done).
 #[must_use]
 pub fn live_of(
     task: &Task,
@@ -331,6 +461,7 @@ pub fn live_of(
                 worker: run.kind == RunKind::Worker,
                 requested: run.requested,
                 started: run.started,
+                session: session_of(run, false),
             }),
             last: last_out,
             ..Live::bare(LiveState::Running)
@@ -346,6 +477,11 @@ pub fn live_of(
                 worker: true,
                 requested: None,
                 started: None,
+                session: Some(format!(
+                    "{}{}",
+                    super::wire::WORKER_SESSION_PREFIX,
+                    task.id.get()
+                )),
             }),
             ..Live::bare(LiveState::Running)
         };
@@ -445,6 +581,128 @@ mod tests {
         assert_eq!(live_of(&t, None, None, None, now).state, LiveState::Todo);
         t.status = Status::Done;
         assert_eq!(live_of(&t, None, None, None, now).state, LiveState::Done);
+    }
+
+    fn at(ms: i64) -> Timestamp {
+        Timestamp::from_millisecond(ms).unwrap()
+    }
+
+    fn clues<'a>(lines: &'a [(Timestamp, &'a str)]) -> EndClues<'a> {
+        EndClues {
+            heard: None,
+            agent_lines: lines,
+            next: None,
+            done_at: Some(at(9_000)),
+            updated: Some(at(9_500)),
+            last: None,
+            now: at(10_000),
+        }
+    }
+
+    fn stale_worker() -> Run {
+        Run {
+            kind: RunKind::Worker,
+            started: Some(at(1_000)),
+            requested: Some(at(1_000)),
+            last: None,
+            ..run(true, false)
+        }
+    }
+
+    #[test]
+    fn a_stale_workers_end_is_its_last_line_while_it_ran() {
+        let lines = [
+            (at(500), "an earlier run's line"),
+            (at(3_000), "Drafted it"),
+            (at(4_000), "Posted the draft"),
+            (at(6_000), "the next run's line"),
+        ];
+        let end = stale_end(
+            &stale_worker(),
+            &EndClues {
+                next: Some(at(5_000)),
+                ..clues(&lines)
+            },
+        );
+        assert_eq!(end.at, at(4_000));
+        assert_eq!(end.from, EndFrom::AgentLine);
+        assert_eq!(end.last.as_deref(), Some("Posted the draft"));
+    }
+
+    #[test]
+    fn with_no_line_a_stale_run_ends_when_its_task_did() {
+        let end = stale_end(&stale_worker(), &clues(&[]));
+        assert_eq!((end.at, end.from), (at(9_000), EndFrom::DoneAt));
+        assert_eq!(end.last, None);
+        let open = stale_end(
+            &stale_worker(),
+            &EndClues {
+                done_at: None,
+                ..clues(&[])
+            },
+        );
+        assert_eq!((open.at, open.from), (at(9_500), EndFrom::Updated));
+        let next = stale_end(
+            &stale_worker(),
+            &EndClues {
+                next: Some(at(2_000)),
+                ..clues(&[])
+            },
+        );
+        assert_eq!(next.at, at(2_000), "never after the next run's start");
+        let before = stale_end(
+            &stale_worker(),
+            &EndClues {
+                done_at: Some(at(10)),
+                updated: Some(at(20)),
+                ..clues(&[])
+            },
+        );
+        assert_eq!((before.at, before.from), (at(1_000), EndFrom::Opened));
+    }
+
+    #[test]
+    fn a_stale_threads_end_is_its_sessions_last_event() {
+        let mut thread = stale_worker();
+        thread.kind = RunKind::Thread;
+        let lines = [(at(3_000), "not a thread's line")];
+        let end = stale_end(
+            &thread,
+            &EndClues {
+                heard: Some(at(2_000)),
+                last: Some("Done it"),
+                ..clues(&lines)
+            },
+        );
+        assert_eq!((end.at, end.from), (at(2_000), EndFrom::Heard));
+        assert_eq!(end.last.as_deref(), Some("Done it"));
+        let later = stale_end(
+            &thread,
+            &EndClues {
+                heard: Some(at(20_000)),
+                ..clues(&[])
+            },
+        );
+        assert_eq!(later.at, at(10_000), "never after now");
+    }
+
+    #[test]
+    fn a_run_opens_its_session_when_this_server_keeps_its_transcript() {
+        let thread = run(true, false);
+        assert_eq!(session_of(&thread, false).as_deref(), Some("r-1"));
+        assert_eq!(session_of(&thread, true).as_deref(), Some("r-1"));
+        let app = Run {
+            thread: "0a1b-c2d3".to_owned(),
+            ..run(true, false)
+        };
+        assert_eq!(session_of(&app, false), None);
+        let worker = stale_worker();
+        assert_eq!(session_of(&worker, false).as_deref(), Some("w-1"));
+        assert_eq!(
+            session_of(&worker, true),
+            None,
+            "an imported worker's turns aren't here"
+        );
     }
 
     #[test]

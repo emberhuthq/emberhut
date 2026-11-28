@@ -13,3 +13,9 @@ pub const WORKER: &str = "worker";
 
 /// How a task's key starts: task 12's key is this followed by 12.
 pub const KEY_PREFIX: &str = "T-";
+
+/// How a runner session's id starts (`r-1a2b3c4d`): the sessions' routes take it as is.
+pub const RUNNER_SESSION_PREFIX: &str = "r-";
+
+/// How a worker's session is named: task 12's worker is watched as this followed by 12.
+pub const WORKER_SESSION_PREFIX: &str = "w-";
