@@ -54,7 +54,7 @@ export const cameraReason = "Emberhut scans the QR code that pairs this phone wi
 const microphoneReason = "Emberhut turns what you dictate into text.";
 /** Why Health is asked for: Share Health sends daily totals, never raw samples, and nothing is written to Health. */
 export const healthReason = "With Share Health on, Emberhut sends your daily steps, sleep, heart and workouts to your own server.";
-/** App Store Connect wants Health's write reason too whenever the HealthKit entitlement is there, though nothing is written. */
+/** App Store Connect requires Health's write reason too whenever the HealthKit entitlement is there, though nothing is written. */
 const healthWriteReason = "Emberhut only reads from Health and never writes to it.";
 
 /**
