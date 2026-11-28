@@ -1,15 +1,22 @@
 # Installing Emberhut
 
+> **Emberhut is in alpha.** It's early and changing fast: expect rough edges, missing pieces and
+> changes between releases. Your data stays on your own hut. If you'd rather wait for the beta,
+> [join the waitlist](mailto:hello@emberhut.com?subject=Emberhut%20waitlist) and we'll write once
+> when it's out.
+
 Every build is a release on GitHub: <https://github.com/emberhuthq/emberhut/releases>. The
 [download page](https://emberhut.com/download/) picks the right file for your computer.
 
-There are two kinds of release:
+Releases move through these stages, each tagged on GitHub:
 
-- **Release candidates**, tagged `vX.Y.Z-rc.N` and marked as pre-releases. The website calls
-  them "Preview". They may have rough edges.
-- **Stable releases**, tagged `vX.Y.Z`.
+- **Alpha**, tagged `vX.Y.Z-alpha.N`: where Emberhut is now.
+- **Beta**, tagged `vX.Y.Z-beta.N`, and sometimes a **release candidate**, `vX.Y.Z-rc.N`.
+- **Stable**, tagged `vX.Y.Z`.
 
-Each release holds these files, where `V` is its version (for example `0.1.0-rc.1`):
+Alpha, beta and release candidates are marked as pre-releases on GitHub.
+
+Each release holds these files, where `V` is its version (for example `0.1.0-alpha.1`):
 
 | File | What it is |
 | --- | --- |
@@ -169,10 +176,13 @@ key. The desktop apps check every update against the same key before installing 
 
 ## Updates
 
-The desktop app updates itself. Open **Settings → Updates**:
+The desktop app updates itself. Open **Settings → Updates**; it shows your version and channel,
+for example "0.1.0-alpha.1 · Alpha channel".
 
-- **Channel**: **Stable** gets stable releases only. **Release candidates** gets every release,
-  release candidates and stable alike, so a stable release newer than the candidates wins too.
+- **Channel**: an alpha build follows the **Alpha** channel by default, which gets every release:
+  alpha, beta, release candidates and stable, newest first. **Beta** gets betas, release
+  candidates and stable releases. **Stable** gets stable releases only. Moving to a later channel
+  never installs an older version; you stay where you are until that channel catches up.
 - The app checks GitHub's releases once a day (on by default; you can turn it off), and whenever you
   choose **Check for updates**.
 - When an update is ready it's downloaded and its signature checked; choose **Install and restart**.
