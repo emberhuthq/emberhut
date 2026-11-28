@@ -381,6 +381,15 @@ impl TaskService {
         Ok(self.tasks.get(id).await?.map(|task| task.status))
     }
 
+    /// A subtask's parent; none for a task without one, or no such task.
+    ///
+    /// # Errors
+    ///
+    /// [`TaskError::Db`].
+    pub async fn parent_of(&self, id: TaskId) -> Result<Option<TaskId>, TaskError> {
+        Ok(self.tasks.get(id).await?.and_then(|task| task.parent))
+    }
+
     /// Dates done task `id`'s finish `at`, the moment it really happened (a walk logged from the
     /// phone's day); false when there is no such task or it isn't done.
     ///

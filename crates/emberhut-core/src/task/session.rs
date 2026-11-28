@@ -105,10 +105,17 @@ fn task_keys(text: &str) -> Vec<TaskId> {
 
 /// The other task a session's title or its brief's first line (the line with words that opens
 /// it) names, when the session is started for `task` and neither its title nor its brief names
-/// `task` anywhere: such a session was briefed for that other task, and would show running on
-/// the wrong one. A brief that names other tasks for context and its own key too is its task's.
+/// `task` (or its `parent`, for a subtask) anywhere: such a session was briefed for that other
+/// task, and would show running on the wrong one. A brief that names other tasks for context
+/// and its own key too is its task's; so is a subtask's brief that names its parent.
 #[must_use]
-pub fn brief_names_other(task: TaskId, title: &str, brief: &str) -> Option<TaskId> {
+pub fn brief_names_other(
+    task: TaskId,
+    parent: Option<TaskId>,
+    title: &str,
+    brief: &str,
+) -> Option<TaskId> {
+    let ours = |key: &TaskId| *key == task || Some(*key) == parent;
     let first = brief
         .lines()
         .find(|line| line.chars().any(char::is_alphanumeric))
@@ -116,11 +123,11 @@ pub fn brief_names_other(task: TaskId, title: &str, brief: &str) -> Option<TaskI
     let other = task_keys(title)
         .into_iter()
         .chain(task_keys(first))
-        .find(|key| *key != task)?;
+        .find(|key| !ours(key))?;
     let own = task_keys(title)
         .into_iter()
         .chain(task_keys(brief))
-        .any(|key| key == task);
+        .any(|key| ours(&key));
     (!own).then_some(other)
 }
 
@@ -289,13 +296,19 @@ mod tests {
     fn a_session_briefed_for_another_task_is_told_apart_from_one_that_mentions_others() {
         let own = TaskId::new(13);
         assert_eq!(
-            brief_names_other(own, "T-12: the parser", "Make the parser read raw strings."),
+            brief_names_other(
+                own,
+                None,
+                "T-12: the parser",
+                "Make the parser read raw strings."
+            ),
             Some(TaskId::new(12)),
             "its title names another task"
         );
         assert_eq!(
             brief_names_other(
                 own,
+                None,
                 "The parser",
                 "\n## T-12 the parser\nMake it read raw strings."
             ),
@@ -305,6 +318,7 @@ mod tests {
         assert_eq!(
             brief_names_other(
                 own,
+                None,
                 "T-12 follow-up",
                 "For T-13: the lexer, as T-12 left it."
             ),
@@ -314,6 +328,7 @@ mod tests {
         assert_eq!(
             brief_names_other(
                 own,
+                None,
                 "The lexer",
                 "Fix the lexer.\nT-12 changed it last week."
             ),
@@ -321,11 +336,55 @@ mod tests {
             "another task named only past the first line is context"
         );
         assert_eq!(
-            brief_names_other(own, "XT-12 and ZT-4", "Fix T-13's lexer."),
+            brief_names_other(own, None, "XT-12 and ZT-4", "Fix T-13's lexer."),
             None,
             "only this server's keys count"
         );
-        assert_eq!(brief_names_other(own, "The lexer", "Fix it."), None);
+        assert_eq!(brief_names_other(own, None, "The lexer", "Fix it."), None);
+        assert_eq!(
+            brief_names_other(own, None, "T-39 releases: the notes", "Write them."),
+            Some(TaskId::new(39))
+        );
+        assert_eq!(
+            brief_names_other(
+                TaskId::new(39),
+                None,
+                "T-39 releases: the notes",
+                "T-31: after the merge queue (T-35 too), write them."
+            ),
+            None,
+            "its own key in the title"
+        );
+        assert_eq!(
+            brief_names_other(
+                TaskId::new(31),
+                None,
+                "Phone branch",
+                "T-31: the phone's session view.\nAfter T-39's release."
+            ),
+            None,
+            "its own key first"
+        );
+        assert_eq!(
+            brief_names_other(
+                own,
+                Some(TaskId::new(12)),
+                "T-12 phone: the session view",
+                "T-12: the phone half."
+            ),
+            None,
+            "a subtask briefed with its parent's key"
+        );
+        assert_eq!(
+            brief_names_other(
+                own,
+                Some(TaskId::new(12)),
+                "T-14: the desktop half",
+                "Do it."
+            ),
+            Some(TaskId::new(14)),
+            "a sibling's key is another task"
+        );
         assert_eq!(
             wrong_task(own, TaskId::new(12)),
             "The brief is for T-12 but task_id is 13: pass the right task_id, or name T-13 in \

@@ -235,7 +235,8 @@ three it is, from its runs and the status line its last turn ended with:
   task's key (`T-12`, read as a task search reads a key) while neither its title nor its brief
   names the `task_id`'s key anywhere: such a session's turns would be runs of the wrong task, one
   task showing running from another's session and the other stalled while its work ran. A brief
-  that names other tasks for context and its own key too is started. `task_work` takes no brief
+  that names other tasks for context and its own key too is started, and a subtask's session
+  may name its parent's key instead of its own. `task_work` takes no brief
   (a worker's brief is its task's own description), so it has nothing to check.
 
 With the flag off none of this applies: no `between`, no `waitingOn`, no wake, no check.

@@ -385,6 +385,31 @@ pub(crate) async fn a_session_briefed_for_another_task_is_not_started() {
             "it names its own key: {}",
             text(&context)
         );
+
+        // A subtask's session briefed with its parent's key is the subtask's.
+        let parent = working_task(&app, "the session view").await;
+        let sub = task_as(
+            &app,
+            NewTask {
+                parent: Some(parent),
+                ..assistant_task("the phone half")
+            },
+            TaskChange::default(),
+        )
+        .await;
+        let subtask = app
+            .call_tool(
+                "thread_start",
+                json!({ "task_id": sub.get(), "title": format!("{} phone", parent.key()),
+                        "message": format!("{}: the phone half.", parent.key()),
+                        "cwd": "/work/app" }),
+            )
+            .await;
+        assert!(
+            text(&subtask).starts_with("Session r-77 started"),
+            "{}",
+            text(&subtask)
+        );
     }
 }
 

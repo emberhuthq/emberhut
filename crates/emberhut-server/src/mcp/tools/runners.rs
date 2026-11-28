@@ -582,7 +582,7 @@ impl Tool for ThreadStart {
             })
             .flatten();
         let work = match args.task_id {
-            Some(task) => match named_task(plans, task, &args.title, &args.message) {
+            Some(task) => match named_task(ctx, plans, task, &args.title, &args.message).await? {
                 Ok(task) => Work::Named(task),
                 Err(why) => return Ok(ToolOutput::text(why)),
             },
@@ -655,17 +655,34 @@ async fn link_now(
 }
 
 /// The task `thread_start`'s `task_id` names; on a server that keeps plans, refused (why, in
-/// words) when the session's title or brief is for another task: its turns would be runs of the
-/// wrong one ([`task_session::brief_names_other`]).
-fn named_task(plans: bool, task: i64, title: &str, brief: &str) -> Result<TaskId, String> {
+/// words) when the session's title or brief is for another task (its parent's key counts as
+/// its own): its turns would be runs of the wrong one ([`task_session::brief_names_other`]).
+async fn named_task(
+    ctx: &ToolContext,
+    plans: bool,
+    task: i64,
+    title: &str,
+    brief: &str,
+) -> Result<Result<TaskId, String>, ToolError> {
     let task = TaskId::new(task);
-    match task_session::brief_names_other(task, title, brief) {
-        Some(other) if plans => Err(format!(
-            "Not started: {}",
-            task_session::wrong_task(task, other)
-        )),
-        _ => Ok(task),
+    if !plans {
+        return Ok(Ok(task));
     }
+    let parent = ctx
+        .app
+        .tasks()
+        .parent_of(task)
+        .await
+        .map_err(ToolError::failed)?;
+    Ok(
+        match task_session::brief_names_other(task, parent, title, brief) {
+            Some(other) => Err(format!(
+                "Not started: {}",
+                task_session::wrong_task(task, other)
+            )),
+            None => Ok(task),
+        },
+    )
 }
 
 /// Marks `task`, made for the session `thread_start` just started, as made for it; with no
