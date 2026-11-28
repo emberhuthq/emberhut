@@ -1,16 +1,20 @@
 //! One session followed live, as a GPUI entity its pages share: its first load, then its
 //! stream from the last step it has, again 2 s after each end (nothing missed, nothing
-//! polled), and the user's message, Stop, Stop this turn and settings. The stream runs on a
-//! thread of its own while some page holds the entity; once none does, the thread ends at its
-//! next event or ping.
+//! polled), and the user's message (queued behind the running turn, or sent now: the turn
+//! stopped first), Stop, Stop this turn and settings. It also keeps its first task's plan, asked
+//! for again when the state says the plan changed. The stream runs on a thread of its own while
+//! some page holds the entity; once none does, the thread ends at its next event or ping.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use emberhut_api::chat::ChatFile;
+use emberhut_api::ids::TaskId;
 use emberhut_api::runner::actions::{FILES_ONLY_TEXT, SendToSession, SessionSettings};
 use emberhut_api::runner::transcript::{SessionLive, Transcript};
+use emberhut_api::task_plan::Plan;
+use emberhut_api::time::Timestamp;
 use gpui_kit::{AppContext as _, AsyncApp, Context, WeakEntity};
 
 use super::view::{SessionRef, SessionView};
@@ -63,6 +67,10 @@ pub(crate) struct SessionWatch {
     sent: u64,
     /// The words and files of the last message that didn't go, for its box to have them back.
     unsent: Option<(String, Vec<ChatFile>)>,
+    /// Its first task's plan, once asked for.
+    plan: Option<Plan>,
+    /// The task and plan change last asked for (none: never).
+    plan_asked: Option<(TaskId, Option<Timestamp>)>,
 }
 
 impl SessionWatch {
@@ -100,6 +108,8 @@ impl SessionWatch {
             problem: None,
             sent: 0,
             unsent: None,
+            plan: None,
+            plan_asked: None,
         }
     }
 
@@ -150,6 +160,41 @@ impl SessionWatch {
         }
     }
 
+    /// Its first task's plan, once it came.
+    #[must_use]
+    pub(crate) fn plan(&self) -> Option<&Plan> {
+        self.plan.as_ref()
+    }
+
+    /// Asks for `task`'s plan when it wasn't asked for yet, or the state says it changed since
+    /// (`changed`: when it last did).
+    pub(crate) fn follow_plan(
+        &mut self,
+        task: TaskId,
+        changed: Option<Timestamp>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let asking = (task, changed);
+        if self.plan_asked.as_ref() == Some(&asking) {
+            return;
+        }
+        self.plan_asked = Some(asking);
+        let backend = Arc::clone(&self.backend);
+        cx.spawn(async move |this, cx| {
+            let page = cx.background_spawn(async move { backend.task(task) }).await;
+            update(&this, cx, |watch, cx| match page {
+                Ok(page) => {
+                    if watch.plan != page.plan {
+                        watch.plan = page.plan;
+                        cx.notify();
+                    }
+                }
+                Err(error) => log::debug!("couldn't fetch task {task}'s plan: {error}"),
+            });
+        })
+        .detach();
+    }
+
     /// Sends the user's message (with files stored already); while a turn runs, it waits
     /// behind it. Blank words with no files send nothing, and neither does a message while the
     /// one before is on its way. Whether it took the message.
@@ -157,6 +202,27 @@ impl SessionWatch {
         &mut self,
         text: &str,
         files: Vec<ChatFile>,
+        cx: &mut Context<'_, Self>,
+    ) -> bool {
+        self.send_with(text, files, false, cx)
+    }
+
+    /// Sends the user's message now: the running turn is stopped first, then the message goes
+    /// (and runs next). Whether it took the message.
+    pub(crate) fn send_now(
+        &mut self,
+        text: &str,
+        files: Vec<ChatFile>,
+        cx: &mut Context<'_, Self>,
+    ) -> bool {
+        self.send_with(text, files, true, cx)
+    }
+
+    fn send_with(
+        &mut self,
+        text: &str,
+        files: Vec<ChatFile>,
+        stop_first: bool,
         cx: &mut Context<'_, Self>,
     ) -> bool {
         let text = text.trim();
@@ -177,7 +243,12 @@ impl SessionWatch {
         let (backend, id) = (Arc::clone(&self.backend), self.view.reference().id.clone());
         cx.spawn(async move |this, cx| {
             let answer = cx
-                .background_spawn(async move { backend.send_to_session(&id, &message) })
+                .background_spawn(async move {
+                    if stop_first && let Err(error) = backend.interrupt_session(&id) {
+                        log::debug!("couldn't stop the turn before sending: {error}");
+                    }
+                    backend.send_to_session(&id, &message)
+                })
                 .await;
             update(&this, cx, |watch, cx| {
                 watch.sending = false;
