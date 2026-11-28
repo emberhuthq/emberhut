@@ -44,11 +44,13 @@ env:
 
 jobs:
   # Which operating systems the clippy, test and build jobs run on. macOS runners are the scarce
-  # ones, so a pull request whose every changed file is outside what the Mac app, the hut's server
-  # and the release pipeline build (the phone app, the site's pages, docs, the JS packages, the
-  # relay) runs those jobs on Linux and Windows only. Any other file, and every push to main, a
-  # tag or a manual run with `macos` set, runs all three. The list below is of paths known to stay
-  # out of the Mac build; a path missing from it errs towards running macOS.
+  # ones, so a pull request runs those jobs on Linux and Windows only; its macOS legs run once, when
+  # it is gated for main together with the pull requests merged beside it (a manual run on the
+  # branch it will land as). A manual run compares against main: when every changed file is outside
+  # what the Mac app, the hut's server and the release pipeline build (the phone app, the site's
+  # pages, docs, the JS packages, the relay), it skips macOS too, unless `macos` is set. Every push
+  # to main and every tag runs all three. The list below is of paths known to stay out of the Mac
+  # build; a path missing from it errs towards running macOS.
   changes:
     name: what changed
     runs-on: ubuntu-24.04
@@ -62,13 +64,12 @@ jobs:
       - id: os
         env:
           EVENT: ${{ github.event_name }}
-          BASE: ${{ github.event.pull_request.base.sha }}
           MANUAL_MACOS: ${{ inputs.macos }}
         run: |
           all='["linux","macos","windows"]'
           if [ "$EVENT" = pull_request ]; then
-            git fetch --quiet --depth=1 origin "$BASE"
-            from=$BASE
+            echo "A pull request: macOS runs when it is gated for main."
+            echo 'os=["linux","windows"]' >> "$GITHUB_OUTPUT"; exit 0
           elif [ "$EVENT" = workflow_dispatch ] && [ "$MANUAL_MACOS" != true ]; then
             git fetch --quiet --depth=1 origin main
             from=FETCH_HEAD
@@ -122,6 +123,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends "${deps[@]}"
       - if: runner.environment == 'github-hosted'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.event_name != 'pull_request' }}
       - run: cargo clippy --workspace --all-targets --all-features --locked
       - if: runner.os != 'Windows'
         run: cargo doc --workspace --all-features --no-deps --locked
@@ -150,6 +153,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends "${deps[@]}"
       - if: runner.environment == 'github-hosted'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.event_name != 'pull_request' }}
       - if: runner.environment == 'github-hosted' || runner.os != 'Linux'
         uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
         with:
@@ -198,6 +203,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends "${deps[@]}"
       - if: runner.environment == 'github-hosted'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.event_name != 'pull_request' }}
       - run: cargo build --workspace --release --locked
       - name: the server runs (Windows)
         if: runner.os == 'Windows'
@@ -244,6 +251,8 @@ jobs:
           persist-credentials: false
       - if: runner.environment == 'github-hosted'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.event_name != 'pull_request' }}
       # v5, under the MS-RL (v6's terms add a maintenance fee).
       - name: WiX Toolset 5.0.2
         run: |
@@ -322,6 +331,8 @@ jobs:
       - run: rustup component add llvm-tools-preview
       - if: runner.environment == 'github-hosted'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.event_name != 'pull_request' }}
       - if: runner.environment == 'github-hosted' || runner.os != 'Linux'
         uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
         with:
