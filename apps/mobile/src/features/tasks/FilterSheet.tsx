@@ -4,7 +4,7 @@ import type { TaskFilter, TaskSort, TaskView } from "@/api";
 import { useTaskQuery } from "@/state/queries";
 import { useTheme } from "@/theme";
 import { Button, PickChip, SectionHeading, Sheet, Text } from "@/ui";
-import { emptyFilter, isBoardSort, SORTS, toggleValue, valuesOf } from "./filters";
+import { emptyFilter, isBoardSort, isEmptyFilter, SORTS, toggleValue, valuesOf } from "./filters";
 
 /**
  * The Filter sheet: the order at the top, then a section per facet with every value as a chip and its count (the
@@ -52,7 +52,11 @@ export function FilterSheet({
             <Button label="Save as view…" variant="secondary" block onPress={() => onSave(draft, order)} />
           </View>
           <View style={{ flex: 1 }}>
-            <Button label={total === undefined ? "Show tasks" : `Show ${total} ${total === 1 ? "task" : "tasks"}`} block onPress={show} />
+            <Button
+              label={total === undefined || isEmptyFilter(draft) ? "Show all" : `Show ${total} ${total === 1 ? "task" : "tasks"}`}
+              block
+              onPress={show}
+            />
           </View>
         </View>
       }

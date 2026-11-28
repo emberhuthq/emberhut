@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ScrollView, StyleSheet, View, type ScrollViewInstance } from "react-native";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import type { TaskView } from "@/api";
@@ -28,6 +28,7 @@ export function ViewsStrip({
   const scroll = useRef<ScrollViewInstance>(null);
   const places = useRef(new Map<string, { x: number; width: number }>());
   const width = useRef(0);
+  const [height, setHeight] = useState(0);
   const key = picked ?? "";
   useEffect(() => {
     const place = places.current.get(key);
@@ -55,7 +56,13 @@ export function ViewsStrip({
     </View>
   );
   return (
-    <View onLayout={(e) => (width.current = e.nativeEvent.layout.width)} style={{ marginHorizontal: -spacing.lg }}>
+    <View
+      onLayout={(e) => {
+        width.current = e.nativeEvent.layout.width;
+        setHeight(e.nativeEvent.layout.height);
+      }}
+      style={{ marginHorizontal: -spacing.lg }}
+    >
       <ScrollView
         ref={scroll}
         horizontal
@@ -67,19 +74,21 @@ export function ViewsStrip({
         {chip("", null)}
         {views.map((v) => chip(v.id, v))}
       </ScrollView>
-      <Svg pointerEvents="none" width={32} height="100%" style={styles.fade}>
-        <Defs>
-          <LinearGradient id="fade" x1="0" y1="0" x2="1" y2="0">
-            <Stop offset="0" stopColor={colors.background} stopOpacity={0} />
-            <Stop offset="1" stopColor={colors.background} stopOpacity={1} />
-          </LinearGradient>
-        </Defs>
-        <Rect x="0" y="0" width="32" height="100%" fill="url(#fade)" />
-      </Svg>
+      {height > 0 ? (
+        <Svg pointerEvents="none" width={40} height={height} style={styles.fade}>
+          <Defs>
+            <LinearGradient id="fade" x1="0" y1="0" x2="1" y2="0">
+              <Stop offset="0" stopColor={colors.background} stopOpacity={0} />
+              <Stop offset="1" stopColor={colors.background} stopOpacity={1} />
+            </LinearGradient>
+          </Defs>
+          <Rect x="0" y="0" width={40} height={height} fill="url(#fade)" />
+        </Svg>
+      ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  fade: { position: "absolute", right: 0, top: 0, bottom: 0 },
+  fade: { position: "absolute", right: 0, top: 0 },
 });

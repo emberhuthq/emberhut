@@ -9,6 +9,7 @@ import {
   isEmptyFilter,
   isNarrowed,
   keepPick,
+  listLine,
   offerFilter,
   pickView,
   pillRow,
@@ -120,6 +121,8 @@ describe("the pills under the views strip", () => {
     expect(suggestedName(f, labels)).toBe("Website, Blocked, Overdue");
     expect(sortLabel(null)).toBe("Sort");
     expect(sortLabel("updated")).toBe("Last update");
+    expect(listLine(6, "updated")).toBe("6 tasks · by last update");
+    expect(listLine(1, null)).toBe("1 task · in the board's order");
   });
 });
 

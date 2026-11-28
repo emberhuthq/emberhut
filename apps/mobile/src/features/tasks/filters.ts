@@ -56,7 +56,13 @@ export function sortLabel(sort: TaskSort | null | undefined): string {
   return SORTS.find((s) => s.value === sort)?.label ?? sort;
 }
 
-/** The board's order: the list in its sections. Any other order: one list, as the server sorts it. */
+/** The line over a filtered list: "6 tasks · by last update", "1 task · in the board's order". */
+export function listLine(total: number, sort: TaskSort | null | undefined): string {
+  const order = isBoardSort(sort) ? "in the board's order" : (SORTS.find((s) => s.value === sort)?.sentence ?? `by ${sort}`);
+  return `${total} ${total === 1 ? "task" : "tasks"} · ${order}`;
+}
+
+/** The board's own order (no order picked). */
 export const isBoardSort = (sort: TaskSort | null | undefined): boolean => !sort || sort === "board";
 
 const facetNames: Record<string, string> = {

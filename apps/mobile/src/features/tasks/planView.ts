@@ -102,8 +102,7 @@ export const listedCount = (lists: PlanLists): number => lists.sections.reduce((
 
 /** One group of the Tasks list with plans: its tasks, then the sessions with no task that belong in it. */
 export interface PlanGroup {
-  /** `found`: a filtered list in an order of its own (by deadline, by priority), one group. */
-  key: ListSection | "sessions" | "found";
+  key: ListSection | "sessions";
   tasks: Issue[];
   sessions: RunnerSession[];
 }

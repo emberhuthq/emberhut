@@ -34,6 +34,7 @@ import {
   isChanged,
   isNarrowed,
   keepPick,
+  listLine,
   pickView,
   SORTS,
   stripViews,
@@ -210,7 +211,7 @@ function useListFilters(views: readonly TaskView[], state: EmberhutState | undef
     ? {
         tasks: answer.data?.tasks ?? [],
         total: answer.data?.total ?? 0,
-        board: isBoardSort(pick.sort),
+        line: listLine(answer.data?.total ?? 0, pick.sort),
         loading: answer.isPending,
         error: answer.isError && !answer.data ? answer.error.message : null,
       }

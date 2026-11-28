@@ -19,7 +19,6 @@ type Entry = { kind: "task"; task: Issue } | { kind: "session"; session: RunnerS
 const titles: Record<PlanGroup["key"], string> = {
   ...sectionTitles,
   sessions: "Sessions with no task",
-  found: "Tasks",
 };
 
 const tones: Partial<Record<PlanGroup["key"], ChipTone>> = { needs_you: "needsYou", blocked: "danger", running: "running" };
@@ -41,8 +40,8 @@ export interface NarrowedList {
   tasks: Issue[];
   /** How many the filter keeps in all (the list shows at most the query's limit). */
   total: number;
-  /** In the board's order: the list in its sections. Otherwise one list, in the server's order. */
-  board: boolean;
+  /** Above the sections: how many it keeps, and in what order ("6 tasks · by last update"). */
+  line: string;
   loading: boolean;
   error: string | null;
 }
@@ -85,20 +84,14 @@ export function PlanTaskList({
   const projects = new Map((state.ui?.hideProjects ? [] : (state.projects ?? [])).map((p) => [p.id, p.name]));
   const move = useMoveToTask();
   const shown = narrowed ? narrowed.tasks.filter((t) => !gone.has(t.id)) : null;
-  const planned: PlanGroup[] = shown
-    ? narrowed?.board
-      ? planGroups(sectionLists(shown, true), [])
-      : shown.length > 0
-        ? [{ key: "found", tasks: shown, sessions: [] }]
-        : []
-    : planGroups(planLists(state, gone), sessions);
+  // A filtered list keeps the sections too (Done and Archived after them), in the server's order within each.
+  const planned: PlanGroup[] = shown ? planGroups(sectionLists(shown, true), []) : planGroups(planLists(state, gone), sessions);
   const groups: Group[] = found
     ? []
     : planned.map((g) => ({
         key: g.key,
         title: titles[g.key],
         tone: tones[g.key] ?? "muted",
-        count: g.key === "found" && narrowed ? narrowed.total : undefined,
         note: g.key === "needs_you" && !narrowed ? (subtasksNote(needs) ?? undefined) : undefined,
         footer: g.key === "sessions" ? "Every session, with filters: More › Sessions." : undefined,
         data: [
@@ -129,6 +122,11 @@ export function PlanTaskList({
                 onPress={() => navigation.navigate("Tabs", { screen: "NeedsYou" })}
               />
             </View>
+          ) : null}
+          {!found && narrowed && !narrowed.error ? (
+            <Text variant="footnote" tone="secondary" style={{ paddingHorizontal: spacing.xs }}>
+              {narrowed.line}
+            </Text>
           ) : null}
           {!found && narrowed?.error ? <Text tone="secondary">{`Can't filter here: ${narrowed.error}`}</Text> : null}
           {!found && narrowed?.loading && groups.length === 0 ? <ActivityIndicator accessibilityLabel="Filtering" /> : null}
