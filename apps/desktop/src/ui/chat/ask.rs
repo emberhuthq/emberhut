@@ -23,16 +23,17 @@ use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     Anchor, AnyElement, App, ClipboardItem, Div, ElementId, Entity, FontWeight, Stateful, actions,
-    div, px,
+    div, px, relative,
 };
 
 use super::ChatView;
+use crate::prose::direction;
 use crate::store::asks::{self, AskCards, AskKey, AskShown, OptionCard};
 use crate::store::{Page, Store};
 use crate::ui::a11y::{self, Accessible as _};
 use crate::ui::column;
 use crate::ui::palette::Pal;
-use crate::ui::reads::reads;
+use crate::ui::reads::{clamped, mostly_right, reads};
 
 actions!(
     chat,
@@ -147,6 +148,12 @@ fn answer(store: &Entity<Store>, task: TaskId, choice: &str, copied: Option<&str
     if let Some(copied) = copied.filter(|_| taken) {
         cx.write_to_clipboard(ClipboardItem::new_string(copied.to_owned()));
     }
+}
+
+/// A part of the ask card's option card `index`, for tests to find: `card`, `title`, `badge`,
+/// `summary`, `key-0` and `value-0` (a fact's name and value), `why`, `pick` (its answer).
+pub(super) fn option_part(part: &str, index: usize) -> String {
+    format!("ask-option-{part}-{index}")
 }
 
 impl ChatView {
@@ -320,78 +327,21 @@ impl ChatView {
             .map(|(i, (option, copied))| {
                 let (store, choice, copied) =
                     (self.store.clone(), option.label.clone(), copied.clone());
+                let label = asks::answer_label(&option.label);
+                // A long answer ends in "…" inside the card; its tooltip has it whole.
                 let pick = Button::new(ElementId::Name(format!("ask-choice-{task}-{i}").into()))
-                    .label(asks::answer_label(&option.label))
+                    .debug_selector(move || option_part("pick", i))
+                    .max_w_full()
+                    .label(label.clone())
+                    .tooltip(label)
                     .small()
                     .on_click(move |_, _, cx| answer(&store, task, &choice, copied.as_deref(), cx));
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(4.))
-                    .flex_1()
-                    .min_w(px(160.))
-                    .p(px(10.))
-                    .rounded(px(12.))
-                    .border_1()
-                    .border_color(if option.picked { p.accent } else { p.border })
-                    .bg(p.surface)
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(6.))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_size(px(13.))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(option.title.clone()),
-                            )
-                            .children(option.badge.clone().map(|badge| {
-                                div()
-                                    .px(px(6.))
-                                    .rounded(px(6.))
-                                    .bg(p.accent_soft)
-                                    .text_color(p.accent)
-                                    .text_size(px(11.5))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(badge)
-                            })),
-                    )
-                    .children(option.summary.clone().map(|summary| {
-                        div()
-                            .line_clamp(2)
-                            .text_size(px(12.))
-                            .text_color(p.muted)
-                            .child(summary)
-                    }))
-                    .children(option.fields.iter().map(|(key, value)| {
-                        div()
-                            .flex()
-                            .gap(px(4.))
-                            .text_size(px(12.))
-                            .child(
-                                div()
-                                    .flex_none()
-                                    .text_color(p.muted)
-                                    .child(format!("{key}:")),
-                            )
-                            .child(div().min_w_0().truncate().child(value.clone()))
-                    }))
-                    .children(option.why.clone().map(|why| {
-                        div()
-                            .line_clamp(2)
-                            .text_size(px(12.))
-                            .text_color(p.accent)
-                            .child(why)
-                    }))
-                    .child(div().pt(px(2.)).child(if option.picked {
-                        pick.primary()
-                    } else {
-                        pick
-                    }))
+                option_card(
+                    option,
+                    i,
+                    if option.picked { pick.primary() } else { pick },
+                    p,
+                )
             });
         div().flex().flex_wrap().gap(px(8.)).children(cards)
     }
@@ -403,8 +353,11 @@ impl ChatView {
             let store = self.store.clone();
             let choice = card.answers[i].1.clone();
             let copied = card.copies[i].clone();
+            // A long answer ends in "…" rather than running past the card.
             Button::new(ElementId::Name(format!("ask-answer-{task}-{i}").into()))
+                .max_w_full()
                 .label(label.to_owned())
+                .tooltip(label.to_owned())
                 .small()
                 .on_click(move |_, _, cx| answer(&store, task, &choice, copied.as_deref(), cx))
         };
@@ -517,6 +470,101 @@ impl ChatView {
                     })),
             )
     }
+}
+
+/// An option's card: its name and number, its sentence, its facts, the reason on the pick, and
+/// its answer `pick`. A card mostly in Arabic reads from the right: its rows start at the right
+/// edge, each text marked so a mixed line keeps its order. Every text shrinks with the card:
+/// the name and each fact's value end in "…", the sentence and the reason wrap.
+fn option_card(option: &OptionCard, i: usize, pick: Button, p: &Pal) -> Div {
+    let summary = option.summary.as_deref().unwrap_or_default();
+    let rtl = mostly_right(&format!("{} {summary}", option.title));
+    let head = div()
+        .flex()
+        .items_center()
+        .gap(px(6.))
+        .when(rtl, Styled::flex_row_reverse)
+        .child(
+            div()
+                .debug_selector(move || option_part("title", i))
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .when(rtl, Styled::text_right)
+                .text_size(px(13.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(direction::marked(&option.title)),
+        )
+        .children(option.badge.as_deref().map(|badge| {
+            div()
+                .debug_selector(move || option_part("badge", i))
+                .flex_none()
+                .px(px(6.))
+                .rounded(px(6.))
+                .bg(p.accent_soft)
+                .text_color(p.accent)
+                .text_size(px(11.5))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(direction::marked(badge))
+        }));
+    div()
+        .debug_selector(move || option_part("card", i))
+        .flex()
+        .flex_col()
+        .gap(px(4.))
+        .flex_1()
+        .min_w(px(160.))
+        .p(px(10.))
+        .rounded(px(12.))
+        .border_1()
+        .border_color(if option.picked { p.accent } else { p.border })
+        .bg(p.surface)
+        .child(head)
+        .children(option.summary.as_deref().map(|summary| {
+            clamped(summary, 2)
+                .debug_selector(move || option_part("summary", i))
+                .text_size(px(12.))
+                .text_color(p.muted)
+        }))
+        .children(option.fields.iter().enumerate().map(|(f, (key, value))| {
+            // The fact's name keeps at most half the line, so its value always shows.
+            div()
+                .flex()
+                .gap(px(4.))
+                .text_size(px(12.))
+                .when(rtl, Styled::flex_row_reverse)
+                .child(
+                    div()
+                        .debug_selector(move || option_part(&format!("key-{f}"), i))
+                        .flex_none()
+                        .max_w(relative(0.5))
+                        .truncate()
+                        .text_color(p.muted)
+                        .child(direction::marked(&format!("{key}:"))),
+                )
+                .child(
+                    div()
+                        .debug_selector(move || option_part(&format!("value-{f}"), i))
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .when(rtl, Styled::text_right)
+                        .child(direction::marked(value)),
+                )
+        }))
+        .children(option.why.as_deref().map(|why| {
+            clamped(why, 2)
+                .debug_selector(move || option_part("why", i))
+                .text_size(px(12.))
+                .text_color(p.accent)
+        }))
+        .child(
+            div()
+                .pt(px(2.))
+                .flex()
+                .when(rtl, Styled::justify_end)
+                .child(pick),
+        )
 }
 
 #[cfg(test)]
