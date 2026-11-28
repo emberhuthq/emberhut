@@ -166,7 +166,7 @@ pub(super) async fn refresh(
 
 /// The sign-in mode, whether the server is in use, and whether this request comes from a
 /// signed-in device. It answers with or without a session, in either mode, so an app can ask
-/// before it has one; only a signed-in device is sent the device list.
+/// before it has one; only a signed-in device is sent the device list and the server's version.
 #[utoipa::path(
     get,
     path = "/api/auth/status",
@@ -175,7 +175,7 @@ pub(super) async fn refresh(
     responses(
         (
             status = 200,
-            description = "The status; `devices` is empty unless `signedIn`",
+            description = "The status; `devices` is empty and `version` left out unless `signedIn`",
             body = AuthStatus
         ),
     )
@@ -187,10 +187,15 @@ pub(super) async fn status(
     let mut info = app.state().auth_info().await?;
     let signed_in = device.is_some();
     if !signed_in {
-        // Names and kinds of devices are for the owner's devices only.
+        // Names and kinds of devices, and the server's version, are for the owner's devices
+        // only.
         info.devices.clear();
     }
-    Ok(Json(AuthStatus { info, signed_in }))
+    Ok(Json(AuthStatus {
+        info,
+        signed_in,
+        version: signed_in.then(|| crate::VERSION.to_owned()),
+    }))
 }
 
 /// The 200 answer for a session.

@@ -111,10 +111,11 @@ With or without a session, in either mode (`AuthStatus`): the state's `auth` and
 request's access token is a signed-in device's.
 
 ```json
-{ "mode": "enforce", "bound": true, "devices": [ { "id": 3, "name": "…", "model": "linux", "created": "<instant>", "seen": "<instant>" } ], "signedIn": true }
+{ "mode": "enforce", "bound": true, "devices": [ { "id": 3, "name": "…", "model": "linux", "created": "<instant>", "seen": "<instant>" } ], "signedIn": true, "version": "0.1.0" }
 ```
 
-The server sends `devices` only to a signed-in device (an empty list otherwise).
+The server sends `devices` and its `version` only to a signed-in device (an empty list, and no
+`version`, otherwise). An older server leaves `version` out.
 
 ## Setup
 

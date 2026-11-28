@@ -291,6 +291,7 @@ pub(crate) async fn the_status_says_whether_this_device_is_signed_in() {
             .await
             .read_as();
         assert!(mine.signed_in && mine.info.bound);
+        assert_eq!(mine.version.as_deref(), Some(env!("CARGO_PKG_VERSION")));
         assert_eq!(mine.info.devices.len(), 1);
         assert_eq!(mine.info.devices[0].id.get(), session.device.get());
 
@@ -302,6 +303,11 @@ pub(crate) async fn the_status_says_whether_this_device_is_signed_in() {
             .read_as();
         assert!(!stranger.signed_in && stranger.info.bound);
         assert_eq!(stranger.info.devices, Vec::<Device>::new());
+        assert_eq!(
+            stranger.version, None,
+            "the version is for signed-in devices"
+        );
+        assert_eq!(fresh.version, None);
     }
 }
 

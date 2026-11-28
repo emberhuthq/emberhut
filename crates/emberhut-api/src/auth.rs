@@ -337,6 +337,10 @@ pub struct AuthStatus {
     pub info: AuthInfo,
     /// The request came with a signed-in device's current access token.
     pub signed_in: bool,
+    /// The server's version (`0.2.0`), told to a signed-in device only; none for any other
+    /// request, and from a server that doesn't say it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
 }
 
 /// A signed-in device.

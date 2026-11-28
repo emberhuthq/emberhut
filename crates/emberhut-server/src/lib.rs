@@ -37,6 +37,13 @@ pub mod telemetry;
 
 pub use routes::{DocumentError, openapi, openapi_json};
 
+/// This server's version: the release's, in a release build (`EMBERHUT_VERSION`), else the
+/// crate's. A signed-in device reads it in `GET /api/auth/status`.
+pub const VERSION: &str = match option_env!("EMBERHUT_VERSION") {
+    Some(version) => version,
+    None => env!("CARGO_PKG_VERSION"),
+};
+
 use app::{AppState, Dependencies, router};
 use config::{AuthMode, IdConfig, MacHelperConfig, PairConfig, ServeConfig, VoiceSettings};
 use identity::{KeyFileError, Machine};

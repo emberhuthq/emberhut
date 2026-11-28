@@ -28,4 +28,8 @@ fn the_status_is_the_auth_info_and_whether_this_device_is_signed_in() {
     assert!(status.signed_in);
     assert_eq!(status.info.mode, AuthMode::Enforce);
     assert_eq!(status.info.devices[0].id.get(), 3);
+    assert_eq!(status.version.as_deref(), Some("0.1.0"));
+    let older: AuthStatus =
+        serde_json::from_str(r#"{"mode": "enforce", "bound": true, "signedIn": true}"#).unwrap();
+    assert_eq!(older.version, None, "an older server doesn't say it");
 }

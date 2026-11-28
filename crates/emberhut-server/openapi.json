@@ -1319,11 +1319,11 @@
         "tags": [
           "auth"
         ],
-        "summary": "The sign-in mode, whether the server is in use, and whether this request comes from a\nsigned-in device. It answers with or without a session, in either mode, so an app can ask\nbefore it has one; only a signed-in device is sent the device list.",
+        "summary": "The sign-in mode, whether the server is in use, and whether this request comes from a\nsigned-in device. It answers with or without a session, in either mode, so an app can ask\nbefore it has one; only a signed-in device is sent the device list and the server's version.",
         "operationId": "status",
         "responses": {
           "200": {
-            "description": "The status; `devices` is empty unless `signedIn`",
+            "description": "The status; `devices` is empty and `version` left out unless `signedIn`",
             "content": {
               "application/json": {
                 "schema": {
@@ -10474,6 +10474,13 @@
               "signedIn": {
                 "type": "boolean",
                 "description": "The request came with a signed-in device's current access token."
+              },
+              "version": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The server's version (`0.2.0`), told to a signed-in device only; none for any other\nrequest, and from a server that doesn't say it."
               }
             }
           }
