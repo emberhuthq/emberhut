@@ -82,7 +82,11 @@ pub(crate) fn run(args: &HandsArgs) -> anyhow::Result<()> {
     let entitlements = layout.entitlements();
     fs::write(&entitlements, files::entitlements())
         .with_context(|| format!("writing {}", entitlements.display()))?;
-    sign::sign(&signing, &bundle, Some(&entitlements))?;
+    let seal = sign::Seal {
+        entitlements: Some(&entitlements),
+        ..sign::Seal::default()
+    };
+    sign::sign(&signing, &bundle, seal)?;
 
     let zip = layout.zip();
     sign::zip_bundle(&bundle, &zip)?;

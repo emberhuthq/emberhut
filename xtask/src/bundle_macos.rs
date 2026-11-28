@@ -1,7 +1,8 @@
 //! `cargo xtask bundle-macos`: build, bundle, sign, notarize, zip, image and install, in that
 //! order.
 //! The bundle holds the hut's server, `Contents/MacOS/emberhut-server`, unless `--no-hut`
-//! (ADR 0030).
+//! (ADR 0030), and the runner, `Contents/MacOS/emberhut-runner`, unless `--no-runner`; with
+//! `--universal` each is one binary for both Mac processors.
 //!
 //! Everything specific to the macOS bundle lives in this module's children; the command runner,
 //! the workspace paths and the progress output it uses are shared with the other tasks.
@@ -26,9 +27,10 @@ use std::path::PathBuf;
 use anyhow::{Context as _, bail};
 
 pub(crate) use self::app::Layout;
-use self::app::VERSION;
+use self::app::{RUNNER_IDENTIFIER, VERSION};
 pub(crate) use self::args::BundleArgs;
 use self::plan::{BundlePlan, BundleVersion};
+use self::sign::Seal;
 use crate::say;
 use crate::workspace::Workspace;
 
@@ -107,11 +109,18 @@ pub(crate) fn bundle(plan: &BundlePlan, layout: &Layout) -> anyhow::Result<Bundl
     assemble::assemble(layout, &built, &plan.version)?;
     let app = layout.app_bundle();
     // Nested code is signed before the bundle that seals it, with the same identity and the
-    // hardened runtime, as notarization asks.
+    // hardened runtime, as notarization asks; notarizing the bundle then covers it.
     if built.server.is_some() {
-        sign::sign(&plan.signing, &layout.bundled_server(), None)?;
+        sign::sign(&plan.signing, &layout.bundled_server(), Seal::default())?;
     }
-    sign::sign(&plan.signing, &app, None)?;
+    if built.runner.is_some() {
+        let seal = Seal {
+            identifier: Some(RUNNER_IDENTIFIER),
+            ..Seal::default()
+        };
+        sign::sign(&plan.signing, &layout.bundled_runner(), seal)?;
+    }
+    sign::sign(&plan.signing, &app, Seal::default())?;
     if let Some(notarization) = &plan.notarization {
         sign::notarize(notarization, layout)?;
     }

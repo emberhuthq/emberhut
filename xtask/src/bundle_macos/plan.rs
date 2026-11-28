@@ -177,6 +177,8 @@ pub(crate) struct BundlePlan {
     pub(crate) jobs: u16,
     /// Whether the hut's server is built and bundled with the app.
     pub(crate) hut: bool,
+    /// Whether the runner is built and bundled with the app.
+    pub(crate) runner: bool,
     /// How to sign the bundle.
     pub(crate) signing: Signing,
     /// Whether, and how, to notarize the signed bundle (and the disk image).

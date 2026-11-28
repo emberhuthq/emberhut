@@ -7,7 +7,8 @@ use std::process::Command;
 use anyhow::Context as _;
 
 use crate::bundle_macos::app::{
-    AUTOMATION_FEATURE, EXECUTABLE, Layout, PACKAGE, SERVER_EXECUTABLE, SERVER_PACKAGE,
+    AUTOMATION_FEATURE, EXECUTABLE, Layout, PACKAGE, RUNNER_EXECUTABLE, RUNNER_PACKAGE,
+    SERVER_EXECUTABLE, SERVER_PACKAGE,
 };
 use crate::bundle_macos::plan::{BuildProfile, BundlePlan, UNIVERSAL_TARGETS};
 use crate::bundle_macos::tool;
@@ -16,25 +17,35 @@ use crate::{cmd, say, workspace};
 /// How much `nice` lowers the build's priority: the Mac is usually doing other work too.
 const NICENESS: &str = "10";
 
+/// The cargo packages `plan` builds: the app, then the hut's server unless `--no-hut` and the
+/// runner unless `--no-runner`.
+#[must_use]
+pub(crate) fn packages(plan: &BundlePlan) -> Vec<&'static str> {
+    let mut packages = vec![PACKAGE];
+    if plan.hut {
+        packages.push(SERVER_PACKAGE);
+    }
+    if plan.runner {
+        packages.push(RUNNER_PACKAGE);
+    }
+    packages
+}
+
 /// The `nice … cargo build …` command for `plan`, run in the workspace root and building into
-/// the layout's target directory: the app, and the hut's server with it unless `--no-hut` (one
-/// cargo run, so the crates they share build once). Diagnostics go to the terminal; stdout
-/// carries cargo's JSON messages, which name the binaries it built.
+/// the layout's target directory: the app, with the hut's server and the runner unless
+/// `--no-hut` or `--no-runner` (one cargo run, so the crates they share build once, for each
+/// target with `--universal`). Diagnostics go to the terminal; stdout carries cargo's JSON
+/// messages, which name the binaries it built.
 #[must_use]
 pub(crate) fn build_command(cargo: OsString, plan: &BundlePlan, layout: &Layout) -> Command {
-    // Named with its package: with the server in the same build, a bare name would be asked
-    // of both packages.
+    // Named with its package: with the server or the runner in the same build, a bare name
+    // would be asked of every package.
     let feature = format!("{PACKAGE}/{AUTOMATION_FEATURE}");
     let feature = plan.automation.then_some(feature.as_str());
-    let packages: &[&str] = if plan.hut {
-        &[PACKAGE, SERVER_PACKAGE]
-    } else {
-        &[PACKAGE]
-    };
     let mut command = cargo_build(
         cargo,
         &CargoBuild {
-            packages,
+            packages: &packages(plan),
             profile: plan.profile,
             jobs: plan.jobs,
             feature,
@@ -109,10 +120,12 @@ pub(crate) struct Built {
     pub(crate) app: PathBuf,
     /// The hut's server, unless `--no-hut`.
     pub(crate) server: Option<PathBuf>,
+    /// The runner, unless `--no-runner`.
+    pub(crate) runner: Option<PathBuf>,
 }
 
-/// Builds the app (and the hut's server with it) as `plan` says and returns the binaries'
-/// paths.
+/// Builds the app (and the hut's server and the runner with it) as `plan` says and returns the
+/// binaries' paths: with `--universal`, each one joined for both processors.
 ///
 /// # Errors
 ///
@@ -123,14 +136,11 @@ pub(crate) fn build(plan: &BundlePlan, layout: &Layout) -> anyhow::Result<Built>
     } else {
         ""
     };
-    let hut = if plan.hut {
-        format!(" and {SERVER_PACKAGE}")
-    } else {
-        String::new()
-    };
     say(&format!(
-        "Building {PACKAGE}{hut} ({}{features}, {} jobs, low priority)",
-        plan.profile, plan.jobs
+        "Building {} ({}{features}, {} jobs, low priority)",
+        packages(plan).join(", "),
+        plan.profile,
+        plan.jobs
     ));
     let messages = cmd::stdout(&mut build_command(workspace::cargo(), plan, layout))?;
     let binary = |name: &str, package: &str| {
@@ -141,13 +151,17 @@ pub(crate) fn build(plan: &BundlePlan, layout: &Layout) -> anyhow::Result<Built>
                 .with_context(|| format!("cargo built {package} but named no `{name}` binary"))
         }
     };
-    let app = binary(EXECUTABLE, PACKAGE)?;
-    let server = if plan.hut {
-        Some(binary(SERVER_EXECUTABLE, SERVER_PACKAGE)?)
-    } else {
-        None
-    };
-    Ok(Built { app, server })
+    Ok(Built {
+        app: binary(EXECUTABLE, PACKAGE)?,
+        server: plan
+            .hut
+            .then(|| binary(SERVER_EXECUTABLE, SERVER_PACKAGE))
+            .transpose()?,
+        runner: plan
+            .runner
+            .then(|| binary(RUNNER_EXECUTABLE, RUNNER_PACKAGE))
+            .transpose()?,
+    })
 }
 
 /// Joins the binary `name` cargo built for each of [`UNIVERSAL_TARGETS`] into `dir/name` and
@@ -220,7 +234,7 @@ mod tests {
     use std::ffi::OsStr;
     use std::path::Path;
 
-    use super::{build_command, executable, executable_for, lipo_command};
+    use super::{build_command, executable, executable_for, lipo_command, packages};
     use crate::bundle_macos::app::Layout;
     use crate::bundle_macos::args::BundleArgs;
     use crate::bundle_macos::plan::{BundlePlan, BundleVersion};
@@ -234,6 +248,7 @@ mod tests {
             automation,
             jobs: 3,
             no_hut: dist,
+            no_runner: dist,
             ..BundleArgs::bare()
         }
         .plan()
@@ -264,12 +279,41 @@ mod tests {
         assert_eq!(
             args(&plan(false, false)).join(" "),
             "-n 10 cargo build --package emberhut-desktop --package emberhut-server \
-             --profile release --message-format=json-render-diagnostics --jobs 3 --locked"
+             --package emberhut-runner --profile release \
+             --message-format=json-render-diagnostics --jobs 3 --locked"
         );
     }
 
     #[test]
-    fn a_dist_automation_build_without_the_hut() {
+    fn the_hut_and_the_runner_are_left_out_each_by_its_own_flag() {
+        let without = |no_hut, no_runner| {
+            packages(
+                &BundleArgs {
+                    no_hut,
+                    no_runner,
+                    ..BundleArgs::bare()
+                }
+                .plan()
+                .unwrap(),
+            )
+        };
+        assert_eq!(
+            without(false, false),
+            ["emberhut-desktop", "emberhut-server", "emberhut-runner"]
+        );
+        assert_eq!(
+            without(true, false),
+            ["emberhut-desktop", "emberhut-runner"]
+        );
+        assert_eq!(
+            without(false, true),
+            ["emberhut-desktop", "emberhut-server"]
+        );
+        assert_eq!(without(true, true), ["emberhut-desktop"]);
+    }
+
+    #[test]
+    fn a_dist_automation_build_without_the_hut_or_the_runner() {
         assert_eq!(
             args(&plan(true, true)).join(" "),
             "-n 10 cargo build --package emberhut-desktop --profile dist \
@@ -279,7 +323,7 @@ mod tests {
     }
 
     #[test]
-    fn an_automation_build_with_the_hut_names_the_apps_feature() {
+    fn an_automation_build_with_the_hut_and_the_runner_names_the_apps_feature() {
         let plan = BundleArgs {
             automation: true,
             jobs: 3,
@@ -290,8 +334,27 @@ mod tests {
         assert_eq!(
             args(&plan).join(" "),
             "-n 10 cargo build --package emberhut-desktop --package emberhut-server \
-             --profile release --message-format=json-render-diagnostics --jobs 3 \
+             --package emberhut-runner --profile release \
+             --message-format=json-render-diagnostics --jobs 3 \
              --features emberhut-desktop/automation --locked"
+        );
+    }
+
+    #[test]
+    fn a_universal_build_builds_the_runner_for_both_targets() {
+        let plan = BundleArgs {
+            universal: true,
+            no_hut: true,
+            jobs: 3,
+            ..BundleArgs::bare()
+        }
+        .plan()
+        .unwrap();
+        assert_eq!(
+            args(&plan).join(" "),
+            "-n 10 cargo build --package emberhut-desktop --package emberhut-runner \
+             --profile release --message-format=json-render-diagnostics --jobs 3 \
+             --target aarch64-apple-darwin --target x86_64-apple-darwin --locked"
         );
     }
 
@@ -308,6 +371,14 @@ mod tests {
         plan.version = BundleVersion::release(&Tag::parse("v0.1.0-alpha.1").unwrap());
         let layout = Layout::new(Workspace::new("/w".into(), "/t".into()));
         let command = build_command("cargo".into(), &plan, &layout);
+        assert!(
+            describe(&command).contains(
+                "--package emberhut-desktop --package emberhut-server --package emberhut-runner \
+                 --profile"
+            ),
+            "{}",
+            describe(&command)
+        );
         assert!(
             describe(&command).ends_with(
                 "--profile dist --message-format=json-render-diagnostics --jobs 3 \
@@ -365,6 +436,38 @@ mod tests {
             )),
             "/usr/bin/lipo -create -output /t/universal-apple-darwin/dist/emberhut-server \
              /t/aarch64-apple-darwin/dist/emberhut-server /t/x86_64-apple-darwin/dist/emberhut-server"
+        );
+    }
+
+    #[test]
+    fn the_runners_binary_is_joined_for_both_targets_like_the_servers() {
+        let messages = [
+            r#"{"reason":"compiler-artifact","target":{"kind":["bin"],"name":"emberhut-server"},"executable":"/t/aarch64-apple-darwin/dist/emberhut-server"}"#,
+            r#"{"reason":"compiler-artifact","target":{"kind":["bin"],"name":"emberhut-runner"},"executable":"/t/aarch64-apple-darwin/dist/emberhut-runner"}"#,
+            r#"{"reason":"compiler-artifact","target":{"kind":["bin"],"name":"emberhut-runner"},"executable":"/t/x86_64-apple-darwin/dist/emberhut-runner"}"#,
+        ]
+        .join("\n");
+        let arm = executable_for(&messages, "emberhut-runner", "aarch64-apple-darwin").unwrap();
+        let intel = executable_for(&messages, "emberhut-runner", "x86_64-apple-darwin").unwrap();
+        assert_eq!(
+            arm,
+            Path::new("/t/aarch64-apple-darwin/dist/emberhut-runner")
+        );
+        assert_eq!(
+            intel,
+            Path::new("/t/x86_64-apple-darwin/dist/emberhut-runner")
+        );
+        assert_eq!(
+            executable_for(&messages, "emberhut-server", "x86_64-apple-darwin"),
+            None
+        );
+        assert_eq!(
+            describe(&lipo_command(
+                &[arm, intel],
+                Path::new("/t/universal-apple-darwin/dist/emberhut-runner")
+            )),
+            "/usr/bin/lipo -create -output /t/universal-apple-darwin/dist/emberhut-runner \
+             /t/aarch64-apple-darwin/dist/emberhut-runner /t/x86_64-apple-darwin/dist/emberhut-runner"
         );
     }
 

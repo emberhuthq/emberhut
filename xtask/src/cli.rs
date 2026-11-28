@@ -21,14 +21,15 @@ pub(crate) struct Cli {
 pub(crate) enum Task {
     /// Build the desktop app and package it as a signed Emberhut.app for macOS.
     ///
-    /// Builds `emberhut-desktop` and the hut's `emberhut-server` at low priority (for both Mac
-    /// processors with `--universal`), assembles `target/bundle/Emberhut.app` (Info.plist, icon,
-    /// both binaries; `--no-hut` leaves the server out), signs it, optionally notarizes it, zips
-    /// it to `target/bundle/Emberhut-<version>-macos-<arch>.zip`, optionally images it as a
-    /// `.dmg` beside the zip and optionally installs it to /Applications/Emberhut.app. With
-    /// `EMBERHUT_VERSION` and `EMBERHUT_BUILD` set (`cargo xtask release version` prints them)
-    /// it is a release build of that version. Runs on macOS only; it needs the Xcode command
-    /// line tools.
+    /// Builds `emberhut-desktop`, the hut's `emberhut-server` and the runner's `emberhut-runner`
+    /// at low priority (for both Mac processors with `--universal`), assembles
+    /// `target/bundle/Emberhut.app` (Info.plist, icon, the three binaries; `--no-hut` leaves the
+    /// server out, `--no-runner` the runner), signs it, optionally notarizes it, zips it to
+    /// `target/bundle/Emberhut-<version>-macos-<arch>.zip`, optionally images it as a `.dmg`
+    /// beside the zip and optionally installs it to /Applications/Emberhut.app. With
+    /// `EMBERHUT_VERSION` and `EMBERHUT_BUILD` set (`cargo xtask release version` prints them) it
+    /// is a release build of that version. Runs on macOS only; it needs the Xcode command line
+    /// tools.
     BundleMacos(BundleArgs),
 
     /// Build Emberhut Hands, the Mac helper, and package it as a signed `Emberhut Hands.app`.

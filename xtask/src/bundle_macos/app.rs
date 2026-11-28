@@ -18,6 +18,14 @@ pub(crate) const EXECUTABLE: &str = "emberhut-desktop";
 pub(crate) const SERVER_PACKAGE: &str = "emberhut-server";
 /// The hut's binary, in `Contents/MacOS` beside the app's own, where the app looks for it.
 pub(crate) const SERVER_EXECUTABLE: &str = "emberhut-server";
+/// The cargo package of the runner, the daemon that runs coding-agent sessions on this Mac.
+pub(crate) const RUNNER_PACKAGE: &str = "emberhut-runner";
+/// The runner's binary, in `Contents/MacOS` beside the app's own.
+pub(crate) const RUNNER_EXECUTABLE: &str = "emberhut-runner";
+/// The runner's code signing identifier (`codesign --identifier`). The firewall and the privacy
+/// settings remember a binary by its signature's identifier and team, so a fixed one keeps what
+/// the owner allowed it across upgrades.
+pub(crate) const RUNNER_IDENTIFIER: &str = "com.emberhut.runner";
 /// The cargo feature for the automation build.
 pub(crate) const AUTOMATION_FEATURE: &str = "automation";
 /// The app's own link scheme (`emberhut://…`), registered in `CFBundleURLTypes`.
@@ -79,6 +87,15 @@ impl Layout {
             .join("Contents")
             .join("MacOS")
             .join(SERVER_EXECUTABLE)
+    }
+
+    /// The runner's binary inside the bundle, `Emberhut.app/Contents/MacOS/emberhut-runner`.
+    #[must_use]
+    pub(crate) fn bundled_runner(&self) -> PathBuf {
+        self.app_bundle()
+            .join("Contents")
+            .join("MacOS")
+            .join(RUNNER_EXECUTABLE)
     }
 
     /// Scratch directory for the icon's sizes.
@@ -225,6 +242,10 @@ mod tests {
         assert_eq!(
             layout.bundled_server(),
             Path::new("/work/emberhut/target/bundle/Emberhut.app/Contents/MacOS/emberhut-server")
+        );
+        assert_eq!(
+            layout.bundled_runner(),
+            Path::new("/work/emberhut/target/bundle/Emberhut.app/Contents/MacOS/emberhut-runner")
         );
         assert_eq!(
             layout.notary_upload(),

@@ -87,6 +87,7 @@ impl BundleArgs {
             automation: self.automation,
             jobs: self.jobs,
             hut: !self.no_hut,
+            runner: !self.no_runner,
             signing,
             notarization,
             install: self.install,
@@ -137,6 +138,10 @@ mod tests {
         assert_eq!(plan.notarization, None);
         assert!(!plan.automation && !plan.install);
         assert!(plan.hut, "the hut is in the bundle unless --no-hut");
+        assert!(
+            plan.runner,
+            "the runner is in the bundle unless --no-runner"
+        );
         assert_eq!(plan.jobs, 4);
         let plan = BundleArgs {
             no_hut: true,
@@ -144,7 +149,14 @@ mod tests {
         }
         .plan()
         .unwrap();
-        assert!(!plan.hut);
+        assert!(!plan.hut && plan.runner);
+        let plan = BundleArgs {
+            no_runner: true,
+            ..BundleArgs::bare()
+        }
+        .plan()
+        .unwrap();
+        assert!(plan.hut && !plan.runner);
     }
 
     #[test]
@@ -157,6 +169,7 @@ mod tests {
         .unwrap();
         assert_eq!(plan.profile, BuildProfile::Dist);
         assert_eq!(plan.profile.name(), "dist");
+        assert!(plan.hut && plan.runner, "a dist build carries both");
         assert_eq!(BuildProfile::Release.to_string(), "release");
     }
 

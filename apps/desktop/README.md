@@ -737,12 +737,13 @@ quit
 
 ## The macOS app
 
-On a Mac with the Xcode command line tools, `cargo xtask bundle-macos` builds `emberhut-desktop` and
-the hut's `emberhut-server` in one cargo run (release profile, 4 jobs, low priority) and writes
-`target/bundle/Emberhut.app` (bundle id `com.emberhut.desktop`, the server in `Contents/MacOS`
-beside the app and signed first) and `target/bundle/Emberhut-<version>-macos-<arch>.zip`.
-`--no-hut` leaves the server out, for a quicker build of an app that only talks to a server
-elsewhere. Without a signing identity the app is signed
+On a Mac with the Xcode command line tools, `cargo xtask bundle-macos` builds `emberhut-desktop`,
+the hut's `emberhut-server` and the runner `emberhut-runner` in one cargo run (release profile, 4
+jobs, low priority) and writes `target/bundle/Emberhut.app` (bundle id `com.emberhut.desktop`, the
+server and the runner in `Contents/MacOS` beside the app, signed first: the runner with the
+identifier `com.emberhut.runner`) and `target/bundle/Emberhut-<version>-macos-<arch>.zip`.
+`--no-hut` leaves the server out, and `--no-runner` the runner, each on its own: for a quicker build
+of an app that only talks to a server elsewhere, or that never adds this computer as a hut. Without a signing identity the app is signed
 ad hoc and runs only on the Mac that built it. To hand it out, sign it with your Developer ID and
 notarize it:
 

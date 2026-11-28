@@ -23,7 +23,9 @@ server elsewhere keeps doing so.
   `Emberhut.app/Contents/MacOS/emberhut-server`, beside the app's own binary: Apple's place for a
   bundle's helper executables, signed (hardened runtime, same identity) before the bundle that
   seals it, so notarization and the updater's signature checks cover it. `--no-hut` leaves it out
-  for a build that only talks to a server elsewhere. On Linux there is no bundle: the binary is
+  for a build that only talks to a server elsewhere. The runner ships beside it the same way, at
+  `Contents/MacOS/emberhut-runner`, signed with the fixed identifier `com.emberhut.runner`
+  (`--no-runner` leaves it out). On Linux there is no bundle: the server's binary is
   beside the app's (`target/<profile>/` for a build from source, or wherever a package installs
   both), or `EMBERHUT_SERVER_BIN` names it.
 - **The app finds it** in that order: the bundle, beside the app's executable, then

@@ -16,17 +16,26 @@ use crate::say;
 /// What notarytool prints when Apple accepts a submission.
 const ACCEPTED: &str = "status: Accepted";
 
-/// The `codesign` command that signs `bundle` as `signing` says, with the hardened runtime and,
-/// when given, the `entitlements` file.
+/// What a signature holds besides the identity: the entitlements and the identifier.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Seal<'a> {
+    /// The entitlements file to sign in.
+    pub(crate) entitlements: Option<&'a Path>,
+    /// The code signing identifier. Without one, `codesign` takes the bundle id of a bundle and
+    /// the file name of a bare binary.
+    pub(crate) identifier: Option<&'a str>,
+}
+
+/// The `codesign` command that signs `bundle` as `signing` says, with the hardened runtime and
+/// what `seal` adds.
 #[must_use]
-pub(crate) fn codesign_command(
-    signing: &Signing,
-    bundle: &Path,
-    entitlements: Option<&Path>,
-) -> Command {
+pub(crate) fn codesign_command(signing: &Signing, bundle: &Path, seal: Seal<'_>) -> Command {
     let mut command = Command::new(tool::CODESIGN);
     command.args(["--force", "--options", "runtime"]);
-    if let Some(entitlements) = entitlements {
+    if let Some(identifier) = seal.identifier {
+        command.args(["--identifier", identifier]);
+    }
+    if let Some(entitlements) = seal.entitlements {
         command.arg("--entitlements").arg(entitlements);
     }
     // A secure timestamp needs a real identity; ad hoc signatures can't have one.
@@ -39,16 +48,12 @@ pub(crate) fn codesign_command(
     command
 }
 
-/// Signs `bundle` (with `entitlements`, when given) and verifies the signature.
+/// Signs `bundle` (with what `seal` adds) and verifies the signature.
 ///
 /// # Errors
 ///
 /// Fails when `codesign` fails to sign or verify.
-pub(crate) fn sign(
-    signing: &Signing,
-    bundle: &Path,
-    entitlements: Option<&Path>,
-) -> anyhow::Result<()> {
+pub(crate) fn sign(signing: &Signing, bundle: &Path, seal: Seal<'_>) -> anyhow::Result<()> {
     match signing {
         Signing::AdHoc => {
             say(
@@ -57,7 +62,7 @@ pub(crate) fn sign(
         }
         Signing::Identity(identity) => say(&format!("Signing as {identity}")),
     }
-    cmd::run(&mut codesign_command(signing, bundle, entitlements))?;
+    cmd::run(&mut codesign_command(signing, bundle, seal))?;
     cmd::run(
         Command::new(tool::CODESIGN)
             .args(["--verify", "--strict", "--verbose=2"])
@@ -182,13 +187,14 @@ pub(crate) fn zip_bundle(bundle: &Path, zip: &Path) -> anyhow::Result<()> {
 mod tests {
     use std::path::Path;
 
-    use super::{codesign_command, notary_accepted, notary_submit_command};
+    use super::{Seal, codesign_command, notary_accepted, notary_submit_command};
+    use crate::bundle_macos::app::RUNNER_IDENTIFIER;
     use crate::bundle_macos::plan::{Notarization, Signing};
     use crate::cmd::describe;
 
     #[test]
     fn ad_hoc_signing_has_no_timestamp() {
-        let command = codesign_command(&Signing::AdHoc, Path::new("Emberhut.app"), None);
+        let command = codesign_command(&Signing::AdHoc, Path::new("Emberhut.app"), Seal::default());
         assert_eq!(
             describe(&command),
             "/usr/bin/codesign --force --options runtime --sign - Emberhut.app"
@@ -198,7 +204,7 @@ mod tests {
     #[test]
     fn identity_signing_is_timestamped() {
         let signing = Signing::Identity("Developer ID Application: Example".into());
-        let command = codesign_command(&signing, Path::new("Emberhut.app"), None);
+        let command = codesign_command(&signing, Path::new("Emberhut.app"), Seal::default());
         assert_eq!(
             describe(&command),
             "/usr/bin/codesign --force --options runtime --timestamp \
@@ -211,12 +217,34 @@ mod tests {
         let command = codesign_command(
             &Signing::AdHoc,
             Path::new("Emberhut Hands.app"),
-            Some(Path::new("hands.entitlements")),
+            Seal {
+                entitlements: Some(Path::new("hands.entitlements")),
+                ..Seal::default()
+            },
         );
         assert_eq!(
             describe(&command),
             "/usr/bin/codesign --force --options runtime --entitlements hands.entitlements \
              --sign - 'Emberhut Hands.app'"
+        );
+    }
+
+    #[test]
+    fn the_runner_is_signed_with_its_own_identifier() {
+        let signing = Signing::Identity("Developer ID Application: Example".into());
+        let command = codesign_command(
+            &signing,
+            Path::new("Emberhut.app/Contents/MacOS/emberhut-runner"),
+            Seal {
+                identifier: Some(RUNNER_IDENTIFIER),
+                ..Seal::default()
+            },
+        );
+        assert_eq!(
+            describe(&command),
+            "/usr/bin/codesign --force --options runtime --identifier com.emberhut.runner \
+             --timestamp --sign 'Developer ID Application: Example' \
+             Emberhut.app/Contents/MacOS/emberhut-runner"
         );
     }
 

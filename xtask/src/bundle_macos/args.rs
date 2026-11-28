@@ -92,6 +92,12 @@ pub(crate) struct BundleArgs {
     #[arg(long)]
     pub(crate) no_hut: bool,
 
+    /// Leave the runner out: build and bundle the app without the `emberhut-runner` that runs
+    /// coding-agent sessions on this Mac. Quicker for a build that doesn't need one; such an
+    /// app can't run sessions on this Mac by itself.
+    #[arg(long)]
+    pub(crate) no_runner: bool,
+
     /// Copy the app to /Applications/Emberhut.app. An existing /Applications/Emberhut.app is replaced
     /// only when it is this app (bundle id com.emberhut.desktop); anything else there is left alone
     /// and the task fails.
@@ -117,6 +123,7 @@ impl BundleArgs {
             universal: false,
             dmg: false,
             no_hut: false,
+            no_runner: false,
             install: false,
         }
     }
@@ -171,10 +178,12 @@ mod tests {
             "--keychain-profile",
             "example-profile",
             "--no-hut",
+            "--no-runner",
             "--install",
         ])
         .unwrap();
-        assert!(args.dist && args.automation && args.notarize && args.install && args.no_hut);
+        assert!(args.dist && args.automation && args.notarize && args.install);
+        assert!(args.no_hut && args.no_runner);
         assert_eq!(args.jobs, 2);
         assert_eq!(
             args.sign.as_deref(),

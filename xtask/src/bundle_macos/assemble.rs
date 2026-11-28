@@ -1,4 +1,4 @@
-//! Assembling `Emberhut.app`: its directory tree, `Info.plist`, binary and icon.
+//! Assembling `Emberhut.app`: its directory tree, `Info.plist`, binaries and icon.
 
 use std::fs;
 
@@ -34,8 +34,8 @@ pub(crate) fn iconset_images() -> Vec<(String, u32)> {
 }
 
 /// Builds a fresh `Emberhut.app` at the layout's bundle path around `built`: the app's binary,
-/// and the hut's server beside it in `Contents/MacOS` when it was built, with `version` in its
-/// `Info.plist`.
+/// and the hut's server and the runner beside it in `Contents/MacOS` when they were built, with
+/// `version` in its `Info.plist`.
 ///
 /// # Errors
 ///
@@ -58,6 +58,9 @@ pub(crate) fn assemble(
     copy(&built.app, &executable)?;
     if let Some(server) = &built.server {
         copy(server, &layout.bundled_server())?;
+    }
+    if let Some(runner) = &built.runner {
+        copy(runner, &layout.bundled_runner())?;
     }
     let info = contents.join("Info.plist");
     fs::write(&info, plist::info_plist_for(version))

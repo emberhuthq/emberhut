@@ -108,6 +108,7 @@ impl MacArgs {
             universal: true,
             dmg: true,
             no_hut: false,
+            no_runner: false,
             install: false,
         }
         .plan()?;
@@ -374,7 +375,7 @@ fn package_server(
         let from = layout.root().join(extra);
         fs::copy(&from, dir.join(extra)).with_context(|| format!("copying {}", from.display()))?;
     }
-    sign::sign(&plan.signing, &server, None)?;
+    sign::sign(&plan.signing, &server, sign::Seal::default())?;
     if let Some(notarization) = &plan.notarization {
         let upload = work.join("server-notary-upload.zip");
         sign::zip_bundle(&server, &upload)?;
@@ -483,7 +484,7 @@ mod tests {
         assert_eq!(args.jobs, 4);
         assert!(!args.no_publish);
         let plan = args.plan(&tag("v0.1.0-alpha.1")).unwrap();
-        assert!(plan.universal && plan.dmg && plan.hut && !plan.install);
+        assert!(plan.universal && plan.dmg && plan.hut && plan.runner && !plan.install);
         assert_eq!(plan.profile.name(), "dist");
         assert_eq!(
             plan.signing,
