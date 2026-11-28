@@ -93,6 +93,10 @@ pub struct CliPipes {
     pub stop: CancellationToken,
     /// Cancelled once it has exited and been waited for (after a stop, once it is gone).
     pub exited: CancellationToken,
+    /// Cancelled, before [`Self::exited`], when a signal ended it: it was killed by one, or
+    /// exited with the shell's code for one (128 plus the signal), as when a service manager
+    /// stops the server's whole group of processes at once.
+    pub killed: CancellationToken,
 }
 
 impl CliPipes {
@@ -238,7 +242,9 @@ impl CliSpawner for ProcessSpawner {
         });
         let stopping = stop.clone();
         let exited = CancellationToken::new();
+        let killed = CancellationToken::new();
         let gone = exited.clone();
+        let signalled = killed.clone();
         let grace = self.grace;
         let grant = launch.bridge.clone();
         tokio::spawn(async move {
@@ -247,12 +253,18 @@ impl CliSpawner for ProcessSpawner {
                     match status {
                         Ok(status) if !status.success() => {
                             tracing::warn!(%status, "the agent CLI exited");
+                            if by_signal(status) {
+                                signalled.cancel();
+                            }
                         }
                         Ok(_) => tracing::debug!("the agent CLI exited"),
                         Err(error) => tracing::warn!(%error, "the agent CLI could not be waited for"),
                     }
                 }
-                () = stopping.cancelled() => stop_child(&mut child, group, grace).await,
+                () = stopping.cancelled() => {
+                    stop_child(&mut child, group, grace).await;
+                    signalled.cancel();
+                }
             }
             // The bridge's token lives as long as the CLI it was given to.
             drop(grant);
@@ -263,8 +275,27 @@ impl CliSpawner for ProcessSpawner {
             output,
             stop,
             exited,
+            killed,
         })
     }
+}
+
+/// Whether `status` says a signal ended the process that ran: `SIGTERM`, `SIGKILL`, `SIGINT`
+/// or `SIGHUP` killed it, or it exited with the shell's code for one of them (128 plus the
+/// signal's number, as a wrapper script does).
+fn by_signal(status: std::process::ExitStatus) -> bool {
+    /// `SIGHUP`, `SIGINT`, `SIGKILL` and `SIGTERM`, by number (the same on every Unix).
+    const STOPS: [i32; 4] = [1, 2, 9, 15];
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt as _;
+        if status.signal().is_some_and(|signal| STOPS.contains(&signal)) {
+            return true;
+        }
+    }
+    status
+        .code()
+        .is_some_and(|code| STOPS.iter().any(|signal| code == 128 + signal))
 }
 
 /// Stops `child` (the leader of process group `group`): `SIGTERM` to the group, and `SIGKILL`
@@ -467,5 +498,44 @@ mod tests {
             "not before the grace"
         );
         assert!(gone(&child).await);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_child_ended_by_a_signal_from_outside_says_so() {
+        let mut pipes = ProcessSpawner::default()
+            .spawn(&sh("echo $$; while read -r line; do :; done"))
+            .unwrap();
+        let child = next_line(&mut pipes).await;
+        let pid = rustix::process::Pid::from_raw(child.parse().unwrap()).unwrap();
+        rustix::process::kill_process(pid, rustix::process::Signal::TERM).unwrap();
+        tokio::time::timeout(Duration::from_secs(5), pipes.exited.cancelled())
+            .await
+            .expect("it exited");
+        assert!(pipes.killed.is_cancelled());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_child_that_fails_by_itself_was_not_killed() {
+        let pipes = ProcessSpawner::default().spawn(&sh("exit 3")).unwrap();
+        tokio::time::timeout(Duration::from_secs(5), pipes.exited.cancelled())
+            .await
+            .expect("it exited");
+        assert!(!pipes.killed.is_cancelled());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_shell_s_codes_for_a_stop_signal_count_as_one() {
+        use std::os::unix::process::ExitStatusExt as _;
+        use std::process::ExitStatus;
+
+        // A wait status: an exit code in the high byte, a signal in the low one.
+        let exit = |code: i32| ExitStatus::from_raw(code << 8);
+        assert!(by_signal(exit(143)) && by_signal(exit(137)) && by_signal(exit(130)));
+        assert!(!by_signal(exit(1)) && !by_signal(exit(0)) && !by_signal(exit(139)));
+        assert!(by_signal(ExitStatus::from_raw(15)) && by_signal(ExitStatus::from_raw(9)));
+        assert!(!by_signal(ExitStatus::from_raw(11)), "a crash is not a stop");
     }
 }

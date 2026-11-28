@@ -7,8 +7,15 @@
 //! `None`, which the live stream sends as `data: null`. A turn whose assistant fails or panics
 //! ends the same way, with a short note in the chat instead of a reply.
 //!
-//! On shutdown no new turn is taken, turns still queued are dropped (each with a log line), and
-//! the running ones get the grace period to finish ([`TalkService::finish`]).
+//! A restart never loses a turn of the person's. Each of their messages is marked in the
+//! database while its turn has not ended ([`TurnMark`]). On shutdown the service first drains
+//! ([`TalkService::drain`]): no new turn starts, a turn still waiting gives up its place, and a
+//! message said meanwhile is stored without one; both are marked interrupted. The running turns
+//! get to finish ([`TalkService::drained`], up to a cap); a turn the shutdown cuts off anyway
+//! (the cap reached, or its CLI stopped along with the server) is marked interrupted too, never
+//! failed. At the next start [`TalkService::replay`] answers every message so marked, or left
+//! waiting by a crash, as if it had just been said: once, and a replay cut off again ends with
+//! the failure note. Then the server's own grace ([`TalkService::finish`]) is for what is left.
 //!
 //! What answers is behind the [`Assistant`] trait: the agent runtime
 //! ([`crate::services::claude`], a CLI session per room) when one is configured, [`Silent`]
@@ -21,7 +28,7 @@
 //! its reply; a reply that is exactly `NO_REPLY` puts nothing in the chat (only a line in the
 //! activity log). A reply to an event turn reaches the phones only outside quiet hours.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::error::Error;
 use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -32,7 +39,8 @@ use emberhut_core::push::Alert;
 use emberhut_core::upload::FileKind;
 use emberhut_core::{Clock, FileId, MessageId, RoomId, Token};
 use emberhut_db::{
-    AgentStore, DbError, MessageRefStore, MessageStore, RoomStore, SettingKey, SettingStore,
+    AgentStore, DbError, FileStore, MessageRefStore, MessageStore, RoomStore, SettingKey,
+    SettingStore, TurnMark,
 };
 use futures_util::future::BoxFuture;
 use tokio::sync::watch;
@@ -47,7 +55,7 @@ use crate::services::notes::NoteService;
 use crate::services::push::PushService;
 use crate::services::routines::RoutineService;
 use crate::services::same_task::SameTaskService;
-use crate::services::uploads::{Attachment, describe};
+use crate::services::uploads::{Attachment, UploadService, describe};
 
 /// Turns a room may have at once, the running one included; one more message is refused.
 pub const MAX_WAITING: usize = 8;
@@ -60,6 +68,11 @@ const FAILED: &str = "Something went wrong while answering. Try again.";
 
 /// The event line stored when the owner stops a turn.
 const STOPPED: &str = "Stopped.";
+
+/// How long a turn whose assistant was stopped from outside ([`AssistantError::cut_off`]) waits
+/// for the shutdown that may have stopped it: a service manager signals the server and its
+/// processes at once, and the server may hear of it a moment after the CLI's end.
+const CUT_OFF_WAIT: Duration = Duration::from_secs(3);
 
 /// A reply that is only this says the assistant looked and has nothing to say.
 pub const NO_REPLY: &str = "NO_REPLY";
@@ -125,12 +138,35 @@ impl LiveSink {
 /// Why an assistant could not answer.
 #[derive(Debug, thiserror::Error)]
 #[error("the assistant could not answer")]
-pub struct AssistantError(#[source] Box<dyn Error + Send + Sync>);
+pub struct AssistantError {
+    #[source]
+    cause: Box<dyn Error + Send + Sync>,
+    cut_off: bool,
+}
 
 impl AssistantError {
     /// The error for an assistant that failed with `cause`.
     pub fn new(cause: impl Error + Send + Sync + 'static) -> Self {
-        Self(Box::new(cause))
+        Self {
+            cause: Box::new(cause),
+            cut_off: false,
+        }
+    }
+
+    /// The error for an assistant stopped from outside before it could answer (its CLI was
+    /// ended by a signal, as a service manager sends when it stops the server): when the server
+    /// is shutting down, the turn is answered again at the next start rather than failed.
+    pub fn cut_off(cause: impl Error + Send + Sync + 'static) -> Self {
+        Self {
+            cause: Box::new(cause),
+            cut_off: true,
+        }
+    }
+
+    /// Whether the assistant was stopped from outside ([`Self::cut_off`]).
+    #[must_use]
+    pub const fn is_cut_off(&self) -> bool {
+        self.cut_off
     }
 }
 
@@ -233,6 +269,8 @@ struct Inner {
     clock: Arc<dyn Clock>,
     assistant: Arc<dyn Assistant>,
     stopping: CancellationToken,
+    /// Cancelled when the server starts to drain (and with `stopping`): no new turn starts.
+    draining: CancellationToken,
     push: PushService,
     tokens: AgentTokens,
     routines: RoutineService,
@@ -243,6 +281,8 @@ struct Inner {
     notes: NoteService,
     learning: LearningService,
     agents: AgentStore,
+    files: FileStore,
+    uploads: UploadService,
     /// The owner's messages sent again after they went unanswered, never twice.
     redelivered: Mutex<std::collections::HashSet<MessageId>>,
     tracker: TaskTracker,
@@ -299,6 +339,10 @@ pub struct TalkParts {
     pub learning: LearningService,
     /// The configured agents: no other room's words are put in an agent's room's turns.
     pub agents: AgentStore,
+    /// Which files each message came with, for a turn answered again after a restart.
+    pub files: FileStore,
+    /// The uploads folder those files are in.
+    pub uploads: UploadService,
 }
 
 impl TalkService {
@@ -322,6 +366,8 @@ impl TalkService {
             notes,
             learning,
             agents,
+            files,
+            uploads,
         } = parts;
         Self {
             inner: Arc::new(Inner {
@@ -330,6 +376,7 @@ impl TalkService {
                 live,
                 clock,
                 assistant,
+                draining: stopping.child_token(),
                 stopping,
                 push,
                 tokens,
@@ -341,6 +388,8 @@ impl TalkService {
                 notes,
                 learning,
                 agents,
+                files,
+                uploads,
                 redelivered: Mutex::default(),
                 tracker: TaskTracker::new(),
                 turns: Mutex::default(),
@@ -383,13 +432,13 @@ impl TalkService {
     /// a message that doesn't exist is stored as a plain message.
     ///
     /// The room's live value says the assistant is reading as soon as this returns; the turn
-    /// itself waits for any turn already running in the room.
+    /// itself waits for any turn already running in the room. Once the server is stopping, the
+    /// message is stored without a turn and answered at the next start.
     ///
     /// # Errors
     ///
     /// [`TalkError::Blank`] for a blank message, [`TalkError::Busy`] when the room has
-    /// [`MAX_WAITING`] turns, [`TalkError::ShuttingDown`] once shutdown has begun, and
-    /// [`TalkError::Database`].
+    /// [`MAX_WAITING`] turns, and [`TalkError::Database`].
     pub async fn talk(
         &self,
         room: RoomId,
@@ -416,10 +465,11 @@ impl TalkService {
         if text.trim().is_empty() && files.is_empty() {
             return Err(TalkError::Blank);
         }
-        if self.inner.stopping.is_cancelled() {
-            return Err(TalkError::ShuttingDown);
-        }
-        let slot = self.reserve(room)?;
+        let slot = if self.is_draining() {
+            None
+        } else {
+            Some(self.reserve(room)?)
+        };
         let messages = &self.inner.messages;
         self.notice(room, &text).await;
         let reply_to = match reply_to {
@@ -439,6 +489,16 @@ impl TalkService {
                 self.inner.clock.now(),
             )
             .await?;
+        let Some(slot) = slot else {
+            tracing::info!(
+                %room,
+                message = %said.id,
+                "the server is stopping: the message is answered after the restart"
+            );
+            self.mark(&[said.id], Some(TurnMark::Interrupted)).await;
+            return Ok(said);
+        };
+        self.mark(&[said.id], Some(TurnMark::Waiting)).await;
         if self.inner.live.now(room).is_none() {
             self.sink(room).doing(READING);
         }
@@ -459,6 +519,8 @@ impl TalkService {
             prompt,
             from_owner: true,
             doing: READING.to_owned(),
+            marks: vec![said.id],
+            replay: false,
         };
         self.inner
             .tracker
@@ -497,7 +559,7 @@ impl TalkService {
         if text.trim().is_empty() {
             return Err(TalkError::Blank);
         }
-        if self.inner.stopping.is_cancelled() {
+        if self.is_draining() {
             return Err(TalkError::ShuttingDown);
         }
         let slot = self.reserve(room)?;
@@ -527,6 +589,8 @@ impl TalkService {
             prompt,
             from_owner: false,
             doing: about,
+            marks: Vec::new(),
+            replay: false,
         };
         let turn = self.clone();
         let message = said.clone();
@@ -566,6 +630,12 @@ impl TalkService {
     #[must_use]
     pub fn busy(&self, room: RoomId) -> bool {
         self.turns().get(&room).is_some_and(|turns| turns.count > 0)
+    }
+
+    /// Whether a turn runs or waits in any room.
+    #[must_use]
+    pub fn busy_anywhere(&self) -> bool {
+        *self.inner.in_flight.borrow() > 0
     }
 
     /// The owner's stop button in `room`: the turn running there stops now (the ones waiting
@@ -613,14 +683,14 @@ impl TalkService {
 
     /// Sends `room`'s assistant again the owner's messages that never got an answer (a restart
     /// dropped their turn, or it failed): those after the room's last answer and its last
-    /// stop, a minute old, while the room has no turn. Each is sent again once. Whether any
-    /// was.
+    /// stop, a minute old, while the room has no turn. Each is sent again once, and none whose
+    /// turn is marked (those are [`Self::replay`]'s). Whether any was.
     ///
     /// # Errors
     ///
     /// [`TalkError::Busy`], [`TalkError::ShuttingDown`] and [`TalkError::Database`].
     pub async fn redeliver(&self, room: RoomId) -> Result<bool, TalkError> {
-        if self.busy(room) || self.inner.stopping.is_cancelled() {
+        if self.busy(room) || self.is_draining() {
             return Ok(false);
         }
         let page = self
@@ -639,17 +709,23 @@ impl TalkService {
             .rposition(|message| message.author == Author::Assistant)
             .map_or(0, |at| at + 1);
         let now = self.inner.clock.now();
+        let unanswered: Vec<&Message> = page[answered..]
+            .iter()
+            .filter(|message| message.author == Author::User)
+            .filter(|message| message.id.get() > stopped)
+            .filter(|message| now.duration_since(message.created_at) > REDELIVER_AFTER)
+            .collect();
+        let ids: Vec<MessageId> = unanswered.iter().map(|message| message.id).collect();
+        let marked = self.inner.messages.turn_marks(&ids).await?;
         let lost: Vec<Message> = {
             let mut redelivered = self
                 .inner
                 .redelivered
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner);
-            page[answered..]
-                .iter()
-                .filter(|message| message.author == Author::User)
-                .filter(|message| message.id.get() > stopped)
-                .filter(|message| now.duration_since(message.created_at) > REDELIVER_AFTER)
+            unanswered
+                .into_iter()
+                .filter(|message| !marked.contains_key(&message.id))
                 .filter(|message| redelivered.insert(message.id))
                 .cloned()
                 .collect()
@@ -673,12 +749,147 @@ impl TalkService {
             prompt: parts.join("\n\n"),
             from_owner: true,
             doing: READING.to_owned(),
+            marks: Vec::new(),
+            replay: false,
         };
         let turn = self.clone();
         self.inner
             .tracker
             .spawn(async move { turn.run(said, Vec::new(), slot, start).await });
         Ok(true)
+    }
+
+    /// At start: answers again every message of the person's whose turn a shutdown cut off or
+    /// a crash left unended ([`TurnMark::Interrupted`], [`TurnMark::Waiting`]), as if it had
+    /// just been said: one turn per room, its messages in order. Each is marked
+    /// [`TurnMark::Replaying`] first, so it is never sent again by itself; one whose replay was
+    /// itself cut off gets the failure note instead. How many rooms got a turn.
+    ///
+    /// # Errors
+    ///
+    /// [`TalkError::Busy`] and [`TalkError::Database`].
+    pub async fn replay(&self) -> Result<usize, TalkError> {
+        let marked = self
+            .inner
+            .messages
+            .marked_turns(&[
+                TurnMark::Waiting,
+                TurnMark::Interrupted,
+                TurnMark::Replaying,
+            ])
+            .await?;
+        let mut rooms: BTreeMap<RoomId, (Vec<Message>, Vec<MessageId>)> = BTreeMap::new();
+        for (message, mark) in marked {
+            let (again, failed) = rooms.entry(message.room).or_default();
+            if mark == TurnMark::Replaying {
+                failed.push(message.id);
+            } else {
+                again.push(message);
+            }
+        }
+        let mut started = 0;
+        for (room, (again, failed)) in rooms {
+            if !failed.is_empty() {
+                tracing::warn!(%room, messages = failed.len(), "a replayed turn was cut off again");
+                self.note_failure(room).await?;
+                self.inner
+                    .messages
+                    .mark_turns(&failed, Some(TurnMark::Replayed))
+                    .await?;
+            }
+            if !again.is_empty() {
+                self.replay_room(room, again).await?;
+                started += 1;
+            }
+        }
+        Ok(started)
+    }
+
+    /// One turn in `room` answering `lost` (oldest first) again, as [`Self::replay`] says.
+    async fn replay_room(&self, room: RoomId, lost: Vec<Message>) -> Result<(), TalkError> {
+        let messages = &self.inner.messages;
+        let ids: Vec<MessageId> = lost.iter().map(|message| message.id).collect();
+        let mut stored = self.inner.files.of_messages(&ids).await?;
+        let mut parts = Vec::with_capacity(lost.len());
+        let mut files = Vec::new();
+        for message in &lost {
+            let quoted = match message.reply_to {
+                Some(id) => messages.get(id).await?,
+                None => None,
+            };
+            let theirs: Vec<Attachment> = stored
+                .remove(&message.id)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|file| Attachment {
+                    path: self.inner.uploads.path_of(&file),
+                    file,
+                })
+                .collect();
+            parts.push(format!(
+                "{}{}{}",
+                replying_to(quoted.as_ref()),
+                message.text,
+                describe(&theirs)
+            ));
+            files.extend(theirs);
+        }
+        let Some(said) = lost.last().cloned() else {
+            return Ok(());
+        };
+        let slot = self.reserve(room)?;
+        // Before the turn: whatever becomes of it, these are never replayed again.
+        messages
+            .mark_turns(&ids, Some(TurnMark::Replaying))
+            .await?;
+        self.inner
+            .redelivered
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .extend(ids.iter().copied());
+        tracing::info!(%room, messages = ids.len(), "answering what a restart cut off");
+        let same = self.same_task(room, &said).await;
+        if self.inner.live.now(room).is_none() {
+            self.sink(room).doing(READING);
+        }
+        let start = Start {
+            prompt: format!("{}{same}", parts.join("\n\n")),
+            from_owner: true,
+            doing: READING.to_owned(),
+            marks: ids,
+            replay: true,
+        };
+        let turn = self.clone();
+        self.inner
+            .tracker
+            .spawn(async move { turn.run(said, files, slot, start).await });
+        Ok(())
+    }
+
+    /// Starts draining, as the server begins to stop: no new turn starts; turns waiting for
+    /// their room give up their place, and messages said from now on are stored without a
+    /// turn, all marked to be answered at the next start. Running turns go on.
+    pub fn drain(&self) {
+        self.inner.draining.cancel();
+    }
+
+    /// Whether the service drains, or has stopped: no new turn starts.
+    #[must_use]
+    pub fn is_draining(&self) -> bool {
+        self.inner.draining.is_cancelled()
+    }
+
+    /// Once draining ([`Self::drain`]): resolves when no turn runs any more, or after `cap`;
+    /// `false` when some still ran then.
+    pub async fn drained(&self, cap: Duration) -> bool {
+        let done = tokio::time::timeout(cap, self.idle()).await.is_ok();
+        if !done {
+            tracing::warn!(
+                ?cap,
+                "turns still running at the drain's cap: they are answered again after the restart"
+            );
+        }
+        done
     }
 
     /// Pausing: the turn running in every room stops now.
@@ -784,21 +995,31 @@ impl TalkService {
         }
     }
 
-    /// One turn, after the room's turns before it; dropped if shutdown begins first.
+    /// One turn, after the room's turns before it; given up if draining begins first. Its
+    /// messages' marks say how it ended.
     async fn run(self, said: Message, files: Vec<Attachment>, _slot: Slot, start: Start) {
         let room = said.room;
         let lock = Arc::clone(&self.turns().entry(room).or_default().lock);
         let turn = tokio::select! {
             biased;
-            () = self.inner.stopping.cancelled() => None,
+            () = self.inner.draining.cancelled() => None,
             turn = lock.lock() => Some(turn),
         };
-        let Some(_turn) = turn.filter(|_| !self.inner.stopping.is_cancelled()) else {
-            tracing::warn!(
-                %room,
-                message = %said.id,
-                "shutting down: dropped a turn that had not started; the message stays unanswered"
-            );
+        let Some(_turn) = turn.filter(|_| !self.is_draining()) else {
+            if start.marks.is_empty() {
+                tracing::warn!(
+                    %room,
+                    message = %said.id,
+                    "shutting down: dropped a turn that had not started"
+                );
+            } else {
+                tracing::info!(
+                    %room,
+                    message = %said.id,
+                    "shutting down: a turn that had not started is answered after the restart"
+                );
+            }
+            self.settle(&start, Ended::CutOff).await;
             return;
         };
         // Whatever happens below, the room's live value ends with the turn.
@@ -807,17 +1028,57 @@ impl TalkService {
             room,
         };
         self.sink(room).doing(start.doing.clone());
-        if let Err(error) = self.answer(said, files, start).await {
-            tracing::error!(%room, error = %error_chain(&error), "a turn failed");
+        let ended = match self.answer(said, files, &start).await {
+            Ok(ended) => ended,
+            Err(error) => {
+                tracing::error!(%room, error = %error_chain(&error), "a turn failed");
+                Ended::Settled
+            }
+        };
+        self.settle(&start, ended).await;
+    }
+
+    /// Marks the messages of `start` as its turn `ended`: settled, or (cut off) to be answered
+    /// at the next start; a replay cut off again keeps its mark, which gets the failure note
+    /// then.
+    async fn settle(&self, start: &Start, ended: Ended) {
+        let mark = match (ended, start.replay) {
+            (Ended::Settled, false) => None,
+            (Ended::Settled, true) => Some(TurnMark::Replayed),
+            (Ended::CutOff, false) => Some(TurnMark::Interrupted),
+            (Ended::CutOff, true) => return,
+        };
+        self.mark(&start.marks, mark).await;
+    }
+
+    /// Marks the turns of `ids` as `mark`; a failure is logged (the turn goes on: at worst a
+    /// message is answered again, or not, after a restart).
+    async fn mark(&self, ids: &[MessageId], mark: Option<TurnMark>) {
+        if let Err(error) = self.inner.messages.mark_turns(ids, mark).await {
+            tracing::warn!(%error, ?mark, "a turn's mark wasn't kept");
         }
+    }
+
+    /// Whether the assistant's `error` came from the shutdown: the server is stopping, or the
+    /// assistant was stopped from outside and the shutdown begins within [`CUT_OFF_WAIT`].
+    async fn shut_down_by(&self, error: &AssistantError) -> bool {
+        if self.is_draining() {
+            return true;
+        }
+        if !error.is_cut_off() {
+            return false;
+        }
+        tokio::time::timeout(CUT_OFF_WAIT, self.inner.draining.cancelled())
+            .await
+            .is_ok()
     }
 
     async fn answer(
         &self,
         said: Message,
         files: Vec<Attachment>,
-        start: Start,
-    ) -> Result<(), TalkError> {
+        start: &Start,
+    ) -> Result<Ended, TalkError> {
         let messages = &self.inner.messages;
         let room = said.room;
         let history = messages
@@ -838,7 +1099,7 @@ impl TalkService {
                 None
             }
         };
-        let prompt = self.with_notes(room, start.prompt).await;
+        let prompt = self.with_notes(room, start.prompt.clone()).await;
         let turn = Turn {
             room,
             said,
@@ -860,14 +1121,29 @@ impl TalkService {
             .spawn(async move { assistant.respond(turn, sink).await })
             .await;
         let reply = match answered {
+            // Told to stop by the shutdown, it ended without a word: cut off, not answered.
+            Ok(Ok(None)) if self.inner.stopping.is_cancelled() => {
+                tracing::info!(%room, "a turn was cut off by the shutdown");
+                return Ok(Ended::CutOff);
+            }
             Ok(Ok(reply)) => reply.unwrap_or_default(),
+            Ok(Err(error)) if self.shut_down_by(&error).await => {
+                tracing::info!(
+                    %room,
+                    error = %error_chain(&error),
+                    "a turn was cut off by the shutdown"
+                );
+                return Ok(Ended::CutOff);
+            }
             Ok(Err(error)) => {
                 tracing::error!(%room, error = %error_chain(&error), "the assistant failed");
-                return self.note_failure(room).await;
+                self.note_failure(room).await?;
+                return Ok(Ended::Settled);
             }
             Err(join) => {
                 tracing::error!(%room, error = %join, "the assistant panicked");
-                return self.note_failure(room).await;
+                self.note_failure(room).await?;
+                return Ok(Ended::Settled);
             }
         };
         let sent = std::mem::take(&mut self.turns().entry(room).or_default().outbox);
@@ -877,7 +1153,7 @@ impl TalkService {
                 .activity
                 .note("Checked · nothing for the owner")
                 .await?;
-            return Ok(());
+            return Ok(Ended::Settled);
         }
         let text = if quiet { String::new() } else { reply };
         if text.is_empty() && sent.is_empty() {
@@ -885,7 +1161,7 @@ impl TalkService {
                 .activity
                 .note("Turn ended without a reply")
                 .await?;
-            return Ok(());
+            return Ok(Ended::Settled);
         }
         let ids: Vec<FileId> = sent.iter().map(|file| file.file.id).collect();
         let answer = messages
@@ -919,7 +1195,7 @@ impl TalkService {
                 drop(pushing);
             });
         }
-        Ok(())
+        Ok(Ended::Settled)
     }
 
     /// A turn whose assistant failed: a note in the chat in place of a reply.
@@ -960,13 +1236,24 @@ fn stopped_through(room: RoomId) -> SettingKey<i64> {
     }
 }
 
-/// How a turn starts: what the assistant is sent, who started it, and the room's first status
-/// line.
+/// How a turn starts: what the assistant is sent, who started it, the room's first status
+/// line, and the person's messages whose marks its end settles (a replay's, once).
 #[derive(Debug)]
 struct Start {
     prompt: String,
     from_owner: bool,
     doing: String,
+    marks: Vec<MessageId>,
+    replay: bool,
+}
+
+/// How a turn ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Ended {
+    /// Answered, failed with the note, stopped by the owner, or with nothing to say.
+    Settled,
+    /// Cut off by the shutdown before it could answer.
+    CutOff,
 }
 
 /// The line in front of a reply's text that says which message it answers:

@@ -161,8 +161,10 @@ pub enum RunError {
     Print(#[source] std::io::Error),
 }
 
-/// Serves the API as `config` says until `stop` resolves, then lets open requests and streams
-/// finish for up to `config.shutdown_grace`.
+/// Serves the API as `config` says until `stop` resolves, then lets the assistant's running
+/// turns finish for up to `config.drain_timeout` and open requests and streams for up to
+/// `config.shutdown_grace`. At start, the turns a restart cut off are answered again
+/// ([`services::talk::TalkService::replay`]).
 ///
 /// # Errors
 ///
@@ -289,12 +291,20 @@ pub async fn serve(config: &ServeConfig, stop: impl Future<Output = ()>) -> Resu
              use it only behind a network that already limits who can connect"
         );
     }
+    match state.talk().replay().await {
+        Ok(0) => {}
+        Ok(rooms) => tracing::info!(rooms, "answering again what the last stop cut off"),
+        Err(error) => tracing::error!(%error, "the turns the last stop cut off weren't replayed"),
+    }
     let workers = state.workers().clone();
     let served = run(
         listener,
         state,
         config.request_timeout,
-        config.shutdown_grace,
+        Stopping {
+            drain: config.drain_timeout,
+            grace: config.shutdown_grace,
+        },
         stop,
     )
     .await;
@@ -975,10 +985,23 @@ fn openai_voice(config: &ServeConfig, http: reqwest::Client) -> OpenAiVoice {
     )
 }
 
-/// Serves `state`'s app on `listener` until `stop` resolves; then tells long-lived responses
-/// to end and takes no new turns ([`AppState::stopping`]), gives open connections and the
-/// assistant's running turns, together, up to `grace` to finish, and waits for the assistant
-/// to close what it keeps running ([`services::talk::Assistant::close_all`]).
+/// How long a shutdown waits, and for what.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Stopping {
+    /// How long the assistant's running turns get to finish first, while the server still
+    /// answers requests ([`services::talk::TalkService::drain`]).
+    pub drain: Duration,
+    /// How long open connections and the turns still running then get, together, once
+    /// long-lived responses are told to end.
+    pub grace: Duration,
+}
+
+/// Serves `state`'s app on `listener` until `stop` resolves; then drains: the server goes on
+/// answering requests while no new turn starts and the running ones get up to
+/// `stopping.drain` to finish ([`services::talk::TalkService::drain`]). Then it tells
+/// long-lived responses to end ([`AppState::stopping`]), gives open connections and the turns
+/// still running, together, up to `stopping.grace`, and waits for the assistant to close what
+/// it keeps running ([`services::talk::Assistant::close_all`]).
 ///
 /// # Errors
 ///
@@ -987,9 +1010,10 @@ pub async fn run(
     listener: TcpListener,
     state: AppState,
     request_timeout: Duration,
-    grace: Duration,
+    stopping_for: Stopping,
     stop: impl Future<Output = ()>,
 ) -> std::io::Result<()> {
+    let Stopping { drain, grace } = stopping_for;
     let stopping = state.stopping().clone();
     let talk = state.talk().clone();
     drop(tokio::spawn(state.lag().clone().probe(stopping.clone())));
@@ -1007,7 +1031,17 @@ pub async fn run(
     );
     tokio::select! {
         result = &mut server => return result,
-        () = stop => stopping.cancel(),
+        () = stop => talk.drain(),
+    }
+    if talk.busy_anywhere() {
+        tracing::info!(
+            ?drain,
+            "letting the running turns finish; new messages are answered after the restart"
+        );
+    }
+    tokio::select! {
+        result = &mut server => return result,
+        _ = talk.drained(drain) => stopping.cancel(),
     }
     let deadline = tokio::time::Instant::now() + grace;
     let drained = if let Ok(result) = tokio::time::timeout_at(deadline, server).await {

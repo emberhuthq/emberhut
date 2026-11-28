@@ -169,11 +169,14 @@ impl AgentConversations {
     }
 
     /// `text` as a turn in `room`, read as it is (never as `Event:`); when the room has its
-    /// most turns waiting, it waits as an urgent event instead, in the order it came.
+    /// most turns waiting, or the server is stopping, it waits as an urgent event instead, in
+    /// the order it came.
     async fn deliver(&self, room: RoomId, text: String) -> Result<(), InboundError> {
         match self.inner.talk.channel_message(room, text.clone()).await {
             Ok(_) => Ok(()),
-            Err(TalkError::Busy) => Ok(self.inner.wake.event(room, WAITING_KIND, &text).await?),
+            Err(TalkError::Busy | TalkError::ShuttingDown) => {
+                Ok(self.inner.wake.event(room, WAITING_KIND, &text).await?)
+            }
             Err(error) => Err(error.into()),
         }
     }

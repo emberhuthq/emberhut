@@ -458,8 +458,8 @@ impl WakeService {
     /// One look, as the server takes every [`TICK_EVERY`]: the assistant's idle sessions close
     /// ([`crate::services::talk::Assistant::close_idle`]), due routines and check-ins become
     /// events, each room not in a turn wakes for its waiting events (by the wake rule), and
-    /// each watch due reminds its room. Nothing but the closing while the assistant is paused,
-    /// or while it has nothing to think with
+    /// each watch due reminds its room. Nothing but the closing while the server drains for a
+    /// shutdown, while the assistant is paused, or while it has nothing to think with
     /// ([`crate::services::talk::Assistant::can_think`]): then everything waits as it is (a
     /// routine still due that day, a check-in or watch past its time, the events) for the
     /// first tick it can think again.
@@ -470,6 +470,10 @@ impl WakeService {
     pub async fn tick(&self) -> Result<(), WakeError> {
         // Sessions idle too long close whether or not anything wakes (also while paused).
         self.inner.talk.assistant().close_idle();
+        // The server is stopping: nothing new starts, and what is due waits for the next start.
+        if self.inner.talk.is_draining() {
+            return Ok(());
+        }
         if !self.is_on().await? {
             return Ok(());
         }

@@ -18,7 +18,10 @@ async fn serves_on_a_socket_and_stops_when_asked() {
         listener,
         app.state.clone(),
         REQUEST_TIMEOUT,
-        Duration::from_secs(5),
+        emberhut_server::Stopping {
+            drain: Duration::from_secs(5),
+            grace: Duration::from_secs(5),
+        },
         async {
             stopped.await.ok();
         },
@@ -182,7 +185,10 @@ async fn stopping_waits_for_a_running_turn_within_the_grace() {
         listener,
         app.state.clone(),
         REQUEST_TIMEOUT,
-        Duration::from_secs(5),
+        emberhut_server::Stopping {
+            drain: Duration::from_secs(5),
+            grace: Duration::from_secs(5),
+        },
         async {
             stopped.await.ok();
         },
@@ -277,7 +283,10 @@ async fn stopping_closes_the_agent_sessions_kept_between_turns() {
         listener,
         app.state.clone(),
         REQUEST_TIMEOUT,
-        Duration::from_secs(5),
+        emberhut_server::Stopping {
+            drain: Duration::from_secs(5),
+            grace: Duration::from_secs(5),
+        },
         async {
             stopped.await.ok();
         },

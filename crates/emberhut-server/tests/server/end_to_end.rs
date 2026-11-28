@@ -37,7 +37,10 @@ async fn the_client_pairs_polls_talks_follows_and_sees() {
         listener,
         app.state.clone(),
         REQUEST_TIMEOUT,
-        Duration::from_secs(5),
+        emberhut_server::Stopping {
+            drain: Duration::from_secs(5),
+            grace: Duration::from_secs(5),
+        },
         async {
             stopped.await.ok();
         },
@@ -174,7 +177,10 @@ async fn the_client_uploads_sends_pages_back_and_fetches_a_file() {
         listener,
         app.state.clone(),
         REQUEST_TIMEOUT,
-        Duration::from_secs(5),
+        emberhut_server::Stopping {
+            drain: Duration::from_secs(5),
+            grace: Duration::from_secs(5),
+        },
         async {
             stopped.await.ok();
         },

@@ -22,6 +22,10 @@ use tokio_util::sync::CancellationToken;
 /// What a script answers to end the session there: the CLI exits.
 pub(crate) const EXIT: &str = "EXIT";
 
+/// What a script answers to have a signal from outside end the CLI there (as a service
+/// manager stopping the server's processes does).
+pub(crate) const KILLED: &str = "KILLED";
+
 /// What the script answers one line with.
 type Script = dyn Fn(&Launch, &Value) -> Vec<String> + Send + Sync;
 
@@ -92,27 +96,44 @@ impl CliSpawner for FakeCli {
         let script = Arc::clone(&self.script);
         let lines = Arc::clone(&self.lines);
         let launch = launch.clone();
+        let stop = CancellationToken::new();
+        let exited = CancellationToken::new();
+        let killed = CancellationToken::new();
+        let (gone, signalled) = (exited.clone(), killed.clone());
         tokio::spawn(async move {
-            while let Some(line) = written.recv().await {
+            'lines: while let Some(line) = written.recv().await {
                 let line: Value = serde_json::from_str(&line).unwrap();
                 lines.lock().unwrap().push((index, line.clone()));
                 for out in script(&launch, &line) {
-                    if out == EXIT {
-                        return;
+                    if out == KILLED {
+                        signalled.cancel();
+                        break 'lines;
                     }
-                    if answer.send(out).is_err() {
-                        return;
+                    if out == EXIT || answer.send(out).is_err() {
+                        break 'lines;
                     }
                 }
             }
+            drop(answer);
+            gone.cancel();
         });
-        let stop = CancellationToken::new();
+        // It is gone as soon as it is stopped, ended by the stop's signal.
+        let (stopped, gone, signalled) = (stop.clone(), exited.clone(), killed.clone());
+        tokio::spawn(async move {
+            tokio::select! {
+                () = stopped.cancelled() => {
+                    signalled.cancel();
+                    gone.cancel();
+                }
+                () = gone.cancelled() => {}
+            }
+        });
         self.stops.lock().unwrap().push(stop.clone());
         Ok(CliPipes {
             input,
             output,
-            // It is gone as soon as it is stopped.
-            exited: stop.child_token(),
+            exited,
+            killed,
             stop,
         })
     }

@@ -302,7 +302,10 @@ async fn over_a_socket_the_probe_is_bound_to_the_listener_s_address() {
         listener,
         app.state.clone(),
         REQUEST_TIMEOUT,
-        Duration::from_secs(5),
+        emberhut_server::Stopping {
+            drain: Duration::from_secs(5),
+            grace: Duration::from_secs(5),
+        },
         async {
             stopped.await.ok();
         },

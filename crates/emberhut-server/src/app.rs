@@ -640,6 +640,8 @@ impl AppState {
             notes: notes.clone(),
             learning: learning.clone(),
             agents: db.agents(),
+            files: db.files(),
+            uploads: uploads.clone(),
         });
         let rooms = RoomsService::new(db.rooms(), db.messages(), db.events(), Arc::clone(&clock));
         let wake = WakeService::new(WakeParts {

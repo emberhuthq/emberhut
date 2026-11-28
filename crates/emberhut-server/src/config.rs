@@ -134,6 +134,19 @@ pub struct ServeConfig {
         value_parser = seconds
     )]
     pub shutdown_grace: Duration,
+    /// How long the assistant's running turns get to finish once a shutdown starts, in
+    /// seconds, before the shutdown's grace: meanwhile the server still answers requests, no
+    /// new turn starts, and new messages are answered after the restart. A turn still running
+    /// at the end is answered again at the next start. A service manager's stop timeout should
+    /// be longer than this and the grace together.
+    #[arg(
+        long = "drain-timeout",
+        env = "EMBERHUT_DRAIN_TIMEOUT",
+        value_name = "SECONDS",
+        default_value = "180",
+        value_parser = seconds
+    )]
+    pub drain_timeout: Duration,
     /// Where the server keeps the secrets it is given: the push services' keys
     /// (`apns-key.p8`, `fcm-service-account.json`) and what is typed into one-time secret
     /// links. Made, for the server's user only, when a secret is first saved.
@@ -1182,6 +1195,7 @@ mod tests {
         assert_eq!(config.auth_mode, AuthMode::Enforce);
         assert_eq!(config.request_timeout, Duration::from_secs(30));
         assert_eq!(config.shutdown_grace, Duration::from_secs(10));
+        assert_eq!(config.drain_timeout, Duration::from_mins(3));
         assert_eq!(config.database.url.as_str(), "sqlite://emberhut.db");
         assert!(config.mac.url.is_none() && config.mac.token_file.is_none());
         assert!(config.coding_app.is_empty() && config.coding_app_tokens.is_none());
@@ -1506,6 +1520,7 @@ mod tests {
         assert!(parse(&["--request-timeout", "0"]).is_err());
         assert!(parse(&["--request-timeout", "3601"]).is_err());
         assert!(parse(&["--shutdown-grace", "soon"]).is_err());
+        assert!(parse(&["--drain-timeout", "soon"]).is_err());
         assert!(parse(&["--database-url", "postgres://localhost/emberhut"]).is_err());
         assert!(parse(&["--log", "emberhut_server=loud"]).is_err());
     }

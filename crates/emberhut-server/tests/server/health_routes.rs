@@ -75,7 +75,10 @@ async fn the_running_server_samples_its_lag() {
         listener,
         app.state.clone(),
         Duration::from_secs(5),
-        Duration::from_secs(5),
+        emberhut_server::Stopping {
+            drain: Duration::from_secs(5),
+            grace: Duration::from_secs(5),
+        },
         async {
             stopped.await.ok();
         },

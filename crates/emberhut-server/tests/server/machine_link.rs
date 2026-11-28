@@ -208,7 +208,10 @@ async fn a_loopback_socket_is_served_and_a_forwarded_request_on_it_is_not() {
         listener,
         app.state.clone(),
         REQUEST_TIMEOUT,
-        Duration::from_secs(5),
+        emberhut_server::Stopping {
+            drain: Duration::from_secs(5),
+            grace: Duration::from_secs(5),
+        },
         async {
             stopped.await.ok();
         },

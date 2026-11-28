@@ -156,6 +156,10 @@ pub enum ClaudeError {
     /// The session ended before the turn's result.
     #[error("the agent session ended before answering")]
     SessionEnded,
+    /// A signal from outside ended the session's CLI before the turn's result (a service
+    /// manager stopping the server and its processes together).
+    #[error("the agent CLI was stopped by a signal before answering")]
+    Stopped,
     /// The service could not be reached (the answer was an `API Error`).
     #[error("the agent could not reach its service: {0}")]
     Unreachable(String),
@@ -870,7 +874,7 @@ Rooms: you are in {}{}.",
         kept: &mut Kept,
     ) -> Result<Ending, ClaudeError> {
         if !session.pipes.send(stream::user_message(prompt)) {
-            return Err(ClaudeError::SessionEnded);
+            return Err(ended(session).await);
         }
         let room = turn.room;
         let mut interrupted = false;
@@ -891,7 +895,7 @@ Rooms: you are in {}{}.",
                 out = session.pipes.output.recv() => out,
             };
             let Some(next) = next else {
-                return Err(ClaudeError::SessionEnded);
+                return Err(ended(session).await);
             };
             session.heard += 1;
             self.send_stops(room, session);
@@ -1188,7 +1192,10 @@ impl Assistant for ClaudeAssistant {
                 Ok(agent) => self
                     .turn(&turn, &live, &agent)
                     .await
-                    .map_err(AssistantError::new),
+                    .map_err(|error| match error {
+                        ClaudeError::Stopped => AssistantError::cut_off(error),
+                        error => AssistantError::new(error),
+                    }),
                 Err(error) => Err(AssistantError::new(error)),
             }
         })
@@ -1247,6 +1254,26 @@ struct InTurn<'a> {
 impl Drop for InTurn<'_> {
     fn drop(&mut self) {
         self.assistant.state().busy.remove(&self.room);
+    }
+}
+
+/// How long a session whose output ended is given to be waited for, so its exit says why.
+const EXIT_WAIT: Duration = Duration::from_secs(2);
+
+/// Why `session`'s output ended before the turn's result: [`ClaudeError::Stopped`] when a
+/// signal ended its CLI, [`ClaudeError::SessionEnded`] otherwise. Its output closes as it
+/// exits; how it exited is known a moment later.
+async fn ended(session: &Session) -> ClaudeError {
+    if tokio::time::timeout(EXIT_WAIT, session.pipes.exited.cancelled())
+        .await
+        .is_err()
+    {
+        tracing::debug!("the agent CLI's output ended before it exited");
+    }
+    if session.pipes.killed.is_cancelled() {
+        ClaudeError::Stopped
+    } else {
+        ClaudeError::SessionEnded
     }
 }
 
