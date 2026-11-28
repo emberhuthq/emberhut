@@ -27,11 +27,13 @@ import { copyDraftFor } from "./copyDraft";
 import { pagePlan, pageStamp, stepLink } from "./plan";
 import { PlanChecklist } from "./PlanChecklist";
 import { PlanHeader } from "./PlanHeader";
+import { noOneOnIt } from "./runList";
 import { stepResults } from "./planView";
 import { DecisionBlock, DecisionContext } from "./Decision";
 import { standing, timeline } from "./taskPage";
 import { leaveSoon, TaskActionsBar } from "./TaskActionsBar";
 import { LiveCard, Results, RunList } from "./TaskProgress";
+import { TaskRuns } from "./TaskRuns";
 import { TaskReply } from "./TaskReply";
 import { useTaskPlans } from "./useTaskPlans";
 
@@ -43,8 +45,8 @@ import { Brief, Details, Finding, Findings, Folded, History, SinceAsked, StopWor
  *
  * While the server keeps task plans: under the title what's done, now, next and what needs you (PlanHeader), the plan as
  * a checklist its agent ticks, then what needs you, your reply, the files and results (each step's first), then one
- * activity feed (turns, history, files, with the sessions one tap away) instead of where it stands, the runs, the
- * sessions and the history.
+ * activity feed (turns, history, files, with the sessions one tap away) and every run under Sessions (each opening its
+ * transcript or its sheet) instead of where it stands, the runs, the sessions and the history.
  *
  * The header's menu has Rename, which opens the title in a field of its own (RenameTaskScreen).
  */
@@ -57,6 +59,7 @@ export function TaskScreen({ route, navigation }: RootScreenProps<"Task">) {
   const pull = usePullRefresh(page.refetch);
   const scroll = useRef<ScrollViewInstance>(null);
   const askAt = useRef(0);
+  const sessionsAt = useRef(0);
   const plans = useTaskPlans();
   const full = page.data;
   const plan = plans ? pagePlan(page.data) : null;
@@ -135,7 +138,15 @@ export function TaskScreen({ route, navigation }: RootScreenProps<"Task">) {
             {task.title}
           </Text>
           {shown ? (
-            <PlanHeader task={task} plan={shown} sessions={sessions} watched={[...sessions, ...allSessions(state.data)]} onAsk={toAsk} />
+            <PlanHeader
+              task={task}
+              plan={shown}
+              sessions={sessions}
+              runs={runs}
+              watched={[...sessions, ...allSessions(state.data)]}
+              onAsk={toAsk}
+              onSessions={() => scroll.current?.scrollTo({ y: Math.max(sessionsAt.current - spacing.md, 0), animated: true })}
+            />
           ) : (
             <LiveCard task={task} runs={runs} />
           )}
@@ -189,7 +200,12 @@ export function TaskScreen({ route, navigation }: RootScreenProps<"Task">) {
         <Finding task={full ?? task} navigate={(other) => navigation.push("Task", { id: other })} />
         <Findings full={full} navigate={(other) => navigation.push("Task", { id: other })} />
         {plans ? (
-          <Activity runs={runs} sessions={sessions} history={history} artifacts={[...fromSteps, ...results]} />
+          <>
+            <Activity runs={runs} sessions={sessions} history={history} artifacts={[...fromSteps, ...results]} />
+            <View onLayout={(e) => (sessionsAt.current = e.nativeEvent.layout.y)}>
+              <TaskRuns task={task} runs={runs} sessions={sessions} />
+            </View>
+          </>
         ) : (
           <>
             {runs.length > 0 ? <RunList runs={runs} /> : null}
@@ -210,7 +226,7 @@ export function TaskScreen({ route, navigation }: RootScreenProps<"Task">) {
         <Details task={task} full={full} state={state.data} navigate={navigation} />
         <Brief task={task} />
         {plans ? null : <History history={history} />}
-        {task.status === "working" ? <StopWorker task={task} /> : null}
+        {task.status === "working" && !(plans && noOneOnIt(task)) ? <StopWorker task={task} /> : null}
       </Screen>
       <TaskActionsBar task={task} issues={state.data?.issues ?? []} decision={decision} answersInPage={answersInPage} room={room} />
       {menuOpen ? (

@@ -197,6 +197,8 @@ export interface ActivityItem {
   failed: string | null;
   /** Its session, when the page lists it: one tap opens it. */
   session: RunnerSession | null;
+  /** Else the session the server names for its transcript (a worker's "w-<task>"). */
+  viewer: string | null;
 }
 
 /** The turns of work on a task as a timeline, newest first: what each was asked and what came of it, in a line each. */
@@ -209,6 +211,7 @@ export function activity(runs: readonly RunInfo[], sessions: readonly RunnerSess
     status: runStatus(run.status),
     failed: run.outcome && run.outcome !== "completed" && run.ended != null ? run.outcome : null,
     session: sessions.find((s) => s.id === run.thread) ?? null,
+    viewer: run.session ?? null,
   }));
 }
 

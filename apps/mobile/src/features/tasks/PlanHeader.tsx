@@ -1,40 +1,53 @@
 import { useNavigation } from "@react-navigation/native";
+import { useMutation } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
-import type { Issue, Plan, RunnerSession } from "@/api";
+import type { Issue, Plan, RunInfo, RunnerSession } from "@/api";
 import { isRunning, shortTitle } from "@/features/sessions/sessionList";
 import { parseInstant, relative } from "@/format/time";
 import { isMovable } from "@/features/sessions/moveToTask";
 import { useMoveToTask, useSessionMenu } from "@/features/sessions/SessionMenu";
+import { api } from "@/services";
 import { useTheme } from "@/theme";
 import { Icon, Text, type TextTone } from "@/ui";
 import { statusName } from "./model";
 import { isPlanless, planFraction } from "./plan";
 import { countLine, currentPath, isBlocked, nextSteps, planSegments, quietMinutes, quietText } from "./planView";
 import { SegmentBar, TaskLead } from "./PlanMarks";
+import { NO_ONE, noOneOnIt, runRows, sessionsLine, START_IT, workerAtWork } from "./runList";
+import { replyNote } from "./taskPage";
 import { useMinute } from "./useMinute";
 
 /**
  * The first screen of a task's page while the server keeps plans, so it answers at a glance what's done, what's
  * happening now, what's next and what needs you: its state (and how long it has been quiet), Now, what needs you or what
- * blocks it (a tap goes down to the ask), Next, the estimate, its session one tap away, then the count and the bar.
- * `watched`: every session that may be its own, for how long it has been quiet.
+ * blocks it (a tap goes down to the ask), Next, the estimate, its session (or live worker run) one tap away, how many
+ * runs it had (a tap goes down to the list), then the count and the bar. An open task with nothing behind it says "No one
+ * is on it" with Start it. `watched`: every session that may be its own, for how long it has been quiet.
  */
 export function PlanHeader({
   task,
   plan,
   sessions,
+  runs,
   watched,
   onAsk,
+  onSessions,
 }: {
   task: Issue;
   plan: Plan;
   sessions: RunnerSession[];
+  runs: RunInfo[];
   watched: readonly RunnerSession[];
   onAsk?: () => void;
+  /** Goes down to the Sessions list. */
+  onSessions?: () => void;
 }) {
   const { colors, spacing } = useTheme();
-  const quiet = quietMinutes(task, watched, useMinute());
+  const minute = useMinute();
+  const quiet = quietMinutes(task, watched, minute);
+  const noOne = noOneOnIt(task);
+  const listed = sessionsLine(runRows(task, runs, sessions, minute), minute);
   const summary = plan.summary;
   const empty = isPlanless(plan);
   const now = empty ? null : currentPath(plan);
@@ -43,7 +56,10 @@ export function PlanHeader({
   const blocker = isBlocked(task) ? (summary.blocker ?? summary.current?.title ?? null) : null;
   const updated = parseInstant(summary.updated);
   const thread = task.live?.run?.thread;
-  const session = sessions.find((s) => s.id === thread) ?? sessions.find((s) => isRunning(s.status)) ?? sessions[0];
+  const running = sessions.find((s) => s.id === thread) ?? sessions.find((s) => isRunning(s.status));
+  // A live worker run is the session at work when no runner session runs; else the newest session.
+  const worker = running ? null : workerAtWork(task, runs, minute);
+  const session = running ?? (worker ? undefined : sessions[0]);
   const fraction = planFraction(summary);
   return (
     <View style={{ gap: spacing.sm }}>
@@ -51,7 +67,7 @@ export function PlanHeader({
         <View style={[styles.line, { gap: spacing.xs }]}>
           <TaskLead task={task} />
           <Text variant="callout" style={styles.shrink}>
-            {statusName(task)}
+            {noOne ? NO_ONE : statusName(task)}
           </Text>
           {quiet != null ? (
             <View style={[styles.line, { gap: 3, marginLeft: spacing.sm }]} accessible accessibilityLabel={`quiet for ${quietText(quiet)}`}>
@@ -59,6 +75,7 @@ export function PlanHeader({
               <Text variant="footnote" tone="secondary">{`quiet ${quietText(quiet)}`}</Text>
             </View>
           ) : null}
+          {noOne ? <StartIt task={task.id} /> : null}
         </View>
       </Fact>
       <Fact
@@ -76,7 +93,8 @@ export function PlanHeader({
       {summary.eta && summary.done < summary.total ? (
         <Fact label="ETA" value={[summary.eta, updated ? `updated ${relative(updated)}` : null].filter(Boolean).join(" · ")} />
       ) : null}
-      {session ? <SessionLine session={session} task={task.id} /> : null}
+      {session ? <SessionLine session={session} task={task.id} /> : worker ? <WorkerLine {...worker} /> : null}
+      {listed ? <Fact label="Sessions" value={listed} tone="secondary" onPress={onSessions} /> : null}
       {!empty && fraction !== null ? (
         <View style={{ gap: spacing.xs, paddingTop: spacing.xs }}>
           <View style={styles.line}>
@@ -131,6 +149,62 @@ function SessionLine({ session, task }: { session: RunnerSession; task: number }
         </Pressable>
       ) : null}
       {menu.sheet}
+    </View>
+  );
+}
+
+/** A live worker run at work, one tap from its transcript: "Emberhut's worker · started 5 min ago · Open session". */
+function WorkerLine({ session, line }: { session: string; line: string }) {
+  const { colors, spacing } = useTheme();
+  const navigation = useNavigation();
+  return (
+    <Pressable
+      onPress={() => navigation.navigate("Session", { id: session, title: "Emberhut's worker" })}
+      accessibilityRole="button"
+      accessibilityLabel={`Open session: ${line}`}
+      hitSlop={6}
+      style={[styles.line, styles.shrink, { gap: spacing.xs }]}
+    >
+      <Icon name="terminal-outline" size={14} color={colors.textTertiary} />
+      <Text variant="footnote" tone="secondary" numberOfLines={1} style={styles.shrink}>
+        {line}
+      </Text>
+      <Text variant="footnote" tone="accent" weight="600">
+        {" · Open session ›"}
+      </Text>
+    </Pressable>
+  );
+}
+
+/**
+ * Start it, on an open task with nothing behind it: sends the task "Start it", so its worker starts (or Emberhut carries
+ * it on), and says where it went.
+ */
+function StartIt({ task }: { task: number }) {
+  const { spacing } = useTheme();
+  const start = useMutation({ mutationFn: () => api.tasks.message(task, { text: START_IT, files: [] }) });
+  const said = start.isSuccess ? replyNote(start.data) : start.isError ? `Not sent: ${start.error.message}` : null;
+  return (
+    <View style={[styles.line, styles.shrink, { gap: spacing.sm, marginLeft: spacing.sm }]}>
+      {said ? (
+        <Text variant="footnote" tone="secondary" numberOfLines={2} style={styles.shrink}>
+          {said}
+        </Text>
+      ) : (
+        <Pressable
+          onPress={() => start.mutate()}
+          disabled={start.isPending}
+          accessibilityRole="button"
+          accessibilityLabel="Start it"
+          accessibilityHint="Asks Emberhut to start on this task now"
+          accessibilityState={{ busy: start.isPending }}
+          hitSlop={8}
+        >
+          <Text variant="footnote" tone="accent" weight="600">
+            {start.isPending ? "Starting…" : `${START_IT} ›`}
+          </Text>
+        </Pressable>
+      )}
     </View>
   );
 }

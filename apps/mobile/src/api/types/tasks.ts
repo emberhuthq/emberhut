@@ -25,6 +25,8 @@ export interface TaskLive {
     worker: boolean;
     requested?: Instant | null;
     started?: Instant | null;
+    /** The session whose transcript shows it ("r-…", or "w-<task>" for a worker); none when the server keeps none. */
+    session?: string | null;
   } | null;
   /** What does the work when it isn't a turn: "unit:…" or "watch:31". */
   runner?: string | null;
@@ -160,7 +162,16 @@ export interface RunInfo {
   requested: Instant | null;
   started: Instant | null;
   ended: Instant | null;
+  /** completed, failed, stopped, lost (closed by the server once nothing was behind it), … */
   outcome: string | null;
+  /** The account it ran on, by name; none when the server doesn't know (an older server, an import). */
+  account?: string | null;
+  /** A process is behind it now; not live is over, whether or not its end was heard. An older server sends none. */
+  live?: boolean;
+  /** The session whose transcript shows it ("r-…", or "w-<task>": all of the task's worker turns); none when the server keeps no transcript of it. */
+  session?: string | null;
+  /** It came from an import of another installation's archive. */
+  imported?: boolean;
 }
 
 /** A task's sub-agents at a glance (ultra mode). */

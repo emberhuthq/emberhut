@@ -3,14 +3,14 @@ import { useState } from "react";
 import { Linking, Pressable, StyleSheet, View } from "react-native";
 import { OWNER, type RunInfo, type RunnerSession, type TaskArtifact, type TaskMoment } from "@/api";
 import { useMoveToTask, useSessionMenu, type MoveTo } from "@/features/sessions/SessionMenu";
-import { StatusMark } from "@/features/sessions/StatusMark";
-import { sessionStatusText, shortTitle } from "@/features/sessions/sessionList";
+import { shortTitle } from "@/features/sessions/sessionList";
 import { daysFromToday, weekday } from "@/format/time";
 import { useTheme, type Palette } from "@/theme";
 import { Chip, Icon, ListRow, Section, Segmented, Text, type IconName } from "@/ui";
-import { taskSessions, type ActivityItem } from "./plan";
+import type { ActivityItem } from "./plan";
 import { activityFeed, type FeedFilter, type FeedItem } from "./planView";
 import { Spinner } from "./PlanMarks";
+import { runWho } from "./runList";
 import { runTones } from "./TaskProgress";
 
 const filters: { value: FeedFilter; label: string }[] = [
@@ -23,8 +23,8 @@ const filters: { value: FeedFilter; label: string }[] = [
 /**
  * What happened on a task, under its plan and its ask: each turn of work in a line or two (what it was asked, the first
  * line of its answer, its STATUS) with its session one tap away, the history (ticks, skips, blocks, plan changes) and
- * what it produced, in one feed, newest first, with a filter. Then the task's sessions. Transcripts stay on the session's
- * screen.
+ * what it produced, in one feed, newest first, with a filter. Every run is listed under Sessions (TaskRuns). Transcripts
+ * stay on the session's screen.
  */
 export function Activity({
   runs,
@@ -44,8 +44,8 @@ export function Activity({
   const items = activityFeed(runs, sessions, history, artifacts, filter);
   const shown = all ? items : items.slice(0, 8);
   const turns = runs.length;
-  // Nothing has happened yet: no feed to filter, only the sessions (if any).
-  if (activityFeed(runs, sessions, history, artifacts).length === 0) return <TaskSessions sessions={sessions} move={move} />;
+  // Nothing has happened yet: no feed to filter.
+  if (activityFeed(runs, sessions, history, artifacts).length === 0) return null;
   return (
     <>
       <View style={{ gap: spacing.sm }}>
@@ -65,7 +65,6 @@ export function Activity({
           ) : null}
         </Section>
       </View>
-      <TaskSessions sessions={sessions} move={move} />
     </>
   );
 }
@@ -145,8 +144,35 @@ function Turn({ item, time, move }: { item: ActivityItem; time: string; move: Mo
           <Chip label={`Turn ${item.failed}`} tone="danger" />
         ) : null}
       </View>
-      {session ? <TurnSession session={session} move={move} /> : null}
+      {session ? (
+        <TurnSession session={session} move={move} />
+      ) : item.viewer ? (
+        <TurnViewer id={item.viewer} name={runWho(run, [])} />
+      ) : null}
     </View>
+  );
+}
+
+/** The transcript of a turn whose session the page doesn't list (a worker's), one tap away. */
+function TurnViewer({ id, name }: { id: string; name: string }) {
+  const { colors, spacing } = useTheme();
+  const navigation = useNavigation();
+  return (
+    <Pressable
+      onPress={() => navigation.navigate("Session", { id, title: name })}
+      hitSlop={8}
+      accessibilityRole="button"
+      accessibilityLabel={`Open session ${name}`}
+      style={[styles.line, { gap: spacing.xs, alignSelf: "flex-start" }]}
+    >
+      <Icon name="terminal-outline" size={13} color={colors.textTertiary} />
+      <Text variant="footnote" tone="secondary" numberOfLines={1} style={styles.shrink}>
+        {name}
+      </Text>
+      <Text variant="footnote" tone="accent" weight="600">
+        {" · Open session ›"}
+      </Text>
+    </Pressable>
   );
 }
 
@@ -231,55 +257,6 @@ function File({ artifact }: { artifact: TaskArtifact }) {
         {artifact.caption ?? artifact.name}
       </Text>
     </Pressable>
-  );
-}
-
-/** The task's sessions, running first: each opens its transcript; a long press offers Move to task…. */
-function TaskSessions({ sessions, move }: { sessions: RunnerSession[]; move: MoveTo | undefined }) {
-  return (
-    <Section title="Sessions">
-      {taskSessions(sessions).map((s) => (
-        <TaskSessionRow key={s.id} session={s} move={move} />
-      ))}
-    </Section>
-  );
-}
-
-function TaskSessionRow({ session: s, move }: { session: RunnerSession; move: MoveTo | undefined }) {
-  const { colors, spacing } = useTheme();
-  const navigation = useNavigation();
-  const menu = useSessionMenu(s, move);
-  return (
-    <>
-      <Pressable
-        {...menu.press}
-        onPress={() => navigation.navigate("Session", { id: s.id, title: shortTitle(s.title) })}
-        accessibilityRole="button"
-        accessibilityLabel={`Open session ${shortTitle(s.title)}, ${sessionStatusText(s.status)}`}
-        style={({ pressed }) => [
-          styles.line,
-          {
-            gap: spacing.md,
-            paddingHorizontal: spacing.lg,
-            paddingVertical: spacing.md,
-            backgroundColor: pressed ? colors.surfaceRaised : colors.surface,
-          },
-        ]}
-      >
-        <StatusMark status={s.status} />
-        <View style={{ flex: 1, gap: 2 }}>
-          <Text numberOfLines={1}>{shortTitle(s.title)}</Text>
-          <Text variant="footnote" tone="secondary" numberOfLines={1}>
-            {[s.doing ?? sessionStatusText(s.status), s.place].filter(Boolean).join(" · ")}
-          </Text>
-        </View>
-        <Text variant="footnote" tone="accent" weight="600">
-          Open session
-        </Text>
-        <Icon name="chevron-forward" size={16} color={colors.textTertiary} />
-      </Pressable>
-      {menu.sheet}
-    </>
   );
 }
 
