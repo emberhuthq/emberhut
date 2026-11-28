@@ -319,6 +319,27 @@ async fn a_message_a_crash_left_unanswered_is_answered_at_the_next_start() {
 }
 
 #[tokio::test]
+async fn a_mark_older_than_the_replay_window_is_settled_without_an_answer() {
+    let app = TestApp::new().await;
+    app.assistant.answers(&["Thinking"], Some("Never sent."));
+    app.assistant.hold();
+    let said = say(&app, "are you there").await;
+    until(|| !app.assistant.turns().is_empty()).await;
+
+    // The process is gone with the turn in the middle, and comes back much later.
+    let app = app.restart().await;
+    app.clock.advance(jiff::SignedDuration::from_hours(2));
+    app.assistant.answers(&[], Some("Yes."));
+    assert_eq!(app.state.talk().replay().await.unwrap(), 0);
+    app.settle().await;
+    assert_eq!(chat(&app, RoomId::MAIN).await, ["are you there"]);
+    assert_eq!(
+        marks(&app, &[said]).await,
+        BTreeMap::from([(said, TurnMark::Replayed)])
+    );
+}
+
+#[tokio::test]
 async fn a_cli_stopped_by_a_signal_with_no_shutdown_still_fails_its_turn() {
     let cli = FakeCli::new(|_, line| {
         if is_user(line) {

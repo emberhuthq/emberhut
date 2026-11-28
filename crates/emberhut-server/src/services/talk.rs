@@ -761,7 +761,8 @@ impl TalkService {
     /// a crash left unended ([`TurnMark::Interrupted`], [`TurnMark::Waiting`]), as if it had
     /// just been said: one turn per room, its messages in order. Each is marked
     /// [`TurnMark::Replaying`] first, so it is never sent again by itself; one whose replay was
-    /// itself cut off gets the failure note instead. How many rooms got a turn.
+    /// itself cut off gets the failure note instead. A mark older than an hour (`REPLAY_WITHIN`) is
+    /// settled without a replay. How many rooms got a turn.
     ///
     /// # Errors
     ///
@@ -776,14 +777,33 @@ impl TalkService {
                 TurnMark::Replaying,
             ])
             .await?;
+        let now = self.inner.clock.now();
         let mut rooms: BTreeMap<RoomId, (Vec<Message>, Vec<MessageId>)> = BTreeMap::new();
+        let mut too_old = Vec::new();
         for (message, mark) in marked {
+            if mark != TurnMark::Replaying && now.duration_since(message.created_at) > REPLAY_WITHIN
+            {
+                too_old.push(message.id);
+                continue;
+            }
             let (again, failed) = rooms.entry(message.room).or_default();
             if mark == TurnMark::Replaying {
                 failed.push(message.id);
             } else {
                 again.push(message);
             }
+        }
+        if !too_old.is_empty() {
+            // A mark this old outlived its turn some other way (a failed write as the turn
+            // ended): answering it now would answer a message long since moved past.
+            tracing::info!(
+                messages = too_old.len(),
+                "old turn marks settled without a replay"
+            );
+            self.inner
+                .messages
+                .mark_turns(&too_old, Some(TurnMark::Replayed))
+                .await?;
         }
         let mut started = 0;
         for (room, (again, failed)) in rooms {
@@ -1232,6 +1252,10 @@ impl TalkService {
         self.inner.push.ready().await
     }
 }
+
+/// How old a cut-off message may be and still be answered at start: a mark older than this
+/// outlived its turn some other way, and is settled without an answer.
+const REPLAY_WITHIN: jiff::SignedDuration = jiff::SignedDuration::from_hours(1);
 
 /// How old an unanswered message is before it is sent again.
 const REDELIVER_AFTER: jiff::SignedDuration = jiff::SignedDuration::from_mins(1);

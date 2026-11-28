@@ -47,8 +47,10 @@ A server restart never loses a turn of the person's.
   `interrupted` message again: one turn per room with the room's messages in order, built as
   if they had just been said (the message, the one it replies to, its files). They are marked
   `replaying` before the turn starts. A message still `replaying` at the next start (its
-  replay was cut off too) gets the failure note and `replayed`, and is never sent again. The
-  older resend of unanswered messages leaves marked messages alone.
+  replay was cut off too) gets the failure note and `replayed`, and is never sent again. A
+  mark older than an hour outlived its turn some other way (a failed write as the turn ended)
+  and is settled as `replayed` without an answer, so a restart never answers a message long
+  since moved past. The older resend of unanswered messages leaves marked messages alone.
 - **The service manager stops the server alone.** The shipped systemd unit sets
   `KillMode=mixed` (`SIGTERM` to the server only, `SIGKILL` to the rest of the group after the
   timeout) and `TimeoutStopSec=240`, above the drain, the grace and the sessions' close; the
