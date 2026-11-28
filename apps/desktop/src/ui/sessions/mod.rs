@@ -5,6 +5,7 @@
 //! session's draft. The same screen is the Sessions window of its own (⇧⌘T, [`window`]), where
 //! sessions and tasks open in place.
 
+mod checklist;
 mod filter_bar;
 mod head;
 mod live;
@@ -55,6 +56,9 @@ actions!(
         NewSession,
         /// Stops the running turn of the user's own session; what is queued runs next.
         StopTurn,
+        /// Esc on a session's page: stops its running turn (any session's), else what Esc
+        /// does elsewhere.
+        EscapeStop,
         /// Opens the Sessions window.
         OpenSessionsWindow,
     ]
@@ -63,8 +67,8 @@ actions!(
 /// The key context of the Sessions screen and a session's page.
 pub(crate) const CONTEXT: &str = "Sessions";
 
-/// Binds the sessions' keys: ⇧⌘N New session and ⌘. Stop this turn where they are, ⇧⌘T the
-/// Sessions window anywhere (Ctrl elsewhere).
+/// Binds the sessions' keys: ⇧⌘N New session, ⌘. Stop this turn and Esc Stop where they are,
+/// ⇧⌘T the Sessions window anywhere (Ctrl elsewhere).
 pub(crate) fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         #[cfg(target_os = "macos")]
@@ -75,6 +79,7 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("cmd-.", StopTurn, Some(CONTEXT)),
         #[cfg(not(target_os = "macos"))]
         KeyBinding::new("ctrl-.", StopTurn, Some(CONTEXT)),
+        KeyBinding::new("escape", EscapeStop, Some(CONTEXT)),
         #[cfg(target_os = "macos")]
         KeyBinding::new("shift-cmd-t", OpenSessionsWindow, None),
         #[cfg(not(target_os = "macos"))]

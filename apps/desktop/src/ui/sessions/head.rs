@@ -1,15 +1,18 @@
 //! A session page's head: its title (a helper's says whose it is), its status with its dot and
 //! timer, Live or Reconnecting while it runs, where it runs (machine, account, folder, branch),
 //! its model and effort on the user's own, its tasks (each opens its page), and the last thing
-//! that failed. Its actions: Stop (asked first on the assistant's session), and on the user's
-//! own Stop this turn and the settings menu (model, effort, Stop and drop what's queued); with
-//! plans, Move to task… on a whole session. Also the confirm card and a new session's draft card.
+//! that failed. Its actions: the Technical details and Show thinking switches (kept on this
+//! device, as Settings › Appearance › Sessions has them), Stop (asked first on the assistant's
+//! session), and on the user's own Stop this turn and the settings menu (model, effort, Stop and
+//! drop what's queued); with plans, Move to task… on a whole session. Also the confirm card and
+//! a new session's draft card.
 
 use emberhut_api::runner::actions::{Effort, SessionSettings};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_kit::component::switch::Switch;
 use gpui_kit::prelude::*;
 use gpui_kit::{Div, ElementId, Entity, FontWeight, Role, Stateful, div, px};
 
@@ -43,16 +46,13 @@ pub(crate) fn bar(
     let mut card = div()
         .flex()
         .flex_col()
-        .gap(px(6.))
-        .p(px(12.))
-        .rounded(px(14.))
-        .bg(p.card)
-        .border_1()
-        .border_color(p.border)
+        .flex_1()
+        .min_w_0()
+        .gap(px(4.))
         .child(
             reads(&head.title)
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_size(px(15.)),
+                .text_size(px(16.)),
         );
     if let Some(of) = &head.helper_of {
         card = card.child(muted(p, of.clone()));
@@ -86,12 +86,52 @@ pub(crate) fn bar(
     div()
         .flex()
         .flex_col()
-        .gap(px(8.))
-        .px(px(14.))
+        .gap(px(6.))
+        .px(px(20.))
         .pt(px(10.))
-        .pb(px(6.))
+        .pb(px(10.))
+        .border_b_1()
+        .border_color(p.border)
         .child(actions(page, head, view.reference(), cx))
         .child(card)
+        .child(view_switches(page, p, cx))
+}
+
+/// The Technical details switch, and Show thinking beside it (on with the details already).
+fn view_switches(page: &SessionPage, p: &Pal, cx: &Context<'_, SessionPage>) -> Div {
+    let store = page.store.read(cx);
+    let (details, thinking) = (store.session_details(), store.session_thinking());
+    let (for_details, for_thinking) = (page.store.clone(), page.store.clone());
+    div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .justify_end()
+        .gap(px(14.))
+        .text_size(px(12.5))
+        .text_color(p.muted)
+        .when(!details, |d| {
+            d.child(
+                Switch::new("session-thinking")
+                    .small()
+                    .label("Show thinking")
+                    .accessibility_label("Show thinking")
+                    .checked(thinking)
+                    .on_click(move |on, _, cx| {
+                        for_thinking.update(cx, |store, cx| store.show_session_thinking(*on, cx));
+                    }),
+            )
+        })
+        .child(
+            Switch::new("session-details")
+                .small()
+                .label("Technical details")
+                .accessibility_label("Technical details")
+                .checked(details)
+                .on_click(move |on, _, cx| {
+                    for_details.update(cx, |store, cx| store.show_session_details(*on, cx));
+                }),
+        )
 }
 
 fn muted(p: &Pal, text: String) -> Div {
@@ -107,7 +147,12 @@ fn actions(
     cx: &Context<'_, SessionPage>,
 ) -> Div {
     let helper = shown.agent.is_some();
-    let mut actions = div().flex().items_center().gap(px(6.)).justify_end();
+    let mut actions = div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap(px(8.))
+        .justify_end();
     if !helper && can_move(page.store.read(cx).state()) {
         let moving = Moving::new(shown.id.clone(), &head.title, head.tasks.clone());
         actions = actions.child(move_to_task::button("session-move-to-task", moving));

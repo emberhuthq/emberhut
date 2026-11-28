@@ -1,7 +1,10 @@
-//! A session page's box: the field (Return sends, Shift-Return a new line), the files added to
-//! the message and Send. On the user's own session it takes pictures and files, and while a turn
-//! runs it holds Stop this turn and says that what is sent now runs after it. A message that
-//! didn't go comes back into the box, its files too.
+//! A session page's box, for driving it by hand: the field (Return sends, Shift-Return a new
+//! line), the files added to the message and Send. While a turn runs, Stop is always there
+//! (Esc), and once something is typed two equal buttons choose: Queue (it runs after this turn;
+//! Return) or Send now (the turn stops, then it runs; ⌘Return), with the keys in a hint row
+//! under the box. Typing `/` first lists the shortcuts, each filling the field with its words.
+//! On the user's own session it takes pictures and files. A message that didn't go comes back
+//! into the box, its files too.
 
 use std::path::PathBuf;
 
@@ -12,7 +15,8 @@ use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Div, ElementId, Entity, PathPromptOptions, Subscription, Window, div, px,
+    AnyElement, App, Div, ElementId, Entity, FontWeight, PathPromptOptions, Subscription, Window,
+    div, px,
 };
 
 use super::page::SessionPage;
@@ -24,8 +28,10 @@ use crate::ui::tasks::marks::glyph;
 /// The page's field.
 pub(crate) struct Reply {
     field: Entity<TextareaState>,
-    /// Whether the field is worded for the user's own session.
+    /// Whether the box is for the user's own session (it takes files then).
     direct: bool,
+    /// Whether the session waits on the user's answer to a question.
+    waiting: bool,
     /// The session's count of messages that went, as last seen.
     sent_seen: u64,
     _enter: Subscription,
@@ -42,35 +48,55 @@ impl Reply {
             TextareaState::new(window, cx)
                 .auto_grow(1, 6)
                 .submit_on_enter(true)
-                .placeholder(prompt(direct))
+                .placeholder(prompt(false))
         });
         let enter = cx.subscribe_in(&field, window, |page, _, event: &InputEvent, window, cx| {
-            if let InputEvent::PressEnter { shift: false, .. } = event {
-                page.send(window, cx);
+            match event {
+                InputEvent::PressEnter {
+                    secondary: true, ..
+                } => page.send_now(window, cx),
+                InputEvent::PressEnter { shift: false, .. } => {
+                    let text = page.reply.text(cx);
+                    match shortcuts(&text).first() {
+                        // Return on a shortcut picks it; the next Return sends it.
+                        Some((_, words)) if *words != text => {
+                            page.reply.restore(words, window, cx);
+                        }
+                        _ => page.send(window, cx),
+                    }
+                }
+                // The box's buttons and the shortcuts follow what is typed.
+                InputEvent::Change => cx.notify(),
+                _ => {}
             }
         });
         Self {
             field,
             direct,
+            waiting: false,
             sent_seen: 0,
             _enter: enter,
         }
     }
 
-    /// Words the field for the user's own session (`direct`) or the assistant's, as the session
-    /// turns out to be once it has loaded.
-    pub(crate) fn set_direct(&mut self, direct: bool, window: &mut Window, cx: &mut App) {
-        if self.direct == direct {
+    /// Makes the box the user's own session's (`direct`: it takes files) or the assistant's, as
+    /// the session turns out to be once it has loaded.
+    pub(crate) fn set_direct(&mut self, direct: bool, _: &mut Window, _: &mut App) {
+        self.direct = direct;
+    }
+
+    /// Words the field for a question waiting on the user's answer, or not.
+    pub(crate) fn set_waiting(&mut self, waiting: bool, window: &mut Window, cx: &mut App) {
+        if self.waiting == waiting {
             return;
         }
-        self.direct = direct;
+        self.waiting = waiting;
         self.field.update(cx, |field, cx| {
-            field.set_placeholder(prompt(direct), window, cx);
+            field.set_placeholder(prompt(waiting), window, cx);
         });
     }
 
-    /// Whether the field is worded for the user's own session.
-    #[cfg(test)]
+    /// Whether the box is for the user's own session (it takes files then).
     pub(crate) fn is_direct(&self) -> bool {
         self.direct
     }
@@ -108,14 +134,43 @@ impl Reply {
     }
 }
 
-/// The empty field's words: for the user's own session, or the assistant's.
-fn prompt(direct: bool) -> &'static str {
-    if direct {
-        "Message Claude"
+/// The empty field's words: an answer to the question waiting, or a message.
+fn prompt(waiting: bool) -> &'static str {
+    if waiting {
+        "Answer, or write your own"
     } else {
-        "Answer it, or tell it to carry on"
+        "Message the agent"
     }
 }
+
+/// The shortcuts typing `/` lists: each fills the field with its words (the user still sends).
+pub(crate) const SHORTCUTS: [(&str, &str); 5] = [
+    ("/continue", "Carry on"),
+    ("/status", "Where are you? Two lines."),
+    ("/test", "Run the tests and fix what fails"),
+    ("/plan", "Show me your plan before changing more"),
+    ("/short", "Keep replies short"),
+];
+
+/// The shortcuts for what is typed: those it starts, while it is a `/` and a word.
+#[must_use]
+pub(crate) fn shortcuts(typed: &str) -> Vec<(&'static str, &'static str)> {
+    let typed = typed.trim_end();
+    if !typed.starts_with('/') || typed.contains(char::is_whitespace) {
+        return Vec::new();
+    }
+    SHORTCUTS
+        .into_iter()
+        .filter(|(name, _)| name.starts_with(typed))
+        .collect()
+}
+
+/// The key that sends now: ⌘Return on a Mac, Ctrl-Return elsewhere.
+const SEND_NOW_KEY: &str = if cfg!(target_os = "macos") {
+    "⌘↵"
+} else {
+    "Ctrl ↵"
+};
 
 /// Send (`ready`: with something to send), or a spinner while a message is on its way.
 fn send_button(sending: bool, ready: bool, p: &Pal, cx: &Context<'_, SessionPage>) -> AnyElement {
@@ -141,44 +196,100 @@ fn send_button(sending: bool, ready: bool, p: &Pal, cx: &Context<'_, SessionPage
         .into_any_element()
 }
 
-/// The box: files, the field, Send (and Stop this turn while the user's own session runs).
+/// The box: the shortcuts while `/` is typed, the files, the field with Stop while a turn
+/// runs (else Send), Queue and Send now once something is typed while it runs, and the keys.
 pub(crate) fn composer(
     page: &SessionPage,
-    direct: bool,
     running: bool,
     note: &str,
     p: &Pal,
     cx: &Context<'_, SessionPage>,
 ) -> Div {
+    let direct = page.reply.is_direct();
     let files = page.files.read(cx);
-    let ready = !page.reply.text(cx).trim().is_empty() || !files.files().is_empty();
+    let typed = page.reply.text(cx);
+    let ready = !typed.trim().is_empty() || !files.files().is_empty();
     let sending = page.is_busy(cx);
     let mut column = div()
         .flex()
         .flex_col()
-        .gap(px(4.))
-        .px(px(12.))
-        .py(px(8.))
+        .gap(px(6.))
+        .px(px(20.))
+        .pt(px(8.))
+        .pb(px(10.))
         .border_t_1()
-        .border_color(p.border)
-        .bg(p.surface);
-    if running || !note.is_empty() {
-        let line = if running {
-            "Sent now, it runs after this turn."
-        } else {
-            note
-        };
+        .border_color(p.border);
+    if !note.is_empty() {
         column = column.child(
             div()
                 .text_size(px(11.5))
                 .text_color(p.faint)
-                .child(line.to_owned()),
+                .child(note.to_owned()),
         );
+    }
+    let picks = shortcuts(&typed);
+    if !picks.is_empty() {
+        column = column.child(shortcut_list(&picks, p, cx));
     }
     if direct {
         column = attached(column, &page.files, files, p);
     }
-    let mut row = div().flex().items_end().gap(px(8.));
+    column = column.child(field_row(page, (running, sending, ready), p, cx));
+    if running && ready && !sending {
+        column = column.child(
+            div()
+                .flex()
+                .gap(px(8.))
+                .child(choice(
+                    "session-queue",
+                    "Queue",
+                    "Runs after this turn",
+                    p,
+                    cx.listener(|page, _, window, cx| page.send(window, cx)),
+                ))
+                .child(choice(
+                    "session-send-now",
+                    "Send now",
+                    "Stops this turn, then runs yours",
+                    p,
+                    cx.listener(|page, _, window, cx| page.send_now(window, cx)),
+                )),
+        );
+    }
+    if running {
+        column = column.child(hints(p));
+    }
+    if direct && let Some(error) = page.dictation.error() {
+        column = column.child(
+            a11y::said("session-dictation-problem", error.to_owned())
+                .text_size(px(11.5))
+                .text_color(p.warn)
+                .child(error.to_owned()),
+        );
+    }
+    column
+}
+
+/// The box itself: attach (on the user's own session), the field (or a recording), the mic,
+/// then Stop while a turn runs, else Send. `(running, sending, ready)`: a turn runs, a message
+/// is on its way, something is typed.
+fn field_row(
+    page: &SessionPage,
+    (running, sending, ready): (bool, bool, bool),
+    p: &Pal,
+    cx: &Context<'_, SessionPage>,
+) -> Div {
+    let direct = page.reply.is_direct();
+    let mut row = div()
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .px(px(10.))
+        .py(px(6.))
+        .rounded(px(14.))
+        .border_1()
+        .border_color(p.border)
+        .bg(p.surface);
     if direct {
         let box_ = page.files.clone();
         row = row.child(
@@ -189,7 +300,7 @@ pub(crate) fn composer(
                 .rounded(px(6.))
                 .cursor_pointer()
                 .hover(|d| d.bg(p.hover))
-                .child(glyph(IconName::Paperclip, p.muted, 17.))
+                .child(glyph(IconName::Plus, p.muted, 17.))
                 .on_click(move |_, _, cx| pick_files(&box_, cx)),
         );
     }
@@ -200,34 +311,153 @@ pub(crate) fn composer(
             div()
                 .flex_1()
                 .min_w_0()
-                .child(Textarea::new(&page.reply.field)),
+                .child(Textarea::new(&page.reply.field).appearance(false)),
         );
         if direct && page.dictation.is_available() {
             row = row.child(mic(page, p, cx));
         }
     }
-    if direct && running {
-        row = row.child(
+    if running {
+        row = row.child(stop_button(p, cx));
+        if sending {
+            row = row.child(send_button(true, ready, p, cx));
+        }
+    } else {
+        row = row.child(send_button(sending, ready, p, cx));
+    }
+    row
+}
+
+/// Stop, always there while a turn runs: a square and the word, in the danger tint.
+fn stop_button(p: &Pal, cx: &Context<'_, SessionPage>) -> impl IntoElement {
+    div()
+        .id("session-stop-turn")
+        .button_named("Stop this turn")
+        .accessibility_id("session stop")
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(6.))
+        .px(px(10.))
+        .py(px(5.))
+        .rounded(px(9.))
+        .bg(p.danger.opacity(0.12))
+        .text_color(p.danger)
+        .text_size(px(13.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .cursor_pointer()
+        .hover(|d| d.bg(p.danger.opacity(0.2)))
+        .child(div().size(px(10.)).rounded(px(2.)).bg(p.danger))
+        .child("Stop")
+        .on_click(cx.listener(|page, _, _, cx| page.stop_turn(cx)))
+}
+
+/// One of Queue and Send now: an outline button half the box wide, with what it does on hover.
+fn choice(
+    id: &'static str,
+    label: &'static str,
+    what: &'static str,
+    p: &Pal,
+    on_click: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    crate::ui::controls::tip(
+        div()
+            .id(id)
+            .button_named(label)
+            .hint(what)
+            .flex_1()
+            .flex()
+            .justify_center()
+            .py(px(6.))
+            .rounded(px(9.))
+            .border_1()
+            .border_color(p.border)
+            .bg(p.surface)
+            .text_size(px(13.))
+            .font_weight(FontWeight::MEDIUM)
+            .cursor_pointer()
+            .hover(|d| d.bg(p.hover))
+            .child(label)
+            .on_click(on_click),
+        what,
+    )
+}
+
+/// The keys while a turn runs: `⌘↵ Send now · ↵ Queue · Esc Stop · / Shortcuts`.
+fn hints(p: &Pal) -> Div {
+    let key = |cap: &'static str, what: &'static str| {
+        div()
+            .flex()
+            .items_center()
+            .gap(px(5.))
+            .child(
+                div()
+                    .px(px(5.))
+                    .rounded(px(4.))
+                    .border_1()
+                    .border_color(p.border)
+                    .text_size(px(11.))
+                    .text_color(p.muted)
+                    .child(cap),
+            )
+            .child(div().text_size(px(12.)).text_color(p.muted).child(what))
+    };
+    div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap(px(14.))
+        .px(px(4.))
+        .child(key(SEND_NOW_KEY, "Send now"))
+        .child(key("↵", "Queue"))
+        .child(key("Esc", "Stop"))
+        .child(key("/", "Shortcuts"))
+}
+
+/// The shortcuts for what is typed: each its name and its words; a click fills the field.
+fn shortcut_list(
+    picks: &[(&'static str, &'static str)],
+    p: &Pal,
+    cx: &Context<'_, SessionPage>,
+) -> Div {
+    let mut list = div()
+        .flex()
+        .flex_col()
+        .py(px(4.))
+        .rounded(px(10.))
+        .border_1()
+        .border_color(p.border)
+        .bg(p.surface)
+        .shadow_md();
+    for (name, words) in picks {
+        let words: &'static str = words;
+        list = list.child(
             div()
-                .id("session-stop-turn")
-                .button_named("Stop this turn")
-                .p(px(3.))
+                .id(ElementId::Name(format!("shortcut-{name}").into()))
+                .button_named(a11y::line(&[name, words]))
+                .flex()
+                .items_center()
+                .gap(px(12.))
+                .px(px(12.))
+                .py(px(5.))
                 .cursor_pointer()
-                .child(glyph(IconName::CircleStop, p.danger, 24.))
-                .on_click(cx.listener(|page, _, _, cx| page.stop_turn(cx))),
+                .hover(|d| d.bg(p.hover))
+                .child(
+                    div()
+                        .w(px(80.))
+                        .text_size(px(12.5))
+                        .font_family("monospace")
+                        .text_color(p.accent)
+                        .child(*name),
+                )
+                .child(div().text_size(px(13.)).text_color(p.muted).child(words))
+                .on_click(cx.listener(move |page, _, window, cx| {
+                    page.reply.restore(words, window, cx);
+                    cx.notify();
+                })),
         );
     }
-    row = row.child(send_button(sending, ready, p, cx));
-    column = column.child(row);
-    if direct && let Some(error) = page.dictation.error() {
-        column = column.child(
-            a11y::said("session-dictation-problem", error.to_owned())
-                .text_size(px(11.5))
-                .text_color(p.warn)
-                .child(error.to_owned()),
-        );
-    }
-    column
+    list
 }
 
 /// The mic: it starts dictating (a spinner while the words are on their way).
@@ -361,4 +591,31 @@ fn pick_files(box_: &Entity<SessionFiles>, cx: &mut App) {
         box_.update(cx, |box_, cx| box_.add(paths, cx));
     })
     .detach();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_slash_lists_the_shortcuts_it_starts() {
+        assert_eq!(shortcuts("/").len(), SHORTCUTS.len());
+        assert_eq!(
+            shortcuts("/s"),
+            [
+                ("/status", "Where are you? Two lines."),
+                ("/short", "Keep replies short")
+            ]
+        );
+        assert_eq!(
+            shortcuts("/test "),
+            [("/test", "Run the tests and fix what fails")]
+        );
+        assert!(
+            shortcuts("/test now").is_empty(),
+            "past a word it is a message"
+        );
+        assert_eq!(shortcuts("carry on"), [], "words aren't a shortcut");
+        assert_eq!(shortcuts("/nope"), []);
+    }
 }

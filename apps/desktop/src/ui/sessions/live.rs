@@ -1,7 +1,8 @@
-//! A running turn as it happens: its to-do list and the step it is on, pinned over the box (the
-//! word for what it does, the step, how long, how many tokens), its thinking as it is written,
-//! its newest calls each with a glance at what it did (older ones folded), helper agents side
-//! by side (a click opens one's own steps), and the green Live button back to the newest step.
+//! A running turn as it happens, with the technical details on: the step it is on, pinned over
+//! the box (the word for what it does, the step, how long, how many tokens), its thinking as it
+//! is written, its newest calls each with a glance at what it did (older ones folded), helper
+//! agents side by side (a click opens one's own steps). In either view, the New activity pill
+//! that brings a page scrolled up back to the newest step.
 
 use emberhut_api::runner::transcript::LiveAgent;
 use emberhut_api::time::Timestamp;
@@ -12,7 +13,6 @@ use gpui_kit::{AnyElement, Div, ElementId, Entity, FontWeight, div, px};
 use super::page::SessionPage;
 use super::reply;
 use super::spark::{shimmer, spark};
-use super::todos::todo_list;
 use super::transcript::{Draw, diff_line, tool_line};
 use super::{Open, push};
 use crate::store::sessions::places::SessionPlace;
@@ -26,8 +26,8 @@ use crate::ui::a11y::{self, Accessible as _};
 use crate::ui::palette::Pal;
 use crate::ui::tasks::marks::glyph;
 
-/// The foot of a session's page: the running turn's to-do list and its step, then the box (none
-/// on a helper's page).
+/// The foot of a session's page: with the technical details on, the running turn's step; then
+/// the box (none on a helper's page).
 pub(crate) fn foot(
     page: &SessionPage,
     watch: &Entity<SessionWatch>,
@@ -38,29 +38,14 @@ pub(crate) fn foot(
     let view = watch.read(cx).view();
     let helper = view.reference().agent.is_some();
     let mut foot = div().flex().flex_col();
-    let running_turn = view.head().and_then(|h| h.turn.as_ref());
-    if head.running
-        && !helper
-        && let Some(todos) = turns::live_todos(view.steps(), running_turn)
-    {
-        let draw = Draw { page, p, cx };
-        foot = foot.child(
-            div()
-                .px(px(16.))
-                .py(px(8.))
-                .border_t_1()
-                .border_color(p.border)
-                .child(todo_list(&draw, "live", todos, true)),
-        );
-    }
-    if head.running {
+    if head.running && page.details(cx) {
         let helper_tokens =
             crate::store::sessions::summary::helper(view, page.store.read(cx).state())
                 .and_then(|agent| agent.tokens);
         foot = foot.child(now_bar(watch, head, helper_tokens, p));
     }
     if !helper {
-        foot = foot.child(reply::composer(page, head.direct, head.running, "", p, cx));
+        foot = foot.child(reply::composer(page, head.running, "", p, cx));
     }
     foot
 }
@@ -174,11 +159,11 @@ impl RenderOnce for NowBar {
     }
 }
 
-/// The green Live button, back to the newest step.
+/// The New activity pill, 12 px over the box: back to the newest step, following it again.
 pub(crate) fn back_to_live(p: &Pal, cx: &Context<'_, SessionPage>) -> Div {
     div()
         .absolute()
-        .bottom(px(8.))
+        .bottom(px(12.))
         .left_0()
         .right_0()
         .flex()
@@ -186,20 +171,21 @@ pub(crate) fn back_to_live(p: &Pal, cx: &Context<'_, SessionPage>) -> Div {
         .child(
             div()
                 .id("back-to-live")
-                .button_named("Live: back to the newest step")
+                .button_named("New activity: back to the newest step")
                 .flex()
                 .items_center()
-                .gap(px(4.))
-                .px(px(10.))
+                .gap(px(6.))
+                .px(px(12.))
                 .py(px(6.))
                 .rounded_full()
-                .bg(p.success)
+                .bg(p.accent)
                 .text_color(p.on_accent)
-                .text_size(px(12.))
+                .text_size(px(12.5))
                 .font_weight(FontWeight::SEMIBOLD)
+                .shadow_md()
                 .cursor_pointer()
                 .child(glyph(IconName::ArrowDown, p.on_accent, 12.))
-                .child("Live")
+                .child("New activity")
                 .on_click(cx.listener(|page, _, _, cx| page.back_to_live(cx))),
         )
 }
