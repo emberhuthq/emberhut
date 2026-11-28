@@ -60,8 +60,8 @@ impl Dirs {
         })
     }
 
-    /// The folder.
-    #[cfg(test)]
+    /// The folder (for the Unix tests of its mode).
+    #[cfg(all(test, unix))]
     pub(crate) fn root(&self) -> &Path {
         &self.root
     }
@@ -181,18 +181,21 @@ pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> Result<(), CliError> {
     fs::rename(&temporary, path).map_err(|error| io_error(path, &error))
 }
 
-/// Makes `path` owner-only (`mode` on Unix; Windows keeps a user's profile folder private).
+/// Makes `path` owner-only: `mode` (0700 for a folder, 0600 for a file).
+#[cfg(unix)]
 pub(crate) fn owner_only(path: &Path, mode: u32) -> Result<(), CliError> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        fs::set_permissions(path, fs::Permissions::from_mode(mode))
-            .map_err(|error| io_error(path, &error))?;
-    }
-    #[cfg(not(unix))]
-    {
-        let _unused = (path, mode);
-    }
+    use std::os::unix::fs::PermissionsExt as _;
+    fs::set_permissions(path, fs::Permissions::from_mode(mode))
+        .map_err(|error| io_error(path, &error))
+}
+
+/// Nothing to do on Windows: the folder is in the user's profile, which only they can open.
+#[cfg(not(unix))]
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the same signature as the Unix one, which can fail"
+)]
+pub(crate) fn owner_only(_path: &Path, _mode: u32) -> Result<(), CliError> {
     Ok(())
 }
 
