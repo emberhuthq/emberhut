@@ -52,16 +52,26 @@ pub(crate) fn paragraphs(text: &str) -> Div {
         )
 }
 
-/// A longer text shown in at most `lines` lines (a preview): one block, aligned the way it
-/// starts, each paragraph still read the way it starts.
+/// A longer text shown in at most `lines` lines (a preview): one block per paragraph, each
+/// read and aligned the way it starts, as [`paragraphs`] lays them out. The first paragraph
+/// may take all the lines, each next one a line fewer, and paragraphs past the last line are
+/// left for the full text.
 pub(crate) fn clamped(text: &str, lines: usize) -> Div {
-    let marked: Vec<String> = text.split('\n').map(direction::marked_by_first).collect();
-    div()
-        .w_full()
-        .min_w_0()
-        .when(starts_right(text), Styled::text_right)
-        .line_clamp(lines)
-        .child(marked.join("\n"))
+    div().flex().flex_col().w_full().min_w_0().children(
+        text.split('\n')
+            .map(str::trim_end)
+            .filter(|line| !line.trim().is_empty())
+            .take(lines)
+            .enumerate()
+            .map(|(i, line)| {
+                div()
+                    .w_full()
+                    .min_w_0()
+                    .when(starts_right(line), Styled::text_right)
+                    .line_clamp(lines - i)
+                    .child(direction::marked_by_first(line))
+            }),
+    )
 }
 
 /// Whether a short text (a title, a name, a line) sits at the right edge: most of its letters

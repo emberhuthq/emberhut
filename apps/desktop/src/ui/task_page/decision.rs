@@ -20,7 +20,7 @@ use crate::store::asks;
 use crate::store::decision::{self, DecisionPage, OptionCard, OptionRow, Options};
 use crate::store::files::RemoteFile;
 use crate::ui::palette::Pal;
-use crate::ui::reads::{clamped, flowing, mostly_right, paragraphs};
+use crate::ui::reads::{clamped, flowing, mostly_right, paragraphs, starts_right};
 use crate::ui::tasks::marks::glyph;
 use crate::ui::viewer::OpenInViewer;
 
@@ -413,7 +413,7 @@ fn card_head(p: &Pal, card: &OptionCard<'_>, rtl: bool) -> Div {
                 .when(rtl, Styled::text_right)
                 .text_size(px(15.))
                 .font_weight(FontWeight::SEMIBOLD)
-                .child(direction::marked(card.title)),
+                .child(direction::marked_by_first(card.title)),
         );
     if let Some(badge) = card
         .choice
@@ -507,11 +507,11 @@ pub(super) fn card_part(part: &str, index: usize) -> String {
     format!("decision-{part}-{index}")
 }
 
-/// Whether a card reads from the right: most letters of its title and summary are Arabic or
-/// Hebrew. Its rows then start at the right edge (the title, the pick, what picking starts).
+/// Whether a card reads from the right: its title starts with an Arabic or Hebrew letter (a
+/// paragraph's direction is its first letter's, as in the Unicode bidirectional algorithm).
+/// Its rows then start at the right edge (the title, the pick, what picking starts).
 fn card_reads_right(card: &OptionCard<'_>) -> bool {
-    let summary = card.choice.summary.as_deref().unwrap_or_default();
-    mostly_right(&format!("{} {summary}", card.title))
+    starts_right(card.title)
 }
 
 /// A card's pictures and videos, small; a click opens one in the system's viewer or player.

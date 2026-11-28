@@ -33,7 +33,7 @@ use crate::store::{Page, Store};
 use crate::ui::a11y::{self, Accessible as _};
 use crate::ui::column;
 use crate::ui::palette::Pal;
-use crate::ui::reads::{clamped, mostly_right, reads};
+use crate::ui::reads::{clamped, reads, starts_right};
 
 actions!(
     chat,
@@ -477,8 +477,7 @@ impl ChatView {
 /// edge, each text marked so a mixed line keeps its order. Every text shrinks with the card:
 /// the name and each fact's value end in "…", the sentence and the reason wrap.
 fn option_card(option: &OptionCard, i: usize, pick: Button, p: &Pal) -> Div {
-    let summary = option.summary.as_deref().unwrap_or_default();
-    let rtl = mostly_right(&format!("{} {summary}", option.title));
+    let rtl = starts_right(&option.title);
     let head = div()
         .flex()
         .items_center()
@@ -493,7 +492,7 @@ fn option_card(option: &OptionCard, i: usize, pick: Button, p: &Pal) -> Div {
                 .when(rtl, Styled::text_right)
                 .text_size(px(13.))
                 .font_weight(FontWeight::SEMIBOLD)
-                .child(direction::marked(&option.title)),
+                .child(direction::marked_by_first(&option.title)),
         )
         .children(option.badge.as_deref().map(|badge| {
             div()
