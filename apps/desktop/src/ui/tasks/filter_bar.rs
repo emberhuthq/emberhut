@@ -12,6 +12,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::{Div, ElementId, Entity, FontWeight, SharedString, div, px};
 
 use super::marks::glyph;
+use crate::prose::direction;
 use crate::store::Store;
 use crate::store::tasks::filter::{OwnerPick, ProjectPick, StatusPick, TaskFilter, When};
 use crate::ui::a11y::Accessible as _;
@@ -149,6 +150,7 @@ pub(crate) fn bar(store: &Entity<Store>, p: &Pal, cx: &gpui_kit::App) -> Div {
                 .flex()
                 .items_center()
                 .gap(px(4.))
+                .max_w_full()
                 .px(px(10.))
                 .py(px(4.))
                 .rounded_full()
@@ -157,7 +159,8 @@ pub(crate) fn bar(store: &Entity<Store>, p: &Pal, cx: &gpui_kit::App) -> Div {
                 .text_size(px(12.))
                 .font_weight(FontWeight::MEDIUM)
                 .cursor_pointer()
-                .child(shown)
+                // A long project's name ends in "…" inside the bar.
+                .child(div().min_w_0().truncate().child(direction::marked(&shown)))
                 .child(glyph(IconName::X, p.on_accent, 11.))
                 .on_click(move |_, _, cx| {
                     let next = next.clone();

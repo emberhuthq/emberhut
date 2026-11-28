@@ -20,7 +20,6 @@ use jiff::civil::Date;
 use super::marks::{deadline_chip, glyph, progress, status_icon, thousands};
 use super::plan_marks;
 use super::swipe::{RowSwipes, Swiped};
-use crate::prose::direction;
 use crate::store::lookup;
 use crate::store::tasks::counts;
 use crate::store::tasks::plan::{self, RowPlan, Tone};
@@ -30,6 +29,7 @@ use crate::ui::a11y::{self, Accessible as _};
 use crate::ui::column;
 use crate::ui::controls::tab_stop;
 use crate::ui::palette::Pal;
+use crate::ui::reads::reads;
 
 /// How a row is drawn.
 #[derive(Clone, Copy, Debug)]
@@ -166,11 +166,8 @@ pub(crate) fn row(
 /// A row's text: its title, its grey line, a walk task's minutes today and its progress bar.
 fn row_body(p: &Pal, task: &Issue, look: Look<'_>) -> gpui_kit::Div {
     let id = task.id;
-    let title = div()
-        .truncate()
-        .text_size(px(13.))
-        // Its direction mark first, so a mostly Arabic title reads in its own order.
-        .child(direction::marked(&task.title));
+    // A mostly Arabic title starts at the right edge, in its own order.
+    let title = reads(&task.title).truncate().text_size(px(13.));
     let mut body = div().flex().flex_col().flex_1().min_w_0().child(title);
     let line = counts::row_line(task, look.project);
     if !line.is_empty() {
@@ -298,13 +295,8 @@ fn planned_body(p: &Pal, task: &Issue, planned: &RowPlan, quiet: Option<&str>) -
         .gap(px(1.))
         .flex_1()
         .min_w_0()
-        .child(
-            div()
-                .truncate()
-                .text_size(px(13.))
-                // Its direction mark first, so a mostly Arabic title reads in its own order.
-                .child(direction::marked(&task.title)),
-        )
+        // A mostly Arabic title starts at the right edge, in its own order.
+        .child(reads(&task.title).truncate().text_size(px(13.)))
         .child(line)
         .children(bar)
 }

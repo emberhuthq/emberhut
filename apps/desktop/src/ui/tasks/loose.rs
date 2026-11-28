@@ -88,10 +88,12 @@ pub(super) fn row(store: &Entity<Store>, p: &Pal, session: &RunnerSession) -> An
                             .gap(px(4.))
                             .text_size(px(11.5))
                             .text_color(p.muted)
-                            .child(place)
-                            .child("·")
+                            // A long place ends in "…"; how it stands keeps its words.
+                            .child(div().min_w_0().truncate().child(place))
+                            .child(div().flex_none().child("·"))
                             .child(
                                 div()
+                                    .flex_none()
                                     .text_color(color)
                                     .when(mark == Mark::Waiting, |d| {
                                         d.font_weight(FontWeight::SEMIBOLD)

@@ -18,6 +18,7 @@ use crate::store::tasks::filter::When;
 use crate::ui::a11y::{self, Accessible as _};
 use crate::ui::controls::tab_stop;
 use crate::ui::palette::{Pal, room_color};
+use crate::ui::reads::reads;
 use crate::ui::tasks::marks::glyph;
 use crate::ui::widgets::dot;
 
@@ -163,11 +164,13 @@ fn board_column(
             div()
                 .text_size(px(12.))
                 .font_weight(FontWeight::SEMIBOLD)
+                .min_w_0()
                 .truncate()
-                .child(column.title.clone()),
+                .child(direction::marked(&column.title)),
         )
         .child(
             div()
+                .flex_none()
                 .text_size(px(12.))
                 .text_color(p.muted)
                 .child(column.rows.len().to_string()),
@@ -228,6 +231,10 @@ fn board_card(
     );
     let mut card = div()
         .id(card_id("board", row))
+        .debug_selector({
+            let name = super::card::part("board", row);
+            move || name
+        })
         // One line for the card: its title, what to do and its key (a button when it opens).
         .read_as(
             if row.task.is_some() {
@@ -281,28 +288,40 @@ fn board_card(
                 .child(direction::marked(&row.title)),
         )
         .children(row.action.clone().or_else(|| row.ask.clone()).map(|what| {
-            div()
+            reads(&what)
                 .text_size(px(12.))
                 .text_color(p.accent)
                 .line_clamp(2)
-                .child(what)
         }))
-        .children(shown.project.map(|project| {
-            div()
-                .flex()
-                .items_center()
-                .gap(px(4.))
-                .child(dot(room_color(goal, p), 6.))
-                .child(
-                    div()
-                        .text_size(px(11.))
-                        .text_color(p.muted)
-                        .child(project.to_owned()),
-                )
-        }));
+        .children(
+            shown
+                .project
+                .map(|project| project_line(p, row, room_color(goal, p), project)),
+        );
     let Some(task) = row.task else {
         return super::thread_card(card, store, row, p);
     };
     card = tab_stop(card, p).on_click(move |_, window, cx| open_task(task, window, cx));
     super::card::with_menu(card, store, task).into_any_element()
+}
+
+/// A board card's project, after its goal's colour: a long name ends in "…" inside the card.
+fn project_line(p: &Pal, row: &WorkRow, color: Hsla, project: &str) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(4.))
+        .child(dot(color, 6.))
+        .child(
+            div()
+                .debug_selector({
+                    let name = super::card::part("project", row);
+                    move || name
+                })
+                .min_w_0()
+                .truncate()
+                .text_size(px(11.))
+                .text_color(p.muted)
+                .child(direction::marked(project)),
+        )
 }

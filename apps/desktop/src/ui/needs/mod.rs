@@ -6,6 +6,8 @@
 mod bar;
 mod board;
 mod card;
+#[cfg(test)]
+mod width_tests;
 
 pub(crate) use bar::segmented;
 pub(crate) use card::decide_chip as chip;
@@ -25,6 +27,7 @@ use super::a11y::{self, Accessible as _};
 use super::column;
 use super::controls::tab_stop;
 use super::palette::{Pal, pal};
+use super::reads::reads;
 use super::widgets::{icon, scroller};
 use super::window::MainWindow;
 use crate::store::lookup;
@@ -33,6 +36,9 @@ use crate::store::needs::Needs;
 use crate::store::needs_view::{Grouping, Layout, NeedsFilter};
 use crate::store::tasks::filter::When;
 use crate::store::{Page, Store};
+
+/// Later's title, for tests to find.
+const LATER: &str = "needs-later";
 
 /// Why Later waits, under its title.
 const LATER_NOTE: &str =
@@ -286,20 +292,32 @@ fn section_head(p: &Pal, name: &str, count: usize, strong: bool) -> Div {
     } else {
         p.accent.opacity(0.6)
     };
+    let selector = format!("needs-section-{name}");
     div()
+        .debug_selector(move || selector)
         .flex()
         .items_center()
         .gap(px(8.))
         .child(
-            div()
+            // A project's name, maybe long or Arabic: it wraps beside the count.
+            reads(name)
+                .debug_selector({
+                    let name = format!("needs-name-{name}");
+                    move || name
+                })
                 .flex_1()
+                .min_w_0()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_size(px(13.))
-                .text_color(tint)
-                .child(name.to_owned()),
+                .text_color(tint),
         )
         .child(
             div()
+                .debug_selector({
+                    let name = format!("needs-count-{name}");
+                    move || name
+                })
+                .flex_none()
                 .px(px(8.))
                 .rounded_full()
                 .bg(tint)
@@ -324,6 +342,7 @@ fn later_fold(
     let toggle = store.clone();
     let title = div()
         .id("later")
+        .debug_selector(|| LATER.to_owned())
         // Read as Later and its count, open or folded.
         .button_named(format!("Later, {}", later.len()))
         .aria_expanded(open)
@@ -343,6 +362,9 @@ fn later_fold(
         ))
         .child(
             div()
+                .debug_selector(|| format!("{LATER}-words"))
+                .flex_1()
+                .min_w_0()
                 .flex()
                 .flex_col()
                 .gap(px(2.))

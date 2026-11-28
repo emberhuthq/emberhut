@@ -13,6 +13,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::{App, Div, ElementId, Entity, FontWeight, SharedString, div, px};
 
 use super::{MainWindow, Shown};
+use crate::prose::direction;
 use crate::store::Store;
 use crate::store::needs_view::{Grouping, Layout, NeedsFilter, areas_of, projects_of};
 use crate::store::tasks::filter::{OwnerPick, ProjectPick, When};
@@ -303,6 +304,7 @@ fn facet_chips(
                 .flex()
                 .items_center()
                 .gap(px(4.))
+                .max_w_full()
                 .px(px(10.))
                 .py(px(4.))
                 .rounded_full()
@@ -311,7 +313,12 @@ fn facet_chips(
                 .text_size(px(12.))
                 .font_weight(FontWeight::MEDIUM)
                 .cursor_pointer()
-                .child(value(facet, filter, shown.state))
+                // A long project's name ends in "…" inside the bar.
+                .child(div().min_w_0().truncate().child(direction::marked(&value(
+                    facet,
+                    filter,
+                    shown.state,
+                ))))
                 .child(glyph(IconName::X, p.on_accent, 11.))
                 .on_click(move |_, _, cx| {
                     let next = next.clone();

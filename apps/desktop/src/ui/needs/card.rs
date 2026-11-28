@@ -18,6 +18,7 @@ use gpui_kit::{
 };
 
 use super::{MainWindow, card_id, open_task};
+use crate::prose::direction;
 use crate::store::Store;
 use crate::store::asks;
 use crate::store::lookup;
@@ -96,6 +97,10 @@ pub(super) fn card(
     }
     let mut card = div()
         .id(card_id("need", row))
+        .debug_selector({
+            let name = part("card", row);
+            move || name
+        })
         // A card holds its answers: it is read as its title and what it asks, then its buttons.
         .read_as(Role::Group, a11y::line(&[shown.title, &shown.action]))
         .flex()
@@ -132,6 +137,12 @@ pub(super) fn card(
     with_menu(card, store, task).into_any_element()
 }
 
+/// A part of `row`'s card, for tests to find: `card`, `answers` (their row), `first`, `second`
+/// (its first two answers), `board` (its card on the board), `project` (the board card's).
+pub(super) fn part(part: &str, row: &WorkRow) -> String {
+    format!("need-{part}-{}", row.id)
+}
+
 /// `area` keeps its clicks (its answers, their menu, the post's replies) from opening the card's
 /// task.
 fn own_clicks(area: Div) -> Div {
@@ -154,7 +165,7 @@ fn foot(p: &Pal, shown: &NeedCard<'_>) -> Div {
                 .child(shown.kind),
         );
     if let Some(project) = shown.project {
-        foot = foot.child(div().truncate().child(project.to_owned()));
+        foot = foot.child(div().truncate().child(direction::marked(project)));
     }
     match &shown.asked {
         Asked::Outdated => foot.child(
@@ -197,11 +208,27 @@ pub(crate) fn decide_chip(p: &Pal, chip: &DecideChip) -> Div {
 /// The quick answers: the first prominent; one more bordered, or the rest in a `…` menu.
 fn answer_row(p: &Pal, store: &Entity<Store>, answers: &CardAnswers, row: &WorkRow) -> Div {
     let to = answers.to;
-    let mut line = div().flex().items_center().gap(px(8.));
+    let mut line = div()
+        .debug_selector({
+            let name = part("answers", row);
+            move || name
+        })
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap(px(8.));
+    // Long answers go on to a second line, and one longer than the card ends in "…" (its
+    // tooltip has it whole).
     if let Some(first) = answers.first() {
         line = line.child(
             Button::new(card_id("answer-first", row))
+                .debug_selector({
+                    let name = part("first", row);
+                    move || name
+                })
+                .max_w_full()
                 .label(asks::answer_label(first))
+                .tooltip(asks::answer_label(first))
                 .primary()
                 .small()
                 .on_click(answer(store, to, first)),
@@ -210,7 +237,13 @@ fn answer_row(p: &Pal, store: &Entity<Store>, answers: &CardAnswers, row: &WorkR
     if let Some(second) = answers.second() {
         line = line.child(
             Button::new(card_id("answer-second", row))
+                .debug_selector({
+                    let name = part("second", row);
+                    move || name
+                })
+                .max_w_full()
                 .label(asks::answer_label(second))
+                .tooltip(asks::answer_label(second))
                 .outline()
                 .small()
                 .on_click(answer(store, to, second)),
