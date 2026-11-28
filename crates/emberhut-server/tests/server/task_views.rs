@@ -98,6 +98,24 @@ pub(crate) async fn a_filter_keeps_its_tasks_with_counts_and_reads_typed_words()
         401
     );
 
+    let state: State = app
+        .call(Call::get("/api/state").token(&session))
+        .await
+        .read_as();
+    let needs = state.needs.unwrap();
+    assert_eq!(needs.total, needs.tasks + needs.sessions + needs.approvals);
+    assert!(
+        state
+            .task_views
+            .iter()
+            .any(|v| v.id == "mine" && v.count == 1)
+    );
+}
+
+#[tokio::test]
+pub(crate) async fn typed_words_are_offered_as_a_filter() {
+    let app = TestApp::new().await;
+    let session = app.sign_in().await;
     let parse =
         |body: serde_json::Value| Call::post("/api/tasks/parse").token(&session).json(&body);
     let parsed: ParsedFilter = app
@@ -130,19 +148,6 @@ pub(crate) async fn a_filter_keeps_its_tasks_with_counts_and_reads_typed_words()
             .status,
         401
     );
-
-    let state: State = app
-        .call(Call::get("/api/state").token(&session))
-        .await
-        .read_as();
-    let needs = state.needs.unwrap();
-    assert_eq!(needs.total, needs.tasks + needs.sessions + needs.approvals);
-    assert!(
-        state
-            .task_views
-            .iter()
-            .any(|v| v.id == "mine" && v.count == 1)
-    );
 }
 
 #[tokio::test]
@@ -169,7 +174,13 @@ pub(crate) async fn views_are_saved_changed_and_dropped_for_every_device() {
         .await
         .read_as();
     assert!(!saved.builtin && saved.pinned);
-    assert_eq!(saved.sort.as_ref().map(|s| s.as_str()), Some("deadline"));
+    assert_eq!(
+        saved
+            .sort
+            .as_ref()
+            .map(emberhut_api::task_filter::TaskSort::as_str),
+        Some("deadline")
+    );
     assert_eq!(
         app.call(views(Call::post("/api/task-views")).json(&json!({ "name": "", "filter": {} })))
             .await
