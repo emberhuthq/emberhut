@@ -91,7 +91,7 @@ pub use links::{Link, LinkStore};
 pub use log_lines::LogStore;
 pub use machines::{MachineStore, StoredSample};
 pub use message_refs::MessageRefStore;
-pub use messages::MessageStore;
+pub use messages::{MessageStore, TurnMark};
 pub use messaging::{MailStore, SlackStore, VoiceNoteStore, WhatsAppStore};
 pub use notes::{NoteStore, OwnerNote};
 pub use paired_runners::{PairedRunner, PairedRunnerStore, RunnerPairing, RunnerRedemption};

@@ -17,6 +17,24 @@ pub(crate) enum Author {
     Event,
 }
 
+/// Where the turn answering a message stands, while it is not settled.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, EnumIter, DeriveActiveEnum)]
+#[sea_orm(rs_type = "String", db_type = "String(StringLen::None)")]
+pub(crate) enum Turn {
+    /// Stored; its turn has not ended.
+    #[sea_orm(string_value = "waiting")]
+    Waiting,
+    /// A shutdown cut its turn off.
+    #[sea_orm(string_value = "interrupted")]
+    Interrupted,
+    /// Sent again once, after a restart; that turn has not ended.
+    #[sea_orm(string_value = "replaying")]
+    Replaying,
+    /// Its one replay ended.
+    #[sea_orm(string_value = "replayed")]
+    Replayed,
+}
+
 /// A message.
 #[sea_orm::model]
 #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
@@ -35,6 +53,9 @@ pub(crate) struct Model {
     pub(crate) created_at: i64,
     /// The message this one replies to, if any.
     pub(crate) reply_to_id: Option<i64>,
+    /// Where the turn answering it stands while it is not settled; none once it is, and for
+    /// a message no turn of the person's answers.
+    pub(crate) turn: Option<Turn>,
     /// The room.
     #[sea_orm(belongs_to, from = "room_id", to = "id")]
     pub(crate) room: HasOne<super::room::Entity>,

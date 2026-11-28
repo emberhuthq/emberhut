@@ -2,7 +2,10 @@
 
 use emberhut_core::message::{Author, HistoryQuery, Message, NewMessage, PAGE_SIZE};
 use emberhut_core::{FileId, MessageId, RoomId};
+use std::collections::BTreeMap;
+
 use jiff::Timestamp;
+use sea_orm::sea_query::Expr;
 use sea_orm::{
     ActiveModelTrait, ActiveValue::Set, ColumnTrait, ConnectionTrait, DatabaseConnection,
     EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect,
@@ -11,6 +14,45 @@ use sea_orm::{
 use crate::entity::message;
 use crate::time::{instant, millis};
 use crate::{DbError, begin_write, files};
+
+/// Where the turn answering one of the person's messages stands, while it is not settled
+/// (kept with the message, so it outlives a restart). A settled turn has no mark.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum TurnMark {
+    /// The message is stored and its turn has not ended (it waits, or runs). Left so by a
+    /// crash, it is answered at the next start.
+    Waiting,
+    /// A shutdown cut its turn off, or it came while the server was stopping: it is answered
+    /// at the next start.
+    Interrupted,
+    /// It is being answered again, once, after a restart.
+    Replaying,
+    /// Its one replay ended: it is never sent again by itself.
+    Replayed,
+}
+
+impl From<TurnMark> for message::Turn {
+    fn from(mark: TurnMark) -> Self {
+        match mark {
+            TurnMark::Waiting => Self::Waiting,
+            TurnMark::Interrupted => Self::Interrupted,
+            TurnMark::Replaying => Self::Replaying,
+            TurnMark::Replayed => Self::Replayed,
+        }
+    }
+}
+
+impl From<message::Turn> for TurnMark {
+    fn from(turn: message::Turn) -> Self {
+        match turn {
+            message::Turn::Waiting => Self::Waiting,
+            message::Turn::Interrupted => Self::Interrupted,
+            message::Turn::Replaying => Self::Replaying,
+            message::Turn::Replayed => Self::Replayed,
+        }
+    }
+}
 
 /// Reads and writes messages.
 #[derive(Clone, Debug)]
@@ -69,6 +111,82 @@ impl MessageStore {
         files::attach(&txn, MessageId::new(row.id), files).await?;
         txn.commit().await?;
         from_row(row)
+    }
+
+    /// Marks the turns answering the messages `ids` as `mark`; `None` settles them.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError::Query`].
+    pub async fn mark_turns(
+        &self,
+        ids: &[MessageId],
+        mark: Option<TurnMark>,
+    ) -> Result<(), DbError> {
+        if ids.is_empty() {
+            return Ok(());
+        }
+        message::Entity::update_many()
+            .col_expr(
+                message::Column::Turn,
+                Expr::value(mark.map(|mark| sea_orm::ActiveEnum::to_value(&message::Turn::from(mark)))),
+            )
+            .filter(message::Column::Id.is_in(ids.iter().map(|id| id.get())))
+            .exec(&self.conn)
+            .await?;
+        Ok(())
+    }
+
+    /// The messages whose turn is marked one of `marks`, in every room, oldest first.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError::Query`], or [`DbError::InstantOutOfRange`] for a corrupt row.
+    pub async fn marked_turns(
+        &self,
+        marks: &[TurnMark],
+    ) -> Result<Vec<(Message, TurnMark)>, DbError> {
+        if marks.is_empty() {
+            return Ok(Vec::new());
+        }
+        message::Entity::find()
+            .filter(message::Column::Turn.is_in(marks.iter().map(|mark| message::Turn::from(*mark))))
+            .order_by_asc(message::Column::Id)
+            .all(&self.conn)
+            .await?
+            .into_iter()
+            .map(|row| {
+                let mark = row.turn.map_or(TurnMark::Waiting, TurnMark::from);
+                Ok((from_row(row)?, mark))
+            })
+            .collect()
+    }
+
+    /// The marks of the turns answering the messages `ids`, for those that have one.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError::Query`].
+    pub async fn turn_marks(
+        &self,
+        ids: &[MessageId],
+    ) -> Result<BTreeMap<MessageId, TurnMark>, DbError> {
+        if ids.is_empty() {
+            return Ok(BTreeMap::new());
+        }
+        let rows: Vec<(i64, Option<message::Turn>)> = message::Entity::find()
+            .select_only()
+            .column(message::Column::Id)
+            .column(message::Column::Turn)
+            .filter(message::Column::Id.is_in(ids.iter().map(|id| id.get())))
+            .filter(message::Column::Turn.is_not_null())
+            .into_tuple()
+            .all(&self.conn)
+            .await?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|(id, turn)| Some((MessageId::new(id), turn?.into())))
+            .collect())
     }
 
     /// A page of `room`'s history, oldest first (see [`HistoryQuery`]).

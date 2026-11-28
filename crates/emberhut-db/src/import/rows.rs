@@ -797,6 +797,7 @@ impl ImportStore {
                 text: Set(row.text.clone()),
                 created_at: Set(row.created_at),
                 reply_to_id: Set(row.reply_to_id),
+                turn: NotSet,
             });
             message::Entity::insert_many(models).exec(&self.txn).await?;
         }
