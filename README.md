@@ -72,7 +72,8 @@ The desktop app needs a few system libraries on Linux; see [CONTRIBUTING.md](CON
 ## From the terminal
 
 ```sh
-curl -fsSL https://github.com/emberhuthq/emberhut/releases/latest/download/install-cli.sh | sh
+TAG=v0.1.0-alpha.1   # the newest release, from the releases page
+curl -fsSL "https://github.com/emberhuthq/emberhut/releases/download/$TAG/install-cli.sh" | sh
 emberhut login
 emberhut status
 emberhut ask "what's waiting on me?"

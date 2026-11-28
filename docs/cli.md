@@ -8,16 +8,20 @@ code a script can test. Colour is used only on a terminal (and never with `NO_CO
 
 ## Install
 
-macOS and Linux:
+Take the newest release's tag from the [releases page](https://github.com/emberhuthq/emberhut/releases)
+(while Emberhut is in alpha and beta that is a pre-release, which GitHub's `latest` link doesn't
+reach). macOS and Linux:
 
 ```sh
-curl -fsSL https://github.com/emberhuthq/emberhut/releases/latest/download/install-cli.sh | sh
+TAG=v0.1.0-alpha.1   # the newest release
+curl -fsSL "https://github.com/emberhuthq/emberhut/releases/download/$TAG/install-cli.sh" | sh
 ```
 
 Windows (PowerShell):
 
 ```powershell
-irm https://github.com/emberhuthq/emberhut/releases/latest/download/install-cli.ps1 | iex
+$Tag = "v0.1.0-alpha.1"   # the newest release
+irm "https://github.com/emberhuthq/emberhut/releases/download/$Tag/install-cli.ps1" | iex
 ```
 
 The installer downloads the release's build for the computer, checks it against the release's

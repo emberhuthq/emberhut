@@ -1,6 +1,7 @@
-# Installs the emberhut command line for this user on Windows:
+# Installs the emberhut command line for this user on Windows, from a release's own copy of this
+# script (TAG: the release, e.g. v0.1.0-alpha.1):
 #
-#   irm https://github.com/emberhuthq/emberhut/releases/latest/download/install-cli.ps1 | iex
+#   irm https://github.com/emberhuthq/emberhut/releases/download/TAG/install-cli.ps1 | iex
 #
 # or, saved as a file: .\install-cli.ps1 [-Version V] [-Bin DIR]
 #
@@ -18,7 +19,8 @@ $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 
 $Repo = "emberhuthq/emberhut"
-# The release workflow writes its version here; empty means the latest release.
+# The release workflow writes its version here; empty means the newest release, a pre-release
+# included (GitHub's "latest" is the newest stable one only).
 $ScriptVersion = ""
 
 if (-not $Version) { $Version = $ScriptVersion }
@@ -29,9 +31,11 @@ if ($Arch -ne "AMD64") { throw "There is no emberhut build for $Arch on Windows 
 $Target = "windows-x64"
 
 if (-not $Version) {
-  $Latest = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/latest" -UseBasicParsing
-  $Version = $Latest.tag_name
-  if (-not $Version) { throw "Can't find the latest release; name one with -Version." }
+  # Newest first; an anonymous request never sees drafts.
+  $Releases = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases?per_page=10" -UseBasicParsing
+  $Newest = $Releases | Where-Object { -not $_.draft } | Select-Object -First 1
+  $Version = $Newest.tag_name
+  if (-not $Version) { throw "Can't find a published release; name one with -Version." }
 }
 $Version = $Version.TrimStart("v")
 if ($Version -notmatch '^[0-9A-Za-z.-]+$') { throw "Not a version: $Version" }

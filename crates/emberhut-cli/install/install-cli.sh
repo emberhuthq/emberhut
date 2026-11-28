@@ -1,10 +1,11 @@
 #!/bin/sh
-# Installs the emberhut command line for this user on Linux or macOS:
+# Installs the emberhut command line for this user on Linux or macOS, from a release's own copy
+# of this script (TAG: the release, e.g. v0.1.0-alpha.1):
 #
-#   curl -fsSL https://github.com/emberhuthq/emberhut/releases/latest/download/install-cli.sh | sh
+#   curl -fsSL https://github.com/emberhuthq/emberhut/releases/download/TAG/install-cli.sh | sh
 #
 # Options (or the environment variable in brackets):
-#   --version V     the release to install (default: this script's release, else the latest)
+#   --version V     the release to install (default: this script's release, else the newest)
 #   --bin DIR       where `emberhut` goes                              [EMBERHUT_CLI_BIN]
 #                   (default: ~/.local/bin)
 #
@@ -16,7 +17,8 @@
 set -eu
 
 REPO="emberhuthq/emberhut"
-# The release workflow writes its version here; empty means the latest release.
+# The release workflow writes its version here; empty means the newest release, a pre-release
+# included (GitHub's "latest" is the newest stable one only).
 SCRIPT_VERSION=""
 
 version="$SCRIPT_VERSION"
@@ -33,7 +35,7 @@ usage() {
   cat << 'USAGE'
 Usage: install-cli.sh [--version V] [--bin DIR]
 
-  --version V     the release to install (default: this script's release, else the latest)
+  --version V     the release to install (default: this script's release, else the newest)
   --bin DIR       where `emberhut` goes (or EMBERHUT_CLI_BIN; default: ~/.local/bin)
 USAGE
 }
@@ -84,10 +86,12 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT INT TERM
 
 if [ -z "$version" ]; then
-  fetch "https://api.github.com/repos/$REPO/releases/latest" "$tmp/latest.json" ||
-    fail "can't find the latest release; name one with --version"
-  version=$(sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' "$tmp/latest.json" | head -n 1)
-  [ -n "$version" ] || fail "can't read the latest release's version; name one with --version"
+  # Newest first; an anonymous request never sees drafts, so the first one is the newest
+  # published release, pre-releases included.
+  fetch "https://api.github.com/repos/$REPO/releases?per_page=10" "$tmp/releases.json" ||
+    fail "can't list the releases; name one with --version"
+  version=$(grep -o '"tag_name": *"[^"]*"' "$tmp/releases.json" | head -n 1 | sed 's/.*"\([^"]*\)"$/\1/')
+  [ -n "$version" ] || fail "can't find a published release; name one with --version"
 fi
 version="${version#v}"
 case "$version" in
