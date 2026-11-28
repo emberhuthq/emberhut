@@ -45,6 +45,7 @@ mod session_tasks;
 mod sessions;
 mod shape;
 pub mod stale;
+mod stalls;
 
 pub use asks::{AskInput, MessageFile};
 pub use changes::{FindingsItem, ProgressItem, reply_posts};
@@ -241,6 +242,8 @@ pub struct TaskParts {
     pub workers: Arc<dyn TaskWorkers>,
     /// Tasks carry plans: each listed task and task page shows its own.
     pub task_plans: bool,
+    /// With plans: how long a task sits between turns, nothing run, before it is stalled.
+    pub stall_after: SignedDuration,
 }
 
 /// The tasks.
@@ -266,6 +269,11 @@ pub struct TaskService {
     workers: Arc<dyn TaskWorkers>,
     /// Tasks carry plans.
     task_plans: bool,
+    /// With plans: how long a task sits between turns before it is stalled; none without.
+    stall_after: Option<SignedDuration>,
+    /// When the stalls were first looked at in this process: a stall that began before is not
+    /// woken for ([`Self::wake_stalled`]).
+    stalls_from: Arc<std::sync::OnceLock<Timestamp>>,
     /// The areas that may take the person's answers first, in the order they were handed
     /// them (they are built after the tasks, over them).
     answers: Arc<std::sync::RwLock<Vec<Arc<dyn AnswerTaker>>>>,
@@ -299,6 +307,7 @@ impl TaskService {
             files,
             workers,
             task_plans,
+            stall_after,
         } = parts;
         Self {
             tasks: db.tasks(),
@@ -320,6 +329,8 @@ impl TaskService {
             files,
             workers,
             task_plans,
+            stall_after: task_plans.then_some(stall_after),
+            stalls_from: Arc::default(),
             answers: Arc::default(),
         }
     }
@@ -434,15 +445,33 @@ impl TaskService {
         agent_news: &str,
         key: Option<String>,
     ) -> Result<bool, TaskError> {
+        self.tell_about_as(task, kind, text, agent_news, key, false)
+            .await
+    }
+
+    /// [`Self::tell_about`], the event stored as already read when `handled`: kept for the
+    /// record (and its key used), but nobody is woken for it.
+    async fn tell_about_as(
+        &self,
+        task: &Task,
+        kind: &str,
+        text: String,
+        agent_news: &str,
+        key: Option<String>,
+        handled: bool,
+    ) -> Result<bool, TaskError> {
         match scope::task_owner(&self.tasks, &self.agents, task.id).await? {
-            TaskOwner::Owner => self.tell_in(RoomId::MAIN, kind, text, key).await,
+            TaskOwner::Owner => {
+                self.tell_in_as(RoomId::MAIN, kind, text, key, handled)
+                    .await
+            }
             TaskOwner::Agent(agent) => {
                 let news = format!(
                     "Your task {} \"{}\" {agent_news}. Read it with tasks (its id) if you need to.",
                     task.key(),
                     task.title
                 );
-                self.tell_in(agent.room, kind, news, key).await
+                self.tell_in_as(agent.room, kind, news, key, handled).await
             }
             TaskOwner::Orphaned => {
                 tracing::info!(task = %task.key(), "a task no one owns: nobody is told");
@@ -460,8 +489,21 @@ impl TaskService {
         text: String,
         key: Option<String>,
     ) -> Result<bool, TaskError> {
+        self.tell_in_as(room, kind, text, key, false).await
+    }
+
+    /// [`Self::tell_in`], the event stored as already read when `handled`.
+    async fn tell_in_as(
+        &self,
+        room: RoomId,
+        kind: &str,
+        text: String,
+        key: Option<String>,
+        handled: bool,
+    ) -> Result<bool, TaskError> {
         let mut event = NewEvent::new(room, kind, text);
         event.key = key;
+        event.handled = handled;
         Ok(self.events.add(event, self.now()).await?.is_some())
     }
 
@@ -516,43 +558,13 @@ impl TaskService {
             .into_iter()
             .flatten()
             .collect();
-        let runs = self.runs.latest(&ids).await?;
-        let at_work = self.at_work(&ids).await?;
-        let parent_ids: Vec<TaskId> = tasks
-            .iter()
-            .filter_map(|t| t.parent)
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .collect();
-        let parents: BTreeMap<TaskId, Task> = self
-            .tasks
-            .many(&parent_ids)
-            .await?
-            .into_iter()
-            .map(|t| (t.id, t))
-            .collect();
+        let mut lives = self.lives(tasks).await?;
         let asked = self.asked_for(tasks, family).await?;
         let sends = self.send_results().await?;
         let mut plans = self.plan_summaries(&ids).await?;
-        let now = self.now();
         Ok(tasks
             .iter()
             .map(|t| {
-                let (_, last) = runs.get(&t.id).cloned().unwrap_or_default();
-                // Only a run with a process behind it, and a worker that runs, is work going on.
-                let open = at_work.get(&t.id);
-                let gone = t
-                    .worker
-                    .as_deref()
-                    .is_some_and(|unit| self.workers.working(t.id, unit).is_none());
-                let as_is = if gone {
-                    std::borrow::Cow::Owned(Task {
-                        worker: None,
-                        ..t.clone()
-                    })
-                } else {
-                    std::borrow::Cow::Borrowed(t)
-                };
                 let (requested, requested_by) = asked.get(&t.id).cloned().unwrap_or_default();
                 let shown = artifacts.get(&t.id).map_or_default(|list| {
                     list.iter()
@@ -570,13 +582,7 @@ impl TaskService {
                         project: t.pid.and_then(|pid| names.get(&pid).cloned()),
                         sub: family.rollup(t.id),
                         artifacts: shown,
-                        live: Some(live_of(
-                            &as_is,
-                            open,
-                            last.as_ref(),
-                            t.parent.and_then(|p| parents.get(&p)),
-                            now,
-                        )),
+                        live: lives.remove(&t.id).map(|(live, _)| live),
                         scored: board.and_then(|b| b.scores.get(&t.id).copied()),
                         requested,
                         requested_by,
@@ -588,19 +594,89 @@ impl TaskService {
             .collect())
     }
 
+    /// Each of `tasks`' live state, with the last run that ended on it. Only a run with a
+    /// process behind it, and a worker that runs, is work going on; the run at work carries its
+    /// session's title (a worker's: its task's).
+    async fn lives(
+        &self,
+        tasks: &[Task],
+    ) -> Result<BTreeMap<TaskId, (live::Live, Option<live::Run>)>, DbError> {
+        let ids: Vec<TaskId> = tasks.iter().map(|t| t.id).collect();
+        let runs = self.runs.latest(&ids).await?;
+        let mut records = Records::new();
+        let at_work = self.at_work(&ids, &mut records).await?;
+        let parent_ids: Vec<TaskId> = tasks
+            .iter()
+            .filter_map(|t| t.parent)
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        let parents: BTreeMap<TaskId, Task> = self
+            .tasks
+            .many(&parent_ids)
+            .await?
+            .into_iter()
+            .map(|t| (t.id, t))
+            .collect();
+        let now = self.now();
+        Ok(tasks
+            .iter()
+            .map(|t| {
+                let (_, last) = runs.get(&t.id).cloned().unwrap_or_default();
+                let open = at_work.get(&t.id);
+                let gone = t
+                    .worker
+                    .as_deref()
+                    .is_some_and(|unit| self.workers.working(t.id, unit).is_none());
+                let as_is = if gone {
+                    std::borrow::Cow::Owned(Task {
+                        worker: None,
+                        ..t.clone()
+                    })
+                } else {
+                    std::borrow::Cow::Borrowed(t)
+                };
+                let mut live = live_of(
+                    &as_is,
+                    open,
+                    last.as_ref(),
+                    t.parent.and_then(|p| parents.get(&p)),
+                    now,
+                    self.stall_after,
+                );
+                if let Some(run) = &mut live.run {
+                    run.title = if run.worker {
+                        Some(t.title.clone())
+                    } else {
+                        records
+                            .get(&(run.machine.clone(), run.thread.clone()))
+                            .and_then(|record| record.as_ref())
+                            .map(|record| record.title.clone())
+                            .filter(|title| !title.is_empty())
+                    };
+                }
+                (t.id, (live, last))
+            })
+            .collect())
+    }
+
     /// For each of `tasks` with one, the open run with a process behind it now
-    /// ([`Self::run_now`]): a started one before a queued one, the newest first.
-    async fn at_work(&self, tasks: &[TaskId]) -> Result<BTreeMap<TaskId, live::Run>, DbError> {
+    /// ([`Self::run_now`]): a started one before a queued one, the newest first. `records`
+    /// keeps the sessions' records read.
+    async fn at_work(
+        &self,
+        tasks: &[TaskId],
+        records: &mut Records,
+    ) -> Result<BTreeMap<TaskId, live::Run>, DbError> {
         let open = self.runs.open_of(tasks).await?;
         let every: Vec<live::Run> = open.values().flatten().cloned().collect();
         let imported = self.runs.imported(&every).await?;
-        let mut records = Records::new();
         let mut found = BTreeMap::new();
         for (task, runs) in open {
             let mut best = None;
             for run in runs {
                 if !self
-                    .run_now(&run, imported.contains(&run.id), &mut records)
+                    .run_now(&run, imported.contains(&run.id), records)
                     .await?
                     .live
                 {

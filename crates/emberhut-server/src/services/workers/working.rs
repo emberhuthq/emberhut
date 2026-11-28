@@ -10,10 +10,11 @@ use emberhut_api::work::{Waiting, WaitingDeadline, WorkKind, WorkRow, WorkState}
 use super::WorkerService;
 
 /// The order rows come in, by state.
-const ORDER: [&str; 8] = [
+const ORDER: [&str; 9] = [
     "waiting",
     "running",
     "queued",
+    "between",
     "stuck",
     "limit",
     "stalled",
@@ -71,6 +72,8 @@ impl WorkerService {
                 WorkState::Running
             } else if live_state == "queued" || queued_work {
                 WorkState::Queued
+            } else if live_state == "between" {
+                WorkState::Between
             } else if live_state == "stalled" {
                 WorkState::Stalled
             } else if live_state == "scheduled" {
@@ -83,6 +86,16 @@ impl WorkerService {
                 WorkState::Waiting if assistant => "You, then the assistant carries on".to_owned(),
                 WorkState::Waiting => "You".to_owned(),
                 WorkState::Stalled => "Nothing running".to_owned(),
+                WorkState::Between => now.and_then(|l| l.waiting_on.as_deref()).map_or_else(
+                    || "Between turns".to_owned(),
+                    |what| {
+                        if now.is_some_and(|l| l.blocked) {
+                            format!("Blocked: {what}")
+                        } else {
+                            format!("Waiting on {what}")
+                        }
+                    },
+                ),
                 WorkState::Scheduled => "The assistant's check-in".to_owned(),
                 _ if running_worker => "The assistant's worker on this server".to_owned(),
                 _ if now.and_then(|l| l.run.as_ref()).is_some() => {
@@ -126,7 +139,7 @@ impl WorkerService {
                 )
             };
             let at = match (&state, now.and_then(|l| l.since.clone())) {
-                (WorkState::Running, Some(since)) => Some(since),
+                (WorkState::Running | WorkState::Between, Some(since)) => Some(since),
                 _ => Some(t.updated.clone()),
             };
             let need = t.decision.as_ref().and_then(|d| d.kind.clone()).unwrap_or(

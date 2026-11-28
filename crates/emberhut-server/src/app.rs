@@ -238,6 +238,9 @@ pub struct Dependencies {
     /// Tasks carry plans: shown in the state and on task pages, written with the plan tools,
     /// asked for in the agents' briefs (off by default).
     pub task_plans: bool,
+    /// With plans: how long a task sits between turns, nothing run, before it is stalled and
+    /// its assistant is woken for it.
+    pub stall_after: jiff::SignedDuration,
     /// The key a program on this machine hands the assistant a job with (`POST /api/tasks`);
     /// none: no program can.
     pub program_key: Option<String>,
@@ -378,6 +381,7 @@ impl Default for Dependencies {
             home: std::env::var_os("HOME").map(PathBuf::from),
             thumbnailer: Arc::new(Ffmpeg::new(PathBuf::from("ffmpeg"))),
             task_plans: false,
+            stall_after: emberhut_core::task::live::STALL_AFTER,
             program_key: None,
             schedule: Vec::new(),
             embedder: Arc::new(NoEmbedder),
@@ -436,6 +440,7 @@ impl AppState {
             home,
             thumbnailer,
             task_plans,
+            stall_after,
             program_key,
             schedule,
             embedder,
@@ -513,6 +518,7 @@ impl AppState {
             files: ArtifactFiles::new(home.clone(), &secrets_dir, thumbs, thumbnailer),
             workers,
             task_plans,
+            stall_after,
         });
         let personal =
             PersonalServices::new(db, &tasks, &activity, &clock, &random, &mac, personal);

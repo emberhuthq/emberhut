@@ -16118,7 +16118,7 @@
               "string",
               "null"
             ],
-            "description": "The thread's title."
+            "description": "The session's title (a worker's: its task's), when the server knows it."
           },
           "worker": {
             "type": "boolean",
@@ -16161,12 +16161,13 @@
       },
       "LiveState": {
         "type": "string",
-        "description": "One of: running, queued, scheduled, waiting, stalled, todo, parked, held, done, canceled. A newer server may send another word; clients keep it as it is.",
+        "description": "One of: running, queued, scheduled, waiting, between, stalled, todo, parked, held, done, canceled. A newer server may send another word; clients keep it as it is.",
         "examples": [
           "running",
           "queued",
           "scheduled",
           "waiting",
+          "between",
           "stalled",
           "todo",
           "parked",
@@ -21462,7 +21463,7 @@
           },
           "alarm": {
             "type": "boolean",
-            "description": "Stalled and woken twice with nothing changed: it needs a look."
+            "description": "Stalled, its assistant woken for it, and still nothing run 15 minutes later: it needs\na look."
           },
           "inferred": {
             "type": [
@@ -21550,6 +21551,17 @@
                 "type": "null"
               }
             ]
+          },
+          "waitingOn": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Between turns or stalled: what the last turn's `STATUS: working: …` line says it waits\non, without a leading \"waiting for\" or \"waiting on\" (`the merge queue`), 120 characters\nat most; none when the line says nothing more, or the turn didn't end working."
+          },
+          "blocked": {
+            "type": "boolean",
+            "description": "Between turns or stalled: the last turn ended `STATUS: blocked: …`, and `waitingOn` is\nwhat blocks it."
           }
         }
       },
@@ -24048,7 +24060,7 @@
       },
       "WorkState": {
         "type": "string",
-        "description": "One of: waiting, running, stuck, limit, stopped, queued, stalled, scheduled. A newer server may send another word; clients keep it as it is.",
+        "description": "One of: waiting, running, stuck, limit, stopped, queued, between, stalled, scheduled. A newer server may send another word; clients keep it as it is.",
         "examples": [
           "waiting",
           "running",
@@ -24056,6 +24068,7 @@
           "limit",
           "stopped",
           "queued",
+          "between",
           "stalled",
           "scheduled"
         ]

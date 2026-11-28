@@ -1,0 +1,389 @@
+//! Running, between turns and stalled (`--task-plans`): a task is running only while a turn of
+//! its own runs, and says which session it is; between turns it waits on what its last
+//! `STATUS: working` line said; with nothing run for the stall time it is stalled and wakes its
+//! assistant once, and not for stalls that began before the server's first look; and a session
+//! briefed for another task is not started on this one. With the flag off, none of it.
+#![expect(
+    clippy::unwrap_used,
+    reason = "test helpers: a failure here fails the test that called them"
+)]
+
+use emberhut_api::state::State;
+use emberhut_api::task_live::{LiveState, TaskLive};
+use emberhut_api::work::WorkState;
+use emberhut_core::RoomId;
+use emberhut_core::event::Event;
+use emberhut_core::task::{Owner, Status, TaskChange, TaskId, Who};
+use emberhut_db::{Database, NewTask};
+use emberhut_server::app::Dependencies;
+use emberhut_server::config::AuthMode;
+use serde_json::{Value, json};
+
+use crate::common::{Call, TestApp, text};
+
+/// The build runner's token.
+const BUILD: &str = "token-of-build";
+
+async fn app(task_plans: bool) -> TestApp {
+    let app = TestApp::with_dependencies(AuthMode::Enforce, |dependencies, _| Dependencies {
+        task_plans,
+        ..dependencies
+    })
+    .await;
+    app.runners.on(&[("build", "Build box", BUILD)]);
+    app
+}
+
+/// An assistant's task, marked working.
+async fn working_task(app: &TestApp, title: &str) -> TaskId {
+    let tasks = app.state.tasks();
+    let id = tasks
+        .create(
+            NewTask {
+                title: title.to_owned(),
+                owner: Some(Owner::Assistant),
+                ..NewTask::default()
+            },
+            Who::Assistant,
+        )
+        .await
+        .unwrap()
+        .id;
+    tasks
+        .update(
+            id,
+            TaskChange::status(Status::Working),
+            Who::Assistant,
+            None,
+        )
+        .await
+        .unwrap();
+    id
+}
+
+/// Reports a runner event about the session `session` ("The lexer") working on `task`.
+async fn report(app: &TestApp, task: TaskId, session: &str, kind: &str, status: &str, turn: Value) {
+    let body = json!({
+        "machine": "build", "kind": kind, "at": "2026-11-25T10:00:00.000Z",
+        "session": { "id": session, "title": "The lexer", "project": "", "status": status,
+                     "meta": { "task": task.key() } },
+        "turn": turn,
+    });
+    let answer = app
+        .call(
+            Call::post("/api/runner/events")
+                .header("authorization", &format!("Bearer {BUILD}"))
+                .json(&body),
+        )
+        .await;
+    assert_eq!(answer.status, 200, "{}", answer.text);
+}
+
+/// A turn `n` of `session` on `task` starts.
+async fn turn_starts(app: &TestApp, task: TaskId, session: &str, n: u32) {
+    report(
+        app,
+        task,
+        session,
+        "turn_started",
+        "running",
+        json!({ "id": format!("{session}:{n}") }),
+    )
+    .await;
+}
+
+/// Turn `n` of `session` on `task` ends with `last`.
+async fn turn_ends(app: &TestApp, task: TaskId, session: &str, n: u32, last: &str) {
+    report(
+        app,
+        task,
+        session,
+        "turn_finished",
+        "idle",
+        json!({ "id": format!("{session}:{n}"), "outcome": "completed", "last": last }),
+    )
+    .await;
+}
+
+async fn state(app: &TestApp) -> State {
+    let session = app.sign_in().await;
+    app.call(Call::get("/api/state").token(&session))
+        .await
+        .read_as()
+}
+
+/// The task's live state, as the state lists it.
+async fn live(app: &TestApp, task: TaskId) -> TaskLive {
+    state(app)
+        .await
+        .issues
+        .into_iter()
+        .find(|issue| issue.id.get() == task.get())
+        .unwrap()
+        .live
+        .unwrap()
+}
+
+/// Main's stalled-task events, read or not.
+async fn stalled_events(app: &TestApp) -> Vec<Event> {
+    let db = Database::connect(&app.url).await.unwrap();
+    db.events()
+        .waiting(RoomId::MAIN, 100)
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|event| event.kind == "stalled")
+        .collect()
+}
+
+/// The texts of Main's stalled-task events about `task`.
+async fn woken_for(app: &TestApp, task: TaskId) -> Vec<String> {
+    let opens = format!("{} \"", task.key());
+    stalled_events(app)
+        .await
+        .into_iter()
+        .filter(|event| event.text.starts_with(&opens))
+        .map(|event| event.text)
+        .collect()
+}
+
+/// Whether a stalled-task event with `key` was ever stored.
+async fn stall_recorded(app: &TestApp, key: &str) -> bool {
+    let db = Database::connect(&app.url).await.unwrap();
+    db.events().exists(key).await.unwrap()
+}
+
+#[tokio::test]
+pub(crate) async fn a_task_runs_only_while_its_turn_runs_then_waits_between_turns_then_stalls() {
+    let app = app(true).await;
+    let tasks = app.state.tasks();
+    // The server's first look: nothing has stalled yet.
+    assert_eq!(tasks.wake_stalled().await.unwrap(), 0);
+    let id = working_task(&app, "the lexer").await;
+    let idle = working_task(&app, "the parser").await;
+
+    turn_starts(&app, id, "r-1e8", 1).await;
+    let running = live(&app, id).await;
+    assert_eq!(running.state, LiveState::Running);
+    let run = running.run.unwrap();
+    assert_eq!(run.title.as_deref(), Some("The lexer"), "which session");
+    assert_eq!(run.machine.as_str(), "build");
+    assert_eq!(run.session.as_ref().map(AsRef::as_ref), Some("r-1e8"));
+    assert_ne!(
+        live(&app, idle).await.state,
+        LiveState::Running,
+        "only the task whose turn runs"
+    );
+
+    app.advance_minutes(5);
+    turn_ends(
+        &app,
+        id,
+        "r-1e8",
+        1,
+        "Pushed the fix and queued it.\nSTATUS: working: waiting for the merge queue",
+    )
+    .await;
+    let ended = app.clock_now();
+    let between = live(&app, id).await;
+    assert_eq!(between.state, LiveState::Between);
+    assert_eq!(between.waiting_on.as_deref(), Some("the merge queue"));
+    assert!(between.run.is_none() && !between.blocked && !between.alarm);
+    assert_eq!(
+        between.since.as_ref().map(|at| at.as_str().to_owned()),
+        Some(ended.strftime("%Y-%m-%dT%H:%M:%S%.3fZ").to_string()),
+        "since the turn's end"
+    );
+    let row = state(&app)
+        .await
+        .working
+        .into_iter()
+        .find(|row| row.task.is_some_and(|task| task.get() == id.get()))
+        .unwrap();
+    assert_eq!(row.state, WorkState::Between);
+    assert_eq!(row.who, "Waiting on the merge queue");
+
+    app.advance_minutes(29);
+    tasks.tick().await.unwrap();
+    assert_eq!(live(&app, id).await.state, LiveState::Between);
+    assert!(woken_for(&app, id).await.is_empty(), "not stalled yet");
+
+    // Thirty minutes with nothing run: stalled, and its assistant is woken once.
+    app.advance_minutes(2);
+    let stalled = live(&app, id).await;
+    assert_eq!(stalled.state, LiveState::Stalled);
+    assert_eq!(stalled.waiting_on.as_deref(), Some("the merge queue"));
+    assert!(!stalled.alarm);
+    tasks.tick().await.unwrap();
+    let woken = woken_for(&app, id).await;
+    assert_eq!(woken.len(), 1, "{woken:?}");
+    let news = &woken[0];
+    assert!(
+        news.starts_with(&format!(
+            "{} \"the lexer\" is stalled: marked working, and nothing has run on it for 31 \
+             minutes.",
+            id.key()
+        )),
+        "{news}"
+    );
+    assert!(
+        news.contains(
+            "Its last turn (session r-1e8 \"The lexer\" on build) ended \"STATUS: working: \
+             waiting for the merge queue\"."
+        ),
+        "{news}"
+    );
+    tasks.tick().await.unwrap();
+    app.advance_minutes(5);
+    tasks.tick().await.unwrap();
+    assert_eq!(woken_for(&app, id).await.len(), 1, "once per stall");
+
+    // Still nothing a quarter of an hour after the wake: the alarm.
+    app.advance_minutes(10);
+    assert!(live(&app, id).await.alarm);
+
+    // A new turn clears it, and its own stall wakes the assistant again.
+    turn_starts(&app, id, "r-1e8", 2).await;
+    let again = live(&app, id).await;
+    assert_eq!(again.state, LiveState::Running);
+    assert!(!again.alarm && again.waiting_on.is_none());
+    turn_ends(&app, id, "r-1e8", 2, "Rebased.\nSTATUS: working: CI").await;
+    assert_eq!(live(&app, id).await.waiting_on.as_deref(), Some("CI"));
+    app.advance_minutes(31);
+    tasks.tick().await.unwrap();
+    assert_eq!(
+        woken_for(&app, id).await.len(),
+        2,
+        "a new stall after a new run"
+    );
+
+    // A turn that ends done, or asks the person, isn't between turns.
+    turn_starts(&app, id, "r-1e8", 3).await;
+    turn_ends(&app, id, "r-1e8", 3, "Merged.\nSTATUS: done").await;
+    assert_eq!(live(&app, id).await.state, LiveState::Stalled);
+}
+
+#[tokio::test]
+pub(crate) async fn a_restart_records_old_stalls_as_told_and_wakes_only_for_new_ones() {
+    let app = app(true).await;
+    let tasks = app.state.tasks();
+    let id = working_task(&app, "the lexer").await;
+    turn_starts(&app, id, "r-2a", 1).await;
+    turn_ends(&app, id, "r-2a", 1, "STATUS: blocked: no key for the store").await;
+    let blocked = live(&app, id).await;
+    assert_eq!(blocked.state, LiveState::Between);
+    assert!(blocked.blocked);
+    assert_eq!(blocked.waiting_on.as_deref(), Some("no key for the store"));
+    let page = app
+        .call(Call::get(&format!("/api/tasks/{}", id.get())).token(&app.sign_in().await))
+        .await
+        .read_as::<emberhut_api::task_page::TaskPage>();
+    let run = page.runs.unwrap().remove(0);
+
+    // The server was down through the stall: its first look records it, waking no one.
+    app.advance_minutes(45);
+    assert_eq!(tasks.wake_stalled().await.unwrap(), 0);
+    assert!(stalled_events(&app).await.is_empty(), "nobody woken");
+    assert!(
+        stall_recorded(&app, &format!("stalled:{}:{}", id.get(), run.id.get())).await,
+        "kept as told"
+    );
+    tasks.tick().await.unwrap();
+    assert!(
+        stalled_events(&app).await.is_empty(),
+        "nor at its next look"
+    );
+
+    // Something runs on it after the start: its stall wakes the assistant.
+    turn_starts(&app, id, "r-2a", 2).await;
+    turn_ends(&app, id, "r-2a", 2, "STATUS: working: the review").await;
+    app.advance_minutes(30);
+    assert_eq!(tasks.wake_stalled().await.unwrap(), 1);
+    assert_eq!(tasks.wake_stalled().await.unwrap(), 0);
+    assert_eq!(stalled_events(&app).await.len(), 1);
+}
+
+#[tokio::test]
+pub(crate) async fn with_the_flag_off_no_task_is_between_turns_or_woken() {
+    let app = app(false).await;
+    let tasks = app.state.tasks();
+    let id = working_task(&app, "the lexer").await;
+    tasks
+        .worker_started(id, "worker-unit-1", "Write it")
+        .await
+        .unwrap();
+    app.task_workers
+        .gone
+        .lock()
+        .unwrap()
+        .push("worker-unit-1".to_owned());
+    app.advance_minutes(90);
+    tasks.tick().await.unwrap();
+    assert_eq!(tasks.wake_stalled().await.unwrap(), 0);
+    let stalled = live(&app, id).await;
+    assert_eq!(stalled.state, LiveState::Stalled);
+    assert!(stalled.waiting_on.is_none() && !stalled.alarm);
+    assert!(stalled_events(&app).await.is_empty(), "nobody woken");
+}
+
+#[tokio::test]
+pub(crate) async fn a_session_briefed_for_another_task_is_not_started() {
+    for plans in [true, false] {
+        let app = app(plans).await;
+        app.runners.answer(
+            "build",
+            "/sessions",
+            json!({ "id": "r-77", "turn": "r-77:1" }),
+        );
+        let wrong = app
+            .call_tool(
+                "thread_start",
+                json!({ "task_id": 13, "title": "T-12: the parser",
+                        "message": "Make the parser read raw strings.", "cwd": "/work/app" }),
+            )
+            .await;
+        if plans {
+            assert_eq!(
+                text(&wrong),
+                "Not started: The brief is for T-12 but task_id is 13: pass the right task_id, \
+                 or name T-13 in the brief."
+            );
+            assert!(
+                app.runners.requests_to("/sessions").is_empty(),
+                "nothing sent to the runner"
+            );
+        } else {
+            assert!(
+                text(&wrong).starts_with("Session r-77 started"),
+                "as before"
+            );
+        }
+
+        let first_line = app
+            .call_tool(
+                "thread_start",
+                json!({ "task_id": 13, "title": "The parser",
+                        "message": "T-12: make the parser read raw strings.", "cwd": "/work/app" }),
+            )
+            .await;
+        assert_eq!(
+            text(&first_line).starts_with("Not started: The brief is for T-12"),
+            plans,
+            "{}",
+            text(&first_line)
+        );
+
+        let context = app
+            .call_tool(
+                "thread_start",
+                json!({ "task_id": 13, "title": "T-12 follow-up",
+                        "message": "For T-13: the lexer, as T-12 left it.", "cwd": "/work/app" }),
+            )
+            .await;
+        assert!(
+            text(&context).starts_with("Session r-77 started"),
+            "it names its own key: {}",
+            text(&context)
+        );
+    }
+}

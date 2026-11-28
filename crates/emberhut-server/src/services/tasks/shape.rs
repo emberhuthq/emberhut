@@ -45,13 +45,13 @@ pub(crate) fn live(l: Live) -> api::task_live::TaskLive {
     api::task_live::TaskLive {
         state: api::task_live::LiveState::from(l.state.as_str()),
         since: l.since.map(timestamp_to_api),
-        alarm: false,
+        alarm: l.alarm,
         inferred: l.inferred,
         run: l.run.map(|run| api::task_live::LiveRun {
             machine: api::ids::MachineId::new(run.machine),
             place: Some(run.place),
             thread: run.thread,
-            title: None,
+            title: run.title,
             worker: run.worker,
             requested: run.requested.map(timestamp_to_api),
             started: run.started.map(timestamp_to_api),
@@ -67,6 +67,8 @@ pub(crate) fn live(l: Live) -> api::task_live::TaskLive {
             ended: last.ended.map(timestamp_to_api),
             line: last.line,
         }),
+        waiting_on: l.waiting_on,
+        blocked: l.blocked,
     }
 }
 

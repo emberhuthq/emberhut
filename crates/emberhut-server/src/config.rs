@@ -395,6 +395,25 @@ pub struct TaskConfig {
         value_parser = clap::builder::BoolishValueParser::new()
     )]
     pub task_plans: bool,
+    /// With plans: how long, in minutes, a task may sit between turns with nothing run on it
+    /// (its last turn having ended saying it works on) before it is stalled and its assistant
+    /// is woken for it, once.
+    #[arg(
+        long = "stall-after",
+        env = "EMBERHUT_STALL_AFTER",
+        value_name = "MINUTES",
+        default_value = "30",
+        value_parser = clap::value_parser!(u32).range(1..)
+    )]
+    pub stall_after: u32,
+}
+
+impl TaskConfig {
+    /// [`Self::stall_after`] as a duration.
+    #[must_use]
+    pub fn stall_after(&self) -> jiff::SignedDuration {
+        jiff::SignedDuration::from_mins(i64::from(self.stall_after))
+    }
 }
 
 /// The agent CLI the assistant runs, a session per room. Without a command the server answers
@@ -1185,6 +1204,18 @@ mod tests {
             panic!("serving is the default");
         };
         assert!(config.tasks.task_plans);
+        assert_eq!(
+            config.tasks.stall_after, 30,
+            "stalled after 30 minutes by default"
+        );
+        let Command::Serve(config) = parse(&["--stall-after", "45"]).unwrap().into_command() else {
+            panic!("serving is the default");
+        };
+        assert_eq!(
+            config.tasks.stall_after(),
+            jiff::SignedDuration::from_mins(45)
+        );
+        assert!(parse(&["--stall-after", "0"]).is_err());
     }
 
     #[test]

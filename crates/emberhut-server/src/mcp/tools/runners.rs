@@ -12,7 +12,9 @@
 //! meta and follows the session; `session_send`'s `task_id` is ignored. On a server that keeps
 //! plans, every session works for a task: `thread_start` with no `task_id` works for its parent
 //! session's tasks (`parent`, else the calling session), else for a task made for it, and
-//! `session_move` moves a session to another task.
+//! `session_move` moves a session to another task. A session whose title or brief's first line
+//! names another task, its own `task_id`'s key named nowhere in either, is not started: it was
+//! briefed for that other task.
 
 use emberhut_api::wire::session_meta;
 use emberhut_core::task::session as task_session;
@@ -580,7 +582,10 @@ impl Tool for ThreadStart {
             })
             .flatten();
         let work = match args.task_id {
-            Some(task) => Work::Named(TaskId::new(task)),
+            Some(task) => match named_task(plans, task, &args.title, &args.message) {
+                Ok(task) => Work::Named(task),
+                Err(why) => return Ok(ToolOutput::text(why)),
+            },
             None if !plans => {
                 return Ok(ToolOutput::text(
                     "Not started: pass task_id, the task the work is for.",
@@ -647,6 +652,20 @@ async fn link_now(
             .map_err(ToolError::failed)?;
     }
     Ok(())
+}
+
+/// The task `thread_start`'s `task_id` names; on a server that keeps plans, refused (why, in
+/// words) when the session's title or brief is for another task: its turns would be runs of the
+/// wrong one ([`task_session::brief_names_other`]).
+fn named_task(plans: bool, task: i64, title: &str, brief: &str) -> Result<TaskId, String> {
+    let task = TaskId::new(task);
+    match task_session::brief_names_other(task, title, brief) {
+        Some(other) if plans => Err(format!(
+            "Not started: {}",
+            task_session::wrong_task(task, other)
+        )),
+        _ => Ok(task),
+    }
 }
 
 /// Marks `task`, made for the session `thread_start` just started, as made for it; with no
