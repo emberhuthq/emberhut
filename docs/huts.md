@@ -79,9 +79,11 @@ How a runner is set up:
   network that already limits who connects, such as loopback, a VPN or a private network. A
   runner never goes through the relay.
 
-Emberhut's own runner program isn't in this repository yet. The hut's side, the runner API, is
-built and specified in [ADR 0017](adr/0017-runners-machines-and-accounts.md) and
-[api.md](api.md#runners).
+The runner program is [`emberhut-runner`](../crates/emberhut-runner/README.md): one binary per
+platform that drives Claude Code through its command line and runs as a service on its machine.
+Its README has the install steps and its commands. The decisions are in
+[ADR 0017](adr/0017-runners-machines-and-accounts.md) (the hut's side, also in
+[api.md](api.md#runners)) and [ADR 0033](adr/0033-the-runner-in-rust.md) (the runner's).
 
 ## Accounts
 
