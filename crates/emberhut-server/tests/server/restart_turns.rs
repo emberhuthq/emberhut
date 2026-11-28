@@ -348,3 +348,100 @@ async fn an_answered_turn_leaves_no_mark_and_nothing_to_replay() {
     assert_eq!(app.state.talk().replay().await.unwrap(), 0);
     assert_eq!(echo_again.said(), Vec::<String>::new());
 }
+
+#[tokio::test]
+async fn every_turn_that_ends_without_a_shutdown_leaves_no_mark_and_nothing_to_replay() {
+    let app = TestApp::new().await;
+    let talk = app.state.talk();
+    let mut said = Vec::new();
+    app.assistant.answers(&[], Some("Hi."));
+    said.push(say(&app, "answered").await);
+    app.settle().await;
+    let quoted = said[0];
+    said.push(
+        talk.talk(RoomId::MAIN, "in reply".to_owned(), Some(quoted))
+            .await
+            .unwrap()
+            .id,
+    );
+    app.settle().await;
+    app.assistant.answers(&[], Some("NO_REPLY"));
+    said.push(say(&app, "nothing to say").await);
+    app.settle().await;
+    app.assistant.answers(&[], None);
+    said.push(say(&app, "no reply").await);
+    app.settle().await;
+    app.assistant.fails();
+    said.push(say(&app, "fails").await);
+    app.settle().await;
+    app.assistant.answers(&[], Some("Never."));
+    app.assistant.panics();
+    said.push(say(&app, "panics").await);
+    app.settle().await;
+    assert!(marks(&app, &said).await.is_empty(), "every turn settled");
+
+    let app = app.restart().await;
+    assert_eq!(app.state.talk().replay().await.unwrap(), 0);
+    app.settle().await;
+    assert!(
+        app.assistant.turns().is_empty(),
+        "nothing old is sent again"
+    );
+}
+
+#[tokio::test]
+async fn a_turn_the_owner_stops_leaves_no_mark() {
+    let cli = working();
+    let app = TestApp::with_agent(agent(&cli, config(&[]))).await;
+    let said = say(&app, "long job").await;
+    until(|| cli.said().len() == 1).await;
+    app.state.talk().interrupt(RoomId::MAIN).await.unwrap();
+    app.settle().await;
+    assert!(marks(&app, &[said]).await.is_empty());
+
+    let echo = echoing();
+    let app = app.restart_with_agent(agent(&echo, config(&[]))).await;
+    assert_eq!(app.state.talk().replay().await.unwrap(), 0);
+    app.settle().await;
+    assert_eq!(
+        echo.said(),
+        Vec::<String>::new(),
+        "nothing old is sent again"
+    );
+}
+
+#[tokio::test]
+async fn turns_waiting_for_their_room_when_the_drain_starts_are_answered_together_after() {
+    let app = TestApp::new().await;
+    app.assistant.answers(&["Thinking"], Some("Done."));
+    app.assistant.hold();
+    let first = say(&app, "first").await;
+    until(|| !app.assistant.turns().is_empty()).await;
+    let second = say(&app, "second").await;
+    let third = say(&app, "third").await;
+    let talk = app.state.talk();
+    talk.drain();
+    app.assistant.release();
+    assert!(talk.drained(Duration::from_secs(5)).await);
+    assert_eq!(app.assistant.turns().len(), 1, "the waiting turns gave up");
+    assert_eq!(
+        marks(&app, &[first, second, third]).await,
+        BTreeMap::from([
+            (second, TurnMark::Interrupted),
+            (third, TurnMark::Interrupted)
+        ])
+    );
+
+    let app = app.restart().await;
+    app.assistant.answers(&[], Some("Both."));
+    assert_eq!(app.state.talk().replay().await.unwrap(), 1);
+    app.settle().await;
+    let turns = app.assistant.turns();
+    assert_eq!(turns.len(), 1, "one turn for the room");
+    assert_eq!(turns[0].said.id, third);
+    assert_eq!(turns[0].prompt, "second\n\nthird");
+    assert_eq!(
+        chat(&app, RoomId::MAIN).await,
+        ["first", "second", "third", "Done.", "Both."]
+    );
+}
