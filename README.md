@@ -7,10 +7,24 @@
 
 # Emberhut
 
+[![status: alpha](https://img.shields.io/badge/status-alpha-b83d0c)](#status)
+
 **Emberhut** is an open-source personal assistant you run yourself: a desktop app, **Emberhut**,
 and the server it talks to, both written in Rust. Website: [emberhut.com](https://emberhut.com).
 
-> Status: early. The apps and the server are being built in the open; expect breaking changes.
+## Status
+
+**Alpha**: early and changing fast; expect rough edges. Your data stays on your own hut.
+
+- **Works today:** the desktop app for macOS and Windows with the hut inside, the phone app in
+  testing, pairing, your ember with Claude or another model provider, Gmail (read-only), Slack
+  (sends only after you OK them), Chrome in its own tab group, the Mac helper, in-app updates,
+  and the hut on its own for Linux, macOS and Windows. Downloads are on
+  [GitHub Releases](https://github.com/emberhuthq/emberhut/releases).
+- **Coming:** the beta, the relay (so the phone reaches your hut from anywhere), signed Windows
+  builds, and the store apps.
+- **Issues:** report them in [GitHub Issues](https://github.com/emberhuthq/emberhut/issues);
+  security issues as [SECURITY.md](SECURITY.md) says.
 
 ## What's here
 

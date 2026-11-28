@@ -4,7 +4,8 @@ Releases are GitHub releases of this repository, made by `.github/workflows/rele
 `cargo xtask release` ([ADR 0032](adr/0032-github-releases.md)). A release goes through five
 steps, each of which checks the one before it:
 
-1. **Tag**: a maintainer pushes `vX.Y.Z-rc.N` or `vX.Y.Z` on a commit of `main`.
+1. **Tag**: a maintainer pushes `vX.Y.Z-alpha.N`, `-beta.N`, `-rc.N` or `vX.Y.Z` on a commit of
+   `main`.
 2. **CI builds and drafts**: the tag's workflow run builds the servers and the Windows installer
    and opens a draft release with them.
 3. **The Mac signs**: on the Mac whose Keychain holds the Developer ID identity,
@@ -16,49 +17,63 @@ steps, each of which checks the one before it:
 
 ## Versions
 
-- A **release candidate** is `vX.Y.Z-rc.N`, N from 1 to 98: a GitHub pre-release, installed by
-  the app's "Release candidates" channel only.
-- A **final release** is `vX.Y.Z`: installed by every channel.
+Emberhut is in **alpha**. A version goes through these stages, each a tag:
+
+| Stage | Tag | GitHub | Title | Channel |
+| --- | --- | --- | --- | --- |
+| Alpha | `vX.Y.Z-alpha.N` | pre-release | Emberhut 0.1.0 alpha 1 | `alpha` |
+| Beta | `vX.Y.Z-beta.N` | pre-release | Emberhut 0.1.0 beta 2 | `beta` |
+| Release candidate (optional) | `vX.Y.Z-rc.N` | pre-release | Emberhut 0.1.0 RC 1 | `rc` |
+| Final | `vX.Y.Z` | release | Emberhut 0.1.0 | `stable` |
+
+- N runs from 1 to 32 in each stage, without leading zeros.
 - `X.Y.Z` must equal `version` in the root `Cargo.toml`. Start a new version with a pull request
   that changes it; the tags themselves change no file.
-- The build number is derived from the tag: `X*1,000,000 + Y*10,000 + Z*100 + N` (99 for the
-  final), so `v0.1.0-rc.1` is build 10001 and `v0.1.0` is 10099. The Windows installer's version
-  is `X.Y.(Z*100 + N or 99)`: `0.1.1` for `v0.1.0-rc.1`, `0.1.99` for `v0.1.0`.
-- `cargo xtask release version v0.1.0-rc.1` checks a tag and prints every value.
+- The build number is `X*1,000,000 + Y*10,000 + Z*100 + S`, where S is N for alpha, 32 + N for
+  beta, 64 + N for an RC and 99 for the final. It rises through the lifecycle: `v0.1.0-alpha.1` is
+  10001, `-beta.1` 10033, `-rc.1` 10065 and `v0.1.0` 10099. The Windows installer's version is
+  `X.Y.(Z*100 + S)`, so `0.1.1` for `v0.1.0-alpha.1` and `0.1.99` for `v0.1.0`.
+- The app's update channels: Alpha installs every release, Beta installs beta, RC and final
+  releases, and Stable installs final releases only. The newest build wins, and moving to a later
+  channel never goes back to an older build.
+- `cargo xtask release version v0.1.0-alpha.1` checks a tag and prints every value.
 
-## Cutting a release candidate
+## Cutting a release
+
+The first release is `v0.1.0-alpha.1`:
 
 ```sh
 git switch main && git pull --ff-only
-cargo xtask release version v0.1.0-rc.1      # checks the tag against the workspace version
-git tag -a v0.1.0-rc.1 -m "Emberhut 0.1.0-rc.1"
-git push origin v0.1.0-rc.1
+cargo xtask release version v0.1.0-alpha.1   # checks the tag against the workspace version
+git tag -a v0.1.0-alpha.1 -m "Emberhut 0.1.0 alpha 1"
+git push origin v0.1.0-alpha.1
 ```
 
 Then wait for the tag's run of the **Release** workflow (`gh run watch`), and do the Mac's step
-below.
+below. Later stages are the same with their tag (`v0.1.0-beta.1`, `v0.1.0-rc.1`, `v0.1.0`).
 
-## Cutting a final release
+### Release notes
 
-The same, with the plain version, once the last release candidate has been tried:
-
-```sh
-git tag -a v0.1.0 -m "Emberhut 0.1.0"
-git push origin v0.1.0
-```
+A release can have hand-written notes in `docs/releases/<tag>.md` (for example
+`docs/releases/v0.1.0-alpha.1.md`), committed before the tag. When the tagged commit has them,
+the publish stage puts them at the top of the release page, above GitHub's list of merged pull
+requests, and uses them (as plain lines, at most 4,000 bytes) as the notes the app shows. Without
+them, the app shows the list of merged pull requests. Keep them short and in plain words: what's
+new, and the known rough edges.
 
 ## What the workflow checks
 
 On the tag (the **plan** job), before building anything:
 
-- the tag is `vX.Y.Z-rc.N` (N 1 to 98) or `vX.Y.Z`, without leading zeros, and its `X.Y.Z` is the
+- the tag is `vX.Y.Z-alpha.N`, `-beta.N` or `-rc.N` (N 1 to 32) or `vX.Y.Z`, without leading
+  zeros, and its `X.Y.Z` is the
   workspace's version;
 - the tagged commit is on `main`;
 - CI's `ci-ok` check passed on that commit (it waits up to an hour for a run in progress).
 
 Before publishing (the **publish** job):
 
-- the release is still a draft, marked pre-release exactly when the tag is a release candidate;
+- the release is still a draft, marked pre-release exactly when the tag is an alpha, beta or RC;
 - it holds at least the six built assets below; whatever else is on the draft is downloaded,
   scanned and listed in `SHA256SUMS` too (feeds and sums from an earlier attempt are made anew);
 - every asset, unpacked (archives, the disk image, the installer), and every binary's strings
@@ -91,13 +106,13 @@ Each release, from a clean checkout of the tag:
 
 ```sh
 git fetch --tags origin
-git switch --detach v0.1.0-rc.1
+git switch --detach v0.1.0-alpha.1
 export EMBERHUT_SIGN_IDENTITY="Developer ID Application: <name> (<team id>)"
-cargo xtask release mac --tag v0.1.0-rc.1 --keychain-profile emberhut-notary
+cargo xtask release mac --tag v0.1.0-alpha.1 --keychain-profile emberhut-notary
 ```
 
 It checks the checkout (clean, exactly at the tag, the same commit as the tag on `origin`), that
-the tag's build-stage run ("Release v0.1.0-rc.1 (build)") succeeded and that the draft exists; then builds under `nice` (`-j 4`
+the tag's build-stage run ("Release v0.1.0-alpha.1 (build)") succeeded and that the draft exists; then builds under `nice` (`-j 4`
 unless given), signs, notarizes, runs Gatekeeper's checks and the app's `--self-check` from the
 disk image (only in a logged-in desktop session; otherwise it says it skipped them), uploads
 `Emberhut-V-macos-universal.dmg` and `emberhut-server-V-macos-universal.tar.gz` to the draft, and
@@ -112,7 +127,7 @@ publish stage.
 
 ## The assets
 
-V is the full version (`0.1.0-rc.1`).
+V is the full version (`0.1.0-alpha.1`).
 
 | Asset | What it is | Made by |
 | --- | --- | --- |
@@ -133,12 +148,12 @@ Nothing is public until the publish stage's last command, so a failed release is
 or throw away.
 
 - **The plan job fails** (a malformed tag, a commit not on `main`, CI not green): delete the tag
-  (`git push origin :refs/tags/vX.Y.Z-rc.N` and `git tag -d vX.Y.Z-rc.N`), fix, and tag again.
+  (`git push origin :refs/tags/<tag>` and `git tag -d <tag>`), fix, and tag again.
   For a CI run that was still going, rerun the plan once it's green: `gh run rerun <run id>`.
 - **A build fails in CI**: if it was a flake, `gh run rerun <run id> --failed`, or redo the whole
   stage with `gh workflow run release.yml --ref <tag> -f tag=<tag> -f stage=build`. If the code needs
-  a fix, delete the draft (`gh release delete vX.Y.Z-rc.N --yes`) and the tag, merge the fix, and
-  tag again; for a release candidate, the next number (`-rc.N+1`) avoids reusing a tag anyone may
+  a fix, delete the draft (`gh release delete <tag> --yes`) and the tag, merge the fix, and
+  tag again; for a pre-release, the next number (`-alpha.N+1`) avoids reusing a tag anyone may
   have fetched.
 - **`release mac` fails**: it changes nothing on GitHub before its upload, so fix the cause (a
   notarization rejection is in `target/bundle/notary-log.txt`) and run it again. After a failure

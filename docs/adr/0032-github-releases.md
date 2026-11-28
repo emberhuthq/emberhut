@@ -18,15 +18,15 @@ Mac that builds, signs, notarizes and uploads everything. Since then three thing
 - **There are more platforms than one Mac can build.** The desktop app now has a Windows
   installer, and the hut's server ships on its own for Linux (x64, arm64), macOS and Windows.
   One Mac can't build Windows and Linux binaries; GitHub's hosted runners can.
-- **Builds need trying before they are final.** A release candidate has to reach the apps
-  that opt in without reaching every app.
+- **Builds need trying before they are final.** Emberhut is in alpha: early builds have to
+  reach the apps that opt in without reaching every app.
 
 ## Decision
 
 ### 1. Releases are GitHub Releases
 
 Every release is a GitHub release of `emberhuthq/emberhut`, made by
-`.github/workflows/release.yml`, with these assets (V is the full version, e.g. `0.1.0-rc.1`):
+`.github/workflows/release.yml`, with these assets (V is the full version, e.g. `0.1.0-alpha.1`):
 
 - `Emberhut-V-macos-universal.dmg`: one disk image for Apple silicon and Intel (the binaries are
   joined with `lipo`), the app and the bundled server signed with the Developer ID identity and
@@ -101,14 +101,16 @@ code is the same either way.
 
 ### 3. Versions and builds come from the tag
 
-- A tag is `vX.Y.Z-rc.N` (N from 1 to 98) or `vX.Y.Z`, and `X.Y.Z` must be the workspace's
-  `version`, which stays plain. Nothing in `Cargo.toml` changes per tag.
+- A version goes alpha → beta → (optionally) release candidate → final. A tag is
+  `vX.Y.Z-alpha.N`, `vX.Y.Z-beta.N` or `vX.Y.Z-rc.N` (N from 1 to 32) or `vX.Y.Z`, and `X.Y.Z`
+  must be the workspace's `version`, which stays plain. Nothing in `Cargo.toml` changes per tag.
+  The first release is `v0.1.0-alpha.1`.
 - `EMBERHUT_VERSION` is the tag without the `v`; `EMBERHUT_BUILD` is
-  `X*1,000,000 + Y*10,000 + Z*100 + N` (99 for the final release). It rises with semver, is the
-  same on every rebuild of a tag, and needs no committed counter; Y and Z stay below 100 so the
-  order holds. This replaces ADR 0005's `[workspace.metadata.release] build`: the first release's
+  `X*1,000,000 + Y*10,000 + Z*100 + S`, where S is N for an alpha, 32 + N for a beta, 64 + N for
+  an RC and 99 for the final release. It rises through the lifecycle, is the same on every
+  rebuild of a tag, and needs no committed counter; Y and Z stay below 100 so the order holds. This replaces ADR 0005's `[workspace.metadata.release] build`: the first release's
   build (10001) is far above any build either phone store has seen.
-- The Windows installer's `ProductVersion` is `X.Y.(Z*100 + N or 99)`, because Windows Installer
+- The Windows installer's `ProductVersion` is `X.Y.(Z*100 + S)`, because Windows Installer
   compares only the first three fields.
 - On macOS, `CFBundleShortVersionString` is `X.Y.Z` (Apple accepts only numbers there),
   `CFBundleVersion` is the build, and `EmberhutVersion` holds the full version.
@@ -119,10 +121,18 @@ code is the same either way.
 
 ### 4. Channels
 
-A release candidate is a GitHub pre-release; a final release is a full release. The app's
-"Stable" channel installs full releases only, and its "Release candidates" channel installs both,
-so a final release newer than the candidates still wins. The build number decides which release
-is newest.
+Alphas, betas and release candidates are GitHub pre-releases; a final release is a full
+release, titled "Emberhut 0.1.0" (the others "Emberhut 0.1.0 alpha 1", "… beta 2", "… RC 1").
+`EMBERHUT_CHANNEL` is `alpha`, `beta`, `rc` or `stable`. The app has three channels, read from
+the tag rather than GitHub's pre-release mark, which can't tell an alpha from a beta: Alpha
+installs every release, Beta installs betas, release candidates and final releases, and Stable
+installs final releases only. The build number decides which release is newest, so a later
+release on a wider channel still wins, and moving to a narrower channel never installs an older
+build.
+
+A release's notes are GitHub's list of its merged pull requests, under hand-written notes in
+`docs/releases/<tag>.md` when the tagged commit has them; the app shows the hand-written notes
+as plain lines when there are any, else the list.
 
 ### 5. Windows is unsigned until there is a certificate
 
