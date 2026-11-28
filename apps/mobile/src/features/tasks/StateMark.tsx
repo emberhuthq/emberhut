@@ -8,6 +8,7 @@ const toneColor: Record<StateTone, keyof Palette> = {
   needsYou: "needsYou",
   working: "working",
   done: "done",
+  warning: "warning",
   danger: "danger",
   muted: "textTertiary",
 };
@@ -16,8 +17,9 @@ const taskIcons: Record<string, IconName> = {
   waiting: "radio-button-on",
   running: "contrast",
   queued: "contrast-outline",
+  between: "hourglass-outline",
   scheduled: "time-outline",
-  stalled: "pause-circle-outline",
+  stalled: "alert-circle-outline",
   parked: "moon-outline",
   held: "hourglass-outline",
   done: "checkmark-circle",

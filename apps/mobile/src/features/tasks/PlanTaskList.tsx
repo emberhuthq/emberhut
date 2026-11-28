@@ -7,6 +7,7 @@ import { allSessions } from "@/features/sessions/sessionList";
 import { useTheme } from "@/theme";
 import { Chip, ListRow, SectionHeading, Text, type ChipTone } from "@/ui";
 import { tasklessSessions } from "./plan";
+import { liveRowLine } from "./liveWords";
 import { planGroups, planLists, quietMinutes, type PlanGroup } from "./planView";
 import { PlanTaskRow } from "./PlanTaskRow";
 import { SessionItemRow } from "./SessionItemRow";
@@ -127,7 +128,12 @@ export function PlanTaskList({
           >
             {first ? null : <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: colors.border, marginLeft: spacing.lg }} />}
             {item.kind === "task" ? (
-              <PlanTaskRow task={item.task} project={projects.get(item.task.pid ?? -1)} quiet={quietMinutes(item.task, every, now)} />
+              <PlanTaskRow
+                task={item.task}
+                project={projects.get(item.task.pid ?? -1)}
+                quiet={quietMinutes(item.task, every, now)}
+                live={liveRowLine(item.task, every, now)}
+              />
             ) : (
               <SessionItemRow session={item.session} onMove={move} />
             )}

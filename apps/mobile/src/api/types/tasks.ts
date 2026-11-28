@@ -11,7 +11,10 @@ export type NeedKind = "approve" | "choose" | "do";
 
 /** What is actually happening on a task, from the server's runs; the label comes from this, not from status. */
 export interface TaskLive {
-  /** running, queued, scheduled, waiting, stalled, todo, done, canceled. */
+  /**
+   * running, queued, between (nothing runs; its last turn ended still working, a short while ago), scheduled, waiting,
+   * stalled, todo, done, canceled.
+   */
   state: string;
   since?: Instant | null;
   /** Emberhut was woken twice and changed nothing. */
@@ -39,6 +42,13 @@ export interface TaskLive {
   checkin?: { at: Instant; why: string } | null;
   /** A scheduled look is on now. */
   checking?: boolean | null;
+  /**
+   * Between turns or stalled: what its last turn said it waits on (its `STATUS: working: …` without "waiting for"), or,
+   * with `blocked`, what blocks it. Older servers never send it.
+   */
+  waitingOn?: string | null;
+  /** Its last turn ended `STATUS: blocked: …`. */
+  blocked?: boolean | null;
 }
 
 /** An option shown as a card: `label` is the answer sent; the rest describes it. */

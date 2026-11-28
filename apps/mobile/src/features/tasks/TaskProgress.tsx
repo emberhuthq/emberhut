@@ -13,7 +13,14 @@ import { TaskStateMark } from "./StateMark";
 /** The task key a check-in's reason starts with, and the marks around it. */
 const leadingKey = new RegExp(`^\\W*${TASK_KEY_PREFIX}\\d+\\W*`);
 
-const chipTones: Record<StateTone, ChipTone> = { needsYou: "needsYou", working: "working", done: "done", danger: "danger", muted: "muted" };
+const chipTones: Record<StateTone, ChipTone> = {
+  needsYou: "needsYou",
+  working: "working",
+  done: "done",
+  warning: "warning",
+  danger: "danger",
+  muted: "muted",
+};
 
 /** Right now: its state and since when, the ETA, what you should do or what runs, where, and when the last run ended. */
 export function LiveCard({ task, runs }: { task: Issue; runs: RunInfo[] }) {

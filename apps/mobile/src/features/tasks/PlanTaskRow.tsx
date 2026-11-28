@@ -6,8 +6,14 @@ import { minTap, useTheme } from "@/theme";
 import { Icon, Text, type TextTone } from "@/ui";
 import { currentLine, isEmptyPlan, isRunningTask, planFraction, planTicks } from "./plan";
 import { isBlocked, quietText, summarySegments, taskRowKey } from "./planView";
-import { runningLine } from "./liveWords";
 import { SegmentBar, TaskLead } from "./PlanMarks";
+
+/** The colour of a row's live line: amber while it runs, red once stalled, quiet between turns. */
+function liveTone(task: Issue): TextTone {
+  const state = task.live?.state;
+  if (state === "stalled") return "danger";
+  return state === "running" ? "warning" : "secondary";
+}
 
 /** A task's one line under its title while the server keeps plans, and how it reads. */
 function detailOf(task: Issue): { text: string; tone: TextTone; weight?: "600" } {
@@ -33,6 +39,8 @@ interface PlanTaskRowProps {
   project?: string | null;
   /** Minutes with neither its plan nor its session moving, once it's quiet. */
   quiet?: number | null;
+  /** What goes on now (liveWords.ts liveRowLine): which one runs it, what it waits on between turns, how it stalled. */
+  live?: string | null;
 }
 
 /**
@@ -40,13 +48,11 @@ interface PlanTaskRowProps {
  * blocked, the ember dot when it waits on you), the title whole, the step it is on or what blocks it with how long it has
  * been quiet, then the plan's bar with its ticks. `quiet`: minutes with neither its plan nor its session moving.
  */
-function PlanTaskRowView({ task, project, quiet = null }: PlanTaskRowProps) {
+function PlanTaskRowView({ task, project, quiet = null, live = null }: PlanTaskRowProps) {
   const { colors, spacing } = useTheme();
   const navigation = useNavigation();
   const summary = task.plan;
   const detail = detailOf(task);
-  // Which session or worker has a turn running now, and where.
-  const who = runningLine(task);
   const planned = summary && !isEmptyPlan(summary) ? summary : null;
   // The bar once something is done or a run is going; before that the ticks sit on the line above, quietly.
   const bar = planned != null && (planned.done > 0 || isRunningTask(task));
@@ -60,7 +66,7 @@ function PlanTaskRowView({ task, project, quiet = null }: PlanTaskRowProps) {
           : "open";
   const label = [
     task.title,
-    who ?? state,
+    live ?? state,
     detail.text,
     quiet != null ? `quiet for ${quietText(quiet)}` : null,
     planned ? `${planned.done} of ${planned.total} steps done` : null,
@@ -103,9 +109,9 @@ function PlanTaskRowView({ task, project, quiet = null }: PlanTaskRowProps) {
             </View>
           ) : null}
         </View>
-        {who ? (
-          <Text variant="footnote" tone="warning" numberOfLines={1}>
-            {who}
+        {live ? (
+          <Text variant="footnote" tone={liveTone(task)} weight={task.live?.state === "stalled" ? "600" : undefined} numberOfLines={2}>
+            {live}
           </Text>
         ) : null}
         {project ? (
@@ -134,7 +140,8 @@ function PlanTaskRowView({ task, project, quiet = null }: PlanTaskRowProps) {
 /** Drawn again only when what it shows changed: with a couple of hundred tasks, a new state redraws only the ones that moved. */
 export const PlanTaskRow = memo(
   PlanTaskRowView,
-  (a, b) => a.project === b.project && a.quiet === b.quiet && (a.task === b.task || taskRowKey(a.task) === taskRowKey(b.task)),
+  (a, b) =>
+    a.project === b.project && a.quiet === b.quiet && a.live === b.live && (a.task === b.task || taskRowKey(a.task) === taskRowKey(b.task)),
 );
 
 const styles = StyleSheet.create({

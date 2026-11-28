@@ -10,7 +10,7 @@ import { useMoveToTask, useSessionMenu } from "@/features/sessions/SessionMenu";
 import { api } from "@/services";
 import { useTheme } from "@/theme";
 import { Icon, Text, type TextTone } from "@/ui";
-import { runningLine } from "./liveWords";
+import { betweenLine, runningLine, stalledLine } from "./liveWords";
 import { statusName } from "./model";
 import { isPlanless, planFraction } from "./plan";
 import { countLine, currentPath, isBlocked, nextSteps, planSegments, quietMinutes, quietText } from "./planView";
@@ -23,8 +23,9 @@ import { useMinute } from "./useMinute";
  * The first screen of a task's page while the server keeps plans, so it answers at a glance what's done, what's
  * happening now, what's next and what needs you: its state (and how long it has been quiet), Now, what needs you or what
  * blocks it (a tap goes down to the ask), Next, the estimate, its session (or live worker run) one tap away, how many
- * runs it had (a tap goes down to the list), then the count and the bar. An open task with nothing behind it says "No one
- * is on it" with Start it. `watched`: every session that may be its own, for how long it has been quiet.
+ * runs it had (a tap goes down to the list), then the count and the bar. A running task says which session or worker runs
+ * it; between turns, what it waits on; an open task with nothing behind it says it is stalled, for how long and what its
+ * last session said, with Start it. `watched`: every session that may be its own, for how long it has been quiet.
  */
 export function PlanHeader({
   task,
@@ -67,8 +68,8 @@ export function PlanHeader({
       <Fact label="State">
         <View style={[styles.line, { gap: spacing.xs }]}>
           <TaskLead task={task} />
-          <Text variant="callout" style={styles.shrink}>
-            {noOne ? NO_ONE : (runningLine(task) ?? statusName(task))}
+          <Text variant="callout" tone={noOne ? "danger" : "primary"} weight={noOne ? "600" : undefined} style={styles.shrink}>
+            {noOne ? (stalledLine(task, watched, minute) ?? NO_ONE) : (runningLine(task) ?? betweenLine(task, watched) ?? statusName(task))}
           </Text>
           {quiet != null ? (
             <View style={[styles.line, { gap: 3, marginLeft: spacing.sm }]} accessible accessibilityLabel={`quiet for ${quietText(quiet)}`}>

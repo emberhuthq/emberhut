@@ -1,7 +1,7 @@
 import { OWNER, taskKey, type AreaTree, type Issue, type EmberhutState, type PlanSummary, type Project, type TaskRollup } from "@/api";
 import { parseInstant, relative, shortDate } from "@/format/time";
 import { needsRows, rowWhen } from "@/features/needsYou/model";
-import { runningLine } from "./liveWords";
+import { betweenName, runningLine } from "./liveWords";
 
 // Tasks as the app reads them: where each stands and the lists by project.
 // A project's areas are in laneModel.ts, a task's own page in taskPage.ts.
@@ -33,7 +33,7 @@ export function todayLists(state: EmberhutState | undefined, gone: ReadonlySet<n
 
 export const isMine = (task: Issue): boolean => task.owner === OWNER;
 
-export type StateTone = "needsYou" | "working" | "done" | "danger" | "muted";
+export type StateTone = "needsYou" | "working" | "done" | "warning" | "danger" | "muted";
 
 export function stateTone(task: Issue): StateTone {
   switch (taskState(task)) {
@@ -45,8 +45,11 @@ export function stateTone(task: Issue): StateTone {
       return "working";
     case "done":
       return "done";
+    case "between":
+      return "working";
     case "stalled":
-      return task.live?.alarm ? "danger" : "muted";
+      // Stuck, in amber; red once the assistant was woken for it and still nothing ran.
+      return task.live?.alarm ? "danger" : task.live ? "warning" : "muted";
     default:
       return "muted";
   }
@@ -60,6 +63,8 @@ export function statusName(task: Issue): string {
       return "Running";
     case "queued":
       return "Queued";
+    case "between":
+      return betweenName(task.live ?? {});
     case "stalled":
       // An older server sends no live state: its open task only says nothing runs.
       return task.live ? "Stalled" : "Nothing running";
