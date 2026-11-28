@@ -63,7 +63,7 @@ pub(super) const ASK_HIDE: &str = "ask-hide";
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct AskArea {
     card: Option<Card>,
-    room_asks: Option<u32>,
+    room_asks: Option<String>,
 }
 
 impl AskArea {
@@ -78,7 +78,7 @@ impl AskArea {
         Self {
             card: cards.first.as_ref().map(|shown| Card::of(&cards, shown)),
             room_asks: (room == RoomId::MAIN && store.put_away().shows_room_asks(others))
-                .then_some(others),
+                .then(|| asks::room_asks_words(state, others)),
         }
     }
 }
@@ -167,7 +167,8 @@ impl ChatView {
         let line = self
             .ask
             .room_asks
-            .map(|others| Self::room_asks_line(others, p, cx).into_any_element());
+            .clone()
+            .map(|words| Self::room_asks_line(words, p, cx).into_any_element());
         card.into_iter().chain(line).collect()
     }
 
@@ -413,12 +414,7 @@ impl ChatView {
     }
 
     /// Main's line: "3 asks in your rooms ›" opens Needs you; its X hides it until more come.
-    fn room_asks_line(count: u32, p: &Pal, cx: &Context<'_, Self>) -> Div {
-        let words = if count == 1 {
-            "1 ask in your rooms".to_owned()
-        } else {
-            format!("{count} asks in your rooms")
-        };
+    fn room_asks_line(words: String, p: &Pal, cx: &Context<'_, Self>) -> Div {
         div()
             .flex()
             .items_center()

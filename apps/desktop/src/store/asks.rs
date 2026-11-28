@@ -64,15 +64,16 @@ impl<'a> AskCards<'a> {
             .filter(|task| !put_away.contains(&AskKey::of(task)))
             .collect();
         waiting.sort_by(|a, b| (asked(b), b.id).cmp(&(asked(a), a.id)));
-        let elsewhere = if project.is_none() {
-            0
-        } else {
-            state
+        let elsewhere = match (project, state.needs) {
+            (None, _) => 0,
+            // The one count, but this room's own.
+            (Some(_), Some(needs)) => needs.total.saturating_sub(here.map_or(0, |row| row.needs)),
+            (Some(_), None) => state
                 .rooms
                 .iter()
                 .filter(|row| row.id != room)
                 .map(|row| row.needs)
-                .sum()
+                .sum(),
         };
         Self {
             first: waiting.first().map(|&listed| AskShown {
@@ -347,15 +348,36 @@ pub(crate) fn answer_label(option: &str) -> String {
     }
 }
 
-/// Main's line for the other rooms: how many asks wait in them.
+/// Main's line for the other rooms: how many asks wait in them; the server's one Needs you
+/// count when it sends one, so the line says the number every other place does.
 #[must_use]
 pub(crate) fn in_other_rooms(state: &State) -> u32 {
-    state
-        .rooms
-        .iter()
-        .filter(|row| !row.is_main())
-        .map(|row| row.needs)
-        .sum()
+    state.needs.map_or_else(
+        || {
+            state
+                .rooms
+                .iter()
+                .filter(|row| !row.is_main())
+                .map(|row| row.needs)
+                .sum()
+        },
+        |needs| needs.total,
+    )
+}
+
+/// Main's line in words: `50 asks in your rooms`, and `· 8 later` when the server counts
+/// asks put off.
+#[must_use]
+pub(crate) fn room_asks_words(state: &State, count: u32) -> String {
+    let asks = if count == 1 {
+        "1 ask in your rooms".to_owned()
+    } else {
+        format!("{count} asks in your rooms")
+    };
+    match state.needs.map(|needs| needs.later) {
+        Some(later) if later > 0 => format!("{asks} · {later} later"),
+        _ => asks,
+    }
 }
 
 #[cfg(test)]
@@ -401,6 +423,30 @@ mod tests {
     }
 
     #[test]
+    fn the_other_rooms_count_is_the_servers_needs_count_when_it_sends_one() {
+        let mut lists = lists();
+        lists.needs = Some(emberhut_api::task_filter::NeedsCount {
+            total: 50,
+            later: 8,
+            ..Default::default()
+        });
+        assert_eq!(in_other_rooms(&lists), 50, "not the rooms' own 3");
+        assert_eq!(
+            room_asks_words(&lists, 50),
+            "50 asks in your rooms · 8 later"
+        );
+        let gone = HashSet::new();
+        let needs = Needs::new(&lists, &gone, TODAY);
+        let cards = AskCards::new(&lists, &needs, RoomId::new(2), &BTreeSet::new());
+        assert_eq!(cards.elsewhere, 48, "the one count but room 2's own");
+        lists.needs = Some(emberhut_api::task_filter::NeedsCount {
+            total: 1,
+            ..Default::default()
+        });
+        assert_eq!(room_asks_words(&lists, 1), "1 ask in your rooms");
+    }
+
+    #[test]
     fn a_projects_room_shows_its_newest_ask_main_shows_all() {
         let lists = lists();
         let none = BTreeSet::new();
@@ -417,6 +463,7 @@ mod tests {
         let main = AskCards::new(&lists, &needs, RoomId::MAIN, &none);
         assert_eq!(main.elsewhere, 0, "Main counts no other rooms");
         assert_eq!(in_other_rooms(&lists), 3);
+        assert_eq!(room_asks_words(&lists, 3), "3 asks in your rooms");
     }
 
     #[test]
