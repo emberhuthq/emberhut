@@ -223,9 +223,10 @@ impl Shared {
         }
     }
 
-    /// Turns every call back to the primary, forgets the mark, and wakes the watcher.
+    /// Forgets the mark, turns every call back to the primary, and wakes the watcher.
     fn turn_back(&self) {
-        self.on_fallback.store(false, Ordering::SeqCst);
+        // The mark goes first, so the app is never seen back on the primary while a relaunch
+        // would still come back on the fallback.
         if let Some(path) = &self.mark {
             match std::fs::remove_file(path) {
                 Ok(()) => {}
@@ -233,6 +234,7 @@ impl Shared {
                 Err(error) => log::warn!("can't remove {}: {error}", path.display()),
             }
         }
+        self.on_fallback.store(false, Ordering::SeqCst);
         self.wake().turned_back = true;
         self.woken.notify_all();
         log::info!("{} answers again: back on it", self.primary);
