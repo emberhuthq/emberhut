@@ -1,175 +1,201 @@
-//! The Tasks list as one flat list: what needs the user, then (on a server that keeps plans)
-//! what runs now and what is blocked, then today's (ranked by the server), then the rest in
-//! project order and then the server's. Tasks of paused or archived projects wait off the list;
-//! a parent shows once, its subtasks under it on demand. The filter narrows it, and says how many
-//! it hides.
+//! The Tasks list: each task in exactly one section by where it really stands (the server's
+//! `section`; on an older server, this app's reading of it), the sections in the order
+//! Needs you, Blocked, Running, Waiting on others, Idle, Not started (Done and Archived after,
+//! when a filter picks them). Unfiltered, it is the state's open tasks, today's first in each
+//! section, then by project order; tasks of paused or archived projects wait off it. Filtered
+//! or sorted, it is the server's answer: by section in the board's order, else one list in the
+//! order picked. A parent shows once, its subtasks under it on demand.
 
 use std::collections::HashSet;
 
 use emberhut_api::ids::{ProjectId, TaskId};
 use emberhut_api::state::State;
+use emberhut_api::task_filter::TaskState;
 use emberhut_api::tasks::{Issue, ProjectStatus, TaskStatus};
-use jiff::civil::Date;
 
-use super::filter::{StatusPick, TaskFilter};
+use super::filter::{ListFilter, sort_name};
 use super::words::{self, Doing};
 use crate::store::lookup;
+
+/// One section of the list.
+#[derive(Debug, PartialEq)]
+pub(crate) struct Section<'a> {
+    /// Where its tasks stand; none for a list in another order than the board's.
+    pub(crate) state: Option<TaskState>,
+    /// Its heading.
+    pub(crate) title: String,
+    /// Its tasks, in order.
+    pub(crate) tasks: Vec<&'a Issue>,
+}
 
 /// The list's sections.
 #[derive(Debug, Default, PartialEq)]
 pub(crate) struct TaskList<'a> {
-    /// Waiting on the user.
-    pub(crate) needs_you: Vec<&'a Issue>,
-    /// Running or queued now, on a server that keeps plans (else they stay in their section).
-    pub(crate) running: Vec<&'a Issue>,
-    /// Not running and blocked, by its plan, on a server that keeps plans.
-    pub(crate) blocked: Vec<&'a Issue>,
-    /// Today's, in the server's order.
-    pub(crate) today: Vec<&'a Issue>,
-    /// The rest, by project order.
-    pub(crate) rest: Vec<&'a Issue>,
+    /// The sections with a task, in order.
+    pub(crate) sections: Vec<Section<'a>>,
     /// How many open tasks the filter hides.
     pub(crate) hidden: usize,
     /// Whether a filter is on.
     pub(crate) filtered: bool,
 }
 
+/// Where `task` stands: the server's word, else this app's reading (`plans`: the server keeps
+/// plans, so a blocked step blocks it).
+#[must_use]
+pub(crate) fn section_of(task: &Issue, plans: bool) -> TaskState {
+    if let Some(section) = &task.section {
+        return section.clone();
+    }
+    match task.status {
+        TaskStatus::Done => return TaskState::Done,
+        TaskStatus::Canceled => return TaskState::Archived,
+        TaskStatus::Waiting => return TaskState::NeedsYou,
+        _ => {}
+    }
+    let blocked = plans
+        && task
+            .plan
+            .as_ref()
+            .is_some_and(|plan| plan.blocker.is_some());
+    if blocked {
+        TaskState::Blocked
+    } else if matches!(words::doing(task), Doing::Running | Doing::Queued) {
+        TaskState::Running
+    } else if task.status == TaskStatus::Todo {
+        TaskState::NotStarted
+    } else {
+        TaskState::Idle
+    }
+}
+
+/// `tasks` grouped by section, in the list's order, each keeping its tasks' order.
+fn by_section<'a>(tasks: &[&'a Issue], plans: bool) -> Vec<Section<'a>> {
+    let mut sections: Vec<Section<'a>> = TaskState::LIST_ORDER
+        .iter()
+        .map(|state| Section {
+            state: Some(state.clone()),
+            title: state.label().to_owned(),
+            tasks: Vec::new(),
+        })
+        .collect();
+    for &task in tasks {
+        let state = section_of(task, plans);
+        match sections
+            .iter_mut()
+            .find(|section| section.state.as_ref() == Some(&state))
+        {
+            Some(section) => section.tasks.push(task),
+            None => sections.push(Section {
+                title: state.label().to_owned(),
+                state: Some(state),
+                tasks: vec![task],
+            }),
+        }
+    }
+    sections.retain(|section| !section.tasks.is_empty());
+    sections
+}
+
+/// The state's open top-level tasks, without those acted on here and those of paused or
+/// archived projects.
+fn open_tops<'a>(state: &'a State, gone: &HashSet<TaskId>) -> Vec<&'a Issue> {
+    let active: Vec<ProjectId> = state
+        .projects
+        .iter()
+        .filter(|project| project.status == ProjectStatus::Active)
+        .map(|project| project.id)
+        .collect();
+    state
+        .issues
+        .iter()
+        .filter(|task| task.parent.is_none() && !gone.contains(&task.id))
+        .filter(|task| !matches!(task.status, TaskStatus::Done | TaskStatus::Canceled))
+        .filter(|task| task.pid.is_none_or(|pid| active.contains(&pid)))
+        .collect()
+}
+
 impl<'a> TaskList<'a> {
-    /// The list over `state`, without the tasks acted on here (`gone`), narrowed by `filter`
-    /// as it stands on `today`.
+    /// The unfiltered list over `state`, without the tasks acted on here (`gone`): in each
+    /// section today's first (in the server's ranking), then the rest by project order.
     #[must_use]
-    pub(crate) fn new(
-        state: &'a State,
-        gone: &HashSet<TaskId>,
-        filter: &TaskFilter,
-        today: Date,
-    ) -> Self {
-        let tops: Vec<&Issue> = state
-            .issues
-            .iter()
-            .filter(|task| task.status != TaskStatus::Canceled && task.parent.is_none())
-            .filter(|task| !gone.contains(&task.id))
-            .collect();
-        let unfiltered: Vec<&Issue> = tops
-            .iter()
-            .copied()
-            .filter(|task| task.status != TaskStatus::Done)
-            .collect();
-        let open: Vec<&Issue> = if filter.is_empty() {
-            unfiltered.clone()
-        } else {
-            // The Done pick pulls in this week's done tasks.
-            let from = if filter.status == Some(StatusPick::Done) {
-                &tops
-            } else {
-                &unfiltered
-            };
-            from.iter()
-                .copied()
-                .filter(|task| filter.keeps(task, today))
-                .collect()
-        };
+    pub(crate) fn board(state: &'a State, gone: &HashSet<TaskId>) -> Self {
         let order: Vec<ProjectId> = state
             .projects
             .iter()
             .filter(|project| project.status == ProjectStatus::Active)
             .map(|project| project.id)
             .collect();
-        let shows = |task: &Issue| task.pid.is_none_or(|pid| order.contains(&pid));
-        let waits = |task: &Issue| task.status == TaskStatus::Waiting;
-        let needs_you = open
-            .iter()
-            .copied()
-            .filter(|task| waits(task) && shows(task))
-            .collect();
-        let plans = lookup::keeps_plans(state);
-        let runs = |task: &Issue| {
-            plans && !waits(task) && matches!(words::doing(task), Doing::Running | Doing::Queued)
-        };
-        let running = open
-            .iter()
-            .copied()
-            .filter(|task| runs(task) && shows(task))
-            .collect();
-        let stuck = |task: &Issue| {
-            plans
-                && !waits(task)
-                && !runs(task)
-                && task
-                    .plan
-                    .as_ref()
-                    .is_some_and(|plan| plan.blocker.is_some())
-        };
-        let blocked = open
-            .iter()
-            .copied()
-            .filter(|task| stuck(task) && shows(task))
-            .collect();
-        let aside = |task: &Issue| waits(task) || runs(task) || stuck(task);
-        let mut ranked = HashSet::new();
-        let today_tasks: Vec<&Issue> = state
-            .today
-            .iter()
-            .filter(|&&id| ranked.insert(id))
-            .filter_map(|&id| {
-                open.iter()
-                    .copied()
-                    .find(|task| task.id == id && !aside(task))
-            })
-            .collect();
+        let mut tasks = open_tops(state, gone);
+        let today = |task: &Issue| state.today.iter().position(|&id| id == task.id);
         let rank = |task: &Issue| {
             task.pid
                 .and_then(|pid| order.iter().position(|&id| id == pid))
                 .unwrap_or(order.len())
         };
-        let mut rest: Vec<&Issue> = open
-            .iter()
-            .copied()
-            .filter(|task| !aside(task) && !ranked.contains(&task.id) && shows(task))
-            .collect();
         // Stable: within a project, the server's order stays.
-        rest.sort_by_key(|task| rank(task));
-        let hidden = if filter.is_empty() {
-            0
-        } else {
-            unfiltered
-                .iter()
-                .filter(|task| !filter.keeps(task, today))
-                .count()
-        };
+        tasks.sort_by_key(|task| match today(task) {
+            Some(place) => (0, place),
+            None => (1, rank(task)),
+        });
         Self {
-            needs_you,
-            running,
-            blocked,
-            today: today_tasks,
-            rest,
-            hidden,
-            filtered: !filter.is_empty(),
+            sections: by_section(&tasks, lookup::keeps_plans(state)),
+            hidden: 0,
+            filtered: false,
         }
     }
 
-    /// The rest's heading: `Open` when it is all there is, else `The rest`.
+    /// The list the server answered `list` with (`found`, `total` in all), without the tasks
+    /// acted on here: by section in the board's order, else as one list in the order picked.
     #[must_use]
-    pub(crate) fn rest_heading(&self) -> &'static str {
-        if self.needs_you.is_empty()
-            && self.running.is_empty()
-            && self.blocked.is_empty()
-            && self.today.is_empty()
-        {
-            "Open"
+    pub(crate) fn found(
+        state: &State,
+        found: &'a [Issue],
+        total: u32,
+        gone: &HashSet<TaskId>,
+        list: &ListFilter,
+    ) -> Self {
+        let tasks: Vec<&Issue> = found
+            .iter()
+            .filter(|task| !gone.contains(&task.id) && task.status != TaskStatus::Canceled)
+            .filter(|task| task.parent.is_none() || list.count() > 0)
+            .collect();
+        let sections = if list.sorts_as_board() {
+            by_section(&tasks, lookup::keeps_plans(state))
+        } else if tasks.is_empty() {
+            Vec::new()
         } else {
-            "The rest"
+            let sort = list.sort.as_ref().map_or("Board", sort_name);
+            vec![Section {
+                state: None,
+                title: format!("By {}", sort.to_lowercase()),
+                tasks,
+            }]
+        };
+        let open = open_tops(state, gone).len();
+        Self {
+            sections,
+            hidden: if list.filter.is_empty() {
+                0
+            } else {
+                open.saturating_sub(total as usize)
+            },
+            filtered: !list.filter.is_empty(),
         }
+    }
+
+    /// The tasks of the section of `state`.
+    #[must_use]
+    pub(crate) fn of(&self, state: &TaskState) -> &[&'a Issue] {
+        self.sections
+            .iter()
+            .find(|section| section.state.as_ref() == Some(state))
+            .map_or(&[], |section| section.tasks.as_slice())
     }
 
     /// Whether no section has a row.
     #[must_use]
     pub(crate) fn is_empty(&self) -> bool {
-        self.needs_you.is_empty()
-            && self.running.is_empty()
-            && self.blocked.is_empty()
-            && self.today.is_empty()
-            && self.rest.is_empty()
+        self.sections.is_empty()
     }
 
     /// What an empty list says.
@@ -182,14 +208,13 @@ impl<'a> TaskList<'a> {
         }
     }
 
-    /// How many open tasks there are, every section counted.
+    /// How many tasks it lists, every section counted.
     #[must_use]
     pub(crate) fn len(&self) -> usize {
-        self.needs_you.len()
-            + self.running.len()
-            + self.blocked.len()
-            + self.today.len()
-            + self.rest.len()
+        self.sections
+            .iter()
+            .map(|section| section.tasks.len())
+            .sum()
     }
 }
 
@@ -211,13 +236,11 @@ pub(crate) fn subtasks<'a>(
 
 #[cfg(test)]
 mod tests {
+    use emberhut_api::task_filter::{Facet, TaskSort};
     use serde_json::{Value, json};
 
     use super::*;
     use crate::fixtures::{issue, state};
-    use crate::store::tasks::filter::OwnerPick;
-
-    const TODAY: Date = jiff::civil::date(2026, 11, 25);
 
     fn project(id: i64, status: &str) -> Value {
         json!({"id": id, "name": format!("P{id}"), "goal": null, "priority": 0, "kind": "ongoing",
@@ -227,6 +250,13 @@ mod tests {
 
     fn ids(tasks: &[&Issue]) -> Vec<i64> {
         tasks.iter().map(|task| task.id.get()).collect()
+    }
+
+    fn titles(list: &TaskList<'_>) -> Vec<String> {
+        list.sections
+            .iter()
+            .map(|section| section.title.clone())
+            .collect()
     }
 
     fn tasks() -> State {
@@ -248,109 +278,82 @@ mod tests {
     }
 
     #[test]
-    fn needs_you_then_today_then_the_rest_in_project_order() {
+    fn each_open_task_shows_once_in_its_section_todays_first() {
         let state = tasks();
-        let list = TaskList::new(&state, &HashSet::new(), &TaskFilter::default(), TODAY);
-        assert_eq!(ids(&list.needs_you), [1]);
+        let list = TaskList::board(&state, &HashSet::new());
+        assert_eq!(titles(&list), ["Needs you", "Idle", "Not started"]);
+        assert_eq!(ids(list.of(&TaskState::NeedsYou)), [1]);
+        assert_eq!(ids(list.of(&TaskState::Idle)), [3]);
         assert_eq!(
-            ids(&list.today),
-            [9],
-            "a waiting task shows once, under Needs you"
+            ids(list.of(&TaskState::NotStarted)),
+            [9, 2, 4],
+            "today's first, then project order, then tasks of no project; paused projects' wait"
         );
-        assert_eq!(
-            ids(&list.rest),
-            [3, 2, 4],
-            "project order, then tasks of no project; paused projects' tasks wait"
-        );
-        assert_eq!(list.rest_heading(), "The rest");
         assert_eq!(list.len(), 5);
         assert_eq!(list.hidden, 0);
+    }
+
+    #[test]
+    fn the_servers_section_wins_and_a_blocked_task_never_shows_under_running() {
+        let running = json!({"live": {"state": "running"}});
+        let state = state(json!({"issues": [
+            issue(1, "working", json!({"live": {"state": "running"}, "section": "blocked"})),
+            issue(2, "working", running.clone()),
+            issue(3, "todo", json!({"section": "waiting_others"})),
+            issue(4, "working", json!({"live": {"state": "running"},
+                "plan": {"done": 1, "total": 3, "blocker": "No token"}})),
+            issue(5, "todo", json!({"section": "needs_you"})),
+        ], "ui": {"taskPlans": true}}));
+        let list = TaskList::board(&state, &HashSet::new());
+        assert_eq!(
+            titles(&list),
+            ["Needs you", "Blocked", "Running", "Waiting on others"]
+        );
+        assert_eq!(ids(list.of(&TaskState::Blocked)), [1, 4]);
+        assert_eq!(ids(list.of(&TaskState::Running)), [2]);
     }
 
     #[test]
     fn tasks_acted_on_leave_the_list_at_once() {
         let state = tasks();
         let gone = HashSet::from([TaskId::new(1), TaskId::new(9)]);
-        let list = TaskList::new(&state, &gone, &TaskFilter::default(), TODAY);
-        assert!(list.needs_you.is_empty() && list.today.is_empty());
-        assert_eq!(list.rest_heading(), "Open");
+        let list = TaskList::board(&state, &gone);
+        assert_eq!(list.of(&TaskState::NeedsYou), &[] as &[&Issue]);
+        assert_eq!(list.len(), 3);
     }
 
     #[test]
-    fn a_filter_narrows_the_list_and_counts_what_it_hides() {
+    fn a_filtered_list_is_the_servers_and_counts_what_it_hides() {
         let state = tasks();
-        let filter = TaskFilter {
-            owner: Some(OwnerPick::Assistants),
-            ..TaskFilter::default()
-        };
-        let list = TaskList::new(&state, &HashSet::new(), &filter, TODAY);
-        assert!(list.is_empty());
-        assert_eq!(list.empty_text(), "Nothing here for this filter.");
-        assert_eq!(list.hidden, 6, "every open top-level task is the user's");
-
-        let done = TaskFilter {
-            status: Some(StatusPick::Done),
-            ..TaskFilter::default()
-        };
-        let list = TaskList::new(&state, &HashSet::new(), &done, TODAY);
-        assert_eq!(ids(&list.rest), [6], "Done pulls in the done ones");
+        let found = vec![
+            issue(2, "todo", json!({"section": "not_started"})),
+            issue(6, "done", json!({"section": "done"})),
+            issue(1, "waiting", json!({"section": "needs_you"})),
+        ];
+        let list = ListFilter::default().toggled(&Facet::Owner, "mine");
+        let shown = TaskList::found(&state, &found, 3, &HashSet::new(), &list);
+        assert_eq!(titles(&shown), ["Needs you", "Not started", "Done"]);
+        assert_eq!(shown.hidden, 2, "five open, three kept");
+        assert!(shown.filtered);
+        let sorted = list.sorted(TaskSort::Deadline);
+        let shown = TaskList::found(&state, &found, 3, &HashSet::new(), &sorted);
+        assert_eq!(titles(&shown), ["By deadline"]);
+        assert_eq!(
+            ids(&shown.sections[0].tasks),
+            [2, 6, 1],
+            "the server's order"
+        );
+        let none = TaskList::found(&state, &[], 0, &HashSet::new(), &list);
+        assert!(none.is_empty());
+        assert_eq!(none.empty_text(), "Nothing here for this filter.");
     }
 
     #[test]
     fn an_empty_list_says_nothing_is_open() {
         let empty = state(json!({}));
-        let list = TaskList::new(&empty, &HashSet::new(), &TaskFilter::default(), TODAY);
+        let list = TaskList::board(&empty, &HashSet::new());
         assert!(list.is_empty());
         assert_eq!(list.empty_text(), "Nothing open.");
-    }
-
-    #[test]
-    fn with_plans_what_runs_has_its_own_section() {
-        let running = json!({"live": {"state": "running"}});
-        let queued = json!({"live": {"state": "queued"}, "pid": 7});
-        let mut tasks = vec![
-            issue(1, "waiting", json!({"live": {"state": "waiting"}})),
-            issue(2, "working", running.clone()),
-            issue(3, "working", queued),
-            issue(4, "todo", json!({})),
-            issue(
-                5,
-                "working",
-                json!({"live": {"state": "running"}, "pid": 9}),
-            ),
-        ];
-        let plain = state(
-            json!({"projects": [project(7, "active"), project(9, "paused")],
-            "issues": tasks.clone(), "today": [2]}),
-        );
-        let list = TaskList::new(&plain, &HashSet::new(), &TaskFilter::default(), TODAY);
-        assert!(
-            list.running.is_empty() && list.blocked.is_empty(),
-            "no plans: the list is as it was"
-        );
-        assert_eq!(ids(&list.today), [2]);
-        tasks.push(issue(6, "working", running));
-        tasks.push(issue(
-            7,
-            "todo",
-            json!({"plan": {"done": 1, "total": 3, "blocker": "No token"}}),
-        ));
-        let plans = state(
-            json!({"projects": [project(7, "active"), project(9, "paused")],
-            "issues": tasks, "today": [2], "ui": {"taskPlans": true}}),
-        );
-        let list = TaskList::new(&plans, &HashSet::new(), &TaskFilter::default(), TODAY);
-        assert_eq!(ids(&list.needs_you), [1]);
-        assert_eq!(
-            ids(&list.running),
-            [2, 3, 6],
-            "running or queued, a paused project's left out"
-        );
-        assert_eq!(ids(&list.blocked), [7]);
-        assert_eq!(ids(&list.today), [0_i64; 0]);
-        assert_eq!(ids(&list.rest), [4]);
-        assert_eq!(list.rest_heading(), "The rest");
-        assert_eq!(list.len(), 6);
     }
 
     #[test]

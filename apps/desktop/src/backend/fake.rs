@@ -22,6 +22,9 @@ use emberhut_api::machines::MachinesPage;
 use emberhut_api::projects::ProjectSetRequest;
 use emberhut_api::talk::{TalkReply, TalkRequest};
 use emberhut_api::task_actions::TaskAction;
+use emberhut_api::task_filter::{
+    NewTaskView, ParsedFilter, TaskQueryAnswer, TaskQueryRequest, TaskView, TaskViewPatch,
+};
 use emberhut_api::task_message::{MessageTo, TaskMessageReply, TaskMessageRequest};
 use emberhut_api::task_page::TaskPage;
 use emberhut_api::task_search::TaskQuery;
@@ -57,6 +60,7 @@ pub(crate) mod provider;
 pub(crate) mod sessions;
 pub(crate) mod settings;
 pub(crate) mod setup;
+pub(crate) mod task_views;
 pub(crate) mod working;
 
 use self::account::AccountReplies;
@@ -68,6 +72,7 @@ use self::provider::ProviderReplies;
 use self::sessions::SessionReplies;
 use self::settings::SettingsReplies;
 use self::setup::SetupReplies;
+use self::task_views::TaskViewReplies;
 use self::working::WorkingReplies;
 use emberhut_api::ids::SessionId;
 use emberhut_api::runner::actions::{SendToSession, SentToSession, SessionSettings};
@@ -159,6 +164,16 @@ pub(crate) enum Call {
     Act(TaskAction),
     /// A task renamed: the task and its new title.
     RenameTask(TaskId, String),
+    /// The filtered Tasks list asked for, as sent.
+    QueryTasks(TaskQueryRequest),
+    /// Words read as a filter: the words, and whether by known words alone.
+    ParseFilter(String, bool),
+    /// A view saved, as sent.
+    SaveTaskView(NewTaskView),
+    /// A saved view changed: the view and the change.
+    ChangeTaskView(i64, TaskViewPatch),
+    /// A saved view dropped.
+    DropTaskView(i64),
     /// A session's transcript: the session and the query string.
     Transcript(SessionId, String),
     /// A session's live stream followed: the session and the query string.
@@ -290,6 +305,8 @@ pub(crate) struct FakeBackend {
     pub(crate) party: PartyReplies,
     /// The answers to the pages about the user's days.
     pub(crate) days: DaysReplies,
+    /// The answers about the Tasks list's filters and views.
+    pub(crate) task_views: TaskViewReplies,
     /// The account's answers: link statements, pairings from a link.
     pub(crate) account: AccountReplies,
     /// The approval requests and the answers on them.
@@ -337,6 +354,7 @@ impl FakeBackend {
             browser: BrowserReplies::default(),
             party: PartyReplies::default(),
             days: DaysReplies::default(),
+            task_views: TaskViewReplies::default(),
             account: AccountReplies::default(),
             approvals: ApprovalReplies::default(),
             failover: Mutex::new((Serving::Primary, false)),
@@ -869,6 +887,31 @@ impl Backend for FakeBackend {
             .pop_front()
             .unwrap_or(Ok(()))
             .map(|()| crate::fixtures::issue(id.get(), "todo", serde_json::json!({"title": title})))
+    }
+
+    fn query_tasks(&self, request: &TaskQueryRequest) -> Result<TaskQueryAnswer, Error> {
+        self.record(Call::QueryTasks(request.clone()));
+        self.task_views.query()
+    }
+
+    fn parse_filter(&self, text: &str, quick: bool) -> Result<ParsedFilter, Error> {
+        self.record(Call::ParseFilter(text.to_owned(), quick));
+        self.task_views.parse(text)
+    }
+
+    fn save_task_view(&self, view: &NewTaskView) -> Result<TaskView, Error> {
+        self.record(Call::SaveTaskView(view.clone()));
+        Ok(task_views::saved(view))
+    }
+
+    fn change_task_view(&self, id: i64, patch: &TaskViewPatch) -> Result<TaskView, Error> {
+        self.record(Call::ChangeTaskView(id, patch.clone()));
+        Ok(task_views::changed(id, patch))
+    }
+
+    fn drop_task_view(&self, id: i64) -> Result<(), Error> {
+        self.record(Call::DropTaskView(id));
+        Ok(())
     }
 
     fn record_call(&self, request: &RecordCallRequest) -> Result<(), Error> {

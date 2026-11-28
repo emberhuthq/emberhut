@@ -301,6 +301,7 @@ impl Store {
         self.needs_sign_in = false;
         self.ask_to_sign_in();
         self.tasks_follow_state(cx);
+        self.task_query_follows_state(cx);
         self.fetch_needs_pictures(cx);
         self.browser_follows_state(cx);
         // A fresh state (a 200, not a 304) changed something here: the chat, the live step, the

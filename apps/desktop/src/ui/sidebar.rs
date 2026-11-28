@@ -66,6 +66,7 @@ pub(crate) fn sidebar(window: &mut MainWindow, cx: &mut Context<'_, MainWindow>)
                 .into_iter()
                 .map(TestSupportExt::test_support),
         )
+        .children(super::sidebar_views::section(window, &p, cx))
         .children(above)
         .children(super::rooms::section(window, width >= WIDE_FROM, &p, cx))
         .children(super::sidebar_places::projects(window, &p, cx))

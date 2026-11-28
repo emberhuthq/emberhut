@@ -47,6 +47,7 @@ mod sidebar_agents;
 mod sidebar_ember;
 mod sidebar_keys;
 pub(crate) mod sidebar_places;
+mod sidebar_views;
 mod sign_in;
 pub(crate) mod spotlight;
 mod task_page;

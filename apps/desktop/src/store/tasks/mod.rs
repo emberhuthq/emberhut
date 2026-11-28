@@ -10,6 +10,7 @@ pub(crate) mod agents;
 pub(crate) mod clock;
 pub(crate) mod counts;
 pub(crate) mod filter;
+mod filtering;
 pub(crate) mod findings;
 pub(crate) mod history;
 pub(crate) mod list;
@@ -26,6 +27,7 @@ pub(crate) mod search;
 #[cfg(test)]
 mod tests;
 pub(crate) mod tick;
+pub(crate) mod views;
 pub(crate) mod words;
 
 use std::collections::HashSet;
@@ -36,20 +38,21 @@ use std::time::Duration;
 
 use emberhut_api::ids::TaskId;
 use emberhut_api::task_actions::{TaskAction, TaskChange};
+use emberhut_api::task_filter::TaskQueryAnswer;
 use emberhut_api::task_message::TaskMessageRequest;
-use emberhut_api::task_search::TaskQuery;
 use emberhut_api::tasks::Issue;
 use emberhut_api::time::Timestamp;
 use gpui_kit::AppContext as _;
 use gpui_kit::Context;
 use jiff::ZonedDateTime;
 
-use self::filter::TaskFilter;
+use self::filter::ListFilter;
 use self::pages::{LIVE_EVERY, Missing, PageStatus, Seen, TaskPages};
 use self::replies::{Replies, Reply};
 use self::search::{
     ARCHIVED_LIMIT, SEARCH_LIMIT, StateTasks, TYPING_PAUSE, TaskLookup, TaskSearch, Ticket,
 };
+use self::views::{Asked, Lookup, Parse, ViewSheet};
 use super::{Page, Store, lookup, update_or_log};
 use crate::backend::{Error, UploadSource};
 use crate::config::AppFiles;
@@ -71,9 +74,15 @@ pub(crate) struct TaskWork {
     /// The tasks the last state held: the search and the archived list are asked again when
     /// they change.
     state_tasks: StateTasks,
-    filter: TaskFilter,
+    filter: ListFilter,
     /// The numbers of the writes of the kept filter, so the newest is the one on disk.
     filter_writes: Writes,
+    /// The list the filter keeps, with each value's count, as the server last answered.
+    query: Asked<TaskQueryAnswer>,
+    /// The words typed in the search, read as a filter to offer.
+    parse: Parse,
+    /// The Save view sheet (or Rename), while it is open.
+    sheet: Option<ViewSheet>,
     replies: Replies,
     notice: Option<String>,
     notice_ticket: u64,
@@ -96,6 +105,9 @@ impl TaskWork {
             state_tasks: StateTasks::default(),
             filter: filter::load(files),
             filter_writes: Writes::default(),
+            query: Asked::default(),
+            parse: Parse::default(),
+            sheet: None,
             replies: Replies::default(),
             notice: None,
             notice_ticket: 0,
@@ -142,6 +154,24 @@ impl TaskWork {
         self.pages.is_live(task)
     }
 
+    /// The list the filter keeps, as the server last answered.
+    #[must_use]
+    pub(crate) fn query(&self) -> &Asked<TaskQueryAnswer> {
+        &self.query
+    }
+
+    /// The words typed, read as a filter to offer.
+    #[must_use]
+    pub(crate) fn parse(&self) -> &Parse {
+        &self.parse
+    }
+
+    /// The Save view (or Rename) sheet, while it is open.
+    #[must_use]
+    pub(crate) fn sheet(&self) -> Option<&ViewSheet> {
+        self.sheet.as_ref()
+    }
+
     /// Whether `parent`'s subtasks show under it in the list.
     #[must_use]
     pub(crate) fn shows_subtasks(&self, parent: TaskId) -> bool {
@@ -171,7 +201,7 @@ impl Store {
 
     /// The filter that applies: a project pick is dropped while projects are hidden.
     #[must_use]
-    pub(crate) fn task_filter(&self) -> TaskFilter {
+    pub(crate) fn task_filter(&self) -> ListFilter {
         self.tasks.filter.shown(self.hides_projects())
     }
 
@@ -267,6 +297,14 @@ impl Store {
         }
         if let Some(ticket) = self.tasks.archived.refresh() {
             self.fetch_archived(ticket, cx);
+        }
+    }
+
+    /// A new state, when the filtered list or its counts show: they are asked again, since a
+    /// task moved changes them.
+    pub(super) fn task_query_follows_state(&mut self, cx: &mut Context<'_, Self>) {
+        if self.tasks.query.was_asked() || !self.task_filter().is_empty() {
+            self.ask_task_query(cx);
         }
     }
 
@@ -414,6 +452,9 @@ impl Store {
         if let Some(ticket) = self.tasks.search.set_text(text) {
             Self::ask_search(ticket, TYPING_PAUSE, cx);
         }
+        if let Some(ticket) = self.tasks.parse.set_text(text) {
+            Self::ask_parse(ticket, TYPING_PAUSE, cx);
+        }
         cx.notify();
     }
 
@@ -425,22 +466,20 @@ impl Store {
             }
             let asked = update_or_log(&this, cx, |store, _| {
                 store.tasks.search.lookup().is_current(ticket).then(|| {
-                    let query = TaskQuery {
-                        limit: Some(SEARCH_LIMIT),
-                        ..TaskQuery::search(store.tasks.search.text().trim())
-                    };
-                    (
-                        Arc::clone(&store.backend),
-                        store.task_filter().narrow(query),
-                    )
+                    let lookup = Lookup::search(
+                        &store.task_filter(),
+                        store.tasks.search.text().trim(),
+                        SEARCH_LIMIT,
+                    );
+                    (Arc::clone(&store.backend), lookup)
                 })
             })
             .flatten();
-            let Some((backend, query)) = asked else {
+            let Some((backend, lookup)) = asked else {
                 return;
             };
             let found = cx
-                .background_spawn(async move { backend.find_tasks(&query) })
+                .background_spawn(async move { look_up(backend.as_ref(), &lookup) })
                 .await;
             update_or_log(&this, cx, |store, cx| {
                 store
@@ -473,22 +512,12 @@ impl Store {
 
     /// Asks the server for the archived tasks, answering `ticket`.
     fn fetch_archived(&mut self, ticket: Ticket, cx: &mut Context<'_, Self>) {
-        // The filter's project and owner narrow it; its status and day don't (they're all
-        // archived, and have no day to decide).
-        let filter = TaskFilter {
-            status: None,
-            when: None,
-            ..self.task_filter()
-        };
-        let query = filter.narrow(TaskQuery {
-            archived: true,
-            limit: Some(ARCHIVED_LIMIT),
-            ..TaskQuery::default()
-        });
+        // The filter's facets narrow it, but its states: they're all archived.
+        let lookup = Lookup::archived(&self.task_filter(), ARCHIVED_LIMIT);
         let backend = Arc::clone(&self.backend);
         cx.spawn(async move |this, cx| {
             let found = cx
-                .background_spawn(async move { backend.find_tasks(&query) })
+                .background_spawn(async move { look_up(backend.as_ref(), &lookup) })
                 .await;
             update_or_log(&this, cx, |store, cx| {
                 store
@@ -502,8 +531,9 @@ impl Store {
     }
 
     /// The user picked `filter` on the Tasks list: it is kept on this device (written off the
-    /// UI thread), and a search or archived list on is asked anew.
-    pub(crate) fn set_task_filter(&mut self, filter: TaskFilter, cx: &mut Context<'_, Self>) {
+    /// UI thread), the list it keeps is asked for, and a search or archived list on is asked
+    /// anew.
+    pub(crate) fn set_task_filter(&mut self, filter: ListFilter, cx: &mut Context<'_, Self>) {
         if self.tasks.filter == filter {
             return;
         }
@@ -514,6 +544,7 @@ impl Store {
                 .detach();
         }
         self.tasks.filter = filter;
+        self.ask_task_query(cx);
         if let Some(ticket) = self.tasks.search.again() {
             Self::ask_search(ticket, TYPING_PAUSE, cx);
         }
@@ -709,6 +740,14 @@ impl Store {
     /// What the composer starts with, once: taken by the chat as it shows it.
     pub(crate) fn take_composer_start(&mut self) -> Option<String> {
         self.tasks.composer_start.take()
+    }
+}
+
+/// Asks `lookup` of `backend`: the tasks found.
+fn look_up(backend: &dyn crate::backend::Backend, lookup: &Lookup) -> Result<Vec<Issue>, Error> {
+    match lookup {
+        Lookup::Find(query) => backend.find_tasks(query),
+        Lookup::Query(request) => backend.query_tasks(request).map(|answer| answer.tasks),
     }
 }
 

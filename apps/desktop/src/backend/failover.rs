@@ -60,6 +60,9 @@ use emberhut_api::setup::SetupPage;
 use emberhut_api::switches::{SwitchAction, SwitchPage};
 use emberhut_api::talk::{TalkReply, TalkRequest};
 use emberhut_api::task_actions::TaskAction;
+use emberhut_api::task_filter::{
+    NewTaskView, ParsedFilter, TaskQueryAnswer, TaskQueryRequest, TaskView, TaskViewPatch,
+};
 use emberhut_api::task_message::{TaskMessageReply, TaskMessageRequest};
 use emberhut_api::task_page::TaskPage;
 use emberhut_api::task_search::TaskQuery;
@@ -636,6 +639,26 @@ impl Backend for Failover {
 
     fn rename_task(&self, id: TaskId, title: &str) -> Result<Issue, Error> {
         self.active().rename_task(id, title)
+    }
+
+    fn query_tasks(&self, request: &TaskQueryRequest) -> Result<TaskQueryAnswer, Error> {
+        self.active().query_tasks(request)
+    }
+
+    fn parse_filter(&self, text: &str, quick: bool) -> Result<ParsedFilter, Error> {
+        self.active().parse_filter(text, quick)
+    }
+
+    fn save_task_view(&self, view: &NewTaskView) -> Result<TaskView, Error> {
+        self.active().save_task_view(view)
+    }
+
+    fn change_task_view(&self, id: i64, patch: &TaskViewPatch) -> Result<TaskView, Error> {
+        self.active().change_task_view(id, patch)
+    }
+
+    fn drop_task_view(&self, id: i64) -> Result<(), Error> {
+        self.active().drop_task_view(id)
     }
 
     fn session_transcript(&self, id: &SessionId, query: &StepsQuery) -> Result<Transcript, Error> {

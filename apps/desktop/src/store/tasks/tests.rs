@@ -13,9 +13,15 @@ use emberhut_api::tasks::TaskSize;
 use gpui_kit::{AppContext as _, Entity, TestAppContext, WindowId};
 use serde_json::json;
 
-use super::filter::{OwnerPick, TaskFilter};
+use emberhut_api::task_filter::{
+    Facet, ParseSource, ParsedChip, ParsedFilter, TaskFilter, TaskQueryAnswer, TaskQueryRequest,
+    TaskSort,
+};
+
+use super::filter::ListFilter;
 use super::pages::{LIVE_EVERY, PageStatus};
 use super::search::{Found, TYPING_PAUSE, TaskLookup};
+use super::views::ViewSheet;
 use crate::backend::fake::{Call, FakeBackend};
 use crate::backend::{Error, FreshState, StateReply};
 use crate::fixtures::{issue, room, state, task_page};
@@ -239,13 +245,6 @@ fn a_search_waits_for_the_typing_and_keeps_to_the_filter(cx: &mut TestAppContext
     backend.push_found(Ok(vec![issue(7, "done", json!({}))]));
     let store = store(cx, &backend);
     store.update(cx, |store, cx| {
-        store.set_task_filter(
-            TaskFilter {
-                owner: Some(OwnerPick::Yours),
-                ..TaskFilter::default()
-            },
-            cx,
-        );
         store.search_tasks("rep", cx);
         store.search_tasks("report", cx);
     });
@@ -254,20 +253,208 @@ fn a_search_waits_for_the_typing_and_keeps_to_the_filter(cx: &mut TestAppContext
     });
     cx.executor().advance_clock(TYPING_PAUSE);
     cx.run_until_parked();
+    let finds: Vec<Call> = task_calls(&backend)
+        .into_iter()
+        .filter(|call| matches!(call, Call::FindTasks(_)))
+        .collect();
     assert_eq!(
-        task_calls(&backend),
-        [Call::FindTasks("q=report&limit=50&owner=owner".into())],
-        "only the last words are asked for"
+        finds,
+        [Call::FindTasks("q=report&limit=50".into())],
+        "only the last words are asked for, over every task"
     );
     store.read_with(cx, |store, _| {
         assert!(matches!(store.tasks().search().lookup().found(), Found::Tasks(tasks) if tasks.len() == 1));
     });
+
+    let mine = ListFilter::default().toggled(&Facet::Owner, "mine");
+    backend.task_views.push_query(Ok(answer(vec![], 0)));
+    backend
+        .task_views
+        .push_query(Ok(answer(vec![issue(8, "todo", json!({}))], 1)));
+    store.update(cx, |store, cx| store.set_task_filter(mine.clone(), cx));
+    cx.executor().advance_clock(TYPING_PAUSE);
+    cx.run_until_parked();
+    let queries: Vec<TaskQueryRequest> = task_calls(&backend)
+        .into_iter()
+        .filter_map(|call| match call {
+            Call::QueryTasks(request) => Some(request),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        queries,
+        [
+            mine.request(200),
+            TaskQueryRequest {
+                filter: TaskFilter {
+                    text: "report".into(),
+                    ..mine.filter.clone()
+                },
+                sort: None,
+                limit: Some(50),
+            },
+        ],
+        "the filtered list, then the search within its facets"
+    );
     store.update(cx, Store::toggle_archived_tasks);
     cx.run_until_parked();
+    let Some(Call::QueryTasks(archived)) = task_calls(&backend).last().cloned() else {
+        panic!("the archived list keeps to the facets too")
+    };
+    assert_eq!(archived.filter.values(&Facet::State), ["archived"]);
+    assert_eq!(archived.filter.values(&Facet::Owner), ["mine"]);
+}
+
+fn answer(tasks: Vec<emberhut_api::tasks::Issue>, total: u32) -> TaskQueryAnswer {
+    TaskQueryAnswer {
+        tasks,
+        total,
+        facets: Vec::new(),
+    }
+}
+
+#[gpui_kit::test]
+fn typed_words_are_offered_as_a_filter_and_apply_only_on_a_click(cx: &mut TestAppContext) {
+    let backend = Arc::new(FakeBackend::new([]));
+    let blocked = ParsedChip {
+        facet: Facet::State,
+        values: vec!["blocked".into()],
+        label: "Blocked".into(),
+        from: "blocked".into(),
+    };
+    let read = |chips: Vec<ParsedChip>, rest: &str, source: ParseSource| ParsedFilter {
+        filter: TaskFilter::default(),
+        chips,
+        rest: rest.into(),
+        source,
+        unsure: Vec::new(),
+    };
+    backend.task_views.push_parse(Ok(read(
+        vec![blocked.clone()],
+        "website",
+        ParseSource::Keywords,
+    )));
+    let week = ParsedChip {
+        facet: Facet::Deadline,
+        values: vec!["overdue".into(), "today".into(), "week".into()],
+        label: "Due this week".into(),
+        from: "this week".into(),
+    };
+    backend
+        .task_views
+        .push_parse(Ok(read(vec![blocked, week], "website", ParseSource::Model)));
+    backend.task_views.push_query(Ok(answer(vec![], 4)));
+    backend.task_views.push_query(Ok(answer(vec![], 1)));
+    let store = store(cx, &backend);
+    store.update(cx, |store, cx| {
+        store.search_tasks("website blocked this week", cx);
+    });
+    cx.executor().advance_clock(TYPING_PAUSE);
+    cx.run_until_parked();
+    let parses: Vec<Call> = task_calls(&backend)
+        .into_iter()
+        .filter(|call| matches!(call, Call::ParseFilter(..)))
+        .collect();
     assert_eq!(
-        task_calls(&backend)[1],
-        Call::FindTasks("q=&limit=200&archived=1&owner=owner".into())
+        parses,
+        [
+            Call::ParseFilter("website blocked this week".into(), true),
+            Call::ParseFilter("website blocked this week".into(), false),
+        ]
     );
+    store.read_with(cx, |store, _| {
+        let offer = store.tasks().parse().offer().expect("offered");
+        assert_eq!(
+            offer.source,
+            ParseSource::Model,
+            "the model's reading replaced it"
+        );
+        assert_eq!(offer.chips.len(), 2);
+        assert_eq!(offer.count, Some(1), "counted for its own chips");
+        assert!(
+            store.task_filter().is_empty(),
+            "nothing applies without a click"
+        );
+    });
+    store.update(cx, |store, cx| assert!(store.apply_task_offer(cx)));
+    store.read_with(cx, |store, _| {
+        let list = store.task_filter();
+        assert_eq!(list.filter.values(&Facet::State), ["blocked"]);
+        assert_eq!(list.filter.values(&Facet::Deadline).len(), 3);
+        assert_eq!(list.filter.text, "website");
+        assert!(store.tasks().parse().offer().is_none());
+    });
+}
+
+#[gpui_kit::test]
+fn a_view_is_picked_saved_and_dropped(cx: &mut TestAppContext) {
+    let backend = Arc::new(FakeBackend::new([]));
+    let store = store(cx, &backend);
+    take_state(
+        &store,
+        cx,
+        json!({"taskViews": [{"id": "stuck", "name": "Stuck", "builtin": true, "pinned": true,
+            "position": 0, "filter": {"facets": [{"facet": "fresh", "values": ["stuck"]}]},
+            "sort": "updated", "count": 5}]}),
+    );
+    store.update(cx, |store, cx| store.pick_task_view(Some("stuck"), cx));
+    store.read_with(cx, |store, _| {
+        let list = store.task_filter();
+        assert_eq!(list.view.as_deref(), Some("stuck"));
+        assert_eq!(list.sort, Some(TaskSort::Updated));
+        assert_eq!(list.filter.values(&Facet::Fresh), ["stuck"]);
+    });
+    store.update(cx, |store, cx| {
+        store.toggle_task_facet(&Facet::Owner, "mine", cx);
+        store.open_view_sheet(Some(ViewSheet::Save), cx);
+        assert!(
+            !store.save_task_view("  ", true, cx),
+            "a blank name saves nothing"
+        );
+        assert!(store.save_task_view(" Mine, stuck ", true, cx));
+        assert!(store.tasks().sheet().is_none());
+    });
+    cx.run_until_parked();
+    let saved = task_calls(&backend)
+        .into_iter()
+        .find_map(|call| match call {
+            Call::SaveTaskView(view) => Some(view),
+            _ => None,
+        });
+    let saved = saved.expect("saved");
+    assert_eq!(saved.name, "Mine, stuck");
+    assert!(saved.pinned);
+    assert_eq!(saved.filter.values(&Facet::Owner), ["mine"]);
+    store.read_with(cx, |store, _| {
+        assert_eq!(
+            store.task_filter().view.as_deref(),
+            Some("1"),
+            "the list is the new view"
+        );
+    });
+    store.update(cx, |store, cx| {
+        store.pin_task_view("1", false, cx);
+        store.drop_task_view("1", cx);
+    });
+    cx.run_until_parked();
+    let calls = task_calls(&backend);
+    assert!(calls.contains(&Call::ChangeTaskView(
+        1,
+        emberhut_api::task_filter::TaskViewPatch {
+            pinned: Some(false),
+            ..Default::default()
+        }
+    )));
+    assert!(calls.contains(&Call::DropTaskView(1)));
+    store.read_with(cx, |store, _| {
+        let list = store.task_filter();
+        assert_eq!(list.view, None, "no longer titled by it");
+        assert_eq!(
+            list.filter.values(&Facet::Owner),
+            ["mine"],
+            "its filter stays"
+        );
+    });
 }
 
 #[gpui_kit::test]
@@ -364,11 +551,13 @@ fn a_search_hit_follows_the_state_and_is_asked_again_when_its_tasks_change(
         assert_eq!(statuses(store), ["done", "todo"], "as the state has it now");
     });
     cx.run_until_parked();
-    assert_eq!(
-        task_calls(&backend).len(),
-        1,
-        "the same tasks: not asked again"
-    );
+    let finds = |backend: &FakeBackend| {
+        task_calls(backend)
+            .into_iter()
+            .filter(|call| matches!(call, Call::FindTasks(_)))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(finds(&backend).len(), 1, "the same tasks: not asked again");
 
     backend.push_found(Ok(vec![
         issue(1, "done", json!({})),
@@ -377,7 +566,7 @@ fn a_search_hit_follows_the_state_and_is_asked_again_when_its_tasks_change(
     take_state(&store, cx, json!({"issues": [issue(1, "done", json!({}))]}));
     cx.run_until_parked();
     assert_eq!(
-        task_calls(&backend),
+        finds(&backend),
         [
             Call::FindTasks("q=report&limit=50".into()),
             Call::FindTasks("q=report&limit=50".into())

@@ -1,6 +1,9 @@
-//! Tasks: one flat list (what needs you, today's, the rest) under a search over every task and
-//! the filter bar, with New task in the head, the archived tasks folded at the foot, and an
-//! empty state that says whether nothing is open or the filter hides it.
+//! Tasks: the list by where each task stands (Needs you, Blocked, Running, Waiting on others,
+//! Idle, Not started) under a search over every task and the filter pills, with the view it is
+//! (its name as the title), New task in the head, the Needs you line on top, the archived tasks
+//! folded at the foot, and an empty state that says whether nothing is open or the filter
+//! hides it. Words typed in the search that read as a filter are offered in a card above the
+//! results; the Save view sheet opens over the list.
 //!
 //! On a server that keeps plans, Tasks is the main place: under Needs you come what runs and
 //! what is blocked, each row with its plan, and at the foot the sessions with no task as items
@@ -10,8 +13,10 @@
 mod filter_bar;
 mod loose;
 pub(crate) mod marks;
+mod offer;
 pub(crate) mod plan_marks;
 pub(crate) mod row;
+mod sheet;
 pub(crate) mod swipe;
 pub(crate) mod tick;
 
@@ -23,6 +28,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::prelude::*;
 use gpui_kit::{App, Div, Entity, FontWeight, ScrollHandle, SharedString, Window, div, px};
@@ -37,12 +43,15 @@ use super::widgets::scroller;
 use crate::brand::APP_NAME;
 use crate::store::lookup;
 use crate::store::tasks::clock;
-use crate::store::tasks::filter::TaskFilter;
+use crate::store::tasks::filter::{ListFilter, describe};
 use crate::store::tasks::list::{self, TaskList};
 use crate::store::tasks::loose::{self as loose_sessions, Loose};
 use crate::store::tasks::search::Found;
+use crate::store::tasks::views::{self, ViewSheet};
 use crate::store::tasks::words;
 use crate::store::{Page, Store};
+use crate::ui::a11y::Accessible as _;
+use emberhut_api::task_filter::TaskState;
 
 /// How often the running marks turn.
 const TURN_EVERY: std::time::Duration = std::time::Duration::from_secs(1);
@@ -59,6 +68,14 @@ pub(crate) struct TasksView {
     swipes: RowSwipes,
     /// How far the running marks have turned.
     turn: u8,
+    /// The Save view sheet's name field.
+    view_name: Entity<InputState>,
+    /// The sheet's Pin switch.
+    sheet_pinned: bool,
+    /// The sheet the name field was last filled for.
+    sheet_seen: Option<ViewSheet>,
+    /// The filter's popover is open.
+    filter_open: bool,
 }
 
 impl TasksView {
@@ -68,9 +85,14 @@ impl TasksView {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
-        cx.observe(&store, |_, _, cx| cx.notify()).detach();
-        let search =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Find a task: T-212 or its title"));
+        cx.observe_in(&store, window, |this, _, window, cx| {
+            this.follow_sheet(window, cx);
+        })
+        .detach();
+        let search = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder("Find a task, or say “website blocked this week”")
+        });
         cx.subscribe_in(&search, window, |this, input, event: &InputEvent, _, cx| {
             if matches!(event, InputEvent::Change) {
                 let text = input.read(cx).value().to_string();
@@ -90,6 +112,13 @@ impl TasksView {
             },
         )
         .detach();
+        let view_name = cx.new(|cx| InputState::new(window, cx).placeholder("Name the view"));
+        cx.subscribe_in(&view_name, window, |this, _, event: &InputEvent, _, cx| {
+            if matches!(event, InputEvent::PressEnter { .. }) {
+                this.finish_sheet(cx);
+            }
+        })
+        .detach();
         Self {
             store,
             search,
@@ -98,8 +127,47 @@ impl TasksView {
             scroll: ScrollHandle::new(),
             swipes: RowSwipes::default(),
             turn: 0,
+            view_name,
+            sheet_pinned: true,
+            sheet_seen: None,
+            filter_open: false,
         }
         .turning(cx)
+    }
+
+    /// The store changed: a sheet newly open fills its name field (a rename with the view's
+    /// name) and takes the focus.
+    fn follow_sheet(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let read = self.store.read(cx);
+        let sheet = read.tasks().sheet().cloned();
+        if sheet != self.sheet_seen {
+            let name = match &sheet {
+                Some(ViewSheet::Rename(id)) => read
+                    .state()
+                    .and_then(|state| views::find(state, id))
+                    .map(|view| view.name.clone()),
+                _ => None,
+            };
+            if sheet.is_some() {
+                self.sheet_pinned = true;
+                let name = name.unwrap_or_default();
+                self.view_name
+                    .update(cx, |input, cx| input.set_value(name, window, cx));
+                let focus = self.view_name.read(cx).focus_handle(cx);
+                window.focus(&focus, cx);
+            }
+            self.sheet_seen = sheet;
+        }
+        cx.notify();
+    }
+
+    /// Opens the filter's popover (its counts are asked for) or closes it.
+    pub(super) fn set_filter_open(&mut self, open: bool, cx: &mut Context<'_, Self>) {
+        self.filter_open = open;
+        if open {
+            self.store.update(cx, Store::want_task_counts);
+        }
+        cx.notify();
     }
 
     /// Turns the running marks a quarter once a second while the list shows a running task with
@@ -147,46 +215,132 @@ impl TasksView {
         cx.notify();
     }
 
-    /// The head: Tasks, how many are open (and, with plans, how many run), New task.
-    fn head(p: &Pal, count: usize, running: usize, cx: &Context<'_, Self>) -> Div {
+    /// The head: the view's name (Tasks for All; a menu of every view), how many it lists
+    /// (and how many run), what a view shows under it, a saved view's menu, New task.
+    fn head(&self, p: &Pal, count: usize, running: usize, cx: &Context<'_, Self>) -> Div {
+        let read = self.store.read(cx);
+        let list = read.task_filter();
+        let view = list
+            .view
+            .as_deref()
+            .and_then(|id| read.state().and_then(|state| views::find(state, id)));
+        let title = view.map_or_else(|| "Tasks".to_owned(), |view| view.name.clone());
+        let about = view.map(|_| {
+            let counts = read
+                .tasks()
+                .query()
+                .answer()
+                .map_or_default(|answer| answer.facets.clone());
+            describe(&list, &counts, read.state())
+        });
+        let saved = view.filter(|view| !view.builtin).cloned();
+        let menu = Self::views_menu(&self.store, read, &title);
         div()
             .flex()
-            .items_center()
-            .gap(px(10.))
-            .h(px(52.))
+            .flex_col()
+            .justify_center()
+            .min_h(px(52.))
+            .py(px(6.))
             .px(px(24.))
             .border_b_1()
             .border_color(p.border)
             .child(
                 div()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_size(px(15.))
-                    .child("Tasks"),
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .child(menu)
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(p.muted)
+                            .child(if running > 0 {
+                                format!("{count} open · {running} running")
+                            } else {
+                                format!("{count} open")
+                            }),
+                    )
+                    .child(div().flex_1())
+                    .children(saved.map(|view| Self::saved_menu(&self.store, &view)))
+                    .child(Self::new_button(p, cx)),
             )
-            .child(
+            .children(about.map(|about| {
                 div()
-                    .text_size(px(12.))
+                    .truncate()
+                    .text_size(px(11.5))
                     .text_color(p.muted)
-                    .child(if running > 0 {
-                        format!("{count} open · {running} running")
-                    } else {
-                        format!("{count} open")
-                    }),
-            )
-            .child(div().flex_1())
-            .child(
-                Button::new("new-task")
-                    .ghost()
-                    .small()
-                    .icon(glyph(IconName::Plus, p.muted, 15.))
-                    .tooltip("New task")
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.adding = true;
-                        let focus = this.new_title.read(cx).focus_handle(cx);
-                        window.focus(&focus, cx);
-                        cx.notify();
-                    })),
-            )
+                    .child(about)
+            }))
+    }
+
+    /// The title, a menu of every view: All, the built-in ones, the pinned ones, the others.
+    fn views_menu(store: &Entity<Store>, read: &Store, title: &str) -> impl IntoElement + use<> {
+        let state = read.state();
+        let current = read.task_filter().view;
+        let listed: Vec<(String, String, u32)> = state.map_or_default(|state| {
+            views::listed(state)
+                .into_iter()
+                .chain(views::unpinned(state))
+                .map(|view| (view.id.clone(), view.name.clone(), view.count))
+                .collect()
+        });
+        let store = store.clone();
+        let empty = read.task_filter().is_empty();
+        Button::new("tasks-title")
+            .label(title.to_owned())
+            .ghost()
+            .dropdown_caret(!listed.is_empty())
+            .accessibility_label(format!("{title}: pick a view"))
+            .dropdown_menu(move |mut menu, _, _| {
+                let all = store.clone();
+                menu = menu.item(
+                    PopupMenuItem::new("All tasks")
+                        .checked(current.is_none() && empty)
+                        .on_click(move |_, _, cx| {
+                            all.update(cx, |store, cx| store.pick_task_view(None, cx));
+                        }),
+                );
+                for (id, name, count) in &listed {
+                    let (store, id) = (store.clone(), id.clone());
+                    menu = menu.item(
+                        PopupMenuItem::new(format!("{name}  {count}"))
+                            .checked(current.as_deref() == Some(id.as_str()))
+                            .on_click(move |_, _, cx| {
+                                store.update(cx, |store, cx| store.pick_task_view(Some(&id), cx));
+                            }),
+                    );
+                }
+                menu
+            })
+    }
+
+    /// A saved view's menu: Rename…, Pin or Unpin, Delete.
+    fn saved_menu(
+        store: &Entity<Store>,
+        view: &emberhut_api::task_filter::TaskView,
+    ) -> impl IntoElement + use<> {
+        let (store, id, pinned) = (store.clone(), view.id.clone(), view.pinned);
+        Button::new("tasks-view-menu")
+            .icon(IconName::Ellipsis)
+            .ghost()
+            .small()
+            .accessibility_label(format!("{}: rename, pin or delete", view.name))
+            .dropdown_menu(move |menu, _, _| view_actions(menu, &store, &id, pinned))
+    }
+
+    /// New task.
+    fn new_button(p: &Pal, cx: &Context<'_, Self>) -> Button {
+        Button::new("new-task")
+            .ghost()
+            .small()
+            .icon(glyph(IconName::Plus, p.muted, 15.))
+            .tooltip("New task")
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.adding = true;
+                let focus = this.new_title.read(cx).focus_handle(cx);
+                window.focus(&focus, cx);
+                cx.notify();
+            }))
     }
 
     /// The New task field, while it is open.
@@ -244,33 +398,44 @@ impl Render for TasksView {
         let p = pal(cx);
         let today = jiff::ZonedDateTime::now().date();
         let store_entity = self.store.clone();
-        let store = self.store.read(cx);
-        let hides_projects = store.hides_projects();
         let mut body = div()
             .flex()
             .flex_col()
             .px(px(16.))
             .py(px(4.))
             .max_w(px(980.));
+        let hides_projects = self.store.read(cx).hides_projects();
         if self.adding {
             body = body.child(self.new_task(&p, hides_projects, cx));
         }
-        body = body
-            .child(div().px(px(8.)).pt(px(10.)).child(Input::new(&self.search)))
-            .child(filter_bar::bar(&store_entity, &p, cx));
+        body = body.child(div().px(px(8.)).pt(px(10.)).child(Input::new(&self.search)));
+        let bar = filter_bar::bar(self, &p, cx);
+        let store = self.store.read(cx);
+        let search = store.tasks().search();
+        if search.is_on()
+            && let Some(offer) = store.tasks().parse().offer()
+        {
+            body = body.child(self.offer_card(offer, &p, cx));
+        }
+        if let Some(sheet) = store.tasks().sheet() {
+            body = body.child(self.view_sheet(sheet, &p, cx));
+        }
+        body = body.child(bar);
+        let store = self.store.read(cx);
         let Some(state) = store.state() else {
             return div()
                 .size_full()
                 .flex()
                 .flex_col()
-                .child(Self::head(&p, 0, 0, cx))
+                .child(self.head(&p, 0, 0, cx))
                 .child(
                     scroller("tasks-scroll", &self.scroll)
                         .child(body.child(loading(&p, "Loading…"))),
                 );
         };
         let filter = store.task_filter();
-        let list = TaskList::new(state, store.answers().gone(), &filter, today);
+        let query = store.tasks().query();
+        let (list, waiting) = shown_list(store, state, &filter);
         // The sessions with no task go with the list only when nothing narrows it.
         let loose = if store.keeps_plans() && filter.is_empty() {
             loose_sessions::loose(state, jiff::Timestamp::now())
@@ -298,23 +463,133 @@ impl Render for TasksView {
             turn: self.turn,
             sessions: &sessions,
         };
-        let search = store.tasks().search();
         if search.is_on() {
-            body = body.child(section_head(&p, "Tasks", None, false));
+            body = body.child(section_head(&p, "Tasks".into(), None, None));
             body = rows.found(body, search.lookup().found(), search.text());
         } else {
-            body = rows.list(body, &list, &loose, filter.is_empty());
+            if let Some((head, parts)) = views::needs_line(state, store.needs_count()) {
+                body = body.child(needs_row(&p, head, parts, cx));
+            }
+            if waiting {
+                body = body.child(loading(&p, "Filtering…"));
+            } else {
+                body = rows.list(body, &list, &loose, filter.is_empty());
+            }
+            if let Some(reason) = query.failure().filter(|_| !filter.is_empty()) {
+                body = body.child(note(&p, format!("The filter didn't apply: {reason}")));
+            }
             body = body.child(archived_fold(&store_entity, &rows, &p));
         }
         let count = list.len();
-        let running = list.running.len();
+        let running = list.of(&TaskState::Running).len();
         div()
             .size_full()
             .flex()
             .flex_col()
-            .child(Self::head(&p, count, running, cx))
+            .child(self.head(&p, count, running, cx))
             .child(scroller("tasks-scroll", &self.scroll).child(body))
     }
+}
+
+/// The list to show for `filter`, and whether it is still coming: filtered, the server's;
+/// an older server without filters keeps the board.
+fn shown_list<'a>(store: &'a Store, state: &'a State, filter: &ListFilter) -> (TaskList<'a>, bool) {
+    let gone = store.answers().gone();
+    let query = store.tasks().query();
+    if filter.is_empty() {
+        (TaskList::board(state, gone), false)
+    } else if let Some(answer) = query.answer() {
+        (
+            TaskList::found(state, &answer.tasks, answer.total, gone, filter),
+            false,
+        )
+    } else if query.failure().is_some() {
+        (TaskList::board(state, gone), false)
+    } else {
+        (TaskList::default(), true)
+    }
+}
+
+/// A saved view's actions on `menu`: Rename…, Pin or Unpin, Delete.
+pub(crate) fn view_actions(
+    mut menu: gpui_kit::component::menu::PopupMenu,
+    store: &Entity<Store>,
+    id: &str,
+    pinned: bool,
+) -> gpui_kit::component::menu::PopupMenu {
+    let (rename, pin, delete) = (store.clone(), store.clone(), store.clone());
+    let (rename_id, pin_id, delete_id) = (id.to_owned(), id.to_owned(), id.to_owned());
+    menu = menu
+        .item(
+            PopupMenuItem::new("Rename…").on_click(move |_, window, cx| {
+                let sheet = Some(ViewSheet::Rename(rename_id.clone()));
+                rename.update(cx, |store, cx| store.open_view_sheet(sheet, cx));
+                crate::ui::column::open(Page::Tasks, window, cx);
+            }),
+        )
+        .item(
+            PopupMenuItem::new(if pinned { "Unpin" } else { "Pin" }).on_click(move |_, _, cx| {
+                pin.update(cx, |store, cx| store.pin_task_view(&pin_id, !pinned, cx));
+            }),
+        )
+        .item(PopupMenuItem::new("Delete").on_click(move |_, _, cx| {
+            delete.update(cx, |store, cx| store.drop_task_view(&delete_id, cx));
+        }));
+    menu
+}
+
+/// The Needs you line on top of the list: `51 need you · 8 later`, its parts under it; it
+/// opens Needs you.
+fn needs_row(
+    p: &Pal,
+    head: String,
+    parts: Option<String>,
+    cx: &Context<'_, TasksView>,
+) -> impl IntoElement {
+    tab_stop(
+        div()
+            .id("tasks-needs-you")
+            .border_1()
+            .button_named(match &parts {
+                Some(parts) => format!("{head}: {parts}. Open Needs you"),
+                None => format!("{head}. Open Needs you"),
+            })
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .mx(px(8.))
+            .mt(px(10.))
+            .px(px(12.))
+            .py(px(9.))
+            .rounded(px(10.))
+            .bg(p.accent_soft)
+            .cursor_pointer()
+            .hover(|d| d.bg(p.hover))
+            .child(glyph(IconName::Hand, p.accent, 15.))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .child(
+                        div()
+                            .text_size(px(13.5))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(p.accent)
+                            .child(head),
+                    )
+                    .children(
+                        parts.map(|parts| {
+                            div().text_size(px(11.5)).text_color(p.muted).child(parts)
+                        }),
+                    ),
+            )
+            .child(glyph(IconName::ChevronRight, p.muted, 14.))
+            .on_click(cx.listener(|_, _, window, cx| {
+                crate::ui::column::open(Page::Needs, window, cx);
+            })),
+        p,
+    )
 }
 
 /// What the rows are drawn with.
@@ -372,47 +647,21 @@ impl Rows<'_> {
         column
     }
 
-    /// The list's sections, the health card under Today, the empty state and what the filter
-    /// hides; with plans, what runs and the sessions with no task (`loose`).
+    /// The list's sections, the health card on top when nothing narrows it, the empty state
+    /// and what the filter hides; with plans, the sessions with no task (`loose`).
     fn list(&self, mut body: Div, list: &TaskList<'_>, loose: &Loose<'_>, unfiltered: bool) -> Div {
         let p = self.p;
-        if !list.needs_you.is_empty() {
+        if let Some(health) = self.state.health.as_ref().filter(|_| unfiltered) {
+            body = body.child(div().pt(px(12.)).child(health_card(p, health)));
+        }
+        for section in &list.sections {
             body = body.child(section_head(
                 p,
-                "Needs you",
-                Some(list.needs_you.len()),
-                true,
+                section.title.clone().into(),
+                Some(section.tasks.len()),
+                section.state.as_ref(),
             ));
-            for task in &list.needs_you {
-                body = self.task(body, task);
-            }
-        }
-        for (title, tasks) in [("Running", &list.running), ("Blocked", &list.blocked)] {
-            if !tasks.is_empty() {
-                body = body.child(section_head(p, title, Some(tasks.len()), false));
-                for task in tasks {
-                    body = self.task(body, task);
-                }
-            }
-        }
-        let health = self.state.health.as_ref().filter(|_| unfiltered);
-        if !list.today.is_empty() || health.is_some() {
-            body = body.child(section_head(p, "Today", Some(list.today.len()), false));
-            if let Some(health) = health {
-                body = body.child(health_card(p, health));
-            }
-            for task in &list.today {
-                body = self.task(body, task);
-            }
-        }
-        if !list.rest.is_empty() {
-            body = body.child(section_head(
-                p,
-                list.rest_heading(),
-                Some(list.rest.len()),
-                false,
-            ));
-            for task in &list.rest {
+            for task in &section.tasks {
                 body = self.task(body, task);
             }
         }
@@ -456,7 +705,8 @@ impl Rows<'_> {
                     ))
                     .on_click(move |_, _, cx| {
                         store.update(cx, |store, cx| {
-                            store.set_task_filter(TaskFilter::default(), cx);
+                            let all = store.task_filter().cleared();
+                            store.set_task_filter(ListFilter { view: None, ..all }, cx);
                         });
                     }),
                 p,
@@ -499,8 +749,18 @@ impl Rows<'_> {
     }
 }
 
-/// A section's title, its count beside it.
-fn section_head(p: &Pal, title: &'static str, count: Option<usize>, accent: bool) -> Div {
+/// A section's title, its count beside it, colored by where its tasks stand.
+fn section_head(
+    p: &Pal,
+    title: SharedString,
+    count: Option<usize>,
+    state: Option<&TaskState>,
+) -> Div {
+    let color = match state {
+        Some(TaskState::NeedsYou) => p.accent,
+        Some(TaskState::Blocked) => p.danger,
+        _ => p.muted,
+    };
     div()
         .flex()
         .items_center()
@@ -512,7 +772,7 @@ fn section_head(p: &Pal, title: &'static str, count: Option<usize>, accent: bool
             div()
                 .text_size(px(12.))
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(if accent { p.accent } else { p.muted })
+                .text_color(color)
                 .child(title),
         )
         .children(count.filter(|&count| count > 0).map(|count| {

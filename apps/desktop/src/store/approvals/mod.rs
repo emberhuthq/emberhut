@@ -355,10 +355,12 @@ impl Store {
             .map_or_default(|state| Summary::of(&state.approvals))
     }
 
-    /// The sidebar's Needs you count: the asks it counts and the requests waiting on the user.
+    /// The Needs you count, the same everywhere it shows: the server's when it sends one, else
+    /// the asks this app counts and the requests waiting on the user.
     #[must_use]
     pub(crate) fn needs_count(&self) -> usize {
-        self.needs().map_or(0, |needs| needs.count()) + self.approvals_summary().yours
+        let local = self.needs().map_or(0, |needs| needs.count()) + self.approvals_summary().yours;
+        crate::store::tasks::views::needs_total(self.state.as_ref(), local)
     }
 
     /// The page key of agent `id`, to open its requests alone.

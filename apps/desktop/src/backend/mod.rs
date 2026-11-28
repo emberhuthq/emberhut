@@ -62,6 +62,9 @@ use emberhut_api::state::State;
 use emberhut_api::switches::{SwitchAction, SwitchPage};
 use emberhut_api::talk::{TalkReply, TalkRequest};
 use emberhut_api::task_actions::TaskAction;
+use emberhut_api::task_filter::{
+    NewTaskView, ParsedFilter, TaskQueryAnswer, TaskQueryRequest, TaskView, TaskViewPatch,
+};
 use emberhut_api::task_message::{TaskMessageReply, TaskMessageRequest};
 use emberhut_api::task_page::TaskPage;
 use emberhut_api::task_search::TaskQuery;
@@ -405,6 +408,42 @@ pub(crate) trait Backend: Send + Sync {
     ///
     /// As [`Backend::state`].
     fn find_tasks(&self, query: &TaskQuery) -> Result<Vec<Issue>, Error>;
+
+    /// The tasks `request`'s filter keeps, sorted, with each filter value's count.
+    ///
+    /// # Errors
+    ///
+    /// As [`Backend::state`]; [`Error::Refused`] 404 from a server without filters.
+    fn query_tasks(&self, request: &TaskQueryRequest) -> Result<TaskQueryAnswer, Error>;
+
+    /// `text` read as a filter to offer: by known words alone when `quick`, else by the
+    /// assistant's model when it answers in time.
+    ///
+    /// # Errors
+    ///
+    /// As [`Backend::query_tasks`].
+    fn parse_filter(&self, text: &str, quick: bool) -> Result<ParsedFilter, Error>;
+
+    /// Saves a view of the Tasks list for every device.
+    ///
+    /// # Errors
+    ///
+    /// As [`Backend::state`]; [`Error::Refused`] 400 for a blank or long name.
+    fn save_task_view(&self, view: &NewTaskView) -> Result<TaskView, Error>;
+
+    /// Changes saved view `id`: its name, its pin.
+    ///
+    /// # Errors
+    ///
+    /// As [`Backend::save_task_view`]; [`Error::Refused`] 404 for no such view.
+    fn change_task_view(&self, id: i64, patch: &TaskViewPatch) -> Result<TaskView, Error>;
+
+    /// Drops saved view `id`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Backend::state`]; [`Error::Refused`] 404 for no such view.
+    fn drop_task_view(&self, id: i64) -> Result<(), Error>;
 
     /// The user writes on task `id`'s page; where it went.
     ///
