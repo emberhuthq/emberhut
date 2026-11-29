@@ -74,25 +74,23 @@ export function checkProbeAnswer(answer: ProbeAnswer, probe: { nonce: Uint8Array
 /**
  * Whether an answer to a probe of `kind` binds to the route it was sent on: an address route (`loopback`, `lan`, a `vpn`
  * address) was reached directly at its address and port; a name route (`public`, a VPN's name) is https and was reached
- * directly for its name; a relay route is https and relayed for its name. Kinds this version doesn't know never match,
- * and `ssh` is checked against its forward, which the phone doesn't make.
+ * directly for its name. A relay route is checked by its sealed handshake, never by a probe, so it never matches; nor do
+ * kinds this version doesn't know, and `ssh` is checked against its forward, which the phone doesn't make.
  */
 export function probeBinds(answer: ProbeAnswer, kind: string, route: { kind: string; url: string }): boolean {
   if (kind !== route.kind) return false;
   const address = routeAddress(route.url);
   if (address === null) return false;
   const byAddress = () => address.isAddress && answer.via === "direct" && answer.local === address.socket;
-  const byName = (via: ProbeAnswer["via"]) => address.scheme === "https" && answer.via === via && answer.host === address.host;
+  const byName = () => address.scheme === "https" && answer.via === "direct" && answer.host === address.host;
   switch (route.kind) {
     case "loopback":
     case "lan":
       return byAddress();
     case "vpn":
-      return address.isAddress ? byAddress() : byName("direct");
+      return address.isAddress ? byAddress() : byName();
     case "public":
-      return byName("direct");
-    case "relay":
-      return byName("relayed");
+      return byName();
     default:
       return false;
   }
