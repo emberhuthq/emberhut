@@ -41,11 +41,17 @@ pub(super) fn section_of(
     view: &TaskView,
     cx: &Context<'_, TaskView>,
 ) -> Div {
-    if activity::feed(part.page, part.now, Filter::All).is_empty() {
+    let items = activity::feed(part.page, part.now, view.feed);
+    // The feed is read once a frame while the filter shows all of it.
+    let nothing_at_all = if view.feed == Filter::All {
+        items.is_empty()
+    } else {
+        activity::feed(part.page, part.now, Filter::All).is_empty()
+    };
+    if nothing_at_all {
         return body;
     }
     let p = part.p;
-    let items = activity::feed(part.page, part.now, view.feed);
     let note = activity::sessions_note(&items);
     body = body.child(
         div()
