@@ -41,3 +41,4 @@ accepted ADR are allowed; a changed decision still needs a new ADR. Format:
 | [0035](0035-task-plans.md) | Task plans: a task's steps, ticked by its agent as it goes, a row per step | Proposed |
 | [0036](0036-restarts-keep-turns.md) | Restarts keep the person's turns: drain on shutdown, mark and replay | Proposed |
 | [0037](0037-workers-on-the-acp-agent.md) | Workers on the ACP agent: the same worker, the same steps, the same gate | Proposed |
+| [0038](0038-conversation-tree-and-hut-execution.md) | One conversation tree: rooms, task threads, a glass-box trace, and any hut's turns | Proposed |
