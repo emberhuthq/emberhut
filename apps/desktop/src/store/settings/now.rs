@@ -47,6 +47,8 @@ pub(crate) struct Now {
     pub(crate) ember_model: Option<String>,
     /// How many rooms have a model of their own.
     pub(crate) own_models: usize,
+    /// The tasks' default model (`Gemini Neon`, `Each runner's default`), once read.
+    pub(crate) tasks_model: Option<String>,
     /// The models it runs on, once read.
     pub(crate) models: Option<String>,
     /// How many facts it keeps about the user, once read.
@@ -168,6 +170,7 @@ impl Store {
             }),
             provider: saved.map(saved_line),
             ember_model: self.ember_models().map(|page| page.label.clone()),
+            tasks_model: self.tasks_model().map(|page| page.label.clone()),
             own_models: self.ember_models().map_or(0, |page| {
                 page.rooms.iter().filter(|room| room.own.is_some()).count()
             }),

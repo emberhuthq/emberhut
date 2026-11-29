@@ -116,6 +116,8 @@ pub(crate) struct TaskView {
     stopping: bool,
     /// The ultra switch as the user set it, until the page has it.
     ultra: Option<bool>,
+    /// The model the user picked (empty: the tasks' default), until the page has it.
+    model: Option<String>,
     /// The action pressed: its tick shows and the buttons wait, until the page goes back.
     tapped: Option<String>,
     /// The reply box's sent count when the field was last emptied.
@@ -219,6 +221,7 @@ impl TaskView {
             reading: None,
             stopping: false,
             ultra: None,
+            model: None,
             tapped: None,
             replies_seen: 0,
             deadline_picker,
@@ -317,11 +320,13 @@ impl TaskView {
         self.reading = None;
         self.stopping = false;
         self.ultra = None;
+        self.model = None;
         self.tapped = None;
         self.feed = crate::store::tasks::activity::Filter::default();
         self.scroll.set_offset(point(px(0.), px(0.)));
         if let Some(task) = task {
             Self::tick_while_live(task, cx);
+            self.store.update(cx, Store::load_tasks_model);
         }
         let store = self.store.read(cx);
         let issue = task.and_then(|task| store.task_of(task)).cloned();

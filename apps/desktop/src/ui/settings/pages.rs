@@ -17,7 +17,7 @@ use gpui_kit::{AnyElement, Div, FontWeight, div, img, px};
 use super::SettingsView;
 use super::group::{Block, block, plain};
 use super::parts::{nav_row, note, problem_line, section, tag};
-use super::{account, ember_model, places, switches, thinks_with_row, usage};
+use super::{account, ember_model, places, switches, tasks_model, thinks_with_row, usage};
 use crate::assets::face;
 use crate::store::settings::SettingsPane;
 use crate::store::settings::chrome::{self as chrome_words, Health};
@@ -75,6 +75,10 @@ impl SettingsView {
         blocks.push(block(
             &["ember-model"],
             ember_model::sections(&self.store, p, cx),
+        ));
+        blocks.push(block(
+            &["tasks-model"],
+            tasks_model::section_of(&self.store, p, cx),
         ));
         let has_usage = store.state().is_some_and(|state| !state.usage.is_empty());
         if has_usage {

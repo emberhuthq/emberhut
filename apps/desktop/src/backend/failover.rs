@@ -68,6 +68,7 @@ use emberhut_api::task_message::{TaskMessageReply, TaskMessageRequest};
 use emberhut_api::task_page::TaskPage;
 use emberhut_api::task_search::TaskQuery;
 use emberhut_api::tasks::Issue;
+use emberhut_api::tasks_model::{TasksModel, TasksModelChange};
 use emberhut_api::theme::{ThemeChange, ThemePage};
 use emberhut_api::threads::{ActivityQuery, ThreadActivity};
 use emberhut_api::usage::{UseAccountReply, UseAccountRequest};
@@ -505,6 +506,14 @@ impl Backend for Failover {
 
     fn set_ember_model(&self, change: &EmberModelChange) -> Result<EmberModel, Error> {
         self.active().set_ember_model(change)
+    }
+
+    fn tasks_model(&self) -> Result<TasksModel, Error> {
+        self.active().tasks_model()
+    }
+
+    fn set_tasks_model(&self, change: &TasksModelChange) -> Result<TasksModel, Error> {
+        self.active().set_tasks_model(change)
     }
 
     fn machines(&self) -> Result<MachinesPage, Error> {

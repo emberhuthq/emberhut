@@ -50,6 +50,7 @@ use emberhut_api::task_message::{TaskMessageReply, TaskMessageRequest};
 use emberhut_api::task_page::TaskPage;
 use emberhut_api::task_search::TaskQuery;
 use emberhut_api::tasks::Issue;
+use emberhut_api::tasks_model::{TasksModel, TasksModelChange};
 use emberhut_api::theme::{ThemeChange, ThemePage};
 use emberhut_api::threads::{ActivityQuery, ThreadActivity};
 use emberhut_api::transcribe::TranscribeQuery;
@@ -267,6 +268,14 @@ impl Backend for EmberhutBackend {
 
     fn set_ember_model(&self, change: &EmberModelChange) -> Result<EmberModel, Error> {
         self.client.set_ember_model(change).map_err(error)
+    }
+
+    fn tasks_model(&self) -> Result<TasksModel, Error> {
+        self.client.tasks_model().map_err(error)
+    }
+
+    fn set_tasks_model(&self, change: &TasksModelChange) -> Result<TasksModel, Error> {
+        self.client.set_tasks_model(change).map_err(error)
     }
 
     fn machines(&self) -> Result<MachinesPage, Error> {

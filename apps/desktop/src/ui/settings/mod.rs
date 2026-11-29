@@ -20,6 +20,7 @@ pub(crate) mod parts;
 mod places;
 mod share;
 mod switches;
+pub(crate) mod tasks_model;
 mod updates;
 mod usage;
 

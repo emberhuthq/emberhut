@@ -30,6 +30,7 @@ use emberhut_api::task_message::{MessageTo, TaskMessageReply, TaskMessageRequest
 use emberhut_api::task_page::TaskPage;
 use emberhut_api::task_search::TaskQuery;
 use emberhut_api::tasks::Issue;
+use emberhut_api::tasks_model::{TasksModel, TasksModelChange};
 use emberhut_api::theme::{ThemeChange, ThemePage};
 use emberhut_api::time::Timestamp;
 
@@ -117,6 +118,10 @@ pub(crate) enum Call {
     EmberModel,
     /// A change of the ember's model, as sent.
     SetEmberModel(EmberModelChange),
+    /// The tasks' model.
+    TasksModel,
+    /// A change of the tasks' model.
+    SetTasksModel(TasksModelChange),
     /// The machines.
     Machines,
     /// A file, by its path.
@@ -735,6 +740,16 @@ impl Backend for FakeBackend {
     fn set_ember_model(&self, change: &EmberModelChange) -> Result<EmberModel, Error> {
         self.record(Call::SetEmberModel(change.clone()));
         self.replies.set_ember_model(change)
+    }
+
+    fn tasks_model(&self) -> Result<TasksModel, Error> {
+        self.record(Call::TasksModel);
+        Ok(self.replies.tasks_model())
+    }
+
+    fn set_tasks_model(&self, change: &TasksModelChange) -> Result<TasksModel, Error> {
+        self.record(Call::SetTasksModel(change.clone()));
+        Ok(self.replies.set_tasks_model(change))
     }
 
     fn machines(&self) -> Result<MachinesPage, Error> {

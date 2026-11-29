@@ -13,6 +13,7 @@ use emberhut_api::ember_name::{EmberName, clean_name};
 use emberhut_api::facts::FactsPage;
 use emberhut_api::ids::RoomId;
 use emberhut_api::switches::SwitchPage;
+use emberhut_api::tasks_model::{TasksModel, TasksModelChange};
 
 use crate::backend::{Attachment, Error};
 
@@ -28,6 +29,36 @@ pub(crate) struct SettingsReplies {
     /// The ember's model as it stands (none: [`sample_models`]).
     models: Mutex<Option<EmberModel>>,
     model_changes: Mutex<VecDeque<Result<EmberModel, Error>>>,
+    /// The tasks' default model (none: each runner's own).
+    tasks_default: Mutex<Option<ModelChoice>>,
+}
+
+/// The tasks' model as a server with [`sample_models`] gives it: its options (on the runners'
+/// own accounts), the default as kept.
+#[must_use]
+pub(crate) fn tasks_model_of(default: Option<ModelChoice>) -> TasksModel {
+    let options: Vec<ModelOption> = sample_models()
+        .options
+        .into_iter()
+        .map(|option| ModelOption {
+            accounts: Vec::new(),
+            ..option
+        })
+        .collect();
+    let label = default.as_ref().map_or_else(
+        || "Each runner's default".to_owned(),
+        |choice| {
+            options
+                .iter()
+                .find(|o| o.model == choice.model)
+                .map_or_else(|| choice.model.clone(), |o| o.label.clone())
+        },
+    );
+    TasksModel {
+        default,
+        label,
+        options,
+    }
 }
 
 /// A choice of `model` from `provider`, on its usual account.
@@ -232,6 +263,28 @@ impl SettingsReplies {
         let after = apply(models.clone().unwrap_or_else(sample_models), change)?;
         *models = Some(after.clone());
         Ok(after)
+    }
+
+    /// Sets the tasks' default model, for the next reads.
+    pub(crate) fn set_tasks_default(&self, choice: Option<ModelChoice>) {
+        *self
+            .tasks_default
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = choice;
+    }
+
+    pub(super) fn tasks_model(&self) -> TasksModel {
+        let default = self
+            .tasks_default
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        tasks_model_of(default)
+    }
+
+    pub(super) fn set_tasks_model(&self, change: &TasksModelChange) -> TasksModel {
+        self.set_tasks_default(change.choice.clone());
+        self.tasks_model()
     }
 
     pub(super) fn settings(&self) -> Result<(), Error> {

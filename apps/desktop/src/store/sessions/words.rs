@@ -274,12 +274,14 @@ pub(crate) fn brief(text: &str) -> &str {
         .map_or(text, |cut| &text[..cut])
 }
 
-/// The models a session of the user's may run on: id and name.
-pub(crate) const MODELS: [(&str, &str); 4] = [
+/// The models a session of the user's may run on: id and name. A Gemini model runs on the
+/// runner's ACP agent (`agy acp`), with no Claude account.
+pub(crate) const MODELS: [(&str, &str); 5] = [
     ("claude-opus-5-5", "Opus 5.5"),
     ("claude-fable-5-1", "Fable 5.1"),
     ("claude-sonnet-5-5", "Sonnet 5.5"),
     ("claude-haiku-5-5", "Haiku 5.5"),
+    ("gemini-pro-orchestrator-neon", "Gemini Neon"),
 ];
 
 /// A model's name, else its id.

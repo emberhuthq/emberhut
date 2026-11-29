@@ -1,6 +1,6 @@
 //! The rest of a task's page, folded: what happened since the ask, the details (where it
-//! belongs, its count and owner, the day to decide an ask by, its deadline, its size, ultra
-//! mode, the work linked to it), the user's notes or the worker's brief (edited in place), its
+//! belongs, its count and owner, the day to decide an ask by, its deadline, its size, its model,
+//! ultra mode, the work linked to it), the user's notes or the worker's brief (edited in place), its
 //! history, and Stop on a working task (asked first).
 
 use emberhut_api::task_actions::{Edit, TaskChange};
@@ -22,6 +22,8 @@ use super::reply::who;
 use super::text::{Long, collapsible, link_button};
 use super::{Part, TaskView, day, fold, fold_row, section};
 use crate::brand::APP_NAME;
+use crate::store::sessions::words::MODELS;
+use crate::store::settings::tasks_model::on_acp;
 use crate::store::tasks::filter::When;
 use crate::store::tasks::{clock, counts, history};
 use crate::store::{Page, lookup};
@@ -189,6 +191,7 @@ pub(super) fn details(
         body = deadline(body, part, view);
         body = size(body, part);
         if lookup::is_assistants(task) {
+            body = model(body, part, view, cx);
             body = ultra(body, part, view, cx);
         }
     }
@@ -368,6 +371,109 @@ fn size(body: Div, part: &Part<'_>) -> Div {
                 menu
             }),
     ))
+}
+
+/// The model the task's sessions run on: the tasks' default (named), or one of the models.
+fn model(body: Div, part: &Part<'_>, view: &TaskView, cx: &Context<'_, TaskView>) -> Div {
+    let (p, task) = (part.p, part.task);
+    let page = part.store.read(cx).tasks_model().cloned();
+    let options: Vec<(String, String)> = page.as_ref().map_or_else(
+        || {
+            MODELS
+                .iter()
+                .map(|(id, name)| ((*id).to_owned(), (*name).to_owned()))
+                .collect()
+        },
+        |page| {
+            page.options
+                .iter()
+                .map(|o| (o.model.clone(), o.label.clone()))
+                .collect()
+        },
+    );
+    let own = view
+        .model
+        .clone()
+        .or_else(|| task.model.clone())
+        .filter(|m| !m.is_empty());
+    let default_label = page.as_ref().map_or_else(
+        || "Each runner's default".to_owned(),
+        |page| page.label.clone(),
+    );
+    let shown: SharedString = match &own {
+        Some(model) => label_in_list(&options, model),
+        None => format!("Default · {default_label}"),
+    }
+    .into();
+    let line_under = match &own {
+        Some(model) if on_acp(model) => "Its sessions run on the runner's ACP agent",
+        Some(_) => "Its sessions run on Claude Code",
+        None => "Its sessions use the default tasks model, from Settings",
+    };
+    let id = task.id;
+    let view_entity = cx.entity();
+    body.child(line(
+        p,
+        "Model",
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(2.))
+            .child(
+                Button::new("task-model")
+                    .label(shown)
+                    .small()
+                    .ghost()
+                    .dropdown_caret(true)
+                    .dropdown_menu(move |mut menu, _, _| {
+                        let pick = |model: String| {
+                            let view = view_entity.clone();
+                            move |_: &gpui_kit::ClickEvent,
+                                  _: &mut gpui_kit::Window,
+                                  cx: &mut gpui_kit::App| {
+                                let change = TaskChange {
+                                    model: Some(model.clone()),
+                                    ..TaskChange::of(id)
+                                };
+                                view.update(cx, |view, cx| {
+                                    view.model = Some(model.clone());
+                                    view.store
+                                        .update(cx, |store, cx| store.change_task(change, cx));
+                                    cx.notify();
+                                });
+                            }
+                        };
+                        menu = menu.item(
+                            PopupMenuItem::new(format!("Default · {default_label}"))
+                                .checked(own.is_none())
+                                .on_click(pick(String::new())),
+                        );
+                        menu = menu.separator();
+                        for (model, label) in &options {
+                            menu = menu.item(
+                                PopupMenuItem::new(label.clone())
+                                    .checked(own.as_deref() == Some(model.as_str()))
+                                    .on_click(pick(model.clone())),
+                            );
+                        }
+                        menu
+                    }),
+            )
+            .child(
+                div()
+                    .text_size(px(11.5))
+                    .text_color(p.muted)
+                    .child(line_under),
+            ),
+    ))
+}
+
+/// `model`'s name in `options` (id, name), else its id.
+fn label_in_list(options: &[(String, String)], model: &str) -> String {
+    options
+        .iter()
+        .find(|(id, _)| id == model)
+        .map_or_else(|| model.to_owned(), |(_, label)| label.clone())
 }
 
 /// Ultra mode on the assistant's tasks: its next run splits the work across many agents.

@@ -2,7 +2,7 @@
 //! front door's suggestions ([`suggest`]) over how things stand ([`now`]); the MCP servers'
 //! and skills' switches, what the assistant knows about the user, the Chrome profiles' changes
 //! and adding the extension to Chrome ([`chrome_install`]), the assistant's on-duty switch, its
-//! name ([`ember_name`]) and its model ([`ember_model`]).
+//! name ([`ember_name`]), its model ([`ember_model`]) and the tasks' ([`tasks_model`]).
 //! Each submodule hides one of them; their words and filters are pure functions, tested on
 //! their own.
 
@@ -18,6 +18,7 @@ mod on_duty;
 pub(crate) mod search;
 pub(crate) mod suggest;
 pub(crate) mod switches;
+pub(crate) mod tasks_model;
 pub(crate) mod words;
 
 use gpui_kit::Context;
@@ -28,6 +29,7 @@ use self::ember_model::EmberModels;
 use self::ember_name::EmberNaming;
 use self::on_duty::OnDuty;
 use self::switches::SwitchesFeed;
+use self::tasks_model::TasksModels;
 use super::{Page, Store};
 use emberhut_api::ids::ChromeProfileId;
 
@@ -85,6 +87,7 @@ pub(crate) struct SettingsData {
     on_duty: OnDuty,
     naming: EmberNaming,
     models: EmberModels,
+    tasks_models: TasksModels,
 }
 
 impl Store {
@@ -97,6 +100,7 @@ impl Store {
             SettingsPane::Ember => {
                 self.load_credentials(cx);
                 self.load_ember_models(cx);
+                self.load_tasks_model(cx);
                 self.load_facts(cx);
                 self.load_theme(cx);
             }

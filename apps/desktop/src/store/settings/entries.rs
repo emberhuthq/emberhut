@@ -431,6 +431,27 @@ pub(crate) const ENTRIES: &[Entry] = &[
         "neon",
     ]),
     everyday(
+        "tasks-model",
+        "Default tasks model",
+        Line::Live(|now| match &now.tasks_model {
+            Some(model) => format!("{model} for coding tasks and sessions"),
+            None => "Claude or Gemini Neon for coding tasks and sessions".to_owned(),
+        }),
+        Group::Ember,
+        Destination::Group,
+        IconName::SquareTerminal,
+    )
+    .at("What it thinks with")
+    .also(&[
+        "tasks model",
+        "task model",
+        "session model",
+        "coding model",
+        "runner model",
+        "acp",
+        "agy",
+    ]),
+    everyday(
         "usage",
         "Claude usage",
         Line::Fixed("How much of each account's week is used, and which one your ember runs on"),

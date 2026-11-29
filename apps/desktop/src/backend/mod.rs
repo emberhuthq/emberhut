@@ -70,6 +70,7 @@ use emberhut_api::task_message::{TaskMessageReply, TaskMessageRequest};
 use emberhut_api::task_page::TaskPage;
 use emberhut_api::task_search::TaskQuery;
 use emberhut_api::tasks::Issue;
+use emberhut_api::tasks_model::{TasksModel, TasksModelChange};
 use emberhut_api::theme::{ThemeChange, ThemePage};
 use emberhut_api::threads::{ActivityQuery, ThreadActivity};
 use emberhut_api::usage::{UseAccountReply, UseAccountRequest};
@@ -201,6 +202,23 @@ pub(crate) trait Backend: Send + Sync {
     /// As [`Backend::state`]; a choice that isn't one of the options is [`Error::Refused`]
     /// with the server's reason.
     fn set_ember_model(&self, change: &EmberModelChange) -> Result<EmberModel, Error>;
+
+    /// The tasks' model: what the runners' coding sessions run on when they name none, and the
+    /// models that can be chosen.
+    ///
+    /// # Errors
+    ///
+    /// As [`Backend::state`]; a server on older code is [`Error::Refused`] 404.
+    fn tasks_model(&self) -> Result<TasksModel, Error>;
+
+    /// Changes the tasks' model (`choice: None`: each runner's own default); the model as it is
+    /// after.
+    ///
+    /// # Errors
+    ///
+    /// As [`Backend::state`]; a choice that isn't one of the options is [`Error::Refused`]
+    /// with the server's reason.
+    fn set_tasks_model(&self, change: &TasksModelChange) -> Result<TasksModel, Error>;
 
     /// The machines page.
     ///
