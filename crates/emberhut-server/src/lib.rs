@@ -87,6 +87,9 @@ pub enum RunError {
     /// The database failed: it could not be opened or migrated, or a query failed.
     #[error("the database failed")]
     Database(#[from] DbError),
+    /// No room has the id or name given.
+    #[error("no room is called {0}")]
+    NoSuchRoom(String),
     /// The address could not be listened on.
     #[error("cannot listen on {address}")]
     Listen {
@@ -804,7 +807,77 @@ fn assistant(
             ),
         )),
     );
-    Ok((Arc::clone(&runtime) as _, runtime as _))
+    let answers: Arc<dyn services::talk::Assistant> = match &agent.acp_command {
+        Some(command) => {
+            let acp = services::acp::AcpAssistant::new(
+                services::acp::AcpConfig {
+                    command: command.clone(),
+                    args: agent
+                        .acp_args
+                        .as_deref()
+                        .unwrap_or_default()
+                        .split_whitespace()
+                        .map(str::to_owned)
+                        .collect(),
+                    model: agent.acp_model.clone(),
+                    workdir: agent.workdir.clone(),
+                    mcp_url: local_url(config, emberhut_api::paths::MCP_ROOM),
+                    max_sessions: agent.max_sessions,
+                },
+                Arc::new(services::claude::ProcessSpawner::default()),
+                db.settings(),
+                Arc::clone(clock),
+            );
+            tracing::info!(command = %command.display(), "rooms can run on the ACP agent");
+            Arc::new(services::acp::engine::EngineSwitch::new(
+                Arc::clone(&runtime),
+                Arc::new(acp),
+                db.settings(),
+            ))
+        }
+        None => Arc::clone(&runtime) as _,
+    };
+    Ok((answers, runtime as _))
+}
+
+/// `emberhut-server engine`: sets the engine `config` names, then gives each room's.
+///
+/// # Errors
+///
+/// [`RunError`] when the database failed, or no room is called `config.room`.
+pub async fn set_engine(
+    config: &config::EngineConfig,
+) -> Result<Vec<(String, services::acp::engine::Engine, bool)>, RunError> {
+    use services::acp::engine::{self, GLOBAL, room_key};
+    let db = Database::open_existing(&config.database.url).await?;
+    let settings = db.settings();
+    let rooms = db.rooms().list().await?;
+    if let Some(chosen) = config.engine {
+        match &config.room {
+            Some(wanted) => {
+                let room = rooms
+                    .iter()
+                    .find(|room| room.id.to_string() == *wanted || room.name.eq_ignore_ascii_case(wanted))
+                    .ok_or_else(|| RunError::NoSuchRoom(wanted.clone()))?;
+                settings.set(&room_key(room.id), &chosen).await?;
+            }
+            None => {
+                settings.set(&GLOBAL, &chosen).await?;
+                if config.all {
+                    for room in &rooms {
+                        settings.remove(&room_key(room.id)).await?;
+                    }
+                }
+            }
+        }
+    }
+    let mut each = Vec::with_capacity(rooms.len());
+    for room in &rooms {
+        let own = settings.get(&room_key(room.id)).await?.is_some();
+        each.push((room.name.clone(), engine::of(&settings, room.id).await?, own));
+    }
+    db.close().await?;
+    Ok(each)
 }
 
 /// The time zone `name` names, or the system's (also when `name` is not one).
