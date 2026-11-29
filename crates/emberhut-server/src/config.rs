@@ -73,9 +73,10 @@ pub enum Command {
     /// Look after the runs of work on tasks in the database.
     #[command(subcommand)]
     Runs(RunsCommand),
-    /// Choose the agent a room's assistant runs on: the agent CLI (`cli`) or the ACP agent
-    /// (`acp`), for every room or one; with no engine, print each room's. Read at every turn.
-    Engine(EngineConfig),
+    /// Choose the ember's model (`claude` or `gemini`, its first configured model unless
+    /// `--model`), for every room or one; with no provider, print each room's. Read at every
+    /// turn: no restart.
+    Model(ModelConfig),
 }
 
 /// `emberhut-server runs ...`.
@@ -106,21 +107,48 @@ pub struct CloseStaleConfig {
     pub tasks: Vec<String>,
 }
 
-/// `emberhut-server engine`: the database, and what to set.
+/// `emberhut-server model`: the database, the models configured, and what to set.
 #[derive(Clone, Debug, Args)]
-pub struct EngineConfig {
+pub struct ModelConfig {
     /// The database.
     #[command(flatten)]
     pub database: DatabaseConfig,
-    /// The engine to set; left out, each room's is printed.
+    /// The models configured, as the server's.
+    #[command(flatten)]
+    pub agent: AgentSettings,
+    /// The provider to set; left out, each room's model is printed.
     #[arg(value_enum)]
-    pub engine: Option<crate::services::acp::engine::Engine>,
-    /// Only this room (its id or its name); left out, every room without one of its own.
+    pub provider: Option<ProviderArg>,
+    /// The model's id; left out, the provider's first.
+    #[arg(long, requires = "provider")]
+    pub model: Option<String>,
+    /// The account or plan it runs on.
+    #[arg(long, requires = "provider")]
+    pub account: Option<String>,
+    /// Only this room (its id or its name); left out, the default.
     #[arg(long, conflicts_with = "all")]
     pub room: Option<String>,
-    /// Every room: the rooms' own choices are cleared too.
+    /// The default, and every room back on it.
     #[arg(long)]
     pub all: bool,
+}
+
+/// A provider on the command line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub enum ProviderArg {
+    /// Claude, on the agent CLI.
+    Claude,
+    /// Gemini, on the ACP agent.
+    Gemini,
+}
+
+impl From<ProviderArg> for emberhut_api::ember_model::Provider {
+    fn from(arg: ProviderArg) -> Self {
+        match arg {
+            ProviderArg::Claude => Self::Claude,
+            ProviderArg::Gemini => Self::Gemini,
+        }
+    }
 }
 
 /// How to serve.
@@ -540,6 +568,25 @@ pub struct AgentSettings {
     /// The model its sessions use; its default when left out.
     #[arg(long = "acp-model", env = "EMBERHUT_ACP_MODEL")]
     pub acp_model: Option<String>,
+    /// More Claude models the ember can be given, after `--agent-model`: `ID` or `ID=Label`,
+    /// comma-separated.
+    #[arg(
+        long = "agent-models",
+        env = "EMBERHUT_AGENT_MODELS",
+        value_delimiter = ','
+    )]
+    pub models: Vec<String>,
+    /// More models of the ACP agent the ember can be given, after `--acp-model`: `ID` or
+    /// `ID=Label`, comma-separated.
+    #[arg(
+        long = "acp-models",
+        env = "EMBERHUT_ACP_MODELS",
+        value_delimiter = ','
+    )]
+    pub acp_models: Vec<String>,
+    /// The plan the ACP agent's models run on, as the apps name it.
+    #[arg(long = "acp-plan", env = "EMBERHUT_ACP_PLAN")]
+    pub acp_plan: Option<String>,
 }
 
 /// The assistant's workers (a CLI session per task, run when the agent CLI is configured),

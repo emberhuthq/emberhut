@@ -143,6 +143,11 @@ fn reads_the_settings_in_the_state() {
         (ember.name.as_str(), ember.custom()),
         ("Juniper", Some("Juniper"))
     );
+    let model = state.ember_model.unwrap();
+    assert_eq!(
+        (model.label.as_str(), model.own, model.available),
+        ("Gemini Neon", true, true)
+    );
     let ui = state.ui.unwrap();
     assert!(ui.hide_goals && ui.hide_projects);
     let account = state.account.unwrap();
@@ -198,6 +203,7 @@ fn reads_an_older_server() {
     assert!(
         state.theme.is_none()
             && state.ember_name.is_none()
+            && state.ember_model.is_none()
             && state.ui.is_none()
             && state.account.is_none()
             && state.auth.is_none()

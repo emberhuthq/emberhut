@@ -144,6 +144,7 @@ struct Inner {
     theme: ThemeService,
     waitlist: crate::services::waitlist::WaitlistService,
     ember_name: EmberNameService,
+    ember_models: crate::services::ember_model::EmberModels,
     agent_tokens: AgentTokens,
     history: HistoryService,
     uploads: UploadService,
@@ -210,6 +211,9 @@ struct Inner {
 /// What the services are built from, besides the database: the dependencies a test swaps.
 #[derive(Clone, Debug)]
 pub struct Dependencies {
+    /// The ember's model settings, over the assistant's models (none: Claude's alone, as
+    /// configured nowhere: the API says there is no model).
+    pub ember_models: Option<crate::services::ember_model::EmberModels>,
     /// What time it is.
     pub clock: Arc<dyn Clock>,
     /// Where secrets get their randomness.
@@ -368,6 +372,7 @@ impl Default for Dependencies {
     /// no check-ins, and no identity of the machine's own.
     fn default() -> Self {
         Self {
+            ember_models: None,
             clock: Arc::new(SystemClock),
             random: Arc::new(OsRandom),
             assistant: Arc::new(Silent),
@@ -427,6 +432,7 @@ impl AppState {
     )]
     pub fn new(db: &Database, dependencies: Dependencies, auth_mode: AuthMode) -> Self {
         let Dependencies {
+            ember_models,
             clock,
             random,
             assistant,
@@ -566,6 +572,16 @@ impl AppState {
             .with_task_plans(task_plans);
         let theme = ThemeService::new(db.settings(), db.log(), Arc::clone(&clock));
         let ember_name = EmberNameService::new(db.settings(), db.log(), Arc::clone(&clock));
+        let ember_models = ember_models.unwrap_or_else(|| {
+            crate::services::ember_model::EmberModels::new(
+                db.settings(),
+                db.rooms(),
+                db.messages(),
+                Arc::clone(&clock),
+                crate::services::ember_model::Catalog::default(),
+                None,
+            )
+        });
         let browser_secrets = secrets_dir.clone();
         let browser_url = chrome_url.unwrap_or_else(|| public_url.clone());
         let secret_links = SecretLinkService::new(SecretLinkParts {
@@ -773,6 +789,7 @@ impl AppState {
                 display: display.clone(),
                 theme: theme.clone(),
                 ember_name: ember_name.clone(),
+                ember_models: ember_models.clone(),
                 builds: builds.clone(),
                 threads: threads.clone(),
                 tasks: tasks.clone(),
@@ -874,6 +891,7 @@ impl AppState {
                     Arc::clone(&clock),
                 ),
                 ember_name,
+                ember_models,
                 agent_tokens,
                 history,
                 uploads,
@@ -1118,6 +1136,12 @@ impl AppState {
     #[must_use]
     pub fn ember_name(&self) -> &EmberNameService {
         &self.inner.ember_name
+    }
+
+    /// The ember's model: the default and each room's.
+    #[must_use]
+    pub fn ember_models(&self) -> &crate::services::ember_model::EmberModels {
+        &self.inner.ember_models
     }
 
     /// The rooms' agent tokens, which let a room's agent session call the MCP endpoint.

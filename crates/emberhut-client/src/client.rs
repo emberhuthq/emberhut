@@ -802,6 +802,31 @@ impl Client {
         Ok(reply.ember)
     }
 
+    /// The ember's model (`GET /api/ember/model`): the default, the models that can be chosen
+    /// and every room's.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Status`] 503 when the server has no model configured; [`Error::SignInRequired`],
+    /// the transport's and decoding errors.
+    pub fn ember_model(&self) -> Result<emberhut_api::ember_model::EmberModel, Error> {
+        exchange::json(self.get(paths::EMBER_MODEL, "")?)
+    }
+
+    /// Changes the ember's default model, or a room's (`POST /api/ember/model`; a room with
+    /// `choice: None` goes back to the default); the model as it is now.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Status`] 400 with the server's reason for a model it doesn't take;
+    /// [`Error::SignInRequired`], the transport's and decoding errors.
+    pub fn set_ember_model(
+        &self,
+        change: &emberhut_api::ember_model::EmberModelChange,
+    ) -> Result<emberhut_api::ember_model::EmberModel, Error> {
+        exchange::json(self.post(paths::EMBER_MODEL, change)?)
+    }
+
     /// Sets a project's status (`POST /api/settings` with `projectSet`): pauses it until a
     /// day, archives it, or makes it active again.
     ///

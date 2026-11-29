@@ -30,6 +30,7 @@ mod calls;
 mod connect;
 mod dark;
 mod document;
+mod ember_model;
 mod ember_name;
 mod events;
 mod family;
@@ -144,6 +145,7 @@ fn api() -> OpenApiRouter<AppState> {
         .routes(routes!(settings::settings))
         .routes(routes!(theme::theme, theme::set_theme))
         .routes(routes!(ember_name::name, ember_name::set_name))
+        .routes(routes!(ember_model::model, ember_model::set_model))
         .routes({
             let (schemas, paths, method) = routes!(mcp::mcp_room);
             (schemas, paths, method.fallback(mcp::post_only))

@@ -994,6 +994,116 @@
         ]
       }
     },
+    "/api/ember/model": {
+      "get": {
+        "tags": [
+          "ember"
+        ],
+        "summary": "The ember's model: the default, the models that can be chosen (each with whether it can\nanswer now), and every room's.",
+        "operationId": "model",
+        "responses": {
+          "200": {
+            "description": "The ember's model",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmberModel"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No model is configured on this server",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "ember"
+        ],
+        "summary": "Changes the default (`{ \"choice\": {...} }`) or a room's own model (`{ \"room\": 3, \"choice\":\n{...} }`; `\"choice\": null` puts the room back on the default). It applies from the room's\nnext message, and each room whose model changes gets an event line saying which answers now.",
+        "operationId": "set_model",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmberModelChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Changed: the model as it is now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmberModel"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A model or account that can't be chosen, a room that doesn't exist, or a body that isn't `{ room?, choice }` (`{ ok: false, error }`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body is over the server's limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/mcp/emberhut": {
       "post": {
         "tags": [
@@ -13518,6 +13628,68 @@
           }
         }
       },
+      "EmberModel": {
+        "type": "object",
+        "description": "`GET /api/ember/model` (and `POST`'s answer): the default, the models to choose from, and\nevery room's.",
+        "required": [
+          "default",
+          "label",
+          "options",
+          "rooms"
+        ],
+        "properties": {
+          "default": {
+            "$ref": "#/components/schemas/ModelChoice",
+            "description": "The model of every room without one of its own."
+          },
+          "label": {
+            "type": "string",
+            "description": "The default's name for people."
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModelOption"
+            },
+            "description": "The models that can be chosen."
+          },
+          "rooms": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RoomModel"
+            },
+            "description": "Every room's, in the rooms' order."
+          }
+        }
+      },
+      "EmberModelChange": {
+        "type": "object",
+        "description": "`POST /api/ember/model`: a new default (no `room`), or a room's own choice; a room with\n`choice: null` goes back to the default. A choice that isn't one of the options is refused\nwith 400.",
+        "properties": {
+          "room": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RoomId",
+                "description": "The room; none: the default."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "choice": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ModelChoice",
+                "description": "The model; `null` with a room: back to the default (refused without one)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "EmberName": {
         "type": "object",
         "description": "The ember's name as every device shows it.",
@@ -16915,6 +17087,106 @@
           "session"
         ]
       },
+      "ModelBadge": {
+        "type": "object",
+        "description": "The open room's model, as its header shows it (the state's `emberModel`).",
+        "required": [
+          "provider",
+          "model",
+          "label",
+          "own",
+          "available"
+        ],
+        "properties": {
+          "provider": {
+            "$ref": "#/components/schemas/Provider",
+            "description": "Who runs it."
+          },
+          "model": {
+            "type": "string",
+            "description": "The model's id."
+          },
+          "label": {
+            "type": "string",
+            "description": "Its name for people."
+          },
+          "own": {
+            "type": "boolean",
+            "description": "The room chose it; `false`: the default."
+          },
+          "available": {
+            "type": "boolean",
+            "description": "Whether it can answer now."
+          }
+        }
+      },
+      "ModelChoice": {
+        "type": "object",
+        "description": "A model to think with: its provider, the model's id, and the account or plan it runs on\n(none: the provider's usual one).",
+        "required": [
+          "provider",
+          "model"
+        ],
+        "properties": {
+          "provider": {
+            "$ref": "#/components/schemas/Provider",
+            "description": "Who runs it."
+          },
+          "model": {
+            "type": "string",
+            "description": "The model's id, one of the options' (`claude-opus-5-5`, `gemini-pro-orchestrator-neon`)."
+          },
+          "account": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The account or plan, one of the option's `accounts`; none: the provider's usual one."
+          }
+        }
+      },
+      "ModelOption": {
+        "type": "object",
+        "description": "A model that can be chosen.",
+        "required": [
+          "provider",
+          "model",
+          "label",
+          "available"
+        ],
+        "properties": {
+          "provider": {
+            "$ref": "#/components/schemas/Provider",
+            "description": "Who runs it."
+          },
+          "model": {
+            "type": "string",
+            "description": "The model's id."
+          },
+          "label": {
+            "type": "string",
+            "description": "Its name for people (\"Claude Opus 5.5\", \"Gemini Neon\")."
+          },
+          "accounts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The accounts or plans it can run on, in the order they are tried."
+          },
+          "available": {
+            "type": "boolean",
+            "description": "Whether it can answer now."
+          },
+          "why": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why not, in one plain line, when it can't (\"Its plan's limit was reached\")."
+          }
+        }
+      },
       "Moment": {
         "type": "object",
         "description": "One step of a task's history.",
@@ -18568,6 +18840,14 @@
           "done"
         ]
       },
+      "Provider": {
+        "type": "string",
+        "description": "Who runs a model.",
+        "enum": [
+          "claude",
+          "gemini"
+        ]
+      },
       "ProviderKind": {
         "type": "string",
         "description": "One of: claude, anthropic, deepseek, openrouter, ollama, anthropic-compatible, openai, openai-compatible. A newer server may send another word; clients keep it as it is.",
@@ -19096,6 +19376,45 @@
         "type": "integer",
         "format": "int64",
         "description": "A room: Main, or one conversation per project."
+      },
+      "RoomModel": {
+        "type": "object",
+        "description": "One room's model.",
+        "required": [
+          "room",
+          "name",
+          "current",
+          "label"
+        ],
+        "properties": {
+          "room": {
+            "$ref": "#/components/schemas/RoomId",
+            "description": "The room."
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name."
+          },
+          "own": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ModelChoice",
+                "description": "The room's own choice; none: the default."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "current": {
+            "$ref": "#/components/schemas/ModelChoice",
+            "description": "What answers in it now (its own choice, or the default)."
+          },
+          "label": {
+            "type": "string",
+            "description": "That model's name for people."
+          }
+        }
       },
       "RoomRow": {
         "type": "object",
@@ -20786,6 +21105,17 @@
               {
                 "$ref": "#/components/schemas/EmberName",
                 "description": "What the person calls their ember; none from an older server: \"Your ember\"."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "emberModel": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ModelBadge",
+                "description": "The room's model, for its header; none from an older server."
               },
               {
                 "type": "null"
