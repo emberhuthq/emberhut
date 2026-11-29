@@ -364,21 +364,29 @@ fn add_another_hut_shows_the_line_to_run_and_says_when_the_hut_joined(cx: &mut T
         "said plainly when it can't be reached"
     );
 
-    backend
-        .runners
-        .lock()
-        .unwrap()
-        .push(emberhut_api::runner::pairing::RunnerRow {
-            name: "studio".to_owned(),
-            place: "Studio".to_owned(),
-            url: "http://studio.example:8806".to_owned(),
-            source: emberhut_api::runner::pairing::RunnerSource::Paired,
-            platform: Some("macos".to_owned()),
-            version: Some("0.1.0".to_owned()),
-            created: None,
-            connected: false,
-            last_seen: None,
-        });
+    let row = |connected: bool| emberhut_api::runner::pairing::RunnerRow {
+        name: "studio".to_owned(),
+        place: "Studio".to_owned(),
+        url: String::new(),
+        source: emberhut_api::runner::pairing::RunnerSource::Paired,
+        platform: Some("macos".to_owned()),
+        version: Some("0.1.0".to_owned()),
+        created: None,
+        connected,
+        last_seen: None,
+    };
+    backend.runners.lock().unwrap().push(row(false));
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(4));
+    cx.run_until_parked();
+    assert_eq!(
+        store.read_with(cx, |store, _| store.add_hut().clone()),
+        crate::store::huts_add::AddHut::Paired("studio".to_owned()),
+        "paired, not joined, until it is heard from"
+    );
+    assert!(shows(cx, "add-hut-paired"));
+
+    *backend.runners.lock().unwrap() = vec![row(true)];
     cx.executor()
         .advance_clock(std::time::Duration::from_secs(4));
     cx.run_until_parked();

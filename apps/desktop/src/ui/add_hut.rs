@@ -81,6 +81,24 @@ pub(crate) fn add_hut_sheet(
                 .child(working(p, "Waiting for the new hut…"));
             (body, "Cancel")
         }
+        AddHut::Paired(name) => (
+            div().child(working_owned(
+                p,
+                format!("{name} paired. Waiting for it to start…"),
+            )),
+            "Cancel",
+        ),
+        AddHut::NotStarted(name) => (
+            again(
+                store,
+                p,
+                &format!(
+                    "{name} paired but hasn't started. Check it's running on that computer \
+                     (emberhut-runner service status)."
+                ),
+            ),
+            "Close",
+        ),
         AddHut::Joined(name) => (
             div().child(
                 div()
@@ -160,6 +178,20 @@ fn working(p: &Pal, text: &'static str) -> Div {
         .text_color(p.muted)
         .child(Spinner::new().small())
         .child(text)
+}
+
+/// A line with a spinner, in words made at the time.
+fn working_owned(p: &Pal, text: String) -> impl IntoElement {
+    div()
+        .id("add-hut-paired")
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .text_size(px(12.5))
+        .text_color(p.muted)
+        .child(Spinner::new().small())
+        .child(SharedString::from(text))
+        .test_support()
 }
 
 /// Why it stopped, and a new code.
