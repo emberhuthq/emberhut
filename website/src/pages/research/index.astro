@@ -1,6 +1,6 @@
 ---
 import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
-import { authorList, fmtDate, isoDate, posts } from "../../lib/research";
+import { authorList, fmtDate, isoDate, posts, proposeUrl } from "../../lib/research";
 
 const all = await posts();
 ---
@@ -20,7 +20,12 @@ const all = await posts();
         Write-ups from building Emberhut in the open: how agent harnesses behave, what we measured and how. Each piece
         links the script and the data behind it.
       </p>
-      <p class="rs-index-links"><a href="/research/about/">About this research</a><a href="/research/rss.xml">RSS feed</a></p>
+      <p class="rs-index-links">
+        <a href="/research/how-to-write/">How to write a piece</a>
+        <a href={proposeUrl()}>Propose a research piece</a>
+        <a href="/research/about/">About this research</a>
+        <a href="/research/rss.xml">RSS feed</a>
+      </p>
     </header>
     <ol class="rs-list" reversed>
       {

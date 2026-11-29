@@ -6,6 +6,7 @@ use crate::bundle_hands::HandsArgs;
 use crate::bundle_macos::BundleArgs;
 use crate::bundle_windows::WindowsArgs;
 use crate::release::ReleaseArgs;
+use crate::research::ResearchArgs;
 
 /// Repository tasks for emberhut, run with `cargo xtask <task>`.
 #[derive(Debug, Parser)]
@@ -53,6 +54,10 @@ pub(crate) enum Task {
     /// The steps of a GitHub release: tag numbers, notes, the updater's signed feed, a new
     /// update key, and the Mac's part (docs/releasing.md).
     Release(ReleaseArgs),
+
+    /// Research pieces for emberhut.com/research: `research new "<title>"` starts one from the
+    /// template, filled in and marked as a draft (docs/writing.md).
+    Research(ResearchArgs),
 }
 
 #[cfg(test)]

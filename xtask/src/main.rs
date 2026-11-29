@@ -2,7 +2,7 @@
 //!
 //! Each task is one variant of [`cli::Task`] and one module (`bundle-macos` is
 //! [`bundle_macos`], `bundle-hands` [`bundle_hands`], `bundle-windows` [`bundle_windows`],
-//! `release` [`release`]); the command runner, workspace paths and progress output are shared.
+//! `release` [`release`], `research` [`research`]); the command runner, workspace paths and progress output are shared.
 
 mod bundle_hands;
 mod bundle_macos;
@@ -11,6 +11,7 @@ mod cli;
 mod cmd;
 mod files;
 mod release;
+mod research;
 mod workspace;
 
 use clap::Parser as _;
@@ -23,6 +24,7 @@ fn main() -> anyhow::Result<()> {
         Task::BundleHands(args) => bundle_hands::run(&args),
         Task::WindowsInstaller(args) => bundle_windows::run(&args),
         Task::Release(args) => release::run(&args),
+        Task::Research(args) => research::run(&args),
     }
 }
 

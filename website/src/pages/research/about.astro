@@ -1,19 +1,5 @@
 ---
-import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
-import { getEntry, render } from "astro:content";
-
-const entry = await getEntry("researchPages", "about");
-if (!entry) throw new Error("research/about.md is missing");
-const { Content, headings } = await render(entry);
-const title = entry.data.title ?? "About this research";
+import ResearchDoc from "../../components/ResearchDoc.astro";
 ---
 
-<StarlightPage frontmatter={{ title, description: entry.data.description, template: "splash" }} hasSidebar={false} headings={headings}>
-  <article class="rs-article rs-about">
-    <header class="rs-head">
-      <p class="eh-kicker"><a href="/research/">Research</a></p>
-      <h1 id="_top">{title}</h1>
-    </header>
-    <div class="rs-body"><Content /></div>
-  </article>
-</StarlightPage>
+<ResearchDoc id="about" fallbackTitle="About this research" />

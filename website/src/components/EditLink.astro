@@ -1,0 +1,14 @@
+---
+// "Edit this page" on GitHub: the file's own page in the repository, opened in GitHub's editor.
+import { Icon } from "@astrojs/starlight/components";
+const { editUrl } = Astro.locals.starlightRoute;
+---
+
+{
+  editUrl && (
+    <a href={editUrl} class="eh-edit print:hidden">
+      <Icon name="pencil" size="1.1em" />
+      Edit this page on GitHub
+    </a>
+  )
+}

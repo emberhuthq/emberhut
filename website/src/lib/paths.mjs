@@ -29,6 +29,7 @@ export function pageFor(absPath) {
   if (rel === "CONTRIBUTING.md") return "/docs/contributing/";
   if (rel === "research/README.md" || rel === "research") return "/research/";
   if (rel === "research/about.md") return "/research/about/";
+  if (rel === "research/how-to-write.md") return "/research/how-to-write/";
   const post = rel.match(/^research\/([^/]+)\/index\.mdx?$/i);
   if (post) return `/research/${post[1]}/`;
   return null;

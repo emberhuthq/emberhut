@@ -113,6 +113,7 @@ export default defineConfig({
         Footer: "./src/components/Footer.astro",
         PageTitle: "./src/components/PageTitle.astro",
         Sidebar: "./src/components/Sidebar.astro",
+        EditLink: "./src/components/EditLink.astro",
         MobileMenuFooter: "./src/components/MobileMenuFooter.astro",
       },
     }),

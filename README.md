@@ -35,7 +35,9 @@ repository:
 - [Contributing](CONTRIBUTING.md) and [writing docs and research](https://emberhut.com/docs/writing/)
 
 Research write-ups from the project are at [emberhut.com/research](https://emberhut.com/research/), from
-[`research/`](research/README.md).
+[`research/`](research/README.md). The easiest way to write one: tell your ember the topic and your notes, and a
+coding session drafts the piece in this format as a pull request for you to edit. To start one yourself,
+`cargo xtask research new "<title>"`; [how to write a research piece](https://emberhut.com/research/how-to-write/).
 
 ## Build
 

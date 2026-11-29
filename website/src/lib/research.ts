@@ -39,3 +39,33 @@ export function bibtex(p: Post, site: string): string {
     `}`,
   ].join("\n");
 }
+
+/**
+ * "Propose a research piece": GitHub's editor with a new index.md in research/, its front matter filled in, so
+ * saving it opens a pull request.
+ */
+export function proposeUrl(now = new Date()): string {
+  const month = now.toISOString().slice(0, 7);
+  const value = [
+    "---",
+    'title: "Your title"',
+    `date: ${now.toISOString().slice(0, 10)}`,
+    "authors:",
+    "  - name: Your Name",
+    "abstract: >-",
+    "  One paragraph: the question, what you did, and what came out of it.",
+    "draft: true",
+    "---",
+    "",
+    "## The question",
+    "",
+    "## What we did",
+    "",
+    "## What we found",
+    "",
+    "## Limits",
+    "",
+  ].join("\n");
+  const q = new URLSearchParams({ filename: `${month}-your-topic/index.md`, value });
+  return `https://github.com/emberhuthq/emberhut/new/main/research?${q}`;
+}

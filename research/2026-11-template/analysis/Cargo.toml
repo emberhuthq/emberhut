@@ -1,0 +1,10 @@
+# The template piece's method, its own small program: `cargo run --release --manifest-path analysis/Cargo.toml`
+# from the piece's folder. Standard library only, so it builds anywhere the repository does.
+[package]
+name = "analysis"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Its own workspace: this program isn't part of the repository's, and builds into analysis/target/.
+[workspace]

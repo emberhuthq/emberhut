@@ -104,8 +104,10 @@ const withCode = (t: string) => t.split(/`([^`]+)`/).map((part, i) => ({ part, c
       </div>
       <pre><code>{cite}</code></pre>
       <p class="rs-cite-links">
+        <a href={`https://github.com/emberhuthq/emberhut/edit/main/research/${post.id}/index.md`}>Edit this page on GitHub</a>
         <a href={`https://github.com/emberhuthq/emberhut/tree/main/research/${post.id}`}>The source of this piece</a>
         <a href="/research/">All research</a>
+        <a href="/research/how-to-write/">Write a piece</a>
         <a href="/research/rss.xml">RSS</a>
       </p>
     </footer>

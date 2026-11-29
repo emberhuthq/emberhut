@@ -77,7 +77,7 @@ export const collections = {
     schema: researchSchema,
   }),
   researchPages: defineCollection({
-    loader: glob({ base: RESEARCH_DIR, pattern: "about.md", generateId: () => "about" }),
+    loader: glob({ base: RESEARCH_DIR, pattern: ["about.md", "how-to-write.md"], generateId: ({ entry }) => entry.replace(/\.md$/, "") }),
     schema: z.object({ title: z.string().optional(), description: z.string().optional() }),
   }),
 };

@@ -13,10 +13,11 @@ bibliography: references.bib
 template: true
 method:
   summary: >-
-    `analysis.cs` draws 60 synthetic timings for each of three kinds of tool call from a fixed seed, takes each
-    kind's median with a 95% bootstrap interval, and writes the CSV and the figure, for light and dark paper. Run
-    `dotnet run analysis.cs` in this piece's folder to get the same numbers again.
-  code: ./analysis.cs
+    A small Rust program in `analysis/` draws 60 synthetic timings for each of three kinds of tool call from a fixed
+    seed, takes each kind's median with a 95% bootstrap interval, and writes the CSV and the figure, for light and
+    dark paper. Run `cargo run --release --manifest-path analysis/Cargo.toml` in this piece's folder to get the same
+    numbers again.
+  code: ./analysis/src/main.rs
   data: ./data/tool-calls.csv
 tags: [template, method]
 ---
@@ -72,9 +73,9 @@ $$
 
 | Kind of call | Median | 95% interval |
 | --- | ---: | ---: |
-| Read a file | 39 ms | 36–42 ms |
-| Run a command | 343 ms | 285–439 ms |
-| Fetch a page | 907 ms | 734–1044 ms |
+| Read a file | 37 ms | 32–40 ms |
+| Run a command | 382 ms | 329–455 ms |
+| Fetch a page | 1002 ms | 825–1162 ms |
 
 In this made-up data, fetching a page takes more than twenty times as long as reading a file. A real piece would go on
 to ask whether that matters next to $T_\text{model}$.[^real]

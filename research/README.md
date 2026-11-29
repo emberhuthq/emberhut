@@ -6,12 +6,14 @@ Each piece is a folder here:
 ```
 research/
   about.md                  the "About this research" page
+  how-to-write.md           how to write a piece: emberhut.com/research/how-to-write/
   2026-11-template/         a template that shows every part of a piece
     index.md                the text, with its front matter (title, date, authors, abstract, method)
     references.bib          the references it cites
-    analysis.cs             the script behind its numbers and its figure
-    data/                   the data the script reads or writes
-    figure-*.svg            the figures
+    analysis/               the program behind its numbers and its figures (Rust, its own Cargo project)
+    data/                   the data the program writes
+    figure-*.svg            the figures, with a .dark.svg for dark paper
 ```
 
-How to write and preview a piece: [Writing docs and research](../docs/writing.md).
+Start a piece with `cargo xtask research new "<title>"`, then see
+[How to write a research piece](how-to-write.md).
