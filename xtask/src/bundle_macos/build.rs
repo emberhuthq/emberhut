@@ -54,13 +54,61 @@ pub(crate) fn build_command(cargo: OsString, plan: &BundlePlan, layout: &Layout)
         layout.root(),
         layout.target(),
     );
-    // A release build: the app reads both with `option_env!`.
+    // A release build: the app reads both with `option_env!`. Its binaries are handed out, so
+    // the source paths compiled into them (panic and log locations) name no one's home folder.
     if let Some((version, build)) = &plan.version.release {
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let cargo_home = std::env::var_os("CARGO_HOME")
+            .map(PathBuf::from)
+            .or_else(|| home.as_ref().map(|home| home.join(".cargo")));
+        let flags = release_rustflags(
+            std::env::var("RUSTFLAGS").ok().as_deref(),
+            home.as_deref(),
+            cargo_home.as_deref(),
+            layout.root(),
+        );
         command
             .env("EMBERHUT_VERSION", version)
-            .env("EMBERHUT_BUILD", build.to_string());
+            .env("EMBERHUT_BUILD", build.to_string())
+            .env("RUSTFLAGS", flags);
     }
     command
+}
+
+/// `RUSTFLAGS` for a release build: the caller's own flags, then `--remap-path-prefix` for the
+/// home folder, cargo's registry and git checkouts, and the workspace, broadest first (rustc
+/// applies the last prefix that matches). The paths become `~`, `/cargo/...` and `/emberhut`.
+#[must_use]
+pub(crate) fn release_rustflags(
+    existing: Option<&str>,
+    home: Option<&Path>,
+    cargo_home: Option<&Path>,
+    root: &Path,
+) -> String {
+    let mut flags: Vec<String> = existing
+        .map(str::trim)
+        .filter(|flags| !flags.is_empty())
+        .map(str::to_owned)
+        .into_iter()
+        .collect();
+    let mut remap = |from: &Path, to: &str| {
+        flags.push(format!("--remap-path-prefix={}={to}", from.display()));
+    };
+    if let Some(home) = home {
+        remap(home, "~");
+    }
+    if let Some(cargo_home) = cargo_home {
+        remap(
+            &cargo_home.join("registry").join("src"),
+            "/cargo/registry/src",
+        );
+        remap(
+            &cargo_home.join("git").join("checkouts"),
+            "/cargo/git/checkouts",
+        );
+    }
+    remap(root, "/emberhut");
+    flags.join(" ")
 }
 
 /// What a `cargo build` for a bundle builds.
@@ -277,6 +325,34 @@ mod tests {
             .collect()
     }
 
+    // The flags are for macOS builds; the expected paths use Unix separators.
+    #[cfg(unix)]
+    #[test]
+    fn release_flags_remap_home_cargo_and_the_workspace_after_the_callers_own() {
+        let flags = super::release_rustflags(
+            Some(" -C debuginfo=1 "),
+            Some(Path::new("/Users/someone")),
+            Some(Path::new("/Users/someone/.cargo")),
+            Path::new("/Users/someone/src/emberhut"),
+        );
+        assert_eq!(
+            flags,
+            "-C debuginfo=1 \
+             --remap-path-prefix=/Users/someone=~ \
+             --remap-path-prefix=/Users/someone/.cargo/registry/src=/cargo/registry/src \
+             --remap-path-prefix=/Users/someone/.cargo/git/checkouts=/cargo/git/checkouts \
+             --remap-path-prefix=/Users/someone/src/emberhut=/emberhut"
+        );
+    }
+
+    #[test]
+    fn release_flags_without_a_home_still_remap_the_workspace() {
+        assert_eq!(
+            super::release_rustflags(None, None, None, Path::new("/w")),
+            "--remap-path-prefix=/w=/emberhut"
+        );
+    }
+
     #[test]
     fn a_release_build() {
         assert_eq!(
@@ -399,11 +475,16 @@ mod tests {
         };
         assert_eq!(env("EMBERHUT_VERSION").as_deref(), Some("0.1.0-alpha.1"));
         assert_eq!(env("EMBERHUT_BUILD").as_deref(), Some("10001"));
+        let rustflags = env("RUSTFLAGS").unwrap_or_default();
+        assert!(
+            rustflags.ends_with("--remap-path-prefix=/w=/emberhut"),
+            "{rustflags}"
+        );
         let development = build_command("cargo".into(), &plan_without_version(), &layout);
         assert!(
             development
                 .get_envs()
-                .all(|(name, _)| name != "EMBERHUT_BUILD")
+                .all(|(name, _)| name != "EMBERHUT_BUILD" && name != "RUSTFLAGS")
         );
     }
 
