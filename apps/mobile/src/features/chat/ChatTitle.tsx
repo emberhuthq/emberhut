@@ -1,7 +1,8 @@
 import * as Haptics from "expo-haptics";
 import { Pressable, StyleSheet, View } from "react-native";
-import type { AgentRow } from "@/api";
+import type { AgentRow, ModelBadge } from "@/api";
 import { agentCaption } from "@/features/approvals/model";
+import { ModelChip } from "@/features/ember/ModelChip";
 import { inBackground } from "@/log";
 import { useTheme } from "@/theme";
 import { Icon, Text } from "@/ui";
@@ -9,18 +10,23 @@ import type { EmberhutStatus } from "./status";
 
 /**
  * The header: the room (for Main, the name you gave your ember, else its own) and what Emberhut is doing there; a tap lists the rooms. An agent's room is marked
- * as one, with who the agent works for beside its status.
+ * as one, with who the agent works for beside its status. Beside the status, the model thinking in the room: a tap on it
+ * picks the room's (`onModel`).
  */
 export function ChatTitle({
   name,
   status,
   agent,
+  model,
   onPress,
+  onModel,
 }: {
   name: string;
   status: EmberhutStatus;
   agent?: AgentRow;
+  model?: ModelBadge | null;
   onPress: () => void;
+  onModel?: () => void;
 }) {
   const { colors, spacing } = useTheme();
   const caption = agent ? agentCaption(agent, status.text) : status.text;
@@ -43,14 +49,18 @@ export function ChatTitle({
         </Text>
         <Icon name="chevron-down" size={14} color={colors.textSecondary} />
       </View>
-      <Text
-        variant="caption"
-        tone={agent && !agent.enabled ? "tertiary" : status.tone}
-        numberOfLines={1}
-        maxFontSizeMultiplier={barTextScale}
-      >
-        {caption}
-      </Text>
+      <View style={[styles.row, { gap: spacing.xs }]}>
+        <Text
+          variant="caption"
+          tone={agent && !agent.enabled ? "tertiary" : status.tone}
+          numberOfLines={1}
+          maxFontSizeMultiplier={barTextScale}
+          style={styles.shrink}
+        >
+          {caption}
+        </Text>
+        {onModel ? <ModelChip badge={model} onPress={onModel} maxFontSizeMultiplier={barTextScale} /> : null}
+      </View>
     </Pressable>
   );
 }
@@ -63,7 +73,7 @@ export function ChatTitle({
 const barTextScale = 1.15;
 
 const styles = StyleSheet.create({
-  title: { maxWidth: 220, alignItems: "center" },
+  title: { maxWidth: 260, alignItems: "center" },
   pressed: { opacity: 0.5 },
   row: { flexDirection: "row", alignItems: "center" },
   shrink: { flexShrink: 1 },
