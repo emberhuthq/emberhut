@@ -10,7 +10,15 @@ yanked = "deny"
 # RUSTSEC-2023-0071 (the `rsa` crate's timing leak in private-key operations, which ADR 0007
 # expected to ignore for the account directory) needs no entry: it is fixed in rsa 0.10, the
 # version jsonwebtoken 12 brings, and the directory only verifies with public keys anyway.
-ignore = []
+ignore = [
+    # curve25519-dalek's AVX-512 backend could miscompute a scalar multiplication on an
+    # attacker-chosen Edwards or Ristretto point. Its 4.1.3 copy comes only through snow 0.10
+    # (which requires ^4.1.3, with no newer release), and snow uses it only for X25519, an x-only
+    # Montgomery multiplication the advisory says is unaffected; 4.x also selects that backend
+    # only on a nightly compiler, and rust-toolchain.toml pins a stable one. The workspace's own
+    # curve25519-dalek 5 (ristretto255 for CPace) is on the patched 5.1.0.
+    { id = "RUSTSEC-2026-0620", reason = "the 4.1.3 copy is snow's X25519 only (x-only, unaffected), and 4.x picks the AVX-512 backend only on nightly; our 5.x is on the patched 5.1.0" },
+]
 
 [licenses]
 version = 2
