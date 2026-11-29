@@ -44,8 +44,9 @@ env:
 
 jobs:
   # Which operating systems the clippy, test and build jobs run on. macOS runners are the scarce
-  # ones, so a pull request runs those jobs on Linux and Windows only; its macOS legs run once, when
-  # it is gated for main together with the pull requests merged beside it (a manual run on the
+  # and Windows runners are the scarce ones, so a pull request runs those jobs on Linux only; its
+  # macOS and Windows legs (and the Windows installer's dry run) run once, when it is gated for main
+  # together with the pull requests merged beside it (a manual run on the
   # branch it will land as). A manual run compares against main: when every changed file is outside
   # what the Mac app, the hut's server and the release pipeline build (the phone app, the site's
   # pages, docs, the JS packages, the relay), it skips macOS too, unless `macos` is set. Every push
@@ -57,6 +58,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       os: ${{ steps.os.outputs.os }}
+      windows: ${{ steps.os.outputs.windows }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -67,9 +69,10 @@ jobs:
           MANUAL_MACOS: ${{ inputs.macos }}
         run: |
           all='["linux","macos","windows"]'
+          if [ "$EVENT" = pull_request ]; then echo 'windows=false'; else echo 'windows=true'; fi >> "$GITHUB_OUTPUT"
           if [ "$EVENT" = pull_request ]; then
-            echo "A pull request: macOS runs when it is gated for main."
-            echo 'os=["linux","windows"]' >> "$GITHUB_OUTPUT"; exit 0
+            echo "A pull request: macOS and Windows run when it is gated for main."
+            echo 'os=["linux"]' >> "$GITHUB_OUTPUT"; exit 0
           elif [ "$EVENT" = workflow_dispatch ] && [ "$MANUAL_MACOS" != true ]; then
             git fetch --quiet --depth=1 origin main
             from=FETCH_HEAD
@@ -248,6 +251,8 @@ jobs:
   # uninstalled. The MSIs and the installer's logs are kept as an artifact.
   msi:
     name: windows installer (dry run)
+    needs: changes
+    if: needs.changes.outputs.windows == 'true'
     runs-on: windows-2025
     timeout-minutes: 90
     env:
@@ -512,7 +517,12 @@ jobs:
     permissions:
       contents: read
     steps:
-      - run: |
-          if [ "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }}" = "true" ]; then
-            echo "::error::a required job did not succeed"; exit 1
+      # Every job must succeed; only the Windows installer's dry run may be skipped, on a pull request.
+      - env:
+          NEEDS: ${{ toJSON(needs) }}
+          WINDOWS: ${{ needs.changes.outputs.windows }}
+        run: |
+          bad=$(jq -r --arg w "$WINDOWS" 'to_entries[] | select(.value.result != "success") | select(.key != "msi" or $w == "true" or .value.result != "skipped") | .key' <<< "$NEEDS")
+          if [ -n "$bad" ]; then
+            echo "::error::required jobs did not succeed: $bad"; exit 1
           fi
