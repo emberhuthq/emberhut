@@ -4,6 +4,7 @@ import type { AreaTree } from "./areas";
 import type { AuthInfo } from "./auth";
 import type { BrowserInfo, ChromePairing, ChromeProfile } from "./browser";
 import type { ChatMsg, Live } from "./chat";
+import type { ModelBadge } from "./emberModel";
 import type { Day, Instant, Reply } from "./common";
 import type { Author } from "../wire";
 import type { AgentNow, RunnerSession, ExternalThread } from "./sessions";
@@ -340,6 +341,8 @@ export interface EmberhutState {
   theme?: ThemeChoice | null;
   /** What you call your ember; a server on older code has none ("Your ember"). */
   emberName?: EmberName | null;
+  /** The open room's model, for its header; a server on older code has none. */
+  emberModel?: ModelBadge | null;
   /** Every agent, the default agent ("main") first. Left out by a server without agents. */
   agents?: AgentRow[] | null;
   /** The approval requests waiting on an answer, yours or an approver's, newest first. Left out when there are none. */

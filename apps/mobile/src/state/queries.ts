@@ -1,7 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { AppState } from "react-native";
-import { ApiError, followRoomLive, type ApprovalsQuery, type EmberhutState, type SettingsChange, type TasksQuery } from "@/api";
+import {
+  ApiError,
+  followRoomLive,
+  type ApprovalsQuery,
+  type EmberModelChange,
+  type EmberhutState,
+  type SettingsChange,
+  type TasksQuery,
+} from "@/api";
 import { renameEmber, type RenameOutcome } from "@/features/ember/name";
 import { inBackground } from "@/log";
 import { api, chatStore, connectionStore, liveStore, themeStore } from "@/services";
@@ -67,6 +75,28 @@ export function useSwitches() {
 /** The model provider saved for the agent; `enabled` false asks nothing (not signed in). */
 export function useAgentProvider(enabled = true) {
   return useQuery({ queryKey: queryKeys.agentProvider, queryFn: ({ signal }) => api.agentProvider.provider(signal), enabled });
+}
+
+/** The ember's model: the default, every room's, the options; `enabled` false asks nothing yet (a picker not open). */
+export function useEmberModel(enabled = true) {
+  return useQuery({ queryKey: queryKeys.emberModel, queryFn: ({ signal }) => api.ember.model(signal), enabled });
+}
+
+/**
+ * Changes the default model, or a room's (`choice: null`: back to the default). The answer is how everything stands
+ * after; the states are fetched again so each room's header shows its model.
+ */
+export function useChooseModel() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (change: EmberModelChange) => api.ember.chooseModel(change),
+    onSuccess: (model) => client.setQueryData(queryKeys.emberModel, model),
+    onSettled: () =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: queryKeys.allStates }),
+        client.invalidateQueries({ queryKey: queryKeys.emberModel }),
+      ]),
+  });
 }
 
 export function useEnvironments() {
