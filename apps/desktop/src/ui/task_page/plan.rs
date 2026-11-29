@@ -179,14 +179,16 @@ fn state_line(part: &Part<'_>, turn: u8) -> Div {
     } else {
         tone_color(p, words::tone(task))
     };
-    div()
+    let line = div()
+        .w_full()
         .flex()
         .items_center()
-        .flex_wrap()
         .gap(px(6.))
-        .child(mark)
+        .child(div().flex_none().child(mark))
         .child(
             div()
+                .flex_1()
+                .min_w_0()
                 .text_color(color)
                 .font_weight(FontWeight::MEDIUM)
                 .child(name),
@@ -194,12 +196,20 @@ fn state_line(part: &Part<'_>, turn: u8) -> Div {
         .children(quiet.map(|quiet| {
             div()
                 .flex()
+                .flex_none()
                 .items_center()
                 .gap(px(3.))
                 .text_color(p.muted)
                 .child(glyph(IconName::Clock, p.muted, 11.))
                 .child(quiet)
-        }))
+        }));
+    // A stalled task's Start it sits under how it stalled.
+    div()
+        .flex()
+        .flex_col()
+        .items_start()
+        .gap(px(4.))
+        .child(line)
         .when(no_one, |d| d.child(start_it(part)))
 }
 
@@ -219,7 +229,6 @@ fn start_it(part: &Part<'_>) -> gpui_kit::AnyElement {
     let (p, id) = (part.p, part.task.id);
     if part.read.tasks().reply(id).sending {
         return div()
-            .ml(px(6.))
             .text_size(px(12.))
             .text_color(p.muted)
             .child("Starting…")
@@ -227,7 +236,6 @@ fn start_it(part: &Part<'_>) -> gpui_kit::AnyElement {
     }
     let store = part.store.clone();
     div()
-        .ml(px(6.))
         .child(
             Button::new("task-start-it")
                 .label(run_list::START_IT)
