@@ -48,6 +48,8 @@ export interface Now {
   jobs: number;
   /** What the agent thinks with (`DeepSeek · key ending 0000`), once read. */
   provider?: string;
+  /** The ember's model in every room (`Claude Opus 5.5 in every room`, `… · 1 room its own`), once read. */
+  model?: string;
   /** How many facts it keeps about you, once read. */
   facts?: number;
   /** How many lessons it is trying out, waiting on you. */
@@ -97,7 +99,8 @@ export const nothingKnown: Now = {
 };
 
 /** Where opening a setting goes: its group's screen, or a screen of its own. */
-export type Destination = { group: GroupId; focus?: "ember-name" } | { screen: "Credentials" | "AboutYou" | "Machines" | "Account" };
+export type Destination =
+  { group: GroupId; focus?: "ember-name" } | { screen: "Credentials" | "EmberModel" | "AboutYou" | "Machines" | "Account" };
 
 export interface Entry {
   /** Its id: the desktop's list uses the same. */
@@ -161,6 +164,16 @@ export const entries: readonly Entry[] = [
     synonyms: ["model", "provider", "api key", "key", "llm", "claude", "openai", "deepseek", "openrouter", "ollama"],
     to: { screen: "Credentials" },
     icon: "key-outline",
+  },
+  {
+    id: "ember-model",
+    title: "Your ember's model",
+    line: (now) => now.model ?? "Claude or Gemini, for every room or just one",
+    group: "ember",
+    place: "What it thinks with",
+    synonyms: ["model", "gemini", "claude", "opus", "sonnet", "neon", "room model", "per room", "switch model", "default model"],
+    to: { screen: "EmberModel" },
+    icon: "sparkles-outline",
   },
   {
     id: "usage",

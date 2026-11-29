@@ -1,8 +1,9 @@
 import { accountConfig } from "@/config/account";
 import { savedLine } from "@/features/ember/credentials";
+import { modelLine, ownRooms } from "@/features/ember/model";
 import { customEmberName } from "@/features/ember/name";
 import { usePrefs, useSession } from "@/state/hooks";
-import { useAgentProvider, useEmberhutState, useEnvironments, useFacts, useSwitches } from "@/state/queries";
+import { useAgentProvider, useEmberModel, useEmberhutState, useEnvironments, useFacts, useSwitches } from "@/state/queries";
 import { currentTheme } from "@/state/theme";
 import { useTheme } from "@/theme";
 import type { Now } from "./entries";
@@ -13,6 +14,7 @@ export function useSettingsNow(): Now {
   const self = useSession((s) => s.device);
   const state = useEmberhutState();
   const provider = useAgentProvider(signedIn);
+  const model = useEmberModel(signedIn);
   const facts = useFacts();
   const switches = useSwitches();
   const environments = useEnvironments();
@@ -31,6 +33,7 @@ export function useSettingsNow(): Now {
     working: (state.data?.on ?? false) && (state.data?.busy ?? false),
     jobs: (state.data?.tasks ?? []).filter((job) => job.status === "running").length,
     provider: provider.data ? savedLine(provider.data) : undefined,
+    model: model.data ? modelLine({ label: model.data.label, own: ownRooms(model.data).length }) : undefined,
     facts: facts.data?.facts.length,
     lessons: facts.data?.trials?.length ?? 0,
     dark: scheme === "dark",

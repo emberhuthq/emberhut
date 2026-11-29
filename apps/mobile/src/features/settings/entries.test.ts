@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { calledIn, entries, groupName, groups, groupStatus, nothingKnown, pathOf } from "./entries";
+import { calledIn, entries, groupName, groups, groupStatus, lineOf, nothingKnown, pathOf } from "./entries";
 import { search, suggestions } from "./find";
 
 /** The list both apps check theirs against. */
@@ -48,11 +48,29 @@ describe("the ember by its name", () => {
   });
 });
 
+describe("Your ember's model", () => {
+  it("opens its own screen and says the model in every room", () => {
+    const entry = entries.find((e) => e.id === "ember-model");
+    expect(entry && [entry.title, entry.group, pathOf(entry), entry.to]).toEqual([
+      "Your ember's model",
+      "ember",
+      "Your ember › What it thinks with",
+      { screen: "EmberModel" },
+    ]);
+    expect(entry && lineOf(entry, nothingKnown)).toBe("Claude or Gemini, for every room or just one");
+    expect(entry && lineOf(entry, { ...nothingKnown, model: "Claude Opus 5.5 · 1 room its own" })).toBe("Claude Opus 5.5 · 1 room its own");
+  });
+});
+
 describe("search", () => {
   it("finds a setting by its other names", () => {
     for (const [query, id] of [
       ["MCP", "tools"],
-      ["model", "thinks-with"],
+      ["model", "ember-model"],
+      ["gemini", "ember-model"],
+      ["opus", "ember-model"],
+      ["api key", "thinks-with"],
+      ["provider", "thinks-with"],
       ["pause", "on-duty"],
       ["theme", "ember-look"],
       ["look", "ember-look"],
