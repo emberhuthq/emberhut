@@ -63,6 +63,17 @@ async fn main() -> anyhow::Result<()> {
                 .await
                 .with_context(|| format!("no runs were closed in {}", config.database.url))?;
         }
+        Command::Engine(config) => {
+            let each = emberhut_server::set_engine(&config)
+                .await
+                .with_context(|| format!("the engine was not set in {}", config.database.url))?;
+            let mut out = std::io::stdout();
+            for (room, engine, own) in each {
+                let whose = if own { " (its own)" } else { "" };
+                writeln!(out, "{room}: {}{whose}", engine.as_str())
+                    .context("cannot print the rooms' engines")?;
+            }
+        }
     }
     Ok(())
 }

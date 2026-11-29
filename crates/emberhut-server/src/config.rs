@@ -73,6 +73,9 @@ pub enum Command {
     /// Look after the runs of work on tasks in the database.
     #[command(subcommand)]
     Runs(RunsCommand),
+    /// Choose the agent a room's assistant runs on: the agent CLI (`cli`) or the ACP agent
+    /// (`acp`), for every room or one; with no engine, print each room's. Read at every turn.
+    Engine(EngineConfig),
 }
 
 /// `emberhut-server runs ...`.
@@ -101,6 +104,23 @@ pub struct CloseStaleConfig {
     /// A task whose stale runs the sample prints as well (its number or key), repeated.
     #[arg(long = "task", value_name = "TASK")]
     pub tasks: Vec<String>,
+}
+
+/// `emberhut-server engine`: the database, and what to set.
+#[derive(Clone, Debug, Args)]
+pub struct EngineConfig {
+    /// The database.
+    #[command(flatten)]
+    pub database: DatabaseConfig,
+    /// The engine to set; left out, each room's is printed.
+    #[arg(value_enum)]
+    pub engine: Option<crate::services::acp::engine::Engine>,
+    /// Only this room (its id or its name); left out, every room without one of its own.
+    #[arg(long, conflicts_with = "all")]
+    pub room: Option<String>,
+    /// Every room: the rooms' own choices are cleared too.
+    #[arg(long)]
+    pub all: bool,
 }
 
 /// How to serve.
@@ -500,6 +520,22 @@ pub struct AgentSettings {
         default_value_t = 4
     )]
     pub max_sessions: usize,
+    /// An agent that speaks the Agent Client Protocol on its standard input and output, which
+    /// a room's assistant can run on in place of the agent CLI (`emberhut-server engine`).
+    #[arg(long = "acp-command", env = "EMBERHUT_ACP_COMMAND", value_name = "PROGRAM")]
+    pub acp_command: Option<PathBuf>,
+    /// Its arguments, separated by spaces (what starts its ACP server, with its own
+    /// permission prompts off: the sessions run unattended).
+    #[arg(
+        long = "acp-args",
+        env = "EMBERHUT_ACP_ARGS",
+        value_name = "ARGS",
+        allow_hyphen_values = true
+    )]
+    pub acp_args: Option<String>,
+    /// The model its sessions use; its default when left out.
+    #[arg(long = "acp-model", env = "EMBERHUT_ACP_MODEL")]
+    pub acp_model: Option<String>,
 }
 
 /// The assistant's workers (a CLI session per task, run when the agent CLI is configured),

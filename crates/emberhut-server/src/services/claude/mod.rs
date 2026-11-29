@@ -782,6 +782,22 @@ impl ClaudeAssistant {
         launch
     }
 
+    /// The system prompt a session of the default agent starts with in `room` (the one
+    /// another engine's session is given too); none when a configured agent answers there,
+    /// or nothing does.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError`] when the rooms, the agents or the rules could not be read.
+    pub async fn default_prompt(&self, room: RoomId) -> Result<Option<String>, DbError> {
+        let agent = self.room_agent(room).await?;
+        if !matches!(agent, agent_room::RoomAgent::Default) {
+            return Ok(None);
+        }
+        let name = self.ember_name(&agent).await?;
+        Ok(Some(self.system_prompt(room, None, name.as_deref()).await?))
+    }
+
     /// How `room`'s session was last kept.
     async fn kept(&self, room: RoomId) -> Result<Kept, DbError> {
         Ok(self

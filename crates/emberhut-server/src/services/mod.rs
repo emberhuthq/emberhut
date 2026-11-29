@@ -2,6 +2,7 @@
 //! `emberhut-core`'s rules, and is wired once into the app's state.
 
 pub mod accounts;
+pub mod acp;
 pub mod activity;
 pub mod advertise;
 pub mod agent_provider;
