@@ -4,7 +4,8 @@
 //! when a filter picks them). Unfiltered, it is the state's open tasks, today's first in each
 //! section, then by project order; tasks of paused or archived projects wait off it. Filtered
 //! or sorted, it is the server's answer: by section in the board's order, else one list in the
-//! order picked. A parent shows once, its subtasks under it on demand.
+//! order picked. A parent shows once, its subtasks under it on demand; a subtask at work shows
+//! under Running too, with its parent named, so Running holds everything at work.
 
 use std::collections::HashSet;
 
@@ -57,10 +58,11 @@ pub(crate) fn section_of(task: &Issue, plans: bool) -> TaskState {
             .plan
             .as_ref()
             .is_some_and(|plan| plan.blocker.is_some());
-    if blocked {
-        TaskState::Blocked
-    } else if matches!(words::doing(task), Doing::Running | Doing::Queued) {
+    // A run going on now wins over a blocked plan, as on the server.
+    if matches!(words::doing(task), Doing::Running | Doing::Queued) {
         TaskState::Running
+    } else if blocked {
+        TaskState::Blocked
     } else if task.status == TaskStatus::Todo {
         TaskState::NotStarted
     } else {
@@ -96,21 +98,29 @@ fn by_section<'a>(tasks: &[&'a Issue], plans: bool) -> Vec<Section<'a>> {
     sections
 }
 
-/// The state's open top-level tasks, without those acted on here and those of paused or
-/// archived projects.
-fn open_tops<'a>(state: &'a State, gone: &HashSet<TaskId>) -> Vec<&'a Issue> {
+/// The state's open tasks the list holds, without those acted on here and those of paused or
+/// archived projects: the top-level ones, then the subtasks at work.
+fn open_listed<'a>(state: &'a State, gone: &HashSet<TaskId>) -> Vec<&'a Issue> {
     let active: Vec<ProjectId> = state
         .projects
         .iter()
         .filter(|project| project.status == ProjectStatus::Active)
         .map(|project| project.id)
         .collect();
-    state
+    let plans = lookup::keeps_plans(state);
+    let open = state
         .issues
         .iter()
-        .filter(|task| task.parent.is_none() && !gone.contains(&task.id))
+        .filter(|task| !gone.contains(&task.id))
         .filter(|task| !matches!(task.status, TaskStatus::Done | TaskStatus::Canceled))
-        .filter(|task| task.pid.is_none_or(|pid| active.contains(&pid)))
+        .filter(|task| task.pid.is_none_or(|pid| active.contains(&pid)));
+    let (tops, subtasks): (Vec<&Issue>, Vec<&Issue>) = open.partition(|task| task.parent.is_none());
+    tops.into_iter()
+        .chain(
+            subtasks
+                .into_iter()
+                .filter(|task| section_of(task, plans) == TaskState::Running),
+        )
         .collect()
 }
 
@@ -125,7 +135,7 @@ impl<'a> TaskList<'a> {
             .filter(|project| project.status == ProjectStatus::Active)
             .map(|project| project.id)
             .collect();
-        let mut tasks = open_tops(state, gone);
+        let mut tasks = open_listed(state, gone);
         let today = |task: &Issue| state.today.iter().position(|&id| id == task.id);
         let rank = |task: &Issue| {
             task.pid
@@ -157,7 +167,11 @@ impl<'a> TaskList<'a> {
         let tasks: Vec<&Issue> = found
             .iter()
             .filter(|task| !gone.contains(&task.id) && task.status != TaskStatus::Canceled)
-            .filter(|task| task.parent.is_none() || list.count() > 0)
+            .filter(|task| {
+                task.parent.is_none()
+                    || list.count() > 0
+                    || section_of(task, lookup::keeps_plans(state)) == TaskState::Running
+            })
             .collect();
         let sections = if list.sorts_as_board() {
             by_section(&tasks, lookup::keeps_plans(state))
@@ -171,7 +185,7 @@ impl<'a> TaskList<'a> {
                 tasks,
             }]
         };
-        let open = open_tops(state, gone).len();
+        let open = open_listed(state, gone).len();
         Self {
             sections,
             hidden: if list.filter.is_empty() {
@@ -216,6 +230,25 @@ impl<'a> TaskList<'a> {
             .map(|section| section.tasks.len())
             .sum()
     }
+}
+
+/// What a subtask's row says of its parent when it shows out from under it: `Under T-12 Its
+/// title` (its key alone, in the subtask's own key's words, when the state doesn't hold it).
+#[must_use]
+pub(crate) fn under(state: &State, task: &Issue) -> Option<String> {
+    let parent = task.parent?;
+    let named = state
+        .issues
+        .iter()
+        .find(|issue| issue.id == parent)
+        .map_or_else(
+            || {
+                let prefix = task.key.trim_end_matches(|c: char| c.is_ascii_digit());
+                format!("{prefix}{}", parent.get())
+            },
+            |issue| format!("{} {}", issue.key, issue.title),
+        );
+    Some(format!("Under {named}"))
 }
 
 /// `parent`'s subtasks in the state, in their order, without those acted on here.
@@ -294,7 +327,7 @@ mod tests {
     }
 
     #[test]
-    fn the_servers_section_wins_and_a_blocked_task_never_shows_under_running() {
+    fn the_servers_section_wins_and_a_run_going_on_wins_over_a_blocked_plan() {
         let running = json!({"live": {"state": "running"}});
         let state = state(json!({"issues": [
             issue(1, "working", json!({"live": {"state": "running"}, "section": "blocked"})),
@@ -309,8 +342,74 @@ mod tests {
             titles(&list),
             ["Needs you", "Blocked", "Running", "Waiting on others"]
         );
-        assert_eq!(ids(list.of(&TaskState::Blocked)), [1, 4]);
-        assert_eq!(ids(list.of(&TaskState::Running)), [2]);
+        assert_eq!(ids(list.of(&TaskState::Blocked)), [1]);
+        assert_eq!(
+            ids(list.of(&TaskState::Running)),
+            [2, 4],
+            "an older server's task at work with a blocker runs"
+        );
+    }
+
+    #[test]
+    fn a_subtask_at_work_shows_under_running_with_its_parent_named() {
+        let running = json!({"live": {"state": "running"}, "section": "running"});
+        let state = state(json!({"issues": [
+            issue(1, "working", json!({"title": "The relay", "section": "waiting_others"})),
+            issue(2, "working", json!({"parent": 1, "live": {"state": "running"},
+                "section": "running"})),
+            issue(3, "todo", json!({"parent": 1, "section": "not_started"})),
+            issue(4, "working", running),
+            issue(5, "working", json!({"parent": 9, "live": {"state": "running"}})),
+        ], "ui": {"taskPlans": true}}));
+        let list = TaskList::board(&state, &HashSet::new());
+        assert_eq!(ids(list.of(&TaskState::Running)), [4, 2, 5]);
+        assert_eq!(ids(list.of(&TaskState::WaitingOthers)), [1]);
+        assert!(
+            list.sections.iter().all(|s| !ids(&s.tasks).contains(&3)),
+            "a subtask not at work stays under its parent"
+        );
+        assert_eq!(list.len(), 4, "each shows once");
+        assert_eq!(
+            under(&state, &state.issues[1]).as_deref(),
+            Some("Under T-1 The relay")
+        );
+        assert_eq!(
+            under(&state, &state.issues[4]).as_deref(),
+            Some("Under T-9"),
+            "its key alone when the state doesn't hold its parent"
+        );
+        assert_eq!(under(&state, &state.issues[0]), None);
+        let gone = HashSet::from([TaskId::new(2)]);
+        assert_eq!(
+            ids(TaskList::board(&state, &gone).of(&TaskState::Running)),
+            [4, 5]
+        );
+    }
+
+    #[test]
+    fn a_filtered_running_list_keeps_its_subtasks_and_hides_nothing_at_work() {
+        let state = state(json!({"issues": [
+            issue(1, "working", json!({"section": "waiting_others"})),
+            issue(2, "working", json!({"parent": 1, "section": "running"})),
+            issue(3, "working", json!({"section": "running"})),
+            issue(4, "todo", json!({"section": "not_started"})),
+        ], "ui": {"taskPlans": true}}));
+        let found = vec![
+            issue(3, "working", json!({"section": "running"})),
+            issue(2, "working", json!({"parent": 1, "section": "running"})),
+        ];
+        let running = ListFilter::default().toggled(&Facet::State, "running");
+        let shown = TaskList::found(&state, &found, 2, &HashSet::new(), &running);
+        assert_eq!(titles(&shown), ["Running"]);
+        assert_eq!(ids(shown.of(&TaskState::Running)), [3, 2]);
+        assert_eq!(shown.hidden, 2, "four listed, the two at work kept");
+        let sorted = ListFilter::default().sorted(TaskSort::Updated);
+        let shown = TaskList::found(&state, &found, 2, &HashSet::new(), &sorted);
+        assert_eq!(
+            ids(&shown.sections[0].tasks),
+            [3, 2],
+            "sorted alone, a subtask at work stays"
+        );
     }
 
     #[test]

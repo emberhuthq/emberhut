@@ -16,6 +16,7 @@ import {
   quietText,
   sectionLists,
   sectionOf,
+  underLine,
   soFar,
   stepResults,
   summarySegments,
@@ -84,7 +85,7 @@ describe("the Tasks list's sections", () => {
     expect(listedCount(lists)).toBe(6);
   });
 
-  it("never shows a blocked task under Running, by the local rule on an older server too", () => {
+  it("shows a task at work under Running even with a blocked plan, by the local rule on an older server", () => {
     const state = {
       room: 1,
       issues: [
@@ -99,12 +100,32 @@ describe("the Tasks list's sections", () => {
     } as EmberhutState;
     expect(ids(planLists(state, new Set()))).toEqual({
       needs_you: [1],
-      blocked: [2, 4],
-      running: [3],
+      blocked: [4],
+      running: [2, 3],
       waiting_others: [6],
       idle: [7],
       not_started: [5],
     });
+  });
+
+  it("shows a subtask at work under Running, its parent named, and leaves the rest under their parent", () => {
+    const state = {
+      room: 1,
+      projects: [{ id: 9, name: "Paused", status: "paused" }],
+      issues: [
+        issue(1, { title: "The relay", status: "working", section: "waiting_others" }),
+        issue(2, { parent: 1, status: "working", live: running, section: "running" }),
+        issue(3, { parent: 1, section: "not_started" }),
+        issue(4, { status: "working", live: running, section: "running" }),
+        issue(5, { parent: 8, status: "working", live: running }),
+        issue(6, { parent: 1, pid: 9, status: "working", live: running, section: "running" }),
+      ],
+    } as EmberhutState;
+    expect(ids(planLists(state, new Set()))).toEqual({ running: [4, 2, 5], waiting_others: [1] });
+    expect(ids(planLists(state, new Set([2])))).toEqual({ running: [4, 5], waiting_others: [1] });
+    expect(underLine(state.issues![1]!, state)).toBe(`Under ${state.issues![0]!.key} The relay`);
+    expect(underLine(state.issues![4]!, state)).toBe(`Under ${state.issues![4]!.key.replace(/\d+$/, "")}8`);
+    expect(underLine(state.issues![0]!, state)).toBeNull();
   });
 
   it("keeps the server's word over the local rule, leaves done ones out of the board and reads a newer word by the local rule", () => {

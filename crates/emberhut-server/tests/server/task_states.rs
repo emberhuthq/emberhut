@@ -2,7 +2,8 @@
 //! its own runs, and says which session it is; between turns it waits on what its last
 //! `STATUS: working` line said; with nothing run for the stall time it is stalled and wakes its
 //! assistant once, and not for stalls that began before the server's first look; and a session
-//! briefed for another task is not started on this one. With the flag off, none of it.
+//! briefed for another task is not started on this one. Every task at work shows under Running,
+//! a subtask or one with a blocked plan too. With the flag off, none of it.
 #![expect(
     clippy::unwrap_used,
     reason = "test helpers: a failure here fails the test that called them"
@@ -833,4 +834,160 @@ pub(crate) async fn a_parent_whose_subtask_works_is_between_turns_not_stalled() 
     assert_eq!(live(&app, parent).await.state, LiveState::Stalled);
     assert_eq!(woken_for(&app, sub).await.len(), 1);
     assert_eq!(woken_for(&app, parent).await.len(), 1);
+}
+
+/// The tasks `/api/tasks/query` keeps for `filter`, as `(title, section)`, and its total.
+async fn query(app: &TestApp, filter: Value) -> (Vec<(String, String)>, u32) {
+    let session = app.sign_in().await;
+    let answer: emberhut_api::task_filter::TaskQueryAnswer = app
+        .call(
+            Call::post("/api/tasks/query")
+                .token(&session)
+                .json(&json!({ "filter": filter })),
+        )
+        .await
+        .read_as();
+    let tasks = answer
+        .tasks
+        .into_iter()
+        .map(|t| {
+            let section = t
+                .section
+                .map_or_else(String::new, |s| s.as_str().to_owned());
+            (t.title, section)
+        })
+        .collect();
+    (tasks, answer.total)
+}
+
+/// Three tasks at work and a parent waiting on one of them: a parent whose own session is over
+/// with a subtask at work (`busy`) and one not started, a task whose plan is blocked while a
+/// turn of its runs (`merging`), and one still marked to do with a session at work on it.
+/// `(parent, busy, merging)`.
+async fn work_going_on(app: &TestApp) -> (TaskId, TaskId, TaskId) {
+    let tasks = app.state.tasks();
+    tasks.tick().await.unwrap();
+    // A parent whose own session is over, with one subtask at work and one not started.
+    let parent = working_task(app, "the relay").await;
+    let busy = task_as(
+        app,
+        NewTask {
+            parent: Some(parent),
+            ..assistant_task("the sealed sessions")
+        },
+        TaskChange::default(),
+    )
+    .await;
+    task_as(
+        app,
+        NewTask {
+            parent: Some(parent),
+            ..assistant_task("the docs")
+        },
+        TaskChange::status(Status::Todo),
+    )
+    .await;
+    // A task whose plan is blocked while a turn of its runs.
+    let merging = working_task(app, "the merge queue").await;
+    tasks
+        .set_plan(
+            merging,
+            vec![emberhut_core::task::plan::NewStep {
+                title: "Merge the train".to_owned(),
+                state: Some(emberhut_core::task::plan::StepState::Blocked),
+                note: Some("held: the owner is fixing a test".to_owned()),
+                link: None,
+                steps: Vec::new(),
+            }],
+            None,
+            Who::Assistant,
+        )
+        .await
+        .unwrap();
+    // A task still marked to do, a session already at work on it.
+    let todo = task_as(
+        app,
+        assistant_task("the installer"),
+        TaskChange::status(Status::Todo),
+    )
+    .await;
+    app.advance_minutes(40);
+    turn_starts(app, busy, "s-a1", 1).await;
+    turn_starts(app, merging, "s-b2", 1).await;
+    turn_starts(app, todo, "s-c3", 1).await;
+    (parent, busy, merging)
+}
+
+#[tokio::test]
+pub(crate) async fn everything_at_work_shows_under_running_subtasks_and_blocked_plans_too() {
+    let app = app(true).await;
+    let (parent, busy, merging) = work_going_on(&app).await;
+
+    let (running, total) = query(
+        &app,
+        json!({ "facets": [{ "facet": "state", "values": ["running"] }] }),
+    )
+    .await;
+    let mut titles: Vec<&str> = running.iter().map(|(title, _)| title.as_str()).collect();
+    titles.sort_unstable();
+    assert_eq!(
+        titles,
+        ["the installer", "the merge queue", "the sealed sessions"],
+        "every task at work, the subtask too"
+    );
+    assert_eq!(total, 3);
+    assert!(running.iter().all(|(_, section)| section == "running"));
+
+    // Its parent waits on it: it is not running itself, and it is listed once.
+    let parent_live = live(&app, parent).await;
+    assert_eq!(parent_live.state, LiveState::Between);
+    let named = format!("{} \"the sealed sessions\"", busy.key());
+    assert_eq!(parent_live.waiting_on.as_deref(), Some(named.as_str()));
+    let (all, _) = query(&app, json!({})).await;
+    let shown: Vec<(&str, &str)> = all
+        .iter()
+        .map(|(title, section)| (title.as_str(), section.as_str()))
+        .collect();
+    assert!(
+        shown.contains(&("the relay", "waiting_others")),
+        "{shown:?}"
+    );
+    assert!(
+        shown.contains(&("the sealed sessions", "running")),
+        "{shown:?}"
+    );
+    assert!(
+        !shown.iter().any(|(title, _)| *title == "the docs"),
+        "a subtask not at work stays under its parent: {shown:?}"
+    );
+
+    // The blocked plan still counts as stuck.
+    let (stuck, _) = query(
+        &app,
+        json!({ "facets": [{ "facet": "fresh", "values": ["stuck"] }] }),
+    )
+    .await;
+    assert!(
+        stuck.iter().any(|(title, _)| title == "the merge queue"),
+        "{stuck:?}"
+    );
+
+    // Its turn over, the blocked plan is what it shows again.
+    turn_ends(
+        &app,
+        merging,
+        "s-b2",
+        1,
+        "STATUS: blocked: the owner fixes a test",
+    )
+    .await;
+    let (blocked, _) = query(
+        &app,
+        json!({ "facets": [{ "facet": "state", "values": ["blocked"] }] }),
+    )
+    .await;
+    assert_eq!(
+        blocked,
+        [("the merge queue".to_owned(), "blocked".to_owned())]
+    );
 }

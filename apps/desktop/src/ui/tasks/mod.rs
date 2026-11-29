@@ -616,12 +616,14 @@ impl Rows<'_> {
             lookup::project_name(self.state, task.pid)
         };
         let open = self.read.tasks().shows_subtasks(task.id);
+        let under = list::under(self.state, task);
         let look = Look {
             project,
             today: self.today,
             health: self.state.health.as_ref(),
             open,
             nested: false,
+            under: under.as_deref(),
             swipes: Some(self.swipes),
             ticked: self.read.is_ticked(task.id),
             turn: self.turn,
@@ -636,6 +638,7 @@ impl Rows<'_> {
                     subtask,
                     Look {
                         nested: true,
+                        under: None,
                         open: false,
                         ticked: false,
                         ..look

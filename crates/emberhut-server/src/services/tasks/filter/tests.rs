@@ -81,7 +81,7 @@ fn count_of(counts: &[FacetCounts], facet: &Facet, value: &str) -> Option<u32> {
 }
 
 #[test]
-fn each_task_has_exactly_one_state_and_blocked_wins_over_running() {
+fn each_task_has_exactly_one_state_and_a_live_run_wins_over_a_blocked_plan() {
     let blocked_running = task(
         1,
         &serde_json::json!({
@@ -89,7 +89,26 @@ fn each_task_has_exactly_one_state_and_blocked_wins_over_running() {
             "plan": { "done": 1, "total": 3, "blocker": "waits on review" }
         }),
     );
-    assert_eq!(state_of(&blocked_running), TaskState::Blocked);
+    assert_eq!(state_of(&blocked_running), TaskState::Running);
+    let step_blocked_running = task(
+        11,
+        &serde_json::json!({
+            "status": "todo",
+            "live": run("pc", "2026-11-28T11:00:00Z"),
+            "plan": { "done": 1, "total": 3,
+                      "current": { "id": 2, "state": "blocked", "title": "Merge" } }
+        }),
+    );
+    assert_eq!(
+        state_of(&step_blocked_running),
+        TaskState::Running,
+        "to do with a blocked step, its session at work"
+    );
+    let blocked_idle = task(
+        12,
+        &serde_json::json!({ "plan": { "done": 1, "total": 3, "blocker": "waits on review" } }),
+    );
+    assert_eq!(state_of(&blocked_idle), TaskState::Blocked);
     assert_eq!(
         state_of(&task(2, &serde_json::json!({ "live": run("pc", NOW) }))),
         TaskState::Running
@@ -239,6 +258,14 @@ fn stuck_is_blocked_or_a_live_run_quiet_for_six_hours() {
     let tasks = profiled(vec![
         (
             task(
+                5,
+                &serde_json::json!({ "live": run("pc", "2026-11-28T11:00:00Z"),
+                    "plan": { "done": 0, "total": 2, "blocker": "no key" } }),
+            ),
+            &[],
+        ),
+        (
+            task(
                 1,
                 &serde_json::json!({ "plan": { "done": 0, "total": 2, "blocker": "no key" } }),
             ),
@@ -267,7 +294,8 @@ fn stuck_is_blocked_or_a_live_run_quiet_for_six_hours() {
     let stuck = TaskFilter::default().with(Facet::Fresh, &["stuck"]);
     assert_eq!(
         ids(&apply(&tasks, &stuck, &TaskSort::Board, &facts)),
-        [1, 2]
+        [1, 2, 5],
+        "a blocked plan is stuck while a run goes on too"
     );
     let quiet = TaskFilter::default().with(Facet::Fresh, &["quiet:48"]);
     assert_eq!(ids(&apply(&tasks, &quiet, &TaskSort::Board, &facts)), [4]);

@@ -9,7 +9,7 @@ import { useTheme } from "@/theme";
 import { Chip, ListRow, SectionHeading, Text, type ChipTone } from "@/ui";
 import { tasklessSessions } from "./plan";
 import { liveRowWords } from "./liveWords";
-import { planGroups, planLists, quietMinutes, sectionLists, sectionTitles, type PlanGroup } from "./planView";
+import { planGroups, planLists, quietMinutes, sectionLists, sectionTitles, underLine, type PlanGroup } from "./planView";
 import { PlanTaskRow } from "./PlanTaskRow";
 import { SessionItemRow } from "./SessionItemRow";
 import { useMinute } from "./useMinute";
@@ -176,6 +176,7 @@ export function PlanTaskList({
               <PlanTaskRow
                 task={item.task}
                 project={projects.get(item.task.pid ?? -1)}
+                under={underLine(item.task, state)}
                 quiet={quietMinutes(item.task, every, now)}
                 live={liveRowWords(item.task, every, now)}
               />

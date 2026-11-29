@@ -87,8 +87,19 @@ fn day(text: Option<&api::time::Day>) -> Option<Date> {
         .and_then(|d| d.parse().ok())
 }
 
-/// Where a task stands: the first that holds of archived, done, needs you, blocked, running,
-/// waiting on others, not started, idle.
+/// Whether its plan is stuck: it names a blocker, or the step it is on is blocked.
+fn plan_blocked(task: &Issue) -> bool {
+    task.plan.as_ref().is_some_and(|p| {
+        p.blocker.is_some()
+            || p.current
+                .as_ref()
+                .is_some_and(|c| c.state == StepState::Blocked)
+    })
+}
+
+/// Where a task stands: the first that holds of archived, done, needs you, running, blocked,
+/// waiting on others, not started, idle. A run going on now wins over a blocked plan: the
+/// session at work is what the task is doing, whatever its plan last said.
 #[must_use]
 pub(crate) fn state_of(task: &Issue) -> TaskState {
     match task.status {
@@ -97,13 +108,14 @@ pub(crate) fn state_of(task: &Issue) -> TaskState {
         TaskStatus::Waiting => return TaskState::NeedsYou,
         _ => {}
     }
-    let blocked = task.plan.as_ref().is_some_and(|p| {
-        p.blocker.is_some()
-            || p.current
-                .as_ref()
-                .is_some_and(|c| c.state == StepState::Blocked)
-    });
     let live = task.live.as_ref();
+    if matches!(
+        live.map(|l| &l.state),
+        Some(LiveState::Running | LiveState::Queued)
+    ) {
+        return TaskState::Running;
+    }
+    let blocked = plan_blocked(task);
     // Its last turn ended `STATUS: blocked: …` and nothing has run since.
     let said_blocked = live
         .is_some_and(|l| l.blocked && matches!(l.state, LiveState::Between | LiveState::Stalled));
@@ -111,7 +123,6 @@ pub(crate) fn state_of(task: &Issue) -> TaskState {
         return TaskState::Blocked;
     }
     match live.map(|l| &l.state) {
-        Some(LiveState::Running | LiveState::Queued) => TaskState::Running,
         Some(LiveState::Waiting) => TaskState::NeedsYou,
         // Between turns: its last turn ended still working, waiting on something; nothing runs
         // now, so it is never Running. A stall that names what it waits on waits on it still.
@@ -258,9 +269,11 @@ pub(crate) fn profile(c: Candidate, facts: &Facts) -> Profiled {
     if open && !live_run {
         put("fresh", "stale".to_owned());
     }
-    // Stuck: blocked, a live run gone quiet, or stalled after the assistant was woken for it.
+    // Stuck: blocked (a running one too), a live run gone quiet, or stalled after the assistant
+    // was woken for it.
     let alarm = live.is_some_and(|l| l.alarm);
-    if open && (state == TaskState::Blocked || alarm || (live_run && quiet_hours >= STUCK_HOURS)) {
+    let blocked = state == TaskState::Blocked || plan_blocked(task);
+    if open && (blocked || alarm || (live_run && quiet_hours >= STUCK_HOURS)) {
         put("fresh", "stuck".to_owned());
     }
     let planned = task.plan.as_ref().is_some_and(|p| p.total > 0);

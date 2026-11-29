@@ -45,17 +45,16 @@ export const isBlocked = (task: Issue): boolean =>
 
 /**
  * Where a task stands, by the server's rule, for a server that doesn't send `section`: the first that holds of archived,
- * done, needs you, blocked, running, waiting on others, then idle (it ran before) or not started.
+ * done, needs you, running (a run going on wins over a blocked plan), blocked, waiting on others, then idle (it ran
+ * before) or not started.
  */
 export function localSection(task: Issue): TaskState {
   if (task.status === "canceled") return "archived";
   if (task.status === "done") return "done";
   if (task.status === "waiting") return "needs_you";
+  if (task.live?.state === "running" || task.live?.state === "queued") return "running";
   if (isBlocked(task)) return "blocked";
   switch (task.live?.state) {
-    case "running":
-    case "queued":
-      return "running";
     case "waiting":
       return "needs_you";
     case "scheduled":
@@ -91,10 +90,30 @@ export function sectionLists(tasks: readonly Issue[], closed = false): PlanLists
   return { sections: order.map((key) => ({ key, tasks: by.get(key)! })) };
 }
 
-/** The open tasks of the board (what needs you first, then Today's, then the rest in their projects' order), in sections. */
+/**
+ * The open tasks of the board (what needs you first, then Today's, then the rest in their projects' order), in sections;
+ * a subtask at work shows under Running too, after them, so Running holds everything at work.
+ */
 export function planLists(state: EmberhutState | undefined, gone: ReadonlySet<number>): PlanLists {
   const { needs, today, rest } = flatTasks(state, gone);
-  return sectionLists([...needs, ...today, ...rest]);
+  const active = (state?.projects ?? []).filter((p) => p.status === "active").map((p) => p.id);
+  const working = (state?.issues ?? []).filter(
+    (t) =>
+      t.parent != null &&
+      !gone.has(t.id) &&
+      (t.pid == null || active.includes(t.pid)) &&
+      t.status !== "done" &&
+      t.status !== "canceled" &&
+      sectionOf(t) === "running",
+  );
+  return sectionLists([...needs, ...today, ...rest, ...working]);
+}
+
+/** What a subtask's row says of its parent when it shows out from under it: "Under T-12 Its title". */
+export function underLine(task: Issue, state: EmberhutState | undefined): string | null {
+  if (task.parent == null) return null;
+  const parent = state?.issues?.find((t) => t.id === task.parent);
+  return `Under ${parent ? `${parent.key} ${parent.title}` : `${task.key.replace(/\d+$/, "")}${task.parent}`}`;
 }
 
 /** How many tasks the lists hold. */

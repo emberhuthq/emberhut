@@ -800,6 +800,27 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_turn_going_on_runs_whatever_the_task_was_marked() {
+        let now = Timestamp::UNIX_EPOCH;
+        let open = run(true, false);
+        let mut held = task(2);
+        held.status = Status::Waiting;
+        held.action = Some("Approve".to_owned());
+        let mut t = task(1);
+        t.status = Status::Todo;
+        assert_eq!(
+            live_of(&t, Some(&open), None, None, now, None, None).state,
+            LiveState::Running,
+            "still marked to do, a session already at work on it"
+        );
+        t.status = Status::Working;
+        t.parked_until = Some("2999-01-01T00:00:00Z".to_owned());
+        let live = live_of(&t, Some(&open), None, Some(&held), now, None, None);
+        assert_eq!(live.state, LiveState::Running, "parked, its parent asking");
+        assert_eq!(live.run.map(|r| r.thread).as_deref(), Some("r-1"));
+    }
+
     fn at(ms: i64) -> Timestamp {
         Timestamp::from_millisecond(ms).unwrap()
     }

@@ -51,6 +51,9 @@ pub(crate) struct Look<'a> {
     pub(crate) open: bool,
     /// Under its parent: indented, without a tick or a subtask chip.
     pub(crate) nested: bool,
+    /// Out from under its parent (a subtask at work, under Running): its parent named above
+    /// its title.
+    pub(crate) under: Option<&'a str>,
     /// The list's swipes, when its rows take them.
     pub(crate) swipes: Option<&'a RowSwipes>,
     /// Its tick was just pressed: the check shows ([`Store::is_ticked`]).
@@ -100,6 +103,7 @@ pub(crate) fn row(
         ),
         None => row_body(p, task, look, live.as_ref().map(|live| live_line(p, live))),
     };
+    let body = under_parent(p, body, look.under);
     let lead = lead_of(store, p, task, look, planned.as_ref());
     let chip = counts::deadline_chip(task.deadline.as_ref(), task.hard_deadline, look.today);
     let subtasks = task.sub.as_ref().filter(|_| !look.nested).map(|rollup| {
@@ -141,6 +145,7 @@ pub(crate) fn row(
     });
     let spoken = a11y::line(&[
         &task.title,
+        look.under.unwrap_or_default(),
         &words::name(task),
         &counts::row_line(task, look.project),
         &planned.as_ref().map_or_default(plan::spoken_row),
@@ -172,6 +177,26 @@ pub(crate) fn row(
         None => row,
     };
     with_menu(row, store, task).into_any_element()
+}
+
+/// `body` with the parent it shows out from under named faintly above it (`under`), if any.
+fn under_parent(p: &Pal, body: gpui_kit::Div, under: Option<&str>) -> gpui_kit::Div {
+    match under {
+        Some(under) => div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .child(
+                div()
+                    .truncate()
+                    .text_size(px(11.))
+                    .text_color(p.faint)
+                    .child(under.to_owned()),
+            )
+            .child(body),
+        None => body,
+    }
 }
 
 /// A row's text: its title, its line on what goes on now, its grey line, a walk task's minutes today and its progress bar.

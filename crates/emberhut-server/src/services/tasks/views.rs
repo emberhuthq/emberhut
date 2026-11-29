@@ -36,7 +36,9 @@ fn view_id(id: i64) -> String {
 
 impl TaskService {
     /// What the filters look at: every open task (parked ones too), and those finished or put
-    /// away in the last month, top-level ones only; `words` adds any older task they find.
+    /// away in the last month, top-level ones only, with every subtask that runs now (its own
+    /// row under Running, so nothing at work is left out); `words` adds any older task they
+    /// find.
     async fn profiles(&self, words: &str) -> Result<(Vec<Profiled>, Facts), TaskError> {
         let now = self.now();
         let (board, listed, _, family) = self.board().await?;
@@ -44,7 +46,11 @@ impl TaskService {
         let listed_ids: BTreeSet<TaskId> = listed.iter().map(|t| t.id).collect();
         let mut issues: Vec<api::tasks::Issue> = shaped_listed
             .into_iter()
-            .filter(|i| i.parent.is_none() && i.kind.is_none())
+            .filter(|i| {
+                i.kind.is_none()
+                    && (i.parent.is_none()
+                        || i.section == Some(api::task_filter::TaskState::Running))
+            })
             .collect();
         // The tasks the board doesn't list (parked, finished before this week, put away) change
         // seldom and are many: shaped at most every EXTRA_FRESH.

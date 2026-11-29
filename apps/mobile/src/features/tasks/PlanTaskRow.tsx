@@ -38,6 +38,8 @@ function detailOf(task: Issue): { text: string; tone: TextTone; weight?: "600" }
 interface PlanTaskRowProps {
   task: Issue;
   project?: string | null;
+  /** Its parent, named, when it shows out from under it (a subtask at work, under Running). */
+  under?: string | null;
   /** Minutes with neither its plan nor its session moving, once it's quiet. */
   quiet?: number | null;
   /** What goes on now (liveWords.ts liveRowWords): which one runs it, what it waits on between turns, how it stalled. */
@@ -49,7 +51,7 @@ interface PlanTaskRowProps {
  * blocked, the ember dot when it waits on you), the title whole, the step it is on or what blocks it with how long it has
  * been quiet, then the plan's bar with its ticks. `quiet`: minutes with neither its plan nor its session moving.
  */
-function PlanTaskRowView({ task, project, quiet = null, live = null }: PlanTaskRowProps) {
+function PlanTaskRowView({ task, project, under = null, quiet = null, live = null }: PlanTaskRowProps) {
   const { colors, spacing } = useTheme();
   const navigation = useNavigation();
   const summary = task.plan;
@@ -67,6 +69,7 @@ function PlanTaskRowView({ task, project, quiet = null, live = null }: PlanTaskR
           : "open";
   const label = [
     task.title,
+    under,
     live ? spokenWords(live) : state,
     detail.text,
     quiet != null ? `quiet for ${quietText(quiet)}` : null,
@@ -93,6 +96,11 @@ function PlanTaskRowView({ task, project, quiet = null, live = null }: PlanTaskR
     >
       <TaskLead task={task} />
       <View style={styles.text}>
+        {under ? (
+          <Text variant="caption" tone="tertiary" numberOfLines={1}>
+            {under}
+          </Text>
+        ) : null}
         <Text numberOfLines={2}>{task.title}</Text>
         <View style={[styles.line, { gap: spacing.sm }]}>
           <Text variant="footnote" tone={detail.tone} weight={detail.weight} numberOfLines={1} style={styles.fill}>
@@ -149,6 +157,7 @@ export const PlanTaskRow = memo(
   PlanTaskRowView,
   (a, b) =>
     a.project === b.project &&
+    a.under === b.under &&
     a.quiet === b.quiet &&
     a.live?.state === b.live?.state &&
     a.live?.quote === b.live?.quote &&
