@@ -72,6 +72,66 @@ pub struct NewSession {
     /// Its title (default: the runner's).
     #[serde(default)]
     pub title: Option<String>,
+    /// What kind of session: `room` for a room's session on a hut (ADR 0038); none: one of
+    /// the person's or the assistant's sessions, as before. Only the server opens a room's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<SessionKind>,
+    /// A room session's room.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<i64>))]
+    pub room: Option<crate::ids::RoomId>,
+    /// A room session's system prompt, appended to the agent's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub system: Option<String>,
+    /// A room session's entry for the server's MCP endpoint: its address and headers, which
+    /// name [`crate::wire::mcp::TOKEN_VAR`] and never hold the token.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mcp: Option<McpEntry>,
+    /// A room session's token for that endpoint: the runner sets it in the agent's environment
+    /// as [`crate::wire::mcp::TOKEN_VAR`], never on its command line or in a file it writes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token: Option<String>,
+    /// The room's session on that hut to carry on with (its id), when it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resume: Option<String>,
+    /// How a room session's agent asks for permission: `ask` for the owner's turns (its
+    /// questions go to the app), `dontAsk` for unattended ones.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permission: Option<Permission>,
+    /// Who the first message is from, in the runners' words (`owner`, `assistant`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
+}
+
+crate::open_enum::open_enum! {
+    /// What kind of session a runner runs.
+    pub enum SessionKind {
+        /// A room's session on a hut: the room's conversation, run there (ADR 0038). It is
+        /// shown in its room, not among the sessions.
+        Room = "room",
+    }
+}
+
+crate::open_enum::open_enum! {
+    /// How a room session's agent asks for permission.
+    pub enum Permission {
+        /// Anything its mode would ask about comes to the app as a card: the owner's turns.
+        Ask = "ask",
+        /// Nothing is asked; what would be is refused: unattended turns.
+        DontAsk = "dontAsk",
+    }
+}
+
+/// The server's MCP endpoint, as a room session's agent is configured to reach it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct McpEntry {
+    /// Its address (the server's own, [`crate::wire::mcp::HUT_PATH`]).
+    pub url: String,
+    /// The headers each call sends, by name; a value may name an environment variable
+    /// (`${EMBERHUT_MCP_TOKEN}`), which the agent fills in.
+    #[serde(default)]
+    pub headers: std::collections::BTreeMap<String, String>,
 }
 
 /// `POST /api/runner/sessions`'s answer: the runner's session, its id and the first turn's id.
@@ -105,6 +165,11 @@ pub struct SendToSession {
     /// Files sent with it.
     #[serde(default)]
     pub files: Vec<ChatFile>,
+    /// A room session's token, sent with each of its turns: one that differs from the one its
+    /// agent started with (a server restart made a new one) restarts the agent on the same
+    /// conversation with it. Only the server sends it; an app's is ignored.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token: Option<String>,
 }
 
 /// A runner's answer passed through with `ok: true` in front (a send's `{ turn, queued }`, a

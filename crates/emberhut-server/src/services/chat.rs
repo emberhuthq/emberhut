@@ -42,6 +42,7 @@ pub(crate) fn chat_lines(
                 .and_then(|id| by_id.get(&id))
                 .map(|quoted| quote(quoted, files)),
             refs: Vec::new(),
+            trace: None,
         })
         .collect()
 }

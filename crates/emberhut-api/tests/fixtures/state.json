@@ -146,6 +146,7 @@
   "theme": { "preset": "blue", "appearance": "system", "accent": null, "emberTint": "ember", "at": null },
   "emberName": { "name": "Juniper", "custom": true, "at": "2026-11-24T21:57:53.410Z" },
   "emberModel": { "provider": "gemini", "model": "gemini-pro-orchestrator-neon", "label": "Gemini Neon", "own": true, "available": true },
+  "roomTarget": { "label": "workstation \u00b7 api", "machine": "workstation", "folder": "~/src/api", "online": false, "own": true, "waiting": true },
   "builds": { "ios": 120, "mac": 121 },
   "working": [
     {
@@ -301,6 +302,7 @@
     },
     {
       "id": 42, "mine": false, "text": "I'm on it: **two** things to check.", "time": "now", "at": "2026-11-24T21:57:00.000Z", "files": [],
+      "trace": { "steps": 9, "files": 3, "added": 42, "removed": 9, "commands": 2 },
       "reply": {
         "id": 40, "mine": true, "at": "2026-11-24T21:50:00.000Z", "text": "Can you look at the example?",
         "file": null

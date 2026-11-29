@@ -287,6 +287,7 @@ impl StateService {
             theme: Some(self.sections.theme.choice().await?),
             ember_name: Some(self.sections.ember_name.name().await?),
             ember_model: self.sections.ember_models.badge(room).await?,
+            room_target: None,
             ui: Some(self.sections.display.ui().await?),
             account: Some(self.sections.accounts.state_account().await?),
             auth: Some(self.auth_info().await?),

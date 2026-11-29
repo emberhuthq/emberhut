@@ -225,6 +225,7 @@ mod tests {
             kind: LiveStepKind::Tool,
             label: "Reading main.rs".to_owned(),
             status,
+            detail: None,
         }
     }
 

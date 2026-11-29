@@ -150,6 +150,10 @@ pub struct ChatMessage {
     /// What an answer is about. Sent only when there are some.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub refs: Vec<MessageRef>,
+    /// An answer's trace in numbers, when its turn used tools: the collapsed line under it.
+    /// `GET /api/messages/{id}/trace` gives the steps.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trace: Option<crate::trace::TraceSummary>,
 }
 
 /// `GET /api/history`'s answer: up to 60 messages (`PAGE_SIZE`), oldest first.
@@ -283,6 +287,7 @@ mod tests {
             files: Vec::new(),
             reply: None,
             refs: Vec::new(),
+            trace: None,
         }
     }
 

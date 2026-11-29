@@ -50,6 +50,8 @@ mod releases;
 #[cfg(test)]
 mod requests;
 #[cfg(test)]
+mod room_target;
+#[cfg(test)]
 mod runner;
 #[cfg(test)]
 mod runner_link;
@@ -69,6 +71,8 @@ mod tasks;
 mod theme;
 #[cfg(test)]
 mod threads;
+#[cfg(test)]
+mod trace;
 #[cfg(test)]
 mod uploads;
 #[cfg(test)]

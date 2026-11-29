@@ -4,7 +4,13 @@
   "steps": [
     { "id": "thinking-1", "kind": "thinking", "label": "Thinking…", "status": "done" },
     { "id": "call-1", "kind": "subagent", "label": "Helper agent: Find the loader", "status": "done" },
-    { "id": "call-2", "kind": "tool", "label": "Running: make", "status": "failed" },
-    { "id": "call-3", "kind": "tool", "label": "Reading main.rs", "status": "running" }
+    {
+      "id": "call-2", "kind": "tool", "label": "Running: make", "status": "failed",
+      "detail": { "command": "make", "exit": 2 }
+    },
+    {
+      "id": "call-3", "kind": "tool", "label": "Reading main.rs", "status": "running",
+      "detail": { "files": [{ "path": "src/main.rs" }] }
+    }
   ]
 }

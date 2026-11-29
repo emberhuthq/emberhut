@@ -13,6 +13,18 @@ pub const ROOM_PATH: &str = "/mcp/emberhut";
 /// end, nothing else.
 pub const RUNNER_PATH: &str = "/mcp/runner";
 
+/// The path of the MCP endpoint a room's session on a hut calls (ADR 0038), with the token made
+/// for that room on that hut: the room's tools, in that room only.
+pub const HUT_PATH: &str = "/mcp/hut";
+
+/// The environment variable a runner sets to a room session's token in its agent's
+/// environment, never on its command line or in a file it writes.
+pub const TOKEN_VAR: &str = "EMBERHUT_MCP_TOKEN";
+
+/// The `Authorization` value the server lists for a room session's MCP entry: [`TOKEN_VAR`],
+/// which the agent fills in when it reads its MCP configuration.
+pub const TOKEN_HEADER_VALUE: &str = "Bearer ${EMBERHUT_MCP_TOKEN}";
+
 /// The request header a runner session sends with its calls to the server's MCP endpoints: its
 /// own session id, so the server knows which session (and so which task) a call is from. Runner
 /// sessions share one token; without the header a call names no session.

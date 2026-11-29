@@ -45,6 +45,97 @@ pub struct LiveStep {
     pub label: String,
     /// Where it is.
     pub status: LiveStepStatus,
+    /// What it did, when the server knows: the files it touched, its command and exit code, an
+    /// edit's diff. The live stream leaves out diffs and outputs (a trace keeps them,
+    /// [`crate::trace`]); a step on a private path has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<StepDetail>,
+}
+
+impl LiveStep {
+    /// The step as the live stream sends it: its detail without diff or output.
+    #[must_use]
+    pub fn light(&self) -> Self {
+        Self {
+            detail: self.detail.as_ref().map(StepDetail::light),
+            ..self.clone()
+        }
+    }
+}
+
+/// What a step did: the files it touched, its command and how it ended, an edit's diff.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct StepDetail {
+    /// The files it read or changed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<TouchedFile>,
+    /// The command it ran, masked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    /// The command's exit code, once it ended.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit: Option<i32>,
+    /// The last of the command's output ([`crate::trace::OUTPUT_TAIL`] bytes), masked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<String>,
+    /// An edit's diff, unified (`-` old lines, `+` new ones), masked; at most
+    /// [`crate::trace::MAX_DIFF`] bytes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub diff: Option<String>,
+    /// Its diff or output was cut to fit.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cut: bool,
+}
+
+impl StepDetail {
+    /// Without its diff and output, as the live stream sends it.
+    #[must_use]
+    pub fn light(&self) -> Self {
+        Self {
+            files: self.files.clone(),
+            command: self.command.clone(),
+            exit: self.exit,
+            output: None,
+            diff: None,
+            cut: self.cut,
+        }
+    }
+
+    /// Whether it says nothing.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.files.is_empty()
+            && self.command.is_none()
+            && self.exit.is_none()
+            && self.output.is_none()
+            && self.diff.is_none()
+    }
+}
+
+/// A file a step touched.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct TouchedFile {
+    /// Its path, as the agent named it.
+    pub path: String,
+    /// The step changed it (otherwise it read it).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub edited: bool,
+    /// Lines added.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub added: u32,
+    /// Lines removed.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub removed: u32,
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if takes a reference"
+)]
+const fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 open_enum! {

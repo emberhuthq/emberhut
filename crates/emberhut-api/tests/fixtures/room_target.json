@@ -1,0 +1,11 @@
+{
+  "room": 3,
+  "target": { "machine": "workstation", "cwd": "~/src/api", "worktree": true },
+  "current": { "label": "workstation · api", "machine": "workstation", "folder": "~/src/api", "online": true, "own": true },
+  "pinnable": true,
+  "huts": [
+    { "machine": "workstation", "label": "Workstation", "online": true, "acp": true },
+    { "machine": "laptop", "label": "Laptop", "online": false }
+  ],
+  "unavailable": [{ "model": "claude-opus-5-5", "why": "No account on the workstation runs it" }]
+}

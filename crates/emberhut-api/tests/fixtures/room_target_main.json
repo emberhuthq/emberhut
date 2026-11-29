@@ -1,0 +1,8 @@
+{
+  "room": 1,
+  "target": "auto",
+  "current": { "label": "Server", "online": true, "own": false },
+  "pinnable": false,
+  "why": "Main stays on the server's machine",
+  "huts": []
+}

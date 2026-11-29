@@ -214,6 +214,7 @@ impl Activity {
             kind,
             label,
             status: LiveStepStatus::Running,
+            detail: None,
         });
         if self.steps.len() > MAX_STEPS {
             let over = self.steps.len() - MAX_STEPS;

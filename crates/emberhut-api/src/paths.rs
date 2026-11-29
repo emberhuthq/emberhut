@@ -69,6 +69,29 @@ pub const SETTINGS: &str = "/api/settings";
 /// path is in [`crate::wire`].
 pub const MCP_ROOM: &str = crate::wire::mcp::ROOM_PATH;
 
+/// `POST`: the MCP endpoint a room's session on a hut calls, with the token made for that room
+/// on that hut (ADR 0038). The path is in [`crate::wire`].
+pub const MCP_HUT: &str = crate::wire::mcp::HUT_PATH;
+
+/// `GET`: a room's target, what it runs on now and the huts to choose from; `POST`: change it
+/// ([`crate::room_target`]). `{id}` is the room.
+pub const ROOM_TARGET: &str = "/api/rooms/{id}/target";
+
+/// `GET`: an answer's whole trace ([`crate::trace::MessageTrace`]). `{id}` is the message.
+pub const MESSAGE_TRACE: &str = "/api/messages/{id}/trace";
+
+/// The target of room `id`.
+#[must_use]
+pub fn room_target(id: crate::ids::RoomId) -> String {
+    format!("/api/rooms/{id}/target")
+}
+
+/// The trace of message `id`.
+#[must_use]
+pub fn message_trace(id: crate::ids::MessageId) -> String {
+    format!("/api/messages/{id}/trace")
+}
+
 /// The MCP endpoint a worker's session calls, with its task's token: its tools act on its own
 /// task.
 pub const MCP_WORKER: &str = "/mcp/worker";

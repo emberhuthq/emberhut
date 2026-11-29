@@ -1,0 +1,24 @@
+{
+  "message": 42,
+  "summary": { "steps": 4, "files": 1, "added": 2, "removed": 1, "commands": 1 },
+  "steps": [
+    { "id": "thinking-1", "kind": "thinking", "label": "Planning the change", "status": "done" },
+    {
+      "id": "call-1", "kind": "tool", "label": "Reading main.rs", "status": "done",
+      "detail": { "files": [{ "path": "src/main.rs" }] }
+    },
+    {
+      "id": "call-2", "kind": "tool", "label": "Editing main.rs", "status": "done",
+      "detail": {
+        "files": [{ "path": "src/main.rs", "edited": true, "added": 2, "removed": 1 }],
+        "diff": "@@ -1 +1,2 @@\n-fn main() {}\n+fn main() {\n+}\n"
+      }
+    },
+    {
+      "id": "call-3", "kind": "tool", "label": "Running: cargo test", "status": "failed",
+      "detail": { "command": "cargo test", "exit": 101, "output": "test result: FAILED. 1 passed; 1 failed\n", "cut": true }
+    }
+  ],
+  "cut": true,
+  "session": "r-1a2b"
+}
