@@ -106,7 +106,9 @@ relay, and the session is kept for the requests that follow.
   that was cut, or the relay closing the connection with `offline`. The relay's `limit`, `full`,
   `idle` and `moving` are about one connection, and don't fail the route (relay.md).
 - **The head start**: 500 ms after the start, the client takes the best-ranked route that has
-  answered. If none has, it takes the first that answers.
+  answered. If none has, it takes the first that answers. A route that answered and comes
+  before every route still being checked (by rank, then the person's order) is taken at once,
+  since the head start can't change the choice.
 - **A late better answer**: a better-ranked route that answers after the head start, but within
   2.5 s, is moved to at once.
 - **No answer**: if none answers within 2.5 s, the machine is unreachable. The client races

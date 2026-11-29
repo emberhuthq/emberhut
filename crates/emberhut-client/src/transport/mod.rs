@@ -44,6 +44,7 @@
 mod answer;
 mod direct;
 mod error;
+mod fault;
 mod request;
 pub mod sealed;
 mod timeouts;
@@ -60,6 +61,8 @@ pub use ::http;
 pub use answer::Answer;
 pub use direct::Direct;
 pub use error::{TransportError, TransportErrorKind};
+pub(crate) use fault::FaultAction;
+pub use fault::{FULL_WAIT, RouteFault};
 pub use request::{Body, Request};
 pub use sealed::{Dial, RelayDial, Sealed};
 pub use timeouts::Timeouts;

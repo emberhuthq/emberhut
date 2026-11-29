@@ -39,7 +39,8 @@
 //! Every request goes through a [`transport::Transport`]: [`Client::new`] makes a
 //! [`transport::Direct`] to the configured base URL, and [`Client::with_transport`] takes any
 //! other (one that wraps a `Direct` to change requests and answers on their way, or that reaches
-//! the machine another way).
+//! the machine another way). [`routes::Routes`] is the transport that races a machine's routes
+//! and sends each request on the one in use (`docs/connect.md`).
 //!
 //! # Building a client for a server that spells some wire words differently
 //!
@@ -78,6 +79,7 @@ mod live;
 mod party;
 mod releases;
 mod renewal;
+pub mod routes;
 mod runner;
 mod runners;
 mod session;

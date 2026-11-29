@@ -78,6 +78,12 @@ impl TransportError {
     pub fn is_timeout(&self) -> bool {
         self.timeout
     }
+
+    /// The transport's own error, the head of the chain [`source`](StdError::source) goes on
+    /// from.
+    pub(crate) fn inner(&self) -> &(dyn StdError + 'static) {
+        &*self.error
+    }
 }
 
 /// A body read that failed: the transport's own error when the [`io::Error`] carries one (as
