@@ -1,0 +1,51 @@
+# The relay behind Caddy, which gets and renews the relay domain's certificate by itself.
+#
+#   cp relay.env.example relay.env   # then fill it in
+#   docker compose up -d
+#
+# Caddy ends TLS on 443 (HTTP/1.1 only, as relay.md asks) and passes everything to the relay,
+# which serves plain HTTP on the compose network and is reached from nowhere else.
+# For the relay ending TLS itself, use compose.direct.yml instead.
+
+name: emberhut-relay
+
+services:
+  relay:
+    build:
+      context: ../..
+      dockerfile: deploy/relay/Dockerfile
+    image: emberhut-relay
+    restart: unless-stopped
+    env_file: relay.env
+    environment:
+      EMBERHUT_RELAY_LISTEN: "0.0.0.0:18980"
+      # Nothing but Caddy can reach the relay (it publishes no port), so every peer is the
+      # proxy, and its X-Forwarded-For names the client.
+      EMBERHUT_RELAY_TRUSTED_PROXIES: "0.0.0.0/0,::/0"
+    volumes:
+      - relay-state:/var/lib/emberhut-relay
+      - ./machines:/etc/emberhut-relay/machines:ro
+    ulimits:
+      nofile: { soft: 1048576, hard: 1048576 }
+    # Gives open connections time to move (`drain`) before the relay stops.
+    stop_grace_period: 45s
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    env_file: relay.env
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    ulimits:
+      nofile: { soft: 1048576, hard: 1048576 }
+    depends_on: [relay]
+
+volumes:
+  relay-state:
+  caddy-data:
+  caddy-config:

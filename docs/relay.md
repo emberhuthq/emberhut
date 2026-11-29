@@ -99,6 +99,7 @@ uplink and on device connections (below), and no code is used for two things.
 | 4429 | too many connections for this id or account | `retry=<s>` | waits that many seconds |
 | 4502 | the authoriser can't be reached | `reason` | tries again after a random 5 to 30 s |
 | 1009 | a message over 64 KiB | — | reconnects as after a drop, and logs an error |
+| 4001 | a planned handover's window ended while it was still connected | `reason=moving` | reconnects at once |
 
 ### Control messages after `welcome`
 
@@ -112,7 +113,9 @@ uplink and on device connections (below), and no code is used for two things.
   device's version), so the relay counts no failed handshake and retires no ticket when it ends.
   The machine sends it with its `accept` or `close`, and again with `device` when a pairing
   session pairs. The relay ignores a mark for a stream it doesn't hold, and a mark after a
-  `device` one.
+  `device` one. The machine sends a mark before the stream bytes that follow it (its
+  `accept`), and the relay acts on a control message before it reads the uplink's next
+  message, so those bytes already count as marked.
 - `{"type": "retire", "tickets": ["<16 bytes>", …]}`, machine to relay: these tickets are no
   longer live (the machine has issued their rows newer ones, or signed the rows out). The relay
   treats a retired ticket as no ticket until it expires. A connection that showed a ticket
@@ -123,15 +126,20 @@ uplink and on device connections (below), and no code is used for two things.
 
 - yamux version 0, over the binary messages.
 - The relay is the yamux client (odd stream ids), and the only side that opens streams: one
-  for each device connection. The machine resets any stream opened towards it.
+  for each device connection. The machine resets any stream opened towards it, and the relay
+  resets any the machine opens. A stream reaches the machine with its first frame, so the
+  machine sees a device connection when the device's first bytes arrive.
 - The relay writes nothing of its own on a device connection's stream: only the device's bytes,
   as they came.
 - The machine and the relay cut the yamux byte stream into binary messages of at most 16 KiB.
   The cuts fall anywhere: the reader concatenates.
 - A message over 64 KiB closes the connection with 1009.
-- The windows are fixed: 256 KiB per stream, and at most 4 MiB per machine across its streams.
-  The yamux crate's receive-window auto-tuning is capped at those values.
-- yamux's keep-alive is off.
+- The windows are fixed at 256 KiB per stream. The relay's yamux session allows the welcome's
+  `streams` (256) and a connection window of exactly their sum, so the yamux crate's
+  receive-window auto-tuning has nothing to grow a stream with. The relay holds at most 4 MiB
+  per machine in its own copy buffers, across the machine's streams (Limits).
+- yamux has no keep-alive of its own here: the WebSocket's pings are the keep-alive. The yamux
+  crate may ping to measure the round-trip time while a connection is busy; peers answer.
 
 ### Keep-alives
 
@@ -170,8 +178,9 @@ id>`, over HTTP/1.1, and running a sealed session on it (sealed.md).
   The relay checks the `emberhut relay ticket v1` statement over the id in the path, its own relay
   domain, the ticket id and `expires`, against the key the machine authenticated its uplink
   with. A ticket that is expired, retired or doesn't verify is ignored, and the connection
-  counts as one without a ticket. A connection whose first message is binary has no ticket. The
-  relay waits at most 10 s for the first message.
+  counts as one without a ticket. A connection whose first message is binary has no ticket, and
+  so has one whose first text message is of a type this version doesn't know. The relay waits
+  at most 10 s for the first message.
 - **Then the relay opens one yamux stream** on the machine's uplink and copies bytes both ways,
   without reading them: the device's binary messages onto the stream, and the stream's bytes into
   binary messages of at most 16 KiB. Message boundaries carry no meaning. A device's message over
@@ -183,8 +192,8 @@ id>`, over HTTP/1.1, and running a sealed session on it (sealed.md).
   showed, if any: a ticket taken from a signed-out device stops counting after one try. A cut by
   the network before the mark retires the device's own ticket the same way; its next connection
   goes without one until a session gives it a new ticket.
-- **Keep-alives.** The relay sends a WebSocket ping every 20 s, and closes after 60 s without any
-  frame from the device. Browsers answer pings without the page's help. A connection that carries
+- **Keep-alives.** The relay sends a WebSocket ping every 20 s, and drops the connection after
+  60 s without any frame from the device. Browsers answer pings without the page's help. A connection that carries
   no byte of the session either way for 5 minutes is closed with `idle`.
 - **Ends.** When the machine ends the stream, the relay closes the WebSocket with 1000; when it
   resets it, with `reset`. When the device closes, the relay ends the stream.
@@ -264,9 +273,9 @@ counted per client address alone.
 | An idle connection | 5 minutes without a byte of the session | 4411 `idle` |
 | A device's WebSocket message | 64 KiB | 1009 |
 | Window per stream, each way | 256 KiB | the sender waits |
-| Buffered bytes per machine | 4 MiB | its connections wait |
-| Buffered bytes per box | a set share of memory (default a quarter) | connections wait, then 4507 `full` after 5 s |
-| Request head of an upgrade | 8 KiB | 431 `too-large` |
+| Buffered bytes per machine (the relay's copy buffers) | 4 MiB | its connections wait |
+| Buffered bytes per box | `EMBERHUT_RELAY_BUFFER_BUDGET` (default a quarter of memory) | connections wait, then 4507 `full` after 5 s |
+| Request head of an upgrade | 8 KiB | 431 `too-large` (past 16 KiB the HTTP parser refuses on its own, with a bare 431) |
 | Uplink connections per machine id | 6 a minute | 4429 |
 | Machines connected per account | the account's cap | 4429 |
 | Bytes relayed per account | the account's monthly cap (ADR 0007's open question 5) | the machine's connections are slowed, not closed |
@@ -277,9 +286,13 @@ counted per client address alone.
 A planned restart moves every machine to the new process without failing a request:
 
 1. The new process starts with `--takeover`. It receives the old process's listening socket
-   over a Unix socket (`SCM_RIGHTS`, through a crate's safe wrapper), or both inherit it from
-   systemd's socket activation. Connections already queued are not reset, because the socket
-   is the same one. Tickets are signed statements, so nothing else needs to pass between them.
+   over the handover socket (`EMBERHUT_RELAY_HANDOVER_SOCKET`, a Unix socket the serving
+   process listens on, passing it with `SCM_RIGHTS` through rustix's safe wrapper). Connections
+   already queued are not reset, because the socket is the same one. Tickets are signed
+   statements, so nothing else needs to pass between them. With no process serving on the
+   handover socket (the first start), `--takeover` binds the address itself, so one service
+   definition covers both. The handover needs Unix; elsewhere `--takeover` always binds, and a
+   restart is a plain one.
 2. The old process stops accepting, and sends every machine and every device connection
    `drain { within: 10 }`.
 3. Each machine opens a new uplink within those 10 s, and the new process welcomes it. The
@@ -290,6 +303,9 @@ A planned restart moves every machine to the new process without failing a reque
    Until the window ends, the new process holds a device connection for a machine that hasn't
    arrived yet, rather than closing it with `offline`.
 5. After 3 minutes the old process closes what is left with 4001 `moving`, and exits.
+
+A stop without a successor (`SIGTERM`) does the same with a shorter window,
+`EMBERHUT_RELAY_SHUTDOWN_GRACE` (30 s by default): `drain`, then 4001 `moving`, then exit.
 
 ## The front (for more than one box)
 
@@ -306,3 +322,87 @@ A planned restart moves every machine to the new process without failing a reque
 - The front passes the client's address to the box in a PROXY protocol (version 2) header, since
   the box's limits count client addresses. A box accepts the header only from the fronts'
   addresses (a setting), and refuses a connection from anywhere else that carries one.
+
+## Running the relay
+
+`emberhut-relay serve` runs one of three roles (`EMBERHUT_RELAY_ROLE`):
+
+- `all` (the default): the gateway and the account directory in one process. The gateway asks
+  the directory in-process which machines may connect, and hears its unlinks the same way. It
+  takes the directory's settings (directory.md).
+- `gateway`: the gateway alone. It knows its machines from an allow list
+  (`EMBERHUT_RELAY_MACHINES`, a self-hosted relay), or from a directory in another process over
+  that directory's private interface (`EMBERHUT_RELAY_DIRECTORY_INTERNAL`).
+- `directory`: the directory alone; with `EMBERHUT_RELAY_INTERNAL_LISTEN`, it serves its private
+  interface for gateways in other processes.
+
+**TLS.** With `EMBERHUT_RELAY_CERT` and `EMBERHUT_RELAY_KEY`, the relay ends TLS itself (ALPN
+`http/1.1` only) and listens on `[::]:443` unless told otherwise. It reads both files again
+when they change (it looks every 30 s, and at once on `SIGHUP`); a reload that fails keeps the
+certificate in use. Without them, it serves plain HTTP on `127.0.0.1:18980`, for a reverse
+proxy that ends TLS for the relay domain and passes every path to it, upgrades included.
+
+**Client addresses.** Limits count client addresses, so behind a proxy the relay reads the
+client's address from the header the proxy sets (`EMBERHUT_RELAY_CLIENT_ADDRESS_HEADER`:
+`x-forwarded-for`, the right-most address that isn't a trusted proxy's; `x-real-ip` or
+`cf-connecting-ip`, one address each; or `none`), and only on connections from
+`EMBERHUT_RELAY_TRUSTED_PROXIES`. Anywhere else the header is ignored, and the connection's own
+address counts.
+
+| Variable | Default | What |
+| --- | --- | --- |
+| `EMBERHUT_RELAY_ROLE` | `all` | `all`, `gateway` or `directory` |
+| `EMBERHUT_RELAY_DOMAIN` | (required) | the relay domain |
+| `EMBERHUT_RELAY_LISTEN` | `[::]:443` with TLS, `127.0.0.1:18980` without | the address to serve on |
+| `EMBERHUT_RELAY_CERT`, `EMBERHUT_RELAY_KEY` | none | the certificate chain and key (PEM), when the relay ends TLS |
+| `EMBERHUT_RELAY_MACHINES` | none | `--role gateway`: the allow list, one machine id per line (`#` starts a comment), read again when it changes; an id taken off it is closed with 4403 |
+| `EMBERHUT_RELAY_DIRECTORY_INTERNAL` | none | `--role gateway`: the directory's private interface, `http://<private address>:<port>` |
+| `EMBERHUT_RELAY_INTERNAL_LISTEN` | none | `--role directory`: where its private interface listens, a private address |
+| `EMBERHUT_RELAY_TRUSTED_PROXIES` | `127.0.0.0/8,::1` | the proxies whose client-address header is believed |
+| `EMBERHUT_RELAY_CLIENT_ADDRESS_HEADER` | `x-forwarded-for` | the header they put it in |
+| `EMBERHUT_RELAY_METRICS` | none | where to serve the metrics, a private address |
+| `EMBERHUT_RELAY_BOX` | `relay` | this box's name, which the directory records for the machines it holds |
+| `EMBERHUT_RELAY_HANDOVER_SOCKET` | none | the Unix socket a planned restart passes the listening socket over |
+| `EMBERHUT_RELAY_BUFFER_BUDGET` | a quarter of memory | bytes the box holds in copy buffers |
+| `EMBERHUT_RELAY_SHUTDOWN_GRACE` | `30` | seconds a stop gives connections to move |
+| `EMBERHUT_RELAY_ACCOUNT_CAP` | `5` | machines connected per account (and linked, in the directory) |
+| `EMBERHUT_RELAY_LOG` | `info` | which log lines to write |
+
+The relay refuses to start with settings that don't fit its role, or with the metrics or the
+private interface on an address that isn't private. `deploy/relay/` has a container image,
+compose files (behind Caddy, or ending TLS itself), a systemd unit, and notes on firewalls and
+reverse proxies.
+
+**Metrics** (`GET /metrics`, Prometheus' text format) are aggregates only, never labelled by
+machine, ticket or address: machines connected; uplink welcomes, closes by code and handshake
+failures by reason; device connections accepted, open by kind (`unmarked`, `device`, `pairing`,
+`declined`) and closed by code; bytes each way; the time from a stream's opening to its mark;
+bytes in copy buffers and the copies that waited for room; refusals by limit and plain HTTP
+refusals by status; certificate reloads.
+
+**Logs.** One line when a machine connects and one when it leaves, with the first 8 characters
+of its id, the close code, the duration and the bytes. A line per device connection only at
+`debug`, with its kind, code, bytes and duration. No ticket, client address or byte of a session
+is logged.
+
+**Buffers.** Each WebSocket reads into an 8 KiB buffer and writes each message out as it is sent,
+with at most 80 KiB waiting; rustls keeps at most 64 KiB to write per connection. An idle uplink
+keeps no write buffer of its own between messages.
+
+**The load test.** `emberhut-relay-loadtest` (built with the crate, run by hand) checks the
+capacity targets of ADR 0007, section 3, against a running relay:
+
+```sh
+emberhut-relay-loadtest ids --machines 1000 > machines      # the relay's allow list
+EMBERHUT_RELAY_ROLE=gateway EMBERHUT_RELAY_MACHINES=machines EMBERHUT_RELAY_DOMAIN=relay.example \
+  EMBERHUT_RELAY_NO_HANDSHAKE_LIMIT=true emberhut-relay serve &
+emberhut-relay-loadtest run --domain relay.example --machines 1000 --relay-pid $! \
+  --devices 50 --rate 1000 --duration 20
+```
+
+It reports how long the machines took to be welcomed, the relay's resident and kernel socket
+memory per idle machine, and the round trip of device messages through the relay to an echoing
+machine and back (p50, p99). Raise `nofile` on both ends past twice the machine count; past
+about 28,000 machines one source address runs out of ports, so a larger run spreads over
+several load generators.
+

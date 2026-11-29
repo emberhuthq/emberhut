@@ -12,8 +12,8 @@
 //!   it starts, so the machines a crashed box held don't show as connected.
 //!
 //! [`InProcessDirectory`] is the implementation for a gateway in the directory's process, over
-//! a tokio broadcast channel. A gateway in another process will reach the directory over a
-//! private address, behind the same trait.
+//! a tokio broadcast channel. A gateway in another process reaches the directory over its
+//! private interface (`crate::internal`), behind the same trait.
 
 use std::future::Future;
 use std::sync::Arc;
@@ -59,6 +59,14 @@ pub enum Presence {
 #[derive(Debug, thiserror::Error)]
 #[error("the directory couldn't answer")]
 pub struct LookupError(#[source] Box<dyn std::error::Error + Send + Sync>);
+
+impl LookupError {
+    /// The directory couldn't answer, because of `error` (a gateway reaching it over its
+    /// private interface, for one).
+    pub fn new(error: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> Self {
+        Self(error.into())
+    }
+}
 
 impl From<StoreError> for LookupError {
     fn from(error: StoreError) -> Self {

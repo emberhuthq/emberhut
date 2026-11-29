@@ -92,6 +92,13 @@ windows-service = "0.8.1"
 zeroize = "1.9.2"
 # The Mac helper (apps/hands, ADR 0024): the extension's zip, read with deflate only.
 zip = { version = "9.8.2", default-features = false }
+# The relay's gateway (crates/emberhut-relay, ADR 0007 section 3): HTTP/1.1 upgrades on hyper,
+# with yamux (above) over the machines' WebSockets.
+bytes = "1.12.2"
+hyper = { version = "1.13.0", default-features = false }
+hyper-util = { version = "0.1.21", default-features = false }
+# Test-only certificates for the relay's TLS tests, made when the tests run.
+rcgen = { version = "0.14.10", default-features = false }
 # macOS system frameworks through objc2's bindings (apps/hands; ADR 0024).
 block2 = "0.6"
 dispatch2 = { version = "0.3", default-features = false }

@@ -16,6 +16,7 @@ use tracing_subscriber::EnvFilter;
 use tracing_subscriber::filter::ParseError;
 
 use crate::directory::{ClerkSettings, DirectoryConfig, JwksUrl, KeyTiming, RequestLimits};
+use crate::server::{Cidr, ClientHeader};
 
 /// The `emberhut-relay` command line.
 #[derive(Debug, Parser)]
@@ -65,21 +66,90 @@ impl fmt::Display for Role {
 /// How to serve.
 #[derive(Clone, Debug, Args)]
 pub struct ServeArgs {
-    /// What this process runs. `all` and `gateway` need the gateway, which isn't part of this
-    /// build yet; `directory` serves the account directory alone.
+    /// What this process runs: `all` (the gateway and the directory together), `gateway`
+    /// (with an allow list, or the directory's private interface), or `directory`.
     #[arg(long, env = "EMBERHUT_RELAY_ROLE", value_enum, default_value_t = Role::All)]
     pub role: Role,
-    /// The relay domain: the one host name the relay serves, which link and unlink statements
+    /// The relay domain: the one host name the relay serves, which statements and tickets
     /// name.
     #[arg(long, env = "EMBERHUT_RELAY_DOMAIN")]
     pub domain: RelayDomain,
-    /// The address and port to listen on. Plain HTTP for now, meant for loopback behind a
-    /// reverse proxy that ends TLS for the relay domain.
-    #[arg(long, env = "EMBERHUT_RELAY_LISTEN", default_value = "127.0.0.1:18980")]
-    pub listen: SocketAddr,
+    /// The address and port to listen on: `[::]:443` when the relay ends TLS itself,
+    /// `127.0.0.1:18980` (plain HTTP, behind a reverse proxy that ends TLS) otherwise.
+    #[arg(long, env = "EMBERHUT_RELAY_LISTEN")]
+    pub listen: Option<SocketAddr>,
+    /// The certificate chain for the relay domain (PEM, leaf first). With `--key`, the relay
+    /// ends TLS itself, and reads both again when they change.
+    #[arg(long, env = "EMBERHUT_RELAY_CERT", requires = "key")]
+    pub cert: Option<PathBuf>,
+    /// The certificate's private key (PEM).
+    #[arg(long, env = "EMBERHUT_RELAY_KEY", requires = "cert")]
+    pub key: Option<PathBuf>,
+    /// The gateway's settings.
+    #[command(flatten)]
+    pub gateway: GatewayArgs,
     /// The account directory's settings.
     #[command(flatten)]
     pub directory: DirectoryArgs,
+}
+
+/// The gateway's settings, and the listener's.
+#[derive(Clone, Debug, Args)]
+pub struct GatewayArgs {
+    /// The allow list: a file of machine ids, one per line, read again when it changes. With
+    /// `--role gateway`, the machines it names may connect, and no others.
+    #[arg(long, env = "EMBERHUT_RELAY_MACHINES")]
+    pub machines: Option<PathBuf>,
+    /// For `--role gateway` without an allow list: the directory's private interface,
+    /// `http://<private address>:<port>`.
+    #[arg(long, env = "EMBERHUT_RELAY_DIRECTORY_INTERNAL")]
+    pub directory_internal: Option<url::Url>,
+    /// For `--role directory`: the private address its interface for gateways listens on.
+    #[arg(long, env = "EMBERHUT_RELAY_INTERNAL_LISTEN")]
+    pub internal_listen: Option<SocketAddr>,
+    /// Where to serve the metrics (`GET /metrics`, Prometheus' text format): a private
+    /// address. Off unless set.
+    #[arg(long, env = "EMBERHUT_RELAY_METRICS")]
+    pub metrics: Option<SocketAddr>,
+    /// The proxies whose client-address header is believed, as addresses or ranges, repeated
+    /// or comma-separated in the variable. Connections from anywhere else count by their own
+    /// address.
+    #[arg(
+        long = "trusted-proxy",
+        env = "EMBERHUT_RELAY_TRUSTED_PROXIES",
+        value_name = "RANGE",
+        value_delimiter = ',',
+        default_value = "127.0.0.0/8,::1"
+    )]
+    pub trusted_proxies: Vec<Cidr>,
+    /// The header a trusted proxy puts the client's address in.
+    #[arg(
+        long,
+        env = "EMBERHUT_RELAY_CLIENT_ADDRESS_HEADER",
+        value_enum,
+        default_value_t = ClientHeader::XForwardedFor
+    )]
+    pub client_address_header: ClientHeader,
+    /// This box's name, which the directory records for the machines it holds.
+    #[arg(long = "box", env = "EMBERHUT_RELAY_BOX", default_value = "relay")]
+    pub box_name: String,
+    /// The Unix socket a planned restart takes the listening socket over. The running process
+    /// listens on it; a new one started with `--takeover` takes the socket from it.
+    #[arg(long, env = "EMBERHUT_RELAY_HANDOVER_SOCKET")]
+    pub handover_socket: Option<PathBuf>,
+    /// Take the listening socket from the process serving on `--handover-socket`, instead of
+    /// binding it; with no process serving there (the first start), bind it.
+    #[arg(long, requires = "handover_socket")]
+    pub takeover: bool,
+    /// Bytes the box may hold in copy buffers; default a quarter of its memory.
+    #[arg(long, env = "EMBERHUT_RELAY_BUFFER_BUDGET")]
+    pub buffer_budget: Option<u64>,
+    /// Seconds a stop (`SIGTERM`) gives connections to move (`drain`) before it closes them.
+    #[arg(long, env = "EMBERHUT_RELAY_SHUTDOWN_GRACE", default_value = "30")]
+    pub shutdown_grace: u64,
+    /// Count no failed handshakes: for a load test only.
+    #[arg(long, env = "EMBERHUT_RELAY_NO_HANDSHAKE_LIMIT", hide = true)]
+    pub no_handshake_limit: bool,
 }
 
 /// The account directory's settings.
@@ -139,6 +209,18 @@ pub enum SettingError {
     /// A setting is empty.
     #[error("{0} can't be empty")]
     Empty(&'static str),
+    /// `--role gateway` needs to know which machines may connect.
+    #[error(
+        "--role gateway needs EMBERHUT_RELAY_MACHINES (an allow list) or \
+         EMBERHUT_RELAY_DIRECTORY_INTERNAL (the directory's private interface)"
+    )]
+    NoAuthoriser,
+    /// Two settings that can't go together.
+    #[error("{0}")]
+    Conflict(&'static str),
+    /// An address that must be private isn't.
+    #[error("{0} must be a private address (loopback, a private range, or IPv6 unique-local)")]
+    NotPrivate(&'static str),
 }
 
 impl ServeArgs {
@@ -147,8 +229,8 @@ impl ServeArgs {
     /// # Errors
     ///
     /// A [`SettingError`] when Clerk's issuer or JWKS URL is missing, or a value is empty.
-    pub fn directory_settings(self) -> Result<(DirectoryConfig, ClerkSettings), SettingError> {
-        let args = self.directory;
+    pub fn directory_settings(&self) -> Result<(DirectoryConfig, ClerkSettings), SettingError> {
+        let args = self.directory.clone();
         let issuer = args
             .clerk_issuer
             .ok_or(SettingError::Missing("EMBERHUT_RELAY_CLERK_ISSUER"))?;
@@ -180,7 +262,7 @@ impl ServeArgs {
             .filter(|origin| !origin.is_empty())
             .collect();
         let config = DirectoryConfig {
-            relay_domain: self.domain,
+            relay_domain: self.domain.clone(),
             database: args.database,
             account_cap: args.account_cap,
             limits: RequestLimits::default(),
@@ -260,7 +342,12 @@ mod tests {
             "https://app.example, https://www.example",
         ]);
         assert_eq!(args.role, Role::Directory);
-        assert_eq!(args.listen, "127.0.0.1:18980".parse().unwrap());
+        assert_eq!(args.listen, None);
+        assert_eq!(args.gateway.trusted_proxies.len(), 2);
+        assert_eq!(
+            args.gateway.client_address_header,
+            ClientHeader::XForwardedFor
+        );
         let (config, clerk) = args.directory_settings().unwrap();
         assert_eq!(config.account_cap.get(), 5);
         assert_eq!(config.relay_domain.as_str(), "relay.example");

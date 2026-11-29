@@ -153,21 +153,23 @@ otherwise). 204, and the uplink is closed with 4403.
 ## Between gateways and the directory
 
 Gateways look ids up and receive unlinks over an internal interface. It listens only on a
-private address, or is an in-process channel when both run in one process. It is not part of
-this API and can change with the relay's own version.
+private address (`EMBERHUT_RELAY_INTERNAL_LISTEN`, for `--role directory`), or is an in-process
+channel when both run in one process (`--role all`). It is not part of this API and can change
+with the relay's own version.
 
 ## Running the directory
 
-`emberhut-relay serve --role directory` serves the directory alone (`--role all`, the default, and
-`--role gateway` need the relay's gateway, which comes later). For now it serves plain HTTP on
-its listen address, meant for loopback behind a reverse proxy that ends TLS for the relay
-domain and passes `/v1/machines` to it. Every setting is a flag with a variable:
+`emberhut-relay serve --role all` (the default) serves the directory and the relay's gateway in
+one process; `--role directory` serves the directory alone. The listener, TLS and the gateway's
+settings are relay.md's ("Running the relay"); these are the directory's. Every setting is a
+flag with a variable:
 
 | Variable | Default | What |
 | --- | --- | --- |
-| `EMBERHUT_RELAY_ROLE` | `all` | what the process runs: `directory` for now (`all` and `gateway` need the gateway) |
+| `EMBERHUT_RELAY_ROLE` | `all` | what the process runs: `all`, `gateway` or `directory` |
 | `EMBERHUT_RELAY_DOMAIN` | (required) | the relay domain statements must name |
-| `EMBERHUT_RELAY_LISTEN` | `127.0.0.1:18980` | the address to serve on (see below) |
+| `EMBERHUT_RELAY_LISTEN` | `[::]:443` with TLS, `127.0.0.1:18980` without | the address to serve on |
+| `EMBERHUT_RELAY_INTERNAL_LISTEN` | none | `--role directory`: the private address of its interface for gateways |
 | `EMBERHUT_RELAY_DATABASE` | `directory.db` | the directory's SQLite file |
 | `EMBERHUT_RELAY_ACCOUNT_CAP` | `5` | machines an account may link |
 | `EMBERHUT_RELAY_CLERK_ISSUER` | (required) | Clerk's issuer, exactly as `iss` carries it |
@@ -179,9 +181,9 @@ domain and passes `/v1/machines` to it. Every setting is a flag with a variable:
 | `EMBERHUT_RELAY_CLERK_ACCESS_TOKEN_CLAIM` | `client_id` | the claim that marks an access token without `typ: at+jwt` |
 | `EMBERHUT_RELAY_LOG` | `info` | which log lines to write |
 
-`EMBERHUT_RELAY_LISTEN` defaults to a loopback address rather than ADR 0007's `[::]:443` (section
-7) because the directory serves plain HTTP until the gateway ends TLS itself; the default moves
-to `[::]:443` with it. The directory refuses to start with settings that would let one kind of
+`EMBERHUT_RELAY_LISTEN` is `[::]:443` (ADR 0007, section 7) when the relay ends TLS itself
+(`EMBERHUT_RELAY_CERT`, `EMBERHUT_RELAY_KEY`), and a loopback address for plain HTTP behind a
+reverse proxy otherwise. The directory refuses to start with settings that would let one kind of
 token pass as another: an audience equal to either client id, or an access-token claim that ID
 or session tokens carry too (`azp`, `aud`, `sub`, `iss`, `sid`, `exp`, `iat`, `nbf`, `jti` and
 the like).

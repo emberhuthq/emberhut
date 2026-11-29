@@ -1,0 +1,62 @@
+# The relay under systemd, as two instances that hand the listening socket to each other on a
+# planned restart (README.md, "Restarts"):
+#
+#   systemctl enable --now emberhut-relay@a
+#   # later, with a new binary in place:
+#   systemctl start emberhut-relay@b      # takes the socket over; @a drains and exits
+#
+# Settings are in /etc/emberhut-relay/relay.env (relay.env.example).
+
+[Unit]
+Description=emberhut relay (%i)
+Documentation=https://github.com/emberhuthq/emberhut/blob/main/deploy/relay/README.md
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=exec
+User=emberhut-relay
+Group=emberhut-relay
+EnvironmentFile=/etc/emberhut-relay/relay.env
+Environment=EMBERHUT_RELAY_DATABASE=/var/lib/emberhut-relay/directory.db
+Environment=EMBERHUT_RELAY_HANDOVER_SOCKET=/run/emberhut-relay/handover.sock
+# Takes the socket from the instance serving now, or binds it when none is.
+ExecStart=/usr/local/bin/emberhut-relay serve --takeover
+# SIGTERM moves connections (`drain`) for EMBERHUT_RELAY_SHUTDOWN_GRACE (30 s) first.
+TimeoutStopSec=60
+# An instance that handed over exits cleanly and stays down; a crash restarts it.
+Restart=on-failure
+RestartSec=2
+
+StateDirectory=emberhut-relay
+RuntimeDirectory=emberhut-relay
+# The handover socket outlives either instance.
+RuntimeDirectoryPreserve=yes
+WorkingDirectory=/var/lib/emberhut-relay
+
+LimitNOFILE=1048576
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

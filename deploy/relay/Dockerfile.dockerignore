@@ -1,0 +1,10 @@
+# What the relay's image build leaves out of its context (BuildKit reads this file for
+# deploy/relay/Dockerfile): build output, dependencies of the JavaScript apps, and history.
+**/target
+**/node_modules
+.git
+apps/mobile
+site
+website
+research
+assets
