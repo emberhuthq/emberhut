@@ -522,7 +522,11 @@ pub struct AgentSettings {
     pub max_sessions: usize,
     /// An agent that speaks the Agent Client Protocol on its standard input and output, which
     /// a room's assistant can run on in place of the agent CLI (`emberhut-server engine`).
-    #[arg(long = "acp-command", env = "EMBERHUT_ACP_COMMAND", value_name = "PROGRAM")]
+    #[arg(
+        long = "acp-command",
+        env = "EMBERHUT_ACP_COMMAND",
+        value_name = "PROGRAM"
+    )]
     pub acp_command: Option<PathBuf>,
     /// Its arguments, separated by spaces (what starts its ACP server, with its own
     /// permission prompts off: the sessions run unattended).

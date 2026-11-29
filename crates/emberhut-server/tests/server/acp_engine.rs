@@ -17,8 +17,8 @@ use emberhut_server::services::talk::Assistant;
 use serde_json::{Value, json};
 
 use crate::common::{Call, TestApp};
-use emberhut_core::session::Session;
 use crate::fake_cli::{FakeCli, config, init, is_user, result};
+use emberhut_core::session::Session;
 
 /// A CLI that answers every message with `CLI: <text>`.
 fn cli() -> Arc<FakeCli> {
@@ -44,7 +44,8 @@ fn acp(refuse: Option<&'static str>) -> Arc<FakeCli> {
                 .to_string(),
             ];
         }
-        let done = |result: Value| json!({ "jsonrpc": "2.0", "id": id, "result": result }).to_string();
+        let done =
+            |result: Value| json!({ "jsonrpc": "2.0", "id": id, "result": result }).to_string();
         let update = |update: Value| {
             json!({ "jsonrpc": "2.0", "method": "session/update",
                 "params": { "sessionId": "a-1", "update": update } })
@@ -55,7 +56,9 @@ fn acp(refuse: Option<&'static str>) -> Arc<FakeCli> {
             "session/new" => vec![done(json!({ "sessionId": "a-1" }))],
             "session/resume" | "session/set_model" => vec![done(json!({}))],
             "session/prompt" => {
-                let said = line["params"]["prompt"][0]["text"].as_str().unwrap_or_default();
+                let said = line["params"]["prompt"][0]["text"]
+                    .as_str()
+                    .unwrap_or_default();
                 vec![
                     update(json!({ "sessionUpdate": "agent_message_chunk",
                         "content": { "type": "text", "text": "Let me look." } })),
@@ -108,12 +111,18 @@ fn switch(
 
 async fn last_reply(app: &TestApp, room: RoomId) -> String {
     let chat = app.state.state().state(room).await.unwrap().chat;
-    chat.last().map(|line| line.text.clone()).unwrap_or_default()
+    chat.last()
+        .map(|line| line.text.clone())
+        .unwrap_or_default()
 }
 
 async fn say(app: &TestApp, session: &Session, text: &str) {
     let said = app
-        .call(Call::post(paths::TALK).token(session).json(&json!({ "text": text })))
+        .call(
+            Call::post(paths::TALK)
+                .token(session)
+                .json(&json!({ "text": text })),
+        )
         .await;
     assert_eq!(said.status, 200);
     app.settle().await;
@@ -135,10 +144,18 @@ async fn a_room_on_the_acp_engine_is_answered_by_the_acp_agent() {
     let store = settings.lock().unwrap().clone().unwrap();
     store.set(&GLOBAL, &Engine::Acp).await.unwrap();
     say(&app, &session, "Two").await;
-    assert_eq!(last_reply(&app, RoomId::MAIN).await, "ACP: Two", "the last text it wrote");
+    assert_eq!(
+        last_reply(&app, RoomId::MAIN).await,
+        "ACP: Two",
+        "the last text it wrote"
+    );
     say(&app, &session, "Three").await;
     assert_eq!(last_reply(&app, RoomId::MAIN).await, "ACP: Three");
-    assert_eq!(agent.launches().len(), 1, "the session is kept between turns");
+    assert_eq!(
+        agent.launches().len(),
+        1,
+        "the session is kept between turns"
+    );
     let launch = &agent.launches()[0];
     assert_eq!(launch.program.to_str(), Some("acp-agent"));
     assert_eq!(launch.args, ["acp"]);
@@ -147,7 +164,13 @@ async fn a_room_on_the_acp_engine_is_answered_by_the_acp_agent() {
     let methods: Vec<&str> = lines.iter().filter_map(|l| l["method"].as_str()).collect();
     assert_eq!(
         methods,
-        ["initialize", "session/new", "session/set_model", "session/prompt", "session/prompt"]
+        [
+            "initialize",
+            "session/new",
+            "session/set_model",
+            "session/prompt",
+            "session/prompt"
+        ]
     );
     let new = &lines[1]["params"];
     let token = app.state.agent_tokens().for_room(RoomId::MAIN).unwrap();
@@ -155,11 +178,20 @@ async fn a_room_on_the_acp_engine_is_answered_by_the_acp_agent() {
         new["mcpServers"],
         json!([{ "type": "http", "name": SERVER_NAME,
             "url": format!("http://127.0.0.1:18990{}", paths::MCP_ROOM),
-            "headers": [{ "name": "Authorization", "value": format!("Bearer {}", token.as_str()) }] }])
+            "headers": [{ "name": "x-emberhut-schemas", "value": "flat" },
+                { "name": "Authorization", "value": format!("Bearer {}", token.as_str()) }] }])
     );
-    let prompt = new["_meta"]["antigravity"]["systemPrompt"]["append"].as_str().unwrap();
-    assert!(prompt.contains("Answer in one line."), "the configured prompt: {prompt}");
-    assert!(prompt.contains("Rooms: you are in"), "the agent CLI's own rules and room");
+    let prompt = new["_meta"]["antigravity"]["systemPrompt"]["append"]
+        .as_str()
+        .unwrap();
+    assert!(
+        prompt.contains("Answer in one line."),
+        "the configured prompt: {prompt}"
+    );
+    assert!(
+        prompt.contains("Rooms: you are in"),
+        "the agent CLI's own rules and room"
+    );
     assert_eq!(new["cwd"], "/work");
     assert_eq!(lines[2]["params"]["modelId"], "a-neon");
     assert!(
@@ -168,7 +200,10 @@ async fn a_room_on_the_acp_engine_is_answered_by_the_acp_agent() {
     );
 
     // One room back on the agent CLI, over the global choice.
-    store.set(&room_key(RoomId::MAIN), &Engine::Cli).await.unwrap();
+    store
+        .set(&room_key(RoomId::MAIN), &Engine::Cli)
+        .await
+        .unwrap();
     say(&app, &session, "Four").await;
     assert_eq!(last_reply(&app, RoomId::MAIN).await, "CLI: Four");
 }
@@ -194,7 +229,10 @@ async fn a_kept_acp_session_is_resumed() {
     let store = settings.lock().unwrap().clone().unwrap();
     store.set(&GLOBAL, &Engine::Acp).await.unwrap();
     store
-        .set(&emberhut_db::SettingKey::<String>::named(format!("acpSession:{}", RoomId::MAIN)), &"a-0".to_owned())
+        .set(
+            &emberhut_db::SettingKey::<String>::named(format!("acpSession:{}", RoomId::MAIN)),
+            &"a-0".to_owned(),
+        )
         .await
         .unwrap();
     say(&app, &session, "Again").await;

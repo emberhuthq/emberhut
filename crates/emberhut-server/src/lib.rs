@@ -840,7 +840,9 @@ pub async fn set_engine(
             Some(wanted) => {
                 let room = rooms
                     .iter()
-                    .find(|room| room.id.to_string() == *wanted || room.name.eq_ignore_ascii_case(wanted))
+                    .find(|room| {
+                        room.id.to_string() == *wanted || room.name.eq_ignore_ascii_case(wanted)
+                    })
                     .ok_or_else(|| RunError::NoSuchRoom(wanted.clone()))?;
                 settings.set(&room_key(room.id), &chosen).await?;
             }
@@ -857,7 +859,11 @@ pub async fn set_engine(
     let mut each = Vec::with_capacity(rooms.len());
     for room in &rooms {
         let own = settings.get(&room_key(room.id)).await?.is_some();
-        each.push((room.name.clone(), engine::of(&settings, room.id).await?, own));
+        each.push((
+            room.name.clone(),
+            engine::of(&settings, room.id).await?,
+            own,
+        ));
     }
     db.close().await?;
     Ok(each)

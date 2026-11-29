@@ -19,6 +19,7 @@ use emberhut_api::mcp::{
 };
 use serde_json::{Map, Value};
 
+pub mod flat;
 pub mod runner_token;
 pub mod tokens;
 pub(crate) mod tools;
