@@ -6,6 +6,7 @@ export type * from "./auth";
 export type * from "./browser";
 export type * from "./chat";
 export type * from "./emberModel";
+export type * from "./tasksModel";
 export type * from "./common";
 export type * from "./facts";
 export type * from "./healthData";

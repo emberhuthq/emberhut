@@ -70,6 +70,8 @@ export interface SettingsChange {
     decideBy?: Day | null;
     body?: string;
     ultra?: boolean;
+    /** The model its sessions run on; empty: the tasks' default. */
+    model?: string;
   };
 }
 

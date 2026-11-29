@@ -50,6 +50,8 @@ export interface Now {
   provider?: string;
   /** The ember's model in every room (`Claude Opus 5.5 in every room`, `… · 1 room its own`), once read. */
   model?: string;
+  /** The tasks' default model (`Gemini Neon`, `Each runner's default`), once read. */
+  tasksModel?: string;
   /** How many facts it keeps about you, once read. */
   facts?: number;
   /** How many lessons it is trying out, waiting on you. */
@@ -100,7 +102,7 @@ export const nothingKnown: Now = {
 
 /** Where opening a setting goes: its group's screen, or a screen of its own. */
 export type Destination =
-  { group: GroupId; focus?: "ember-name" } | { screen: "Credentials" | "EmberModel" | "AboutYou" | "Machines" | "Account" };
+  { group: GroupId; focus?: "ember-name" } | { screen: "Credentials" | "EmberModel" | "TasksModel" | "AboutYou" | "Machines" | "Account" };
 
 export interface Entry {
   /** Its id: the desktop's list uses the same. */
@@ -174,6 +176,16 @@ export const entries: readonly Entry[] = [
     synonyms: ["model", "gemini", "claude", "opus", "sonnet", "neon", "room model", "per room", "switch model", "default model"],
     to: { screen: "EmberModel" },
     icon: "sparkles-outline",
+  },
+  {
+    id: "tasks-model",
+    title: "Default tasks model",
+    line: (now) => now.tasksModel ?? "Claude or Gemini Neon for coding tasks and sessions",
+    group: "ember",
+    place: "What it thinks with",
+    synonyms: ["tasks model", "task model", "session model", "coding model", "runner model", "acp", "agy"],
+    to: { screen: "TasksModel" },
+    icon: "terminal-outline",
   },
   {
     id: "usage",

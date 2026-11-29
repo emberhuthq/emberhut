@@ -351,6 +351,8 @@ export interface Issue {
   eta?: string | null;
   /** Ultra mode: its run fans out to sub-agents. */
   ultra?: boolean | null;
+  /** The model its sessions run on; none: the tasks' default. */
+  model?: string | null;
   agents?: AgentsLine | null;
   /** Fetched alone. */
   history?: TaskMoment[] | null;

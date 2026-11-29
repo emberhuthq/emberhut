@@ -125,6 +125,13 @@ function OpensRows({ now }: { now: Now }) {
           subtitle={now.model ?? "Claude or Gemini, for every room or just one"}
           onPress={() => navigate("EmberModel")}
         />
+        <ListRow
+          key="tasks-model"
+          icon="terminal-outline"
+          title="Default tasks model"
+          subtitle={now.tasksModel ?? "Claude or Gemini Neon for coding tasks and sessions"}
+          onPress={() => navigate("TasksModel")}
+        />
       </Section>
       <Section title={`What ${called} knows`}>
         <ListRow
@@ -142,7 +149,7 @@ function OpensRows({ now }: { now: Now }) {
 /** Opens one of the screens a group's rows lead to. */
 function useNavigate() {
   const navigation = useNavigation();
-  return (screen: "Credentials" | "EmberModel" | "AboutYou" | "Machines") => navigation.navigate(screen);
+  return (screen: "Credentials" | "EmberModel" | "TasksModel" | "AboutYou" | "Machines") => navigation.navigate(screen);
 }
 
 /** Devices: this phone's alerts, the signed-in devices, pairing another, the huts. */

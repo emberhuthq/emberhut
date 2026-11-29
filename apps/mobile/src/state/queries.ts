@@ -6,6 +6,7 @@ import {
   followRoomLive,
   type ApprovalsQuery,
   type EmberModelChange,
+  type TasksModelChange,
   type EmberhutState,
   type NewTaskView,
   type SettingsChange,
@@ -142,6 +143,21 @@ export function useChooseModel() {
         client.invalidateQueries({ queryKey: queryKeys.allStates }),
         client.invalidateQueries({ queryKey: queryKeys.emberModel }),
       ]),
+  });
+}
+
+/** The tasks' model: the default for coding tasks and sessions, and the options; `enabled` false asks nothing yet. */
+export function useTasksModel(enabled = true) {
+  return useQuery({ queryKey: queryKeys.tasksModel, queryFn: ({ signal }) => api.ember.tasksModel(signal), enabled });
+}
+
+/** Changes the tasks' model (`choice: null`: each runner's own default); the answer is how it stands after. */
+export function useChooseTasksModel() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (change: TasksModelChange) => api.ember.chooseTasksModel(change),
+    onSuccess: (model) => client.setQueryData(queryKeys.tasksModel, model),
+    onSettled: () => client.invalidateQueries({ queryKey: queryKeys.tasksModel }),
   });
 }
 

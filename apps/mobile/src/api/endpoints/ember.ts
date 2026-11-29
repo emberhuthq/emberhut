@@ -1,5 +1,5 @@
 import type { EmberhutHttp } from "../http";
-import type { EmberModel, EmberModelChange, EmberName, EmberNameReply } from "../types";
+import type { EmberModel, EmberModelChange, EmberName, EmberNameReply, TasksModel, TasksModelChange } from "../types";
 
 export function emberEndpoints(http: EmberhutHttp) {
   return {
@@ -21,6 +21,14 @@ export function emberEndpoints(http: EmberhutHttp) {
      */
     chooseModel(change: EmberModelChange): Promise<EmberModel> {
       return http.post<EmberModel>("/api/ember/model", change);
+    },
+    /** GET /api/tasks-model: what coding tasks and sessions on the runners run on when they name no model. */
+    tasksModel(signal?: AbortSignal): Promise<TasksModel> {
+      return http.get<TasksModel>("/api/tasks-model", undefined, { signal });
+    },
+    /** POST /api/tasks-model: a new default (`choice: null`: each runner's own); a model that isn't an option is a 400. */
+    chooseTasksModel(change: TasksModelChange): Promise<TasksModel> {
+      return http.post<TasksModel>("/api/tasks-model", change);
     },
   };
 }

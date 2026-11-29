@@ -175,6 +175,7 @@ export const fallbackModels: readonly SessionModel[] = [
   { id: "claude-fable-5-1", name: "Fable 5.1" },
   { id: "claude-sonnet-5-5", name: "Sonnet 5.5" },
   { id: "claude-haiku-5-5", name: "Haiku 5.5" },
+  { id: "gemini-pro-orchestrator-neon", name: "Gemini Neon" },
 ];
 
 /** The models a session can run: the server's list (GET /api/parties' `models`), else the fallback. */

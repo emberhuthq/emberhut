@@ -59,6 +59,7 @@ export type RootStackParamList = {
   Credentials: undefined;
   /** Your ember's model: the default for every room, and the rooms with their own. */
   EmberModel: undefined;
+  TasksModel: undefined;
   /** Huts: each computer the assistant works on, online or asleep, its accounts' room and live capacity. */
   Machines: undefined;
   /** Your parties: AI personas talking to each other. */

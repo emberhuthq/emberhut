@@ -3,11 +3,13 @@ import { Alert, View } from "react-native";
 import { OWNER, taskKey, type Issue, type EmberhutState, type TaskMoment } from "@/api";
 import { parseDay, parseInstant, shortDate } from "@/format/time";
 import type { RootScreenProps } from "@/navigation/types";
-import { useApplySettings } from "@/state/queries";
+import { taskModelLine } from "@/features/ember/tasksModel";
+import { useApplySettings, useTasksModel } from "@/state/queries";
 import { useTheme } from "@/theme";
 import { Button, Collapsible, FoldRow, ListRow, ProgressBar, Section, Text } from "@/ui";
 import { countText, fraction, isMine, rollupSummary } from "./model";
 import { LinkRow, TaskLinkRow } from "./TaskProgress";
+import { TaskModelSheet } from "./TaskModelSheet";
 import { Moment } from "./TaskReply";
 
 // The parts of a task's page under its first card: subtasks, findings, what came since you were asked, details,
@@ -115,6 +117,8 @@ export function Details({
   navigate: RootScreenProps<"Task">["navigation"];
 }) {
   const [open, setOpen] = useState(false);
+  const [pickingModel, setPickingModel] = useState(false);
+  const tasksModel = useTasksModel(open && !isMine(task));
   const parent = task.parent != null ? state?.issues?.find((t) => t.id === task.parent) : undefined;
   const project = state?.ui?.hideProjects ? undefined : state?.projects?.find((p) => p.id === task.pid);
   const decideBy = parseDay(task.decideBy);
@@ -153,7 +157,13 @@ export function Details({
       ) : null}
       {open ? <ListRow key="size" title="Size" subtitle={task.size ? (sizeNames[task.size] ?? task.size) : "Not sized"} /> : null}
       {open && !isMine(task) ? (
+        <ListRow key="model" title="Model" subtitle={taskModelLine(tasksModel.data, task.model)} onPress={() => setPickingModel(true)} />
+      ) : null}
+      {open && !isMine(task) ? (
         <ListRow key="ultra" title="Ultra mode" subtitle={task.ultra ? "On: its runs split across many agents" : "Off"} />
+      ) : null}
+      {pickingModel ? (
+        <TaskModelSheet key="model-sheet" visible task={task.id} own={task.model} onClose={() => setPickingModel(false)} />
       ) : null}
       {open ? (full?.links ?? []).map((link) => <LinkRow key={`${link.kind}:${link.ref}`} link={link} />) : null}
     </Section>

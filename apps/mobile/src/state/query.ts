@@ -34,6 +34,8 @@ export const queryKeys = {
   agentProvider: ["agentProvider"] as const,
   /** The ember's model: the default, each room's and the options. */
   emberModel: ["emberModel"] as const,
+  /** The tasks' model: what coding sessions on the runners run on when they name none. */
+  tasksModel: ["tasksModel"] as const,
   /** Every approvals list and request: what an `approvals` event or a decision refreshes. */
   allApprovals: ["approvals"] as const,
   approvals: (query: ApprovalsQuery) => ["approvals", "list", query] as const,
