@@ -138,18 +138,21 @@ function Fact({ label, value, dim = false }: { label: string; value: string; dim
   );
 }
 
-/** An account: its name (and address, when it has one), the room it has left in its colour with an outlined bar, and its
- * 5-hour and week room. */
+/** An account: its name (and address, when it has one), why it can't work when it can't, and its 5-hour and week use as
+ * outlined bars in their colours, each with when it resets. */
 function AccountRow({ account, asleep }: { account: ClaudeAccount; asleep: boolean }) {
   const { colors, spacing, radius } = useTheme();
   const r = room(account, new Date(), asleep);
-  const color = colors[roomColor[r.tone]];
-  const words = tinted(color, colors.surface).text;
+  const ink = (tone: RoomTone) => {
+    const color = colors[roomColor[tone]];
+    return { color, words: tinted(color, colors.surface).text };
+  };
   const bar = track(colors.textSecondary, colors.surface);
+  const said = r.windows.map((w) => [`${w.label} ${w.value}`, w.resets].filter(Boolean).join(", "));
   return (
     <View
       accessible
-      accessibilityLabel={[account.name, r.value, r.detail].filter(Boolean).join(", ")}
+      accessibilityLabel={[account.name, r.value, ...said, r.detail].filter(Boolean).join(", ")}
       style={{ paddingHorizontal: spacing.lg, paddingVertical: spacing.md, gap: spacing.xs }}
     >
       <View style={[styles.row, { gap: spacing.md }]}>
@@ -161,24 +164,46 @@ function AccountRow({ account, asleep }: { account: ClaudeAccount; asleep: boole
             </Text>
           ) : null}
         </View>
-        <Text weight="500" style={{ color: words }}>
-          {r.value}
-        </Text>
+        {r.value ? (
+          <Text weight="500" style={{ color: ink(r.tone).words }}>
+            {r.value}
+          </Text>
+        ) : null}
       </View>
-      {r.share !== null ? (
-        <View
-          style={{
-            height: 6,
-            borderRadius: radius.pill,
-            borderWidth: 1,
-            borderColor: bar.line,
-            backgroundColor: bar.fill,
-            overflow: "hidden",
-          }}
-        >
-          <View style={{ width: `${r.share * 100}%`, height: "100%", backgroundColor: color }} />
-        </View>
-      ) : null}
+      {r.windows.map((w) => {
+        const { color, words } = ink(w.tone);
+        return (
+          <View key={w.label} style={{ gap: 3, paddingTop: spacing.xs }}>
+            <View style={[styles.row, { gap: spacing.sm }]}>
+              <Text variant="callout" tone="secondary" style={styles.grow} numberOfLines={1}>
+                {w.label}
+              </Text>
+              <Text variant="callout" weight="500" style={{ color: w.share === null ? colors.textSecondary : words }}>
+                {w.value}
+              </Text>
+            </View>
+            {w.share !== null ? (
+              <View
+                style={{
+                  height: 6,
+                  borderRadius: radius.pill,
+                  borderWidth: 1,
+                  borderColor: bar.line,
+                  backgroundColor: bar.fill,
+                  overflow: "hidden",
+                }}
+              >
+                <View style={{ width: `${w.share * 100}%`, height: "100%", backgroundColor: color }} />
+              </View>
+            ) : null}
+            {w.resets ? (
+              <Text variant="caption" tone="secondary">
+                {w.resets}
+              </Text>
+            ) : null}
+          </View>
+        );
+      })}
       {r.detail ? (
         <Text variant="caption" tone="secondary">
           {r.detail}

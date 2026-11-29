@@ -1,6 +1,6 @@
 //! What a hut's card says: its kind (from the platform and names its runner reports), whether
 //! it is online or asleep and since when, its sessions and resources, and each of its accounts
-//! with the room left. Plain functions of their inputs ("now" is passed in), so they are
+//! with how much of it is used. Plain functions of their inputs ("now" is passed in), so they are
 //! tested without a window.
 
 use emberhut_api::machines::{Machine, MachineState};
@@ -11,6 +11,7 @@ use jiff::tz::TimeZone;
 
 use crate::format::{percent, whole};
 use crate::store::tasks::clock::instant;
+use crate::store::working::usage;
 
 /// What kind of computer a hut is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -273,125 +274,90 @@ pub(crate) fn accounts_on<'a>(
         .collect()
 }
 
-/// How an account's room reads, for its colour.
+/// The colour of an account's word when it can't work or has no figures.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum RoomTone {
-    /// More than 40% left.
-    Fine,
-    /// 16 to 40% left.
-    Low,
-    /// 15% left or less, or it can't take work now (out, off, not logged in).
+    /// It can't take work now (out, off, not logged in).
     Out,
     /// Its use isn't known.
     Unknown,
 }
 
-/// An account's room on its hut.
+/// One of an account's windows, as Settings' usage bars show it.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Window {
+    /// `5-hour` or `Week`.
+    pub(crate) label: &'static str,
+    /// How much of it is used, in percent; none when it isn't reported.
+    pub(crate) used: Option<f64>,
+    /// Beside its bar: `resets 4 pm`, `resets Tue 9 am` while that is ahead, `not reported`
+    /// without a number; empty when there is nothing to say.
+    pub(crate) note: String,
+}
+
+/// An account's use on its hut.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Room {
-    /// What the row says on the right: `72% left`, `60% left · week only`, `9% left · back in
-    /// 1 h 20 m`, `Not checked yet`, `Out until 18:00`.
-    pub(crate) value: String,
-    /// The line under it, in the same direction: `5-hour 72% left · week 90% left`, `5-hour
-    /// not reported · week 60% left`, with `checked 2 h ago` on an asleep hut; empty when
-    /// there is nothing more to say.
+    /// What the row says on the right when the account can't work or has no figures: `Not
+    /// logged in`, `Off`, `Out until 18:00`, `Not checked yet`.
+    pub(crate) value: Option<(String, RoomTone)>,
+    /// Its 5-hour and week windows, when any use is known (none while it isn't logged in).
+    pub(crate) windows: Vec<Window>,
+    /// Under them on an asleep hut: `Checked 2 h ago`; else empty.
     pub(crate) detail: String,
-    /// The room left, 0 to 1, for its bar; none when it isn't known.
-    pub(crate) share: Option<f64>,
-    /// Its colour, the bar's and the value's.
-    pub(crate) tone: RoomTone,
 }
 
-/// This much room left (%) or less is red.
-const RED_ROOM: f64 = 15.;
-/// This much room left (%) or less is amber.
-const AMBER_ROOM: f64 = 40.;
-
-/// How long until `at`, as of `now`: `back in 20 m`, `back in 1 h 20 m`, `back in 3 d`.
-fn back_in(at: Timestamp, now: Timestamp) -> String {
-    let minutes = whole(-since(at, now) / 60.).max(1);
-    match minutes {
-        0..60 => format!("back in {minutes} m"),
-        60..1440 if minutes % 60 == 0 => format!("back in {} h", minutes / 60),
-        60..1440 => format!("back in {} h {} m", minutes / 60, minutes % 60),
-        _ => format!("back in {} d", minutes / 1440),
-    }
-}
-
-/// `account`'s room as of `now` (out-until times in `zone`): 100 less the higher of its known
-/// 5-hour and week use. An unknown 5-hour use is said as not reported and its room as from
-/// the week only, never read as 0% used; an account with no use known at all hasn't been
-/// checked yet (never 100% left). Low room says when the fuller window starts again, when
-/// known. `asleep`: its hut is asleep, so the line says how old the figures are.
+/// `account`'s use as of `now` (times in `zone`): each window's share used and when it
+/// resets, as Settings' usage bars. An unknown 5-hour use is said as not reported, never read
+/// as 0% used; an account with no use known at all hasn't been checked yet. `asleep`: its hut
+/// is asleep, so the row says how old the figures are.
 #[must_use]
 pub(crate) fn room(account: &ClaudeAccount, now: Timestamp, zone: &TimeZone, asleep: bool) -> Room {
-    let left = |label: &str, used: Option<f64>| {
-        used.map_or_else(
-            || format!("{label} not reported"),
-            |used| format!("{label} {}% left", whole((100. - used).clamp(0., 100.))),
-        )
+    let window = |label, used: Option<f64>, at| Window {
+        label,
+        used,
+        note: if used.is_some() {
+            usage::resets(at, now, zone)
+        } else {
+            "not reported".to_owned()
+        },
     };
-    let mut lines = Vec::new();
-    if account.used_5h.is_some() || account.used_7d.is_some() {
-        lines.push(left("5-hour", account.used_5h));
-        lines.push(left("week", account.used_7d));
-    }
-    if asleep && let Some(checked) = account.checked.as_ref().and_then(instant) {
-        lines.push(format!("checked {}", ago(since(checked, now))));
-    }
-    let detail = lines.join(" · ");
-    let said = |value: String, tone| Room {
-        value,
-        detail: detail.clone(),
-        share: None,
-        tone,
+    let known = account.used_5h.is_some() || account.used_7d.is_some();
+    let windows = if known && account.logged_in != Some(false) {
+        vec![
+            window("5-hour", account.used_5h, account.resets_5h.as_ref()),
+            window("Week", account.used_7d, account.resets_7d.as_ref()),
+        ]
+    } else {
+        Vec::new()
     };
-    if account.logged_in == Some(false) {
-        return said("Not logged in".to_owned(), RoomTone::Out);
-    }
-    if account.enabled == Some(false) {
-        return said("Off".to_owned(), RoomTone::Out);
-    }
+    let detail = account
+        .checked
+        .as_ref()
+        .and_then(instant)
+        .filter(|_| asleep)
+        .map_or_default(|checked| format!("Checked {}", ago(since(checked, now))));
     let out = account
         .limited_until
         .as_ref()
         .and_then(instant)
         .filter(|until| *until > now);
-    if let Some(until) = out {
+    let value = if account.logged_in == Some(false) {
+        Some(("Not logged in".to_owned(), RoomTone::Out))
+    } else if account.enabled == Some(false) {
+        Some(("Off".to_owned(), RoomTone::Out))
+    } else if let Some(until) = out {
         let until = until.to_zoned_datetime(zone.clone()).strftime("%H:%M");
-        return said(format!("Out until {until}"), RoomTone::Out);
-    }
-    // The fuller window, which sets the room, and when it starts again.
-    let (most, resets) = match (account.used_5h, account.used_7d) {
-        (Some(hour), Some(week)) if week > hour => (week, &account.resets_7d),
-        (Some(hour), _) => (hour, &account.resets_5h),
-        (None, Some(week)) => (week, &account.resets_7d),
-        (None, None) => return said("Not checked yet".to_owned(), RoomTone::Unknown),
-    };
-    let room = (100. - most).clamp(0., 100.);
-    let tone = if room <= RED_ROOM {
-        RoomTone::Out
-    } else if room <= AMBER_ROOM {
-        RoomTone::Low
+        Some((format!("Out until {until}"), RoomTone::Out))
+    } else if !known {
+        Some(("Not checked yet".to_owned(), RoomTone::Unknown))
     } else {
-        RoomTone::Fine
+        None
     };
-    let mut value = format!("{}% left", whole(room));
-    if account.used_5h.is_none() {
-        value.push_str(" · week only");
-    }
-    let back = resets
-        .as_ref()
-        .and_then(instant)
-        .filter(|at| *at > now && tone != RoomTone::Fine);
-    if let Some(back) = back {
-        value = format!("{value} · {}", back_in(back, now));
-    }
     Room {
         value,
+        windows,
         detail,
-        share: Some(room / 100.),
-        tone,
     }
 }
 
@@ -524,10 +490,7 @@ mod tests {
             &TimeZone::UTC,
             true,
         );
-        assert_eq!(
-            checked.detail,
-            "5-hour 72% left · week 90% left · checked 2 h ago"
-        );
+        assert_eq!(checked.detail, "Checked 2 h ago");
     }
 
     #[test]
@@ -544,55 +507,69 @@ mod tests {
     }
 
     #[test]
-    fn room_is_what_the_higher_known_use_leaves_said_as_left() {
+    fn each_window_says_how_much_is_used() {
         let both = room_of(json!({"used5h": 28.0, "used7d": 10.0}));
-        assert_eq!(both.value, "72% left");
-        assert_eq!(both.detail, "5-hour 72% left · week 90% left");
-        assert_eq!(both.tone, RoomTone::Fine);
-        assert_eq!(both.share, Some(0.72));
+        assert_eq!(both.value, None);
+        let used: Vec<_> = both.windows.iter().map(|w| (w.label, w.used)).collect();
+        assert_eq!(used, [("5-hour", Some(28.0)), ("Week", Some(10.0))]);
     }
 
     #[test]
-    fn room_is_red_at_15_amber_to_40_and_says_when_it_comes_back() {
-        let tone = |used: f64| room_of(json!({"used5h": used})).tone;
-        assert_eq!(tone(85.), RoomTone::Out);
-        assert_eq!(tone(84.), RoomTone::Low);
-        assert_eq!(tone(60.), RoomTone::Low);
-        assert_eq!(tone(59.), RoomTone::Fine);
-        let low = room_of(json!({"used5h": 91.0, "used7d": 40.0,
-            "resets5h": "2026-11-28T13:20:00Z", "resets7d": "2026-12-01T00:00:00Z"}));
-        assert_eq!(low.value, "9% left · back in 1 h 20 m");
-        let fine = room_of(json!({"used5h": 10.0, "resets5h": "2026-11-28T13:20:00Z"}));
-        assert_eq!(fine.value, "90% left", "plenty left: no reset said");
+    fn each_window_always_says_when_it_resets_while_that_is_ahead() {
+        let notes =
+            |extra| -> Vec<String> { room_of(extra).windows.into_iter().map(|w| w.note).collect() };
+        assert_eq!(
+            notes(json!({"used5h": 10.0, "used7d": 40.0,
+                "resets5h": "2026-11-28T13:20:00Z", "resets7d": "2026-12-01T00:00:00Z"})),
+            ["resets 1:20 pm", "resets Tue 12 am"],
+            "a little used, still said"
+        );
+        assert_eq!(
+            notes(json!({"used5h": 10.0, "used7d": 40.0, "resets5h": "2026-11-28T08:00:00Z"})),
+            ["", ""],
+            "a reset gone by"
+        );
     }
 
     #[test]
-    fn an_unknown_five_hour_use_is_not_reported_and_the_room_is_from_the_week_only() {
+    fn an_unknown_five_hour_use_is_not_reported_never_zero() {
         let hut = room_of(json!({"used5h": null, "used7d": 40.0}));
-        assert_eq!(hut.value, "60% left · week only");
-        assert_eq!(hut.detail, "5-hour not reported · week 60% left");
+        assert_eq!(hut.windows[0].used, None);
+        assert_eq!(hut.windows[0].note, "not reported");
+        assert_eq!(hut.windows[1].used, Some(40.0));
     }
 
     #[test]
-    fn an_account_with_no_use_known_is_not_checked_yet_never_full() {
+    fn an_account_with_no_use_known_is_not_checked_yet() {
         let fresh = room_of(json!({}));
-        assert_eq!(fresh.value, "Not checked yet");
-        assert_eq!(fresh.share, None);
-        assert_eq!(fresh.tone, RoomTone::Unknown);
+        assert_eq!(
+            fresh.value,
+            Some(("Not checked yet".to_owned(), RoomTone::Unknown))
+        );
+        assert_eq!(fresh.windows, Vec::new());
     }
 
     #[test]
     fn an_account_that_cant_work_says_why() {
-        let say = |extra| room_of(extra).value;
-        assert_eq!(say(json!({"loggedIn": false})), "Not logged in");
-        assert_eq!(say(json!({"enabled": false})), "Off");
+        let say = |extra| room_of(extra).value.map(|(value, _)| value);
         assert_eq!(
-            say(json!({"used5h": 100.0, "limitedUntil": "2026-11-28T18:00:00Z"})),
-            "Out until 18:00"
+            say(json!({"loggedIn": false})).as_deref(),
+            Some("Not logged in")
         );
         assert_eq!(
+            room_of(json!({"loggedIn": false, "used5h": 20.0})).windows,
+            Vec::new()
+        );
+        assert_eq!(say(json!({"enabled": false})).as_deref(), Some("Off"));
+        let out = room_of(json!({"used5h": 100.0, "limitedUntil": "2026-11-28T18:00:00Z"}));
+        assert_eq!(
+            out.value,
+            Some(("Out until 18:00".to_owned(), RoomTone::Out))
+        );
+        assert_eq!(out.windows[0].used, Some(100.0), "its bars stay");
+        assert_eq!(
             say(json!({"used5h": 20.0, "limitedUntil": "2026-11-28T08:00:00Z"})),
-            "80% left",
+            None,
             "a limit that has passed"
         );
     }

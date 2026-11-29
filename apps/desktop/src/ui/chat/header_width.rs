@@ -312,3 +312,28 @@ fn a_choice_the_server_refuses_goes_back_with_its_reason(cx: &mut TestAppContext
         "back to the room's, with why"
     );
 }
+
+/// The open room's status line, with `model` thinking in it and most of Claude's 5 hours used.
+fn status_with(model: &Value, cx: &mut TestAppContext) -> String {
+    let (_backend, store, mut cx) = open_room_two(FakeBackend::new([]), model, cx);
+    store.update(&mut cx, |store, cx| {
+        store.take_state_for_tests(
+            state(json!({
+                "room": 2,
+                "rooms": [room(1, json!({})), room(2, json!({ "name": "Release run" }))],
+                "emberModel": model,
+                "account": { "used5h": 0.97, "used7d": 0.4 },
+            })),
+            cx,
+        );
+        store.status().text
+    })
+}
+
+#[gpui_kit::test]
+fn a_room_thinking_with_gemini_says_nothing_of_claudes_quota(cx: &mut TestAppContext) {
+    let gemini = badge("gemini-pro-orchestrator-neon", "Gemini Neon", true, true);
+    assert_eq!(status_with(&gemini, cx), "Watching");
+    let opus = badge("claude-opus-5-5", "Opus 5.5", true, true);
+    assert_eq!(status_with(&opus, cx), "Watching · 97% of 5-hour used");
+}

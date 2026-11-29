@@ -1,11 +1,11 @@
 import type { ClaudeAccount, Machine } from "@/api";
 import type { IconName } from "@/ui";
 import { percent } from "@/format/size";
-import { parseInstant } from "@/format/time";
+import { parseInstant, relative, weekday } from "@/format/time";
 import { contrast, mix } from "@/theme/colors";
 
 // What a hut's card says (a hut is a computer the assistant works on, a machine of GET /api/machines): its kind, whether
-// it is online or asleep and since when, its sessions and resources, and each of its accounts with the room left.
+// it is online or asleep and since when, its sessions and resources, and each of its accounts with how much of it is used.
 // The desktop's Huts page says the same (apps/desktop/src/ui/machines/words.rs).
 
 /** What kind of computer a hut is: from the platform its runner reports, a server when its name says so. */
@@ -136,67 +136,75 @@ export function accountsOn(accounts: readonly ClaudeAccount[] | null | undefined
   return (accounts ?? []).filter((a) => (a.machine ?? linuxRunner) === machine.id);
 }
 
-/** fine: over 40% left. low: 16–40%. out: 15% or less, or it can't take work now. unknown: its use isn't known. */
+/** fine: 70% used or less. low: over 70%. out: over 90%, or it can't take work now. unknown: its use isn't known. */
 export type RoomTone = "fine" | "low" | "out" | "unknown";
 
-export interface Room {
-  /** On the row's right: "72% left", "60% left · week only", "9% left · back in 1 h 20 m", "Not checked yet". */
+/** One of an account's windows, as Settings' usage bars show it. */
+export interface RoomWindow {
+  label: "5-hour" | "Week";
+  /** "42% used", or "not reported". */
   value: string;
-  /** Under it, the same way round: "5-hour 72% left · week 90% left", "5-hour not reported · week 60% left". */
-  detail: string;
-  /** The room left, 0…1, for its bar; null when it isn't known. */
+  /** How much is used, 0…1, for its bar; null when it isn't reported. */
   share: number | null;
   tone: RoomTone;
+  /** "resets 19:20 · in 2 h", "resets Tue 16:00 · in 3 days"; null when it isn't known or has passed. */
+  resets: string | null;
 }
 
-const redRoom = 15;
-const amberRoom = 40;
+export interface Room {
+  /** On the row's right, when the account can't take work or has no figures: "Not logged in", "Off", "Out until 18:00", "Not checked yet". */
+  value: string | null;
+  /** The value's colour. */
+  tone: RoomTone;
+  /** Its 5-hour and week windows, when any use is known (none while it isn't logged in). */
+  windows: RoomWindow[];
+  /** Under them, on an asleep hut: "Checked 2 h ago". */
+  detail: string;
+}
 
 const clock = (at: Date) => `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
 
-/** "back in 20 m", "back in 1 h 20 m", "back in 3 d". */
-function backIn(at: Date, now: Date): string {
-  const minutes = Math.max(1, Math.round((at.getTime() - now.getTime()) / 60_000));
-  if (minutes < 60) return `back in ${minutes} m`;
-  if (minutes < 1440) return minutes % 60 === 0 ? `back in ${minutes / 60} h` : `back in ${Math.floor(minutes / 60)} h ${minutes % 60} m`;
-  return `back in ${Math.floor(minutes / 1440)} d`;
+/** Green to 70% used, amber over it, red over 90%, as Settings' usage bars. */
+const usedTone = (used: number): RoomTone => (used > 90 ? "out" : used > 70 ? "low" : "fine");
+
+/** "resets 19:20 · in 2 h" today, "resets Tue 16:00 · in 3 days" another day; null when it has passed. */
+function resetsLine(at: Date | null, now: Date): string | null {
+  if (!at || at <= now) return null;
+  const day = at.toDateString() === now.toDateString() ? "" : `${weekday(at)} `;
+  return `resets ${day}${clock(at)} · ${relative(at, now)}`;
 }
 
 /**
- * An account's room: 100 less the higher of its known 5-hour and week use. An unknown 5-hour use is said as not reported
- * and the room as from the week only, never read as 0% used; an account with no use known at all hasn't been checked yet
- * (never 100% left). Low room says when the fuller window starts again, when known. `asleep`: its hut is asleep, so the
- * line says how old the figures are.
+ * An account's use: each window's share used with when it resets, as Settings' usage bars. An unknown 5-hour use is
+ * said as not reported, never read as 0% used; an account with no use known at all hasn't been checked yet. `asleep`:
+ * its hut is asleep, so the row says how old the figures are.
  */
 export function room(account: ClaudeAccount, now: Date = new Date(), asleep = false): Room {
   const h5 = account.used5h ?? null;
   const week = account.used7d ?? null;
-  const left = (label: string, n: number | null) =>
-    n === null ? `${label} not reported` : `${label} ${Math.round(Math.min(Math.max(100 - n, 0), 100))}% left`;
-  const lines = h5 === null && week === null ? [] : [left("5-hour", h5), left("week", week)];
+  const window = (label: RoomWindow["label"], used: number | null, resets: ClaudeAccount["resets5h"]): RoomWindow => {
+    const n = used === null ? null : Math.min(Math.max(used, 0), 100);
+    return {
+      label,
+      value: n === null ? "not reported" : `${Math.round(n)}% used`,
+      share: n === null ? null : n / 100,
+      tone: n === null ? "unknown" : usedTone(n),
+      resets: resetsLine(parseInstant(resets), now),
+    };
+  };
+  const windows =
+    (h5 === null && week === null) || account.loggedIn === false
+      ? []
+      : [window("5-hour", h5, account.resets5h), window("Week", week, account.resets7d)];
   const checked = parseInstant(account.checked);
-  if (asleep && checked) lines.push(`checked ${ago((now.getTime() - checked.getTime()) / 1000)}`);
-  const detail = lines.join(" · ");
-  const said = (value: string, tone: RoomTone): Room => ({ value, detail, share: null, tone });
+  const detail = asleep && checked ? `Checked ${ago((now.getTime() - checked.getTime()) / 1000)}` : "";
+  const said = (value: string | null, tone: RoomTone): Room => ({ value, tone, windows, detail });
   if (account.loggedIn === false) return said("Not logged in", "out");
   if (account.enabled === false) return said("Off", "out");
   const until = parseInstant(account.limitedUntil);
   if (until && until > now) return said(`Out until ${clock(until)}`, "out");
   if (h5 === null && week === null) return said("Not checked yet", "unknown");
-  // The fuller window sets the room, and says when it starts again.
-  const weekFuller = h5 === null || (week !== null && week > h5);
-  const most = (weekFuller ? week : h5) ?? 0;
-  const resets = parseInstant(weekFuller ? account.resets7d : account.resets5h);
-  const roomLeft = Math.min(Math.max(100 - most, 0), 100);
-  const tone: RoomTone = roomLeft <= redRoom ? "out" : roomLeft <= amberRoom ? "low" : "fine";
-  const value = [
-    `${Math.round(roomLeft)}% left`,
-    h5 === null ? "week only" : null,
-    resets && resets > now && tone !== "fine" ? backIn(resets, now) : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
-  return { value, detail, share: roomLeft / 100, tone };
+  return said(null, usedTone(Math.max(h5 ?? 0, week ?? 0)));
 }
 
 /** The line over the cards: "2 huts · 1 asleep", "1 hut". */

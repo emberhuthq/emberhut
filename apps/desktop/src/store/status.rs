@@ -4,6 +4,7 @@ use jiff::Timestamp;
 use jiff::tz::TimeZone;
 
 use crate::backend::Error;
+use emberhut_api::ember_model::Provider;
 use emberhut_api::live::Live;
 use emberhut_api::state::State;
 
@@ -40,6 +41,8 @@ pub(crate) struct Standing<'a> {
     pub(crate) offline: Option<Outage>,
     /// The live stream's step.
     pub(crate) live: Option<&'a Live>,
+    /// Who runs the open room's model; none when not known (an older server).
+    pub(crate) model: Option<Provider>,
     /// Now.
     pub(crate) now: Timestamp,
     /// The time zone times are shown in.
@@ -83,7 +86,8 @@ impl Outage {
 /// then `Paused`, `Working…` or
 /// `Watching` with how many background jobs run (`· 2 jobs`), and the quota: `Out of quota
 /// until 3 PM` while the account is out, else the fuller window once 80% of it is used (`· 81%
-/// of weekly used`, red from 95%).
+/// of weekly used`, red from 95%). The quota is the Claude accounts', so a room whose model
+/// another provider runs says none of it.
 #[must_use]
 pub(crate) fn line(standing: Standing<'_>) -> StatusLine {
     let quiet = |text: &str, tone| StatusLine {
@@ -113,6 +117,15 @@ pub(crate) fn line(standing: Standing<'_>) -> StatusLine {
         text = format!("{text} · {jobs} job{plural}");
     }
     let base_tone = if working { Tone::Working } else { Tone::Quiet };
+    if standing
+        .model
+        .is_some_and(|model| model != Provider::Claude)
+    {
+        return StatusLine {
+            text,
+            tone: base_tone,
+        };
+    }
     let account = state.account.as_ref();
     let limited = account
         .and_then(|account| account.limited_until.as_ref())
@@ -207,6 +220,7 @@ mod tests {
             here: true,
             offline: None,
             live: None,
+            model: None,
             now: at("2026-01-10T12:00:00Z"),
             zone: &UTC,
         }
@@ -335,6 +349,37 @@ mod tests {
             line(standing(Some(&back))).text,
             "Watching",
             "it has passed"
+        );
+    }
+
+    #[test]
+    fn a_room_on_another_providers_model_shows_no_claude_quota() {
+        let out = state(json!({
+            "busy": true,
+            "account": {"used5h": 0.97, "limitedUntil": "2026-01-10T15:00:00Z"},
+            "tasks": [{"id": "a", "status": "running"}],
+        }));
+        let on = |model| Standing {
+            model,
+            ..standing(Some(&out))
+        };
+        assert_eq!(
+            line(on(Some(Provider::Gemini))),
+            StatusLine {
+                text: "Working… · 1 job".into(),
+                tone: Tone::Working
+            }
+        );
+        let low = state(json!({"account": {"used5h": 0.9}}));
+        let on_claude = Standing {
+            model: Some(Provider::Claude),
+            ..standing(Some(&low))
+        };
+        assert_eq!(line(on_claude).text, "Watching · 90% of 5-hour used");
+        assert_eq!(
+            line(on(None)).text,
+            "Out of quota until 3:00 PM",
+            "model not known"
         );
     }
 

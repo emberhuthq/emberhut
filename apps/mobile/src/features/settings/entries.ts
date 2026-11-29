@@ -326,7 +326,7 @@ export const entries: readonly Entry[] = [
   {
     id: "machines",
     title: "Huts",
-    line: "The computers your ember works on: online or asleep, room left",
+    line: "The computers your ember works on: online or asleep, how much each account has used",
     group: "devices",
     place: "Huts your ember works on",
     synonyms: ["machines", "computers", "add a hut", "runner", "helpers", "accounts", "cpu", "gpu", "memory"],

@@ -64,11 +64,12 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
   // Who notices the room's events and whom the message box writes to: the room's agent, else the ember by its name.
   const noticer = agent ? visible(agent.name) : emberName(data);
   const prompt = composerPrompt(agent ? visible(agent.name) : undefined, current?.project ? current.name : undefined, emberCalled(data));
-  const status = useMemo(() => emberhutStatus(data, working, offline !== null), [data, working, offline]);
+  const model = here ? data?.emberModel : null;
+  const status = useMemo(() => emberhutStatus(data, working, offline !== null, model), [data, working, offline, model]);
   // The room's model, from its header's chip: a sheet to pick the room's own.
   const [picking, setPicking] = useState(false);
   const openModel = useCallback(() => setPicking(true), []);
-  useChatHeader(navigation, name, status, data, agent, here ? data?.emberModel : null, openModel);
+  useChatHeader(navigation, name, status, data, agent, model, openModel);
 
   // A draft per room: what's half typed in one room stays there when you switch, and isn't sent to the next.
   const [drafts, setDrafts] = useState<Record<number, string>>({});

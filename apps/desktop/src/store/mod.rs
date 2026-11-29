@@ -649,11 +649,17 @@ impl Store {
 
     /// Where the assistant stands at `now`, for its status line.
     fn standing<'a>(&'a self, now: &'a jiff::ZonedDateTime) -> status::Standing<'a> {
+        let here = self.is_state_here();
         status::Standing {
             state: self.state.as_ref(),
-            here: self.is_state_here(),
+            here,
             offline: self.outage(),
             live: self.live.as_ref(),
+            // The chip's model: one just chosen counts before the next state brings it.
+            model: here
+                .then(|| self.room_model())
+                .flatten()
+                .map(|badge| badge.provider),
             now: now.timestamp(),
             zone: now.time_zone(),
         }

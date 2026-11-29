@@ -168,14 +168,26 @@ describe("emberhutStatus", () => {
 
   it("warns as the quota runs low, red when it's out", () => {
     const now = Date.parse("2026-11-24T12:00:00Z");
-    expect(emberhutStatus(state({ account: { used5h: 0.85, used7d: 0.9 } }), false, false, now)).toEqual({
+    expect(emberhutStatus(state({ account: { used5h: 0.85, used7d: 0.9 } }), false, false, undefined, now)).toEqual({
       text: "Watching · 90% of weekly used",
       tone: "warning",
     });
-    expect(emberhutStatus(state({ account: { used5h: 0.97 } }), false, false, now).tone).toBe("danger");
-    expect(emberhutStatus(state({ account: { limitedUntil: "2026-11-24T14:00:00Z" } }), false, false, now).text).toMatch(
+    expect(emberhutStatus(state({ account: { used5h: 0.97 } }), false, false, undefined, now).tone).toBe("danger");
+    expect(emberhutStatus(state({ account: { limitedUntil: "2026-11-24T14:00:00Z" } }), false, false, undefined, now).text).toMatch(
       /^Out of quota until/,
     );
+  });
+
+  it("leaves Claude's quota out of a room thinking with another provider", () => {
+    const now = Date.parse("2026-11-24T12:00:00Z");
+    const badge = (provider: "claude" | "gemini") => ({ provider, model: "m", label: "M", own: true, available: true });
+    const out = state({ account: { used5h: 0.97, limitedUntil: "2026-11-24T14:00:00Z" } });
+    expect(emberhutStatus(out, false, false, badge("gemini"), now)).toEqual({ text: "Watching", tone: "secondary" });
+    const jobs = [{ id: "a", description: "", type: "", status: "running", startedAt: "" }];
+    const low = state({ tasks: jobs, account: { used5h: 0.9 } });
+    expect(emberhutStatus(low, true, false, badge("gemini"), now).text).toBe("Working… · 1 job");
+    expect(emberhutStatus(low, true, false, badge("claude"), now).text).toBe("Working… · 1 job · 90% of 5-hour used");
+    expect(emberhutStatus(out, false, false, null, now).text).toMatch(/^Out of quota until/);
   });
 });
 

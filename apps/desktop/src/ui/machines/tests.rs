@@ -1,4 +1,4 @@
-//! The huts page in a test window: a hut online and one asleep, their accounts' room said
+//! The huts page in a test window: a hut online and one asleep, their accounts' use said
 //! honestly, the details fold, and "Add a hut" opening its sheet.
 
 use std::sync::Arc;
@@ -34,12 +34,13 @@ fn store(cx: &mut TestAppContext) -> Entity<Store> {
     });
     let backend = Arc::new(FakeBackend::new([])) as Arc<dyn crate::backend::Backend>;
     let store = cx.new(|_| Store::for_tests(backend));
+    let resets = jiff::Timestamp::now() + jiff::SignedDuration::from_hours(2);
     let state = crate::fixtures::state(json!({"accounts": [
         {"id": "a", "name": "Work", "machine": "studio", "loggedIn": true,
             "used5h": null, "used7d": 40.0},
         {"id": "b", "name": "Spare", "machine": "studio", "loggedIn": true},
         {"id": "c", "name": "Home", "machine": "runner", "loggedIn": true,
-            "used5h": 28.0, "used7d": 10.0}
+            "used5h": 28.0, "used7d": 10.0, "resets5h": resets.to_string()}
     ]}));
     let seen = jiff::Timestamp::now() - jiff::SignedDuration::from_hours(2);
     let page = serde_json::from_value(json!({"at": "2026-11-28T12:00:00Z", "machines": [
@@ -58,7 +59,7 @@ fn store(cx: &mut TestAppContext) -> Entity<Store> {
 }
 
 #[gpui_kit::test]
-fn a_hut_online_and_one_asleep_say_so_with_their_accounts_room(cx: &mut TestAppContext) {
+fn a_hut_online_and_one_asleep_say_so_with_their_accounts_use(cx: &mut TestAppContext) {
     let store = store(cx);
     let (_, cx) = cx.add_window_view(|window, cx| {
         Column::new(store.clone(), window, cx);
@@ -78,7 +79,7 @@ fn a_hut_online_and_one_asleep_say_so_with_their_accounts_room(cx: &mut TestAppC
         assert_eq!(tower.label(), Some("Tower, Linux PC, Asleep · 2 h ago"));
         assert_eq!(
             window.find("hut-account-studio-a").label(),
-            Some("Work, 60% left · week only, 5-hour not reported · week 60% left"),
+            Some("Work, 5-hour: not reported, Week: 40% used"),
             "an unknown 5-hour use is said, never read as 0%"
         );
         assert_eq!(
@@ -86,9 +87,12 @@ fn a_hut_online_and_one_asleep_say_so_with_their_accounts_room(cx: &mut TestAppC
             Some("Spare, Not checked yet"),
             "never 100% left"
         );
-        assert_eq!(
-            window.find("hut-account-runner-c").label(),
-            Some("Home, 72% left, 5-hour 72% left · week 90% left")
+        let home = window.find("hut-account-runner-c");
+        let home = home.label().unwrap_or_default();
+        assert!(
+            home.starts_with("Home, 5-hour: 28% used, resets ")
+                && home.ends_with(", Week: 10% used"),
+            "what is used, and when the 5 hours reset, a little used as it is: {home}"
         );
         let fold = window.find("hut-details-studio");
         assert_eq!(fold.label(), Some("Details of Studio"));

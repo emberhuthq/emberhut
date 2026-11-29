@@ -13,7 +13,7 @@ use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, ClickEvent, Div, ElementId, Entity, FontWeight, Hsla, Role, ScrollHandle,
-    TestSupportExt as _, Window, div, px, relative,
+    TestSupportExt as _, Window, div, px,
 };
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
@@ -30,6 +30,7 @@ use self::words::{HutKind, Presence, Room, RoomTone};
 use super::a11y::{self, Accessible as _};
 use super::controls::tab_stop;
 use super::palette::{self, Pal};
+use super::settings::usage;
 use super::widgets::{dot, page_head, scroller};
 use crate::store::Store;
 
@@ -403,7 +404,7 @@ fn note_row(tone: Hsla, text: String) -> AnyElement {
         .into_any_element()
 }
 
-/// The hut's accounts, each with the room it has left; or that none is kept here.
+/// The hut's accounts, each with how much of it is used; or that none is kept here.
 fn accounts_group(
     machine: &Machine,
     accounts: &[&ClaudeAccount],
@@ -431,33 +432,31 @@ fn accounts_group(
     group(p, "Accounts", rows)
 }
 
-/// The colour of an account's room: its bar's, and its words' (taken dark enough to read).
-fn room_color(p: &Pal, tone: RoomTone) -> Hsla {
-    match tone {
-        RoomTone::Fine => p.success,
-        RoomTone::Low => p.warn,
-        RoomTone::Out => p.danger,
-        RoomTone::Unknown => p.muted,
-    }
-}
-
-/// One account: its name and address, the room it has left in its colour with a bar, and its
-/// 5-hour and week room under it.
+/// One account: its name and address, why it can't work when it can't, and its 5-hour and
+/// week bars as Settings' usage card draws them, each with when it resets.
 fn account_row(
     machine: &Machine,
     account: &ClaudeAccount,
     room: &Room,
     p: &Pal,
 ) -> impl IntoElement {
-    let color = room_color(p, room.tone);
-    let (_, words_color) = palette::tinted(color, p.card);
-    let (track, outline) = palette::track(p.muted, p.card);
-    let said = a11y::line(&[&account.name, &room.value, &room.detail]);
+    let windows: Vec<String> = room
+        .windows
+        .iter()
+        .map(|window| match window.used {
+            Some(_) => a11y::usage_window(window.label, window.used, &window.note),
+            None => format!("{}: {}", window.label, window.note),
+        })
+        .collect();
+    let mut said: Vec<&str> = vec![&account.name];
+    said.extend(room.value.as_ref().map(|(value, _)| value.as_str()));
+    said.extend(windows.iter().map(String::as_str));
+    said.push(&room.detail);
     div()
         .id(ElementId::Name(
             format!("hut-account-{}-{}", machine.id, account.id).into(),
         ))
-        .read_as(Role::ListItem, said)
+        .read_as(Role::ListItem, a11y::line(&said))
         .flex()
         .flex_col()
         .gap(px(5.))
@@ -485,33 +484,26 @@ fn account_row(
                     )
                 })
                 .child(div().flex_1())
-                .child(
-                    div()
-                        .flex_none()
-                        .text_size(px(12.5))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(words_color)
-                        .child(room.value.clone()),
-                ),
+                .when_some(room.value.clone(), |d, (value, tone)| {
+                    let color = match tone {
+                        RoomTone::Out => p.danger,
+                        RoomTone::Unknown => p.muted,
+                    };
+                    d.child(
+                        div()
+                            .flex_none()
+                            .text_size(px(12.5))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(palette::tinted(color, p.card).1)
+                            .child(value),
+                    )
+                }),
         )
-        .when_some(room.share, |d, share| {
-            #[expect(
-                clippy::cast_possible_truncation,
-                reason = "a share from 0 to 1, as a width fraction"
-            )]
-            let width = share.clamp(0., 1.) as f32;
-            d.child(
-                div()
-                    .h(px(6.))
-                    .w_full()
-                    .rounded_full()
-                    .border_1()
-                    .border_color(outline)
-                    .bg(track)
-                    .overflow_hidden()
-                    .child(div().h_full().w(relative(width)).rounded_full().bg(color)),
-            )
-        })
+        .children(
+            room.windows
+                .iter()
+                .map(|window| usage::bar(window.label, window.used, window.note.clone(), p)),
+        )
         .when(!room.detail.is_empty(), |d| {
             d.child(
                 div()

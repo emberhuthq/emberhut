@@ -161,14 +161,16 @@ pub(crate) fn row_line(row: &UsageRow, now: Timestamp, zone: &TimeZone) -> RowLi
     }
 }
 
-/// A window's `resets Tue 4 pm`, or nothing.
+/// A window's `resets Tue 4 pm` while that is ahead, or nothing.
 #[must_use]
 pub(crate) fn resets(
     at: Option<&emberhut_api::time::Timestamp>,
     now: Timestamp,
     zone: &TimeZone,
 ) -> String {
-    time(at).map_or_default(|at| format!("resets {}", when(at, now, zone)))
+    time(at)
+        .filter(|at| *at > now)
+        .map_or_default(|at| format!("resets {}", when(at, now, zone)))
 }
 
 /// `Checked 3 minutes ago`, by the oldest check; nothing before any.

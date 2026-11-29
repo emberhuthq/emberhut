@@ -699,7 +699,9 @@ pub(crate) const ENTRIES: &[Entry] = &[
     everyday(
         "machines",
         "Huts",
-        Line::Fixed("The computers your ember works on: online or asleep, room left"),
+        Line::Fixed(
+            "The computers your ember works on: online or asleep, how much each account has used",
+        ),
         Group::Devices,
         Destination::Machines,
         IconName::Server,

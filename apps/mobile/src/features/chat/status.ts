@@ -1,4 +1,4 @@
-import type { EmberhutState } from "@/api";
+import type { EmberhutState, ModelBadge } from "@/api";
 
 export interface EmberhutStatus {
   text: string;
@@ -7,12 +7,23 @@ export interface EmberhutStatus {
 
 const percent = (x: number) => `${Math.round(x * 100)}%`;
 
-/** "Watching", "Working…", "Paused", with the jobs running and a quota warning once 80% of a window is used. */
-export function emberhutStatus(state: EmberhutState | undefined, working: boolean, offline: boolean, now = Date.now()): EmberhutStatus {
+/**
+ * "Watching", "Working…", "Paused", with the jobs running and a quota warning once 80% of a window is used. The quota is
+ * the Claude accounts', so a room thinking with another provider's `model` gets no warning; with no model known (an
+ * older server), it does.
+ */
+export function emberhutStatus(
+  state: EmberhutState | undefined,
+  working: boolean,
+  offline: boolean,
+  model?: ModelBadge | null,
+  now = Date.now(),
+): EmberhutStatus {
   if (state === undefined) return { text: "Connecting…", tone: "secondary" };
   if (offline) return { text: "Offline", tone: "warning" };
   const jobs = (state.tasks ?? []).filter((t) => t.status === "running").length;
   const base = (!state.on ? "Paused" : working ? "Working…" : "Watching") + (jobs > 0 ? ` · ${jobs} job${jobs === 1 ? "" : "s"}` : "");
+  if (model && model.provider !== "claude") return { text: base, tone: "secondary" };
   const account = state.account;
   const until = account?.limitedUntil ? Date.parse(account.limitedUntil) : NaN;
   if (!Number.isNaN(until) && until > now) {

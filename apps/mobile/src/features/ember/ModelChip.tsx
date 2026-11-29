@@ -36,7 +36,9 @@ export function ModelChip({
       style={({ pressed }) => ({
         flexDirection: "row",
         alignItems: "center",
-        flexShrink: 1,
+        // Whole beside the status, which gives way first (ending in "…"); a very long name is cut at this width instead.
+        flexShrink: 0,
+        maxWidth: 160,
         gap: 3,
         paddingHorizontal: spacing.xs + 2,
         borderRadius: radius.pill,

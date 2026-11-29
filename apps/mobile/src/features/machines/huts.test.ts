@@ -133,44 +133,58 @@ describe("what runs there", () => {
 });
 
 describe("an account's room", () => {
-  it("is what the higher known use leaves, said as left", () => {
+  const window = (label: string, value: string, share: number | null, tone: string, resets: string | null = null) => ({
+    label,
+    value,
+    share,
+    tone,
+    resets,
+  });
+
+  it("shows each window's share used, filling as it is used", () => {
     expect(room(account({ used5h: 28, used7d: 10 }), now)).toEqual({
-      value: "72% left",
-      detail: "5-hour 72% left · week 90% left",
-      share: 0.72,
+      value: null,
       tone: "fine",
+      windows: [window("5-hour", "28% used", 0.28, "fine"), window("Week", "10% used", 0.1, "fine")],
+      detail: "",
     });
   });
 
-  it("is red at 15% or less, amber to 40%, and says when it comes back", () => {
-    const tone = (used: number) => room(account({ used5h: used }), now).tone;
-    expect([tone(85), tone(84), tone(60), tone(59)]).toEqual(["out", "low", "low", "fine"]);
-    const low = room(account({ used5h: 91, used7d: 40, resets5h: "2026-11-28T13:20:00Z", resets7d: "2026-12-01T00:00:00Z" }), now);
-    expect(low.value).toBe("9% left · back in 1 h 20 m");
-    expect(room(account({ used5h: 10, resets5h: "2026-11-28T13:20:00Z" }), now).value).toBe("90% left");
+  it("is green to 70% used, amber over it, red over 90%", () => {
+    const tone = (used: number) => room(account({ used5h: used }), now).windows[0]!.tone;
+    expect([tone(70), tone(71), tone(90), tone(91)]).toEqual(["fine", "low", "low", "out"]);
+    expect(room(account({ used5h: 20, used7d: 95 }), now).tone).toBe("out");
   });
 
-  it("says an unknown 5-hour use is not reported, and the room is from the week only", () => {
-    const r = room(account({ used5h: null, used7d: 40 }), now);
-    expect(r.value).toBe("60% left · week only");
-    expect(r.detail).toBe("5-hour not reported · week 60% left");
+  it("always says when each window resets, while it is ahead", () => {
+    const r = room(account({ used5h: 10, used7d: 40, resets5h: "2026-11-28T13:20:00Z", resets7d: "2026-12-01T00:00:00Z" }), now);
+    expect(r.windows[0]!.resets).toMatch(/^resets (\w{3} )?\d\d:\d\d · in 1 h$/);
+    expect(r.windows[1]!.resets).toMatch(/^resets \w{3} \d\d:\d\d · in \d days$/);
+    expect(room(account({ used5h: 10, resets5h: "2026-11-28T08:00:00Z" }), now).windows[0]!.resets).toBeNull();
   });
 
-  it("says an account with no use known hasn't been checked yet, never 100% left", () => {
-    expect(room(account(), now)).toEqual({ value: "Not checked yet", detail: "", share: null, tone: "unknown" });
+  it("says an unknown 5-hour use is not reported, never 0% used", () => {
+    expect(room(account({ used5h: null, used7d: 40 }), now).windows).toEqual([
+      window("5-hour", "not reported", null, "unknown"),
+      window("Week", "40% used", 0.4, "fine"),
+    ]);
+  });
+
+  it("says an account with no use known hasn't been checked yet", () => {
+    expect(room(account(), now)).toEqual({ value: "Not checked yet", tone: "unknown", windows: [], detail: "" });
   });
 
   it("says how old an asleep hut's figures are", () => {
-    expect(room(account({ used5h: 28, used7d: 10, checked: "2026-11-28T10:00:00Z" }), now, true).detail).toBe(
-      "5-hour 72% left · week 90% left · checked 2 h ago",
-    );
+    expect(room(account({ used5h: 28, used7d: 10, checked: "2026-11-28T10:00:00Z" }), now, true).detail).toBe("Checked 2 h ago");
   });
 
   it("says why an account can't work", () => {
-    expect(room(account({ loggedIn: false }), now).value).toBe("Not logged in");
+    expect(room(account({ loggedIn: false, used5h: 20 }), now)).toMatchObject({ value: "Not logged in", windows: [] });
     expect(room(account({ enabled: false }), now).value).toBe("Off");
-    expect(room(account({ used5h: 100, limitedUntil: "2026-11-28T18:00:00Z" }), now).value).toMatch(/^Out until \d\d:\d\d$/);
-    expect(room(account({ used5h: 20, limitedUntil: "2026-11-28T08:00:00Z" }), now).value).toBe("80% left");
+    const out = room(account({ used5h: 100, limitedUntil: "2026-11-28T18:00:00Z" }), now);
+    expect(out.value).toMatch(/^Out until \d\d:\d\d$/);
+    expect(out.windows[0]!.value).toBe("100% used");
+    expect(room(account({ used5h: 20, limitedUntil: "2026-11-28T08:00:00Z" }), now).value).toBeNull();
   });
 
   it("lists the accounts kept on the hut, an unplaced one on the Linux runner", () => {

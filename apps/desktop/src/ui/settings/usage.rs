@@ -273,8 +273,8 @@ fn small(text: impl Into<gpui_kit::SharedString>, color: Hsla) -> Div {
 }
 
 /// A window's bar: its name, a capsule filled to its use in its colour, the percentage, and
-/// when it resets.
-fn bar(label: &'static str, used: Option<f64>, resets: String, p: &Pal) -> Div {
+/// when it resets (the Huts page's account rows draw theirs with it too).
+pub(crate) fn bar(label: &'static str, used: Option<f64>, resets: String, p: &Pal) -> Div {
     let color = match fill(used) {
         Fill::Green => p.success,
         Fill::Amber => p.warn,
@@ -287,7 +287,7 @@ fn bar(label: &'static str, used: Option<f64>, resets: String, p: &Pal) -> Div {
         .items_center()
         .gap(px(8.))
         .text_size(px(12.))
-        .child(div().w(px(36.)).text_color(p.muted).child(label))
+        .child(div().w(px(42.)).text_color(p.muted).child(label))
         .child(
             div().flex_1().h(px(7.)).rounded_full().bg(p.border).child(
                 div()
@@ -308,8 +308,9 @@ fn bar(label: &'static str, used: Option<f64>, resets: String, p: &Pal) -> Div {
                 .child(percent(used)),
         )
         .child(
+            // Wide enough for the longest, `resets Wed 12:50 pm`.
             div()
-                .w(px(112.))
+                .w(px(132.))
                 .truncate()
                 .text_color(p.muted)
                 .child(resets),

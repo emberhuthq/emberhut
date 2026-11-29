@@ -22,7 +22,7 @@ mod share;
 mod switches;
 pub(crate) mod tasks_model;
 mod updates;
-mod usage;
+pub(crate) mod usage;
 
 use std::collections::HashSet;
 use std::time::Instant;
