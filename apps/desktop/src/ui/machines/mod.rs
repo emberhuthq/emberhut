@@ -1,8 +1,8 @@
 //! Huts: each computer the assistant works on (a Mac, a Linux PC, a server) as a card with its
 //! kind, whether it is online or asleep and since when, its sessions and resources, and its
 //! accounts with the room each has left. Its processor, memory, graphics, disks, battery,
-//! session runner, last 24 hours and sessions fold under it. "Add a hut" opens the pairing
-//! code in Settings › Devices.
+//! session runner, last 24 hours and sessions fold under it. "Add a hut" opens the sheet that
+//! adds another computer ([`crate::ui::add_hut`]) over the window.
 
 use emberhut_api::machines::{Machine, WarningLevel};
 use emberhut_api::runner::accounts::ClaudeAccount;
@@ -12,7 +12,7 @@ use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Div, ElementId, Entity, FontWeight, Hsla, Role, ScrollHandle,
+    AnyElement, App, ClickEvent, Div, ElementId, Entity, FontWeight, Hsla, Role, ScrollHandle,
     TestSupportExt as _, Window, div, px, relative,
 };
 use jiff::Timestamp;
@@ -28,12 +28,10 @@ pub(crate) mod words;
 
 use self::words::{HutKind, Presence, Room, RoomTone};
 use super::a11y::{self, Accessible as _};
-use super::column;
 use super::controls::tab_stop;
 use super::palette::{self, Pal};
 use super::widgets::{dot, page_head, scroller};
-use crate::store::settings::SettingsPane;
-use crate::store::{Page, Store};
+use crate::store::Store;
 
 /// The page.
 pub(crate) fn page(store: &Entity<Store>, scroll: &ScrollHandle, p: &Pal, cx: &App) -> Div {
@@ -51,6 +49,7 @@ pub(crate) fn page(store: &Entity<Store>, scroll: &ScrollHandle, p: &Pal, cx: &A
         .py(px(18.))
         .max_w(px(820.));
     body = body.child(top_row(
+        store,
         feed.page().map(|page| words::count_line(&page.machines)),
         p,
     ));
@@ -82,7 +81,7 @@ pub(crate) fn page(store: &Entity<Store>, scroll: &ScrollHandle, p: &Pal, cx: &A
                 let open = feed.is_open(&machine.id);
                 body = body.child(card(store, machine, &on_it, open, &now, p));
             }
-            body = body.child(add_row(p));
+            body = body.child(add_row(store, p));
             if let Some(problem) = feed.problem() {
                 body = body.child(
                     div()
@@ -105,14 +104,15 @@ pub(crate) fn page(store: &Entity<Store>, scroll: &ScrollHandle, p: &Pal, cx: &A
         .child(scroller("machines-scroll", scroll).child(body))
 }
 
-/// What "Add a hut" does, from the button and the dashed row alike: opens the pairing code
-/// (Settings › Devices) over this page; Back returns here.
-fn add_hut(_: &gpui_kit::ClickEvent, window: &mut Window, cx: &mut App) {
-    column::push(Page::SettingsPane(SettingsPane::Devices), window, cx);
+/// What "Add a hut" does, from the button and the dashed row alike: opens the sheet that makes
+/// a code and waits for the new hut, over the window; closing it comes back to this page.
+fn add_hut(store: &Entity<Store>) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
+    let store = store.clone();
+    move |_, _, cx| store.update(cx, Store::open_add_hut)
 }
 
 /// The line over the cards: how many huts and how many asleep, and "Add a hut".
-fn top_row(count: Option<String>, p: &Pal) -> Div {
+fn top_row(store: &Entity<Store>, count: Option<String>, p: &Pal) -> Div {
     div()
         .flex()
         .items_center()
@@ -130,12 +130,12 @@ fn top_row(count: Option<String>, p: &Pal) -> Div {
                 .icon(gpui_kit::component::IconName::Plus)
                 .label("Add a hut")
                 .tooltip("Pair another computer with a code or QR code")
-                .on_click(add_hut),
+                .on_click(add_hut(store)),
         )
 }
 
 /// A quiet dashed row after the last card that adds a hut too.
-fn add_row(p: &Pal) -> impl IntoElement {
+fn add_row(store: &Entity<Store>, p: &Pal) -> impl IntoElement {
     let ring = p.accent;
     div()
         .id("huts-add-row")
@@ -162,7 +162,7 @@ fn add_row(p: &Pal) -> impl IntoElement {
                 .text_color(p.muted),
         )
         .child("Add a hut")
-        .on_click(add_hut)
+        .on_click(add_hut(store))
         .test_support()
 }
 

@@ -230,6 +230,8 @@ pub(crate) struct MainWindow {
     pause: Entity<PauseSheet>,
     /// The sidebar's focus: it keeps the keyboard after a click, for its arrows.
     pub(super) sidebar_focus: FocusHandle,
+    /// "Add a hut"'s sheet's focus, and whether it took it since the sheet opened.
+    add_hut_focus: (FocusHandle, bool),
     /// The Tasks page.
     tasks: Entity<TasksView>,
     /// A task's page, for the task the column shows.
@@ -347,6 +349,7 @@ impl MainWindow {
             focus,
             pause,
             sidebar_focus: cx.focus_handle(),
+            add_hut_focus: (cx.focus_handle(), false),
             tasks,
             task_page,
             spotlight,
@@ -611,6 +614,32 @@ impl MainWindow {
         column::frame::beside(self, page, chat, body, width, cx).into_any_element()
     }
 
+    /// "Add a hut" while it is open (from the Huts page), taking the focus once as it opens so
+    /// Esc and Return reach it, and giving it back to the window as it closes.
+    fn add_hut_sheet(
+        &mut self,
+        p: &Pal,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Option<Div> {
+        let sheet = crate::ui::add_hut::add_hut_sheet(&self.store, &self.add_hut_focus.0, p, cx);
+        let (focus, focused) = &mut self.add_hut_focus;
+        match (&sheet, *focused) {
+            (Some(_), false) => {
+                *focused = true;
+                window.focus(focus, cx);
+            }
+            (None, true) => {
+                *focused = false;
+                if focus.contains_focused(window, cx) {
+                    window.focus(&self.focus, cx);
+                }
+            }
+            _ => {}
+        }
+        sheet
+    }
+
     /// A page other than the chat, as the column shows it (a new page's view goes here), on a
     /// display of `scale`.
     fn page_view(&mut self, page: Page, scale: f32, cx: &mut Context<'_, Self>) -> AnyElement {
@@ -824,6 +853,11 @@ impl Render for MainWindow {
             self.report_body = report::ReportBody::default();
             None
         };
+        let add_hut = if open {
+            self.add_hut_sheet(&p, window, cx)
+        } else {
+            None
+        };
         // Only once the panel is laid out: closed, it is never expanded.
         let expanded = self.report_size.is_expanded();
         // An expanded report takes the page's place.
@@ -857,6 +891,7 @@ impl Render for MainWindow {
                 d.child(self.spotlight.clone())
             })
             .when(open, |d| d.children(self.move_picker.clone()))
+            .children(add_hut)
             .child(self.pause.clone())
             .child(self.viewer.clone())
             .children(status_line::view(&self.store, &p, cx))
@@ -942,6 +977,70 @@ mod tests {
         assert!(
             acted(&backend),
             "with the sheet gone, the key marks it done"
+        );
+    }
+
+    #[gpui_kit::test]
+    fn add_a_hut_shows_over_the_window_and_esc_gives_the_keys_back(cx: &mut TestAppContext) {
+        use gpui_kit::size;
+        use gpui_kit::test::TestWindowExt as _;
+        use serde_json::json;
+
+        use crate::store::huts_add::AddHut;
+
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_global(Pal::new(&crate::theme::built_in(), false));
+            bind_keys(cx);
+        });
+        let backend = Arc::new(FakeBackend::new([])) as Arc<dyn crate::backend::Backend>;
+        let store = cx.new(|_| Store::for_tests(backend));
+        let (view, cx) = cx.add_window_view(|window, cx| {
+            MainWindow::new(store.clone(), report::ReportSize::default(), window, cx)
+        });
+        cx.simulate_resize(size(px(1440.), px(900.)));
+        store.update(cx, |store, cx| {
+            store.take_state_for_tests(crate::fixtures::state(json!({})), cx);
+        });
+        cx.run_until_parked();
+
+        // What the Huts page's buttons do.
+        store.update(cx, Store::open_add_hut);
+        cx.run_until_parked();
+        assert!(matches!(
+            store.read_with(cx, |store, _| store.add_hut().clone()),
+            AddHut::Waiting(_)
+        ));
+        cx.update(|window, cx| {
+            window.render_frame(cx);
+            assert!(
+                window.try_find("add-hut-command").is_some(),
+                "the line to run shows"
+            );
+        });
+        let sheet_focused = |cx: &mut VisualTestContext| {
+            view.update_in(cx, |main, window, cx| {
+                main.add_hut_focus.0.contains_focused(window, cx)
+            })
+        };
+        assert!(sheet_focused(cx), "the sheet takes the keys as it opens");
+
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked();
+        assert_eq!(
+            store.read_with(cx, |store, _| store.add_hut().clone()),
+            AddHut::Closed,
+            "Esc closes it"
+        );
+        cx.update(|window, cx| {
+            window.render_frame(cx);
+            assert!(window.try_find("add-hut-command").is_none());
+        });
+        assert!(
+            view.update_in(cx, |main, window, cx| main
+                .focus
+                .contains_focused(window, cx)),
+            "the window has the keys again"
         );
     }
 

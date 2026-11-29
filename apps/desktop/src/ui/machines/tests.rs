@@ -1,5 +1,5 @@
 //! The huts page in a test window: a hut online and one asleep, their accounts' room said
-//! honestly, the details fold, and "Add a hut" opening the pairing code.
+//! honestly, the details fold, and "Add a hut" opening its sheet.
 
 use std::sync::Arc;
 
@@ -10,8 +10,8 @@ use gpui_kit::{
 use serde_json::json;
 
 use crate::backend::fake::FakeBackend;
-use crate::store::settings::SettingsPane;
-use crate::store::{Page, Store};
+use crate::store::Store;
+use crate::store::huts_add::AddHut;
 use crate::ui::column::{self, Column};
 use crate::ui::palette::{Pal, pal};
 
@@ -96,16 +96,20 @@ fn a_hut_online_and_one_asleep_say_so_with_their_accounts_room(cx: &mut TestAppC
         window.click("hut-details-studio", cx);
         window.render_frame(cx);
         assert_eq!(window.find("hut-details-studio").expanded(), Some(true));
-        let column = column::of(window, cx).unwrap();
         for button in ["huts-add", "huts-add-row"] {
             window.render_frame(cx);
             window.click(button, cx);
-            assert_eq!(
-                column.read(cx).current(),
-                Some(Page::SettingsPane(SettingsPane::Devices)),
-                "{button} opens the pairing code"
+            assert_ne!(
+                store.read(cx).add_hut(),
+                &AddHut::Closed,
+                "{button} opens Add a hut"
             );
-            column.update(cx, Column::close);
+            assert_eq!(
+                column::of(window, cx).unwrap().read(cx).current(),
+                None,
+                "{button} stays on the Huts page"
+            );
+            store.update(cx, Store::close_add_hut);
         }
     });
 }
