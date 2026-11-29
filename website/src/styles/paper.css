@@ -192,6 +192,8 @@ site-search kbd {
 }
 .sidebar-content {
   padding-top: 1.75rem;
+  /* room under the last group, so "Decisions" never sits on the window's edge */
+  padding-bottom: 3rem;
   font-size: 14.5px;
 }
 .sidebar-content .large {
@@ -714,7 +716,7 @@ html[data-theme="dark"] .sl-markdown-content .rs-method::before {
 .sl-markdown-content .rs-body {
   margin-top: 2.25rem;
 }
-.sl-markdown-content .rs-body > p:first-child::first-letter {
+.sl-markdown-content .rs-article:not(.rs-about) .rs-body > p:first-child::first-letter {
   float: left;
   margin: 0.08em 0.1em 0 0;
   font: 400 3.6em/0.8 var(--display);
@@ -761,7 +763,8 @@ html[data-theme="dark"] .sl-markdown-content .rs-method::before {
 }
 .sl-markdown-content .rs-index-links {
   display: flex;
-  gap: 1.25rem;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
   margin-top: 1rem;
   font-size: 15px;
 }
@@ -873,8 +876,16 @@ html[data-theme="dark"] .expressive-code {
 }
 
 /* the phone menu: the sections first, as tabs */
+/* the phone menu's tabs; the header has the sections on wider screens */
 .eh-menu-sections {
-  display: grid;
+  display: none;
+}
+@media (max-width: 49.99rem) {
+  .eh-menu-sections {
+    display: grid;
+  }
+}
+.eh-menu-sections {
   grid-template-columns: 1fr 1fr;
   gap: 4px;
   margin-bottom: 1.25rem;
@@ -993,4 +1004,11 @@ html[data-theme="dark"] .sl-markdown-content figure img.figure-dark {
   display: flex;
   flex-wrap: wrap;
   gap: 0.4rem 1.25rem;
+}
+
+/* "Edit this page on GitHub", with its pencil */
+.eh-edit {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
 }

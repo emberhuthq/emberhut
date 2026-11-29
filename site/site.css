@@ -566,3 +566,17 @@ html[data-theme="dark"] .alpha-tag { border-width: 1px; color: color-mix(in srgb
 @media (max-width: 1100px) { .nav-in { gap: 20px; } .nav-links { gap: 18px; } .nav .by { display: none; } }
 @media (max-width: 1023px) { .nav-gh { display: none; } }
 @media (max-width: 939px) { .nav-links { display: none; } }
+
+/* ===== scrollbars: thin, a warm thumb on a clear track, a little stronger under the pointer ===== */
+:root { --scroll-thumb: rgba(101, 72, 44, .4); --scroll-thumb-hover: rgba(101, 72, 44, .62); }
+html[data-theme="dark"] { --scroll-thumb: rgba(246, 226, 205, .26); --scroll-thumb-hover: rgba(246, 226, 205, .45); }
+/* Firefox and Chrome: the standard properties. They keep macOS's overlay scrollbars overlay. */
+html { scrollbar-color: var(--scroll-thumb) transparent; }
+html, body * { scrollbar-width: thin; }
+body :hover { scrollbar-color: var(--scroll-thumb-hover) transparent; }
+/* Safari: its own pseudo-elements, only where scrollbars take space (theme.js marks html.sb-classic), so overlay
+   scrollbars stay overlay. Chrome uses the standard properties above instead. */
+html.sb-classic ::-webkit-scrollbar { width: 10px; height: 10px; }
+html.sb-classic ::-webkit-scrollbar-track, html.sb-classic ::-webkit-scrollbar-corner { background: transparent; }
+html.sb-classic ::-webkit-scrollbar-thumb { background-color: var(--scroll-thumb); border: 2px solid transparent; border-radius: 999px; background-clip: padding-box; }
+html.sb-classic ::-webkit-scrollbar-thumb:hover { background-color: var(--scroll-thumb-hover); }

@@ -6,3 +6,6 @@ lcov.info
 .env
 .env.*
 node_modules/
+
+# A research piece's analysis program builds here.
+research/*/analysis/target/

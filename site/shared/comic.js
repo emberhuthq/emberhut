@@ -1,6 +1,6 @@
 // The demo as a comic strip: four panels per room, drawn from the same room scripts as the app demos.
-import { ROOMS } from "./demo.js?v=eaa3abadfd";
-import { mount } from "./ember.js?v=eaa3abadfd";
+import { ROOMS } from "./demo.js?v=b806b218c0";
+import { mount } from "./ember.js?v=b806b218c0";
 const still = matchMedia("(prefers-reduced-motion: reduce)");
 const wait = (ms) => new Promise((r) => setTimeout(r, still.matches ? 0 : ms));
 const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);

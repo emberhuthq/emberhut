@@ -15,8 +15,16 @@
       b.textContent = dark ? "Light paper" : "Dark paper";
     }
   }
+  // Scrollbars that take space (not macOS's overlay ones) get the paper's own look in Safari (site.css, html.sb-classic).
+  function scrollbars() {
+    const probe = document.createElement("div");
+    probe.style.cssText = "position:absolute;top:-200px;width:80px;height:80px;overflow:scroll";
+    document.body.appendChild(probe);
+    root.classList.toggle("sb-classic", probe.offsetWidth - probe.clientWidth > 0);
+    probe.remove();
+  }
   apply();
-  document.addEventListener("DOMContentLoaded", apply);
+  document.addEventListener("DOMContentLoaded", () => { apply(); scrollbars(); });
   document.addEventListener("click", (e) => {
     if (!(e.target instanceof Element) || !e.target.closest("[data-theme-toggle]")) return;
     dark = !dark;
