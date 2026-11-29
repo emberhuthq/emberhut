@@ -124,7 +124,7 @@ async fn live(app: &TestApp, task: TaskId) -> TaskLive {
         .unwrap()
 }
 
-/// Main's stalled-task events, read or not.
+/// Main's stalled-task events not read yet: the wakes (a stall recorded as told is read).
 async fn stalled_events(app: &TestApp) -> Vec<Event> {
     let db = Database::connect(&app.url).await.unwrap();
     db.events()

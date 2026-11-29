@@ -200,7 +200,8 @@ three it is, from its runs and the status line its last turn ended with:
   worker's run) ended with a `STATUS: working` line less than the stall time ago (30 minutes by
   default, `--stall-after` / `EMBERHUT_STALL_AFTER`, in minutes). `live.since` is that turn's end,
   and `live.waitingOn` what the line says after `working:`, without a leading "waiting for" or
-  "waiting on", markdown or a final full stop, 120 characters at most, cut between words (none
+  "waiting on" (or the "on" of `working on <x>`, or a leading comma), markdown or a final full
+  stop, 120 characters at most, cut between words (none
   when nothing is left): `STATUS: working: waiting for the merge queue` is "Waiting on the merge
   queue". `STATUS: blocked: <x>` is between turns the same way, with `live.blocked` and the
   blocker in `waitingOn`: a plan's blocked step is the agent's own account of one step, while

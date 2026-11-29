@@ -238,13 +238,13 @@ pub fn turn_status(run: &Run) -> Option<StatusLine> {
 }
 
 /// What a `working` or `blocked` status line's text says the agent waits on, for `Waiting on
-/// <it>`: without a leading "waiting for" or "waiting on" (or a bare "waiting"), markdown and
-/// extra spaces, and a final full stop; [`WAITING_ON_MAX`] characters at most, cut between
+/// <it>`: without a leading "waiting for" or "waiting on" (or a bare "waiting", or the "on" of
+/// `working on <it>`), a leading comma, markdown and extra spaces, and a final full stop; [`WAITING_ON_MAX`] characters at most, cut between
 /// words. None when nothing is left.
 #[must_use]
 pub fn waiting_on(text: &str) -> Option<String> {
     let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    let text = text.trim_start_matches([':', '-', '–', '—', ' ']);
+    let text = text.trim_start_matches([':', ',', ';', '-', '–', '—', ' ']);
     let lower = text.to_lowercase();
     let mut rest = text;
     for lead in [
@@ -253,6 +253,7 @@ pub fn waiting_on(text: &str) -> Option<String> {
         "waits for ",
         "waits on ",
         "waiting ",
+        "on ",
     ] {
         if lower.starts_with(lead) && text.is_char_boundary(lead.len()) {
             rest = &text[lead.len()..];
@@ -982,6 +983,8 @@ mod tests {
                 Some("needs the certificate"),
             ),
             ("Done for now.\n\n**STATUS: working**", "working", None),
+            ("STATUS: working on the queue", "working", Some("the queue")),
+            ("STATUS: working, waiting for CI", "working", Some("CI")),
         ] {
             let status = turn_status(&ended_with(answer)).unwrap();
             assert_eq!(status.kind, kind, "{answer}");
