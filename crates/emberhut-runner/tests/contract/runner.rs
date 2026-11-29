@@ -592,7 +592,12 @@ async fn at_a_limit_the_session_moves_to_the_next_account_and_carries_on() {
         )
         .await;
     assert_eq!(status, 200, "{opened}");
-    assert_eq!(opened["account"], "a");
+    // The reply shows the session as it is once its first turn is on its way, and the stand-in
+    // agent answers at once: the move may already have happened. The move below says it began on a.
+    assert!(
+        matches!(opened["account"].as_str(), Some("a" | "b")),
+        "{opened}"
+    );
     h.until("the turn ends", |h| {
         !events(&h.heard, "turn_finished").is_empty()
     })
