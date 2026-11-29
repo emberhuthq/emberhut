@@ -1449,6 +1449,18 @@ struct RunnerArea {
     environments: EnvironmentService,
 }
 
+/// Each runner's name in words, by its machine id, for the Tasks list's hut filter.
+fn hut_names(runners: &RunnerService) -> std::collections::BTreeMap<String, String> {
+    runners
+        .machines()
+        .into_iter()
+        .map(|m| {
+            let place = runners.place(&m);
+            (m, place)
+        })
+        .collect()
+}
+
 /// The runners' services: their sessions, machines, accounts, files, jobs, switches and the
 /// Environments page.
 fn runner_area(inputs: RunnerInputs<'_>) -> RunnerArea {
@@ -1507,16 +1519,7 @@ fn runner_area(inputs: RunnerInputs<'_>) -> RunnerArea {
         clock: Arc::clone(clock),
         tasks: tasks.clone(),
     });
-    tasks.name_huts(
-        runner_service
-            .machines()
-            .into_iter()
-            .map(|m| {
-                let place = runner_service.place(&m);
-                (m, place)
-            })
-            .collect(),
-    );
+    tasks.name_huts(hut_names(&runner_service));
     let machines = MachineService::new(
         db.machines(),
         db.threads(),
