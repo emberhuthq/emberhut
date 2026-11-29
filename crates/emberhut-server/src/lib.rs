@@ -90,6 +90,9 @@ pub enum RunError {
     /// No room has the id or name given.
     #[error("no room is called {0}")]
     NoSuchRoom(String),
+    /// The model wasn't set.
+    #[error("the model wasn't set: {0}")]
+    Model(String),
     /// The address could not be listened on.
     #[error("cannot listen on {address}")]
     Listen {
@@ -403,10 +406,12 @@ async fn dependencies(
         .filter(|key| !key.is_empty()),
         None => None,
     };
-    let (assistant, assistant_tasks) = assistant(config, db, &clock, bridge.as_ref())?;
+    let (assistant, assistant_tasks, ember_models) =
+        assistant(config, db, &clock, bridge.as_ref())?;
     let zone = time_zone(config.time_zone.as_deref());
     let voice = Arc::new(openai_voice(config, http.clone()));
     Ok(Dependencies {
+        ember_models,
         clock,
         push,
         program_key,
@@ -702,6 +707,7 @@ fn guard_deps(
 type Runtime = (
     Arc<dyn services::talk::Assistant>,
     Arc<dyn services::workers_view::AssistantTasks>,
+    Option<services::ember_model::EmberModels>,
 );
 
 /// The assistant `config` names, with its background tasks: the agent CLI's sessions, or the
@@ -718,6 +724,7 @@ fn assistant(
         return Ok((
             Arc::new(services::talk::Silent),
             Arc::new(services::workers_view::NoWorkers),
+            None,
         ));
     };
     let prompt = match &agent.prompt_file {
@@ -807,83 +814,157 @@ fn assistant(
             ),
         )),
     );
-    let answers: Arc<dyn services::talk::Assistant> = match &agent.acp_command {
-        Some(command) => {
-            let acp = services::acp::AcpAssistant::new(
-                services::acp::AcpConfig {
-                    command: command.clone(),
-                    args: agent
-                        .acp_args
-                        .as_deref()
-                        .unwrap_or_default()
-                        .split_whitespace()
-                        .map(str::to_owned)
-                        .collect(),
-                    model: agent.acp_model.clone(),
-                    workdir: agent.workdir.clone(),
-                    mcp_url: local_url(config, emberhut_api::paths::MCP_ROOM),
-                    max_sessions: agent.max_sessions,
-                },
-                Arc::new(services::claude::ProcessSpawner::default()),
-                db.settings(),
-                Arc::clone(clock),
-            );
-            tracing::info!(command = %command.display(), "rooms can run on the ACP agent");
-            Arc::new(services::acp::engine::EngineSwitch::new(
-                Arc::clone(&runtime),
-                Arc::new(acp),
-                db.settings(),
-            ))
-        }
-        None => Arc::clone(&runtime) as _,
-    };
-    Ok((answers, runtime as _))
+    let acp = agent.acp_command.as_ref().map(|command| {
+        tracing::info!(command = %command.display(), "rooms can run on the ACP agent");
+        Arc::new(services::acp::AcpAssistant::new(
+            services::acp::AcpConfig {
+                command: command.clone(),
+                args: agent
+                    .acp_args
+                    .as_deref()
+                    .unwrap_or_default()
+                    .split_whitespace()
+                    .map(str::to_owned)
+                    .collect(),
+                model: agent.acp_model.clone(),
+                workdir: agent.workdir.clone(),
+                mcp_url: local_url(config, emberhut_api::paths::MCP_ROOM),
+                max_sessions: agent.max_sessions,
+            },
+            Arc::new(services::claude::ProcessSpawner::default()),
+            db.settings(),
+            Arc::clone(clock),
+        ))
+    });
+    let models = services::ember_model::EmberModels::new(
+        db.settings(),
+        db.rooms(),
+        db.messages(),
+        Arc::clone(clock),
+        catalog(agent),
+        Some(Arc::clone(&runtime)),
+    );
+    let answers = Arc::new(services::acp::engine::EngineSwitch::new(
+        Arc::clone(&runtime),
+        acp,
+        models.clone(),
+    ));
+    Ok((answers, runtime as _, Some(models)))
 }
 
-/// `emberhut-server engine`: sets the engine `config` names, then gives each room's.
+/// The models the ember can be given, as `agent` configures them: the agent CLI's (Claude, on
+/// its accounts), then the ACP agent's (Gemini, on its plan) when one is configured.
+fn catalog(agent: &config::AgentSettings) -> services::ember_model::Catalog {
+    use emberhut_api::ember_model::Provider;
+    let listed = |models: &[String], first: Option<&String>| {
+        let mut all: Vec<String> = first.into_iter().cloned().collect();
+        all.extend(
+            models
+                .iter()
+                .map(|m| m.trim().to_owned())
+                .filter(|m| !m.is_empty()),
+        );
+        all
+    };
+    let accounts: Vec<String> = agent
+        .accounts
+        .iter()
+        .filter_map(|account| account.split('=').next())
+        .map(|id| id.trim().to_owned())
+        .filter(|id| !id.is_empty())
+        .collect();
+    let mut catalog = services::ember_model::Catalog::default().with(
+        Provider::Claude,
+        &listed(&agent.models, agent.model.as_ref()),
+        accounts,
+    );
+    if agent.acp_command.is_some() {
+        catalog = catalog.with(
+            Provider::Gemini,
+            &listed(&agent.acp_models, agent.acp_model.as_ref()),
+            agent.acp_plan.iter().cloned().collect(),
+        );
+    }
+    catalog
+}
+
+/// `emberhut-server model`: sets the model `config` names (for every room, or one), then gives
+/// each room's: its name, its model's name, and whether it is the room's own.
 ///
 /// # Errors
 ///
-/// [`RunError`] when the database failed, or no room is called `config.room`.
-pub async fn set_engine(
-    config: &config::EngineConfig,
-) -> Result<Vec<(String, services::acp::engine::Engine, bool)>, RunError> {
-    use services::acp::engine::{self, GLOBAL, room_key};
+/// [`RunError`] when the database failed, the model isn't configured, or no room is called
+/// `config.room`.
+pub async fn set_model(
+    config: &config::ModelConfig,
+) -> Result<Vec<(String, String, bool)>, RunError> {
+    use emberhut_api::ember_model::{EmberModelChange, ModelChoice};
     let db = Database::open_existing(&config.database.url).await?;
-    let settings = db.settings();
-    let rooms = db.rooms().list().await?;
-    if let Some(chosen) = config.engine {
+    let models = services::ember_model::EmberModels::new(
+        db.settings(),
+        db.rooms(),
+        db.messages(),
+        Arc::new(SystemClock),
+        catalog(&config.agent),
+        None,
+    );
+    let refused = |error: services::ember_model::ModelError| RunError::Model(error.to_string());
+    if let Some(provider) = config
+        .provider
+        .map(emberhut_api::ember_model::Provider::from)
+    {
+        let model = match &config.model {
+            Some(model) => model.clone(),
+            None => models
+                .options()
+                .into_iter()
+                .find(|option| option.provider == provider)
+                .map(|option| option.model)
+                .ok_or_else(|| {
+                    RunError::Model(format!("no {} model is configured", provider.as_str()))
+                })?,
+        };
+        let choice = ModelChoice {
+            provider,
+            model,
+            account: config.account.clone(),
+        };
         match &config.room {
             Some(wanted) => {
+                let rooms = db.rooms().list().await?;
                 let room = rooms
                     .iter()
                     .find(|room| {
                         room.id.to_string() == *wanted || room.name.eq_ignore_ascii_case(wanted)
                     })
                     .ok_or_else(|| RunError::NoSuchRoom(wanted.clone()))?;
-                settings.set(&room_key(room.id), &chosen).await?;
+                let change = EmberModelChange {
+                    room: Some(convert::room_to_api(room.id)),
+                    choice: Some(choice),
+                };
+                models.set(&change).await.map_err(refused)?;
+            }
+            None if config.all => {
+                models.set_all(&choice).await.map_err(refused)?;
             }
             None => {
-                settings.set(&GLOBAL, &chosen).await?;
-                if config.all {
-                    for room in &rooms {
-                        settings.remove(&room_key(room.id)).await?;
-                    }
-                }
+                models
+                    .set(&EmberModelChange {
+                        room: None,
+                        choice: Some(choice),
+                    })
+                    .await
+                    .map_err(refused)?;
             }
         }
     }
-    let mut each = Vec::with_capacity(rooms.len());
-    for room in &rooms {
-        let own = settings.get(&room_key(room.id)).await?.is_some();
-        each.push((
-            room.name.clone(),
-            engine::of(&settings, room.id).await?,
-            own,
-        ));
-    }
+    let view = models.view().await.map_err(refused)?;
     db.close().await?;
-    Ok(each)
+    Ok(view
+        .rooms
+        .into_iter()
+        .map(|room| (room.name, room.label, room.own.is_some()))
+        .collect())
 }
 
 /// The time zone `name` names, or the system's (also when `name` is not one).

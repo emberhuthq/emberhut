@@ -63,15 +63,15 @@ async fn main() -> anyhow::Result<()> {
                 .await
                 .with_context(|| format!("no runs were closed in {}", config.database.url))?;
         }
-        Command::Engine(config) => {
-            let each = emberhut_server::set_engine(&config)
+        Command::Model(config) => {
+            let each = emberhut_server::set_model(&config)
                 .await
-                .with_context(|| format!("the engine was not set in {}", config.database.url))?;
+                .with_context(|| format!("the model was not set in {}", config.database.url))?;
             let mut out = std::io::stdout();
-            for (room, engine, own) in each {
+            for (room, label, own) in each {
                 let whose = if own { " (its own)" } else { "" };
-                writeln!(out, "{room}: {}{whose}", engine.as_str())
-                    .context("cannot print the rooms' engines")?;
+                writeln!(out, "{room}: {label}{whose}")
+                    .context("cannot print the rooms' models")?;
             }
         }
     }

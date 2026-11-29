@@ -281,6 +281,7 @@ impl TestApp {
         let dark_cloud = Arc::new(FakeModel::default());
         let dark_local = Arc::new(FakeModel::default());
         let dependencies = Dependencies {
+            ember_models: None,
             clock: Arc::clone(&clock) as _,
             random: Arc::new(OsRandom),
             assistant: answering,

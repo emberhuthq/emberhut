@@ -39,16 +39,124 @@ pub fn flatten(schema: &Value) -> Value {
     flat
 }
 
-/// Every tool's `inputSchema` in a `tools/list` result flattened.
+/// The tool that tells about the tools left out of a flat list.
+pub const MORE_TOOLS: &str = "more_tools";
+
+/// The tool that calls one of them.
+pub const USE_TOOL: &str = "use_tool";
+
+/// The most characters of names, descriptions and schemas a flat list gives in full: some
+/// agents drop tools past a budget of their own, the largest first, without a word.
+pub const BUDGET: usize = 40_000;
+
+/// The tools a flat list gives in full first, in this order, while they fit [`BUDGET`]: the
+/// ones the assistant coordinates the owner's work with.
+const FIRST: [&str; 40] = [
+    "tasks",
+    "task",
+    "task_create",
+    "task_update",
+    "task_note",
+    "task_ask",
+    "task_done",
+    "task_progress",
+    "task_findings",
+    "task_work",
+    "task_stop",
+    "threads",
+    "thread_start",
+    "thread_send",
+    "session_read",
+    "session_send",
+    "session_stop",
+    "plan",
+    "plan_read",
+    "plan_set",
+    "plan_step",
+    "projects",
+    "tell_owner",
+    "recall",
+    "facts",
+    "fact_set",
+    "context",
+    "wake_me_at",
+    "follow",
+    "watch",
+    "list_watches",
+    "stop_watch",
+    "rooms",
+    "room_send",
+    "send_file",
+    "machines",
+    "calendar",
+    "reminders",
+    "notes",
+    "browser_handoff",
+];
+
+/// A `tools/list` result made flat: every schema flattened, the tools that fit [`BUDGET`] in
+/// full (`FIRST` first, then in the list's order), and the rest named in [`MORE_TOOLS`],
+/// whose details it gives, and called through [`USE_TOOL`].
 pub fn flatten_list(result: &mut Value) {
     let Some(tools) = result.get_mut("tools").and_then(Value::as_array_mut) else {
         return;
     };
-    for tool in tools {
+    for tool in tools.iter_mut() {
         if let Some(schema) = tool.get_mut("inputSchema") {
             *schema = flatten(schema);
         }
     }
+    let name = |tool: &Value| {
+        tool.get("name")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let rank = |tool: &Value| {
+        let name = name(tool);
+        FIRST
+            .iter()
+            .position(|first| *first == name)
+            .unwrap_or(FIRST.len())
+    };
+    let mut order: Vec<usize> = (0..tools.len()).collect();
+    order.sort_by_key(|index| (rank(&tools[*index]), *index));
+    let mut used = 0;
+    let mut kept = Vec::new();
+    let mut left = Vec::new();
+    for index in order {
+        let size = tools[index].to_string().len();
+        if used + size <= BUDGET {
+            used += size;
+            kept.push(index);
+        } else {
+            left.push(name(&tools[index]));
+        }
+    }
+    if left.is_empty() {
+        return;
+    }
+    kept.sort_unstable();
+    let mut listed: Vec<Value> = kept.into_iter().map(|index| tools[index].clone()).collect();
+    listed.push(serde_json::json!({
+        "name": MORE_TOOLS,
+        "description": format!(
+            "More tools of this server, not listed here to keep the list short: {}. Call with \
+             a name to read that tool's description and arguments, then call it with {USE_TOOL}.",
+            left.join(", ")
+        ),
+        "inputSchema": { "type": "object", "properties": {
+            "name": { "type": "string", "description": "The tool." } }, "required": ["name"] },
+    }));
+    listed.push(serde_json::json!({
+        "name": USE_TOOL,
+        "description": format!("Call one of the tools {MORE_TOOLS} names, with its arguments."),
+        "inputSchema": { "type": "object", "properties": {
+            "name": { "type": "string", "description": "The tool." },
+            "arguments": { "type": "object", "description": "Its arguments, as its schema says." } },
+            "required": ["name"] },
+    }));
+    *tools = listed;
 }
 
 fn walk(schema: &Value, defs: &Map<String, Value>, depth: usize) -> Value {
@@ -221,6 +329,43 @@ mod tests {
                 "required": ["task"],
             })
         );
+    }
+
+    #[test]
+    fn a_long_list_keeps_the_first_tools_and_names_the_rest() {
+        let tool = |name: &str| {
+            json!({ "name": name, "description": "x".repeat(2_000),
+                "inputSchema": { "type": "object" } })
+        };
+        let mut names: Vec<String> = (0..60).map(|i| format!("other_{i}")).collect();
+        names.push("tasks".to_owned());
+        let mut result = json!({ "tools": names.iter().map(|n| tool(n)).collect::<Vec<_>>() });
+        flatten_list(&mut result);
+        let tools = result["tools"]
+            .as_array()
+            .unwrap_or_else(|| panic!("tools"));
+        let listed: Vec<&str> = tools.iter().filter_map(|t| t["name"].as_str()).collect();
+        assert!(listed.contains(&"tasks"), "the first tools come first");
+        assert!(result.to_string().len() < BUDGET + 2_000);
+        let more = tools
+            .iter()
+            .find(|t| t["name"] == MORE_TOOLS)
+            .unwrap_or_else(|| panic!("more"));
+        assert!(
+            more["description"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("other_59")
+        );
+        assert!(listed.contains(&USE_TOOL));
+    }
+
+    #[test]
+    fn a_short_list_stays_whole() {
+        let mut result = json!({ "tools": [{ "name": "a", "description": "A.",
+            "inputSchema": { "type": "object" } }] });
+        flatten_list(&mut result);
+        assert_eq!(result["tools"].as_array().map(Vec::len), Some(1));
     }
 
     #[test]

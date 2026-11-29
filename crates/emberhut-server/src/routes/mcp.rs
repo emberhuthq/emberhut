@@ -120,8 +120,55 @@ fn wants_flat(request: &HeaderMap) -> bool {
         .is_some_and(|value| value.trim().eq_ignore_ascii_case("flat"))
 }
 
-/// [`reply`], with a `tools/list` result's schemas flattened ([`mcp::flat`]).
+/// [`reply`], with a `tools/list` result made flat ([`mcp::flat`]): a call of
+/// [`mcp::flat::USE_TOOL`] is the call of the tool it names, and
+/// [`mcp::flat::MORE_TOOLS`] gives a tool's description and flat schema.
 async fn reply_flat(body: &[u8], tools: &ToolSet, ctx: &ToolContext) -> Response {
+    let mut message: serde_json::Value = match serde_json::from_slice(body) {
+        Ok(message) => message,
+        Err(_) => return reply(body, tools, ctx).await,
+    };
+    let called = message
+        .pointer("/params/name")
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_owned);
+    let is_call = message.get("method").and_then(serde_json::Value::as_str)
+        == Some(emberhut_api::mcp::methods::TOOLS_CALL);
+    if is_call && called.as_deref() == Some(mcp::flat::USE_TOOL) {
+        let args = message
+            .pointer("/params/arguments")
+            .cloned()
+            .unwrap_or_default();
+        let name = args.get("name").cloned().unwrap_or_default();
+        let arguments = args
+            .get("arguments")
+            .cloned()
+            .unwrap_or_else(|| serde_json::json!({}));
+        message["params"] = serde_json::json!({ "name": name, "arguments": arguments });
+        let body = message.to_string();
+        return reply(body.as_bytes(), tools, ctx).await;
+    }
+    if is_call && called.as_deref() == Some(mcp::flat::MORE_TOOLS) {
+        let wanted = message
+            .pointer("/params/arguments/name")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default();
+        let text = tools.iter().find(|tool| tool.name() == wanted).map_or_else(
+            || format!("No tool is called {wanted}."),
+            |tool| {
+                format!(
+                    "{}: {}\nArguments (JSON schema): {}",
+                    tool.name(),
+                    tool.description(),
+                    mcp::flat::flatten(&tool.input_schema())
+                )
+            },
+        );
+        let id = message.get("id").cloned().unwrap_or_default();
+        let answer = serde_json::json!({ "jsonrpc": "2.0", "id": id,
+            "result": { "content": [{ "type": "text", "text": text }] } });
+        return (StatusCode::OK, Json(answer)).into_response();
+    }
     match mcp::answer(body, tools, ctx).await {
         Answer::Reply(mut reply) => {
             if let Some(result) = reply.result.as_mut() {

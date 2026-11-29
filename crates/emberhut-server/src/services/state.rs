@@ -83,6 +83,8 @@ pub struct Sections {
     pub theme: ThemeService,
     /// `emberName`: what the owner calls their ember.
     pub ember_name: EmberNameService,
+    /// The ember's model, for the room's header.
+    pub ember_models: crate::services::ember_model::EmberModels,
     /// `builds`: the newest build of the app per platform.
     pub builds: BuildService,
     /// `threads`, `followed` and `t3Running`: the coding-thread app's threads.
@@ -284,6 +286,7 @@ impl StateService {
             goals: plan.goals,
             theme: Some(self.sections.theme.choice().await?),
             ember_name: Some(self.sections.ember_name.name().await?),
+            ember_model: self.sections.ember_models.badge(room).await?,
             ui: Some(self.sections.display.ui().await?),
             account: Some(self.sections.accounts.state_account().await?),
             auth: Some(self.auth_info().await?),

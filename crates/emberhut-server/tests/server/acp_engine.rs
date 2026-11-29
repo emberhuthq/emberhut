@@ -1,18 +1,20 @@
-//! A room's assistant on the ACP agent (`emberhut-server engine acp`), with scripted agents
-//! in place of the real ones: the room's engine setting picks the agent, the ACP session gets
-//! the agent CLI's system prompt and the server's MCP endpoint with the room's token over the
-//! protocol, the reply is the last text it wrote, and a turn it can't take goes to the agent
-//! CLI.
+//! The ember's model (`/api/ember/model`), with scripted agents in place of the real ones: a
+//! room's model picks the agent (Claude's CLI, or the ACP agent for Gemini), a switch is noted
+//! in the room, the ACP session gets the agent CLI's system prompt and the server's MCP endpoint
+//! with the room's token over the protocol, the reply is the last text it wrote, and a turn it
+//! can't take goes to another model, the room told why.
 
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
+use emberhut_api::ember_model::Provider;
 use emberhut_api::mcp::SERVER_NAME;
 use emberhut_api::paths;
 use emberhut_core::RoomId;
 use emberhut_db::Database;
-use emberhut_server::services::acp::engine::{Engine, EngineSwitch, GLOBAL, room_key};
+use emberhut_server::services::acp::engine::EngineSwitch;
 use emberhut_server::services::acp::{AcpAssistant, AcpConfig};
 use emberhut_server::services::claude::ClaudeAssistant;
+use emberhut_server::services::ember_model::{Catalog, EmberModels};
 use emberhut_server::services::talk::Assistant;
 use serde_json::{Value, json};
 
@@ -76,11 +78,26 @@ fn acp(refuse: Option<&'static str>) -> Arc<FakeCli> {
     })
 }
 
-/// The engine switch over `cli` and `acp`, the ACP agent's settings its own.
+/// The engine switch over `cli` and `acp`: Claude's `a-model` (the default) and `b-model`,
+/// and Gemini Neon (`a-neon`) on the ACP agent.
+async fn app_on(cli: &Arc<FakeCli>, acp: &Arc<FakeCli>) -> TestApp {
+    let made: Arc<std::sync::Mutex<Option<EmberModels>>> = Arc::default();
+    let kept = Arc::clone(&made);
+    let agent = switch(cli, acp, made);
+    TestApp::with_agent_and(
+        move |db, clock, _| agent(db, clock),
+        move |dependencies, _| emberhut_server::app::Dependencies {
+            ember_models: kept.lock().unwrap().clone(),
+            ..dependencies
+        },
+    )
+    .await
+}
+
 fn switch(
     cli: &Arc<FakeCli>,
     acp: &Arc<FakeCli>,
-    db_out: Arc<Mutex<Option<emberhut_db::SettingStore>>>,
+    made: Arc<std::sync::Mutex<Option<EmberModels>>>,
 ) -> impl FnOnce(&Database, Arc<emberhut_core::ManualClock>) -> Arc<dyn Assistant> {
     let (cli, acp) = (Arc::clone(cli), Arc::clone(acp));
     move |db, clock| {
@@ -95,23 +112,51 @@ fn switch(
             AcpConfig {
                 command: "acp-agent".into(),
                 args: vec!["acp".to_owned()],
-                model: Some("a-neon".to_owned()),
+                model: None,
                 workdir: Some("/work".into()),
                 mcp_url: format!("http://127.0.0.1:18990{}", paths::MCP_ROOM),
                 max_sessions: 4,
             },
             acp,
             db.settings(),
-            clock,
+            Arc::clone(&clock) as _,
         ));
-        *db_out.lock().unwrap() = Some(db.settings());
-        Arc::new(EngineSwitch::new(claude, acp, db.settings()))
+        let catalog = Catalog::default()
+            .with(
+                Provider::Claude,
+                &["a-model=Claude A".to_owned(), "b-model=Claude B".to_owned()],
+                vec![],
+            )
+            .with(
+                Provider::Gemini,
+                &["a-neon=Gemini Neon".to_owned()],
+                vec!["A plan".to_owned()],
+            );
+        let models = EmberModels::new(
+            db.settings(),
+            db.rooms(),
+            db.messages(),
+            clock as _,
+            catalog,
+            Some(Arc::clone(&claude)),
+        );
+        *made.lock().unwrap() = Some(models.clone());
+        Arc::new(EngineSwitch::new(claude, Some(acp), models))
     }
+}
+
+async fn chat(app: &TestApp, room: RoomId) -> Vec<(bool, String)> {
+    let chat = app.state.state().state(room).await.unwrap().chat;
+    chat.into_iter()
+        .map(|line| (line.event, line.text))
+        .collect()
 }
 
 async fn last_reply(app: &TestApp, room: RoomId) -> String {
     let chat = app.state.state().state(room).await.unwrap().chat;
-    chat.last()
+    chat.iter()
+        .rev()
+        .find(|line| !line.event && !line.mine)
         .map(|line| line.text.clone())
         .unwrap_or_default()
 }
@@ -128,21 +173,62 @@ async fn say(app: &TestApp, session: &Session, text: &str) {
     app.settle().await;
 }
 
+async fn choose(app: &TestApp, session: &Session, body: Value) -> Value {
+    let reply = app
+        .call(Call::post(paths::EMBER_MODEL).token(session).json(&body))
+        .await;
+    assert_eq!(reply.status, 200, "{:?}", reply.json());
+    reply.json()
+}
+
 #[tokio::test]
-async fn a_room_on_the_acp_engine_is_answered_by_the_acp_agent() {
+pub(crate) async fn a_room_on_gemini_is_answered_by_the_acp_agent_and_the_switch_is_noted() {
     let (cli, agent) = (cli(), acp(None));
-    let settings = Arc::default();
-    let app = TestApp::with_agent(switch(&cli, &agent, Arc::clone(&settings))).await;
+    let app = app_on(&cli, &agent).await;
     let session = app.sign_in().await;
 
-    // On the agent CLI by default.
+    // On the default, Claude's first model.
     say(&app, &session, "One").await;
     assert_eq!(last_reply(&app, RoomId::MAIN).await, "CLI: One");
     assert!(agent.launches().is_empty());
+    let shown = app
+        .call(Call::get(paths::EMBER_MODEL).token(&session))
+        .await
+        .json();
+    assert_eq!(shown["label"], "Claude A");
+    assert_eq!(shown["options"].as_array().unwrap().len(), 3);
+    assert_eq!(shown["options"][2]["accounts"], json!(["A plan"]));
 
-    // Every room on the ACP agent.
-    let store = settings.lock().unwrap().clone().unwrap();
-    store.set(&GLOBAL, &Engine::Acp).await.unwrap();
+    // Main on Gemini Neon: noted in the room, in the header, answered by the ACP agent.
+    let main = i64::from(RoomId::MAIN);
+    let now = choose(
+        &app,
+        &session,
+        json!({ "room": main,
+        "choice": { "provider": "gemini", "model": "a-neon" } }),
+    )
+    .await;
+    let room = now["rooms"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["room"] == main)
+        .unwrap()
+        .clone();
+    assert_eq!(room["label"], "Gemini Neon");
+    assert_eq!(room["own"]["model"], "a-neon");
+    let lines = chat(&app, RoomId::MAIN).await;
+    assert_eq!(
+        lines.last().unwrap(),
+        &(true, "Now answering with Gemini Neon.".to_owned())
+    );
+    let state = app.state.state().state(RoomId::MAIN).await.unwrap();
+    let badge = state.ember_model.unwrap();
+    assert_eq!(
+        (badge.label.as_str(), badge.own, badge.available),
+        ("Gemini Neon", true, true)
+    );
+
     say(&app, &session, "Two").await;
     assert_eq!(
         last_reply(&app, RoomId::MAIN).await,
@@ -199,36 +285,160 @@ async fn a_room_on_the_acp_engine_is_answered_by_the_acp_agent() {
         "the token is not on its command line"
     );
 
-    // One room back on the agent CLI, over the global choice.
-    store
-        .set(&room_key(RoomId::MAIN), &Engine::Cli)
-        .await
-        .unwrap();
+    // Back on the default: Claude again, the history kept, the switch noted.
+    choose(&app, &session, json!({ "room": main, "choice": null })).await;
+    assert_eq!(
+        chat(&app, RoomId::MAIN).await.last().unwrap(),
+        &(true, "Now answering with Claude A.".to_owned())
+    );
     say(&app, &session, "Four").await;
     assert_eq!(last_reply(&app, RoomId::MAIN).await, "CLI: Four");
 }
 
 #[tokio::test]
-async fn a_turn_the_acp_agent_cannot_take_goes_to_the_agent_cli() {
-    let (cli, agent) = (cli(), acp(Some("session/new")));
-    let settings = Arc::default();
-    let app = TestApp::with_agent(switch(&cli, &agent, Arc::clone(&settings))).await;
+async fn a_room_s_claude_model_starts_its_session_on_it() {
+    let (cli, agent) = (cli(), acp(None));
+    let app = app_on(&cli, &agent).await;
     let session = app.sign_in().await;
-    let store = settings.lock().unwrap().clone().unwrap();
-    store.set(&GLOBAL, &Engine::Acp).await.unwrap();
+    say(&app, &session, "One").await;
+    choose(
+        &app,
+        &session,
+        json!({ "room": i64::from(RoomId::MAIN),
+        "choice": { "provider": "claude", "model": "b-model" } }),
+    )
+    .await;
+    say(&app, &session, "Two").await;
+    let launches = cli.launches();
+    assert_eq!(launches.len(), 2, "started again on the new model");
+    assert_eq!(launches[1].flag("--model"), Some("b-model"));
+    assert_eq!(
+        launches[1].flag("--resume"),
+        Some("s-1"),
+        "the conversation goes on"
+    );
+}
+
+#[tokio::test]
+pub(crate) async fn a_model_that_can_t_be_chosen_is_refused() {
+    let (cli, agent) = (cli(), acp(None));
+    let app = app_on(&cli, &agent).await;
+    let session = app.sign_in().await;
+    for body in [
+        json!({ "choice": { "provider": "gemini", "model": "no-such" } }),
+        json!({ "choice": { "provider": "gemini", "model": "a-neon", "account": "no-such" } }),
+        json!({ "room": 999, "choice": null }),
+        json!({ "choice": null }),
+        json!({ "choice": "Gemini" }),
+    ] {
+        let refused = app
+            .call(Call::post(paths::EMBER_MODEL).token(&session).json(&body))
+            .await;
+        assert_eq!(refused.status, 400, "{body}");
+        assert_eq!(refused.json()["ok"], false);
+    }
+    let shown = app
+        .call(Call::get(paths::EMBER_MODEL).token(&session))
+        .await
+        .json();
+    assert_eq!(shown["label"], "Claude A", "nothing changed");
+    let huge = json!({ "choice": { "provider": "gemini", "model": "x".repeat(3 * 1024 * 1024) } })
+        .to_string();
+    let too_large = app
+        .call(Call::post(paths::EMBER_MODEL).token(&session).raw(&huge))
+        .await;
+    assert_eq!(too_large.status, 413);
+}
+
+#[tokio::test]
+pub(crate) async fn the_model_needs_a_session() {
+    let app = TestApp::new().await;
+    assert_eq!(app.call(Call::get(paths::EMBER_MODEL)).await.status, 401);
+    let answer = app
+        .call(Call::post(paths::EMBER_MODEL).json(&json!({ "choice": null })))
+        .await;
+    assert_eq!(answer.status, 401);
+}
+
+#[tokio::test]
+pub(crate) async fn without_a_model_configured_the_route_says_so() {
+    let app = TestApp::new().await;
+    let session = app.sign_in().await;
+    assert_eq!(
+        app.call(Call::get(paths::EMBER_MODEL).token(&session))
+            .await
+            .status,
+        503
+    );
+    let answer = app
+        .call(Call::post(paths::EMBER_MODEL).token(&session).json(&json!({
+            "choice": { "provider": "claude", "model": "a-model" } })))
+        .await;
+    assert_eq!(answer.status, 400, "not one of the options");
+}
+
+#[tokio::test]
+async fn a_turn_gemini_cannot_take_goes_to_claude_and_the_room_is_told() {
+    let (cli, agent) = (cli(), acp(Some("session/new")));
+    let app = app_on(&cli, &agent).await;
+    let session = app.sign_in().await;
+    choose(
+        &app,
+        &session,
+        json!({ "choice": { "provider": "gemini", "model": "a-neon" } }),
+    )
+    .await;
     say(&app, &session, "Hello").await;
     assert_eq!(last_reply(&app, RoomId::MAIN).await, "CLI: Hello");
+    let told: Vec<String> = chat(&app, RoomId::MAIN)
+        .await
+        .into_iter()
+        .filter(|(event, text)| *event && text.contains("isn't available"))
+        .map(|(_, text)| text)
+        .collect();
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(
+        told[0].starts_with("Gemini Neon isn't available now: it refused the turn"),
+        "{}",
+        told[0]
+    );
+    assert!(
+        told[0].contains("Claude A answers here meanwhile"),
+        "{}",
+        told[0]
+    );
+    let badge = app
+        .state
+        .state()
+        .state(RoomId::MAIN)
+        .await
+        .unwrap()
+        .ember_model
+        .unwrap();
+    assert!(!badge.available);
+    // Told once an outage.
+    say(&app, &session, "Again").await;
+    let told = chat(&app, RoomId::MAIN)
+        .await
+        .into_iter()
+        .filter(|(_, t)| t.contains("isn't available"))
+        .count();
+    assert_eq!(told, 1);
 }
 
 #[tokio::test]
 async fn a_kept_acp_session_is_resumed() {
     let (cli, agent) = (cli(), acp(None));
-    let settings = Arc::default();
-    let app = TestApp::with_agent(switch(&cli, &agent, Arc::clone(&settings))).await;
+    let app = app_on(&cli, &agent).await;
     let session = app.sign_in().await;
-    let store = settings.lock().unwrap().clone().unwrap();
-    store.set(&GLOBAL, &Engine::Acp).await.unwrap();
-    store
+    choose(
+        &app,
+        &session,
+        json!({ "choice": { "provider": "gemini", "model": "a-neon" } }),
+    )
+    .await;
+    let db = Database::connect(&app.url).await.unwrap();
+    db.settings()
         .set(
             &emberhut_db::SettingKey::<String>::named(format!("acpSession:{}", RoomId::MAIN)),
             &"a-0".to_owned(),
