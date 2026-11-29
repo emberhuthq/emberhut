@@ -56,6 +56,9 @@ pub const MACHINES: &str = "/api/machines";
 pub const THEME: &str = "/api/theme";
 /// `GET`: the ember's name; `POST`: change it ([`crate::ember_name`]).
 pub const EMBER_NAME: &str = "/api/ember/name";
+/// `GET`: the ember's model, each room's and the options; `POST`: change the default or a
+/// room's ([`crate::ember_model`]).
+pub const EMBER_MODEL: &str = "/api/ember/model";
 /// `POST`: the person's changes, one route for all of them
 /// ([`crate::settings::SettingsAction`]).
 pub const SETTINGS: &str = "/api/settings";

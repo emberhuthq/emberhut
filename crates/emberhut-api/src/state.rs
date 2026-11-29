@@ -89,6 +89,9 @@ pub struct State {
     /// What the person calls their ember; none from an older server: "Your ember".
     #[serde(default)]
     pub ember_name: Option<EmberName>,
+    /// The room's model, for its header; none from an older server.
+    #[serde(default)]
+    pub ember_model: Option<crate::ember_model::ModelBadge>,
     /// What the app hides for now.
     #[serde(default)]
     pub ui: Option<DisplayUi>,
