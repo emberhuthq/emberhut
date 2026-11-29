@@ -90,7 +90,16 @@ impl Global for Shown {}
 
 /// Installs the app's actions, shortcuts and menus.
 pub(crate) fn install(cx: &mut App) {
-    cx.on_action(|_: &About, cx| with_window(cx, about));
+    cx.on_action(|_: &About, cx| {
+        // On macOS the app outlives its last window: one opens to hold the About box.
+        if cx.windows().is_empty()
+            && let Err(error) = windows::open_main(windows::Opening::default(), cx)
+        {
+            log::error!("{error:#}");
+            return;
+        }
+        with_window(cx, about);
+    });
     cx.on_action(|_: &Quit, cx| cx.quit());
     cx.on_action(|_: &Hide, cx| cx.hide());
     cx.on_action(|_: &HideOthers, cx| cx.hide_other_apps());
@@ -106,7 +115,8 @@ pub(crate) fn install(cx: &mut App) {
             log::error!("{error:#}");
         }
     });
-    cx.on_action(|_: &BringAllToFront, cx| bring_all_to_front(cx));
+    // Deferred, as `with_window` is: the front window may be the one being updated.
+    cx.on_action(|_: &BringAllToFront, cx| cx.defer(bring_all_to_front));
     cx.on_action(|_: &ShowHelp, cx| cx.open_url(HELP_URL));
     cx.on_action(|_: &ShowCli, cx| cx.open_url(CLI_URL));
     cx.on_action(|_: &CheckForUpdates, cx| {
@@ -299,13 +309,19 @@ fn bring_all_to_front(cx: &mut App) {
 }
 
 /// Runs `f` on the active window (or the only one).
-fn with_window(cx: &mut App, f: impl FnOnce(&mut Window, &mut App)) {
+///
+/// The menu bar and the shortcuts dispatch through the front window, so these handlers run
+/// while GPUI is updating that very window, and updating it again from inside fails ("window
+/// not found"). Deferred, `f` runs once that update is over.
+fn with_window(cx: &mut App, f: impl FnOnce(&mut Window, &mut App) + 'static) {
     let Some(handle) = cx.active_window().or_else(|| cx.windows().first().copied()) else {
         return;
     };
-    if let Err(error) = handle.update(cx, |_, window, cx| f(window, cx)) {
-        log::debug!("the window closed before the action reached it: {error}");
-    }
+    cx.defer(move |cx| {
+        if let Err(error) = handle.update(cx, |_, window, cx| f(window, cx)) {
+            log::debug!("the window closed before the action reached it: {error}");
+        }
+    });
 }
 
 #[cfg(test)]
@@ -403,6 +419,48 @@ mod tests {
             assert!(edit.contains(&item.to_owned()), "{item}");
         }
         assert!(titles(&app_menu()).contains(&format!("About {APP_NAME}")));
+    }
+
+    /// The menu bar dispatches through the front window (`App::dispatch_action`), and the
+    /// app's handlers then run inside that window's update: the About box must still open.
+    #[gpui_kit::test]
+    fn about_from_the_menu_bar_opens_the_about_box(cx: &mut gpui_kit::TestAppContext) {
+        cx.update(install);
+        let window = gpui_kit::VisualContext::window_handle(cx.add_empty_window());
+        cx.update(|cx| {
+            window
+                .update(cx, |_, window, cx| unseen::bring_forward(window, cx))
+                .unwrap();
+        });
+        cx.run_until_parked();
+        assert_eq!(cx.update(|cx| cx.active_window()), Some(window));
+        for _ in 0..2 {
+            cx.update(|cx| cx.dispatch_action(&About));
+            cx.run_until_parked();
+            let (message, detail) = cx.pending_prompt().expect("the About box is open");
+            assert_eq!(message, APP_NAME);
+            assert!(detail.contains(env!("CARGO_PKG_HOMEPAGE")), "{detail}");
+            assert!(detail.contains(CLI_LINE), "{detail}");
+            cx.simulate_prompt_answer("OK");
+            cx.run_until_parked();
+            assert!(!cx.has_pending_prompt(), "OK closes it");
+        }
+    }
+
+    /// The other front-window actions take the same road: Close from the menu bar closes it.
+    #[gpui_kit::test]
+    fn close_from_the_menu_bar_closes_the_front_window(cx: &mut gpui_kit::TestAppContext) {
+        cx.update(install);
+        let window = gpui_kit::VisualContext::window_handle(cx.add_empty_window());
+        cx.update(|cx| {
+            window
+                .update(cx, |_, window, cx| unseen::bring_forward(window, cx))
+                .unwrap();
+        });
+        cx.run_until_parked();
+        cx.update(|cx| cx.dispatch_action(&CloseWindow));
+        cx.run_until_parked();
+        assert!(cx.update(|cx| cx.windows().is_empty()));
     }
 
     #[test]

@@ -118,6 +118,31 @@ fn a_window_of_its_own_opens_once_and_only_with_a_view(cx: &mut TestAppContext) 
     assert_eq!(count(cx), 2);
 }
 
+/// The menu bar and the shortcuts run their handlers inside the front window's update: File ›
+/// Diary with the Diary in front keeps the one Diary.
+#[gpui_kit::test]
+fn a_window_of_its_own_asked_for_from_inside_itself_opens_once(cx: &mut TestAppContext) {
+    setup(cx);
+    open_main(cx);
+    cx.update(|cx| {
+        windows::register_view(
+            WindowKind::Diary,
+            Rc::new(|_, _, cx| cx.new(|_| Blank).into()),
+            cx,
+        );
+    });
+    assert!(cx.update(|cx| windows::open_single(WindowKind::Diary, cx)));
+    cx.run_until_parked();
+    let diary = cx.update(|cx| *cx.windows().last().unwrap());
+    cx.update(|cx| {
+        diary
+            .update(cx, |_, _, cx| windows::open_single(WindowKind::Diary, cx))
+            .unwrap()
+    });
+    cx.run_until_parked();
+    assert_eq!(cx.update(|cx| cx.windows().len()), 2, "the one Diary");
+}
+
 #[gpui_kit::test]
 fn with_every_main_window_closed_nothing_is_on_screen(cx: &mut TestAppContext) {
     let store = setup(cx);
@@ -376,4 +401,18 @@ fn an_unseen_run_on_screen_stays_on_a_display_without_the_focus(cx: &mut TestApp
     assert_eq!(cx.update(|cx| cx.active_window()), None);
     let options = cx.update(|cx| unseen::options(gpui_kit::WindowOptions::default(), cx));
     assert!(!options.focus && options.show);
+}
+
+/// On macOS the app outlives its last window, and About still answers: a main window opens
+/// and the About box opens over it.
+#[gpui_kit::test]
+fn about_with_no_window_open_opens_one_for_it(cx: &mut TestAppContext) {
+    setup(cx);
+    cx.update(crate::menus::install);
+    assert!(cx.update(|cx| cx.windows().is_empty()));
+    cx.update(|cx| cx.dispatch_action(&crate::menus::About));
+    cx.run_until_parked();
+    assert_eq!(cx.update(|cx| windows::main_count(cx)), 1);
+    let (message, _) = cx.pending_prompt().expect("the About box is open");
+    assert_eq!(message, crate::brand::APP_NAME);
 }

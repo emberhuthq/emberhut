@@ -257,13 +257,23 @@ pub(super) fn open_single_as(kind: WindowKind, focus: bool, cx: &mut App) -> boo
     let open = windows.singles.get(&kind).copied();
     let view = windows.views.get(&kind).cloned();
     let store = windows.store.clone();
-    if let Some(handle) = open
-        && handle
-            .update(cx, |_, window, cx| unseen::bring_forward(window, cx))
-            .is_ok()
-    {
-        unseen::activate_app(cx);
-        return true;
+    if let Some(handle) = open {
+        let forward = move |cx: &mut App| {
+            let brought = handle.update(cx, |_, window, cx| unseen::bring_forward(window, cx));
+            brought.map(|()| unseen::activate_app(cx)).is_ok()
+        };
+        if forward(cx) {
+            return true;
+        }
+        // Still open, but GPUI is updating it: the menu bar and the shortcuts run their
+        // handlers inside the front window's update, which can't update it again. It comes
+        // forward once that update is over.
+        if cx.windows().contains(&handle) {
+            cx.defer(move |cx| {
+                forward(cx);
+            });
+            return true;
+        }
     }
     let Some(view) = view else {
         return false;
