@@ -1,5 +1,5 @@
 import type { EmberhutHttp } from "../http";
-import type { EmberName, EmberNameReply } from "../types";
+import type { EmberModel, EmberModelChange, EmberName, EmberNameReply } from "../types";
 
 export function emberEndpoints(http: EmberhutHttp) {
   return {
@@ -10,6 +10,17 @@ export function emberEndpoints(http: EmberhutHttp) {
     /** POST /api/ember/name: renames it (null or blank: back to "Your ember"); a name it doesn't take is a 400. */
     rename(name: string | null): Promise<EmberNameReply> {
       return http.post<EmberNameReply>("/api/ember/name", { name });
+    },
+    /** GET /api/ember/model: the default model, every room's, and the models that can be chosen. */
+    model(signal?: AbortSignal): Promise<EmberModel> {
+      return http.get<EmberModel>("/api/ember/model", undefined, { signal });
+    },
+    /**
+     * POST /api/ember/model: a new default (no room), or a room's own (`choice: null`: back to the default); answers
+     * how everything stands after. A choice that isn't one of the options is a 400.
+     */
+    chooseModel(change: EmberModelChange): Promise<EmberModel> {
+      return http.post<EmberModel>("/api/ember/model", change);
     },
   };
 }
