@@ -3,10 +3,11 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useState, type Dispat
 import { Platform, Pressable, StyleSheet, View } from "react-native";
 import { useBottomTabBarHeight } from "react-native-bottom-tabs";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
-import type { AgentRow, ChatFile, ChatMsg, ChatQuote, EmberhutState } from "@/api";
+import type { AgentRow, ChatFile, ChatMsg, ChatQuote, EmberhutState, ModelBadge } from "@/api";
 import { agentsByRoom, agentWaitingOnYou, visible, waitingWords } from "@/features/approvals/model";
 import { handoffLine } from "@/features/browser/browser";
 import { useBrowserDevice } from "@/features/browser/browserDevice";
+import { ModelSheet } from "@/features/ember/ModelSheet";
 import { chatTitle, composerPrompt, customEmberName, emberCalled, emberName } from "@/features/ember/name";
 import { mainRoom } from "@/config";
 import { inBackground } from "@/log";
@@ -64,7 +65,10 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
   const noticer = agent ? visible(agent.name) : emberName(data);
   const prompt = composerPrompt(agent ? visible(agent.name) : undefined, current?.project ? current.name : undefined, emberCalled(data));
   const status = useMemo(() => emberhutStatus(data, working, offline !== null), [data, working, offline]);
-  useChatHeader(navigation, name, status, data, agent);
+  // The room's model, from its header's chip: a sheet to pick the room's own.
+  const [picking, setPicking] = useState(false);
+  const openModel = useCallback(() => setPicking(true), []);
+  useChatHeader(navigation, name, status, data, agent, here ? data?.emberModel : null, openModel);
 
   // A draft per room: what's half typed in one room stays there when you switch, and isn't sent to the next.
   const [drafts, setDrafts] = useState<Record<number, string>>({});
@@ -192,6 +196,7 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
           hidden={waiting !== undefined}
         />
       </KeyboardStickyView>
+      <ModelSheet visible={picking} room={room} roomName={name} onClose={() => setPicking(false)} />
     </Screen>
   );
 }
@@ -207,6 +212,8 @@ function useChatHeader(
   status: ReturnType<typeof emberhutStatus>,
   data: EmberhutState | undefined,
   agent: AgentRow | undefined,
+  model: ModelBadge | null | undefined,
+  onModel: () => void,
 ) {
   const { colors, spacing } = useTheme();
   const running = runningNow(data);
@@ -254,7 +261,9 @@ function useChatHeader(
       // The title is a button with its chevron, centred as on iOS. Android's toolbar starts a custom title at its left,
       // where the title's own centred row (ChatTitle) left a short room name floating part way across the bar.
       headerTitleAlign: "center",
-      headerTitle: () => <ChatTitle name={name} status={status} agent={agent} onPress={() => navigation.navigate("Rooms")} />,
+      headerTitle: () => (
+        <ChatTitle name={name} status={status} agent={agent} model={model} onPress={() => navigation.navigate("Rooms")} onModel={onModel} />
+      ),
       // iOS 26 on: UIKit's own bar button items, centred on the bar and sized like its other controls, with UIKit's badge
       // (headerButtons.ts). Before iOS 26 there is no glass around a custom view and no bar item badge: the view as it was.
       ...(nativeBarItems
@@ -295,7 +304,7 @@ function useChatHeader(
             ),
           }),
     });
-  }, [navigation, name, status, running, colors, spacing, agent, waiting, plans]);
+  }, [navigation, name, status, running, colors, spacing, agent, waiting, plans, model, onModel]);
 }
 
 /** What runs now: each agent, the sessions with no agent row of their own, external threads still running. */
