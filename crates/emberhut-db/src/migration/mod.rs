@@ -193,9 +193,10 @@ mod tests {
 
         let conn = sea_orm::Database::connect("sqlite::memory:").await.unwrap();
         BeforePairedRunners::up(&conn, None).await.unwrap();
+        // The paired runners' migration is the first one pending; later ones may follow it.
         assert_eq!(
             Migrator::get_pending_migrations(&conn).await.unwrap().len(),
-            1
+            Migrator::migrations().len() - BeforePairedRunners::migrations().len()
         );
         SchemaManager::new(&conn)
             .exec_stmt(
