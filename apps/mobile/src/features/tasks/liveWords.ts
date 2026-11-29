@@ -47,33 +47,74 @@ export function lastSessionTitle(task: Issue, sessions: readonly RunnerSession[]
   return last ? shortTitle(last.title) : null;
 }
 
-/** Between turns, with whose turn it was: "Waiting on the merge queue · Fix the build"; null in any other state. */
-export function betweenLine(task: Issue, sessions: readonly RunnerSession[]): string | null {
-  const live = task.live;
-  if (live?.state !== "between") return null;
-  return [betweenName(live), lastSessionTitle(task, sessions)].filter(Boolean).join(" · ");
+/**
+ * A live state in two parts: the state itself, drawn in its colour ("Stalled · 43 h", "Waiting on the merge queue"), and
+ * the quiet words after it ("since its last turn said: Pushed it.", the session's name), which the head puts on a muted
+ * line of its own and a row after the state on its one line.
+ */
+export interface LiveWords {
+  state: string;
+  quote: string | null;
+}
+
+/** Both parts as one line, for a screen reader: "Stalled · 43 h · since …". */
+export function spokenWords(words: LiveWords): string {
+  return words.quote ? `${words.state} · ${words.quote}` : words.state;
+}
+
+/** The most characters of the words a stalled task quotes from its last turn. */
+export const QUOTE_MAX = 120;
+
+/** `text` cut at `most` characters, ending in "…" when it was longer. */
+export function cut(text: string, most: number): string {
+  const chars = Array.from(text);
+  return chars.length > most ? `${chars.slice(0, most).join("").trimEnd()}…` : text;
+}
+
+/** The first sentence of `text`: up to the first ".", "!", "?" or "…" followed by a space ("v0.1.0" stays whole), else all of it. */
+export function firstSentence(text: string): string {
+  const trimmed = text.trim();
+  const end = /[.!?…](?=\s)/.exec(trimmed);
+  return end ? trimmed.slice(0, end.index + 1) : trimmed;
 }
 
 /**
- * Stalled, as stuck: "Stalled · 40 min since Fix the build said: waiting on the merge queue". How long since its last turn
- * ended, who said it and what (its turn's "waiting on …", else its last line); the parts the server didn't send are left
- * out ("Stalled · 40 min"). Null unless the task is stalled.
+ * What a stalled task's last turn said, to quote: its STATUS line's "waiting on …" or "blocked: …" when it ended with
+ * one, else the first sentence of its last line; QUOTE_MAX characters at most.
  */
-export function stalledLine(task: Issue, sessions: readonly RunnerSession[], now: Date = new Date()): string | null {
+function saidOf(live: TaskLive): string | null {
+  const on = live.waitingOn?.trim();
+  const said = on ? (live.blocked ? `blocked: ${on}` : `waiting on ${on}`) : firstSentence(live.last?.line ?? "");
+  return said ? cut(said, QUOTE_MAX) : null;
+}
+
+/** Between turns: what it waits on ("Waiting on the merge queue"), with whose turn it was muted after it ("Fix the build"). */
+export function betweenWords(task: Issue, sessions: readonly RunnerSession[]): LiveWords | null {
+  const live = task.live;
+  if (live?.state !== "between") return null;
+  return { state: betweenName(live), quote: lastSessionTitle(task, sessions) };
+}
+
+/**
+ * Stalled, as stuck: "Stalled · 40 min", then muted "since Fix the build said: waiting on the merge queue". How long since
+ * its last turn ended, who said it and what (saidOf); the parts the server didn't send are left out ("Stalled · 40 min"
+ * alone). Null unless the task is stalled.
+ */
+export function stalledWords(task: Issue, sessions: readonly RunnerSession[], now: Date = new Date()): LiveWords | null {
   const live = task.live;
   if (live?.state !== "stalled") return null;
   const since = parseInstant(live.since ?? live.last?.ended);
-  const on = live.waitingOn?.trim();
-  const said = on ? (live.blocked ? `blocked: ${on}` : `waiting on ${on}`) : live.last?.line?.trim() || null;
+  const said = saidOf(live);
   const who = lastSessionTitle(task, sessions) ?? "its last turn";
-  return [
-    "Stalled",
-    since ? ` · ${spanWords(now.getTime() - since.getTime())}` : "",
-    said ? `${since ? "" : " ·"} since ${who} said: ${said}` : "",
-  ].join("");
+  return {
+    state: since ? `Stalled · ${spanWords(now.getTime() - since.getTime())}` : "Stalled",
+    quote: said ? `since ${who} said: ${said}` : null,
+  };
 }
 
-/** A task row's line on what is going on now: which one runs it, what it waits on between turns, or how it stalled. */
-export function liveRowLine(task: Issue, sessions: readonly RunnerSession[], now: Date = new Date()): string | null {
-  return runningLine(task) ?? betweenLine(task, sessions) ?? stalledLine(task, sessions, now);
+/** A task row's words on what is going on now: which one runs it, what it waits on between turns, or how it stalled. */
+export function liveRowWords(task: Issue, sessions: readonly RunnerSession[], now: Date = new Date()): LiveWords | null {
+  const running = runningLine(task);
+  if (running) return { state: running, quote: null };
+  return betweenWords(task, sessions) ?? stalledWords(task, sessions, now);
 }

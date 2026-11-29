@@ -6,6 +6,7 @@ import { minTap, useTheme } from "@/theme";
 import { Icon, Text, type TextTone } from "@/ui";
 import { currentLine, isEmptyPlan, isRunningTask, planFraction, planTicks } from "./plan";
 import { isBlocked, quietText, summarySegments, taskRowKey } from "./planView";
+import { spokenWords, type LiveWords } from "./liveWords";
 import { SegmentBar, TaskLead } from "./PlanMarks";
 
 /** The colour of a row's live line: amber while it runs, red once stalled, quiet between turns. */
@@ -39,8 +40,8 @@ interface PlanTaskRowProps {
   project?: string | null;
   /** Minutes with neither its plan nor its session moving, once it's quiet. */
   quiet?: number | null;
-  /** What goes on now (liveWords.ts liveRowLine): which one runs it, what it waits on between turns, how it stalled. */
-  live?: string | null;
+  /** What goes on now (liveWords.ts liveRowWords): which one runs it, what it waits on between turns, how it stalled. */
+  live?: LiveWords | null;
 }
 
 /**
@@ -66,7 +67,7 @@ function PlanTaskRowView({ task, project, quiet = null, live = null }: PlanTaskR
           : "open";
   const label = [
     task.title,
-    live ?? state,
+    live ? spokenWords(live) : state,
     detail.text,
     quiet != null ? `quiet for ${quietText(quiet)}` : null,
     planned ? `${planned.done} of ${planned.total} steps done` : null,
@@ -110,8 +111,14 @@ function PlanTaskRowView({ task, project, quiet = null, live = null }: PlanTaskR
           ) : null}
         </View>
         {live ? (
-          <Text variant="footnote" tone={liveTone(task)} weight={task.live?.state === "stalled" ? "600" : undefined} numberOfLines={2}>
-            {live}
+          // One line: the state in its colour, then what its last turn said (or whose turn it was) muted, cut with "…".
+          <Text variant="footnote" tone={liveTone(task)} weight={task.live?.state === "stalled" ? "600" : undefined} numberOfLines={1}>
+            {live.state}
+            {live.quote ? (
+              <Text variant="footnote" tone="secondary" weight="400">
+                {` · ${live.quote}`}
+              </Text>
+            ) : null}
           </Text>
         ) : null}
         {project ? (
@@ -141,7 +148,11 @@ function PlanTaskRowView({ task, project, quiet = null, live = null }: PlanTaskR
 export const PlanTaskRow = memo(
   PlanTaskRowView,
   (a, b) =>
-    a.project === b.project && a.quiet === b.quiet && a.live === b.live && (a.task === b.task || taskRowKey(a.task) === taskRowKey(b.task)),
+    a.project === b.project &&
+    a.quiet === b.quiet &&
+    a.live?.state === b.live?.state &&
+    a.live?.quote === b.live?.quote &&
+    (a.task === b.task || taskRowKey(a.task) === taskRowKey(b.task)),
 );
 
 const styles = StyleSheet.create({

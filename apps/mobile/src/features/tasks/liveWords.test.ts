@@ -1,6 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { ASSISTANT, taskKey, type Issue, type RunnerSession } from "@/api";
-import { betweenLine, betweenName, liveRowLine, runningLine, runWho, spanWords, stalledLine } from "./liveWords";
+import {
+  betweenName,
+  betweenWords,
+  cut,
+  firstSentence,
+  liveRowWords,
+  QUOTE_MAX,
+  runningLine,
+  runWho,
+  spanWords,
+  spokenWords,
+  stalledWords,
+} from "./liveWords";
 import { stateTone, statusName } from "./model";
 
 const issue = (live: Issue["live"]): Issue => ({
@@ -48,10 +60,12 @@ const sessions = [
 ] as unknown as RunnerSession[];
 
 describe("between turns", () => {
-  it("says what it waits on, and whose turn it was", () => {
+  it("says what it waits on, and whose turn it was apart, muted", () => {
     const live = { state: "between", alarm: false, since: "2026-11-25T10:00:00Z", waitingOn: "the merge queue" };
-    expect(betweenLine(issue(live), sessions)).toBe("Waiting on the merge queue · Fix the build");
-    expect(betweenLine(issue({ ...live, blocked: true }), [])).toBe("Blocked: the merge queue");
+    const words = betweenWords(issue(live), sessions);
+    expect(words).toEqual({ state: "Waiting on the merge queue", quote: "Fix the build" });
+    expect(spokenWords(words!)).toBe("Waiting on the merge queue · Fix the build");
+    expect(betweenWords(issue({ ...live, blocked: true }), [])).toEqual({ state: "Blocked: the merge queue", quote: null });
     expect(betweenName({})).toBe("Between turns");
     expect(statusName(issue(live))).toBe("Waiting on the merge queue");
     expect(stateTone(issue(live))).toBe("working");
@@ -61,19 +75,66 @@ describe("between turns", () => {
 
 describe("stalled", () => {
   const now = new Date("2026-11-25T10:40:00Z");
-  it("reads as stuck: how long, who said it and what", () => {
-    const live = { state: "stalled", alarm: false, since: "2026-11-25T10:00:00Z", waitingOn: "the merge queue" };
-    expect(stalledLine(issue(live), sessions, now)).toBe("Stalled · 40 min since Fix the build said: waiting on the merge queue");
-    expect(liveRowLine(issue(live), sessions, now)).toBe(stalledLine(issue(live), sessions, now));
+  it("reads as stuck: how long in its state, who said it and what apart", () => {
+    const live = {
+      state: "stalled",
+      alarm: false,
+      since: "2026-11-25T10:00:00Z",
+      waitingOn: "the merge queue",
+      last: { line: "Pushed it" },
+    };
+    expect(stalledWords(issue(live), sessions, now)).toEqual({
+      state: "Stalled · 40 min",
+      quote: "since Fix the build said: waiting on the merge queue",
+    });
+    expect(liveRowWords(issue(live), sessions, now)).toEqual(stalledWords(issue(live), sessions, now));
     expect(statusName(issue(live))).toBe("Stalled");
     expect([stateTone(issue(live)), stateTone(issue({ ...live, alarm: true }))]).toEqual(["warning", "danger"]);
   });
 
   it("leaves out what the server didn't send", () => {
     const bare = { state: "stalled", alarm: false, since: "2026-11-25T08:40:00Z" };
-    expect(stalledLine(issue(bare), [], now)).toBe("Stalled · 2 h");
-    expect(stalledLine(issue({ ...bare, last: { line: "Pushed it" } }), [], now)).toBe("Stalled · 2 h since its last turn said: Pushed it");
-    expect(stalledLine(issue({ state: "stalled", alarm: false }), [], now)).toBe("Stalled");
-    expect(stalledLine(issue({ state: "running", alarm: false }), [], now)).toBeNull();
+    expect(stalledWords(issue(bare), [], now)).toEqual({ state: "Stalled · 2 h", quote: null });
+    expect(stalledWords(issue({ ...bare, last: { line: "Pushed it" } }), [], now)).toEqual({
+      state: "Stalled · 2 h",
+      quote: "since its last turn said: Pushed it",
+    });
+    expect(stalledWords(issue({ state: "stalled", alarm: false, waitingOn: "a review", blocked: true }), [], now)).toEqual({
+      state: "Stalled",
+      quote: "since its last turn said: blocked: a review",
+    });
+    expect(stalledWords(issue({ state: "stalled", alarm: false }), [], now)).toEqual({ state: "Stalled", quote: null });
+    expect(stalledWords(issue({ state: "running", alarm: false }), [], now)).toBeNull();
+  });
+
+  it("with no STATUS line, quotes the first sentence only", () => {
+    const line = "My advice: ship it. Three reviewers read it through and found nothing broken. The rest can wait.";
+    const live = { state: "stalled", alarm: false, since: "2026-11-23T15:40:00Z", last: { line } };
+    expect(stalledWords(issue(live), [], now)).toEqual({ state: "Stalled · 43 h", quote: "since its last turn said: My advice: ship it." });
+  });
+
+  it("cuts a long quote to its most characters", () => {
+    const long = { state: "stalled", alarm: false, last: { line: "word ".repeat(60) } };
+    const said = stalledWords(issue(long), [], now)!.quote!.replace("since its last turn said: ", "");
+    expect(said.endsWith("…")).toBe(true);
+    expect(Array.from(said).length).toBeLessThanOrEqual(QUOTE_MAX + 1);
+    const status = { state: "stalled", alarm: false, waitingOn: "x".repeat(200) };
+    expect(stalledWords(issue(status), [], now)!.quote!.endsWith("…")).toBe(true);
+  });
+});
+
+describe("quoting", () => {
+  it("ends a sentence at its stop before a space", () => {
+    expect(firstSentence("Done. Then more.")).toBe("Done.");
+    expect(firstSentence("Ready? Yes")).toBe("Ready?");
+    expect(firstSentence("Shipped v0.1.0 to the store")).toBe("Shipped v0.1.0 to the store");
+    expect(firstSentence("Wait... then go")).toBe("Wait...");
+    expect(firstSentence("  One line only.  ")).toBe("One line only.");
+    expect(firstSentence("")).toBe("");
+  });
+
+  it("cuts at N characters with an ellipsis", () => {
+    expect(cut("Fix the build", 7)).toBe("Fix the…");
+    expect(cut("Fix it", 6)).toBe("Fix it");
   });
 });

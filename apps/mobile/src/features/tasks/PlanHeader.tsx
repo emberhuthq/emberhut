@@ -10,7 +10,7 @@ import { useMoveToTask, useSessionMenu } from "@/features/sessions/SessionMenu";
 import { api } from "@/services";
 import { useTheme } from "@/theme";
 import { Icon, Text, type TextTone } from "@/ui";
-import { betweenLine, runningLine, stalledLine } from "./liveWords";
+import { betweenWords, runningLine, stalledWords, type LiveWords } from "./liveWords";
 import { statusName } from "./model";
 import { isPlanless, planFraction } from "./plan";
 import { countLine, currentPath, isBlocked, nextSteps, planSegments, quietMinutes, quietText } from "./planView";
@@ -63,16 +63,24 @@ export function PlanHeader({
   const worker = running ? null : workerAtWork(task, runs, minute);
   const session = running ?? (worker ? undefined : sessions[0]);
   const fraction = planFraction(summary);
+  // The state in its colour; what its last turn said (or whose turn it was) on a muted line under it.
+  const words: LiveWords = noOne
+    ? (stalledWords(task, watched, minute) ?? { state: NO_ONE, quote: null })
+    : (betweenWords(task, watched) ?? { state: runningLine(task) ?? statusName(task), quote: null });
   return (
     <View style={{ gap: spacing.sm }}>
       <Fact label="State">
         <View style={{ gap: spacing.xs }}>
           <View style={[styles.line, { gap: spacing.xs }]}>
             <TaskLead task={task} />
-            <Text variant="callout" tone={noOne ? "danger" : "primary"} weight={noOne ? "600" : undefined} style={styles.shrink}>
-              {noOne
-                ? (stalledLine(task, watched, minute) ?? NO_ONE)
-                : (runningLine(task) ?? betweenLine(task, watched) ?? statusName(task))}
+            <Text
+              variant="callout"
+              tone={noOne ? "danger" : "primary"}
+              weight={noOne ? "600" : undefined}
+              numberOfLines={words.quote ? 1 : 2}
+              style={styles.shrink}
+            >
+              {words.state}
             </Text>
             {quiet != null ? (
               <View
@@ -85,6 +93,11 @@ export function PlanHeader({
               </View>
             ) : null}
           </View>
+          {words.quote ? (
+            <Text variant="footnote" tone="secondary" numberOfLines={1} style={{ marginLeft: spacing.xl }}>
+              {words.quote}
+            </Text>
+          ) : null}
           {/* On a line of its own, under how it stalled. */}
           {noOne ? <StartIt task={task.id} /> : null}
         </View>
