@@ -25,6 +25,9 @@ mod pairing;
 mod relay;
 mod tickets;
 
+#[cfg(test)]
+mod tests;
+
 use std::borrow::Cow;
 use std::fmt;
 use std::sync::Arc;
@@ -152,6 +155,12 @@ impl SealedConfig {
     #[must_use]
     pub fn with_timers(mut self, timers: Timers) -> Self {
         self.timers = timers;
+        self
+    }
+
+    #[cfg(test)]
+    fn with_speaks(mut self, speaks: &[u8]) -> Self {
+        self.speaks = speaks.to_vec();
         self
     }
 }
