@@ -191,6 +191,7 @@ mod tests {
         Live {
             text: String::new(),
             doing: Some(doing.into()),
+            steps: Vec::new(),
         }
     }
 

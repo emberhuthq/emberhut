@@ -30,6 +30,7 @@ fn hands_on_each_event_until_the_server_closes() {
         LiveEvent::Working(Live {
             text: String::new(),
             doing: Some(doing.to_owned()),
+            steps: Vec::new(),
         })
     };
     assert_eq!(

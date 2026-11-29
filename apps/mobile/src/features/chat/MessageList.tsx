@@ -11,7 +11,7 @@ import {
   type ScrollViewProps,
 } from "react-native";
 import { KeyboardChatScrollView, KeyboardEvents } from "react-native-keyboard-controller";
-import type { ChatMsg, TaskStatus } from "@/api";
+import type { ChatMsg, LiveStep, TaskStatus } from "@/api";
 import { inBackground } from "@/log";
 import type { Pending } from "@/state/talk";
 import { useTheme } from "@/theme";
@@ -38,6 +38,8 @@ export interface MessageListProps {
   delivered: boolean;
   working: boolean;
   doing: string | null;
+  /** The turn's trail of steps, while Emberhut works. */
+  steps?: readonly LiveStep[];
   hasEarlier: boolean;
   onLoadEarlier: () => Promise<void>;
   onReply: (m: ChatMsg) => void;
@@ -62,8 +64,22 @@ export interface MessageListProps {
  * Emberhut said something since) takes you back down.
  */
 export function MessageList(props: MessageListProps) {
-  const { room, noticer, chat, pending, delivered, working, doing, hasEarlier, onLoadEarlier, onLink, taskStatus, keyboardOffset, insets } =
-    props;
+  const {
+    room,
+    noticer,
+    chat,
+    pending,
+    delivered,
+    working,
+    doing,
+    steps,
+    hasEarlier,
+    onLoadEarlier,
+    onLink,
+    taskStatus,
+    keyboardOffset,
+    insets,
+  } = props;
   const { colors, spacing } = useTheme();
   const list = useRef<FlatList<Item>>(null);
   const [away, setAway] = useState(false);
@@ -189,7 +205,7 @@ export function MessageList(props: MessageListProps) {
   const renderItem = ({ item }: { item: Item }) => {
     switch (item.kind) {
       case "working":
-        return <Working doing={doing} />;
+        return <Working doing={doing} steps={steps} />;
       case "pending":
         return pending ? <PendingRow pending={pending} onRetry={props.onRetry} onLink={onLink} /> : null;
       case "events":

@@ -351,6 +351,7 @@ fn the_end_of_a_turn_kicks_the_poll_and_other_rooms_are_ignored(cx: &mut TestApp
     let step = Live {
         text: String::new(),
         doing: Some("Reading".into()),
+        steps: Vec::new(),
     };
     store.update(cx, |store, cx| {
         store.take_live(OTHER, LiveEvent::Working(step.clone()), cx);

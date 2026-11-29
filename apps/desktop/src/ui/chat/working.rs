@@ -1,0 +1,243 @@
+//! The assistant's step while it works, under the chat: one calm line (a spinner and the step),
+//! with `· 3 steps` beside it once the turn has a trail; a click on that opens the trail under
+//! the line, a muted step a row (✓ done, a pulsing dot while it runs, ! failed), and closes it.
+
+use std::time::Duration;
+
+use emberhut_api::live::{LiveStep, LiveStepStatus};
+use gpui_kit::TestSupportExt as _;
+use gpui_kit::component::IconName;
+use gpui_kit::prelude::*;
+use gpui_kit::{
+    Animation, AnimationExt as _, AnyElement, App, ClickEvent, Div, Transformation, Window, div,
+    percentage, px,
+};
+
+use crate::ui::a11y::{self, Accessible as _};
+use crate::ui::palette::Pal;
+use crate::ui::widgets::icon;
+
+/// Whether the working line's trail is open: closed until a click opens it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Trail {
+    /// Only the line, and the count beside it.
+    Closed,
+    /// The trail under the line.
+    Open,
+}
+
+impl Trail {
+    /// The other way.
+    pub(super) const fn toggled(self) -> Self {
+        match self {
+            Self::Closed => Self::Open,
+            Self::Open => Self::Closed,
+        }
+    }
+}
+
+/// What the working line shows: its step, what a screen reader hears, and the turn's trail.
+pub(super) struct Working {
+    /// The step, one line.
+    pub(super) line: String,
+    /// What a screen reader hears.
+    pub(super) spoken: String,
+    /// The turn's steps so far, oldest first.
+    pub(super) steps: Vec<LiveStep>,
+}
+
+/// The working line, and its trail under it when `trail` is open; `toggle` opens or closes it.
+/// `still`: Reduce motion is on.
+pub(super) fn view(
+    working: Working,
+    trail: Trail,
+    still: bool,
+    p: &Pal,
+    toggle: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> Div {
+    let Working {
+        line,
+        spoken,
+        steps,
+    } = working;
+    let count = trail_count(&steps);
+    let open = trail == Trail::Open;
+    let row = div()
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .min_w_0()
+        .child(spinner(p, still))
+        .child(
+            div()
+                .id("working-line")
+                .announced(spoken)
+                .min_w_0()
+                .truncate()
+                .child(line)
+                // Seen by the headless tests (a no-op outside them).
+                .test_support(),
+        )
+        .children(count.map(|count| {
+            div()
+                .id("working-steps")
+                .button_named(a11y::trail_toggle(count, open))
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(2.))
+                .cursor_pointer()
+                .text_color(p.faint)
+                .hover(|d| d.text_color(p.muted))
+                .child(format!("· {}", steps_word(count)))
+                .child(icon(
+                    if open {
+                        IconName::ChevronDown
+                    } else {
+                        IconName::ChevronRight
+                    },
+                    p.faint,
+                    11.,
+                ))
+                .on_click(toggle)
+                .test_support()
+        }));
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(4.))
+        .px(px(4.))
+        .text_size(px(12.5))
+        .text_color(p.muted)
+        .child(row)
+        .when(open && count.is_some(), |d| {
+            d.child(trail_view(&steps, still, p))
+        })
+}
+
+/// How many steps the line counts, once the turn has one that ended (a single running step is
+/// the line itself).
+fn trail_count(steps: &[LiveStep]) -> Option<usize> {
+    steps
+        .iter()
+        .any(|step| step.status != LiveStepStatus::Running)
+        .then_some(steps.len())
+}
+
+/// "1 step", "3 steps".
+fn steps_word(count: usize) -> String {
+    if count == 1 {
+        "1 step".to_owned()
+    } else {
+        format!("{count} steps")
+    }
+}
+
+/// The trail: a muted row per step, under the line.
+fn trail_view(steps: &[LiveStep], still: bool, p: &Pal) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(3.))
+        .pl(px(22.))
+        .text_size(px(12.))
+        .children(steps.iter().enumerate().map(|(at, step)| {
+            let (mark, color) = match step.status {
+                LiveStepStatus::Done => (done_mark(p), p.faint),
+                LiveStepStatus::Failed => (failed_mark(p), p.muted),
+                _ => (running_mark(at, still, p), p.muted),
+            };
+            div()
+                .id(("working-step", at))
+                .read_as(gpui_kit::Role::ListItem, a11y::live_step(step))
+                .flex()
+                .items_center()
+                .gap(px(7.))
+                .min_w_0()
+                .text_color(color)
+                .child(
+                    div()
+                        .w(px(12.))
+                        .flex_none()
+                        .flex()
+                        .justify_center()
+                        .child(mark),
+                )
+                .child(div().min_w_0().truncate().child(step.label.clone()))
+                .test_support()
+        }))
+}
+
+fn done_mark(p: &Pal) -> AnyElement {
+    icon(IconName::Check, p.faint, 11.).into_any_element()
+}
+
+fn failed_mark(p: &Pal) -> AnyElement {
+    div()
+        .text_size(px(11.))
+        .text_color(p.danger)
+        .child("!")
+        .into_any_element()
+}
+
+/// A small dot in the ember's colour, gently pulsing (still under Reduce motion).
+fn running_mark(at: usize, still: bool, p: &Pal) -> AnyElement {
+    let dot = div().size(px(6.)).rounded_full().bg(p.accent);
+    if still {
+        return dot.into_any_element();
+    }
+    dot.with_animation(
+        ("working-pulse", at),
+        Animation::new(Duration::from_millis(1400)).repeat(),
+        |dot, t| {
+            let wave = (t * std::f32::consts::TAU).sin().mul_add(0.5, 0.5);
+            dot.opacity(wave.mul_add(0.6, 0.4))
+        },
+    )
+    .into_any_element()
+}
+
+/// The line's spinner (standing still under Reduce motion).
+fn spinner(p: &Pal, still: bool) -> AnyElement {
+    let loader = icon(IconName::LoaderCircle, p.info, 14.);
+    if still {
+        loader.into_any_element()
+    } else {
+        loader
+            .with_animation(
+                "spin",
+                Animation::new(Duration::from_secs(1)).repeat(),
+                |icon, t| icon.transform(Transformation::rotate(percentage(t))),
+            )
+            .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use emberhut_api::live::LiveStepKind;
+
+    use super::*;
+
+    fn step(status: LiveStepStatus) -> LiveStep {
+        LiveStep {
+            id: "a".to_owned(),
+            kind: LiveStepKind::Tool,
+            label: "Reading main.rs".to_owned(),
+            status,
+        }
+    }
+
+    #[test]
+    fn the_count_shows_once_a_step_has_ended() {
+        assert_eq!(trail_count(&[]), None);
+        assert_eq!(trail_count(&[step(LiveStepStatus::Running)]), None);
+        assert_eq!(
+            trail_count(&[step(LiveStepStatus::Done), step(LiveStepStatus::Running)]),
+            Some(2)
+        );
+        assert_eq!(trail_count(&[step(LiveStepStatus::Failed)]), Some(1));
+        assert_eq!(steps_word(1), "1 step");
+        assert_eq!(steps_word(3), "3 steps");
+    }
+}

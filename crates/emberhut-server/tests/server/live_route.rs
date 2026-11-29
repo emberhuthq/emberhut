@@ -222,6 +222,7 @@ async fn the_request_timeout_does_not_cut_a_stream() {
         Some(emberhut_api::live::Live {
             text: String::new(),
             doing: Some("Still here".to_owned()),
+            steps: Vec::new(),
         }),
     );
     assert_eq!(

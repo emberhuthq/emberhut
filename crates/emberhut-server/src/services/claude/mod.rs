@@ -69,7 +69,7 @@ pub use cli::{CliPipes, CliSpawner, Launch, ProcessSpawner, STOP_GRACE, SpawnErr
 pub use stream::{MCP_TOKEN_VAR, Said};
 
 use crate::services::agent_provider::{AgentLogin, Heard, ProviderEnv, ProviderStore};
-use crate::services::live_steps::{Activity, tool_label};
+use crate::services::live_steps::{Activity, tool_kind, tool_label};
 use crate::services::talk::{Assistant, AssistantError, LiveSink, Turn};
 use emberhut_api as api;
 
@@ -1491,7 +1491,7 @@ fn show(activity: &mut Activity, said: &Said) {
                     activity.note(line);
                 } else {
                     for id in calls {
-                        activity.call_started(id, line.clone());
+                        activity.call_started(id, line.clone(), tool_kind(name));
                     }
                 }
             } else if *thinking && text.is_empty() && !*nested {
@@ -1499,8 +1499,8 @@ fn show(activity: &mut Activity, said: &Said) {
             }
         }
         Said::ToolResults { calls, nested } if !*nested => {
-            for id in calls {
-                activity.call_ended(id);
+            for (id, failed) in calls {
+                activity.call_ended(id, *failed);
             }
         }
         _ => {}
@@ -1543,6 +1543,43 @@ mod tests {
                 hub.now(room).and_then(|live| live.doing)
             })
             .collect()
+    }
+
+    #[test]
+    fn a_turn_s_trail_has_its_calls_helpers_and_failures() {
+        let hub = crate::services::live::LiveHub::default();
+        let room = RoomId::MAIN;
+        let mut activity = Activity::new(LiveSink::new(hub.clone(), room));
+        for line in [
+            r#"{"type":"system","subtype":"thinking_tokens","estimated_tokens":50}"#,
+            r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"a-1",
+            "name":"Agent","input":{"description":"Find the loader"}}]}}"#,
+            r#"{"type":"assistant","parent_tool_use_id":"a-1","message":{"content":[
+            {"type":"tool_use","id":"h-1","name":"Read","input":{"file_path":"/x/chat.rs"}}]}}"#,
+            r#"{"type":"user","message":{"content":[
+            {"type":"tool_result","tool_use_id":"a-1","content":"found"}]}}"#,
+            r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t-1",
+            "name":"Bash","input":{"command":"make"}}]}}"#,
+            r#"{"type":"user","message":{"content":[
+            {"type":"tool_result","tool_use_id":"t-1","content":"boom","is_error":true}]}}"#,
+        ] {
+            show(&mut activity, &Said::read(line));
+        }
+        let trail: Vec<String> = hub
+            .now(room)
+            .unwrap_or_default()
+            .steps
+            .iter()
+            .map(|step| format!("{} {} {} {}", step.id, step.status, step.kind, step.label))
+            .collect();
+        assert_eq!(
+            trail,
+            [
+                "thinking-1 done thinking Thinking…",
+                "a-1 done subagent Helper agent: Find the loader",
+                "t-1 failed tool Running: make",
+            ]
+        );
     }
 
     #[test]

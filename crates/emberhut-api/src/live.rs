@@ -10,9 +10,13 @@
 use serde::{Deserialize, Serialize};
 
 use crate::ids::RoomId;
+use crate::open_enum::open_enum;
 
 /// How often the server writes a `: ping` comment on a quiet stream, in seconds.
 pub const PING_INTERVAL_SECS: u64 = 15;
+
+/// The most steps a [`Live`] carries: the latest ones of its turn.
+pub const MAX_STEPS: usize = 20;
 
 /// What the assistant is doing while it works in a room.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -22,6 +26,51 @@ pub struct Live {
     pub text: String,
     /// Its current step, one plain line; none at the very start.
     pub doing: Option<String>,
+    /// The turn's steps so far, oldest first, at most [`MAX_STEPS`] (the latest): its thinking,
+    /// tool calls, helper agents and the agent's own work (compaction). Left out when there are
+    /// none, so a client that only reads `doing` sees the same object as before.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<LiveStep>,
+}
+
+/// One step of a turn, as the assistant's activity trail shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct LiveStep {
+    /// Its id, unique within the turn: a tool call's own id, or one the server gives.
+    pub id: String,
+    /// What kind of step it is.
+    pub kind: LiveStepKind,
+    /// What it does, one plain line (`Reading main.rs`, `Thinking…`).
+    pub label: String,
+    /// Where it is.
+    pub status: LiveStepStatus,
+}
+
+open_enum! {
+    /// What kind of step a [`LiveStep`] is.
+    pub enum LiveStepKind {
+        /// The model reasoning between other steps.
+        Thinking = "thinking",
+        /// A tool call.
+        Tool = "tool",
+        /// A helper agent the assistant started.
+        Subagent = "subagent",
+        /// The agent's own work, such as compacting its conversation.
+        System = "system",
+    }
+}
+
+open_enum! {
+    /// Where a [`LiveStep`] is.
+    pub enum LiveStepStatus {
+        /// Still going.
+        Running = "running",
+        /// Finished.
+        Done = "done",
+        /// Ended with an error.
+        Failed = "failed",
+    }
 }
 
 /// One event of the live stream: the JSON of its `data:` line.
@@ -140,6 +189,7 @@ mod tests {
         let live = Live {
             text: String::new(),
             doing: Some("Reading".to_owned()),
+            steps: Vec::new(),
         };
         assert_eq!(
             LiveEvent::from(Some(live.clone())),

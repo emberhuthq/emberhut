@@ -262,14 +262,17 @@ mod tests {
                 LiveEvent::Working(Live {
                     text: String::new(),
                     doing: Some("Reading".to_owned()),
+                    steps: Vec::new(),
                 }),
                 LiveEvent::Working(Live {
                     text: "Hello".to_owned(),
                     doing: None,
+                    steps: Vec::new(),
                 }),
                 LiveEvent::Working(Live {
                     text: "Hello, wor".to_owned(),
                     doing: None,
+                    steps: Vec::new(),
                 }),
                 LiveEvent::Idle,
             ];

@@ -139,6 +139,7 @@ mod tests {
         let working = LiveEvent::Working(Live {
             text: String::new(),
             doing: Some("Reading".to_owned()),
+            steps: Vec::new(),
         });
         assert_eq!(
             events,

@@ -21,6 +21,7 @@ mod paused;
 pub(super) mod reading;
 mod replying;
 mod row;
+mod working;
 
 use std::collections::HashSet;
 use std::ops::Range;
@@ -55,6 +56,8 @@ pub(crate) struct ChatView {
     shown: Shown,
     /// Event runs opened by a click, by their first message.
     open_events: HashSet<MessageId>,
+    /// Whether the working line's trail of steps is open.
+    trail: working::Trail,
     /// The pictures, by message and path, that had come when their rows were last measured.
     /// The list keeps the heights of the rows it measured out of sight (above or below the
     /// view), so a row whose picture comes is measured again, at the picture's size.
@@ -188,6 +191,7 @@ impl ChatView {
             input,
             shown: Shown::default(),
             open_events: HashSet::new(),
+            trail: working::Trail::Closed,
             sized: HashSet::new(),
             pictures_seen: None,
             now: ZonedDateTime::now(),

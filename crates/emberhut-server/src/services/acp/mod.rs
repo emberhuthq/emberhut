@@ -31,6 +31,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use emberhut_api::live::LiveStepKind;
 use emberhut_core::upload::FileKind;
 use emberhut_core::{Clock, RoomId};
 use emberhut_db::{DbError, SettingKey, SettingStore};
@@ -38,7 +39,7 @@ use jiff::Timestamp;
 use serde_json::{Value, json};
 
 use crate::services::claude::{CliPipes, CliSpawner, Launch, SpawnError};
-use crate::services::live_steps::{Activity, status_line, thought_heading, tool_label};
+use crate::services::live_steps::{Activity, status_line, thought_heading, tool_kind, tool_label};
 use crate::services::talk::{LiveSink, Turn};
 
 use self::protocol::{Incoming, Rpc};
@@ -596,12 +597,14 @@ fn on_update(update: &Value, reading: &mut Reading) {
         }
         Some("tool_call") => {
             reading.acted = true;
-            let Some((id, line, ended)) = reading.call(update) else {
+            let Some(call) = reading.call(update) else {
                 return;
             };
-            reading.activity.call_started(&id, line);
-            if ended {
-                reading.activity.call_ended(&id);
+            reading
+                .activity
+                .call_started(&call.id, call.line, call.kind);
+            if let Some(failed) = call.ended {
+                reading.activity.call_ended(&call.id, failed);
             }
             if reading
                 .pieces
@@ -612,14 +615,14 @@ fn on_update(update: &Value, reading: &mut Reading) {
             }
         }
         Some("tool_call_update") => {
-            let Some((id, line, ended)) = reading.call(update) else {
+            let Some(call) = reading.call(update) else {
                 return;
             };
-            if ended {
-                reading.activity.call_ended(&id);
-                reading.calls.remove(&id);
+            if let Some(failed) = call.ended {
+                reading.activity.call_ended(&call.id, failed);
+                reading.calls.remove(&call.id);
             } else {
-                reading.activity.call_changed(&id, line);
+                reading.activity.call_changed(&call.id, call.line);
             }
         }
         Some("plan") => {
@@ -643,10 +646,18 @@ fn on_update(update: &Value, reading: &mut Reading) {
     }
 }
 
+/// What is known of a tool call after one of its updates.
+struct Call {
+    id: String,
+    line: String,
+    kind: LiveStepKind,
+    /// It ended: whether it failed.
+    ended: Option<bool>,
+}
+
 impl Reading {
-    /// Takes a `tool_call` or `tool_call_update` into what is known of its call: the call's
-    /// id, its line, and whether it has ended (completed or failed).
-    fn call(&mut self, update: &Value) -> Option<(String, String, bool)> {
+    /// Takes a `tool_call` or `tool_call_update` into what is known of its call.
+    fn call(&mut self, update: &Value) -> Option<Call> {
         let id = update.get("toolCallId").and_then(Value::as_str)?.to_owned();
         let known = self.calls.entry(id.clone()).or_default();
         if let Value::Object(fields) = update {
@@ -664,8 +675,17 @@ impl Reading {
             .cloned()
             .unwrap_or(Value::Null);
         let line = tool_label(name, &input, field("title"));
-        let ended = matches!(field("status"), Some("completed" | "failed"));
-        Some((id, line, ended))
+        let ended = match field("status") {
+            Some("completed") => Some(false),
+            Some("failed") => Some(true),
+            _ => None,
+        };
+        Some(Call {
+            id,
+            line,
+            kind: tool_kind(name),
+            ended,
+        })
     }
 }
 
@@ -689,7 +709,7 @@ mod tests {
 
     /// The status line, and the answer so far, after each of `updates` (as the ACP agent sends
     /// them), read in one turn.
-    fn shown(updates: &[Value]) -> (Vec<Option<String>>, Reading) {
+    fn shown(updates: &[Value]) -> (Vec<Option<String>>, Reading, Vec<String>) {
         let hub = LiveHub::default();
         let room = RoomId::MAIN;
         let mut reading = Reading {
@@ -705,7 +725,14 @@ mod tests {
                 hub.now(room).and_then(|live| live.doing)
             })
             .collect();
-        (lines, reading)
+        let trail = hub
+            .now(room)
+            .unwrap_or_default()
+            .steps
+            .iter()
+            .map(|step| format!("{} {} {}", step.status, step.kind, step.label))
+            .collect();
+        (lines, reading, trail)
     }
 
     /// A status line, as [`shown`] gives them.
@@ -719,7 +746,7 @@ mod tests {
         // A turn as the agent sends it (its fields as they come, outputs left out).
         let run = json!({ "CommandLine": "ls -la", "WaitMsBeforeAsync": 5000,
             "toolSummary": "List directory contents" });
-        let (lines, reading) = shown(&[
+        let (lines, reading, trail) = shown(&[
             json!({ "sessionUpdate": "session_info_update", "title": "Execute Shell Commands" }),
             json!({ "sessionUpdate": "agent_thought_chunk", "content": { "type": "text",
                 "text": "Request requires structuring a multi-step execution plan.\n\n" } }),
@@ -779,11 +806,22 @@ mod tests {
         assert!(reading.acted);
         assert_eq!(reading.reply().as_deref(), Some("All done."));
         assert!(reading.calls.is_empty());
+        assert_eq!(
+            trail,
+            [
+                "done thinking Thinking…",
+                "done tool List the files",
+                "done tool List directory contents",
+                "done tool Reading notes.txt",
+                "failed tool Reading T-12",
+                "done thinking Wrapping up",
+            ]
+        );
     }
 
     #[test]
     fn a_call_s_update_can_tell_more_and_parallel_calls_end_in_any_order() {
-        let (lines, _) = shown(&[
+        let (lines, _, trail) = shown(&[
             json!({ "sessionUpdate": "tool_call", "toolCallId": "a", "status": "pending",
                 "title": "Run read_file" }),
             json!({ "sessionUpdate": "tool_call_update", "toolCallId": "a",
@@ -815,11 +853,18 @@ mod tests {
                 line(THINKING),
             ]
         );
+        assert_eq!(
+            trail,
+            [
+                "done tool Reading lib.rs",
+                "done tool Searching the web: acp spec",
+            ]
+        );
     }
 
     #[test]
     fn a_plan_s_step_in_progress_shows_between_calls() {
-        let (lines, _) = shown(&[
+        let (lines, _, trail) = shown(&[
             json!({ "sessionUpdate": "plan", "entries": [
                 { "content": "Read the code", "priority": "high", "status": "completed" },
                 { "content": "write the fix", "priority": "high", "status": "in_progress" },
@@ -839,6 +884,10 @@ mod tests {
                 line("Editing fix.rs"),
                 line("Editing fix.rs"),
             ]
+        );
+        assert_eq!(
+            trail,
+            ["done thinking Write the fix", "running tool Editing fix.rs"]
         );
     }
 }

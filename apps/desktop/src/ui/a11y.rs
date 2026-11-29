@@ -60,6 +60,29 @@ pub(crate) fn working(name: &str, doing: Option<&str>) -> String {
     format!("{name} is working: {}", doing.unwrap_or("thinking"))
 }
 
+/// The working line's steps button: what it shows and what a press does.
+#[must_use]
+pub(crate) fn trail_toggle(count: usize, open: bool) -> String {
+    let steps = if count == 1 {
+        "1 step".to_owned()
+    } else {
+        format!("{count} steps")
+    };
+    format!("{steps}, {}", if open { "hide them" } else { "show them" })
+}
+
+/// One step of the working line's trail, as one line: its label and where it is.
+#[must_use]
+pub(crate) fn live_step(step: &emberhut_api::live::LiveStep) -> String {
+    use emberhut_api::live::LiveStepStatus;
+    let status = match step.status {
+        LiveStepStatus::Done => "done",
+        LiveStepStatus::Failed => "failed",
+        _ => "running",
+    };
+    format!("{}, {status}", step.label)
+}
+
 /// "1 needs you", "3 need you".
 #[must_use]
 pub(crate) fn need_you(count: u32) -> String {

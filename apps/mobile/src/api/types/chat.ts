@@ -56,6 +56,20 @@ export interface ChatPage {
 export interface Live {
   text: string;
   doing: string | null;
+  /** The turn's steps so far, oldest first (the latest 20); left out by a server that has none or doesn't send them. */
+  steps?: LiveStep[];
+}
+
+/** One step of a turn's trail: a stretch of thinking, a tool call, a helper agent or the agent's own work. */
+export interface LiveStep {
+  /** Unique within the turn. */
+  id: string;
+  /** One of `LIVE_STEP_KIND`'s words, or a newer one. */
+  kind: string;
+  /** What it does, one plain line. */
+  label: string;
+  /** One of `LIVE_STEP_STATUS`'s words, or a newer one (read as running). */
+  status: string;
 }
 
 /** POST /api/talk. */

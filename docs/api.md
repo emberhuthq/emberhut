@@ -422,6 +422,11 @@ data: null
 - `data: {"text": "...", "doing": "..."}` (`LiveEvent::Working`): the assistant works; `doing` is
   its current step (null right at the start). `text` is `""`: only the final answer reaches the
   chat.
+- `steps` (left out when there are none): the turn's trail so far, oldest first, the latest 20.
+  Each is `{ id, kind, label, status }`: `kind` is `thinking`, `tool`, `subagent` or `system`
+  (compaction), `status` is `running`, `done` or `failed`; both are open sets, so keep a word you
+  don't know. A tool call's step is done or failed when its result comes; a stretch of thinking's
+  when the next call, the answer or compaction does. `doing` stays the one line to show.
 - `data: null` (`LiveEvent::Idle`): nothing is being written. Its turn has ended and the answer is
   in the chat: fetch the state.
 - `: ping` every 15 s keeps proxies from closing a quiet stream. A client's read timeout should be

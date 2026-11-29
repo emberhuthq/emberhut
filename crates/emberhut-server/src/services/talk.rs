@@ -34,6 +34,7 @@ use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use emberhut_api::live::LiveStep;
 use emberhut_core::message::{Author, HistoryQuery, Message, NewMessage};
 use emberhut_core::push::Alert;
 use emberhut_core::upload::FileKind;
@@ -126,6 +127,19 @@ impl LiveSink {
     pub fn doing(&self, step: impl Into<String>) {
         let step = step.into();
         self.hub.update(self.room, |live| live.doing = Some(step));
+    }
+
+    /// Shows the turn's trail of steps, and `doing` as its current step when it is given: one
+    /// change, so a watcher never sees the one without the other.
+    pub fn activity(&self, doing: Option<String>, steps: &[LiveStep]) {
+        self.hub.update(self.room, |live| {
+            if let Some(doing) = doing {
+                live.doing = Some(doing);
+            }
+            if live.steps != steps {
+                live.steps = steps.to_vec();
+            }
+        });
     }
 
     /// Shows the answer as it is written so far.

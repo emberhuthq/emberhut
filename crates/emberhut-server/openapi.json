@@ -16821,6 +16821,13 @@
               "null"
             ],
             "description": "Its current step, one plain line; none at the very start."
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LiveStep"
+            },
+            "description": "The turn's steps so far, oldest first, at most [`MAX_STEPS`] (the latest): its thinking,\ntool calls, helper agents and the agent's own work (compaction). Left out when there are\nnone, so a client that only reads `doing` sees the same object as before."
           }
         }
       },
@@ -16914,6 +16921,13 @@
                   "null"
                 ],
                 "description": "Its current step, one plain line; none at the very start."
+              },
+              "steps": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/LiveStep"
+                },
+                "description": "The turn's steps so far, oldest first, at most [`MAX_STEPS`] (the latest): its thinking,\ntool calls, helper agents and the agent's own work (compaction). Left out when there are\nnone, so a client that only reads `doing` sees the same object as before."
               }
             }
           }
@@ -17028,6 +17042,53 @@
           "held",
           "done",
           "canceled"
+        ]
+      },
+      "LiveStep": {
+        "type": "object",
+        "description": "One step of a turn, as the assistant's activity trail shows it.",
+        "required": [
+          "id",
+          "kind",
+          "label",
+          "status"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Its id, unique within the turn: a tool call's own id, or one the server gives."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/LiveStepKind",
+            "description": "What kind of step it is."
+          },
+          "label": {
+            "type": "string",
+            "description": "What it does, one plain line (`Reading main.rs`, `Thinking…`)."
+          },
+          "status": {
+            "$ref": "#/components/schemas/LiveStepStatus",
+            "description": "Where it is."
+          }
+        }
+      },
+      "LiveStepKind": {
+        "type": "string",
+        "description": "One of: thinking, tool, subagent, system. A newer server may send another word; clients keep it as it is.",
+        "examples": [
+          "thinking",
+          "tool",
+          "subagent",
+          "system"
+        ]
+      },
+      "LiveStepStatus": {
+        "type": "string",
+        "description": "One of: running, done, failed. A newer server may send another word; clients keep it as it is.",
+        "examples": [
+          "running",
+          "done",
+          "failed"
         ]
       },
       "LiveWatch": {

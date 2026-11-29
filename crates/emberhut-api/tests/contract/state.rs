@@ -25,7 +25,8 @@ fn reads_the_state_fixture() {
         state.live,
         Some(Live {
             text: String::new(),
-            doing: Some("Reading the example files".to_owned())
+            doing: Some("Reading the example files".to_owned()),
+            steps: Vec::new(),
         })
     );
 

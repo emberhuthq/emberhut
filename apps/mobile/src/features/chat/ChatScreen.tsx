@@ -149,6 +149,7 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
         delivered={sent}
         working={working}
         doing={live?.doing ?? null}
+        steps={live?.steps}
         hasEarlier={here && data?.earlier === true && !complete}
         onLoadEarlier={() => chatStore.getState().loadEarlier(room)}
         onReply={(m) => setQuoted({ room, quote: quoteOf(m) })}

@@ -2,56 +2,64 @@
 //! with a click), the assistant's step while it works, the ask card, the message being replied
 //! to, and the composer.
 
-use std::time::Duration;
-
 use gpui_kit::TestSupportExt as _;
-use gpui_kit::component::{Icon, IconName};
+use gpui_kit::component::Icon;
 use gpui_kit::prelude::*;
-use gpui_kit::{
-    Animation, AnimationExt as _, Div, Entity, Stateful, Transformation, div, percentage, px,
-    relative,
-};
+use gpui_kit::{Div, Entity, div, px, relative};
 use jiff::ZonedDateTime;
 
 use super::ChatView;
 use super::attachments;
 use super::composer::is_working;
+use super::working;
 use crate::store::{PendingMessage, Store};
-use crate::ui::a11y::{self, Accessible as _};
+use crate::ui::a11y;
 use crate::ui::palette::Pal;
 use crate::ui::quote::{self, Surface};
-use crate::ui::widgets::icon;
 
 impl ChatView {
     pub(super) fn footer(&self, p: &Pal, cx: &mut Context<'_, Self>) -> Div {
         let store = self.store.read(cx);
         let doing = store.live().and_then(|live| live.doing.clone());
+        let steps = store
+            .live()
+            .map_or_else(Vec::new, |live| live.steps.clone());
         let name = store.ember_name();
         let spoken = a11y::working(name, doing.as_deref());
-        let working = is_working(store)
-            .then(|| doing.unwrap_or_else(|| format!("{name} is working…")))
-            .map(|line| (line, spoken));
-        let column =
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(8.))
-                .w_full()
-                .max_w(px(880.))
-                .px(px(24.))
-                .pb(px(16.))
-                .pt(px(6.))
-                .children(
-                    store
-                        .pending()
-                        .map(|pending| pending_bubble(pending, &self.now, store, &self.store, p)),
+        let working = is_working(store).then(|| working::Working {
+            line: doing.unwrap_or_else(|| format!("{name} is working…")),
+            spoken,
+            steps,
+        });
+        let column = div()
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .w_full()
+            .max_w(px(880.))
+            .px(px(24.))
+            .pb(px(16.))
+            .pt(px(6.))
+            .children(
+                store
+                    .pending()
+                    .map(|pending| pending_bubble(pending, &self.now, store, &self.store, p)),
+            )
+            .children(working.map(|working| {
+                working::view(
+                    working,
+                    self.trail,
+                    crate::motion::reduced(cx),
+                    p,
+                    cx.listener(|this, _, _, cx| {
+                        this.trail = this.trail.toggled();
+                        cx.notify();
+                    }),
                 )
-                .children(working.map(|(line, spoken)| {
-                    working_line(line, &spoken, crate::motion::reduced(cx), p)
-                }))
-                .children(self.ask_area(p, cx))
-                .children(self.replying_chip(p, cx))
-                .child(self.composer(p, cx));
+            }))
+            .children(self.ask_area(p, cx))
+            .children(self.replying_chip(p, cx))
+            .child(self.composer(p, cx));
         div().w_full().flex().justify_center().child(column)
     }
 }
@@ -135,34 +143,6 @@ fn pending_bubble(
         })
 }
 
-/// The assistant's step while it works, with a spinner (standing still under Reduce motion).
-/// A screen reader hears it as one line, `spoken`, said again as the step changes.
-fn working_line(line: String, spoken: &str, still: bool, p: &Pal) -> Stateful<Div> {
-    let loader = icon(IconName::LoaderCircle, p.info, 14.);
-    let spinner = if still {
-        loader.into_any_element()
-    } else {
-        loader
-            .with_animation(
-                "spin",
-                Animation::new(Duration::from_secs(1)).repeat(),
-                |icon, t| icon.transform(Transformation::rotate(percentage(t))),
-            )
-            .into_any_element()
-    };
-    div()
-        .id("working-line")
-        .announced(spoken.to_owned())
-        .flex()
-        .items_center()
-        .gap(px(8.))
-        .px(px(4.))
-        .text_size(px(12.5))
-        .text_color(p.muted)
-        .child(spinner)
-        .child(div().truncate().child(line))
-}
-
 #[cfg(test)]
 mod tests {
     use gpui_kit::base::input::Paste;
@@ -191,6 +171,61 @@ mod tests {
         })
         .unwrap();
         cx.run_until_parked();
+    }
+
+    #[gpui_kit::test]
+    fn the_working_line_counts_its_steps_and_a_click_opens_the_trail(cx: &mut TestAppContext) {
+        let (_backend, store, window) = open_chat(cx);
+        let found = |cx: &mut TestAppContext, id: gpui_kit::ElementId| {
+            cx.update_window(window.into(), |_, window, cx| {
+                window.render_frame(cx);
+                window.try_find(id).is_some()
+            })
+            .unwrap()
+        };
+        let live = |steps: serde_json::Value| serde_json::json!({"live": {"text": "", "doing": "Reading main.rs", "steps": steps}});
+        store.update(cx, |store, cx| {
+            let one = serde_json::json!([
+                {"id": "a", "kind": "tool", "label": "Reading main.rs", "status": "running"}
+            ]);
+            store.take_state_for_tests(crate::fixtures::state(live(one)), cx);
+        });
+        cx.run_until_parked();
+        assert!(found(cx, "working-line".into()));
+        assert!(
+            !found(cx, "working-steps".into()),
+            "one running step: just the line"
+        );
+        store.update(cx, |store, cx| {
+            let three = serde_json::json!([
+                {"id": "t", "kind": "thinking", "label": "Thinking…", "status": "done"},
+                {"id": "b", "kind": "tool", "label": "Running: make", "status": "failed"},
+                {"id": "a", "kind": "tool", "label": "Reading main.rs", "status": "running"}
+            ]);
+            store.take_state_for_tests(crate::fixtures::state(live(three)), cx);
+        });
+        cx.run_until_parked();
+        assert!(found(cx, "working-steps".into()));
+        assert!(
+            !found(cx, ("working-step", 0usize).into()),
+            "closed at first"
+        );
+        cx.update_window(window.into(), |_, window, cx| {
+            window.render_frame(cx);
+            window.click("working-steps", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        for at in 0..3usize {
+            assert!(found(cx, ("working-step", at).into()), "step {at} shows");
+        }
+        cx.update_window(window.into(), |_, window, cx| {
+            window.render_frame(cx);
+            window.click("working-steps", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        assert!(!found(cx, ("working-step", 0usize).into()), "closed again");
     }
 
     #[gpui_kit::test]

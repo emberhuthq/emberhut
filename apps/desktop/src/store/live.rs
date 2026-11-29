@@ -177,6 +177,7 @@ mod tests {
         let step = Live {
             text: String::new(),
             doing: Some("Reading".into()),
+            steps: Vec::new(),
         };
         let backend =
             Arc::new(FakeBackend::new([]).with_live(vec![LiveEvent::Working(step.clone())]));

@@ -59,6 +59,12 @@ export const EXTERNAL_THREADS_GROUP = "t3";
 /** Where an external thread's latest activity is read (GET, read-only). */
 export const EXTERNAL_THREAD_ACTIVITY_PATH = "/api/t3/activity";
 
+/** What kind of step a turn's live step is (`Live.steps[].kind`). An open set: a newer word reads as a tool call. */
+export const LIVE_STEP_KIND = { thinking: "thinking", tool: "tool", subagent: "subagent", system: "system" } as const;
+
+/** Where a turn's live step is (`Live.steps[].status`). An open set: a word the app doesn't know reads as running. */
+export const LIVE_STEP_STATUS = { running: "running", done: "done", failed: "failed" } as const;
+
 /**
  * Where a step of a task's plan is (a plan step's and the current step's `state`): not started, being worked on, done
  * (ticked), stuck on what its note says, left out. An open set: a state the app doesn't know reads as not started.

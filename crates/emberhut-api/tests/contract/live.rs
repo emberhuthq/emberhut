@@ -1,6 +1,6 @@
 //! The live stream's events, one fixture per kind.
 
-use emberhut_api::live::{Live, LiveEvent};
+use emberhut_api::live::{Live, LiveEvent, LiveStepKind, LiveStepStatus};
 
 use crate::support::assert_round_trip;
 
@@ -11,10 +11,41 @@ fn a_step_is_working() {
 }
 
 #[test]
+fn a_turn_s_trail_of_steps_comes_with_its_step() {
+    let event: LiveEvent = assert_round_trip("live_steps.json");
+    let live = event.live().unwrap();
+    assert_eq!(event.doing(), Some("Reading main.rs"));
+    let kinds: Vec<&LiveStepKind> = live.steps.iter().map(|step| &step.kind).collect();
+    assert_eq!(
+        kinds,
+        [
+            &LiveStepKind::Thinking,
+            &LiveStepKind::Subagent,
+            &LiveStepKind::Tool,
+            &LiveStepKind::Tool
+        ]
+    );
+    assert_eq!(live.steps[2].status, LiveStepStatus::Failed);
+    assert_eq!(live.steps[3].status, LiveStepStatus::Running);
+}
+
+#[test]
+fn a_trail_from_a_newer_server_keeps_words_it_doesn_t_know() {
+    let live: Live = serde_json::from_str(
+        r#"{"text":"","doing":"x","steps":[{"id":"1","kind":"search","label":"x","status":"queued"}]}"#,
+    )
+    .unwrap();
+    assert_eq!(live.steps[0].kind, LiveStepKind::Other("search".to_owned()));
+    assert_eq!(live.steps[0].status.as_str(), "queued");
+}
+
+#[test]
 fn a_turn_without_a_step_yet_is_working() {
     let event: LiveEvent = assert_round_trip("live_started.json");
     assert_eq!(event, LiveEvent::Working(Live::default()));
     assert_eq!(event.doing(), None);
+    let written = serde_json::to_string(&event).unwrap();
+    assert!(!written.contains("steps"), "no steps, no field: {written}");
 }
 
 #[test]

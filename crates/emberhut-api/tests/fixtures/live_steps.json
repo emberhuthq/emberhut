@@ -1,0 +1,10 @@
+{
+  "text": "",
+  "doing": "Reading main.rs",
+  "steps": [
+    { "id": "thinking-1", "kind": "thinking", "label": "Thinking…", "status": "done" },
+    { "id": "call-1", "kind": "subagent", "label": "Helper agent: Find the loader", "status": "done" },
+    { "id": "call-2", "kind": "tool", "label": "Running: make", "status": "failed" },
+    { "id": "call-3", "kind": "tool", "label": "Reading main.rs", "status": "running" }
+  ]
+}

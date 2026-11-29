@@ -37,8 +37,8 @@ pub enum Said {
     },
     /// Tool calls ended: their results came back.
     ToolResults {
-        /// The ids of the calls.
-        calls: Vec<String>,
+        /// The ids of the calls, each with whether it failed (its result is an error).
+        calls: Vec<(String, bool)>,
         /// They are a helper agent's (a sub-agent's), not the session's own.
         nested: bool,
     },
@@ -173,7 +173,14 @@ impl Said {
 
 /// A user message: the results of tool calls, when it carries some.
 fn tool_results(message: &serde_json::Map<String, Value>) -> Said {
-    let calls = ids(blocks(message), "tool_result", "tool_use_id");
+    let calls: Vec<(String, bool)> = blocks(message)
+        .iter()
+        .filter(|block| block.get("type").and_then(Value::as_str) == Some("tool_result"))
+        .filter_map(|block| {
+            let id = block.get("tool_use_id").and_then(Value::as_str)?;
+            Some((id.to_owned(), truthy(block.get("is_error"))))
+        })
+        .collect();
     if calls.is_empty() {
         Said::Other
     } else {
@@ -209,7 +216,7 @@ fn assistant(message: &serde_json::Map<String, Value>) -> Said {
     Said::Assistant {
         text: words.join(" ").trim().to_owned(),
         tool,
-        calls: ids(blocks, "tool_use", "id"),
+        calls: call_ids(blocks),
         thinking: blocks.iter().any(|block| {
             matches!(
                 block.get("type").and_then(Value::as_str),
@@ -230,13 +237,12 @@ fn blocks(message: &serde_json::Map<String, Value>) -> &[Value] {
         .map_or(&[][..], Vec::as_slice)
 }
 
-/// The `key` of each block of type `kind`: the ids of its tool calls, or of the calls its
-/// results answer.
-fn ids(blocks: &[Value], kind: &str, key: &str) -> Vec<String> {
+/// The ids of the tool calls among `blocks`.
+fn call_ids(blocks: &[Value]) -> Vec<String> {
     blocks
         .iter()
-        .filter(|block| block.get("type").and_then(Value::as_str) == Some(kind))
-        .filter_map(|block| block.get(key).and_then(Value::as_str))
+        .filter(|block| block.get("type").and_then(Value::as_str) == Some("tool_use"))
+        .filter_map(|block| block.get("id").and_then(Value::as_str))
         .map(str::to_owned)
         .collect()
 }
@@ -447,10 +453,10 @@ mod tests {
             Said::read(
                 r#"{"type":"user","message":{"content":[
                 {"type":"tool_result","tool_use_id":"t-1","content":"ok"},
-                {"type":"tool_result","tool_use_id":"t-2","content":"ok"}]}}"#
+                {"type":"tool_result","tool_use_id":"t-2","content":"no","is_error":true}]}}"#
             ),
             Said::ToolResults {
-                calls: vec!["t-1".to_owned(), "t-2".to_owned()],
+                calls: vec![("t-1".to_owned(), false), ("t-2".to_owned(), true)],
                 nested: false,
             }
         );

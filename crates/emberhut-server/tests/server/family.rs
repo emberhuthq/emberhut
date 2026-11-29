@@ -366,6 +366,7 @@ pub(crate) async fn the_live_stream_follows_their_room() {
         Some(emberhut_api::live::Live {
             text: String::new(),
             doing: Some("Looking".to_owned()),
+            steps: Vec::new(),
         }),
     );
     let frame = tokio::time::timeout(Duration::from_secs(5), body.frame())

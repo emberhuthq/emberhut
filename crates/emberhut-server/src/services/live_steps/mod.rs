@@ -14,13 +14,15 @@
 //!   never the reasoning itself.
 //! - **Compaction** is [`COMPACTING`].
 //!
-//! [`Activity`] keeps a turn's calls in flight and says the right line on its room's
-//! [`LiveSink`] as they start and end: the latest call running, or [`THINKING`] once none is and
-//! the answer isn't being written yet.
+//! [`Activity`] keeps a turn's calls in flight and its trail of steps, and says them on its
+//! room's live value as they start and end.
 
+mod activity;
+
+use emberhut_api::live::LiveStepKind;
 use serde_json::Value;
 
-use crate::services::talk::LiveSink;
+pub use activity::Activity;
 
 /// The status line while the assistant reasons between steps.
 pub const THINKING: &str = "Thinking…";
@@ -34,123 +36,6 @@ const LINE_LENGTH: usize = 90;
 const PART_LENGTH: usize = 70;
 /// Characters of a thought's heading at most; a longer bold run is prose, not a heading.
 const HEADING_LENGTH: usize = 60;
-
-/// A turn's live activity: its calls in flight and its thinking, said on its room's sink.
-#[derive(Debug)]
-pub struct Activity {
-    live: LiveSink,
-    /// The calls running, oldest first: each one's id and line.
-    calls: Vec<(String, String)>,
-    /// The line of the current stretch of thinking (a heading, or a plan's step), once one came.
-    thought: Option<String>,
-    /// The answer is being written since the last call.
-    writing: bool,
-}
-
-impl Activity {
-    /// A turn's activity, said on `live`.
-    #[must_use]
-    pub const fn new(live: LiveSink) -> Self {
-        Self {
-            live,
-            calls: Vec::new(),
-            thought: None,
-            writing: false,
-        }
-    }
-
-    /// A call started (or was heard of again): `line` is what it does.
-    pub fn call_started(&mut self, id: &str, line: String) {
-        self.writing = false;
-        self.thought = None;
-        if let Some(call) = self.calls.iter_mut().find(|(call, _)| call == id) {
-            call.1.clone_from(&line);
-        } else {
-            self.calls.push((id.to_owned(), line.clone()));
-        }
-        self.live.doing(line);
-    }
-
-    /// A running call's line changed (the agent told more about it); shown when it is the
-    /// latest call.
-    pub fn call_changed(&mut self, id: &str, line: String) {
-        let latest = self.calls.last().is_some_and(|(call, _)| call == id);
-        let Some(call) = self.calls.iter_mut().find(|(call, _)| call == id) else {
-            return;
-        };
-        if call.1 == line {
-            return;
-        }
-        call.1.clone_from(&line);
-        if latest {
-            self.live.doing(line);
-        }
-    }
-
-    /// A call ended: the latest one still running shows, else the assistant thinks again
-    /// (unless its answer is being written).
-    pub fn call_ended(&mut self, id: &str) {
-        let before = self.calls.len();
-        self.calls.retain(|(call, _)| call != id);
-        if self.calls.len() == before {
-            return;
-        }
-        self.thought = None;
-        if let Some((_, line)) = self.calls.last() {
-            self.live.doing(line.clone());
-        } else if !self.writing {
-            self.live.doing(THINKING);
-        }
-    }
-
-    /// The assistant thinks, with the thought's heading when it has one: shown while no call
-    /// runs and the answer isn't being written; a stretch's heading stays until the next call.
-    pub fn thinking(&mut self, heading: Option<String>) {
-        if heading.is_some() {
-            self.thought = heading;
-        }
-        self.between(None);
-    }
-
-    /// The agent's plan moved to `step`: shown, like a thought's heading, between calls.
-    pub fn planning(&mut self, step: String) {
-        self.between(Some(step));
-    }
-
-    /// The agent compacts its conversation.
-    pub fn compacting(&self) {
-        self.live.doing(COMPACTING);
-    }
-
-    /// The agent finished compacting: it thinks again, unless a call runs.
-    pub fn compacted(&mut self) {
-        self.thought = None;
-        self.between(None);
-    }
-
-    /// A line of the assistant's own (its note before a call, say) for its status.
-    pub fn note(&self, line: String) {
-        self.live.doing(line);
-    }
-
-    /// The answer so far: it shows as it is written.
-    pub fn writing(&mut self, text: String) {
-        self.writing = true;
-        self.live.writing(text);
-    }
-
-    /// Shows `line` (or the stretch's thought, or [`THINKING`]) when nothing else is shown.
-    fn between(&mut self, line: Option<String>) {
-        if !self.calls.is_empty() || self.writing {
-            return;
-        }
-        if line.is_some() {
-            self.thought = line;
-        }
-        self.live
-            .doing(self.thought.clone().unwrap_or_else(|| THINKING.to_owned()));
-    }
-}
 
 /// What a call to tool `name` with `input` is doing, in one plain line. `title` is the agent's
 /// own title for the call (ACP's `title`), used only when nothing better says it.
@@ -183,6 +68,15 @@ pub fn tool_label(name: &str, input: &Value, title: Option<&str>) -> String {
         "Using a tool".to_owned()
     } else {
         words
+    }
+}
+
+/// What kind of step a call to tool `name` is: a helper agent, or a tool call.
+#[must_use]
+pub fn tool_kind(name: &str) -> LiveStepKind {
+    match bare_name(name) {
+        "Agent" | "Task" | "invoke_subagent" | "browser_subagent" => LiveStepKind::Subagent,
+        _ => LiveStepKind::Tool,
     }
 }
 
@@ -689,6 +583,14 @@ mod tests {
             "Reading a file"
         );
         assert_eq!(tool_label("", &json!({}), None), "Using a tool");
+    }
+
+    #[test]
+    fn helper_agents_are_their_own_kind_of_step() {
+        assert_eq!(tool_kind("Agent"), LiveStepKind::Subagent);
+        assert_eq!(tool_kind("invoke_subagent"), LiveStepKind::Subagent);
+        assert_eq!(tool_kind("Bash"), LiveStepKind::Tool);
+        assert_eq!(tool_kind("mcp_emberhut_tasks"), LiveStepKind::Tool);
     }
 
     #[test]

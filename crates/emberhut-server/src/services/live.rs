@@ -80,6 +80,7 @@ mod tests {
         Live {
             text: String::new(),
             doing: Some(step.to_owned()),
+            steps: Vec::new(),
         }
     }
 
