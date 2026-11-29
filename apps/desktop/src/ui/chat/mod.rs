@@ -15,6 +15,7 @@ mod focus;
 mod footer;
 mod header;
 mod jump;
+mod model_chip;
 mod paste;
 mod paused;
 pub(super) mod reading;

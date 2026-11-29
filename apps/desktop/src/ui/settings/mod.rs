@@ -10,6 +10,7 @@ mod appearance;
 mod chrome;
 mod chrome_profile;
 mod chrome_sheets;
+pub(crate) mod ember_model;
 pub(crate) mod ember_name;
 pub(crate) mod environment;
 mod front_door;

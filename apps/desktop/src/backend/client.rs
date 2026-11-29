@@ -18,6 +18,7 @@ use emberhut_api::chat::{ChatFile, ChatPage, HistoryQuery};
 use emberhut_api::chrome::{ChromeAction, ChromeReply};
 use emberhut_api::connect::{LinkStatementRequest, SignedLink};
 use emberhut_api::dark::{DarkEvent, DarkRequest, DarkRoom};
+use emberhut_api::ember_model::{EmberModel, EmberModelChange};
 use emberhut_api::ember_name::{EmberName, EmberNameChange};
 use emberhut_api::environments::{EnvActionRequest, EnvPage};
 use emberhut_api::facts::FactsPage;
@@ -255,6 +256,14 @@ impl Backend for EmberhutBackend {
             name: name.map(str::to_owned),
         };
         self.client.set_ember_name(&change).map_err(error)
+    }
+
+    fn ember_model(&self) -> Result<EmberModel, Error> {
+        self.client.ember_model().map_err(error)
+    }
+
+    fn set_ember_model(&self, change: &EmberModelChange) -> Result<EmberModel, Error> {
+        self.client.set_ember_model(change).map_err(error)
     }
 
     fn machines(&self) -> Result<MachinesPage, Error> {

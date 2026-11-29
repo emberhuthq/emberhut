@@ -198,7 +198,9 @@ mod tests {
     fn other_names_find_their_settings() {
         for (query, id) in [
             ("MCP", "tools"),
-            ("model", "thinks-with"),
+            ("model", "ember-model"),
+            ("api key", "thinks-with"),
+            ("provider", "thinks-with"),
             ("pause", "on-duty"),
             ("theme", "ember-look"),
             ("look", "ember-look"),
@@ -222,6 +224,10 @@ mod tests {
             ("rename", "ember-name"),
             ("call it", "ember-name"),
             ("nickname", "ember-name"),
+            ("gemini", "ember-model"),
+            ("opus", "ember-model"),
+            ("room model", "ember-model"),
+            ("per room", "ember-model"),
         ] {
             assert_eq!(first(query), id, "{query}");
         }

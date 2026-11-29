@@ -14,6 +14,7 @@ use emberhut_api::approvals::{
 use emberhut_api::auth::PairingCode;
 use emberhut_api::calls::RecordCallRequest;
 use emberhut_api::chat::{ChatFile, ChatPage, FileKind};
+use emberhut_api::ember_model::{EmberModel, EmberModelChange};
 use emberhut_api::ember_name::EmberName;
 use emberhut_api::headers::ETag;
 use emberhut_api::ids::{ApprovalId, DeviceId, MessageId, RoomId, TaskId};
@@ -107,6 +108,10 @@ pub(crate) enum Call {
     ChangeTheme(ThemeChange),
     /// A rename of the ember: the name sent (none: back to the default).
     RenameEmber(Option<String>),
+    /// The ember's model read.
+    EmberModel,
+    /// A change of the ember's model, as sent.
+    SetEmberModel(EmberModelChange),
     /// The machines.
     Machines,
     /// A file, by its path.
@@ -690,6 +695,16 @@ impl Backend for FakeBackend {
     fn rename_ember(&self, name: Option<&str>) -> Result<EmberName, Error> {
         self.record(Call::RenameEmber(name.map(str::to_owned)));
         self.replies.rename(name)
+    }
+
+    fn ember_model(&self) -> Result<EmberModel, Error> {
+        self.record(Call::EmberModel);
+        Ok(self.replies.ember_model())
+    }
+
+    fn set_ember_model(&self, change: &EmberModelChange) -> Result<EmberModel, Error> {
+        self.record(Call::SetEmberModel(change.clone()));
+        self.replies.set_ember_model(change)
     }
 
     fn machines(&self) -> Result<MachinesPage, Error> {
