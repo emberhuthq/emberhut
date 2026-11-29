@@ -60,12 +60,13 @@ const BAD_HOST: &str = "The request's Host isn't a host name or address the prob
 pub(super) async fn probe(
     State(app): State<AppState>,
     direct: Option<axum::Extension<DirectTcp>>,
+    sealed: Option<axum::Extension<crate::sealed::SealedPeer>>,
     query: Result<Query<ProbeQuery>, QueryRejection>,
     uri: Uri,
     headers: HeaderMap,
 ) -> Response {
     let direct = direct.map(|axum::Extension(direct)| direct);
-    let mut response = match answer(&app, direct, query, &uri, &headers) {
+    let mut response = match answer(&app, sealed.is_some(), direct, query, &uri, &headers) {
         Ok(answer) => Json(answer).into_response(),
         Err(refusal) => refusal.into_response(),
     };
@@ -79,6 +80,7 @@ pub(super) async fn probe(
 /// The signed answer, or why there is none.
 fn answer(
     app: &AppState,
+    sealed: bool,
     direct: Option<DirectTcp>,
     query: Result<Query<ProbeQuery>, QueryRejection>,
     uri: &Uri,
@@ -90,10 +92,16 @@ fn answer(
     let Ok(Query(query)) = query else {
         return Err(ProbeRefusal::Query);
     };
+    let machine = app.machine().ok_or(ApiError::NotFound)?;
+    if sealed {
+        // In a device's sealed session: relayed, for the relay's own host. The request's
+        // `Host` names the machine id there, and isn't checked.
+        let (_, relay) = app.sealed().relay().ok_or(ApiError::Internal)?;
+        return Ok(machine.sign_probe(query.nonce, &query.kind, Reached::Relayed, relay.clone()));
+    }
     let host = requested_host(uri, headers)
         .and_then(|host| Host::normalize(host, app.direct_scheme()).ok())
         .ok_or(ProbeRefusal::Host)?;
-    let machine = app.machine().ok_or(ApiError::NotFound)?;
     // Only the server's own TCP listener says where a request reached it; a transport that
     // doesn't can't have its binding signed.
     let Some(local) = direct.and_then(|direct| direct.local) else {

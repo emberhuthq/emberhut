@@ -210,6 +210,7 @@ struct Inner {
     agents: AgentService,
     approvals: ApprovalService,
     agent_conversations: AgentConversations,
+    sealed: crate::sealed::SealedState,
 }
 
 /// What the services are built from, besides the database: the dependencies a test swaps.
@@ -537,6 +538,8 @@ impl AppState {
             PersonalServices::new(db, &tasks, &activity, &clock, &random, &mac, personal);
         let auth = AuthService::new(db.sessions(), Arc::clone(&clock), Arc::clone(&random));
         let pairing = PairingService::new(db.pairing(), Arc::clone(&clock), Arc::clone(&random));
+        let sealed = crate::sealed::SealedState::new(db.device_keys());
+        auth.on_sign_out(Arc::new(sealed.clone()));
         // What never leaves the server, the same for a file shown in the chat and one sent to
         // a runner's machine.
         let private = crate::services::private::PrivatePaths::new(
@@ -980,8 +983,15 @@ impl AppState {
                 agents,
                 approvals,
                 agent_conversations,
+                sealed,
             }),
         }
+    }
+
+    /// Sealed sessions through the relay: their registry, the device keys and tickets.
+    #[must_use]
+    pub fn sealed(&self) -> &crate::sealed::SealedState {
+        &self.inner.sealed
     }
 
     /// The machine's identity, when the server has one (always, when it serves).

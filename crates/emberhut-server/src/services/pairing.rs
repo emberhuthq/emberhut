@@ -8,8 +8,10 @@ use emberhut_core::pairing::{
     Attempt, CODE_LIFETIME, PairingCode, PairingRefusal, TypedCode, WrongCodeBrake,
 };
 use emberhut_core::session::{IssuedTokens, Session};
-use emberhut_core::{Clock, DeviceDetails, DeviceId, RandomError, RandomSource};
-use emberhut_db::{DbError, PairingStore, Redemption};
+use emberhut_core::{
+    Clock, DeviceDetails, DeviceId, PairingCodeId, RandomError, RandomSource, SecretHash,
+};
+use emberhut_db::{DbError, KeyChange, PairingStore, Redemption};
 use jiff::Timestamp;
 
 /// Who made a pairing code, for the log.
@@ -128,6 +130,67 @@ impl PairingService {
         };
         tracing::info!(%device, "paired a device with a one-time code");
         Ok(Session { device, tokens })
+    }
+
+    /// Whether a code could pair a device now: a sealed session of an unknown key is a
+    /// pairing session only then.
+    ///
+    /// # Errors
+    ///
+    /// [`PairingError::Database`].
+    pub async fn has_outstanding(&self) -> Result<bool, PairingError> {
+        Ok(!self
+            .codes
+            .outstanding(self.clock.now(), 1)
+            .await?
+            .is_empty())
+    }
+
+    /// Starts a sealed pairing attempt (`POST /api/auth/pair/sealed/start`): it counts on the
+    /// wrong-code brake from now. The outstanding codes, newest first, at most four, one per
+    /// slot.
+    ///
+    /// # Errors
+    ///
+    /// [`PairingError::Refused`] while the brake is on; [`PairingError::Database`].
+    pub async fn sealed_start(
+        &self,
+    ) -> Result<(Attempt, Vec<(PairingCodeId, SecretHash)>), PairingError> {
+        let now = self.clock.now();
+        let attempt = self.begin(now)?;
+        let codes = self.codes.outstanding(now, 4).await?;
+        Ok((attempt, codes))
+    }
+
+    /// Finishes a sealed pairing whose tag verified: in one transaction the code is used up
+    /// and the device's row made, with the session's identity key `key` on it; the attempt is
+    /// forgiven on the brake. What the key displaced comes back too.
+    ///
+    /// # Errors
+    ///
+    /// [`PairingError::Refused`] for a code used or expired meanwhile (the attempt stays
+    /// counted); [`PairingError::Random`] or [`PairingError::Database`].
+    pub async fn sealed_redeem(
+        &self,
+        attempt: Attempt,
+        code: PairingCodeId,
+        device: &DeviceDetails,
+        key: &[u8; 32],
+    ) -> Result<(Session, KeyChange), PairingError> {
+        let now = self.clock.now();
+        let tokens = IssuedTokens::issue(self.random.as_ref(), now)?;
+        let (redemption, change) = self
+            .codes
+            .redeem_with_key(code, device, &tokens, Some(key), now)
+            .await?;
+        let device = match redemption {
+            Redemption::Paired(device) => device,
+            Redemption::AlreadyUsed => return Err(PairingRefusal::Used.into()),
+            Redemption::Expired => return Err(PairingRefusal::Expired.into()),
+        };
+        self.brake().forgive(attempt);
+        tracing::info!(%device, "paired a device through a sealed session");
+        Ok((Session { device, tokens }, change))
     }
 
     /// The refusal for a request with no code (missing, not text, or blank): while the brake

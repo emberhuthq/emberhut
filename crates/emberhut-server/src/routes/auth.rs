@@ -199,7 +199,7 @@ pub(super) async fn status(
 }
 
 /// The 200 answer for a session.
-fn accepted(session: &Session) -> AuthReply {
+pub(super) fn accepted(session: &Session) -> AuthReply {
     AuthReply::accepted(SessionGrant {
         access: AccessToken::new(session.tokens.access.as_str()),
         refresh: RefreshToken::new(session.tokens.refresh.as_str()),

@@ -2903,6 +2903,7 @@ dependencies = [
  "emberhut-core",
  "emberhut-db",
  "emberhut-identity",
+ "emberhut-sealed",
  "flate2",
  "form_urlencoded",
  "futures-util",
@@ -2936,6 +2937,7 @@ dependencies = [
  "utoipa-axum",
  "webpki-roots",
  "winapi-util",
+ "yamux",
  "zeroize",
  "zip",
 ]
@@ -11007,6 +11009,7 @@ checksum = "e464cf451ba96ebfc6f9b6542f17ee8b8956e33f1e40d9690624e59d7a7f8a4b"
 dependencies = [
  "bytes",
  "futures-core",
+ "futures-io",
  "futures-sink",
  "futures-util",
  "libc",
@@ -13198,6 +13201,21 @@ name = "y4m"
 version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7a5a4b21e1a62b67a2970e6831bc091d7b87e119e7f9791aef9702e3bef04448"
+
+[[package]]
+name = "yamux"
+version = "0.14.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4f4e661d6ba6f09a768e31c6f3d88f9fac596ad5d376515d598a37b62d220b34"
+dependencies = [
+ "futures",
+ "log",
+ "nohash-hasher",
+ "parking_lot",
+ "pin-project",
+ "static_assertions",
+ "web-time",
+]
 
 [[package]]
 name = "yansi"

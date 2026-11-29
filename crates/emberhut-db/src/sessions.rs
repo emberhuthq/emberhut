@@ -276,28 +276,21 @@ impl SessionStore {
     ///
     /// # Errors
     ///
-    /// [`DbError::Query`].
-    pub async fn sign_out(&self, device: DeviceId, now: Timestamp) -> Result<(), DbError> {
+    /// [`DbError::Query`]. The relay ticket the row held, which signing out retires.
+    pub async fn sign_out(
+        &self,
+        device: DeviceId,
+        now: Timestamp,
+    ) -> Result<Option<[u8; 16]>, DbError> {
         let txn = begin_write(&self.conn).await?;
-        session::Entity::delete_many()
-            .filter(session::Column::DeviceId.eq(device.get()))
-            .exec(&txn)
-            .await?;
-        push_device::Entity::delete_many()
-            .filter(push_device::Column::DeviceId.eq(device.get()))
-            .exec(&txn)
-            .await?;
-        fcm_device::Entity::delete_many()
-            .filter(fcm_device::Column::DeviceId.eq(device.get()))
-            .exec(&txn)
-            .await?;
-        device::Entity::update_many()
-            .col_expr(device::Column::RevokedAt, Expr::value(millis(now)))
-            .filter(device::Column::Id.eq(device.get()))
-            .exec(&txn)
-            .await?;
+        let ticket = device::Entity::find_by_id(device.get())
+            .one(&txn)
+            .await?
+            .and_then(|row| row.relay_ticket)
+            .and_then(|ticket| ticket.try_into().ok());
+        sign_out_in(&txn, device, now).await?;
         txn.commit().await?;
-        Ok(())
+        Ok(ticket)
     }
 
     /// The devices signed in at `now`, the most recently seen first: neither signed out nor
@@ -398,6 +391,41 @@ pub(crate) async fn open_in(
     .exec_without_returning(conn)
     .await?;
     Ok(DeviceId::new(device.id))
+}
+
+/// Signs `device` out at `now` inside `txn`: its session, its push addresses, its identity key
+/// and relay ticket go, and the row is marked revoked.
+pub(crate) async fn sign_out_in<C: ConnectionTrait>(
+    txn: &C,
+    device: DeviceId,
+    now: Timestamp,
+) -> Result<(), DbError> {
+    session::Entity::delete_many()
+        .filter(session::Column::DeviceId.eq(device.get()))
+        .exec(txn)
+        .await?;
+    push_device::Entity::delete_many()
+        .filter(push_device::Column::DeviceId.eq(device.get()))
+        .exec(txn)
+        .await?;
+    fcm_device::Entity::delete_many()
+        .filter(fcm_device::Column::DeviceId.eq(device.get()))
+        .exec(txn)
+        .await?;
+    device::Entity::update_many()
+        .col_expr(device::Column::RevokedAt, Expr::value(millis(now)))
+        .col_expr(
+            device::Column::IdentityKey,
+            Expr::value(Option::<Vec<u8>>::None),
+        )
+        .col_expr(
+            device::Column::RelayTicket,
+            Expr::value(Option::<Vec<u8>>::None),
+        )
+        .filter(device::Column::Id.eq(device.get()))
+        .exec(txn)
+        .await?;
+    Ok(())
 }
 
 #[cfg(test)]

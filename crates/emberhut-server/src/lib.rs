@@ -31,10 +31,12 @@ pub mod mcp;
 pub mod oauth;
 pub mod peer;
 mod routes;
+pub mod sealed;
 pub mod services;
 mod settings;
 pub mod shutdown;
 pub mod telemetry;
+mod uplink;
 
 pub use routes::{DocumentError, openapi, openapi_json};
 
@@ -93,6 +95,9 @@ pub enum RunError {
     /// The model wasn't set.
     #[error("the model wasn't set: {0}")]
     Model(String),
+    /// The relay can't be dialled as configured (its CA file).
+    #[error("the relay can't be used: {0}")]
+    Relay(String),
     /// The address could not be listened on.
     #[error("cannot listen on {address}")]
     Listen {
@@ -210,6 +215,18 @@ pub async fn serve(config: &ServeConfig, stop: impl Future<Output = ()>) -> Resu
             }
         })
     });
+    // Through the relay, when one is set: the uplink, and sealed sessions served with the same
+    // router as on TCP.
+    let relaying = match &config.relay {
+        Some(relay) => sealed::start(
+            &state,
+            relay,
+            config.relay_ca.as_deref(),
+            config.request_timeout,
+        )
+        .map_err(RunError::Relay)?,
+        None => Vec::new(),
+    };
     // The paired runners are read before anything reaches a runner or a runner reports.
     state.runner_pairing().load().await?;
     let paused = state.parties().pause_left_running().await?;
@@ -338,6 +355,9 @@ pub async fn serve(config: &ServeConfig, stop: impl Future<Output = ()>) -> Resu
     collecting.abort();
     if let Some(bridging) = bridging {
         bridging.abort();
+    }
+    for task in relaying {
+        task.abort();
     }
     db.close().await?;
     Ok(())

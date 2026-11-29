@@ -20,6 +20,7 @@ emberhut-client = { path = "crates/emberhut-client" }
 emberhut-core = { path = "crates/emberhut-core" }
 emberhut-db = { path = "crates/emberhut-db" }
 emberhut-identity = { path = "crates/emberhut-identity" }
+emberhut-sealed = { path = "crates/emberhut-sealed" }
 emberhut-server = { path = "crates/emberhut-server" }
 
 anyhow = "1.0.100"
@@ -84,6 +85,7 @@ url = "2.5.9"
 utoipa = { version = "6", default-features = false }
 utoipa-axum = "0.3.0"
 webpki-roots = "1.0.12"
+yamux = "0.14.1"
 # The runner as a Windows service (crates/emberhut-runner).
 windows-registry = "0.6.1"
 windows-service = "0.8.1"

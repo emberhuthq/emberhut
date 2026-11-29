@@ -65,6 +65,8 @@ fn the_document_lists_the_slice_s_routes() {
     let expected: BTreeSet<(String, String)> = [
         ("POST", paths::PAIR_NEW),
         ("POST", paths::PAIR),
+        ("POST", emberhut_api::sealed::PAIR_START),
+        ("POST", emberhut_api::sealed::PAIR_FINISH),
         ("POST", paths::REFRESH),
         ("GET", paths::STATE),
         ("GET", paths::LIVE),
@@ -299,6 +301,8 @@ fn protected_routes_name_the_bearer_scheme() {
         let operation = &document["paths"][&path][method.to_lowercase()];
         let public = [
             paths::PAIR,
+            emberhut_api::sealed::PAIR_START,
+            emberhut_api::sealed::PAIR_FINISH,
             paths::RUNNER_PAIR,
             paths::REFRESH,
             "/api/openapi.json",
@@ -811,6 +815,55 @@ const COVERED: &[Covered] = &[
         status: 413,
         name: "a_link_statement_needs_a_session_a_good_body_and_an_identity",
         test: crate::machine_link::a_link_statement_needs_a_session_a_good_body_and_an_identity,
+    },
+    Covered {
+        method: "POST",
+        path: emberhut_api::sealed::PAIR_START,
+        status: 200,
+        name: "a_sealed_pairing_pairs_through_its_two_routes",
+        test: crate::sealed::a_sealed_pairing_pairs_through_its_two_routes,
+    },
+    Covered {
+        method: "POST",
+        path: emberhut_api::sealed::PAIR_FINISH,
+        status: 200,
+        name: "a_sealed_pairing_pairs_through_its_two_routes",
+        test: crate::sealed::a_sealed_pairing_pairs_through_its_two_routes,
+    },
+    Covered {
+        method: "POST",
+        path: emberhut_api::sealed::PAIR_START,
+        status: 400,
+        name: "sealed_pairing_refuses_what_breaks_its_rules",
+        test: crate::sealed::sealed_pairing_refuses_what_breaks_its_rules,
+    },
+    Covered {
+        method: "POST",
+        path: emberhut_api::sealed::PAIR_START,
+        status: 401,
+        name: "sealed_pairing_refuses_what_breaks_its_rules",
+        test: crate::sealed::sealed_pairing_refuses_what_breaks_its_rules,
+    },
+    Covered {
+        method: "POST",
+        path: emberhut_api::sealed::PAIR_FINISH,
+        status: 400,
+        name: "sealed_pairing_refuses_what_breaks_its_rules",
+        test: crate::sealed::sealed_pairing_refuses_what_breaks_its_rules,
+    },
+    Covered {
+        method: "POST",
+        path: emberhut_api::sealed::PAIR_FINISH,
+        status: 401,
+        name: "sealed_pairing_refuses_what_breaks_its_rules",
+        test: crate::sealed::sealed_pairing_refuses_what_breaks_its_rules,
+    },
+    Covered {
+        method: "POST",
+        path: emberhut_api::sealed::PAIR_START,
+        status: 429,
+        name: "sealed_pairing_counts_on_the_wrong_code_brake",
+        test: crate::sealed::sealed_pairing_counts_on_the_wrong_code_brake,
     },
     Covered {
         method: "POST",

@@ -10,6 +10,7 @@ use sea_orm::{
     QueryOrder,
 };
 
+use crate::device_keys::{KeyChange, set_in};
 use crate::entity::pairing_code;
 use crate::time::{instant, millis};
 use crate::{DbError, begin_write, sessions};
@@ -73,6 +74,34 @@ impl PairingStore {
         Ok(deleted.rows_affected)
     }
 
+    /// The codes that can pair a device at `now`, newest first, at most `limit`: their ids and
+    /// stored hashes.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError::Query`].
+    pub async fn outstanding(
+        &self,
+        now: Timestamp,
+        limit: u64,
+    ) -> Result<Vec<(PairingCodeId, SecretHash)>, DbError> {
+        use sea_orm::QuerySelect as _;
+        let rows = pairing_code::Entity::find()
+            .filter(pairing_code::Column::UsedAt.is_null())
+            .filter(pairing_code::Column::ExpiresAt.gt(millis(now)))
+            .order_by_desc(pairing_code::Column::Id)
+            .limit(limit)
+            .all(&self.conn)
+            .await?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|row| {
+                let hash = SecretHash::from_bytes(&row.code_hash)?;
+                Some((PairingCodeId::new(row.id), hash))
+            })
+            .collect())
+    }
+
     /// The newest code with this hash, if there is one.
     ///
     /// # Errors
@@ -109,6 +138,27 @@ impl PairingStore {
         tokens: &IssuedTokens,
         now: Timestamp,
     ) -> Result<Redemption, DbError> {
+        Ok(self
+            .redeem_with_key(code, details, tokens, None, now)
+            .await?
+            .0)
+    }
+
+    /// [`PairingStore::redeem`], and, in the same transaction, the identity key the device
+    /// proved put on its row ([`crate::DeviceKeyStore::set`]): what that displaced comes back
+    /// with the redemption.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError::Query`].
+    pub async fn redeem_with_key(
+        &self,
+        code: PairingCodeId,
+        details: &DeviceDetails,
+        tokens: &IssuedTokens,
+        key: Option<&[u8; 32]>,
+        now: Timestamp,
+    ) -> Result<(Redemption, KeyChange), DbError> {
         let txn = begin_write(&self.conn).await?;
         let claimed = pairing_code::Entity::update_many()
             .col_expr(pairing_code::Column::UsedAt, Expr::value(millis(now)))
@@ -122,19 +172,24 @@ impl PairingStore {
                 .one(&txn)
                 .await?
                 .is_some_and(|row| row.used_at.is_some());
-            return Ok(if used {
+            let redemption = if used {
                 Redemption::AlreadyUsed
             } else {
                 Redemption::Expired
-            });
+            };
+            return Ok((redemption, KeyChange::default()));
         }
         let device = sessions::open_in(&txn, details, tokens, now).await?;
+        let change = match key {
+            Some(key) => set_in(&txn, device, key, now).await?,
+            None => KeyChange::default(),
+        };
         pairing_code::Entity::update_many()
             .col_expr(pairing_code::Column::DeviceId, Expr::value(device.get()))
             .filter(pairing_code::Column::Id.eq(code.get()))
             .exec(&txn)
             .await?;
         txn.commit().await?;
-        Ok(Redemption::Paired(device))
+        Ok((Redemption::Paired(device), change))
     }
 }

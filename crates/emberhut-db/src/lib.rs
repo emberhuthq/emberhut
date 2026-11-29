@@ -34,6 +34,7 @@ mod chrome;
 mod conversation;
 mod corrections;
 mod dark;
+mod device_keys;
 mod entity;
 mod events;
 mod family;
@@ -84,6 +85,7 @@ pub use chrome::{ChromeAbout, ChromeProfileRow, ChromeStore};
 pub use conversation::{ConversationStore, Said};
 pub use corrections::{CorrectionStore, TrialEnd};
 pub use dark::{DARK_FILE, DarkLine, DarkStore};
+pub use device_keys::{DeviceKeyStore, KeyChange};
 pub use events::EventStore;
 pub use family::{FamilyStore, HOME_ROOM};
 pub use files::FileStore;
@@ -295,6 +297,12 @@ impl Database {
     #[must_use]
     pub fn sessions(&self) -> SessionStore {
         SessionStore::new(self.conn.clone())
+    }
+
+    /// The store of devices' identity keys and relay tickets.
+    #[must_use]
+    pub fn device_keys(&self) -> DeviceKeyStore {
+        DeviceKeyStore::new(self.conn.clone())
     }
 
     /// The store of pairing codes.

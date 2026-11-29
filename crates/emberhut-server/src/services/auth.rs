@@ -24,12 +24,20 @@ pub enum AuthError {
     Database(#[from] DbError),
 }
 
+/// Told when a device is signed out (by hand, for reuse, or for idling), with the relay ticket
+/// its row held: its sealed sessions close and its ticket is retired.
+pub trait SignOutHook: Send + Sync + std::fmt::Debug {
+    /// `device` was signed out; `ticket` is the relay ticket its row held.
+    fn signed_out(&self, device: DeviceId, ticket: Option<[u8; 16]>);
+}
+
 /// Opens, renews, checks and ends device sessions.
 #[derive(Clone, Debug)]
 pub struct AuthService {
     sessions: SessionStore,
     clock: Arc<dyn Clock>,
     random: Arc<dyn RandomSource>,
+    hook: Arc<std::sync::OnceLock<Arc<dyn SignOutHook>>>,
 }
 
 impl AuthService {
@@ -45,7 +53,22 @@ impl AuthService {
             sessions,
             clock,
             random,
+            hook: Arc::default(),
         }
+    }
+
+    /// Who is told of sign-outs from now on (set once; a second call is ignored).
+    pub fn on_sign_out(&self, hook: Arc<dyn SignOutHook>) {
+        self.hook.set(hook).unwrap_or(());
+    }
+
+    /// Signs `device` out in the store, and tells the hook.
+    async fn end(&self, device: DeviceId, now: jiff::Timestamp) -> Result<(), AuthError> {
+        let ticket = self.sessions.sign_out(device, now).await?;
+        if let Some(hook) = self.hook.get() {
+            hook.signed_out(device, ticket);
+        }
+        Ok(())
     }
 
     /// Opens a session for a device that has just proven itself.
@@ -101,7 +124,7 @@ impl AuthService {
                 return self.reissue(device, &current, &newest, now).await;
             }
             RefreshVerdict::Reused => {
-                self.sessions.sign_out(device, now).await?;
+                self.end(device, now).await?;
                 tracing::warn!(
                     %device,
                     "a replaced refresh token was reused after the grace period: signed the \
@@ -110,7 +133,7 @@ impl AuthService {
                 return Err(AuthError::RefreshRejected);
             }
             RefreshVerdict::Idle => {
-                self.sessions.sign_out(device, now).await?;
+                self.end(device, now).await?;
                 tracing::info!(%device, "signed out a device that was idle too long");
                 return Err(AuthError::RefreshRejected);
             }
@@ -197,7 +220,7 @@ impl AuthService {
     ///
     /// [`AuthError::Database`].
     pub async fn sign_out(&self, device: DeviceId) -> Result<(), AuthError> {
-        self.sessions.sign_out(device, self.clock.now()).await?;
+        self.end(device, self.clock.now()).await?;
         tracing::info!(%device, "signed a device out");
         Ok(())
     }

@@ -1429,9 +1429,10 @@ and a signature of one statement presented as another; each says whether it veri
   failed. Try again.", counts on the wrong-code brake like a wrong code, and uses nothing up:
   no code, row or key is touched. This rule is added by
   ADR 0008: before it the key was taken as sent, and no released client sends the field yet.
-- **Until the proof is implemented** (`keySignature` and its statement, ADR 0007's parts 16 and
-  13), the server stores no device key: it ignores `publicKey`, whatever it holds, and pairs
-  the device as it would without it. A key is stored only once its proof is checked.
+- **On direct routes, until the proof is checked there** (`keySignature`), the server stores no
+  device key: it ignores `publicKey`, whatever it holds, and pairs the device as it would
+  without it. A key is stored only once it is proved: today, by a sealed pairing, whose key is
+  the session's own.
 - A key is on at most one active row: a pairing that proves a key already on a row replaces
   that row, and a key without proof replaces nothing. Signing the device out clears the key
   from its row.

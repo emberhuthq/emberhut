@@ -306,6 +306,14 @@ pub struct ServeConfig {
     /// The machine's name, as its link statements sign it.
     #[command(flatten)]
     pub machine_name: MachineNameConfig,
+    /// The relay this machine dials (`wss://<relay domain>/v1/uplink`, docs/relay.md), so
+    /// devices reach it through sealed sessions from anywhere. Left out: no relay route.
+    #[arg(long = "relay", env = "EMBERHUT_RELAY", value_name = "URL", value_parser = RelayUplink::parse)]
+    pub relay: Option<RelayUplink>,
+    /// A PEM file of the certificate authority a self-hosted relay's certificate is from,
+    /// checked instead of the web's roots.
+    #[arg(long = "relay-ca", env = "EMBERHUT_RELAY_CA", value_name = "FILE")]
+    pub relay_ca: Option<PathBuf>,
     /// Serve as a new machine on purpose: take the key at the key file (made if there is none)
     /// even though the database was served with another. Every device pairs again, and the
     /// machine is linked to its account again. Without it the server refuses to start then,
@@ -898,7 +906,8 @@ impl ServeConfig {
     ///
     /// [`InvalidConfig::ReportInPublic`].
     pub fn check(&self) -> Result<(), InvalidConfig> {
-        if self.auth_mode == AuthMode::Report && self.public_url.is_some() {
+        if self.auth_mode == AuthMode::Report && (self.public_url.is_some() || self.relay.is_some())
+        {
             return Err(InvalidConfig::ReportInPublic);
         }
         Ok(())
@@ -990,6 +999,90 @@ pub enum InvalidConfig {
     /// Report mode lets requests without a session through, so it stays on a private network.
     #[error("report mode lets anyone in; it can't be used with a relay or a public URL")]
     ReportInPublic,
+}
+
+/// `EMBERHUT_RELAY`: where the machine dials its relay, `wss://<relay domain>/v1/uplink`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RelayUplink {
+    url: url::Url,
+    domain: RelayDomain,
+    host: emberhut_identity::Host,
+}
+
+/// An `EMBERHUT_RELAY` that isn't a relay's uplink.
+#[derive(Debug, thiserror::Error)]
+#[error("EMBERHUT_RELAY is wss://<relay domain>/v1/uplink")]
+pub struct InvalidRelay;
+
+impl RelayUplink {
+    /// Reads `wss://<relay domain>[:port]/v1/uplink`: the relay domain is its host in the host
+    /// normal form (a port other than 443 is kept, for a self-hosted relay), and the path must
+    /// be `/v1/uplink`. `ws://` is taken only for a loopback host, for tests and a relay on the
+    /// same computer.
+    ///
+    /// # Errors
+    ///
+    /// [`InvalidRelay`].
+    pub fn parse(text: &str) -> Result<Self, InvalidRelay> {
+        let url = url::Url::parse(text).map_err(|_| InvalidRelay)?;
+        let name = url.host_str().ok_or(InvalidRelay)?;
+        let loopback = name == "localhost"
+            || name
+                .trim_start_matches('[')
+                .trim_end_matches(']')
+                .parse::<std::net::IpAddr>()
+                .is_ok_and(|address| address.is_loopback());
+        let secure = match url.scheme() {
+            "wss" => true,
+            "ws" if loopback => false,
+            _ => return Err(InvalidRelay),
+        };
+        if url.path() != emberhut_api::relay::UPLINK_PATH
+            || url.query().is_some()
+            || url.fragment().is_some()
+            || !url.username().is_empty()
+        {
+            return Err(InvalidRelay);
+        }
+        let scheme = if secure {
+            emberhut_identity::Scheme::Https
+        } else {
+            emberhut_identity::Scheme::Http
+        };
+        let authority = match url.port() {
+            Some(port) => format!("{name}:{port}"),
+            None => name.to_owned(),
+        };
+        let host =
+            emberhut_identity::Host::normalize(&authority, scheme).map_err(|_| InvalidRelay)?;
+        let domain = RelayDomain::normalize(name).map_err(|_| InvalidRelay)?;
+        Ok(Self { url, domain, host })
+    }
+
+    /// The URL to dial.
+    #[must_use]
+    pub const fn url(&self) -> &url::Url {
+        &self.url
+    }
+
+    /// The relay domain: the URL's host, without its port.
+    #[must_use]
+    pub const fn domain(&self) -> &RelayDomain {
+        &self.domain
+    }
+
+    /// The host the sealed prologue binds: the URL's host and its port when it isn't the
+    /// default.
+    #[must_use]
+    pub const fn host(&self) -> &emberhut_identity::Host {
+        &self.host
+    }
+
+    /// Whether the connection is TLS (`wss`).
+    #[must_use]
+    pub fn is_tls(&self) -> bool {
+        self.url.scheme() == "wss"
+    }
 }
 
 /// The text is not a public address.

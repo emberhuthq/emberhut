@@ -450,6 +450,12 @@ impl Machine {
         self.key.machine_id()
     }
 
+    /// Its key, for what it signs through the relay (the uplink's handshake, sealed sessions'
+    /// static keys and tickets).
+    pub(crate) const fn key(&self) -> &SecretKey {
+        &self.key
+    }
+
     /// Its id and public key, as the pairing answer carries them.
     #[must_use]
     pub fn identity(&self) -> MachineIdentity {

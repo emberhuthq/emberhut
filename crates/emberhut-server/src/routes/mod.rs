@@ -44,6 +44,7 @@ mod live;
 mod mac;
 mod mcp;
 mod memory;
+mod pair_sealed;
 mod parties;
 mod push;
 mod runner;
@@ -136,6 +137,8 @@ fn api() -> OpenApiRouter<AppState> {
         .routes(routes!(auth::pair_new))
         .routes(routes!(auth::pair))
         .routes(routes!(auth::refresh))
+        .routes(routes!(pair_sealed::start))
+        .routes(routes!(pair_sealed::finish))
         .routes(routes!(connect::probe))
         .routes(routes!(link::link_statement))
         .routes(routes!(state::state))

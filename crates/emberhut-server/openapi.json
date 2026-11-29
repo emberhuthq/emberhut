@@ -191,6 +191,128 @@
         }
       }
     },
+    "/api/auth/pair/sealed/start": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "The device's four CPace shares; the machine answers its own four and a confirmation tag\nper slot. Only in a pairing session, once, within 10 s of its `accept`; the attempt counts\non the wrong-code brake from here.",
+        "operationId": "start",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PairStart"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The machine's shares and tags",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PairStartAnswer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A share that doesn't decode, or a second start",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthReply"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not in a pairing session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthReply"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many wrong codes lately, for every caller",
+            "headers": {
+              "retry-after": {
+                "schema": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "description": "Seconds until a code is taken again"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthReply"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/pair/sealed/finish": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "The device's slot and its confirmation tag, with its install, name and model: the code is\nused up and the device's row made, with the session's identity key on it, and the session\nbecomes the new row's device session. The answer is pairing's, with `machine` and the\nfirst relay `ticket`.",
+        "operationId": "finish",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PairFinish"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Paired: the device's session and its relay ticket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthReply"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No start in this session, or a slot that isn't 0 to 3",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthReply"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The tag doesn't verify, or the code was used or expired meanwhile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthReply"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/connect/probe": {
       "get": {
         "tags": [
@@ -18585,6 +18707,45 @@
           }
         }
       },
+      "PairFinish": {
+        "type": "object",
+        "description": "`POST /api/auth/pair/sealed/finish`: the slot whose tag verified, the device's own tag for\nit, and the device's description, read as in [`crate::auth::PairRequest`].",
+        "required": [
+          "slot",
+          "confirm"
+        ],
+        "properties": {
+          "slot": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The slot: 0 to 3.",
+            "minimum": 0
+          },
+          "confirm": {
+            "type": "string",
+            "description": "The device's confirmation tag for the slot."
+          },
+          "install": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/InstallId",
+                "description": "This installation, as in pairing."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "type": "string",
+            "description": "The device's name, as in pairing: at most 60 UTF-16 units."
+          },
+          "model": {
+            "type": "string",
+            "description": "The kind of device, as in pairing: at most 40 UTF-16 units."
+          }
+        }
+      },
       "PairRequest": {
         "type": "object",
         "description": "`POST /api/auth/pair`: a one-time code (made on a signed-in device) for a session of this\ndevice's own.",
@@ -18667,6 +18828,58 @@
           "version": {
             "type": "string",
             "description": "The runner's own version, on one line, 1 to 40 characters."
+          }
+        }
+      },
+      "PairStart": {
+        "type": "object",
+        "description": "`POST /api/auth/pair/sealed/start`: the device's share for each slot.",
+        "required": [
+          "shares"
+        ],
+        "properties": {
+          "shares": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Four shares (`Ya`), base64url, one per slot."
+          }
+        }
+      },
+      "PairStartAnswer": {
+        "type": "object",
+        "description": "The 200 answer to [`PairStart`]: the machine's share and confirmation tag for each slot.",
+        "required": [
+          "ok",
+          "status",
+          "shares",
+          "confirms"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "description": "Always true on a 200."
+          },
+          "status": {
+            "type": "integer",
+            "format": "int32",
+            "description": "200.",
+            "minimum": 0
+          },
+          "shares": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Four shares (`Yb`), base64url, one per slot."
+          },
+          "confirms": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Four of the machine's confirmation tags, one per slot."
           }
         }
       },

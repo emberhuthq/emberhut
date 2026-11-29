@@ -50,7 +50,7 @@ tokio = { workspace = true, features = [
 ] }
 tokio-rustls = { workspace = true }
 tokio-tungstenite = { workspace = true, features = ["connect"] }
-tokio-util = { workspace = true, features = ["io", "rt"] }
+tokio-util = { workspace = true, features = ["compat", "io", "rt"] }
 tower = { workspace = true }
 tower-http = { workspace = true, features = [
     "catch-panic",
@@ -65,9 +65,12 @@ url = { workspace = true, features = ["serde"] }
 utoipa = { workspace = true, features = ["macros", "preserve_order", "preserve_path_order"] }
 utoipa-axum = { workspace = true }
 webpki-roots = { workspace = true }
+# The uplink's streams, and each sealed session's inner streams.
+yamux = { workspace = true }
 emberhut-api = { workspace = true, features = ["openapi", "validate"] }
 emberhut-core = { workspace = true }
 emberhut-db = { workspace = true }
+emberhut-sealed = { workspace = true }
 emberhut-identity = { workspace = true }
 zeroize = { workspace = true }
 

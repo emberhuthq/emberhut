@@ -88,6 +88,7 @@ mod runner_plans;
 mod runner_tools;
 mod runners;
 mod same_task;
+mod sealed;
 mod secret_links;
 mod send_tap;
 mod serve;

@@ -250,7 +250,16 @@ async fn session(parts: &Parts, state: &AppState) -> Result<Option<DeviceId>, Ap
     let Some(token) = bearer(parts).or_else(|| query_token(parts)) else {
         return Ok(None);
     };
-    Ok(state.auth().authenticate(token).await?)
+    let device = state.auth().authenticate(token).await?;
+    // In a sealed session, a token is good only for the session's own row: one taken from a
+    // device can't be used through the relay without that device's keys.
+    if let Some(peer) = parts.extensions.get::<crate::sealed::SealedPeer>()
+        && device.is_some()
+        && device != peer.row()
+    {
+        return Err(ApiError::SignInRequired);
+    }
+    Ok(device)
 }
 
 fn bearer(parts: &Parts) -> Option<&str> {

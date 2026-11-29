@@ -23,6 +23,11 @@ pub(crate) struct Model {
     pub(crate) seen_at: i64,
     /// When the device was signed out; `None` while it may sign in.
     pub(crate) revoked_at: Option<i64>,
+    /// Its Ed25519 identity key, once it proved it holds it; on at most one row.
+    #[sea_orm(unique)]
+    pub(crate) identity_key: Option<Vec<u8>>,
+    /// The id of the relay ticket last given to it, until it is retired.
+    pub(crate) relay_ticket: Option<Vec<u8>>,
     /// Its current session, while it has one.
     #[sea_orm(has_one)]
     pub(crate) session: HasOne<super::session::Entity>,
