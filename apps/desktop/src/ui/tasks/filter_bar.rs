@@ -68,7 +68,7 @@ pub(super) fn bar(view: &TasksView, p: &Pal, cx: &mut Context<'_, TasksView>) ->
         for (facet, text) in pills {
             let next = list.without(&facet);
             let id = ElementId::Name(format!("task-pill-{}", facet.as_str()).into());
-            row = row.child(pill(&store, id, text, next, p));
+            row = row.child(pill(&store, id, &text, next, p));
         }
     }
     let text = list.filter.text.trim();
@@ -78,7 +78,7 @@ pub(super) fn bar(view: &TasksView, p: &Pal, cx: &mut Context<'_, TasksView>) ->
         row = row.child(pill(
             &store,
             "task-pill-words".into(),
-            format!("“{text}”"),
+            &format!("“{text}”"),
             next,
             p,
         ));
@@ -91,7 +91,7 @@ pub(super) fn bar(view: &TasksView, p: &Pal, cx: &mut Context<'_, TasksView>) ->
 fn pill(
     store: &Entity<Store>,
     id: ElementId,
-    text: String,
+    text: &str,
     next: ListFilter,
     p: &Pal,
 ) -> impl IntoElement {
@@ -115,7 +115,7 @@ fn pill(
             .cursor_pointer()
             .hover(|d| d.bg(p.hover))
             // A long project's name ends in "…" inside the bar.
-            .child(div().min_w_0().truncate().child(direction::marked(&text)))
+            .child(div().min_w_0().truncate().child(direction::marked(text)))
             .child(glyph(IconName::X, p.accent, 11.))
             .on_click(move |_, _, cx| set(&store, next.clone(), cx)),
         p,
