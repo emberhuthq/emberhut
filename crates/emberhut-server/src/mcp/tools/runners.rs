@@ -486,7 +486,7 @@ pub(crate) struct ThreadStartArgs {
     cwd: Option<String>,
     /// `true` for a git worktree of its own, or a branch name.
     #[garde(skip)]
-    #[schema(value_type = Object)]
+    #[schema(value_type = Option<String>)]
     worktree: Option<Value>,
     /// An account id, only to insist on one (the runner picks the one with the most room).
     #[garde(length(max = 128))]
@@ -636,6 +636,10 @@ impl Tool for ThreadStart {
 fn worktree_of(worktree: Option<Value>) -> Option<Value> {
     match worktree {
         Some(Value::Bool(true)) => Some(Value::Bool(true)),
+        Some(Value::String(word)) if word.trim().eq_ignore_ascii_case("true") => {
+            Some(Value::Bool(true))
+        }
+        Some(Value::String(word)) if word.trim().eq_ignore_ascii_case("false") => None,
         Some(Value::String(branch)) if !branch.is_empty() => Some(json!({ "branch": branch })),
         _ => None,
     }
