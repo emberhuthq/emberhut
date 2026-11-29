@@ -271,6 +271,37 @@ fn a_long_checklist_folds_around_the_current_step() {
 }
 
 #[test]
+fn a_step_with_dozens_of_sub_steps_folds_too() {
+    // Two steps done, then one with 60 sub-steps: 40 done, the 41st being worked on.
+    let mut steps = vec![
+        step(1, None, "done"),
+        step(2, None, "done"),
+        step(3, None, "doing"),
+    ];
+    steps.extend((100..140).map(|id| step(id, Some(3), "done")));
+    steps.push(step(140, Some(3), "doing"));
+    steps.extend((141..160).map(|id| step(id, Some(3), "todo")));
+    steps.push(step(4, None, "todo"));
+    let plan = plan(json!({"steps": steps, "summary": {"done": 42, "total": 61,
+        "current": {"id": 140, "title": "Step 140", "state": "doing"}}}));
+    assert_eq!(
+        shape(&checklist(&plan, false, false)),
+        [
+            "earlier 41 true",
+            "3",
+            "-139",
+            "-140*",
+            "-141",
+            "-142",
+            "later 18"
+        ],
+        "the count of what folds, the step the current one is under, the last done, the \
+         current one and the next two"
+    );
+    assert_eq!(checklist(&plan, true, true).len(), 64, "both folds open");
+}
+
+#[test]
 fn steps_read_short_and_aloud() {
     let mut blocked: PlanStep = serde_json::from_value(step(2, None, "blocked")).unwrap();
     blocked.note = Some("waiting on the certificate".into());

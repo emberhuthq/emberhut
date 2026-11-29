@@ -26,10 +26,10 @@ const MOST_SEGMENTS: u32 = 12;
 /// seconds.
 const QUIET_AFTER: i64 = 20 * 60;
 
-/// Past this many top-level steps the checklist folds around the current step.
+/// Past this many rows (steps and sub-steps) the checklist folds around the current step.
 const FOLD_PAST: usize = 8;
 
-/// How many steps after the current one show while the checklist is folded.
+/// How many rows after the current one show while the checklist is folded.
 const NEXT_SHOWN: usize = 2;
 
 /// The mark a row leads with.
@@ -394,20 +394,21 @@ pub(crate) enum Item<'a> {
     Step(StepRow<'a>),
     /// The earlier steps, folded: how many, and whether every one is done.
     Earlier {
-        /// How many top-level steps it holds.
+        /// How many steps and sub-steps it holds.
         count: usize,
         /// Whether each is done (or skipped).
         all_done: bool,
     },
-    /// The later steps, folded: how many top-level steps.
+    /// The later steps, folded: how many steps and sub-steps.
     Later(usize),
 }
 
 /// The checklist: every step in order, each sub-step right under its step (a sub-step whose
-/// step isn't in the plan stands on its own), the current one marked. Past [`FOLD_PAST`]
-/// top-level steps it folds around the current step unless `earlier` or `later` is open: the
-/// steps before it but the last one fold into one line, and those after the next
-/// [`NEXT_SHOWN`] into another.
+/// step isn't in the plan stands on its own), the current one marked. Past [`FOLD_PAST`] rows
+/// it folds around the current step unless `earlier` or `later` is open, sub-steps and all, so
+/// a long plan (or one step with dozens of sub-steps) stays a few rows: the rows before it but
+/// the last one (and the step a current sub-step is under) fold into one line, and those after
+/// the next [`NEXT_SHOWN`] into another.
 #[must_use]
 pub(crate) fn checklist(plan: &Plan, earlier: bool, later: bool) -> Vec<Item<'_>> {
     let current = current_id(plan);
@@ -419,60 +420,68 @@ pub(crate) fn checklist(plan: &Plan, earlier: bool, later: bool) -> Vec<Item<'_>
                 .any(|s| s.id == parent && s.parent.is_none())
         })
     };
-    let groups: Vec<Vec<StepRow<'_>>> = plan
+    let rows: Vec<StepRow<'_>> = plan
         .steps
         .iter()
         .filter(|step| is_top(step))
-        .map(|step| {
+        .flat_map(|step| {
             let subs = plan
                 .steps
                 .iter()
-                .filter(|sub| step.parent.is_none() && sub.parent == Some(step.id));
+                .filter(move |sub| step.parent.is_none() && sub.parent == Some(step.id));
             std::iter::once(StepRow {
                 step,
                 nested: false,
                 current: current == Some(step.id),
             })
-            .chain(subs.map(|sub| StepRow {
+            .chain(subs.map(move |sub| StepRow {
                 step: sub,
                 nested: true,
                 current: current == Some(sub.id)
                     || (current == Some(step.id) && sub.state == StepState::Doing),
             }))
-            .collect()
         })
         .collect();
     let settled =
         |row: &StepRow<'_>| matches!(row.step.state, StepState::Done | StepState::Skipped);
-    let at = groups
+    let at = rows
         .iter()
-        .position(|group| group.iter().any(|row| row.current))
-        .or_else(|| groups.iter().position(|group| !settled(&group[0])))
-        .unwrap_or(groups.len().saturating_sub(1));
-    let folds = groups.len() > FOLD_PAST;
-    // Folding one step would save nothing: it shows.
-    let hidden = if folds && !earlier && at >= 2 {
-        at - 1
+        .position(|row| row.current)
+        .or_else(|| rows.iter().position(|row| !settled(row)))
+        .unwrap_or(rows.len().saturating_sub(1));
+    let folds = rows.len() > FOLD_PAST;
+    // A current sub-step keeps the step it is under in sight.
+    let parent = rows[..at]
+        .iter()
+        .rposition(|row| !row.nested)
+        .filter(|_| rows.get(at).is_some_and(|row| row.nested));
+    let last = at.checked_sub(1);
+    let hidden: Vec<usize> = if folds && !earlier {
+        (0..at)
+            .filter(|&i| Some(i) != last && Some(i) != parent)
+            .collect()
     } else {
-        0
+        Vec::new()
     };
     let shown_until = if folds && !later {
-        (at + 1 + NEXT_SHOWN).min(groups.len())
+        (at + 1 + NEXT_SHOWN).min(rows.len())
     } else {
-        groups.len()
+        rows.len()
     };
     let mut items = Vec::new();
-    if hidden > 0 {
+    if !hidden.is_empty() {
         items.push(Item::Earlier {
-            count: hidden,
-            all_done: groups[..hidden].iter().flatten().all(settled),
+            count: hidden.len(),
+            all_done: hidden.iter().all(|&i| settled(&rows[i])),
         });
     }
-    for group in &groups[hidden..shown_until] {
-        items.extend(group.iter().cloned().map(Item::Step));
+    for (i, row) in rows.iter().enumerate().take(shown_until) {
+        if !hidden.contains(&i) {
+            items.push(Item::Step(row.clone()));
+        }
     }
-    if shown_until < groups.len() {
-        items.push(Item::Later(groups.len() - shown_until));
+    if shown_until < rows.len() {
+        items.push(Item::Later(rows.len() - shown_until));
     }
     items
 }
