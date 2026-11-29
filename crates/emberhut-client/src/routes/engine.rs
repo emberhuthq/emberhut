@@ -614,6 +614,7 @@ impl Routes {
         let unsent = error.kind() == TransportErrorKind::NotSent;
         let action = error
             .route_fault()
+            .as_ref()
             .map_or(FaultAction::Fail, RouteFault::action);
         match action {
             FaultAction::Fail => {

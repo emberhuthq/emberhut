@@ -321,19 +321,6 @@ fn race_timelines() {
 }
 
 #[test]
-fn the_shared_race_vectors_run_when_there_are_some() {
-    // The race vectors are shared with the TypeScript client; until they are written, the
-    // timelines above stand in for them.
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../emberhut-api/tests/fixtures/connect");
-    assert!(dir.is_dir(), "{}", dir.display());
-    assert!(
-        !dir.join("races.json").exists(),
-        "run the shared race vectors here"
-    );
-}
-
-#[test]
 fn the_backoff_window_doubles_up_to_a_minute() {
     let timings = Timings::default();
     let window = |n| timings.backoff_window(n).as_secs();

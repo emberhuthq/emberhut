@@ -16,6 +16,7 @@ mod engine;
 mod known;
 mod network;
 mod race;
+mod relay;
 
 #[cfg(test)]
 mod tests;
@@ -28,3 +29,4 @@ pub use network::{
     NetworkFingerprint, NetworkView, NoNetworkView, carries_token, may_carry_tokens,
 };
 pub use race::Timings;
+pub use relay::{RelayDialer, RelayTrust};

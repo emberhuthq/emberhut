@@ -121,6 +121,31 @@ impl SealedError {
         }
     }
 
+    /// The [`RouteFault`](crate::transport::RouteFault) it stands for, for the route's race:
+    /// the relay's close codes as they are, a cut session, the machine's own close, a refused
+    /// connection; every other failure is the handshake's. A session this device closed itself
+    /// stands for none.
+    #[must_use]
+    pub fn route_fault(&self) -> Option<crate::transport::RouteFault> {
+        use crate::transport::RouteFault;
+        Some(match self {
+            Self::Relay(close) => match close.known {
+                Some(code) => RouteFault::RelayClosed {
+                    code,
+                    retry: close.retry(),
+                },
+                None => RouteFault::Refused,
+            },
+            Self::Cut => RouteFault::SessionCut,
+            Self::Machine(code) => RouteFault::MachineClosed { code: *code },
+            Self::Refused | Self::Upgrade { .. } | Self::Unreachable(_) | Self::Timeout => {
+                RouteFault::Refused
+            }
+            Self::Closed => return None,
+            _ => RouteFault::Handshake,
+        })
+    }
+
     /// The machine's close code, when the machine ended the session.
     #[must_use]
     pub fn machine_close(&self) -> Option<CloseCode> {

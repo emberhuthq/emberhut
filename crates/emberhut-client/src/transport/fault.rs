@@ -37,7 +37,17 @@ pub enum RouteFault {
     /// The sealed handshake failed.
     #[error("the sealed handshake failed")]
     Handshake,
+    /// The machine closed the sealed session with its own code.
+    #[error("the machine closed the sealed session ({})", code.name())]
+    MachineClosed {
+        /// The machine's close code.
+        code: emberhut_sealed::CloseCode,
+    },
 }
+
+/// How long to wait before trying the same route again after the machine's `busy` (the middle
+/// of its 1 to 5 s).
+pub(crate) const BUSY_WAIT: Duration = Duration::from_secs(3);
 
 /// What a route does about a [`RouteFault`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,10 +61,10 @@ pub(crate) enum FaultAction {
 }
 
 impl RouteFault {
-    /// What a route does about it: `limit` waits `retry` seconds and `full` 5 s before the same
-    /// route is tried again; `idle`, `moving` and a stream the machine ended reconnect on the
-    /// same route; every other code, a cut session, a refusal and a failed handshake fail the
-    /// route.
+    /// What a route does about it: `limit` waits `retry` seconds, `full` 5 s and the machine's
+    /// `busy` 3 s before the same route is tried again; `idle`, `moving`, a stream the machine
+    /// ended, and the machine's `normal`, `going-away` and `lifetime` reconnect on the same
+    /// route; every other code, a cut session, a refusal and a failed handshake fail the route.
     pub(crate) fn action(&self) -> FaultAction {
         match self {
             Self::RelayClosed { code, .. } if code.fails_route() => FaultAction::Fail,
@@ -71,24 +81,39 @@ impl RouteFault {
             Self::RelayClosed {
                 code: DeviceCloseCode::Idle | DeviceCloseCode::Moving | DeviceCloseCode::Normal,
                 ..
-            } => FaultAction::Reconnect,
-            Self::RelayClosed { .. } | Self::SessionCut | Self::Refused | Self::Handshake => {
-                FaultAction::Fail
             }
+            | Self::MachineClosed {
+                code:
+                    emberhut_sealed::CloseCode::Normal
+                    | emberhut_sealed::CloseCode::GoingAway
+                    | emberhut_sealed::CloseCode::Lifetime,
+            } => FaultAction::Reconnect,
+            Self::MachineClosed {
+                code: emberhut_sealed::CloseCode::Busy,
+            } => FaultAction::RetryAfter(BUSY_WAIT),
+            Self::RelayClosed { .. }
+            | Self::SessionCut
+            | Self::Refused
+            | Self::Handshake
+            | Self::MachineClosed { .. } => FaultAction::Fail,
         }
     }
 }
 
 impl TransportError {
     /// The [`RouteFault`] this failure carries, as the transport's own error or anywhere in its
-    /// sources (an [`io::Error`]'s included); none for a failure that isn't one, such as a
-    /// connection that couldn't be made.
+    /// sources (an [`io::Error`]'s included), or the one a sealed session's
+    /// [`SealedError`](super::sealed::SealedError) stands for; none for a failure that isn't
+    /// one, such as a connection that couldn't be made.
     #[must_use]
-    pub fn route_fault(&self) -> Option<&RouteFault> {
+    pub fn route_fault(&self) -> Option<RouteFault> {
         let mut next = Some(self.inner());
         while let Some(error) = next {
             if let Some(fault) = error.downcast_ref::<RouteFault>() {
-                return Some(fault);
+                return Some(fault.clone());
+            }
+            if let Some(sealed) = super::sealed::SealedError::find(error) {
+                return sealed.route_fault();
             }
             next = match error
                 .downcast_ref::<io::Error>()
@@ -128,11 +153,11 @@ mod tests {
     #[test]
     fn a_fault_is_found_wherever_it_is_carried() {
         let direct = TransportError::new(RouteFault::SessionCut);
-        assert_eq!(direct.route_fault(), Some(&RouteFault::SessionCut));
+        assert_eq!(direct.route_fault(), Some(RouteFault::SessionCut));
         assert_eq!(direct.to_string(), "the sealed session was cut");
 
         let nested = TransportError::new(Wrapping(RouteFault::Refused));
-        assert_eq!(nested.route_fault(), Some(&RouteFault::Refused));
+        assert_eq!(nested.route_fault(), Some(RouteFault::Refused));
 
         let closed = RouteFault::RelayClosed {
             code: DeviceCloseCode::Offline,
@@ -140,7 +165,7 @@ mod tests {
         };
         let read = io::Error::new(io::ErrorKind::ConnectionAborted, closed.clone());
         let failure = TransportError::from(read).with_kind(TransportErrorKind::NotSent);
-        assert_eq!(failure.route_fault(), Some(&closed));
+        assert_eq!(failure.route_fault(), Some(closed.clone()));
         assert_eq!(
             closed.to_string(),
             "the relay closed the connection (offline)"
