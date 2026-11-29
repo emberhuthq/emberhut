@@ -241,7 +241,15 @@ KEYS = [RFC, MACHINE, OTHER, DEVICE]
 NONCE = hashlib.sha256(b"emberhut test vector nonce: probe").digest()
 NONCE2 = hashlib.sha256(b"emberhut test vector nonce: another probe").digest()
 HELLO_NONCE = hashlib.sha256(b"emberhut test vector nonce: relay hello").digest()
-RELAY_HOST = f"{MACHINE.id}.{DOMAIN}"
+# Through the relay, a relayed probe's host is the relay domain itself (ADR 0008: one name).
+RELAY_HOST = DOMAIN
+RELAY_URL = f"wss://{DOMAIN}/v1/sealed/{MACHINE.id}"
+TICKET_ID = hashlib.sha256(b"emberhut test vector ticket").digest()[:16]
+CODE = "ABCD-EFGH"
+CODE_HASH = hashlib.sha256(b"ABCDEFGH").digest()
+STATIC_MACHINE = hashlib.sha256(b"emberhut test vector static key: machine").digest()
+STATIC_DEVICE = hashlib.sha256(b"emberhut test vector static key: device").digest()
+HANDSHAKE_HASH = hashlib.sha256(b"emberhut test vector handshake hash").digest()
 
 write("keys.json", {
     "description": "Test-vector keys from fixed seeds (never use them for anything else). The seed is the RFC 8032 secret key; the machine id is the first 20 bytes of machineIdHash = SHA-256(machineIdInput), in lowercase base32 without padding.",
@@ -321,7 +329,7 @@ write("hosts.json", {
         {"input": "[2001:db8:0:0:1:0:0:1]:18990", "scheme": "http", "normal": "[2001:db8::1:0:0:1]:18990"},
         {"input": "[2001:db8:0:1:1:1:1:1]", "scheme": "http", "normal": "[2001:db8:0:1:1:1:1:1]"},
         {"input": "[::1]:18990", "scheme": "http", "normal": "[::1]:18990"},
-        {"input": RELAY_HOST, "scheme": "https", "normal": RELAY_HOST},
+        {"input": f"{MACHINE.id}.{DOMAIN}", "scheme": "https", "normal": f"{MACHINE.id}.{DOMAIN}"},
         {"input": "My_Box.local:18990", "scheme": "http", "normal": "my_box.local:18990", "why": "_ is allowed in a host name"},
         {"input": "emberhut_server_1", "scheme": "http", "normal": "emberhut_server_1", "why": "a container's name"},
         {"input": label63 + ".example", "scheme": "https", "normal": label63 + ".example", "why": "a label of 63"},
@@ -376,7 +384,7 @@ write("hosts.json", {
         {"text": "::1", "error": "ipv6"},
     ],
     "relayDomains": {
-        "description": "A relay domain is a host name in that normal form with no port, under strict STD3 (no _), and at most 220 characters, so <machine id>.<relay domain> fits DNS's 253. Errors: host (not a host name), notAName (a port or an address), tooLong.",
+        "description": "A relay domain is a host name in that normal form with no port, under strict STD3 (no _), and at most 220 characters. Errors: host (not a host name), notAName (a port or an address), tooLong.",
         "valid": [
             {"input": "Relay.Example", "normal": "relay.example"},
             {"input": "relay.example", "normal": "relay.example"},
@@ -548,9 +556,49 @@ unlink_msg = add_statement("unlink", "emberhut unlink v1",
 add_statement("link, by the RFC 8032 key, with a name beyond ASCII", "emberhut link v1",
               {"account": "user_x", "relayDomain": DOMAIN, "name": "Café " + EMOJI, "time": 0},
               ["user_x", DOMAIN, "Café " + EMOJI, 0], RFC)
+TICKET_EXPIRES = TIME + 24 * 3600 * 1000
+ticket_msg = add_statement("relay ticket", "emberhut relay ticket v1",
+                           {"machineId": MACHINE.id, "relayDomain": DOMAIN, "ticketId": b64(TICKET_ID), "expires": TICKET_EXPIRES},
+                           [MACHINE.id, DOMAIN, TICKET_ID, TICKET_EXPIRES], MACHINE)
+device_key_msg = add_statement("device key", "emberhut device key v1",
+                               {"machineId": MACHINE.id, "code": CODE, "codeHash": CODE_HASH.hex()},
+                               [MACHINE.id, CODE_HASH], DEVICE)
+add_statement("key handover, of a device's key", "emberhut key handover v1",
+              {"role": "device", "old": b64(DEVICE.pk), "new": b64(RFC.pk), "time": TIME},
+              ["device", DEVICE.pk, RFC.pk, TIME], DEVICE)
+for role, key, static in [("machine", MACHINE, STATIC_MACHINE), ("device", DEVICE, STATIC_DEVICE)]:
+    add_statement(f"sealed static, of the {role}", "emberhut sealed static v1",
+                  {"role": role, "static": static.hex(), "expires": TIME + 48 * 3600 * 1000},
+                  [role, static, TIME + 48 * 3600 * 1000], key)
+add_statement("sealed static, sealed.md's example", "emberhut sealed static v1",
+              {"role": "machine", "static": "11" * 32, "expires": TIME},
+              ["machine", b"\x11" * 32, TIME], MACHINE)
+assert statements[-1]["bytes"].startswith("656d62657268757420736561") and len(statements[-1]["bytes"]) == 85 * 2
+
+unsigned = []
+
+
+def add_unsigned(name, prefix, inputs, fields):
+    unsigned.append({"name": name, "prefix": prefix, "inputs": inputs, "bytes": statement(prefix, fields).hex()})
+
+
+add_unsigned("sealed prologue, sealed.md's example", "emberhut sealed prologue v1",
+             {"machineId": "aaaabbbbccccddddeeeeffffgggghhhh", "kind": "relay", "host": "relay.example.org"},
+             ["aaaabbbbccccddddeeeeffffgggghhhh", "relay", "relay.example.org"])
+assert len(unsigned[-1]["bytes"]) == 94 * 2
+add_unsigned("sealed prologue", "emberhut sealed prologue v1",
+             {"machineId": MACHINE.id, "kind": "relay", "host": DOMAIN}, [MACHINE.id, "relay", DOMAIN])
+add_unsigned("sealed pair channel", "emberhut sealed pair v1", {"machineId": MACHINE.id}, [MACHINE.id])
+assert len(unsigned[-1]["bytes"]) == 60 * 2
+for role in ["machine", "device"]:
+    add_unsigned(f"sealed confirm, the {role}'s, slot 2", "emberhut sealed confirm v1",
+                 {"role": role, "slot": 2, "handshakeHash": HANDSHAKE_HASH.hex()},
+                 [role, bytes([2]), HANDSHAKE_HASH])
+
 write("statements.json", {
-    "description": "statement(prefix, fields): the ASCII prefix and a 0x00 byte, then each field as a 4-byte big-endian length and its bytes. A time is 8 bytes of big-endian milliseconds; a key or nonce its raw bytes; text its UTF-8 bytes in normal form (the machine id as its 32 characters). Signatures are Ed25519 (RFC 8032) over the bytes, by the named key of keys.json.",
+    "description": "statement(prefix, fields): the ASCII prefix and a 0x00 byte, then each field as a 4-byte big-endian length and its bytes. A time is 8 bytes of big-endian milliseconds; a key or nonce its raw bytes; text its UTF-8 bytes in normal form (the machine id as its 32 characters). Signatures are Ed25519 (RFC 8032) over the bytes, by the named key of keys.json. `unsigned` are encodings in the same form that are hashed or keyed, never signed (the sealed prologue, CPace's channel identifier, a pairing slot's confirmation input).",
     "statements": statements,
+    "unsigned": unsigned,
 })
 
 # --- Signatures: the verification rule -------------------------------------------------------
@@ -740,10 +788,8 @@ binding("lan", "lan", "http://mybox.example:18990", False, "an address route nee
 binding("relay", "relay", RELAY_HOST, False, "not a URL: no scheme")
 binding("lan", "public", "https://192.0.2.10:18990", False, "the answer was for a lan probe")
 binding("loopback", "loopback", "http://127.0.0.1:18990", True, "loopback")
-binding("relay", "relay", f"https://{RELAY_HOST}", True, "relayed, for the relay's name")
-binding("relay", "relay", f"https://{RELAY_HOST}:443/", True, "the default port")
-binding("relay", "relay", f"https://{MACHINE.id}.other.example", False, "a relay URL under another domain")
-binding("relay", "relay", f"http://{RELAY_HOST}", False, "a name route must be https")
+binding("relay", "relay", RELAY_URL, False, "a relay route is checked by its sealed handshake, never by a probe")
+binding("relay", "relay", f"https://{RELAY_HOST}", False, "nor under an https URL of the relay's name")
 binding("public", "public", "https://emberhut.example", True, "the public name, reached directly")
 binding("public", "public", "https://Emberhut.Example:443/path", True, "compared in normal form")
 binding("public", "public", "https://other.example", False, "another name")
@@ -789,7 +835,7 @@ def link(pairs):
     return "https://emberhut.com/pair#" + "&".join(f"{k}={enc(v)}" for k, v in pairs)
 
 
-routes = ["http://192.0.2.10:18990", "http://[2001:db8::10]:18990", f"https://{RELAY_HOST}"]
+routes = ["http://192.0.2.10:18990", "http://[2001:db8::10]:18990", RELAY_URL]
 valid_links = [
     {"link": link([("id", MACHINE.id), ("code", "ABCD-EFGH")] + [("route", r) for r in routes]), "id": MACHINE.id, "code": "ABCD-EFGH", "routes": routes, "canonical": True},
     {"link": link([("id", MACHINE.id), ("code", "ABCD-EFGH")]), "id": MACHINE.id, "code": "ABCD-EFGH", "routes": [], "canonical": True},
@@ -830,19 +876,21 @@ grant = {"ok": True, "status": 200, "access": "access-token-for-tests",
          "refresh": "refresh-token-for-tests", "device": 3, "expires": expires}
 connect = {
     "routeList": {
-        "id": MACHINE.id, "publicKey": b64(MACHINE.pk), "name": NAME, "sealed": False,
+        "id": MACHINE.id, "publicKey": b64(MACHINE.pk), "name": NAME, "sealed": [1],
         "routes": [
             {"kind": "loopback", "url": "http://127.0.0.1:18990", "label": None, "up": True},
             {"kind": "lan", "url": "http://192.0.2.10:18990", "label": None, "up": True},
             {"kind": "vpn", "url": "http://[2001:db8::10]:18990", "label": "WireGuard", "up": False},
             {"kind": "public", "url": "https://emberhut.example", "label": None, "up": True},
-            {"kind": "relay", "url": f"https://{RELAY_HOST}", "label": None, "up": False},
+            {"kind": "relay", "url": RELAY_URL, "label": None, "up": False},
             {"kind": "carrier-pigeon", "url": "pigeon://loft", "label": None, "up": True},
         ],
     },
-    "pairRequest": {"code": "ABCD-EFGH", "install": "zr-0123456789abcdef", "name": "Emberhut on linux", "model": "linux", "publicKey": b64(DEVICE.pk)},
+    "pairRequest": {"code": "ABCD-EFGH", "install": "zr-0123456789abcdef", "name": "Emberhut on linux", "model": "linux", "publicKey": b64(DEVICE.pk), "keySignature": b64(DEVICE.sign(device_key_msg))},
     "pairAnswer": dict(grant, machine={"id": MACHINE.id, "publicKey": b64(MACHINE.pk)}),
     "pairAnswerLegacy": grant,
+    "pairSealedAnswer": dict(grant, machine={"id": MACHINE.id, "publicKey": b64(MACHINE.pk)},
+                             ticket={"id": b64(TICKET_ID), "expires": TICKET_EXPIRES, "signature": b64(MACHINE.sign(ticket_msg))}),
     "linkStatementRequest": {"account": ACCOUNT, "relayDomain": DOMAIN},
     "signedLink": link_statement,
     "probeAnswer": answers["lan"],
@@ -875,20 +923,43 @@ auth_msg = statement("emberhut relay auth v1", [DOMAIN, HELLO_NONCE, NAME, TIME]
 relay = {
     "hello": {"type": "hello", "version": 1, "nonce": b64(HELLO_NONCE), "time": TIME},
     "auth": {"type": "auth", "publicKey": b64(MACHINE.pk), "name": NAME, "time": TIME, "signature": b64(MACHINE.sign(auth_msg))},
-    "welcome": {"type": "welcome", "url": f"https://{RELAY_HOST}", "limits": {"streams": 256, "window": 262144}, "ping": 20},
+    "welcome": {"type": "welcome", "url": RELAY_URL, "limits": {"streams": 256, "window": 262144}, "ping": 20},
+    "drain": {"type": "drain", "within": 10},
+    "mark": {"type": "mark", "stream": 3, "kind": "device"},
+    "markPairing": {"type": "mark", "stream": 5, "kind": "pairing"},
+    "markDeclined": {"type": "mark", "stream": 7, "kind": "declined"},
+    "retire": {"type": "retire", "tickets": [b64(TICKET_ID), b64(bytes(16))]},
+}
+device_messages = {
+    "ticket": {"type": "ticket", "id": b64(TICKET_ID), "expires": TICKET_EXPIRES, "signature": b64(MACHINE.sign(ticket_msg))},
     "drain": {"type": "drain", "within": 10},
 }
 write("relay.json", {
-    "description": "Control messages of docs/relay.md, version 1, for the relay at relayDomain; the auth answers the hello, and signs the name. Unknown fields and message types are ignored. Close reasons are ASCII key=value pairs separated by ;, at most 123 bytes, with reason=<word> always (a word is visible ASCII without ; or =). Errors: noReason, malformed, word, tooLong.",
+    "description": "Control messages of docs/relay.md, version 1, for the relay at relayDomain; the auth answers the hello, and signs the name. `deviceMessages` are the text messages of a device's connection: its ticket (signed by the machine for its id at relayDomain) and the relay's drain. `deviceCloseCodes` are the relay's close codes on a device's connection, with their reason word and whether the route fails in a race. Unknown fields and message types are ignored. Close reasons are ASCII key=value pairs separated by ;, at most 123 bytes, with reason=<word> always (a word is visible ASCII without ; or =). Errors: noReason, malformed, word, tooLong.",
     "relayDomain": DOMAIN,
     "messages": relay,
     "withUnknownFields": {k: with_unknown_fields(v) for k, v in relay.items()},
     "unknownType": {"type": "a-later-message", "anything": [1, "two"]},
     "authRenamed": dict(relay["auth"], name="Another name"),
     "closeCodes": [4400, 4401, 4403, 4408, 4409, 4410, 4429, 4502, 1009],
+    "deviceMessages": device_messages,
+    "deviceMessagesWithUnknownFields": {k: with_unknown_fields(v) for k, v in device_messages.items()},
+    "deviceCloseCodes": [
+        {"code": 1000, "failsRoute": False},
+        {"code": 1009, "failsRoute": True},
+        {"code": 4001, "reason": "moving", "failsRoute": False},
+        {"code": 4400, "reason": "bad-request", "failsRoute": True},
+        {"code": 4410, "reason": "timeout", "failsRoute": True},
+        {"code": 4411, "reason": "idle", "failsRoute": False},
+        {"code": 4413, "reason": "too-large", "failsRoute": True},
+        {"code": 4429, "reason": "limit", "failsRoute": False},
+        {"code": 4499, "reason": "reset", "failsRoute": True},
+        {"code": 4503, "reason": "offline", "failsRoute": True},
+        {"code": 4507, "reason": "full", "failsRoute": False},
+    ],
     "closeReasons": {
         "valid": [
-            {"text": "reason=deadline", "reason": "deadline"},
+            {"text": "reason=timeout", "reason": "timeout"},
             {"text": "reason=clock;time=1795561073000", "reason": "clock", "time": TIME},
             {"text": "reason=limit;retry=30", "reason": "limit", "retry": 30},
             {"text": "reason=revoked;later=1", "reason": "revoked", "written": "reason=revoked"},
@@ -905,7 +976,7 @@ write("relay.json", {
             {"text": "reason=" + "x" * 117, "error": "tooLong"},
         ],
     },
-    "relayErrors": ["unknown-host", "misdirected", "limit", "too-large", "offline", "busy", "full", "timeout"],
+    "relayErrors": ["unknown-path", "upgrade-required", "too-large", "limit"],
 })
 
 unlink = {"publicKey": b64(MACHINE.pk), "relayDomain": DOMAIN, "time": TIME, "signature": b64(MACHINE.sign(unlink_msg))}

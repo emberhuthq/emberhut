@@ -88,6 +88,7 @@ pub mod rooms;
 pub mod runner;
 pub mod runners;
 pub mod scheduled;
+pub mod sealed;
 pub mod seen;
 pub mod settings;
 pub mod setup;

@@ -345,7 +345,7 @@
     }
   ],
   "relayDomains": {
-    "description": "A relay domain is a host name in that normal form with no port, under strict STD3 (no _), and at most 220 characters, so <machine id>.<relay domain> fits DNS's 253. Errors: host (not a host name), notAName (a port or an address), tooLong.",
+    "description": "A relay domain is a host name in that normal form with no port, under strict STD3 (no _), and at most 220 characters. Errors: host (not a host name), notAName (a port or an address), tooLong.",
     "valid": [
       {
         "input": "Relay.Example",

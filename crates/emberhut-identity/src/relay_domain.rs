@@ -64,10 +64,17 @@ impl RelayDomain {
         &self.0
     }
 
-    /// The machine's own origin at this relay: `https://<machine id>.<relay domain>`.
+    /// A machine's relay route at this relay: `wss://<relay domain>/v1/sealed/<machine id>`,
+    /// where devices open sealed sessions to it (`docs/relay.md`).
     #[must_use]
-    pub fn machine_url(&self, machine: &MachineId) -> String {
-        format!("https://{machine}.{}", self.0)
+    pub fn sealed_url(&self, machine: &MachineId) -> String {
+        format!("wss://{}/v1/sealed/{machine}", self.0)
+    }
+
+    /// Where machines dial this relay: `wss://<relay domain>/v1/uplink`.
+    #[must_use]
+    pub fn uplink_url(&self) -> String {
+        format!("wss://{}/v1/uplink", self.0)
     }
 }
 
@@ -149,8 +156,8 @@ mod tests {
             Err(RelayDomainError::TooLong)
         );
         let id = MachineId::of(&crate::SecretKey::from_bytes(&[1; 32]).public_key());
-        let url = edge.machine_url(&id);
-        assert_eq!(url.len() - "https://".len(), 253);
+        assert_eq!(edge.sealed_url(&id), format!("wss://{edge}/v1/sealed/{id}"));
+        assert_eq!(edge.uplink_url(), format!("wss://{edge}/v1/uplink"));
     }
 
     proptest! {

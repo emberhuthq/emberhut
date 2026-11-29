@@ -28,12 +28,29 @@ pub mod prefix {
     pub const LINK: &str = "emberhut link v1";
     /// A machine leaving its account: machine id, relay domain, time.
     pub const UNLINK: &str = "emberhut unlink v1";
+    /// A relay ticket: machine id, relay domain, ticket id, expires.
+    pub const RELAY_TICKET: &str = "emberhut relay ticket v1";
+    /// A device's proof of its key at pairing: machine id, code hash.
+    pub const DEVICE_KEY: &str = "emberhut device key v1";
+    /// A key naming its successor: role, old public key, new public key, time.
+    pub const KEY_HANDOVER: &str = "emberhut key handover v1";
+    /// A sealed session's static key: role, static key, expires.
+    pub const SEALED_STATIC: &str = "emberhut sealed static v1";
+    /// A sealed session's Noise prologue: machine id, route kind, route host. Never signed.
+    pub const SEALED_PROLOGUE: &str = "emberhut sealed prologue v1";
+    /// CPace's channel identifier in sealed pairing: machine id. Never signed.
+    pub const SEALED_PAIR: &str = "emberhut sealed pair v1";
+    /// A sealed pairing slot's confirmation input: role, slot, handshake hash. Keyed, never
+    /// signed.
+    pub const SEALED_CONFIRM: &str = "emberhut sealed confirm v1";
 }
 
-/// Something a machine signs: a prefix and fields, encoded as the module docs say.
+/// Something an identity key signs: a prefix and fields, encoded as the module docs say.
 ///
 /// Only this crate's statement types implement it, so every prefix in use is listed in
-/// [`prefix`], and nothing else can be signed with a machine's key.
+/// [`prefix`], and nothing else can be signed with an identity key. The encodings that are
+/// never signed (the sealed prologue, CPace's inputs) are functions in this crate, not
+/// statements.
 pub trait Statement: sealed::Sealed {
     /// The statement's domain-separation prefix.
     const PREFIX: &'static str;
@@ -134,6 +151,13 @@ mod tests {
             prefix::RELAY_AUTH,
             prefix::LINK,
             prefix::UNLINK,
+            prefix::RELAY_TICKET,
+            prefix::DEVICE_KEY,
+            prefix::KEY_HANDOVER,
+            prefix::SEALED_STATIC,
+            prefix::SEALED_PROLOGUE,
+            prefix::SEALED_PAIR,
+            prefix::SEALED_CONFIRM,
         ];
         for (i, a) in all.iter().enumerate() {
             assert!(a.is_ascii() && !a.contains('\0'), "{a}");

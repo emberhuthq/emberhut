@@ -199,12 +199,13 @@ impl VerifiedProbe {
     ///
     /// - an address route (`loopback`, `lan`, a `vpn` address): reached directly, on the
     ///   route's address and port;
-    /// - a name route (`public`, a `vpn` name, `relay`), which must be `https`: the route's
-    ///   host, in normal form, reached directly, or relayed for `relay`.
+    /// - a name route (`public`, a `vpn` name), which must be `https`: the route's host, in
+    ///   normal form, reached directly.
     ///
     /// An `ssh` route's answer comes through its local forward, so it is checked against the
-    /// forward with [`VerifiedProbe::forward_matches`], and never matches here. Kinds this
-    /// version doesn't know, and URLs that don't read, never match either.
+    /// forward with [`VerifiedProbe::forward_matches`], and never matches here. A `relay` route
+    /// is checked by its sealed handshake, not by a probe (`docs/sealed.md`), so it never
+    /// matches either, and nor do kinds this version doesn't know and URLs that don't read.
     #[must_use]
     pub fn binding_matches(&self, route: &Route) -> bool {
         binding::matches(&self.0, route)
@@ -272,18 +273,20 @@ mod tests {
         let nonce = Nonce::from_bytes([1; 32]);
         let relay: ProbeKind = "relay".parse().unwrap();
         let domain: RelayDomain = "relay.example".parse().unwrap();
-        let url = domain.machine_url(&key().machine_id());
-        let host: Host = url["https://".len()..].parse().unwrap();
+        let host: Host = domain.as_str().parse().unwrap();
         let answer = ProbeAnswer::sign(&key(), nonce, &relay, Reached::Relayed, host);
         let id = key().machine_id();
         let verified = answer.verify(&id, nonce, &relay).unwrap();
         let route = Route {
             kind: super::super::RouteKind::Relay,
-            url,
+            url: domain.sealed_url(&id),
             label: None,
             up: true,
         };
-        assert!(verified.binding_matches(&route));
+        assert!(
+            !verified.binding_matches(&route),
+            "a relay route is checked by its sealed handshake, never by a probe"
+        );
         assert_eq!(
             answer.verify(&id, Nonce::from_bytes([2; 32]), &relay),
             Err(ProbeError::Signature(SignatureError))

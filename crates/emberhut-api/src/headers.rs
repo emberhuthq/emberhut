@@ -4,7 +4,6 @@
 //! regard to case.
 
 use std::fmt;
-use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 
@@ -25,57 +24,9 @@ pub const IF_NONE_MATCH: &str = "if-none-match";
 /// phone, since they are being read already. Its name is in [`crate::wire`].
 pub const LOOKING: &str = crate::wire::LOOKING_HEADER;
 
-/// On a relayed connection only: the machine's verdict on the request's `Authorization`,
-/// [`EmberhutAuth`]. The relay reads and removes it; a direct client never sees it.
-pub const EMBERHUT_AUTH: &str = "emberhut-auth";
-
-/// On every answer the relay makes itself: a
-/// [`RelayError`](crate::relay::RelayError) code. The relay removes it from the machine's
-/// answers, so clients act on it alone.
+/// On the relay's plain HTTP refusals before a WebSocket upgrade: a
+/// [`RelayError`](crate::relay::RelayError) code. Clients act on it, never on the status alone.
 pub const EMBERHUT_RELAY_ERROR: &str = "emberhut-relay-error";
-
-/// The value of [`EMBERHUT_AUTH`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum EmberhutAuth {
-    /// `ok`: the access token verified.
-    Ok,
-    /// `refused`: it didn't.
-    Refused,
-}
-
-/// A [`EMBERHUT_AUTH`] value other than `ok` and `refused`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, thiserror::Error)]
-#[error("Emberhut-Auth is ok or refused")]
-pub struct EmberhutAuthError;
-
-impl EmberhutAuth {
-    /// The header value.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Ok => "ok",
-            Self::Refused => "refused",
-        }
-    }
-}
-
-impl FromStr for EmberhutAuth {
-    type Err = EmberhutAuthError;
-
-    fn from_str(value: &str) -> Result<Self, Self::Err> {
-        match value {
-            "ok" => Ok(Self::Ok),
-            "refused" => Ok(Self::Refused),
-            _ => Err(EmberhutAuthError),
-        }
-    }
-}
-
-impl fmt::Display for EmberhutAuth {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
-    }
-}
 
 /// The `Authorization` value for an access token: `Bearer <token>`.
 #[must_use]
@@ -117,16 +68,6 @@ mod tests {
     #[test]
     fn bearer_value() {
         assert_eq!(bearer(&AccessToken::new("abc.def")), "Bearer abc.def");
-    }
-
-    #[test]
-    fn emberhut_auth_values() {
-        assert_eq!(EmberhutAuth::Ok.to_string().parse(), Ok(EmberhutAuth::Ok));
-        assert_eq!(
-            EmberhutAuth::Refused.to_string().parse(),
-            Ok(EmberhutAuth::Refused)
-        );
-        assert_eq!("OK".parse::<EmberhutAuth>(), Err(EmberhutAuthError));
     }
 
     #[test]

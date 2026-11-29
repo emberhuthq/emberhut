@@ -2,13 +2,13 @@
   "description": "https://emberhut.com/pair#id=<machine id>&code=<code>&route=<url>...: the fragment is application/x-www-form-urlencoded (+ is a space); id and code appear once each, route 0 to 8 times and never empty, unknown keys are ignored, and the link is at most 2,000 characters. A canonical link is exactly what a writer makes from its values (every byte but A-Z a-z 0-9 * - . _ percent-encoded, a space as +, the keys in the order id, code, route...). Errors: notAPairingLink, tooLong, missing, repeated, tooManyRoutes, emptyRoute, id.",
   "valid": [
     {
-      "link": "https://emberhut.com/pair#id=3j6rajbbrd2yrrvdkoq2mouz5aqxwh5c&code=ABCD-EFGH&route=http%3A%2F%2F192.0.2.10%3A18990&route=http%3A%2F%2F%5B2001%3Adb8%3A%3A10%5D%3A18990&route=https%3A%2F%2F3j6rajbbrd2yrrvdkoq2mouz5aqxwh5c.relay.example",
+      "link": "https://emberhut.com/pair#id=3j6rajbbrd2yrrvdkoq2mouz5aqxwh5c&code=ABCD-EFGH&route=http%3A%2F%2F192.0.2.10%3A18990&route=http%3A%2F%2F%5B2001%3Adb8%3A%3A10%5D%3A18990&route=wss%3A%2F%2Frelay.example%2Fv1%2Fsealed%2F3j6rajbbrd2yrrvdkoq2mouz5aqxwh5c",
       "id": "3j6rajbbrd2yrrvdkoq2mouz5aqxwh5c",
       "code": "ABCD-EFGH",
       "routes": [
         "http://192.0.2.10:18990",
         "http://[2001:db8::10]:18990",
-        "https://3j6rajbbrd2yrrvdkoq2mouz5aqxwh5c.relay.example"
+        "wss://relay.example/v1/sealed/3j6rajbbrd2yrrvdkoq2mouz5aqxwh5c"
       ],
       "canonical": true
     },

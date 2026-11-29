@@ -22,8 +22,9 @@ pub(super) fn matches(statement: &ProbeStatement, route: &Route) -> bool {
     match route.kind {
         RouteKind::Loopback | RouteKind::Lan => address_matches(statement, &host, scheme),
         RouteKind::Vpn if host.address().is_some() => address_matches(statement, &host, scheme),
-        RouteKind::Vpn | RouteKind::Public => name_matches(statement, &host, scheme, Via::Direct),
-        RouteKind::Relay => name_matches(statement, &host, scheme, Via::Relayed),
+        RouteKind::Vpn | RouteKind::Public => name_matches(statement, &host, scheme),
+        // A relay route is checked by its sealed handshake (docs/sealed.md); ssh by its
+        // forward; unknown kinds never match.
         _ => false,
     }
 }
@@ -50,9 +51,9 @@ fn address_matches(statement: &ProbeStatement, host: &Host, scheme: Scheme) -> b
     statement.reached().local() == Some(LocalAddr::new(SocketAddr::new(address, port)))
 }
 
-/// A name route: over `https`, reached as `via`, for the route's host.
-fn name_matches(statement: &ProbeStatement, host: &Host, scheme: Scheme, via: Via) -> bool {
-    scheme == Scheme::Https && statement.reached().via() == via && statement.host() == host
+/// A name route: over `https`, reached directly, for the route's host.
+fn name_matches(statement: &ProbeStatement, host: &Host, scheme: Scheme) -> bool {
+    scheme == Scheme::Https && statement.reached().via() == Via::Direct && statement.host() == host
 }
 
 /// A URL's scheme and authority: `http` or `https`, and what comes before the path, query or

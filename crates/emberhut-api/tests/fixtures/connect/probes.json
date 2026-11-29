@@ -30,8 +30,8 @@
         "publicKey": "iJ6VrUsjsH5tpp2N75DjqJTSWs5mm3l979UsEGknM3g",
         "via": "relayed",
         "local": "",
-        "host": "3j6rajbbrd2yrrvdkoq2mouz5aqxwh5c.relay.example",
-        "signature": "3FTIhf1MxuBzklf2EHOWaCNUu8r6-a5ihFxadlPidnlUqz5PUfSjAUAi8qhLJr8sh_2NKMy2jOVwQ9fZ1rV1AQ"
+        "host": "relay.example",
+        "signature": "40m_H8mu9kV50gczAuCIZMWsEuirQO5PDVOFVboXaSbanmgRXBHFDhvmFOexXfO5ZDT66f3dh3JdTN5HT8HsCg"
       },
       "valid": true
     },
@@ -321,8 +321,8 @@
         "publicKey": "iJ6VrUsjsH5tpp2N75DjqJTSWs5mm3l979UsEGknM3g",
         "via": "relayed",
         "local": "192.0.2.10:18990",
-        "host": "3j6rajbbrd2yrrvdkoq2mouz5aqxwh5c.relay.example",
-        "signature": "4VZbP22NWMS9KMdOgkt1cGa10LV3BYmjkvALxE6X0r-5uNjS1FAocumSset8ZAmF1H2pHXWR5QmlRSVx8hO_BA"
+        "host": "relay.example",
+        "signature": "_75I3gBiP2C5KsGdjbAw4eo3U5R7yAVWfbjjz1EzkjU1cye10IdNX-T6v5mhVWqCwY_qPRdunHOte_75DEVPDg"
       },
       "error": "decode",
       "refusedBy": "reached"
@@ -419,8 +419,8 @@
         "publicKey": "iJ6VrUsjsH5tpp2N75DjqJTSWs5mm3l979UsEGknM3g",
         "via": "relayed",
         "local": "",
-        "host": "3j6rajbbrd2yrrvdkoq2mouz5aqxwh5c.relay.example",
-        "signature": "3FTIhf1MxuBzklf2EHOWaCNUu8r6-a5ihFxadlPidnlUqz5PUfSjAUAi8qhLJr8sh_2NKMy2jOVwQ9fZ1rV1AQ"
+        "host": "relay.example",
+        "signature": "40m_H8mu9kV50gczAuCIZMWsEuirQO5PDVOFVboXaSbanmgRXBHFDhvmFOexXfO5ZDT66f3dh3JdTN5HT8HsCg"
       }
     },
     "public": {
@@ -595,7 +595,7 @@
       "answer": "relay",
       "route": {
         "kind": "relay",
-        "url": "3j6rajbbrd2yrrvdkoq2mouz5aqxwh5c.relay.example",
+        "url": "relay.example",
         "label": null,
         "up": true
       },
@@ -628,45 +628,23 @@
       "answer": "relay",
       "route": {
         "kind": "relay",
-        "url": "https://3j6rajbbrd2yrrvdkoq2mouz5aqxwh5c.relay.example",
-        "label": null,
-        "up": true
-      },
-      "matches": true,
-      "why": "relayed, for the relay's name"
-    },
-    {
-      "answer": "relay",
-      "route": {
-        "kind": "relay",
-        "url": "https://3j6rajbbrd2yrrvdkoq2mouz5aqxwh5c.relay.example:443/",
-        "label": null,
-        "up": true
-      },
-      "matches": true,
-      "why": "the default port"
-    },
-    {
-      "answer": "relay",
-      "route": {
-        "kind": "relay",
-        "url": "https://3j6rajbbrd2yrrvdkoq2mouz5aqxwh5c.other.example",
+        "url": "wss://relay.example/v1/sealed/3j6rajbbrd2yrrvdkoq2mouz5aqxwh5c",
         "label": null,
         "up": true
       },
       "matches": false,
-      "why": "a relay URL under another domain"
+      "why": "a relay route is checked by its sealed handshake, never by a probe"
     },
     {
       "answer": "relay",
       "route": {
         "kind": "relay",
-        "url": "http://3j6rajbbrd2yrrvdkoq2mouz5aqxwh5c.relay.example",
+        "url": "https://relay.example",
         "label": null,
         "up": true
       },
       "matches": false,
-      "why": "a name route must be https"
+      "why": "nor under an https URL of the relay's name"
     },
     {
       "answer": "public",

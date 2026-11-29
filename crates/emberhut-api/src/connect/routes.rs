@@ -134,10 +134,24 @@ pub struct RouteList {
     pub machine: MachineIdentity,
     /// The machine's name.
     pub name: MachineName,
-    /// Whether the machine supports end-to-end encryption (always `false` until then).
-    pub sealed: bool,
+    /// The versions of sealed sessions the machine speaks (`docs/sealed.md`), ascending. A
+    /// machine lists a `relay` route only when it isn't empty, and a client skips the list's
+    /// relay routes when it speaks none of them.
+    pub sealed: Vec<u8>,
     /// Every configured route, in the machine's order.
     pub routes: Vec<Route>,
+}
+
+impl RouteList {
+    /// The highest sealed version both the machine and a client speaking `speaks` speak.
+    #[must_use]
+    pub fn sealed_version(&self, speaks: &[u8]) -> Option<u8> {
+        self.sealed
+            .iter()
+            .copied()
+            .filter(|version| speaks.contains(version))
+            .max()
+    }
 }
 
 /// `GET /api/connect`'s answer: the machine and every route its configuration gives.
@@ -154,9 +168,10 @@ struct RouteListWire {
     /// The machine's name: 1 to 60 characters, trimmed.
     #[cfg_attr(feature = "openapi", schema(value_type = String))]
     name: MachineName,
-    /// Whether the machine supports end-to-end encryption (always `false` until then).
+    /// The versions of sealed sessions the machine speaks, ascending; empty when it has no
+    /// relay route.
     #[serde(default)]
-    sealed: bool,
+    sealed: Vec<u8>,
     /// Every configured route, in the machine's order.
     routes: Vec<Route>,
 }

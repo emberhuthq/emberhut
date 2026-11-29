@@ -9,7 +9,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::{
     AccountId, Host, LocalAddr, MachineId, MachineName, Nonce, ProbeKind, PublicKey, RelayDomain,
-    Signature, Via,
+    Signature, TicketId, Via,
 };
 
 macro_rules! as_text {
@@ -39,6 +39,7 @@ as_text!(
     PublicKey,
     RelayDomain,
     Signature,
+    TicketId,
     Via,
 );
 

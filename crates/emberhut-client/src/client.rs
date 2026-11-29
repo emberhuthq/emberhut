@@ -444,6 +444,7 @@ impl Client {
             name: self.device_name.clone(),
             model: self.device_model.clone(),
             public_key: None,
+            key_signature: None,
         };
         let mut response = self
             .http

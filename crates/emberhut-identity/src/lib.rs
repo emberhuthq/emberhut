@@ -7,7 +7,10 @@
 //! - [`MachineId`] is the first 160 bits of a hash of the [`PublicKey`], as 32 lowercase base32
 //!   characters: one DNS label, which the relay serves the machine at.
 //! - Every signed statement has one byte encoding ([`statement`]), with a prefix of its own:
-//!   [`ProbeStatement`], [`RelayAuthStatement`], [`LinkStatement`] and [`UnlinkStatement`].
+//!   [`ProbeStatement`], [`RelayAuthStatement`], [`LinkStatement`], [`UnlinkStatement`],
+//!   [`RelayTicketStatement`], [`DeviceKeyStatement`], [`KeyHandoverStatement`] and
+//!   [`SealedStaticStatement`]. Sealed sessions' unsigned encodings are [`sealed_prologue`],
+//!   [`sealed_pair_channel`] and [`sealed_confirm`].
 //! - Every value a statement signs has one spelling, and its type bounds it: [`Host`],
 //!   [`LocalAddr`], [`RelayDomain`], [`MachineName`], [`ProbeKind`], [`AccountId`],
 //!   [`UnixMillis`], and base64url without padding for keys, nonces and signatures.
@@ -43,6 +46,8 @@
 
 mod account;
 mod addr;
+mod base64_bytes;
+mod device_key;
 mod encoding;
 mod host;
 mod keys;
@@ -55,13 +60,17 @@ mod probe;
 mod random;
 mod relay_auth;
 mod relay_domain;
+mod sealed;
 #[cfg(feature = "serde")]
 mod serde_text;
 pub mod statement;
+mod ticket;
 mod time;
 
 pub use account::{AccountId, AccountIdError};
 pub use addr::{LocalAddr, LocalAddrError};
+pub use base64_bytes::Base64Bytes;
+pub use device_key::{CodeHash, DeviceKeyStatement, KeyHandoverStatement, Role, RoleError};
 pub use encoding::DecodeError;
 pub use host::{Host, HostError, Scheme};
 pub use keys::{
@@ -77,5 +86,10 @@ pub use probe::{ProbeKind, ProbeKindError, ProbeStatement, Reached, ReachedError
 pub use random::RandomError;
 pub use relay_auth::RelayAuthStatement;
 pub use relay_domain::{RelayDomain, RelayDomainError};
+pub use sealed::{
+    SEALED_ROUTE_KIND, STATIC_KEY_LEN, SealedStaticStatement, StaticWindowError, sealed_confirm,
+    sealed_pair_channel, sealed_prologue,
+};
 pub use statement::Statement;
+pub use ticket::{RelayTicketStatement, TicketId};
 pub use time::{TimeOutOfRange, UnixMillis};

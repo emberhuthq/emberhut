@@ -7,7 +7,9 @@
       "id": "3j6rajbbrd2yrrvdkoq2mouz5aqxwh5c",
       "publicKey": "iJ6VrUsjsH5tpp2N75DjqJTSWs5mm3l979UsEGknM3g",
       "name": "Main computer",
-      "sealed": false,
+      "sealed": [
+        1
+      ],
       "routes": [
         {
           "kind": "loopback",
@@ -35,7 +37,7 @@
         },
         {
           "kind": "relay",
-          "url": "https://3j6rajbbrd2yrrvdkoq2mouz5aqxwh5c.relay.example",
+          "url": "wss://relay.example/v1/sealed/3j6rajbbrd2yrrvdkoq2mouz5aqxwh5c",
           "label": null,
           "up": false
         },
@@ -52,7 +54,8 @@
       "install": "zr-0123456789abcdef",
       "name": "Emberhut on linux",
       "model": "linux",
-      "publicKey": "I2BLx0tvo15VQRZ08PBvN7j-fKjOWCkSJqaBZ8GcuYA"
+      "publicKey": "I2BLx0tvo15VQRZ08PBvN7j-fKjOWCkSJqaBZ8GcuYA",
+      "keySignature": "KWIkUy7UOecsYvNNErSb9qfHj1A6ws1vf0R12GStYvyQJCxpL6NtwXo2o2RpeHhChtOJX872zKysX3q9_3EdBQ"
     },
     "pairAnswer": {
       "ok": true,
@@ -73,6 +76,23 @@
       "refresh": "refresh-token-for-tests",
       "device": 3,
       "expires": "2026-11-24T22:57:53.410Z"
+    },
+    "pairSealedAnswer": {
+      "ok": true,
+      "status": 200,
+      "access": "access-token-for-tests",
+      "refresh": "refresh-token-for-tests",
+      "device": 3,
+      "expires": "2026-11-24T22:57:53.410Z",
+      "machine": {
+        "id": "3j6rajbbrd2yrrvdkoq2mouz5aqxwh5c",
+        "publicKey": "iJ6VrUsjsH5tpp2N75DjqJTSWs5mm3l979UsEGknM3g"
+      },
+      "ticket": {
+        "id": "6CruAzEw60lCYjb2CZAVSA",
+        "expires": 1795647473000,
+        "signature": "f-jSoiUfV3KbH1sJvl-1n6dRwXbXRpBffYO14vzaPn2x3lqnPLXiqfYsOsqr7jc0Rg6I3H7oc7Qkz-aunMk-Cg"
+      }
     },
     "linkStatementRequest": {
       "account": "user_2example0account",
@@ -100,7 +120,9 @@
       "id": "3j6rajbbrd2yrrvdkoq2mouz5aqxwh5c",
       "publicKey": "iJ6VrUsjsH5tpp2N75DjqJTSWs5mm3l979UsEGknM3g",
       "name": "Main computer",
-      "sealed": false,
+      "sealed": [
+        1
+      ],
       "routes": [
         {
           "kind": "loopback",
@@ -156,7 +178,7 @@
         },
         {
           "kind": "relay",
-          "url": "https://3j6rajbbrd2yrrvdkoq2mouz5aqxwh5c.relay.example",
+          "url": "wss://relay.example/v1/sealed/3j6rajbbrd2yrrvdkoq2mouz5aqxwh5c",
           "label": null,
           "up": false,
           "fromALaterVersion": {
@@ -195,6 +217,7 @@
       "name": "Emberhut on linux",
       "model": "linux",
       "publicKey": "I2BLx0tvo15VQRZ08PBvN7j-fKjOWCkSJqaBZ8GcuYA",
+      "keySignature": "KWIkUy7UOecsYvNNErSb9qfHj1A6ws1vf0R12GStYvyQJCxpL6NtwXo2o2RpeHhChtOJX872zKysX3q9_3EdBQ",
       "fromALaterVersion": {
         "anything": [
           1,
@@ -236,6 +259,44 @@
       "refresh": "refresh-token-for-tests",
       "device": 3,
       "expires": "2026-11-24T22:57:53.410Z",
+      "fromALaterVersion": {
+        "anything": [
+          1,
+          "two",
+          null
+        ]
+      }
+    },
+    "pairSealedAnswer": {
+      "ok": true,
+      "status": 200,
+      "access": "access-token-for-tests",
+      "refresh": "refresh-token-for-tests",
+      "device": 3,
+      "expires": "2026-11-24T22:57:53.410Z",
+      "machine": {
+        "id": "3j6rajbbrd2yrrvdkoq2mouz5aqxwh5c",
+        "publicKey": "iJ6VrUsjsH5tpp2N75DjqJTSWs5mm3l979UsEGknM3g",
+        "fromALaterVersion": {
+          "anything": [
+            1,
+            "two",
+            null
+          ]
+        }
+      },
+      "ticket": {
+        "id": "6CruAzEw60lCYjb2CZAVSA",
+        "expires": 1795647473000,
+        "signature": "f-jSoiUfV3KbH1sJvl-1n6dRwXbXRpBffYO14vzaPn2x3lqnPLXiqfYsOsqr7jc0Rg6I3H7oc7Qkz-aunMk-Cg",
+        "fromALaterVersion": {
+          "anything": [
+            1,
+            "two",
+            null
+          ]
+        }
+      },
       "fromALaterVersion": {
         "anything": [
           1,
@@ -307,7 +368,9 @@
         "id": "qoasjogo65qh2cy62xmytganhyz74fla",
         "publicKey": "iJ6VrUsjsH5tpp2N75DjqJTSWs5mm3l979UsEGknM3g",
         "name": "Main computer",
-        "sealed": false,
+        "sealed": [
+          1
+        ],
         "routes": [
           {
             "kind": "loopback",
@@ -335,7 +398,7 @@
           },
           {
             "kind": "relay",
-            "url": "https://3j6rajbbrd2yrrvdkoq2mouz5aqxwh5c.relay.example",
+            "url": "wss://relay.example/v1/sealed/3j6rajbbrd2yrrvdkoq2mouz5aqxwh5c",
             "label": null,
             "up": false
           },
@@ -354,7 +417,9 @@
         "id": "3j6rajbbrd2yrrvdkoq2mouz5aqxwh5c",
         "publicKey": "iJ6VrUsjsH5tpp2N75DjqJTSWs5mm3l979UsEGknM3g",
         "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
-        "sealed": false,
+        "sealed": [
+          1
+        ],
         "routes": [
           {
             "kind": "loopback",
@@ -382,7 +447,7 @@
           },
           {
             "kind": "relay",
-            "url": "https://3j6rajbbrd2yrrvdkoq2mouz5aqxwh5c.relay.example",
+            "url": "wss://relay.example/v1/sealed/3j6rajbbrd2yrrvdkoq2mouz5aqxwh5c",
             "label": null,
             "up": false
           },
@@ -401,7 +466,9 @@
         "id": "3j6rajbbrd2yrrvdkoq2mouz5aqxwh5c",
         "publicKey": "iJ6VrUsjsH5tpp2N75DjqJTSWs5mm3l979UsEGknM3g",
         "name": " Main",
-        "sealed": false,
+        "sealed": [
+          1
+        ],
         "routes": [
           {
             "kind": "loopback",
@@ -429,7 +496,7 @@
           },
           {
             "kind": "relay",
-            "url": "https://3j6rajbbrd2yrrvdkoq2mouz5aqxwh5c.relay.example",
+            "url": "wss://relay.example/v1/sealed/3j6rajbbrd2yrrvdkoq2mouz5aqxwh5c",
             "label": null,
             "up": false
           },
@@ -448,7 +515,9 @@
         "id": "3j6rajbbrd2yrrvdkoq2mouz5aqxwh5c",
         "publicKey": "iJ6VrUsjsH5tpp2N75DjqJTSWs5mm3l979UsEGknM3g",
         "name": "Main‮box",
-        "sealed": false,
+        "sealed": [
+          1
+        ],
         "routes": [
           {
             "kind": "loopback",
@@ -476,7 +545,7 @@
           },
           {
             "kind": "relay",
-            "url": "https://3j6rajbbrd2yrrvdkoq2mouz5aqxwh5c.relay.example",
+            "url": "wss://relay.example/v1/sealed/3j6rajbbrd2yrrvdkoq2mouz5aqxwh5c",
             "label": null,
             "up": false
           },

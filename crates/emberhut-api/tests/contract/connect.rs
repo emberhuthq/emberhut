@@ -12,13 +12,18 @@ use emberhut_api::connect::{
     RouteList, SignedLink, SshForward,
 };
 use emberhut_api::directory::{DirectoryError, MachineList, UnlinkRequest};
-use emberhut_api::relay::{Auth, CloseCode, CloseReason, CloseReasonError, Control, RelayError};
+use emberhut_api::relay::{
+    Auth, CloseCode, CloseReason, CloseReasonError, Control, DeviceCloseCode, DeviceControl,
+    MarkKind, RelayError,
+};
 use emberhut_identity::{
-    AccountId, AccountIdError, DecodeError, Host, HostError, KeyError, LinkStatement, LocalAddr,
-    LocalAddrError, MachineId, MachineName, MachineNameError, Nonce, PairingLink, PairingLinkError,
-    ProbeKind, ProbeStatement, PublicKey, Reached, ReachedError, RelayAuthStatement, RelayDomain,
-    RelayDomainError, Scheme, SecretKey, Signature, Statement, TimeOutOfRange, UnixMillis,
-    UnlinkStatement, Via, ViaError,
+    AccountId, AccountIdError, CodeHash, DecodeError, DeviceKeyStatement, Host, HostError,
+    KeyError, KeyHandoverStatement, LinkStatement, LocalAddr, LocalAddrError, MachineId,
+    MachineName, MachineNameError, Nonce, PairingLink, PairingLinkError, ProbeKind, ProbeStatement,
+    PublicKey, Reached, ReachedError, RelayAuthStatement, RelayDomain, RelayDomainError,
+    RelayTicketStatement, Scheme, SealedStaticStatement, SecretKey, Signature, Statement,
+    TimeOutOfRange, UnixMillis, UnlinkStatement, Via, ViaError, sealed_confirm,
+    sealed_pair_channel, sealed_prologue,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -404,8 +409,59 @@ fn statements_encode_and_sign_as_the_vectors_say() {
                 check_statement(&statement, case);
             }
             "emberhut unlink v1" => check_statement(&unlink_statement(inputs), case),
+            "emberhut relay ticket v1" => {
+                let statement = RelayTicketStatement::new(
+                    parse("machineId").parse().unwrap(),
+                    parse("relayDomain").parse().unwrap(),
+                    parse("ticketId").parse().unwrap(),
+                    time(&inputs["expires"]),
+                );
+                check_statement(&statement, case);
+            }
+            "emberhut device key v1" => {
+                let code = CodeHash::of_typed(&parse("code"));
+                assert_eq!(to_hex(code.as_bytes()), parse("codeHash"));
+                let statement = DeviceKeyStatement::new(parse("machineId").parse().unwrap(), code);
+                check_statement(&statement, case);
+            }
+            "emberhut key handover v1" => {
+                let statement = KeyHandoverStatement::new(
+                    parse("role").parse().unwrap(),
+                    parse("old").parse().unwrap(),
+                    parse("new").parse().unwrap(),
+                    time(&inputs["time"]),
+                );
+                check_statement(&statement, case);
+            }
+            "emberhut sealed static v1" => {
+                let statement = SealedStaticStatement::new(
+                    parse("role").parse().unwrap(),
+                    hex(&parse("static")).try_into().unwrap(),
+                    time(&inputs["expires"]),
+                );
+                check_statement(&statement, case);
+            }
             other => panic!("prefix {other}"),
         }
+    }
+    for case in list(&statements["unsigned"]) {
+        let inputs = &case["inputs"];
+        let machine = || text(&inputs["machineId"]).parse::<MachineId>().unwrap();
+        let bytes = match text(&case["prefix"]) {
+            "emberhut sealed prologue v1" => {
+                assert_eq!(inputs["kind"], "relay");
+                let host = Host::normalize(text(&inputs["host"]), Scheme::Https).unwrap();
+                sealed_prologue(&machine(), &host)
+            }
+            "emberhut sealed pair v1" => sealed_pair_channel(&machine()),
+            "emberhut sealed confirm v1" => sealed_confirm(
+                text(&inputs["role"]).parse().unwrap(),
+                u8::try_from(inputs["slot"].as_u64().unwrap()).unwrap(),
+                &hex(text(&inputs["handshakeHash"])).try_into().unwrap(),
+            ),
+            other => panic!("prefix {other}"),
+        };
+        assert_eq!(to_hex(&bytes), text(&case["bytes"]), "{case}");
     }
 }
 
@@ -563,15 +619,31 @@ fn connect_messages_read_as_sent_and_inconsistent_ones_dont() {
         !list.routes[5].kind.is_known(),
         "kinds it doesn't know are kept"
     );
+    assert_eq!(list.sealed, [1]);
+    assert_eq!(list.sealed_version(emberhut_api::sealed::VERSIONS), Some(1));
+    assert_eq!(list.sealed_version(&[2]), None, "no version both speak");
+    let domain: RelayDomain = "relay.example".parse().unwrap();
+    assert_eq!(list.routes[4].url, domain.sealed_url(&machine()));
     let (a, b) = both("pairRequest");
     let request: PairRequest = reads(a, b);
-    assert_eq!(request.public_key, Some(key("device").public_key()));
+    let device = key("device").public_key();
+    assert_eq!(request.public_key, Some(device));
+    let proof = DeviceKeyStatement::new(machine(), CodeHash::of_typed(&request.code));
+    assert_eq!(
+        device.verify(&proof, &request.key_signature.unwrap()),
+        Ok(()),
+        "the key's proof names this machine and this code"
+    );
     let (a, b) = both("pairAnswer");
     let answer: AuthReply = reads(a, b);
     assert_eq!(
         answer.machine,
         Some(MachineIdentity::of(key("machine").public_key()))
     );
+    let (a, b) = both("pairSealedAnswer");
+    let sealed: AuthReply = reads(a, b);
+    let ticket = sealed.ticket.expect("a sealed pairing's ticket");
+    assert_eq!(ticket.verify(&key("machine").public_key(), domain), Ok(()));
     let (a, b) = both("pairAnswerLegacy");
     let legacy: AuthReply = reads(a, b);
     assert_eq!(legacy.machine, None, "a legacy host's answer");
@@ -639,9 +711,26 @@ fn relay_control_messages_read_as_sent() {
     let relay = vectors("relay.json");
     let domain: RelayDomain = text(&relay["relayDomain"]).parse().unwrap();
     let (plain, extended) = (&relay["messages"], &relay["withUnknownFields"]);
-    for name in ["hello", "auth", "welcome", "drain"] {
+    for name in [
+        "hello",
+        "auth",
+        "welcome",
+        "drain",
+        "mark",
+        "markPairing",
+        "markDeclined",
+        "retire",
+    ] {
         let _message: Control = reads(&plain[name], &extended[name]);
     }
+    let Control::Mark(mark) = from_value(plain["markDeclined"].clone()) else {
+        panic!("a mark");
+    };
+    assert_eq!((mark.stream, mark.kind), (7, MarkKind::Declined));
+    let Control::Retire(retire) = from_value(plain["retire"].clone()) else {
+        panic!("a retire");
+    };
+    assert_eq!(retire.tickets.len(), 2);
     let Control::Hello(hello) = from_value(plain["hello"].clone()) else {
         panic!("a hello");
     };
@@ -662,13 +751,14 @@ fn relay_control_messages_read_as_sent() {
         panic!("an auth");
     };
     assert!(
-        renamed.verify(domain, hello.nonce).is_err(),
+        renamed.verify(domain.clone(), hello.nonce).is_err(),
         "the name is signed"
     );
     let Control::Welcome(welcome) = from_value(plain["welcome"].clone()) else {
         panic!("a welcome");
     };
     assert_eq!((welcome.limits.streams, welcome.ping), (256, 20));
+    assert_eq!(welcome.url, domain.sealed_url(&machine()));
     let unknown: Control = from_value(relay["unknownType"].clone());
     assert_eq!(unknown, Control::Unknown, "unknown types are ignored");
     for code in list(&relay["closeCodes"]) {
@@ -677,6 +767,53 @@ fn relay_control_messages_read_as_sent() {
     }
     for word in list(&relay["relayErrors"]) {
         assert!(RelayError::from(text(word)).is_known(), "{word}");
+    }
+}
+
+#[test]
+fn device_messages_and_close_codes_read_as_sent() {
+    let relay = vectors("relay.json");
+    let domain: RelayDomain = text(&relay["relayDomain"]).parse().unwrap();
+    let (device_plain, device_extended) = (
+        &relay["deviceMessages"],
+        &relay["deviceMessagesWithUnknownFields"],
+    );
+    for name in ["ticket", "drain"] {
+        let _message: DeviceControl = reads(&device_plain[name], &device_extended[name]);
+    }
+    let DeviceControl::Ticket(ticket) = from_value(device_plain["ticket"].clone()) else {
+        panic!("a ticket");
+    };
+    let machine_key = key("machine");
+    assert_eq!(
+        ticket.verify(&machine_key.public_key(), domain.clone()),
+        Ok(())
+    );
+    assert_eq!(
+        emberhut_api::relay::Ticket::sign(&machine_key, domain.clone(), ticket.id, ticket.expires),
+        ticket,
+        "signing is deterministic"
+    );
+    assert!(
+        ticket
+            .verify(&machine_key.public_key(), "other.example".parse().unwrap())
+            .is_err()
+    );
+    assert!(
+        ticket
+            .verify(&key("other-machine").public_key(), domain.clone())
+            .is_err()
+    );
+    for case in list(&relay["deviceCloseCodes"]) {
+        let code = u16::try_from(case["code"].as_u64().unwrap()).unwrap();
+        let read = DeviceCloseCode::try_from(code).unwrap();
+        assert_eq!(u16::from(read), code);
+        assert_eq!(read.reason(), case["reason"].as_str(), "{case}");
+        assert_eq!(
+            Some(read.fails_route()),
+            case["failsRoute"].as_bool(),
+            "{case}"
+        );
     }
 }
 

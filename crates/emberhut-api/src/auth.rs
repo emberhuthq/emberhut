@@ -14,7 +14,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use emberhut_identity::PublicKey;
+use emberhut_identity::{PublicKey, Signature};
 
 use crate::connect::MachineIdentity;
 use crate::ids::{DeviceId, InstallId};
@@ -105,11 +105,19 @@ pub struct PairRequest {
     #[cfg_attr(feature = "validate", garde(length(utf16, max = 40)))]
     pub model: String,
     /// The device's own Ed25519 public key, base64url without padding, which the machine keeps
-    /// on the device's row. Clients that predate it leave it out.
+    /// on the device's row once `keySignature` proves the device holds it. Clients that predate
+    /// it leave it out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(value_type = Option<String>))]
     #[cfg_attr(feature = "validate", garde(skip))]
     pub public_key: Option<PublicKey>,
+    /// With `publicKey`: its signature over the `emberhut device key v1` statement, naming the
+    /// machine's id and the SHA-256 of the normalised code. A key without a valid one is
+    /// refused (400) and counts as a wrong code.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<String>))]
+    #[cfg_attr(feature = "validate", garde(skip))]
+    pub key_signature: Option<Signature>,
 }
 
 // Its `Debug` leaves the code out: a one-time code is a password until it is used. (A plain
@@ -122,6 +130,7 @@ impl fmt::Debug for PairRequest {
             .field("name", &self.name)
             .field("model", &self.model)
             .field("public_key", &self.public_key)
+            .field("key_signature", &self.key_signature)
             .finish()
     }
 }
@@ -180,6 +189,9 @@ pub struct AuthReply {
     /// or with another id.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub machine: Option<MachineIdentity>,
+    /// On a sealed pairing that succeeds: the device's first relay ticket (`docs/sealed.md`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ticket: Option<crate::relay::Ticket>,
 }
 
 /// An accepted sign-in: the session a device keeps.
@@ -225,6 +237,7 @@ impl AuthReply {
             device: grant.device,
             expires: grant.expires,
             machine: None,
+            ticket: None,
         }
     }
 
@@ -240,6 +253,7 @@ impl AuthReply {
             device: None,
             expires: None,
             machine: None,
+            ticket: None,
         }
     }
 
@@ -384,6 +398,7 @@ mod tests {
             name: "Example".into(),
             model: "linux".into(),
             public_key: None,
+            key_signature: None,
         };
         let shown = format!("{request:?}");
         assert!(!shown.contains("WXYZ"), "{shown}");

@@ -1,17 +1,20 @@
 //! The relay protocol, version 1 (`docs/relay.md`): the control messages between a machine and
-//! the relay, the close codes and reasons, and the relay's own error header.
+//! the relay and between a device and the relay, the close codes and reasons, and the relay's
+//! own error header.
 //!
-//! A machine opens a WebSocket to `wss://connect.<relay domain>/v1`. Text messages carry the
-//! JSON control messages ([`Control`]) for the connection's whole life; binary messages carry
-//! yamux. Unknown fields and unknown message types are ignored, so a later addition doesn't
-//! break older peers.
+//! A machine opens a WebSocket to `wss://<relay domain>/v1/uplink` ([`UPLINK_PATH`]). Text
+//! messages carry the JSON control messages ([`Control`]) for the connection's whole life;
+//! binary messages carry yamux. A device opens `wss://<relay domain>/v1/sealed/<machine id>`
+//! ([`SEALED_PATH`]): its first message may be a [`DeviceControl::Ticket`], and binary messages
+//! carry its sealed session (`docs/sealed.md`). Unknown fields and unknown message types are
+//! ignored, so a later addition doesn't break older peers.
 
 use std::fmt;
 use std::str::FromStr;
 
 use emberhut_identity::{
-    MachineId, MachineName, Nonce, PublicKey, RelayAuthStatement, RelayDomain, SecretKey,
-    Signature, SignatureError, UnixMillis,
+    MachineId, MachineName, Nonce, PublicKey, RelayAuthStatement, RelayDomain,
+    RelayTicketStatement, SecretKey, Signature, SignatureError, TicketId, UnixMillis,
 };
 use serde::{Deserialize, Serialize};
 
@@ -19,14 +22,22 @@ use crate::open_enum::open_enum;
 
 /// The protocol's version, sent in [`Hello`].
 pub const VERSION: u32 = 1;
-/// The path machines dial at `connect.<relay domain>`. The directory's API is under the same
-/// version prefix, on the relay domain itself (`docs/directory.md`).
+/// The version prefix of every path on the relay domain; the directory's API is under it too
+/// (`docs/directory.md`).
 pub const PATH: &str = "/v1";
-/// The label machines dial: `connect.<relay domain>`.
-pub const CONNECT_LABEL: &str = "connect";
+/// Where machines dial: `wss://<relay domain>/v1/uplink`.
+pub const UPLINK_PATH: &str = "/v1/uplink";
+/// Where devices open a sealed session to a machine: `wss://<relay domain>/v1/sealed/` and the
+/// machine's id.
+pub const SEALED_PATH: &str = "/v1/sealed/";
 /// The longest message, in bytes; a longer one closes the connection with
-/// [`CloseCode::TooLarge`].
+/// [`CloseCode::TooLarge`] (or [`DeviceCloseCode::TooLarge`]).
 pub const MAX_MESSAGE: usize = 64 * 1024;
+/// The longest binary message a writer sends, in bytes: the byte streams are cut into messages
+/// of at most 16 KiB, anywhere, and readers concatenate them.
+pub const MAX_WRITE: usize = 16 * 1024;
+/// A yamux stream's window each way, in bytes, fixed.
+pub const STREAM_WINDOW: u32 = 256 * 1024;
 
 /// A control message, a JSON text message on the machine's connection, told apart by `type`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -40,9 +51,118 @@ pub enum Control {
     Welcome(Welcome),
     /// Relay to machine: move to a new connection.
     Drain(Drain),
+    /// Machine to relay: it has decided the device connection on a stream.
+    Mark(Mark),
+    /// Machine to relay: these tickets are no longer live.
+    Retire(Retire),
     /// A message type this version doesn't know: ignored.
     #[serde(other)]
     Unknown,
+}
+
+/// `mark`: the machine has decided the device connection on `stream` (`docs/sealed.md`,
+/// message 3). Sent with its `accept` or `close`, and again with `device` when a pairing
+/// session pairs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Mark {
+    /// The yamux stream's id.
+    pub stream: u32,
+    /// What the machine decided.
+    pub kind: MarkKind,
+}
+
+/// What a [`Mark`] says about a device connection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MarkKind {
+    /// A paired device's session: its keys are authenticated.
+    Device,
+    /// A pairing session.
+    Pairing,
+    /// Turned away for a reason that isn't the client's fault (busy, or no common version):
+    /// no failed handshake is counted, and no ticket retired, when it ends.
+    Declined,
+}
+
+/// `retire`: these tickets are no longer live; the relay treats each as no ticket until it
+/// expires.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Retire {
+    /// The tickets' ids.
+    pub tickets: Vec<TicketId>,
+}
+
+/// A text message on a device's connection, told apart by `type`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "lowercase")]
+pub enum DeviceControl {
+    /// Device to relay, only as the first message: the ticket the machine gave it.
+    Ticket(Ticket),
+    /// Relay to device: open a new connection within `within` seconds, and close this one
+    /// once its requests have finished.
+    Drain(Drain),
+    /// A message type this version doesn't know: ignored.
+    #[serde(other)]
+    Unknown,
+}
+
+/// A relay ticket (`docs/sealed.md`, "Relay tickets"): the machine's signature over its id,
+/// the relay domain, the ticket's id and `expires`. The same fields travel in a sealed session's
+/// `accept`, in the sealed pairing's answer and, from the device, in its first message to the
+/// relay.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct Ticket {
+    /// 16 random bytes, base64url without padding.
+    #[cfg_attr(feature = "openapi", schema(value_type = String))]
+    pub id: TicketId,
+    /// When it stops counting: milliseconds since the Unix epoch, 24 hours after it was made.
+    #[cfg_attr(feature = "openapi", schema(value_type = u64))]
+    pub expires: UnixMillis,
+    /// The machine's signature over the `emberhut relay ticket v1` statement.
+    #[cfg_attr(feature = "openapi", schema(value_type = String))]
+    pub signature: Signature,
+}
+
+impl Ticket {
+    /// A ticket for `machine`'s key at `relay_domain`, with the id `id`, good until `expires`.
+    #[must_use]
+    pub fn sign(
+        key: &SecretKey,
+        relay_domain: RelayDomain,
+        id: TicketId,
+        expires: UnixMillis,
+    ) -> Self {
+        let statement = RelayTicketStatement::new(key.machine_id(), relay_domain, id, expires);
+        Self {
+            id,
+            expires,
+            signature: key.sign(&statement),
+        }
+    }
+
+    /// The statement the signature covers, for `machine` at `relay_domain`.
+    #[must_use]
+    pub const fn statement(
+        &self,
+        machine: MachineId,
+        relay_domain: RelayDomain,
+    ) -> RelayTicketStatement {
+        RelayTicketStatement::new(machine, relay_domain, self.id, self.expires)
+    }
+
+    /// Checks the signature by `key` (the machine's, as its uplink authenticated it) for its
+    /// id at `relay_domain`. Expiry and retirement are the caller's to check.
+    ///
+    /// # Errors
+    ///
+    /// [`SignatureError`] when it doesn't verify.
+    pub fn verify(&self, key: &PublicKey, relay_domain: RelayDomain) -> Result<(), SignatureError> {
+        key.verify(
+            &self.statement(key.machine_id(), relay_domain),
+            &self.signature,
+        )
+    }
 }
 
 /// `hello`: the relay's greeting, with a fresh nonce for the machine to sign.
@@ -116,7 +236,7 @@ impl Auth {
 /// `welcome`: the machine is connected.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Welcome {
-    /// The machine's own origin, `https://<id>.<relay domain>`.
+    /// The machine's relay route, `wss://<relay domain>/v1/sealed/<id>`.
     pub url: String,
     /// The connection's limits.
     pub limits: Limits,
@@ -127,14 +247,15 @@ pub struct Welcome {
 /// The limits in `welcome`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Limits {
-    /// The most yamux streams at once.
+    /// The most device connections (yamux streams) open at once.
     pub streams: u32,
     /// Each stream's window, in bytes.
     pub window: u32,
 }
 
-/// `drain`: open a new connection at a random moment within `within` seconds, then send yamux
-/// `GoAway` on this one and let its streams finish.
+/// `drain`: open a new connection at a random moment within `within` seconds. A machine then
+/// sends yamux `GoAway` on this one and lets its streams finish; a device sends new requests on
+/// the new one, and closes this one once its requests have finished.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Drain {
     /// The window, in seconds.
@@ -156,7 +277,7 @@ pub enum CloseCode {
     ClockSkew,
     /// 4409: replaced by a newer connection with the same id. Try again after 5 minutes.
     Replaced,
-    /// 4410: a handshake deadline was missed (`reason=deadline`). Reconnect as after a drop.
+    /// 4410: a handshake deadline was missed (`reason=timeout`). Reconnect as after a drop.
     Deadline,
     /// 4429: too many connections for this id or account (`retry=` in the reason).
     TooMany,
@@ -202,6 +323,113 @@ impl TryFrom<u16> for CloseCode {
             4429 => Self::TooMany,
             4502 => Self::AuthoriserUnreachable,
             1009 => Self::TooLarge,
+            _ => return Err(UnknownCloseCode(code)),
+        })
+    }
+}
+
+/// How the relay closes a device's connection (`docs/relay.md`, "The relay's own answers").
+/// These are about the route, never the session, and are not authenticated: the machine's own
+/// reasons travel inside the session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum DeviceCloseCode {
+    /// 1000: the machine ended the stream. The session's own `close` says why; without one the
+    /// session was cut.
+    Normal,
+    /// 1009: a message over 64 KiB.
+    TooLarge,
+    /// 4001 `moving`: a planned handover's window ended. Reconnect at once, on the same route.
+    Moving,
+    /// 4400 `bad-request`: the device broke the protocol.
+    BadRequest,
+    /// 4410 `timeout`: a deadline was missed. The route fails in this race.
+    Timeout,
+    /// 4411 `idle`: 5 minutes without a byte of the session. Reconnect when next needed.
+    Idle,
+    /// 4413 `too-large`: more than 16 KiB either way before the mark. The route fails in this
+    /// race.
+    TooLargeBeforeMark,
+    /// 4429 `limit`: over a limit; wait `retry=` seconds, then try the same route.
+    Limit,
+    /// 4499 `reset`: the machine reset the stream. The route fails in this race.
+    Reset,
+    /// 4503 `offline`: the machine has no uplink. The route fails, and a race starts.
+    Offline,
+    /// 4507 `full`: the relay's buffers stayed full. Wait 5 s, then try the same route.
+    Full,
+}
+
+impl DeviceCloseCode {
+    /// The `reason` word the relay sends with it, when it sends one.
+    #[must_use]
+    pub const fn reason(self) -> Option<&'static str> {
+        Some(match self {
+            Self::Normal | Self::TooLarge => return None,
+            Self::Moving => "moving",
+            Self::BadRequest => "bad-request",
+            Self::Timeout => "timeout",
+            Self::Idle => "idle",
+            Self::TooLargeBeforeMark => "too-large",
+            Self::Limit => "limit",
+            Self::Reset => "reset",
+            Self::Offline => "offline",
+            Self::Full => "full",
+        })
+    }
+
+    /// Whether the route fails for it: a race no longer counts the route. `limit`, `full`,
+    /// `idle` and `moving` are about one connection, and don't fail the route; `1000` is the
+    /// session's own business.
+    #[must_use]
+    pub const fn fails_route(self) -> bool {
+        matches!(
+            self,
+            Self::TooLarge
+                | Self::BadRequest
+                | Self::Timeout
+                | Self::TooLargeBeforeMark
+                | Self::Reset
+                | Self::Offline
+        )
+    }
+}
+
+impl From<DeviceCloseCode> for u16 {
+    /// The WebSocket close code.
+    fn from(code: DeviceCloseCode) -> Self {
+        match code {
+            DeviceCloseCode::Normal => 1000,
+            DeviceCloseCode::TooLarge => 1009,
+            DeviceCloseCode::Moving => 4001,
+            DeviceCloseCode::BadRequest => 4400,
+            DeviceCloseCode::Timeout => 4410,
+            DeviceCloseCode::Idle => 4411,
+            DeviceCloseCode::TooLargeBeforeMark => 4413,
+            DeviceCloseCode::Limit => 4429,
+            DeviceCloseCode::Reset => 4499,
+            DeviceCloseCode::Offline => 4503,
+            DeviceCloseCode::Full => 4507,
+        }
+    }
+}
+
+impl TryFrom<u16> for DeviceCloseCode {
+    type Error = UnknownCloseCode;
+
+    fn try_from(code: u16) -> Result<Self, Self::Error> {
+        Ok(match code {
+            1000 => Self::Normal,
+            1009 => Self::TooLarge,
+            4001 => Self::Moving,
+            4400 => Self::BadRequest,
+            4410 => Self::Timeout,
+            4411 => Self::Idle,
+            4413 => Self::TooLargeBeforeMark,
+            4429 => Self::Limit,
+            4499 => Self::Reset,
+            4503 => Self::Offline,
+            4507 => Self::Full,
             _ => return Err(UnknownCloseCode(code)),
         })
     }
@@ -270,7 +498,7 @@ impl CloseReason {
         Ok(made)
     }
 
-    /// The word for why (`deadline`, ...).
+    /// The word for why (`timeout`, ...).
     #[must_use]
     pub fn reason(&self) -> &str {
         &self.reason
@@ -332,25 +560,19 @@ impl FromStr for CloseReason {
 }
 
 open_enum! {
-    /// The code in [`EMBERHUT_RELAY_ERROR`](crate::headers::EMBERHUT_RELAY_ERROR) on an answer the relay made itself. Clients act on it,
-    /// never on the status or the sentence alone.
+    /// The code in [`EMBERHUT_RELAY_ERROR`](crate::headers::EMBERHUT_RELAY_ERROR) on the relay's
+    /// plain HTTP refusals before a WebSocket upgrade, with the contract's error body. A device
+    /// treats any refused upgrade as the route failing in this race.
     pub enum RelayError {
-        /// 404: an unknown label.
-        UnknownHost = "unknown-host",
-        /// 421: a reused connection can't reach that machine; retry on a new connection.
-        Misdirected = "misdirected",
-        /// 429: over a limit; wait out `Retry-After`.
-        Limit = "limit",
-        /// 431: the request's head is over 32 KiB.
+        /// 404: a path that isn't the relay's, or a machine id that isn't well formed.
+        UnknownPath = "unknown-path",
+        /// 426: not a WebSocket upgrade.
+        UpgradeRequired = "upgrade-required",
+        /// 431: the request's head is over 8 KiB.
         TooLarge = "too-large",
-        /// 503: the machine has no uplink. The relay route has failed: start a race.
-        Offline = "offline",
-        /// 503: the machine's streams are all in use; `Retry-After: 1`.
-        Busy = "busy",
-        /// 503: the relay's buffers stayed full; `Retry-After: 5`.
-        Full = "full",
-        /// 504: no response head from the machine within 100 s.
-        Timeout = "timeout",
+        /// 429: the client address is over the failed-handshake limit; `Retry-After` says how
+        /// long to wait.
+        Limit = "limit",
     }
 }
 
@@ -364,6 +586,61 @@ mod tests {
             assert_eq!(CloseCode::try_from(code).map(u16::from), Ok(code));
         }
         assert_eq!(CloseCode::try_from(1000), Err(UnknownCloseCode(1000)));
+    }
+
+    #[test]
+    fn device_close_codes_round_trip() {
+        for code in [
+            1000, 1009, 4001, 4400, 4410, 4411, 4413, 4429, 4499, 4503, 4507,
+        ] {
+            assert_eq!(DeviceCloseCode::try_from(code).map(u16::from), Ok(code));
+        }
+        assert_eq!(DeviceCloseCode::try_from(4403), Err(UnknownCloseCode(4403)));
+        assert!(DeviceCloseCode::Offline.fails_route());
+        assert!(!DeviceCloseCode::Limit.fails_route());
+        assert_eq!(DeviceCloseCode::Timeout.reason(), Some("timeout"));
+    }
+
+    #[test]
+    fn a_ticket_verifies_for_its_machine_and_relay_only() {
+        let key = SecretKey::from_bytes(&[4; 32]);
+        let domain: RelayDomain = "relay.example".parse().unwrap();
+        let expires = UnixMillis::new(1_795_561_073_000).unwrap();
+        let ticket = Ticket::sign(&key, domain.clone(), TicketId::from_bytes([2; 16]), expires);
+        assert_eq!(ticket.verify(&key.public_key(), domain.clone()), Ok(()));
+        let other = SecretKey::from_bytes(&[5; 32]).public_key();
+        assert_eq!(ticket.verify(&other, domain), Err(SignatureError));
+        assert_eq!(
+            ticket.verify(&key.public_key(), "other.example".parse().unwrap()),
+            Err(SignatureError)
+        );
+        let json = serde_json::to_value(DeviceControl::Ticket(ticket)).unwrap();
+        assert_eq!(json["type"], "ticket");
+        assert_eq!(
+            serde_json::from_value::<DeviceControl>(json).unwrap(),
+            DeviceControl::Ticket(ticket)
+        );
+    }
+
+    #[test]
+    fn marks_and_retires_are_control_messages() {
+        let mark: Control =
+            serde_json::from_str(r#"{"type":"mark","stream":3,"kind":"pairing"}"#).unwrap();
+        assert_eq!(
+            mark,
+            Control::Mark(Mark {
+                stream: 3,
+                kind: MarkKind::Pairing
+            })
+        );
+        let retire = Control::Retire(Retire {
+            tickets: vec![TicketId::from_bytes([1; 16])],
+        });
+        let json = serde_json::to_string(&retire).unwrap();
+        assert_eq!(
+            json,
+            r#"{"type":"retire","tickets":["AQEBAQEBAQEBAQEBAQEBAQ"]}"#
+        );
     }
 
     #[test]

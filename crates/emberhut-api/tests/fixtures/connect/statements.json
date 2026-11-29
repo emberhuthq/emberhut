@@ -1,5 +1,5 @@
 {
-  "description": "statement(prefix, fields): the ASCII prefix and a 0x00 byte, then each field as a 4-byte big-endian length and its bytes. A time is 8 bytes of big-endian milliseconds; a key or nonce its raw bytes; text its UTF-8 bytes in normal form (the machine id as its 32 characters). Signatures are Ed25519 (RFC 8032) over the bytes, by the named key of keys.json.",
+  "description": "statement(prefix, fields): the ASCII prefix and a 0x00 byte, then each field as a 4-byte big-endian length and its bytes. A time is 8 bytes of big-endian milliseconds; a key or nonce its raw bytes; text its UTF-8 bytes in normal form (the machine id as its 32 characters). Signatures are Ed25519 (RFC 8032) over the bytes, by the named key of keys.json. `unsigned` are encodings in the same form that are hashed or keyed, never signed (the sealed prologue, CPace's channel identifier, a pairing slot's confirmation input).",
   "statements": [
     {
       "name": "probe, direct on the local network",
@@ -25,11 +25,11 @@
         "kind": "relay",
         "via": "relayed",
         "local": "",
-        "host": "3j6rajbbrd2yrrvdkoq2mouz5aqxwh5c.relay.example"
+        "host": "relay.example"
       },
       "signer": "machine",
-      "bytes": "656d6265726875742070726f62652076310000000020f47672a2ebc891786fdb2e040861c653a3c7dae34d19c446e84432b5c5f8d63100000020336a3672616a626272643279727276646b6f71326d6f757a35617178776835630000000572656c61790000000772656c61796564000000000000002e336a3672616a626272643279727276646b6f71326d6f757a35617178776835632e72656c61792e6578616d706c65",
-      "signature": "3FTIhf1MxuBzklf2EHOWaCNUu8r6-a5ihFxadlPidnlUqz5PUfSjAUAi8qhLJr8sh_2NKMy2jOVwQ9fZ1rV1AQ"
+      "bytes": "656d6265726875742070726f62652076310000000020f47672a2ebc891786fdb2e040861c653a3c7dae34d19c446e84432b5c5f8d63100000020336a3672616a626272643279727276646b6f71326d6f757a35617178776835630000000572656c61790000000772656c61796564000000000000000d72656c61792e6578616d706c65",
+      "signature": "40m_H8mu9kV50gczAuCIZMWsEuirQO5PDVOFVboXaSbanmgRXBHFDhvmFOexXfO5ZDT66f3dh3JdTN5HT8HsCg"
     },
     {
       "name": "probe, direct over IPv6",
@@ -96,6 +96,130 @@
       "signer": "rfc8032-test-1",
       "bytes": "656d626572687574206c696e6b2076310000000006757365725f780000000d72656c61792e6578616d706c650000000a436166c3a920f09f96a5000000080000000000000000",
       "signature": "CC1ny6HXXHkeUzxLPVueykRgy0aWVaSLIYsfQPu-zHXDvus5g42a0jIIlvAQI4WOiWPSvDLkA0D_Ife9E-IiAQ"
+    },
+    {
+      "name": "relay ticket",
+      "prefix": "emberhut relay ticket v1",
+      "inputs": {
+        "machineId": "3j6rajbbrd2yrrvdkoq2mouz5aqxwh5c",
+        "relayDomain": "relay.example",
+        "ticketId": "6CruAzEw60lCYjb2CZAVSA",
+        "expires": 1795647473000
+      },
+      "signer": "machine",
+      "bytes": "656d6265726875742072656c6179207469636b65742076310000000020336a3672616a626272643279727276646b6f71326d6f757a35617178776835630000000d72656c61792e6578616d706c6500000010e82aee033130eb49426236f60990154800000008000001a214ee0568",
+      "signature": "f-jSoiUfV3KbH1sJvl-1n6dRwXbXRpBffYO14vzaPn2x3lqnPLXiqfYsOsqr7jc0Rg6I3H7oc7Qkz-aunMk-Cg"
+    },
+    {
+      "name": "device key",
+      "prefix": "emberhut device key v1",
+      "inputs": {
+        "machineId": "3j6rajbbrd2yrrvdkoq2mouz5aqxwh5c",
+        "code": "ABCD-EFGH",
+        "codeHash": "9ac2197d9258257b1ae8463e4214e4cd0a578bc1517f2415928b91be4283fc48"
+      },
+      "signer": "device",
+      "bytes": "656d62657268757420646576696365206b65792076310000000020336a3672616a626272643279727276646b6f71326d6f757a3561717877683563000000209ac2197d9258257b1ae8463e4214e4cd0a578bc1517f2415928b91be4283fc48",
+      "signature": "KWIkUy7UOecsYvNNErSb9qfHj1A6ws1vf0R12GStYvyQJCxpL6NtwXo2o2RpeHhChtOJX872zKysX3q9_3EdBQ"
+    },
+    {
+      "name": "key handover, of a device's key",
+      "prefix": "emberhut key handover v1",
+      "inputs": {
+        "role": "device",
+        "old": "I2BLx0tvo15VQRZ08PBvN7j-fKjOWCkSJqaBZ8GcuYA",
+        "new": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+        "time": 1795561073000
+      },
+      "signer": "device",
+      "bytes": "656d626572687574206b65792068616e646f76657220763100000000066465766963650000002023604bc74b6fa35e55411674f0f06f37b8fe7ca8ce58291226a68167c19cb98000000020d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a00000008000001a20fc7a968",
+      "signature": "1XDOLG82FKvNuKS93lupcdqAagHzVPCkX682pT8pD00GDYVwJ6T2pUZEp3kxP3xgUSwJKXiHBvlWyttdkICbAg"
+    },
+    {
+      "name": "sealed static, of the machine",
+      "prefix": "emberhut sealed static v1",
+      "inputs": {
+        "role": "machine",
+        "static": "c561ed4c9b69c07d6115669d939d784d86681e329417e3dac66b8700c45fa962",
+        "expires": 1795733873000
+      },
+      "signer": "machine",
+      "bytes": "656d626572687574207365616c65642073746174696320763100000000076d616368696e6500000020c561ed4c9b69c07d6115669d939d784d86681e329417e3dac66b8700c45fa96200000008000001a21a146168",
+      "signature": "NdGOxKDPkDTm5cyqs6t96xdbQwTgsK-_s7CMQXu64fo3gnMi4LQqnACfHjvYalFL8__Bu3Q17D9IUCg34WkWAA"
+    },
+    {
+      "name": "sealed static, of the device",
+      "prefix": "emberhut sealed static v1",
+      "inputs": {
+        "role": "device",
+        "static": "e60fa65af6f71b10358786cea5db970022b77249d0dab84eac3d89a25fe9c16f",
+        "expires": 1795733873000
+      },
+      "signer": "device",
+      "bytes": "656d626572687574207365616c656420737461746963207631000000000664657669636500000020e60fa65af6f71b10358786cea5db970022b77249d0dab84eac3d89a25fe9c16f00000008000001a21a146168",
+      "signature": "DYbi6lGUtM73qOZ6lgkLhejCXb9ndnkLzPO_buPSxf0vpho7m7dp3BfVYyGhDn1EVOew1cqryN4dtIHLXGjVBQ"
+    },
+    {
+      "name": "sealed static, sealed.md's example",
+      "prefix": "emberhut sealed static v1",
+      "inputs": {
+        "role": "machine",
+        "static": "1111111111111111111111111111111111111111111111111111111111111111",
+        "expires": 1795561073000
+      },
+      "signer": "machine",
+      "bytes": "656d626572687574207365616c65642073746174696320763100000000076d616368696e6500000020111111111111111111111111111111111111111111111111111111111111111100000008000001a20fc7a968",
+      "signature": "Gv1Q2yi-sYnic-QbJpCTZKuODCbfAPBNnljnE4lnaQkylhaJVB9k0bAdhJTLCm4Bkq7erEh1pxuatL7tHKACDA"
+    }
+  ],
+  "unsigned": [
+    {
+      "name": "sealed prologue, sealed.md's example",
+      "prefix": "emberhut sealed prologue v1",
+      "inputs": {
+        "machineId": "aaaabbbbccccddddeeeeffffgggghhhh",
+        "kind": "relay",
+        "host": "relay.example.org"
+      },
+      "bytes": "656d626572687574207365616c65642070726f6c6f677565207631000000002061616161626262626363636364646464656565656666666667676767686868680000000572656c61790000001172656c61792e6578616d706c652e6f7267"
+    },
+    {
+      "name": "sealed prologue",
+      "prefix": "emberhut sealed prologue v1",
+      "inputs": {
+        "machineId": "3j6rajbbrd2yrrvdkoq2mouz5aqxwh5c",
+        "kind": "relay",
+        "host": "relay.example"
+      },
+      "bytes": "656d626572687574207365616c65642070726f6c6f6775652076310000000020336a3672616a626272643279727276646b6f71326d6f757a35617178776835630000000572656c61790000000d72656c61792e6578616d706c65"
+    },
+    {
+      "name": "sealed pair channel",
+      "prefix": "emberhut sealed pair v1",
+      "inputs": {
+        "machineId": "3j6rajbbrd2yrrvdkoq2mouz5aqxwh5c"
+      },
+      "bytes": "656d626572687574207365616c656420706169722076310000000020336a3672616a626272643279727276646b6f71326d6f757a3561717877683563"
+    },
+    {
+      "name": "sealed confirm, the machine's, slot 2",
+      "prefix": "emberhut sealed confirm v1",
+      "inputs": {
+        "role": "machine",
+        "slot": 2,
+        "handshakeHash": "2f2ec04f19fd3ebbdfec7cd241458dafb79653787db8ad77e32b225dd609face"
+      },
+      "bytes": "656d626572687574207365616c656420636f6e6669726d20763100000000076d616368696e650000000102000000202f2ec04f19fd3ebbdfec7cd241458dafb79653787db8ad77e32b225dd609face"
+    },
+    {
+      "name": "sealed confirm, the device's, slot 2",
+      "prefix": "emberhut sealed confirm v1",
+      "inputs": {
+        "role": "device",
+        "slot": 2,
+        "handshakeHash": "2f2ec04f19fd3ebbdfec7cd241458dafb79653787db8ad77e32b225dd609face"
+      },
+      "bytes": "656d626572687574207365616c656420636f6e6669726d20763100000000066465766963650000000102000000202f2ec04f19fd3ebbdfec7cd241458dafb79653787db8ad77e32b225dd609face"
     }
   ]
 }

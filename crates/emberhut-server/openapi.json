@@ -11478,6 +11478,17 @@
                 "type": "null"
               }
             ]
+          },
+          "ticket": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Ticket",
+                "description": "On a sealed pairing that succeeds: the device's first relay ticket (`docs/sealed.md`)."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -18609,7 +18620,14 @@
               "string",
               "null"
             ],
-            "description": "The device's own Ed25519 public key, base64url without padding, which the machine keeps\non the device's row. Clients that predate it leave it out."
+            "description": "The device's own Ed25519 public key, base64url without padding, which the machine keeps\non the device's row once `keySignature` proves the device holds it. Clients that predate\nit leave it out."
+          },
+          "keySignature": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "With `publicKey`: its signature over the `emberhut device key v1` statement, naming the\nmachine's id and the SHA-256 of the normalised code. A key without a valid one is\nrefused (400) and counts as a wrong code."
           }
         }
       },
@@ -23765,6 +23783,31 @@
             "type": "number",
             "format": "double",
             "description": "No sample for this long (s) is offline."
+          }
+        }
+      },
+      "Ticket": {
+        "type": "object",
+        "description": "A relay ticket (`docs/sealed.md`, \"Relay tickets\"): the machine's signature over its id,\nthe relay domain, the ticket's id and `expires`. The same fields travel in a sealed session's\n`accept`, in the sealed pairing's answer and, from the device, in its first message to the\nrelay.",
+        "required": [
+          "id",
+          "expires",
+          "signature"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "16 random bytes, base64url without padding."
+          },
+          "expires": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When it stops counting: milliseconds since the Unix epoch, 24 hours after it was made.",
+            "minimum": 0
+          },
+          "signature": {
+            "type": "string",
+            "description": "The machine's signature over the `emberhut relay ticket v1` statement."
           }
         }
       },

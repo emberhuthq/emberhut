@@ -1,5 +1,5 @@
 {
-  "description": "Control messages of docs/relay.md, version 1, for the relay at relayDomain; the auth answers the hello, and signs the name. Unknown fields and message types are ignored. Close reasons are ASCII key=value pairs separated by ;, at most 123 bytes, with reason=<word> always (a word is visible ASCII without ; or =). Errors: noReason, malformed, word, tooLong.",
+  "description": "Control messages of docs/relay.md, version 1, for the relay at relayDomain; the auth answers the hello, and signs the name. `deviceMessages` are the text messages of a device's connection: its ticket (signed by the machine for its id at relayDomain) and the relay's drain. `deviceCloseCodes` are the relay's close codes on a device's connection, with their reason word and whether the route fails in a race. Unknown fields and message types are ignored. Close reasons are ASCII key=value pairs separated by ;, at most 123 bytes, with reason=<word> always (a word is visible ASCII without ; or =). Errors: noReason, malformed, word, tooLong.",
   "relayDomain": "relay.example",
   "messages": {
     "hello": {
@@ -17,7 +17,7 @@
     },
     "welcome": {
       "type": "welcome",
-      "url": "https://3j6rajbbrd2yrrvdkoq2mouz5aqxwh5c.relay.example",
+      "url": "wss://relay.example/v1/sealed/3j6rajbbrd2yrrvdkoq2mouz5aqxwh5c",
       "limits": {
         "streams": 256,
         "window": 262144
@@ -27,6 +27,28 @@
     "drain": {
       "type": "drain",
       "within": 10
+    },
+    "mark": {
+      "type": "mark",
+      "stream": 3,
+      "kind": "device"
+    },
+    "markPairing": {
+      "type": "mark",
+      "stream": 5,
+      "kind": "pairing"
+    },
+    "markDeclined": {
+      "type": "mark",
+      "stream": 7,
+      "kind": "declined"
+    },
+    "retire": {
+      "type": "retire",
+      "tickets": [
+        "6CruAzEw60lCYjb2CZAVSA",
+        "AAAAAAAAAAAAAAAAAAAAAA"
+      ]
     }
   },
   "withUnknownFields": {
@@ -59,7 +81,7 @@
     },
     "welcome": {
       "type": "welcome",
-      "url": "https://3j6rajbbrd2yrrvdkoq2mouz5aqxwh5c.relay.example",
+      "url": "wss://relay.example/v1/sealed/3j6rajbbrd2yrrvdkoq2mouz5aqxwh5c",
       "limits": {
         "streams": 256,
         "window": 262144,
@@ -83,6 +105,56 @@
     "drain": {
       "type": "drain",
       "within": 10,
+      "fromALaterVersion": {
+        "anything": [
+          1,
+          "two",
+          null
+        ]
+      }
+    },
+    "mark": {
+      "type": "mark",
+      "stream": 3,
+      "kind": "device",
+      "fromALaterVersion": {
+        "anything": [
+          1,
+          "two",
+          null
+        ]
+      }
+    },
+    "markPairing": {
+      "type": "mark",
+      "stream": 5,
+      "kind": "pairing",
+      "fromALaterVersion": {
+        "anything": [
+          1,
+          "two",
+          null
+        ]
+      }
+    },
+    "markDeclined": {
+      "type": "mark",
+      "stream": 7,
+      "kind": "declined",
+      "fromALaterVersion": {
+        "anything": [
+          1,
+          "two",
+          null
+        ]
+      }
+    },
+    "retire": {
+      "type": "retire",
+      "tickets": [
+        "6CruAzEw60lCYjb2CZAVSA",
+        "AAAAAAAAAAAAAAAAAAAAAA"
+      ],
       "fromALaterVersion": {
         "anything": [
           1,
@@ -117,11 +189,104 @@
     4502,
     1009
   ],
+  "deviceMessages": {
+    "ticket": {
+      "type": "ticket",
+      "id": "6CruAzEw60lCYjb2CZAVSA",
+      "expires": 1795647473000,
+      "signature": "f-jSoiUfV3KbH1sJvl-1n6dRwXbXRpBffYO14vzaPn2x3lqnPLXiqfYsOsqr7jc0Rg6I3H7oc7Qkz-aunMk-Cg"
+    },
+    "drain": {
+      "type": "drain",
+      "within": 10
+    }
+  },
+  "deviceMessagesWithUnknownFields": {
+    "ticket": {
+      "type": "ticket",
+      "id": "6CruAzEw60lCYjb2CZAVSA",
+      "expires": 1795647473000,
+      "signature": "f-jSoiUfV3KbH1sJvl-1n6dRwXbXRpBffYO14vzaPn2x3lqnPLXiqfYsOsqr7jc0Rg6I3H7oc7Qkz-aunMk-Cg",
+      "fromALaterVersion": {
+        "anything": [
+          1,
+          "two",
+          null
+        ]
+      }
+    },
+    "drain": {
+      "type": "drain",
+      "within": 10,
+      "fromALaterVersion": {
+        "anything": [
+          1,
+          "two",
+          null
+        ]
+      }
+    }
+  },
+  "deviceCloseCodes": [
+    {
+      "code": 1000,
+      "failsRoute": false
+    },
+    {
+      "code": 1009,
+      "failsRoute": true
+    },
+    {
+      "code": 4001,
+      "reason": "moving",
+      "failsRoute": false
+    },
+    {
+      "code": 4400,
+      "reason": "bad-request",
+      "failsRoute": true
+    },
+    {
+      "code": 4410,
+      "reason": "timeout",
+      "failsRoute": true
+    },
+    {
+      "code": 4411,
+      "reason": "idle",
+      "failsRoute": false
+    },
+    {
+      "code": 4413,
+      "reason": "too-large",
+      "failsRoute": true
+    },
+    {
+      "code": 4429,
+      "reason": "limit",
+      "failsRoute": false
+    },
+    {
+      "code": 4499,
+      "reason": "reset",
+      "failsRoute": true
+    },
+    {
+      "code": 4503,
+      "reason": "offline",
+      "failsRoute": true
+    },
+    {
+      "code": 4507,
+      "reason": "full",
+      "failsRoute": false
+    }
+  ],
   "closeReasons": {
     "valid": [
       {
-        "text": "reason=deadline",
-        "reason": "deadline"
+        "text": "reason=timeout",
+        "reason": "timeout"
       },
       {
         "text": "reason=clock;time=1795561073000",
@@ -179,13 +344,9 @@
     ]
   },
   "relayErrors": [
-    "unknown-host",
-    "misdirected",
-    "limit",
+    "unknown-path",
+    "upgrade-required",
     "too-large",
-    "offline",
-    "busy",
-    "full",
-    "timeout"
+    "limit"
   ]
 }
