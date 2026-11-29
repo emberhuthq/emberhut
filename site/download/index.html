@@ -19,12 +19,12 @@
 <link rel="icon" href="/favicon.ico" sizes="32x32">
 <link rel="icon" href="/shared/brand/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/shared/brand/apple-touch-icon.png">
-<link rel="stylesheet" href="/shared/cbase.css?v=6536714d24">
-<link rel="stylesheet" href="/shared/ember.css?v=6536714d24">
-<link rel="stylesheet" href="/shared/app.css?v=6536714d24">
-<link rel="stylesheet" href="/shared/cta.css?v=6536714d24">
-<link rel="stylesheet" href="/site.css?v=6536714d24">
-<script src="/shared/theme.js?v=6536714d24"></script>
+<link rel="stylesheet" href="/shared/cbase.css?v=eaa3abadfd">
+<link rel="stylesheet" href="/shared/ember.css?v=eaa3abadfd">
+<link rel="stylesheet" href="/shared/app.css?v=eaa3abadfd">
+<link rel="stylesheet" href="/shared/cta.css?v=eaa3abadfd">
+<link rel="stylesheet" href="/site.css?v=eaa3abadfd">
+<script src="/shared/theme.js?v=eaa3abadfd"></script>
 </head>
 <body class="doc">
 <a class="skip" href="#main">Skip to content</a>
@@ -50,7 +50,7 @@
       <a href="/#open-source">Open source</a>
     </nav>
     <a class="nav-gh" href="https://github.com/emberhuthq/emberhut"><span class="gh-mark"><img class="on-light" src="/shared/logos/github-mark-black.svg" width="98" height="96" alt=""><img class="on-dark" src="/shared/logos/github-mark-white.svg" width="98" height="96" alt="" loading="lazy"></span><span>GitHub</span></a>
-    <a class="nav-cta" href="mailto:hello@emberhut.com?subject=Emberhut%20waitlist&amp;body=Please%20let%20me%20know%20when%20Emberhut%20is%20ready.">Join the waitlist</a>
+    <a class="nav-cta" data-dl-button data-dl-compact href="https://github.com/emberhuthq/emberhut/releases">Download</a>
   </div>
 </header>
 <main id="main" class="doc-main">
@@ -59,16 +59,16 @@
 <h1>Download</h1>
 <p class="updated">Alpha · every build is a GitHub release, with checksums and a signature</p>
 <p class="lede">The desktop app for Mac and Windows, with the hut inside it, and the hut on its own as a server. Install it on the computer your agent should live on; your phone and other devices pair with it.</p>
-<div class="dl-card" data-download>
+<div class="dl-card" id="download" data-download>
   <span class="tape t3" aria-hidden="true"></span>
   <div data-dl-body aria-live="polite">
     <p class="dl-ver"><span class="badge soon">Alpha</span><span>Builds are published on GitHub, with their checksums.</span></p>
     <p class="dl-honest">Early and changing fast. Expect rough edges; your data stays on your own hut.</p>
-    <div class="ctas dl-main"><a class="cta-main" href="https://github.com/emberhuthq/emberhut/releases/latest">Latest release <span class="arrow" aria-hidden="true">→</span></a></div>
+    <div class="ctas dl-main"><a class="cta-main" href="https://github.com/emberhuthq/emberhut/releases">Download Emberhut <span class="arrow" aria-hidden="true">→</span></a></div>
     <p class="dl-note">Mac: Apple silicon and Intel · macOS 13+. Windows: 10 and 11 · 64-bit.</p>
     <p class="dl-links"><a href="https://github.com/emberhuthq/emberhut/releases">Alpha release notes and checksums</a><span aria-hidden="true"> · </span><a href="https://github.com/emberhuthq/emberhut/blob/main/docs/install.md">Installing the alpha</a></p>
   </div>
-  <p class="dl-wait"><span data-dl-wait>Rather wait for the beta? </span><a href="mailto:hello@emberhut.com?subject=Emberhut%20waitlist&amp;body=Please%20let%20me%20know%20when%20Emberhut%20is%20ready.">Join the waitlist</a></p>
+  <p class="dl-wait"><a href="mailto:hello@emberhut.com?subject=Emberhut%20beta&amp;body=Please%20let%20me%20know%20when%20the%20Emberhut%20beta%20is%20out.">Not ready for alpha? Get notified for beta</a></p>
 </div>
 
 <h2>What's in a release</h2>
@@ -92,7 +92,7 @@
 </ol>
 
 <h2>The phone</h2>
-<p>The iPhone and Android apps are in testing, through TestFlight and Google Play's testing track, and not in the stores yet. They pair with the hut on your Mac or PC. <a href="mailto:hello@emberhut.com?subject=Emberhut%20waitlist&amp;body=Please%20let%20me%20know%20when%20Emberhut%20is%20ready.">Join the waitlist</a> and we'll write once when they're out.</p>
+<p>The iPhone and Android apps are in testing, through TestFlight and Google Play's testing track, and not in the stores yet. They pair with the hut on your Mac or PC. <a href="mailto:hello@emberhut.com?subject=Emberhut%20phone%20apps&amp;body=Please%20let%20me%20know%20when%20the%20phone%20apps%20are%20out.">Join the waitlist for the phone apps</a>.</p>
 
 <h2>Check a download</h2>
 <p>Compare a file's SHA-256 with its line in <code>SHA256SUMS</code>:</p>
@@ -116,7 +116,6 @@ sha256sum -c SHA256SUMS --ignore-missing              # Linux</code></pre>
     <span class="foot-links"><a href="/download/">Download</a><a href="/docs/">Docs</a><a href="/research/">Research</a><a href="/privacy/">Privacy</a><a href="/terms/">Terms</a><a href="/trademarks/">Trademarks</a><a href="https://github.com/emberhuthq/emberhut">GitHub</a><a href="mailto:hello@emberhut.com">Contact</a><button type="button" class="theme-toggle" data-theme-toggle aria-pressed="false">Dark paper</button></span>
   </div>
 </footer>
-<script type="module" src="/shared/doc.js?v=6536714d24"></script>
-<script type="module" src="/shared/download.js?v=6536714d24"></script>
+<script type="module" src="/shared/doc.js?v=eaa3abadfd"></script>
 </body>
 </html>

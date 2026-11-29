@@ -519,7 +519,7 @@ html[data-theme="dark"] .gh-mark img.on-dark { display: block !important; }
 .dl-more small { font-size: 13.5px; color: var(--muted); }
 .dl-links { margin: 20px 0 0; font-size: 14.5px; }
 .dl-wait { margin: 18px 0 0; padding-top: 14px; border-top: 1px dashed var(--line-2); font-size: 14.5px; color: var(--muted); }
-[data-dl-ready="none"] .dl-wait, [data-dl-ready="phone"] .dl-wait { display: none; }
+[data-dl-ready="phone"] .dl-wait { display: none; }
 .doc-body .dl-card { margin: 34px 0 10px; }
 .doc-body .dl-card p, .doc-body .dl-card li { font-size: inherit; }
 .doc-body .dl-more { padding-left: 0; }
@@ -549,3 +549,20 @@ html[data-theme="dark"] .gh-mark img.on-dark { display: block !important; }
 /* the version label is a solid outline, not a dashed placeholder; the Alpha stamp is calmer on dark paper */
 .dl-ver .badge { border: 1px solid var(--muted); background: transparent; color: var(--ink-2); }
 html[data-theme="dark"] .alpha-tag { border-width: 1px; color: color-mix(in srgb, var(--ember) 50%, var(--muted)); border-color: color-mix(in srgb, var(--ember) 50%, var(--muted)); }
+
+/* ===== the download button: the main action everywhere, for the visitor's own system ===== */
+.dlb-meta { display: block; margin: 14px 0 0; font-size: 14px; color: var(--muted); }
+.dlb-meta a { color: var(--ink-2); text-underline-offset: 3px; }
+.dlb-meta a:hover { color: var(--ember); }
+.dlb-ver { font-weight: 600; color: var(--ink-2); }
+.final-cta { display: grid; justify-items: start; }
+.final-cta .dlb-meta { margin-top: 12px; }
+.nav-cta[data-dl-button] { background: var(--cta-bg); color: var(--cta-fg); border-color: var(--cta-bg); }
+.nav-cta[data-dl-button]:hover { border-color: var(--cta-bg); filter: brightness(1.12); }
+.dl-wait a { font-size: 14px; }
+@media (max-width: 680px) { .final-cta { justify-items: stretch; } }
+.nav-links a { white-space: nowrap; }
+@media (max-width: 1279px) { .nav-cta .nav-long { display: none; } }
+@media (max-width: 1100px) { .nav-in { gap: 20px; } .nav-links { gap: 18px; } .nav .by { display: none; } }
+@media (max-width: 1023px) { .nav-gh { display: none; } }
+@media (max-width: 939px) { .nav-links { display: none; } }

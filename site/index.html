@@ -25,12 +25,12 @@
 <link rel="preload" href="shared/fonts/instrument-serif-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="shared/fonts/instrument-serif-italic-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="shared/fonts/instrument-sans-var-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="shared/cbase.css?v=6536714d24">
-<link rel="stylesheet" href="shared/ember.css?v=6536714d24">
-<link rel="stylesheet" href="shared/app.css?v=6536714d24">
-<link rel="stylesheet" href="shared/cta.css?v=6536714d24">
-<link rel="stylesheet" href="site.css?v=6536714d24">
-<script src="shared/theme.js?v=6536714d24"></script>
+<link rel="stylesheet" href="shared/cbase.css?v=eaa3abadfd">
+<link rel="stylesheet" href="shared/ember.css?v=eaa3abadfd">
+<link rel="stylesheet" href="shared/app.css?v=eaa3abadfd">
+<link rel="stylesheet" href="shared/cta.css?v=eaa3abadfd">
+<link rel="stylesheet" href="site.css?v=eaa3abadfd">
+<script src="shared/theme.js?v=eaa3abadfd"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -56,7 +56,7 @@
       <a href="#open-source">Open source</a>
     </nav>
     <a class="nav-gh" href="https://github.com/emberhuthq/emberhut"><span class="gh-mark"><img class="on-light" src="shared/logos/github-mark-black.svg" width="98" height="96" alt=""><img class="on-dark" src="shared/logos/github-mark-white.svg" width="98" height="96" alt="" loading="lazy"></span><span>GitHub</span></a>
-    <a class="nav-cta" href="mailto:hello@emberhut.com?subject=Emberhut%20waitlist&amp;body=Please%20let%20me%20know%20when%20Emberhut%20is%20ready.">Join the waitlist</a>
+    <a class="nav-cta" data-dl-button data-dl-compact href="https://github.com/emberhuthq/emberhut/releases">Download</a>
   </div>
 </header>
 
@@ -68,9 +68,10 @@
         <h1 id="hero-h">A personal AI agent that lives <span class="accent">on your computer.</span></h1>
         <p class="lead">Emberhut runs on a computer you own and works through your own accounts. It reads your mail and Slack, works in your own Chrome, gets through your tasks while you’re away, and asks before anything that matters.</p>
         <div class="ctas">
-          <a class="cta-main" href="mailto:hello@emberhut.com?subject=Emberhut%20waitlist&amp;body=Please%20let%20me%20know%20when%20Emberhut%20is%20ready.">Join the waitlist <span class="arrow" aria-hidden="true">→</span></a>
+          <a class="cta-main" data-dl-button href="https://github.com/emberhuthq/emberhut/releases">Download Emberhut <span class="arrow" aria-hidden="true">→</span></a>
           <a class="cta-alt" href="#day">See a day with it</a>
         </div>
+        <p class="dlb-meta" data-dl-meta><span class="dlb-ver">Alpha</span><span aria-hidden="true"> · </span><a href="#download">Other platforms</a></p>
         <ul class="facts-row">
           <li><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="currentColor" opacity=".15"/><path d="m4.8 8.3 2.2 2.2 4.2-4.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Your machine, your accounts</li>
           <li><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="currentColor" opacity=".15"/><path d="m4.8 8.3 2.2 2.2 4.2-4.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Asks before it acts</li>
@@ -268,11 +269,11 @@
         <div data-dl-body aria-live="polite">
           <p class="dl-ver"><span class="badge soon">Alpha</span><span>Builds are published on GitHub, with their checksums.</span></p>
           <p class="dl-honest">Early and changing fast. Expect rough edges; your data stays on your own hut.</p>
-          <div class="ctas dl-main"><a class="cta-main" href="https://github.com/emberhuthq/emberhut/releases/latest">Latest release <span class="arrow" aria-hidden="true">→</span></a></div>
+          <div class="ctas dl-main"><a class="cta-main" href="https://github.com/emberhuthq/emberhut/releases">Download Emberhut <span class="arrow" aria-hidden="true">→</span></a></div>
           <p class="dl-note">Mac: Apple silicon and Intel · macOS 13+. Windows: 10 and 11 · 64-bit.</p>
           <p class="dl-links"><a href="https://github.com/emberhuthq/emberhut/releases">Alpha release notes and checksums</a><span aria-hidden="true"> · </span><a href="https://github.com/emberhuthq/emberhut/blob/main/docs/install.md">Installing the alpha</a></p>
         </div>
-        <p class="dl-wait"><span data-dl-wait>Rather wait for the beta? </span><a href="mailto:hello@emberhut.com?subject=Emberhut%20waitlist&amp;body=Please%20let%20me%20know%20when%20Emberhut%20is%20ready.">Join the waitlist</a></p>
+        <p class="dl-wait"><a href="mailto:hello@emberhut.com?subject=Emberhut%20beta&amp;body=Please%20let%20me%20know%20when%20the%20Emberhut%20beta%20is%20out.">Not ready for alpha? Get notified for beta</a></p>
       </div>
     </div>
   </section>
@@ -332,8 +333,9 @@
     <div class="wrap">
       <div class="final-in reveal">
         <span class="tape t3" aria-hidden="true"></span>
-        <div><h2 id="final-h">Light yours first.</h2><p>The finished apps aren’t out yet: Mac and Windows start as alpha releases, and the iPhone and Android apps are in testing. Send us a line and we’ll write once when they’re ready.</p></div>
-        <div class="ctas"><a class="cta-main" href="mailto:hello@emberhut.com?subject=Emberhut%20waitlist&amp;body=Please%20let%20me%20know%20when%20Emberhut%20is%20ready.">Join the waitlist <span class="arrow" aria-hidden="true">→</span></a></div>
+        <div><h2 id="final-h">Light yours first.</h2><p>The Mac and Windows apps are an alpha: early and changing fast, with your data on your own hut. The iPhone and Android apps are in testing.</p></div>
+        <div class="final-cta"><div class="ctas"><a class="cta-main" data-dl-button href="https://github.com/emberhuthq/emberhut/releases">Download Emberhut <span class="arrow" aria-hidden="true">→</span></a></div>
+          <p class="dlb-meta" data-dl-meta><span class="dlb-ver">Alpha</span><span aria-hidden="true"> · </span><a href="#download">Other platforms</a></p></div>
       </div>
     </div>
   </section>
@@ -349,6 +351,6 @@
     <span class="foot-links"><a href="download/">Download</a><a href="docs/">Docs</a><a href="research/">Research</a><a href="privacy/">Privacy</a><a href="terms/">Terms</a><a href="trademarks/">Trademarks</a><a href="https://github.com/emberhuthq/emberhut">GitHub</a><a href="mailto:hello@emberhut.com">Contact</a><button type="button" class="theme-toggle" data-theme-toggle aria-pressed="false">Dark paper</button></span>
   </div>
 </footer>
-<script type="module" src="site.js?v=6536714d24"></script>
+<script type="module" src="site.js?v=eaa3abadfd"></script>
 </body>
 </html>

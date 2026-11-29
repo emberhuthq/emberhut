@@ -26,7 +26,7 @@ shared/
   ember.css, ember.js   the living ember: its layers are in ember/, and it glows, blinks, hops and talks
   reveal.js, copy.js    sections that fade in, copy buttons
   doc.js, pair.js       the inner pages' script, and reading a pairing link's code
-  download.js           the download card: picks this visitor's installer from the GitHub releases
+  download.js           the download buttons and card: pick this visitor's installer from the GitHub releases
   fonts/                Instrument Serif and Instrument Sans (Latin subsets) for the pages, each with its
                         licence; Baloo 2 and Figtree come with the shared base styles and aren't used here
   brand/                the app icon and favicon
@@ -44,21 +44,24 @@ Every claim on the home page describes what the code does today. Things that are
 marked as an early preview set up through the API. Emberhut is in alpha: the header carries an Alpha tag, and the Mac and Windows apps are alpha downloads; the Windows
 installer isn't code-signed yet, and the page says so. Change the page when those change.
 
-## The download card
+## The download buttons
 
-`shared/download.js` fills the card marked `data-download` on the home page and on `/download/`. Without
-JavaScript, or when GitHub doesn't answer, the card keeps its plain links: the latest release, all releases, the
-install guide and the waitlist. With it:
+The main action on every page is downloading Emberhut for the visitor's own system. `shared/download.js` fills
+every `data-dl-button` link (the header's compact one, the hero's and the closing section's), every `data-dl-meta`
+line under them, and the card marked `data-download` on the home page and on `/download/`. Without JavaScript, or
+when GitHub doesn't answer, the buttons go to the releases page. With it:
 
 - it reads `https://api.github.com/repos/emberhuthq/emberhut/releases?per_page=20` (unauthenticated, no cookies,
   no referrer), gives up after 5 seconds, and keeps the answer in session storage for 10 minutes;
 - the newest release wins by its tag (`-alpha.N`, then `-beta.N`, then `-rc.N`, then the plain `vX.Y.Z`). A
   pre-release is labelled by its suffix ("Alpha · 0.1.0-alpha.1", "Beta · …", "Release candidate · …"), and the
   newest stable release, if any, is offered beside it;
-- the main button matches the visitor's system: the `-macos-universal.dmg` on a Mac, the `-windows-x64.msi`
-  on Windows, with the other as a link. Phones get the waitlist (the phone apps are in testing); Linux and
-  anything else get the server archives and the release page. With no releases at all it says the first
-  alpha is coming, with the waitlist, and never shows a dead button;
+- the button matches the visitor's system: "Download for macOS" (the `-macos-universal.dmg`), "Download for
+  Windows" (the `-windows-x64.msi`), "Get the hut for Linux" (the server archive for the visitor's CPU when the
+  browser tells, else x64). Phones get "Get it on your Mac or PC", which goes to the card, and a small link to
+  the phone apps' waitlist. With no releases at all the card says the first alpha is coming; no button is ever
+  dead;
+- the waitlist is never the main action: one small "Not ready for alpha? Get notified for beta" link in the card;
 - while `WINDOWS_SIGNED` is `false`, the Windows link carries a note about SmartScreen.
 
 Calling the API from the browser sends the visitor's IP address to GitHub; the privacy page says so.

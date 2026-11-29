@@ -1,4 +1,5 @@
-// Inner pages: the ember (if the page has one) and copy buttons.
-import { mountAll } from "./ember.js?v=6536714d24";
-import "./copy.js?v=6536714d24";
+// Inner pages: the ember (if the page has one), copy buttons and the download buttons.
+import { mountAll } from "./ember.js?v=eaa3abadfd";
+import "./copy.js?v=eaa3abadfd";
+import "./download.js?v=eaa3abadfd";
 mountAll();
