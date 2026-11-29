@@ -1,6 +1,6 @@
 # 0038. One conversation tree: rooms, task threads, a glass-box trace, and any hut's turns
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-11-30
 - Builds on: [ADR 0014](0014-agent-runtime-and-wake-rule.md) (a CLI session per room, the wake
   rule), [ADR 0015](0015-tasks-projects-and-plan.md) (tasks, their tree and runs),
