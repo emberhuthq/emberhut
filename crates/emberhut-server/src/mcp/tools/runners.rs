@@ -567,11 +567,7 @@ impl Tool for ThreadStart {
                 "Not started: pass cwd, the folder on {machine} the work is in."
             )));
         };
-        let worktree = match args.worktree {
-            Some(Value::Bool(true)) => Some(Value::Bool(true)),
-            Some(Value::String(branch)) if !branch.is_empty() => Some(json!({ "branch": branch })),
-            _ => None,
-        };
+        let worktree = worktree_of(args.worktree);
         let plans = ctx.app.task_plans();
         let parent = plans
             .then(|| {
@@ -632,6 +628,16 @@ impl Tool for ThreadStart {
         link_now(ctx, plans, work.task(), &opened.id, &machine).await?;
         drop(starting);
         started_line(ctx, &machine, &args.title, &opened, work).await
+    }
+}
+
+/// What the runner is asked for `thread_start`'s `worktree`: `true` for one of its own, a branch
+/// name for that branch, anything else for none.
+fn worktree_of(worktree: Option<Value>) -> Option<Value> {
+    match worktree {
+        Some(Value::Bool(true)) => Some(Value::Bool(true)),
+        Some(Value::String(branch)) if !branch.is_empty() => Some(json!({ "branch": branch })),
+        _ => None,
     }
 }
 
