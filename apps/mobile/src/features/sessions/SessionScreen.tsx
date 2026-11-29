@@ -30,7 +30,6 @@ import { scrollPlan } from "./scroll";
 import { SessionHeader } from "./SessionHeader";
 import { useMoveToTask } from "./SessionMenu";
 import { allSessions, isRunning, shortTitle } from "./sessionList";
-import { TodoList } from "./TodoList";
 import { isQueued, liveTodos, liveWord, runningTool, turns, type ToolCall } from "./transcript";
 import { TurnView } from "./TurnView";
 import { useSessionLive } from "./useSessionLive";
@@ -102,7 +101,6 @@ export function SessionScreen({ route, navigation }: RootScreenProps<"Session">)
   const scroll = useRef<ScrollViewInstance>(null);
   const following = useRef(true);
   const [followingShown, setFollowingShown] = useState(true);
-  const dragging = useRef(false);
   const metrics = useRef({ offset: 0, content: 0, height: 0 });
   const landed = useRef(false);
   const lastWordsY = useRef<{ seq: number; y: number } | null>(null);
@@ -131,10 +129,12 @@ export function SessionScreen({ route, navigation }: RootScreenProps<"Session">)
   const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
     metrics.current = { offset: contentOffset.y, content: contentSize.height, height: layoutMeasurement.height };
-    if (!dragging.current) return;
-    const atEnd = contentOffset.y + layoutMeasurement.height >= contentSize.height - nearEnd;
-    if (atEnd && !following.current) follow(true);
-    else if (!atEnd && following.current) leave();
+  };
+  // Your scroll is over: back at the end, it follows again; anywhere else, it stays where you left it.
+  const settle = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    onScroll(e);
+    const { offset, content, height } = metrics.current;
+    if (offset + height >= content - nearEnd) follow(true);
   };
   const onContentSize = (_w: number, h: number) => {
     metrics.current.content = h;
@@ -277,20 +277,19 @@ export function SessionScreen({ route, navigation }: RootScreenProps<"Session">)
   return (
     <Screen padded={false} edges={["bottom"]}>
       <KeyboardAvoider>
-        {!details && checklist && <PinnedChecklist list={checklist} onToggle={leave} />}
+        {checklist && <PinnedChecklist list={checklist} onToggle={leave} />}
         <View style={styles.fill}>
           <ScrollView
             ref={scroll}
             onScrollBeginDrag={() => {
-              dragging.current = true;
+              // Your finger on the page stops the following at once, so a fast flick isn't pulled back to the end.
+              leave();
             }}
-            onMomentumScrollEnd={() => {
-              dragging.current = false;
-            }}
+            onMomentumScrollEnd={settle}
             onScrollEndDrag={(e) => {
-              onScroll(e);
               // A drag with no fling ends here; with one, the momentum's end does.
-              if ((e.nativeEvent.velocity?.y ?? 0) === 0) dragging.current = false;
+              if ((e.nativeEvent.velocity?.y ?? 0) === 0) settle(e);
+              else onScroll(e);
             }}
             onScroll={onScroll}
             scrollEventThrottle={32}
@@ -364,11 +363,6 @@ export function SessionScreen({ route, navigation }: RootScreenProps<"Session">)
             </Pressable>
           )}
         </View>
-        {details && todos && (
-          <View style={{ paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, backgroundColor: colors.surface }}>
-            <TodoList todos={todos} live />
-          </View>
-        )}
         {details && running && (
           <LiveBar
             word={(tick) =>

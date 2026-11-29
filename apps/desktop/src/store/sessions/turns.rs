@@ -68,7 +68,7 @@ pub(crate) fn turns(steps: &[SessionStep]) -> Vec<Turn<'_>> {
 }
 
 /// A tool call (or a finished thinking block) with what came of it.
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ToolCall<'a> {
     /// The call, or the thinking step.
     pub(crate) call: &'a SessionStep,

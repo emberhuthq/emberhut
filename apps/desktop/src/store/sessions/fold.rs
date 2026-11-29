@@ -656,15 +656,28 @@ fn finish(g: Gathering<'_>, live: bool) -> Group<'_> {
     let open = live
         .then(|| g.calls.iter().rev().find(|c| c.result.is_none()))
         .flatten();
+    // While it runs, its line and its edits card speak of what it finished; the call it's on is
+    // the live line's.
+    let done: Vec<ToolCall<'_>> = if open.is_some() {
+        g.calls
+            .iter()
+            .filter(|c| c.result.is_some())
+            .cloned()
+            .collect()
+    } else {
+        g.calls.clone()
+    };
     Group {
         key: g.key,
         label: if g.calls.is_empty() {
             "Thought".to_owned()
+        } else if done.is_empty() {
+            String::new()
         } else {
-            group_label(&g.calls)
+            group_label(&done)
         },
         failed: g.calls.iter().filter(|c| call_failed(c)).count(),
-        edits: edit_cards(&g.calls),
+        edits: edit_cards(&done),
         running: open.is_some(),
         now: open.map(|c| present_words(c.call)),
         calls: g.calls,
@@ -965,7 +978,11 @@ mod tests {
         };
         assert!(g.running);
         assert_eq!(g.now.as_deref(), Some("Editing view.ts"));
-        assert_eq!(g.label, "Edited view.ts +1 −1, read a.ts");
+        assert_eq!(
+            g.label, "Read a.ts",
+            "only what it finished: the edit is the live line's"
+        );
+        assert_eq!(g.edits, []);
     }
 
     #[test]

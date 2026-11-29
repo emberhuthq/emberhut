@@ -82,7 +82,20 @@ describe("a live turn", () => {
     const g = calmItems(steps, true)[1] as Group;
     expect(g.running).toBe(true);
     expect(g.now).toBe("Editing view.ts");
-    expect(g.label).toBe("Edited view.ts +1 −1, read a.ts");
+    expect(g.label).toBe("Read a.ts");
+  });
+
+  it("words a running group, and its edits card, by what it finished", () => {
+    const steps = [
+      s(1, "tool", { name: "Edit", summary: "a.ts", id: "e1", diff: "+ x" }),
+      s(2, "result", { id: "e1" }),
+      s(3, "tool", { name: "Edit", summary: "b.ts", id: "e2", diff: "+ y" }),
+    ];
+    const g = calmItems(steps, true)[0] as Group;
+    expect(g.label).toBe("Edited a.ts +1 −0");
+    expect(g.edits.map((e) => e.file)).toEqual(["a.ts"]);
+    expect(g.now).toBe("Editing b.ts");
+    expect((calmItems(steps.slice(2), true)[0] as Group).label).toBe("");
   });
 
   it("doesn't spin on a finished turn whose call never answered", () => {

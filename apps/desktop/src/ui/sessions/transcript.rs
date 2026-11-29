@@ -653,7 +653,12 @@ fn group_view(draw: &Draw<'_>, g: &Group<'_>, thinking: bool) -> AnyElement {
             .on_click(draw.toggle(key)),
         p,
     );
-    let mut column = div().flex().flex_col().gap(px(6.)).child(line);
+    // A running group that has finished nothing yet has no line: the live line says what it's on.
+    let mut column = div()
+        .flex()
+        .flex_col()
+        .gap(px(6.))
+        .when(!g.label.is_empty(), |d| d.child(line));
     if open {
         let mut lines = div()
             .flex()

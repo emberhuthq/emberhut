@@ -83,8 +83,10 @@ export function Composer({
     working: (working && onStop !== undefined) || turn !== null,
   });
   // A turn runs and something is typed: the round button gives way to Stop, Queue and Send now under the box.
-  const choosing = turn !== null && action === "send";
   const shortcuts = slashMatches(text, slash);
+  // A shortcut being picked isn't a message yet: Queue and Send now wait for it, and Stop stays.
+  const choosing = turn !== null && action === "send" && shortcuts.length === 0;
+  const stopOnly = turn !== null && (action === "stop" || (action === "send" && shortcuts.length > 0));
 
   const send = (how: "send" | "queue" | "now" = "send") => {
     if (action === "stop") {
@@ -161,10 +163,10 @@ export function Composer({
             )}
           </Pressable>
         )}
-        {turn !== null && action === "stop" && (
+        {stopOnly && (
           <TurnButton label="Stop" icon="stop" tone="danger" onPress={() => turn.onStop()} a11y="Stop this turn" disabled={disabled} />
         )}
-        {action !== "none" && !choosing && !(turn !== null && action === "stop") && (
+        {action !== "none" && !choosing && !stopOnly && (
           <SendButton action={action} onPress={() => send()} stopLabel={turn ? "Stop this turn" : stopLabel} disabled={disabled} />
         )}
       </Glass>

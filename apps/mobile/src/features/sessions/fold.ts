@@ -316,14 +316,16 @@ export function calmItems(steps: readonly SessionStep[], live: boolean): CalmIte
 
 function finish(g: { key: number; calls: ToolCall[]; thoughts: SessionStep[] }, live: boolean): Group {
   const open = live ? g.calls.findLast((c) => c.result === null) : undefined;
+  // While it runs, its line and its edits card speak of what it finished; the call it's on is the live line's.
+  const done = open ? g.calls.filter((c) => c.result !== null) : g.calls;
   return {
     kind: "group",
     key: g.key,
     calls: g.calls,
     thoughts: g.thoughts,
-    label: g.calls.length > 0 ? groupLabel(g.calls) : "Thought",
+    label: g.calls.length === 0 ? "Thought" : done.length === 0 ? "" : groupLabel(done),
     failed: g.calls.filter(callFailed).length,
-    edits: editCards(g.calls),
+    edits: editCards(done),
     running: open !== undefined,
     now: open ? presentWords(open.call) : null,
   };
