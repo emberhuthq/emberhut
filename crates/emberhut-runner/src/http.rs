@@ -272,6 +272,13 @@ async fn session(
             let after = int(q, "after", 0);
             let limit = int(q, "limit", 400).min(1000);
             let after_seq = i64::try_from(after).unwrap_or(i64::MAX);
+            // The session before its steps: a turn's steps are written before it ends, so a
+            // session that reads as ended comes with all of them.
+            let head = api
+                .sessions
+                .head_of(id)
+                .await
+                .unwrap_or_else(|| Value::Object(api.sessions.shape(&s)));
             let rows = if after > 0 {
                 api.store.events_after(id, after_seq, limit).await
             } else {
@@ -286,11 +293,6 @@ async fn session(
                     .unwrap_or(false),
                 _ => false,
             };
-            let head = api
-                .sessions
-                .head_of(id)
-                .await
-                .unwrap_or_else(|| Value::Object(api.sessions.shape(&s)));
             Ok(ok(
                 &json!({ "session": head, "events": rows.iter().map(Sessions::step_of).collect::<Vec<_>>(), "earlier": earlier }),
             ))
