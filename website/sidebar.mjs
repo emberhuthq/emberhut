@@ -27,7 +27,7 @@ const folder = (dir, label = (t) => t) =>
     });
 
 export const sidebar = [
-  group("Start here", [page("", "Overview"), page("getting-started", "Getting started"), page("install", "Install")]),
+  group("Start here", [page("", "Overview"), page("getting-started", "Getting started"), page("install", "Install"), page("cli", "The command line")]),
   group("Using Emberhut", [page("huts", "Huts and runners"), page("rooms", "Rooms"), page("tasks", "Tasks and plans"), page("memory", "Memory"), page("connections", "Connections")]),
   group("How it works", [
       page("architecture", "Architecture overview"),

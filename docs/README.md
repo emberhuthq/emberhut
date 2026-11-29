@@ -15,6 +15,7 @@ the code and change with it; every page has an edit link.
 
 - [Getting started](getting-started.md): install the app, light your hut, pair your phone.
 - [Install](install.md): every download, the server on its own, checking a download, updates.
+- [The command line](cli.md): `emberhut`, your ember from the terminal.
 
 ## Using Emberhut
 
