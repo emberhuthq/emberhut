@@ -584,7 +584,7 @@ impl TaskService {
             .into_iter()
             .flatten()
             .collect();
-        let mut lives = self.lives(tasks).await?;
+        let mut lives = self.lives(tasks, family).await?;
         let asked = self.asked_for(tasks, family).await?;
         let sends = self.send_results().await?;
         let mut plans = self.plan_summaries(&ids).await?;
@@ -625,14 +625,23 @@ impl TaskService {
     /// session's title (a worker's: its task's) on a server that keeps plans.
     ///
     /// With plans: the stall clock counts the assistant's last change to the task
-    /// ([`Self::last_worked`]), and the alarm shows only once the assistant was woken for the
-    /// stall ([`live::ALARM_AFTER`] after its wake).
+    /// ([`emberhut_db::TaskStore::last_worked`]); a parent whose subtask (at any depth, from
+    /// `family`) runs or is between turns is between turns, waiting on that subtask, not
+    /// stalled; and the alarm shows only once the assistant was woken for the stall
+    /// ([`live::ALARM_AFTER`] after its wake).
     async fn lives(
         &self,
         tasks: &[Task],
+        family: &Family,
     ) -> Result<BTreeMap<TaskId, (live::Live, Option<live::Run>)>, DbError> {
         let plans = self.stall_after.is_some();
-        let every: Vec<&Task> = tasks.iter().collect();
+        let under = if plans {
+            Self::open_under(tasks, family)
+        } else {
+            Vec::new()
+        };
+        let kids = self.tasks.many(&under).await?;
+        let every: Vec<&Task> = tasks.iter().chain(kids.iter()).collect();
         let ids: Vec<TaskId> = every.iter().map(|t| t.id).collect();
         let runs = self.runs.latest(&ids).await?;
         let mut records = Records::new();
@@ -699,12 +708,30 @@ impl TaskService {
             })
             .collect();
         if plans {
+            Self::held_by_subtasks(&every, family, &mut lives);
             self.alarm_after_a_wake(&mut lives, now).await?;
         }
         Ok(tasks
             .iter()
             .filter_map(|t| lives.remove(&t.id).map(|live| (t.id, live)))
             .collect())
+    }
+
+    /// The open subtasks, at any depth, of `tasks` that aren't among them (findings left out).
+    fn open_under(tasks: &[Task], family: &Family) -> Vec<TaskId> {
+        let listed: BTreeSet<TaskId> = tasks.iter().map(|t| t.id).collect();
+        tasks
+            .iter()
+            .flat_map(|t| family.descendants(t.id))
+            .filter(|id| !listed.contains(id))
+            .filter(|id| {
+                family.get(*id).is_some_and(|light| {
+                    !light.finding && !matches!(light.status, Status::Done | Status::Canceled)
+                })
+            })
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect()
     }
 
     /// When the assistant or its sessions last changed each of `ids`: its history's last line
@@ -721,6 +748,53 @@ impl TaskService {
             }
         }
         Ok(worked)
+    }
+
+    /// A stalled task with a subtask (at any depth) that runs, is queued or is between turns is
+    /// between turns itself, waiting on that subtask (`T-14 "its title"`), since its since:
+    /// its work goes on there, and the subtask wakes the assistant for its own stall.
+    fn held_by_subtasks(
+        every: &[&Task],
+        family: &Family,
+        lives: &mut BTreeMap<TaskId, (live::Live, Option<live::Run>)>,
+    ) {
+        let busy = |live: &live::Live| {
+            matches!(
+                live.state,
+                live::LiveState::Running | live::LiveState::Queued | live::LiveState::Between
+            )
+        };
+        let titles: BTreeMap<TaskId, &Task> = every.iter().map(|t| (t.id, *t)).collect();
+        let held: Vec<(TaskId, live::Live)> = lives
+            .iter()
+            .filter(|(_, (live, _))| live.state == live::LiveState::Stalled)
+            .filter_map(|(id, (live, _))| {
+                let (kid, kid_live) = family.descendants(*id).into_iter().find_map(|kid| {
+                    lives
+                        .get(&kid)
+                        .filter(|(kid_live, _)| busy(kid_live))
+                        .map(|(kid_live, _)| (kid, kid_live))
+                })?;
+                let named = titles.get(&kid).map_or_else(
+                    || kid.key(),
+                    |kid_task| format!("{} \"{}\"", kid.key(), kid_task.title),
+                );
+                Some((
+                    *id,
+                    live::Live {
+                        since: kid_live.since,
+                        last: live.last.clone(),
+                        waiting_on: Some(named),
+                        ..live::Live::bare(live::LiveState::Between)
+                    },
+                ))
+            })
+            .collect();
+        for (id, live) in held {
+            if let Some(entry) = lives.get_mut(&id) {
+                entry.0 = live;
+            }
+        }
     }
 
     /// The alarm of a stalled task shows only once its assistant was woken for this stall and

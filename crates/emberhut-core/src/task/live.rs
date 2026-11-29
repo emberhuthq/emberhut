@@ -200,7 +200,9 @@ pub struct Live {
 }
 
 impl Live {
-    fn bare(state: LiveState) -> Self {
+    /// A live state with nothing more said about it.
+    #[must_use]
+    pub fn bare(state: LiveState) -> Self {
         Self {
             state,
             since: None,

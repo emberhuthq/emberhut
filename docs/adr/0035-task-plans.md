@@ -217,7 +217,10 @@ three it is, from its runs and the status line its last turn ended with:
   turns otherwise (nothing on it works on); `STATUS: done` follows the
   task's status (done when it is, else stalled: the task was left open). The line is read with
   the runners' status-line reader (`emberhut-core`'s `runner::status_line`), from the run's
-  answer.
+  answer. A task whose subtask (at any depth) runs, is queued or is between turns is between
+  turns too, waiting on that subtask (`waitingOn` `T-14 "its title"`, `since` the subtask's):
+  its work goes on there. It is stalled, and wakes the assistant, only once none does; each
+  subtask wakes it for its own stall.
 - **Stalled** (`stalled`): open, nothing running, nothing asked, and not between turns: its last
   turn ended working more than the stall time ago (it keeps its `waitingOn`), or ended any other
   way; `live.since` is when its stall clock started. The stall begins once the stall time has

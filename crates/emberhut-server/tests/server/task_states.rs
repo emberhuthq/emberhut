@@ -790,3 +790,47 @@ pub(crate) async fn a_stall_after_the_first_look_wakes_however_long_ago_its_cloc
     app.advance_minutes(15);
     assert!(live(&app, id).await.alarm, "woken a quarter of an hour ago");
 }
+
+#[tokio::test]
+pub(crate) async fn a_parent_whose_subtask_works_is_between_turns_not_stalled() {
+    let app = app(true).await;
+    let tasks = app.state.tasks();
+    tasks.tick().await.unwrap();
+    let parent = working_task(&app, "the session view").await;
+    let sub = task_as(
+        &app,
+        NewTask {
+            parent: Some(parent),
+            ..assistant_task("the phone half")
+        },
+        TaskChange::default(),
+    )
+    .await;
+    app.advance_minutes(40);
+    turn_starts(&app, sub, "r-5e", 1).await;
+    let held = live(&app, parent).await;
+    assert_eq!(held.state, LiveState::Between, "its subtask runs");
+    let named = format!("{} \"the phone half\"", sub.key());
+    assert_eq!(held.waiting_on.as_deref(), Some(named.as_str()));
+    tasks.tick().await.unwrap();
+    assert_eq!(woken_for(&app, parent).await, Vec::<String>::new());
+
+    app.advance_minutes(10);
+    turn_ends(&app, sub, "r-5e", 1, "STATUS: working: CI").await;
+    app.advance_minutes(20);
+    tasks.tick().await.unwrap();
+    assert_eq!(live(&app, sub).await.state, LiveState::Between);
+    assert_eq!(
+        live(&app, parent).await.state,
+        LiveState::Between,
+        "its subtask is between turns"
+    );
+    assert_eq!(woken_for(&app, parent).await, Vec::<String>::new());
+
+    // Its subtask stalls: each wakes the assistant for its own stall.
+    app.advance_minutes(11);
+    tasks.tick().await.unwrap();
+    assert_eq!(live(&app, parent).await.state, LiveState::Stalled);
+    assert_eq!(woken_for(&app, sub).await.len(), 1);
+    assert_eq!(woken_for(&app, parent).await.len(), 1);
+}

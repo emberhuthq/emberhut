@@ -62,7 +62,8 @@ impl TaskService {
             .into_iter()
             .filter(|task| task.status == Status::Working && live::wakes_on_stall(task))
             .collect();
-        let lives = self.lives(&working).await?;
+        let family = self.tasks.family().await?;
+        let lives = self.lives(&working, &family).await?;
         let mut told = 0;
         for task in &working {
             let Some((live, last)) = lives.get(&task.id) else {
