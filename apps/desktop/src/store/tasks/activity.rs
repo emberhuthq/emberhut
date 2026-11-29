@@ -118,6 +118,8 @@ pub(crate) struct Turn {
     /// The session it ran in, when the page lists it or the server names it (a worker's
     /// `w-<task>`): its id and `<title> on <machine>`, or `Emberhut's worker`.
     pub(crate) session: Option<(SessionId, String)>,
+    /// The machine it ran on.
+    pub(crate) machine: String,
     /// Whose turns it is among, for grouping them: its session's id (else its thread's) and
     /// that one's name.
     pub(crate) by: Option<(String, String)>,
@@ -129,7 +131,7 @@ pub(crate) struct Turn {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Item {
     /// A turn of work.
-    Turn(Turn),
+    Turn(Box<Turn>),
     /// Something that happened on its own.
     Event(Event),
 }
@@ -170,7 +172,7 @@ pub(crate) fn feed(page: Option<&TaskPage>, now: &ZonedDateTime, filter: Filter)
     if matches!(filter, Filter::All | Filter::Turns) {
         items.extend(turns.into_iter().map(|(mut turn, _)| {
             turn.receipts.sort_by_key(|event| event.at);
-            Item::Turn(turn)
+            Item::Turn(Box::new(turn))
         }));
     }
     items.extend(
@@ -260,6 +262,7 @@ fn turn(page: &TaskPage, run: &Run, now: &ZonedDateTime) -> Turn {
         live,
         session,
         by,
+        machine: run.machine.as_str().to_owned(),
         receipts: Vec::new(),
     }
 }
@@ -343,10 +346,8 @@ pub(crate) fn time_label(at: Timestamp, now: &ZonedDateTime) -> String {
 pub(crate) fn sessions_note(items: &[Item]) -> Option<String> {
     let mut seen: Vec<&SessionId> = Vec::new();
     for item in items {
-        if let Item::Turn(Turn {
-            session: Some((id, _)),
-            ..
-        }) = item
+        if let Item::Turn(turn) = item
+            && let Some((id, _)) = &turn.session
             && !seen.contains(&id)
         {
             seen.push(id);

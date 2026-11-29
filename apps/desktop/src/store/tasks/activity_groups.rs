@@ -8,7 +8,9 @@
 use emberhut_api::ids::SessionId;
 use jiff::{Timestamp, ZonedDateTime};
 
-use super::activity::{Event, EventKind, Filter, Item, Turn, time_label};
+use super::activity::{Event, EventKind, Filter, Item, Turn, UNNAMED_SESSION, time_label};
+use super::live_words::cut;
+use crate::wire::TASK_KEY_PREFIX;
 
 /// A session's turns (else an older thread's), as one row.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -101,7 +103,7 @@ pub(crate) enum Entry {
     /// A session's turns.
     Group(Group),
     /// A turn known by no session or thread (one an older server left in the history).
-    Turn(Turn),
+    Turn(Box<Turn>),
     /// One-line updates in a row.
     Updates(Updates),
     /// Something that happened on its own: a file made, a lone update.
@@ -111,11 +113,13 @@ pub(crate) enum Entry {
 /// The feed's `items` (newest first) as the page lists them under `filter`. Under All and Turns
 /// each session's turns are one group where its newest turn is, the running ones first, and
 /// two or more one-line updates in a row fold; `name` names a session or thread by its key when
-/// the app knows it better than the page does. Under Plan and Files each line stands alone.
+/// the app knows it better than the page does, and a session no one named is named by what it
+/// was first asked ([`unnamed`]). Under Plan and Files each line stands alone.
 #[must_use]
 pub(crate) fn entries(
     items: Vec<Item>,
     filter: Filter,
+    now: &ZonedDateTime,
     name: impl Fn(&str) -> Option<String>,
 ) -> Vec<Entry> {
     if !matches!(filter, Filter::All | Filter::Turns) {
@@ -131,7 +135,7 @@ pub(crate) fn entries(
     let mut at: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
     for item in items {
         let turn = match item {
-            Item::Turn(turn) => turn,
+            Item::Turn(turn) => *turn,
             Item::Event(event) => {
                 // Turns lists the turns alone.
                 if filter == Filter::All {
@@ -141,7 +145,7 @@ pub(crate) fn entries(
             }
         };
         let Some((key, label)) = turn.by.clone() else {
-            rows.push(Entry::Turn(turn));
+            rows.push(Entry::Turn(Box::new(turn)));
             continue;
         };
         if let Some(Entry::Group(group)) = at.get(&key).copied().and_then(|i| rows.get_mut(i)) {
@@ -156,11 +160,111 @@ pub(crate) fn entries(
             turns: vec![turn],
         }));
     }
+    for row in &mut rows {
+        if let Entry::Group(group) = row
+            && group.label == UNNAMED_SESSION
+        {
+            group.label = unnamed(group, now);
+        }
+    }
     // The running ones first, each keeping its place among them.
     let (running, rest): (Vec<Entry>, Vec<Entry>) = rows
         .into_iter()
         .partition(|row| matches!(row, Entry::Group(group) if group.live()));
     fold(running.into_iter().chain(rest))
+}
+
+/// How long a session's name from what it was asked runs, in characters.
+const SUBJECT_CHARS: usize = 60;
+
+/// A session no one named, by what its first turn was asked and where it ran: `CI waste · runner`;
+/// else `Session on runner · today` (or the day it started).
+#[must_use]
+pub(crate) fn unnamed(group: &Group, now: &ZonedDateTime) -> String {
+    let first = group
+        .turns
+        .iter()
+        .filter(|turn| turn.at.is_some())
+        .min_by_key(|turn| turn.at)
+        .or_else(|| group.turns.last());
+    let machine = first
+        .map(|turn| turn.machine.as_str())
+        .filter(|machine| !machine.is_empty());
+    if let Some(subject) = first
+        .and_then(|turn| turn.asked.as_deref())
+        .and_then(subject)
+    {
+        return match machine {
+            Some(machine) => format!("{subject} · {machine}"),
+            None => subject,
+        };
+    }
+    let mut name = "Session".to_owned();
+    if let Some(machine) = machine {
+        name = format!("{name} on {machine}");
+    }
+    if let Some(at) = first.and_then(|turn| turn.at) {
+        let day = at.to_zoned_datetime(now.time_zone().clone()).date();
+        let words = if day == now.date() {
+            "today".to_owned()
+        } else {
+            time_label(at, now)
+        };
+        name = format!("{name} · {words}");
+    }
+    name
+}
+
+/// What an ask is about, as a session's name: its first line without what says where it came
+/// from (`From T-12:`, `T-12 (…):`, `(From the assistant)`, any aside in brackets), up to its
+/// first `: `, cut at [`SUBJECT_CHARS`]; none when nothing is left.
+#[must_use]
+pub(crate) fn subject(asked: &str) -> Option<String> {
+    let line = without_asides(asked.lines().next().unwrap_or_default());
+    let mut text = line.trim();
+    if let Some(rest) = text.strip_prefix("From ").and_then(after_key) {
+        text = rest;
+    } else if let Some(rest) = after_key(text) {
+        text = rest;
+    }
+    if let Some((head, _)) = text.split_once(": ")
+        && head.chars().count() >= 8
+    {
+        text = head;
+    }
+    let text = text.trim_matches(|c: char| c.is_whitespace() || matches!(c, '"' | ',' | ':' | '-'));
+    let mut chars = text.chars();
+    let first = chars.next()?;
+    Some(cut(
+        &format!("{}{}", first.to_uppercase(), chars.as_str()),
+        SUBJECT_CHARS,
+    ))
+}
+
+/// `text` without its asides in brackets, `(…)`.
+fn without_asides(text: &str) -> String {
+    let mut kept = String::new();
+    let mut depth = 0_usize;
+    for c in text.chars() {
+        match c {
+            '(' => depth += 1,
+            ')' if depth > 0 => depth -= 1,
+            _ if depth == 0 => kept.push(c),
+            _ => {}
+        }
+    }
+    kept.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// What follows a task's key at the start of `text` (`T-12: Fix it`, `T-12, fix it`), maybe
+/// nothing; none when it doesn't start with one.
+fn after_key(text: &str) -> Option<&str> {
+    let rest = text.strip_prefix(TASK_KEY_PREFIX)?;
+    let digits = rest.chars().take_while(char::is_ascii_digit).count();
+    if digits == 0 {
+        return None;
+    }
+    Some(rest[digits..].trim_start_matches([':', ',']).trim_start())
 }
 
 /// Folds two or more one-line updates in a row into one; a file made stays on its own.

@@ -79,7 +79,7 @@ pub(super) fn section_of(
         );
     }
     let names = session_names(part);
-    let entries = activity_groups::entries(items, view.feed, |key| names(key));
+    let entries = activity_groups::entries(items, view.feed, part.now, |key| names(key));
     let key = format!("activity-rows-{}", view.feed.label());
     let shown = activity_groups::ROWS.shown(entries.len(), view.more_of(&key));
     for entry in entries.iter().take(shown) {
