@@ -596,6 +596,7 @@ impl Tool for ThreadStart {
         if let Work::Named(task) | Work::Made(task) = work {
             meta.insert(session_meta::TASK.to_owned(), json!(task.get()));
         }
+        let model = session_model(ctx, args.model, work.task()).await?;
         let why: String = args.title.chars().take(80).collect();
         // No worker takes the task while its session is being opened, and the link is made
         // as soon as it is, not when the runner's first event comes back.
@@ -609,7 +610,7 @@ impl Tool for ThreadStart {
                     title: args.title.clone(),
                     message: brief(ctx, work.task(), args.message),
                     account: args.account.filter(|account| !account.is_empty()),
-                    model: args.model.filter(|model| !model.is_empty()),
+                    model,
                     effort: args.effort,
                     worktree,
                     meta,
@@ -628,6 +629,24 @@ impl Tool for ThreadStart {
         link_now(ctx, plans, work.task(), &opened.id, &machine).await?;
         drop(starting);
         started_line(ctx, &machine, &args.title, &opened, work).await
+    }
+}
+
+/// A session's model: the one asked for, else its task's; none when neither names one (the
+/// tasks' default applies then).
+async fn session_model(
+    ctx: &ToolContext,
+    asked: Option<String>,
+    task: TaskId,
+) -> Result<Option<String>, ToolError> {
+    match asked.filter(|model| !model.is_empty()) {
+        Some(model) => Ok(Some(model)),
+        None => ctx
+            .app
+            .tasks()
+            .model_of(task)
+            .await
+            .map_err(ToolError::failed),
     }
 }
 

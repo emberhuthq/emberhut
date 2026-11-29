@@ -307,8 +307,8 @@ impl TaskService {
         Ok(())
     }
 
-    /// The person sets a task's deadline, size, project, decide-by day, description or ultra
-    /// mode from the app (`taskSet`); the assistant hears what it works from.
+    /// The person sets a task's deadline, size, project, decide-by day, description, ultra
+    /// mode or model from the app (`taskSet`); the assistant hears what it works from.
     ///
     /// # Errors
     ///
@@ -343,7 +343,19 @@ impl TaskService {
         if let Some(ultra) = set.ultra {
             change.ultra = Some(ultra);
         }
+        let model = set.model.as_deref().map(str::trim);
+        if let Some(model) = model {
+            change.model = Some((!model.is_empty()).then(|| model.to_owned()));
+        }
         let task = self.update(id, change, Who::Person, None).await?;
+        if let Some(model) = model {
+            let line = if model.is_empty() {
+                "Runs on the tasks' default model".to_owned()
+            } else {
+                format!("Runs on {}", crate::services::ember_model::label_of(model))
+            };
+            self.note(id, Who::Person, &line, false).await?;
+        }
         if let Some(decide_by) = decide_by {
             let line = match decide_by.filter(|d| !d.is_empty()) {
                 Some(_) => format!(

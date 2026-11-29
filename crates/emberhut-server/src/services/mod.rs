@@ -76,6 +76,7 @@ pub mod state;
 pub mod switches;
 pub mod talk;
 pub mod tasks;
+pub mod tasks_model;
 pub mod theme;
 pub mod threads;
 pub mod transcripts;

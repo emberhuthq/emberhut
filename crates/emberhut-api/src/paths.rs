@@ -59,6 +59,9 @@ pub const EMBER_NAME: &str = "/api/ember/name";
 /// `GET`: the ember's model, each room's and the options; `POST`: change the default or a
 /// room's ([`crate::ember_model`]).
 pub const EMBER_MODEL: &str = "/api/ember/model";
+/// `GET`: the model the runners' coding sessions run on when they name none, and the options;
+/// `POST`: change it ([`crate::tasks_model`]).
+pub const TASKS_MODEL: &str = "/api/tasks-model";
 /// `POST`: the person's changes, one route for all of them
 /// ([`crate::settings::SettingsAction`]).
 pub const SETTINGS: &str = "/api/settings";

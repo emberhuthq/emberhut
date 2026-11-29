@@ -1104,6 +1104,106 @@
         ]
       }
     },
+    "/api/tasks-model": {
+      "get": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "The tasks' model: the default (none: each runner's own) and the models that can be chosen.",
+        "operationId": "model",
+        "responses": {
+          "200": {
+            "description": "The tasks' model",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TasksModel"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "Changes the tasks' model (`{ \"choice\": {...} }`; `\"choice\": null` goes back to each runner's\nown default). It applies to the next session opened.",
+        "operationId": "set_model",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TasksModelChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Changed: the model as it is now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TasksModel"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A model that can't be chosen, or a body that isn't `{ choice }` (`{ ok: false, error }`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body is over the server's limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/mcp/emberhut": {
       "post": {
         "tags": [
@@ -16235,6 +16335,13 @@
             "type": "boolean",
             "description": "Its next run splits the work across many agents (ultra mode)."
           },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The model its sessions run on; none: the tasks' default ([`crate::tasks_model`])."
+          },
           "agents": {
             "oneOf": [
               {
@@ -22734,6 +22841,13 @@
             ],
             "description": "Whether its next run splits the work across sub-agents."
           },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The model its sessions run on (`claude-opus-5-5`, `gemini-pro-orchestrator-neon`); empty:\nthe tasks' default."
+          },
           "decideBy": {
             "type": [
               "string",
@@ -23357,6 +23471,55 @@
               "$ref": "#/components/schemas/TaskView"
             },
             "description": "Every view."
+          }
+        }
+      },
+      "TasksModel": {
+        "type": "object",
+        "description": "`GET /api/tasks-model` (and `POST`'s answer).",
+        "required": [
+          "label",
+          "options"
+        ],
+        "properties": {
+          "default": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ModelChoice",
+                "description": "The model of every session that names none; none: each runner's own default."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "label": {
+            "type": "string",
+            "description": "The default's name for people (\"Each runner's default\" when there is none)."
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModelOption"
+            },
+            "description": "The models that can be chosen."
+          }
+        }
+      },
+      "TasksModelChange": {
+        "type": "object",
+        "description": "`POST /api/tasks-model`: a new default; `choice: null` goes back to each runner's own. A\nchoice that isn't one of the options is refused with 400.",
+        "properties": {
+          "choice": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ModelChoice",
+                "description": "The model; `null`: each runner's own default."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },

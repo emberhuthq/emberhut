@@ -260,6 +260,9 @@ pub struct Issue {
     /// Its next run splits the work across many agents (ultra mode).
     #[serde(default)]
     pub ultra: bool,
+    /// The model its sessions run on; none: the tasks' default ([`crate::tasks_model`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
     /// Its sub-agents at a glance, when it has any.
     #[serde(default)]
     pub agents: Option<AgentsLine>,

@@ -415,6 +415,11 @@ impl Action for TaskSetAction {
             ),
             body: set.get("body").and_then(Value::as_str).map(str::to_owned),
             ultra: set.get("ultra").and_then(Value::as_bool),
+            // `null` clears it, as empty does: the tasks' default.
+            model: given(set, "model").map(|v| {
+                v.and_then(Value::as_str)
+                    .map_or_else(String::new, |m| m.chars().take(160).collect())
+            }),
         };
         Ok(ctx.app.tasks().task_set(&task).await?)
     }

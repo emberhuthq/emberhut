@@ -161,6 +161,11 @@ pub struct TaskChange {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "validate", garde(skip))]
     pub ultra: Option<bool>,
+    /// The model its sessions run on (`claude-opus-5-5`, `gemini-pro-orchestrator-neon`); empty:
+    /// the tasks' default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "validate", garde(length(max = 160)))]
+    pub model: Option<String>,
     /// The day it should be decided by, or `null` for none.
     #[serde(default, skip_serializing_if = "Patch::is_keep")]
     #[cfg_attr(feature = "openapi", schema(value_type = Option<String>))]
@@ -180,6 +185,7 @@ impl TaskChange {
             project: Patch::Keep,
             body: None,
             ultra: None,
+            model: None,
             decide_by: Patch::Keep,
         }
     }

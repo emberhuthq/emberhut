@@ -420,6 +420,21 @@ impl TaskService {
         }
     }
 
+    /// The model a task's sessions run on, when it names one; none for a task without one, or
+    /// no such task.
+    ///
+    /// # Errors
+    ///
+    /// [`TaskError::Db`].
+    pub async fn model_of(&self, id: TaskId) -> Result<Option<String>, TaskError> {
+        Ok(self
+            .tasks
+            .get(id)
+            .await?
+            .and_then(|task| task.model)
+            .filter(|model| !model.is_empty()))
+    }
+
     /// A subtask's parent; none for a task without one, or no such task.
     ///
     /// # Errors

@@ -185,6 +185,7 @@ pub(crate) fn issue(t: &Task, extras: Extras) -> api::tasks::Issue {
         tracked: t.tracked,
         eta: t.eta.clone(),
         ultra: t.ultra,
+        model: t.model.clone(),
         agents: None,
         live: extras.live.map(live),
         area: t.area.map(|a| api::ids::AreaId::new(a.get())),

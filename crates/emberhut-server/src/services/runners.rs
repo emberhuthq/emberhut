@@ -230,6 +230,8 @@ pub struct RunnerParts {
     pub clock: Arc<dyn Clock>,
     /// The tasks the sessions work on: their links and runs.
     pub tasks: TaskService,
+    /// The model a session opens on when it names none.
+    pub models: crate::services::tasks_model::TasksDefault,
 }
 
 /// The runners' sessions, as the server sees and drives them.
@@ -1143,6 +1145,10 @@ impl RunnerService {
             ));
         }
         let mut body = direct_body(&ask);
+        match self.model_on(&ask.machine, ask.model.as_deref()).await? {
+            Some(model) => body.insert("model".to_owned(), Value::String(model)),
+            None => body.remove("model"),
+        };
         let title = ask
             .title
             .clone()
@@ -1321,8 +1327,8 @@ impl RunnerService {
         if let Some(account) = &ask.account {
             body.insert("account".to_owned(), Value::String(account.clone()));
         }
-        if let Some(model) = &ask.model {
-            body.insert("model".to_owned(), Value::String(model.clone()));
+        if let Some(model) = self.model_on(&ask.machine, ask.model.as_deref()).await? {
+            body.insert("model".to_owned(), Value::String(model));
         }
         body.insert(
             "effort".to_owned(),
@@ -1364,6 +1370,51 @@ impl RunnerService {
             model: field("model"),
             id,
         })
+    }
+
+    /// The model a session on `machine` opens on: `asked` (the session's or its task's), else
+    /// the tasks' default. An ACP agent's model (Gemini's) needs a runner that has one: asked
+    /// for, one that hasn't is refused; as the default, the session runs on the runner's own.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionError::Refused`] for an ACP model asked of a runner with no ACP agent;
+    /// [`SessionError::Database`].
+    pub async fn model_on(
+        &self,
+        machine: &str,
+        asked: Option<&str>,
+    ) -> Result<Option<String>, SessionError> {
+        let asked = asked.filter(|asked| !asked.is_empty());
+        let Some(model) = self.parts.models.model_for(asked).await? else {
+            return Ok(None);
+        };
+        if !is_acp_model(&model) || self.runs_acp(machine).await {
+            return Ok(Some(model));
+        }
+        if asked.is_some() {
+            return Err(SessionError::Refused(format!(
+                "{model} runs on an ACP agent, and the runner on {machine} has none (or is too \
+                 old to run one)"
+            )));
+        }
+        tracing::info!(%machine, %model, "the tasks' default needs an ACP agent this runner hasn't: its own default instead");
+        Ok(None)
+    }
+
+    /// Whether the runner on `machine` says it has an ACP agent (`GET /info`'s `engines`).
+    async fn runs_acp(&self, machine: &str) -> bool {
+        let Ok(info) = self.parts.api.call(machine, Verb::Get, "/info", None).await else {
+            return false;
+        };
+        info.get("engines")
+            .and_then(Value::as_array)
+            .is_some_and(|engines| {
+                engines.iter().any(|e| {
+                    e.get("kind").and_then(Value::as_str) == Some("acp")
+                        && e.get("available") == Some(&Value::Bool(true))
+                })
+            })
     }
 
     async fn open(
@@ -1709,6 +1760,12 @@ fn direct_body(ask: &DirectSession) -> Map<String, Value> {
         );
     }
     body
+}
+
+/// Whether `model` runs on a runner's ACP agent (Gemini's), not Claude Code.
+#[must_use]
+pub fn is_acp_model(model: &str) -> bool {
+    model.starts_with("gemini-")
 }
 
 /// A task call's failure as a session operation's.

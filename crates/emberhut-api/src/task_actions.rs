@@ -1,6 +1,6 @@
 //! The person's actions on tasks, each a body for `POST /api/settings`: mark done, put off a
-//! week, archive and bring back, stop a worker, add a task, change one's dates, size, notes and
-//! ultra mode.
+//! week, archive and bring back, stop a worker, add a task, change one's dates, size, notes,
+//! ultra mode and model.
 //!
 //! As with an answer ([`crate::answers`]), the 200 answer is `{ ok: true }` with the whole state
 //! spread in ([`crate::error::OkReply`] reads the `ok`), and a refusal (a task that doesn't
@@ -243,6 +243,9 @@ pub struct TaskChange {
     /// Whether its next run is an ultra run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ultra: Option<bool>,
+    /// The model its sessions run on; empty: the tasks' default ([`crate::tasks_model`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
     /// An ask's day to decide it by.
     #[serde(default, skip_serializing_if = "Edit::is_keep")]
     #[cfg_attr(feature = "openapi", schema(value_type = Option<Day>))]
@@ -260,6 +263,7 @@ impl TaskChange {
             size: Edit::Keep,
             body: None,
             ultra: None,
+            model: None,
             decide_by: Edit::Keep,
         }
     }

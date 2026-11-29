@@ -103,6 +103,7 @@ pub mod task_plan;
 pub mod task_rename;
 pub mod task_search;
 pub mod tasks;
+pub mod tasks_model;
 pub mod theme;
 pub mod threads;
 pub mod time;

@@ -56,6 +56,7 @@ mod state;
 mod talk;
 mod task_views;
 mod tasks;
+mod tasks_model;
 mod theme;
 mod threads;
 mod uploads;
@@ -147,6 +148,7 @@ fn api() -> OpenApiRouter<AppState> {
         .routes(routes!(theme::theme, theme::set_theme))
         .routes(routes!(ember_name::name, ember_name::set_name))
         .routes(routes!(ember_model::model, ember_model::set_model))
+        .routes(routes!(tasks_model::model, tasks_model::set_model))
         .routes({
             let (schemas, paths, method) = routes!(mcp::mcp_room);
             (schemas, paths, method.fallback(mcp::post_only))

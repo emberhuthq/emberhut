@@ -112,6 +112,7 @@ mod task_states;
 mod task_tools;
 mod task_views;
 mod tasks;
+mod tasks_model;
 mod theme_route;
 mod threads;
 mod transfer;

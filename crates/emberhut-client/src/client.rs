@@ -827,6 +827,30 @@ impl Client {
         exchange::json(self.post(paths::EMBER_MODEL, change)?)
     }
 
+    /// The tasks' model (`GET /api/tasks-model`): what the runners' coding sessions run on when
+    /// neither the session nor its task names a model, and the models that can be chosen.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::SignInRequired`], the transport's and decoding errors.
+    pub fn tasks_model(&self) -> Result<emberhut_api::tasks_model::TasksModel, Error> {
+        exchange::json(self.get(paths::TASKS_MODEL, "")?)
+    }
+
+    /// Changes the tasks' model (`POST /api/tasks-model`; `choice: None` goes back to each
+    /// runner's own default); the model as it is now.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Status`] 400 with the server's reason for a model it doesn't take;
+    /// [`Error::SignInRequired`], the transport's and decoding errors.
+    pub fn set_tasks_model(
+        &self,
+        change: &emberhut_api::tasks_model::TasksModelChange,
+    ) -> Result<emberhut_api::tasks_model::TasksModel, Error> {
+        exchange::json(self.post(paths::TASKS_MODEL, change)?)
+    }
+
     /// Sets a project's status (`POST /api/settings` with `projectSet`): pauses it until a
     /// day, archives it, or makes it active again.
     ///

@@ -146,6 +146,7 @@ struct Inner {
     waitlist: crate::services::waitlist::WaitlistService,
     ember_name: EmberNameService,
     ember_models: crate::services::ember_model::EmberModels,
+    tasks_models: crate::services::tasks_model::TasksModels,
     agent_tokens: AgentTokens,
     history: HistoryService,
     uploads: UploadService,
@@ -914,6 +915,10 @@ impl AppState {
                     Arc::clone(&clock),
                 ),
                 ember_name,
+                tasks_models: crate::services::tasks_model::TasksModels::new(
+                    crate::services::tasks_model::TasksDefault::new(db.settings()),
+                    ember_models.clone(),
+                ),
                 ember_models,
                 agent_tokens,
                 history,
@@ -1173,6 +1178,12 @@ impl AppState {
     #[must_use]
     pub fn ember_models(&self) -> &crate::services::ember_model::EmberModels {
         &self.inner.ember_models
+    }
+
+    /// The tasks' model: what the runners' coding sessions run on when they name none.
+    #[must_use]
+    pub fn tasks_models(&self) -> &crate::services::tasks_model::TasksModels {
+        &self.inner.tasks_models
     }
 
     /// The rooms' agent tokens, which let a room's agent session call the MCP endpoint.
@@ -1550,6 +1561,7 @@ fn runner_area(inputs: RunnerInputs<'_>) -> RunnerArea {
         transfer: transfer.clone(),
         clock: Arc::clone(clock),
         tasks: tasks.clone(),
+        models: crate::services::tasks_model::TasksDefault::new(db.settings()),
     });
     tasks.name_huts(hut_names(&runner_service));
     let machines = MachineService::new(
