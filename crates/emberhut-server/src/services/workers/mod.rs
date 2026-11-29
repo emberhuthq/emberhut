@@ -1,6 +1,8 @@
 //! The assistant's workers: an assistant-owned task with a brief gets its own session of the
-//! agent CLI ([`crate::services::claude::worker`]), with a tool set that only reaches its own
-//! task (`POST /mcp/worker`): notes into its history, one question to the owner, done. The job
+//! agent CLI ([`crate::services::claude::worker`]), or of the ACP agent when its model is one
+//! of that agent's ([`engine`], [`crate::services::acp::worker`]), with a tool set that only
+//! reaches its own task (`POST /mcp/worker`): notes into its history, one question to the
+//! owner, done. The job
 //! is done end to end; outward steps (a push, a merge, a message as the owner, a payment) are
 //! prepared and asked, never done without the owner's OK ([`crate::services::guard`]). An
 //! answer from the owner resumes the same session with it.
@@ -37,6 +39,7 @@ use tokio::io::AsyncWriteExt as _;
 use tokio_util::sync::CancellationToken;
 
 use crate::mcp::worker_tokens::WorkerTokens;
+use crate::services::acp::worker::{AcpPolicy, AcpRun, AcpWorkerSession, AcpWorkers};
 use crate::services::activity::ActivityLog;
 use crate::services::agents::scope::TaskOwner;
 use crate::services::claude::worker::{AgentWorker, WorkerConfig, WorkerLaunch, WorkerSession};
@@ -47,6 +50,9 @@ use crate::services::runners::RunnerService;
 use crate::services::tasks::{AskInput, TaskService, TaskWorkers, WorkerNow};
 use crate::services::workers_view::WorkerSessions;
 
+use self::engine::{Route, WorkerRun};
+
+pub mod engine;
 pub mod steps;
 pub mod ultra;
 pub mod working;
@@ -101,6 +107,9 @@ pub struct WorkerParts {
     pub work_dir: PathBuf,
     /// The CLI; none: this server runs no workers.
     pub runtime: Option<WorkerRuntime>,
+    /// The ACP agent workers whose task wants one of its models run on; none: every worker
+    /// runs on the CLI.
+    pub acp: Option<AcpWorkers>,
     /// The ultra runs' caps.
     pub limits: emberhut_core::ultra::Limits,
     /// The runner machine an ultra run's lanes start on; none: the first runner configured.
@@ -447,20 +456,6 @@ How you work:
                 "this server runs no workers".to_owned(),
             ));
         };
-        // Read before anything is reserved or begun: a failure here changes nothing.
-        let provider = runtime.config.session_provider().await?;
-        let Some(slot) = self.reserve(id) else {
-            return Ok(());
-        };
-        let resume_with = resume_with.filter(|r| !r.trim().is_empty());
-        let resume = t.session.is_some() && resume_with.is_some();
-        let brief = self.brief(&t, resume_with.as_deref(), resume).await?;
-        let token = self
-            .inner
-            .parts
-            .tokens
-            .for_task(id)
-            .map_err(|error| WorkerError::Refused(error.to_string()))?;
         let agent = match self.guard().task_owner(id).await? {
             TaskOwner::Owner => None,
             TaskOwner::Agent(agent) if agent.enabled => Some(AgentWorker {
@@ -479,6 +474,32 @@ How you work:
                 )));
             }
         };
+        let route = engine::route(
+            self.wanted(&t).await?,
+            self.inner.parts.acp.as_ref(),
+            agent,
+            t.ultra,
+        )
+        .map_err(WorkerError::Refused)?;
+        // Read before anything is reserved or begun: a failure here changes nothing. A worker
+        // on the ACP agent runs on none of the CLI's providers or accounts.
+        let provider = match route {
+            Route::Cli { .. } => runtime.config.session_provider().await?,
+            Route::Acp { .. } => None,
+        };
+        let Some(slot) = self.reserve(id) else {
+            return Ok(());
+        };
+        let resume_with = resume_with.filter(|r| !r.trim().is_empty());
+        let resume =
+            resume_with.is_some() && t.session.as_deref().is_some_and(|s| route.resumes(s));
+        let brief = self.brief(&t, resume_with.as_deref(), resume).await?;
+        let token = self
+            .inner
+            .parts
+            .tokens
+            .for_task(id)
+            .map_err(|error| WorkerError::Refused(error.to_string()))?;
         let deny_outward = self.guard().covered_by(id).await?.is_none();
         let folder = self.folder(id);
         if let Err(error) = tokio::fs::create_dir_all(&folder).await {
@@ -489,29 +510,61 @@ How you work:
         let ms = self.now().as_millisecond();
         let file = folder.join(format!("turn-{ms}.json"));
         let unit = format!("worker-{}-{ms}", id.get());
-        let account = runtime.config.accounts.first().map(|a| a.id.clone());
-        let kept_account = account.clone();
         let session = if resume { t.session.clone() } else { None };
-        if t.ultra {
-            self.begin_run(id, session.clone(), account.clone(), resume)
-                .await?;
-        }
-        let launch = runtime.config.launch(
-            &WorkerLaunch {
-                brief: brief.clone(),
-                resume: session.clone(),
-                ultra: t.ultra,
-                deny_outward,
-                model: t.model.clone(),
-                folder: folder.clone(),
-                account,
-                agent,
-            },
-            token.as_str(),
-            provider.as_ref(),
-        );
-        let cli = WorkerSession::start(runtime.spawner.as_ref(), &launch, &brief)
-            .map_err(|error| WorkerError::Refused(error.to_string()))?;
+        let (cli, kept_account) = match &route {
+            Route::Cli { model, account } => {
+                let account = account
+                    .clone()
+                    .filter(|wanted| runtime.config.accounts.iter().any(|a| &a.id == wanted))
+                    .or_else(|| runtime.config.accounts.first().map(|a| a.id.clone()));
+                if t.ultra {
+                    self.begin_run(id, session.clone(), account.clone(), resume)
+                        .await?;
+                }
+                let launch = runtime.config.launch(
+                    &WorkerLaunch {
+                        brief: brief.clone(),
+                        resume: session.clone(),
+                        ultra: t.ultra,
+                        deny_outward,
+                        model: model.clone(),
+                        folder: folder.clone(),
+                        account: account.clone(),
+                        agent,
+                    },
+                    token.as_str(),
+                    provider.as_ref(),
+                );
+                let cli = WorkerSession::start(runtime.spawner.as_ref(), &launch, &brief)
+                    .map_err(|error| WorkerError::Refused(error.to_string()))?;
+                (WorkerRun::Cli(cli), account)
+            }
+            Route::Acp { model } => {
+                let Some(acp) = self.inner.parts.acp.clone() else {
+                    return Err(WorkerError::Refused(
+                        "the ACP agent isn't set up on this server".to_owned(),
+                    ));
+                };
+                let run = AcpRun {
+                    brief: brief.clone(),
+                    resume: session
+                        .as_deref()
+                        .and_then(crate::services::acp::worker::acp_session)
+                        .map(str::to_owned),
+                    model: model.clone().or_else(|| acp.config.models.first().cloned()),
+                    folder: folder.clone(),
+                    token: token.as_str().to_owned(),
+                    policy: AcpPolicy {
+                        deny_outward,
+                        agent,
+                        open: acp.config.open(),
+                    },
+                };
+                let acp = AcpWorkerSession::start(&acp, run, self.gate_for(id))
+                    .map_err(|error| WorkerError::Refused(error.to_string()))?;
+                (WorkerRun::Acp(Box::new(acp)), None)
+            }
+        };
         let change = TaskChange {
             status: Some(Status::Working),
             action: Some(None),
@@ -542,7 +595,17 @@ How you work:
             }
             Some(_) => "Picked up again with its new brief",
         };
-        self.tasks().note(id, Who::Assistant, line, false).await?;
+        let line = match &route {
+            Route::Acp { model } => format!(
+                "{line}, on {}",
+                model.as_deref().map_or_else(
+                    || "the ACP agent".to_owned(),
+                    crate::services::ember_model::label_of
+                )
+            ),
+            Route::Cli { .. } => line.to_owned(),
+        };
+        self.tasks().note(id, Who::Assistant, &line, false).await?;
         self.inner
             .parts
             .activity
@@ -571,7 +634,7 @@ How you work:
     async fn run(
         &self,
         id: TaskId,
-        mut cli: WorkerSession,
+        mut cli: WorkerRun,
         file: PathBuf,
         stop: CancellationToken,
     ) -> String {
@@ -773,7 +836,9 @@ How you work:
         if let Err(error) = self.sweep().await {
             tracing::warn!(%error, "the sub-agents' sweep failed");
         }
-        if !self.may_start().await? {
+        // While the CLI has nothing to think with, only the tasks on the ACP agent start.
+        let thinks = self.may_start().await?;
+        if !thinks && (self.inner.parts.runtime.is_none() || self.inner.parts.acp.is_none()) {
             return Ok(());
         }
         let now = self.now();
@@ -799,7 +864,7 @@ How you work:
             if free == 0 {
                 break;
             }
-            if self.session_owns(t.id).await? {
+            if self.session_owns(t.id).await? || (!thinks && !self.on_acp(t).await?) {
                 continue;
             }
             let next = self.inner.db.take_next(t.id).await?;
@@ -823,7 +888,7 @@ How you work:
             }
             // Asked at the moment it would start: a session's link can land after the list
             // was read.
-            if self.session_owns(t.id).await? {
+            if self.session_owns(t.id).await? || (!thinks && !self.on_acp(t).await?) {
                 continue;
             }
             match self.start(t.id, None).await {
@@ -836,6 +901,7 @@ How you work:
                 if now.duration_since(t.updated) < UNSTARTED
                     || self.is_running(t.id)
                     || self.session_owns(t.id).await?
+                    || (!thinks && !self.on_acp(t).await?)
                 {
                     continue;
                 }

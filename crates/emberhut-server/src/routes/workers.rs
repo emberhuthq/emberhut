@@ -113,6 +113,11 @@ pub(super) async fn mcp_worker(
         session: None,
         runner: false,
     };
+    // A session that sends the flat-schemas header (an ACP agent's) gets its tools' schemas
+    // flat, as on the room endpoint.
+    if super::mcp::wants_flat(&request) {
+        return super::mcp::reply_flat(&body, &tools, &ctx).await;
+    }
     match mcp::answer(&body, &tools, &ctx).await {
         Answer::Reply(reply) => (StatusCode::OK, Json(reply)).into_response(),
         Answer::Unreadable(reply) => (StatusCode::BAD_REQUEST, Json(reply)).into_response(),

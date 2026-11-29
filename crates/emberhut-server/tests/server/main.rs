@@ -6,6 +6,7 @@
 //! compiled (and warned about) once per file.
 
 mod acp_engine;
+mod acp_workers;
 mod agent_accounts;
 mod agent_desk;
 mod agent_guard;

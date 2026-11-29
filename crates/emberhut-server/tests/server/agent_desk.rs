@@ -107,7 +107,7 @@ pub(crate) struct AgentDesk {
 impl AgentDesk {
     /// The app with `client-a` listing `tools` (server tools by name).
     pub(crate) async fn new(tools: &[&str]) -> Self {
-        Self::build(tools, None).await
+        Self::build(tools, None, None).await
     }
 
     /// [`Self::new`], its workers run on `cli`.
@@ -116,10 +116,27 @@ impl AgentDesk {
             spawner: Arc::clone(cli) as _,
             config: crate::workers::worker_config(),
         };
-        Self::build(tools, Some(runtime)).await
+        Self::build(tools, Some(runtime), None).await
     }
 
-    async fn build(tools: &[&str], runtime: Option<WorkerRuntime>) -> Self {
+    /// [`Self::with_workers`], and the ACP agent `acp` for the workers on its models.
+    pub(crate) async fn with_acp_workers(
+        tools: &[&str],
+        cli: &Arc<FakeCli>,
+        acp: emberhut_server::services::acp::worker::AcpWorkers,
+    ) -> Self {
+        let runtime = WorkerRuntime {
+            spawner: Arc::clone(cli) as _,
+            config: crate::workers::worker_config(),
+        };
+        Self::build(tools, Some(runtime), Some(acp)).await
+    }
+
+    async fn build(
+        tools: &[&str],
+        runtime: Option<WorkerRuntime>,
+        acp: Option<emberhut_server::services::acp::worker::AcpWorkers>,
+    ) -> Self {
         let slack = Arc::new(FakeAgentSlack::default());
         let deps = ApprovalDeps {
             slack: Arc::new(FakeSlackDm::default()),
@@ -131,6 +148,7 @@ impl AgentDesk {
             let worker_setup = match runtime {
                 Some(runtime) => WorkerSetup {
                     runtime: Some(runtime),
+                    acp,
                     ..WorkerSetup::default()
                 },
                 None => dependencies.worker_setup,

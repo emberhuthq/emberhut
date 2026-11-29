@@ -613,6 +613,7 @@ fn worker_setup(
     bridge: Option<&services::agent_provider::bridge::BridgeAccess>,
 ) -> app::WorkerSetup {
     let workers = &config.workers;
+    let acp = acp_workers(config);
     let runtime = config
         .agent
         .command
@@ -629,9 +630,11 @@ fn worker_setup(
                     .split_whitespace()
                     .map(str::to_owned)
                     .collect(),
+                // A worker model of the ACP agent's is the ACP workers' default, never the CLI's.
                 model: workers
                     .worker_model
                     .clone()
+                    .filter(|model| acp.as_ref().is_none_or(|acp| !acp.config.runs(model)))
                     .or_else(|| config.agent.model.clone()),
                 permission_mode: Some(config.agent.permission_mode.clone())
                     .filter(|m| !m.is_empty()),
@@ -644,6 +647,7 @@ fn worker_setup(
         });
     app::WorkerSetup {
         runtime,
+        acp,
         limits: emberhut_core::ultra::Limits {
             parallel: workers.ultra_parallel,
             budget: workers.ultra_budget,
@@ -653,6 +657,45 @@ fn worker_setup(
         lane_machine: workers.lane_runner.clone(),
         max_working: workers.worker_max,
     }
+}
+
+/// The ACP agent workers on its models run on, when `config` names one: its arguments
+/// without the one that skips its permission prompts (each is the server's to answer), its
+/// models, and the workers' model when it is one of them.
+fn acp_workers(config: &ServeConfig) -> Option<services::acp::worker::AcpWorkers> {
+    let agent = &config.agent;
+    let command = agent.acp_command.as_ref()?;
+    let mut models: Vec<String> = agent.acp_model.iter().cloned().collect();
+    for model in agent.acp_models.iter().filter_map(|m| m.split('=').next()) {
+        let model = model.trim();
+        if !model.is_empty() && !models.iter().any(|known| known == model) {
+            models.push(model.to_owned());
+        }
+    }
+    let mut acp = services::acp::worker::AcpWorkerConfig {
+        command: command.clone(),
+        args: agent
+            .acp_args
+            .as_deref()
+            .unwrap_or_default()
+            .split_whitespace()
+            .map(str::to_owned)
+            .collect(),
+        models,
+        worker_model: None,
+        mcp_url: local_url(config, emberhut_api::paths::MCP_WORKER),
+        workdir: agent.workdir.clone(),
+        permission_mode: Some(agent.permission_mode.clone()).filter(|m| !m.is_empty()),
+    };
+    acp.worker_model = config
+        .workers
+        .worker_model
+        .clone()
+        .filter(|model| acp.runs(model));
+    Some(services::acp::worker::AcpWorkers {
+        spawner: Arc::new(services::claude::ProcessSpawner::default()),
+        config: acp,
+    })
 }
 
 /// The guard rails' setup: the repositories always let through, the people messaged without

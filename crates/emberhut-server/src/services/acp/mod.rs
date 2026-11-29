@@ -22,6 +22,7 @@
 
 pub mod engine;
 mod protocol;
+pub mod worker;
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;

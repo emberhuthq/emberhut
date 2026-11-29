@@ -337,6 +337,8 @@ pub struct Dependencies {
 pub struct WorkerSetup {
     /// The CLI and how it starts.
     pub runtime: Option<WorkerRuntime>,
+    /// The ACP agent the workers on its models run on (none: every worker runs on the CLI).
+    pub acp: Option<crate::services::acp::worker::AcpWorkers>,
     /// The ultra runs' caps.
     pub limits: emberhut_core::ultra::Limits,
     /// The runner machine an ultra run's lanes start on; none: the first runner configured.
@@ -486,6 +488,7 @@ impl AppState {
         let runner_own = public_url.clone();
         let WorkerSetup {
             runtime: worker_runtime,
+            acp: worker_acp,
             limits: worker_limits,
             lane_machine,
             max_working,
@@ -784,6 +787,7 @@ impl AppState {
             tokens: worker_tokens.clone(),
             work_dir: work_dir.clone(),
             runtime: worker_runtime.clone(),
+            acp: worker_acp,
             limits: worker_limits,
             lane_machine: lane_machine.clone(),
             max_working,

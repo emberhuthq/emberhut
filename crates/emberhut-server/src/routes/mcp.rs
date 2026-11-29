@@ -113,7 +113,7 @@ pub(super) async fn mcp_room(
 }
 
 /// Whether the session asked for flat tool schemas ([`mcp::flat::FLAT_HEADER`]).
-fn wants_flat(request: &HeaderMap) -> bool {
+pub(super) fn wants_flat(request: &HeaderMap) -> bool {
     request
         .get(mcp::flat::FLAT_HEADER)
         .and_then(|value| value.to_str().ok())
@@ -123,7 +123,7 @@ fn wants_flat(request: &HeaderMap) -> bool {
 /// [`reply`], with a `tools/list` result made flat ([`mcp::flat`]): a call of
 /// [`mcp::flat::USE_TOOL`] is the call of the tool it names, and
 /// [`mcp::flat::MORE_TOOLS`] gives a tool's description and flat schema.
-async fn reply_flat(body: &[u8], tools: &ToolSet, ctx: &ToolContext) -> Response {
+pub(super) async fn reply_flat(body: &[u8], tools: &ToolSet, ctx: &ToolContext) -> Response {
     let mut message: serde_json::Value = match serde_json::from_slice(body) {
         Ok(message) => message,
         Err(_) => return reply(body, tools, ctx).await,
