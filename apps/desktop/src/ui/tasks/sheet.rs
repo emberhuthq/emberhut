@@ -122,7 +122,7 @@ impl TasksView {
                     .gap(px(8.))
                     .text_size(px(11.5))
                     .text_color(p.muted)
-                    .child(glyph(IconName::Cloud, p.muted, 13.))
+                    .child(glyph(IconName::MonitorSmartphone, p.muted, 13.))
                     .child("Synced to your other devices"),
             )
     }
