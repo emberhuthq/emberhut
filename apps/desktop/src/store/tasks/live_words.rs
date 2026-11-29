@@ -98,31 +98,90 @@ pub(crate) fn last_session_title<'a>(
         .map(|session| short_title(&session.title))
 }
 
-/// Between turns, with whose turn it was: `Waiting on the merge queue · Fix the build`; none in
-/// any other state.
+/// The most characters of the words a stalled task quotes from its last turn.
+pub(crate) const QUOTE_MAX: usize = 120;
+
+/// A live state in two parts: the state itself, drawn in its colour (`Stalled · 43 h`,
+/// `Waiting on the merge queue`), and the quiet words after it (`since its last turn said:
+/// Pushed it.`, the session's name), which the head puts on a muted line of its own and a row
+/// after the state on its one line.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct LiveWords {
+    /// The state, in its colour.
+    pub(crate) state: String,
+    /// The muted words after it, if any.
+    pub(crate) quote: Option<String>,
+}
+
+impl LiveWords {
+    /// Both parts as one line, for a screen reader: `Stalled · 43 h · since …`.
+    #[must_use]
+    pub(crate) fn spoken(&self) -> String {
+        match &self.quote {
+            Some(quote) => format!("{} · {quote}", self.state),
+            None => self.state.clone(),
+        }
+    }
+}
+
+/// The first sentence of `text`: up to the first `.`, `!`, `?` or `…` followed by a space
+/// (`v0.1.0` and `e.g.,` stay whole), else all of it.
 #[must_use]
-pub(crate) fn between_line(task: &Issue, sessions: &[&RunnerSession]) -> Option<String> {
+pub(crate) fn first_sentence(text: &str) -> &str {
+    let text = text.trim();
+    let mut chars = text.char_indices().peekable();
+    while let Some((at, c)) = chars.next() {
+        if matches!(c, '.' | '!' | '?' | '…')
+            && chars.peek().is_some_and(|&(_, next)| next.is_whitespace())
+        {
+            return &text[..at + c.len_utf8()];
+        }
+    }
+    text
+}
+
+/// What a stalled task's last turn said, to quote: its STATUS line's `waiting on …` or
+/// `blocked: …` when it ended with one, else the first sentence of its last line;
+/// [`QUOTE_MAX`] characters at most.
+fn said_of(live: &TaskLive) -> Option<String> {
+    let said = match live.waiting_on.as_deref().map(str::trim) {
+        Some(on) if !on.is_empty() && live.blocked => format!("blocked: {on}"),
+        Some(on) if !on.is_empty() => format!("waiting on {on}"),
+        _ => live
+            .last
+            .as_ref()
+            .and_then(|last| last.line.as_deref())
+            .map(first_sentence)
+            .filter(|line| !line.is_empty())?
+            .to_owned(),
+    };
+    Some(cut(&said, QUOTE_MAX))
+}
+
+/// Between turns: what it waits on (`Waiting on the merge queue`), with whose turn it was
+/// muted after it (`Fix the build`); none in any other state.
+#[must_use]
+pub(crate) fn between_words(task: &Issue, sessions: &[&RunnerSession]) -> Option<LiveWords> {
     let live = task
         .live
         .as_ref()
         .filter(|live| live.state == LiveState::Between)?;
-    let name = between_name(live);
-    Some(match last_session_title(task, sessions) {
-        Some(who) => format!("{name} · {who}"),
-        None => name,
+    Some(LiveWords {
+        state: between_name(live),
+        quote: last_session_title(task, sessions).map(str::to_owned),
     })
 }
 
-/// Stalled, as stuck: `Stalled · 40 min since Fix the build said: waiting on the merge queue`.
-/// How long since its last turn ended, who said it and what (its turn's "waiting on …", else
-/// its last line); the parts the server didn't send are left out (`Stalled · 40 min`). None
-/// unless the task is stalled.
+/// Stalled, as stuck: `Stalled · 40 min`, then muted `since Fix the build said: waiting on the
+/// merge queue`. How long since its last turn ended, who said it and what ([`said_of`]); the
+/// parts the server didn't send are left out (`Stalled · 40 min` alone). None unless the task
+/// is stalled.
 #[must_use]
-pub(crate) fn stalled_line(
+pub(crate) fn stalled_words(
     task: &Issue,
     sessions: &[&RunnerSession],
     now: Timestamp,
-) -> Option<String> {
+) -> Option<LiveWords> {
     let live = task
         .live
         .as_ref()
@@ -132,34 +191,15 @@ pub(crate) fn stalled_line(
         .as_ref()
         .or_else(|| live.last.as_ref().and_then(|last| last.ended.as_ref()))
         .and_then(clock::instant);
-    let said = match live.waiting_on.as_deref().map(str::trim) {
-        Some(on) if !on.is_empty() && live.blocked => Some(format!("blocked: {on}")),
-        Some(on) if !on.is_empty() => Some(format!("waiting on {on}")),
-        _ => live
-            .last
-            .as_ref()
-            .and_then(|last| last.line.as_deref())
-            .map(str::trim)
-            .filter(|line| !line.is_empty())
-            .map(str::to_owned),
+    let state = match since {
+        Some(since) => format!("Stalled · {}", span_words(since, now)),
+        None => "Stalled".to_owned(),
     };
     let who = last_session_title(task, sessions).unwrap_or("its last turn");
-    let mut text = "Stalled".to_owned();
-    if let Some(since) = since {
-        text.push_str(" · ");
-        text.push_str(&span_words(since, now));
-    }
-    if let Some(said) = said {
-        text.push_str(if since.is_some() {
-            " since "
-        } else {
-            " · since "
-        });
-        text.push_str(who);
-        text.push_str(" said: ");
-        text.push_str(&said);
-    }
-    Some(text)
+    Some(LiveWords {
+        state,
+        quote: said_of(live).map(|said| format!("since {who} said: {said}")),
+    })
 }
 
 /// What a row says of what goes on now, and how it is drawn: which one runs it, what it waits
@@ -167,20 +207,26 @@ pub(crate) fn stalled_line(
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum RowLive {
     /// A turn of its own runs now.
-    Running(String),
+    Running(LiveWords),
     /// Between turns.
-    Between(String),
+    Between(LiveWords),
     /// Stalled.
-    Stalled(String),
+    Stalled(LiveWords),
 }
 
 impl RowLive {
     /// Its words.
     #[must_use]
-    pub(crate) fn text(&self) -> &str {
+    pub(crate) fn words(&self) -> &LiveWords {
         match self {
-            Self::Running(text) | Self::Between(text) | Self::Stalled(text) => text,
+            Self::Running(words) | Self::Between(words) | Self::Stalled(words) => words,
         }
+    }
+
+    /// Its words as one line, for a screen reader.
+    #[must_use]
+    pub(crate) fn spoken(&self) -> String {
+        self.words().spoken()
     }
 }
 
@@ -193,9 +239,9 @@ pub(crate) fn row_live(
     now: Timestamp,
 ) -> Option<RowLive> {
     running_line(task)
-        .map(RowLive::Running)
-        .or_else(|| between_line(task, sessions).map(RowLive::Between))
-        .or_else(|| stalled_line(task, sessions, now).map(RowLive::Stalled))
+        .map(|state| RowLive::Running(LiveWords { state, quote: None }))
+        .or_else(|| between_words(task, sessions).map(RowLive::Between))
+        .or_else(|| stalled_words(task, sessions, now).map(RowLive::Stalled))
 }
 
 #[cfg(test)]
@@ -263,8 +309,16 @@ mod tests {
         assert_eq!(row_live(&queued, &[], now()), None);
     }
 
+    /// Live words with a state and, maybe, a quote.
+    fn words(state: &str, quote: Option<&str>) -> LiveWords {
+        LiveWords {
+            state: state.to_owned(),
+            quote: quote.map(str::to_owned),
+        }
+    }
+
     #[test]
-    fn between_turns_it_says_what_it_waits_on_and_whose_turn_it_was() {
+    fn between_turns_it_says_what_it_waits_on_and_whose_turn_it_was_muted() {
         let older = session("r-1", "Old one", "completed", &[1], "2026-11-25T08:00:00Z");
         let newer = session(
             "r-2",
@@ -283,24 +337,33 @@ mod tests {
         let sessions = [&older, &newer, &other];
         let task = live(&json!({"state": "between", "alarm": false,
             "since": "2026-11-25T09:50:00Z", "waitingOn": "the merge queue"}));
+        let between = row_live(&task, &sessions, now());
         assert_eq!(
-            row_live(&task, &sessions, now()),
-            Some(RowLive::Between(
-                "Waiting on the merge queue · Ship it".to_owned()
-            ))
+            between,
+            Some(RowLive::Between(words(
+                "Waiting on the merge queue",
+                Some("Ship it")
+            )))
+        );
+        assert_eq!(
+            between.unwrap().spoken(),
+            "Waiting on the merge queue · Ship it"
         );
         let blocked = live(&json!({"state": "between", "alarm": false,
             "waitingOn": "the signing key", "blocked": true}));
         assert_eq!(
-            between_line(&blocked, &[]).as_deref(),
-            Some("Blocked: the signing key")
+            between_words(&blocked, &[]),
+            Some(words("Blocked: the signing key", None))
         );
         let bare = live(&json!({"state": "between", "alarm": false}));
-        assert_eq!(between_line(&bare, &[]).as_deref(), Some("Between turns"));
+        assert_eq!(
+            between_words(&bare, &[]),
+            Some(words("Between turns", None))
+        );
     }
 
     #[test]
-    fn a_stalled_task_says_how_long_and_on_whose_word() {
+    fn a_stalled_task_says_how_long_in_its_state_and_quotes_its_word_apart() {
         let said = session(
             "r-1",
             "Fix the build",
@@ -312,30 +375,82 @@ mod tests {
             "since": "2026-11-25T09:20:00Z", "waitingOn": "the merge queue",
             "last": {"ended": "2026-11-25T09:20:00Z", "line": "Pushed it"}}));
         assert_eq!(
-            stalled_line(&task, &[&said], now()).as_deref(),
-            Some("Stalled · 40 min since Fix the build said: waiting on the merge queue")
+            stalled_words(&task, &[&said], now()),
+            Some(words(
+                "Stalled · 40 min",
+                Some("since Fix the build said: waiting on the merge queue")
+            )),
+            "its STATUS line first"
         );
         let plain = live(&json!({"state": "stalled", "alarm": false,
             "last": {"ended": "2026-11-25T07:00:00Z", "line": "Drafted it"}}));
         assert_eq!(
-            stalled_line(&plain, &[], now()).as_deref(),
-            Some("Stalled · 3 h since its last turn said: Drafted it")
+            stalled_words(&plain, &[], now()),
+            Some(words(
+                "Stalled · 3 h",
+                Some("since its last turn said: Drafted it")
+            ))
         );
         let bare = live(&json!({"state": "stalled", "alarm": false,
             "since": "2026-11-22T10:00:00Z"}));
         assert_eq!(
-            stalled_line(&bare, &[], now()).as_deref(),
-            Some("Stalled · 3 d")
+            stalled_words(&bare, &[], now()),
+            Some(words("Stalled · 3 d", None))
         );
         let unknown = live(&json!({"state": "stalled", "alarm": false,
             "waitingOn": "a review", "blocked": true}));
         assert_eq!(
-            stalled_line(&unknown, &[], now()).as_deref(),
-            Some("Stalled · since its last turn said: blocked: a review")
+            stalled_words(&unknown, &[], now()),
+            Some(words(
+                "Stalled",
+                Some("since its last turn said: blocked: a review")
+            ))
         );
         assert!(matches!(
             row_live(&task, &[], now()),
             Some(RowLive::Stalled(_))
         ));
+    }
+
+    #[test]
+    fn with_no_status_line_it_quotes_the_first_sentence_only() {
+        let task = live(&json!({"state": "stalled", "alarm": false,
+            "since": "2026-11-23T15:00:00Z", "last": {"ended": "2026-11-23T15:00:00Z",
+            "line": "My advice: ship it. Three reviewers read it through and found nothing broken. The rest can wait."}}));
+        assert_eq!(
+            stalled_words(&task, &[], now()),
+            Some(words(
+                "Stalled · 43 h",
+                Some("since its last turn said: My advice: ship it.")
+            ))
+        );
+    }
+
+    #[test]
+    fn a_sentence_ends_at_its_stop_before_a_space() {
+        assert_eq!(first_sentence("Done. Then more."), "Done.");
+        assert_eq!(first_sentence("Ready? Yes"), "Ready?");
+        assert_eq!(
+            first_sentence("Shipped v0.1.0 to the store"),
+            "Shipped v0.1.0 to the store"
+        );
+        assert_eq!(first_sentence("Wait... then go"), "Wait...");
+        assert_eq!(first_sentence("  One line only.  "), "One line only.");
+        assert_eq!(first_sentence(""), "");
+    }
+
+    #[test]
+    fn a_long_quote_is_cut_to_its_most_characters() {
+        let long = "word ".repeat(60);
+        let task = live(&json!({"state": "stalled", "alarm": false,
+            "last": {"ended": "2026-11-25T09:00:00Z", "line": long}}));
+        let quote = stalled_words(&task, &[], now()).unwrap().quote.unwrap();
+        let said = quote.strip_prefix("since its last turn said: ").unwrap();
+        assert!(said.ends_with('…'), "{said}");
+        assert!(said.chars().count() <= QUOTE_MAX + 1, "{said}");
+        let status = live(&json!({"state": "stalled", "alarm": false,
+            "waitingOn": "x".repeat(200)}));
+        let quote = stalled_words(&status, &[], now()).unwrap().quote.unwrap();
+        assert!(quote.ends_with('…'), "a STATUS line too");
     }
 }

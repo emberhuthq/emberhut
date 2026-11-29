@@ -195,26 +195,25 @@ fn state_line(part: &Part<'_>, turn: u8) -> Div {
     // and offers to start it.
     let no_one = run_list::no_one_on_it(task);
     // Which one runs it, or what it waits on between turns, else the state's name; and for
-    // how long.
-    let name = match live_words::row_live(task, &sessions, now) {
-        Some(RowLive::Stalled(line)) => line,
-        // A long session title is cut, so where it runs and for how long still show.
-        Some(RowLive::Running(line)) => [
-            Some(live_words::running_line_cut(task, RUNNING_TITLE).unwrap_or(line)),
-            since_of(part),
-        ]
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>()
-        .join(" · "),
-        live => [
-            Some(live.map_or_else(|| words::name(task), |live| live.text().to_owned())),
-            since_of(part),
-        ]
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>()
-        .join(" · "),
+    // how long. What its last turn said (or whose turn it was) goes on a muted line under it.
+    let (state, quote) = match live_words::row_live(task, &sessions, now) {
+        // It says how long itself.
+        Some(RowLive::Stalled(words)) => (words.state, words.quote),
+        live => {
+            let (state, quote) = match live {
+                // A long session title is cut, so where it runs and for how long still show.
+                Some(RowLive::Running(words)) => (
+                    live_words::running_line_cut(task, RUNNING_TITLE).unwrap_or(words.state),
+                    words.quote,
+                ),
+                Some(RowLive::Between(words)) => (words.state, words.quote),
+                _ => (words::name(task), None),
+            };
+            match since_of(part) {
+                Some(since) => (format!("{state} · {since}"), quote),
+                None => (state, quote),
+            }
+        }
     };
     let color = if no_one {
         p.danger
@@ -233,9 +232,15 @@ fn state_line(part: &Part<'_>, turn: u8) -> Div {
                 .min_w_0()
                 .text_color(color)
                 .font_weight(FontWeight::MEDIUM)
-                // Two lines at most: the head stays short over the page.
-                .line_clamp(2)
-                .child(name),
+                // Two lines at most with the quote under it: the head stays short over the page.
+                .map(|d| {
+                    if quote.is_some() {
+                        d.truncate()
+                    } else {
+                        d.line_clamp(2)
+                    }
+                })
+                .child(state),
         )
         .children(quiet.map(|quiet| {
             div()
@@ -254,6 +259,15 @@ fn state_line(part: &Part<'_>, turn: u8) -> Div {
         .items_start()
         .gap(px(4.))
         .child(line)
+        .children(quote.map(|quote| {
+            // Under the state's words, past its mark.
+            div()
+                .w_full()
+                .pl(px(18.))
+                .truncate()
+                .text_color(p.muted)
+                .child(quote)
+        }))
         .when(no_one, |d| d.child(start_it(part)))
 }
 

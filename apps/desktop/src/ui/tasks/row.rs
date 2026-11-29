@@ -17,7 +17,10 @@ use emberhut_api::work::RunnerSession;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, ElementId, Entity, FontWeight, div, px};
+use gpui_kit::{
+    AnyElement, App, ElementId, Entity, FontWeight, HighlightStyle, SharedString, StyledText, div,
+    px,
+};
 use jiff::civil::Date;
 
 use super::marks::{deadline_chip, glyph, progress, status_icon, thousands, tone_color};
@@ -141,7 +144,7 @@ pub(crate) fn row(
         &words::name(task),
         &counts::row_line(task, look.project),
         &planned.as_ref().map_or_default(plan::spoken_row),
-        live.as_ref().map_or_default(RowLive::text),
+        &live.as_ref().map_or_default(RowLive::spoken),
     ]);
     let row = div()
         .id(ElementId::Name(format!("task-{id}").into()))
@@ -225,19 +228,31 @@ fn row_body(p: &Pal, task: &Issue, look: Look<'_>, going: Option<gpui_kit::Div>)
     body
 }
 
-/// The row's line on what goes on now, in its state's colour.
+/// The row's line on what goes on now: the state in its colour, the words it quotes muted.
 fn live_line(p: &Pal, live: &RowLive) -> gpui_kit::Div {
     let color = match live {
         RowLive::Running(_) => tone_color(p, words::Tone::Warn),
         RowLive::Between(_) => tone_color(p, words::Tone::Teal),
         RowLive::Stalled(_) => p.danger,
     };
+    // One line: the state in its colour, then what its last turn said (or whose turn it was)
+    // muted, cut with "…".
+    let words = live.words();
+    let text = words.spoken();
+    let muted = HighlightStyle {
+        color: Some(p.muted),
+        ..HighlightStyle::default()
+    };
+    let quote = (words.state.len()..text.len(), muted);
     div()
         .truncate()
         .pt(px(1.))
         .text_size(px(11.5))
         .text_color(color)
-        .child(live.text().to_owned())
+        .child(
+            StyledText::new(SharedString::from(text))
+                .with_highlights(words.quote.is_some().then_some(quote)),
+        )
 }
 
 /// The mark a row leads with: its plan's (running, blocked, waiting on the user), else the tick
