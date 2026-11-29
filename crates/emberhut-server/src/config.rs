@@ -120,8 +120,8 @@ pub struct ModelConfig {
     #[arg(value_enum)]
     pub provider: Option<ProviderArg>,
     /// The model's id; left out, the provider's first.
-    #[arg(long, requires = "provider")]
-    pub model: Option<String>,
+    #[arg(long = "model", id = "chosen_model", requires = "provider")]
+    pub chosen: Option<String>,
     /// The account or plan it runs on.
     #[arg(long, requires = "provider")]
     pub account: Option<String>,
