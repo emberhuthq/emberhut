@@ -118,6 +118,9 @@ pub(crate) struct Turn {
     /// The session it ran in, when the page lists it or the server names it (a worker's
     /// `w-<task>`): its id and `<title> on <machine>`, or `Emberhut's worker`.
     pub(crate) session: Option<(SessionId, String)>,
+    /// Whose turns it is among, for grouping them: its session's id (else its thread's) and
+    /// that one's name.
+    pub(crate) by: Option<(String, String)>,
     /// What it ticked, skipped, blocked and made, oldest first.
     pub(crate) receipts: Vec<Event>,
 }
@@ -213,6 +216,32 @@ fn turn(page: &TaskPage, run: &Run, now: &ZonedDateTime) -> Turn {
         .into_iter()
         .flatten()
         .find_map(clock::instant);
+    let session = page
+        .sessions
+        .iter()
+        .find(|session| !run.thread.is_empty() && session.id.as_str() == run.thread)
+        .map(|session| {
+            let name = crate::store::sessions::words::short_title(&session.title);
+            let label = if session.place.is_empty() {
+                name.to_owned()
+            } else {
+                format!("{name} on {}", session.place)
+            };
+            (session.id.clone(), label)
+        })
+        // A worker's run, or a session the page doesn't list: the session the server names.
+        .or_else(|| {
+            run.session
+                .clone()
+                .map(|session| (session, super::run_list::who(run, page)))
+        });
+    // A turn with no session of its own (an older thread's) goes with its thread's turns.
+    let by = session
+        .as_ref()
+        .map(|(id, label)| (id.as_str().to_owned(), label.clone()))
+        .or_else(|| {
+            (!run.thread.is_empty()).then(|| (run.thread.clone(), super::run_list::who(run, page)))
+        });
     Turn {
         run: run.id,
         at,
@@ -221,25 +250,8 @@ fn turn(page: &TaskPage, run: &Run, now: &ZonedDateTime) -> Turn {
         said,
         state: status.map(|status| status.state),
         live,
-        session: page
-            .sessions
-            .iter()
-            .find(|session| !run.thread.is_empty() && session.id.as_str() == run.thread)
-            .map(|session| {
-                let name = crate::store::sessions::words::short_title(&session.title);
-                let label = if session.place.is_empty() {
-                    name.to_owned()
-                } else {
-                    format!("{name} on {}", session.place)
-                };
-                (session.id.clone(), label)
-            })
-            // A worker's run, or a session the page doesn't list: the session the server names.
-            .or_else(|| {
-                run.session
-                    .clone()
-                    .map(|session| (session, super::run_list::who(run, page)))
-            }),
+        session,
+        by,
         receipts: Vec::new(),
     }
 }

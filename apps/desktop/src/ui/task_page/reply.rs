@@ -87,7 +87,13 @@ pub(super) fn section(
                         }
                     }),
             )
-            .child(div().flex_1().min_w_0().child(Textarea::new(&view.reply)))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .debug_selector(|| super::REPLY.to_owned())
+                    .child(Textarea::new(&view.reply)),
+            )
             .child(if reply.sending {
                 div()
                     .p(px(4.))

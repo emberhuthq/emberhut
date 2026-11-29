@@ -11,6 +11,8 @@ mod decision;
 mod decision_tests;
 mod details;
 #[cfg(test)]
+mod head_tests;
+#[cfg(test)]
 mod media_tests;
 mod plan;
 mod reply;
@@ -22,7 +24,7 @@ mod top;
 mod width;
 mod work;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use emberhut_api::ids::TaskId;
 use emberhut_api::task_actions::{Edit, TaskChange};
@@ -72,6 +74,15 @@ pub(super) mod fold {
     pub(crate) const PLAN_LATER: &str = "fold:plan-later";
 }
 
+/// The pinned head's name in a test's frame.
+pub(crate) const HEAD: &str = "task-head";
+
+/// The plan's heading's name in a test's frame.
+pub(crate) const PLAN: &str = "task-plan";
+
+/// The reply field's name in a test's frame.
+pub(crate) const REPLY: &str = "task-reply";
+
 /// How often a page with running agents redraws, for their timers.
 const TICK: std::time::Duration = std::time::Duration::from_secs(1);
 
@@ -97,6 +108,8 @@ pub(crate) struct TaskView {
     writing: bool,
     /// What is open: the long texts opened with Show more and the folded parts, by their key.
     open_texts: HashSet<String>,
+    /// How many times Show more was pressed under a paged list, by its key.
+    more: HashMap<String, usize>,
     /// The text being read whole, and its title.
     reading: Option<(String, String)>,
     /// Stop the worker was pressed: it asks first.
@@ -202,6 +215,7 @@ impl TaskView {
             notes_from: String::new(),
             writing: false,
             open_texts: HashSet::new(),
+            more: HashMap::new(),
             reading: None,
             stopping: false,
             ultra: None,
@@ -299,6 +313,7 @@ impl TaskView {
         self.renaming = None;
         self.writing = false;
         self.open_texts.clear();
+        self.more.clear();
         self.reading = None;
         self.stopping = false;
         self.ultra = None;
@@ -410,6 +425,16 @@ impl TaskView {
     /// Opens `key` (a folded part).
     fn set_open(&mut self, key: &str) {
         self.open_texts.insert(key.to_owned());
+    }
+
+    /// How many times Show more was pressed under the list `key`.
+    fn more_of(&self, key: &str) -> usize {
+        self.more.get(key).copied().unwrap_or_default()
+    }
+
+    /// Show more under the list `key`: its next page.
+    fn show_more(&mut self, key: &str) {
+        *self.more.entry(key.to_owned()).or_default() += 1;
     }
 
     fn read_full(&mut self, title: String, text: String) {
@@ -565,12 +590,25 @@ impl Render for TaskView {
             now: &now,
         };
         let body = self.body(&part, cx);
+        // With plans the head stays over the page while the rest scrolls under it.
+        let head = store.keeps_plans().then(|| {
+            div()
+                .id("task-head")
+                .debug_selector(|| HEAD.to_owned())
+                .flex_none()
+                .px(px(18.))
+                .pb(px(10.))
+                .border_b_1()
+                .border_color(p.border)
+                .child(plan::head(&part, self, cx))
+        });
         let bar = actions::bar(self, &part, cx);
         let reading = self
             .reading
             .as_ref()
             .map(|(title, text)| text::read_full_sheet(&p, &store_entity, title, text, cx));
         column
+            .children(head)
             .child(
                 div()
                     .id("task-page")
@@ -617,16 +655,17 @@ impl TaskView {
 }
 
 impl TaskView {
-    /// The page's sections on a server that keeps plans, top to bottom: the title and its head
-    /// (state, now, needs you or blocked, ETA, the session at work), the plan, what needs the
-    /// user (the ask in its card, the reply box), then the activity (the turns of work with
-    /// the plan's changes, the files and the history, under one filter), the files and results,
-    /// subtasks, findings, agents, every run under Sessions, then the rest folded (since the ask, details,
-    /// notes) and Stop on a working task.
+    /// The page's sections on a server that keeps plans, under its pinned head (the title, the
+    /// state, now, needs you, the session at work), top to bottom: the plan and the head's
+    /// other lines (blocked, where, asked, the last run, the ETA), what needs the user (the ask
+    /// in its card, the reply box), then the activity (the turns of work by session, with the
+    /// plan's changes, the files and the history, under one filter), the files and results,
+    /// subtasks, findings, agents, every run under Sessions, then the rest folded (since the
+    /// ask, details, notes) and Stop on a working task.
     fn planned_body(&self, part: &Part<'_>, cx: &Context<'_, Self>) -> AnyElement {
         let mut body = div().flex().flex_col();
-        body = plan::head(body, part, self, cx);
         body = plan::section_of(body, part, self, cx);
+        body = plan::more_lines(body, part);
         body = plan::needs_you(body, part, self, cx);
         body = reply::section(body, part, self, cx);
         body = activity::section_of(body, part, self, cx);

@@ -6,6 +6,7 @@
 //! runs them against the backend.
 
 pub(crate) mod activity;
+pub(crate) mod activity_groups;
 pub(crate) mod agents;
 pub(crate) mod clock;
 pub(crate) mod counts;

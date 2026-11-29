@@ -1,16 +1,19 @@
 //! The top of a task's page on a server that keeps plans, so the first screen says what is
 //! done, what runs now, what is next and what needs the user:
 //!
-//! - the head under the title, a few short lines: its state (amber spinner and which session
-//!   or worker runs it where while it runs, and `quiet 25m` when nothing moved for a while;
-//!   what it waits on between turns; how long it has been stalled and on whose word, with
-//!   Start it), Now (the current step), Needs you or
-//!   Blocked, the ETA, and the session at work with Open session and Move to task…;
+//! - the head, pinned over the page so it never scrolls away, a few short lines under the
+//!   title: its state (amber spinner and which session or worker runs it where while it runs,
+//!   and `quiet 25m` when nothing moved for a while; what it waits on between turns; how long
+//!   it has been stalled and on whose word, with Start it), Now (the current step), Needs you,
+//!   and the session at work with Open session and Move to task…;
 //! - the plan: its summary (`4 of 9 done · 1 blocked · 1 skipped`) over a bar of one segment
 //!   a step, then the checklist: done steps ticked and dimmed, the current one lit amber with
 //!   how long it has run, a blocked one with what blocks it, a skipped one struck through,
 //!   sub-steps indented, a step's result as a chip. A long plan folds around the current step
-//!   (`5 done ›`, the last done one, the current one, the next two, `3 more ›`);
+//!   (`5 done ›`, the last done one, the current one, the next two, `3 more ›`), sub-steps
+//!   and all, so a step with dozens of them is a few rows too;
+//! - under it the head's other lines: what blocks it, where it runs, what the open turn was
+//!   asked, the last run, the ETA;
 //! - an empty plan's "No plan yet", and quietly when a turn of work ended without one;
 //! - the decision in a card of its own when the task waits on the user.
 
@@ -42,10 +45,11 @@ use crate::ui::sessions::{self, Open};
 use crate::ui::tasks::marks::{glyph, status_icon, tone_color};
 use crate::ui::tasks::plan_marks;
 
-/// The title and the head's lines.
-pub(super) fn head(body: Div, part: &Part<'_>, view: &TaskView, cx: &Context<'_, TaskView>) -> Div {
+/// The head, pinned over the page so a long plan or history never scrolls it away: the title,
+/// the state line, Now, what needs the user, and the session at work (or the worker) with Open
+/// session.
+pub(super) fn head(part: &Part<'_>, view: &TaskView, cx: &Context<'_, TaskView>) -> Div {
     let (p, task) = (part.p, part.task);
-    let now = part.now.timestamp();
     let full = part.page.and_then(|page| page.plan.as_ref());
     let mut lines: Vec<(&'static str, Div)> = vec![("State", state_line(part, view.turn))];
     let current = full.and_then(plan::now_line).or_else(|| {
@@ -55,7 +59,7 @@ pub(super) fn head(body: Div, part: &Part<'_>, view: &TaskView, cx: &Context<'_,
             .map(|step| step.title.clone())
     });
     if let Some(current) = current {
-        lines.push(("Now", words_of(current, p.text, true)));
+        lines.push(("Now", words_of(current, p.text, true).line_clamp(1)));
     }
     if task.status == TaskStatus::Waiting {
         if let Some(action) = &task.action {
@@ -65,15 +69,29 @@ pub(super) fn head(body: Div, part: &Part<'_>, view: &TaskView, cx: &Context<'_,
                 div()
                     .text_color(p.accent)
                     .font_weight(FontWeight::MEDIUM)
-                    .child(rich("head-action", action, Some(2), part.store)),
+                    .child(rich("head-action", action, Some(1), part.store)),
             ));
         } else if let Some(decision) = &task.decision {
             lines.push((
                 "Needs you",
-                words_of(decision.question.clone(), p.accent, true),
+                words_of(decision.question.clone(), p.accent, true).line_clamp(1),
             ));
         }
     }
+    div()
+        .flex()
+        .flex_col()
+        .child(super::title::title(part, view, cx))
+        .child(labelled(p, lines))
+        .children(session_line(part))
+}
+
+/// The head's other lines, under the plan: what blocks it, where it runs (or when it looks
+/// next), what it waits on, what the open turn was asked, the last run, and the ETA.
+pub(super) fn more_lines(body: Div, part: &Part<'_>) -> Div {
+    let (p, task) = (part.p, part.task);
+    let now = part.now.timestamp();
+    let mut lines: Vec<(&'static str, Div)> = Vec::new();
     if let Some(blocker) = task
         .plan
         .as_ref()
@@ -81,8 +99,7 @@ pub(super) fn head(body: Div, part: &Part<'_>, view: &TaskView, cx: &Context<'_,
     {
         lines.push(("Blocked", words_of(blocker, p.danger, false)));
     }
-    // Where it runs or when it looks next, what it waits on, what it was asked, the last run:
-    // the lines the page's live card has without plans.
+    // The lines the page's live card has without plans.
     for (label, value) in super::top::live_lines(part) {
         lines.push((label, words_of(value, p.text, false)));
     }
@@ -111,9 +128,17 @@ pub(super) fn head(body: Div, part: &Part<'_>, view: &TaskView, cx: &Context<'_,
         )),
         (None, None) => {}
     }
-    let mut head = div().flex().flex_col().gap(px(5.)).pt(px(10.));
+    if lines.is_empty() {
+        return body;
+    }
+    body.child(labelled(p, lines).pt(px(12.)))
+}
+
+/// Lines beside their labels.
+fn labelled(p: &Pal, lines: Vec<(&'static str, Div)>) -> Div {
+    let mut list = div().flex().flex_col().gap(px(5.)).pt(px(8.));
     for (label, value) in lines {
-        head = head.child(
+        list = list.child(
             div()
                 .flex()
                 .items_start()
@@ -129,9 +154,7 @@ pub(super) fn head(body: Div, part: &Part<'_>, view: &TaskView, cx: &Context<'_,
                 .child(value.flex_1().min_w_0()),
         );
     }
-    body.child(super::title::title(part, view, cx))
-        .child(head)
-        .children(session_line(part))
+    list
 }
 
 /// A head line's words.
@@ -271,7 +294,7 @@ fn session_line(part: &Part<'_>) -> Option<Div> {
         }
         return Some(
             div()
-                .mt(px(6.))
+                .mt(px(8.))
                 .flex()
                 .child(open_session(part, session, words)),
         );
@@ -298,7 +321,7 @@ fn session_line(part: &Part<'_>) -> Option<Div> {
             .flex()
             .items_center()
             .gap(px(6.))
-            .mt(px(6.))
+            .mt(px(8.))
             .child(open)
             .when(part.read.keeps_plans(), |d| {
                 d.child(move_to_task::link("task-head-session-move", moving, part.p))
@@ -363,7 +386,11 @@ pub(super) fn section_of(
         return body;
     };
     let p = part.p;
-    body = body.child(super::section(p, "Plan").pt(px(18.)));
+    body = body.child(
+        super::section(p, "Plan")
+            .pt(px(18.))
+            .debug_selector(|| super::PLAN.to_owned()),
+    );
     // A plan is empty when it has no step; one whose every step is skipped has a total of 0
     // but still shows. Until the page comes, the summary says.
     if full.map_or(summary.is_empty(), |full| full.steps.is_empty()) {
