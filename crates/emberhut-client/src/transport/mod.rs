@@ -1,5 +1,6 @@
 //! How a request reaches a machine: the [`Transport`] trait, the request and answer it carries,
-//! and [`Direct`], the transport to one base URL.
+//! [`Direct`], the transport to one base URL, and [`Sealed`], a sealed session through the
+//! relay ([`sealed`]).
 //!
 //! [`Client`](crate::Client) builds every request as a [`Request`] (a method, a path and query
 //! on the machine, headers and a body) and hands it to its transport, which gives back an
@@ -44,6 +45,7 @@ mod answer;
 mod direct;
 mod error;
 mod request;
+pub mod sealed;
 mod timeouts;
 
 #[cfg(test)]
@@ -59,6 +61,7 @@ pub use answer::Answer;
 pub use direct::Direct;
 pub use error::{TransportError, TransportErrorKind};
 pub use request::{Body, Request};
+pub use sealed::{Dial, RelayDial, Sealed};
 pub use timeouts::Timeouts;
 
 /// One way to send a request to a machine and read its answer.

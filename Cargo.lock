@@ -2643,8 +2643,12 @@ version = "0.1.0"
 dependencies = [
  "emberhut-api",
  "emberhut-identity",
+ "emberhut-sealed",
+ "futures",
  "getrandom 0.2.17",
  "http",
+ "mio",
+ "rustls",
  "serde",
  "serde_json",
  "sha2 0.11.1",
@@ -2652,7 +2656,11 @@ dependencies = [
  "time",
  "tiny_http",
  "tracing",
+ "tungstenite 0.30.0",
  "ureq",
+ "ureq-proto",
+ "webpki-roots",
+ "yamux",
 ]
 
 [[package]]

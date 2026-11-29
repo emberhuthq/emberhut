@@ -105,6 +105,13 @@ objc2-core-graphics = { version = "0.3", default-features = false }
 objc2-core-media = { version = "0.3", default-features = false }
 objc2-foundation = { version = "0.3", default-features = false }
 objc2-screen-capture-kit = { version = "0.3", default-features = false }
+# Sealed sessions through the relay (emberhut-client's Sealed<RelayDial>, ADR 0008): the
+# I/O thread's poll, the inner yamux and its futures, the relay's WebSocket, and HTTP/1.1
+# written and read without I/O.
+futures = { version = "0.3.34", default-features = false }
+mio = { version = "1.2.5", default-features = false }
+tungstenite = { version = "0.30", default-features = false }
+ureq-proto = { version = "0.7.1", default-features = false }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

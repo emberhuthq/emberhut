@@ -24,6 +24,18 @@ ureq = { workspace = true, features = ["rustls", "gzip"] }
 emberhut-api.workspace = true
 # The machine id a pairing link names, which the pairing answer's key must have.
 emberhut-identity.workspace = true
+# Sealed sessions through the relay (transport::sealed, ADR 0008): the Noise handshake and
+# records as a state machine, driven on one I/O thread per session with mio, the inner
+# streams on yamux (polled there, no runtime), the relay's WebSocket on tungstenite over
+# rustls, and each inner stream's HTTP/1.1 on ureq-proto.
+emberhut-sealed.workspace = true
+futures = { workspace = true, features = ["std"] }
+mio = { workspace = true, features = ["net", "os-poll"] }
+rustls = { workspace = true, features = ["ring", "std", "tls12"] }
+tungstenite = { workspace = true, features = ["handshake"] }
+ureq-proto = { workspace = true, features = ["client"] }
+webpki-roots.workspace = true
+yamux.workspace = true
 
 [build-dependencies]
 # Reads the wire dialect file named by EMBERHUT_WIRE_DIALECT (build.rs).
