@@ -106,7 +106,32 @@ pub(super) async fn mcp_room(
         session: calling_session(&request),
         runner: false,
     };
+    if wants_flat(&request) {
+        return reply_flat(&body, &tools, &ctx).await;
+    }
     reply(&body, &tools, &ctx).await
+}
+
+/// Whether the session asked for flat tool schemas ([`mcp::flat::FLAT_HEADER`]).
+fn wants_flat(request: &HeaderMap) -> bool {
+    request
+        .get(mcp::flat::FLAT_HEADER)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value.trim().eq_ignore_ascii_case("flat"))
+}
+
+/// [`reply`], with a `tools/list` result's schemas flattened ([`mcp::flat`]).
+async fn reply_flat(body: &[u8], tools: &ToolSet, ctx: &ToolContext) -> Response {
+    match mcp::answer(body, tools, ctx).await {
+        Answer::Reply(mut reply) => {
+            if let Some(result) = reply.result.as_mut() {
+                mcp::flat::flatten_list(result);
+            }
+            (StatusCode::OK, Json(reply)).into_response()
+        }
+        Answer::Unreadable(reply) => (StatusCode::BAD_REQUEST, Json(reply)).into_response(),
+        Answer::Accepted => StatusCode::ACCEPTED.into_response(),
+    }
 }
 
 /// One MCP message (JSON-RPC 2.0) from a runner's session: `initialize`, `ping`, `tools/list`

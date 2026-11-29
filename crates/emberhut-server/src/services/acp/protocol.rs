@@ -23,9 +23,12 @@ pub(super) fn initialize() -> Value {
 
 /// The server's MCP endpoint at `url`, called with `token` when there is one.
 pub(super) fn mcp_servers(url: &str, token: Option<&str>) -> Value {
-    let headers = token.map_or_else(Vec::new, |token| {
-        vec![json!({ "name": "Authorization", "value": format!("Bearer {token}") })]
-    });
+    // Flat tool schemas: the agent's function calling drops a tool whose schema has a
+    // reference or a choice of types.
+    let mut headers = vec![json!({ "name": crate::mcp::flat::FLAT_HEADER, "value": "flat" })];
+    if let Some(token) = token {
+        headers.push(json!({ "name": "Authorization", "value": format!("Bearer {token}") }));
+    }
     json!([{
         "type": "http",
         "name": emberhut_api::mcp::SERVER_NAME,
@@ -148,7 +151,11 @@ fn answer(method: &str, id: &Value, params: Option<&Value>) -> Value {
         let chosen = options
             .iter()
             .find(|option| kind(option) == "allow_once")
-            .or_else(|| options.iter().find(|option| kind(option).starts_with("allow")))
+            .or_else(|| {
+                options
+                    .iter()
+                    .find(|option| kind(option).starts_with("allow"))
+            })
             .and_then(|option| option.get("optionId"))
             .cloned();
         let outcome = chosen.map_or_else(
