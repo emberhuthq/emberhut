@@ -135,6 +135,9 @@ fn is_worker(run: &Run) -> bool {
             .is_some_and(|session| session.as_str().starts_with("w-"))
 }
 
+/// Who ran a turn whose session or thread has no name the app knows.
+pub(crate) const UNNAMED: &str = "A turn of work";
+
 /// Who ran `run`: the assistant's worker, else its session's (or thread's) title.
 #[must_use]
 pub(crate) fn who(run: &Run, page: &TaskPage) -> String {
@@ -151,7 +154,7 @@ pub(crate) fn who(run: &Run, page: &TaskPage) -> String {
         }
         (Some(session), _) => short_title(&session.title).to_owned(),
         (None, Some(title)) if !title.trim().is_empty() => short_title(title).to_owned(),
-        _ => "A turn of work".to_owned(),
+        _ => UNNAMED.to_owned(),
     }
 }
 

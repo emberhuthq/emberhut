@@ -18,6 +18,7 @@
 //! - the decision in a card of its own when the task waits on the user.
 
 use emberhut_api::ids::SessionId;
+use emberhut_api::task_live::LiveState;
 use emberhut_api::task_plan::{PlanStep, StepState};
 use emberhut_api::tasks::TaskStatus;
 use gpui_kit::assets::IconName;
@@ -59,7 +60,7 @@ pub(super) fn head(part: &Part<'_>, view: &TaskView, cx: &Context<'_, TaskView>)
             .map(|step| step.title.clone())
     });
     if let Some(current) = current {
-        lines.push(("Now", words_of(current, p.text, true).line_clamp(1)));
+        lines.push(("Now", one_line(current, p.text)));
     }
     if task.status == TaskStatus::Waiting {
         if let Some(action) = &task.action {
@@ -72,10 +73,7 @@ pub(super) fn head(part: &Part<'_>, view: &TaskView, cx: &Context<'_, TaskView>)
                     .child(rich("head-action", action, Some(1), part.store)),
             ));
         } else if let Some(decision) = &task.decision {
-            lines.push((
-                "Needs you",
-                words_of(decision.question.clone(), p.accent, true).line_clamp(1),
-            ));
+            lines.push(("Needs you", one_line(decision.question.clone(), p.accent)));
         }
     }
     div()
@@ -157,6 +155,18 @@ fn labelled(p: &Pal, lines: Vec<(&'static str, Div)>) -> Div {
     list
 }
 
+/// How much of the running session's title the state line keeps, in characters.
+const RUNNING_TITLE: usize = 40;
+
+/// A pinned head line's words, on one line ending in "…".
+fn one_line(words: String, color: Hsla) -> Div {
+    div()
+        .truncate()
+        .text_color(color)
+        .font_weight(FontWeight::MEDIUM)
+        .child(words)
+}
+
 /// A head line's words.
 fn words_of(words: String, color: Hsla, strong: bool) -> Div {
     div()
@@ -188,6 +198,15 @@ fn state_line(part: &Part<'_>, turn: u8) -> Div {
     // how long.
     let name = match live_words::row_live(task, &sessions, now) {
         Some(RowLive::Stalled(line)) => line,
+        // A long session title is cut, so where it runs and for how long still show.
+        Some(RowLive::Running(line)) => [
+            Some(live_words::running_line_cut(task, RUNNING_TITLE).unwrap_or(line)),
+            since_of(part),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · "),
         live => [
             Some(live.map_or_else(|| words::name(task), |live| live.text().to_owned())),
             since_of(part),
@@ -214,6 +233,8 @@ fn state_line(part: &Part<'_>, turn: u8) -> Div {
                 .min_w_0()
                 .text_color(color)
                 .font_weight(FontWeight::MEDIUM)
+                // Two lines at most: the head stays short over the page.
+                .line_clamp(2)
                 .child(name),
         )
         .children(quiet.map(|quiet| {
@@ -278,7 +299,8 @@ fn start_it(part: &Part<'_>) -> gpui_kit::AnyElement {
 
 /// The session at work: `<title> on <machine> · updated 1 minute ago · Open session ›`; a
 /// running one first, then a live worker run (`Emberhut's worker · started 5 minutes ago`),
-/// else the newest.
+/// then the session the task's live run names when the page doesn't list it (`<title> on
+/// <machine> · started 5 minutes ago`), else the newest.
 fn session_line(part: &Part<'_>) -> Option<Div> {
     let sessions = part.page.map_or_default(|page| page.sessions.as_slice());
     let running = sessions.iter().find(|session| session.is_running());
@@ -298,6 +320,11 @@ fn session_line(part: &Part<'_>) -> Option<Div> {
                 .flex()
                 .child(open_session(part, session, words)),
         );
+    }
+    if running.is_none()
+        && let Some(line) = live_session_line(part)
+    {
+        return Some(line);
     }
     let session = running.or_else(|| {
         sessions
@@ -326,6 +353,38 @@ fn session_line(part: &Part<'_>) -> Option<Div> {
             .when(part.read.keeps_plans(), |d| {
                 d.child(move_to_task::link("task-head-session-move", moving, part.p))
             }),
+    )
+}
+
+/// The session a running task's live run names, when the page lists no running one (its
+/// runner's sessions aren't listed yet, say): `<title> on <machine> · started 5 minutes ago`,
+/// with Open session and Move to task….
+fn live_session_line(part: &Part<'_>) -> Option<Div> {
+    let live = part
+        .task
+        .live
+        .as_ref()
+        .filter(|live| live.state == LiveState::Running)?;
+    let run = live.run.as_ref().filter(|run| !run.worker)?;
+    let session = run.session.clone()?;
+    let who = live_words::run_who(run);
+    let place = run.place.as_deref().unwrap_or_else(|| run.machine.as_str());
+    let mut words = format!("{who} on {place}");
+    if let Some(at) = run.started.as_ref().and_then(clock::instant) {
+        words = format!(
+            "{words} · started {}",
+            clock::relative(at, part.now.timestamp())
+        );
+    }
+    let moving = Moving::new(session.clone(), &who, vec![part.task.id]);
+    Some(
+        div()
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .mt(px(8.))
+            .child(open_session(part, session, words))
+            .child(move_to_task::link("task-head-session-move", moving, part.p)),
     )
 }
 

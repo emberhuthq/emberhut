@@ -195,7 +195,7 @@ fn show_more_says_how_many_come_next_and_how_many_are_left() {
         ROWS.more_words(1000, 8).as_deref(),
         Some("Show 20 more · 992 left")
     );
-    assert_eq!(TURNS.more_words(12, 5).as_deref(), Some("Show 7 more"));
-    assert_eq!(TURNS.more_words(5, 5), None);
+    assert_eq!(TURNS.more_words(12, 3).as_deref(), Some("Show 9 more"));
+    assert_eq!(TURNS.more_words(3, 3), None);
     assert_eq!(TURNS.more_words(3, TURNS.shown(3, 0)), None);
 }

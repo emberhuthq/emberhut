@@ -36,6 +36,28 @@ pub(crate) fn running_line(task: &Issue) -> Option<String> {
     Some(format!("Running · {} on {place}", run_who(run)))
 }
 
+/// [`running_line`] with the session's title cut at `most` characters, so a long title
+/// still leaves room for where it runs (`Running · Emberhut releases: RC on Git… on runner`).
+#[must_use]
+pub(crate) fn running_line_cut(task: &Issue, most: usize) -> Option<String> {
+    let live = task
+        .live
+        .as_ref()
+        .filter(|live| live.state == LiveState::Running)?;
+    let run = live.run.as_ref()?;
+    let place = run.place.as_deref().unwrap_or_else(|| run.machine.as_str());
+    Some(format!("Running · {} on {place}", cut(&run_who(run), most)))
+}
+
+/// `text` cut at `most` characters, ending in "…" when it was longer.
+#[must_use]
+pub(crate) fn cut(text: &str, most: usize) -> String {
+    match text.char_indices().nth(most) {
+        Some((at, _)) => format!("{}…", text[..at].trim_end()),
+        None => text.to_owned(),
+    }
+}
+
 /// A span in words: `40 min` under an hour, `3 h` under two days, else `4 d`.
 #[must_use]
 pub(crate) fn span_words(from: Timestamp, to: Timestamp) -> String {
@@ -185,6 +207,24 @@ mod tests {
 
     fn now() -> Timestamp {
         "2026-11-25T10:00:00Z".parse().unwrap()
+    }
+
+    #[test]
+    fn the_heads_running_line_cuts_a_long_title_and_keeps_where() {
+        let task = live(&json!({"state": "running", "alarm": false, "run": {
+            "machine": "pc", "place": "the PC", "thread": "r-1",
+            "title": "Release candidate on the web, both desktops and updates", "worker": false,
+            "requested": null, "started": null}}));
+        assert_eq!(
+            running_line_cut(&task, 24).as_deref(),
+            Some("Running · Release candidate on the… on the PC")
+        );
+        assert_eq!(
+            running_line_cut(&task, 200),
+            running_line(&task),
+            "a short title whole"
+        );
+        assert_eq!(cut("Fix it", 6), "Fix it");
     }
 
     fn live(state: &serde_json::Value) -> Issue {

@@ -200,7 +200,7 @@ pub(crate) struct Paging {
 pub(crate) const ROWS: Paging = Paging { first: 8, step: 20 };
 
 /// A session's turns, opened.
-pub(crate) const TURNS: Paging = Paging { first: 5, step: 20 };
+pub(crate) const TURNS: Paging = Paging { first: 3, step: 20 };
 
 /// Folded updates, opened.
 pub(crate) const UPDATES: Paging = Paging {

@@ -19,6 +19,7 @@ use crate::store::sessions::places::SessionPlace;
 use crate::store::sessions::view::SessionRef;
 use crate::store::tasks::activity::{self, Event, EventKind, Filter, Turn};
 use crate::store::tasks::activity_groups::{self, Entry, Group, Paging, Updates};
+use crate::store::tasks::live_words;
 use crate::store::tasks::moving::Moving;
 use crate::store::tasks::runs::RunState;
 use crate::ui::a11y::{self, Accessible as _};
@@ -111,9 +112,23 @@ fn session_names(part: &Part<'_>) -> impl Fn(&str) -> Option<String> {
             (session.id.as_str().to_owned(), label)
         })
         .collect();
+    // The session running the task now, as its live state names it.
+    let running = part
+        .task
+        .live
+        .as_ref()
+        .and_then(|live| live.run.as_ref())
+        .filter(|run| !run.worker)
+        .and_then(|run| {
+            let session = run.session.as_ref()?;
+            let place = run.place.as_deref().unwrap_or_else(|| run.machine.as_str());
+            let label = format!("{} on {place}", live_words::run_who(run));
+            Some((session.as_str().to_owned(), label))
+        });
     move |key: &str| {
         known
             .iter()
+            .chain(&running)
             .find(|(id, _)| id == key)
             .map(|(_, label)| label.clone())
     }
@@ -152,8 +167,8 @@ fn chevron(p: &Pal, open: bool) -> impl IntoElement {
     )
 }
 
-/// A session's row (`<name> · 12 turns · last 6:37 AM`, Open and Move to task…) and, opened, its
-/// turns a page at a time. The running one is open until it is folded.
+/// A session's row (its name, and under it `12 turns · last 6:37 AM` with Open and Move to
+/// task…) and, opened, its turns a page at a time. The running one is open until it is folded.
 fn group_rows(
     part: &Part<'_>,
     group: &Group,
@@ -205,25 +220,27 @@ fn group_rows(
                     .text_color(if running { p.warn } else { p.text })
                     .child(direction::marked(&group.label)),
             )
-            .child(
-                div()
-                    .flex_none()
-                    .text_size(px(11.5))
-                    .text_color(p.faint)
-                    .child(format!("· {line}")),
-            )
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.toggle_open(&toggled);
                 cx.notify();
             })),
         p,
     );
-    let mut rows = div().flex().flex_col().pt(px(4.)).child(
+    // Its name on its own line; how many turns, when, Open and Move to task… under it.
+    let mut rows = div().flex().flex_col().pt(px(4.)).child(toggle).child(
         div()
             .flex()
             .items_center()
             .gap(px(8.))
-            .child(toggle)
+            .pl(px(TIME_WIDTH))
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(11.5))
+                    .text_color(p.faint)
+                    .child(line),
+            )
             .children(group_open(part, group)),
     );
     if !open {

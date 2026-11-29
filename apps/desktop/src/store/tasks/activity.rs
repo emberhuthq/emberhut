@@ -235,12 +235,20 @@ fn turn(page: &TaskPage, run: &Run, now: &ZonedDateTime) -> Turn {
                 .clone()
                 .map(|session| (session, super::run_list::who(run, page)))
         });
-    // A turn with no session of its own (an older thread's) goes with its thread's turns.
+    // A turn with no session of its own (an older thread's) goes with its thread's turns; a
+    // group of turns no one named is a session all the same.
     let by = session
         .as_ref()
         .map(|(id, label)| (id.as_str().to_owned(), label.clone()))
         .or_else(|| {
             (!run.thread.is_empty()).then(|| (run.thread.clone(), super::run_list::who(run, page)))
+        })
+        .map(|(key, label)| {
+            if label == super::run_list::UNNAMED {
+                (key, UNNAMED_SESSION.to_owned())
+            } else {
+                (key, label)
+            }
         });
     Turn {
         run: run.id,
@@ -255,6 +263,9 @@ fn turn(page: &TaskPage, run: &Run, now: &ZonedDateTime) -> Turn {
         receipts: Vec::new(),
     }
 }
+
+/// A session's name in the activity when no one named it.
+pub(crate) const UNNAMED_SESSION: &str = "A session";
 
 /// What a turn still going says while it has no answer.
 fn going(run: &Run) -> &'static str {
