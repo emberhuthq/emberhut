@@ -87,8 +87,9 @@ fn check(name: &str, value: &Value) {
     }
     let committed = std::fs::read_to_string(&path)
         .unwrap_or_else(|_| panic!("{name} is missing: run with EMBERHUT_BLESS=1"));
+    // A checkout may turn the file's line endings into CRLF (Windows); they aren't its content.
     assert!(
-        committed == text,
+        committed.replace("\r\n", "\n") == text,
         "{name} differs from what the code makes: run with EMBERHUT_BLESS=1 and review the diff"
     );
 }
