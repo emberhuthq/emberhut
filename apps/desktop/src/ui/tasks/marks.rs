@@ -82,6 +82,7 @@ pub(crate) fn status_icon(p: &Pal, task: &Issue) -> Div {
         ),
         Mark::Soft => ring().child(div().size(px(8.)).rounded_full().bg(color.opacity(0.35))),
         Mark::Pause => ring().child(glyph(IconName::Pause, color, 8.)),
+        Mark::Dots => ring().child(glyph(IconName::Ellipsis, color, 9.)),
         Mark::Clock => ring().child(glyph(IconName::Clock, color, 9.)),
         Mark::Eye => ring().child(glyph(IconName::Eye, color, 9.)),
         Mark::Tick => div()

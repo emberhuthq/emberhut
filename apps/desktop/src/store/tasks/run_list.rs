@@ -3,7 +3,7 @@
 //! on which account, when it started and ended, and what opening it shows (its session's
 //! transcript, a worker's included, else a sheet with what it was asked and what it answered).
 //! The head's session at work covers a live worker run too, and a task with nothing behind it
-//! says so rather than "working".
+//! reads as stalled rather than "working".
 
 use emberhut_api::ids::{RunId, SessionId};
 use emberhut_api::task_live::LiveState;
@@ -15,9 +15,6 @@ use super::clock;
 use super::runs::{self, RunStatus};
 use crate::brand::APP_NAME;
 use crate::store::sessions::words::short_title;
-
-/// What the head says of an open task with nothing behind it.
-pub(crate) const NO_ONE: &str = "No one is on it";
 
 /// What "Start it" sends to the task.
 pub(crate) const START_IT: &str = "Start it";
@@ -320,7 +317,7 @@ pub(crate) fn worker_at_work(
     Some((run.session.clone()?, started(run.started.as_ref())))
 }
 
-/// An open task with nothing behind it: "No one is on it", with Start it.
+/// An open task with nothing behind it: stalled, with Start it.
 #[must_use]
 pub(crate) fn no_one_on_it(task: &Issue) -> bool {
     task.live

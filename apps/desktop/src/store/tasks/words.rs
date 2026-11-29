@@ -1,6 +1,6 @@
 //! A task's state in words, from what is actually happening on it (its live state) rather
-//! than its label: the assistant working (a run open and started), queued, waiting on the user,
-//! nothing running, scheduled, parked, on hold, done, archived. With it, where and since when it
+//! than its label: running (a run open and started), queued, waiting on the user, between
+//! turns (what it waits on), stalled, scheduled, parked, on hold, done, archived. With it, where and since when it
 //! runs, or what ran last.
 
 use emberhut_api::ids::TaskId;
@@ -20,6 +20,8 @@ pub(crate) enum Doing {
     Queued,
     /// It waits on the user.
     Waiting,
+    /// Nothing runs, but its last turn ended a short while ago saying what it waits on.
+    Between,
     /// Open, nothing running and nothing asked.
     Stalled,
     /// A watch or a check-in looks at it now and then.
@@ -66,6 +68,8 @@ pub(crate) enum Mark {
     Soft,
     /// A pause sign: nothing running.
     Pause,
+    /// Three dots: between turns.
+    Dots,
     /// A clock: scheduled.
     Clock,
     /// An eye: a scheduled look on now.
@@ -84,6 +88,7 @@ pub(crate) fn doing(task: &Issue) -> Doing {
         Some(LiveState::Running) => Doing::Running,
         Some(LiveState::Queued) => Doing::Queued,
         Some(LiveState::Waiting) => Doing::Waiting,
+        Some(LiveState::Between) => Doing::Between,
         Some(LiveState::Stalled) => Doing::Stalled,
         Some(LiveState::Scheduled) => Doing::Scheduled,
         Some(LiveState::Parked) => Doing::Parked,
@@ -111,14 +116,20 @@ fn checking(task: &Issue) -> bool {
         .is_some_and(|live| live.checking == Some(true))
 }
 
-/// The state's name: `Emberhut is working`, `Queued`, `Needs you`, `Nothing running`, ...
+/// The state's name: `Running`, `Queued`, `Needs you`, `Waiting on the merge queue`,
+/// `Stalled`, ... (`Nothing running` from an older server, which has no live state).
 #[must_use]
 pub(crate) fn name(task: &Issue) -> String {
     match doing(task) {
         Doing::Waiting => "Needs you".to_owned(),
-        Doing::Running => format!("{APP_NAME} is working"),
+        Doing::Running => "Running".to_owned(),
         Doing::Queued => "Queued".to_owned(),
-        Doing::Stalled => "Nothing running".to_owned(),
+        Doing::Between => task.live.as_ref().map_or_else(
+            || "Between turns".to_owned(),
+            super::live_words::between_name,
+        ),
+        Doing::Stalled if task.live.is_none() => "Nothing running".to_owned(),
+        Doing::Stalled => "Stalled".to_owned(),
         Doing::Scheduled if checking(task) => "Checking now".to_owned(),
         Doing::Scheduled => "Scheduled".to_owned(),
         Doing::Parked => "Parked".to_owned(),
@@ -136,9 +147,11 @@ pub(crate) fn tone(task: &Issue) -> Tone {
     match doing(task) {
         Doing::Waiting => Tone::Accent,
         Doing::Running => Tone::Warn,
-        Doing::Queued => Tone::Teal,
+        Doing::Queued | Doing::Between => Tone::Teal,
         Doing::Done => Tone::Success,
         Doing::Stalled if alarm(task) => Tone::Danger,
+        // Stuck: amber, red once its assistant was woken for it and still nothing ran.
+        Doing::Stalled if task.live.is_some() => Tone::Warn,
         Doing::Scheduled if checking(task) => Tone::Teal,
         Doing::Scheduled => Tone::Info,
         _ => Tone::Muted,
@@ -152,6 +165,7 @@ pub(crate) fn mark(task: &Issue) -> Mark {
         Doing::Running => Mark::Half,
         Doing::Queued => Mark::Quarter,
         Doing::Waiting => Mark::Soft,
+        Doing::Between => Mark::Dots,
         Doing::Stalled => Mark::Pause,
         Doing::Scheduled if checking(task) => Mark::Eye,
         Doing::Scheduled => Mark::Clock,
@@ -216,7 +230,7 @@ pub(crate) fn live_line(
                     .join(" · "),
             )
         }
-        LiveState::Stalled => {
+        LiveState::Between | LiveState::Stalled => {
             let last = live.last.as_ref();
             let ended = ago(last.and_then(|last| last.ended.as_ref())).map_or_else(
                 || "no turn yet".to_owned(),
@@ -349,14 +363,20 @@ mod tests {
     #[test]
     fn the_state_comes_from_the_live_state_not_the_label() {
         let running = live(&json!({"state": "running", "alarm": false}));
-        assert_eq!(name(&running), format!("{APP_NAME} is working"));
+        assert_eq!(name(&running), "Running");
         assert_eq!((tone(&running), mark(&running)), (Tone::Warn, Mark::Half));
         let stalled = live(&json!({"state": "stalled", "alarm": true}));
-        assert_eq!(name(&stalled), "Nothing running");
+        assert_eq!(name(&stalled), "Stalled");
         assert_eq!(
             (tone(&stalled), mark(&stalled)),
             (Tone::Danger, Mark::Pause)
         );
+        let quiet = live(&json!({"state": "stalled", "alarm": false}));
+        assert_eq!((tone(&quiet), mark(&quiet)), (Tone::Warn, Mark::Pause));
+        let between =
+            live(&json!({"state": "between", "alarm": false, "waitingOn": "the merge queue"}));
+        assert_eq!(name(&between), "Waiting on the merge queue");
+        assert_eq!((tone(&between), mark(&between)), (Tone::Teal, Mark::Dots));
         let checking = live(&json!({"state": "scheduled", "alarm": false, "checking": true}));
         assert_eq!(name(&checking), "Checking now");
         assert_eq!(mark(&checking), Mark::Eye);

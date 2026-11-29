@@ -1,8 +1,10 @@
 //! The top of a task's page on a server that keeps plans, so the first screen says what is
 //! done, what runs now, what is next and what needs the user:
 //!
-//! - the head under the title, a few short lines: its state (amber spinner while it runs, and
-//!   `quiet 25m` when nothing moved for a while), Now (the current step), Needs you or
+//! - the head under the title, a few short lines: its state (amber spinner and which session
+//!   or worker runs it where while it runs, and `quiet 25m` when nothing moved for a while;
+//!   what it waits on between turns; how long it has been stalled and on whose word, with
+//!   Start it), Now (the current step), Needs you or
 //!   Blocked, the ETA, and the session at work with Open session and Move to task…;
 //! - the plan: its summary (`4 of 9 done · 1 blocked · 1 skipped`) over a bar of one segment
 //!   a step, then the checklist: done steps ticked and dimmed, the current one lit amber with
@@ -27,6 +29,7 @@ use crate::prose::direction;
 use crate::store::sessions::places::SessionPlace;
 use crate::store::sessions::view::SessionRef;
 use crate::store::sessions::words::short_title;
+use crate::store::tasks::live_words::{self, RowLive};
 use crate::store::tasks::moving::Moving;
 use crate::store::tasks::plan::{self, Item, StepRow};
 use crate::store::tasks::{clock, run_list, words};
@@ -150,34 +153,41 @@ fn state_line(part: &Part<'_>, turn: u8) -> Div {
     } else {
         status_icon(p, task).into_any_element()
     };
-    let name = [Some(words::name(task)), since_of(part)]
+    let sessions = part
+        .read
+        .state()
+        .map_or_default(crate::store::sessions::lists::all);
+    let quiet = plan::quiet(task, &sessions, now);
+    // An open task with nothing behind it reads as stuck, says since when and on whose word,
+    // and offers to start it.
+    let no_one = run_list::no_one_on_it(task);
+    // Which one runs it, or what it waits on between turns, else the state's name; and for
+    // how long.
+    let name = match live_words::row_live(task, &sessions, now) {
+        Some(RowLive::Stalled(line)) => line,
+        live => [
+            Some(live.map_or_else(|| words::name(task), |live| live.text().to_owned())),
+            since_of(part),
+        ]
         .into_iter()
         .flatten()
         .collect::<Vec<_>>()
-        .join(" · ");
-    let quiet = part.read.state().and_then(|state| {
-        let sessions = crate::store::sessions::lists::all(state);
-        plan::quiet(task, &sessions, now)
-    });
-    // An open task with nothing behind it says so, and offers to start it.
-    let no_one = run_list::no_one_on_it(task);
-    let name = if no_one {
-        [Some(run_list::NO_ONE.to_owned()), since_of(part)]
-            .into_iter()
-            .flatten()
-            .collect::<Vec<_>>()
-            .join(" · ")
+        .join(" · "),
+    };
+    let color = if no_one {
+        p.danger
     } else {
-        name
+        tone_color(p, words::tone(task))
     };
     div()
         .flex()
         .items_center()
+        .flex_wrap()
         .gap(px(6.))
         .child(mark)
         .child(
             div()
-                .text_color(tone_color(p, words::tone(task)))
+                .text_color(color)
                 .font_weight(FontWeight::MEDIUM)
                 .child(name),
         )

@@ -13,6 +13,7 @@ pub(crate) mod filter;
 pub(crate) mod findings;
 pub(crate) mod history;
 pub(crate) mod list;
+pub(crate) mod live_words;
 pub(crate) mod loose;
 pub(crate) mod moving;
 pub(crate) mod pages;

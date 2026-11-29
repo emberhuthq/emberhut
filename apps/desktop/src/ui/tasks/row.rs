@@ -7,6 +7,9 @@
 //! On a server that keeps plans, a running task's row is drawn as running (a live dot, the step
 //! it is on or what blocks it, its n/m ticks and a thin bar), and an open one says its ticks, or
 //! "No plan yet", quietly at its end.
+//!
+//! A line says what goes on now: which session or worker runs it and where (amber), what it
+//! waits on between turns, or how long it has been stalled and on whose word (red).
 
 use emberhut_api::health_today::HealthToday;
 use emberhut_api::tasks::{Issue, TaskStatus};
@@ -17,11 +20,12 @@ use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App, ElementId, Entity, FontWeight, div, px};
 use jiff::civil::Date;
 
-use super::marks::{deadline_chip, glyph, progress, status_icon, thousands};
+use super::marks::{deadline_chip, glyph, progress, status_icon, thousands, tone_color};
 use super::plan_marks;
 use super::swipe::{RowSwipes, Swiped};
 use crate::store::lookup;
 use crate::store::tasks::counts;
+use crate::store::tasks::live_words::{self, RowLive};
 use crate::store::tasks::plan::{self, RowPlan, Tone};
 use crate::store::tasks::words;
 use crate::store::{Page, Store};
@@ -81,14 +85,17 @@ pub(crate) fn row(
         .keeps_plans()
         .then(|| plan::row_plan(task))
         .flatten();
+    let now = jiff::Timestamp::now();
+    let live = live_words::row_live(task, look.sessions, now);
     let body = match &planned {
         Some(planned) => planned_body(
             p,
             task,
             planned,
-            plan::quiet(task, look.sessions, jiff::Timestamp::now()).as_deref(),
+            plan::quiet(task, look.sessions, now).as_deref(),
+            live.as_ref().map(|live| live_line(p, live)),
         ),
-        None => row_body(p, task, look),
+        None => row_body(p, task, look, live.as_ref().map(|live| live_line(p, live))),
     };
     let lead = lead_of(store, p, task, look, planned.as_ref());
     let chip = counts::deadline_chip(task.deadline.as_ref(), task.hard_deadline, look.today);
@@ -134,6 +141,7 @@ pub(crate) fn row(
         &words::name(task),
         &counts::row_line(task, look.project),
         &planned.as_ref().map_or_default(plan::spoken_row),
+        live.as_ref().map_or_default(RowLive::text),
     ]);
     let row = div()
         .id(ElementId::Name(format!("task-{id}").into()))
@@ -163,12 +171,18 @@ pub(crate) fn row(
     with_menu(row, store, task).into_any_element()
 }
 
-/// A row's text: its title, its grey line, a walk task's minutes today and its progress bar.
-fn row_body(p: &Pal, task: &Issue, look: Look<'_>) -> gpui_kit::Div {
+/// A row's text: its title, its line on what goes on now, its grey line, a walk task's minutes today and its progress bar.
+fn row_body(p: &Pal, task: &Issue, look: Look<'_>, going: Option<gpui_kit::Div>) -> gpui_kit::Div {
     let id = task.id;
     // A mostly Arabic title starts at the right edge, in its own order.
     let title = reads(&task.title).truncate().text_size(px(13.));
-    let mut body = div().flex().flex_col().flex_1().min_w_0().child(title);
+    let mut body = div()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_w_0()
+        .child(title)
+        .children(going);
     let line = counts::row_line(task, look.project);
     if !line.is_empty() {
         body = body.child(
@@ -211,6 +225,21 @@ fn row_body(p: &Pal, task: &Issue, look: Look<'_>) -> gpui_kit::Div {
     body
 }
 
+/// The row's line on what goes on now, in its state's colour.
+fn live_line(p: &Pal, live: &RowLive) -> gpui_kit::Div {
+    let color = match live {
+        RowLive::Running(_) => tone_color(p, words::Tone::Warn),
+        RowLive::Between(_) => tone_color(p, words::Tone::Teal),
+        RowLive::Stalled(_) => p.danger,
+    };
+    div()
+        .truncate()
+        .pt(px(1.))
+        .text_size(px(11.5))
+        .text_color(color)
+        .child(live.text().to_owned())
+}
+
 /// The mark a row leads with: its plan's (running, blocked, waiting on the user), else the tick
 /// of the user's own to-do, else its state icon.
 fn lead_of(
@@ -236,9 +265,16 @@ fn lead_of(
 }
 
 /// A row's text with its plan: its title; its one line (the step it is on, what it waits on or
-/// what blocks it) with `quiet 25m` at its end when it has gone quiet; then its bar with its
+/// what blocks it) with `quiet 25m` at its end when it has gone quiet; its line on what goes on
+/// now; then its bar with its
 /// n/m beside it, so the title keeps the width.
-fn planned_body(p: &Pal, task: &Issue, planned: &RowPlan, quiet: Option<&str>) -> gpui_kit::Div {
+fn planned_body(
+    p: &Pal,
+    task: &Issue,
+    planned: &RowPlan,
+    quiet: Option<&str>,
+    going: Option<gpui_kit::Div>,
+) -> gpui_kit::Div {
     let (text, tone) = &planned.line;
     let color = match tone {
         Tone::Muted => p.muted,
@@ -298,6 +334,7 @@ fn planned_body(p: &Pal, task: &Issue, planned: &RowPlan, quiet: Option<&str>) -
         // A mostly Arabic title starts at the right edge, in its own order.
         .child(reads(&task.title).truncate().text_size(px(13.)))
         .child(line)
+        .children(going)
         .children(bar)
 }
 
