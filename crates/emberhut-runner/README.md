@@ -213,7 +213,8 @@ compares the shapes of what they answer and report (ignored by default; its docs
 `tests/engine_live.rs` runs the Claude Code driver against the real command line when `EMBERHUT_LIVE_CLAUDE` names it.
 
 The release builds are `.github/workflows/runner-release.yml`: static binaries for Linux (musl, x64 and arm64),
-macOS (arm64 and x64) and Windows (x64), each with the installers.
+macOS (arm64 and x64) and Windows (x64), each with the installers. A pull request that changes the runner runs them as a
+dry run, and so does a weekly schedule; `gh workflow run runner-release.yml` starts one by hand.
 
 | Path                                       | What it is                                                                     |
 | ------------------------------------------ | ------------------------------------------------------------------------------ |

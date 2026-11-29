@@ -32,10 +32,12 @@ permissions:
   contents: read
 
 # A hand-run dry run replaces its stale one; a release's builds are never cancelled. The calling
-# workflow's name is part of the group, so a release's call and a dry run never share one.
+# workflow's name is part of the group, so a release's call and a dry run never share one. A
+# called workflow sees its caller's event (a release run by hand is a workflow_dispatch too), so
+# a hand run is told apart by having no version.
 concurrency:
-  group: cli-release-${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && github.ref || inputs.version }}
-  cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' }}
+  group: cli-release-${{ github.workflow }}-${{ !inputs.version && github.ref || inputs.version }}
+  cancel-in-progress: ${{ !inputs.version }}
 
 defaults:
   run:
@@ -65,7 +67,8 @@ jobs:
           INPUT_VERSION: ${{ inputs.version }}
           INPUT_DRY_RUN: ${{ inputs.dry-run }}
         run: |
-          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+          # A hand run has no version; a release's call always does, whatever started the release.
+          if [ -z "$INPUT_VERSION" ]; then
             crate=$(cargo metadata --no-deps --format-version 1 --locked | jq -r '.packages[] | select(.name == "emberhut-cli") | .version')
             version="${crate}-dev.${GITHUB_RUN_NUMBER}"
             dry_run=true

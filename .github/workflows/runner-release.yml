@@ -4,8 +4,8 @@ name: Runner release
 # static binary, plus the two installers with the release's version written in. The release
 # workflow calls this with the release's version and puts every artifact it uploads on the draft
 # release; this workflow never touches a release itself. A pull request that changes the runner
-# or its build runs the same jobs as a dry run (the crate's version with -dev.<run number>), its
-# outputs kept as the run's artifacts only.
+# or its build, a weekly schedule and a run by hand run the same jobs as a dry run (the crate's
+# version with -dev.<run number>), their outputs kept as the run's artifacts only.
 #
 # Artifacts: runner-linux-x64, runner-linux-arm64, runner-macos-arm64, runner-macos-x64 and
 # runner-windows-x64, each holding only emberhut-runner-<version>-<os-arch>.tar.gz (.zip on
@@ -30,16 +30,21 @@ on:
     paths:
       - crates/emberhut-runner/**
       - .github/workflows/runner-release.yml
+  # Every week, so a dependency change that breaks only a release target shows before a tag.
+  schedule:
+    - cron: "37 5 * * 1"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
-# A pull request's dry run replaces its stale one; a release's builds are never cancelled. The
-# calling workflow's name is part of the group, so a release's call and a pull request's own run
-# never share one.
+# A dry run of its own replaces its stale one; a release's builds are never cancelled. The
+# calling workflow's name is part of the group, so a release's call and a run of its own never
+# share one. A called workflow sees its caller's event, so a run of its own is told apart by
+# having no version.
 concurrency:
-  group: runner-release-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || inputs.version }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: runner-release-${{ github.workflow }}-${{ (github.event_name == 'pull_request' || !inputs.version) && github.ref || inputs.version }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || !inputs.version }}
 
 defaults:
   run:
@@ -69,7 +74,8 @@ jobs:
           INPUT_VERSION: ${{ inputs.version }}
           INPUT_DRY_RUN: ${{ inputs.dry-run }}
         run: |
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+          # A pull request, or a run of its own (the schedule, by hand), which gives no version.
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] || [ -z "$INPUT_VERSION" ]; then
             crate=$(cargo metadata --no-deps --format-version 1 --locked | jq -r '.packages[] | select(.name == "emberhut-runner") | .version')
             version="${crate}-dev.${GITHUB_RUN_NUMBER}"
             dry_run=true
