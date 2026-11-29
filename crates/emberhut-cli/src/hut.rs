@@ -6,6 +6,7 @@ use std::time::{Duration, SystemTime};
 use emberhut_api::auth::AuthStatus;
 use emberhut_api::chat::{ChatPage, HistoryQuery};
 use emberhut_api::connect::MachineIdentity;
+use emberhut_api::ember_model::{EmberModel, EmberModelChange};
 use emberhut_api::health::Health;
 use emberhut_api::ids::{DeviceId, RoomId, TaskId};
 use emberhut_api::live::LiveEvent;
@@ -37,6 +38,10 @@ pub(crate) trait Hut: Send + Sync {
     fn auth_status(&self) -> Result<AuthStatus, Error>;
     /// A room's whole state.
     fn state(&self, room: RoomId) -> Result<State, Error>;
+    /// The ember's model: the default, the options, every room's.
+    fn ember_model(&self) -> Result<EmberModel, Error>;
+    /// Changes the default model or a room's.
+    fn set_ember_model(&self, change: &EmberModelChange) -> Result<EmberModel, Error>;
     /// The machines page: every hut and its runner.
     fn machines(&self) -> Result<MachinesPage, Error>;
     /// Tasks from the whole list.
@@ -103,6 +108,14 @@ impl Hut for Client {
                 message: Some("the server sent no state".to_owned()),
             }),
         }
+    }
+
+    fn ember_model(&self) -> Result<EmberModel, Error> {
+        Client::ember_model(self)
+    }
+
+    fn set_ember_model(&self, change: &EmberModelChange) -> Result<EmberModel, Error> {
+        Client::set_ember_model(self, change)
     }
 
     fn machines(&self) -> Result<MachinesPage, Error> {

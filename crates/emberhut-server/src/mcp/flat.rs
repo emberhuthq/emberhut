@@ -191,15 +191,12 @@ fn walk(schema: &Value, defs: &Map<String, Value>, depth: usize) -> Value {
         }
         match key.as_str() {
             "properties" => {
-                let properties = value
-                    .as_object()
-                    .map(|properties| {
-                        properties
-                            .iter()
-                            .map(|(name, property)| (name.clone(), walk(property, defs, depth + 1)))
-                            .collect::<Map<_, _>>()
-                    })
-                    .unwrap_or_default();
+                let properties = value.as_object().map_or_else(Map::new, |properties| {
+                    properties
+                        .iter()
+                        .map(|(name, property)| (name.clone(), walk(property, defs, depth + 1)))
+                        .collect::<Map<_, _>>()
+                });
                 out.insert(key.clone(), Value::Object(properties));
             }
             "items" => {

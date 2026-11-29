@@ -70,7 +70,12 @@ pub(super) struct Rpc {
 
 impl Rpc {
     /// Writes request `method` with `params`; its id, or none when the agent is gone.
-    pub(super) fn request(&mut self, pipes: &CliPipes, method: &str, params: Value) -> Option<u64> {
+    pub(super) fn request(
+        &mut self,
+        pipes: &CliPipes,
+        method: &str,
+        params: &Value,
+    ) -> Option<u64> {
         self.next += 1;
         let id = self.next;
         let line = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
@@ -85,10 +90,12 @@ impl Rpc {
         method: &'static str,
         params: Value,
     ) -> Result<Value, AcpError> {
-        let request = self.request(pipes, method, params).ok_or(AcpError::Ended)?;
+        let request = self
+            .request(pipes, method, &params)
+            .ok_or(AcpError::Ended)?;
         loop {
             let line = pipes.output.recv().await.ok_or(AcpError::Ended)?;
-            if let Incoming::Response { id, result } = self.read(pipes, &line)
+            if let Incoming::Response { id, result } = Self::read(pipes, &line)
                 && id == request
             {
                 return result.map_err(|message| AcpError::Refused { method, message });
@@ -97,7 +104,7 @@ impl Rpc {
     }
 
     /// Reads `line`: a request from the agent is answered on `pipes` here.
-    pub(super) fn read(&self, pipes: &CliPipes, line: &str) -> Incoming {
+    pub(super) fn read(pipes: &CliPipes, line: &str) -> Incoming {
         let Ok(message) = serde_json::from_str::<Value>(line) else {
             return Incoming::Other;
         };
@@ -105,7 +112,12 @@ impl Rpc {
         let id = message.get("id").cloned();
         match (method, id) {
             (Some(method), Some(id)) => {
-                let _ = pipes.send(answer(method, &id, message.get("params")).to_string());
+                if !pipes.send(answer(method, &id, message.get("params")).to_string()) {
+                    tracing::debug!(
+                        method,
+                        "the ACP agent was gone before its request was answered"
+                    );
+                }
                 Incoming::Other
             }
             (Some("session/update"), None) => message

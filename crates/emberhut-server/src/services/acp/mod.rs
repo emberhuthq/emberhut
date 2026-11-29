@@ -334,22 +334,21 @@ impl AcpAssistant {
                     Err(error) => return Err(error),
                 }
             }
-            let id = match id {
-                Some(id) => id,
-                None => {
-                    let params = json!({ "cwd": cwd, "mcpServers": servers, "_meta": meta });
-                    let made = rpc.call(&mut pipes, "session/new", params).await?;
-                    let id = made
-                        .get("sessionId")
-                        .and_then(Value::as_str)
-                        .ok_or(AcpError::Refused {
-                            method: "session/new",
-                            message: "no session id".to_owned(),
-                        })?
-                        .to_owned();
-                    self.settings.set(&kept_key(room), &id).await?;
-                    id
-                }
+            let id = if let Some(id) = id {
+                id
+            } else {
+                let params = json!({ "cwd": cwd, "mcpServers": servers, "_meta": meta });
+                let made = rpc.call(&mut pipes, "session/new", params).await?;
+                let id = made
+                    .get("sessionId")
+                    .and_then(Value::as_str)
+                    .ok_or(AcpError::Refused {
+                        method: "session/new",
+                        message: "no session id".to_owned(),
+                    })?
+                    .to_owned();
+                self.settings.set(&kept_key(room), &id).await?;
+                id
             };
             Ok::<_, AcpError>(id)
         })
@@ -388,7 +387,7 @@ impl AcpAssistant {
         let request = session.rpc.request(
             &session.pipes,
             "session/prompt",
-            json!({ "sessionId": session.id, "prompt": blocks }),
+            &json!({ "sessionId": session.id, "prompt": blocks }),
         );
         let Some(request) = request else {
             return Err(Failed::before(AcpError::Ended));
@@ -399,33 +398,34 @@ impl AcpAssistant {
         };
         let mut cancelled_at: Option<tokio::time::Instant> = None;
         loop {
-            let line = if let Some(at) = cancelled_at {
-                match tokio::time::timeout_at(at + CANCEL_GRACE, session.pipes.output.recv()).await
-                {
-                    Ok(line) => line,
-                    Err(_) => {
-                        tracing::warn!(room = %turn.room, "the ACP agent didn't end a stopped turn: closing its session");
-                        session.pipes.stop.cancel();
-                        return Ok(None);
-                    }
-                }
+            let heard = if let Some(at) = cancelled_at {
+                let Ok(heard) =
+                    tokio::time::timeout_at(at + CANCEL_GRACE, session.pipes.output.recv()).await
+                else {
+                    tracing::warn!(room = %turn.room, "the ACP agent didn't end a stopped turn: closing its session");
+                    session.pipes.stop.cancel();
+                    return Ok(None);
+                };
+                heard
             } else {
                 tokio::select! {
-                    line = session.pipes.output.recv() => line,
+                    heard = session.pipes.output.recv() => heard,
                     () = stopped(turn) => {
-                        let _ = session.pipes.send(protocol::cancel(&session.id));
+                        if !session.pipes.send(protocol::cancel(&session.id)) {
+                            tracing::info!(room = %turn.room, "the ACP agent was gone when its turn was stopped");
+                        }
                         cancelled_at = Some(tokio::time::Instant::now());
                         continue;
                     }
                 }
             };
-            let Some(line) = line else {
+            let Some(said) = heard else {
                 return Err(Failed {
                     error: AcpError::Ended,
                     acted: reading.acted,
                 });
             };
-            match session.rpc.read(&session.pipes, &line) {
+            match Rpc::read(&session.pipes, &said) {
                 Incoming::Response { id, result } if id == request => {
                     return match result {
                         Ok(done) => {

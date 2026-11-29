@@ -500,6 +500,26 @@ impl ClaudeAssistant {
         }
     }
 
+    /// The account a turn on `chosen` prefers: the room's, while it can take work, else the
+    /// owner's pin.
+    async fn preferred(&self, chosen: &RoomChoice) -> Option<String> {
+        match chosen.account.clone().filter(|id| self.can_take(id)) {
+            Some(account) => Some(account),
+            None => self.pinned().await,
+        }
+    }
+
+    /// `room`'s open session, when it runs on the model chosen for the room (one on another
+    /// is closed, so the turn starts it again on the new one, the conversation going on).
+    fn take_open(&self, room: RoomId, chosen: &RoomChoice) -> Option<Session> {
+        let open = self.state().open.remove(&room)?;
+        if open.model == chosen.model {
+            return Some(open);
+        }
+        tracing::info!(%room, "the room's model changed: restarting its session on it");
+        None
+    }
+
     /// What `room`'s turns run on, as chosen for it.
     fn chosen(&self, room: RoomId) -> RoomChoice {
         self.state().chosen.get(&room).cloned().unwrap_or_default()
@@ -577,18 +597,9 @@ impl ClaudeAssistant {
         self.close_idle_but(Some(room));
         let mut kept = self.kept(room).await?;
         let chosen = self.chosen(room);
-        let pinned = match chosen.account.clone().filter(|id| self.can_take(id)) {
-            Some(account) => Some(account),
-            None => self.pinned().await,
-        };
+        let pinned = self.preferred(&chosen).await;
         let provider = self.session_provider().await?;
-        let taken = self.state().open.remove(&room).filter(|open| {
-            let same = open.model == chosen.model;
-            if !same {
-                tracing::info!(%room, "the room's model changed: restarting its session on it");
-            }
-            same
-        });
+        let taken = self.take_open(room, &chosen);
         let name = self.ember_name(agent).await?;
         let taken = reusable(
             room,

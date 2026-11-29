@@ -3,6 +3,7 @@
 //! in the room, the ACP session gets the agent CLI's system prompt and the server's MCP endpoint
 //! with the room's token over the protocol, the reply is the last text it wrote, and a turn it
 //! can't take goes to another model, the room told why.
+#![expect(clippy::unwrap_used, reason = "a test: a failure here fails it")]
 
 use std::sync::Arc;
 
@@ -157,8 +158,7 @@ async fn last_reply(app: &TestApp, room: RoomId) -> String {
     chat.iter()
         .rev()
         .find(|line| !line.event && !line.mine)
-        .map(|line| line.text.clone())
-        .unwrap_or_default()
+        .map_or_else(String::new, |line| line.text.clone())
 }
 
 async fn say(app: &TestApp, session: &Session, text: &str) {
@@ -182,6 +182,7 @@ async fn choose(app: &TestApp, session: &Session, body: Value) -> Value {
 }
 
 #[tokio::test]
+#[expect(clippy::too_many_lines, reason = "one story, start to end")]
 pub(crate) async fn a_room_on_gemini_is_answered_by_the_acp_agent_and_the_switch_is_noted() {
     let (cli, agent) = (cli(), acp(None));
     let app = app_on(&cli, &agent).await;
@@ -190,7 +191,7 @@ pub(crate) async fn a_room_on_gemini_is_answered_by_the_acp_agent_and_the_switch
     // On the default, Claude's first model.
     say(&app, &session, "One").await;
     assert_eq!(last_reply(&app, RoomId::MAIN).await, "CLI: One");
-    assert!(agent.launches().is_empty());
+    assert_eq!(agent.launches(), []);
     let shown = app
         .call(Call::get(paths::EMBER_MODEL).token(&session))
         .await

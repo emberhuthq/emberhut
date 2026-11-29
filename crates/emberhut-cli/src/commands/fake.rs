@@ -40,6 +40,8 @@ pub(crate) struct Inner {
     pub(crate) server_time: Option<SystemTime>,
     pub(crate) auth: AuthStatus,
     pub(crate) state: State,
+    pub(crate) model: emberhut_api::ember_model::EmberModel,
+    pub(crate) model_changes: Vec<emberhut_api::ember_model::EmberModelChange>,
     pub(crate) machines: MachinesPage,
     pub(crate) found: FoundTasks,
     pub(crate) page: TaskPage,
@@ -66,6 +68,8 @@ impl FakeHut {
             server_time: Some(SystemTime::now()),
             auth: fixture("auth_status.json"),
             state: fixture("state.json"),
+            model: fixture("ember_model.json"),
+            model_changes: Vec::new(),
             machines: fixture("machines.json"),
             found: fixture("tasks_found.json"),
             page: fixture("task_page.json"),
@@ -181,6 +185,30 @@ impl Hut for FakeHut {
 
     fn state(&self, _room: RoomId) -> Result<State, Error> {
         Ok(self.inner().state.clone())
+    }
+
+    fn ember_model(&self) -> Result<emberhut_api::ember_model::EmberModel, Error> {
+        Ok(self.inner().model.clone())
+    }
+
+    fn set_ember_model(
+        &self,
+        change: &emberhut_api::ember_model::EmberModelChange,
+    ) -> Result<emberhut_api::ember_model::EmberModel, Error> {
+        let mut inner = self.inner();
+        inner.model_changes.push(change.clone());
+        match (change.room, &change.choice) {
+            (None, Some(choice)) => inner.model.default = choice.clone(),
+            (Some(room), choice) => {
+                let default = inner.model.default.clone();
+                if let Some(row) = inner.model.rooms.iter_mut().find(|row| row.room == room) {
+                    row.own.clone_from(choice);
+                    row.current = choice.clone().unwrap_or(default);
+                }
+            }
+            (None, None) => {}
+        }
+        Ok(inner.model.clone())
     }
 
     fn machines(&self) -> Result<MachinesPage, Error> {

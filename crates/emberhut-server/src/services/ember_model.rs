@@ -261,6 +261,7 @@ impl EmberModels {
     }
 
     /// Whether `room` is to be told now that `provider` is down (once per outage).
+    #[must_use]
     pub fn tell_down(&self, provider: Provider, room: RoomId) -> bool {
         let mut health = self.health();
         let told = health.told.entry(provider).or_default();

@@ -61,8 +61,11 @@ pub(crate) enum Command {
     /// The huts: the computers your ember works on.
     #[command(subcommand)]
     Huts(HutsCommand),
-    /// The rooms, with what waits in each.
+    /// The rooms, with what waits in each and the model answering there.
     Rooms,
+    /// The ember's model: the default and each room's, or change one (`model set gemini`,
+    /// `model set default --room Work`). A change applies from the room's next message.
+    Model(ModelArgs),
     /// Ask once and print the answer as it comes. Reads stdin when it is piped.
     Ask(AskArgs),
     /// Chat line by line, with each answer streamed and your lines kept in a history.
@@ -75,6 +78,35 @@ pub(crate) enum Command {
     Version,
     /// Print a completion script for a shell.
     Completions(CompletionsArgs),
+}
+
+/// `emberhut model`.
+#[derive(Debug, Args)]
+pub(crate) struct ModelArgs {
+    /// Only this room (its number or name).
+    #[arg(long, global = true)]
+    pub(crate) room: Option<String>,
+    /// What to do; left out, show the models.
+    #[command(subcommand)]
+    pub(crate) command: Option<ModelCommand>,
+}
+
+/// `emberhut model …`.
+#[derive(Debug, Subcommand)]
+pub(crate) enum ModelCommand {
+    /// Set the default model (or the room's, with `--room`): `claude`, `gemini`, a model's id
+    /// or a word of its name (`neon`); `default` puts the room back on the default.
+    Set(ModelSetArgs),
+}
+
+/// `emberhut model set`.
+#[derive(Debug, Args)]
+pub(crate) struct ModelSetArgs {
+    /// `claude`, `gemini`, a model's id, a word of its name, or `default`.
+    pub(crate) model: String,
+    /// The account or plan it runs on.
+    #[arg(long)]
+    pub(crate) account: Option<String>,
 }
 
 /// `emberhut login`.
