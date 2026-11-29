@@ -72,7 +72,11 @@ pub struct EngineSwitch {
 impl EngineSwitch {
     /// Answers on `cli` or `acp`, as `settings` say for each room.
     #[must_use]
-    pub const fn new(cli: Arc<ClaudeAssistant>, acp: Arc<AcpAssistant>, settings: SettingStore) -> Self {
+    pub const fn new(
+        cli: Arc<ClaudeAssistant>,
+        acp: Arc<AcpAssistant>,
+        settings: SettingStore,
+    ) -> Self {
         Self { cli, acp, settings }
     }
 

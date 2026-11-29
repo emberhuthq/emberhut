@@ -215,16 +215,24 @@ impl AcpAssistant {
         prompt: &str,
     ) -> Result<Option<String>, Failed> {
         let room = turn.room;
-        let token = turn.agent_token.as_ref().map(|token| token.as_str().to_owned());
+        let token = turn
+            .agent_token
+            .as_ref()
+            .map(|token| token.as_str().to_owned());
         let made_with = fingerprint(prompt, token.as_deref());
         let kept = {
             let mut state = self.state();
             state.busy.insert(room);
             state.open.remove(&room)
         };
-        let _busy = Busy { assistant: self, room };
+        let _busy = Busy {
+            assistant: self,
+            room,
+        };
         let mut session = match kept {
-            Some(session) if session.made_with == made_with && !session.pipes.exited.is_cancelled() => {
+            Some(session)
+                if session.made_with == made_with && !session.pipes.exited.is_cancelled() =>
+            {
                 session
             }
             other => {
@@ -572,7 +580,11 @@ fn on_update(update: &Value, reading: &mut Reading, live: &LiveSink) {
                 .unwrap_or("a tool");
             let input = update.get("rawInput").cloned().unwrap_or(Value::Null);
             live.doing(doing(&tool_name(name), &input));
-            if reading.pieces.last().is_some_and(|piece| !piece.trim().is_empty()) {
+            if reading
+                .pieces
+                .last()
+                .is_some_and(|piece| !piece.trim().is_empty())
+            {
                 reading.pieces.push(String::new());
             }
         }
@@ -586,4 +598,3 @@ fn tool_name(name: &str) -> String {
     name.strip_prefix(&format!("mcp_{server}_"))
         .map_or_else(|| name.to_owned(), |tool| format!("mcp__{server}__{tool}"))
 }
-
