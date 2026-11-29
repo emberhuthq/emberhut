@@ -32,6 +32,7 @@ use super::live::Watchers;
 use super::prompts;
 use crate::accounts::{self, Account, Accounts, Provider, Work};
 use crate::config::Config;
+use crate::engine::switch::Engines;
 use crate::engine::{Agent, AgentOutput, Engine, Launch, SessionStart};
 use crate::files::Files;
 use crate::report::Reporter;
@@ -47,6 +48,8 @@ const RESUME_EVERY: Duration = Duration::from_mins(1);
 const WATCH_EVERY: Duration = Duration::from_mins(1);
 /// A running turn whose agent has said nothing for this long is asked to stop, then carried on.
 const QUIET: Duration = Duration::from_mins(30);
+/// The session meta's key for the ACP agent's id of its conversation.
+const ACP_SESSION: &str = "acpSession";
 
 type Boxed<'a> = Pin<Box<dyn Future<Output = ()> + Send + 'a>>;
 
@@ -344,7 +347,7 @@ pub struct Sessions {
     reporter: Arc<Reporter>,
     files: Arc<Files>,
     config: Arc<Config>,
-    engine: Arc<dyn Engine>,
+    engines: Engines,
     lives: StdMutex<HashMap<String, Slot>>,
     /// Who watches each session live.
     pub watchers: Watchers,
@@ -362,7 +365,7 @@ impl Sessions {
         reporter: Arc<Reporter>,
         files: Arc<Files>,
         config: Arc<Config>,
-        engine: Arc<dyn Engine>,
+        engines: Engines,
     ) -> Arc<Self> {
         Arc::new_cyclic(|me| Self {
             store,
@@ -370,7 +373,7 @@ impl Sessions {
             reporter,
             files,
             config,
-            engine,
+            engines,
             lives: StdMutex::default(),
             watchers: Watchers::default(),
             off: StdMutex::default(),
@@ -458,6 +461,7 @@ impl Sessions {
             "id": s.id, "title": s.title, "cwd": s.cwd, "project": s.project, "status": s.status, "account": s.account,
             "claude": s.claude, "worktree": s.worktree, "branch": s.branch, "meta": meta, "created": s.created,
             "updated": s.updated, "model": s.model.clone().or_else(|| self.config.model.clone()), "effort": s.effort,
+            "engine": if self.on_acp(s) { "acp" } else { "claude" },
         }))
     }
 
@@ -644,6 +648,29 @@ impl Sessions {
         self.accounts.name_of(id)
     }
 
+    /// The runner's engines.
+    #[must_use]
+    pub const fn engines(&self) -> &Engines {
+        &self.engines
+    }
+
+    /// Whether the session runs on the ACP agent: its model (or the runner's) is one.
+    fn on_acp(&self, s: &session::Model) -> bool {
+        let model = s.model.as_deref().or(self.config.model.as_deref());
+        self.engines.wants_acp(model)
+    }
+
+    /// Why `model` can't run here: it is an ACP agent's and none is set up.
+    fn acp_refusal(&self, model: Option<&str>) -> Option<Refused> {
+        (self.engines.wants_acp(model) && !self.engines.has_acp()).then(|| {
+            Refused::conflict(format!(
+                "{} runs on an ACP agent, and none is set up on {}",
+                model.unwrap_or("that model"),
+                self.config.name
+            ))
+        })
+    }
+
     /// The MCP servers and skills turned off: the sessions the assistant starts next get them.
     pub fn set_off(&self, body: &Value) -> Off {
         let names = |k: &str| -> Vec<String> {
@@ -701,11 +728,14 @@ impl Sessions {
         clippy::too_many_lines,
         reason = "one launch, every one of its options in one place"
     )]
-    async fn open_agent(&self, l: &mut Live) -> Result<(Account, bool), String> {
+    async fn open_agent(&self, l: &mut Live) -> Result<bool, String> {
         let s = self
             .session(&l.id)
             .await
             .ok_or_else(|| "the session is gone".to_owned())?;
+        if self.on_acp(&s) {
+            return self.open_acp(l, &s).await;
+        }
         let a = self
             .account_for(&s)
             .ok_or_else(|| "no account has room now".to_owned())?;
@@ -793,7 +823,7 @@ impl Sessions {
             partial_messages: true,
             strict_mcp: false,
         };
-        let (agent, rx) = self.engine.start(&launch).map_err(|e| e.to_string())?;
+        let (agent, rx) = self.engines.start(&launch).map_err(|e| e.to_string())?;
         if s.claude.is_none() {
             self.change(
                 &l.id,
@@ -809,7 +839,82 @@ impl Sessions {
         if let Some(me) = self.me.upgrade() {
             tokio::spawn(listen(me, l.id.clone(), l.generation, rx, a.id.clone()));
         }
-        Ok((a, resumed))
+        Ok(resumed)
+    }
+
+    /// Opens the session's agent on the ACP agent: no Claude account, its conversation resumed
+    /// by the id it was given (kept in the session's meta), the same instructions, folders and
+    /// MCP servers as a Claude Code session's.
+    async fn open_acp(&self, l: &mut Live, s: &session::Model) -> Result<bool, String> {
+        if s.account.is_some() {
+            self.change(
+                &l.id,
+                SessionChange {
+                    account: Some(None),
+                    ..SessionChange::default()
+                },
+            )
+            .await;
+        }
+        l.moving = false;
+        l.reopen = false;
+        let kept = meta_of(s)
+            .get(ACP_SESSION)
+            .and_then(Value::as_str)
+            .filter(|k| !k.is_empty())
+            .map(str::to_owned);
+        let resumed = kept.is_some();
+        let direct = is_direct(s);
+        let origin = PathBuf::from(s.origin.clone().unwrap_or_else(|| s.cwd.clone()));
+        let cwd = PathBuf::from(&s.cwd);
+        let have = folders::instruction_files(&cwd);
+        let missing: Vec<String> = folders::instruction_files(&origin)
+            .into_iter()
+            .filter(|f| !have.contains(f))
+            .collect();
+        let project = (!missing.is_empty()).then(|| prompts::project_note(&origin, &missing));
+        let mcp = if self.config.share_mcp {
+            self.reporter.shared_mcp()
+        } else {
+            Map::new()
+        };
+        let launch = Launch {
+            cwd: cwd.clone(),
+            set_env: vec![(wire::SESSION_VAR.to_owned(), l.id.clone())],
+            // Not a Claude Code session's child: nothing of the runner's own Claude Code reaches it.
+            remove_env: vec![
+                "CLAUDECODE".to_owned(),
+                "CLAUDE_CODE_ENTRYPOINT".to_owned(),
+                "CLAUDE_CONFIG_DIR".to_owned(),
+            ],
+            model: s.model.clone().or_else(|| self.config.model.clone()),
+            effort: s.effort.clone(),
+            session: kept.map_or(SessionStart::Fresh, SessionStart::Resume),
+            append_system_prompt: Some(prompts::system_append(
+                &self.config.instructions,
+                direct,
+                &self.files.inbox_of(&l.id),
+                project.as_deref(),
+            )),
+            settings: None,
+            mcp_servers: (!mcp.is_empty()).then_some(Value::Object(mcp)),
+            add_dirs: if same_dir(&cwd, &origin) {
+                Vec::new()
+            } else {
+                vec![origin]
+            },
+            disallowed_tools: Vec::new(),
+            ask_runner: direct,
+            partial_messages: true,
+            strict_mcp: false,
+        };
+        let (agent, rx) = self.engines.start(&launch).map_err(|e| e.to_string())?;
+        l.generation = self.generations.fetch_add(1, Ordering::Relaxed);
+        l.set_agent(Some(agent));
+        if let Some(me) = self.me.upgrade() {
+            tokio::spawn(listen(me, l.id.clone(), l.generation, rx, String::new()));
+        }
+        Ok(resumed)
     }
 
     /// Closes the session's agent process (on purpose: it is not heard any more).
@@ -869,6 +974,9 @@ impl Sessions {
             .and_then(Value::as_str)
             .map(str::to_owned);
         match (kind, subtype) {
+            ("system", "init") if m.get("engine").and_then(Value::as_str) == Some("acp") => {
+                self.acp_started(l, m).await;
+            }
             ("system", "init") => {
                 let claude = m
                     .get("session_id")
@@ -938,6 +1046,39 @@ impl Sessions {
             ("result", _) => self.end_of_turn(l, m).await,
             _ => {}
         }
+    }
+
+    /// The ACP agent's session started: its id is kept (the next process resumes it) and its
+    /// models noted.
+    async fn acp_started(&self, l: &mut Live, m: &Value) {
+        let Some(s) = self.session(&l.id).await else {
+            return;
+        };
+        let id = text(m.get("session_id"));
+        let mut meta = meta_of(&s);
+        if !id.is_empty() && meta.get(ACP_SESSION).and_then(Value::as_str) != Some(id.as_str()) {
+            meta.insert(ACP_SESSION.to_owned(), json!(id));
+        }
+        self.change(
+            &l.id,
+            SessionChange {
+                materialized: Some(1),
+                meta: Some(Some(Value::Object(meta).to_string())),
+                ..SessionChange::default()
+            },
+        )
+        .await;
+        let models: Vec<String> =
+            m.get("models")
+                .and_then(Value::as_array)
+                .map_or_else(Vec::new, |a| {
+                    a.iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_owned)
+                        .collect()
+                });
+        self.engines.saw_models(models);
+        l.crashes = 0;
     }
 
     async fn tool_results(&self, l: &mut Live, m: &Value, parent: Option<String>) {
@@ -1251,7 +1392,9 @@ impl Sessions {
         let is_error = m.get("is_error") == Some(&Value::Bool(true));
         // An error result saying so, never an answer that talks about limits.
         let limit_text = is_error && accounts::says_limit(&answer);
-        let on = match self.session(&l.id).await {
+        let session = self.session(&l.id).await;
+        let acp = session.as_ref().is_some_and(|s| self.on_acp(s));
+        let on = match &session {
             Some(s) => self.accounts.get(s.account.as_deref()),
             None => None,
         };
@@ -1266,7 +1409,8 @@ impl Sessions {
                 format!("was refused by its provider ({})", clip(&flat, 120)),
             ));
         }
-        if !l.interrupting && !l.stopping && (l.limit.is_some() || limit_text) {
+        // A session on the ACP agent has no account to move from: its turn fails as it is.
+        if !acp && !l.interrupting && !l.stopping && (l.limit.is_some() || limit_text) {
             let (until, why) = l
                 .limit
                 .clone()
@@ -1473,7 +1617,7 @@ impl Sessions {
     /// The same turn, carried on in a new agent process (after a move, a restart or a crash).
     async fn restart_turn(&self, l: &mut Live, why: &str) {
         match self.open_agent(l).await {
-            Ok((_, resumed)) => {
+            Ok(resumed) => {
                 // No transcript yet (it stopped before its first message was written): the
                 // turn's own message again.
                 let words = if resumed {
@@ -1503,6 +1647,9 @@ impl Sessions {
         let Some(s) = self.session(&l.id).await else {
             return;
         };
+        if self.on_acp(&s) {
+            return;
+        }
         let Some(to) = self.account_for(&s) else {
             return;
         };
@@ -1813,6 +1960,11 @@ impl Sessions {
         if let Some(why) = self.accounts.refusal(project.as_deref(), Some(&cwd)) {
             return Err(Refused::conflict(why));
         }
+        let wanted = model.clone().or_else(|| self.config.model.clone());
+        if let Some(refused) = self.acp_refusal(wanted.as_deref()) {
+            return Err(refused);
+        }
+        let acp = self.engines.wants_acp(wanted.as_deref());
         let id = format!("r-{}", hex(4));
         let first_line: String = first
             .trim()
@@ -1864,6 +2016,79 @@ impl Sessions {
             }
             wt = Some(w);
         }
+        let (account, keep) = if acp {
+            // The ACP agent runs on its own sign-in: no Claude account is taken or waited on.
+            (None, meta)
+        } else {
+            let (a, keep) =
+                self.account_to_open(b, model.as_deref(), project.as_deref(), &cwd, meta)?;
+            (Some(a), keep)
+        };
+        let s = session::Model {
+            id: id.clone(),
+            title: Some(title.clone()),
+            cwd: dir.clone(),
+            project,
+            model: model.clone(),
+            effort,
+            account: account.as_ref().map(|a| a.id.clone()),
+            claude: Some(uuid()),
+            materialized: 0,
+            status: if prompt.trim().is_empty() {
+                "idle"
+            } else {
+                "queued"
+            }
+            .to_owned(),
+            worktree: wt.as_ref().map(|w| w.dir.display().to_string()),
+            branch: wt.as_ref().map(|w| w.branch.clone()),
+            meta: (!keep.is_empty()).then(|| Value::Object(keep).to_string()),
+            seq: 0,
+            resume_at: None,
+            created: Some(now()),
+            updated: Some(now()),
+            background: 0,
+            origin: Some(cwd),
+        };
+        self.store
+            .add_session(s.clone())
+            .await
+            .map_err(|e| db(&e))?;
+        let on = account
+            .as_ref()
+            .map_or_else(|| "the ACP agent".to_owned(), |a| a.id.clone());
+        tracing::info!(session = %id, "\"{title}\" in {dir} on {on}{}", if direct { " (the owner's)" } else { "" });
+        {
+            let live = self.live(&id);
+            let l = live.lock().await;
+            self.tell(&l, ev::SESSION, json!({})).await;
+        }
+        let turn = if prompt.trim().is_empty() {
+            Value::Null
+        } else {
+            let by = Some(text(b.get("by")))
+                .filter(|b| !b.is_empty())
+                .unwrap_or_else(|| wire::DEFAULT_BY.to_owned());
+            json!(self.send(&id, &prompt, &by, b.get("files")).await?.0)
+        };
+        let s = self.session(&id).await.unwrap_or(s);
+        let mut out = self.shape(&s);
+        out.insert("turn".to_owned(), turn);
+        Ok(Value::Object(out))
+    }
+
+    /// The account a new Claude Code session opens on, and its meta with the pin it got: the
+    /// one asked for (an opt-in one pins it there), or the one with the most room.
+    fn account_to_open(
+        &self,
+        b: &OpenAsk,
+        model: Option<&str>,
+        project: Option<&str>,
+        cwd: &str,
+        meta: Map<String, Value>,
+    ) -> Result<(Account, Map<String, Value>), Refused> {
+        let model = model.map(str::to_owned);
+        let project = project.map(str::to_owned);
         let asked = text(b.get("account"));
         let want = if asked.is_empty() {
             None
@@ -1891,7 +2116,7 @@ impl Sessions {
         }
         let work = Work {
             project: project.clone(),
-            cwd: Some(cwd.clone()),
+            cwd: Some(cwd.to_owned()),
             opt_in: only.is_some(),
             only: only.clone(),
             model: model.clone().or_else(|| self.config.model.clone()),
@@ -1927,54 +2152,7 @@ impl Sessions {
         if let Some(p) = &pin {
             keep.insert("pin".to_owned(), json!(p));
         }
-        let s = session::Model {
-            id: id.clone(),
-            title: Some(title.clone()),
-            cwd: dir.clone(),
-            project,
-            model: model.clone(),
-            effort,
-            account: Some(a.id.clone()),
-            claude: Some(uuid()),
-            materialized: 0,
-            status: if prompt.trim().is_empty() {
-                "idle"
-            } else {
-                "queued"
-            }
-            .to_owned(),
-            worktree: wt.as_ref().map(|w| w.dir.display().to_string()),
-            branch: wt.as_ref().map(|w| w.branch.clone()),
-            meta: (!keep.is_empty()).then(|| Value::Object(keep).to_string()),
-            seq: 0,
-            resume_at: None,
-            created: Some(now()),
-            updated: Some(now()),
-            background: 0,
-            origin: Some(cwd),
-        };
-        self.store
-            .add_session(s.clone())
-            .await
-            .map_err(|e| db(&e))?;
-        tracing::info!(session = %id, "\"{title}\" in {dir} on {}{}", a.id, if direct { " (the owner's)" } else { "" });
-        {
-            let live = self.live(&id);
-            let l = live.lock().await;
-            self.tell(&l, ev::SESSION, json!({})).await;
-        }
-        let turn = if prompt.trim().is_empty() {
-            Value::Null
-        } else {
-            let by = Some(text(b.get("by")))
-                .filter(|b| !b.is_empty())
-                .unwrap_or_else(|| wire::DEFAULT_BY.to_owned());
-            json!(self.send(&id, &prompt, &by, b.get("files")).await?.0)
-        };
-        let s = self.session(&id).await.unwrap_or(s);
-        let mut out = self.shape(&s);
-        out.insert("turn".to_owned(), turn);
-        Ok(Value::Object(out))
+        Ok((a, keep))
     }
 
     /// Queues a turn: it runs when the one before it ends. Files that arrived since the last
@@ -2152,6 +2330,10 @@ impl Sessions {
     ///
     /// # Errors
     /// No such session, or a setting is wrong.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "every setting checked, then changed and told, in one place"
+    )]
     pub async fn settings(&self, id: &str, b: &Map<String, Value>) -> Result<Value, Refused> {
         let live = self.live(id);
         let mut l = live.lock().await;
@@ -2168,7 +2350,34 @@ impl Sessions {
             None => None,
             Some(v) => Some(model_of(Some(v))?),
         };
+        let next = match &model {
+            Some(m) => m.clone(),
+            None => s.model.clone(),
+        }
+        .or_else(|| self.config.model.clone());
+        if let Some(refused) = self.acp_refusal(next.as_deref()) {
+            return Err(refused);
+        }
+        let to_acp = self.engines.wants_acp(next.as_deref());
         let account = text(b.get("account"));
+        if to_acp && !account.is_empty() {
+            return Err(Refused::bad(
+                "a session on the ACP agent runs on its own sign-in, not an account",
+            ));
+        }
+        if to_acp != self.on_acp(&s) {
+            let words = if to_acp {
+                format!(
+                    "Now on {} (the ACP agent): its next turn starts a conversation there; the \
+                     transcript so far stays here",
+                    next.as_deref().unwrap_or("an ACP model")
+                )
+            } else {
+                "Back on Claude Code: its next turn carries on its Claude conversation".to_owned()
+            };
+            self.note(&mut l, None, "system", json!({ "text": words }))
+                .await;
+        }
         let to = if account.is_empty() {
             None
         } else {
@@ -2342,7 +2551,7 @@ impl Sessions {
     /// Sessions waiting for a free account carry on when one is.
     async fn resume_due(&self) {
         for s in self.store.sessions_due(&now()).await.unwrap_or_default() {
-            if self.accounts.pick(&self.work(&s)).is_none() {
+            if !self.on_acp(&s) && self.accounts.pick(&self.work(&s)).is_none() {
                 continue;
             }
             self.change(

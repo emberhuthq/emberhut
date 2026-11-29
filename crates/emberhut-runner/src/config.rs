@@ -111,6 +111,31 @@ pub struct Config {
     pub job_labels: Option<Regex>,
     /// The agent's command (`claude` on the `PATH` when not set).
     pub agent_command: PathBuf,
+    /// The ACP agent sessions on an ACP model run on (`agy acp`); none: only Claude Code.
+    pub acp: Option<AcpSetup>,
+}
+
+/// How the runner starts its ACP agent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AcpSetup {
+    /// Its program (`agy`, or a path).
+    pub command: PathBuf,
+    /// Its arguments (`acp --dangerously-skip-permissions`).
+    pub args: Vec<String>,
+    /// Models it runs besides Gemini's.
+    pub models: Vec<String>,
+}
+
+/// The ACP agent's arguments when the settings give none: its ACP server, with its own
+/// permission prompts off (every session runs with full access in its folder).
+pub const DEFAULT_ACP_ARGS: [&str; 2] = ["acp", "--dangerously-skip-permissions"];
+
+/// Where `name` is on the `PATH`, if it is.
+fn on_path(name: &str, env: &dyn Fn(&str) -> Option<String>) -> Option<PathBuf> {
+    let path = env("PATH")?;
+    std::env::split_paths(&path)
+        .map(|dir| dir.join(name))
+        .find(|p| p.is_file())
 }
 
 /// A setting that is wrong, with the key it came from.
@@ -178,6 +203,19 @@ struct Stored {
     share_mcp: Option<bool>,
     job_labels: Option<String>,
     agent_command: Option<String>,
+    acp: Option<AcpFile>,
+}
+
+/// The ACP agent as written: `false` for none, or its command, arguments and models.
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+enum AcpFile {
+    On(bool),
+    Set {
+        command: Option<String>,
+        args: Option<Vec<String>>,
+        models: Option<Vec<String>>,
+    },
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -335,7 +373,9 @@ impl Config {
         if machine_every < 1000 {
             return Err(invalid("machineEvery", "1000 ms at least"));
         }
+        let acp = acp_setup(env("EMBERHUT_RUNNER_ACP"), f.acp, &user, env);
         Ok(Self {
+            acp,
             name,
             server,
             token_file: path(env("EMBERHUT_RUNNER_TOKEN_FILE").or(f.token_file), "token"),
@@ -411,6 +451,44 @@ impl Config {
     pub fn inbox(&self, session: &str) -> PathBuf {
         self.home.join("inbox").join(session)
     }
+}
+
+/// The ACP agent: `EMBERHUT_RUNNER_ACP` (its command, or `off`), else the settings' `acp`
+/// (`false`, or its `command`, `args` and `models`), else `agy` when it is on the `PATH`.
+fn acp_setup(
+    from_env: Option<String>,
+    file: Option<AcpFile>,
+    user: &Path,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Option<AcpSetup> {
+    let default_args = || DEFAULT_ACP_ARGS.iter().map(|a| (*a).to_owned()).collect();
+    let (command, args, models) = match (from_env.filter(|c| !c.is_empty()), file) {
+        (Some(off), _) if off == "off" || off == "false" => return None,
+        (Some(command), Some(AcpFile::Set { args, models, .. })) => {
+            (Some(untilde(&command, user)), args, models)
+        }
+        (Some(command), _) => (Some(untilde(&command, user)), None, None),
+        (None, Some(AcpFile::On(false))) => return None,
+        (
+            None,
+            Some(AcpFile::Set {
+                command,
+                args,
+                models,
+            }),
+        ) => (
+            command.filter(|c| !c.is_empty()).map(|c| untilde(&c, user)),
+            args,
+            models,
+        ),
+        (None, Some(AcpFile::On(true)) | None) => (None, None, None),
+    };
+    let command = command.or_else(|| on_path("agy", env))?;
+    Some(AcpSetup {
+        command,
+        args: args.unwrap_or_else(default_args),
+        models: models.unwrap_or_default(),
+    })
 }
 
 /// Writes a file only its owner may read (mode 600 on Unix), replacing it whole.

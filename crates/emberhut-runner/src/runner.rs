@@ -10,7 +10,9 @@ use serde_json::Value;
 use crate::accounts::{Accounts, Logins};
 use crate::config::Config;
 use crate::engine::Engine;
+use crate::engine::acp::AcpAgent;
 use crate::engine::claude::ClaudeCode;
+use crate::engine::switch::Engines;
 use crate::files::Files;
 use crate::http::{self, Api};
 use crate::machine::{MachineInfo, Sampler, SessionsSummary};
@@ -26,6 +28,8 @@ const LOOK_EVERY: Duration = Duration::from_mins(10);
 pub struct Options {
     /// The agent (Claude Code's command line by default).
     pub engine: Option<Arc<dyn Engine>>,
+    /// The ACP agent (the configured one by default, if any).
+    pub acp_engine: Option<Arc<dyn Engine>>,
     /// Look only at credential files for logins, never the macOS Keychain.
     pub credential_files: bool,
     /// Don't look at the accounts' use (no agent process for it).
@@ -93,6 +97,22 @@ impl Runner {
             .engine
             .clone()
             .unwrap_or_else(|| Arc::new(ClaudeCode::new(config.agent_command.clone())));
+        let acp: Option<Arc<dyn Engine>> = o.acp_engine.clone().or_else(|| {
+            config.acp.as_ref().map(|a| {
+                let agent: Arc<dyn Engine> =
+                    Arc::new(AcpAgent::new(a.command.clone(), a.args.clone()));
+                agent
+            })
+        });
+        let engines = Engines::new(
+            Arc::clone(&engine),
+            acp,
+            config
+                .acp
+                .as_ref()
+                .map_or_else(Vec::new, |a| a.models.clone()),
+            config.acp.as_ref().map(|a| a.command.display().to_string()),
+        );
         let user = config.user.clone();
         let logins = Logins::new(
             user,
@@ -128,7 +148,7 @@ impl Runner {
             Arc::clone(&reporter),
             Arc::clone(&files),
             Arc::clone(&config),
-            engine,
+            engines,
         );
         // The first MCP answer before boot resumes what a restart cut off, so those turns open
         // with them too (15 s at most).

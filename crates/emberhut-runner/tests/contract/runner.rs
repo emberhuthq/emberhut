@@ -140,6 +140,88 @@ fn answer() -> Vec<Value> {
     ]
 }
 
+/// Speaks the Agent Client Protocol as `agy acp` does: a session is `acp-1` (resumed when asked
+/// for by that id), and each prompt gets thinking, words, a shell command and its output, a plan
+/// and an answer. A prompt with `SLOW` in it waits for `session/cancel`.
+#[derive(Debug, Default)]
+struct ScriptedAcp {
+    launches: Mutex<Vec<Launch>>,
+    /// Each request's method and params, in order.
+    calls: Arc<Mutex<Vec<(String, Value)>>>,
+}
+
+impl Engine for ScriptedAcp {
+    fn start(
+        &self,
+        launch: &Launch,
+    ) -> Result<(Agent, mpsc::UnboundedReceiver<AgentOutput>), EngineError> {
+        self.launches.lock().unwrap().push(launch.clone());
+        let (runner_in, agent_in) = tokio::io::duplex(1 << 20);
+        let (mut agent_out, runner_out) = tokio::io::duplex(1 << 20);
+        let calls = Arc::clone(&self.calls);
+        tokio::spawn(async move {
+            let mut lines = BufReader::new(agent_in).lines();
+            let mut slow: Option<Value> = None;
+            while let Ok(Some(line)) = lines.next_line().await {
+                let m: Value = serde_json::from_str(&line).unwrap();
+                let method = m["method"].as_str().unwrap_or_default().to_owned();
+                calls
+                    .lock()
+                    .unwrap()
+                    .push((method.clone(), m["params"].clone()));
+                let id = m["id"].clone();
+                let update = |u: Value| json!({ "jsonrpc": "2.0", "method": "session/update", "params": { "sessionId": "acp-1", "update": u } });
+                let mut say = Vec::new();
+                match method.as_str() {
+                    "initialize" => say.push(json!({ "jsonrpc": "2.0", "id": id, "result": { "protocolVersion": 1 } })),
+                    "session/new" => say.push(json!({ "jsonrpc": "2.0", "id": id, "result": { "sessionId": "acp-1",
+                        "models": { "currentModelId": "gemini-4-neon-medium", "availableModels": [{ "modelId": "gemini-4-neon-high" }, { "modelId": "gemini-4-neon-medium" }] } } })),
+                    "session/resume" if m["params"]["sessionId"] == "acp-1" => {
+                        say.push(json!({ "jsonrpc": "2.0", "id": id, "result": {} }));
+                    }
+                    "session/resume" => say.push(json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32002, "message": "no such session" } })),
+                    "session/set_model" => say.push(json!({ "jsonrpc": "2.0", "id": id, "result": {} })),
+                    "session/cancel" => {
+                        if let Some(id) = slow.take() {
+                            say.push(json!({ "jsonrpc": "2.0", "id": id, "result": { "stopReason": "cancelled" } }));
+                        }
+                    }
+                    "session/prompt" => {
+                        let text = m["params"]["prompt"][0]["text"].as_str().unwrap_or_default().to_owned();
+                        if text.contains("SLOW") {
+                            say.push(update(json!({ "sessionUpdate": "agent_message_chunk", "content": { "type": "text", "text": "Starting." } })));
+                            slow = Some(id);
+                        } else {
+                            say.extend([
+                                update(json!({ "sessionUpdate": "agent_thought_chunk", "content": { "type": "text", "text": "Looking at it." } })),
+                                update(json!({ "sessionUpdate": "tool_call", "toolCallId": "call-1", "name": "run_command", "kind": "execute", "status": "in_progress",
+                                    "title": "cargo test", "rawInput": { "CommandLine": "cargo test" } })),
+                                update(json!({ "sessionUpdate": "tool_call_update", "toolCallId": "call-1", "status": "completed",
+                                    "content": [{ "type": "content", "content": { "type": "text", "text": "test result: ok" } }] })),
+                                update(json!({ "sessionUpdate": "plan", "entries": [{ "content": "Run the tests", "status": "completed", "priority": "high" }] })),
+                                update(json!({ "sessionUpdate": "agent_message_chunk", "content": { "type": "text", "text": "All green.\n" } })),
+                                update(json!({ "sessionUpdate": "agent_message_chunk", "content": { "type": "text", "text": "STATUS: done" } })),
+                                json!({ "jsonrpc": "2.0", "id": id, "result": { "stopReason": "end_turn", "usage": { "inputTokens": 10, "outputTokens": 9 } } }),
+                            ]);
+                        }
+                    }
+                    _ => {}
+                }
+                for s in say {
+                    let mut b = s.to_string().into_bytes();
+                    b.push(b'\n');
+                    if agent_out.write_all(&b).await.is_err() {
+                        return;
+                    }
+                }
+            }
+        });
+        Ok(emberhut_runner::engine::acp::piped(
+            runner_in, runner_out, launch,
+        ))
+    }
+}
+
 // ── The stand-in server ─────────────────────────────────────────────────────────────────────────
 
 pub(crate) type Heard = Arc<Mutex<Vec<(String, Value)>>>;
@@ -239,6 +321,7 @@ pub(crate) struct Hut {
     /// The runner's connections, as the stand-in server took them.
     pub(crate) sockets: Sockets,
     engine: Arc<Scripted>,
+    acp: Arc<ScriptedAcp>,
     pub(crate) runner: Option<Runner>,
 }
 
@@ -317,8 +400,10 @@ pub(crate) async fn hut_with(limit_first: bool, pairing: Option<Pairing>) -> Hut
         limited: limit_first.then(|| dir.path().join("agent-a")),
         ..Scripted::default()
     });
+    let acp = Arc::new(ScriptedAcp::default());
     let options = Options {
         engine: Some(engine.clone()),
+        acp_engine: Some(acp.clone()),
         credential_files: true,
         no_probe: true,
         no_samples: false,
@@ -335,6 +420,7 @@ pub(crate) async fn hut_with(limit_first: bool, pairing: Option<Pairing>) -> Hut
         dialed,
         sockets,
         engine,
+        acp,
         runner: Some(runner),
     }
 }
@@ -719,5 +805,157 @@ async fn only_the_token_gets_in_and_refusals_are_words() {
         (status, refused["error"].as_str()),
         (400, Some("no effort loud"))
     );
+    h.close().await;
+}
+
+#[tokio::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one ACP session's whole life, checked step by step"
+)]
+async fn a_gemini_session_runs_on_the_acp_agent_without_an_account() {
+    let h = hut(false).await;
+    let (status, opened) = h
+        .call(
+            "POST",
+            "/sessions",
+            Some(
+                json!({ "cwd": h.work, "title": "Tidy", "prompt": "Run the tests",
+            "model": "gemini-4-neon", "effort": "high" }),
+            ),
+        )
+        .await;
+    assert_eq!(status, 200, "{opened}");
+    assert_eq!(opened["account"], Value::Null, "no Claude account is taken");
+    assert_eq!(opened["engine"], "acp");
+    let id = opened["id"].as_str().unwrap().to_owned();
+    h.until("the turn ends", |h| {
+        !events(&h.heard, "turn_finished").is_empty()
+    })
+    .await;
+    let finished = &events(&h.heard, "turn_finished")[0];
+    assert_eq!(finished["turn"]["outcome"], "completed", "{finished}");
+    assert_eq!(finished["turn"]["last"], "All green.\nSTATUS: done");
+    assert!(
+        h.engine.launches.lock().unwrap().is_empty(),
+        "Claude Code never started"
+    );
+    let calls: Vec<(String, Value)> = h.acp.calls.lock().unwrap().clone();
+    let methods: Vec<&str> = calls.iter().map(|(m, _)| m.as_str()).collect();
+    assert_eq!(
+        methods,
+        [
+            "initialize",
+            "session/new",
+            "session/set_model",
+            "session/prompt"
+        ]
+    );
+    assert_eq!(
+        calls[2].1["modelId"], "gemini-4-neon-high",
+        "the model at the session's effort"
+    );
+    assert!(calls[1].1["_meta"]["antigravity"]["systemPrompt"]["append"].is_string());
+
+    let (_, t) = h
+        .call(
+            "GET",
+            &format!("/sessions/{id}/transcript?after=&limit="),
+            None,
+        )
+        .await;
+    let transcript: Transcript = serde_json::from_value(t.clone()).unwrap();
+    let kinds: Vec<StepKind> = transcript.events.iter().map(|s| s.kind.clone()).collect();
+    for k in [
+        StepKind::User,
+        StepKind::Thinking,
+        StepKind::Tool,
+        StepKind::Result,
+        StepKind::Text,
+        StepKind::End,
+    ] {
+        assert!(kinds.contains(&k), "no {k:?} step in {kinds:?}");
+    }
+    let tool = transcript
+        .events
+        .iter()
+        .find(|s| s.kind == StepKind::Tool)
+        .unwrap();
+    assert_eq!(tool.summary.as_deref(), Some("cargo test"));
+
+    // New settings close the agent: the next turn resumes the same ACP conversation.
+    let (_, settings) = h
+        .call(
+            "POST",
+            &format!("/sessions/{id}/settings"),
+            Some(json!({ "effort": "medium" })),
+        )
+        .await;
+    assert_eq!(settings["effort"], "medium");
+    let (_, refused) = h
+        .call(
+            "POST",
+            &format!("/sessions/{id}/settings"),
+            Some(json!({ "account": "a" })),
+        )
+        .await;
+    assert!(
+        refused["error"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("own sign-in"),
+        "{refused}"
+    );
+    h.call(
+        "POST",
+        &format!("/sessions/{id}/send"),
+        Some(json!({ "prompt": "SLOW then stop" })),
+    )
+    .await;
+    h.until("the second process resumes", |h| {
+        h.acp
+            .calls
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(m, _)| m == "session/resume")
+    })
+    .await;
+    let launches = h.acp.launches.lock().unwrap().clone();
+    assert_eq!(launches.len(), 2);
+    assert!(matches!(&launches[1].session, SessionStart::Resume(k) if k == "acp-1"));
+    h.until("the slow prompt runs", |h| {
+        h.acp
+            .calls
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(m, _)| m == "session/prompt")
+            .count()
+            >= 2
+    })
+    .await;
+    let (status, _) = h
+        .call("POST", &format!("/sessions/{id}/interrupt"), None)
+        .await;
+    assert_eq!(status, 200);
+    h.until("the stopped turn ends", |h| {
+        events(&h.heard, "turn_finished").len() >= 2
+    })
+    .await;
+    let stopped = &events(&h.heard, "turn_finished")[1];
+    assert_eq!(stopped["turn"]["outcome"], "interrupted", "{stopped}");
+    assert!(
+        h.acp
+            .calls
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(m, _)| m == "session/cancel")
+    );
+    let (_, info) = h.call("GET", "/info", None).await;
+    assert_eq!(info["engines"][1]["kind"], "acp");
+    assert_eq!(info["engines"][1]["available"], true);
+    assert_eq!(info["engines"][1]["models"][0], "gemini-4-neon-high");
     h.close().await;
 }

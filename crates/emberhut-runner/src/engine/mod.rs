@@ -1,10 +1,12 @@
-//! The coding agent a session runs, behind [`Engine`]: Claude Code today ([`claude::ClaudeCode`],
-//! through its own command line), others later.
+//! The coding agent a session runs, behind [`Engine`]: Claude Code ([`claude::ClaudeCode`],
+//! through its own command line) or an agent speaking the Agent Client Protocol
+//! ([`acp::AcpAgent`], such as `agy acp`); [`switch::Engines`] picks one per session by its model.
 //!
 //! An engine starts an [`Agent`]: one process that takes the session's turns as user messages,
 //! streams back what it does as JSON messages, answers control requests (interrupt, its account,
 //! its use) and asks for permission when a tool needs someone to answer. The messages are
-//! Claude Code's stream-json; another engine would translate its own into the same shapes.
+//! Claude Code's stream-json; the ACP engine translates its own into the same shapes, and how
+//! each call reaches the process is the engine's [`Control`].
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -12,11 +14,14 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
+use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt as _;
 use tokio::sync::{Mutex, mpsc, oneshot};
 
+pub mod acp;
 pub mod claude;
+pub mod switch;
 
 /// What an agent process is started with.
 #[derive(Debug, Clone, Default)]
@@ -135,13 +140,33 @@ pub(crate) type Input = Box<dyn tokio::io::AsyncWrite + Send + Unpin>;
 
 pub(crate) type Pending = Arc<Mutex<HashMap<String, oneshot::Sender<Result<Value, String>>>>>;
 
-/// A running agent process: its input, its pending control requests and its stop handle.
+/// How the runner drives one kind of agent process: what [`Agent`]'s calls become on its
+/// protocol (Claude Code's stream-json, the Agent Client Protocol's JSON-RPC).
+pub trait Control: Send + Sync {
+    /// Sends a user message: the agent takes it as its next turn (queued behind a running one).
+    fn say<'a>(&'a self, text: &'a str) -> BoxFuture<'a, Result<(), EngineError>>;
+    /// Sends a control request and waits (up to `within`) for its answer.
+    fn request(
+        &self,
+        request: Value,
+        within: Duration,
+    ) -> BoxFuture<'_, Result<Value, EngineError>>;
+    /// Ends the running turn (queued messages stay).
+    fn interrupt(&self) -> BoxFuture<'_, Result<(), EngineError>>;
+    /// Answers a permission question: allowed as asked, or denied with words the agent reads.
+    fn answer<'a>(
+        &'a self,
+        request_id: &'a str,
+        allow: Result<Value, String>,
+    ) -> BoxFuture<'a, Result<(), EngineError>>;
+    /// Stops the process now (a running turn is cut off).
+    fn close(&self) -> BoxFuture<'_, ()>;
+}
+
+/// A running agent process, whichever protocol it speaks.
 #[derive(Clone)]
 pub struct Agent {
-    stdin: Arc<Mutex<Option<Input>>>,
-    pending: Pending,
-    next_id: Arc<AtomicU64>,
-    kill: Arc<Mutex<Option<oneshot::Sender<()>>>>,
+    control: Arc<dyn Control>,
 }
 
 impl std::fmt::Debug for Agent {
@@ -151,22 +176,20 @@ impl std::fmt::Debug for Agent {
 }
 
 impl Agent {
-    pub(crate) fn new(stdin: Input, pending: Pending, kill: oneshot::Sender<()>) -> Self {
-        Self {
+    /// The agent `control` drives.
+    #[must_use]
+    pub fn new(control: Arc<dyn Control>) -> Self {
+        Self { control }
+    }
+
+    /// An agent speaking Claude Code's stream-json on `stdin`.
+    pub(crate) fn stream_json(stdin: Input, pending: Pending, kill: oneshot::Sender<()>) -> Self {
+        Self::new(Arc::new(StreamJson {
             stdin: Arc::new(Mutex::new(Some(stdin))),
             pending,
             next_id: Arc::new(AtomicU64::new(1)),
             kill: Arc::new(Mutex::new(Some(kill))),
-        }
-    }
-
-    async fn write(&self, line: &Value) -> Result<(), EngineError> {
-        let mut guard = self.stdin.lock().await;
-        let stdin = guard.as_mut().ok_or(EngineError::Ended)?;
-        let mut bytes = line.to_string().into_bytes();
-        bytes.push(b'\n');
-        stdin.write_all(&bytes).await.map_err(EngineError::Write)?;
-        stdin.flush().await.map_err(EngineError::Write)
+        }))
     }
 
     /// Sends a user message: the agent takes it as its next turn (queued behind a running one).
@@ -174,8 +197,7 @@ impl Agent {
     /// # Errors
     /// The agent has ended.
     pub async fn say(&self, text: &str) -> Result<(), EngineError> {
-        self.write(&json!({ "type": "user", "message": { "role": "user", "content": text }, "parent_tool_use_id": null, "session_id": "" }))
-            .await
+        self.control.say(text).await
     }
 
     /// Sends a control request and waits (up to `within`) for its answer.
@@ -183,6 +205,49 @@ impl Agent {
     /// # Errors
     /// The agent has ended, refused, or didn't answer in time.
     pub async fn request(&self, request: Value, within: Duration) -> Result<Value, EngineError> {
+        self.control.request(request, within).await
+    }
+
+    /// Ends the running turn (queued messages stay).
+    ///
+    /// # Errors
+    /// The agent has ended or didn't take it.
+    pub async fn interrupt(&self) -> Result<(), EngineError> {
+        self.control.interrupt().await
+    }
+
+    /// Answers a permission question: allowed as asked, or denied with words the agent reads.
+    ///
+    /// # Errors
+    /// The agent has ended.
+    pub async fn answer(
+        &self,
+        request_id: &str,
+        allow: Result<Value, String>,
+    ) -> Result<(), EngineError> {
+        self.control.answer(request_id, allow).await
+    }
+
+    /// Stops the process now (a running turn is cut off).
+    pub async fn close(&self) {
+        self.control.close().await;
+    }
+}
+
+/// Claude Code's side of an agent: JSON lines on its input, control requests answered by id.
+struct StreamJson {
+    stdin: Arc<Mutex<Option<Input>>>,
+    pending: Pending,
+    next_id: Arc<AtomicU64>,
+    kill: Arc<Mutex<Option<oneshot::Sender<()>>>>,
+}
+
+impl StreamJson {
+    async fn write(&self, line: &Value) -> Result<(), EngineError> {
+        write_line(&self.stdin, line).await
+    }
+
+    async fn ask(&self, request: Value, within: Duration) -> Result<Value, EngineError> {
         let subtype = request
             .get("subtype")
             .and_then(Value::as_str)
@@ -203,40 +268,122 @@ impl Agent {
             }
         }
     }
+}
 
-    /// Ends the running turn (queued messages stay).
-    ///
-    /// # Errors
-    /// The agent has ended or didn't take it.
-    pub async fn interrupt(&self) -> Result<(), EngineError> {
-        self.request(json!({ "subtype": "interrupt" }), Duration::from_secs(15))
-            .await
-            .map(drop)
+impl Control for StreamJson {
+    fn say<'a>(&'a self, text: &'a str) -> BoxFuture<'a, Result<(), EngineError>> {
+        let line = json!({ "type": "user", "message": { "role": "user", "content": text }, "parent_tool_use_id": null, "session_id": "" });
+        Box::pin(async move { self.write(&line).await })
     }
 
-    /// Answers a permission question: allowed as asked, or denied with words the agent reads.
-    ///
-    /// # Errors
-    /// The agent has ended.
-    pub async fn answer(
+    fn request(
         &self,
-        request_id: &str,
+        request: Value,
+        within: Duration,
+    ) -> BoxFuture<'_, Result<Value, EngineError>> {
+        Box::pin(self.ask(request, within))
+    }
+
+    fn interrupt(&self) -> BoxFuture<'_, Result<(), EngineError>> {
+        Box::pin(async move {
+            self.ask(json!({ "subtype": "interrupt" }), Duration::from_secs(15))
+                .await
+                .map(drop)
+        })
+    }
+
+    fn answer<'a>(
+        &'a self,
+        request_id: &'a str,
         allow: Result<Value, String>,
-    ) -> Result<(), EngineError> {
+    ) -> BoxFuture<'a, Result<(), EngineError>> {
         let response = match allow {
             Ok(input) => json!({ "behavior": "allow", "updatedInput": input }),
             Err(message) => json!({ "behavior": "deny", "message": message }),
         };
-        self.write(&json!({ "type": "control_response", "response": { "subtype": "success", "request_id": request_id, "response": response } }))
-            .await
+        Box::pin(async move {
+            self.write(&json!({ "type": "control_response", "response": { "subtype": "success", "request_id": request_id, "response": response } }))
+                .await
+        })
     }
 
-    /// Stops the process now (a running turn is cut off).
-    pub async fn close(&self) {
-        self.stdin.lock().await.take();
-        if let Some(kill) = self.kill.lock().await.take() {
-            // The process task may have ended already; nothing then to stop.
-            kill.send(()).unwrap_or_default();
+    fn close(&self) -> BoxFuture<'_, ()> {
+        Box::pin(close_pipes(&self.stdin, &self.kill))
+    }
+}
+
+/// Writes `line` and a newline to `stdin`, and flushes it.
+pub(crate) async fn write_line(
+    stdin: &Mutex<Option<Input>>,
+    line: &Value,
+) -> Result<(), EngineError> {
+    let mut guard = stdin.lock().await;
+    let stdin = guard.as_mut().ok_or(EngineError::Ended)?;
+    let mut bytes = line.to_string().into_bytes();
+    bytes.push(b'\n');
+    stdin.write_all(&bytes).await.map_err(EngineError::Write)?;
+    stdin.flush().await.map_err(EngineError::Write)
+}
+
+/// Closes the agent's input and tells its process task to stop it.
+pub(crate) async fn close_pipes(
+    stdin: &Mutex<Option<Input>>,
+    kill: &Mutex<Option<oneshot::Sender<()>>>,
+) {
+    stdin.lock().await.take();
+    if let Some(kill) = kill.lock().await.take() {
+        // The process task may have ended already; nothing then to stop.
+        kill.send(()).unwrap_or_default();
+    }
+}
+
+/// How much of an agent's standard error is kept for saying why it ended.
+const STDERR_TAIL: usize = 2000;
+
+/// Reads an agent's standard error to its end, keeping its last part.
+pub(crate) fn keep_tail<R>(stderr: R) -> Arc<Mutex<String>>
+where
+    R: tokio::io::AsyncRead + Send + Unpin + 'static,
+{
+    use tokio::io::AsyncReadExt as _;
+    let tail = Arc::new(Mutex::new(String::new()));
+    let tail_w = Arc::clone(&tail);
+    tokio::spawn(async move {
+        let mut buf = Vec::new();
+        let mut stderr = stderr;
+        let mut chunk = [0_u8; 4096];
+        while let Ok(n) = stderr.read(&mut chunk).await {
+            if n == 0 {
+                break;
+            }
+            buf.extend_from_slice(&chunk[..n]);
+            if buf.len() > STDERR_TAIL * 4 {
+                buf.drain(..buf.len() - STDERR_TAIL);
+            }
         }
+        let text = String::from_utf8_lossy(&buf);
+        let start = text.len().saturating_sub(STDERR_TAIL);
+        *tail_w.lock().await = text.get(start..).unwrap_or_default().trim().to_owned();
+    });
+    tail
+}
+
+/// Why an agent process ended, in words: its exit status and the end of its standard error.
+pub(crate) async fn exit_words(
+    status: std::io::Result<std::process::ExitStatus>,
+    tail: &Mutex<String>,
+) -> String {
+    let why = match status {
+        Ok(s) => s.code().map_or_else(
+            || "ended by a signal".to_owned(),
+            |c| format!("exited with status {c}"),
+        ),
+        Err(e) => format!("couldn't be waited on: {e}"),
+    };
+    let tail = tail.lock().await.clone();
+    if tail.is_empty() {
+        why
+    } else {
+        format!("{why}: {tail}")
     }
 }

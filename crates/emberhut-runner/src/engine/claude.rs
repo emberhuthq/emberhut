@@ -11,16 +11,14 @@ use std::process::Stdio;
 use std::sync::Arc;
 
 use serde_json::Value;
-use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _, BufReader};
+use tokio::io::{AsyncBufReadExt as _, BufReader};
 use tokio::process::Command;
-use tokio::sync::{Mutex, mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot};
 
 use super::{Agent, AgentOutput, Engine, EngineError, Launch, Pending, SessionStart};
 
 /// The most of a line the runner reads: a message carrying a whole file or picture can be large.
 const MAX_LINE: usize = 64 * 1024 * 1024;
-/// How much of the agent's standard error is kept for saying why it ended.
-const STDERR_TAIL: usize = 2000;
 
 /// Claude Code's command line.
 #[derive(Debug, Clone)]
@@ -136,27 +134,9 @@ impl Engine for ClaudeCode {
         let pending: Pending = Arc::default();
         let (out_tx, out_rx) = mpsc::unbounded_channel();
         let (kill_tx, kill_rx) = oneshot::channel::<()>();
-        let agent = Agent::new(Box::new(stdin), Arc::clone(&pending), kill_tx);
+        let agent = Agent::stream_json(Box::new(stdin), Arc::clone(&pending), kill_tx);
 
-        let tail = Arc::new(Mutex::new(String::new()));
-        let tail_w = Arc::clone(&tail);
-        tokio::spawn(async move {
-            let mut buf = Vec::new();
-            let mut stderr = stderr;
-            let mut chunk = [0_u8; 4096];
-            while let Ok(n) = stderr.read(&mut chunk).await {
-                if n == 0 {
-                    break;
-                }
-                buf.extend_from_slice(&chunk[..n]);
-                if buf.len() > STDERR_TAIL * 4 {
-                    buf.drain(..buf.len() - STDERR_TAIL);
-                }
-            }
-            let text = String::from_utf8_lossy(&buf);
-            let start = text.len().saturating_sub(STDERR_TAIL);
-            *tail_w.lock().await = text.get(start..).unwrap_or_default().trim().to_owned();
-        });
+        let tail = super::keep_tail(stderr);
 
         let reading = tokio::spawn(read_lines(stdout, out_tx.clone(), Arc::clone(&pending)));
 
@@ -164,12 +144,7 @@ impl Engine for ClaudeCode {
             tokio::select! {
                 status = child.wait() => {
                     drop(reading.await);
-                    let why = match status {
-                        Ok(s) => s.code().map_or_else(|| "ended by a signal".to_owned(), |c| format!("exited with status {c}")),
-                        Err(e) => format!("couldn't be waited on: {e}"),
-                    };
-                    let tail = tail.lock().await.clone();
-                    let why = if tail.is_empty() { why } else { format!("{why}: {tail}") };
+                    let why = super::exit_words(status, &tail).await;
                     pending.lock().await.clear();
                     drop(out_tx.send(AgentOutput::Exited { why }));
                 }
@@ -218,7 +193,7 @@ where
     let pending: Pending = Arc::default();
     let (out_tx, out_rx) = mpsc::unbounded_channel();
     let (kill_tx, kill_rx) = oneshot::channel::<()>();
-    let agent = Agent::new(Box::new(input), Arc::clone(&pending), kill_tx);
+    let agent = Agent::stream_json(Box::new(input), Arc::clone(&pending), kill_tx);
     let reading = tokio::spawn(read_lines(output, out_tx.clone(), Arc::clone(&pending)));
     tokio::spawn(async move {
         tokio::select! {

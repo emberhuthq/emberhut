@@ -168,6 +168,7 @@ async fn route(
         ("GET", "/info") => Ok(ok(&json!({
             "machine": name, "version": crate::version(), "started": api.started,
             "platform": std::env::consts::OS, "arch": std::env::consts::ARCH, "running": api.sessions.running_count(),
+            "engines": api.sessions.engines().summary(),
         }))),
         ("POST", "/sessions") => Ok(ok(&api.sessions.open(&json_body(body).await?).await?)),
         ("GET", "/sessions") => {
@@ -193,7 +194,7 @@ async fn route(
             ))
         }
         ("GET", "/accounts") => Ok(ok(
-            &json!({ "machine": name, "accounts": api.accounts.summary() }),
+            &json!({ "machine": name, "accounts": api.accounts.summary(), "engines": api.sessions.engines().summary() }),
         )),
         ("POST", "/accounts/check") => {
             api.accounts.probe_all().await;

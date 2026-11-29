@@ -119,6 +119,18 @@ was. A running turn whose agent says nothing for 30 minutes (and waits on no bac
 on in a new process. Your own sessions (opened from the app) can ask you a question: it shows in the app as a card and
 the session waits for your answer.
 
+### Sessions on an ACP agent
+
+A session whose model is an ACP agent's (a Gemini model such as `gemini-pro-orchestrator-neon` or `gemini-4-neon`,
+or one listed in `acp.models`) runs on an agent that speaks the Agent Client Protocol, `agy acp` by default, instead
+of Claude Code. Both kinds run side by side in one runner. Such a session takes no Claude account (it runs on the
+agent's own sign-in), so it never waits for one or moves between them. The agent gets the same folder, instructions
+(appended to its own system prompt) and MCP servers (with flat tool schemas, which its function calling needs), its
+conversation is resumed by its id across turns and restarts, and its streamed words, thinking, tool calls and plan
+show in the transcript as a Claude Code session's do. An interrupt is the protocol's `session/cancel`. The model takes
+the session's effort when the agent has that model at that effort (`gemini-4-neon` at `high` is
+`gemini-4-neon-high`). `GET /info` lists the engines (`engines`), so the server knows which runners take ACP models.
+
 ## Settings
 
 `config.json` in the runner's home (`EMBERHUT_RUNNER_HOME`; by default `~/Library/Application Support/Emberhut
@@ -147,9 +159,11 @@ writes `name` and `server`; the rest is optional.
 | `maxFileBytes`   | 200 MB                      | The largest file taken in or sent out.                                                                                                                                                                     |
 | `machineEvery`   | `20000`                     | How often a machine sample goes to the server, in ms.                                                                                                                                                      |
 | `agentCommand`   | `claude`                    | Claude Code's command (a path, or a name on the `PATH`).                                                                                                                                                   |
+| `acp`            | `agy` when on the `PATH`    | The ACP agent: `false` for none, or `{ "command": "agy", "args": ["acp", "--dangerously-skip-permissions"], "models": [] }` (`models`: its models besides Gemini's).                                     |
 
 The environment overrides a few, for service managers and tests: `EMBERHUT_RUNNER_NAME`, `EMBERHUT_SERVER`,
-`EMBERHUT_RUNNER_PORT`, `EMBERHUT_RUNNER_TOKEN_FILE`, `EMBERHUT_RUNNER_ACCOUNTS`, `EMBERHUT_RUNNER_AGENT`.
+`EMBERHUT_RUNNER_PORT`, `EMBERHUT_RUNNER_TOKEN_FILE`, `EMBERHUT_RUNNER_ACCOUNTS`, `EMBERHUT_RUNNER_AGENT`,
+`EMBERHUT_RUNNER_ACP` (the ACP agent's command, or `off`).
 `EMBERHUT_RUNNER_LOG` sets the log's level (`info` by default; `debug` for more).
 
 ## Network
