@@ -63,13 +63,13 @@ use emberhut_db::{DbError, PrefKey, RoomStore, SettingKey, SettingStore};
 use futures_util::future::BoxFuture;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
 pub use agent_room::{AgentRooms, FIXED_CORE};
 pub use cli::{CliPipes, CliSpawner, Launch, ProcessSpawner, STOP_GRACE, SpawnError};
 pub use stream::{MCP_TOKEN_VAR, Said};
 
 use crate::services::agent_provider::{AgentLogin, Heard, ProviderEnv, ProviderStore};
+use crate::services::live_steps::{Activity, tool_label};
 use crate::services::talk::{Assistant, AssistantError, LiveSink, Turn};
 use emberhut_api as api;
 
@@ -123,8 +123,6 @@ const PROFILE_CHANGED: &str =
 
 /// Characters of an assistant's note shown as the room's status line.
 const STEP_LENGTH: usize = 90;
-/// Characters of a command shown in a step line.
-const COMMAND_LENGTH: usize = 70;
 
 /// One account the sessions may run on.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1053,6 +1051,7 @@ Rooms: you are in {}{}.",
             return Err(ended(session).await);
         }
         let room = turn.room;
+        let mut activity = Activity::new(status.clone());
         let mut interrupted = false;
         let mut stepped = false;
         let mut last_words = String::new();
@@ -1075,7 +1074,9 @@ Rooms: you are in {}{}.",
             };
             session.heard += 1;
             self.send_stops(room, session);
-            match Said::read(&next) {
+            let said = Said::read(&next);
+            show(&mut activity, &said);
+            match said {
                 Said::Init { session_id } => {
                     if !session_id.is_empty() && kept.id.as_deref() != Some(&session_id) {
                         kept.id = Some(session_id);
@@ -1091,6 +1092,7 @@ Rooms: you are in {}{}.",
                     text,
                     tool,
                     rate_limited,
+                    ..
                 } => {
                     if rate_limited {
                         limit.get_or_insert_with(LimitHit::usage);
@@ -1098,15 +1100,7 @@ Rooms: you are in {}{}.",
                     if !text.is_empty() {
                         last_words.clone_from(&text);
                     }
-                    if let Some((name, input)) = tool {
-                        stepped = true;
-                        let note = first_sentence(&text);
-                        status.doing(if note.is_empty() {
-                            doing(&name, &input)
-                        } else {
-                            note
-                        });
-                    }
+                    stepped |= tool.is_some();
                 }
                 Said::RateLimit {
                     rejected: true,
@@ -1144,7 +1138,11 @@ Rooms: you are in {}{}.",
                 said @ (Said::TaskStarted { .. }
                 | Said::BackgroundTasks { .. }
                 | Said::TaskEnded { .. }) => self.background(room, said).await,
-                Said::RateLimit { .. } | Said::Other => {}
+                Said::RateLimit { .. }
+                | Said::Compacting
+                | Said::Thinking
+                | Said::ToolResults { .. }
+                | Said::Other => {}
             }
         }
     }
@@ -1466,37 +1464,46 @@ async fn stopped(turn: &Turn) {
     }
 }
 
-/// One plain line for a tool call: `Running: git status`, `Reading main.rs`.
-#[must_use]
-pub fn doing(name: &str, input: &Value) -> String {
-    let field = |key: &str| input.get(key).and_then(Value::as_str).unwrap_or_default();
-    let base = |key: &str| field(key).rsplit('/').next().unwrap_or_default().to_owned();
-    match name {
-        "Bash" => {
-            let what = if field("description").is_empty() {
-                field("command")
-            } else {
-                field("description")
-            };
-            format!(
-                "Running: {}",
-                what.chars().take(COMMAND_LENGTH).collect::<String>()
-            )
+/// Says on a turn's `activity` what one line of the CLI's output shows: a tool call by its
+/// note or its words, thinking, a call's end, compaction. A helper agent's own calls show while
+/// the call that started it runs; its thinking and results don't move the line.
+fn show(activity: &mut Activity, said: &Said) {
+    match said {
+        Said::Compacting => activity.compacting(),
+        Said::Compacted => activity.compacted(),
+        Said::Thinking => activity.thinking(None),
+        Said::Assistant {
+            text,
+            tool,
+            calls,
+            thinking,
+            nested,
+            ..
+        } => {
+            if let Some((name, input)) = tool {
+                let note = first_sentence(text);
+                let line = if note.is_empty() {
+                    tool_label(name, input, None)
+                } else {
+                    note
+                };
+                if *nested || calls.is_empty() {
+                    activity.note(line);
+                } else {
+                    for id in calls {
+                        activity.call_started(id, line.clone());
+                    }
+                }
+            } else if *thinking && text.is_empty() && !*nested {
+                activity.thinking(None);
+            }
         }
-        "Read" => format!("Reading {}", base("file_path")),
-        "Edit" | "Write" | "MultiEdit" => format!("Editing {}", base("file_path")),
-        "Grep" | "Glob" => "Searching".to_owned(),
-        "Agent" | "Task" => "Asking a helper agent".to_owned(),
-        "WebSearch" => "Searching the web".to_owned(),
-        "WebFetch" => "Reading a web page".to_owned(),
-        _ => {
-            let tool = name.rsplit("__").next().unwrap_or(name);
-            let words = tool.replace('_', " ");
-            let mut chars = words.chars();
-            chars.next().map_or_else(String::new, |first| {
-                first.to_uppercase().chain(chars).collect()
-            })
+        Said::ToolResults { calls, nested } if !*nested => {
+            for id in calls {
+                activity.call_ended(id);
+            }
         }
+        _ => {}
     }
 }
 
@@ -1522,30 +1529,93 @@ pub fn first_sentence(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
-
     use super::*;
 
+    /// The status line after each of `lines` of the CLI's output, read in a turn.
+    fn lines_shown(lines: &[&str]) -> Vec<Option<String>> {
+        let hub = crate::services::live::LiveHub::default();
+        let room = RoomId::MAIN;
+        let mut activity = Activity::new(LiveSink::new(hub.clone(), room));
+        lines
+            .iter()
+            .map(|line| {
+                show(&mut activity, &Said::read(line));
+                hub.now(room).and_then(|live| live.doing)
+            })
+            .collect()
+    }
+
     #[test]
-    fn a_tool_call_is_said_in_plain_words() {
-        assert_eq!(
-            doing("Bash", &json!({ "command": "git status" })),
-            "Running: git status"
+    fn a_turn_s_thinking_calls_and_their_ends_move_the_status_line() {
+        let server = emberhut_api::mcp::SERVER_NAME;
+        let mcp = format!(
+            r#"{{"type":"assistant","parent_tool_use_id":null,"message":{{"content":[
+            {{"type":"tool_use","id":"t-2","name":"mcp__{server}__task","input":{{"id":12}}}}]}}}}"#
         );
+        let shown = lines_shown(&[
+            r#"{"type":"system","subtype":"thinking_tokens","estimated_tokens":50}"#,
+            r#"{"type":"assistant","parent_tool_use_id":null,"message":{"content":[
+            {"type":"thinking","thinking":"","signature":"s"}]}}"#,
+            r#"{"type":"assistant","parent_tool_use_id":null,"message":{"content":[
+            {"type":"tool_use","id":"t-1","name":"Bash","input":{"command":"cargo test"}}]}}"#,
+            r#"{"type":"system","subtype":"thinking_tokens","estimated_tokens":80}"#,
+            r#"{"type":"user","parent_tool_use_id":null,"message":{"content":[
+            {"type":"tool_result","tool_use_id":"t-1","content":"ok"}]}}"#,
+            &mcp,
+            r#"{"type":"user","parent_tool_use_id":null,"message":{"content":[
+            {"type":"tool_result","tool_use_id":"t-2","content":"T-12"}]}}"#,
+            r#"{"type":"system","subtype":"status","status":"compacting"}"#,
+            r#"{"type":"system","subtype":"compact_boundary"}"#,
+        ]);
+        let thinking = Some(crate::services::live_steps::THINKING.to_owned());
         assert_eq!(
-            doing(
-                "Bash",
-                &json!({ "command": "x", "description": "List files" })
-            ),
-            "Running: List files"
+            shown,
+            [
+                thinking.clone(),
+                thinking.clone(),
+                Some("Running: cargo test".to_owned()),
+                // Thinking counted while a call runs doesn't hide the call.
+                Some("Running: cargo test".to_owned()),
+                thinking.clone(),
+                Some("Reading T-12".to_owned()),
+                thinking.clone(),
+                Some(crate::services::live_steps::COMPACTING.to_owned()),
+                thinking,
+            ]
         );
+    }
+
+    #[test]
+    fn a_helper_agent_s_calls_show_under_the_call_that_started_it() {
+        let shown = lines_shown(&[
+            r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"a-1",
+            "name":"Agent","input":{"description":"Find the loader"}}]}}"#,
+            r#"{"type":"assistant","parent_tool_use_id":"a-1","message":{"content":[
+            {"type":"tool_use","id":"h-1","name":"Read","input":{"file_path":"/x/chat.rs"}}]}}"#,
+            r#"{"type":"system","subtype":"thinking_tokens","estimated_tokens":10}"#,
+            r#"{"type":"user","parent_tool_use_id":"a-1","message":{"content":[
+            {"type":"tool_result","tool_use_id":"h-1","content":"..."}]}}"#,
+            r#"{"type":"user","message":{"content":[
+            {"type":"tool_result","tool_use_id":"a-1","content":"found"}]}}"#,
+        ]);
         assert_eq!(
-            doing("Read", &json!({ "file_path": "/a/b/main.rs" })),
-            "Reading main.rs"
+            shown,
+            [
+                Some("Helper agent: Find the loader".to_owned()),
+                Some("Reading chat.rs".to_owned()),
+                Some("Reading chat.rs".to_owned()),
+                Some("Reading chat.rs".to_owned()),
+                Some(crate::services::live_steps::THINKING.to_owned()),
+            ]
         );
-        assert_eq!(doing("Grep", &json!({})), "Searching");
-        let tool = format!("mcp__{}__wake_me_at", emberhut_api::mcp::SERVER_NAME);
-        assert_eq!(doing(&tool, &json!({})), "Wake me at");
+    }
+
+    #[test]
+    fn a_note_before_a_call_is_its_status_line() {
+        let shown = lines_shown(&[r#"{"type":"assistant","message":{"content":[
+            {"type":"text","text":"Let me check the build. Then more."},
+            {"type":"tool_use","id":"t-1","name":"Bash","input":{"command":"make"}}]}}"#]);
+        assert_eq!(shown, [Some("Let me check the build.".to_owned())]);
     }
 
     #[test]

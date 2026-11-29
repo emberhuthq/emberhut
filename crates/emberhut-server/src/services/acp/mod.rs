@@ -11,8 +11,9 @@
 //!   kept (a setting per room), so after a restart, or when it was closed to make room or for
 //!   sitting idle ([`IDLE`]), the next turn resumes the same conversation. A session whose
 //!   room's prompt or token changed is closed and resumed with the new one.
-//! - **A turn** is one `session/prompt`: its text chunks show as the answer is written, its
-//!   tool calls as what the assistant is doing, and the reply is the last text it wrote. A
+//! - **A turn** is one `session/prompt`: its text chunks show as the answer is written; its
+//!   thoughts, tool calls (as they start, change and end) and plan as what the assistant is
+//!   doing ([`crate::services::live_steps`]); and the reply is the last text it wrote. A
 //!   stopped turn sends `session/cancel` and ends without a reply.
 //! - **Nothing unattended asks.** The agent runs with its own permission prompts off (its
 //!   arguments); a permission request that comes anyway is answered with its first allowing
@@ -35,7 +36,8 @@ use emberhut_db::{DbError, SettingKey, SettingStore};
 use jiff::Timestamp;
 use serde_json::{Value, json};
 
-use crate::services::claude::{CliPipes, CliSpawner, Launch, SpawnError, doing};
+use crate::services::claude::{CliPipes, CliSpawner, Launch, SpawnError};
+use crate::services::live_steps::{Activity, status_line, thought_heading, tool_label};
 use crate::services::talk::{LiveSink, Turn};
 
 use self::protocol::{Incoming, Rpc};
@@ -166,6 +168,10 @@ struct Reading {
     /// The text it wrote, one piece per stretch between tool calls.
     pieces: Vec<String>,
     acted: bool,
+    /// What it is doing, said on the room's live value.
+    activity: Activity,
+    /// What the agent said of each call so far (its `tool_call` and updates merged), by id.
+    calls: HashMap<String, serde_json::Map<String, Value>>,
 }
 
 impl Reading {
@@ -395,6 +401,8 @@ impl AcpAssistant {
         let mut reading = Reading {
             pieces: vec![String::new()],
             acted: false,
+            activity: Activity::new(live.clone()),
+            calls: HashMap::new(),
         };
         let mut cancelled_at: Option<tokio::time::Instant> = None;
         loop {
@@ -445,7 +453,7 @@ impl AcpAssistant {
                         }),
                     };
                 }
-                Incoming::Update(update) => on_update(&update, &mut reading, live),
+                Incoming::Update(update) => on_update(&update, &mut reading),
                 Incoming::Response { .. } | Incoming::Other => {}
             }
         }
@@ -565,34 +573,35 @@ fn image_type(name: &str) -> Option<&'static str> {
     }
 }
 
-/// Takes one `session/update` into the turn's reading, and says on `live` what it shows.
-fn on_update(update: &Value, reading: &mut Reading, live: &LiveSink) {
+/// Takes one `session/update` into the turn's reading, and says on its live value what it shows.
+fn on_update(update: &Value, reading: &mut Reading) {
     match update.get("sessionUpdate").and_then(Value::as_str) {
         Some("agent_message_chunk") => {
-            let text = update
-                .get("content")
-                .filter(|content| content.get("type").and_then(Value::as_str) == Some("text"))
-                .and_then(|content| content.get("text"))
-                .and_then(Value::as_str)
-                .unwrap_or_default();
+            let text = chunk_text(update);
             if text.is_empty() {
                 return;
             }
             reading.acted = true;
             if let Some(piece) = reading.pieces.last_mut() {
                 piece.push_str(text);
-                live.writing(piece.trim_start().to_owned());
+                reading.activity.writing(piece.trim_start().to_owned());
+            }
+        }
+        Some("agent_thought_chunk") => {
+            let text = chunk_text(update);
+            if !text.trim().is_empty() {
+                reading.activity.thinking(thought_heading(text));
             }
         }
         Some("tool_call") => {
             reading.acted = true;
-            let name = update
-                .get("name")
-                .and_then(Value::as_str)
-                .or_else(|| update.get("title").and_then(Value::as_str))
-                .unwrap_or("a tool");
-            let input = update.get("rawInput").cloned().unwrap_or(Value::Null);
-            live.doing(doing(&tool_name(name), &input));
+            let Some((id, line, ended)) = reading.call(update) else {
+                return;
+            };
+            reading.activity.call_started(&id, line);
+            if ended {
+                reading.activity.call_ended(&id);
+            }
             if reading
                 .pieces
                 .last()
@@ -601,13 +610,234 @@ fn on_update(update: &Value, reading: &mut Reading, live: &LiveSink) {
                 reading.pieces.push(String::new());
             }
         }
+        Some("tool_call_update") => {
+            let Some((id, line, ended)) = reading.call(update) else {
+                return;
+            };
+            if ended {
+                reading.activity.call_ended(&id);
+                reading.calls.remove(&id);
+            } else {
+                reading.activity.call_changed(&id, line);
+            }
+        }
+        Some("plan") => {
+            let step = update
+                .get("entries")
+                .and_then(Value::as_array)
+                .and_then(|entries| {
+                    entries.iter().find(|entry| {
+                        entry.get("status").and_then(Value::as_str) == Some("in_progress")
+                    })
+                })
+                .and_then(|entry| entry.get("content"))
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|step| !step.is_empty());
+            if let Some(step) = step {
+                reading.activity.planning(status_line(step));
+            }
+        }
         _ => {}
     }
 }
 
-/// A tool's name as the agent CLI's would read: `mcp_emberhut_task` is `mcp__emberhut__task`.
-fn tool_name(name: &str) -> String {
-    let server = emberhut_api::mcp::SERVER_NAME;
-    name.strip_prefix(&format!("mcp_{server}_"))
-        .map_or_else(|| name.to_owned(), |tool| format!("mcp__{server}__{tool}"))
+impl Reading {
+    /// Takes a `tool_call` or `tool_call_update` into what is known of its call: the call's
+    /// id, its line, and whether it has ended (completed or failed).
+    fn call(&mut self, update: &Value) -> Option<(String, String, bool)> {
+        let id = update.get("toolCallId").and_then(Value::as_str)?.to_owned();
+        let known = self.calls.entry(id.clone()).or_default();
+        if let Value::Object(fields) = update {
+            for (key, value) in fields {
+                if !value.is_null() {
+                    known.insert(key.clone(), value.clone());
+                }
+            }
+        }
+        let field = |key: &str| known.get(key).and_then(Value::as_str);
+        let name = field("name").unwrap_or_default();
+        let input = known
+            .get("rawInput")
+            .or_else(|| known.get("args"))
+            .cloned()
+            .unwrap_or(Value::Null);
+        let line = tool_label(name, &input, field("title"));
+        let ended = matches!(field("status"), Some("completed" | "failed"));
+        Some((id, line, ended))
+    }
+}
+
+/// The text of a message or thought chunk (its `content`, a text block), or nothing.
+fn chunk_text(update: &Value) -> &str {
+    update
+        .get("content")
+        .filter(|content| content.get("type").and_then(Value::as_str) == Some("text"))
+        .and_then(|content| content.get("text"))
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::services::live::LiveHub;
+    use crate::services::live_steps::THINKING;
+
+    /// The status line, and the answer so far, after each of `updates` (as the ACP agent sends
+    /// them), read in one turn.
+    fn shown(updates: &[Value]) -> (Vec<Option<String>>, Reading) {
+        let hub = LiveHub::default();
+        let room = RoomId::MAIN;
+        let mut reading = Reading {
+            pieces: vec![String::new()],
+            acted: false,
+            activity: Activity::new(LiveSink::new(hub.clone(), room)),
+            calls: HashMap::new(),
+        };
+        let lines = updates
+            .iter()
+            .map(|update| {
+                on_update(update, &mut reading);
+                hub.now(room).and_then(|live| live.doing)
+            })
+            .collect();
+        (lines, reading)
+    }
+
+    /// A status line, as [`shown`] gives them.
+    #[expect(clippy::unnecessary_wraps, reason = "the shape `shown` gives")]
+    fn line(text: &str) -> Option<String> {
+        Some(text.to_owned())
+    }
+
+    #[test]
+    fn a_turn_s_thoughts_calls_and_their_ends_move_the_status_line() {
+        // A turn as the agent sends it (its fields as they come, outputs left out).
+        let run = json!({ "CommandLine": "ls -la", "WaitMsBeforeAsync": 5000,
+            "toolSummary": "List directory contents" });
+        let (lines, reading) = shown(&[
+            json!({ "sessionUpdate": "session_info_update", "title": "Execute Shell Commands" }),
+            json!({ "sessionUpdate": "agent_thought_chunk", "content": { "type": "text",
+                "text": "Request requires structuring a multi-step execution plan.\n\n" } }),
+            json!({ "sessionUpdate": "tool_call", "toolCallId": "c-1", "name": "update_steps",
+                "status": "in_progress", "kind": "other", "title": "Run update_steps",
+                "rawInput": { "steps": [{ "status": "in_progress", "title": "List the files" }] } }),
+            json!({ "sessionUpdate": "tool_call_update", "toolCallId": "c-1",
+                "name": "update_steps", "status": "completed", "kind": "other",
+                "title": "Run update_steps" }),
+            json!({ "sessionUpdate": "tool_call", "toolCallId": "c-2", "name": "run_command",
+                "args": run, "status": "in_progress", "kind": "execute", "title": "ls -la",
+                "rawInput": run }),
+            json!({ "sessionUpdate": "tool_call_update", "toolCallId": "c-2",
+                "name": "run_command", "status": "completed", "kind": "execute",
+                "title": "ls -la", "rawInput": run, "rawOutput": { "output": "total 12" } }),
+            json!({ "sessionUpdate": "tool_call", "toolCallId": "c-3", "name": "read_file",
+                "status": "in_progress", "kind": "read", "title": "File notes.txt",
+                "locations": [{ "path": "/tmp/work/notes.txt" }],
+                "rawInput": { "Path": "/tmp/work/notes.txt" } }),
+            json!({ "sessionUpdate": "tool_call_update", "toolCallId": "c-3",
+                "status": "completed" }),
+            json!({ "sessionUpdate": "tool_call", "toolCallId": "c-4",
+                "name": "mcp_emberhut_task", "status": "in_progress", "kind": "other",
+                "title": "Run mcp_emberhut_task", "rawInput": { "id": 12 } }),
+            json!({ "sessionUpdate": "tool_call_update", "toolCallId": "c-4",
+                "status": "failed" }),
+            json!({ "sessionUpdate": "agent_thought_chunk", "content": { "type": "text",
+                "text": "**Wrapping up**\n\nAll steps are done." } }),
+            json!({ "sessionUpdate": "agent_thought_chunk", "content": { "type": "text",
+                "text": "More reasoning, no heading." } }),
+            json!({ "sessionUpdate": "agent_message_chunk", "content": { "type": "text",
+                "text": "All done." } }),
+            json!({ "sessionUpdate": "agent_thought_chunk", "content": { "type": "text",
+                "text": "**Checking**" } }),
+        ]);
+        assert_eq!(
+            lines,
+            [
+                None,
+                line(THINKING),
+                line("List the files"),
+                line(THINKING),
+                line("List directory contents"),
+                line(THINKING),
+                line("Reading notes.txt"),
+                line(THINKING),
+                line("Reading T-12"),
+                line(THINKING),
+                line("Wrapping up"),
+                // A stretch's heading stays while it goes on.
+                line("Wrapping up"),
+                line("Wrapping up"),
+                // Once the answer is being written, thinking doesn't move the line.
+                line("Wrapping up"),
+            ]
+        );
+        assert!(reading.acted);
+        assert_eq!(reading.reply().as_deref(), Some("All done."));
+        assert!(reading.calls.is_empty());
+    }
+
+    #[test]
+    fn a_call_s_update_can_tell_more_and_parallel_calls_end_in_any_order() {
+        let (lines, _) = shown(&[
+            json!({ "sessionUpdate": "tool_call", "toolCallId": "a", "status": "pending",
+                "title": "Run read_file" }),
+            json!({ "sessionUpdate": "tool_call_update", "toolCallId": "a",
+                "name": "read_file", "rawInput": { "Path": "/x/main.rs" } }),
+            json!({ "sessionUpdate": "tool_call", "toolCallId": "b", "name": "search_web",
+                "status": "in_progress", "rawInput": { "query": "acp spec" } }),
+            json!({ "sessionUpdate": "tool_call_update", "toolCallId": "a",
+                "status": "in_progress", "rawInput": { "Path": "/x/lib.rs" } }),
+            json!({ "sessionUpdate": "tool_call_update", "toolCallId": "b",
+                "status": "completed" }),
+            json!({ "sessionUpdate": "agent_thought_chunk", "content": { "type": "text",
+                "text": "Still reading." } }),
+            json!({ "sessionUpdate": "tool_call_update", "toolCallId": "a",
+                "status": "completed" }),
+            json!({ "sessionUpdate": "tool_call_update", "toolCallId": "zzz",
+                "status": "completed" }),
+        ]);
+        assert_eq!(
+            lines,
+            [
+                line("Reading a file"),
+                line("Reading main.rs"),
+                line("Searching the web: acp spec"),
+                // Not the latest call: it changes quietly.
+                line("Searching the web: acp spec"),
+                line("Reading lib.rs"),
+                line("Reading lib.rs"),
+                line(THINKING),
+                line(THINKING),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_plan_s_step_in_progress_shows_between_calls() {
+        let (lines, _) = shown(&[
+            json!({ "sessionUpdate": "plan", "entries": [
+                { "content": "Read the code", "priority": "high", "status": "completed" },
+                { "content": "write the fix", "priority": "high", "status": "in_progress" },
+            ] }),
+            json!({ "sessionUpdate": "tool_call", "toolCallId": "a", "name": "edit_file",
+                "status": "in_progress", "rawInput": { "Path": "/x/fix.rs" } }),
+            json!({ "sessionUpdate": "plan", "entries": [
+                { "content": "Test it", "priority": "high", "status": "in_progress" },
+            ] }),
+            json!({ "sessionUpdate": "plan", "entries": [] }),
+        ]);
+        assert_eq!(
+            lines,
+            [
+                line("Write the fix"),
+                line("Editing fix.rs"),
+                line("Editing fix.rs"),
+                line("Editing fix.rs"),
+            ]
+        );
+    }
 }

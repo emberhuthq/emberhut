@@ -14,16 +14,33 @@ pub enum Said {
         /// The session's id.
         session_id: String,
     },
-    /// The conversation was compacted (summarised to make room).
+    /// The conversation is being compacted (summarised to make room).
+    Compacting,
+    /// The conversation was compacted.
     Compacted,
+    /// The model is thinking (the CLI counts its thinking as it streams).
+    Thinking,
     /// The assistant's message: its words and the tool it calls last, if any.
     Assistant {
         /// Its text blocks, joined.
         text: String,
         /// The last tool call: its name and input.
         tool: Option<(String, Value)>,
+        /// The ids of its tool calls.
+        calls: Vec<String>,
+        /// It has a thinking block.
+        thinking: bool,
+        /// It is a helper agent's (a sub-agent's), not the session's own.
+        nested: bool,
         /// The service refused it for the account's usage.
         rate_limited: bool,
+    },
+    /// Tool calls ended: their results came back.
+    ToolResults {
+        /// The ids of the calls.
+        calls: Vec<String>,
+        /// They are a helper agent's (a sub-agent's), not the session's own.
+        nested: bool,
     },
     /// The account's usage, as the service sees it; `rejected` when it is out.
     RateLimit {
@@ -87,6 +104,8 @@ impl Said {
                 session_id: text("session_id").to_owned(),
             },
             ("system", "compact_boundary") => Self::Compacted,
+            ("system", "status") if text("status") == "compacting" => Self::Compacting,
+            ("system", "thinking_tokens") => Self::Thinking,
             ("system", "task_started") => Self::TaskStarted {
                 id: text("task_id").to_owned(),
             },
@@ -96,37 +115,8 @@ impl Said {
                 status: text("status").to_owned(),
                 summary: text("summary").to_owned(),
             },
-            ("assistant", _) => {
-                let blocks = message
-                    .get("message")
-                    .and_then(|m| m.get("content"))
-                    .and_then(Value::as_array)
-                    .map_or(&[][..], Vec::as_slice);
-                let words: Vec<&str> = blocks
-                    .iter()
-                    .filter(|block| block.get("type").and_then(Value::as_str) == Some("text"))
-                    .filter_map(|block| block.get("text").and_then(Value::as_str))
-                    .collect();
-                let tool = blocks
-                    .iter()
-                    .rev()
-                    .find(|block| block.get("type").and_then(Value::as_str) == Some("tool_use"))
-                    .map(|block| {
-                        (
-                            block
-                                .get("name")
-                                .and_then(Value::as_str)
-                                .unwrap_or_default()
-                                .to_owned(),
-                            block.get("input").cloned().unwrap_or(Value::Null),
-                        )
-                    });
-                Self::Assistant {
-                    text: words.join(" ").trim().to_owned(),
-                    tool,
-                    rate_limited: text("error") == "rate_limit",
-                }
-            }
+            ("user", _) => tool_results(&message),
+            ("assistant", _) => assistant(&message),
             ("rate_limit_event", _) => {
                 let info = message.get("rate_limit_info");
                 let field = |key: &str| info.and_then(|info| info.get(key));
@@ -179,6 +169,76 @@ impl Said {
             _ => Self::Other,
         }
     }
+}
+
+/// A user message: the results of tool calls, when it carries some.
+fn tool_results(message: &serde_json::Map<String, Value>) -> Said {
+    let calls = ids(blocks(message), "tool_result", "tool_use_id");
+    if calls.is_empty() {
+        Said::Other
+    } else {
+        Said::ToolResults {
+            calls,
+            nested: truthy(message.get("parent_tool_use_id")),
+        }
+    }
+}
+
+/// An assistant message: its words, its tool calls, whether it thinks.
+fn assistant(message: &serde_json::Map<String, Value>) -> Said {
+    let blocks = blocks(message);
+    let words: Vec<&str> = blocks
+        .iter()
+        .filter(|block| block.get("type").and_then(Value::as_str) == Some("text"))
+        .filter_map(|block| block.get("text").and_then(Value::as_str))
+        .collect();
+    let tool = blocks
+        .iter()
+        .rev()
+        .find(|block| block.get("type").and_then(Value::as_str) == Some("tool_use"))
+        .map(|block| {
+            (
+                block
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned(),
+                block.get("input").cloned().unwrap_or(Value::Null),
+            )
+        });
+    Said::Assistant {
+        text: words.join(" ").trim().to_owned(),
+        tool,
+        calls: ids(blocks, "tool_use", "id"),
+        thinking: blocks.iter().any(|block| {
+            matches!(
+                block.get("type").and_then(Value::as_str),
+                Some("thinking" | "redacted_thinking")
+            )
+        }),
+        nested: truthy(message.get("parent_tool_use_id")),
+        rate_limited: message.get("error").and_then(Value::as_str) == Some("rate_limit"),
+    }
+}
+
+/// A message's content blocks.
+fn blocks(message: &serde_json::Map<String, Value>) -> &[Value] {
+    message
+        .get("message")
+        .and_then(|m| m.get("content"))
+        .and_then(Value::as_array)
+        .map_or(&[][..], Vec::as_slice)
+}
+
+/// The `key` of each block of type `kind`: the ids of its tool calls, or of the calls its
+/// results answer.
+fn ids(blocks: &[Value], kind: &str, key: &str) -> Vec<String> {
+    blocks
+        .iter()
+        .filter(|block| block.get("type").and_then(Value::as_str) == Some(kind))
+        .filter_map(|block| block.get(key).and_then(Value::as_str))
+        .map(str::to_owned)
+        .collect()
 }
 
 /// The session's background tasks running now, its own: not ambient ones or sub-tasks.
@@ -320,13 +380,16 @@ mod tests {
         );
         let said = Said::read(
             r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Let me look."},
-            {"type":"tool_use","name":"Bash","input":{"command":"ls"}}]}}"#,
+            {"type":"tool_use","id":"t-1","name":"Bash","input":{"command":"ls"}}]}}"#,
         );
         assert_eq!(
             said,
             Said::Assistant {
                 text: "Let me look.".to_owned(),
                 tool: Some(("Bash".to_owned(), json!({ "command": "ls" }))),
+                calls: vec!["t-1".to_owned()],
+                thinking: false,
+                nested: false,
                 rate_limited: false,
             }
         );
@@ -354,6 +417,59 @@ mod tests {
         );
         assert_eq!(Said::read("not json"), Said::Other);
         assert_eq!(Said::read(r#"{"type":"keep_alive"}"#), Said::Other);
+    }
+
+    #[test]
+    fn thinking_compaction_and_tool_results_are_read() {
+        // As the CLI writes them: thinking counted as it streams, then its (often empty) block.
+        assert_eq!(
+            Said::read(
+                r#"{"type":"system","subtype":"thinking_tokens","estimated_tokens":50,
+                "estimated_tokens_delta":50}"#
+            ),
+            Said::Thinking
+        );
+        let said = Said::read(
+            r#"{"type":"assistant","parent_tool_use_id":null,"message":{"content":[
+            {"type":"thinking","thinking":"","signature":"x"}]}}"#,
+        );
+        assert!(matches!(
+            said,
+            Said::Assistant { thinking: true, nested: false, ref calls, ref text, .. }
+                if calls.is_empty() && text.is_empty()
+        ));
+        let helper = Said::read(
+            r#"{"type":"assistant","parent_tool_use_id":"t-9","message":{"content":[
+            {"type":"tool_use","id":"t-10","name":"Read","input":{}}]}}"#,
+        );
+        assert!(matches!(helper, Said::Assistant { nested: true, .. }));
+        assert_eq!(
+            Said::read(
+                r#"{"type":"user","message":{"content":[
+                {"type":"tool_result","tool_use_id":"t-1","content":"ok"},
+                {"type":"tool_result","tool_use_id":"t-2","content":"ok"}]}}"#
+            ),
+            Said::ToolResults {
+                calls: vec!["t-1".to_owned(), "t-2".to_owned()],
+                nested: false,
+            }
+        );
+        assert_eq!(
+            Said::read(r#"{"type":"user","message":{"content":"hi"}}"#),
+            Said::Other
+        );
+        assert_eq!(
+            Said::read(r#"{"type":"system","subtype":"status","status":"compacting"}"#),
+            Said::Compacting
+        );
+        assert_eq!(
+            Said::read(r#"{"type":"system","subtype":"status","status":null}"#),
+            Said::Other
+        );
+        assert_eq!(
+            Said::read(r#"{"type":"system","subtype":"compact_boundary"}"#),
+            Said::Compacted
+        );
     }
 
     #[test]

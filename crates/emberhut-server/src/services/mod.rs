@@ -37,6 +37,7 @@ pub mod jobs;
 pub mod learning;
 pub mod live;
 pub mod live_call;
+pub mod live_steps;
 pub mod mac;
 pub mod machines;
 pub mod meeting_prep;
