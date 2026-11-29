@@ -937,7 +937,7 @@ pub async fn set_model(
         .provider
         .map(emberhut_api::ember_model::Provider::from)
     {
-        let model = match &config.model {
+        let model = match &config.chosen {
             Some(model) => model.clone(),
             None => models
                 .options()
