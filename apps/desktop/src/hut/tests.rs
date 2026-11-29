@@ -1237,7 +1237,7 @@ fn a_claude_account_signs_in_through_anthropic_and_the_hut_runs_on_it() {
     assert_eq!(hut.start_now().unwrap(), url(18990));
 
     assert_eq!(hut.add_account_now().unwrap(), "claude-1");
-    let dir = setup.paths().data().join("accounts/claude-1");
+    let dir = setup.paths().data().join("accounts").join("claude-1");
     let login = setup.world().spawned.last().cloned().unwrap();
     assert_eq!(
         login.words(),
@@ -1290,7 +1290,7 @@ fn a_hut_launchd_wont_take_back_after_a_new_account_runs_on_as_the_apps_child() 
     };
     hut.keep_lit_now(keep).unwrap();
     hut.add_account_now().unwrap();
-    let dir = setup.paths().data().join("accounts/claude-1");
+    let dir = setup.paths().data().join("accounts").join("claude-1");
     setup.world().signed_in.insert(dir.into_os_string());
     setup.world().refuses_agent = true;
 
