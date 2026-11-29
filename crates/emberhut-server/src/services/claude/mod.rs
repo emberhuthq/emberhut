@@ -205,10 +205,21 @@ fn kept_key(room: RoomId) -> SettingKey<Kept> {
     SettingKey::named(format!("agentSession:{room}"))
 }
 
+/// The model and account chosen for a room's turns.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RoomChoice {
+    /// The model (`--model`); none: the configuration's.
+    pub model: Option<String>,
+    /// The account it prefers, while it can take work; none: the usual order.
+    pub account: Option<String>,
+}
+
 /// A running session.
 #[derive(Debug)]
 struct Session {
     pipes: CliPipes,
+    /// The model it was started with (none: the configuration's).
+    model: Option<String>,
     account: Option<String>,
     /// The provider it was started on (none: its account's or the CLI's own login).
     provider: Option<ProviderEnv>,
@@ -236,6 +247,9 @@ impl Session {
 struct Rooms {
     /// Each room's session while no turn runs in it (a turn holds its own).
     open: HashMap<RoomId, Session>,
+    /// The model and account each room's next turn is to run on, when chosen for it (see
+    /// [`ClaudeAssistant::choose_for`]); a room left out runs on the configuration's.
+    chosen: HashMap<RoomId, RoomChoice>,
     /// Rooms in a turn: their sessions are open too, held by the turn.
     busy: HashSet<RoomId>,
     /// Rooms whose next answer is a pretend limit.
@@ -475,6 +489,41 @@ impl ClaudeAssistant {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Runs `room`'s next turns on `choice` (the model, and the account it prefers); a
+    /// session open on another model is started again on it, the conversation going on.
+    pub fn choose_for(&self, room: RoomId, choice: RoomChoice) {
+        let mut state = self.state();
+        if choice == RoomChoice::default() {
+            state.chosen.remove(&room);
+        } else {
+            state.chosen.insert(room, choice);
+        }
+    }
+
+    /// What `room`'s turns run on, as chosen for it.
+    fn chosen(&self, room: RoomId) -> RoomChoice {
+        self.state().chosen.get(&room).cloned().unwrap_or_default()
+    }
+
+    /// Whether account `id` is one of the runtime's and can take work now.
+    fn can_take(&self, id: &str) -> bool {
+        let now = self.clock.now();
+        let state = self.state();
+        state.pool.ids().iter().any(|known| known == id) && state.pool.limit(id, now).is_none()
+    }
+
+    /// The model the sessions run on when none is chosen for a room.
+    #[must_use]
+    pub fn configured_model(&self) -> Option<&str> {
+        self.config.model.as_deref()
+    }
+
+    /// The accounts' ids, in the order they are tried.
+    #[must_use]
+    pub fn account_ids(&self) -> Vec<String> {
+        self.state().pool.ids().to_vec()
+    }
+
     /// Which account `id` is out until, if it is (for the app and the tests).
     #[must_use]
     pub fn out_until(&self, id: &str) -> Option<Timestamp> {
@@ -527,9 +576,19 @@ impl ClaudeAssistant {
         };
         self.close_idle_but(Some(room));
         let mut kept = self.kept(room).await?;
-        let pinned = self.pinned().await;
+        let chosen = self.chosen(room);
+        let pinned = match chosen.account.clone().filter(|id| self.can_take(id)) {
+            Some(account) => Some(account),
+            None => self.pinned().await,
+        };
         let provider = self.session_provider().await?;
-        let taken = self.state().open.remove(&room);
+        let taken = self.state().open.remove(&room).filter(|open| {
+            let same = open.model == chosen.model;
+            if !same {
+                tracing::info!(%room, "the room's model changed: restarting its session on it");
+            }
+            same
+        });
         let name = self.ember_name(agent).await?;
         let taken = reusable(
             room,
@@ -712,6 +771,7 @@ impl ClaudeAssistant {
         };
         let mut session = Session {
             pipes,
+            model: self.chosen(room).model,
             agent: agent.fingerprint().map(str::to_owned),
             name: name.clone(),
             account: account.clone(),
@@ -765,7 +825,12 @@ impl ClaudeAssistant {
         ]
         .map(str::to_owned)
         .to_vec();
-        if let Some(model) = &config.model {
+        if let Some(model) = self
+            .chosen(turn.room)
+            .model
+            .as_ref()
+            .or(config.model.as_ref())
+        {
             args.push(format!("--model={model}"));
         }
         let mode = match agent {

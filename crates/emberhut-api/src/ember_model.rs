@@ -139,10 +139,12 @@ mod tests {
         }))
         .unwrap_or_else(|error| panic!("{error}"));
         assert_eq!(change.room, Some(RoomId::new(3)));
-        assert_eq!(change.choice.as_ref().map(|c| c.provider), Some(Provider::Gemini));
-        let back: EmberModelChange =
-            serde_json::from_value(json!({ "room": 3, "choice": null }))
-                .unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(
+            change.choice.as_ref().map(|c| c.provider),
+            Some(Provider::Gemini)
+        );
+        let back: EmberModelChange = serde_json::from_value(json!({ "room": 3, "choice": null }))
+            .unwrap_or_else(|error| panic!("{error}"));
         assert_eq!(back.choice, None);
         let badge = ModelBadge {
             provider: Provider::Claude,

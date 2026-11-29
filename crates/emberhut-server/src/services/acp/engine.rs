@@ -1,112 +1,201 @@
-//! Which agent answers a room: the agent CLI ([`Engine::Cli`], the default) or the ACP agent
-//! ([`Engine::Acp`]). The choice is a setting for every room ([`GLOBAL`]) with one per room over
-//! it ([`room_key`]), read at every turn, so a change needs no restart
-//! (`emberhut-server engine`).
+//! The [`Assistant`] that answers each room on its model ([`EmberModels`]): a Claude model on
+//! the agent CLI, a Gemini one on the ACP agent. The choice is read at every turn, so a change
+//! needs no restart.
 //!
-//! [`EngineSwitch`] is the [`Assistant`] that reads it. A room of a configured agent (or a
-//! disabled one) stays on the agent CLI, whose setup it is. A turn the ACP agent fails before
-//! doing anything (it couldn't start, or refused the prompt) is answered by the agent CLI, with
-//! a log line; one it fails after acting fails as any turn does.
+//! A room of a configured agent (or a disabled one) stays on the agent CLI, whose setup it is.
+//! A turn the chosen model can't take before doing anything (it couldn't start, its sign-in
+//! expired, its plan's limit was reached) is answered by the room's fallback (the default, or
+//! the other provider), and the room is told once, with why, until that provider answers again;
+//! one it fails after acting fails as any turn does.
 
 use std::sync::Arc;
 
+use emberhut_api::ember_model::{ModelChoice, Provider};
 use emberhut_core::RoomId;
-use emberhut_db::{DbError, SettingKey, SettingStore};
 use futures_util::future::BoxFuture;
-use serde::{Deserialize, Serialize};
 
-use super::AcpAssistant;
-use crate::services::claude::ClaudeAssistant;
+use super::{AcpAssistant, AcpError};
+use crate::services::claude::{ClaudeAssistant, RoomChoice};
+use crate::services::ember_model::EmberModels;
 use crate::services::talk::{Assistant, AssistantError, LiveSink, Turn};
 
-/// An agent a room's assistant runs on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, clap::ValueEnum)]
-#[serde(rename_all = "lowercase")]
-pub enum Engine {
-    /// The agent CLI (`EMBERHUT_AGENT_COMMAND`).
-    Cli,
-    /// The ACP agent (`EMBERHUT_ACP_COMMAND`).
-    Acp,
-}
-
-impl Engine {
-    /// Its name, as the setting and the command line write it.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Cli => "cli",
-            Self::Acp => "acp",
-        }
-    }
-}
-
-/// The engine of every room without one of its own.
-pub const GLOBAL: SettingKey<Engine> = SettingKey::new("roomEngine");
-
-/// `room`'s own engine, over the global one.
-#[must_use]
-pub fn room_key(room: RoomId) -> SettingKey<Engine> {
-    SettingKey::named(format!("roomEngine:{room}"))
-}
-
-/// The engine `room` runs on: its own, else every room's, else the agent CLI.
-///
-/// # Errors
-///
-/// [`DbError`] when the settings could not be read.
-pub async fn of(settings: &SettingStore, room: RoomId) -> Result<Engine, DbError> {
-    if let Some(own) = settings.get(&room_key(room)).await? {
-        return Ok(own);
-    }
-    Ok(settings.get(&GLOBAL).await?.unwrap_or(Engine::Cli))
-}
-
-/// The assistant that answers each room on its engine.
+/// The assistant that answers each room on its model.
 #[derive(Debug)]
 pub struct EngineSwitch {
     cli: Arc<ClaudeAssistant>,
-    acp: Arc<AcpAssistant>,
-    settings: SettingStore,
+    acp: Option<Arc<AcpAssistant>>,
+    models: EmberModels,
 }
 
 impl EngineSwitch {
-    /// Answers on `cli` or `acp`, as `settings` say for each room.
+    /// Answers on `cli`, or `acp` for a Gemini model, as `models` say for each room.
     #[must_use]
     pub const fn new(
         cli: Arc<ClaudeAssistant>,
-        acp: Arc<AcpAssistant>,
-        settings: SettingStore,
+        acp: Option<Arc<AcpAssistant>>,
+        models: EmberModels,
     ) -> Self {
-        Self { cli, acp, settings }
+        Self { cli, acp, models }
     }
 
-    /// The ACP agent's answer to `turn`; none when the agent CLI is to answer it.
+    async fn answer(&self, turn: Turn, live: LiveSink) -> Result<Option<String>, AssistantError> {
+        let room = turn.room;
+        let chosen = self
+            .models
+            .of(room)
+            .await
+            .map_err(AssistantError::new)?
+            .map(|(choice, _)| choice);
+        let Some(chosen) = chosen else {
+            return Assistant::respond(&*self.cli, turn, live).await;
+        };
+        // Claude with every account at its limit: another provider answers, if one can.
+        if chosen.provider == Provider::Claude
+            && let Some(why) = self.models.why_down(Provider::Claude)
+            && let Some(other) = self.fallback(room, &chosen, &why).await?
+        {
+            return self.on(other, turn, live).await;
+        }
+        if chosen.provider == Provider::Gemini {
+            match self.on_acp(&turn, &live, &chosen).await? {
+                Ok(reply) => return Ok(reply),
+                Err(why) => {
+                    self.models.mark_down(Provider::Gemini, why.clone());
+                    let other = self.fallback(room, &chosen, &why).await?;
+                    let other = other.unwrap_or_else(|| ModelChoice {
+                        provider: Provider::Claude,
+                        model: self.cli.configured_model().unwrap_or_default().to_owned(),
+                        account: None,
+                    });
+                    return self.on(other, turn, live).await;
+                }
+            }
+        }
+        self.on(chosen, turn, live).await
+    }
+
+    /// Answers `turn` on `choice` (Claude's agent CLI; a Gemini choice here is the fallback's
+    /// and goes to the ACP agent, failing as any turn).
+    async fn on(
+        &self,
+        choice: ModelChoice,
+        turn: Turn,
+        live: LiveSink,
+    ) -> Result<Option<String>, AssistantError> {
+        if choice.provider == Provider::Gemini {
+            return match self.on_acp(&turn, &live, &choice).await? {
+                Ok(reply) => Ok(reply),
+                Err(why) => Err(AssistantError::new(AcpError::Refused {
+                    method: "session/prompt",
+                    message: why,
+                })),
+            };
+        }
+        let model = Some(choice.model).filter(|model| !model.is_empty());
+        self.cli.choose_for(
+            turn.room,
+            RoomChoice {
+                model,
+                account: choice.account,
+            },
+        );
+        Assistant::respond(&*self.cli, turn, live).await
+    }
+
+    /// The ACP agent's answer to `turn` on `choice`: `Ok(Err(why))` when it couldn't take the
+    /// turn before doing anything (or the room isn't the default agent's), so another answers.
     async fn on_acp(
         &self,
         turn: &Turn,
         live: &LiveSink,
-    ) -> Result<Option<Option<String>>, AssistantError> {
-        let engine = of(&self.settings, turn.room)
-            .await
-            .map_err(AssistantError::new)?;
-        if engine != Engine::Acp {
-            return Ok(None);
-        }
+        choice: &ModelChoice,
+    ) -> Result<Result<Option<String>, String>, AssistantError> {
+        let Some(acp) = &self.acp else {
+            return Ok(Err("Gemini isn't set up on this server".to_owned()));
+        };
         let Some(prompt) = self
             .cli
             .default_prompt(turn.room)
             .await
             .map_err(AssistantError::new)?
         else {
-            return Ok(None);
+            return Ok(Err("this room's agent runs on its own setup".to_owned()));
         };
-        match self.acp.respond(turn, live, &prompt).await {
-            Ok(reply) => Ok(Some(reply)),
+        match acp.respond(turn, live, &prompt, Some(&choice.model)).await {
+            Ok(reply) => {
+                self.models.mark_up(Provider::Gemini);
+                Ok(Ok(reply))
+            }
             Err(failed) if !failed.acted => {
-                tracing::warn!(room = %turn.room, error = %failed.error, "the ACP agent didn't take the turn: the agent CLI answers it");
-                Ok(None)
+                tracing::warn!(room = %turn.room, error = %failed.error, "the ACP agent didn't take the turn");
+                Ok(Err(why(&failed.error)))
             }
             Err(failed) => Err(AssistantError::new(failed)),
+        }
+    }
+
+    /// The model that answers in `room` in place of `chosen`, which can't (`why`); the room is
+    /// told, once an outage.
+    async fn fallback(
+        &self,
+        room: RoomId,
+        chosen: &ModelChoice,
+        why: &str,
+    ) -> Result<Option<ModelChoice>, AssistantError> {
+        let other = self
+            .models
+            .fallback_for(chosen)
+            .await
+            .map_err(AssistantError::new)?;
+        if self.models.tell_down(chosen.provider, room) {
+            let label = self.models.label(chosen);
+            let text = match &other {
+                Some(other) => format!(
+                    "{label} isn't available now: {why}. {} answers here meanwhile; to keep this \
+                     room on it, choose it from the model in the room's header.",
+                    self.models.label(other)
+                ),
+                None => format!("{label} isn't available now: {why}."),
+            };
+            self.models
+                .note(room, text)
+                .await
+                .map_err(AssistantError::new)?;
+        }
+        Ok(other)
+    }
+}
+
+/// Why the ACP agent couldn't take a turn, in one plain line.
+fn why(error: &AcpError) -> String {
+    match error {
+        AcpError::Spawn(_) => "it couldn't start on this server".to_owned(),
+        AcpError::Ended => "it stopped answering".to_owned(),
+        AcpError::Database(_) => "its session couldn't be kept".to_owned(),
+        AcpError::Refused { message, .. } => {
+            let lower = message.to_lowercase();
+            if [
+                "log in",
+                "logged in",
+                "sign in",
+                "signed in",
+                "auth",
+                "credential",
+                "token",
+            ]
+            .iter()
+            .any(|word| lower.contains(word))
+            {
+                "its sign-in expired".to_owned()
+            } else if ["quota", "limit", "exhausted", "429", "capacity"]
+                .iter()
+                .any(|word| lower.contains(word))
+            {
+                "its plan's limit was reached".to_owned()
+            } else {
+                let short: String = message.chars().take(80).collect();
+                format!("it refused the turn ({short})")
+            }
         }
     }
 }
@@ -117,12 +206,7 @@ impl Assistant for EngineSwitch {
         turn: Turn,
         live: LiveSink,
     ) -> BoxFuture<'_, Result<Option<String>, AssistantError>> {
-        Box::pin(async move {
-            if let Some(reply) = self.on_acp(&turn, &live).await? {
-                return Ok(reply);
-            }
-            Assistant::respond(&*self.cli, turn, live).await
-        })
+        Box::pin(self.answer(turn, live))
     }
 
     fn test_limit(&self, room: RoomId) {
@@ -131,20 +215,31 @@ impl Assistant for EngineSwitch {
 
     fn close_all(&self) -> BoxFuture<'_, ()> {
         Box::pin(async move {
-            self.acp.close_all().await;
+            if let Some(acp) = &self.acp {
+                acp.close_all().await;
+            }
             Assistant::close_all(&*self.cli).await;
         })
     }
 
     fn close_idle(&self) {
-        self.acp.close_idle();
+        if let Some(acp) = &self.acp {
+            acp.close_idle();
+        }
         Assistant::close_idle(&*self.cli);
     }
 
     fn can_think(&self) -> BoxFuture<'_, bool> {
         Box::pin(async move {
-            let acp = matches!(self.settings.get(&GLOBAL).await, Ok(Some(Engine::Acp)));
-            acp || Assistant::can_think(&*self.cli).await
+            let gemini = self.acp.is_some()
+                && matches!(
+                    self.models.default().await,
+                    Ok(Some(ModelChoice {
+                        provider: Provider::Gemini,
+                        ..
+                    }))
+                );
+            gemini || Assistant::can_think(&*self.cli).await
         })
     }
 

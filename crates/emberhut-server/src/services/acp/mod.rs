@@ -125,6 +125,8 @@ struct Session {
     id: String,
     /// The prompt and token it started with (a hash), to tell when either changed.
     made_with: u64,
+    /// The model it runs on now (none: the agent's default).
+    model: Option<String>,
     used_at: Timestamp,
 }
 
@@ -213,6 +215,7 @@ impl AcpAssistant {
         turn: &Turn,
         live: &LiveSink,
         prompt: &str,
+        model: Option<&str>,
     ) -> Result<Option<String>, Failed> {
         let room = turn.room;
         let token = turn
@@ -245,6 +248,23 @@ impl AcpAssistant {
                     .map_err(Failed::before)?
             }
         };
+        let wanted = model
+            .map(str::to_owned)
+            .or_else(|| self.config.model.clone());
+        if session.model != wanted
+            && let Some(model) = &wanted
+        {
+            let params = json!({ "sessionId": session.id, "modelId": model });
+            if let Err(error) = session
+                .rpc
+                .call(&mut session.pipes, "session/set_model", params)
+                .await
+            {
+                session.pipes.close().await;
+                return Err(Failed::before(error));
+            }
+            session.model = wanted;
+        }
         let blocks = prompt_blocks(turn).await;
         let read = self.read_turn(&mut session, turn, live, blocks).await;
         match read {
@@ -331,14 +351,6 @@ impl AcpAssistant {
                     id
                 }
             };
-            if let Some(model) = &self.config.model {
-                rpc.call(
-                    &mut pipes,
-                    "session/set_model",
-                    json!({ "sessionId": id, "modelId": model }),
-                )
-                .await?;
-            }
             Ok::<_, AcpError>(id)
         })
         .await;
@@ -359,6 +371,7 @@ impl AcpAssistant {
             rpc,
             id,
             made_with,
+            model: None,
             used_at: self.clock.now(),
         })
     }
