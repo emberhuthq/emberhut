@@ -871,3 +871,61 @@ async fn a_task_remembers_the_room_it_was_made_in() {
     assert_eq!(mine, [theirs.id]);
     assert_eq!(tasks.in_room(room.id, 0).await.unwrap(), Vec::new());
 }
+
+#[tokio::test]
+async fn the_assistants_last_change_leaves_out_the_persons_and_the_servers_bookkeeping() {
+    use emberhut_core::task::plan::UNPLANNED_TURN_LINE;
+    use emberhut_core::task::session::{MADE_FOR_SESSION, opened_from};
+
+    let (_dir, db) = database().await;
+    let tasks = db.tasks();
+    let worked = tasks
+        .create(new("Worked on"), Who::Assistant, at(1))
+        .await
+        .unwrap();
+    let untouched = tasks
+        .create(new("Only made"), Who::Assistant, at(1))
+        .await
+        .unwrap();
+    tasks
+        .note(worked.id, Who::Assistant, "Pushed the fix", at(3))
+        .await
+        .unwrap();
+    for (who, line, when) in [
+        (Who::Person, "Answered: yes", 5),
+        (Who::Assistant, MADE_FOR_SESSION, 6),
+        (Who::Assistant, UNPLANNED_TURN_LINE, 7),
+        (Who::Assistant, "Session r-1 moved here from T-9", 8),
+        (Who::Assistant, &opened_from("Mac"), 9),
+    ] {
+        tasks.note(worked.id, who, line, at(when)).await.unwrap();
+        tasks.note(untouched.id, who, line, at(when)).await.unwrap();
+    }
+    let ids = [worked.id, untouched.id];
+    let last = tasks.last_worked(&ids).await.unwrap();
+    assert_eq!(last.get(&worked.id), Some(&at(3)));
+    assert_eq!(
+        last.get(&untouched.id),
+        None,
+        "bookkeeping and the person only"
+    );
+
+    tasks
+        .note(worked.id, Who::Worker, "Drafted the notes", at(10))
+        .await
+        .unwrap();
+    tasks
+        .update(
+            untouched.id,
+            TaskChange::status(Status::Working),
+            Who::Assistant,
+            None,
+            at(11),
+        )
+        .await
+        .unwrap();
+    let last = tasks.last_worked(&ids).await.unwrap();
+    assert_eq!(last.get(&worked.id), Some(&at(10)), "a worker's line");
+    assert_eq!(last.get(&untouched.id), Some(&at(11)), "a status it moved");
+    assert!(tasks.last_worked(&[]).await.unwrap().is_empty());
+}

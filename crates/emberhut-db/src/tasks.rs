@@ -467,6 +467,42 @@ impl TaskStore {
             .collect()
     }
 
+    /// When the assistant or a worker last changed each of `ids` that they did: the time of its
+    /// last history line of theirs, the server's own bookkeeping lines
+    /// ([`emberhut_core::task::session::is_bookkeeping`]) left out.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError`].
+    pub async fn last_worked(
+        &self,
+        ids: &[TaskId],
+    ) -> Result<std::collections::BTreeMap<TaskId, Timestamp>, DbError> {
+        if ids.is_empty() {
+            return Ok(std::collections::BTreeMap::new());
+        }
+        let mut query = issue_event::Entity::find()
+            .select_only()
+            .column(issue_event::Column::Issue)
+            .column_as(issue_event::Column::At.max(), "at")
+            .filter(issue_event::Column::Issue.is_in(ids.iter().map(|id| id.get())))
+            .filter(
+                issue_event::Column::Who.is_in([Who::Assistant.as_str(), Who::Worker.as_str()]),
+            );
+        for pattern in emberhut_core::task::session::bookkeeping_patterns() {
+            query = query.filter(issue_event::Column::Text.not_like(pattern));
+        }
+        query
+            .group_by(issue_event::Column::Issue)
+            .into_tuple::<(i64, Option<i64>)>()
+            .all(&self.conn)
+            .await?
+            .into_iter()
+            .filter_map(|(id, at)| at.map(|at| (id, at)))
+            .map(|(id, at)| Ok((TaskId::new(id), instant(at)?)))
+            .collect()
+    }
+
     /// Its history, oldest first.
     ///
     /// # Errors

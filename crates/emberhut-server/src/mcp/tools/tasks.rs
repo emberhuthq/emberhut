@@ -725,6 +725,7 @@ impl Tool for TaskUpdate {
             tasks.unlink(id, reference).await?;
         }
         let task = tasks.update(id, change, Who::Assistant, None).await?;
+        tasks.worked_on(&[id]);
         let action = task
             .action
             .as_deref()

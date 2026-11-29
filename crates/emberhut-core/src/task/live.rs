@@ -572,10 +572,13 @@ pub fn stale_end(run: &Run, clues: &EndClues<'_>) -> StaleEnd {
 /// worker session; its worker's unit; an action for the person; not started; parked; held by a
 /// parent that waits on the person; else, when it is marked working, stalled.
 ///
-/// With `stall_after` (a server that keeps plans), a task whose last run ended saying it works
-/// on (`STATUS: working`, or `blocked`) less than that long ago is between turns, since that
-/// end, with what it waits on; after that it is stalled with it, and shows its alarm
-/// [`ALARM_AFTER`] after its stall began ([`stall_began`]), when its assistant was woken.
+/// With `stall_after` (a server that keeps plans), the stall clock starts at the later of its
+/// last run's end and `worked`, when the assistant or its sessions last changed the task (its
+/// history's last line of theirs that is not the server's bookkeeping; none: its creation). A
+/// task whose last run ended saying it works on (`STATUS: working`, or `blocked`) is between
+/// turns, since that end, with what it waits on, until the clock has run that long; after that
+/// it is stalled with it, and shows its alarm [`ALARM_AFTER`] after its stall began
+/// ([`stall_began`]), when its assistant was woken.
 ///
 /// `open` must be a run with a process behind it, and `task.worker` a worker that runs: a run
 /// whose end was missed (its worker gone, its session over) is not work going on, so the
@@ -589,6 +592,7 @@ pub fn live_of(
     parent: Option<&Task>,
     now: Timestamp,
     stall_after: Option<SignedDuration>,
+    worked: Option<Timestamp>,
 ) -> Live {
     match task.status {
         Status::Done => return Live::bare(LiveState::Done),
@@ -672,7 +676,7 @@ pub fn live_of(
             ..Live::bare(LiveState::Held)
         };
     }
-    between_or_stalled(task, last, last_out, now, stall_after)
+    between_or_stalled(task, last, last_out, now, stall_after, worked)
 }
 
 /// [`live_of`]'s last case: an open task with nothing running and nothing asked is stalled;
@@ -683,23 +687,25 @@ fn between_or_stalled(
     last_out: Option<LiveLast>,
     now: Timestamp,
     stall_after: Option<SignedDuration>,
+    worked: Option<Timestamp>,
 ) -> Live {
-    let since = last.and_then(|run| run.ended).or(Some(task.updated));
+    let ended = last.and_then(|run| run.ended);
     let Some(stall_after) = stall_after else {
         return Live {
-            since,
+            since: ended.or(Some(task.updated)),
             last: last_out,
             ..Live::bare(LiveState::Stalled)
         };
     };
+    // The stall clock: not the task's `updated`, which the server's own bookkeeping moves too.
+    let clock = ended.max(worked).unwrap_or(task.created);
     let said = last
         .and_then(turn_status)
         .filter(|status| status.kind == "working" || status.kind == "blocked");
     let waiting = said.as_ref().and_then(|status| waiting_on(&status.text));
     let blocked = said.as_ref().is_some_and(|status| status.kind == "blocked");
-    let ended = last.and_then(|run| run.ended);
     if let (Some(_), Some(ended)) = (&said, ended)
-        && now.duration_since(ended) < stall_after
+        && now.duration_since(clock) < stall_after
     {
         return Live {
             since: Some(ended),
@@ -710,7 +716,7 @@ fn between_or_stalled(
         };
     }
     let mut stalled = Live {
-        since,
+        since: Some(clock),
         last: last_out,
         waiting_on: waiting,
         blocked,
@@ -763,31 +769,31 @@ mod tests {
         let mut t = task(1);
         t.status = Status::Working;
         assert_eq!(
-            live_of(&t, Some(&run(true, false)), None, None, now, None).state,
+            live_of(&t, Some(&run(true, false)), None, None, now, None, None).state,
             LiveState::Running
         );
         assert_eq!(
-            live_of(&t, Some(&run(false, false)), None, None, now, None).state,
+            live_of(&t, Some(&run(false, false)), None, None, now, None, None).state,
             LiveState::Queued
         );
-        let stalled = live_of(&t, None, Some(&run(true, true)), None, now, None);
+        let stalled = live_of(&t, None, Some(&run(true, true)), None, now, None, None);
         assert_eq!(stalled.state, LiveState::Stalled);
         assert_eq!(stalled.last.unwrap().line.as_deref(), Some("Fixed it in"));
         let mut parent = task(2);
         parent.status = Status::Waiting;
         parent.action = Some("Approve".to_owned());
         assert_eq!(
-            live_of(&t, None, None, Some(&parent), now, None).by,
+            live_of(&t, None, None, Some(&parent), now, None, None).by,
             Some(TaskId::new(2))
         );
         t.status = Status::Todo;
         assert_eq!(
-            live_of(&t, None, None, None, now, None).state,
+            live_of(&t, None, None, None, now, None, None).state,
             LiveState::Todo
         );
         t.status = Status::Done;
         assert_eq!(
-            live_of(&t, None, None, None, now, None).state,
+            live_of(&t, None, None, None, now, None, None).state,
             LiveState::Done
         );
     }
@@ -815,26 +821,26 @@ mod tests {
         t.status = Status::Working;
         let last = ended_with("Pushed it.\nSTATUS: working: waiting for the merge queue");
         let after = Some(STALL_AFTER);
-        let between = live_of(&t, None, Some(&last), None, minutes(29), after);
+        let between = live_of(&t, None, Some(&last), None, minutes(29), after, None);
         assert_eq!(between.state, LiveState::Between);
         assert_eq!(between.since, Some(minutes(0)), "since the turn's end");
         assert_eq!(between.waiting_on.as_deref(), Some("the merge queue"));
         assert!(!between.blocked && !between.alarm);
 
-        let stalled = live_of(&t, None, Some(&last), None, minutes(30), after);
+        let stalled = live_of(&t, None, Some(&last), None, minutes(30), after, None);
         assert_eq!(stalled.state, LiveState::Stalled);
         assert_eq!(stalled.waiting_on.as_deref(), Some("the merge queue"));
         assert_eq!(stall_began(&stalled, STALL_AFTER), Some(minutes(30)));
         assert!(!stalled.alarm);
-        assert!(live_of(&t, None, Some(&last), None, minutes(45), after).alarm);
+        assert!(live_of(&t, None, Some(&last), None, minutes(45), after, None).alarm);
 
         let open = run(true, false);
-        let running = live_of(&t, Some(&open), Some(&last), None, minutes(45), after);
+        let running = live_of(&t, Some(&open), Some(&last), None, minutes(45), after, None);
         assert_eq!(running.state, LiveState::Running, "a run on it clears it");
         assert_eq!(stall_began(&running, STALL_AFTER), None);
 
         assert_eq!(
-            live_of(&t, None, Some(&last), None, minutes(1), None).state,
+            live_of(&t, None, Some(&last), None, minutes(1), None, None).state,
             LiveState::Stalled,
             "without the rule (plans off), as before"
         );
@@ -853,6 +859,7 @@ mod tests {
             None,
             now,
             after,
+            None,
         );
         assert_eq!(blocked.state, LiveState::Between);
         assert!(blocked.blocked);
@@ -865,6 +872,7 @@ mod tests {
             None,
             now,
             after,
+            None,
         );
         assert_eq!(
             (bare.state, bare.waiting_on),
@@ -877,7 +885,7 @@ mod tests {
             "No status line",
             "STATUS: needs you: a key",
         ] {
-            let live = live_of(&t, None, Some(&ended_with(answer)), None, now, after);
+            let live = live_of(&t, None, Some(&ended_with(answer)), None, now, after, None);
             assert_eq!(live.state, LiveState::Stalled, "{answer}");
             assert_eq!(live.waiting_on, None, "{answer}");
             assert_eq!(
@@ -895,6 +903,7 @@ mod tests {
             None,
             now,
             after,
+            None,
         );
         assert_eq!(
             asked.state,
@@ -940,13 +949,61 @@ mod tests {
     }
 
     #[test]
+    fn the_stall_clock_starts_at_the_later_of_the_last_turn_and_the_assistants_last_change() {
+        let mut t = task(1);
+        t.status = Status::Working;
+        t.created = minutes(-600);
+        t.updated = minutes(50);
+        let last = ended_with("STATUS: working: the build");
+        let after = Some(STALL_AFTER);
+        let worked = Some(minutes(20));
+        let between = live_of(&t, None, Some(&last), None, minutes(45), after, worked);
+        assert_eq!(
+            between.state,
+            LiveState::Between,
+            "the assistant's change at 20"
+        );
+        assert_eq!(between.since, Some(minutes(0)), "since the turn's end");
+        let stalled = live_of(&t, None, Some(&last), None, minutes(50), after, worked);
+        assert_eq!(stalled.state, LiveState::Stalled);
+        assert_eq!(stall_began(&stalled, STALL_AFTER), Some(minutes(50)));
+        let earlier = live_of(
+            &t,
+            None,
+            Some(&last),
+            None,
+            minutes(45),
+            after,
+            Some(minutes(-5)),
+        );
+        assert_eq!(
+            earlier.state,
+            LiveState::Stalled,
+            "a change before the turn's end"
+        );
+        assert_eq!(earlier.since, Some(minutes(0)));
+
+        // No run: the assistant's last change, else its creation; never `updated`.
+        let idle = live_of(&t, None, None, None, minutes(60), after, None);
+        assert_eq!(idle.since, Some(minutes(-600)));
+        let worked = live_of(&t, None, None, None, minutes(60), after, Some(minutes(40)));
+        assert_eq!(stall_began(&worked, STALL_AFTER), Some(minutes(70)));
+        assert!(!worked.alarm);
+        assert_eq!(
+            live_of(&t, None, None, None, minutes(60), None, None).since,
+            Some(minutes(50)),
+            "without plans, as before"
+        );
+    }
+
+    #[test]
     fn only_the_assistants_own_work_shows_the_alarm() {
         let mut t = task(1);
         t.status = Status::Working;
         let last = ended_with("STATUS: working: the build");
         let after = Some(STALL_AFTER);
         assert!(wakes_on_stall(&t));
-        assert!(live_of(&t, None, Some(&last), None, minutes(60), after).alarm);
+        assert!(live_of(&t, None, Some(&last), None, minutes(60), after, None).alarm);
         let mut person = t.clone();
         person.owner = Owner::Person;
         let mut tracked = t.clone();
@@ -957,7 +1014,7 @@ mod tests {
         watched.runner = Some("watch:3".to_owned());
         for other in [person, tracked, finding, watched] {
             assert!(!wakes_on_stall(&other), "{other:?}");
-            let live = live_of(&other, None, Some(&last), None, minutes(60), after);
+            let live = live_of(&other, None, Some(&last), None, minutes(60), after, None);
             assert_eq!(live.state, LiveState::Stalled, "still stalled: {other:?}");
             assert!(!live.alarm, "{other:?}");
         }

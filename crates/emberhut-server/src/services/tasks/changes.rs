@@ -774,6 +774,7 @@ impl TaskService {
     ) -> Result<Value, TaskError> {
         let mut kids = self.tasks.subtasks(parent).await?;
         let mut changed = Vec::new();
+        let mut worked = vec![parent];
         for item in items {
             let title = item.title.as_deref().map(str::trim);
             let found = match item.id {
@@ -819,8 +820,10 @@ impl TaskService {
             if !change.is_empty() {
                 self.update(k.id, change, Who::Assistant, None).await?;
                 changed.push(k.key());
+                worked.push(k.id);
             }
         }
+        self.worked_on(&worked);
         let family: Family = self.tasks.family().await?;
         let rollup = family.rollup(parent).map(shape::rollup);
         let mut answer = serde_json::json!({ "changed": changed, "rollup": rollup });

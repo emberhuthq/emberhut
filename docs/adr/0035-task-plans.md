@@ -196,12 +196,19 @@ three it is, from its runs and the status line its last turn ended with:
 - **Running** (`running`, or `queued` behind another turn) only while a run of its own has a
   process behind it (above), and `live.run` says which: its machine (and `place`), its session
   (`session`, `thread`) and the session's `title` (a worker's: its task's title).
+- **The stall clock** starts at the later of the task's last run's end and its last change by
+  the assistant or its sessions: a line of theirs in its history (a note, a plan step, a status
+  it moved) that isn't the server's bookkeeping (`session::is_bookkeeping`), or a `task_update` or
+  `task_progress` call, which writes no line and is kept in the process only (after a restart
+  the clock reads the history alone). Not the task's `updated`: the person's edits and the
+  server's own bookkeeping move it too. With no run and no such change, the clock starts at the
+  task's creation.
 - **Between turns** (`between`): no run on it, and its last run (a runner session's turn or a
-  worker's run) ended with a `STATUS: working` line less than the stall time ago (30 minutes by
-  default, `--stall-after` / `EMBERHUT_STALL_AFTER`, in minutes). `live.since` is that turn's end,
-  and `live.waitingOn` what the line says after `working:`, without a leading "waiting for" or
-  "waiting on" (or the "on" of `working on <x>`, or a leading comma), markdown or a final full
-  stop, 120 characters at most, cut between words (none
+  worker's run) ended with a `STATUS: working` line, the stall clock having run less than the
+  stall time (30 minutes by default, `--stall-after` / `EMBERHUT_STALL_AFTER`, in minutes).
+  `live.since` is that turn's end, and `live.waitingOn` what the line says after `working:`,
+  without a leading "waiting for" or "waiting on" (or the "on" of `working on <x>`, or a
+  leading comma), markdown or a final full stop, 120 characters at most, cut between words (none
   when nothing is left): `STATUS: working: waiting for the merge queue` is "Waiting on the merge
   queue". `STATUS: blocked: <x>` is between turns the same way, with `live.blocked` and the
   blocker in `waitingOn`: a plan's blocked step is the agent's own account of one step, while
@@ -213,7 +220,8 @@ three it is, from its runs and the status line its last turn ended with:
   answer.
 - **Stalled** (`stalled`): open, nothing running, nothing asked, and not between turns: its last
   turn ended working more than the stall time ago (it keeps its `waitingOn`), or ended any other
-  way. The stall begins once the stall time has gone by since `live.since` with nothing run, and
+  way; `live.since` is when its stall clock started. The stall begins once the stall time has
+  gone by since then with nothing run, and
   the tasks' tick (every five minutes) wakes whoever the task is for: a `stalled` event in Main
   for the owner's task, in the agent's own room for an agent's, saying the task's key and title,
   for how long nothing has run, its last turn's session (id, title and machine, or its worker) and
@@ -222,13 +230,14 @@ three it is, from its runs and the status line its last turn ended with:
   something has run on the task and stalled once more. Only the assistant's own work wakes it:
   not the person's to do, tracked work, a finding, or a task a unit or a watch does (`runner`);
   those are still shown stalled. `live.alarm`, which the apps show red, is set 15 minutes after
-  the stall began: the assistant was woken and nothing ran (so never for a stall recorded as told
-  at the first look, below, nor for a task that doesn't wake it).
-- **After a restart**, the stalls that began before the process first looked (at its first
-  tick, at start-up) are recorded as told: the event is stored as already read under the same
-  key, so a restart, or the first start with plans, doesn't wake the assistant for every task
-  that stalled while the server was down or was told already. A stall that begins after the
-  first look wakes it as usual. Nothing is stored for this beyond the events: no migration.
+  the assistant was woken for the stall (its `stalled` event), with nothing run since: never for
+  a stall recorded as told at the first look, below, nor for a task that doesn't wake it.
+- **After a restart**, the stalls there are at the process's first look (its first tick, at
+  start-up) are recorded as told: the event is stored as already read under the same key (kind
+  `stalled-told`), so a restart, or the first start with plans, doesn't wake the assistant for
+  every task that stalled while the server was down or was told already. Any stall after the
+  first look wakes it as usual, however long ago its clock started (a parked task back, an ask
+  answered with nothing run since). Nothing is stored for this beyond the events: no migration.
 - **The state's working rows** carry `between` too, their `who` saying "Waiting on <x>"
   ("Blocked: <x>" for a blocker, "Between turns" when the line says nothing more).
 - **A session briefed for another task is not started.** `thread_start` with a `task_id`
@@ -240,7 +249,8 @@ three it is, from its runs and the status line its last turn ended with:
   may name its parent's key instead of its own. `task_work` takes no brief
   (a worker's brief is its task's own description), so it has nothing to check.
 
-With the flag off none of this applies: no `between`, no `waitingOn`, no wake, no check.
+With the flag off none of this applies: no `between`, no `waitingOn`, no wake, no check, and no
+session `title` on `live.run`.
 
 ### Every session works for a task
 

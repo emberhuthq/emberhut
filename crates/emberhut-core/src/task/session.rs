@@ -93,6 +93,21 @@ pub fn is_bookkeeping(line: &str) -> bool {
         || (line.starts_with(SESSION) && (line.contains(MOVED_TO) || line.contains(MOVED_HERE)))
 }
 
+/// [`is_bookkeeping`]'s lines as SQL `LIKE` patterns (`%`: any text), for a store to leave them
+/// out of a query.
+#[must_use]
+pub fn bookkeeping_patterns() -> Vec<String> {
+    vec![
+        "Created".to_owned(),
+        "Created by the assistant".to_owned(),
+        MADE_FOR_SESSION.to_owned(),
+        UNPLANNED_TURN_LINE.to_owned(),
+        format!("{OPENED_FROM}%"),
+        format!("{SESSION}%{MOVED_TO}%"),
+        format!("{SESSION}%{MOVED_HERE}%"),
+    ]
+}
+
 /// The task keys `text` names, in order, each once: keys of this server's prefix only (`T-12`,
 /// not `XT-12`), read as [`super::search::key_of`] reads a key.
 fn task_keys(text: &str) -> Vec<TaskId> {
@@ -291,6 +306,18 @@ fn shorten(words: &[String]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_bookkeeping_patterns_are_the_bookkeeping_lines() {
+        for pattern in bookkeeping_patterns() {
+            assert!(
+                !pattern.contains('_'),
+                "no single-character wildcard: {pattern}"
+            );
+            assert!(is_bookkeeping(&pattern.replace('%', "x")), "{pattern}");
+        }
+        assert!(is_bookkeeping(&opened_from("Mac")));
+    }
 
     #[test]
     fn a_session_briefed_for_another_task_is_told_apart_from_one_that_mentions_others() {

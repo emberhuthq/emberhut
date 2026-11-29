@@ -66,6 +66,34 @@ impl EventStore {
             > 0)
     }
 
+    /// When each event of `kind` with one of `keys` was told, for those there are.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError::Query`], or [`DbError::InstantOutOfRange`] for a corrupt row.
+    pub async fn told_at(
+        &self,
+        kind: &str,
+        keys: &[String],
+    ) -> Result<std::collections::BTreeMap<String, Timestamp>, DbError> {
+        if keys.is_empty() {
+            return Ok(std::collections::BTreeMap::new());
+        }
+        event::Entity::find()
+            .select_only()
+            .column(event::Column::Key)
+            .column(event::Column::At)
+            .filter(event::Column::Kind.eq(kind))
+            .filter(event::Column::Key.is_in(keys.iter().map(String::as_str)))
+            .into_tuple::<(Option<String>, i64)>()
+            .all(&self.conn)
+            .await?
+            .into_iter()
+            .filter_map(|(key, at)| key.map(|key| (key, at)))
+            .map(|(key, at)| Ok((key, instant(at)?)))
+            .collect()
+    }
+
     /// `room`'s events not read yet, oldest first: the `limit` oldest of them.
     ///
     /// # Errors

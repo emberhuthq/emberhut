@@ -271,9 +271,13 @@ pub struct TaskService {
     task_plans: bool,
     /// With plans: how long a task sits between turns before it is stalled; none without.
     stall_after: Option<SignedDuration>,
-    /// When the stalls were first looked at in this process: a stall that began before is not
-    /// woken for ([`Self::wake_stalled`]).
-    stalls_from: Arc<std::sync::OnceLock<Timestamp>>,
+    /// This process has looked at the stalls once: until then, a stall is recorded as told,
+    /// not woken for ([`Self::wake_stalled`]).
+    looked_at_stalls: Arc<std::sync::atomic::AtomicBool>,
+    /// When the assistant or its sessions last changed each task with a tool that writes no
+    /// history line (`task_update`, `task_progress`), in this process: the stall clock counts it
+    /// ([`Self::worked_on`]).
+    worked: Arc<std::sync::Mutex<BTreeMap<TaskId, Timestamp>>>,
     /// The areas that may take the person's answers first, in the order they were handed
     /// them (they are built after the tasks, over them).
     answers: Arc<std::sync::RwLock<Vec<Arc<dyn AnswerTaker>>>>,
@@ -330,7 +334,8 @@ impl TaskService {
             workers,
             task_plans,
             stall_after: task_plans.then_some(stall_after),
-            stalls_from: Arc::default(),
+            looked_at_stalls: Arc::default(),
+            worked: Arc::default(),
             answers: Arc::default(),
         }
     }
@@ -379,6 +384,18 @@ impl TaskService {
     /// [`TaskError::Db`].
     pub async fn status_of(&self, id: TaskId) -> Result<Option<Status>, TaskError> {
         Ok(self.tasks.get(id).await?.map(|task| task.status))
+    }
+
+    /// The assistant or one of its sessions changed `ids` with `task_update` or `task_progress`:
+    /// their stall clock starts again now. Kept in this process only (such a change writes no
+    /// line to the task's history; one that does is read from there).
+    pub fn worked_on(&self, ids: &[TaskId]) {
+        let now = self.now();
+        if let Ok(mut worked) = self.worked.lock() {
+            for id in ids {
+                worked.insert(*id, now);
+            }
+        }
     }
 
     /// A subtask's parent; none for a task without one, or no such task.
@@ -605,16 +622,27 @@ impl TaskService {
 
     /// Each of `tasks`' live state, with the last run that ended on it. Only a run with a
     /// process behind it, and a worker that runs, is work going on; the run at work carries its
-    /// session's title (a worker's: its task's).
+    /// session's title (a worker's: its task's) on a server that keeps plans.
+    ///
+    /// With plans: the stall clock counts the assistant's last change to the task
+    /// ([`Self::last_worked`]), and the alarm shows only once the assistant was woken for the
+    /// stall ([`live::ALARM_AFTER`] after its wake).
     async fn lives(
         &self,
         tasks: &[Task],
     ) -> Result<BTreeMap<TaskId, (live::Live, Option<live::Run>)>, DbError> {
-        let ids: Vec<TaskId> = tasks.iter().map(|t| t.id).collect();
+        let plans = self.stall_after.is_some();
+        let every: Vec<&Task> = tasks.iter().collect();
+        let ids: Vec<TaskId> = every.iter().map(|t| t.id).collect();
         let runs = self.runs.latest(&ids).await?;
         let mut records = Records::new();
         let at_work = self.at_work(&ids, &mut records).await?;
-        let parent_ids: Vec<TaskId> = tasks
+        let worked = if plans {
+            self.last_worked(&ids).await?
+        } else {
+            BTreeMap::new()
+        };
+        let parent_ids: Vec<TaskId> = every
             .iter()
             .filter_map(|t| t.parent)
             .collect::<BTreeSet<_>>()
@@ -628,7 +656,7 @@ impl TaskService {
             .map(|t| (t.id, t))
             .collect();
         let now = self.now();
-        Ok(tasks
+        let mut lives: BTreeMap<TaskId, (live::Live, Option<live::Run>)> = every
             .iter()
             .map(|t| {
                 let (_, last) = runs.get(&t.id).cloned().unwrap_or_default();
@@ -640,10 +668,10 @@ impl TaskService {
                 let as_is = if gone {
                     std::borrow::Cow::Owned(Task {
                         worker: None,
-                        ..t.clone()
+                        ..(*t).clone()
                     })
                 } else {
-                    std::borrow::Cow::Borrowed(t)
+                    std::borrow::Cow::Borrowed(*t)
                 };
                 let mut live = live_of(
                     &as_is,
@@ -652,17 +680,11 @@ impl TaskService {
                     t.parent.and_then(|p| parents.get(&p)),
                     now,
                     self.stall_after,
+                    worked.get(&t.id).copied(),
                 );
-                // The alarm says a wake went unanswered: a stall that began before this
-                // process first looked was recorded as told, not woken for.
-                if live.alarm {
-                    live.alarm = self
-                        .stall_after
-                        .and_then(|after| live::stall_began(&live, after))
-                        .zip(self.stalls_from.get())
-                        .is_some_and(|(began, from)| began >= *from);
-                }
-                if let Some(run) = &mut live.run {
+                if let Some(run) = &mut live.run
+                    && plans
+                {
                     run.title = if run.worker {
                         Some(t.title.clone())
                     } else {
@@ -675,7 +697,54 @@ impl TaskService {
                 }
                 (t.id, (live, last))
             })
+            .collect();
+        if plans {
+            self.alarm_after_a_wake(&mut lives, now).await?;
+        }
+        Ok(tasks
+            .iter()
+            .filter_map(|t| lives.remove(&t.id).map(|live| (t.id, live)))
             .collect())
+    }
+
+    /// When the assistant or its sessions last changed each of `ids`: its history's last line
+    /// of theirs ([`emberhut_db::TaskStore::last_worked`]) or a change in this process that
+    /// wrote none ([`Self::worked_on`]), the later.
+    async fn last_worked(&self, ids: &[TaskId]) -> Result<BTreeMap<TaskId, Timestamp>, DbError> {
+        let mut worked = self.tasks.last_worked(ids).await?;
+        if let Ok(changed) = self.worked.lock() {
+            for id in ids {
+                if let Some(at) = changed.get(id) {
+                    let entry = worked.entry(*id).or_insert(*at);
+                    *entry = (*entry).max(*at);
+                }
+            }
+        }
+        Ok(worked)
+    }
+
+    /// The alarm of a stalled task shows only once its assistant was woken for this stall and
+    /// [`live::ALARM_AFTER`] has gone by since: not for a stall recorded as told without a wake.
+    async fn alarm_after_a_wake(
+        &self,
+        lives: &mut BTreeMap<TaskId, (live::Live, Option<live::Run>)>,
+        now: Timestamp,
+    ) -> Result<(), DbError> {
+        let keys: Vec<String> = lives
+            .iter()
+            .filter(|(_, (live, _))| live.alarm)
+            .map(|(id, (_, last))| stalls::stall_key(*id, last.as_ref()))
+            .collect();
+        let woken = self.events.told_at(stalls::STALLED, &keys).await?;
+        for (id, (live, last)) in lives.iter_mut() {
+            if live.alarm {
+                live.alarm = woken
+                    .get(&stalls::stall_key(*id, last.as_ref()))
+                    .and_then(|at| at.checked_add(live::ALARM_AFTER).ok())
+                    .is_some_and(|alarm| now >= alarm);
+            }
+        }
+        Ok(())
     }
 
     /// For each of `tasks` with one, the open run with a process behind it now

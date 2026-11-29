@@ -324,6 +324,13 @@ pub(crate) async fn with_the_flag_off_no_task_is_between_turns_or_woken() {
     assert_eq!(stalled.state, LiveState::Stalled);
     assert!(stalled.waiting_on.is_none() && !stalled.alarm);
     assert!(stalled_events(&app).await.is_empty(), "nobody woken");
+
+    let other = working_task(&app, "the parser").await;
+    turn_starts(&app, other, "r-6f", 1).await;
+    let running = live(&app, other).await;
+    if let Some(run) = running.run {
+        assert_eq!(run.title, None, "no session title without plans");
+    }
 }
 
 #[tokio::test]
@@ -653,4 +660,133 @@ pub(crate) async fn a_stall_told_once_isnt_told_again_on_a_change_or_a_restart()
         "a stall while it was down is recorded as told"
     );
     assert_eq!(stalled_events(&app).await.len(), 1);
+}
+
+/// The time `at` as the API writes it.
+fn api_time(at: jiff::Timestamp) -> String {
+    at.strftime("%Y-%m-%dT%H:%M:%S%.3fZ").to_string()
+}
+
+/// The task's `live.since`, as the API writes it.
+async fn since(app: &TestApp, task: TaskId) -> Option<String> {
+    live(app, task).await.since.map(|at| at.as_str().to_owned())
+}
+
+#[tokio::test]
+pub(crate) async fn the_stall_clock_counts_the_assistants_changes_not_the_persons_or_the_servers() {
+    let app = app(true).await;
+    let tasks = app.state.tasks();
+    tasks.tick().await.unwrap();
+    let id = working_task(&app, "the lexer").await;
+    turn_starts(&app, id, "r-3c", 1).await;
+    turn_ends(&app, id, "r-3c", 1, "STATUS: working: CI").await;
+
+    // A note of the assistant's (or its session's) 25 minutes on runs the clock again.
+    app.advance_minutes(25);
+    let noted = app.clock_now();
+    let answer = app
+        .call_tool(
+            "task_note",
+            json!({ "id": id.get(), "text": "CI is still running" }),
+        )
+        .await;
+    assert!(!answer.is_error.unwrap_or(false), "{}", text(&answer));
+    app.advance_minutes(20);
+    tasks.tick().await.unwrap();
+    assert_eq!(live(&app, id).await.state, LiveState::Between);
+    assert!(
+        woken_for(&app, id).await.is_empty(),
+        "45 minutes after the turn"
+    );
+    app.advance_minutes(11);
+    tasks.tick().await.unwrap();
+    assert_eq!(live(&app, id).await.state, LiveState::Stalled);
+    assert_eq!(
+        since(&app, id).await,
+        Some(api_time(noted)),
+        "since the note"
+    );
+    assert_eq!(woken_for(&app, id).await.len(), 1);
+
+    // The person's change and the server's bookkeeping don't.
+    tasks
+        .update(
+            id,
+            TaskChange {
+                priority: Some(2),
+                ..TaskChange::default()
+            },
+            Who::Person,
+            None,
+        )
+        .await
+        .unwrap();
+    let db = Database::connect(&app.url).await.unwrap();
+    db.tasks()
+        .note(
+            id,
+            Who::Assistant,
+            emberhut_core::task::session::MADE_FOR_SESSION,
+            app.clock_now(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(since(&app, id).await, Some(api_time(noted)));
+
+    // A task_update writes no history line, and runs the clock again too; the stall it ends
+    // in is the same one, told already.
+    app.advance_minutes(5);
+    let updated = app.clock_now();
+    let answer = app
+        .call_tool("task_update", json!({ "id": id.get(), "eta": "after CI" }))
+        .await;
+    assert!(!answer.is_error.unwrap_or(false), "{}", text(&answer));
+    let again = live(&app, id).await;
+    assert_eq!(
+        again.state,
+        LiveState::Between,
+        "its last turn said it works on"
+    );
+    assert!(!again.alarm);
+    app.advance_minutes(31);
+    tasks.tick().await.unwrap();
+    assert_eq!(live(&app, id).await.state, LiveState::Stalled);
+    assert_eq!(since(&app, id).await, Some(api_time(updated)));
+    assert_eq!(woken_for(&app, id).await.len(), 1, "once per stall");
+}
+
+#[tokio::test]
+pub(crate) async fn a_stall_after_the_first_look_wakes_however_long_ago_its_clock_started() {
+    let app = app(true).await;
+    let tasks = app.state.tasks();
+    let id = working_task(&app, "the lexer").await;
+    turn_starts(&app, id, "r-4d", 1).await;
+    turn_ends(&app, id, "r-4d", 1, "STATUS: working: the review").await;
+    app.advance_minutes(120);
+    let back = app
+        .clock_now()
+        .checked_add(jiff::SignedDuration::from_mins(60))
+        .unwrap();
+    tasks
+        .update(
+            id,
+            TaskChange {
+                parked_until: Some(Some(back.to_string())),
+                ..TaskChange::default()
+            },
+            Who::Person,
+            None,
+        )
+        .await
+        .unwrap();
+    // The first look: parked (and out of the list), nothing to record.
+    tasks.tick().await.unwrap();
+    assert!(!stall_recorded(&app, &format!("stalled:{}:", id.get())).await);
+    app.advance_minutes(61);
+    tasks.tick().await.unwrap();
+    assert_eq!(live(&app, id).await.state, LiveState::Stalled);
+    assert_eq!(woken_for(&app, id).await.len(), 1, "back from its park");
+    assert!(!live(&app, id).await.alarm, "just woken");
+    app.advance_minutes(15);
+    assert!(live(&app, id).await.alarm, "woken a quarter of an hour ago");
 }
