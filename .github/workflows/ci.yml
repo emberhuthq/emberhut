@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  # cargo deny once a day, for advisories published since the last change.
+  schedule:
+    - cron: "23 4 * * *"
   workflow_dispatch:
     inputs:
       macos:
@@ -59,6 +62,12 @@ jobs:
     outputs:
       os: ${{ steps.os.outputs.os }}
       windows: ${{ steps.os.outputs.windows }}
+      rust: ${{ steps.os.outputs.rust }}
+      js: ${{ steps.os.outputs.js }}
+      extension: ${{ steps.os.outputs.extension }}
+      deny: ${{ steps.os.outputs.deny }}
+      machete: ${{ steps.os.outputs.machete }}
+      coverage: ${{ steps.os.outputs.coverage }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -66,34 +75,60 @@ jobs:
       - id: os
         env:
           EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
           MANUAL_MACOS: ${{ inputs.macos }}
         run: |
           all='["linux","macos","windows"]'
-          if [ "$EVENT" = pull_request ]; then echo 'windows=false'; else echo 'windows=true'; fi >> "$GITHUB_OUTPUT"
-          if [ "$EVENT" = pull_request ]; then
-            echo "A pull request: macOS and Windows run when it is gated for main."
-            echo 'os=["linux"]' >> "$GITHUB_OUTPUT"; exit 0
-          elif [ "$EVENT" = workflow_dispatch ] && [ "$MANUAL_MACOS" != true ]; then
+          out() { echo "$1" >> "$GITHUB_OUTPUT"; }
+          jobs='rust js extension deny machete coverage'
+          if [ "$EVENT" = schedule ]; then
+            echo "The daily run: cargo deny alone, for advisories published since the last change."
+            for k in $jobs; do if [ "$k" = deny ]; then out deny=true; else out "$k=false"; fi; done
+            out windows=false; out 'os=["linux"]'; exit 0
+          fi
+          if [ "$EVENT" != pull_request ]; then
+            # Main, tags and the manual runs that gate changes for main: every job.
+            for k in $jobs; do out "$k=true"; done
+            out windows=true
+            if [ "$EVENT" != workflow_dispatch ] || [ "$MANUAL_MACOS" = true ]; then out "os=$all"; exit 0; fi
             git fetch --quiet --depth=1 origin main
-            from=FETCH_HEAD
-          else
-            echo "os=$all" >> "$GITHUB_OUTPUT"; exit 0
+            changed=$(git diff --name-only FETCH_HEAD HEAD)
+            printf 'changed:\n%s\n' "$changed"
+            # Paths outside the Mac build: the desktop embeds site/shared's logos and the Mac helper
+            # reads apps/extension/manifest.json, so those two stay in.
+            mac_free='^(apps/mobile/|apps/web/|apps/extension/|site/|docs/|research/|website/|packages/|deploy/|patches/|crates/emberhut-relay/|\.github/dependabot\.yml$|\.gitleaks[^/]*\.toml$|(README|CONTRIBUTING|CODE_OF_CONDUCT|SECURITY)\.md$|LICENSE-|package\.json$|pnpm-(lock|workspace)\.yaml$|\.nvmrc$)'
+            mac_inside='^(site/shared/|apps/extension/manifest\.json$)'
+            if [ -n "$changed" ] && ! grep -vE "$mac_free" <<<"$changed" | grep -q . && ! grep -qE "$mac_inside" <<<"$changed"; then
+              echo "Nothing the Mac builds changed: no macOS legs."; out 'os=["linux","windows"]'
+            else
+              out "os=$all"
+            fi
+            exit 0
           fi
-          # Paths outside the Mac build: the desktop embeds site/shared's logos and the Mac helper
-          # reads apps/extension/manifest.json, so those two stay in.
-          mac_free='^(apps/mobile/|apps/web/|apps/extension/|site/|docs/|packages/|deploy/|patches/|crates/emberhut-relay/|\.github/dependabot\.yml$|\.gitleaks[^/]*\.toml$|(README|CONTRIBUTING|CODE_OF_CONDUCT|SECURITY)\.md$|LICENSE-|package\.json$|pnpm-(lock|workspace)\.yaml$|\.nvmrc$)'
-          mac_inside='^(site/shared/|apps/extension/manifest\.json$)'
-          changed=$(git diff --name-only "$from" HEAD)
+          # A pull request: only the jobs its files need, on Linux. Windows, macOS and coverage run when
+          # it is gated for main, where every job runs again on the change together with its train.
+          git fetch --quiet --depth=1 origin "$BASE"
+          changed=$(git diff --name-only "$BASE" HEAD)
           printf 'changed:\n%s\n' "$changed"
-          if [ -n "$changed" ] && ! grep -vE "$mac_free" <<<"$changed" | grep -q . && ! grep -qE "$mac_inside" <<<"$changed"; then
-            echo "Nothing the Mac builds changed: no macOS legs."
-            echo 'os=["linux","windows"]' >> "$GITHUB_OUTPUT"
-          else
-            echo "os=$all" >> "$GITHUB_OUTPUT"
-          fi
+          has() { grep -qE "$1" <<<"$changed"; }
+          # Paths nothing in the Rust build reads (site/shared's logos and the extension's manifest are read).
+          rust_free='^(apps/mobile/|apps/web/|apps/extension/|site/|docs/|research/|website/|packages/|deploy/|patches/|\.github/|\.gitleaks[^/]*\.toml$|\.gitignore$|[^/]+\.md$|LICENSE-|package\.json$|pnpm-(lock|workspace)\.yaml$|\.nvmrc$)'
+          rust=false js=false extension=false deny=false machete=false
+          if grep -vE "$rust_free" <<<"$changed" | grep -q . || has '^(site/shared/|apps/extension/manifest\.json$)'; then rust=true; fi
+          has '^(apps/(mobile|web|extension)/|website/|packages/|patches/|package\.json$|pnpm-(lock|workspace)\.yaml$|\.nvmrc$)' && js=true
+          has '^(apps/extension/|package\.json$|pnpm-lock\.yaml$)' && extension=true
+          has '(^|/)Cargo\.(toml|lock)$|^deny\.toml$' && deny=true
+          has '(^|/)Cargo\.toml$' && machete=true
+          # A change to this workflow, or one with no files, runs every job but Windows, macOS and coverage.
+          if [ -z "$changed" ] || has '^\.github/workflows/ci\.yml$'; then rust=true js=true extension=true deny=true machete=true; fi
+          for k in rust js extension deny machete; do out "$k=${!k}"; done
+          out coverage=false; out windows=false; out 'os=["linux"]'
+          echo "jobs: rust=$rust js=$js extension=$extension deny=$deny machete=$machete"
 
   fmt:
     name: rustfmt
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -109,6 +144,7 @@ jobs:
   clippy:
     name: clippy and rustdoc (${{ matrix.os }})
     needs: changes
+    if: needs.changes.outputs.rust == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -139,6 +175,7 @@ jobs:
   test:
     name: tests (${{ matrix.os }})
     needs: changes
+    if: needs.changes.outputs.rust == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -197,6 +234,7 @@ jobs:
   build:
     name: build (${{ matrix.os }}, release)
     needs: changes
+    if: needs.changes.outputs.rust == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -252,7 +290,7 @@ jobs:
   msi:
     name: windows installer (dry run)
     needs: changes
-    if: needs.changes.outputs.windows == 'true'
+    if: needs.changes.outputs.windows == 'true' && needs.changes.outputs.rust == 'true'
     runs-on: windows-2025
     timeout-minutes: 90
     env:
@@ -335,6 +373,8 @@ jobs:
 
   coverage:
     name: coverage (libraries)
+    needs: changes
+    if: needs.changes.outputs.coverage == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -363,6 +403,8 @@ jobs:
 
   deny:
     name: cargo deny
+    needs: changes
+    if: needs.changes.outputs.deny == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -377,6 +419,8 @@ jobs:
 
   machete:
     name: cargo machete
+    needs: changes
+    if: needs.changes.outputs.machete == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -432,6 +476,8 @@ jobs:
   # Gradle) are made on a maintainer's machine; see apps/mobile/README.md.
   js:
     name: js (tsc, lint, format, tests)
+    needs: changes
+    if: needs.changes.outputs.js == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -467,6 +513,8 @@ jobs:
   # run's artifact (with their SHA-256). A release's zips are built by release.yml.
   extension:
     name: extension (release zips, reproducible)
+    needs: changes
+    if: needs.changes.outputs.extension == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -517,12 +565,18 @@ jobs:
     permissions:
       contents: read
     steps:
-      # Every job must succeed; only the Windows installer's dry run may be skipped, on a pull request.
+      # Every job must succeed. A skipped job passes only when "what changed" said it wasn't needed:
+      # each job is tied to the output that gates it, and a job with no gate (the scans) must run.
       - env:
           NEEDS: ${{ toJSON(needs) }}
-          WINDOWS: ${{ needs.changes.outputs.windows }}
+          WANTS: ${{ toJSON(needs.changes.outputs) }}
         run: |
-          bad=$(jq -r --arg w "$WINDOWS" 'to_entries[] | select(.value.result != "success") | select(.key != "msi" or $w == "true" or .value.result != "skipped") | .key' <<< "$NEEDS")
+          gate='{"fmt":"rust","clippy":"rust","test":"rust","build":"rust","msi":"windows","coverage":"coverage","deny":"deny","machete":"machete","js":"js","extension":"extension"}'
+          bad=$(jq -nr --argjson needs "$NEEDS" --argjson wants "$WANTS" --argjson gate "$gate" '
+            $needs | to_entries[] | select(.value.result != "success")
+            | select(.value.result != "skipped" or ($gate[.key] == null) or ($wants[$gate[.key]] == "true")
+              or (.key == "msi" and $wants.rust == "true" and $wants.windows == "true"))
+            | .key')
           if [ -n "$bad" ]; then
             echo "::error::required jobs did not succeed: $bad"; exit 1
           fi
