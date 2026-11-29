@@ -39,7 +39,10 @@ describe("EmberhutHttp", () => {
     server.on("POST", "/api/auth/refresh", () => json(200, tokens(1, clock.now)));
     const stored = { name: "note.pdf", url: "/uploads/ab-note.pdf", kind: "file", path: "/home/ada/.emberhut/uploads/ab-note.pdf" };
     server.on("POST", "/api/uploads", () => json(200, { ok: true, file: stored }));
-    expect(await api.files.upload("file:///cache/note.pdf", "note.pdf")).toEqual(stored);
+    const progress: number[] = [];
+    expect(await api.files.upload("file:///cache/note.pdf", "note.pdf", (p) => progress.push(p))).toEqual(stored);
+    // How much of the file has gone up, as the uploader reports it.
+    expect(progress).toEqual([0.5, 1]);
     const upload = server.to("/api/uploads")[0]!;
     expect(upload.url.searchParams.get("name")).toBe("note.pdf");
     expect(upload.headers["content-type"]).toBe("application/octet-stream");

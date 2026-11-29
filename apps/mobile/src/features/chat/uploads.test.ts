@@ -1,14 +1,21 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
+  capture,
+  compressAboveBytes,
   maxUploadBytes,
   pickFailure,
   readyFiles,
+  scan,
+  sendUpload,
+  shouldCompress,
+  type SendDeps,
   uploadFailure,
   uploadKind,
   uploadName,
   uploadRefusal,
   uploadsReducer,
   type Upload,
+  type UploadAction,
 } from "./uploads";
 
 const now = Date.parse("2026-11-24T10:00:00Z");
@@ -68,5 +75,175 @@ describe("uploadRefusal", () => {
   it("refuses a file over 500 MB before it goes up", () => {
     expect(uploadRefusal(maxUploadBytes)).toBeNull();
     expect(uploadRefusal(maxUploadBytes + 1)).toBe("Over 500 MB: too big to send");
+  });
+});
+
+describe("the camera", () => {
+  const allowed = async () => ({ granted: true, canAskAgain: true });
+  const shot = { canceled: false, assets: [{ uri: "file:///c/shot.jpg", fileName: null, mimeType: "image/jpeg" }] };
+
+  it("takes what the camera gives once it's allowed, as a picked file", async () => {
+    expect(await capture({ hasCamera: true, permission: allowed, launch: async () => shot })).toEqual({
+      picked: [{ uri: "file:///c/shot.jpg", name: null, mimeType: "image/jpeg" }],
+    });
+  });
+
+  it("gives nothing when the shot is cancelled", async () => {
+    expect(await capture({ hasCamera: true, permission: allowed, launch: async () => ({ canceled: true, assets: null }) })).toEqual({
+      canceled: true,
+    });
+  });
+
+  it("says the camera isn't allowed, and offers Settings, without opening it", async () => {
+    const launch = vi.fn();
+    const denied = await capture({ hasCamera: true, permission: async () => ({ granted: false, canAskAgain: false }), launch });
+    expect(denied).toEqual({ failure: "Emberhut isn't allowed to use the camera. You can allow it in Settings.", settings: true });
+    expect(launch).not.toHaveBeenCalled();
+  });
+
+  it("says there's no camera, without asking for it or opening it", async () => {
+    const permission = vi.fn();
+    const launch = vi.fn();
+    expect(await capture({ hasCamera: false, permission, launch })).toEqual({ failure: "This device has no camera." });
+    expect(permission).not.toHaveBeenCalled();
+    expect(launch).not.toHaveBeenCalled();
+  });
+
+  it("says why the camera failed", async () => {
+    const failing = async () => Promise.reject(new Error("Camera busy"));
+    expect(await capture({ hasCamera: true, permission: allowed, launch: failing })).toEqual({
+      failure: "Couldn't open the camera: Camera busy",
+    });
+  });
+});
+
+describe("the document scanner", () => {
+  const allowed = async () => ({ granted: true, canAskAgain: true });
+
+  it("sends the scan as one PDF when there is one, else its pages as pictures", async () => {
+    const withPdf = async () => ({ pages: ["file:///c/1.jpg", "file:///c/2.jpg"], pdfUri: "file:///c/scan.pdf" });
+    expect(await scan({ hasScanner: true, permission: allowed, scan: withPdf }, now)).toEqual({
+      picked: [{ uri: "file:///c/scan.pdf", name: "scan-1795514400.pdf", mimeType: "application/pdf" }],
+    });
+    const pagesOnly = async () => ({ pages: ["file:///c/1.jpg"] });
+    expect(await scan({ hasScanner: true, permission: allowed, scan: pagesOnly }, now)).toEqual({
+      picked: [{ uri: "file:///c/1.jpg", name: null, mimeType: "image/jpeg" }],
+    });
+  });
+
+  it("gives nothing when the scan is cancelled, and says so where there's no scanner or no camera access", async () => {
+    expect(await scan({ hasScanner: true, permission: allowed, scan: async () => null }, now)).toEqual({ canceled: true });
+    expect(await scan({ hasScanner: false, permission: allowed, scan: vi.fn() }, now)).toEqual({
+      failure: "This device can't scan documents.",
+    });
+    expect(await scan({ hasScanner: true, permission: async () => ({ granted: false, canAskAgain: false }), scan: vi.fn() }, now)).toEqual({
+      failure: "Emberhut isn't allowed to use the camera. You can allow it in Settings.",
+      settings: true,
+    });
+  });
+});
+
+describe("big videos", () => {
+  it("are made smaller before they go up; pictures, files and short videos go as they are", () => {
+    expect(shouldCompress("video", compressAboveBytes + 1)).toBe(true);
+    expect(shouldCompress("video", compressAboveBytes)).toBe(false);
+    expect(shouldCompress("image", maxUploadBytes)).toBe(false);
+    expect(shouldCompress("file", maxUploadBytes)).toBe(false);
+  });
+
+  it("show how far making them smaller, then sending them, has come", () => {
+    const clip: Upload = { id: "v", name: "video.mov", kind: "video", uri: "file:///c/big.mov", status: "compressing", progress: 0 };
+    let s = uploadsReducer([], { type: "add", uploads: [clip] });
+    expect(readyFiles(s).sending).toBe(true);
+    s = uploadsReducer(s, { type: "progress", id: "v", progress: 0.4 });
+    expect(s[0]).toMatchObject({ status: "compressing", progress: 0.4 });
+    s = uploadsReducer(s, { type: "compressed", id: "v", uri: "file:///c/small.mp4", name: "video.mp4" });
+    expect(s[0]).toMatchObject({ status: "sending", progress: 0, uri: "file:///c/small.mp4" });
+    s = uploadsReducer(s, { type: "thumb", id: "v", thumb: "file:///c/frame.jpg" });
+    s = uploadsReducer(s, { type: "progress", id: "v", progress: 0.5 });
+    expect(s[0]).toMatchObject({ status: "sending", progress: 0.5, thumb: "file:///c/frame.jpg" });
+    // An upload removed meanwhile stays removed.
+    expect(uploadsReducer([], { type: "progress", id: "v", progress: 0.9 })).toEqual([]);
+  });
+});
+
+describe("sending an upload", () => {
+  const clip: Upload = { id: "v", name: "IMG_1.MOV", kind: "video", uri: "file:///c/IMG_1.MOV", status: "compressing", progress: 0 };
+  const stored = { name: "IMG_1.mp4", url: "/uploads/IMG_1.mp4", kind: "video" as const, path: "/srv/IMG_1.mp4" };
+
+  // Runs one upload through the strip's reducer, as the hook does, and keeps every step's state.
+  async function run(u: Upload, size: number | null, deps: Partial<SendDeps>) {
+    let state = uploadsReducer([], { type: "add", uploads: [u] });
+    const states: Upload[][] = [];
+    const dispatch = (action: UploadAction) => states.push((state = uploadsReducer(state, action)));
+    const upload = vi.fn(async (_uri: string, _name: string, onProgress: (f: number) => void) => {
+      onProgress(0.5);
+      onProgress(1);
+      return stored;
+    });
+    await sendUpload(
+      u,
+      size,
+      {
+        compress: async (_uri, onProgress) => {
+          onProgress(0.3);
+          onProgress(0.301); // the same whole percent: shown once
+          return "file:///c/small.mp4";
+        },
+        sizeOf: () => 2_000_000,
+        upload,
+        removed: () => false,
+        ...deps,
+      },
+      dispatch,
+    );
+    return { state, states, upload: deps.upload ?? upload };
+  }
+
+  it("makes a big video smaller, then sends the smaller copy under an MP4 name, showing how far each step has come", async () => {
+    const { state, states, upload } = await run(clip, 300_000_000, {});
+    expect(states.map((s) => [s[0]?.status, s[0]?.progress])).toEqual([
+      ["compressing", 0.3],
+      ["sending", 0],
+      ["sending", 0.5],
+      ["sending", 1],
+      ["sent", 1],
+    ]);
+    expect(upload).toHaveBeenCalledWith("file:///c/small.mp4", "IMG_1.mp4", expect.any(Function));
+    expect(readyFiles(state)).toEqual({ files: [stored], sending: false });
+  });
+
+  it("sends the original when it can't be made smaller", async () => {
+    const { upload } = await run(clip, 300_000_000, {
+      compress: async () => Promise.reject(new Error("no codec")),
+      sizeOf: () => 300_000_000,
+    });
+    expect(upload).toHaveBeenCalledWith("file:///c/IMG_1.MOV", "IMG_1.MOV", expect.any(Function));
+  });
+
+  it("sends nothing for a video removed while it was being made smaller", async () => {
+    const upload = vi.fn();
+    const { states } = await run(clip, 300_000_000, { removed: () => true, upload });
+    expect(upload).not.toHaveBeenCalled();
+    expect(states.at(-1)?.[0]?.status).toBe("compressing");
+  });
+
+  it("refuses a video still over 500 MB once made smaller, and a file it can't read", async () => {
+    const upload = vi.fn();
+    const big = await run(clip, 900_000_000, { sizeOf: () => maxUploadBytes + 1, upload });
+    expect(big.state[0]).toMatchObject({ status: "failed", error: "Over 500 MB: too big to send" });
+    const unreadable = await run({ ...clip, status: "sending" }, null, { upload });
+    expect(unreadable.state[0]).toMatchObject({ status: "failed", error: "Can't read this file" });
+    expect(upload).not.toHaveBeenCalled();
+  });
+
+  it("sends a picture as it is, and says why an upload failed", async () => {
+    const photo: Upload = { id: "p", name: "a.png", kind: "image", uri: "file:///c/a.png", status: "sending" };
+    const compress = vi.fn();
+    const sent = await run(photo, 1000, { compress });
+    expect(compress).not.toHaveBeenCalled();
+    expect(sent.upload).toHaveBeenCalledWith("file:///c/a.png", "a.png", expect.any(Function));
+    const failed = await run(photo, 1000, { upload: async () => Promise.reject(new Error("Signed out")) });
+    expect(failed.state[0]).toMatchObject({ status: "failed", error: "Signed out" });
   });
 });

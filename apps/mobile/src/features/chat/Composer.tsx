@@ -1,6 +1,6 @@
 import { useCallback, useState, type Dispatch, type SetStateAction } from "react";
 import * as Haptics from "expo-haptics";
-import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
+import { ActivityIndicator, Image, Linking, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import type { ChatFile, ChatQuote } from "@/api";
 import { inBackground } from "@/log";
 import { monoFont, useTheme } from "@/theme";
@@ -9,7 +9,7 @@ import { appendSaid, sendAction, slashMatches, slopFor, type SlashShortcut } fro
 import { QuoteView } from "./QuoteView";
 import type { Upload } from "./uploads";
 import { useDictation } from "./useDictation";
-import { useUploads } from "./useUploads";
+import { useUploads, type UploadError } from "./useUploads";
 
 export type { SlashShortcut } from "./composerText";
 
@@ -130,7 +130,7 @@ export function Composer({
       {shortcuts.length > 0 && <Shortcuts items={shortcuts} onPick={(s) => setText(s.text)} />}
       {uploads.uploads.length > 0 && <UploadStrip uploads={uploads.uploads} onRemove={uploads.remove} />}
       {voice.error && <ErrorLine text={voice.error} onHide={voice.clearError} />}
-      {uploads.error && <ErrorLine text={uploads.error} onHide={uploads.clearError} />}
+      {uploads.error && <ErrorLine text={uploads.error.text} onHide={uploads.clearError} settings={uploads.error.settings} />}
       {/* Liquid Glass made while the box is at opacity 0 may never draw: UIKit skips the effect at low opacity, and
           expo-glass-effect's wait for visibility doesn't always put it back. The white text then sits straight on the
           messages and pictures under it and can't be read. So the glass (and the field in it, whose text is the screen's)
@@ -193,6 +193,17 @@ export function Composer({
       <ActionSheet
         visible={attaching}
         actions={[
+          { label: "Take photo", icon: "camera-outline", onPress: () => inBackground(uploads.takePhoto(), "Composer: takePhoto") },
+          { label: "Record video", icon: "videocam-outline", onPress: () => inBackground(uploads.recordVideo(), "Composer: recordVideo") },
+          ...(uploads.canScan
+            ? [
+                {
+                  label: "Scan document",
+                  icon: "scan-outline" as const,
+                  onPress: () => inBackground(uploads.scanDocument(), "Composer: scanDocument"),
+                },
+              ]
+            : []),
           { label: "Photo or video", icon: "images-outline", onPress: () => inBackground(uploads.pickMedia(), "Composer: pickMedia") },
           { label: "File", icon: "document-outline", onPress: () => inBackground(uploads.pickFile(), "Composer: pickFile") },
         ]}
@@ -279,12 +290,26 @@ function Shortcuts({ items, onPick }: { items: readonly SlashShortcut[]; onPick:
   );
 }
 
-/** Why dictation or a picker failed, above the box; a tap hides it. */
-function ErrorLine({ text, onHide }: { text: string; onHide: () => void }) {
+/** Why dictation, a picker or the camera failed, above the box; a tap hides it, or opens Settings when that's the fix. */
+function ErrorLine({ text, onHide, settings }: { text: string; onHide: () => void; settings?: UploadError["settings"] }) {
+  const open = () => {
+    onHide();
+    inBackground(Linking.openSettings(), "Composer: openSettings");
+  };
   return (
-    <Pressable onPress={onHide} accessibilityRole="button" accessibilityLabel={`${text} Tap to hide.`}>
+    <Pressable
+      onPress={settings ? open : onHide}
+      accessibilityRole="button"
+      accessibilityLabel={`${text} ${settings ? "Opens Settings." : "Tap to hide."}`}
+    >
       <Text variant="footnote" tone="danger">
         {text}
+        {settings && (
+          <Text variant="footnote" tone="accent" weight="600">
+            {" "}
+            Open Settings
+          </Text>
+        )}
       </Text>
     </Pressable>
   );
@@ -362,8 +387,8 @@ function UploadStrip({ uploads, onRemove }: { uploads: readonly Upload[]; onRemo
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.sm }}>
       {uploads.map((u) => (
         <View key={u.id} style={[styles.thumb, { borderRadius: radius.sm, backgroundColor: colors.surfaceRaised }]}>
-          {u.kind === "image" ? (
-            <Image source={{ uri: u.uri }} style={StyleSheet.absoluteFill} />
+          {u.kind === "image" || u.thumb ? (
+            <Image source={{ uri: u.thumb ?? u.uri }} style={StyleSheet.absoluteFill} />
           ) : (
             <View style={[styles.fill, styles.center, { padding: spacing.xs }]}>
               <Icon name={u.kind === "video" ? "videocam-outline" : "document-outline"} size={20} color={colors.textSecondary} />
@@ -374,13 +399,23 @@ function UploadStrip({ uploads, onRemove }: { uploads: readonly Upload[]; onRemo
           )}
           {u.status !== "sent" && (
             <View style={[StyleSheet.absoluteFill, styles.center, styles.veil]}>
-              {u.status === "sending" ? <ActivityIndicator color="#FFFFFF" /> : <Icon name="warning-outline" color={colors.warning} />}
+              {u.status === "failed" ? (
+                <Icon name="warning-outline" color={colors.warning} />
+              ) : u.status === "compressing" || (u.progress ?? 0) > 0 ? (
+                // How far it's come: a big video is made smaller first, then sent.
+                <Text variant="caption" weight="600" align="center" style={styles.onVeil}>
+                  {u.status === "compressing" ? "Shrinking\n" : ""}
+                  {Math.round((u.progress ?? 0) * 100)}%
+                </Text>
+              ) : (
+                <ActivityIndicator color="#FFFFFF" />
+              )}
             </View>
           )}
           <Pressable
             onPress={() => onRemove(u.id)}
             accessibilityRole="button"
-            accessibilityLabel={`Remove ${u.name}${u.status === "failed" ? `, ${u.error ?? "it didn't upload"}` : ""}`}
+            accessibilityLabel={`Remove ${u.name}${u.status === "failed" ? `, ${u.error ?? "it didn't upload"}` : u.status === "sent" ? "" : `, ${u.status === "compressing" ? "shrinking" : "sending"} ${Math.round((u.progress ?? 0) * 100)}%`}`}
             hitSlop={removeSlop}
             style={[styles.remove, { backgroundColor: colors.surface }]}
           >
@@ -413,6 +448,7 @@ const styles = StyleSheet.create({
   slash: { width: 92, fontFamily: monoFont },
   thumb: { width: 64, height: 64, overflow: "hidden" },
   veil: { backgroundColor: "rgba(0,0,0,0.35)" },
+  onVeil: { color: "#FFFFFF" },
   remove: {
     position: "absolute",
     top: 3,

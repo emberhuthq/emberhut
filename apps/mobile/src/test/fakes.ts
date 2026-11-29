@@ -105,8 +105,11 @@ export function fakeApi(options: { storage?: ReturnType<typeof memoryStorage>; d
     now: () => clock.now,
   });
   // A file "sent from disk" reaches the fake server as its URI.
-  const uploadFile: UploadFile = (fileUri, url, { headers, signal }) =>
-    server.fetch(url, { method: "POST", headers, body: fileUri, signal });
+  const uploadFile: UploadFile = (fileUri, url, { headers, signal, onProgress }) => {
+    onProgress?.(0.5);
+    onProgress?.(1);
+    return server.fetch(url, { method: "POST", headers, body: fileUri, signal });
+  };
   const http = new EmberhutHttp({ baseUrl: () => baseUrl, fetch: server.fetch, auth, uploadFile, dialect: options.dialect });
   return { server, storage, clock, auth, http, api: createApi(http) };
 }

@@ -8,7 +8,12 @@ export type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 export type UploadFile = (
   fileUri: string,
   url: string,
-  init: { headers: Record<string, string>; signal?: AbortSignal },
+  init: {
+    headers: Record<string, string>;
+    signal?: AbortSignal;
+    /** How much of the file has gone up, 0 to 1, as the uploader reports it. */
+    onProgress?: (fraction: number) => void;
+  },
 ) => Promise<Response>;
 
 /**

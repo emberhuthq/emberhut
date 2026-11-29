@@ -18,6 +18,8 @@ export interface RequestOptions {
   /** 15 s by default; 0 for none (a stream). */
   timeoutMs?: number;
   signal?: AbortSignal;
+  /** A file going up (`file`): how much of it has, 0 to 1. */
+  onProgress?: (fraction: number) => void;
   /** The answer as the server gave it, past the dialect: it holds values that are no one's words (a sign-in). */
   raw?: boolean;
 }
@@ -105,7 +107,7 @@ export class EmberhutHttp {
     try {
       response =
         options.file !== undefined && uploadFile
-          ? await uploadFile(options.file, url, { headers, signal })
+          ? await uploadFile(options.file, url, { headers, signal, onProgress: options.onProgress })
           : await fetch(url, { method, headers, body, signal });
     } catch (cause) {
       if (options.signal?.aborted) throw cause;

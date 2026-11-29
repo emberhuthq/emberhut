@@ -55,8 +55,14 @@ const baseUrl = () => serverAddress.url ?? "http://server.invalid";
 const nativeFetch = fetch as unknown as Fetch;
 
 // The file goes up from disk as it is read, never whole in memory; the reply comes back as a Response like fetch's.
-const uploadFile: UploadFile = async (fileUri, url, { headers, signal }) => {
-  const result = await new File(fileUri).upload(url, { httpMethod: "POST", uploadType: UploadType.BINARY_CONTENT, headers, signal });
+const uploadFile: UploadFile = async (fileUri, url, { headers, signal, onProgress }) => {
+  const result = await new File(fileUri).upload(url, {
+    httpMethod: "POST",
+    uploadType: UploadType.BINARY_CONTENT,
+    headers,
+    signal,
+    onProgress: onProgress && (({ bytesSent, totalBytes }) => totalBytes > 0 && onProgress(bytesSent / totalBytes)),
+  });
   return new Response(result.body, { status: result.status, headers: result.headers });
 };
 

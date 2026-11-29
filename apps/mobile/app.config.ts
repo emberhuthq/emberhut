@@ -49,9 +49,11 @@ export function checkAccountSettings(env: Record<string, string | undefined>): v
 }
 checkAccountSettings(process.env);
 
-/** Why the camera is asked for: the in-app scanner reads pairing QR codes, and the app takes no pictures. */
-export const cameraReason = "Emberhut scans the QR code that pairs this phone with your server.";
-const microphoneReason = "Emberhut turns what you dictate into text.";
+/** Why the camera is asked for: photos, videos and scanned documents you attach to a message, and the pairing QR code. */
+export const cameraReason =
+  "Emberhut uses the camera when you take a photo, record a video or scan a document to attach to a message, and to scan the QR code that pairs this phone with your server.";
+/** Why the microphone is asked for: dictation into the message box, and the sound of videos you record. */
+export const microphoneReason = "Emberhut uses the microphone when you dictate a message and to record sound in videos you take.";
 /** Why Health is asked for: Share Health sends daily totals, never raw samples, and nothing is written to Health. */
 export const healthReason = "With Share Health on, Emberhut sends your daily steps, sleep, heart and workouts to your own server.";
 /** App Store Connect requires Health's write reason too whenever the HealthKit entitlement is there, though nothing is written. */
@@ -143,11 +145,11 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     ["expo-build-properties", { android: { usesCleartextTraffic: true } }],
     // Dictation into the message box records the microphone; nothing plays or records in the background.
     ["expo-audio", { microphonePermission: microphoneReason, enableBackgroundPlayback: false }],
-    // The camera only scans pairing QR codes (its barcode scanner stays in) and records no video, so it asks for no
-    // microphone on Android. On iOS its microphone reason is the dictation's: a plugin given none puts in its own default.
+    // expo-camera scans pairing QR codes and documents; it records no video itself, so it asks for no microphone on
+    // Android. Each plugin gets the same reasons: one given none puts in its own default.
     ["expo-camera", { cameraPermission: cameraReason, microphonePermission: microphoneReason, recordAudioAndroid: false }],
-    // Pictures come from the photo picker, never the camera. Its camera reason is the scanner's all the same: `false`
-    // would take the camera from the scanner too (it removes the iOS key and blocks Android's CAMERA permission).
+    // Photos and videos come from the photo picker or the system camera; a video's sound needs the microphone
+    // (RECORD_AUDIO on Android, which expo-audio asks for too).
     [
       "expo-image-picker",
       {
@@ -157,7 +159,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       },
     ],
     "expo-video",
-    // The camera is optional on Android (the scanner is its one use), and expo-camera's unused document scanner is out.
+    // The camera is optional on Android: the app installs on a device without one.
     "./plugins/withScannerCamera.js",
     "./plugins/withReleaseSigning.js",
   ],

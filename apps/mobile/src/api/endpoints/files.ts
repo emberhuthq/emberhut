@@ -4,9 +4,14 @@ import type { ChatFile } from "../types";
 
 export function fileEndpoints(http: EmberhutHttp) {
   return {
-    /** POST /api/uploads: the file on the device (its URI) as the raw body, the name in the address. */
-    async upload(file: string, name: string): Promise<ChatFile> {
-      const reply = await http.json<{ ok?: boolean; file?: ChatFile }>("/api/uploads", { query: { name }, file, timeoutMs: 600_000 });
+    /** POST /api/uploads: the file on the device (its URI) as the raw body, the name in the address; `onProgress`, how much has gone up. */
+    async upload(file: string, name: string, onProgress?: (fraction: number) => void): Promise<ChatFile> {
+      const reply = await http.json<{ ok?: boolean; file?: ChatFile }>("/api/uploads", {
+        query: { name },
+        file,
+        timeoutMs: 600_000,
+        onProgress,
+      });
       if (!reply.file) throw new ApiError(200, "Upload not stored");
       return reply.file;
     },

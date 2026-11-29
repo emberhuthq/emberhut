@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import appConfig from "../../app.config";
+import appConfig, { cameraReason, microphoneReason } from "../../app.config";
 import { cidrOf, privateIpv4Ranges, privateIpv6Ranges } from "@/api/localNetwork";
 import { dialect } from "@/api/dialect";
 import { PUSH_CHANNEL } from "@/api/wire";
@@ -30,5 +30,19 @@ describe("app.config", () => {
     ];
     expect(notifications[1].defaultChannel).toBe(dialect.writeText(PUSH_CHANNEL));
     expect(channelId).toBe(notifications[1].defaultChannel);
+  });
+
+  it("says why it wants the camera and the microphone, the same in every plugin that asks", () => {
+    expect(cameraReason).toMatch(/photo/);
+    expect(cameraReason).toMatch(/video/);
+    expect(cameraReason).toMatch(/scan a document/);
+    expect(microphoneReason).toMatch(/videos/);
+    const options = (name: string) =>
+      (config.plugins?.find((p) => Array.isArray(p) && p[0] === name) as [string, Record<string, unknown>])[1];
+    for (const name of ["expo-camera", "expo-image-picker"]) {
+      expect(options(name).cameraPermission).toBe(cameraReason);
+      expect(options(name).microphonePermission).toBe(microphoneReason);
+    }
+    expect(options("expo-audio").microphonePermission).toBe(microphoneReason);
   });
 });
