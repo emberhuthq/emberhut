@@ -49,6 +49,18 @@ impl EngineSwitch {
         let Some(chosen) = chosen else {
             return Assistant::respond(&*self.cli, turn, live).await;
         };
+        // A configured agent's room runs on its own setup, on the agent CLI, whatever the
+        // ember's model: nothing is down.
+        if chosen.provider != Provider::Claude
+            && self
+                .cli
+                .default_prompt(room)
+                .await
+                .map_err(AssistantError::new)?
+                .is_none()
+        {
+            return Assistant::respond(&*self.cli, turn, live).await;
+        }
         // Claude with every account at its limit: another provider answers, if one can.
         if chosen.provider == Provider::Claude
             && let Some(why) = self.models.why_down(Provider::Claude)
