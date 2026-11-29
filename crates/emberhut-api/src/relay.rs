@@ -285,6 +285,9 @@ pub enum CloseCode {
     AuthoriserUnreachable,
     /// 1009: a message over 64 KiB. Reconnect as after a drop.
     TooLarge,
+    /// 4001 (`reason=moving`): a planned handover's window ended with the machine still on
+    /// this connection. Reconnect at once.
+    Moving,
 }
 
 /// A close code outside the table: reconnect as after a drop.
@@ -305,6 +308,7 @@ impl From<CloseCode> for u16 {
             CloseCode::TooMany => 4429,
             CloseCode::AuthoriserUnreachable => 4502,
             CloseCode::TooLarge => 1009,
+            CloseCode::Moving => 4001,
         }
     }
 }
@@ -323,6 +327,7 @@ impl TryFrom<u16> for CloseCode {
             4429 => Self::TooMany,
             4502 => Self::AuthoriserUnreachable,
             1009 => Self::TooLarge,
+            4001 => Self::Moving,
             _ => return Err(UnknownCloseCode(code)),
         })
     }
@@ -582,7 +587,7 @@ mod tests {
 
     #[test]
     fn close_codes_round_trip() {
-        for code in [4400, 4401, 4403, 4408, 4409, 4410, 4429, 4502, 1009] {
+        for code in [4400, 4401, 4403, 4408, 4409, 4410, 4429, 4502, 1009, 4001] {
             assert_eq!(CloseCode::try_from(code).map(u16::from), Ok(code));
         }
         assert_eq!(CloseCode::try_from(1000), Err(UnknownCloseCode(1000)));

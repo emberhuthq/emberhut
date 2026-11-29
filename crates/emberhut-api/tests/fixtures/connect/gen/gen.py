@@ -941,7 +941,7 @@ write("relay.json", {
     "withUnknownFields": {k: with_unknown_fields(v) for k, v in relay.items()},
     "unknownType": {"type": "a-later-message", "anything": [1, "two"]},
     "authRenamed": dict(relay["auth"], name="Another name"),
-    "closeCodes": [4400, 4401, 4403, 4408, 4409, 4410, 4429, 4502, 1009],
+    "closeCodes": [4400, 4401, 4403, 4408, 4409, 4410, 4429, 4502, 1009, 4001],
     "deviceMessages": device_messages,
     "deviceMessagesWithUnknownFields": {k: with_unknown_fields(v) for k, v in device_messages.items()},
     "deviceCloseCodes": [
