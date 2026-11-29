@@ -129,6 +129,26 @@ fn each_task_has_exactly_one_state_and_blocked_wins_over_running() {
         TaskState::WaitingOthers,
         "between turns is never running"
     );
+    let blocked_between = task(
+        10,
+        &serde_json::json!({ "live": {
+            "state": "between", "alarm": false, "since": NOW,
+            "waitingOn": "a key from the owner", "blocked": true
+        } }),
+    );
+    assert_eq!(state_of(&blocked_between), TaskState::Blocked);
+    let waits = task(
+        11,
+        &serde_json::json!({ "live": {
+            "state": "stalled", "alarm": false, "since": NOW, "waitingOn": "the merge queue"
+        } }),
+    );
+    assert_eq!(state_of(&waits), TaskState::WaitingOthers);
+    let nothing = task(
+        12,
+        &serde_json::json!({ "live": { "state": "stalled", "alarm": false } }),
+    );
+    assert_eq!(state_of(&nothing), TaskState::NotStarted);
 }
 
 #[test]

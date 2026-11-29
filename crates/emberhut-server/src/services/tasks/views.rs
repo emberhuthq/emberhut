@@ -187,7 +187,7 @@ impl TaskService {
         self.views_over(&profiled, &facts).await
     }
 
-    /// The views for the state, counted at most every [`VIEWS_FRESH`]: the state is read
+    /// The views for the state, counted at most every `VIEWS_FRESH`: the state is read
     /// often, and counting looks at every task.
     ///
     /// # Errors

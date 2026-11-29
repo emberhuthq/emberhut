@@ -103,19 +103,24 @@ pub(crate) fn state_of(task: &Issue) -> TaskState {
                 .as_ref()
                 .is_some_and(|c| c.state == StepState::Blocked)
     });
-    if blocked {
+    let live = task.live.as_ref();
+    // Its last turn ended `STATUS: blocked: …` and nothing has run since.
+    let said_blocked = live
+        .is_some_and(|l| l.blocked && matches!(l.state, LiveState::Between | LiveState::Stalled));
+    if blocked || said_blocked {
         return TaskState::Blocked;
     }
-    let live = task.live.as_ref();
     match live.map(|l| &l.state) {
         Some(LiveState::Running | LiveState::Queued) => TaskState::Running,
         Some(LiveState::Waiting) => TaskState::NeedsYou,
-        Some(LiveState::Scheduled | LiveState::Held | LiveState::Parked) => {
+        // Between turns: its last turn ended still working, waiting on something; nothing runs
+        // now, so it is never Running. A stall that names what it waits on waits on it still.
+        Some(LiveState::Scheduled | LiveState::Held | LiveState::Parked | LiveState::Between) => {
             TaskState::WaitingOthers
         }
-        // Between turns: its last turn ended still working, waiting on something; nothing
-        // runs now, so it is never Running.
-        Some(LiveState::Other(word)) if word == "between" => TaskState::WaitingOthers,
+        Some(LiveState::Stalled) if live.is_some_and(|l| l.waiting_on.is_some()) => {
+            TaskState::WaitingOthers
+        }
         _ if task.parked_until.is_some() => TaskState::WaitingOthers,
         _ => {
             let ran = live.is_some_and(|l| l.run.is_some() || l.last.is_some());
