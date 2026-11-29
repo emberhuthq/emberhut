@@ -1,0 +1,29 @@
+{
+  "config": {
+    "keys": "keys.json",
+    "now": 1795561073000,
+    "relayDomain": "relay.example",
+    "staticExpires": 1795733873000
+  },
+  "description": "Generated with snow 0.10: a whole handshake between keys.json's device and machine, byte for byte as the stream carries it, then the first record each way. toMachine[0] is the device's preamble and message 1; toDevice[0] the machine's preamble and message 2; toMachine[1] message 3. Both hellos are as their messages carry them (encrypted). The machine's first record is accept (kind device) with relay ticket of ticket.json; the device's is data \"GET\".",
+  "deviceHello": "23604bc74b6fa35e55411674f0f06f37b8fe7ca8ce58291226a68167c19cb980000001a21a14616805d45d8c0fa438ccfbb3b8afc9f9953a2da64e66aedc9da0eb63a46ea6fb169867f64be2465261d8b4bae03334d412982ff516b243dca6f06bf53d9df141070a0000",
+  "firstRecords": {
+    "device": {
+      "plaintext": "020003474554",
+      "stream": "0016947b334699f14775bcca39331e48b81670a4f4f2aa70"
+    },
+    "machine": {
+      "plaintext": "01005f01005c00010058e82aee033130eb49426236f609901548000001a214ee05687fe8d2a2251f57729b1f5b09be5fb59fa751c176d746905f7d83b5e2fcda3e7db1de5aa73cb5e2a9f62c3acaabee3734460e88dc7ee873b424cfe6ae9cc93e0a",
+      "stream": "00723c5092f9d290d03aa5d6a9c737c6a946d9c06c3672873db43d28631a2d1f6aba9e528d930882cf08c00df009d1cc50e91b6191a5e9b68878e3c7daf365629e0c04ff4d83ff638738a545edd0a9821dabfe9239801dee6d7f763ef4d4a265d8abf90c68f553adaac2d93fa4e45e15cc4000bd"
+    }
+  },
+  "handshakeHash": "e27aa5b52e7e237c0bde759b33d0972b8bac4da301115c899e4e7e6ad4f24eef",
+  "machineHello": "889e95ad4b23b07e6da69d8def90e3a894d25ace669b797defd52c1069273378000001a21a1461689a8dd673e9fc2f11b70f9438a7cd4da179d5f623c0e4d1b03e4344e0c3b8217267015e7b1a3e22e365539b31b6f4db5d5bfa80f0935fad5663edd7119e93f8070000",
+  "toDevice": [
+    "656d62680100cab9683441823fdae8dbbf9097d7049169e3b7f0aa58d7bb050917115dd40ca01053a27f5f1f93c9d5d7e333b52a7463b178e434e199948a4e0c7a8d8574304537648b8fece1c1e76d68f41d9c0cefd66dbcd34e1f5f463c6385dec227565a9a32ec843eca17ae835477f14f664b36c78592c5fd3a8b285be154e14276553970fce79ec26a5fb1d3c306467a28429f18940e00fb6e0461d7641920676c34b436a7061b671978dde689b4c04991eeaa196175ea764d6153e665d25fef8d3e5f8bd054c1a9c2ed62908ea4ed"
+  ],
+  "toMachine": [
+    "656d62680100208fae50656ba366c7d65c4e1f959a1a77161913f84031a635376a792d0e333947",
+    "00aad068a148fad60e2d6149631727d32848ad133897c0155f4f603c6f5d494422547a6f0245e1e3ca96288c9c61aeec876a922d0c1295dd27068ce93956f9a57dd2dabd4b17564963c5450c3db02e4ffd9dd706616c3166105427a7a08820d281d7ee43e571c3133a768a33caaddff028a6ea64ed3526e62afa09413b1db50a6804c5d91ba2753a80a9afd0a23ea630428db0fe2ea46d2b23e82722b591f5ea3b2da362b4e8b78773209cd2"
+  ]
+}

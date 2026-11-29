@@ -650,6 +650,16 @@ there) and CPace scalars; nothing in them is a real key. snow generates the Nois
 TypeScript state machine is checked against it; cacophony's set for this protocol name runs in
 both too. Both implementations run every file in CI.
 
+- The generator is `emberhut-sealed`'s own tests (`src/vectors.rs`): `cargo test -p
+  emberhut-sealed` remakes every file and fails when one differs from what is committed;
+  `EMBERHUT_BLESS=1` writes them. A change to a rule here is a change to the generator, the
+  files it writes and both implementations, in one pull request.
+- Only `keys.json` holds keys (the seeds, static and ephemeral scalars and their public halves);
+  the other files name it as `"keys": "keys.json"`.
+- Byte streams in the files are what the receiver reads, framing and preambles included; a
+  device started with `keys.json`'s keys and ephemeral, at the files' `now`, makes the same
+  message 1 and message 3 bit for bit.
+
 | File | What it pins |
 | --- | --- |
 | `keys.json` | the seeds, and the identity, static and ephemeral keys and machine id derived from them |

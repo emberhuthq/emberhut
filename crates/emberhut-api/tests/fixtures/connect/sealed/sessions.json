@@ -1,0 +1,65 @@
+{
+  "decisions": [
+    {
+      "codeOutstanding": false,
+      "keyOnRow": true,
+      "machineSessions": 255,
+      "mark": "device",
+      "pairingSessions": 0,
+      "rowSessions": 3,
+      "sends": "accept device"
+    },
+    {
+      "codeOutstanding": false,
+      "keyOnRow": true,
+      "machineSessions": 10,
+      "mark": "declined",
+      "pairingSessions": 0,
+      "rowSessions": 4,
+      "sends": "close busy"
+    },
+    {
+      "codeOutstanding": false,
+      "keyOnRow": true,
+      "machineSessions": 256,
+      "mark": "declined",
+      "pairingSessions": 0,
+      "rowSessions": 0,
+      "sends": "close busy"
+    },
+    {
+      "codeOutstanding": true,
+      "keyOnRow": false,
+      "machineSessions": 10,
+      "mark": "pairing",
+      "pairingSessions": 3,
+      "rowSessions": 0,
+      "sends": "accept pairing"
+    },
+    {
+      "codeOutstanding": true,
+      "keyOnRow": false,
+      "machineSessions": 10,
+      "mark": "declined",
+      "pairingSessions": 4,
+      "rowSessions": 0,
+      "sends": "close busy"
+    },
+    {
+      "codeOutstanding": false,
+      "keyOnRow": false,
+      "machineSessions": 10,
+      "mark": null,
+      "pairingSessions": 0,
+      "rowSessions": 0,
+      "sends": "close not-paired"
+    }
+  ],
+  "description": "The machine's decisions after message 3 (docs/sealed.md): by whether the device's key is on an active row, that row's open sessions (at most 4), the machine's (at most 256), whether a pairing code is outstanding and the open pairing sessions (at most 4); what it sends and the mark it sends the relay first (null: none). `rules` are the session rules the server's tests check.",
+  "rules": [
+    "signing a row out, its lapsing after 14 days unseen, or its replacement by pairing again clears its key and closes its sessions with signed-out (2) at once",
+    "in a device session, a request whose access token belongs to another row gets 401 with signIn",
+    "a pairing session serves only POST /api/auth/pair/sealed/start and /finish; every other route gets 401 with signIn, the probe included",
+    "a device holding tokens that gets accept with kind pairing, or close with not-paired, sends no token in that session, closes it with normal and treats the relay route as unavailable until it pairs again"
+  ]
+}

@@ -1,0 +1,107 @@
+{
+  "afterRefusal": [
+    {
+      "floor": null,
+      "machineSpeaks": [
+        1
+      ],
+      "retry": 1,
+      "speaks": [
+        1,
+        2
+      ],
+      "why": "the highest both speak, once"
+    },
+    {
+      "floor": 2,
+      "machineSpeaks": [
+        1
+      ],
+      "retry": null,
+      "speaks": [
+        1,
+        2
+      ],
+      "why": "a refused downgrade: below the floor this machine proved"
+    },
+    {
+      "floor": null,
+      "machineSpeaks": [
+        1
+      ],
+      "retry": null,
+      "speaks": [
+        2
+      ],
+      "why": "nothing in common: version"
+    }
+  ],
+  "description": "Preambles (docs/sealed.md): the device's \"embh\" and its version, the machine's answer (the same five bytes when it speaks it, otherwise \"embh\" 00, a count and its versions ascending). `offers` is the version a device offers; `afterRefusal` the one it tries once after a refusal (null: it fails with version). Any other first four bytes fail with protocol.",
+  "device": {
+    "version1": "656d626801"
+  },
+  "machine": {
+    "refusalSpeaks1": "656d6268000101",
+    "refusalSpeaks1And2": "656d626800020102",
+    "speaks1": "656d626801"
+  },
+  "offers": [
+    {
+      "floor": null,
+      "listed": [
+        1
+      ],
+      "offer": 1,
+      "speaks": [
+        1
+      ],
+      "why": "the list names the device's version"
+    },
+    {
+      "floor": null,
+      "listed": [
+        1
+      ],
+      "offer": 1,
+      "speaks": [
+        1,
+        2
+      ],
+      "why": "the highest the list names"
+    },
+    {
+      "floor": null,
+      "listed": null,
+      "offer": 2,
+      "speaks": [
+        1,
+        2
+      ],
+      "why": "without a list (a pairing link, the account's list): the highest the device speaks"
+    },
+    {
+      "floor": null,
+      "listed": [
+        2
+      ],
+      "offer": null,
+      "speaks": [
+        1
+      ],
+      "why": "no version both speak: no relay route"
+    },
+    {
+      "floor": 2,
+      "listed": [
+        1,
+        2
+      ],
+      "offer": 2,
+      "speaks": [
+        1,
+        2
+      ],
+      "why": "at the floor"
+    }
+  ]
+}

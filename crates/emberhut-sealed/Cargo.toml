@@ -1,0 +1,30 @@
+[package]
+name = "emberhut-sealed"
+description = "Sealed sessions between a device and a machine: the Noise handshake, records and CPace pairing, as state machines over bytes."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+# ristretto255 for CPace, and X25519's base point for a static key's public half.
+curve25519-dalek = { workspace = true, features = ["alloc", "precomputed-tables", "zeroize"] }
+emberhut-identity = { workspace = true }
+getrandom = { workspace = true }
+hmac = { workspace = true }
+sha2 = { workspace = true }
+# Noise_XX_25519_ChaChaPoly_SHA256, through its own resolver with nothing else turned on.
+snow = { workspace = true, features = ["use-curve25519", "use-chacha20poly1305", "use-sha2", "use-getrandom"] }
+subtle = { workspace = true }
+thiserror = { workspace = true }
+zeroize = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }
+
+[lints]
+workspace = true

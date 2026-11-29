@@ -41,6 +41,7 @@ emberhut/
 │   ├── emberhut-cli/         the `emberhut` command line, on emberhut-client
 │   ├── emberhut-identity/    machine keys, machine ids and signed statements
 │   ├── emberhut-relay/       the relay and the account directory: one binary (the directory so far)
+│   ├── emberhut-sealed/      sealed sessions: the Noise handshake, records and CPace pairing, no I/O
 │   └── emberhut-runner/      the runner: runs coding-agent sessions on each machine for the server
 ├── packages/             TypeScript packages, one pnpm workspace
 │   ├── api-client/       TS client generated from the server's OpenAPI document
@@ -74,6 +75,7 @@ emberhut/
 | `crates/emberhut-cli` | The `emberhut` command line ([docs/cli.md](cli.md)): sign in with a pairing code, status, doctor, huts, rooms, ask, chat and tasks, as text or `--json`. A binary on `emberhut-client`, so it speaks the contract exactly as the desktop app does. |
 | `crates/emberhut-identity` | A machine's Ed25519 keys, the machine id derived from the public key, and the one encoding of every signed statement ([ADR 0007](adr/0007-connectivity.md)), with no I/O, so every side signs and checks the same bytes. |
 | `crates/emberhut-relay` | The relay machines dial out to and the account directory, one binary ([ADR 0007](adr/0007-connectivity.md)). The directory is built (`src/directory/`, with its own SQLite file and migrations, since the server's schema in `emberhut-db` is not the relay's); the gateway is planned. |
+| `crates/emberhut-sealed` | Sealed sessions between a device and a machine ([ADR 0008](adr/0008-end-to-end-encryption.md), [sealed.md](sealed.md)): the `Noise_XX_25519_ChaChaPoly_SHA256` handshake on snow, with a 25519 that refuses an all-zero key agreement, the hellos and static statements, records, rekeying and close codes, and the CPace pairing exchange on ristretto255, as state machines over bytes. It does no I/O: emberhut-client and emberhut-server drive it; the relay never depends on it. Its tests write and check the vectors in `crates/emberhut-api/tests/fixtures/connect/sealed/`. |
 | `crates/emberhut-runner` | The runner on each machine, the other side of the runner protocol ([ADR 0017](adr/0017-runners-machines-and-accounts.md), [ADR 0033](adr/0033-the-runner-in-rust.md)): Claude Code sessions through its command line, accounts and their limits, machine samples, and the service it installs as. Its own SQLite file, as the relay has. |
 | `packages/` | TypeScript shared by mobile and web, kept in one pnpm workspace. |
 | `packages/api-client` | The TS client generated from the server's OpenAPI document, so mobile and web share one checked contract. |
@@ -96,14 +98,15 @@ emberhut-desktop ──► emberhut-client ──► emberhut-api ──► embe
 emberhut-cli ──► emberhut-client, emberhut-api, emberhut-identity
 emberhut-server ──► emberhut-api, emberhut-core, emberhut-db
 emberhut-relay ──► emberhut-api, emberhut-identity
+emberhut-sealed ──► emberhut-identity
 emberhut-runner ──► (tests only) emberhut-api
 emberhut-db ──► emberhut-core
 xtask ──► emberhut-api (the release feed), emberhut-core
 mobile, web ──► packages/api-client ◄── crates/emberhut-server/openapi.json
             └─► packages/design-tokens
 
-planned (ADR 0007):
-emberhut-client, emberhut-server ──► emberhut-identity
+planned (ADR 0007, ADR 0008):
+emberhut-client, emberhut-server ──► emberhut-identity, emberhut-sealed
 mobile, web ──► packages/connect ◄── crates/emberhut-api/tests/fixtures/connect/ (the vectors)
 ```
 
@@ -113,6 +116,8 @@ mobile, web ──► packages/connect ◄── crates/emberhut-api/tests/fixtu
   the same thing.
 - `emberhut-identity` depends on no other workspace crate and does no I/O: the server keeps the
   key file, and callers send what is signed.
+- `emberhut-sealed` depends only on `emberhut-identity` among the workspace's crates, and does no
+  I/O: its drivers own the byte streams, the deadlines and the inner yamux.
 - `emberhut-api` depends only on `emberhut-identity`, whose keys, ids and signatures the connect,
   relay and directory types carry. It is serde types, with optional `openapi` (utoipa) and
   `validate` (garde) features.
@@ -174,5 +179,6 @@ area's logic lives in its service (`services/<area>.rs`), tested on its own; the
 | The desktop updater (ADR 0005) reading GitHub's releases | in progress |
 | Connectivity (ADR 0007): `crates/emberhut-identity`, the connect, relay and directory types in `emberhut-api`, and the shared vectors | yes |
 | Connectivity (ADR 0007): the account directory (`crates/emberhut-relay`, `emberhut-relay serve --role directory`, docs/directory.md) | yes: plain HTTP behind a TLS proxy until the gateway brings TLS |
+| End-to-end encryption (ADR 0008): `crates/emberhut-sealed` and sealed.md's vectors | yes: the drivers in emberhut-client and emberhut-server come next |
 | Connectivity (ADR 0007): the server's probe (`GET /api/connect/probe`) | yes: direct listeners; relayed probes come with sealed sessions |
 | Connectivity (ADR 0007): the server's route list, routes and their race in `emberhut-client` and `packages/connect`, the relay's gateway (`crates/emberhut-relay`, `deploy/relay/`), the machine's uplink, account sign-in | planned |

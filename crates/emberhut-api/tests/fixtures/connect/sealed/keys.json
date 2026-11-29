@@ -1,0 +1,50 @@
+{
+  "description": "Keys of the sealed vectors, from fixed labels (never use them for anything else). Identity keys are Ed25519 (the seed is RFC 8032's secret key; the same machine and device keys as ../keys.json); static and ephemeral keys are X25519 scalars (clamped as RFC 7748 says), with their public halves. Every file uses these, the relay domain relay.example and the clock 1795561073000.",
+  "ephemeral": {
+    "device": {
+      "label": "emberhut test vector ephemeral secret: device",
+      "public": "8fae50656ba366c7d65c4e1f959a1a77161913f84031a635376a792d0e333947",
+      "scalar": "b86bcaed1679ca9dd97a4ce5a692136f93904c21b2fa348a14ca0b32502163de"
+    },
+    "machine": {
+      "label": "emberhut test vector ephemeral secret: machine",
+      "public": "b9683441823fdae8dbbf9097d7049169e3b7f0aa58d7bb050917115dd40ca010",
+      "scalar": "de20ffd94e41b392a497e072d5772f8ee4a8830d8cea0eb6caa4ac04637760f6"
+    }
+  },
+  "identity": {
+    "device": {
+      "label": "emberhut test vector key: device",
+      "public": "23604bc74b6fa35e55411674f0f06f37b8fe7ca8ce58291226a68167c19cb980",
+      "seed": "576dd49e449f6e5d135562ca9b9e664588ede467d1e56ef337ba61bfc8861e6b"
+    },
+    "machine": {
+      "label": "emberhut test vector key: machine",
+      "machineId": "3j6rajbbrd2yrrvdkoq2mouz5aqxwh5c",
+      "public": "889e95ad4b23b07e6da69d8def90e3a894d25ace669b797defd52c1069273378",
+      "seed": "aecee87cc5c0cb66e965cb11e732b01a11b8a488e50b14ca4469e6f0376cb7e8"
+    },
+    "otherMachine": {
+      "label": "emberhut test vector key: other machine",
+      "machineId": "qoasjogo65qh2cy62xmytganhyz74fla",
+      "public": "d9c1dec831ef840f4cfd5ad2ef72559029be368b9d889cf81a255ebee277daa7",
+      "seed": "39419eaa571971ad4007ac9c359f55396b3ce447748c8f0082fb7626c3054992"
+    }
+  },
+  "now": 1795561073000,
+  "relayDomain": "relay.example",
+  "static": {
+    "device": {
+      "expires": 1795733873000,
+      "label": "emberhut test vector static secret: device",
+      "public": "277ad938683800d012c96f82032ae84ab193d68296b1d019120968e32154253a",
+      "scalar": "37b63f9818f27dec00fd58494d7b418fa7c84143577616cb74f08f80f5d73dae"
+    },
+    "machine": {
+      "expires": 1795733873000,
+      "label": "emberhut test vector static secret: machine",
+      "public": "f4ef693c999fdcff944a1ae8bdbe473b6ebf4700d9256fb08a76807681162138",
+      "scalar": "024eefee2ecb30e4c20934da1ba02ee452dfd8c7b5a7b6ec20c01042a09ab542"
+    }
+  }
+}
