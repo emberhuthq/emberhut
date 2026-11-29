@@ -1,0 +1,15 @@
+{
+  "default": { "provider": "claude", "model": "claude-opus-5-5" },
+  "label": "Claude Opus 5.5",
+  "options": [
+    { "provider": "claude", "model": "claude-opus-5-5", "label": "Claude Opus 5.5", "accounts": ["work", "personal"], "available": true },
+    { "provider": "claude", "model": "claude-sonnet-5-5", "label": "Claude Sonnet 5.5", "accounts": ["work", "personal"], "available": true },
+    { "provider": "gemini", "model": "gemini-pro-orchestrator-neon", "label": "Gemini Neon", "accounts": ["Google AI Pro"], "available": false, "why": "its sign-in expired" }
+  ],
+  "rooms": [
+    { "room": 1, "name": "Main", "current": { "provider": "claude", "model": "claude-opus-5-5" }, "label": "Claude Opus 5.5" },
+    { "room": 2, "name": "Room 2", "own": { "provider": "gemini", "model": "gemini-pro-orchestrator-neon" }, "current": { "provider": "gemini", "model": "gemini-pro-orchestrator-neon" }, "label": "Gemini Neon" },
+    { "room": 3, "name": "Room 3", "current": { "provider": "claude", "model": "claude-opus-5-5" }, "label": "Claude Opus 5.5" },
+    { "room": 4, "name": "Room 4", "current": { "provider": "claude", "model": "claude-opus-5-5" }, "label": "Claude Opus 5.5" }
+  ]
+}

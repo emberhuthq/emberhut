@@ -23,6 +23,8 @@ mod composer;
 mod connect;
 mod days;
 #[cfg(test)]
+mod ember_model;
+#[cfg(test)]
 mod errors;
 #[cfg(test)]
 mod health;

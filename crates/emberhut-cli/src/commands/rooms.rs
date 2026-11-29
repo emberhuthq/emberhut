@@ -19,11 +19,22 @@ pub(crate) struct RoomLine<'a> {
     busy: bool,
     doing: Option<&'a str>,
     ask: Option<&'a str>,
+    model: Option<String>,
 }
 
 /// `emberhut rooms`.
 pub(crate) fn run(hut: &dyn Hut, out: &mut Out) -> Result<Exit, CliError> {
     let state = hut.state(RoomId::MAIN).map_err(said(hut))?;
+    // The model answering in each room; an older server says none.
+    let models = hut.ember_model().ok();
+    let model_of = |room: RoomId| {
+        models.as_ref().and_then(|models| {
+            models.rooms.iter().find(|row| row.room == room).map(|row| {
+                let whose = if row.own.is_some() { "" } else { " (default)" };
+                format!("{}{whose}", row.label)
+            })
+        })
+    };
     if out.json() {
         let rooms: Vec<RoomLine<'_>> = state
             .rooms
@@ -36,6 +47,7 @@ pub(crate) fn run(hut: &dyn Hut, out: &mut Out) -> Result<Exit, CliError> {
                 busy: room.busy,
                 doing: room.doing.as_deref(),
                 ask: room.ask.as_deref(),
+                model: model_of(room.id),
             })
             .collect();
         out.value(&rooms)?;
@@ -44,14 +56,17 @@ pub(crate) fn run(hut: &dyn Hut, out: &mut Out) -> Result<Exit, CliError> {
     let mut rows = vec![vec![
         out.paint(Tone::Dim, "ROOM"),
         out.paint(Tone::Dim, "NAME"),
+        out.paint(Tone::Dim, "MODEL"),
         out.paint(Tone::Dim, "WAITING"),
     ]];
-    rows.extend(
-        state
-            .rooms
-            .iter()
-            .map(|room| vec![room.id.to_string(), room.name.clone(), waiting(room)]),
-    );
+    rows.extend(state.rooms.iter().map(|room| {
+        vec![
+            room.id.to_string(),
+            room.name.clone(),
+            model_of(room.id).unwrap_or_default(),
+            waiting(room),
+        ]
+    }));
     for line in columns(&rows) {
         out.line(&line)?;
     }

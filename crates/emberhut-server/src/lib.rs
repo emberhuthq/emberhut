@@ -814,7 +814,45 @@ fn assistant(
             ),
         )),
     );
-    let acp = agent.acp_command.as_ref().map(|command| {
+    let (answers, models) = switch(config, db, clock, &runtime);
+    Ok((answers, runtime as _, Some(models)))
+}
+
+/// The assistant that answers each room on its model, over the agent CLI's `runtime` and the
+/// ACP agent `config` names, and the model settings it reads.
+fn switch(
+    config: &ServeConfig,
+    db: &Database,
+    clock: &Arc<dyn emberhut_core::Clock>,
+    runtime: &Arc<services::claude::ClaudeAssistant>,
+) -> (
+    Arc<dyn services::talk::Assistant>,
+    services::ember_model::EmberModels,
+) {
+    let models = services::ember_model::EmberModels::new(
+        db.settings(),
+        db.rooms(),
+        db.messages(),
+        Arc::clone(clock),
+        catalog(&config.agent),
+        Some(Arc::clone(runtime)),
+    );
+    let answers = Arc::new(services::acp::engine::EngineSwitch::new(
+        Arc::clone(runtime),
+        acp_assistant(config, db, clock),
+        models.clone(),
+    ));
+    (answers, models)
+}
+
+/// The ACP agent the rooms on a Gemini model run on, when `config` names one.
+fn acp_assistant(
+    config: &ServeConfig,
+    db: &Database,
+    clock: &Arc<dyn emberhut_core::Clock>,
+) -> Option<Arc<services::acp::AcpAssistant>> {
+    let agent = &config.agent;
+    agent.acp_command.as_ref().map(|command| {
         tracing::info!(command = %command.display(), "rooms can run on the ACP agent");
         Arc::new(services::acp::AcpAssistant::new(
             services::acp::AcpConfig {
@@ -835,21 +873,7 @@ fn assistant(
             db.settings(),
             Arc::clone(clock),
         ))
-    });
-    let models = services::ember_model::EmberModels::new(
-        db.settings(),
-        db.rooms(),
-        db.messages(),
-        Arc::clone(clock),
-        catalog(agent),
-        Some(Arc::clone(&runtime)),
-    );
-    let answers = Arc::new(services::acp::engine::EngineSwitch::new(
-        Arc::clone(&runtime),
-        acp,
-        models.clone(),
-    ));
-    Ok((answers, runtime as _, Some(models)))
+    })
 }
 
 /// The models the ember can be given, as `agent` configures them: the agent CLI's (Claude, on

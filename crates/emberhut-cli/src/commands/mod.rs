@@ -5,6 +5,7 @@ pub(crate) mod chat;
 pub(crate) mod doctor;
 pub(crate) mod huts;
 pub(crate) mod login;
+pub(crate) mod model;
 pub(crate) mod rooms;
 pub(crate) mod status;
 pub(crate) mod tasks;
@@ -34,6 +35,7 @@ pub(crate) fn run(
         Command::Doctor => doctor::run(connector, global, out),
         Command::Huts(command) => huts::run(&*connector.signed_in(global)?, command, out),
         Command::Rooms => rooms::run(&*connector.signed_in(global)?, out),
+        Command::Model(args) => model::run(&*connector.signed_in(global)?, args, out),
         Command::Ask(args) => ask::run(&connector.signed_in(global)?.into(), args, out, terminal),
         Command::Chat(args) => chat::run(connector, global, args, out, terminal),
         Command::Tasks(args) => tasks::list(&*connector.signed_in(global)?, args, out),
