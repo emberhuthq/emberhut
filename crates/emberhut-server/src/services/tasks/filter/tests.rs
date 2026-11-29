@@ -120,6 +120,15 @@ fn each_task_has_exactly_one_state_and_blocked_wins_over_running() {
         &serde_json::json!({ "live": { "state": "stalled", "alarm": false, "last": { "ended": NOW } } }),
     );
     assert_eq!(state_of(&ran), TaskState::Idle);
+    let between = task(
+        9,
+        &serde_json::json!({ "live": { "state": "between", "alarm": false, "since": NOW } }),
+    );
+    assert_eq!(
+        state_of(&between),
+        TaskState::WaitingOthers,
+        "between turns is never running"
+    );
 }
 
 #[test]

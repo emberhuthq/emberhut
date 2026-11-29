@@ -113,6 +113,9 @@ pub(crate) fn state_of(task: &Issue) -> TaskState {
         Some(LiveState::Scheduled | LiveState::Held | LiveState::Parked) => {
             TaskState::WaitingOthers
         }
+        // Between turns: its last turn ended still working, waiting on something; nothing
+        // runs now, so it is never Running.
+        Some(LiveState::Other(word)) if word == "between" => TaskState::WaitingOthers,
         _ if task.parked_until.is_some() => TaskState::WaitingOthers,
         _ => {
             let ran = live.is_some_and(|l| l.run.is_some() || l.last.is_some());
@@ -250,7 +253,9 @@ pub(crate) fn profile(c: Candidate, facts: &Facts) -> Profiled {
     if open && !live_run {
         put("fresh", "stale".to_owned());
     }
-    if open && (state == TaskState::Blocked || (live_run && quiet_hours >= STUCK_HOURS)) {
+    // Stuck: blocked, a live run gone quiet, or stalled after the assistant was woken for it.
+    let alarm = live.is_some_and(|l| l.alarm);
+    if open && (state == TaskState::Blocked || alarm || (live_run && quiet_hours >= STUCK_HOURS)) {
         put("fresh", "stuck".to_owned());
     }
     let planned = task.plan.as_ref().is_some_and(|p| p.total > 0);
