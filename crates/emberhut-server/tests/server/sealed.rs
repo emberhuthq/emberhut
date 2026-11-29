@@ -53,18 +53,28 @@ struct Relay {
 }
 
 impl Relay {
-    /// Listens on loopback, and runs the relay's side of the handshake and yamux (the client).
+    /// Listens on loopback, and runs the relay: the uplink's handshake and yamux (the client),
+    /// and device connections at `/v1/sealed/<id>`, each piped onto a stream of the uplink.
     async fn start() -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let (open, opens) = mpsc::channel(8);
         let (seen_tx, seen) = mpsc::unbounded_channel();
-        tokio::spawn(serve_uplink(listener, port, opens, seen_tx));
+        tokio::spawn(serve_relay(listener, port, open.clone(), opens, seen_tx));
         Self { open, seen, port }
     }
 
     fn url(&self) -> RelayUplink {
         RelayUplink::parse(&format!("ws://localhost:{}/v1/uplink", self.port)).unwrap()
+    }
+
+    /// A device's route to `machine` through this relay.
+    fn route(&self, machine: &SecretKey) -> String {
+        format!(
+            "ws://localhost:{}/v1/sealed/{}",
+            self.port,
+            machine.machine_id()
+        )
     }
 
     async fn open_stream(&self) -> yamux::Stream {
@@ -81,14 +91,89 @@ impl Relay {
     }
 }
 
-async fn serve_uplink(
+type Socket = tokio_tungstenite::WebSocketStream<tokio::net::TcpStream>;
+
+/// Accepts the relay's connections, telling the uplink from devices by their path.
+async fn serve_relay(
     listener: TcpListener,
+    port: u16,
+    open: mpsc::Sender<oneshot::Sender<yamux::Stream>>,
+    opens: mpsc::Receiver<oneshot::Sender<yamux::Stream>>,
+    seen: mpsc::UnboundedSender<Seen>,
+) {
+    let mut opens = Some(opens);
+    loop {
+        let (tcp, _) = listener.accept().await.unwrap();
+        let path = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+        let at = std::sync::Arc::clone(&path);
+        // The callback's error type is tungstenite's own, large as it is.
+        #[expect(clippy::result_large_err, reason = "tungstenite's callback type")]
+        let callback =
+            move |request: &tokio_tungstenite::tungstenite::handshake::server::Request,
+                  response| {
+                request.uri().path().clone_into(&mut at.lock().unwrap());
+                Ok(response)
+            };
+        let socket = tokio_tungstenite::accept_hdr_async(tcp, callback)
+            .await
+            .unwrap();
+        let path = path.lock().unwrap().clone();
+        if path == "/v1/uplink" {
+            let opens = opens.take().expect("one uplink");
+            tokio::spawn(serve_uplink(socket, port, opens, seen.clone()));
+        } else {
+            assert!(path.starts_with("/v1/sealed/"), "{path}");
+            tokio::spawn(serve_device(socket, open.clone()));
+        }
+    }
+}
+
+/// A device's connection: its ticket (if it shows one) is read, then its bytes go onto a new
+/// uplink stream and the stream's back, unread; the stream's end closes it with 1000.
+async fn serve_device(mut socket: Socket, open: mpsc::Sender<oneshot::Sender<yamux::Stream>>) {
+    let first = socket.next().await;
+    let (reply, stream) = oneshot::channel();
+    open.send(reply).await.unwrap();
+    let mut stream = stream.await.unwrap().compat();
+    if let Some(Ok(Message::Binary(bytes))) = first {
+        stream.write_all(&bytes).await.unwrap();
+        stream.flush().await.unwrap();
+    }
+    let mut buffer = vec![0_u8; 16 * 1024];
+    loop {
+        tokio::select! {
+            message = socket.next() => match message {
+                Some(Ok(Message::Binary(bytes))) => {
+                    if stream.write_all(&bytes).await.is_err() {
+                        break;
+                    }
+                    stream.flush().await.unwrap_or(());
+                }
+                Some(Ok(Message::Close(_)) | Err(_)) | None => break,
+                Some(Ok(_)) => {}
+            },
+            read = stream.read(&mut buffer) => if let Ok(read @ 1..) = read {
+                if socket.send(Message::binary(buffer[..read].to_vec())).await.is_err() {
+                    break;
+                }
+            } else {
+                let close = tokio_tungstenite::tungstenite::protocol::CloseFrame {
+                    code: 1000.into(),
+                    reason: "".into(),
+                };
+                socket.send(Message::Close(Some(close))).await.unwrap_or(());
+                break;
+            },
+        }
+    }
+}
+
+async fn serve_uplink(
+    mut socket: Socket,
     port: u16,
     mut opens: mpsc::Receiver<oneshot::Sender<yamux::Stream>>,
     seen: mpsc::UnboundedSender<Seen>,
 ) {
-    let (tcp, _) = listener.accept().await.unwrap();
-    let mut socket = tokio_tungstenite::accept_async(tcp).await.unwrap();
     let hello = Hello {
         version: 1,
         nonce: Nonce::generate().unwrap(),
@@ -615,4 +700,74 @@ pub(crate) async fn sealed_pairing_counts_on_the_wrong_code_brake() {
         [400, 400, 400, 400, 400, 429],
         "each start counts from its start"
     );
+}
+
+/// The real client, end to end: it pairs through the relay in a pairing session with the code,
+/// then reaches the machine as a paired device on the relay route, as the race's dialer opens
+/// it, and a request with its token is answered inside the session.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_client_pairs_and_is_served_through_the_relay() {
+    use emberhut_api::connect::RouteKind;
+    use emberhut_client::routes::{KnownRoute, RelayDialer, RelayTrust, RouteDialer, RouteSource};
+    use emberhut_client::transport::http::{HeaderValue, Method, header};
+    use emberhut_client::transport::sealed::{MemoryTickets, PairingDevice, SealedConfig};
+    use emberhut_client::transport::{RelayDial, Request, Sealed, Timeouts, Transport};
+
+    let app = TestApp::with_machine().await;
+    let machine = SecretKey::from_bytes(&crate::common::MACHINE_SEED);
+    let relay = Relay::start().await;
+    let tasks =
+        emberhut_server::sealed::start(&app.state, &relay.url(), None, REQUEST_TIMEOUT).unwrap();
+    let code = app
+        .state
+        .pairing()
+        .new_code(CodeMaker::CommandLine)
+        .await
+        .unwrap();
+    let route = relay.route(&machine);
+    let pinned = machine.public_key();
+    let (status, tickets_kept) = tokio::task::spawn_blocking(move || {
+        let identity = SecretKey::generate().unwrap();
+        let tickets = std::sync::Arc::new(MemoryTickets::new());
+        let static_key = StaticKey::generate(&identity, Role::Device, now()).unwrap();
+        let pairing = Sealed::open(
+            RelayDial::plaintext_loopback(&route).unwrap(),
+            SealedConfig::pairing(static_key).with_pinned(pinned),
+            tickets.clone(),
+        )
+        .unwrap();
+        let device = PairingDevice {
+            install: None,
+            name: "Through the relay".to_owned(),
+            model: "linux".to_owned(),
+        };
+        let reply = pairing
+            .pair(&code.code.to_string(), &device, Timeouts::default())
+            .unwrap();
+        let access = reply.access.unwrap();
+        let dialer = RelayDialer::new(
+            identity,
+            pinned,
+            tickets.clone(),
+            RelayTrust::PlaintextLoopback,
+        );
+        let known = KnownRoute::new(RouteKind::Relay, route, RouteSource::Link);
+        let transport = dialer
+            .check(&known, std::time::Instant::now() + Duration::from_secs(10))
+            .unwrap();
+        let bearer = HeaderValue::from_str(&format!("Bearer {}", access.expose_secret())).unwrap();
+        let request = Request::new(Method::GET, "/api/auth/status".parse().unwrap())
+            .with_header(header::AUTHORIZATION, bearer);
+        let mut answer = transport.send(request, Timeouts::default()).unwrap();
+        let mut body = String::new();
+        std::io::Read::read_to_string(answer.body_mut(), &mut body).unwrap();
+        (answer.status().as_u16(), !body.is_empty())
+    })
+    .await
+    .unwrap();
+    assert_eq!(status, 200, "the paired device is served through the relay");
+    assert!(tickets_kept);
+    for task in tasks {
+        task.abort();
+    }
 }
