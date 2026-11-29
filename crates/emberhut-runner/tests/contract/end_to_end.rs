@@ -18,9 +18,8 @@ use crate::runner::{Pairing, hut_with};
 /// folder its database is in.
 async fn server() -> (AppState, String, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
-    let url: DatabaseUrl = format!("sqlite://{}", dir.path().join("emberhut.db").display())
-        .parse()
-        .unwrap();
+    // From the path, so a Windows drive and backslashes make a URL the driver takes.
+    let url = DatabaseUrl::from_path(&dir.path().join("emberhut.db")).unwrap();
     let db = Database::connect(&url).await.unwrap();
     let state = AppState::new(&db, Dependencies::default(), AuthMode::Enforce);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
