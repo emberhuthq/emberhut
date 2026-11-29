@@ -1,7 +1,8 @@
 //! Settings' data: every setting described once ([`entries`]) for search ([`search`]) and the
 //! front door's suggestions ([`suggest`]) over how things stand ([`now`]); the MCP servers'
 //! and skills' switches, what the assistant knows about the user, the Chrome profiles' changes
-//! and adding the extension to Chrome ([`chrome_install`]), and the assistant's on-duty switch.
+//! and adding the extension to Chrome ([`chrome_install`]), the assistant's on-duty switch, its
+//! name ([`ember_name`]) and its model ([`ember_model`]).
 //! Each submodule hides one of them; their words and filters are pure functions, tested on
 //! their own.
 
@@ -9,6 +10,7 @@ pub(crate) mod about;
 pub(crate) mod appearance;
 pub(crate) mod chrome;
 pub(crate) mod chrome_install;
+pub(crate) mod ember_model;
 pub(crate) mod ember_name;
 pub(crate) mod entries;
 pub(crate) mod now;
@@ -22,6 +24,7 @@ use gpui_kit::Context;
 
 use self::about::FactsFeed;
 use self::chrome::{ChromeFeed, ChromeSheet};
+use self::ember_model::EmberModels;
 use self::ember_name::EmberNaming;
 use self::on_duty::OnDuty;
 use self::switches::SwitchesFeed;
@@ -81,6 +84,7 @@ pub(crate) struct SettingsData {
     chrome: ChromeFeed,
     on_duty: OnDuty,
     naming: EmberNaming,
+    models: EmberModels,
 }
 
 impl Store {
@@ -92,6 +96,7 @@ impl Store {
             SettingsPane::Credentials => self.open_credentials(cx),
             SettingsPane::Ember => {
                 self.load_credentials(cx);
+                self.load_ember_models(cx);
                 self.load_facts(cx);
                 self.load_theme(cx);
             }

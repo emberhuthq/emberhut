@@ -6,8 +6,9 @@ use emberhut_api::agent_provider::{
     AgentProvider, ProviderKind, ProviderModel, ProviderRequest, ProviderTest,
 };
 use emberhut_api::chrome::ChromeAction;
+use emberhut_api::ember_model::{EmberModelChange, ModelChoice, Provider};
 use emberhut_api::facts::{FactCategory, FactsPage};
-use emberhut_api::ids::{ChromeProfileId, FactId, TrialId};
+use emberhut_api::ids::{ChromeProfileId, FactId, RoomId, TrialId};
 use emberhut_api::settings::{FactChange, FactProfile, SettingsAction};
 use emberhut_api::switches::SwitchAction;
 use gpui_kit::component::input::InputState;
@@ -17,6 +18,7 @@ use serde_json::json;
 
 use super::*;
 use crate::backend::Error;
+use crate::backend::fake::settings::sample_models;
 use crate::backend::fake::{Call, FakeBackend};
 use crate::store::settings::chrome::ChromeSheet;
 use crate::store::settings::chrome_install::{InstallState, Installer, Written};
@@ -1363,12 +1365,14 @@ fn your_embers_page_wraps_inside_a_narrow_window(cx: &mut TestAppContext) {
     cx.update(Window::render_frame);
     cx.update(|window, _| {
         for id in [
-            "on-duty-switch",
-            "credentials-row",
-            "about-you-row",
-            "fold-ember-details",
+            "on-duty-switch".to_owned(),
+            "credentials-row".to_owned(),
+            ember_model::option_id("gemini-pro-orchestrator-neon"),
+            ember_model::room_default_id(RoomId::new(2)),
+            "about-you-row".to_owned(),
+            "fold-ember-details".to_owned(),
         ] {
-            let bounds = window.find(id).bounds();
+            let bounds = window.find(element(&id)).bounds();
             assert!(
                 bounds.right() <= edge && bounds.size.width > px(0.),
                 "{id} stays inside the window: {bounds:?}"
@@ -1464,7 +1468,7 @@ fn appearance_hides_the_agents_moves_them_and_still_opens_their_rooms(cx: &mut T
     });
     cx.run_until_parked();
     let room = store.read_with(&cx, |store, _| store.room());
-    assert_eq!(room, emberhut_api::ids::RoomId::new(9), "its room opens");
+    assert_eq!(room, RoomId::new(9), "its room opens");
     assert_eq!(
         column_shows(&main, &cx),
         Some(Page::SettingsPane(SettingsPane::Appearance)),
@@ -1674,4 +1678,159 @@ fn the_look_is_found_by_theme_and_opens_on_your_embers_page(cx: &mut TestAppCont
         Some(Page::SettingsPane(SettingsPane::Ember))
     );
     draws_light_and_dark(&mut cx, &["look-mode-dark"]);
+}
+
+/// The element id `id` names.
+fn element(id: &str) -> gpui_kit::ElementId {
+    gpui_kit::ElementId::Name(id.to_owned().into())
+}
+
+/// Your ember's page, its models read (`models` when given, else the fake's own).
+fn open_models(
+    models: Option<emberhut_api::ember_model::EmberModel>,
+    cx: &mut TestAppContext,
+) -> (Arc<FakeBackend>, Entity<Store>, VisualTestContext) {
+    let (backend, store, _, mut cx) = open_settings_view(cx, Some(SettingsPane::Ember));
+    if let Some(models) = models {
+        backend.replies.set_models(models);
+    }
+    store.update(&mut cx, |store, cx| {
+        store.show_in_test_column(Some(Page::SettingsPane(SettingsPane::Ember)), cx);
+    });
+    cx.run_until_parked();
+    cx.update(Window::render_frame);
+    (backend, store, cx)
+}
+
+/// Whether the option of `model` is marked the default.
+fn is_default(model: &str, cx: &mut VisualTestContext) -> Option<bool> {
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        window
+            .find(element(&ember_model::option_id(model)))
+            .selected()
+    })
+}
+
+fn sonnet() -> ModelChoice {
+    ModelChoice {
+        provider: Provider::Claude,
+        model: "claude-sonnet-5-5".to_owned(),
+        account: None,
+    }
+}
+
+#[gpui_kit::test]
+fn your_embers_model_sets_the_default_and_puts_a_room_back_on_it(cx: &mut TestAppContext) {
+    let (backend, _store, mut cx) = open_models(None, cx);
+    assert!(
+        backend.calls().contains(&Call::EmberModel),
+        "read as the page opens"
+    );
+    assert_eq!(is_default("claude-opus-5-5", &mut cx), Some(true));
+    assert_eq!(is_default("claude-sonnet-5-5", &mut cx), Some(false));
+    cx.update(|window, cx| {
+        let opus = window.find(element(&ember_model::option_id("claude-opus-5-5")));
+        assert_eq!(
+            opus.label(),
+            Some("Claude Opus 5.5, the default, On work, personal")
+        );
+        window.click(element(&ember_model::option_id("claude-sonnet-5-5")), cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        backend.calls().last(),
+        Some(&Call::SetEmberModel(EmberModelChange {
+            room: None,
+            choice: Some(sonnet()),
+        }))
+    );
+    assert_eq!(is_default("claude-sonnet-5-5", &mut cx), Some(true));
+    assert_eq!(is_default("claude-opus-5-5", &mut cx), Some(false));
+    let back = ember_model::room_default_id(RoomId::new(2));
+    cx.update(|window, cx| window.click(element(&back), cx));
+    cx.run_until_parked();
+    assert_eq!(
+        backend.calls().last(),
+        Some(&Call::SetEmberModel(EmberModelChange {
+            room: Some(RoomId::new(2)),
+            choice: None,
+        }))
+    );
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        assert!(
+            window.try_find(element(&back)).is_none(),
+            "no room has its own now"
+        );
+    });
+}
+
+#[gpui_kit::test]
+fn a_model_that_cant_answer_says_why_and_isnt_made_the_default(cx: &mut TestAppContext) {
+    let mut models = sample_models();
+    for option in &mut models.options {
+        if option.label == "Gemini Neon" {
+            option.available = false;
+            option.why = Some("Its plan's limit was reached".to_owned());
+        }
+    }
+    let (backend, _store, mut cx) = open_models(Some(models), cx);
+    let neon = ember_model::option_id("gemini-pro-orchestrator-neon");
+    cx.update(|window, cx| {
+        assert_eq!(
+            window.find(element(&neon)).label(),
+            Some("Gemini Neon, Its plan's limit was reached")
+        );
+        window.click(element(&neon), cx);
+    });
+    cx.run_until_parked();
+    assert!(
+        !backend
+            .calls()
+            .iter()
+            .any(|call| matches!(call, Call::SetEmberModel(_))),
+        "{:?}",
+        backend.calls()
+    );
+    assert_eq!(
+        is_default("gemini-pro-orchestrator-neon", &mut cx),
+        Some(false)
+    );
+}
+
+#[gpui_kit::test]
+fn a_refused_default_goes_back_with_its_reason(cx: &mut TestAppContext) {
+    let (backend, store, mut cx) = open_models(None, cx);
+    backend.replies.push_model_change(Err(Error::Refused {
+        status: Some(400),
+        message: Some("That model isn't one of the options".into()),
+    }));
+    cx.update(|window, cx| {
+        window.click(element(&ember_model::option_id("claude-sonnet-5-5")), cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        store.read_with(&cx, |store, _| store
+            .ember_models_problem()
+            .map(str::to_owned)),
+        Some("Not changed: That model isn't one of the options".into())
+    );
+    assert_eq!(is_default("claude-opus-5-5", &mut cx), Some(true));
+}
+
+#[gpui_kit::test]
+fn the_model_setting_is_found_by_gemini_and_lands_on_your_embers_page(cx: &mut TestAppContext) {
+    let (_backend, _store, main, view, mut cx) = open_front_door(cx);
+    search_for("gemini", &mut cx);
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(
+        column_shows(&main, &cx),
+        Some(Page::SettingsPane(SettingsPane::Ember))
+    );
+    assert_eq!(
+        view.read_with(&cx, |view, _| view.flashing()),
+        Some("ember-model")
+    );
 }

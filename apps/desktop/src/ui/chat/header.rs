@@ -2,7 +2,9 @@
 //! in full on hover when long), the assistant's status line, how many things need the user in
 //! this room, and (while the sidebar is hidden) in all of them, lit while the window's column
 //! shows Needs you. An agent's room is marked as one, with who the agent works for beside the
-//! status (Off while it is disabled), and its pending approvals open the agent's own list.
+//! status (Off while it is disabled), and its pending approvals open the agent's own list. The
+//! model that answers in the room has its chip, which opens the room's picker
+//! ([`super::model_chip`]).
 
 use emberhut_api::agents::AgentRow;
 use gpui_kit::assets::IconName as AssetIcon;
@@ -13,6 +15,7 @@ use gpui_kit::{
     Context, Div, FontWeight, SharedString, Stateful, TestSupportExt as _, Window, div, px,
 };
 
+use super::model_chip::model_chip;
 use super::{ChatView, reading};
 use crate::store::approvals::shown::visible;
 use crate::store::approvals::words::{agent_caption, approvals_count};
@@ -72,13 +75,21 @@ impl ChatView {
             ),
             None => (status.text, reading::status_color(status.tone, p)),
         };
+        let model = store.room_model();
         let needs = room.map_or(0, |room| room.needs);
         let all_needs = store.needs_count();
-        // In a narrow chat the buttons drop their words for their icons, and the room's name
-        // and status give way first (ending in "…"), so nothing is pushed out of the bar. Before
-        // the list is laid out its width is unknown (0): the bar is drawn in full then.
-        let width = f32::from(self.list.viewport_bounds().size.width);
+        // In a narrow chat the buttons (and the model's chip) drop their words for their icons,
+        // and the room's name and status give way first (ending in "…"), so nothing is pushed
+        // out of the bar. Before the list is laid out its width is unknown (0): the window's,
+        // which is at least the chat's, says whether there is room then.
+        let laid_out = f32::from(self.list.viewport_bounds().size.width);
+        let width = if laid_out > 0. {
+            laid_out
+        } else {
+            f32::from(window.viewport_size().width)
+        };
         let compact = width > 0. && width < COMPACT_BELOW;
+        let chip = model.map(|badge| model_chip(&self.store, store.room(), &badge, compact, p, cx));
         div()
             .debug_selector(|| HEADER.to_owned())
             .flex()
@@ -106,6 +117,7 @@ impl ChatView {
                             .child(status_text),
                     ),
             )
+            .children(chip)
             .when_some(agent, |d, agent| {
                 d.child(approvals_button(&agent, waiting, p).on_click(cx.listener(
                     move |this, _, window, cx| {

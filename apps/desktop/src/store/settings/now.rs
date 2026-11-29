@@ -43,6 +43,10 @@ pub(crate) struct Now {
     pub(crate) jobs: usize,
     /// What it thinks with (`DeepSeek · key ending 0000`), once read.
     pub(crate) provider: Option<String>,
+    /// The model of every room without its own (`Claude Opus 5.5`), once read.
+    pub(crate) ember_model: Option<String>,
+    /// How many rooms have a model of their own.
+    pub(crate) own_models: usize,
     /// The models it runs on, once read.
     pub(crate) models: Option<String>,
     /// How many facts it keeps about the user, once read.
@@ -163,6 +167,10 @@ impl Store {
                 state.tasks.iter().filter(|task| task.is_running()).count()
             }),
             provider: saved.map(saved_line),
+            ember_model: self.ember_models().map(|page| page.label.clone()),
+            own_models: self.ember_models().map_or(0, |page| {
+                page.rooms.iter().filter(|room| room.own.is_some()).count()
+            }),
             models: saved.and_then(|saved| {
                 let model = saved.model.as_deref()?;
                 Some(match saved.fast_model.as_deref() {

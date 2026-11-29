@@ -304,6 +304,7 @@ impl Store {
         self.task_query_follows_state(cx);
         self.fetch_needs_pictures(cx);
         self.browser_follows_state(cx);
+        self.ember_model_follows_state(cx);
         // A fresh state (a 200, not a 304) changed something here: the chat, the live step, the
         // pending line, the answers or the pictures being fetched. Redrawing is cheap.
         cx.notify();

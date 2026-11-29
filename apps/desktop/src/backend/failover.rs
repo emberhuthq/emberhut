@@ -36,6 +36,7 @@ use emberhut_api::chat::{ChatFile, ChatPage};
 use emberhut_api::chrome::{ChromeAction, ChromeReply};
 use emberhut_api::connect::{LinkStatementRequest, SignedLink};
 use emberhut_api::dark::{DarkEvent, DarkRoom};
+use emberhut_api::ember_model::{EmberModel, EmberModelChange};
 use emberhut_api::ember_name::EmberName;
 use emberhut_api::environments::{EnvActionRequest, EnvPage};
 use emberhut_api::facts::FactsPage;
@@ -496,6 +497,14 @@ impl Backend for Failover {
 
     fn rename_ember(&self, name: Option<&str>) -> Result<EmberName, Error> {
         self.active().rename_ember(name)
+    }
+
+    fn ember_model(&self) -> Result<EmberModel, Error> {
+        self.active().ember_model()
+    }
+
+    fn set_ember_model(&self, change: &EmberModelChange) -> Result<EmberModel, Error> {
+        self.active().set_ember_model(change)
     }
 
     fn machines(&self) -> Result<MachinesPage, Error> {

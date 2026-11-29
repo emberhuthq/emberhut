@@ -1,12 +1,17 @@
 //! The fake's answers to the user's changes and the pages behind Settings: queued per route,
-//! with a plain default once a queue is empty.
+//! with a plain default once a queue is empty. The ember's model is kept as a server would:
+//! [`sample_models`] to begin with, each change applied to it.
 
 use std::collections::VecDeque;
 use std::sync::{Mutex, PoisonError};
 
 use emberhut_api::chrome::ChromeReply;
+use emberhut_api::ember_model::{
+    EmberModel, EmberModelChange, ModelChoice, ModelOption, Provider, RoomModel,
+};
 use emberhut_api::ember_name::{EmberName, clean_name};
 use emberhut_api::facts::FactsPage;
+use emberhut_api::ids::RoomId;
 use emberhut_api::switches::SwitchPage;
 
 use crate::backend::{Attachment, Error};
@@ -20,6 +25,129 @@ pub(crate) struct SettingsReplies {
     chrome: Mutex<VecDeque<Result<ChromeReply, Error>>>,
     names: Mutex<VecDeque<Result<EmberName, Error>>>,
     exports: Mutex<VecDeque<Result<Attachment, Error>>>,
+    /// The ember's model as it stands (none: [`sample_models`]).
+    models: Mutex<Option<EmberModel>>,
+    model_changes: Mutex<VecDeque<Result<EmberModel, Error>>>,
+}
+
+/// A choice of `model` from `provider`, on its usual account.
+fn choice(provider: Provider, model: &str) -> ModelChoice {
+    ModelChoice {
+        provider,
+        model: model.to_owned(),
+        account: None,
+    }
+}
+
+/// The ember's model on a server with Claude and Gemini: Claude Opus 5.5 for every room but
+/// room 2, which chose Gemini Neon; Sonnet and Neon besides.
+#[must_use]
+pub(crate) fn sample_models() -> EmberModel {
+    let option = |provider, model: &str, label: &str, accounts: &[&str]| ModelOption {
+        provider,
+        model: model.to_owned(),
+        label: label.to_owned(),
+        accounts: accounts
+            .iter()
+            .map(|account| (*account).to_owned())
+            .collect(),
+        available: true,
+        why: None,
+    };
+    let opus = choice(Provider::Claude, "claude-opus-5-5");
+    let neon = choice(Provider::Gemini, "gemini-pro-orchestrator-neon");
+    EmberModel {
+        default: opus.clone(),
+        label: "Claude Opus 5.5".to_owned(),
+        options: vec![
+            option(
+                Provider::Claude,
+                "claude-opus-5-5",
+                "Claude Opus 5.5",
+                &["work", "personal"],
+            ),
+            option(
+                Provider::Claude,
+                "claude-sonnet-5-5",
+                "Claude Sonnet 5.5",
+                &["work", "personal"],
+            ),
+            option(
+                Provider::Gemini,
+                "gemini-pro-orchestrator-neon",
+                "Gemini Neon",
+                &["Google AI Pro"],
+            ),
+        ],
+        rooms: vec![
+            RoomModel {
+                room: RoomId::MAIN,
+                name: "Main".to_owned(),
+                own: None,
+                current: opus,
+                label: "Claude Opus 5.5".to_owned(),
+            },
+            RoomModel {
+                room: RoomId::new(2),
+                name: "Release run".to_owned(),
+                own: Some(neon.clone()),
+                current: neon,
+                label: "Gemini Neon".to_owned(),
+            },
+        ],
+    }
+}
+
+/// `models` after `change`, as the server applies it; a choice that isn't an option is
+/// refused, as is putting the default back on itself.
+fn apply(mut models: EmberModel, change: &EmberModelChange) -> Result<EmberModel, Error> {
+    let refused = |message: &str| Error::Refused {
+        status: Some(400),
+        message: Some(message.to_owned()),
+    };
+    let label = |models: &EmberModel, choice: &ModelChoice| {
+        models
+            .options
+            .iter()
+            .find(|option| option.provider == choice.provider && option.model == choice.model)
+            .map(|option| option.label.clone())
+    };
+    if let Some(choice) = &change.choice
+        && label(&models, choice).is_none()
+    {
+        return Err(refused("That model isn't one of the options"));
+    }
+    match (change.room, &change.choice) {
+        (None, None) => return Err(refused("The default needs a model")),
+        (None, Some(choice)) => {
+            models.label = label(&models, choice).unwrap_or_default();
+            models.default = choice.clone();
+        }
+        (Some(room), choice) => {
+            let row = models
+                .rooms
+                .iter_mut()
+                .find(|row| row.room == room)
+                .ok_or_else(|| refused("No such room"))?;
+            row.own = choice.clone();
+        }
+    }
+    let (default, default_label) = (models.default.clone(), models.label.clone());
+    let labels: Vec<Option<String>> = models
+        .rooms
+        .iter()
+        .map(|row| row.own.as_ref().and_then(|own| label(&models, own)))
+        .collect();
+    for (row, own_label) in models.rooms.iter_mut().zip(labels) {
+        if let (Some(own), Some(own_label)) = (&row.own, own_label) {
+            row.current = own.clone();
+            row.label = own_label;
+        } else {
+            row.current = default.clone();
+            row.label.clone_from(&default_label);
+        }
+    }
+    Ok(models)
 }
 
 fn push<T>(queue: &Mutex<VecDeque<T>>, reply: T) {
@@ -80,6 +208,32 @@ impl SettingsReplies {
         push(&self.exports, reply);
     }
 
+    /// Sets the ember's model as it stands, for the next reads and changes.
+    pub(crate) fn set_models(&self, models: EmberModel) {
+        *self.models.lock().unwrap_or_else(PoisonError::into_inner) = Some(models);
+    }
+
+    /// Queues the answer to the next change of the ember's model (by default the change is
+    /// applied as the server would).
+    pub(crate) fn push_model_change(&self, reply: Result<EmberModel, Error>) {
+        push(&self.model_changes, reply);
+    }
+
+    pub(super) fn ember_model(&self) -> EmberModel {
+        let models = self.models.lock().unwrap_or_else(PoisonError::into_inner);
+        models.clone().unwrap_or_else(sample_models)
+    }
+
+    pub(super) fn set_ember_model(&self, change: &EmberModelChange) -> Result<EmberModel, Error> {
+        if let Some(reply) = pop(&self.model_changes) {
+            return reply;
+        }
+        let mut models = self.models.lock().unwrap_or_else(PoisonError::into_inner);
+        let after = apply(models.clone().unwrap_or_else(sample_models), change)?;
+        *models = Some(after.clone());
+        Ok(after)
+    }
+
     pub(super) fn settings(&self) -> Result<(), Error> {
         pop(&self.settings).unwrap_or(Ok(()))
     }
@@ -116,5 +270,46 @@ impl SettingsReplies {
                 pairing: None,
             })
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_change_is_applied_as_the_server_would() {
+        let neon = choice(Provider::Gemini, "gemini-pro-orchestrator-neon");
+        let sonnet = choice(Provider::Claude, "claude-sonnet-5-5");
+        let back = EmberModelChange {
+            room: Some(RoomId::new(2)),
+            choice: None,
+        };
+        let models = apply(sample_models(), &back).unwrap();
+        assert!(models.rooms.iter().all(|row| row.own.is_none()));
+        assert!(
+            models
+                .rooms
+                .iter()
+                .all(|row| row.label == "Claude Opus 5.5")
+        );
+        let new_default = EmberModelChange {
+            room: None,
+            choice: Some(sonnet.clone()),
+        };
+        let models = apply(sample_models(), &new_default).unwrap();
+        assert_eq!(models.label, "Claude Sonnet 5.5");
+        let labels: Vec<&str> = models.rooms.iter().map(|row| row.label.as_str()).collect();
+        assert_eq!(
+            labels,
+            ["Claude Sonnet 5.5", "Gemini Neon"],
+            "room 2 keeps its own"
+        );
+        assert_eq!(models.rooms[1].current, neon);
+        let unknown = EmberModelChange {
+            room: None,
+            choice: Some(choice(Provider::Claude, "claude-next")),
+        };
+        assert!(apply(sample_models(), &unknown).is_err());
     }
 }

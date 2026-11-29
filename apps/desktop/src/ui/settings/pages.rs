@@ -1,6 +1,7 @@
 //! What each group page holds, built of the rows and sections Settings already had: Your
-//! ember (its name as the hero's title with on duty, what it thinks with and the usage, what it
-//! knows, its look, the models under Technical details), Devices, Connections (data sources and
+//! ember (its name as the hero's title with on duty, what it thinks with, its model for every
+//! room and the rooms' own, the usage, what it knows, its look, the models under Technical
+//! details), Devices, Connections (data sources and
 //! Chrome, the tool servers and the skills folded), Sharing, Privacy (what it knows, archived
 //! rooms, the dark room, where data goes), Advanced (updates, the server, diagnostics folded,
 //! where the agent works) and the account.
@@ -16,7 +17,7 @@ use gpui_kit::{AnyElement, Div, FontWeight, div, img, px};
 use super::SettingsView;
 use super::group::{Block, block, plain};
 use super::parts::{nav_row, note, problem_line, section, tag};
-use super::{account, places, switches, thinks_with_row, usage};
+use super::{account, ember_model, places, switches, thinks_with_row, usage};
 use crate::assets::face;
 use crate::store::settings::SettingsPane;
 use crate::store::settings::chrome::{self as chrome_words, Health};
@@ -70,6 +71,10 @@ impl SettingsView {
                 vec![thinks_with_row(store, p)],
                 None,
             ),
+        ));
+        blocks.push(block(
+            &["ember-model"],
+            ember_model::sections(&self.store, p, cx),
         ));
         let has_usage = store.state().is_some_and(|state| !state.usage.is_empty());
         if has_usage {

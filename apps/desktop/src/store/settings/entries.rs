@@ -405,6 +405,32 @@ pub(crate) const ENTRIES: &[Entry] = &[
         "ollama",
     ]),
     everyday(
+        "ember-model",
+        "Your ember's model",
+        Line::Live(|now| match (&now.ember_model, now.own_models) {
+            (Some(model), 0) => format!("{model} in every room"),
+            (Some(model), 1) => format!("{model} · 1 room has its own"),
+            (Some(model), rooms) => format!("{model} · {rooms} rooms have their own"),
+            (None, _) => "Claude or Gemini, for every room or one room".to_owned(),
+        }),
+        Group::Ember,
+        Destination::Group,
+        IconName::Sparkles,
+    )
+    .at("What it thinks with")
+    .also(&[
+        "model",
+        "default model",
+        "room model",
+        "per room",
+        "switch model",
+        "change model",
+        "gemini",
+        "opus",
+        "sonnet",
+        "neon",
+    ]),
+    everyday(
         "usage",
         "Claude usage",
         Line::Fixed("How much of each account's week is used, and which one your ember runs on"),

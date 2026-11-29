@@ -36,6 +36,7 @@ use emberhut_api::chat::{ChatFile, ChatPage};
 use emberhut_api::chrome::{ChromeAction, ChromeReply};
 use emberhut_api::connect::{LinkStatementRequest, SignedLink};
 use emberhut_api::dark::{DarkEvent, DarkRoom};
+use emberhut_api::ember_model::{EmberModel, EmberModelChange};
 use emberhut_api::ember_name::EmberName;
 use emberhut_api::environments::{EnvActionRequest, EnvPage};
 use emberhut_api::facts::FactsPage;
@@ -184,6 +185,22 @@ pub(crate) trait Backend: Send + Sync {
     /// As [`Backend::state`]; a name the server doesn't take is [`Error::Refused`] with its
     /// reason.
     fn rename_ember(&self, name: Option<&str>) -> Result<EmberName, Error>;
+
+    /// The ember's model: the default, the models that can be chosen, and every room's.
+    ///
+    /// # Errors
+    ///
+    /// As [`Backend::state`]; a server without models to choose is [`Error::Refused`] 404.
+    fn ember_model(&self) -> Result<EmberModel, Error>;
+
+    /// Changes the default model, or a room's own (`choice: None`: the room back on the
+    /// default); the models as they are after.
+    ///
+    /// # Errors
+    ///
+    /// As [`Backend::state`]; a choice that isn't one of the options is [`Error::Refused`]
+    /// with the server's reason.
+    fn set_ember_model(&self, change: &EmberModelChange) -> Result<EmberModel, Error>;
 
     /// The machines page.
     ///
