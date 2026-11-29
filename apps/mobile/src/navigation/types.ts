@@ -57,6 +57,8 @@ export type RootStackParamList = {
   SettingsGroup: { group: SettingsGroupId; focus?: "ember-name" };
   /** What your ember thinks with: the model provider, its key and model, checked with the provider before it's saved. */
   Credentials: undefined;
+  /** Your ember's model: the default for every room, and the rooms with their own. */
+  EmberModel: undefined;
   /** Huts: each computer the assistant works on, online or asleep, its accounts' room and live capacity. */
   Machines: undefined;
   /** Your parties: AI personas talking to each other. */

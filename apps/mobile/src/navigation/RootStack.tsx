@@ -12,6 +12,7 @@ import { AddServerScreen, SignInScreen } from "@/features/auth/SignInScreen";
 import { BrowserScreen } from "@/features/browser/BrowserScreen";
 import { RoomsScreen } from "@/features/chat/RoomsScreen";
 import { CredentialsScreen } from "@/features/ember/CredentialsScreen";
+import { EmberModelScreen } from "@/features/ember/EmberModelScreen";
 import { FileScreen } from "@/features/files/FileScreen";
 import { MachinesScreen } from "@/features/machines/MachinesScreen";
 import { NewPartyScreen } from "@/features/party/NewPartyScreen";
@@ -144,6 +145,7 @@ export function RootStack() {
             options={({ route }) => ({ title: groupName[route.params.group] })}
           />
           <Stack.Screen name="Credentials" component={CredentialsScreen} options={{ title: "What your ember thinks with" }} />
+          <Stack.Screen name="EmberModel" component={EmberModelScreen} options={{ title: "Your ember's model" }} />
           <Stack.Screen name="Machines" component={MachinesScreen} options={{ title: "Huts" }} />
           <Stack.Screen name="Parties" component={PartiesScreen} options={{ title: "Party" }} />
           <Stack.Screen name="Party" component={PartyScreen} options={({ route }) => ({ title: route.params.title ?? "Party" })} />
