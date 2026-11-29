@@ -1,5 +1,7 @@
-//! Sessions, every room's: the agents working now, the sessions running, the external threads still
-//! running and the recent ones (waiting on the user first), under a filter bar (room, who runs
+//! Sessions, every room's: the agents working now, then the sessions by task (a group a task,
+//! its header opening the task, the groups with a session running first; in each, those running,
+//! then the rest, waiting on the user first), the sessions on no task last, each marked No task
+//! with Move to task…, then the external threads still running, under a filter bar (room, who runs
 //! it, where) kept on this device, with New session in the head (⇧⌘N). A row opens its page in
 //! the column: a session live ([`page`]), a helper agent's steps, an external thread, or a new
 //! session's draft. The same screen is the Sessions window of its own (⇧⌘T, [`window`]), where
@@ -326,11 +328,17 @@ impl SessionsView {
         if screen.is_empty() {
             body = body.child(Self::empty(p, filter_empty, cx));
         }
-        if !screen.running.is_empty() {
-            body = body.child(counted(p, "Running", screen.running.len(), true));
-            for session in &screen.running {
+        for group in lists::by_task_groups(screen) {
+            body = body.child(rows.group_head(&group, |task| {
+                read.task_of(task).map(|task| task.title.clone())
+            }));
+            for session in &group.running {
                 body = body.child(rows.running(session, cx));
+                if group.task.is_none() {
+                    body = body.child(rows.no_task(session));
+                }
             }
+            body = self.recent(body, &rows, &group, cx);
         }
         if !screen.threads.is_empty() {
             body = body.child(crate::ui::widgets::section_title(
@@ -351,10 +359,6 @@ impl SessionsView {
                         crate::brand::APP_NAME
                     )),
             );
-        }
-        if !screen.recent.is_empty() {
-            body = body.child(crate::ui::widgets::section_title(p, "Recent"));
-            body = self.recent(body, &rows, screen, cx);
         }
         if !filter_empty && screen.hidden > 0 && state.is_some() {
             let store = self.store.clone();
@@ -390,15 +394,16 @@ impl SessionsView {
         body
     }
 
-    /// The recent rows, each with its chevron that opens its last answer.
+    /// A group's rows that don't run, each with its chevron that opens its last answer; on no
+    /// task, each marked so.
     fn recent(
         &self,
         mut body: Div,
         rows: &Rows<'_>,
-        screen: &Screen<'_>,
+        group: &lists::TaskGroup<'_>,
         cx: &Context<'_, Self>,
     ) -> Div {
-        for session in &screen.recent {
+        for session in &group.rest {
             let open = self.open_rows.contains(&session.id);
             let (this, id) = (cx.entity().downgrade(), session.id.clone());
             let toggle: rows::Toggle = Box::new(move |_, cx| {
@@ -412,6 +417,9 @@ impl SessionsView {
                 }
             });
             body = body.child(rows.line(session, open, Some(toggle), cx));
+            if group.task.is_none() {
+                body = body.child(rows.no_task(session));
+            }
         }
         body
     }

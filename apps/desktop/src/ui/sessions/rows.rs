@@ -1,7 +1,9 @@
 //! The Sessions screen's rows: an agent working now (a lead, its helpers under it), a running
 //! session with its live line, a finished one in one line (its last answer under it once its
 //! chevron opens it), and an external thread still running. A click opens the row's page; with
-//! plans, a session's right-click menu has Move to task….
+//! plans, a session's right-click menu has Move to task…. Over each task's sessions, a header
+//! with its key and title that opens the task; under a session on no task, its No task mark
+//! (with Move to task… while sessions move).
 
 use emberhut_api::runner::agents::AgentNow;
 use emberhut_api::threads::ExternalThread;
@@ -18,6 +20,7 @@ use super::{Open, push};
 use crate::prose::direction;
 use crate::store::Store;
 use crate::store::room_line::ago;
+use crate::store::sessions::lists::TaskGroup;
 use crate::store::sessions::places::SessionPlace;
 use crate::store::sessions::view::SessionRef;
 use crate::store::sessions::words::{self, Mark, short_title};
@@ -411,6 +414,130 @@ impl Rows<'_> {
                     .child(meta),
             )
             .into_any_element()
+    }
+}
+
+impl Rows<'_> {
+    /// A group's header: the task's key and title (`title_of` finds it), a click opening the
+    /// task, and how many of its sessions run; `No task` over the sessions on none.
+    pub(crate) fn group_head(
+        &self,
+        group: &TaskGroup<'_>,
+        title_of: impl Fn(emberhut_api::ids::TaskId) -> Option<String>,
+    ) -> AnyElement {
+        let p = self.p;
+        let count = |d: Div| {
+            let running = group.running.len();
+            d.child(crate::ui::widgets::pill(
+                if running > 0 {
+                    format!("{running} running")
+                } else {
+                    group.len().to_string()
+                },
+                if running > 0 { p.success } else { p.border },
+                if running > 0 { p.on_accent } else { p.muted },
+            ))
+        };
+        let Some(task) = group.task else {
+            return count(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .px(px(10.))
+                    .pt(px(14.))
+                    .pb(px(4.))
+                    .child(
+                        div()
+                            .text_size(px(11.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(p.faint)
+                            .child("No task"),
+                    ),
+            )
+            .into_any_element();
+        };
+        let key = (self.key)(task);
+        let title = title_of(task);
+        let spoken = a11y::line(&[&key, title.as_deref().unwrap_or_default()]);
+        let store = self.store.clone();
+        count(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .pt(px(10.))
+                .child(tab_stop(
+                    div()
+                        .id(ElementId::Name(format!("session-group-{task}").into()))
+                        .button_named(spoken)
+                        .hint("Opens the task")
+                        .border_1()
+                        .rounded(px(6.))
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .px(px(10.))
+                        .py(px(3.))
+                        .cursor_pointer()
+                        .hover(|d| d.bg(p.hover))
+                        .child(
+                            div()
+                                .flex_none()
+                                .text_size(px(11.5))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(p.muted)
+                                .child(key),
+                        )
+                        .children(title.map(|title| {
+                            div()
+                                .flex_shrink(1.)
+                                .min_w_0()
+                                .truncate()
+                                .text_size(px(12.))
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(direction::marked(&title))
+                        }))
+                        .child(glyph(IconName::ChevronRight, p.faint, 11.))
+                        .on_click(move |_, window, cx| push(&store, Open::Task(task), window, cx)),
+                    p,
+                )),
+        )
+        .into_any_element()
+    }
+
+    /// The mark under a session on no task: `No task`, and Move to task… while sessions move.
+    pub(crate) fn no_task(&self, session: &RunnerSession) -> Div {
+        let p = self.p;
+        div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .pl(px(32.))
+            .pb(px(6.))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(4.))
+                    .px(px(6.))
+                    .py(px(1.))
+                    .rounded(px(8.))
+                    .border_1()
+                    .border_color(p.warn)
+                    .text_size(px(11.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(p.warn)
+                    .child(glyph(IconName::TriangleAlert, p.warn, 10.))
+                    .child("No task"),
+            )
+            .when(self.moves, |d| {
+                d.child(move_to_task::link(
+                    ElementId::Name(format!("session-move-{}", session.id).into()),
+                    Moving::of(session),
+                    p,
+                ))
+            })
     }
 }
 

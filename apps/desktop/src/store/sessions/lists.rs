@@ -2,7 +2,8 @@
 //! each; the sidebar's few (waiting ones first, then what runs, then the last finished); the
 //! count of what runs now; and the Sessions screen's sections, narrowed by its filter: the
 //! agents working now, the sessions running, the external threads still running and the recent ones
-//! (waiting first, then newest).
+//! (waiting first, then newest). The screen lists its sessions by task: a group a task, those
+//! running first, and the sessions on no task last, so they can be moved to one.
 
 use std::collections::{BTreeSet, HashSet};
 
@@ -218,6 +219,80 @@ pub(crate) fn screen<'a>(state: &'a State, filter: &SessionFilter) -> Screen<'a>
     }
 }
 
+/// The sessions of one task on the Sessions screen, or those on no task.
+#[derive(Debug, PartialEq)]
+pub(crate) struct TaskGroup<'a> {
+    /// The task; none for the sessions on no task.
+    pub(crate) task: Option<TaskId>,
+    /// Its sessions running, in the screen's order.
+    pub(crate) running: Vec<&'a RunnerSession>,
+    /// The rest: waiting on the user first, then the newest.
+    pub(crate) rest: Vec<&'a RunnerSession>,
+}
+
+impl TaskGroup<'_> {
+    /// How many sessions it has.
+    #[must_use]
+    pub(crate) fn len(&self) -> usize {
+        self.running.len() + self.rest.len()
+    }
+
+    fn rank(&self) -> (bool, bool, &str) {
+        let latest = self
+            .running
+            .iter()
+            .chain(&self.rest)
+            .map(|s| s.updated_at.as_str())
+            .max()
+            .unwrap_or_default();
+        (
+            !self.running.is_empty(),
+            self.rest.iter().any(|s| s.is_waiting()),
+            latest,
+        )
+    }
+}
+
+/// The screen's sessions by task: each session under its first task, the groups with a session
+/// running first, then those with one waiting on the user, then the latest moved; the sessions
+/// on no task last. Within a group the screen's order holds.
+#[must_use]
+pub(crate) fn by_task_groups<'a>(screen: &Screen<'a>) -> Vec<TaskGroup<'a>> {
+    let mut groups: Vec<TaskGroup<'a>> = Vec::new();
+    let mut put = |session: &'a RunnerSession, running: bool| {
+        let task = session.tasks.first().copied();
+        let at = groups
+            .iter()
+            .position(|g| g.task == task)
+            .unwrap_or_else(|| {
+                groups.push(TaskGroup {
+                    task,
+                    running: Vec::new(),
+                    rest: Vec::new(),
+                });
+                groups.len() - 1
+            });
+        if running {
+            groups[at].running.push(session);
+        } else {
+            groups[at].rest.push(session);
+        }
+    };
+    for session in &screen.running {
+        put(session, true);
+    }
+    for session in &screen.recent {
+        put(session, false);
+    }
+    groups.sort_by(|a, b| {
+        a.task
+            .is_none()
+            .cmp(&b.task.is_none())
+            .then_with(|| b.rank().cmp(&a.rank()))
+    });
+    groups
+}
+
 /// The agents working now grouped by task, in the order the tasks first come; within each,
 /// whether the group has a lead (helpers then sit under it).
 #[must_use]
@@ -324,6 +399,43 @@ mod tests {
         assert_eq!(screen.hidden, 0);
         assert_eq!(screen.rooms, [RoomId::MAIN, RoomId::new(2)]);
         assert!(by_task(&screen.working)[0].0);
+    }
+
+    #[test]
+    fn the_sessions_are_listed_by_task_and_those_on_no_task_last() {
+        let mut state = state();
+        let on = |id: &str, status: &str, tasks: &[i64], updated: &str| {
+            let mut s = session(id, status, true, 1, updated);
+            s["tasks"] = json!(tasks);
+            serde_json::from_value::<RunnerSession>(s).unwrap()
+        };
+        state.my_sessions = vec![
+            on("r-a1", "completed", &[1], "2026-11-25T09:00:00Z"),
+            on("r-none", "completed", &[], "2026-11-25T10:00:00Z"),
+            on("r-b1", "completed", &[2, 1], "2026-11-25T08:00:00Z"),
+            on("r-b2", "running", &[2], "2026-11-25T07:00:00Z"),
+            on("r-c1", "waiting", &[3], "2026-11-25T06:00:00Z"),
+            on("r-a2", "completed", &[1], "2026-11-25T09:30:00Z"),
+        ];
+        state.sessions.clear();
+        state.agents_now.clear();
+        let screen = screen(&state, &SessionFilter::default());
+        let groups = by_task_groups(&screen);
+        let shape: Vec<(Option<i64>, Vec<String>, Vec<String>)> = groups
+            .iter()
+            .map(|g| (g.task.map(TaskId::get), ids(&g.running), ids(&g.rest)))
+            .collect();
+        assert_eq!(
+            shape,
+            [
+                (Some(2), vec!["r-b2".to_owned()], vec!["r-b1".to_owned()]),
+                (Some(3), vec![], vec!["r-c1".to_owned()]),
+                (Some(1), vec![], vec!["r-a2".to_owned(), "r-a1".to_owned()]),
+                (None, vec![], vec!["r-none".to_owned()]),
+            ],
+            "running first, then waiting, then the latest; no task last"
+        );
+        assert_eq!(groups[0].len(), 2);
     }
 
     #[test]
