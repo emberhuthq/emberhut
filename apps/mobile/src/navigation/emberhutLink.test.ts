@@ -11,6 +11,9 @@ describe("emberhutLink", () => {
     expect(emberhutLink("emberhut://party/7")).toEqual({ screen: "Party", id: 7 });
     expect(emberhutLink("emberhut://approvals")).toEqual({ screen: "Approvals" });
     expect(emberhutLink("emberhut://approval/12")).toEqual({ screen: "Approval", id: 12 });
+    expect(emberhutLink("emberhut://diary")).toEqual({ screen: "Diary" });
+    expect(emberhutLink("emberhut://note")).toEqual({ screen: "QuickNote" });
+    expect(emberhutLink("emberhut://note?from=widget")).toEqual({ screen: "QuickNote" });
   });
 
   it("leaves other links to the system", () => {
@@ -22,6 +25,9 @@ describe("emberhutLink", () => {
     expect(emberhutLink("emberhut://approval")).toBeNull();
     expect(emberhutLink("emberhut://approvalsfoo")).toBeNull();
     expect(emberhutLink("emberhut://approvals/7")).toBeNull();
+    expect(emberhutLink("emberhut://diary/3")).toBeNull();
+    expect(emberhutLink("emberhut://notes")).toBeNull();
+    expect(emberhutLink("emberhut://note/3")).toBeNull();
     expect(emberhutLink("emberhut://taskx/7")).toBeNull();
     expect(emberhutLink("emberhut://approvals?from=slack")).toEqual({ screen: "Approvals" });
   });

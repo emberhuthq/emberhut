@@ -42,6 +42,8 @@ export interface ComposerProps {
   turn?: TurnSend | null;
   /** Shortcuts offered while the words are a "/" and the start of one: picking it writes its words in. */
   slash?: readonly SlashShortcut[];
+  /** Offers Quick note beside the attachments in the + sheet: a thought for your diary, not a message. */
+  onQuickNote?: () => void;
 }
 
 /** What a running turn's composer does with a message, and its Stop. */
@@ -71,6 +73,7 @@ export function Composer({
   hidden = false,
   turn = null,
   slash = [],
+  onQuickNote,
 }: ComposerProps) {
   const { colors, radius, spacing, type } = useTheme();
   const [attaching, setAttaching] = useState(false);
@@ -136,7 +139,12 @@ export function Composer({
           messages and pictures under it and can't be read. So the glass (and the field in it, whose text is the screen's)
           is made afresh once the box is shown, at full opacity. */}
       <Glass key={hidden ? "hidden" : "shown"} style={[styles.field, { borderRadius: radius.lg + 4 }]}>
-        <IconButton icon="add" label="Attach a picture or file" onPress={() => setAttaching(true)} disabled={disabled} />
+        <IconButton
+          icon="add"
+          label={onQuickNote ? "Attach a picture or file, or write a quick note" : "Attach a picture or file"}
+          onPress={() => setAttaching(true)}
+          disabled={disabled}
+        />
         <TextInput
           value={text}
           onChangeText={setText}
@@ -206,6 +214,7 @@ export function Composer({
             : []),
           { label: "Photo or video", icon: "images-outline", onPress: () => inBackground(uploads.pickMedia(), "Composer: pickMedia") },
           { label: "File", icon: "document-outline", onPress: () => inBackground(uploads.pickFile(), "Composer: pickFile") },
+          ...(onQuickNote ? [{ label: "Quick note", icon: "create-outline" as const, onPress: onQuickNote }] : []),
         ]}
         onClose={() => setAttaching(false)}
       />

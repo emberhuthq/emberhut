@@ -21,6 +21,8 @@ export const queryKeys = {
   /** Typed words read as a filter: at once by known words (`quick`), then by the assistant's model. */
   taskParse: (text: string, quick: boolean) => ["taskParse", text, quick] as const,
   facts: ["facts"] as const,
+  /** The diary as the server has it, read after what waits on this phone is sent. */
+  notes: ["notes"] as const,
   switches: ["switches"] as const,
   environments: ["environments"] as const,
   machines: ["machines"] as const,

@@ -71,6 +71,10 @@ export type RootStackParamList = {
   Approvals: { agent?: string } | undefined;
   /** One approval request, its whole payload, and Approve or Reject when it waits on you. */
   Approval: { id: number };
+  /** Your diary: your notes by day, newest first, with the assistant's entry for each day. */
+  Diary: undefined;
+  /** A quick note, its draft kept if it closes unsaved; with `uid`, one of your notes to change or delete. */
+  QuickNote: { uid?: string } | undefined;
 };
 
 export type RootScreenProps<Name extends keyof RootStackParamList> = NativeStackScreenProps<RootStackParamList, Name>;

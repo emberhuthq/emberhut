@@ -196,6 +196,7 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
           onSend={send}
           disabled={waiting !== undefined}
           hidden={waiting !== undefined}
+          onQuickNote={() => navigation.navigate("QuickNote")}
         />
       </KeyboardStickyView>
       <ModelSheet visible={picking} room={room} roomName={name} onClose={() => setPicking(false)} />

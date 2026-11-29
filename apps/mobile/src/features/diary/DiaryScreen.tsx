@@ -1,0 +1,263 @@
+import { useLayoutEffect, useState } from "react";
+import { Alert, Platform, Pressable, RefreshControl, SectionList, StyleSheet, View } from "react-native";
+import type { Note } from "@/api";
+import { emberName } from "@/features/ember/name";
+import { useEmberTint } from "@/features/ember/useEmberTint";
+import { headerItems } from "@/navigation/headerButtons";
+import type { RootScreenProps } from "@/navigation/types";
+import { diaryStore } from "@/services";
+import { useDiary } from "@/state/hooks";
+import { useEmberhutState, useNotes } from "@/state/queries";
+import { useTheme } from "@/theme";
+import { ActionSheet, Button, EmptyState, Face, Icon, Loading, Text, usePullRefresh } from "@/ui";
+import { isRightToLeft } from "@/ui/markdownParse";
+import { days, isAssistants, isUnsent, refusal } from "./book";
+import { isOlderServer } from "./store";
+import { dayTitle, emptyText, noteTime, olderServerText, refusedMark, spokenNote } from "./words";
+
+/** Asks before a note goes for good, then deletes it. */
+export function confirmDelete(uid: string): void {
+  Alert.alert("Delete this note?", "It goes from your diary on every device.", [
+    { text: "Cancel", style: "cancel" },
+    { text: "Delete", style: "destructive", onPress: () => diaryStore.getState().remove(uid) },
+  ]);
+}
+
+interface Group {
+  key: string;
+  title: string;
+  data: Note[];
+}
+
+/**
+ * The diary: one section a day, newest on top (`Today`, `Yesterday`, `Wednesday`, `Saturday 25 October`), your notes
+ * with their times and a mark on those not sent yet, the assistant's entry for the day set apart with its face and
+ * read-only. A note the server refused keeps its words, marked with why. A tap edits a note; a long press offers Edit
+ * and Delete, which asks first. The header's pencil writes a new note; a pull reads the diary again.
+ */
+export function DiaryScreen({ navigation }: RootScreenProps<"Diary">) {
+  const { colors, radius, spacing } = useTheme();
+  const notes = useNotes();
+  const pull = usePullRefresh(notes.refetch);
+  const book = useDiary((s) => s.book);
+  const problem = useDiary((s) => s.problem);
+  const older = useDiary((s) => s.older) || isOlderServer(notes.error);
+  const ember = emberName(useEmberhutState().data);
+  const [menu, setMenu] = useState<Note | null>(null);
+  const now = new Date();
+  const groups: Group[] = days(book).map((d) => ({ key: d.day, title: dayTitle(d.day, now), data: d.notes }));
+
+  useLayoutEffect(() => {
+    const write = () => navigation.navigate("QuickNote");
+    navigation.setOptions(
+      nativeBarItems
+        ? {
+            unstable_headerRightItems: () =>
+              headerItems([{ id: "new-note", symbol: "square.and.pencil", label: "New note", onPress: write }], colors.text),
+          }
+        : {
+            headerRight: () => (
+              <Pressable onPress={write} accessibilityRole="button" accessibilityLabel="New note" hitSlop={8}>
+                <Icon name="create-outline" size={24} color={colors.text} />
+              </Pressable>
+            ),
+          },
+    );
+  }, [navigation, colors.text]);
+
+  if (groups.length === 0 && notes.isPending) return <Loading label="Reading your diary…" />;
+
+  const banner =
+    problem !== null ? (
+      <Pressable
+        onPress={() => diaryStore.getState().dismissProblem()}
+        accessibilityRole="button"
+        accessibilityHint="Hides this"
+        style={[styles.banner, { gap: spacing.sm, padding: spacing.md, borderRadius: radius.md, backgroundColor: colors.surface }]}
+      >
+        <Icon name="warning-outline" size={18} color={colors.danger} />
+        <Text variant="footnote" tone="danger" style={styles.fill} accessibilityLiveRegion="polite">
+          {problem}
+        </Text>
+        <Icon name="close" size={16} color={colors.textTertiary} />
+      </Pressable>
+    ) : older ? (
+      <Text variant="footnote" tone="secondary" style={{ paddingHorizontal: spacing.xs }}>
+        {olderServerText}
+      </Text>
+    ) : notes.isError && notes.error ? (
+      <Text variant="footnote" tone="warning" style={{ paddingHorizontal: spacing.xs }}>
+        {`Can't refresh: ${notes.error.message}`}
+      </Text>
+    ) : null;
+
+  return (
+    <>
+      <SectionList<Note, Group>
+        sections={groups}
+        contentInsetAdjustmentBehavior="automatic"
+        contentContainerStyle={[{ padding: spacing.lg, paddingBottom: spacing.xxl }, groups.length === 0 && styles.grow]}
+        stickySectionHeadersEnabled={false}
+        keyExtractor={(note) => note.uid}
+        refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} tintColor={colors.accent} />}
+        ListHeaderComponent={banner ?? undefined}
+        ListEmptyComponent={
+          <EmptyState
+            icon="create-outline"
+            title="No notes yet"
+            message={emptyText(ember)}
+            action={<Button label="New note" icon="create-outline" onPress={() => navigation.navigate("QuickNote")} />}
+          />
+        }
+        renderSectionHeader={({ section }) => (
+          <Text
+            variant="headline"
+            weight="700"
+            accessibilityRole="header"
+            style={{ paddingHorizontal: spacing.xs, paddingTop: spacing.lg, paddingBottom: spacing.sm }}
+          >
+            {section.title}
+          </Text>
+        )}
+        renderItem={({ item, index, section }) => {
+          if (isAssistants(item)) return <Entry note={item} ember={ember} first={index === 0} />;
+          // Your notes as one rounded group, a hairline between them; the assistant's entry, last, stands apart.
+          const own = section.data.filter((n) => !isAssistants(n));
+          const first = index === 0;
+          const last = index === own.length - 1;
+          return (
+            <View
+              style={{
+                backgroundColor: colors.surface,
+                overflow: "hidden",
+                borderTopLeftRadius: first ? radius.lg : 0,
+                borderTopRightRadius: first ? radius.lg : 0,
+                borderBottomLeftRadius: last ? radius.lg : 0,
+                borderBottomRightRadius: last ? radius.lg : 0,
+              }}
+            >
+              {first ? null : <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: colors.border, marginLeft: spacing.lg }} />}
+              <NoteRow
+                note={item}
+                unsent={isUnsent(book, item.uid)}
+                refused={refusal(book, item.uid)}
+                onPress={() => navigation.navigate("QuickNote", { uid: item.uid })}
+                onLongPress={() => setMenu(item)}
+              />
+            </View>
+          );
+        }}
+      />
+      <ActionSheet
+        visible={menu !== null}
+        title={menu ? `${noteTime(menu)} · ${menu.text}` : undefined}
+        actions={
+          menu
+            ? [
+                { label: "Edit", icon: "create-outline", onPress: () => navigation.navigate("QuickNote", { uid: menu.uid }) },
+                { label: "Delete", icon: "trash-outline", destructive: true, onPress: () => confirmDelete(menu.uid) },
+              ]
+            : []
+        }
+        onClose={() => setMenu(null)}
+      />
+    </>
+  );
+}
+
+/** A note of yours: its time, its words, a mark while it isn't sent or after the server refused it (with why). */
+function NoteRow({
+  note,
+  unsent,
+  refused,
+  onPress,
+  onLongPress,
+}: {
+  note: Note;
+  unsent: boolean;
+  refused: string | null;
+  onPress: () => void;
+  onLongPress: () => void;
+}) {
+  const { colors, spacing } = useTheme();
+  return (
+    <Pressable
+      onPress={onPress}
+      onLongPress={onLongPress}
+      accessibilityRole="button"
+      accessibilityLabel={spokenNote(note, unsent, refused)}
+      accessibilityHint="Opens it to edit; long press to delete it"
+      accessibilityActions={[{ name: "delete", label: "Delete" }]}
+      onAccessibilityAction={(event) => event.nativeEvent.actionName === "delete" && confirmDelete(note.uid)}
+      style={({ pressed }) => [
+        styles.row,
+        {
+          gap: spacing.md,
+          paddingHorizontal: spacing.lg,
+          paddingVertical: spacing.md,
+          backgroundColor: pressed ? colors.surfaceRaised : colors.surface,
+        },
+      ]}
+    >
+      <Text variant="footnote" tone="secondary" style={[styles.time, { paddingTop: 2 }]}>
+        {noteTime(note)}
+      </Text>
+      <View style={[styles.fill, { gap: spacing.xs }]}>
+        <Text style={isRightToLeft(note.text) ? styles.rtl : undefined}>{note.text}</Text>
+        {refused ? (
+          <Text variant="footnote" tone="danger">
+            {refusedMark(refused)}
+          </Text>
+        ) : null}
+      </View>
+      {unsent ? <Icon name="cloud-offline-outline" size={16} color={colors.textSecondary} /> : null}
+      {refused ? <Icon name="warning-outline" size={16} color={colors.danger} /> : null}
+    </Pressable>
+  );
+}
+
+/** The assistant's entry for the day: its face and name, set apart from your notes, and read-only. */
+function Entry({ note, ember, first }: { note: Note; ember: string; first: boolean }) {
+  const { colors, radius, spacing } = useTheme();
+  const tint = useEmberTint();
+  return (
+    <View
+      accessible
+      accessibilityLabel={`${ember} on the day: ${note.text}`}
+      style={{
+        gap: spacing.sm,
+        marginTop: first ? 0 : spacing.sm,
+        padding: spacing.md,
+        borderRadius: radius.lg,
+        backgroundColor: colors.accentSoft,
+      }}
+    >
+      <View style={[styles.row, styles.center, { gap: spacing.sm }]}>
+        <Face size={22} tint={tint} />
+        <Text variant="callout" weight="600">
+          {ember}
+        </Text>
+        <Text variant="callout" tone="secondary">
+          on the day
+        </Text>
+      </View>
+      <Text variant="callout" selectable style={isRightToLeft(note.text) ? styles.rtl : undefined}>
+        {note.text}
+      </Text>
+    </View>
+  );
+}
+
+const ios = Platform.OS === "ios";
+/** UIKit's own bar button items, as the chat's header has them, are iOS 26's (headerButtons.ts). */
+const nativeBarItems = ios && Number.parseInt(String(Platform.Version), 10) >= 26;
+
+const styles = StyleSheet.create({
+  row: { flexDirection: "row", alignItems: "flex-start" },
+  center: { alignItems: "center" },
+  fill: { flex: 1 },
+  grow: { flexGrow: 1 },
+  time: { width: 64, fontVariant: ["tabular-nums"] },
+  rtl: { writingDirection: "rtl", textAlign: "right" },
+  banner: { flexDirection: "row", alignItems: "center" },
+});

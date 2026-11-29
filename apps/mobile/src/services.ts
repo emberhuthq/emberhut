@@ -4,7 +4,7 @@ import * as Device from "expo-device";
 import { File, UploadType } from "expo-file-system";
 import { fetch } from "expo/fetch";
 import * as SecureStore from "expo-secure-store";
-import { Platform } from "react-native";
+import { AppState, Platform } from "react-native";
 import {
   AuthSession,
   createApi,
@@ -21,6 +21,8 @@ import {
 } from "@/api";
 import { createDirectory, type Directory } from "@/account/directory";
 import { accountConfig } from "@/config/account";
+import { hasUnsent } from "@/features/diary/book";
+import { createDiaryStore } from "@/features/diary/store";
 import { appleHealth } from "@/health/native";
 import { createHealthStore, type HealthKept } from "@/health/sharing";
 import { inBackground, logError } from "@/log";
@@ -145,9 +147,24 @@ export const actionsStore = createActionsStore(api, {
   onApplied: () => inBackground(queryClient.invalidateQueries({ queryKey: queryKeys.allStates }), "services: invalidateQueries"),
 });
 
+// The diary and the quick note: kept on this phone with what the server hasn't taken yet (src/features/diary/store.ts).
+export const diaryStore = createDiaryStore({ notes: api.notes, storage: AsyncStorage, newId: Crypto.randomUUID });
+// Notes written offline go once the app is back in front, and at launch once the diary is read from storage.
+const sendWaitingNotes = () => {
+  if (hasUnsent(diaryStore.getState().book) && sessionStore.getState().status === "signedIn") diaryStore.getState().kick();
+};
+diaryStore.persist.onFinishHydration(sendWaitingNotes);
+sessionStore.subscribe((now, before) => {
+  if (before.status !== "signedIn" && now.status === "signedIn") sendWaitingNotes();
+});
+AppState.addEventListener("change", (state) => state === "active" && sendWaitingNotes());
+
 // What the server held for a session that left belongs to nobody now.
 sessionStore.subscribe((now, before) => {
-  if (before.status === "signedIn" && now.status === "signedOut") queryClient.clear();
+  if (before.status === "signedIn" && now.status === "signedOut") {
+    queryClient.clear();
+    diaryStore.getState().forgetServer();
+  }
 });
 
 /** The account directory's client, calling with the account's token; null in a build without the account. */

@@ -11,6 +11,8 @@ import { aboutYouTitle } from "@/features/aboutYou/facts";
 import { AddServerScreen, SignInScreen } from "@/features/auth/SignInScreen";
 import { BrowserScreen } from "@/features/browser/BrowserScreen";
 import { RoomsScreen } from "@/features/chat/RoomsScreen";
+import { DiaryScreen } from "@/features/diary/DiaryScreen";
+import { QuickNoteScreen } from "@/features/diary/QuickNoteScreen";
 import { CredentialsScreen } from "@/features/ember/CredentialsScreen";
 import { EmberModelScreen } from "@/features/ember/EmberModelScreen";
 import { TasksModelScreen } from "@/features/ember/TasksModelScreen";
@@ -52,7 +54,8 @@ const AccountScreen = process.env.EXPO_PUBLIC_EMBERHUT_CLERK_PUBLISHABLE_KEY
 
 /**
  * emberhut://chat?room=4 is what a push opens; tasks, sessions, parties (emberhut://party, emberhut://party/3) and approvals
- * (emberhut://approvals, emberhut://approval/7) have links of their own.
+ * (emberhut://approvals, emberhut://approval/7) have links of their own, as do the diary (emberhut://diary) and a quick
+ * note (emberhut://note).
  */
 export const linking: LinkingOptions<RootStackParamList> = {
   prefixes: [...linkSchemes],
@@ -69,6 +72,8 @@ export const linking: LinkingOptions<RootStackParamList> = {
       Party: { path: "party/:id", parse: { id: Number } },
       Approvals: "approvals",
       Approval: { path: "approval/:id", parse: { id: Number } },
+      Diary: "diary",
+      QuickNote: "note",
     },
   },
 };
@@ -155,6 +160,9 @@ export function RootStack() {
           {account}
           <Stack.Screen name="Approvals" component={ApprovalsScreen} options={{ title: "Approvals" }} />
           <Stack.Screen name="Approval" component={ApprovalScreen} options={{ title: "Approval" }} />
+          <Stack.Screen name="Diary" component={DiaryScreen} options={{ title: "Diary" }} />
+          {/* A page sheet with Cancel and Save: a swipe down closes it, and a quick note closed unsaved keeps its draft. */}
+          <Stack.Screen name="QuickNote" component={QuickNoteScreen} options={{ title: "Quick note", presentation: "modal" }} />
         </>
       )}
     </Stack.Navigator>

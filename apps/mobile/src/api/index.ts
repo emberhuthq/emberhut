@@ -9,6 +9,7 @@ import { emberEndpoints } from "./endpoints/ember";
 import { fileEndpoints } from "./endpoints/files";
 import { healthDataEndpoints } from "./endpoints/healthData";
 import { machineEndpoints } from "./endpoints/machines";
+import { noteEndpoints } from "./endpoints/notes";
 import { partyEndpoints } from "./endpoints/parties";
 import { sessionEndpoints } from "./endpoints/sessions";
 import { settingsEndpoints } from "./endpoints/settings";
@@ -40,6 +41,7 @@ export function createApi(http: EmberhutHttp) {
     agents: agentEndpoints(http),
     agentProvider: agentProviderEndpoints(http),
     approvals: approvalEndpoints(http),
+    notes: noteEndpoints(http),
   };
 }
 

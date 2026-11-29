@@ -1,10 +1,12 @@
 import { useStore } from "zustand";
+import type { DiaryState } from "@/features/diary/store";
 import type { HealthState } from "@/health/sharing";
 import type { PushState } from "@/push/registration";
 import {
   actionsStore,
   chatStore,
   connectionStore,
+  diaryStore,
   fallbackStore,
   healthStore,
   liveStore,
@@ -37,3 +39,4 @@ export const useHealth = <T>(select: (s: HealthState) => T): T => useStore(healt
 export const usePush = <T>(select: (s: PushState) => T): T => useStore(pushStore, select);
 export const useTalk = <T>(select: (s: TalkState) => T): T => useStore(talkStore, select);
 export const useThemeStore = <T>(select: (s: ThemeState) => T): T => useStore(themeStore, select);
+export const useDiary = <T>(select: (s: DiaryState) => T): T => useStore(diaryStore, select);

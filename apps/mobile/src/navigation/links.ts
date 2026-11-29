@@ -13,7 +13,14 @@ export function useOpenLink(): (url: string) => void {
         void Linking.openURL(url).catch(() => undefined);
         return;
       }
-      if (link.screen === "Browser" || link.screen === "Parties" || link.screen === "Approvals") navigation.navigate(link.screen);
+      if (
+        link.screen === "Browser" ||
+        link.screen === "Parties" ||
+        link.screen === "Approvals" ||
+        link.screen === "Diary" ||
+        link.screen === "QuickNote"
+      )
+        navigation.navigate(link.screen);
       else if (link.screen === "Session") navigation.navigate("Session", { id: link.id });
       else navigation.navigate(link.screen, { id: link.id });
     },

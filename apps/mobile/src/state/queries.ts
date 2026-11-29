@@ -14,9 +14,10 @@ import {
   type TasksQuery,
   type TaskViewPatch,
 } from "@/api";
+import { isOlderServer } from "@/features/diary/store";
 import { renameEmber, type RenameOutcome } from "@/features/ember/name";
 import { inBackground } from "@/log";
-import { api, chatStore, connectionStore, liveStore, themeStore } from "@/services";
+import { api, chatStore, connectionStore, diaryStore, liveStore, themeStore } from "@/services";
 import { usePrefs, useServerInUse, useSession } from "./hooks";
 import { queryKeys } from "./query";
 
@@ -113,6 +114,20 @@ export function useTaskViewChange() {
 
 export function useFacts() {
   return useQuery({ queryKey: queryKeys.facts, queryFn: () => api.settings.facts() });
+}
+
+/**
+ * The diary: what waits on this phone is sent, then the notes are read as the server has them (the screens show the
+ * diary store's book, which holds both). Asked as the diary or a quick note opens, and on a pull; a 404 (a server on
+ * older code, without the diary) isn't asked again until the screen opens again.
+ */
+export function useNotes() {
+  return useQuery({
+    queryKey: queryKeys.notes,
+    queryFn: () => diaryStore.getState().sync(),
+    staleTime: 0,
+    retry: (failures, error) => !isOlderServer(error) && failures < 2,
+  });
 }
 
 export function useSwitches() {
