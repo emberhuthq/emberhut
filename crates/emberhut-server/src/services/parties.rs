@@ -428,8 +428,11 @@ impl PartyService {
                 .await?;
             self.set_status(id, PartyStatus::Running, None).await?;
         }
+        // Read the party before the talk starts, so the reply says how it stands now: with a
+        // quick model the turns could all be said, and the party done, before a later read.
+        let now = self.current(id).await?;
         self.drive(id);
-        self.current(id).await
+        Ok(now)
     }
 
     /// Sets a party's caps (turns 1 to 200, tokens 5,000 to 5,000,000); one left out stays.
