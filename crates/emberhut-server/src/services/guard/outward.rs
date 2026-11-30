@@ -100,6 +100,18 @@ impl Remotes for Reader<'_> {
     fn remotes(&self, dir: &str) -> Option<Vec<String>> {
         self.remotes.remotes(dir)
     }
+
+    fn read_file(&self, path: &str) -> Option<String> {
+        use std::io::Read as _;
+        let file = std::fs::File::open(path).ok()?;
+        let meta = file.metadata().ok()?;
+        if !meta.is_file() || meta.len() > 64 * 1024 {
+            return None;
+        }
+        let mut buf = String::new();
+        let read = file.take(64 * 1024 + 1).read_to_string(&mut buf).ok()?;
+        (read <= 64 * 1024).then_some(buf)
+    }
 }
 
 impl Guard {
@@ -244,6 +256,32 @@ impl Guard {
         .unwrap_or(false)
     }
 
+    /// Reads `command` (run in `cwd`) against the outward rules, inspecting local git
+    /// remotes and small sourced env files off the async runtime.
+    pub(super) async fn read_outward(&self, command: &str, cwd: &str) -> rules::Reading {
+        let guard = self.clone();
+        let (command, cwd) = (command.to_owned(), cwd.to_owned());
+        let saved_command = command.clone();
+        let saved_dir = cwd.clone();
+        tokio::task::spawn_blocking(move || {
+            let reader = Reader {
+                home: guard.home(),
+                remotes: guard.inner.remotes.as_ref(),
+            };
+            rules::reading_in(&command, Some(&cwd), &reader)
+        })
+        .await
+        .unwrap_or_else(|error| {
+            tracing::error!(%error, "an outward command couldn't be read");
+            rules::Reading::Unsure(vec![rules::Step {
+                what: rules::unsure::UNREAD.to_owned(),
+                argv: vec![saved_command],
+                dir: Some(saved_dir),
+                repos: None,
+            }])
+        })
+    }
+
     /// A lead's shell command before it runs: none lets it through; otherwise what the lead is
     /// told, and the owner is asked (once, while that card is open) by `ask`. A command it
     /// can't be sure of is read by the assistant first ([`Self::assistant_reads_only`]).
@@ -257,7 +295,7 @@ impl Guard {
         command: &str,
         cwd: &str,
     ) -> Result<Option<&'static str>, GuardError> {
-        let unsure = match rules::reading(command, &self.home()) {
+        let unsure = match self.read_outward(command, cwd).await {
             rules::Reading::Clear => return Ok(None),
             rules::Reading::Unsure(steps) => Some(steps),
             rules::Reading::Outward(_) => None,

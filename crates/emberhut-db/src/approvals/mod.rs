@@ -11,8 +11,8 @@ mod use_approval;
 use emberhut_core::agents::AgentId;
 use emberhut_core::approvals::state::{approved_cutoff, pending_cutoff};
 use emberhut_core::approvals::{
-    ApprovalFile, ApprovalRequest, Approver, DecidedVia, Decision, ImportedApproval, NewApproval,
-    PayloadHash, RequestError, RequestState, SlackPost,
+    ApprovalFile, ApprovalRequest, Approver, ApproverId, DecidedVia, Decision, ImportedApproval,
+    NewApproval, PayloadHash, RequestError, RequestState, SlackPost,
 };
 use emberhut_core::task::TaskId;
 use emberhut_core::{ApprovalId, SecretHash};
@@ -27,7 +27,7 @@ use sea_orm::{
 pub use use_approval::{OverCap, StepToUse};
 
 use crate::agents::rows::cents_column;
-use crate::entity::{approval_file, approval_request, configured_agent};
+use crate::entity::{approval_file, approval_request, approver, configured_agent};
 use crate::time::millis;
 use crate::{DbError, begin_write};
 
@@ -254,7 +254,7 @@ impl ApprovalStore {
     ///
     /// [`DbError::Query`].
     pub async fn decide(&self, made: &DecisionMade<'_>, now: Timestamp) -> Result<bool, DbError> {
-        let mut update = approval_request::Entity::update_many()
+        let done = approval_request::Entity::update_many()
             .col_expr(
                 approval_request::Column::State,
                 Expr::value(made.decision.state().as_str()),
@@ -275,11 +275,11 @@ impl ApprovalStore {
             .col_expr(
                 approval_request::Column::LinkNonceHash,
                 Expr::value(Option::<Vec<u8>>::None),
-            );
-        if let Some(reason) = made.reason {
-            update = update.col_expr(approval_request::Column::StateReason, Expr::value(reason));
-        }
-        let done = update
+            )
+            .col_expr(
+                approval_request::Column::StateReason,
+                Expr::value(made.reason),
+            )
             .filter(approval_request::Column::Id.eq(made.id.get()))
             .filter(approval_request::Column::State.eq(RequestState::Pending.as_str()))
             .filter(approval_request::Column::PayloadHash.eq(made.payload_hash.as_bytes().to_vec()))
@@ -333,13 +333,14 @@ impl ApprovalStore {
         Ok(rows::requests(&self.conn, vec![row]).await?.pop())
     }
 
-    /// Records where the request was posted to its approver in Slack. `false` when there is
-    /// no such request.
+    /// Records where the request was posted to its approver in Slack, clearing any prior pending
+    /// delivery-failure reason. `false` when there is no such request.
     ///
     /// # Errors
     ///
-    /// [`DbError::Query`].
+    /// [`DbError`].
     pub async fn mark_shown(&self, id: ApprovalId, post: &SlackPost) -> Result<bool, DbError> {
+        let txn = begin_write(&self.conn).await?;
         let done = approval_request::Entity::update_many()
             .col_expr(
                 approval_request::Column::SlackChannel,
@@ -350,9 +351,99 @@ impl ApprovalStore {
                 Expr::value(post.ts.as_str()),
             )
             .filter(approval_request::Column::Id.eq(id.get()))
+            .exec(&txn)
+            .await?;
+        if done.rows_affected == 1 {
+            approval_request::Entity::update_many()
+                .col_expr(
+                    approval_request::Column::StateReason,
+                    Expr::value(Option::<String>::None),
+                )
+                .filter(approval_request::Column::Id.eq(id.get()))
+                .filter(approval_request::Column::State.eq(RequestState::Pending.as_str()))
+                .exec(&txn)
+                .await?;
+        }
+        txn.commit().await?;
+        Ok(done.rows_affected == 1)
+    }
+
+    /// Records or clears a delivery note on a still-pending request. `false` when there is no
+    /// such pending request.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError::Query`].
+    pub async fn set_pending_reason(
+        &self,
+        id: ApprovalId,
+        reason: Option<&str>,
+    ) -> Result<bool, DbError> {
+        let done = approval_request::Entity::update_many()
+            .col_expr(approval_request::Column::StateReason, Expr::value(reason))
+            .filter(approval_request::Column::Id.eq(id.get()))
+            .filter(approval_request::Column::State.eq(RequestState::Pending.as_str()))
             .exec(&self.conn)
             .await?;
         Ok(done.rows_affected == 1)
+    }
+
+    /// Pending, unexpired requests for external approvers that have not yet been posted to Slack
+    /// (`slack_channel` and `slack_ts` both `NULL`), oldest first.
+    ///
+    /// # Errors
+    ///
+    /// As [`ApprovalStore::get`].
+    pub async fn undelivered_slack_pending(
+        &self,
+        now: Timestamp,
+    ) -> Result<Vec<ApprovalRequest>, DbError> {
+        let found = approval_request::Entity::find()
+            .filter(approval_request::Column::State.eq(RequestState::Pending.as_str()))
+            .filter(approval_request::Column::SourceRef.is_null())
+            .filter(approval_request::Column::Approver.ne(Approver::OWNER))
+            .filter(approval_request::Column::Approver.ne(Approver::NOBODY))
+            .filter(approval_request::Column::SlackChannel.is_null())
+            .filter(approval_request::Column::SlackTs.is_null())
+            .filter(approval_request::Column::CreatedAt.gt(millis(pending_cutoff(now))))
+            .order_by_asc(approval_request::Column::Id)
+            .limit(ApprovalFilter::DEFAULT_LIMIT)
+            .all(&self.conn)
+            .await?;
+        rows::requests(&self.conn, found).await
+    }
+
+    /// The most recent verified Slack DM channel (`D...`) used for `agent` and `approver` since
+    /// the approver record was last updated, if any.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError::Query`].
+    pub async fn last_slack_channel(
+        &self,
+        agent: &AgentId,
+        approver: &ApproverId,
+    ) -> Result<Option<String>, DbError> {
+        let Some(record) = approver::Entity::find_by_id(approver.as_str())
+            .one(&self.conn)
+            .await?
+        else {
+            return Ok(None);
+        };
+        if record.slack_user.is_none() {
+            return Ok(None);
+        }
+        let found = approval_request::Entity::find()
+            .filter(approval_request::Column::AgentId.eq(agent.as_str()))
+            .filter(approval_request::Column::Approver.eq(approver.as_str()))
+            .filter(approval_request::Column::SlackChannel.is_not_null())
+            .filter(approval_request::Column::CreatedAt.gte(record.updated_at))
+            .order_by_desc(approval_request::Column::Id)
+            .one(&self.conn)
+            .await?;
+        Ok(found
+            .and_then(|row| row.slack_channel)
+            .filter(|channel| channel.starts_with('D')))
     }
 
     /// Withdraws the request, pending or approved and unused, at `now`, with `reason` when
@@ -379,15 +470,13 @@ impl ApprovalStore {
                 approval_request::Column::LinkNonceHash,
                 Expr::value(Option::<Vec<u8>>::None),
             )
+            .col_expr(approval_request::Column::StateReason, Expr::value(reason))
             .filter(approval_request::Column::Id.eq(id.get()))
             .filter(
                 approval_request::Column::State
                     .is_in(RequestState::WITHDRAWABLE.map(RequestState::as_str)),
             )
             .filter(approval_request::Column::UsedAt.is_null());
-        if let Some(reason) = reason {
-            update = update.col_expr(approval_request::Column::StateReason, Expr::value(reason));
-        }
         if let Some(agent) = agent {
             update = update.filter(approval_request::Column::AgentId.eq(agent.as_str()));
         }

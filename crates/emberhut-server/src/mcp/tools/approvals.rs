@@ -11,7 +11,7 @@ use std::path::PathBuf;
 
 use emberhut_core::ApprovalId;
 use emberhut_core::agents::Agent;
-use emberhut_core::approvals::{ActionKind, ApprovalRequest as Request};
+use emberhut_core::approvals::{ActionKind, ApprovalRequest as Request, Approver, RequestState};
 use emberhut_core::task::TaskId;
 use jiff::Timestamp;
 use serde::Deserialize;
@@ -187,6 +187,14 @@ fn status_text(ctx: &ToolContext, request: &Request) -> String {
         request.state,
         request.approver.role()
     )];
+    if request.state == RequestState::Pending
+        && matches!(request.approver, Approver::External(_))
+        && request.state_reason.is_some()
+    {
+        parts.push(
+            "Delivery to the approver failed; it waits in the apps until delivered.".to_owned(),
+        );
+    }
     if let Some(decided) = &request.decided {
         parts.push(format!(
             "Decided ({}) at {}.",

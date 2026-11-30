@@ -1265,3 +1265,148 @@ pub(crate) async fn invisible_characters_are_shown_to_the_approver() {
         "what is approved is the target as given"
     );
 }
+
+/// Switches `desk`'s external approver to Slack-only by clearing its webhook target.
+async fn use_slack_only_approver(desk: &Desk) {
+    let patched = desk
+        .app
+        .call(
+            Call::patch("/api/approvers/example-lead")
+                .token(&desk.session)
+                .json(&json!({ "webhookUrl": null, "webhookSecret": null })),
+        )
+        .await;
+    assert_eq!(patched.status, 200, "{}", patched.text);
+}
+
+/// When an external approver's Slack DM fails to deliver, the failure is exposed in the
+/// return value, the API approval record (`stateReason`), and the agent's status view
+/// without leaking the approver's identity.
+#[tokio::test]
+pub(crate) async fn delivery_failure_is_recorded_and_surfaced_without_naming_approver() {
+    let desk = Desk::new().await;
+    use_slack_only_approver(&desk).await;
+    *desk.slack.fail_with.lock().unwrap() = Some("conversations.open: missing_scope".to_owned());
+
+    let asked = ask(&desk, &post("Publish the release notes.", Vec::new())).await;
+    assert!(asked.made);
+    assert!(
+        matches!(&asked.delivery, Delivery::Failed(reason) if reason.contains("missing_scope")),
+        "{:?}",
+        asked.delivery
+    );
+    assert_eq!(asked.request.shown, None);
+    assert_eq!(*desk.slack.failed_attempts.lock().unwrap(), 1);
+    assert!(desk.slack.posts.lock().unwrap().is_empty());
+
+    let fetched = desk
+        .app
+        .call(Call::get(&format!("/api/approvals/{}", asked.request.id)).token(&desk.session))
+        .await;
+    assert_eq!(fetched.status, 200, "{}", fetched.text);
+    assert_eq!(fetched.json()["approval"]["state"], "pending");
+    assert!(
+        fetched.json()["approval"]["stateReason"]
+            .as_str()
+            .is_some_and(|reason| reason.contains("missing_scope")),
+        "{}",
+        fetched.text
+    );
+
+    let status_reply = crate::agent_desk::call_tool_as(
+        &desk.app,
+        &desk.room_token(),
+        "approval_status",
+        json!({ "id": asked.request.id.get() }),
+    )
+    .await;
+    let status_text = crate::common::text(&status_reply);
+    assert!(
+        status_text.contains("Delivery to the approver failed"),
+        "{status_text}"
+    );
+    for secret in [
+        USER,
+        "example-lead",
+        "Example lead",
+        "approver.example",
+        "lead@example",
+        "/approve/",
+        "Slack",
+    ] {
+        assert!(!status_text.contains(secret), "{secret} in {status_text}");
+    }
+
+    // Re-asking the exact same payload still surfaces Delivery::Failed rather than pretending
+    // delivery succeeded.
+    let again = ask(&desk, &post("Publish the release notes.", Vec::new())).await;
+    assert!(!again.made);
+    assert!(
+        matches!(&again.delivery, Delivery::Failed(reason) if reason.contains("missing_scope")),
+        "{:?}",
+        again.delivery
+    );
+    assert_eq!(*desk.slack.failed_attempts.lock().unwrap(), 1);
+}
+
+/// Undelivered external Slack requests retry with exponential backoff up to a capped retry
+/// limit, clear `stateReason` and set `slack_ts` on recovery, and never duplicate delivered
+/// messages.
+#[tokio::test]
+pub(crate) async fn undelivered_slack_requests_retry_with_backoff_and_never_duplicate() {
+    let desk = Desk::new().await;
+    use_slack_only_approver(&desk).await;
+    let approvals = desk.app.state.approvals();
+
+    *desk.slack.fail_with.lock().unwrap() = Some("conversations.open: missing_scope".to_owned());
+    let first = ask(&desk, &post("First retryable post.", Vec::new()))
+        .await
+        .request;
+    assert_eq!(*desk.slack.failed_attempts.lock().unwrap(), 1);
+
+    // Within the 60s initial backoff window: no retry attempt is made.
+    assert_eq!(approvals.deliver_pending_slack().await.unwrap(), 0);
+    assert_eq!(*desk.slack.failed_attempts.lock().unwrap(), 1);
+
+    // Past 60s, still failing: makes one retry (total 2) and backs off to 120s.
+    desk.app.clock.advance(SignedDuration::from_secs(61));
+    assert_eq!(approvals.deliver_pending_slack().await.unwrap(), 0);
+    assert_eq!(*desk.slack.failed_attempts.lock().unwrap(), 2);
+
+    // Recover Slack, check 120s backoff gate, then deliver cleanly after 120s elapses.
+    *desk.slack.fail_with.lock().unwrap() = None;
+    desk.app.clock.advance(SignedDuration::from_secs(119));
+    assert_eq!(approvals.deliver_pending_slack().await.unwrap(), 0);
+    desk.app.clock.advance(SignedDuration::from_secs(2));
+    assert_eq!(approvals.deliver_pending_slack().await.unwrap(), 1);
+    assert_eq!(desk.slack.posts.lock().unwrap().len(), 1);
+
+    // Calling the sweep again never duplicates an already-delivered request.
+    desk.app.clock.advance(SignedDuration::from_secs(600));
+    assert_eq!(approvals.deliver_pending_slack().await.unwrap(), 0);
+    assert_eq!(desk.slack.posts.lock().unwrap().len(), 1);
+
+    let delivered = approvals.status(&desk.agent, first.id).await.unwrap();
+    assert!(delivered.shown.is_some());
+    assert_eq!(delivered.state_reason, None);
+    let fetched = desk
+        .app
+        .call(Call::get(&format!("/api/approvals/{}", first.id)).token(&desk.session))
+        .await;
+    assert_eq!(fetched.status, 200);
+    assert!(fetched.json()["approval"]["stateReason"].is_null());
+
+    // Persistent failure stops retrying after the retry cap (8 total attempts: 1 initial + 7
+    // retries) so the sweep never spams indefinitely.
+    *desk.slack.fail_with.lock().unwrap() = Some("channel_not_found".to_owned());
+    let _second = ask(&desk, &post("Persistently failing post.", Vec::new())).await;
+    assert_eq!(*desk.slack.failed_attempts.lock().unwrap(), 3);
+    for _ in 0..12 {
+        desk.app.clock.advance(SignedDuration::from_hours(1));
+        assert_eq!(approvals.deliver_pending_slack().await.unwrap(), 0);
+    }
+    assert_eq!(*desk.slack.failed_attempts.lock().unwrap(), 10);
+    desk.app.clock.advance(SignedDuration::from_hours(5));
+    assert_eq!(approvals.deliver_pending_slack().await.unwrap(), 0);
+    assert_eq!(*desk.slack.failed_attempts.lock().unwrap(), 10);
+}

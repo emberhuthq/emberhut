@@ -39,6 +39,8 @@ pub(crate) const WEBHOOK_URL: &str = "https://approver.example/hook";
 pub(crate) struct FakeSlackDm {
     pub(crate) posts: Mutex<Vec<(String, DmMessage)>>,
     pub(crate) updates: Mutex<Vec<(SlackPost, String)>>,
+    pub(crate) fail_with: Mutex<Option<String>>,
+    pub(crate) failed_attempts: Mutex<usize>,
 }
 
 impl SlackDm for FakeSlackDm {
@@ -48,6 +50,10 @@ impl SlackDm for FakeSlackDm {
         message: &'a DmMessage,
     ) -> BoxFuture<'a, Result<SlackPost, ChannelError>> {
         Box::pin(async move {
+            if let Some(reason) = self.fail_with.lock().unwrap().clone() {
+                *self.failed_attempts.lock().unwrap() += 1;
+                return Err(ChannelError::Refused(reason));
+            }
             let mut posts = self.posts.lock().unwrap();
             posts.push((token.to_owned(), message.clone()));
             Ok(SlackPost {

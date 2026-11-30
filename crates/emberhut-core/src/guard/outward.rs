@@ -37,6 +37,160 @@ use super::shell::{self, ShellError};
 mod python;
 mod wrap;
 
+/// Whether `contents` is a pure static environment variable file (`[export ]KEY=VALUE` lines
+/// and comments), containing no command execution, expansions, or execution/proxy-hijacking
+/// environment variable names.
+#[must_use]
+pub fn is_safe_env_file(contents: &str) -> bool {
+    if contents.contains('\0') {
+        return false;
+    }
+    for raw_line in contents.lines() {
+        let line = raw_line
+            .trim_end_matches('\r')
+            .trim_matches(|c: char| c == ' ' || c == '\t');
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let rest = if let Some(after) = line.strip_prefix("export")
+            && after.starts_with([' ', '\t'])
+        {
+            after.trim_start_matches([' ', '\t'])
+        } else {
+            line
+        };
+        let Some((key, val)) = rest.split_once('=') else {
+            return false;
+        };
+        if !is_safe_env_key(key) || !is_safe_env_value(val) {
+            return false;
+        }
+    }
+    true
+}
+
+fn is_safe_env_key(key: &str) -> bool {
+    let mut chars = key.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    if !(first.is_ascii_alphabetic() || first == '_')
+        || !chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+    {
+        return false;
+    }
+    let upper = key.to_ascii_uppercase();
+    !(matches!(
+        upper.as_str(),
+        "PATH"
+            | "IFS"
+            | "ENV"
+            | "BASH_ENV"
+            | "PROMPT_COMMAND"
+            | "SHELLOPTS"
+            | "BASHOPTS"
+            | "CDPATH"
+            | "FPATH"
+            | "NODE_OPTIONS"
+            | "NODE_PATH"
+            | "RUBYOPT"
+            | "RUBYLIB"
+            | "PERL5OPT"
+            | "PERL5LIB"
+            | "CURL_HOME"
+            | "HTTP_PROXY"
+            | "HTTPS_PROXY"
+            | "ALL_PROXY"
+            | "NO_PROXY"
+            | "GH_HOST"
+            | "GH_CONFIG_DIR"
+            | "GH_BROWSER"
+            | "GH_EDITOR"
+            | "GH_PAGER"
+    ) || upper.starts_with("GIT_")
+        || upper.starts_with("LD_")
+        || upper.starts_with("DYLD_")
+        || upper.starts_with("PYTHON")
+        || upper.starts_with("BASH_")
+        || upper.starts_with("SSH_"))
+}
+
+fn is_safe_env_value(val: &str) -> bool {
+    if val.is_empty() {
+        return true;
+    }
+    if let Some(after_ws) = val.strip_prefix([' ', '\t']) {
+        let rest = after_ws.trim_start_matches([' ', '\t']);
+        return rest.is_empty() || rest.starts_with('#');
+    }
+    if let Some(after) = val.strip_prefix('\'') {
+        let Some(end) = after.find('\'') else {
+            return false;
+        };
+        let tail = after[end + 1..].trim_start_matches([' ', '\t']);
+        return tail.is_empty() || tail.starts_with('#');
+    }
+    if let Some(after) = val.strip_prefix('"') {
+        let mut escaped = false;
+        let mut closed_at = None;
+        for (idx, ch) in after.char_indices() {
+            if escaped {
+                if !matches!(ch, '\\' | '"') {
+                    return false;
+                }
+                escaped = false;
+                continue;
+            }
+            match ch {
+                '\\' => escaped = true,
+                '"' => {
+                    closed_at = Some(idx);
+                    break;
+                }
+                '$' | '`' => return false,
+                c if c.is_control() => return false,
+                _ => {}
+            }
+        }
+        if escaped {
+            return false;
+        }
+        let Some(end) = closed_at else {
+            return false;
+        };
+        let tail = after[end + 1..].trim_start_matches([' ', '\t']);
+        return tail.is_empty() || tail.starts_with('#');
+    }
+    let (token, rest) = match val.find([' ', '\t']) {
+        Some(idx) => (&val[..idx], val[idx..].trim_start_matches([' ', '\t'])),
+        None => (val, ""),
+    };
+    if token.chars().any(|c| {
+        c.is_control()
+            || matches!(
+                c,
+                '$' | '`'
+                    | '\\'
+                    | ';'
+                    | '&'
+                    | '|'
+                    | '<'
+                    | '>'
+                    | '('
+                    | ')'
+                    | '\''
+                    | '"'
+                    | '!'
+                    | '{'
+                    | '}'
+                    | '~'
+            )
+    }) {
+        return false;
+    }
+    rest.is_empty() || rest.starts_with('#')
+}
+
 /// What a step held back tells the session that ran it.
 pub const WAITS: &str = "Outward actions (push, merge, PR, release, deploy) wait for the \
 owner's OK, and their request for this task doesn't name them: the server asks the owner for \
@@ -127,13 +281,19 @@ pub struct Step {
     pub repos: Option<Vec<String>>,
 }
 
-/// What reading a command line needs from outside: the user's home, and a folder's git
-/// remotes (`None`: not a repository, or they can't be read).
+/// What reading a command line needs from outside: the user's home, a folder's git
+/// remotes (`None`: not a repository, or they can't be read), and optionally reading a small
+/// regular file for `.` / `source` env-file inspection.
 pub trait Remotes {
     /// The user's home.
     fn home(&self) -> &str;
     /// The remotes of the repository at `dir`, as `owner/name` where they are GitHub's.
     fn remotes(&self, dir: &str) -> Option<Vec<String>>;
+    /// Reads a small regular file on this machine for `.` / `source` env-file inspection;
+    /// none by default (fails closed when disk files are not inspected).
+    fn read_file(&self, _path: &str) -> Option<String> {
+        None
+    }
 }
 
 /// A reader that knows no repository: for a line whose repositories don't matter.
@@ -192,7 +352,7 @@ pattern!(
 // The `git -c` settings that change neither what a command runs nor where it reaches.
 pattern!(
     GIT_SAFE_CONFIG,
-    r"(?i)^(user\.(name|email)|color\.[\w.-]+|advice\.[\w-]+|core\.quotepath|commit\.gpgsign|tag\.gpgsign|init\.defaultbranch|safe\.directory|pull\.(rebase|ff)|merge\.ff|log\.[\w-]+|status\.[\w-]+|gc\.auto)(=|$)"
+    r"(?i)^(user\.(name|email)|rerere\.(enabled|autoupdate)|color\.[\w.-]+|advice\.[\w.-]+|core\.quotepath|commit\.gpgsign|tag\.gpgsign|init\.defaultbranch|safe\.directory|pull\.(rebase|ff)|merge\.ff|log\.[\w-]+|status\.[\w-]+|gc\.auto)(=|$)"
 );
 // `gh`'s own commands; any other is an alias or an extension, which can run anything.
 pattern!(
@@ -241,6 +401,13 @@ impl Step {
     pub fn is_unsure(&self) -> bool {
         unsure::ALL.contains(&self.what.as_str())
     }
+
+    /// Whether this unsure step may reach an external network or host (an HTTP write or a
+    /// command over `ssh`), as opposed to local script, code, or syntax uncertainty.
+    #[must_use]
+    pub fn is_external_unsure(&self) -> bool {
+        matches!(self.what.as_str(), unsure::HTTP | unsure::REMOTE)
+    }
 }
 
 /// What a command line is, read: the three ways the gate treats it.
@@ -259,7 +426,14 @@ pub enum Reading {
 /// How `command` reads ([`Reading`]); a line it can't take apart is [`Reading::Unsure`].
 #[must_use]
 pub fn reading(command: &str, home: &str) -> Reading {
-    match steps(command, None, false, &NoRemotes(home.to_owned())) {
+    reading_in(command, None, &NoRemotes(home.to_owned()))
+}
+
+/// How `command` reads in `cwd` using `remotes` (including env-file inspection for `.` /
+/// `source`); a line it can't take apart is [`Reading::Unsure`].
+#[must_use]
+pub fn reading_in(command: &str, cwd: Option<&str>, remotes: &dyn Remotes) -> Reading {
+    match steps(command, cwd, false, remotes) {
         Err(_) => Reading::Unsure(held(unsure::UNREAD, &[command.to_owned()], None)),
         Ok(steps) if steps.is_empty() => Reading::Clear,
         Ok(steps) if steps.iter().all(Step::is_unsure) => Reading::Unsure(steps),
@@ -858,11 +1032,23 @@ fn steps_of(
                 return nested(&rest(k + 1), dir.as_deref(), remote);
             }
             "source" | "." => {
-                return Ok(if k + 1 < argv.len() {
-                    held(unsure::SCRIPT, argv, dir)
-                } else {
-                    Vec::new()
-                });
+                if k + 1 >= argv.len() {
+                    return Ok(Vec::new());
+                }
+                let target = argv[k + 1].as_str();
+                if !remote
+                    && !piped
+                    && argv.len() == k + 2
+                    && fixed.get(k + 1).copied().unwrap_or(false)
+                    && target.contains('/')
+                    && (!target.starts_with('~') || target.starts_with("~/"))
+                    && let Some(path) = shell::place(target, dir.as_deref(), remotes.home())
+                    && let Some(contents) = remotes.read_file(&path)
+                    && is_safe_env_file(&contents)
+                {
+                    return Ok(Vec::new());
+                }
+                return Ok(held(unsure::SCRIPT, argv, dir));
             }
             "tailscale" if arg(k + 1) == Some("ssh") => {
                 k += 1;
@@ -1306,6 +1492,10 @@ fn git_steps(
                 config = true;
             }
             j += 1;
+        } else if let Some(setting) = o.strip_prefix("-c").filter(|s| !s.is_empty()) {
+            if !(known(j) && is(&GIT_SAFE_CONFIG, setting)) {
+                config = true;
+            }
         } else if o == "--config-env" {
             config = true;
             j += 1;
@@ -1338,7 +1528,11 @@ fn git_steps(
         };
     };
     if sub == "push" || (sub == "subtree" && at(j + 1) == Some("push")) || !known(j) {
-        return vec![make_step("git push", a, d, None, false, remotes)];
+        let mut out = vec![make_step("git push", a, d.clone(), None, false, remotes)];
+        if config {
+            out.extend(held(unsure::GIT, a, d));
+        }
+        return out;
     }
     if config || !is(&GIT_LOCAL, sub) {
         return held(unsure::GIT, a, d);
@@ -1432,7 +1626,7 @@ mod http {
             'X' => Flag::Method,
             'd' | 'F' | 'T' => Flag::Body,
             'G' => Flag::Get,
-            'K' | 'x' => Flag::Unsure,
+            'K' | 'x' | ':' => Flag::Unsure,
             'H' | 'o' | 'u' | 'A' | 'e' | 'b' | 'c' | 'w' | 'm' | 'r' | 'E' | 'C' | 'D' | 'U'
             | 't' | 'Q' => Flag::Value,
             _ => Flag::Plain,
@@ -1447,7 +1641,7 @@ mod http {
             "get" => Flag::Get,
             "url" => Flag::Url,
             "config" | "resolve" | "connect-to" | "proxy" | "preproxy" | "socks4" | "socks5"
-            | "socks5-hostname" | "variable" => Flag::Unsure,
+            | "socks5-hostname" | "variable" | "next" => Flag::Unsure,
             "header" | "output" | "user" | "user-agent" | "referer" | "cookie" | "cookie-jar"
             | "write-out" | "max-time" | "connect-timeout" | "retry" | "retry-delay"
             | "retry-max-time" | "cacert" | "capath" | "cert" | "key" | "limit-rate"

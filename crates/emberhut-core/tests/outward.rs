@@ -976,3 +976,100 @@ fn a_push_or_a_gh_write_in_a_commands_own_words_is_held_whatever_runs_it() {
     assert_eq!(steps[0].what, "git push");
     assert_eq!(steps[0].repos, None, "never an always-OK repository");
 }
+
+#[test]
+fn safe_git_config_allowlist_passes_and_dangerous_flags_and_curl_writes_stay_held() {
+    let reader = NoRemotes(HOME.to_owned());
+
+    // Safe git -c allowlist and local merge/rebase commands clear.
+    for safe in [
+        r#"git -c user.name="Example Bot" -c user.email="bot@example.com" commit -m "fix""#,
+        "git -c rerere.enabled=false -c rerere.autoupdate=false merge main",
+        "git -c advice.detachedHead=false -c color.ui=false -c core.quotepath=false status",
+        r#"git -cuser.name=bot commit -m "fix""#,
+        "git merge feature",
+        "git rebase main",
+    ] {
+        assert_eq!(
+            outward::reading(safe, HOME),
+            outward::Reading::Clear,
+            "expected clear: {safe}"
+        );
+    }
+
+    // Dangerous git -c flags remain strictly held (including glued -c).
+    for dangerous in [
+        "git -c core.hooksPath=/tmp/hooks commit -m x",
+        "git -ccore.hooksPath=/tmp/hooks commit -m x",
+        r#"git -c core.sshCommand="sh -c evil" fetch"#,
+        "git -c core.fsmonitor=/tmp/evil status",
+        "git -c credential.helper='!evil' fetch",
+        "git -c alias.s=push s",
+        "git -c include.path=/tmp/evil status",
+        "git -c http.proxy=http://evil.invalid fetch",
+    ] {
+        assert!(
+            matches!(
+                outward::reading(dangerous, HOME),
+                outward::Reading::Unsure(ref steps)
+                    if steps.iter().any(|s| s.what == outward::unsure::GIT)
+            ),
+            "expected unsure::GIT: {dangerous}"
+        );
+    }
+
+    // Safe -c on git push remains Outward(Merge); unsafe -c on git push triggers Deploy.
+    let outward::Reading::Outward(safe_push) =
+        outward::reading("git -c user.name=bot push origin main", HOME)
+    else {
+        panic!("expected safe-config push to be outward");
+    };
+    let safe_words: Vec<&str> = safe_push.iter().map(|s| s.what.as_str()).collect();
+    assert_eq!(
+        emberhut_core::approvals::steps::outward(Some(&safe_words)),
+        emberhut_core::approvals::ActionKind::Merge
+    );
+
+    let outward::Reading::Outward(unsafe_push) =
+        outward::reading("git -c core.hooksPath=/tmp/evil push origin main", HOME)
+    else {
+        panic!("expected unsafe-config push to be outward");
+    };
+    let unsafe_words: Vec<&str> = unsafe_push.iter().map(|s| s.what.as_str()).collect();
+    assert_eq!(
+        emberhut_core::approvals::steps::outward(Some(&unsafe_words)),
+        emberhut_core::approvals::ActionKind::Deploy
+    );
+
+    // Real repository outward writes stay Reading::Outward.
+    for real_outward in ["git push", "gh pr merge 1", "gh pr create --title x"] {
+        assert!(
+            matches!(
+                outward::reading_in(real_outward, Some("/srv/app"), &reader),
+                outward::Reading::Outward(_)
+            ),
+            "expected outward: {real_outward}"
+        );
+    }
+
+    // curl writes stay strictly held as unsure::HTTP (including --next / -: after POST).
+    for curl_write in [
+        "curl -X POST https://api.example.com/items",
+        r#"curl -d '{"a":1}' https://api.example.com/items"#,
+        "curl --data-raw x https://api.example.com/items",
+        "curl -F file=@a.txt https://api.example.com/upload",
+        "curl -T a.txt https://api.example.com/upload",
+        "curl --upload-file a.txt https://api.example.com/upload",
+        "curl -X POST https://api.example.com/items --next -X GET https://api.example.com/ok",
+        "curl -X POST https://api.example.com/items -: -X GET https://api.example.com/ok",
+    ] {
+        assert!(
+            matches!(
+                outward::reading(curl_write, HOME),
+                outward::Reading::Unsure(ref steps)
+                    if steps.iter().any(|s| s.what == outward::unsure::HTTP)
+            ),
+            "expected unsure::HTTP: {curl_write}"
+        );
+    }
+}

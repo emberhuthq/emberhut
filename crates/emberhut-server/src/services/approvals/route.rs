@@ -7,11 +7,14 @@
 //! then waits in the apps only. The agent is never shown where it went. Everything shown has
 //! its invisible characters written out (`emberhut_core::approvals::shown`).
 
+use std::collections::HashSet;
+
+use emberhut_core::ApprovalId;
 use emberhut_core::agents::{Agent, AgentId, ChannelKind};
 use emberhut_core::approvals::link::{LinkNonce, link_token};
 use emberhut_core::approvals::shown::visible;
 use emberhut_core::approvals::{
-    ApprovalRequest, Approver, ApproverRecord, Decision, RequestState, webhook,
+    ApprovalRequest, Approver, ApproverRecord, Decision, NOTE_MAX, RequestState, webhook,
 };
 use jiff::Timestamp;
 use serde::Serialize;
@@ -30,6 +33,8 @@ pub enum Delivery {
     Sent,
     /// It waits on the external approver in the apps only, for this reason.
     AppsOnly(&'static str),
+    /// Delivery to the external approver failed: it waits in the apps and will be retried.
+    Failed(String),
     /// The same payload was asked for before and still waits: nothing was sent again.
     AskedBefore,
 }
@@ -42,6 +47,9 @@ impl Delivery {
             Self::Owner => "It waits on the owner in the apps.",
             Self::Sent => "It was sent to the approver.",
             Self::AppsOnly(why) => why,
+            Self::Failed(_) => {
+                "Delivery to the approver failed; it waits in the apps and will be retried."
+            }
             Self::AskedBefore => "It was asked for already and still waits.",
         }
     }
@@ -107,18 +115,62 @@ impl ApprovalService {
             None
         };
         let mut sent = false;
+        let mut slack_err = None;
+        let mut webhook_err = None;
         if record.slack.is_some() {
-            sent |= self.send_dm(agent, request, &record, files).await;
+            if let Some(_guard) = self.try_claim_delivery(request.id) {
+                match self.send_dm(agent, request, &record, files).await {
+                    Ok(()) => sent = true,
+                    Err(reason) => {
+                        self.record_delivery_failure(request.id);
+                        slack_err = Some(reason);
+                    }
+                }
+            } else if self
+                .inner
+                .approvals
+                .get(request.id)
+                .await
+                .ok()
+                .flatten()
+                .is_some_and(|fresh| fresh.shown.is_some())
+            {
+                sent = true;
+            }
         }
         if record.webhook.is_some() {
-            sent |= self
+            match self
                 .call_webhook(agent, request, &record, &public, link.as_deref())
-                .await;
+                .await
+            {
+                Ok(()) => sent = true,
+                Err(reason) => webhook_err = Some(reason),
+            }
         }
         if sent {
             Delivery::Sent
         } else {
-            Delivery::AppsOnly("It waits in the apps only: the approver could not be reached.")
+            let mut errors = Vec::new();
+            if let Some(err) = slack_err {
+                errors.push(err);
+            }
+            if let Some(err) = webhook_err {
+                errors.push(err);
+            }
+            let reason = if errors.is_empty() {
+                "Delivery to the approver failed: no delivery channel is configured.".to_owned()
+            } else {
+                truncate_chars(&errors.join("; "), NOTE_MAX)
+            };
+            if let Err(error) = self
+                .inner
+                .approvals
+                .set_pending_reason(request.id, Some(&reason))
+                .await
+            {
+                tracing::warn!(%error, request = %request.id, "approvals: delivery failure note was not kept");
+            }
+            Delivery::Failed(reason)
         }
     }
 
@@ -171,47 +223,73 @@ impl ApprovalService {
         }
     }
 
-    /// Posts `request` to the approver's Slack DM; whether it went.
+    /// Posts `request` to the approver's Slack DM, returning an error summary if delivery failed.
     async fn send_dm(
         &self,
         agent: &Agent,
         request: &ApprovalRequest,
         record: &ApproverRecord,
         files: &[StepFile],
-    ) -> bool {
+    ) -> Result<(), String> {
         let Some(slack) = &record.slack else {
-            return false;
+            return Err("Slack DM delivery failed: approver has no Slack identity".to_owned());
         };
         let token = match self.bot_token(&agent.id, &slack.workspace).await {
             Ok(Some(token)) => token,
             Ok(None) => {
-                tracing::warn!(
+                tracing::error!(
                     request = %request.id,
-                    "approvals: the agent has no Slack channel with a bot token in the approver's workspace"
+                    agent = %agent.id,
+                    "approvals: Slack DM delivery failed: no bot token configured in workspace"
                 );
-                return false;
+                return Err(
+                    "Slack DM delivery failed: no bot token configured in workspace".to_owned(),
+                );
             }
             Err(error) => {
-                tracing::warn!(%error, request = %request.id, "approvals: the bot token could not be read");
-                return false;
+                tracing::error!(
+                    %error,
+                    request = %request.id,
+                    agent = %agent.id,
+                    "approvals: Slack DM delivery failed: bot token could not be read"
+                );
+                return Err("Slack DM delivery failed: bot token could not be read".to_owned());
             }
         };
-        let message = dm_message(agent, request, &slack.user, files).await;
+        let known_channel = match self
+            .inner
+            .approvals
+            .last_slack_channel(&agent.id, &record.id)
+            .await
+        {
+            Ok(channel) => channel,
+            Err(error) => {
+                tracing::warn!(%error, request = %request.id, "approvals: could not read previous DM channel");
+                None
+            }
+        };
+        let message = dm_message(agent, request, &slack.user, known_channel, files).await;
         match self.inner.slack.post(&token, &message).await {
             Ok(post) => {
                 if let Err(error) = self.inner.approvals.mark_shown(request.id, &post).await {
                     tracing::warn!(%error, request = %request.id, "approvals: the DM's place was not kept");
                 }
-                true
+                self.clear_delivery_retry(request.id);
+                Ok(())
             }
             Err(error) => {
-                tracing::warn!(%error, request = %request.id, "approvals: the Slack DM was not sent");
-                false
+                tracing::error!(
+                    %error,
+                    request = %request.id,
+                    agent = %agent.id,
+                    "approvals: Slack DM delivery failed"
+                );
+                Err(format!("Slack DM delivery failed: {error}"))
             }
         }
     }
 
-    /// Posts `request` to the approver's own app, signed with their secret; whether it took it.
+    /// Posts `request` to the approver's own app, signed with their secret.
     async fn call_webhook(
         &self,
         agent: &Agent,
@@ -219,19 +297,28 @@ impl ApprovalService {
         record: &ApproverRecord,
         public: &str,
         link: Option<&str>,
-    ) -> bool {
+    ) -> Result<(), String> {
         let Some(target) = &record.webhook else {
-            return false;
+            return Err("Webhook delivery failed: no webhook configured".to_owned());
         };
         let secret = match self.inner.secrets.read(&target.secret).await {
             Ok(Some(secret)) => secret,
             Ok(None) => {
-                tracing::warn!(request = %request.id, "approvals: the approver's webhook secret is missing");
-                return false;
+                tracing::error!(
+                    request = %request.id,
+                    agent = %agent.id,
+                    "approvals: webhook delivery failed: secret is missing"
+                );
+                return Err("Webhook delivery failed: secret is missing".to_owned());
             }
             Err(error) => {
-                tracing::warn!(%error, request = %request.id, "approvals: the webhook secret could not be read");
-                return false;
+                tracing::error!(
+                    %error,
+                    request = %request.id,
+                    agent = %agent.id,
+                    "approvals: webhook delivery failed: secret could not be read"
+                );
+                return Err("Webhook delivery failed: secret could not be read".to_owned());
             }
         };
         let notice = WebhookNotice {
@@ -262,8 +349,12 @@ impl ApprovalService {
         let body = match serde_json::to_vec(&notice) {
             Ok(body) => body,
             Err(error) => {
-                tracing::warn!(%error, request = %request.id, "approvals: the webhook's notice could not be written");
-                return false;
+                tracing::error!(
+                    %error,
+                    request = %request.id,
+                    "approvals: webhook delivery failed: notice could not be written"
+                );
+                return Err("Webhook delivery failed: notice could not be encoded".to_owned());
             }
         };
         let timestamp = self.inner.clock.now().as_second();
@@ -280,12 +371,97 @@ impl ApprovalService {
             body,
         };
         match self.inner.webhook.post(&call).await {
-            Ok(()) => true,
+            Ok(()) => Ok(()),
             Err(error) => {
-                tracing::warn!(%error, request = %request.id, "approvals: the approver's app did not take the request");
-                false
+                tracing::error!(
+                    %error,
+                    request = %request.id,
+                    agent = %agent.id,
+                    "approvals: webhook delivery failed"
+                );
+                Err(format!("Webhook delivery failed: {error}"))
             }
         }
+    }
+
+    /// Attempts Slack DM delivery for open external-approver requests whose Slack post has not
+    /// yet been recorded (`slack_channel` and `slack_ts` both `NULL`), respecting capped
+    /// exponential backoff. Returns how many requests were newly delivered.
+    ///
+    /// # Errors
+    ///
+    /// [`ApprovalError::Db`] if reading pending requests fails.
+    pub async fn deliver_pending_slack(&self) -> Result<usize, ApprovalError> {
+        if self.inner.public_url.is_none() {
+            return Ok(0);
+        }
+        let now = self.now();
+        let pending = self.inner.approvals.undelivered_slack_pending(now).await?;
+        let active_ids: HashSet<ApprovalId> = pending.iter().map(|request| request.id).collect();
+        self.prune_delivery_retries(&active_ids);
+        let mut delivered = 0;
+        for request in pending {
+            let Approver::External(approver_id) = &request.approver else {
+                continue;
+            };
+            if !self.can_retry_delivery(request.id, now) {
+                continue;
+            }
+            let Some(agent) = self.inner.agents.get(&request.agent).await? else {
+                continue;
+            };
+            if !agent.enabled {
+                continue;
+            }
+            let Some(record) = self.inner.agents.approver(approver_id).await? else {
+                continue;
+            };
+            if record.slack.is_none() {
+                continue;
+            }
+            let Some(_guard) = self.try_claim_delivery(request.id) else {
+                continue;
+            };
+            let Some(fresh) = self.inner.approvals.get(request.id).await? else {
+                continue;
+            };
+            if !fresh.is_open(self.now()) || fresh.shown.is_some() {
+                continue;
+            }
+            match self.send_dm(&agent, &fresh, &record, &[]).await {
+                Ok(()) => {
+                    tracing::info!(
+                        request = %fresh.id,
+                        agent = %agent.id,
+                        "approvals: delivered pending Slack DM on retry"
+                    );
+                    let updated = self.inner.approvals.get(fresh.id).await?.unwrap_or(fresh);
+                    self.publish(&updated).await;
+                    delivered += 1;
+                }
+                Err(reason) => {
+                    self.record_delivery_failure(fresh.id);
+                    let reason = truncate_chars(&reason, NOTE_MAX);
+                    match self
+                        .inner
+                        .approvals
+                        .set_pending_reason(fresh.id, Some(&reason))
+                        .await
+                    {
+                        Ok(true) => {
+                            let updated =
+                                self.inner.approvals.get(fresh.id).await?.unwrap_or(fresh);
+                            self.publish(&updated).await;
+                        }
+                        Ok(false) => {}
+                        Err(error) => {
+                            tracing::warn!(%error, request = %fresh.id, "approvals: delivery failure note was not kept");
+                        }
+                    }
+                }
+            }
+        }
+        Ok(delivered)
     }
 
     /// Says in `request`'s Slack DM what became of it, when it was posted there.
@@ -323,6 +499,18 @@ impl ApprovalService {
     }
 }
 
+/// Truncates `text` to at most `max_chars` characters, appending `...` when truncated.
+fn truncate_chars(text: &str, max_chars: usize) -> String {
+    let mut chars = text.chars();
+    let truncated: String = chars.by_ref().take(max_chars).collect();
+    if chars.next().is_some() && max_chars >= 3 {
+        let prefix: String = truncated.chars().take(max_chars - 3).collect();
+        format!("{prefix}...")
+    } else {
+        truncated
+    }
+}
+
 /// `request`'s DM for the Slack user `user`: the words as they are (invisible characters
 /// written out), each file's name, size and hash (attached when the bytes read again from its
 /// handle still have the hash), and the hash.
@@ -330,10 +518,23 @@ async fn dm_message(
     agent: &Agent,
     request: &ApprovalRequest,
     user: &str,
+    channel: Option<String>,
     files: &[StepFile],
 ) -> DmMessage {
     let mut file_lines = Vec::new();
     let mut attached = Vec::new();
+    if files.is_empty() {
+        for file in &request.files {
+            let size = file
+                .size
+                .map_or_else(|| "unknown size".to_owned(), |s| format!("{s} bytes"));
+            file_lines.push(format!(
+                "{}, {size}, sha256 {} (not attached on retry)",
+                visible(&file.name),
+                file.sha256
+            ));
+        }
+    }
     for file in files {
         let digest = &file.digest;
         let mut entry = format!(
@@ -356,6 +557,7 @@ async fn dm_message(
     });
     DmMessage {
         user: user.to_owned(),
+        channel,
         heading: format!(
             "{} asks for your approval: {}{amount} to {}",
             visible(&agent.name),
