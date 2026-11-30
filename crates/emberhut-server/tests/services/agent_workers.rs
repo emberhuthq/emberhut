@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 
 use crate::agent_desk::AgentDesk;
 use crate::common::{Call, text};
-use crate::workers::{answering_cli, until_ended, worker_rpc, worker_tool};
+use crate::worker_common::{answering_cli, until_ended, worker_rpc, worker_tool};
 
 /// A task of the agent's, made in its room.
 async fn agents_task(desk: &AgentDesk, brief: &str) -> TaskId {

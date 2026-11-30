@@ -2,11 +2,8 @@
 //!
 //! Family rooms are off for now: the first test checks that every way in refuses. The others
 //! are the rooms' behaviour once they are on, and are ignored while they are off.
-#![expect(clippy::unwrap_used, reason = "tests: a failure fails the test")]
 
-use std::collections::HashMap;
 use std::net::SocketAddr;
-use std::sync::Mutex;
 use std::time::Duration;
 
 use axum::extract::ConnectInfo;
@@ -14,42 +11,13 @@ use emberhut_api::family::{FamilyHistory, FamilyState, FamilyTalkReply};
 use emberhut_api::theme::ThemePage;
 use emberhut_core::RoomId;
 use emberhut_core::push::{ApnsEnv, ApnsToken};
-use emberhut_server::services::family::{FamilyDirectory, FamilyError};
+use emberhut_server::services::family::FamilyError;
 use emberhut_server::services::talk::MAX_WAITING;
-use futures_util::future::BoxFuture;
 use http_body_util::BodyExt as _;
 use serde_json::json;
 
 use crate::common::{Call, TestApp};
-
-/// One family member's device key.
-pub(crate) const SAM: &str = "sam-device-key-0123456789abcdef0123456789";
-/// Another's.
-pub(crate) const LEE: &str = "lee-device-key-0123456789abcdef0123456789";
-
-/// The household server of the tests: it knows two family members' keys.
-#[derive(Debug)]
-pub(crate) struct FakeFamily {
-    keys: Mutex<HashMap<String, String>>,
-}
-
-impl Default for FakeFamily {
-    fn default() -> Self {
-        let keys = [(SAM, "sam"), (LEE, "lee")]
-            .into_iter()
-            .map(|(key, person)| (key.to_owned(), person.to_owned()))
-            .collect();
-        Self {
-            keys: Mutex::new(keys),
-        }
-    }
-}
-
-impl FamilyDirectory for FakeFamily {
-    fn who_is<'a>(&'a self, key: &'a str) -> BoxFuture<'a, Option<String>> {
-        Box::pin(async move { self.keys.lock().unwrap().get(key).cloned() })
-    }
-}
+use crate::fake_family::{LEE, SAM};
 
 fn as_member(call: Call, key: &str) -> Call {
     call.header("authorization", &format!("Bearer {key}"))

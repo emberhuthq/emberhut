@@ -114,7 +114,7 @@ impl AgentDesk {
     pub(crate) async fn with_workers(tools: &[&str], cli: &Arc<FakeCli>) -> Self {
         let runtime = WorkerRuntime {
             spawner: Arc::clone(cli) as _,
-            config: crate::workers::worker_config(),
+            config: crate::worker_common::worker_config(),
         };
         Self::build(tools, Some(runtime), None).await
     }
@@ -127,7 +127,7 @@ impl AgentDesk {
     ) -> Self {
         let runtime = WorkerRuntime {
             spawner: Arc::clone(cli) as _,
-            config: crate::workers::worker_config(),
+            config: crate::worker_common::worker_config(),
         };
         Self::build(tools, Some(runtime), Some(acp)).await
     }

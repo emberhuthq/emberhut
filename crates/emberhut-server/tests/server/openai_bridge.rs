@@ -175,7 +175,7 @@ async fn app_on(fake: &str, cli: &Arc<FakeCli>) -> TestApp {
             worker_setup: WorkerSetup {
                 runtime: Some(WorkerRuntime {
                     spawner: FakeCli::new(|_, _| Vec::new()),
-                    config: crate::workers::worker_config(),
+                    config: crate::worker_common::worker_config(),
                 }),
                 ..WorkerSetup::default()
             },

@@ -793,23 +793,23 @@ pub(crate) async fn every_brief_asks_for_the_plan_only_when_plans_are_kept() {
 
     // A worker's brief.
     for on in [true, false] {
-        let cli = crate::workers::answering_cli("Done.");
+        let cli = crate::worker_common::answering_cli("Done.");
         let spawner = std::sync::Arc::clone(&cli);
         let app = TestApp::with_dependencies(AuthMode::Enforce, move |deps, _| Dependencies {
             task_plans: on,
             worker_setup: emberhut_server::app::WorkerSetup {
                 runtime: Some(emberhut_server::services::workers::WorkerRuntime {
                     spawner,
-                    config: crate::workers::worker_config(),
+                    config: crate::worker_common::worker_config(),
                 }),
                 ..emberhut_server::app::WorkerSetup::default()
             },
             ..deps
         })
         .await;
-        let id = crate::workers::assistant_task(&app, "the parser review", false).await;
+        let id = crate::worker_common::assistant_task(&app, "the parser review", false).await;
         app.state.tasks().start_worker(id).await.unwrap();
-        crate::workers::until_ended(&app, id).await;
+        crate::worker_common::until_ended(&app, id).await;
         let brief = &cli.said()[0];
         assert_eq!(
             brief.contains(emberhut_server::services::tasks::WORKER_RULE),

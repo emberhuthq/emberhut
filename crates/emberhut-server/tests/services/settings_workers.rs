@@ -6,7 +6,7 @@ use serde_json::json;
 
 use crate::common::Call;
 use crate::fake_cli::{FakeCli, init, is_user};
-use crate::workers::{assistant_task, until_ended, worker_app};
+use crate::worker_common::{assistant_task, until_ended, worker_app};
 
 #[tokio::test]
 async fn task_stop_stops_the_task_s_worker() {

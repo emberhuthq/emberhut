@@ -1,131 +1,112 @@
-//! The server's integration tests: the app built in-process over a real SQLite database,
-//! driven through its router or a real socket on `127.0.0.1:0`. Every answer a route test gets
-//! is checked against the `OpenAPI` document (its status listed, its body the listed schema).
+//! The server's route and `OpenAPI` integration tests: the app built in-process over a real
+//! SQLite database, driven through its router or a real socket on `127.0.0.1:0`. Every answer a
+//! route test gets is checked against the `OpenAPI` document (its status listed, its body the
+//! listed schema).
 //!
-//! One test binary with a module per area, so the helpers in `common` are shared without being
-//! compiled (and warned about) once per file.
+//! Non-route service, worker, session, guard, and tool integration tests live in
+//! `tests/services` (sharing this harness) so neither test binary exceeds the macOS linker's
+//! 16 MB `__eh_frame` compact-unwind table limit.
 
 mod acp_engine;
-mod acp_workers;
 mod agent_accounts;
+#[expect(
+    dead_code,
+    reason = "shared harness across server and services test binaries"
+)]
 mod agent_desk;
-mod agent_guard;
 mod agent_inbound;
 mod agent_provider;
-mod agent_session;
-mod agent_tools;
-mod agent_workers;
 mod agents_routes;
 mod approvals;
 mod approvals_common;
-mod ask_guard;
 mod auth_routes;
-mod awareness;
 mod backup_route;
 mod browser;
 mod calendar_routes;
 mod calls_routes;
-mod chat_ok;
 mod chrome;
-mod claude_session;
-mod coding_app;
+#[expect(
+    dead_code,
+    reason = "shared harness across server and services test binaries"
+)]
 mod common;
-mod contract;
 mod dark;
 mod ember_name_route;
-mod end_to_end;
 mod events_route;
-mod failover;
 mod fake_browser;
+#[expect(
+    dead_code,
+    reason = "shared harness across server and services test binaries"
+)]
 mod fake_cli;
 mod fake_coding_app;
+mod fake_family;
+#[expect(
+    dead_code,
+    reason = "shared harness across server and services test binaries"
+)]
+mod fake_mac;
+mod fake_model;
 mod fake_personal;
 mod fake_push;
+#[expect(
+    dead_code,
+    reason = "shared harness across server and services test binaries"
+)]
 mod fake_runner;
+#[expect(
+    dead_code,
+    reason = "shared harness across server and services test binaries"
+)]
 mod fake_workers;
 mod family;
-mod findings;
 mod gmail;
-mod go_ahead;
-mod grants;
-mod guard_common;
-mod hands;
 mod health_data_routes;
 mod health_routes;
 mod history_route;
-mod http;
-mod imported_rows;
 mod jobs;
-mod key_mask;
-mod link_command;
 mod live_route;
 mod mac_routes;
 mod machine_link;
 mod mcp;
 mod memory;
-mod memory_runtime;
-mod memory_settings;
 mod memory_trust;
+#[expect(
+    dead_code,
+    reason = "shared harness across server and services test binaries"
+)]
 mod messaging_fakes;
-mod messaging_guard;
-mod morning_brief;
-mod news_wakes;
 mod openai_bridge;
 mod openapi;
-mod outward;
-mod pairing;
 mod parties;
 mod probe;
 mod push_apns;
-mod push_fcm;
-mod push_looking;
-mod refs;
-mod restart_turns;
 mod room_target_and_trace;
-mod room_tools;
 mod runner_links;
 mod runner_pairing;
 mod runner_plans;
-mod runner_tools;
 mod runners;
-mod same_task;
 mod sealed;
 mod secret_links;
-mod send_tap;
-mod serve;
 mod session_tasks;
-mod sessions;
 mod settings;
-mod settings_agent;
 mod settings_build;
 mod settings_pages;
-mod settings_stop_task;
-mod settings_tasks;
-mod settings_workers;
 mod setup_route;
-mod slack;
-mod slack_live;
-mod stale_runs;
 mod state_route;
 mod talk_routes;
-mod task_plans;
 mod task_rename;
 mod task_states;
-mod task_tools;
 mod task_views;
 mod tasks;
 mod tasks_model;
 mod theme_route;
 mod threads;
-mod transfer;
 mod turns;
 mod ultra;
 mod upload_routes;
-mod voice_notes;
 mod voice_routes;
-mod waits_to_think;
-mod wake_tools;
 mod whatsapp;
-mod wire_paths;
+mod worker_common;
 mod worker_sessions;
 mod workers;

@@ -31,7 +31,9 @@ use tokio_util::sync::CancellationToken;
 
 use crate::common::{Call, TestApp};
 use crate::fake_cli::FakeCli;
-use crate::workers::{answering_cli, assistant_task, until_ended, worker_config, worker_tool};
+use crate::worker_common::{
+    answering_cli, assistant_task, until_ended, worker_config, worker_tool,
+};
 
 const NEON: &str = "gemini-pro-orchestrator-neon";
 const WORKER: &str = emberhut_api::paths::MCP_WORKER;

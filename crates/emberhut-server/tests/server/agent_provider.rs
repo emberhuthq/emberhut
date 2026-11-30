@@ -183,7 +183,7 @@ async fn app_on(stand: &str, cli: &Arc<FakeCli>, accounts: &[(&str, &str)]) -> T
     let settings = config(accounts);
     let worker = WorkerConfig {
         accounts: settings.accounts.clone(),
-        ..crate::workers::worker_config()
+        ..crate::worker_common::worker_config()
     };
     let cli = Arc::clone(cli);
     let stand = stand.to_owned();
@@ -469,7 +469,7 @@ async fn workers_and_the_guard_s_judge_run_on_the_saved_provider_too() {
 
     let worker = WorkerConfig {
         provider: Some(store.clone()),
-        ..crate::workers::worker_config()
+        ..crate::worker_common::worker_config()
     };
     let provider = worker.session_provider().await.unwrap();
     let run = WorkerLaunch {

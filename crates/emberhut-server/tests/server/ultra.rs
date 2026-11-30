@@ -14,7 +14,9 @@ use serde_json::{Value, json};
 
 use crate::common::{Answer, Call, TestApp, text};
 use crate::fake_cli::{FakeCli, init, is_user, result};
-use crate::workers::{answering_cli, assistant_task, until_ended, worker_app, worker_tool};
+use crate::worker_common::{
+    answering_cli, assistant_task, until_ended, worker_app, worker_rpc, worker_tool,
+};
 
 /// The gate's answer to `hook` from `task`'s lead.
 async fn gate(app: &TestApp, task: TaskId, hook: &Value) -> Answer {
@@ -43,7 +45,7 @@ pub(crate) async fn a_lead_plans_first_and_the_gate_holds_its_plan_and_caps() {
     let app = worker_app(&answering_cli("done")).await;
     let task = assistant_task(&app, "a big audit", true).await;
 
-    let tools = crate::workers::worker_rpc(&app, task, "tools/list", json!({})).await;
+    let tools = worker_rpc(&app, task, "tools/list", json!({})).await;
     let names = tools.json()["result"]["tools"].to_string();
     for name in ["ultra_plan", "ultra_lane", "ultra_wait"] {
         assert!(names.contains(&format!("\"{name}\"")), "{name}");
