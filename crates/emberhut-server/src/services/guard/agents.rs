@@ -8,7 +8,10 @@
 //!   step goes through, naming only the approver's role and when. A policy naming nobody lets
 //!   it through. A push to a work branch, a pull request opened and a staging preview merge
 //!   and ship nothing and go through; a merge, a push to a shared branch (`main`,
-//!   `staging`...) or a tag, and a production deploy wait.
+//!   `staging`...) or a tag, and a production deploy wait. A step whose every target the
+//!   agent's exemptions name (a merge into `owner/repo:staging`, `POST api.example.com/…`, a
+//!   page) goes through whatever its kind's policy says
+//!   ([`emberhut_core::approvals::exemption`]).
 //! - A hard step (money, passwords, account security) is always the owner's own card, which no
 //!   grant covers; a message sent as the owner goes through messaging's own guard and no
 //!   agent's tool.
@@ -147,6 +150,27 @@ impl Guard {
             .find(|said| !said.is_empty())
             .map(str::to_owned);
         let target = if page.trim().is_empty() { what } else { page };
+        // A final click in a page an exemption of its kind names (its address without the
+        // scheme) needs no approval.
+        let address = page.split_whitespace().find_map(|word| {
+            let rest = word
+                .strip_prefix("https://")
+                .or_else(|| word.strip_prefix("http://"))?;
+            Some(rest.split(['?', '#']).next().unwrap_or(rest).to_owned())
+        });
+        if let Some(address) = address {
+            let exemptions = hook.agents.exemptions(&agent.id).await?;
+            if emberhut_core::approvals::exemption::exempt(
+                &agent.id,
+                &exemptions,
+                kind,
+                std::slice::from_ref(&address),
+            ) {
+                return Ok(AgentCheck::Through(format!(
+                    "no approval is needed for {address}"
+                )));
+            }
+        }
         let ask = StepAsk {
             kind,
             target: target.to_owned(),
@@ -244,6 +268,15 @@ impl Guard {
             }
             outward_rules::Reading::Outward(steps) => steps,
         };
+        // What the agent's exemptions free (a merge into a staging branch, an API's writes):
+        // through, when every step's targets are told and match.
+        let exemptions = hook.agents.exemptions(&agent.id).await?;
+        if let Some(targets) = self.exempt_steps(&agent.id, exemptions, &steps).await {
+            return Ok(AgentCheck::Through(format!(
+                "no approval is needed for {}",
+                targets.join(", ")
+            )));
+        }
         let (kind, target) = outward_target_from(&steps, cwd);
         let ask = StepAsk {
             kind,

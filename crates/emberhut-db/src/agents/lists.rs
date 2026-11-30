@@ -4,12 +4,15 @@
 use emberhut_core::agents::{
     AgentAccount, AgentId, AgentTool, Channel, validate_accounts, validate_channels, validate_tools,
 };
+use emberhut_core::approvals::exemption::validate_exemptions;
 use emberhut_core::approvals::fixed_core::{effective_approver, validate_policies};
-use emberhut_core::approvals::{ActionKind, Approver, Policy};
+use emberhut_core::approvals::{ActionKind, Approver, Exemption, Policy};
 use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder};
 
 use super::{AgentStore, AgentStoreError, check_agent, rows};
-use crate::entity::{agent_account, agent_channel, agent_tool, approval_policy, approver};
+use crate::entity::{
+    agent_account, agent_channel, agent_tool, approval_exemption, approval_policy, approver,
+};
 use crate::{DbError, begin_write};
 
 /// A list's position as a column stores it.
@@ -150,6 +153,51 @@ impl AgentStore {
     ) -> Result<(), AgentStoreError> {
         let txn = begin_write(&self.conn).await?;
         replace_policies_in(&txn, agent, policies).await?;
+        txn.commit().await?;
+        Ok(())
+    }
+
+    /// The agent's exemptions, in the order they were written.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError`], [`DbError::CorruptValue`] for a row whose kind isn't one.
+    pub async fn exemptions(&self, agent: &AgentId) -> Result<Vec<Exemption>, DbError> {
+        approval_exemption::Entity::find()
+            .filter(approval_exemption::Column::AgentId.eq(agent.as_str()))
+            .order_by_asc(approval_exemption::Column::Id)
+            .all(&self.conn)
+            .await?
+            .iter()
+            .map(rows::exemption)
+            .collect()
+    }
+
+    /// Replaces the agent's exemptions with `exemptions`.
+    ///
+    /// # Errors
+    ///
+    /// [`AgentStoreError::Exemption`] for a list the rules refuse ([`validate_exemptions`]),
+    /// [`AgentStoreError::NoAgent`], or the database's.
+    pub async fn replace_exemptions(
+        &self,
+        agent: &AgentId,
+        exemptions: &[Exemption],
+    ) -> Result<(), AgentStoreError> {
+        validate_exemptions(agent, exemptions)?;
+        let txn = begin_write(&self.conn).await?;
+        check_agent(&txn, agent).await?;
+        approval_exemption::Entity::delete_many()
+            .filter(approval_exemption::Column::AgentId.eq(agent.as_str()))
+            .exec(&txn)
+            .await?;
+        if !exemptions.is_empty() {
+            approval_exemption::Entity::insert_many(
+                exemptions.iter().map(|e| rows::exemption_row(agent, e)),
+            )
+            .exec(&txn)
+            .await?;
+        }
         txn.commit().await?;
         Ok(())
     }

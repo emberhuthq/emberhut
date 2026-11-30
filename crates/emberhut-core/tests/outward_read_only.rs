@@ -470,3 +470,88 @@ fn a_staging_preview_is_a_deploy_script_naming_staging_and_nothing_live() {
         assert!(!preview(live), "{live}");
     }
 }
+
+/// A repository at `/w/app` whose remote is `example/app`, with no tags; pull request 12
+/// merges into `staging`, 13 into `main`.
+struct AppRepo;
+
+impl Remotes for AppRepo {
+    fn home(&self) -> &str {
+        HOME
+    }
+
+    fn remotes(&self, dir: &str) -> Option<Vec<String>> {
+        (dir == "/w/app").then(|| vec!["example/app".to_owned()])
+    }
+
+    fn tag(&self, dir: &str, _: &str) -> Option<bool> {
+        (dir == "/w/app").then_some(false)
+    }
+
+    fn pr_base(&self, _: &str, repo: &str, pr: &str) -> Option<String> {
+        match (repo, pr) {
+            ("example/app", "12") => Some("staging".to_owned()),
+            ("example/app", "13") => Some("main".to_owned()),
+            _ => None,
+        }
+    }
+}
+
+/// The targets of every outward step of `command`, run in `/w/app`.
+fn targets(command: &str) -> Vec<Vec<String>> {
+    match outward::reading_in(command, Some("/w/app"), &AppRepo) {
+        Reading::Outward(steps) | Reading::Unsure(steps) => steps
+            .iter()
+            .map(|step| outward::step_targets(step, &AppRepo))
+            .collect(),
+        Reading::Clear => Vec::new(),
+    }
+}
+
+#[test]
+fn a_steps_targets_are_the_branch_it_reaches_or_the_address_it_writes_to() {
+    assert_eq!(
+        targets("git push origin HEAD:staging"),
+        [["example/app:staging"]]
+    );
+    assert_eq!(
+        targets("git push --force-with-lease=topic:abc1234 origin 421676a0:refs/heads/topic"),
+        [["example/app:topic"]]
+    );
+    assert_eq!(
+        targets("gh pr merge 12 --repo example/app --merge"),
+        [["example/app:staging"]]
+    );
+    assert_eq!(targets("gh pr merge 13 --merge"), [["example/app:main"]]);
+    assert_eq!(
+        targets("gh pr merge https://github.com/example/app/pull/12 --merge"),
+        [["example/app:staging"]]
+    );
+    assert_eq!(
+        targets(
+            r#"curl -sf -X PATCH --data '{"status":"done"}' "https://API.example.com/v1/items/12?x=1""#
+        ),
+        [["PATCH api.example.com/v1/items/12"]]
+    );
+    assert_eq!(
+        targets(r#"curl --data @- https://api.example.com/v1/items"#),
+        [["POST api.example.com/v1/items"]]
+    );
+    // What can't be told has no target, so no exemption ever covers it.
+    for unknown in [
+        "git push",
+        "git push origin",
+        "git push --tags origin",
+        "git push origin :topic",
+        "gh pr merge --merge",
+        "gh pr merge 99 --repo example/app",
+        "curl -X POST -K addresses.cfg",
+        r#"curl -X POST --data '{}' "$BASE/v1/items""#,
+    ] {
+        assert!(
+            targets(unknown).iter().all(Vec::is_empty),
+            "{unknown}: {:?}",
+            targets(unknown)
+        );
+    }
+}

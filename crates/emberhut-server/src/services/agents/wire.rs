@@ -9,7 +9,8 @@ use emberhut_core::agents::{
     TrustedRequester, VerifiedIdentity,
 };
 use emberhut_core::approvals::{
-    ActionKind, Approver, ApproverId, ApproverRecord, Policy, SlackIdentity, WebhookTarget,
+    ActionKind, Approver, ApproverId, ApproverRecord, Exemption, Policy, SlackIdentity,
+    WebhookTarget,
 };
 use emberhut_core::secret_link::SecretName;
 use emberhut_core::task::ProjectId;
@@ -236,6 +237,30 @@ pub(crate) fn policies(policies: &[api::Policy]) -> Result<Vec<Policy>, Refusal>
                         .map_err(|error| format!("policies[{index}].approver: {error}"))?
                 };
             Ok(Policy { kind, approver })
+        })
+        .collect()
+}
+
+/// An exemption as the contract shows it.
+pub(crate) fn exemption_to_api(exemption: &Exemption) -> api::Exemption {
+    api::Exemption {
+        kind: emberhut_api::approvals::ActionKind::from(exemption.kind.as_str()),
+        target: exemption.target.clone(),
+    }
+}
+
+/// The exemptions of a `PUT`.
+pub(crate) fn exemptions(exemptions: &[api::Exemption]) -> Result<Vec<Exemption>, Refusal> {
+    exemptions
+        .iter()
+        .enumerate()
+        .map(|(index, exemption)| {
+            let kind = ActionKind::parse(exemption.kind.as_str())
+                .ok_or_else(|| format!("exemptions[{index}].kind: not a kind of action"))?;
+            Ok(Exemption {
+                kind,
+                target: exemption.target.trim().to_owned(),
+            })
         })
         .collect()
 }

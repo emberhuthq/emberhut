@@ -1,10 +1,11 @@
 //! Agents, approvers and trusted requesters, from a signed-in device only (in either auth
 //! mode): `GET`/`POST /api/agents`, `GET`/`PATCH`/`DELETE /api/agents/{id}`,
-//! `PUT /api/agents/{id}/channels|tools|accounts|policies`, `GET`/`POST /api/approvers`,
+//! `PUT /api/agents/{id}/channels|tools|accounts|policies`, `GET`/`PUT
+//! /api/agents/{id}/exemptions`, `GET`/`POST /api/approvers`,
 //! `PATCH`/`DELETE /api/approvers/{id}`, `GET`/`PUT /api/trusted-requesters`.
 //!
-//! No agent's token reaches these: an agent never writes agents, policies, approvers or
-//! trusted requesters.
+//! No agent's token reaches these: an agent never writes agents, policies, exemptions,
+//! approvers or trusted requesters.
 
 use axum::Json;
 use axum::extract::{Path, State};
@@ -12,7 +13,8 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use emberhut_api::agents::{
     AccountsRequest, AgentChange, AgentPage, AgentsPage, Approver, ApproverChange, ApproversPage,
-    ChannelsRequest, NewAgent, PoliciesRequest, ToolsRequest, TrustedRequestersPage,
+    ChannelsRequest, ExemptionsPage, ExemptionsRequest, NewAgent, PoliciesRequest, ToolsRequest,
+    TrustedRequestersPage,
 };
 use emberhut_api::error::ErrorBody;
 
@@ -335,6 +337,56 @@ pub(super) async fn policies(
 ) -> Result<Json<AgentPage>, Failure> {
     let body = signed_in_with(device, body)?;
     Ok(Json(app.agents().replace_policies(&id, &body).await?))
+}
+
+/// An agent's exemptions: the kinds of its steps that need no approval for targets matching a
+/// pattern.
+#[utoipa::path(
+    get,
+    path = "/api/agents/{id}/exemptions",
+    tag = "agents",
+    security(("bearer" = [])),
+    params(("id" = String, Path, description = "The agent's id")),
+    responses(
+        (status = 200, description = "The agent's exemptions", body = ExemptionsPage),
+        (status = 401, description = "No signed-in device (in either auth mode)", body = ErrorBody),
+        (status = 404, description = "No such agent", body = ErrorBody),
+    )
+)]
+pub(super) async fn exemptions(
+    State(app): State<AppState>,
+    device: Result<SignedIn, ApiError>,
+    Path(id): Path<String>,
+) -> Result<Json<ExemptionsPage>, Failure> {
+    SignedIn::acting(device)?;
+    Ok(Json(app.agents().exemptions(&id).await?))
+}
+
+/// Replaces an agent's exemptions, in one transaction. A fixed-core kind (payment,
+/// credential, secret, account security, as the owner), the default agent and a pattern that
+/// is only `*` are refused.
+#[utoipa::path(
+    put,
+    path = "/api/agents/{id}/exemptions",
+    tag = "agents",
+    security(("bearer" = [])),
+    params(("id" = String, Path, description = "The agent's id")),
+    request_body = ExemptionsRequest,
+    responses(
+        (status = 200, description = "The agent's exemptions as they are now", body = ExemptionsPage),
+        (status = 400, description = "A list the fixed core or the rules refuse", body = ErrorBody),
+        (status = 401, description = "No signed-in device (in either auth mode)", body = ErrorBody),
+        (status = 404, description = "No such agent", body = ErrorBody),
+    )
+)]
+pub(super) async fn replace_exemptions(
+    State(app): State<AppState>,
+    device: Result<SignedIn, ApiError>,
+    Path(id): Path<String>,
+    body: Result<Valid<ExemptionsRequest>, Invalid>,
+) -> Result<Json<ExemptionsPage>, Failure> {
+    let body = signed_in_with(device, body)?;
+    Ok(Json(app.agents().replace_exemptions(&id, &body).await?))
 }
 
 /// Every external approver, with how each is reached.

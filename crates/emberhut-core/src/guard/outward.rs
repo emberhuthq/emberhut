@@ -299,6 +299,11 @@ pub trait Remotes {
     fn tag(&self, _dir: &str, _name: &str) -> Option<bool> {
         None
     }
+    /// The branch the pull request `pr` (a number, a URL or a branch) of the GitHub repository
+    /// `repo` (`owner/name`) merges into, asked from `dir`; none when that can't be told.
+    fn pr_base(&self, _dir: &str, _repo: &str, _pr: &str) -> Option<String> {
+        None
+    }
 }
 
 /// A reader that knows no repository: for a line whose repositories don't matter.
@@ -476,9 +481,18 @@ pub fn is_staging_preview(step: &Step) -> bool {
 
 /// Whether the `git … push …` words `argv`, run in `dir`, push only named work branches.
 fn pushes_work_branches(argv: &[String], dir: &str, remotes: &dyn Remotes) -> bool {
-    let Some(at) = argv.iter().position(|word| word == "push") else {
-        return false;
-    };
+    push_specs(argv).is_some_and(|specs| {
+        specs
+            .iter()
+            .all(|spec| pushes_a_work_branch(spec, dir, remotes))
+    })
+}
+
+/// The refspecs the `git … push …` words `argv` name (at least one), or none when the push
+/// does more than send named refs (every branch or tag, a deletion, a push option or a
+/// program run on the remote) or names none (its default).
+fn push_specs(argv: &[String]) -> Option<Vec<&str>> {
+    let at = argv.iter().position(|word| word == "push")?;
     let mut named: Vec<&str> = Vec::new();
     let mut k = at + 1;
     while k < argv.len() {
@@ -503,7 +517,7 @@ fn pushes_work_branches(argv: &[String], dir: &str, remotes: &dyn Remotes) -> bo
                     | "push-option"
                     | "recurse-submodules"
             ) {
-                return false;
+                return None;
             }
             if name == "repo" && !long.contains('=') {
                 k += 1;
@@ -511,32 +525,240 @@ fn pushes_work_branches(argv: &[String], dir: &str, remotes: &dyn Remotes) -> bo
         } else if let Some(short) = word.strip_prefix('-').filter(|s| !s.is_empty()) {
             // `-d` deletes, `-o` sends a push option the remote may act on.
             if short.contains(['d', 'o']) {
-                return false;
+                return None;
             }
         } else {
             named.push(word);
         }
         k += 1;
     }
-    // The remote, then at least one branch.
+    // The remote, then at least one ref.
     let specs = named.get(1..).unwrap_or_default();
-    !specs.is_empty()
-        && specs
-            .iter()
-            .all(|spec| pushes_a_work_branch(spec, dir, remotes))
+    (!specs.is_empty()).then(|| specs.to_vec())
+}
+
+/// The branch the refspec `spec` sends to, when it names one plainly (`topic`, `HEAD:topic`,
+/// `abc123:refs/heads/topic`): none for a deletion, a pattern, a tag or another ref.
+fn pushed_branch(spec: &str) -> Option<&str> {
+    let spec = spec.strip_prefix('+').unwrap_or(spec);
+    if spec.is_empty() || spec.contains(['*', '$', '`', '\'', '"', '{', '?', '[', '~', '^']) {
+        return None;
+    }
+    let (from, to) = spec.split_once(':').unwrap_or((spec, spec));
+    let to = to.strip_prefix("refs/heads/").unwrap_or(to);
+    (!from.is_empty() && !to.is_empty() && !to.starts_with("refs/") && to != "HEAD").then_some(to)
+}
+
+/// What `step` reaches, as exemptions name targets ([`crate::approvals::exemption`]): the
+/// `owner/repo:branch` a push sends to or a pull request merges into (its base asked through
+/// `remotes`), or the `METHOD host/path` of each address an HTTP write (by `curl`) sends to.
+/// Empty when that can't be told, or for any other step.
+#[must_use]
+pub fn step_targets(step: &Step, remotes: &dyn Remotes) -> Vec<String> {
+    match step.what.as_str() {
+        "git push" => push_targets(step),
+        "gh pr merge" => merge_targets(step, remotes),
+        unsure::HTTP => http_targets(&step.argv),
+        _ => Vec::new(),
+    }
+}
+
+/// `owner/repo:branch` for each branch a push names, in each repository it is known to reach.
+fn push_targets(step: &Step) -> Vec<String> {
+    let Some(repos) = step.repos.as_ref().filter(|repos| !repos.is_empty()) else {
+        return Vec::new();
+    };
+    let Some(specs) = push_specs(&step.argv) else {
+        return Vec::new();
+    };
+    let mut branches = Vec::new();
+    for spec in specs {
+        match pushed_branch(spec) {
+            Some(branch) => branches.push(branch),
+            None => return Vec::new(),
+        }
+    }
+    repos
+        .iter()
+        .flat_map(|repo| {
+            branches
+                .iter()
+                .map(move |branch| format!("{repo}:{branch}"))
+        })
+        .collect()
+}
+
+/// `owner/repo:base` for a `gh pr merge` that names its pull request (by number, branch or
+/// address) and whose repository is known.
+fn merge_targets(step: &Step, remotes: &dyn Remotes) -> Vec<String> {
+    let argv = &step.argv;
+    let Some(at) = argv.iter().position(|word| word == "merge") else {
+        return Vec::new();
+    };
+    let mut repo: Option<String> = None;
+    let mut pr: Option<&str> = None;
+    let mut k = 1;
+    while k < argv.len() {
+        let word = argv[k].as_str();
+        if matches!(word, "-R" | "--repo") {
+            repo = argv.get(k + 1).cloned();
+            k += 2;
+            continue;
+        }
+        if let Some(named) = word.strip_prefix("--repo=") {
+            repo = Some(named.to_owned());
+        } else if k > at && !word.starts_with('-') && pr.is_none() {
+            pr = Some(word);
+        } else if k > at
+            && matches!(
+                word,
+                "-b" | "--body"
+                    | "-F"
+                    | "--body-file"
+                    | "-t"
+                    | "--subject"
+                    | "-A"
+                    | "--author-email"
+                    | "--match-head-commit"
+            )
+        {
+            k += 1;
+        }
+        k += 1;
+    }
+    let Some(pr) = pr else {
+        return Vec::new();
+    };
+    // An address names its own repository, and the pull request by its number.
+    let mut pr = pr;
+    if let Some(found) = URLS.as_ref().and_then(|re| re.find(pr))
+        && let Some(named) = repo_name(found.as_str())
+    {
+        repo = Some(named);
+        if let Some((_, number)) = pr.split_once("/pull/") {
+            pr = number.split(['/', '?', '#']).next().unwrap_or(number);
+        }
+    }
+    let Some(dir) = step.dir.as_deref() else {
+        return Vec::new();
+    };
+    // Else the one repository the step or its folder names.
+    let only = |repos: Option<Vec<String>>| match repos.as_deref() {
+        Some([one]) => Some(one.clone()),
+        _ => None,
+    };
+    let repo = repo
+        .map(|r| repo_name(&format!("https://github.com/{r}")).unwrap_or(r))
+        .or_else(|| only(step.repos.clone()))
+        .or_else(|| only(remotes.remotes(dir)));
+    let Some(repo) = repo else {
+        return Vec::new();
+    };
+    remotes
+        .pr_base(dir, &repo, pr)
+        .filter(|base| !base.is_empty() && !base.contains(char::is_whitespace))
+        .map_or_else(Vec::new, |base| vec![format!("{repo}:{base}")])
+}
+
+/// `METHOD host/path` for each address a `curl` write names; empty for another program, a
+/// config file or input of addresses, or a write with no address.
+fn http_targets(argv: &[String]) -> Vec<String> {
+    let Some(at) = argv.iter().position(|word| base(word) == "curl") else {
+        return Vec::new();
+    };
+    let words = &argv[at + 1..];
+    let mut method: Option<String> = None;
+    let mut body = false;
+    let mut upload = false;
+    let mut urls: Vec<&str> = Vec::new();
+    let mut k = 0;
+    while k < words.len() {
+        let word = words[k].as_str();
+        let value = words.get(k + 1).map(String::as_str);
+        match word {
+            "-K" | "--config" | "--next" | ":" => return Vec::new(),
+            "-X" | "--request" => {
+                method = value.map(str::to_uppercase);
+                k += 1;
+            }
+            "-d" | "--data" | "--data-raw" | "--data-binary" | "--data-urlencode" | "--json"
+            | "-F" | "--form" | "--form-string" => {
+                body = true;
+                k += 1;
+            }
+            "-T" | "--upload-file" => {
+                upload = true;
+                k += 1;
+            }
+            "--url" => {
+                if let Some(url) = value {
+                    urls.push(url);
+                }
+                k += 1;
+            }
+            "-H" | "--header" | "-o" | "--output" | "-w" | "--write-out" | "-u" | "--user"
+            | "-A" | "--user-agent" | "-e" | "--referer" | "-m" | "--max-time" | "-b"
+            | "--cookie" | "-c" | "--cookie-jar" | "--connect-timeout" | "--retry" | "--cacert"
+            | "--cert" | "--key" | "-x" | "--proxy" | "-r" | "--range" => {
+                k += 1;
+            }
+            _ => {
+                if word.starts_with("http://") || word.starts_with("https://") {
+                    urls.push(word);
+                } else if let Some(rest) = word.strip_prefix("-X").filter(|rest| !rest.is_empty()) {
+                    method = Some(rest.to_uppercase());
+                } else if let Some((flag, _)) = word.split_once('=') {
+                    match flag {
+                        "--request" => {
+                            method = word.split_once('=').map(|(_, m)| m.to_uppercase());
+                        }
+                        "--data" | "--data-raw" | "--data-binary" | "--data-urlencode"
+                        | "--json" => {
+                            body = true;
+                        }
+                        "--url" => urls.push(&word[6..]),
+                        "--config" => return Vec::new(),
+                        _ => {}
+                    }
+                }
+            }
+        }
+        k += 1;
+    }
+    let method = method.unwrap_or_else(|| {
+        if upload {
+            "PUT".to_owned()
+        } else if body {
+            "POST".to_owned()
+        } else {
+            "GET".to_owned()
+        }
+    });
+    let mut targets = Vec::new();
+    for url in urls {
+        let Some(rest) = url
+            .strip_prefix("https://")
+            .or_else(|| url.strip_prefix("http://"))
+        else {
+            return Vec::new();
+        };
+        let rest = rest.split(['?', '#']).next().unwrap_or(rest);
+        let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
+        if host.is_empty() || host.contains(['@', '$', '`']) {
+            return Vec::new();
+        }
+        targets.push(format!("{method} {}/{path}", host.to_lowercase()));
+    }
+    targets
 }
 
 /// Whether the refspec `spec`, pushed from `dir`, sends a branch to a work branch.
 fn pushes_a_work_branch(spec: &str, dir: &str, remotes: &dyn Remotes) -> bool {
+    let Some(to) = pushed_branch(spec) else {
+        return false;
+    };
     let spec = spec.strip_prefix('+').unwrap_or(spec);
-    if spec.is_empty() || spec.contains(['*', '$', '`', '\'', '"', '{', '?', '[', '~', '^']) {
-        return false;
-    }
-    let (from, to) = spec.split_once(':').unwrap_or((spec, spec));
-    let to = to.strip_prefix("refs/heads/").unwrap_or(to);
-    if from.is_empty() || to.is_empty() || to.starts_with("refs/") || to == "HEAD" {
-        return false;
-    }
+    let from = spec.split_once(':').map_or(spec, |(from, _)| from);
     // The source: a commit, HEAD, or a branch; never a tag (it would push one).
     let from = from.strip_prefix("refs/heads/").unwrap_or(from);
     let commit = from.len() >= 7 && from.chars().all(|c| c.is_ascii_hexdigit());

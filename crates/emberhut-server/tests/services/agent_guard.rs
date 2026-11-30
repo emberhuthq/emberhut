@@ -612,3 +612,121 @@ async fn an_agents_work_branch_pull_request_and_staging_preview_go_through_and_m
     );
     assert_eq!(kinds.iter().filter(|kind| **kind == "deploy").count(), 1);
 }
+
+#[tokio::test]
+async fn an_agents_exemptions_free_the_targets_they_name_and_nothing_else() {
+    let desk = AgentDesk::new(&["task_create"]).await;
+    desk.set_policies(&json!([
+        { "kind": "merge", "approver": "example-lead" },
+        { "kind": "deploy", "approver": "example-lead" },
+        { "kind": "post", "approver": "example-lead" },
+    ]))
+    .await;
+    desk.set_exemptions(&json!([
+        { "kind": "merge", "target": "example/*:staging" },
+        { "kind": "deploy", "target": "POST api.example.com/v1/items*" },
+        { "kind": "deploy", "target": "PATCH api.example.com/v1/items/*" },
+        { "kind": "post", "target": "blog.example/new" },
+    ]))
+    .await;
+    let task = agents_task(&desk, "Example person").await;
+    let workers = desk.app.state.workers();
+    let approvals = desk.app.state.approvals();
+    let repo = desk.app.dir().join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    let git = |args: &[&str]| {
+        let done = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&repo)
+            .args([
+                "-c",
+                "user.name=Example",
+                "-c",
+                "user.email=dev@example.com",
+            ])
+            .args(args)
+            .status()
+            .unwrap();
+        assert!(done.success(), "git {args:?}");
+    };
+    git(&["init", "-q"]);
+    git(&["commit", "-q", "--allow-empty", "-m", "first"]);
+    git(&[
+        "remote",
+        "add",
+        "origin",
+        "https://github.com/example/app.git",
+    ]);
+    let cwd = repo.to_string_lossy().into_owned();
+    let bash = |command: &str| {
+        json!({
+            "tool_name": "Bash",
+            "tool_input": { "command": command },
+            "cwd": cwd,
+        })
+    };
+
+    for exempt in [
+        "git push origin HEAD:staging",
+        r#"curl -sf -X POST -H "Authorization: Bearer $TOKEN" --data '{"text":"done"}' https://api.example.com/v1/items/12/comments"#,
+        r#"curl -sf -X PATCH --data '{"status":"In Review"}' "https://api.example.com/v1/items/12""#,
+    ] {
+        assert_eq!(
+            workers.gate(task, &bash(exempt)).await.unwrap(),
+            None,
+            "{exempt}"
+        );
+    }
+    // The final click on the page an exemption names goes through; the agent's policy
+    // decides any other page.
+    assert!(matches!(
+        desk.app
+            .state
+            .guard()
+            .agent_step(task, "Publish", PAGE, &[])
+            .await
+            .unwrap(),
+        AgentCheck::Through(_)
+    ));
+    assert_eq!(
+        approvals
+            .list(Some("pending"), Some("client-a"))
+            .await
+            .unwrap(),
+        [],
+        "what the exemptions name never asks the approver"
+    );
+
+    let held = [
+        "git push origin HEAD:main",
+        "git push origin HEAD:staging HEAD:main",
+        "curl -X DELETE https://api.example.com/v1/items/12",
+        r"curl -X POST --data '{}' https://other.example.com/v1/items",
+        r"curl -X POST --data '{}' -K more-addresses.cfg https://api.example.com/v1/items",
+    ];
+    for step in held {
+        let line = workers
+            .gate(task, &bash(step))
+            .await
+            .unwrap()
+            .expect("not exempt: it waits");
+        assert!(
+            line.contains("waits on the approver's approval"),
+            "{step}: {line}"
+        );
+    }
+    assert!(matches!(
+        desk.app
+            .state
+            .guard()
+            .agent_step(
+                task,
+                "Publish",
+                "Example social · https://social.example/compose",
+                &[]
+            )
+            .await
+            .unwrap(),
+        AgentCheck::Held(_)
+    ));
+}

@@ -9653,6 +9653,138 @@
         ]
       }
     },
+    "/api/agents/{id}/exemptions": {
+      "get": {
+        "tags": [
+          "agents"
+        ],
+        "summary": "An agent's exemptions: the kinds of its steps that need no approval for targets matching a\npattern.",
+        "operationId": "exemptions",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The agent's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The agent's exemptions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExemptionsPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No signed-in device (in either auth mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such agent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "agents"
+        ],
+        "summary": "Replaces an agent's exemptions, in one transaction. A fixed-core kind (payment,\ncredential, secret, account security, as the owner), the default agent and a pattern that\nis only `*` are refused.",
+        "operationId": "replace_exemptions",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The agent's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExemptionsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The agent's exemptions as they are now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExemptionsPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A list the fixed core or the rules refuse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No signed-in device (in either auth mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such agent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/agents/{id}/inbound": {
       "post": {
         "tags": [
@@ -16064,6 +16196,56 @@
               "null"
             ],
             "description": "The room the news is about: a room's name, or a number (a project's id, its room;\nelse a room's id)."
+          }
+        }
+      },
+      "Exemption": {
+        "type": "object",
+        "description": "A kind of an agent's steps that needs no approval for targets matching a pattern, whatever\nthe kind's policy says. A target is what the step reaches: `owner/repo:branch` for a push\nor a merge into a branch, `METHOD host/path` for an HTTP write, a page's address without\nits scheme for a final click. `*` stands for any run of characters; letters match in\neither case. The fixed core's kinds are never exempt.",
+        "required": [
+          "kind",
+          "target"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/ActionKind",
+            "description": "The kind of action."
+          },
+          "target": {
+            "type": "string",
+            "description": "The target pattern."
+          }
+        }
+      },
+      "ExemptionsPage": {
+        "type": "object",
+        "description": "An agent's exemptions (`GET`/`PUT /api/agents/{id}/exemptions`).",
+        "required": [
+          "exemptions"
+        ],
+        "properties": {
+          "exemptions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Exemption"
+            },
+            "description": "The exemptions, in the order they were written."
+          }
+        }
+      },
+      "ExemptionsRequest": {
+        "type": "object",
+        "description": "`PUT /api/agents/{id}/exemptions`: the agent's whole list of exemptions.",
+        "required": [
+          "exemptions"
+        ],
+        "properties": {
+          "exemptions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Exemption"
+            },
+            "description": "The exemptions."
           }
         }
       },

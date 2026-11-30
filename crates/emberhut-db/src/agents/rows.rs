@@ -7,7 +7,8 @@ use emberhut_core::agents::{
     TrustedRequester, VerifiedIdentity,
 };
 use emberhut_core::approvals::{
-    ActionKind, Approver, ApproverId, ApproverRecord, Policy, SlackIdentity, WebhookTarget,
+    ActionKind, Approver, ApproverId, ApproverRecord, Exemption, Policy, SlackIdentity,
+    WebhookTarget,
 };
 use emberhut_core::secret_link::SecretName;
 use emberhut_core::task::ProjectId;
@@ -16,8 +17,8 @@ use sea_orm::ActiveValue::{NotSet, Set};
 
 use crate::DbError;
 use crate::entity::{
-    agent_account, agent_channel, agent_tool, approval_policy, approver, configured_agent,
-    trusted_requester,
+    agent_account, agent_channel, agent_tool, approval_exemption, approval_policy, approver,
+    configured_agent, trusted_requester,
 };
 use crate::time::millis;
 
@@ -204,6 +205,25 @@ pub(crate) fn policy_row(agent: &AgentId, policy: &Policy) -> approval_policy::A
         agent_id: Set(agent.as_str().to_owned()),
         kind: Set(policy.kind.as_str().to_owned()),
         approver: Set(policy.approver.as_str().into_owned()),
+        ..Default::default()
+    }
+}
+
+pub(crate) fn exemption(row: &approval_exemption::Model) -> Result<Exemption, DbError> {
+    Ok(Exemption {
+        kind: kind_of(&row.kind, "approval_exemptions.kind")?,
+        target: row.target.clone(),
+    })
+}
+
+pub(crate) fn exemption_row(
+    agent: &AgentId,
+    exemption: &Exemption,
+) -> approval_exemption::ActiveModel {
+    approval_exemption::ActiveModel {
+        agent_id: Set(agent.as_str().to_owned()),
+        kind: Set(exemption.kind.as_str().to_owned()),
+        target: Set(exemption.target.trim().to_owned()),
         ..Default::default()
     }
 }

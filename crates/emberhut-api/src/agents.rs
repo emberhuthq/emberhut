@@ -356,6 +356,41 @@ pub struct PoliciesRequest {
     pub policies: Vec<Policy>,
 }
 
+/// A kind of an agent's steps that needs no approval for targets matching a pattern, whatever
+/// the kind's policy says. A target is what the step reaches: `owner/repo:branch` for a push
+/// or a merge into a branch, `METHOD host/path` for an HTTP write, a page's address without
+/// its scheme for a final click. `*` stands for any run of characters; letters match in
+/// either case. The fixed core's kinds are never exempt.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[cfg_attr(feature = "validate", derive(garde::Validate))]
+pub struct Exemption {
+    /// The kind of action.
+    #[cfg_attr(feature = "validate", garde(skip))]
+    pub kind: ActionKind,
+    /// The target pattern.
+    #[cfg_attr(feature = "validate", garde(length(min = 1, max = 200)))]
+    pub target: String,
+}
+
+/// `PUT /api/agents/{id}/exemptions`: the agent's whole list of exemptions.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[cfg_attr(feature = "validate", derive(garde::Validate))]
+pub struct ExemptionsRequest {
+    /// The exemptions.
+    #[cfg_attr(feature = "validate", garde(length(max = 100), dive))]
+    pub exemptions: Vec<Exemption>,
+}
+
+/// An agent's exemptions (`GET`/`PUT /api/agents/{id}/exemptions`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct ExemptionsPage {
+    /// The exemptions, in the order they were written.
+    pub exemptions: Vec<Exemption>,
+}
+
 /// An external approver, as the owner set them up (`GET /api/approvers` lists them, `POST`
 /// makes one).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

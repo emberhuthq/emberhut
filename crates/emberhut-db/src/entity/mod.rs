@@ -9,6 +9,7 @@ pub(crate) mod agent_channel;
 pub(crate) mod agent_spend;
 pub(crate) mod agent_thread;
 pub(crate) mod agent_tool;
+pub(crate) mod approval_exemption;
 pub(crate) mod approval_file;
 pub(crate) mod approval_link_nonce;
 pub(crate) mod approval_policy;

@@ -15,6 +15,7 @@
 //!
 //! Rules only: where requests are kept and how they are routed is the server's.
 
+pub mod exemption;
 pub mod fixed_core;
 pub mod link;
 pub mod shown;
@@ -34,6 +35,7 @@ pub use approver::{
     APPROVER_NAME_MAX, Approver, ApproverError, ApproverGroupError, ApproverId, ApproverRecord,
     InvalidApproverId, POLICY_APPROVERS_MAX, SlackIdentity, WebhookTarget,
 };
+pub use exemption::{Exemption, ExemptionError};
 pub use fixed_core::{Policy, PolicyError};
 pub use kind::ActionKind;
 pub use mac::{MAX_SIGNATURE_AGE, SignatureError};

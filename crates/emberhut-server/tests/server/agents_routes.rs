@@ -291,6 +291,8 @@ pub(crate) async fn every_owner_route_needs_a_signed_in_device() {
         Call::put("/api/agents/client-b/tools").json(&json!({ "tools": [] })),
         Call::put("/api/agents/client-b/accounts").json(&json!({ "accounts": [] })),
         Call::put("/api/agents/client-b/policies").json(&json!({ "policies": [] })),
+        Call::get("/api/agents/client-b/exemptions"),
+        Call::put("/api/agents/client-b/exemptions").json(&json!({ "exemptions": [] })),
         Call::get("/api/approvers"),
         Call::post("/api/approvers")
             .json(&json!({ "id": "x", "name": "X", "slackWorkspace": "T0X", "slackUser": "U0X" })),
@@ -312,4 +314,49 @@ pub(crate) async fn every_owner_route_needs_a_signed_in_device() {
             assert_eq!(answer.status, 401, "{mode:?} {call:?}: {}", answer.text);
         }
     }
+}
+
+/// An agent's exemptions are written whole, read back, and refused for the fixed core, the
+/// default agent, a pattern that is only `*` and an agent that isn't there.
+#[tokio::test]
+pub(crate) async fn exemptions_are_kept_and_the_fixed_core_is_refused() {
+    let desk = Desk::new().await;
+    let app = &desk.app;
+    let session = &desk.session;
+    let put =
+        |path: &str, body: serde_json::Value| app.call(Call::put(path).token(session).json(&body));
+    let good = json!({ "exemptions": [
+        { "kind": "merge", "target": "example/*:staging" },
+        { "kind": "deploy", "target": "POST api.example.com/v1/items*" },
+    ] });
+    let written = put("/api/agents/client-a/exemptions", good.clone()).await;
+    assert_eq!(written.status, 200, "{}", written.text);
+    assert_eq!(written.json()["exemptions"], good["exemptions"]);
+    let read = app
+        .call(Call::get("/api/agents/client-a/exemptions").token(session))
+        .await;
+    assert_eq!(read.json()["exemptions"], good["exemptions"]);
+    for refused in [
+        json!({ "exemptions": [{ "kind": "payment", "target": "shop.example.com/*" }] }),
+        json!({ "exemptions": [{ "kind": "merge", "target": "*" }] }),
+    ] {
+        assert_eq!(
+            put("/api/agents/client-a/exemptions", refused).await.status,
+            400
+        );
+    }
+    assert_eq!(
+        put("/api/agents/main/exemptions", good.clone())
+            .await
+            .status,
+        400,
+        "the default agent has none"
+    );
+    assert_eq!(put("/api/agents/nobody/exemptions", good).await.status, 404);
+    assert_eq!(
+        app.call(Call::get("/api/agents/nobody/exemptions").token(session))
+            .await
+            .status,
+        404
+    );
 }

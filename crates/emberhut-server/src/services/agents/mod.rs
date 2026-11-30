@@ -18,7 +18,8 @@ use std::sync::Arc;
 
 use emberhut_api::agents::{
     AccountsRequest, AgentChange, AgentPage, AgentRow, AgentsPage, Approver, ApproverChange,
-    ApproversPage, ChannelsRequest, NewAgent, PoliciesRequest, ToolsRequest, TrustedRequestersPage,
+    ApproversPage, ChannelsRequest, ExemptionsPage, ExemptionsRequest, NewAgent, PoliciesRequest,
+    ToolsRequest, TrustedRequestersPage,
 };
 use emberhut_api::patch::Patch;
 use emberhut_core::Clock;
@@ -55,6 +56,7 @@ impl From<AgentStoreError> for AgentServiceError {
         match error {
             AgentStoreError::Invalid(_)
             | AgentStoreError::Policy(_)
+            | AgentStoreError::Exemption(_)
             | AgentStoreError::Approver(_)
             | AgentStoreError::NoRoom(_)
             | AgentStoreError::NoProject(_)
@@ -331,6 +333,38 @@ impl AgentService {
         let policies = wire::policies(&body.policies).map_err(AgentServiceError::Refused)?;
         self.agents.replace_policies(&agent.id, &policies).await?;
         self.page_of(&agent).await
+    }
+
+    /// The agent's exemptions.
+    ///
+    /// # Errors
+    ///
+    /// [`AgentServiceError`]: not found, or the database's.
+    pub async fn exemptions(&self, id: &str) -> Result<ExemptionsPage, AgentServiceError> {
+        let agent = self.for_list(id).await?;
+        let exemptions = self.agents.exemptions(&agent.id).await?;
+        Ok(ExemptionsPage {
+            exemptions: exemptions.iter().map(wire::exemption_to_api).collect(),
+        })
+    }
+
+    /// Replaces the agent's exemptions.
+    ///
+    /// # Errors
+    ///
+    /// [`AgentServiceError`]: refused (a fixed-core kind, the default agent, a bad pattern),
+    /// not found, or the database's.
+    pub async fn replace_exemptions(
+        &self,
+        id: &str,
+        body: &ExemptionsRequest,
+    ) -> Result<ExemptionsPage, AgentServiceError> {
+        let agent = self.for_list(id).await?;
+        let exemptions = wire::exemptions(&body.exemptions).map_err(AgentServiceError::Refused)?;
+        self.agents
+            .replace_exemptions(&agent.id, &exemptions)
+            .await?;
+        self.exemptions(id).await
     }
 
     async fn for_list(&self, id: &str) -> Result<Agent, AgentServiceError> {

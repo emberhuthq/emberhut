@@ -258,6 +258,15 @@ impl AgentDesk {
         .await;
     }
 
+    /// Replaces the agent's exemptions.
+    pub(crate) async fn set_exemptions(&self, exemptions: &Value) {
+        self.put(
+            "/api/agents/client-a/exemptions",
+            &json!({ "exemptions": exemptions }),
+        )
+        .await;
+    }
+
     /// Turns the agent off (or on again).
     pub(crate) async fn enable(&self, enabled: bool) {
         let answer = self

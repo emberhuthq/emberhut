@@ -293,6 +293,7 @@ fn api() -> OpenApiRouter<AppState> {
         .routes(routes!(agents::tools))
         .routes(routes!(agents::accounts))
         .routes(routes!(agents::policies))
+        .routes(routes!(agents::exemptions, agents::replace_exemptions))
         .routes(routes!(agents_inbound::inbound))
         .routes(routes!(agents_inbound::notes))
         .routes(routes!(agents_inbound::slack_action))

@@ -46,6 +46,12 @@ pub trait RepoRemotes: fmt::Debug + Send + Sync {
     fn tag(&self, _dir: &str, _name: &str) -> Option<bool> {
         None
     }
+
+    /// The branch the pull request `pr` of the GitHub repository `repo` merges into, asked
+    /// from `dir`; none when that can't be told.
+    fn pr_base(&self, _dir: &str, _repo: &str, _pr: &str) -> Option<String> {
+        None
+    }
 }
 
 /// `git -C <dir> remote -v`, given five seconds.
@@ -77,30 +83,59 @@ impl RepoRemotes for GitRemotes {
         // Found prints the tag's id; not found prints nothing and fails.
         Some(ok && !stdout.is_empty())
     }
+
+    fn pr_base(&self, dir: &str, repo: &str, pr: &str) -> Option<String> {
+        let (ok, stdout) = run(
+            "gh",
+            dir,
+            &[
+                "pr",
+                "view",
+                pr,
+                "--repo",
+                repo,
+                "--json",
+                "baseRefName",
+                "--jq",
+                ".baseRefName",
+            ],
+            Duration::from_secs(10),
+        )?;
+        let base = String::from_utf8_lossy(&stdout).trim().to_owned();
+        (ok && !base.is_empty()).then_some(base)
+    }
 }
 
 /// `git -C <dir> <args>`, given five seconds: whether it succeeded, and what it printed. None
 /// when `dir` isn't a folder, git doesn't start or doesn't finish in time.
 fn git(dir: &str, args: &[&str]) -> Option<(bool, Vec<u8>)> {
+    let mut all = vec!["-C", dir];
+    all.extend_from_slice(args);
+    run("git", dir, &all, Duration::from_secs(5))
+}
+
+/// `program <args>` run in `dir`, given `wait`: whether it succeeded, and what it printed.
+/// None when `dir` isn't a folder, the program doesn't start or doesn't finish in time.
+fn run(program: &str, dir: &str, args: &[&str], wait: Duration) -> Option<(bool, Vec<u8>)> {
     if !std::path::Path::new(dir).is_dir() {
         return None;
     }
-    let mut child = std::process::Command::new("git")
-        .arg("-C")
-        .arg(dir)
+    let mut child = std::process::Command::new(program)
+        .current_dir(dir)
         .args(args)
+        .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
         .spawn()
         .ok()?;
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    let deadline = std::time::Instant::now() + wait;
     loop {
         match child.try_wait() {
             Ok(Some(_)) => break,
             Err(_) => return None,
             Ok(None) if std::time::Instant::now() > deadline => {
                 if let Err(error) = child.kill() {
-                    tracing::debug!(%error, "git didn't stop");
+                    tracing::debug!(%error, program, "a lookup didn't stop");
                 }
                 return None;
             }
@@ -128,6 +163,10 @@ impl Remotes for Reader<'_> {
 
     fn tag(&self, dir: &str, name: &str) -> Option<bool> {
         self.remotes.tag(dir, name)
+    }
+
+    fn pr_base(&self, dir: &str, repo: &str, pr: &str) -> Option<String> {
+        self.remotes.pr_base(dir, repo, pr)
     }
 
     fn read_file(&self, path: &str) -> Option<String> {
@@ -331,6 +370,43 @@ impl Guard {
         })
         .await
         .unwrap_or(kept)
+    }
+
+    /// The targets of `steps` when every one of them is exempt for `agent`
+    /// ([`emberhut_core::approvals::exemption::exempt`], each step's kind and targets as the
+    /// rules read them); none otherwise. Read off the async threads (a pull request's base is
+    /// asked from GitHub).
+    pub(super) async fn exempt_steps(
+        &self,
+        agent: &emberhut_core::agents::AgentId,
+        exemptions: Vec<emberhut_core::approvals::Exemption>,
+        steps: &[rules::Step],
+    ) -> Option<Vec<String>> {
+        if exemptions.is_empty() || steps.is_empty() {
+            return None;
+        }
+        let guard = self.clone();
+        let (agent, steps) = (agent.clone(), steps.to_vec());
+        tokio::task::spawn_blocking(move || {
+            let reader = Reader {
+                home: guard.home(),
+                remotes: guard.inner.remotes.as_ref(),
+            };
+            let mut all = Vec::new();
+            for step in &steps {
+                let kind = emberhut_core::approvals::steps::outward(Some(&[step.what.as_str()]));
+                let targets = rules::step_targets(step, &reader);
+                if !emberhut_core::approvals::exemption::exempt(&agent, &exemptions, kind, &targets)
+                {
+                    return None;
+                }
+                all.extend(targets);
+            }
+            Some(all)
+        })
+        .await
+        .ok()
+        .flatten()
     }
 
     /// A lead's shell command before it runs: none lets it through; otherwise what the lead is

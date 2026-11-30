@@ -10,7 +10,7 @@ mod threads;
 
 use emberhut_core::RoomId;
 use emberhut_core::agents::{Agent, AgentError, AgentId, check_delete};
-use emberhut_core::approvals::{ApproverError, ApproverId, PolicyError};
+use emberhut_core::approvals::{ApproverError, ApproverId, ExemptionError, PolicyError};
 use emberhut_core::task::ProjectId;
 use jiff::Timestamp;
 use sea_orm::ActiveValue::Set;
@@ -39,6 +39,9 @@ pub enum AgentStoreError {
     /// A policy the fixed core refuses.
     #[error(transparent)]
     Policy(#[from] PolicyError),
+    /// An exemption the fixed core or the rules refuse.
+    #[error(transparent)]
+    Exemption(#[from] ExemptionError),
     /// An approver that can't be one.
     #[error(transparent)]
     Approver(#[from] ApproverError),
