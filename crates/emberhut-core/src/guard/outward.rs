@@ -294,6 +294,11 @@ pub trait Remotes {
     fn read_file(&self, _path: &str) -> Option<String> {
         None
     }
+    /// Whether `name` is a tag in the repository at `dir`; none when that can't be told (so a
+    /// push of it is never read as a branch's).
+    fn tag(&self, _dir: &str, _name: &str) -> Option<bool> {
+        None
+    }
 }
 
 /// A reader that knows no repository: for a line whose repositories don't matter.
@@ -408,6 +413,137 @@ impl Step {
     pub fn is_external_unsure(&self) -> bool {
         matches!(self.what.as_str(), unsure::HTTP | unsure::REMOTE)
     }
+}
+
+// The long-lived branches a team shares: a push to one of them is a merge, whatever it carries.
+pattern!(
+    SHARED_BRANCH,
+    r"(?i)^((main|master|trunk|staging|stage|production|prod|live|develop|development|dev|gh-pages|release|releases)|(release|releases)/.*)$"
+);
+
+/// Whether `step` only takes work to a work branch, merging nothing: a pull request opened
+/// (`gh pr create`), or a `git push` of named branches to a remote, none of them a shared one
+/// (`main`, `staging`, `production`, a `release/` branch...) and none a tag (read through
+/// `remotes`). A push with no branch named (its default), of every branch or tag, with a
+/// deletion, a push option or a program run on the remote, or of a ref other than a branch,
+/// is not.
+#[must_use]
+pub fn is_branch_work(step: &Step, remotes: &dyn Remotes) -> bool {
+    match step.what.as_str() {
+        "gh pr create" => true,
+        "git push" => step
+            .dir
+            .as_deref()
+            .is_some_and(|dir| pushes_work_branches(&step.argv, dir, remotes)),
+        _ => false,
+    }
+}
+
+// A deploy's word naming a staging or preview target, and one naming production or a release.
+pattern!(STAGING_WORD, r"(?i)^(staging|stage|stg|preview)$");
+pattern!(
+    PRODUCTION_WORD,
+    r"(?i)^(prod|production|live|main|master|release|publish)$"
+);
+
+/// Whether `step` is a staging preview: a project's own deploy script (run by name, by
+/// `dotnet`, `make` or a package manager's `run`) whose words name a staging or preview target
+/// (`staging`, `stage`, `stg`, `preview`) and nothing that names production or a release
+/// (`prod`, `production`, `live`, `main`, `master`, `release`, `publish`). A hosting tool's
+/// preview (`vercel`, `netlify` without `--prod`) isn't an outward step to begin with.
+#[must_use]
+pub fn is_staging_preview(step: &Step) -> bool {
+    let what = step.what.to_lowercase();
+    let script = what == "a deploy script"
+        || what == "make deploy"
+        || (what.contains(" run ") && what.contains("deploy"));
+    if !script {
+        return false;
+    }
+    let mut staging = false;
+    for word in step
+        .argv
+        .iter()
+        .flat_map(|word| word.split(|c: char| !c.is_ascii_alphanumeric()))
+    {
+        if is(&PRODUCTION_WORD, word) {
+            return false;
+        }
+        staging |= is(&STAGING_WORD, word);
+    }
+    staging
+}
+
+/// Whether the `git … push …` words `argv`, run in `dir`, push only named work branches.
+fn pushes_work_branches(argv: &[String], dir: &str, remotes: &dyn Remotes) -> bool {
+    let Some(at) = argv.iter().position(|word| word == "push") else {
+        return false;
+    };
+    let mut named: Vec<&str> = Vec::new();
+    let mut k = at + 1;
+    while k < argv.len() {
+        let word = argv[k].as_str();
+        if word == "--" {
+            named.extend(argv[k + 1..].iter().map(String::as_str));
+            break;
+        }
+        if let Some(long) = word.strip_prefix("--") {
+            let name = long.split_once('=').map_or(long, |(name, _)| name);
+            if matches!(
+                name,
+                "all"
+                    | "branches"
+                    | "mirror"
+                    | "tags"
+                    | "follow-tags"
+                    | "delete"
+                    | "prune"
+                    | "receive-pack"
+                    | "exec"
+                    | "push-option"
+                    | "recurse-submodules"
+            ) {
+                return false;
+            }
+            if name == "repo" && !long.contains('=') {
+                k += 1;
+            }
+        } else if let Some(short) = word.strip_prefix('-').filter(|s| !s.is_empty()) {
+            // `-d` deletes, `-o` sends a push option the remote may act on.
+            if short.contains(['d', 'o']) {
+                return false;
+            }
+        } else {
+            named.push(word);
+        }
+        k += 1;
+    }
+    // The remote, then at least one branch.
+    let specs = named.get(1..).unwrap_or_default();
+    !specs.is_empty()
+        && specs
+            .iter()
+            .all(|spec| pushes_a_work_branch(spec, dir, remotes))
+}
+
+/// Whether the refspec `spec`, pushed from `dir`, sends a branch to a work branch.
+fn pushes_a_work_branch(spec: &str, dir: &str, remotes: &dyn Remotes) -> bool {
+    let spec = spec.strip_prefix('+').unwrap_or(spec);
+    if spec.is_empty() || spec.contains(['*', '$', '`', '\'', '"', '{', '?', '[', '~', '^']) {
+        return false;
+    }
+    let (from, to) = spec.split_once(':').unwrap_or((spec, spec));
+    let to = to.strip_prefix("refs/heads/").unwrap_or(to);
+    if from.is_empty() || to.is_empty() || to.starts_with("refs/") || to == "HEAD" {
+        return false;
+    }
+    // The source: a commit, HEAD, or a branch; never a tag (it would push one).
+    let from = from.strip_prefix("refs/heads/").unwrap_or(from);
+    let commit = from.len() >= 7 && from.chars().all(|c| c.is_ascii_hexdigit());
+    let source_ok = commit
+        || from == "HEAD"
+        || (!from.starts_with("refs/") && remotes.tag(dir, from) == Some(false));
+    source_ok && remotes.tag(dir, to) == Some(false) && !is(&SHARED_BRANCH, to)
 }
 
 /// What a command line is, read: the three ways the gate treats it.
@@ -2187,6 +2323,9 @@ pub fn patterns_compile() -> bool {
         &GH_KNOWN,
         &WORDY,
         &SHOWN_SOURCE,
+        &SHARED_BRANCH,
+        &STAGING_WORD,
+        &PRODUCTION_WORD,
     ]
     .iter()
     .all(|re| re.is_some())

@@ -6,7 +6,9 @@
 //!   owner, in the apps, when it names the owner), its target the page or the repositories and
 //!   its text the words written or the command line; a matching approval is used once and the
 //!   step goes through, naming only the approver's role and when. A policy naming nobody lets
-//!   it through.
+//!   it through. A push to a work branch, a pull request opened and a staging preview merge
+//!   and ship nothing and go through; a merge, a push to a shared branch (`main`,
+//!   `staging`...) or a tag, and a production deploy wait.
 //! - A hard step (money, passwords, account security) is always the owner's own card, which no
 //!   grant covers; a message sent as the owner goes through messaging's own guard and no
 //!   agent's tool.
@@ -161,8 +163,11 @@ impl Guard {
     /// decides it. Commands with no outward step run immediately; unsure local commands are
     /// checked by the assistant's judge (with the scripts they run, and the task's work folder
     /// and the agent's own as where they may write) and otherwise held without generating an
-    /// external approval request, the worker told that an approval isn't the way; true outward
-    /// steps and external writes follow the agent's approval policy. On a disabled agent's task or no one's, nothing runs.
+    /// external approval request, the worker told that an approval isn't the way. A push to a
+    /// work branch, a pull request opened and a staging preview go through
+    /// ([`outward_rules::is_branch_work`], [`outward_rules::is_staging_preview`]); a merge, a
+    /// push to a shared branch or a tag, a production deploy, and the other outward steps and
+    /// external writes follow the agent's approval policy. On a disabled agent's task or no one's, nothing runs.
     ///
     /// # Errors
     ///
@@ -181,7 +186,28 @@ impl Guard {
         if !agent.enabled {
             return Ok(AgentCheck::Held(DISABLED.to_owned()));
         }
-        let steps = match self.read_outward(command, cwd).await {
+        // A push to a work branch, a pull request opened and a staging preview merge and ship
+        // nothing: an agent's work goes through them like its local work. What else the
+        // command does is read as before.
+        let reading = match self.read_outward(command, cwd).await {
+            outward_rules::Reading::Outward(steps) => {
+                let rest = self.past_internal_work(steps).await;
+                if rest.is_empty() {
+                    return Ok(AgentCheck::Through(
+                        "a work branch, a pull request opened or a staging preview: nothing \
+                         merged or shipped"
+                            .to_owned(),
+                    ));
+                }
+                if rest.iter().all(outward_rules::Step::is_unsure) {
+                    outward_rules::Reading::Unsure(rest)
+                } else {
+                    outward_rules::Reading::Outward(rest)
+                }
+            }
+            other => other,
+        };
+        let steps = match reading {
             outward_rules::Reading::Clear => {
                 return Ok(AgentCheck::Through("no outward step".to_owned()));
             }

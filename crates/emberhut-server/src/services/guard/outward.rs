@@ -41,6 +41,11 @@ const VERDICTS_KEPT: usize = 200;
 pub trait RepoRemotes: fmt::Debug + Send + Sync {
     /// The remotes of the repository at `dir`; none when it isn't one, or they can't be read.
     fn remotes(&self, dir: &str) -> Option<Vec<String>>;
+
+    /// Whether `name` is a tag in the repository at `dir`; none when that can't be told.
+    fn tag(&self, _dir: &str, _name: &str) -> Option<bool> {
+        None
+    }
 }
 
 /// `git -C <dir> remote -v`, given five seconds.
@@ -49,31 +54,11 @@ pub struct GitRemotes;
 
 impl RepoRemotes for GitRemotes {
     fn remotes(&self, dir: &str) -> Option<Vec<String>> {
-        if !std::path::Path::new(dir).is_dir() {
+        let (ok, stdout) = git(dir, &["remote", "-v"])?;
+        if !ok {
             return None;
         }
-        let mut child = std::process::Command::new("git")
-            .args(["-C", dir, "remote", "-v"])
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-            .ok()?;
-        let deadline = std::time::Instant::now() + Duration::from_secs(5);
-        loop {
-            match child.try_wait() {
-                Ok(Some(status)) if status.success() => break,
-                Ok(Some(_)) | Err(_) => return None,
-                Ok(None) if std::time::Instant::now() > deadline => {
-                    if let Err(error) = child.kill() {
-                        tracing::debug!(%error, "git didn't stop");
-                    }
-                    return None;
-                }
-                Ok(None) => std::thread::sleep(Duration::from_millis(20)),
-            }
-        }
-        let output = child.wait_with_output().ok()?;
-        let text = String::from_utf8_lossy(&output.stdout);
+        let text = String::from_utf8_lossy(&stdout);
         let mut urls: Vec<String> = Vec::new();
         for line in text.lines() {
             if let Some(url) = line.split_whitespace().nth(1) {
@@ -85,6 +70,45 @@ impl RepoRemotes for GitRemotes {
         }
         (!urls.is_empty()).then_some(urls)
     }
+
+    fn tag(&self, dir: &str, name: &str) -> Option<bool> {
+        let tag = format!("refs/tags/{name}");
+        let (ok, stdout) = git(dir, &["rev-parse", "--verify", "--quiet", &tag])?;
+        // Found prints the tag's id; not found prints nothing and fails.
+        Some(ok && !stdout.is_empty())
+    }
+}
+
+/// `git -C <dir> <args>`, given five seconds: whether it succeeded, and what it printed. None
+/// when `dir` isn't a folder, git doesn't start or doesn't finish in time.
+fn git(dir: &str, args: &[&str]) -> Option<(bool, Vec<u8>)> {
+    if !std::path::Path::new(dir).is_dir() {
+        return None;
+    }
+    let mut child = std::process::Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .ok()?;
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Err(_) => return None,
+            Ok(None) if std::time::Instant::now() > deadline => {
+                if let Err(error) = child.kill() {
+                    tracing::debug!(%error, "git didn't stop");
+                }
+                return None;
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(20)),
+        }
+    }
+    let output = child.wait_with_output().ok()?;
+    Some((output.status.success(), output.stdout))
 }
 
 /// [`Remotes`] for the rules: the home folder and a [`RepoRemotes`].
@@ -100,6 +124,10 @@ impl Remotes for Reader<'_> {
 
     fn remotes(&self, dir: &str) -> Option<Vec<String>> {
         self.remotes.remotes(dir)
+    }
+
+    fn tag(&self, dir: &str, name: &str) -> Option<bool> {
+        self.remotes.tag(dir, name)
     }
 
     fn read_file(&self, path: &str) -> Option<String> {
@@ -281,6 +309,28 @@ impl Guard {
                 repos: None,
             }])
         })
+    }
+
+    /// `steps` less an agent's internal ones: those that only take work to a work branch
+    /// ([`rules::is_branch_work`]) and staging previews ([`rules::is_staging_preview`]), read
+    /// off the async threads (a tag is looked up in its repository).
+    pub(super) async fn past_internal_work(&self, steps: Vec<rules::Step>) -> Vec<rules::Step> {
+        let guard = self.clone();
+        let kept = steps.clone();
+        tokio::task::spawn_blocking(move || {
+            let reader = Reader {
+                home: guard.home(),
+                remotes: guard.inner.remotes.as_ref(),
+            };
+            steps
+                .into_iter()
+                .filter(|step| {
+                    !rules::is_branch_work(step, &reader) && !rules::is_staging_preview(step)
+                })
+                .collect()
+        })
+        .await
+        .unwrap_or(kept)
     }
 
     /// A lead's shell command before it runs: none lets it through; otherwise what the lead is

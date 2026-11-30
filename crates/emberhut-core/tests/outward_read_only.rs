@@ -380,3 +380,93 @@ fn the_prompt_names_where_it_may_write_and_shows_the_scripts() {
     assert!(outward::READ_ONLY_RULES.contains("print a PDF or take screenshots"));
     assert!(outward::READ_ONLY_RULES.contains("a script file whose text is not below"));
 }
+
+/// A repository at `/w/repo` whose only tag is `v1.2`; anywhere else, tags can't be told.
+struct TaggedRepo;
+
+impl Remotes for TaggedRepo {
+    fn home(&self) -> &str {
+        HOME
+    }
+
+    fn remotes(&self, _: &str) -> Option<Vec<String>> {
+        None
+    }
+
+    fn tag(&self, dir: &str, name: &str) -> Option<bool> {
+        (dir == "/w/repo").then(|| name == "v1.2")
+    }
+}
+
+/// Whether every outward step of `command`, run in `cwd`, only takes work to a work branch.
+fn only_branch_work(command: &str, cwd: &str) -> bool {
+    match outward::reading_in(command, Some(cwd), &TaggedRepo) {
+        Reading::Outward(steps) => steps
+            .iter()
+            .all(|step| outward::is_branch_work(step, &TaggedRepo)),
+        _ => false,
+    }
+}
+
+#[test]
+fn a_push_to_a_work_branch_or_a_new_pull_request_merges_nothing() {
+    for work in [
+        "git push -u origin feature/card-parent",
+        "git push origin HEAD:omn-1082-daily-reach",
+        "git push --force-with-lease=fix-a:a12bae96 https://github.com/owner/app.git 421676a0:refs/heads/fix-a",
+        "git push origin fix/build && gh pr create --base staging --fill",
+        "gh pr create --base staging --title 'Fix the build' --body-file body.md",
+        "git -C /w/repo push origin topic",
+    ] {
+        assert!(only_branch_work(work, "/w/repo"), "{work}");
+    }
+    for merge in [
+        "git push",
+        "git push origin",
+        "git push origin main",
+        "git push origin HEAD:staging",
+        "git push origin topic:production",
+        "git push origin release/2.0",
+        "git push origin v1.2",
+        "git push origin refs/tags/v1.3",
+        "git push --tags origin",
+        "git push --all origin",
+        "git push origin :topic",
+        "git push -d origin topic",
+        "git push -o merge_request.merge_when_pipeline_succeeds origin topic",
+        "git push origin $BRANCH",
+        "gh pr merge 12 --merge",
+        "git push origin topic && gh pr merge 12 --merge",
+    ] {
+        assert!(!only_branch_work(merge, "/w/repo"), "{merge}");
+    }
+    // Where tags can't be told, a push is never read as a branch's.
+    assert!(!only_branch_work("git push origin topic", "/elsewhere"));
+}
+
+#[test]
+fn a_staging_preview_is_a_deploy_script_naming_staging_and_nothing_live() {
+    let preview = |command: &str| match outward::reading_in(command, Some("/w/repo"), &TaggedRepo) {
+        Reading::Outward(steps) => steps.iter().all(outward::is_staging_preview),
+        _ => false,
+    };
+    for staging in [
+        "dotnet run tools/deploy/deploy.cs -- staging-cc --execute",
+        "deploy-staging --execute",
+        "npm run deploy:preview",
+        "make deploy-staging",
+    ] {
+        assert!(preview(staging), "{staging}");
+    }
+    for live in [
+        "dotnet run tools/deploy/deploy.cs -- prod-cc --execute",
+        "dotnet run tools/deploy/deploy.cs -- staging-cc --promote-to-prod",
+        "dotnet run tools/deploy/deploy.cs -- cc --execute",
+        "make release-staging",
+        "npm publish",
+        "fly deploy --app app-staging",
+        "deploy-staging && git push origin main",
+    ] {
+        assert!(!preview(live), "{live}");
+    }
+}

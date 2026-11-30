@@ -517,3 +517,98 @@ async fn an_agents_local_render_is_judged_with_its_script_and_its_task_folder() 
         "local work never asks the approver"
     );
 }
+
+#[tokio::test]
+async fn an_agents_work_branch_pull_request_and_staging_preview_go_through_and_merges_wait() {
+    let desk = AgentDesk::new(&["task_create"]).await;
+    desk.set_policies(&json!([
+        { "kind": "merge", "approver": "example-lead" },
+        { "kind": "deploy", "approver": "example-lead" },
+    ]))
+    .await;
+    let task = agents_task(&desk, "Example person").await;
+    let workers = desk.app.state.workers();
+    let approvals = desk.app.state.approvals();
+    let repo = desk.app.dir().join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    let git = |args: &[&str]| {
+        let done = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&repo)
+            .args([
+                "-c",
+                "user.name=Example",
+                "-c",
+                "user.email=dev@example.com",
+            ])
+            .args(args)
+            .status()
+            .unwrap();
+        assert!(done.success(), "git {args:?}");
+    };
+    git(&["init", "-q"]);
+    git(&["commit", "-q", "--allow-empty", "-m", "first"]);
+    git(&["tag", "v1.0"]);
+    let cwd = repo.to_string_lossy().into_owned();
+    let bash = |command: &str| {
+        json!({
+            "tool_name": "Bash",
+            "tool_input": { "command": command },
+            "cwd": cwd,
+        })
+    };
+
+    for work in [
+        "git push -u origin feature/card-parent",
+        "git push origin HEAD:fix/build && gh pr create --base staging --fill",
+        "gh pr create --base staging --title 'Fix the build' --body-file body.md",
+        "dotnet run tools/deploy/deploy.cs -- staging-cc --execute",
+    ] {
+        assert_eq!(
+            workers.gate(task, &bash(work)).await.unwrap(),
+            None,
+            "{work}"
+        );
+    }
+    assert_eq!(
+        approvals
+            .list(Some("pending"), Some("client-a"))
+            .await
+            .unwrap(),
+        [],
+        "a work branch, a new pull request or a staging preview never asks the approver"
+    );
+
+    let merges = [
+        "git push origin staging",
+        "git push origin HEAD:main",
+        "git push origin v1.0",
+        "git push --tags origin",
+        "git push",
+        "gh pr merge 12 --merge",
+        "git push origin feature/x && gh pr merge 12 --merge",
+        "dotnet run tools/deploy/deploy.cs -- prod-cc --execute",
+    ];
+    for merge in merges {
+        let held = workers
+            .gate(task, &bash(merge))
+            .await
+            .unwrap()
+            .expect("a merge waits");
+        assert!(
+            held.contains("waits on the approver's approval"),
+            "{merge}: {held}"
+        );
+    }
+    let asked = approvals
+        .list(Some("pending"), Some("client-a"))
+        .await
+        .unwrap();
+    assert_eq!(asked.len(), merges.len());
+    let kinds: Vec<&str> = asked.iter().map(|request| request.kind.as_str()).collect();
+    assert_eq!(
+        kinds.iter().filter(|kind| **kind == "merge").count(),
+        merges.len() - 1
+    );
+    assert_eq!(kinds.iter().filter(|kind| **kind == "deploy").count(), 1);
+}
