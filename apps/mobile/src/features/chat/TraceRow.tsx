@@ -5,7 +5,7 @@ import { useMessageTrace } from "@/state/queries";
 import { monoFont, useTheme } from "@/theme";
 import { Icon, Text } from "@/ui";
 import { stepMark } from "./liveSteps";
-import { classifyDiffLine, traceSummaryLine } from "./trace";
+import { classifyDiffLine, traceLayout, traceSummaryLine } from "./trace";
 
 const maxDiffLines = 60;
 const maxOutputLines = 20;
@@ -21,7 +21,7 @@ export function TraceRow({ messageId, summary }: { messageId: number; summary: T
   const label = traceSummaryLine(summary);
 
   return (
-    <View style={{ gap: spacing.xs }}>
+    <View style={[traceLayout.root, { gap: spacing.xs }]}>
       <Pressable
         onPress={() => setOpen((was) => !was)}
         hitSlop={6}
@@ -29,7 +29,7 @@ export function TraceRow({ messageId, summary }: { messageId: number; summary: T
         accessibilityState={{ expanded: open }}
         accessibilityLabel={`${label}, ${open ? "collapse trace" : "expand trace"}`}
         style={({ pressed }) => [
-          styles.toggle,
+          traceLayout.toggle,
           {
             gap: 4,
             paddingHorizontal: spacing.xs,
@@ -40,26 +40,29 @@ export function TraceRow({ messageId, summary }: { messageId: number; summary: T
         ]}
       >
         <Icon name={open ? "chevron-down" : "chevron-forward"} size={12} color={colors.textTertiary} />
-        <Text variant="footnote" tone="secondary" numberOfLines={1} style={styles.shrink}>
+        <Text variant="footnote" tone="secondary" numberOfLines={1} style={traceLayout.wrapText}>
           {label}
         </Text>
       </Pressable>
 
       {open ? (
         <View
-          style={{
-            backgroundColor: colors.surface,
-            borderColor: colors.border,
-            borderWidth: StyleSheet.hairlineWidth,
-            borderRadius: radius.md,
-            padding: spacing.sm + 2,
-            gap: spacing.sm,
-          }}
+          style={[
+            traceLayout.card,
+            {
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
+              borderWidth: StyleSheet.hairlineWidth,
+              borderRadius: radius.md,
+              padding: spacing.sm + 2,
+              gap: spacing.sm,
+            },
+          ]}
         >
           {query.data ? (
             <TraceDetailBody trace={query.data} />
           ) : query.isError ? (
-            <Text variant="footnote" tone="danger">
+            <Text variant="footnote" tone="danger" style={traceLayout.wrapText}>
               {query.error.message}
             </Text>
           ) : (
@@ -74,12 +77,12 @@ export function TraceRow({ messageId, summary }: { messageId: number; summary: T
 function TraceDetailBody({ trace }: { trace: MessageTrace }) {
   const { spacing } = useTheme();
   return (
-    <View style={{ gap: spacing.sm }}>
+    <View style={[traceLayout.body, { gap: spacing.sm }]}>
       {trace.steps.map((step) => (
         <TraceStepItem key={step.id} step={step} />
       ))}
       {trace.cut ? (
-        <Text variant="caption" tone="tertiary">
+        <Text variant="caption" tone="tertiary" style={traceLayout.wrapText}>
           {trace.session
             ? `Some details were trimmed to fit. Full transcript stays on the hut (${trace.session}).`
             : "Some details were trimmed to fit."}
@@ -97,53 +100,65 @@ function TraceStepItem({ step }: { step: LiveStep }) {
   const outputLines = detail?.output ? detail.output.split("\n").slice(0, maxOutputLines).join("\n") : "";
 
   return (
-    <View style={{ gap: 4 }}>
-      <View style={[styles.row, { gap: 6 }]}>
-        {mark === "done" ? (
-          <Icon name="checkmark" size={12} color={colors.done} />
-        ) : mark === "failed" ? (
-          <Text variant="caption" tone="danger" weight="700">
-            !
-          </Text>
-        ) : (
-          <View style={[styles.dot, { backgroundColor: colors.accent }]} />
-        )}
-        <Text variant="footnote" weight="600" style={styles.shrink}>
+    <View style={[traceLayout.step, { gap: 4 }]}>
+      <View style={[traceLayout.stepHeader, { gap: 6 }]}>
+        <View style={styles.mark}>
+          {mark === "done" ? (
+            <Icon name="checkmark" size={12} color={colors.done} />
+          ) : mark === "failed" ? (
+            <Text variant="caption" tone="danger" weight="700">
+              !
+            </Text>
+          ) : (
+            <View style={[styles.dot, { backgroundColor: colors.accent }]} />
+          )}
+        </View>
+        <Text variant="footnote" weight="600" style={traceLayout.wrapText}>
           {step.label}
         </Text>
       </View>
 
       {detail ? (
-        <View style={{ paddingLeft: 18, gap: 4 }}>
+        <View style={[traceLayout.detail, { gap: 4 }]}>
           {detail.command ? (
-            <View style={[styles.row, { flexWrap: "wrap", gap: 6 }]}>
-              <Text
-                variant="caption"
-                tone="secondary"
-                style={{
-                  fontFamily: monoFont,
-                  backgroundColor: colors.surfaceRaised,
-                  paddingHorizontal: 6,
-                  paddingVertical: 2,
-                  borderRadius: radius.sm,
-                }}
-              >
-                $ {detail.command}
-              </Text>
-              {detail.exit !== null && detail.exit !== undefined ? (
-                <Text
-                  variant="caption"
-                  style={{
-                    color: detail.exit === 0 ? colors.done : colors.danger,
-                    borderColor: detail.exit === 0 ? colors.done : colors.danger,
-                    borderWidth: 1,
+            <View style={[traceLayout.commandRow, { gap: 6 }]}>
+              <View
+                style={[
+                  traceLayout.commandBox,
+                  {
+                    backgroundColor: colors.surfaceRaised,
+                    paddingHorizontal: 6,
+                    paddingVertical: 2,
                     borderRadius: radius.sm,
-                    paddingHorizontal: 5,
-                    paddingVertical: 1,
-                  }}
-                >
-                  exit {detail.exit}
+                  },
+                ]}
+              >
+                <Text variant="caption" tone="secondary" style={[styles.mono, traceLayout.wrapText]}>
+                  $ {detail.command}
                 </Text>
+              </View>
+              {detail.exit !== null && detail.exit !== undefined ? (
+                <View
+                  style={[
+                    traceLayout.exitBadge,
+                    {
+                      borderColor: detail.exit === 0 ? colors.done : colors.danger,
+                      borderWidth: 1,
+                      borderRadius: radius.sm,
+                      paddingHorizontal: 5,
+                      paddingVertical: 1,
+                    },
+                  ]}
+                >
+                  <Text
+                    variant="caption"
+                    style={{
+                      color: detail.exit === 0 ? colors.done : colors.danger,
+                    }}
+                  >
+                    exit {detail.exit}
+                  </Text>
+                </View>
               ) : null}
             </View>
           ) : null}
@@ -151,26 +166,35 @@ function TraceStepItem({ step }: { step: LiveStep }) {
           {detail.files?.map((file) => {
             const added = file.added ?? 0;
             const removed = file.removed ?? 0;
-            const suffix =
-              file.edited && (added > 0 || removed > 0) ? ` (+${added} \u2212${removed})` : file.edited ? " (edited)" : " (read)";
+            const suffix = file.edited && (added > 0 || removed > 0) ? `(+${added} \u2212${removed})` : file.edited ? "(edited)" : "(read)";
             return (
-              <Text key={file.path} variant="caption" tone="secondary" style={{ fontFamily: monoFont }}>
-                {file.path}
-                <Text variant="caption" tone="tertiary">
+              <View key={file.path} style={[traceLayout.fileRow, { gap: 4 }]}>
+                <Text
+                  variant="caption"
+                  tone="secondary"
+                  numberOfLines={1}
+                  ellipsizeMode="middle"
+                  style={[styles.mono, traceLayout.filePath]}
+                >
+                  {file.path}
+                </Text>
+                <Text variant="caption" tone="tertiary" style={traceLayout.fileStats}>
                   {suffix}
                 </Text>
-              </Text>
+              </View>
             );
           })}
 
           {diffLines.length > 0 ? (
-            <View style={{ backgroundColor: colors.surfaceRaised, borderRadius: radius.sm, padding: spacing.xs + 2 }}>
+            <View
+              style={[traceLayout.codeBlock, { backgroundColor: colors.surfaceRaised, borderRadius: radius.sm, padding: spacing.xs + 2 }]}
+            >
               {diffLines.map((line, ix) => {
                 const kind = classifyDiffLine(line);
                 const color =
                   kind === "add" ? colors.done : kind === "remove" ? colors.danger : kind === "meta" ? colors.info : colors.textSecondary;
                 return (
-                  <Text key={ix} variant="caption" style={{ fontFamily: monoFont, color }}>
+                  <Text key={ix} variant="caption" style={[styles.mono, traceLayout.wrapText, { color }]}>
                     {line}
                   </Text>
                 );
@@ -179,13 +203,13 @@ function TraceStepItem({ step }: { step: LiveStep }) {
           ) : null}
 
           {outputLines.trim() !== "" ? (
-            <Text
-              variant="caption"
-              tone="secondary"
-              style={{ fontFamily: monoFont, backgroundColor: colors.surfaceRaised, borderRadius: radius.sm, padding: spacing.xs + 2 }}
+            <View
+              style={[traceLayout.codeBlock, { backgroundColor: colors.surfaceRaised, borderRadius: radius.sm, padding: spacing.xs + 2 }]}
             >
-              {outputLines}
-            </Text>
+              <Text variant="caption" tone="secondary" style={[styles.mono, traceLayout.wrapText]}>
+                {outputLines}
+              </Text>
+            </View>
           ) : null}
         </View>
       ) : null}
@@ -194,8 +218,7 @@ function TraceStepItem({ step }: { step: LiveStep }) {
 }
 
 const styles = StyleSheet.create({
-  toggle: { flexDirection: "row", alignItems: "center", alignSelf: "flex-start" },
-  row: { flexDirection: "row", alignItems: "center" },
-  shrink: { flexShrink: 1 },
+  mark: { width: 12, paddingTop: 2, alignItems: "center" },
   dot: { width: 6, height: 6, borderRadius: 3 },
+  mono: { fontFamily: monoFont },
 });

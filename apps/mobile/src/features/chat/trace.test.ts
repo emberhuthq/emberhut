@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifyDiffLine, stepDetailSubline, traceSummaryLine } from "./trace";
+import { classifyDiffLine, stepDetailSubline, traceLayout, traceSummaryLine } from "./trace";
 
 describe("inline trace formatting and step detail sublines", () => {
   it("formats summary lines omitting zero file and command counts", () => {
@@ -13,6 +13,9 @@ describe("inline trace formatting and step detail sublines", () => {
   it("formats step detail sublines from command, files, or output", () => {
     expect(stepDetailSubline({ command: "cargo test", exit: 0 })).toBe("cargo test (exit 0)");
     expect(stepDetailSubline({ command: "ls -la" })).toBe("ls -la");
+    const unbrokenCmd =
+      "gh release view v0.1.0-alpha.5 -R example/repo --json name,tagName,assets --jq '{name,tagName,dmg:([.assets[]|select(.name|endswith(\".dmg\"))])}' && curl -sI https://example.com/releases/tag/v0.1.0-alpha.5";
+    expect(stepDetailSubline({ command: unbrokenCmd, exit: 0 })).toBe(`${unbrokenCmd} (exit 0)`);
     expect(
       stepDetailSubline({
         files: [
@@ -33,5 +36,17 @@ describe("inline trace formatting and step detail sublines", () => {
     expect(classifyDiffLine("+const a = 1;")).toBe("add");
     expect(classifyDiffLine("-const a = 0;")).toBe("remove");
     expect(classifyDiffLine(" export {};")).toBe("context");
+  });
+
+  it("constrains trace containers and unbroken text rows within card width", () => {
+    expect(traceLayout.card).toMatchObject({ minWidth: 0, maxWidth: "100%", overflow: "hidden" });
+    expect(traceLayout.commandRow).toMatchObject({ flexDirection: "row", flexWrap: "wrap", minWidth: 0, maxWidth: "100%" });
+    expect(traceLayout.commandBox).toMatchObject({ flexShrink: 1, minWidth: 0, maxWidth: "100%", overflow: "hidden" });
+    expect(traceLayout.exitBadge).toMatchObject({ flexShrink: 0, overflow: "hidden" });
+    expect(traceLayout.fileRow).toMatchObject({ flexDirection: "row", minWidth: 0, maxWidth: "100%", overflow: "hidden" });
+    expect(traceLayout.filePath).toMatchObject({ flexShrink: 1, minWidth: 0 });
+    expect(traceLayout.fileStats).toMatchObject({ flexShrink: 0 });
+    expect(traceLayout.codeBlock).toMatchObject({ minWidth: 0, maxWidth: "100%", overflow: "hidden" });
+    expect(traceLayout.wrapText).toMatchObject({ flexShrink: 1, minWidth: 0 });
   });
 });

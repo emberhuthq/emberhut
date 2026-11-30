@@ -142,6 +142,7 @@ pub(crate) fn row(stamp: Option<String>, body: AnyElement, p: &Pal) -> Div {
         .flex()
         .flex_col()
         .w_full()
+        .min_w_0()
         .max_w(px(880.))
         .px(px(28.))
         .py(px(4.))

@@ -4,7 +4,7 @@
 use std::rc::Rc;
 
 use emberhut_api::ids::MessageId;
-use emberhut_api::live::{LiveStep, LiveStepStatus, StepDetail};
+use emberhut_api::live::{LiveStep, LiveStepStatus, StepDetail, TouchedFile};
 use emberhut_api::trace::{MessageTrace, TraceSummary};
 use gpui_kit::TestSupportExt as _;
 use gpui_kit::component::IconName;
@@ -69,6 +69,8 @@ pub(crate) fn section(
         .flex()
         .items_center()
         .gap(px(5.))
+        .max_w_full()
+        .min_w_0()
         .px(px(8.))
         .py(px(3.))
         .rounded(px(8.))
@@ -76,7 +78,7 @@ pub(crate) fn section(
         .text_size(px(12.))
         .text_color(p.muted)
         .hover(|d| d.bg(p.hover))
-        .child(icon(
+        .child(div().flex_none().flex().items_center().child(icon(
             if open {
                 IconName::ChevronDown
             } else {
@@ -84,8 +86,8 @@ pub(crate) fn section(
             },
             p.faint,
             11.,
-        ))
-        .child(summary_text)
+        )))
+        .child(div().min_w_0().truncate().child(summary_text))
         .on_click(move |_, window, cx| on_toggle(window, cx))
         .test_support();
 
@@ -94,6 +96,8 @@ pub(crate) fn section(
         .flex_col()
         .items_start()
         .gap(px(6.))
+        .w_full()
+        .min_w_0()
         .max_w(relative(0.86))
         .child(toggle)
         .when(open, |d| d.child(expanded_card(id, state, p)))
@@ -107,6 +111,9 @@ fn expanded_card(id: MessageId, state: Option<&TraceState>, p: &Pal) -> AnyEleme
         .flex_col()
         .gap(px(8.))
         .w_full()
+        .min_w_0()
+        .max_w_full()
+        .overflow_hidden()
         .p(px(12.))
         .rounded(px(12.))
         .border_1()
@@ -115,30 +122,56 @@ fn expanded_card(id: MessageId, state: Option<&TraceState>, p: &Pal) -> AnyEleme
         .text_size(px(12.));
 
     let populated = match state {
-        None | Some(TraceState::Loading) => {
-            card.child(div().text_color(p.muted).child("Loading step details…"))
-        }
-        Some(TraceState::Failed(msg)) => card.child(div().text_color(p.danger).child(msg.clone())),
-        Some(TraceState::Loaded(trace)) => trace_rows(card, trace, p),
+        None | Some(TraceState::Loading) => card.child(
+            div()
+                .w_full()
+                .min_w_0()
+                .overflow_hidden()
+                .text_color(p.muted)
+                .child("Loading step details…"),
+        ),
+        Some(TraceState::Failed(msg)) => card.child(
+            div()
+                .w_full()
+                .min_w_0()
+                .overflow_hidden()
+                .text_color(p.danger)
+                .child(msg.clone()),
+        ),
+        Some(TraceState::Loaded(trace)) => trace_rows(id, card, trace, p),
     };
     populated.test_support().into_any_element()
 }
 
-fn trace_rows(card: Stateful<Div>, trace: &MessageTrace, p: &Pal) -> Stateful<Div> {
-    card.children(trace.steps.iter().map(|step| step_row(step, p)))
-        .when(trace.cut, |d| {
-            let note = if let Some(session) = &trace.session {
-                format!(
-                    "Some details were trimmed to fit. Full transcript stays on the hut ({session})."
-                )
-            } else {
-                "Some details were trimmed to fit.".to_owned()
-            };
-            d.child(div().text_size(px(11.)).text_color(p.faint).child(note))
-        })
+fn trace_rows(id: MessageId, card: Stateful<Div>, trace: &MessageTrace, p: &Pal) -> Stateful<Div> {
+    card.children(
+        trace
+            .steps
+            .iter()
+            .enumerate()
+            .map(|(step_ix, step)| step_row(id, step_ix, step, p)),
+    )
+    .when(trace.cut, |d| {
+        let note = if let Some(session) = &trace.session {
+            format!(
+                "Some details were trimmed to fit. Full transcript stays on the hut ({session})."
+            )
+        } else {
+            "Some details were trimmed to fit.".to_owned()
+        };
+        d.child(
+            div()
+                .w_full()
+                .min_w_0()
+                .overflow_hidden()
+                .text_size(px(11.))
+                .text_color(p.faint)
+                .child(note),
+        )
+    })
 }
 
-fn step_row(step: &LiveStep, p: &Pal) -> Div {
+fn step_row(id: MessageId, step_ix: usize, step: &LiveStep, p: &Pal) -> Div {
     let mark = match step.status {
         LiveStepStatus::Done => icon(IconName::Check, p.success, 11.).into_any_element(),
         LiveStepStatus::Failed => div()
@@ -158,104 +191,164 @@ fn step_row(step: &LiveStep, p: &Pal) -> Div {
         .flex()
         .flex_col()
         .gap(px(4.))
+        .w_full()
+        .min_w_0()
         .child(
             div()
                 .flex()
-                .items_center()
+                .items_start()
+                .w_full()
+                .min_w_0()
                 .gap(px(6.))
-                .child(div().w(px(12.)).flex().justify_center().child(mark))
                 .child(
                     div()
+                        .w(px(12.))
+                        .h(px(16.))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(mark),
+                )
+                .child(
+                    div()
+                        .debug_selector(move || format!("trace-{id}-step-{step_ix}-label"))
                         .flex_1()
                         .min_w_0()
+                        .overflow_hidden()
                         .text_color(p.text)
                         .font_weight(FontWeight::MEDIUM)
                         .child(step.label.clone()),
                 ),
         )
         .when_some(step.detail.as_ref(), |d, detail| {
-            d.child(step_detail_view(detail, p))
+            d.child(step_detail_view(id, step_ix, detail, p))
         })
 }
 
-fn step_detail_view(detail: &StepDetail, p: &Pal) -> Div {
-    let mut box_div = div().flex().flex_col().gap(px(4.)).pl(px(18.));
+fn step_detail_view(id: MessageId, step_ix: usize, detail: &StepDetail, p: &Pal) -> Div {
+    let mut box_div = div()
+        .flex()
+        .flex_col()
+        .gap(px(4.))
+        .pl(px(18.))
+        .w_full()
+        .min_w_0();
     if let Some(cmd) = &detail.command {
-        box_div = box_div.child(
-            div()
-                .flex()
-                .items_center()
-                .flex_wrap()
-                .gap(px(6.))
-                .child(
-                    div()
-                        .px(px(6.))
-                        .py(px(2.))
-                        .rounded(px(6.))
-                        .bg(p.surface)
-                        .font_family("monospace")
-                        .text_size(px(11.))
-                        .text_color(p.muted)
-                        .child(format!("$ {cmd}")),
-                )
-                .when_some(detail.exit, |d, code| {
-                    let color = if code == 0 { p.success } else { p.danger };
-                    d.child(
-                        div()
-                            .px(px(5.))
-                            .py(px(1.))
-                            .rounded(px(6.))
-                            .border_1()
-                            .border_color(color)
-                            .text_size(px(10.5))
-                            .text_color(color)
-                            .child(format!("exit {code}")),
-                    )
-                }),
-        );
+        box_div = box_div.child(command_row(id, step_ix, cmd, detail.exit, p));
     }
     if !detail.files.is_empty() {
-        box_div = box_div.children(detail.files.iter().map(|file| {
-            let stats = if file.edited && (file.added > 0 || file.removed > 0) {
-                format!(" (+{} \u{2212}{})", file.added, file.removed)
-            } else if file.edited {
-                " (edited)".to_owned()
-            } else {
-                " (read)".to_owned()
-            };
-            div()
-                .flex()
-                .items_center()
-                .gap(px(4.))
-                .text_size(px(11.5))
-                .child(
-                    div()
-                        .font_family("monospace")
-                        .text_color(p.muted)
-                        .child(file.path.clone()),
-                )
-                .child(div().text_color(p.faint).child(stats))
-        }));
+        box_div = box_div.children(
+            detail
+                .files
+                .iter()
+                .enumerate()
+                .map(|(file_ix, file)| file_row(id, step_ix, file_ix, file, p)),
+        );
     }
     if let Some(diff) = &detail.diff
         && !diff.trim().is_empty()
     {
-        box_div = box_div.child(diff_block(diff, p));
+        box_div = box_div.child(diff_block(id, step_ix, diff, p));
     }
     if let Some(output) = &detail.output
         && !output.trim().is_empty()
     {
-        box_div = box_div.child(output_block(output, p));
+        box_div = box_div.child(output_block(id, step_ix, output, p));
     }
     box_div
 }
 
-fn diff_block(diff: &str, p: &Pal) -> Div {
+fn command_row(id: MessageId, step_ix: usize, cmd: &str, exit: Option<i32>, p: &Pal) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .flex_wrap()
+        .gap(px(6.))
+        .w_full()
+        .min_w_0()
+        .child(
+            div()
+                .debug_selector(move || format!("trace-{id}-step-{step_ix}-cmd"))
+                .min_w_0()
+                .max_w_full()
+                .overflow_hidden()
+                .px(px(6.))
+                .py(px(2.))
+                .rounded(px(6.))
+                .bg(p.surface)
+                .font_family("monospace")
+                .text_size(px(11.))
+                .text_color(p.muted)
+                .child(format!("$ {cmd}")),
+        )
+        .when_some(exit, |d, code| {
+            let color = if code == 0 { p.success } else { p.danger };
+            d.child(
+                div()
+                    .debug_selector(move || format!("trace-{id}-step-{step_ix}-exit"))
+                    .flex_none()
+                    .whitespace_nowrap()
+                    .px(px(5.))
+                    .py(px(1.))
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(color)
+                    .text_size(px(10.5))
+                    .text_color(color)
+                    .child(format!("exit {code}")),
+            )
+        })
+}
+
+fn file_row(id: MessageId, step_ix: usize, file_ix: usize, file: &TouchedFile, p: &Pal) -> Div {
+    let stats = if file.edited && (file.added > 0 || file.removed > 0) {
+        format!("(+{} \u{2212}{})", file.added, file.removed)
+    } else if file.edited {
+        "(edited)".to_owned()
+    } else {
+        "(read)".to_owned()
+    };
+    div()
+        .flex()
+        .items_center()
+        .gap(px(4.))
+        .w_full()
+        .min_w_0()
+        .overflow_hidden()
+        .text_size(px(11.5))
+        .child(
+            div()
+                .debug_selector(move || format!("trace-{id}-step-{step_ix}-file-{file_ix}"))
+                .min_w_0()
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis_middle()
+                .font_family("monospace")
+                .text_color(p.muted)
+                .child(file.path.clone()),
+        )
+        .child(
+            div()
+                .debug_selector(move || format!("trace-{id}-step-{step_ix}-file-stats-{file_ix}"))
+                .flex_none()
+                .whitespace_nowrap()
+                .text_color(p.faint)
+                .child(stats),
+        )
+}
+
+fn diff_block(id: MessageId, step_ix: usize, diff: &str, p: &Pal) -> Div {
     let lines: Vec<&str> = diff.lines().take(MAX_DIFF_LINES).collect();
     let more = diff.lines().count() > MAX_DIFF_LINES;
     div()
+        .debug_selector(move || format!("trace-{id}-step-{step_ix}-diff"))
         .flex()
         .flex_col()
+        .w_full()
+        .min_w_0()
+        .max_w_full()
+        .overflow_hidden()
         .p(px(6.))
         .rounded(px(8.))
         .bg(p.surface)
@@ -268,17 +361,33 @@ fn diff_block(diff: &str, p: &Pal) -> Div {
                 DiffLineKind::Meta => p.info,
                 DiffLineKind::Context => p.muted,
             };
-            div().text_color(color).child(line.to_owned())
+            div()
+                .w_full()
+                .min_w_0()
+                .overflow_hidden()
+                .text_color(color)
+                .child(line.to_owned())
         }))
         .when(more, |d| {
-            d.child(div().text_color(p.faint).child("… diff truncated …"))
+            d.child(
+                div()
+                    .w_full()
+                    .min_w_0()
+                    .text_color(p.faint)
+                    .child("… diff truncated …"),
+            )
         })
 }
 
-fn output_block(output: &str, p: &Pal) -> Div {
+fn output_block(id: MessageId, step_ix: usize, output: &str, p: &Pal) -> Div {
     let lines: Vec<&str> = output.lines().take(MAX_OUTPUT_LINES).collect();
     let trimmed = lines.join("\n");
     div()
+        .debug_selector(move || format!("trace-{id}-step-{step_ix}-output"))
+        .w_full()
+        .min_w_0()
+        .max_w_full()
+        .overflow_hidden()
         .p(px(6.))
         .rounded(px(8.))
         .bg(p.surface)

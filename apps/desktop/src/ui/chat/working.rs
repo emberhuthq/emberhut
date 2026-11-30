@@ -66,6 +66,7 @@ pub(super) fn view(
         .flex()
         .items_center()
         .gap(px(8.))
+        .w_full()
         .min_w_0()
         .child(spinner(p, still))
         .child(
@@ -106,6 +107,8 @@ pub(super) fn view(
         .flex()
         .flex_col()
         .gap(px(4.))
+        .w_full()
+        .min_w_0()
         .px(px(4.))
         .text_size(px(12.5))
         .text_color(p.muted)
@@ -183,6 +186,8 @@ fn trail_view(steps: &[LiveStep], still: bool, p: &Pal) -> Div {
         .flex()
         .flex_col()
         .gap(px(3.))
+        .w_full()
+        .min_w_0()
         .pl(px(22.))
         .text_size(px(12.))
         .children(steps.iter().enumerate().map(|(at, step)| {
@@ -198,6 +203,7 @@ fn trail_view(steps: &[LiveStep], still: bool, p: &Pal) -> Div {
                 .flex()
                 .items_start()
                 .gap(px(7.))
+                .w_full()
                 .min_w_0()
                 .text_color(color)
                 .child(
@@ -213,7 +219,9 @@ fn trail_view(steps: &[LiveStep], still: bool, p: &Pal) -> Div {
                     div()
                         .flex()
                         .flex_col()
+                        .flex_1()
                         .min_w_0()
+                        .overflow_hidden()
                         .child(div().min_w_0().truncate().child(step.label.clone()))
                         .when_some(subline, |d, sub| {
                             d.child(

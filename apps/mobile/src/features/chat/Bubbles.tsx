@@ -105,9 +105,10 @@ export const AssistantBubble = memo(function AssistantBubble({
   const { colors, spacing } = useTheme();
   const words = text.trim() !== "";
   const rich = useMemo(() => parseBlocks(text).some((block) => block.kind !== "para"), [text]);
+  const hasTrace = messageId !== undefined && trace !== null && trace !== undefined && trace.steps > 0;
   const badgeColor = rollup ? rollupToneColor(rollup.trigger, colors) : colors.accent;
   return (
-    <View style={[styles.answer, rich && styles.answerWide, { gap: spacing.sm }]}>
+    <View style={[styles.answer, (rich || hasTrace) && styles.answerWide, { gap: spacing.sm }]}>
       {rollup ? (
         <View style={[styles.rollupBadge, { borderColor: badgeColor, backgroundColor: colors.surfaceRaised }]}>
           <Text variant="caption" weight="600" style={{ color: badgeColor }}>
@@ -124,6 +125,7 @@ export const AssistantBubble = memo(function AssistantBubble({
           accessibilityHint={onMenu ? "Long press to reply or copy" : undefined}
           style={[
             styles.bubble,
+            !rich && styles.bubbleFit,
             {
               backgroundColor: colors.bubbleTheirs,
               borderColor: colors.bubbleTheirsEdge,
@@ -137,7 +139,7 @@ export const AssistantBubble = memo(function AssistantBubble({
           <Markdown text={text} split taskRefs onLink={onLink} image={inlineImage} />
         </Pressable>
       )}
-      {messageId !== undefined && trace && trace.steps > 0 ? <TraceRow messageId={messageId} summary={trace} /> : null}
+      {hasTrace ? <TraceRow messageId={messageId} summary={trace} /> : null}
       {refs && refs.length > 0 && <RefChips refs={refs} taskStatus={taskStatus} />}
       {threads && threads.length > 0 && onOpenThread
         ? threads.map((t) => <AnchorThreadLine key={t.room} thread={t} align="left" onOpen={onOpenThread} />)
@@ -178,6 +180,7 @@ const styles = StyleSheet.create({
   // As yours: a bubble holding a list, a quote or code gets the full width, measured and drawn at the same one.
   answerWide: { width: "88%", alignItems: "stretch" },
   bubble: { borderRadius: radius },
+  bubbleFit: { alignSelf: "flex-start" },
   rollupBadge: {
     alignSelf: "flex-start",
     borderRadius: 999,

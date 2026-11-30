@@ -36,6 +36,7 @@ impl ChatView {
             .flex_col()
             .gap(px(8.))
             .w_full()
+            .min_w_0()
             .max_w(px(880.))
             .px(px(24.))
             .pb(px(16.))

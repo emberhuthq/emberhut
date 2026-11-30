@@ -713,6 +713,7 @@ fn call_row(draw: &Draw<'_>, call: &ToolCall<'_>) -> AnyElement {
             div()
                 .flex_1()
                 .min_w_0()
+                .overflow_hidden()
                 .when(!open, Styled::truncate)
                 .text_size(px(12.5))
                 .text_color(if failed { p.danger } else { p.text })
@@ -1138,6 +1139,7 @@ pub(crate) fn tool_line(
             div()
                 .flex_1()
                 .min_w_0()
+                .overflow_hidden()
                 .when(!open, Styled::truncate)
                 .text_size(px(12.))
                 .font_family("monospace")
@@ -1180,28 +1182,40 @@ pub(crate) fn tool_line(
         column = column.child(live::peek(p, call));
     }
     if open {
-        if let Some(diff) = step.diff.as_deref().filter(|d| !d.trim().is_empty()) {
-            column = column.child(diff_block(draw, &key, diff));
-        } else if let Some(input) = step.input.as_deref().filter(|i| !i.trim().is_empty()) {
-            column = column.child(block(draw, &format!("{key}-input"), "Input", input, false));
-        }
-        if let Some(result) = call.result
-            && let Some(out) = result.text.as_deref().filter(|o| !o.trim().is_empty())
-        {
-            let failed = result.failed();
-            column = column.child(block(
-                draw,
-                &format!("{key}-output"),
-                if failed { "Error" } else { "Output" },
-                out,
-                failed,
-            ));
-        }
-        if !call.inside.is_empty() {
-            column = column.child(helper_steps(draw, call, live));
-        }
+        column = tool_line_details(draw, call, live, &key, column);
     }
     column.into_any_element()
+}
+
+fn tool_line_details(
+    draw: &Draw<'_>,
+    call: &ToolCall<'_>,
+    live: bool,
+    key: &str,
+    mut column: Div,
+) -> Div {
+    let step = call.call;
+    if let Some(diff) = step.diff.as_deref().filter(|d| !d.trim().is_empty()) {
+        column = column.child(diff_block(draw, key, diff));
+    } else if let Some(input) = step.input.as_deref().filter(|i| !i.trim().is_empty()) {
+        column = column.child(block(draw, &format!("{key}-input"), "Input", input, false));
+    }
+    if let Some(result) = call.result
+        && let Some(out) = result.text.as_deref().filter(|o| !o.trim().is_empty())
+    {
+        let failed = result.failed();
+        column = column.child(block(
+            draw,
+            &format!("{key}-output"),
+            if failed { "Error" } else { "Output" },
+            out,
+            failed,
+        ));
+    }
+    if !call.inside.is_empty() {
+        column = column.child(helper_steps(draw, call, live));
+    }
+    column
 }
 
 /// A helper agent's own steps inside its call, indented with a line beside them.
@@ -1296,6 +1310,9 @@ fn thought(draw: &Draw<'_>, step: &SessionStep) -> AnyElement {
         .when(open && has, |d| {
             d.child(
                 div()
+                    .w_full()
+                    .min_w_0()
+                    .overflow_hidden()
                     .pl(px(23.))
                     .text_size(px(12.))
                     .italic()
@@ -1323,6 +1340,10 @@ fn block(draw: &Draw<'_>, key: &str, title: &'static str, text: &str, red: bool)
     div()
         .flex()
         .flex_col()
+        .w_full()
+        .min_w_0()
+        .max_w_full()
+        .overflow_hidden()
         .gap(px(3.))
         .p(px(8.))
         .rounded(px(8.))
@@ -1336,6 +1357,9 @@ fn block(draw: &Draw<'_>, key: &str, title: &'static str, text: &str, red: bool)
         )
         .child(
             div()
+                .w_full()
+                .min_w_0()
+                .overflow_hidden()
                 .text_size(px(11.5))
                 .font_family("monospace")
                 .text_color(if red { p.danger } else { p.text })
@@ -1360,6 +1384,10 @@ fn diff_block(draw: &Draw<'_>, key: &str, diff: &str) -> AnyElement {
     let mut block = div()
         .flex()
         .flex_col()
+        .w_full()
+        .min_w_0()
+        .max_w_full()
+        .overflow_hidden()
         .p(px(8.))
         .rounded(px(8.))
         .bg(p.hover)
@@ -1391,6 +1419,8 @@ pub(crate) fn diff_line(p: &Pal, line: &str) -> Div {
     };
     div()
         .w_full()
+        .min_w_0()
+        .overflow_hidden()
         .text_color(color)
         .when_some(fill, Styled::bg)
         .child(if line.is_empty() {

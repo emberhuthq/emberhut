@@ -106,6 +106,7 @@ pub(crate) fn bubble(
         .flex_col()
         .gap(px(if message.mine { 4. } else { 6. }))
         .w_full()
+        .min_w_0()
         .rounded(px(12.))
         .bg(parts.lit)
         .children(parts.quote);

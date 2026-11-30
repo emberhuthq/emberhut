@@ -130,7 +130,7 @@ function TrailRow({ step, breath }: { step: LiveStep; breath: Animated.Value }) 
 const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center" },
   rowStart: { flexDirection: "row", alignItems: "flex-start" },
-  shrink: { flexShrink: 1 },
+  shrink: { flexShrink: 1, minWidth: 0 },
   mark: { width: 12, alignItems: "center", justifyContent: "center" },
   dot: { width: 6, height: 6, borderRadius: 3 },
 });

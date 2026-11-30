@@ -53,3 +53,22 @@ export function classifyDiffLine(line: string): DiffLineKind {
   if (line.startsWith("-")) return "remove";
   return "context";
 }
+
+/** Layout constraints keeping trace cards, commands, paths, diffs, and output inside the bubble width. */
+export const traceLayout = {
+  root: { minWidth: 0, maxWidth: "100%" },
+  toggle: { flexDirection: "row", alignItems: "center", alignSelf: "flex-start", maxWidth: "100%", minWidth: 0 },
+  card: { minWidth: 0, maxWidth: "100%", overflow: "hidden" },
+  body: { minWidth: 0, maxWidth: "100%" },
+  step: { minWidth: 0, maxWidth: "100%" },
+  stepHeader: { flexDirection: "row", alignItems: "flex-start", minWidth: 0, maxWidth: "100%" },
+  detail: { paddingLeft: 18, minWidth: 0, maxWidth: "100%" },
+  commandRow: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", minWidth: 0, maxWidth: "100%" },
+  commandBox: { flexShrink: 1, minWidth: 0, maxWidth: "100%", overflow: "hidden" },
+  exitBadge: { flexShrink: 0, overflow: "hidden" },
+  fileRow: { flexDirection: "row", alignItems: "center", minWidth: 0, maxWidth: "100%", overflow: "hidden" },
+  filePath: { flexShrink: 1, minWidth: 0 },
+  fileStats: { flexShrink: 0 },
+  codeBlock: { minWidth: 0, maxWidth: "100%", overflow: "hidden" },
+  wrapText: { flexShrink: 1, minWidth: 0 },
+} as const;
