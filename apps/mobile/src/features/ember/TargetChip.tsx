@@ -8,7 +8,7 @@ import { targetChip } from "./target";
 
 /**
  * Where the room's turns run (`Server`, or `hut · folder`): a pin when the room chose it, a warning look when the
- * pinned hut is offline or turns wait on it. Tapping opens `TargetSheet`. Nothing from a server on older code.
+ * pinned hut is offline. Tapping opens `TargetSheet`. Nothing from a server on older code.
  */
 export function TargetChip({
   badge,

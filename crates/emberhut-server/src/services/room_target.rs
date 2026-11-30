@@ -249,6 +249,20 @@ impl RoomTargetService {
         Ok(resolved)
     }
 
+    async fn is_waiting(&self, room: RoomId, resolved: &ResolvedTarget) -> Result<bool, DbError> {
+        if !resolved.is_offline_hut() || self.is_server_once(room) {
+            return Ok(false);
+        }
+        if self.inner.talk.get().is_some_and(|talk| talk.busy(room)) {
+            return Ok(false);
+        }
+        self.inner
+            .parts
+            .messages
+            .has_marked_in_room(room, TurnMark::Waiting)
+            .await
+    }
+
     /// Builds the header badge (`state.roomTarget`) for `room`.
     ///
     /// # Errors
@@ -256,12 +270,7 @@ impl RoomTargetService {
     /// [`DbError`] when reading settings, status, or waiting turns fails.
     pub async fn badge(&self, room: RoomId) -> Result<TargetBadge, DbError> {
         let resolved = self.resolve_for(room).await?;
-        let waiting = self
-            .inner
-            .parts
-            .messages
-            .has_marked_in_room(room, TurnMark::Waiting)
-            .await?;
+        let waiting = self.is_waiting(room, &resolved).await?;
         Ok(badge_of(&resolved, waiting))
     }
 
@@ -279,12 +288,7 @@ impl RoomTargetService {
             Ok(()) => (true, None),
             Err(reason) => (false, Some(reason.to_owned())),
         };
-        let waiting = self
-            .inner
-            .parts
-            .messages
-            .has_marked_in_room(room, TurnMark::Waiting)
-            .await?;
+        let waiting = self.is_waiting(room, &resolved).await?;
         let current = badge_of(&resolved, waiting);
         let unavailable = self.unavailable_models(&resolved);
         let now = self.inner.parts.clock.now();
@@ -539,10 +543,7 @@ fn to_core_target(target: &RoomTarget) -> Target {
 
 fn badge_of(resolved: &ResolvedTarget, waiting: bool) -> TargetBadge {
     match resolved {
-        ResolvedTarget::Server => TargetBadge {
-            waiting,
-            ..TargetBadge::server()
-        },
+        ResolvedTarget::Server => TargetBadge::server(),
         ResolvedTarget::Hut {
             pinned,
             badge_label,
@@ -555,7 +556,7 @@ fn badge_of(resolved: &ResolvedTarget, waiting: bool) -> TargetBadge {
             folder: Some(pinned.cwd.clone()),
             online: *online,
             own: *own,
-            waiting,
+            waiting: !*online && waiting,
         },
     }
 }
@@ -613,7 +614,9 @@ mod tests {
     }
 
     #[derive(Debug)]
-    struct StubRunner;
+    struct StubRunner {
+        reachable: bool,
+    }
     impl RunnerApi for StubRunner {
         fn machines(&self) -> Vec<String> {
             vec!["workstation".to_owned()]
@@ -622,7 +625,7 @@ mod tests {
             "workstation".to_owned()
         }
         fn address(&self, _machine: &str) -> Option<String> {
-            Some("http://127.0.0.1:9999".to_owned())
+            self.reachable.then(|| "http://127.0.0.1:9999".to_owned())
         }
         fn tokens(&self) -> BoxFuture<'_, std::collections::BTreeMap<String, String>> {
             Box::pin(async { std::collections::BTreeMap::new() })
@@ -671,9 +674,17 @@ mod tests {
     }
 
     async fn setup(db: &Database, now: Timestamp) -> (RoomTargetService, RoomId, HutTokens) {
+        setup_with(db, now, true).await
+    }
+
+    async fn setup_with(
+        db: &Database,
+        now: Timestamp,
+        reachable: bool,
+    ) -> (RoomTargetService, RoomId, HutTokens) {
         let clock: Arc<dyn Clock> = Arc::new(FixedClock(now));
         let random: Arc<dyn RandomSource> = Arc::new(OsRandom);
-        let api: Arc<dyn RunnerApi> = Arc::new(StubRunner);
+        let api: Arc<dyn RunnerApi> = Arc::new(StubRunner { reachable });
         let activity = ActivityLog::new(db.clone(), Arc::clone(&clock));
         let threads = ThreadService::new(db.threads(), Arc::clone(&clock), Arc::new(NoCodingApp));
         let plan =
@@ -717,7 +728,9 @@ mod tests {
             tasks,
             models: TasksDefault::new(db.settings()),
         });
-        runners.tick_one("workstation").await;
+        if reachable {
+            runners.tick_one("workstation").await;
+        }
 
         let machines = MachineService::new(
             db.machines(),
@@ -842,5 +855,175 @@ mod tests {
         db.agents().create(&agent, now).await.unwrap();
         let agent_page = service.page(agent_room.id).await.unwrap();
         assert!(!agent_page.pinnable);
+    }
+
+    #[test]
+    fn badge_of_never_sets_waiting_for_server_or_online_hut() {
+        let pinned = Pinned {
+            machine: "workstation".to_owned(),
+            cwd: "~/src/api".to_owned(),
+            worktree: false,
+        };
+        assert_eq!(
+            badge_of(&ResolvedTarget::Server, true),
+            TargetBadge::server()
+        );
+        let online_badge = badge_of(
+            &ResolvedTarget::Hut {
+                pinned: pinned.clone(),
+                hut_label: "workstation".to_owned(),
+                badge_label: "workstation · api".to_owned(),
+                online: true,
+                own: true,
+            },
+            true,
+        );
+        assert!(online_badge.online);
+        assert!(!online_badge.waiting);
+        let offline_waiting = badge_of(
+            &ResolvedTarget::Hut {
+                pinned: pinned.clone(),
+                hut_label: "workstation".to_owned(),
+                badge_label: "workstation · api".to_owned(),
+                online: false,
+                own: true,
+            },
+            true,
+        );
+        assert!(!offline_waiting.online);
+        assert!(offline_waiting.waiting);
+        let offline_idle = badge_of(
+            &ResolvedTarget::Hut {
+                pinned,
+                hut_label: "workstation".to_owned(),
+                badge_label: "workstation · api".to_owned(),
+                online: false,
+                own: true,
+            },
+            false,
+        );
+        assert!(!offline_idle.online);
+        assert!(!offline_idle.waiting);
+    }
+
+    #[tokio::test]
+    async fn active_turn_on_server_or_online_hut_does_not_set_waiting_badge() {
+        let dir = tempfile::tempdir().unwrap();
+        let url = emberhut_db::DatabaseUrl::from_path(&dir.path().join("online.db")).unwrap();
+        let db = Database::connect(&url).await.unwrap();
+        let now = Timestamp::from_second(1_770_000_000).unwrap();
+        let (service, room, _) = setup_with(&db, now, true).await;
+
+        let msg = db
+            .messages()
+            .append(
+                NewMessage {
+                    room,
+                    author: Author::User,
+                    text: "Active turn".to_owned(),
+                    reply_to: None,
+                },
+                now,
+            )
+            .await
+            .unwrap();
+        db.messages()
+            .mark_turns(&[msg.id], Some(TurnMark::Waiting))
+            .await
+            .unwrap();
+
+        assert_eq!(service.badge(room).await.unwrap(), TargetBadge::server());
+        assert_eq!(
+            service.page(room).await.unwrap().current,
+            TargetBadge::server()
+        );
+
+        let pinned_page = service
+            .change(
+                room,
+                RoomTargetChange {
+                    target: Some(RoomTarget::Pinned(PinnedTarget {
+                        machine: "workstation".into(),
+                        cwd: "~/src/api".to_owned(),
+                        worktree: false,
+                    })),
+                    server_once: false,
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(pinned_page.current.machine, Some("workstation".into()));
+        assert!(pinned_page.current.online);
+        assert!(!pinned_page.current.waiting);
+        let online_badge = service.badge(room).await.unwrap();
+        assert!(online_badge.online);
+        assert!(!online_badge.waiting);
+    }
+
+    #[tokio::test]
+    async fn offline_hut_waiting_badge_clears_on_server_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let url = emberhut_db::DatabaseUrl::from_path(&dir.path().join("offline.db")).unwrap();
+        let db = Database::connect(&url).await.unwrap();
+        let now = Timestamp::from_second(1_770_000_000).unwrap();
+        let (service, room, _) = setup_with(&db, now, false).await;
+
+        let pinned = service
+            .change(
+                room,
+                RoomTargetChange {
+                    target: Some(RoomTarget::Pinned(PinnedTarget {
+                        machine: "workstation".into(),
+                        cwd: "~/src/api".to_owned(),
+                        worktree: false,
+                    })),
+                    server_once: false,
+                },
+            )
+            .await
+            .unwrap();
+        assert!(!pinned.current.online);
+        assert!(!pinned.current.waiting);
+
+        let held = db
+            .messages()
+            .append(
+                NewMessage {
+                    room,
+                    author: Author::User,
+                    text: "Held for offline hut".to_owned(),
+                    reply_to: None,
+                },
+                now,
+            )
+            .await
+            .unwrap();
+        db.messages()
+            .mark_turns(&[held.id], Some(TurnMark::Waiting))
+            .await
+            .unwrap();
+
+        let held_badge = service.badge(room).await.unwrap();
+        assert!(!held_badge.online);
+        assert!(held_badge.waiting);
+        let held_page = service.page(room).await.unwrap();
+        assert!(!held_page.current.online);
+        assert!(held_page.current.waiting);
+
+        let once_page = service
+            .change(
+                room,
+                RoomTargetChange {
+                    target: None,
+                    server_once: true,
+                },
+            )
+            .await
+            .unwrap();
+        assert!(!once_page.current.online);
+        assert!(!once_page.current.waiting);
+        let after_once = service.badge(room).await.unwrap();
+        assert!(!after_once.online);
+        assert!(!after_once.waiting);
     }
 }

@@ -1,7 +1,6 @@
-//! Banner shown over the composer when a room's pinned hut is offline or messages are
-//! waiting for it to reconnect.
+//! Banner shown over the composer when a room's pinned hut is offline.
 
-use emberhut_api::room_target::RoomTargetChange;
+use emberhut_api::room_target::{RoomTargetChange, TargetBadge};
 use gpui_kit::assets::IconName as AssetIcon;
 use gpui_kit::component::Icon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -13,8 +12,14 @@ use gpui_kit::{
 use crate::store::Store;
 use crate::ui::palette::Pal;
 
+/// Whether `badge` should show the offline-hut banner (never for `Server` or an online hut).
+#[must_use]
+pub(super) fn should_show_banner(badge: &TargetBadge) -> bool {
+    badge.machine.is_some() && !badge.online && (badge.waiting || badge.own)
+}
+
 /// Banner offering `"Answer from the server this time"` and `"Change target"` when the room's
-/// hut is offline or has messages waiting for it.
+/// pinned hut is offline.
 pub(super) fn banner(
     store: &Entity<Store>,
     p: &Pal,
@@ -23,7 +28,7 @@ pub(super) fn banner(
 ) -> Option<AnyElement> {
     let held = store.read(cx);
     let badge = held.room_target_badge()?;
-    if !badge.waiting && (badge.online || !badge.own) {
+    if !should_show_banner(&badge) {
         return None;
     }
     let room = held.room();
@@ -101,4 +106,62 @@ pub(super) fn banner(
             .test_support()
             .into_any_element(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn banner_never_shows_for_server_or_online_hut() {
+        assert!(!should_show_banner(&TargetBadge::server()));
+        assert!(!should_show_banner(&TargetBadge {
+            waiting: true,
+            ..TargetBadge::server()
+        }));
+        assert!(!should_show_banner(&TargetBadge {
+            online: false,
+            waiting: true,
+            ..TargetBadge::server()
+        }));
+
+        let online_hut = TargetBadge {
+            label: "Workstation · api".to_owned(),
+            machine: Some("workstation".into()),
+            folder: Some("~/api".to_owned()),
+            online: true,
+            own: true,
+            waiting: false,
+        };
+        assert!(!should_show_banner(&online_hut));
+        assert!(!should_show_banner(&TargetBadge {
+            waiting: true,
+            ..online_hut.clone()
+        }));
+
+        assert!(should_show_banner(&TargetBadge {
+            online: false,
+            own: true,
+            waiting: false,
+            ..online_hut.clone()
+        }));
+        assert!(should_show_banner(&TargetBadge {
+            online: false,
+            own: true,
+            waiting: true,
+            ..online_hut.clone()
+        }));
+        assert!(!should_show_banner(&TargetBadge {
+            online: false,
+            own: false,
+            waiting: false,
+            ..online_hut.clone()
+        }));
+        assert!(should_show_banner(&TargetBadge {
+            online: false,
+            own: false,
+            waiting: true,
+            ..online_hut
+        }));
+    }
 }

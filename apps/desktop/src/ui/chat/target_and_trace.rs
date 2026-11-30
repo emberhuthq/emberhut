@@ -241,6 +241,67 @@ fn offline_hut_banner_offers_server_once_and_change_target(cx: &mut TestAppConte
     );
 }
 
+#[gpui_kit::test]
+fn server_and_online_hut_never_show_offline_banner_or_warning_when_waiting(
+    cx: &mut TestAppContext,
+) {
+    let backend = FakeBackend::new([]);
+    let (_backend, store, window) = open_chat_over(backend, cx);
+    let mut cx = VisualTestContext::from_window(window.into(), cx);
+    store.update(&mut cx, |store, cx| {
+        store.switch_room(RoomId::new(2), cx);
+        store.take_state_for_tests(
+            state(json!({
+                "room": 2,
+                "rooms": [room(1, json!({})), room(2, json!({"name": "API"}))],
+                "roomTarget": {
+                    "label": "Server",
+                    "online": true,
+                    "own": false,
+                    "waiting": true
+                },
+            })),
+            cx,
+        );
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("hut-offline-banner").is_none());
+        assert_eq!(
+            window.find(TARGET_CHIP).label(),
+            Some("Server runs turns here, automatically chosen")
+        );
+    });
+
+    store.update(&mut cx, |store, cx| {
+        store.take_state_for_tests(
+            state(json!({
+                "room": 2,
+                "rooms": [room(1, json!({})), room(2, json!({"name": "API"}))],
+                "roomTarget": {
+                    "label": "Workstation · api",
+                    "machine": "workstation",
+                    "folder": "~/api",
+                    "online": true,
+                    "own": true,
+                    "waiting": true
+                },
+            })),
+            cx,
+        );
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("hut-offline-banner").is_none());
+        assert_eq!(
+            window.find(TARGET_CHIP).label(),
+            Some("Workstation · api runs this room's turns, its own choice")
+        );
+    });
+}
+
 fn sample_trace(msg_id: MessageId) -> MessageTrace {
     MessageTrace {
         message: msg_id,

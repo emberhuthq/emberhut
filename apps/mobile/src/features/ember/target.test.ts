@@ -34,13 +34,43 @@ describe("the room target chip", () => {
       accessibilityLabel: "Target: Workstation · api, this room's own, offline",
     });
 
+    expect(targetChip(pinnedBadge({ online: false, waiting: false }))).toMatchObject({
+      tone: "warning",
+      icon: "alert-circle",
+      accessibilityLabel: "Target: Workstation · api, this room's own, offline",
+    });
+
+    // Server and online huts never show warning look even if waiting is set.
+    expect(targetChip({ label: "Server", online: true, own: false, waiting: true })).toEqual({
+      label: "Server",
+      tone: "muted",
+      icon: "server-outline",
+      accessibilityLabel: "Target: Server, automatic",
+    });
+    expect(targetChip({ label: "Server", machine: null, online: false, own: false, waiting: true })).toEqual({
+      label: "Server",
+      tone: "muted",
+      icon: "server-outline",
+      accessibilityLabel: "Target: Server, automatic",
+    });
+    expect(targetChip(pinnedBadge({ online: true, waiting: true }))).toMatchObject({
+      tone: "own",
+      icon: "pin",
+      accessibilityLabel: "Target: Workstation · api, this room's own",
+    });
+
     expect(targetChip(null)).toBeNull();
   });
 
   it("detects when the offline hut banner should show", () => {
     expect(isTargetOffline({ label: "Server", online: true, own: false })).toBe(false);
+    expect(isTargetOffline({ label: "Server", online: true, own: false, waiting: true })).toBe(false);
+    expect(isTargetOffline({ label: "Server", machine: null, online: false, own: false, waiting: true })).toBe(false);
     expect(isTargetOffline(pinnedBadge({ online: true }))).toBe(false);
-    expect(isTargetOffline(pinnedBadge({ online: false, own: true }))).toBe(true);
+    expect(isTargetOffline(pinnedBadge({ online: true, waiting: true }))).toBe(false);
+    expect(isTargetOffline(pinnedBadge({ online: false, own: true, waiting: false }))).toBe(true);
+    expect(isTargetOffline(pinnedBadge({ online: false, own: true, waiting: true }))).toBe(true);
+    expect(isTargetOffline({ label: "Box · web", machine: "box", online: false, own: false, waiting: false })).toBe(false);
     expect(isTargetOffline({ label: "Box · web", machine: "box", online: false, own: false, waiting: true })).toBe(true);
   });
 

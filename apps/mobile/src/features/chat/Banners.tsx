@@ -1,4 +1,6 @@
 import { Pressable, StyleSheet, View } from "react-native";
+import type { TargetBadge } from "@/api";
+import { isTargetOffline } from "@/features/ember/target";
 import { hostOf } from "@/features/settings/servers";
 import { inBackground } from "@/log";
 import { fallbackStore } from "@/services";
@@ -71,19 +73,19 @@ export function OfflineBanner({ reason }: { reason: string }) {
 
 /** Pinned hut is offline: offer answering on the server once or changing target. */
 export function HutOfflineBanner({
-  label,
-  waiting,
+  target,
   busy,
   onServerOnce,
   onChangeTarget,
 }: {
-  label: string;
-  waiting: boolean;
+  target: TargetBadge | null | undefined;
   busy: boolean;
   onServerOnce: () => void;
   onChangeTarget: () => void;
 }) {
   const { colors, radius, spacing } = useTheme();
+  if (!isTargetOffline(target) || !target) return null;
+  const waiting = target.waiting === true;
   return (
     <View
       style={[
@@ -95,7 +97,7 @@ export function HutOfflineBanner({
         <Icon name="hardware-chip-outline" color={colors.warning} />
         <View style={styles.fill}>
           <Text variant="callout" weight="600">
-            {waiting ? `Waiting for ${label} to come back online` : `${label} is offline`}
+            {waiting ? `Waiting for ${target.label} to come back online` : `${target.label} is offline`}
           </Text>
           <Text variant="footnote" tone="secondary">
             Turns hold until the hut reconnects instead of falling back quietly.

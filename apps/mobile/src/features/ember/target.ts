@@ -16,21 +16,22 @@ export interface TargetChipLook {
 /** The chip for a room's execution target; none from an older server without `roomTarget`. */
 export function targetChip(badge: TargetBadge | null | undefined): TargetChipLook | null {
   if (!badge) return null;
-  const offline = !badge.online || badge.waiting === true;
+  const hasHut = badge.machine != null && badge.machine !== "";
+  const offline = hasHut && !badge.online;
   const whose = badge.own ? "this room's own" : "automatic";
   const status = offline ? ", offline" : "";
   return {
     label: badge.label,
     tone: offline ? "warning" : badge.own ? "own" : "muted",
-    icon: offline ? "alert-circle" : badge.own ? "pin" : badge.machine ? "laptop-outline" : "server-outline",
+    icon: offline ? "alert-circle" : badge.own ? "pin" : hasHut ? "laptop-outline" : "server-outline",
     accessibilityLabel: `Target: ${badge.label}, ${whose}${status}`,
   };
 }
 
 /** Whether the offline hut banner should show for this room's target badge. */
 export function isTargetOffline(badge: TargetBadge | null | undefined): boolean {
-  if (!badge) return false;
-  return badge.waiting === true || (!badge.online && badge.own);
+  if (!badge || !badge.machine || badge.online) return false;
+  return badge.waiting === true || badge.own;
 }
 
 /** Label for the Auto row in the target sheet. */

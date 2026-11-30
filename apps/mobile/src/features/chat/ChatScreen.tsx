@@ -261,8 +261,7 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
           {here && data?.on === false && <PausedBanner onResume={() => settings.mutate({ on: true })} resuming={settings.isPending} />}
           {here && isTargetOffline(target) && target ? (
             <HutOfflineBanner
-              label={target.label}
-              waiting={target.waiting === true}
+              target={target}
               busy={setTarget.isPending}
               onServerOnce={() => setTarget.mutate({ serverOnce: true })}
               onChangeTarget={openTarget}

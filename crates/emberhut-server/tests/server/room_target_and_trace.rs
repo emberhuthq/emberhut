@@ -13,11 +13,12 @@ use emberhut_api::error::ErrorBody;
 use emberhut_api::ids::MachineId;
 use emberhut_api::mcp::{CallToolResult, RpcResponse};
 use emberhut_api::paths;
-use emberhut_api::room_target::{PinnedTarget, RoomTarget, RoomTargetPage};
+use emberhut_api::room_target::{PinnedTarget, RoomTarget, RoomTargetPage, TargetBadge};
 use emberhut_api::runner::pairing::{PairedRunner, RunnerCode};
 use emberhut_api::state::State;
 use emberhut_api::trace::MessageTrace;
 use emberhut_core::agents::{Agent, AgentId};
+use emberhut_core::message::{Author, NewMessage};
 use emberhut_core::{ManualClock, RoomId};
 use emberhut_db::{Database, TurnMark};
 use emberhut_server::config::AuthMode;
@@ -597,6 +598,8 @@ pub(crate) async fn offline_hut_holds_messages_until_server_once_or_reconnect_an
         )
         .await;
     assert_eq!(once.status, 200);
+    let once_page: RoomTargetPage = once.read_as();
+    assert!(!once_page.current.waiting);
     app.settle().await;
     assert_eq!(app.assistant.turns().len(), 1);
     let after: State = app
@@ -613,13 +616,19 @@ pub(crate) async fn offline_hut_holds_messages_until_server_once_or_reconnect_an
             .iter()
             .any(|m| !m.mine && m.text == "Server reply.")
     );
-    // Target stays pinned to `box`.
+    // Target stays pinned to `box`, and `waiting` stays false after serverOnce settles.
     assert_eq!(
         after
             .room_target
             .as_ref()
             .and_then(|b| b.machine.as_ref().map(MachineId::as_str)),
         Some("box")
+    );
+    assert!(
+        after
+            .room_target
+            .as_ref()
+            .is_some_and(|b| !b.online && !b.waiting)
     );
 
     // Unattended event on offline hut stays queued and alerts Main once after 1 hour.
@@ -858,5 +867,172 @@ pub(crate) async fn mcp_hut_authenticates_pulls_files_refuses_secrets_and_revoke
         .await
         .status,
         401
+    );
+}
+
+#[tokio::test]
+pub(crate) async fn active_turn_on_server_or_online_hut_never_sets_waiting_badge() {
+    let app = TestApp::new().await;
+    app.runners.on(&[
+        ("box", "Workstation", "tok-box"),
+        ("lap", "Laptop", "tok-lap"),
+    ]);
+    app.state.runners().heard("box");
+
+    let db = Database::connect(&app.url).await.unwrap();
+    let api_room = db.rooms().create("API", app.clock_now()).await.unwrap();
+    let offline_room = db.rooms().create("Offline", app.clock_now()).await.unwrap();
+    let session = app.sign_in().await;
+
+    // Simulate an active turn on Server (user message marked TurnMark::Waiting).
+    let main_msg = db
+        .messages()
+        .append(
+            NewMessage {
+                room: RoomId::MAIN,
+                author: Author::User,
+                text: "Working on server".to_owned(),
+                reply_to: None,
+            },
+            app.clock_now(),
+        )
+        .await
+        .unwrap();
+    db.messages()
+        .mark_turns(&[main_msg.id], Some(TurnMark::Waiting))
+        .await
+        .unwrap();
+
+    let main_state: State = app
+        .call(
+            Call::get("/api/state")
+                .query(&format!("room={}", RoomId::MAIN.get()))
+                .token(&session),
+        )
+        .await
+        .read_as();
+    assert_eq!(main_state.room_target, Some(TargetBadge::server()));
+    let main_page: RoomTargetPage = app
+        .call(Call::get(&paths::room_target(api_room_id(RoomId::MAIN))).token(&session))
+        .await
+        .read_as();
+    assert_eq!(main_page.current, TargetBadge::server());
+
+    // Pin `api_room` to online `box` and mark a TurnMark::Waiting message.
+    assert_eq!(
+        app.call(
+            Call::post(&paths::room_target(api_room_id(api_room.id)))
+                .token(&session)
+                .json(&json!({ "target": { "machine": "box", "cwd": "/work/api" } })),
+        )
+        .await
+        .status,
+        200
+    );
+    let box_msg = db
+        .messages()
+        .append(
+            NewMessage {
+                room: api_room.id,
+                author: Author::User,
+                text: "Working on online hut".to_owned(),
+                reply_to: None,
+            },
+            app.clock_now(),
+        )
+        .await
+        .unwrap();
+    db.messages()
+        .mark_turns(&[box_msg.id], Some(TurnMark::Waiting))
+        .await
+        .unwrap();
+
+    let box_state: State = app
+        .call(
+            Call::get("/api/state")
+                .query(&format!("room={}", api_room.id.get()))
+                .token(&session),
+        )
+        .await
+        .read_as();
+    assert!(box_state.room_target.as_ref().is_some_and(|b| {
+        b.machine.as_ref().map(MachineId::as_str) == Some("box") && b.online && !b.waiting
+    }));
+    let box_page: RoomTargetPage = app
+        .call(Call::get(&paths::room_target(api_room_id(api_room.id))).token(&session))
+        .await
+        .read_as();
+    assert!(
+        box_page.current.machine.as_ref().map(MachineId::as_str) == Some("box")
+            && box_page.current.online
+            && !box_page.current.waiting
+    );
+
+    // Offline hut holds TurnMark::Waiting with waiting=true, then drains cleanly on reconnect.
+    assert_eq!(
+        app.call(
+            Call::post(&paths::room_target(api_room_id(offline_room.id)))
+                .token(&session)
+                .json(&json!({ "target": { "machine": "lap", "cwd": "/work/lap" } })),
+        )
+        .await
+        .status,
+        200
+    );
+    app.assistant.answers(&[], Some("Drained."));
+    assert_eq!(
+        app.call(
+            Call::post(paths::TALK)
+                .token(&session)
+                .json(&json!({ "text": "Run tests", "room": offline_room.id.get() })),
+        )
+        .await
+        .status,
+        200
+    );
+    app.settle().await;
+    assert!(
+        db.messages()
+            .has_marked_in_room(offline_room.id, TurnMark::Waiting)
+            .await
+            .unwrap()
+    );
+    let offline_state: State = app
+        .call(
+            Call::get("/api/state")
+                .query(&format!("room={}", offline_room.id.get()))
+                .token(&session),
+        )
+        .await
+        .read_as();
+    assert!(
+        offline_state
+            .room_target
+            .as_ref()
+            .is_some_and(|b| !b.online && b.waiting)
+    );
+
+    app.state.runners().heard("lap");
+    app.state.talk().drain_waiting(offline_room.id).await;
+    app.settle().await;
+    assert!(
+        !db.messages()
+            .has_marked_in_room(offline_room.id, TurnMark::Waiting)
+            .await
+            .unwrap()
+    );
+    let drained_state: State = app
+        .call(
+            Call::get("/api/state")
+                .query(&format!("room={}", offline_room.id.get()))
+                .token(&session),
+        )
+        .await
+        .read_as();
+    assert!(
+        drained_state
+            .room_target
+            .as_ref()
+            .is_some_and(|b| b.online && !b.waiting)
     );
 }
