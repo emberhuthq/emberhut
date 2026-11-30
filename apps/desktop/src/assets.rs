@@ -43,6 +43,135 @@ pub(crate) fn face(tint: &str) -> &'static str {
 /// file (`site/shared/logos/claude.svg`), drawn in its colours.
 pub(crate) const CLAUDE_LOGO: &str = "logos/claude.svg";
 
+/// The setup's pictures (`assets/setup/`): each a layer of one colour, drawn tinted by the
+/// palette and stacked, so a picture follows the theme in dark and light.
+const SETUP_ART: [(&str, &[u8]); 31] = [
+    (
+        "setup/cloud-ink2.svg",
+        include_bytes!("../assets/setup/cloud-ink2.svg"),
+    ),
+    (
+        "setup/gemini.svg",
+        include_bytes!("../assets/setup/gemini.svg"),
+    ),
+    (
+        "setup/hut-accent.svg",
+        include_bytes!("../assets/setup/hut-accent.svg"),
+    ),
+    (
+        "setup/hut-ink.svg",
+        include_bytes!("../assets/setup/hut-ink.svg"),
+    ),
+    (
+        "setup/hut-ink2.svg",
+        include_bytes!("../assets/setup/hut-ink2.svg"),
+    ),
+    (
+        "setup/hut-success.svg",
+        include_bytes!("../assets/setup/hut-success.svg"),
+    ),
+    (
+        "setup/mac-accent.svg",
+        include_bytes!("../assets/setup/mac-accent.svg"),
+    ),
+    (
+        "setup/mac-ink.svg",
+        include_bytes!("../assets/setup/mac-ink.svg"),
+    ),
+    (
+        "setup/mac-ink2.svg",
+        include_bytes!("../assets/setup/mac-ink2.svg"),
+    ),
+    (
+        "setup/mac-screen.svg",
+        include_bytes!("../assets/setup/mac-screen.svg"),
+    ),
+    (
+        "setup/relay-accent.svg",
+        include_bytes!("../assets/setup/relay-accent.svg"),
+    ),
+    (
+        "setup/relay-ink.svg",
+        include_bytes!("../assets/setup/relay-ink.svg"),
+    ),
+    (
+        "setup/relay-ink2.svg",
+        include_bytes!("../assets/setup/relay-ink2.svg"),
+    ),
+    (
+        "setup/server-ink.svg",
+        include_bytes!("../assets/setup/server-ink.svg"),
+    ),
+    (
+        "setup/server-ink2.svg",
+        include_bytes!("../assets/setup/server-ink2.svg"),
+    ),
+    (
+        "setup/server-success.svg",
+        include_bytes!("../assets/setup/server-success.svg"),
+    ),
+    (
+        "setup/share-accent.svg",
+        include_bytes!("../assets/setup/share-accent.svg"),
+    ),
+    (
+        "setup/share-ink.svg",
+        include_bytes!("../assets/setup/share-ink.svg"),
+    ),
+    (
+        "setup/share-soft.svg",
+        include_bytes!("../assets/setup/share-soft.svg"),
+    ),
+    (
+        "setup/tailnet-accent.svg",
+        include_bytes!("../assets/setup/tailnet-accent.svg"),
+    ),
+    (
+        "setup/tailnet-cover.svg",
+        include_bytes!("../assets/setup/tailnet-cover.svg"),
+    ),
+    (
+        "setup/tailnet-ink.svg",
+        include_bytes!("../assets/setup/tailnet-ink.svg"),
+    ),
+    (
+        "setup/tailnet-ink2.svg",
+        include_bytes!("../assets/setup/tailnet-ink2.svg"),
+    ),
+    (
+        "setup/tailnet-ring.svg",
+        include_bytes!("../assets/setup/tailnet-ring.svg"),
+    ),
+    (
+        "setup/tailnet-shield.svg",
+        include_bytes!("../assets/setup/tailnet-shield.svg"),
+    ),
+    (
+        "setup/wifi-accent.svg",
+        include_bytes!("../assets/setup/wifi-accent.svg"),
+    ),
+    (
+        "setup/wifi-ink.svg",
+        include_bytes!("../assets/setup/wifi-ink.svg"),
+    ),
+    (
+        "setup/wifi-ink2.svg",
+        include_bytes!("../assets/setup/wifi-ink2.svg"),
+    ),
+    (
+        "setup/world-accent.svg",
+        include_bytes!("../assets/setup/world-accent.svg"),
+    ),
+    (
+        "setup/world-ink.svg",
+        include_bytes!("../assets/setup/world-ink.svg"),
+    ),
+    (
+        "setup/world-ink2.svg",
+        include_bytes!("../assets/setup/world-ink2.svg"),
+    ),
+];
+
 /// The interface font: the Mac's own system font, and Inter (built in) elsewhere so the app
 /// looks the same.
 #[cfg(target_os = "macos")]
@@ -63,6 +192,7 @@ gpui_kit::assets::icon_assets!(
         Archive,
         ArchiveRestore,
         ArrowLeftRight,
+        ArrowUpRight,
         BadgeCheck,
         Banknote,
         Bookmark,
@@ -177,6 +307,9 @@ impl AssetSource for Assets {
             return Ok(Some(Cow::Borrowed(include_bytes!(
                 "../../../site/shared/logos/claude.svg"
             ))));
+        }
+        if let Some((_, bytes)) = SETUP_ART.iter().find(|(art, _)| *art == path) {
+            return Ok(Some(Cow::Borrowed(bytes)));
         }
         if let Some(icon) = AppIcons.load(path)? {
             return Ok(Some(icon));
@@ -305,6 +438,18 @@ mod tests {
             assert!(matches!(Assets.load(path), Ok(Some(_))), "{path}");
         }
         assert_eq!(face("nowhere"), FACE);
+    }
+
+    #[test]
+    fn every_setup_picture_is_built_in_and_draws() {
+        for (path, bytes) in SETUP_ART {
+            assert!(matches!(Assets.load(path), Ok(Some(_))), "{path}");
+            let text = std::str::from_utf8(bytes).unwrap();
+            assert!(
+                text.starts_with("<svg") && text.contains("viewBox"),
+                "{path}"
+            );
+        }
     }
 
     #[test]

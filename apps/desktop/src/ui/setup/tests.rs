@@ -1,5 +1,6 @@
-//! The setup's view tests: the welcome in the window's place, its first step's two ways, the
-//! picker on "Light it", the ember holding still under Reduce Motion, Say hello, the quiet line
+//! The setup's view tests: the pills and the hut's cards in the window's place, another hut's
+//! pairing form, the model's boxes and picker, the ways a phone reaches the hut, the hub of
+//! extras (the ember holding still under Reduce Motion, Say hello, another hut), the quiet line
 //! over the chat, and the words on its screens.
 
 use std::sync::Arc;
@@ -9,7 +10,10 @@ use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{ElementId, TestAppContext, VisualTestContext, size};
 use serde_json::json;
 
-use super::steps::{FIND_TITLE, REACH_LINES, SHARE_LINE, WHATSAPP_NEXT};
+use super::hub::HUB_FOOT;
+use super::hut::FOOTER;
+use super::reach::{REACH_LINES, REASSURANCE};
+use super::steps::{FIND_HINT, FIND_TITLE, SHARE_LINE, WHATSAPP_NEXT};
 use super::*;
 use crate::backend::fake::setup::page;
 use crate::backend::fake::{Call, FakeBackend};
@@ -62,34 +66,44 @@ fn shows(cx: &mut VisualTestContext, id: &'static str) -> bool {
     })
 }
 
+fn label(cx: &mut VisualTestContext, id: &'static str) -> String {
+    cx.update(|window, _| {
+        window
+            .find(id)
+            .label()
+            .map_or_else(String::new, str::to_owned)
+    })
+}
+
 #[gpui_kit::test]
-fn a_fresh_install_shows_the_welcome_with_every_step(cx: &mut TestAppContext) {
+fn a_fresh_install_shows_the_pills_and_the_huts_cards(cx: &mut TestAppContext) {
     let backend = Arc::new(FakeBackend::new([]));
     let (store, cx) = open(&backend, true, cx);
     assert_eq!(store.read_with(cx, |store, _| store.gate()), Gate::Setup);
-    for step in 1..=5 {
-        let id = ElementId::Name(format!("setup-rail-{step}").into());
+    for pill in ["hut", "model", "reach", "extras"] {
+        let id = ElementId::Name(format!("setup-pill-{pill}").into());
         cx.update(|window, cx| {
             window.render_frame(cx);
-            assert!(
-                window.try_find(id.clone()).is_some(),
-                "step {step} in the rail"
-            );
+            assert!(window.try_find(id.clone()).is_some(), "the {pill} pill");
         });
     }
-    assert!(shows(cx, "setup-step-1"), "the open step beside the rail");
-    assert!(!shows(cx, "setup-step-2"), "only the open step");
+    assert!(!shows(cx, "setup-rail"), "no rail of steps");
     assert!(shows(cx, "setup-home-here"));
-    assert!(shows(cx, "setup-home-cloud"), "renting one, coming soon");
-    assert!(shows(cx, "setup-always-on"), "why an always-on home");
+    assert!(shows(cx, "setup-home-elsewhere"));
+    assert!(
+        shows(cx, "setup-home-cloud"),
+        "a hut in the cloud, coming soon"
+    );
+    assert!(shows(cx, "setup-cloud-notify"));
     assert!(!shows(cx, "ember"), "no sidebar behind the setup");
-    let label = cx.update(|window, _| {
-        window
-            .find("setup-rail-1")
-            .label()
-            .map_or_else(String::new, str::to_owned)
-    });
-    assert_eq!(label, "Give your ember a hut, Works while you're away, now");
+    assert_eq!(label(cx, "setup-pill-hut"), "Hut, now");
+    assert_eq!(label(cx, "setup-pill-model"), "Model");
+    // A pill ahead doesn't open its stage.
+    cx.update(|window, cx| window.click("setup-pill-model", cx));
+    assert_eq!(
+        store.read_with(cx, |store, _| store.setup().open()),
+        Some(SetupStep::Home)
+    );
 }
 
 #[gpui_kit::test]
@@ -127,6 +141,8 @@ fn light_it_shows_the_picker_and_saving_lights_the_ember(cx: &mut TestAppContext
         Some(SetupStep::Light)
     );
     assert!(shows(cx, "setup-plan-claude"), "the plans first");
+    assert!(shows(cx, "setup-plan-chatgpt"));
+    assert!(shows(cx, "setup-plan-gemini"));
     assert!(!shows(cx, "provider-anthropic"), "the keys folded");
     assert!(backend.calls().contains(&Call::AgentProvider));
     cx.update(|window, cx| window.click("setup-fold-claude", cx));
@@ -144,7 +160,7 @@ fn light_it_shows_the_picker_and_saving_lights_the_ember(cx: &mut TestAppContext
     cx.run_until_parked();
     assert_eq!(
         store.read_with(cx, |store, _| store.setup().open()),
-        Some(SetupStep::Yours),
+        Some(SetupStep::Reach),
         "the save went through: the step is done"
     );
     assert_eq!(store.read_with(cx, |store, _| store.setup().glow()), 2);
@@ -201,12 +217,13 @@ fn an_ember_that_goes_out_after_the_setup_gets_a_quiet_line(cx: &mut TestAppCont
 #[test]
 fn the_setups_words_keep_the_machinery_out() {
     let mut lines = vec![
-        LEAD,
         FOOTER,
         FIND_HINT,
         FIND_TITLE,
         SHARE_LINE,
         WHATSAPP_NEXT,
+        REASSURANCE,
+        HUB_FOOT,
     ];
     lines.extend(REACH_LINES);
     for line in lines {
@@ -249,6 +266,14 @@ fn step_ones_change_opens_how_the_ember_stays_lit(cx: &mut TestAppContext) {
         store.read_with(cx, |store, _| store.setup().open()),
         Some(SetupStep::Light)
     );
+    assert!(!shows(cx, "setup-keep-change"), "on the hut's card");
+    cx.update(|window, cx| window.click("setup-back", cx));
+    cx.run_until_parked();
+    assert_eq!(
+        store.read_with(cx, |store, _| store.setup().open()),
+        Some(SetupStep::Home),
+        "Back opens the hut again"
+    );
     assert!(shows(cx, "setup-keep-change"));
     let sheet = |cx: &mut VisualTestContext| {
         store.read_with(cx, |store, _| store.setup().shows_keep_sheet())
@@ -270,6 +295,13 @@ fn step_ones_change_opens_how_the_ember_stays_lit(cx: &mut TestAppContext) {
     cx.update(|window, cx| window.click("sheet-done", cx));
     cx.run_until_parked();
     assert!(!sheet(cx));
+    // Continue on the hut it has already: on to the model, nothing started again.
+    cx.update(|window, cx| window.click("setup-continue", cx));
+    cx.run_until_parked();
+    assert_eq!(
+        store.read_with(cx, |store, _| store.setup().open()),
+        Some(SetupStep::Light)
+    );
 }
 
 #[gpui_kit::test]
@@ -302,18 +334,13 @@ fn make_it_yours_names_the_ember_live_and_keeps_the_name(cx: &mut TestAppContext
     let (store, cx) = open(&backend, false, cx);
     store.update(cx, |store, cx| {
         store.take_state_for_tests(crate::fixtures::state(json!({})), cx);
-        store.preview_setup(Some(SetupStep::Yours), cx);
+        store.preview_setup(None, cx);
     });
+    cx.update(|window, cx| window.click("setup-extra-yours", cx));
+    cx.run_until_parked();
     assert!(shows(cx, "setup-yours"));
     assert!(shows(cx, "setup-yours-preview"));
-    let preview = |cx: &mut VisualTestContext| {
-        cx.update(|window, _| {
-            window
-                .find("setup-yours-preview")
-                .label()
-                .map_or_else(String::new, str::to_owned)
-        })
-    };
+    let preview = |cx: &mut VisualTestContext| label(cx, "setup-yours-preview");
     assert_eq!(preview(cx), "Preview: Ember", "the default name");
     cx.update(|window, cx| window.click("setup-name-Ash", cx));
     cx.run_until_parked();
@@ -322,7 +349,8 @@ fn make_it_yours_names_the_ember_live_and_keeps_the_name(cx: &mut TestAppContext
     cx.run_until_parked();
     assert_eq!(
         store.read_with(cx, |store, _| store.setup().open()),
-        Some(SetupStep::Reach)
+        None,
+        "back to the hub of extras"
     );
     assert_eq!(store.read_with(cx, |store, _| store.setup_name()), "Ash");
     assert_eq!(
@@ -345,13 +373,10 @@ fn add_another_hut_shows_the_line_to_run_and_says_when_the_hut_joined(cx: &mut T
     let (store, cx) = open(&backend, false, cx);
     store.update(cx, |store, cx| {
         store.take_state_for_tests(crate::fixtures::state(json!({})), cx);
-        store.preview_setup(Some(SetupStep::Light), cx);
+        store.preview_setup(None, cx);
     });
-    assert!(
-        shows(cx, "setup-rail-add-hut"),
-        "once the ember has its hut"
-    );
-    cx.update(|window, cx| window.click("setup-rail-add-hut", cx));
+    assert!(shows(cx, "setup-extra-hut"), "a box on the hub");
+    cx.update(|window, cx| window.click("setup-extra-hut", cx));
     cx.run_until_parked();
     assert!(backend.calls().contains(&Call::RunnerPairCode));
     assert!(
@@ -395,4 +420,72 @@ fn add_another_hut_shows_the_line_to_run_and_says_when_the_hut_joined(cx: &mut T
         crate::store::huts_add::AddHut::Joined("studio".to_owned())
     );
     assert!(shows(cx, "add-hut-joined"));
+}
+
+#[gpui_kit::test]
+fn reach_shows_tailscale_detected_from_the_links_routes(cx: &mut TestAppContext) {
+    let backend = Arc::new(FakeBackend::new([]).with_session());
+    *backend.pairing_routes.lock().unwrap() = Some(vec![
+        "http://192.168.1.10:18990".to_owned(),
+        "http://100.64.0.5:18990".to_owned(),
+    ]);
+    let (store, cx) = open(&backend, false, cx);
+    store.update(cx, |store, cx| {
+        store.take_state_for_tests(crate::fixtures::state(json!({})), cx);
+        store.preview_setup(Some(SetupStep::Reach), cx);
+    });
+    cx.run_until_parked();
+    assert!(shows(cx, "setup-qr"), "the pairing code as a QR code");
+    assert!(shows(cx, "setup-tailscale-detected"));
+    assert!(!shows(cx, "setup-tailscale-get"));
+    assert_eq!(
+        label(cx, "setup-way-tailscale"),
+        "2, Tailscale, detected at 100.64.0.5"
+    );
+    assert_eq!(label(cx, "setup-way-wifi"), "1, Home Wi-Fi, available");
+    assert!(shows(cx, "setup-way-relay"), "the relay, coming");
+    assert!(shows(cx, "setup-reach-safe"));
+    // Back: the model again; its pill comes back to Reach.
+    cx.update(|window, cx| window.click("setup-back", cx));
+    cx.run_until_parked();
+    assert_eq!(
+        store.read_with(cx, |store, _| store.setup().open()),
+        Some(SetupStep::Light)
+    );
+    cx.update(|window, cx| window.click("setup-plans-continue", cx));
+    cx.run_until_parked();
+    assert_eq!(
+        store.read_with(cx, |store, _| store.setup().open()),
+        Some(SetupStep::Reach)
+    );
+    // Continue before a phone pairs: put off, and on to the hub.
+    cx.update(|window, cx| window.click("setup-reach-continue", cx));
+    cx.run_until_parked();
+    assert_eq!(store.read_with(cx, |store, _| store.setup().open()), None);
+    assert!(shows(cx, "setup-lit"));
+    cx.update(|window, cx| window.click("setup-pill-reach", cx));
+    cx.run_until_parked();
+    assert_eq!(
+        store.read_with(cx, |store, _| store.setup().open()),
+        Some(SetupStep::Reach),
+        "a stage behind opens from its pill"
+    );
+}
+
+#[gpui_kit::test]
+fn without_tailscale_reach_says_how_to_set_it_up(cx: &mut TestAppContext) {
+    let backend = Arc::new(FakeBackend::new([]).with_session());
+    *backend.pairing_routes.lock().unwrap() = Some(vec!["http://192.168.1.10:18990".to_owned()]);
+    let (store, cx) = open(&backend, false, cx);
+    store.update(cx, |store, cx| {
+        store.take_state_for_tests(crate::fixtures::state(json!({})), cx);
+        store.preview_setup(Some(SetupStep::Reach), cx);
+    });
+    cx.run_until_parked();
+    assert!(!shows(cx, "setup-tailscale-detected"));
+    assert!(shows(cx, "setup-tailscale-get"), "Set up Tailscale");
+    assert_eq!(
+        label(cx, "setup-way-tailscale"),
+        "2, Tailscale, not installed"
+    );
 }

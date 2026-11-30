@@ -239,8 +239,8 @@ fn the_steps_read_in_the_embers_voice() {
         [
             "Give your ember a hut",
             "Light it",
-            "Make it yours",
             "Let it reach you",
+            "Make it yours",
             "Show it your world",
             "Share your ember",
         ]
@@ -250,6 +250,20 @@ fn the_steps_read_in_the_embers_voice() {
         .map(SetupStep::optional)
         .collect();
     assert_eq!(optional, [false, false, true, true, true, true]);
+    let stages: Vec<_> = SetupStep::ALL.into_iter().map(SetupStep::stage).collect();
+    assert_eq!(
+        stages,
+        [
+            Stage::Hut,
+            Stage::Model,
+            Stage::Reach,
+            Stage::Extras,
+            Stage::Extras,
+            Stage::Extras
+        ]
+    );
+    let pills: Vec<_> = Stage::ALL.into_iter().map(Stage::name).collect();
+    assert_eq!(pills, ["Hut", "Model", "Reach", "Extras"]);
     assert_eq!(
         and_list(&["Gmail", "Slack", "Chrome"]),
         "Gmail, Slack and Chrome"
@@ -425,17 +439,6 @@ fn each_step_done_warms_the_ember_to_lit(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(
         (open(&store, cx), glow(&store, cx)),
-        (Some(SetupStep::Yours), 2)
-    );
-    store.update(cx, |store, cx| store.name_ember("Ash", cx));
-    store.update(cx, Store::yours_done);
-    cx.run_until_parked();
-    assert!(matches!(
-        store.read_with(cx, |store, _| store.setup().state(SetupStep::Yours).clone()),
-        StepState::Done(line) if line.starts_with("Called Ash")
-    ));
-    assert_eq!(
-        (open(&store, cx), glow(&store, cx)),
         (Some(SetupStep::Reach), 2)
     );
     assert_eq!(
@@ -454,26 +457,37 @@ fn each_step_done_warms_the_ember_to_lit(cx: &mut TestAppContext) {
     );
     assert_eq!(
         (open(&store, cx), glow(&store, cx)),
-        (Some(SetupStep::World), 3)
+        (None, BRIGHTEST),
+        "a phone paired: on to the hub of extras"
     );
     assert_eq!(
         store.read_with(cx, |store, _| store.setup().state(SetupStep::Reach).clone()),
         StepState::Done("Example iPhone can reach it.".to_owned())
     );
-    assert_eq!(
-        store.read_with(cx, |store, _| store.setup().note()),
-        "Getting warmer."
+    assert_eq!(gate(&store, cx), Gate::Setup, "the hub");
+    assert!(
+        store
+            .read_with(cx, |store, _| store.setup_facts())
+            .contains(&"Reaches Example iPhone".to_owned())
     );
 
+    // An extra opens from the hub and comes back to it once done.
+    store.update(cx, |store, cx| store.open_setup(Some(SetupStep::Yours), cx));
+    assert_eq!(open(&store, cx), Some(SetupStep::Yours));
+    store.update(cx, |store, cx| store.name_ember("Ash", cx));
+    store.update(cx, Store::yours_done);
+    cx.run_until_parked();
+    assert!(matches!(
+        store.read_with(cx, |store, _| store.setup().state(SetupStep::Yours).clone()),
+        StepState::Done(line) if line.starts_with("Called Ash")
+    ));
+    assert_eq!(open(&store, cx), None);
+    store.update(cx, |store, cx| store.open_setup(Some(SetupStep::World), cx));
     store.update(cx, Store::world_done);
-    assert_eq!(
-        open(&store, cx),
-        Some(SetupStep::Share),
-        "nothing connected: put off"
-    );
+    assert_eq!(open(&store, cx), None, "nothing connected: put off");
+    store.update(cx, |store, cx| store.open_setup(Some(SetupStep::Share), cx));
     store.update(cx, Store::finish_setup);
-    assert_eq!((open(&store, cx), glow(&store, cx)), (None, BRIGHTEST));
-    assert_eq!(gate(&store, cx), Gate::Setup, "the lit screen");
+    assert_eq!(open(&store, cx), None, "Done on sharing: the hub");
     assert!(
         store
             .read_with(cx, |store, _| store.setup_summary())
@@ -481,6 +495,30 @@ fn each_step_done_warms_the_ember_to_lit(cx: &mut TestAppContext) {
     );
     store.update(cx, Store::finish_setup);
     assert_eq!(gate(&store, cx), Gate::Open);
+}
+
+#[gpui_kit::test]
+fn a_stage_opens_again_only_once_it_is_behind(cx: &mut TestAppContext) {
+    let backend = Arc::new(FakeBackend::new([]).with_session());
+    let store = store(&backend, cx);
+    store.update(cx, |store, cx| {
+        store.preview_setup(Some(SetupStep::Light), cx);
+    });
+    // Reach is ahead: neither it nor the hub opens, nor an extra.
+    store.update(cx, |store, cx| {
+        store.open_setup(Some(SetupStep::Reach), cx);
+        store.open_setup(None, cx);
+        store.open_setup(Some(SetupStep::World), cx);
+    });
+    assert_eq!(open(&store, cx), Some(SetupStep::Light));
+    store.update(cx, Store::setup_back);
+    assert_eq!(open(&store, cx), Some(SetupStep::Home), "the hut is behind");
+    store.update(cx, Store::continue_home);
+    assert_eq!(
+        open(&store, cx),
+        Some(SetupStep::Light),
+        "on, nothing redone"
+    );
 }
 
 #[gpui_kit::test]
@@ -525,15 +563,19 @@ fn the_optional_steps_can_wait(cx: &mut TestAppContext) {
     });
     assert_eq!(glow(&store, cx), 2);
     store.update(cx, Store::setup_later);
-    assert_eq!(open(&store, cx), Some(SetupStep::World));
+    assert_eq!(open(&store, cx), None, "the hub of extras");
     assert_eq!(
         store.read_with(cx, |store, _| store.setup().state(SetupStep::Reach).clone()),
         StepState::Skipped
     );
-    assert_eq!(glow(&store, cx), 2, "a step put off doesn't warm it");
+    store.update(cx, |store, cx| store.open_setup(Some(SetupStep::World), cx));
+    assert_eq!(open(&store, cx), Some(SetupStep::World));
     store.update(cx, Store::setup_later);
-    store.update(cx, Store::setup_later);
-    assert_eq!(open(&store, cx), None, "every step behind: the lit screen");
+    assert_eq!(open(&store, cx), None, "an extra put off: the hub again");
+    assert_eq!(
+        store.read_with(cx, |store, _| store.setup().state(SetupStep::World).clone()),
+        StepState::Skipped
+    );
 }
 
 #[gpui_kit::test]

@@ -282,15 +282,17 @@ pub(crate) enum StartPage {
 pub(crate) enum SetupArg {
     /// Give your ember a home.
     Home,
-    /// Light it.
+    /// Light it: the model.
     Light,
     /// Let it reach you.
     Reach,
+    /// Make it yours.
+    Yours,
     /// Show it your world.
     World,
     /// Share your ember.
     Share,
-    /// Your ember is lit.
+    /// Your ember is lit: the hub of extras.
     Lit,
 }
 
@@ -302,6 +304,7 @@ impl SetupArg {
             Self::Home => Some(SetupStep::Home),
             Self::Light => Some(SetupStep::Light),
             Self::Reach => Some(SetupStep::Reach),
+            Self::Yours => Some(SetupStep::Yours),
             Self::World => Some(SetupStep::World),
             Self::Share => Some(SetupStep::Share),
             Self::Lit => None,

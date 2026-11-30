@@ -52,6 +52,12 @@ pub(crate) trait LocalHome {
     fn hut(&self) -> Option<LocalHut> {
         None
     }
+
+    /// Whether Tailscale is installed on this computer ("Let it reach you" says so when the
+    /// hut has no address on a tailnet). No for a build with no home here.
+    fn tailscale_installed(&self) -> bool {
+        false
+    }
 }
 
 /// What [`LocalHome::relight`] found.
@@ -122,6 +128,10 @@ impl LocalHome for DevHome {
         Task::ready(Ok(None))
     }
 
+    fn tailscale_installed(&self) -> bool {
+        super::tailscale_installed_here()
+    }
+
     fn keep_lit(&self, _: KeepLit, _: &mut App) -> Option<Task<Result<(), String>>> {
         None
     }
@@ -170,6 +180,10 @@ impl LocalHome for HutHome {
 
     fn hut(&self) -> Option<LocalHut> {
         Some(self.hut.clone())
+    }
+
+    fn tailscale_installed(&self) -> bool {
+        super::tailscale_installed_here()
     }
 
     fn relight(&self, server: &ServerUrl, cx: &mut App) -> Task<Relit> {

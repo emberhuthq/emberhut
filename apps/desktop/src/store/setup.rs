@@ -1,6 +1,6 @@
-//! The first-run setup, "Set up your ember": five steps in the ember's voice, the first two
-//! needed (where it lives, what it thinks with) and the other three optional (a phone, the
-//! user's world, sharing), then "Your ember is lit."
+//! The first-run setup, "Set up your ember": its steps in the ember's voice, the first two
+//! needed (where it lives, what it thinks with) and the others optional (a phone, its name and
+//! look, the user's world, sharing), then "Your ember is lit."
 //!
 //! The setup shows on a fresh install (no server named and no session), and when the ember
 //! this device is signed in to isn't lit (`GET /api/setup`'s `provider` is `missing` or
@@ -8,9 +8,12 @@
 //! `setup.json`, so it never comes back: an ember that goes out later gets a quiet line over
 //! the chat instead.
 //!
-//! A rail beside the open step lists every step with what it unlocks, or what came of it once
-//! done. Where the setup begins is one choice ([`DIRECTION`]); Emberhut on this computer is a
-//! port ([`LocalHome`]) the app hands the store at launch.
+//! Pills over the open step name its four stages (Hut, Model, Reach, Extras); a stage behind
+//! opens again from its pill or Back. After Reach comes the hub of extras: "Your ember is lit",
+//! Say hello, and boxes that open the extras (its name and look, the user's world, another
+//! hut, sharing), each back to the hub once done. Where the setup begins is one choice
+//! ([`DIRECTION`]); Emberhut on this computer is a port ([`LocalHome`]) the app hands the store
+//! at launch.
 //!
 //! "Here, on this computer" starts Emberhut here; when it answers at another address than the
 //! one the app talks to (its port was taken), the app moves there as it runs
@@ -21,6 +24,7 @@
 
 mod home;
 mod plans;
+mod reach;
 mod relight;
 #[cfg(test)]
 pub(crate) mod tests;
@@ -38,6 +42,7 @@ pub(crate) use self::home::{
     CANT_HERE, DevHome, HutHome, LocalHome, NoLocalHome, Relit, on_this_computer,
 };
 pub(crate) use self::plans::Plans;
+pub(crate) use self::reach::{Tailnet, Ways, tailscale_installed_here};
 pub(crate) use self::relight::Relighting;
 pub(crate) use self::yours::{SUGGESTED_NAME, SUGGESTIONS};
 
@@ -85,21 +90,70 @@ pub(crate) fn first_screen(direction: SetupDirection) -> SetupStep {
     }
 }
 
-/// A step of the setup.
+/// A step of the setup. The first three are its stages in turn (where it lives, what it thinks
+/// with, how the phone reaches it); the other three are extras, each opened from the hub of
+/// extras that follows them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) enum SetupStep {
     /// Give your ember a home: the computer it lives on.
     Home,
     /// Light it: the model it thinks with.
     Light,
+    /// Let it reach you: the ways a phone reaches the hut, and a phone paired with a QR code.
+    Reach,
     /// Make it yours: its name and its look.
     Yours,
-    /// Let it reach you: a phone paired with a QR code.
-    Reach,
     /// Show it your world: Calendar, Gmail, Slack and Chrome.
     World,
     /// Share your ember: someone else talks to it in Slack.
     Share,
+}
+
+/// A stage of the setup, as the pills over it name them: each step belongs to one, and the hub
+/// of extras (and every extra) to the last.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(crate) enum Stage {
+    /// Where it lives.
+    Hut,
+    /// What it thinks with.
+    Model,
+    /// How the phone reaches it.
+    Reach,
+    /// The extras, then Say hello.
+    Extras,
+}
+
+impl Stage {
+    /// Every stage, in order.
+    pub(crate) const ALL: [Self; 4] = [Self::Hut, Self::Model, Self::Reach, Self::Extras];
+
+    /// Its name on its pill.
+    #[must_use]
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Hut => "Hut",
+            Self::Model => "Model",
+            Self::Reach => "Reach",
+            Self::Extras => "Extras",
+        }
+    }
+
+    /// The step it opens on; `None` for the hub of extras.
+    #[must_use]
+    pub(crate) fn step(self) -> Option<SetupStep> {
+        match self {
+            Self::Hut => Some(SetupStep::Home),
+            Self::Model => Some(SetupStep::Light),
+            Self::Reach => Some(SetupStep::Reach),
+            Self::Extras => None,
+        }
+    }
+
+    /// The stage the open step (`None`: the hub) is in.
+    #[must_use]
+    pub(crate) fn of(open: Option<SetupStep>) -> Self {
+        open.map_or(Self::Extras, SetupStep::stage)
+    }
 }
 
 impl SetupStep {
@@ -107,8 +161,8 @@ impl SetupStep {
     pub(crate) const ALL: [Self; 6] = [
         Self::Home,
         Self::Light,
-        Self::Yours,
         Self::Reach,
+        Self::Yours,
         Self::World,
         Self::Share,
     ];
@@ -119,8 +173,8 @@ impl SetupStep {
         match self {
             Self::Home => 0,
             Self::Light => 1,
-            Self::Yours => 2,
-            Self::Reach => 3,
+            Self::Reach => 2,
+            Self::Yours => 3,
             Self::World => 4,
             Self::Share => 5,
         }
@@ -132,14 +186,31 @@ impl SetupStep {
         Self::ALL.get(self.index() + 1).copied()
     }
 
+    /// The stage it is in.
+    #[must_use]
+    pub(crate) fn stage(self) -> Stage {
+        match self {
+            Self::Home => Stage::Hut,
+            Self::Light => Stage::Model,
+            Self::Reach => Stage::Reach,
+            Self::Yours | Self::World | Self::Share => Stage::Extras,
+        }
+    }
+
+    /// Whether it is an extra, opened from the hub and back to it once done.
+    #[must_use]
+    pub(crate) fn extra(self) -> bool {
+        self.stage() == Stage::Extras
+    }
+
     /// Its name, in the ember's voice.
     #[must_use]
     pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Home => "Give your ember a hut",
             Self::Light => "Light it",
-            Self::Yours => "Make it yours",
             Self::Reach => "Let it reach you",
+            Self::Yours => "Make it yours",
             Self::World => "Show it your world",
             Self::Share => "Share your ember",
         }
@@ -149,25 +220,21 @@ impl SetupStep {
     #[must_use]
     pub(crate) fn line(self) -> &'static str {
         match self {
-            Self::Home => "Pick its hut, where it lives. It runs there in the background.",
-            Self::Light => "Choose the model your ember thinks with.",
+            Self::Home => {
+                "It runs on a computer you own, its hut, and keeps working there in \
+                           the background."
+            }
+            Self::Light => {
+                "Use a plan you already pay for. Add more later; an API key or a \
+                            local model works too."
+            }
+            Self::Reach => {
+                "Three ways in. Your phone tries them in order, 1 to 3, and uses the \
+                            first that works."
+            }
             Self::Yours => "Give it a name and pick its look.",
-            Self::Reach => "Pair your phone with one QR code.",
             Self::World => "Connect Slack, Gmail, Calendar and Chrome, one at a time.",
             Self::Share => "Let someone else talk to it in Slack.",
-        }
-    }
-
-    /// What it unlocks, for the rail beside the step.
-    #[must_use]
-    pub(crate) fn unlocks(self) -> &'static str {
-        match self {
-            Self::Home => "Works while you're away",
-            Self::Light => "It can think",
-            Self::Yours => "Name and look",
-            Self::Reach => "Reaches your phone",
-            Self::World => "Sees your mail and calendar",
-            Self::Share => "Others can talk to it",
         }
     }
 
@@ -177,16 +244,17 @@ impl SetupStep {
         matches!(self, Self::Yours | Self::Reach | Self::World | Self::Share)
     }
 
-    /// The headline while it is open: the words before the ember's word, and its word.
+    /// The headline while it is open: the words before the ember's word, its word, and the
+    /// words after it.
     #[must_use]
-    pub(crate) fn headline(self) -> (&'static str, &'static str) {
+    pub(crate) fn headline(self) -> (&'static str, &'static str, &'static str) {
         match self {
-            Self::Home => ("Set up your ", "ember"),
-            Self::Light => ("Now, ", "light it"),
-            Self::Yours => ("Make it ", "yours"),
-            Self::Reach => ("Let it ", "reach you"),
-            Self::World => ("Show it your ", "world"),
-            Self::Share => ("Share your ", "ember"),
+            Self::Home => ("Where should your", "ember", "live?"),
+            Self::Light => ("What does your", "ember", "think with?"),
+            Self::Reach => ("How does your phone", "reach", "it?"),
+            Self::Yours => ("Make it", "yours", ""),
+            Self::World => ("Show it your", "world", ""),
+            Self::Share => ("Share your", "ember", ""),
         }
     }
 }
@@ -573,18 +641,34 @@ impl Setup {
         self.go_on_from(step);
     }
 
-    /// Opens the first step after `step` that isn't behind, or the "lit" screen.
+    /// Opens the first stage after `step`'s that isn't behind, or the hub of extras (after an
+    /// extra too).
     fn go_on_from(&mut self, step: SetupStep) {
         if self.open != Some(step) {
             return;
         }
-        let mut next = step.next();
+        let mut next = step.next().filter(|_| !step.extra());
         while let Some(candidate) = next
-            && self.steps[candidate.index()] != StepState::Ahead
+            && (candidate.extra() || self.steps[candidate.index()] != StepState::Ahead)
         {
-            next = candidate.next();
+            next = candidate.next().filter(|_| !candidate.extra());
         }
         self.open = next;
+    }
+
+    /// Whether `stage` can be opened from its pill: a stage behind (done or put off), the open
+    /// one, and the hub once every stage before it is behind.
+    #[must_use]
+    pub(crate) fn can_open(&self, stage: Stage) -> bool {
+        if Stage::of(self.open) == stage {
+            return true;
+        }
+        match stage.step() {
+            Some(step) => self.state(step) != &StepState::Ahead,
+            None => [SetupStep::Home, SetupStep::Light, SetupStep::Reach]
+                .iter()
+                .all(|step| self.state(*step) != &StepState::Ahead),
+        }
     }
 }
 
@@ -785,6 +869,57 @@ impl Store {
         }
     }
 
+    /// A pill, Back, or a box on the hub: opens `step` (`None`: the hub of extras) when it
+    /// can be: a stage behind or the hub (see [`Setup::can_open`]), or an extra from the hub.
+    pub(crate) fn open_setup(&mut self, step: Option<SetupStep>, cx: &mut Context<'_, Self>) {
+        if !self.setup.showing || self.setup.open == step {
+            return;
+        }
+        let from_hub = self.setup.open.is_none_or(SetupStep::extra);
+        let allowed = match step {
+            Some(extra) if extra.extra() => from_hub,
+            _ => self.setup.can_open(Stage::of(step)),
+        };
+        if allowed {
+            self.enter(step, cx);
+        }
+    }
+
+    /// Back on a step: the stage before it, or the hub from an extra.
+    pub(crate) fn setup_back(&mut self, cx: &mut Context<'_, Self>) {
+        let back = match self.setup.open {
+            Some(SetupStep::Light) => Some(SetupStep::Home),
+            Some(SetupStep::Reach) => Some(SetupStep::Light),
+            Some(step) if step.extra() => None,
+            _ => return,
+        };
+        self.open_setup(back, cx);
+    }
+
+    /// Continue on a stage that is behind already (opened again with Back or its pill): the
+    /// stage after it, as it stands.
+    fn setup_forward(&mut self, cx: &mut Context<'_, Self>) {
+        let next = match self.setup.open {
+            Some(SetupStep::Home) => Some(SetupStep::Light),
+            Some(SetupStep::Light) => Some(SetupStep::Reach),
+            _ => None,
+        };
+        self.enter(next, cx);
+    }
+
+    /// Continue on "Let it reach you": done once a phone has paired; before that the step is
+    /// put off (it can be opened again from its pill).
+    pub(crate) fn reach_continue(&mut self, cx: &mut Context<'_, Self>) {
+        if self.setup.open != Some(SetupStep::Reach) {
+            return;
+        }
+        if self.setup.is_done(SetupStep::Reach) {
+            self.enter(None, cx);
+        } else {
+            self.setup_later(cx);
+        }
+    }
+
     /// The user picks where the ember lives.
     pub(crate) fn choose_home(&mut self, choice: HomeChoice, cx: &mut Context<'_, Self>) {
         self.setup.choice = choice;
@@ -797,6 +932,9 @@ impl Store {
     /// Continue on the first step: Emberhut is started here and this app paired with it, or
     /// the pairing form for another computer shows.
     pub(crate) fn continue_home(&mut self, cx: &mut Context<'_, Self>) {
+        if self.setup.is_done(SetupStep::Home) && self.is_signed_in() {
+            return self.setup_forward(cx);
+        }
         match self.setup.choice {
             HomeChoice::Elsewhere => {
                 self.setup.elsewhere = true;
@@ -1152,6 +1290,48 @@ impl Store {
         }
         let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
         format!("{}. It keeps working while you're away.", and_list(&parts))
+    }
+
+    /// The hub's short facts, each a pill: where the ember lives, what it thinks with, and the
+    /// phone that reaches it.
+    #[must_use]
+    pub(crate) fn setup_facts(&self) -> Vec<String> {
+        let mut facts = vec![format!("Lives on {}", place(self.server()))];
+        let plan = self
+            .setup
+            .plans
+            .signed_in()
+            .next()
+            .map(crate::hut::HutAccount::plan_name);
+        let provider = self
+            .credentials()
+            .saved()
+            .and_then(|saved| saved.provider.as_ref())
+            .map(|kind| {
+                credentials::row(kind)
+                    .map_or_else(|| credentials::name(kind), |row| row.name)
+                    .to_owned()
+            });
+        if let Some(name) = plan.or(provider) {
+            facts.push(format!("Thinks with {name}"));
+        }
+        if let StepState::Done(line) = self.setup.state(SetupStep::Reach)
+            && let Some(phone) = line.strip_suffix(" can reach it.")
+        {
+            facts.push(format!("Reaches {phone}"));
+        }
+        facts
+    }
+
+    /// How many of the world's connections are connected, of how many.
+    #[must_use]
+    pub(crate) fn setup_world_count(&self) -> (usize, usize) {
+        let paired = !self.chrome_profiles().is_empty();
+        let connected = Tile::ALL
+            .into_iter()
+            .filter(|&tile| self.setup.tile(tile, paired) == TileState::Connected)
+            .count();
+        (connected, Tile::ALL.len())
     }
 
     /// The line under the "lit" screen's buttons: the connections still waiting, if any.

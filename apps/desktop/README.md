@@ -180,12 +180,14 @@ signed out or the server refuses it. The system may clear it; the server has it 
 
 ### Setting up your ember
 
-The first time, the window shows "Set up your ember" instead of the app: the ember on the left,
-asleep and grey, and five steps on the right, each with a short name and one plain line. The
-first two get it going; the other three are optional and say so.
+The first time, the window shows "Set up your ember" instead of the app: pills along the top for
+its four stages (`store::setup::Stage`: Hut, Model, Reach, Extras), and under them the open
+stage, centred, as a headline and a row of big pictured cards. A stage behind (done or put off)
+opens again from its pill or Back. The pictures are one-colour SVG layers in `assets/setup/`,
+each drawn tinted by the palette and stacked, so they follow the theme in dark and light.
 
-1. **Give your ember a home.** Here, on this computer (recommended), or on another computer
-   already set up. Another computer opens the pairing form ("Find your ember"), which pairs with
+1. **Hut.** This computer (recommended), an always-on hut, or a hut in the cloud (coming: its
+   card puts the user on the waitlist). An always-on hut opens the pairing form ("Find your ember"), which pairs with
    the address the app talks to. Here goes through a port, `store::setup::LocalHome`: whether
    Emberhut can live on this computer, starting it, keeping it lit, and a pairing code from it.
    `app.rs` wires `HutHome` (the hut, above) when the app finds its server binary, else
@@ -193,17 +195,31 @@ first two get it going; the other three are optional and say so.
    the hut, Continue starts it, moves the app to its address when that differs (see "Which
    server"; `Store::switch_server` stops the poll, swaps the backend and starts the poll again),
    keeps it lit while the window is closed and from login, and pairs with a code the hut makes
-   through the same sign-in a typed code takes: the user types nothing, and "Light it" opens.
-   The done line says "It lives on this computer and stays lit when the window is closed." with
-   Change, a sheet with the two switches; where the system can't keep it lit without the app it
+   through the same sign-in a typed code takes: the user types nothing, and the model opens.
+   Opened again, the card says it stays lit while the window is closed, with Change, a sheet
+   with the two switches; where the system can't keep it lit without the app it
    says it lives here while Emberhut is open. When nothing can live here, the step says "This
    build can't start Emberhut here yet." beside the other computer's form; a hut that fails to
    start says why in the hut's words.
-2. **Light it.** The provider picker of Settings › Your ember, opened as the step shows (so a
-   local Ollama is looked for). A save that goes through finishes the step.
-3. **Let it reach you.** A pairing code made as the step opens, as a QR code (Settings ›
-   Devices' Pair another device). A device that signs in while it shows finishes it.
-4. **Show it your world.** Calendar, Gmail, Slack and Chrome, each as `GET /api/setup` says
+2. **Model.** Boxes for the plans a person pays for: Claude (signed in on Anthropic's page, on
+   the hut inside the app), ChatGPT and Codex (coming; its box unfolds the OpenAI key), Gemini
+   (its key). More ways unfolds the provider picker of Settings › Your ember. A save that goes
+   through, or Continue once a plan lights it, finishes the stage; Later ends the setup unlit.
+3. **Reach.** Three tall cards in the order the phone tries them: Home Wi-Fi, Tailscale and the
+   Emberhut Relay (coming, opt-in, off), then a pairing code made as the stage opens, as a QR
+   code. The cards read the code's link (`store/setup/reach.rs`): a route on a private network
+   is Wi-Fi, one in 100.64/10 or under `ts.net` is Tailscale ("Tailscale detected" with its
+   address). Without a tailnet route, Tailscale on the search path (or the Mac's app) says
+   "Installed, not connected", else "Not installed" with Set up Tailscale. A device that signs in
+   while it shows finishes the stage; Continue before that puts it off.
+4. **Extras.** The hub: "Your ember is lit", what it is now in pills, Say hello (Main), and a
+   box for each extra below. Name and look, Your world and Share it open in the hub's place and
+   come back once done or put off; Another hut opens its sheet (once this app is paired).
+
+The extras:
+
+- **Make it yours.** The name and the look.
+- **Show it your world.** Calendar, Gmail, Slack and Chrome, each as `GET /api/setup` says
    (`mac`, `gmail`, `slack`, `chrome`). Chrome's Connect opens the Chrome profiles' sheet for a
    new profile, which first adds the extension to Chrome (below) and then gives the profile's
    link and waits until it pairs; the others can't be connected from the setup yet and say they
@@ -229,17 +245,15 @@ Store page is offered throughout, as the way that works while Chrome is open. Th
 link: opened in that profile, the extension asks the user to pair, and the sheet's "Waiting for
 that Chrome profile…" turns into the paired profile. Developers load the extension's own build
 unpacked instead ([apps/extension/README.md](../extension/README.md)).
-5. **Share your ember.** Where sharing is (Settings › Sharing, an early preview), and Done.
+- **Share your ember.** Where sharing is (Settings › Sharing, an early preview), and Done.
 
-Then "Your ember is lit." sums up what it is now, with Say hello (Main) and Share your ember
-(Settings › Sharing). The ember glows a little more with each step done: a spark once it has a
-home, lit once it thinks, warmer once it can reach you or see your world, brightest at the end.
-Its glow breathes slowly, and holds still under Reduce Motion.
+The ember beside the hub's headline glows at its brightest. Its glow breathes slowly, and holds
+still under Reduce Motion.
 
 The setup shows on a fresh install (no server named, no session), and for a device signed in to
 an ember that isn't lit: `GET /api/setup`'s `provider` is `missing` or `off`, read once a launch
-(a server without the route is taken as lit). Then it opens on "Light it", the home step done.
-Once it shows, it stays until it ends: Say hello, or Later on "Light it". How it ended is kept in
+(a server without the route is taken as lit). Then it opens on the model, the hut done.
+Once it shows, it stays until it ends: Say hello, or Later on the model. How it ended is kept in
 `setup.json` and it never shows again; an ember that isn't lit after that gets a quiet line at
 the top of the chat with Light it, which opens the picker in Settings.
 
@@ -380,7 +394,7 @@ GPUI and gpui-kit animation (a job's pulse, a room's working dot, the kit's spin
 | `--no-prompt` | don't ask to show notifications at launch, and open without the app lock (macOS) |
 | `--report NAME=PATH` | open a report from the server beside the page |
 | `--sign-in` | show the sign-in screen whatever the server says (screenshots) |
-| `--setup [home\|light\|reach\|world\|share\|lit]` | show the first-run setup on that step (home when none is named), or its "lit" screen, whatever the server says (screenshots) |
+| `--setup [home\|light\|reach\|yours\|world\|share\|lit]` | show the first-run setup on that step (home when none is named), or its hub of extras (`lit`), whatever the server says (screenshots) |
 | `--theme PRESET`, `--appearance light\|dark\|system` | show a theme without saving it (screenshots) |
 | `--background` | open without taking the keyboard focus from the app in front |
 | `--display N` | open on that display (0 is the first) |

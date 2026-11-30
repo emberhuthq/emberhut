@@ -282,6 +282,8 @@ pub(crate) struct FakeBackend {
     pub(crate) runners: Mutex<Vec<emberhut_api::runner::pairing::RunnerRow>>,
     /// Whether a runner code's address reaches past this computer.
     pub(crate) runners_reachable: Mutex<bool>,
+    /// The routes a new pairing code's link carries; none: the code comes without a link.
+    pub(crate) pairing_routes: Mutex<Option<Vec<String>>>,
     /// What a live stream sends before it waits for `stop`.
     live: Vec<RoomEvent>,
     /// The files on the server, by path.
@@ -347,6 +349,7 @@ impl FakeBackend {
             calls: Mutex::new(Vec::new()),
             runners: Mutex::new(Vec::new()),
             runners_reachable: Mutex::new(true),
+            pairing_routes: Mutex::new(None),
             live: Vec::new(),
             files: HashMap::new(),
             catch_ups: Mutex::new(VecDeque::new()),
@@ -841,11 +844,22 @@ impl Backend for FakeBackend {
     /// A code that works for ten minutes from the fixtures' day.
     fn new_pairing_code(&self) -> Result<PairingCode, Error> {
         self.record(Call::NewPairingCode);
+        let routes = self
+            .pairing_routes
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        let link = routes.map(|routes| {
+            let machine = emberhut_identity::SecretKey::from_bytes(&[1; 32]).machine_id();
+            emberhut_identity::PairingLink::new(machine, "ABCD-EFGH", routes)
+                .expect("a link the tests can make")
+                .to_url()
+        });
         Ok(PairingCode {
             ok: true,
             code: "ABCD-EFGH".to_owned(),
             expires: Timestamp::new("2026-01-01T00:10:00.000Z"),
-            link: None,
+            link,
         })
     }
 
