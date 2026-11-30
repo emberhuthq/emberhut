@@ -30,6 +30,15 @@ pub(crate) const PRODUCT: &str = "emberhut-desktop";
 pub(crate) const SUMS: &str = "SHA256SUMS";
 /// The checksum list's signature.
 pub(crate) const SUMS_SIGNATURE: &str = "SHA256SUMS.minisig";
+/// The runner's and the command line's install scripts (runner-release.yml, cli-release.yml):
+/// the assets whose names carry no version, so `releases/latest/download/<name>` always finds
+/// the newest one. The version is written inside each script instead.
+const INSTALL_SCRIPTS: [&str; 4] = [
+    "install-runner.sh",
+    "install-runner.ps1",
+    "install-cli.sh",
+    "install-cli.ps1",
+];
 
 /// A desktop installer the feed lists: its platform, file name and the processors it runs on.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -283,7 +292,7 @@ pub(crate) fn write(
     for path in input.assets {
         let name = plain_file_name(path)?;
         ensure!(
-            name.contains(&version),
+            name.contains(&version) || INSTALL_SCRIPTS.contains(&name),
             "the asset {name} doesn't name the version {version}"
         );
         ensure!(
@@ -559,7 +568,10 @@ mod tests {
 
     use emberhut_api::releases::{Arch, Platform, ReleaseFeed};
 
-    use super::{FeedInput, Moment, UpdateKey, feed_name, installers, key_id, verify, write};
+    use super::{
+        FeedInput, INSTALL_SCRIPTS, Moment, SUMS, UpdateKey, feed_name, installers, key_id, verify,
+        write,
+    };
     use crate::release::tag::Tag;
 
     fn moment() -> Moment {
@@ -753,6 +765,39 @@ mod tests {
     }
 
     #[test]
+    fn the_install_scripts_need_no_version_and_are_summed() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = tempfile::tempdir().unwrap();
+        let tag = Tag::parse("v0.2.0-alpha.2").unwrap();
+        let key = new_key();
+        let mut all = assets(dir.path(), "0.2.0-alpha.2");
+        for name in INSTALL_SCRIPTS {
+            let path = dir.path().join(name);
+            fs::write(
+                &path,
+                format!("SCRIPT_VERSION=\"0.2.0-alpha.2\" in {name}\n"),
+            )
+            .unwrap();
+            all.push(path);
+        }
+        let input = FeedInput {
+            tag: &tag,
+            notes: "",
+            assets: &all,
+            moment: moment(),
+        };
+        write(&input, &key, out.path()).unwrap();
+        let sums = fs::read_to_string(out.path().join(SUMS)).unwrap();
+        for name in INSTALL_SCRIPTS {
+            assert!(
+                sums.lines()
+                    .any(|line| line.ends_with(&format!("  {name}"))),
+                "{name} isn't in {SUMS}:\n{sums}"
+            );
+        }
+    }
+
+    #[test]
     fn assets_must_name_the_version_once() {
         let dir = tempfile::tempdir().unwrap();
         let tag = Tag::parse("v0.2.0").unwrap();
@@ -780,6 +825,21 @@ mod tests {
         };
         let err = write(&input, &key, dir.path()).unwrap_err();
         assert!(err.to_string().contains("listed twice"), "{err}");
+
+        let unnamed = dir.path().join("install.sh");
+        fs::write(&unnamed, "#!/bin/sh\n").unwrap();
+        let input = FeedInput {
+            tag: &tag,
+            notes: "",
+            assets: &[right[0].clone(), unnamed],
+            moment: moment(),
+        };
+        let err = write(&input, &key, dir.path()).unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("the asset install.sh doesn't name the version 0.2.0"),
+            "{err}"
+        );
         assert_eq!(
             installers("0.2.0")[1].file,
             "Emberhut-0.2.0-windows-x64.msi"
