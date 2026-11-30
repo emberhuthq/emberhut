@@ -258,3 +258,125 @@ fn sourcing_a_verified_env_file_clears_read_only_curl_and_keeps_writes_held() {
         Reading::Unsure(ref steps) if steps.iter().any(|s| s.what == outward::unsure::HTTP)
     ));
 }
+
+/// The steps `command` (run in `cwd`) is held for, read with `files`.
+fn held_steps(command: &str, cwd: &str, files: &EnvFileRemotes) -> Vec<outward::Step> {
+    match outward::reading_in(command, Some(cwd), files) {
+        Reading::Unsure(steps) => steps,
+        other => {
+            assert_eq!(other, Reading::Unsure(Vec::new()), "{command} is held");
+            Vec::new()
+        }
+    }
+}
+
+#[test]
+fn the_assistant_is_shown_the_scripts_a_held_command_runs_and_no_other_file() {
+    const CWD: &str = "/home/user/work/task-1";
+    let mut files = EnvFileRemotes::default();
+    for (path, text) in [
+        (
+            "/home/user/work/task-1/tools/render.mjs",
+            "// page.html to a PDF\nimport { chromium } from 'playwright-core';\n",
+        ),
+        (
+            "/home/user/work/task-1/tools/shoot",
+            "#!/bin/sh\nchrome --headless --screenshot page.html\n",
+        ),
+        ("/home/user/work/task-1/notes.txt", "a note\n"),
+        ("/home/user/.config/app/env", "TOKEN=example_value\n"),
+        ("/home/user/work/task-1/tools/run.py", "print('hi')\n"),
+    ] {
+        files.files.insert(path.to_owned(), text.to_owned());
+    }
+    let big = "x".repeat(outward::SHOWN_BYTES + 1);
+    files
+        .files
+        .insert("/home/user/work/task-1/big.mjs".to_owned(), big);
+
+    // An interpreter's script, by a path relative to where it runs: shown; its output isn't.
+    let steps = held_steps("node tools/render.mjs out.pdf", CWD, &files);
+    let shown = outward::shown_files(&steps, CWD, &files);
+    assert_eq!(
+        shown,
+        [(
+            "/home/user/work/task-1/tools/render.mjs".to_owned(),
+            "// page.html to a PDF\nimport { chromium } from 'playwright-core';\n".to_owned()
+        )]
+    );
+
+    // A program by its path, shown when it starts with `#!`.
+    let steps = held_steps("./tools/shoot", CWD, &files);
+    let shown = outward::shown_files(&steps, CWD, &files);
+    assert_eq!(shown.len(), 1, "{shown:?}");
+    assert!(shown[0].1.starts_with("#!/bin/sh"));
+
+    // A file that isn't code (a note, a key's file) is never read out, nor one too long.
+    for command in [
+        "node notes.txt",
+        "node ~/.config/app/env",
+        "python3 /home/user/.config/app/env",
+        "node big.mjs",
+    ] {
+        let steps = held_steps(command, CWD, &files);
+        assert_eq!(outward::shown_files(&steps, CWD, &files), [], "{command}");
+    }
+
+    // At most a few files, each once.
+    let steps = held_steps(
+        "node tools/render.mjs; python3 tools/run.py; node tools/render.mjs; ./tools/shoot",
+        CWD,
+        &files,
+    );
+    let shown = outward::shown_files(&steps, CWD, &files);
+    assert_eq!(shown.len(), 3, "{shown:?}");
+    assert!(shown.len() <= outward::SHOWN_FILES);
+}
+
+#[test]
+fn the_prompt_names_where_it_may_write_and_shows_the_scripts() {
+    let held = vec![outward::Step {
+        what: outward::unsure::CODE.to_owned(),
+        argv: vec!["node".to_owned(), "tools/render.mjs".to_owned()],
+        dir: Some("/w/task-1/src".to_owned()),
+        repos: None,
+    }];
+    let own = ["/w/task-1".to_owned()];
+    let shown = [(
+        "/w/task-1/src/tools/render.mjs".to_owned(),
+        "// prints page.html to page.pdf\n".to_owned(),
+    )];
+    let prompt = outward::read_only_prompt(
+        "node tools/render.mjs",
+        "/w/task-1/src",
+        &held,
+        &own,
+        &shown,
+    );
+    assert!(prompt.contains("Runs in: /w/task-1/src\n"), "{prompt}");
+    assert!(
+        prompt.contains("It may write in: /w/task-1/src, /w/task-1\n"),
+        "{prompt}"
+    );
+    assert!(
+        prompt.contains("The script /w/task-1/src/tools/render.mjs, between the lines:"),
+        "{prompt}"
+    );
+    assert!(
+        prompt.contains("// prints page.html to page.pdf"),
+        "{prompt}"
+    );
+    assert!(
+        !prompt.contains("No script file of it is shown."),
+        "{prompt}"
+    );
+
+    let bare = outward::read_only_prompt("node tools/render.mjs", "/w/task-1/src", &held, &[], &[]);
+    assert!(bare.contains("It may write in: /w/task-1/src\n"), "{bare}");
+    assert!(bare.contains("No script file of it is shown."), "{bare}");
+
+    // The rules count local building and rendering as local work, and a script not shown as
+    // code it can't vouch for.
+    assert!(outward::READ_ONLY_RULES.contains("print a PDF or take screenshots"));
+    assert!(outward::READ_ONLY_RULES.contains("a script file whose text is not below"));
+}

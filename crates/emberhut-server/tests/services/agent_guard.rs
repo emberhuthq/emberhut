@@ -354,6 +354,10 @@ async fn agent_outward_gate_allows_safe_local_commands_holds_unsure_locally_and_
             .expect("local unsure should be held");
         assert!(held.contains("Held:"), "{local_unsure}: {held}");
         assert!(
+            held.contains("not a step to ask approval for"),
+            "{local_unsure}: the worker is told an approval isn't the way: {held}"
+        );
+        assert!(
             !held.contains("approver's approval"),
             "{local_unsure}: must not route to external approver: {held}"
         );
@@ -448,5 +452,68 @@ async fn agent_outward_gate_consults_judge_for_unsure_local_commands_only() {
             .unwrap()
             .len(),
         1
+    );
+}
+
+#[tokio::test]
+async fn an_agents_local_render_is_judged_with_its_script_and_its_task_folder() {
+    let judge = Arc::new(FakeJudge::default());
+    *judge.answer.lock().unwrap() =
+        Some(r#"{"reads_only": true, "why": "it renders local files"}"#.to_owned());
+    let desk = AgentDesk::with_judge(&["task_create"], judge.clone()).await;
+    desk.set_policies(&json!([
+        { "kind": "deploy", "approver": "example-lead" },
+        { "kind": "other", "approver": "example-lead" },
+    ]))
+    .await;
+    let task = agents_task(&desk, "Example person").await;
+    let workers = desk.app.state.workers();
+    let approvals = desk.app.state.approvals();
+    let folder = desk.app.dir().join("render-scratch");
+    std::fs::create_dir_all(folder.join("tools")).unwrap();
+    let script = folder.join("tools").join("render.mjs");
+    std::fs::write(
+        &script,
+        "// page.html to page.pdf with a headless browser\nimport { chromium } from 'playwright-core';\n",
+    )
+    .unwrap();
+    let cwd = folder.to_string_lossy().into_owned();
+    let render = json!({
+        "tool_name": "Bash",
+        "tool_input": { "command": "node tools/render.mjs page.pdf" },
+        "cwd": cwd,
+    });
+
+    assert_eq!(workers.gate(task, &render).await.unwrap(), None);
+    {
+        let prompts = judge.prompts.lock().unwrap();
+        assert_eq!(prompts.len(), 1);
+        assert!(
+            prompts[0].contains("page.html to page.pdf with a headless browser"),
+            "the judge reads the script itself: {}",
+            prompts[0]
+        );
+        let may = prompts[0]
+            .lines()
+            .find(|line| line.starts_with("It may write in: "))
+            .unwrap();
+        assert!(may.contains(&cwd), "{may}");
+        assert!(may.contains(&task.key()), "the task's work folder: {may}");
+    }
+
+    // The same command over the same script isn't read again; an edited script is.
+    assert_eq!(workers.gate(task, &render).await.unwrap(), None);
+    assert_eq!(judge.prompts.lock().unwrap().len(), 1);
+    std::fs::write(&script, "// page.html to page.png\n").unwrap();
+    assert_eq!(workers.gate(task, &render).await.unwrap(), None);
+    assert_eq!(judge.prompts.lock().unwrap().len(), 2);
+
+    assert_eq!(
+        approvals
+            .list(Some("pending"), Some("client-a"))
+            .await
+            .unwrap(),
+        [],
+        "local work never asks the approver"
     );
 }

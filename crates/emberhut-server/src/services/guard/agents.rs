@@ -159,9 +159,10 @@ impl Guard {
 
     /// An outward command of `task`'s worker (`command`, run in `cwd`), as its agent's policy
     /// decides it. Commands with no outward step run immediately; unsure local commands are
-    /// checked by the assistant's read-only judge and otherwise held without generating an
-    /// external approval request; true outward steps and external writes follow the agent's
-    /// approval policy. On a disabled agent's task or no one's, nothing runs.
+    /// checked by the assistant's judge (with the scripts they run, and the task's work folder
+    /// and the agent's own as where they may write) and otherwise held without generating an
+    /// external approval request, the worker told that an approval isn't the way; true outward
+    /// steps and external writes follow the agent's approval policy. On a disabled agent's task or no one's, nothing runs.
     ///
     /// # Errors
     ///
@@ -185,7 +186,10 @@ impl Guard {
                 return Ok(AgentCheck::Through("no outward step".to_owned()));
             }
             outward_rules::Reading::Unsure(steps) => {
-                if self.assistant_reads_only(command, cwd, &steps).await {
+                // The task's work folder and the agent's own: local work may write there.
+                let own = [hook.roots.work_folder(task), hook.roots.folder(&agent.id)]
+                    .map(|dir| dir.to_string_lossy().into_owned());
+                if self.assistant_reads_only(command, cwd, &steps, &own).await {
                     tracing::info!(
                         task = %task.key(),
                         command = %emberhut_core::guard::key_mask::mask(
@@ -203,7 +207,10 @@ impl Guard {
                     reasons.dedup();
                     return Ok(AgentCheck::Held(format!(
                         "Held: the gate could not verify this command as local/read-only ({}). \
-                         Run its steps as plain commands where you can.",
+                         This is local work, not a step to ask approval for: an approval \
+                         doesn't let it run. Run its steps as plain commands where you can, or \
+                         put the code in a short script file in your task's folder and run \
+                         that, so the gate can read it.",
                         reasons.join("; ")
                     )));
                 }

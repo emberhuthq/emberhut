@@ -7,7 +7,8 @@
 //!
 //! A command the rules can't be sure of (inline code, a script, a command on another machine:
 //! [`rules::Reading::Unsure`]) goes to the assistant first: its judge model reads the command
-//! ([`rules::READ_ONLY_RULES`]), and one it reads as only reading runs. Only what it doesn't
+//! and the script files it runs ([`rules::READ_ONLY_RULES`], [`rules::shown_files`]), and one
+//! it reads as only reading, or as local work writing only where it may, runs. Only what it doesn't
 //! (or a judge that is off, fails or takes longer than [`JUDGE_WAIT`]) asks the owner. Its
 //! last verdicts are kept in memory, so a command run again isn't read again.
 //!
@@ -304,7 +305,7 @@ impl Guard {
             return Ok(None);
         }
         if let Some(steps) = unsure
-            && self.assistant_reads_only(command, cwd, &steps).await
+            && self.assistant_reads_only(command, cwd, &steps, &[]).await
         {
             tracing::info!(
                 task = %task.key(),
@@ -321,18 +322,34 @@ impl Guard {
     }
 
     /// Whether the assistant's judge reads `command` (run in `cwd`, held as `held`) as only
-    /// reading. No judge, no answer within [`JUDGE_WAIT`] or an answer that isn't a clear yes:
-    /// no. Its verdicts are kept, so the same command isn't read twice.
+    /// reading, or as local work that writes only in `cwd`, `own` (a task's work folder) or
+    /// /tmp. It is shown the script files the command runs ([`rules::shown_files`]). No judge,
+    /// no answer within [`JUDGE_WAIT`] or an answer that isn't a clear yes: no. Its verdicts
+    /// are kept, so the same command over the same scripts isn't read twice.
     pub async fn assistant_reads_only(
         &self,
         command: &str,
         cwd: &str,
         held: &[rules::Step],
+        own: &[String],
     ) -> bool {
         if !self.inner.judge.on() {
             return false;
         }
-        let key = format!("{cwd}\n{command}");
+        let shown = {
+            let guard = self.clone();
+            let (held, cwd) = (held.to_vec(), cwd.to_owned());
+            tokio::task::spawn_blocking(move || {
+                let reader = Reader {
+                    home: guard.home(),
+                    remotes: guard.inner.remotes.as_ref(),
+                };
+                rules::shown_files(&held, &cwd, &reader)
+            })
+            .await
+            .unwrap_or_default()
+        };
+        let key = verdict_key(command, cwd, own, &shown);
         if let Some(seen) = self
             .inner
             .read_only
@@ -344,7 +361,7 @@ impl Guard {
         {
             return seen;
         }
-        let prompt = rules::read_only_prompt(command, cwd, held);
+        let prompt = rules::read_only_prompt(command, cwd, held, own, &shown);
         let said = tokio::time::timeout(
             JUDGE_WAIT,
             self.inner.judge.judge(rules::READ_ONLY_RULES, &prompt),
@@ -365,6 +382,19 @@ impl Guard {
         kept.drain(..extra);
         verdict
     }
+}
+
+/// What a judge's verdict is kept under: the command, where it runs, the folders it may write
+/// in and a digest of the scripts it was shown, so an edited script is read again.
+fn verdict_key(command: &str, cwd: &str, own: &[String], shown: &[(String, String)]) -> String {
+    use std::hash::{Hash as _, Hasher as _};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    shown.hash(&mut hasher);
+    format!(
+        "{cwd}\n{}\n{:016x}\n{command}",
+        own.join("\n"),
+        hasher.finish()
+    )
 }
 
 /// The judge's verdict: `{"reads_only": true}` alone is a yes.

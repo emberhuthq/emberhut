@@ -103,6 +103,12 @@ impl AgentRoots {
         agent_folder(&self.data_dir, id)
     }
 
+    /// The work folder of the task `task`, one of its agent's roots.
+    #[must_use]
+    pub fn work_folder(&self, task: TaskId) -> PathBuf {
+        self.work_dir.join(task.key())
+    }
+
     /// `agent`'s roots: its own folder (made now when it isn't there) and its tasks' work
     /// folders.
     ///
