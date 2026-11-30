@@ -12,11 +12,18 @@ use std::collections::HashSet;
 
 use emberhut_api::live::{LiveStep, LiveStepKind, LiveStepStatus, MAX_STEPS, StepDetail};
 use emberhut_api::trace::MAX_STEPS as TRACE_MAX_STEPS;
+use emberhut_core::trace::mask_trace_text;
 
 use super::detail::{ToolOutcome, apply_outcome, sanitize_detail};
 use super::{COMPACTING, THINKING};
 use crate::services::private::PrivatePaths;
 use crate::services::talk::LiveSink;
+
+/// Masks any secrets inside `line` without extra allocation when nothing was redacted.
+fn mask_owned(line: String) -> String {
+    let masked = mask_trace_text(&line);
+    if masked == line { line } else { masked }
+}
 
 /// A turn's full recorded trace, kept on [`LiveSink`] for persistence with the assistant answer.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -110,6 +117,7 @@ impl Activity {
         kind: LiveStepKind,
         detail: Option<StepDetail>,
     ) {
+        let line = mask_owned(line);
         self.writing = false;
         self.thought = None;
         self.finished = false;
@@ -161,6 +169,7 @@ impl Activity {
         detail: Option<StepDetail>,
         private_hit: bool,
     ) {
+        let line = mask_owned(line);
         if private_hit {
             self.mark_private(id);
         }
@@ -263,15 +272,15 @@ impl Activity {
     /// The assistant thinks, with the thought's heading when it has one: shown while no call
     /// runs and the answer isn't being written; a stretch's heading stays until the next call.
     pub fn thinking(&mut self, heading: Option<String>) {
-        if heading.is_some() {
-            self.thought = heading;
+        if let Some(heading) = heading {
+            self.thought = Some(mask_trace_text(&heading));
         }
         self.between(None);
     }
 
     /// The agent's plan moved to `step`: shown, like a thought's heading, between calls.
     pub fn planning(&mut self, step: String) {
-        self.between(Some(step));
+        self.between(Some(mask_owned(step)));
     }
 
     /// The agent compacts its conversation.
@@ -295,7 +304,7 @@ impl Activity {
 
     /// A line of the assistant's own (its note, or a helper agent's call) for its status.
     pub fn note(&self, line: String) {
-        self.show(Some(line));
+        self.show(Some(mask_owned(line)));
     }
 
     /// The answer so far: it shows as it is written, and ends the stretch of thinking.

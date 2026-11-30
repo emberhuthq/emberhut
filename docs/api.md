@@ -359,21 +359,27 @@ request and fingerprints it:
 | `usage` | `UsageRow[]` | the Usage card: one row per account any work may run on, names and percentages only, `best` the roomiest |
 | `assistantAccount` | `AssistantAccount` | the account the assistant runs on (`on`), the person's `pin`, `mode` (`auto`, `pinned`), `pinOut`, `rooms` |
 | `roomTarget` | `TargetBadge?` | the open room's execution target (`{ label, machine?, folder?, online, own, waiting? }`) beside its model |
+| `thread` | `ThreadMeta?` | task thread metadata when `room` is a task thread (`{ room, parent, parentName, task, anchor?, anchorPreview?, running }`) |
+| `taskThreads` | `AnchorThread[]` | summary of every task thread room, ordered by activity, for the Sessions filter |
 
 **Rows** (each type's docs in `emberhut-api` list every field):
 
 - `RoomRow`: `id`, `name`, `project` (null for Main), `goal`, `active`, `status` (`active`,
   `paused`, `archived`, `done`; Main `active`), `pausedUntil`, `unread` (0 while paused or
   archived), `needs`, `ask`, `askId`, `busy`, `doing`, `last` (one line; `Sent a file` for a file
-  alone), `lastAt`, `lastMine`. The switcher shows Main and the active rooms, folds the paused and
-  done ones, and lists archived ones apart (`emberhut_api::rooms::Switcher`).
+  alone), `lastAt`, `lastMine`, and optional conversation-tree fields `parent`, `task`, `anchor`
+  (omitted on top-level rooms). The switcher shows Main and the active rooms, folds the paused and
+  done ones, lists archived ones apart, and skips task threads (`task` set,
+  `emberhut_api::rooms::Switcher`).
 - `ChatMessage`: `id`, `mine`, `event` (only when true: the server's own line), `text` (Markdown),
   `time`, `at`, `files` (always an array), `reply` (only on a reply: `{ id, mine, at, text, file }`,
   the text cut to ~160 characters, `file` its first non-`file` attachment or null), `refs` (only
   when there are some: `{ kind, label, task?, title?, url?, name? }`, kind `task`, `pr`, `report`,
   `card`, `ticket` or `file`), `trace` (only on assistant answers that ran tools or sub-agents:
   `{ steps, files, added, removed, commands }`, fetched in full from
-  `GET /api/messages/{id}/trace`).
+  `GET /api/messages/{id}/trace`), and `threads` (only when tasks branched from this message:
+  `AnchorThread[]`, `{ room, task, key, title, status, live?, planDone?, planTotal?, replies,
+  unread?, lastAt? }`).
 - `ChatFile`: `{ name, url, kind, path }`; `kind` is `image`, `video` or `file` for uploads; `url`
   is `/uploads/<name>` behind the same sign-in.
 - `Issue`: the fields the desktop reads; `status` `todo`, `working`, `waiting`, `done`,
@@ -381,7 +387,8 @@ request and fingerprints it:
   `requestedBy` (`{ who, at, how }`, someone else's ask), each the task's own or else its
   nearest parent's; `send` (`{ state, at, why?, via, to }`, the person's last tap on its send
   card); `decision` (only its given fields: `question`, `options`, `draft`, `kind`, `brief`,
-  `notes`, `recommend`, `context`, `asked`, `checked`, and `choices`, `chat`, not modelled).
+  `notes`, `recommend`, `context`, `asked`, `checked`, and `choices`, `chat`, not modelled); and
+  `threadRoom` (room id of the task's conversation thread, omitted when it has none).
 - `WorkRow`: `state` `waiting`, `running`, `stuck`, `limit`, `stopped`, `queued`, `stalled`,
   `scheduled`. A waiting row adds `need` (`approve`, `choose`, `do`), `asked`, `checked` (written
   together, `null` included), and on a task row `decideBy` (may be null) and `hardBy`; `paused`
@@ -988,6 +995,35 @@ with nothing of its own is archived (`Merged into T-n`). 200 `{ ok: true, task }
 false, error }` for no task named or a task that is done or archived; 404 `{ ok: false, error }`
 for a session or task the server doesn't know, an id that isn't a session's, or a server
 without `--task-plans`.
+
+### POST /api/runner/sessions/r-{id}/track
+
+"Track as task" on a direct runner session (`TrackSessionRequest`: `{ room?, title? }`, `room`
+defaulting to Main; signed-in device required). Atomically posts `"Started from a session on <hut>"`
+into the chosen room as the anchor line, creates or links the session's task without restarting the
+session (preserving its id, machine, folder, and account), and opens a task thread room anchored to
+that line. 200 `TrackSessionReply`: `{ ok: true, task, key, room, parent, anchor, session, thread }`;
+400 for a missing/family room or invalid body; 401 without a signed-in device; 404 when there is no
+such session.
+
+### POST /api/messages/{id}/branch
+
+"Branch as task" on any user or assistant message (`BranchTaskRequest`: `{ title?, brief?, model?,
+target?, start? }`, `start` defaulting to `true`; signed-in device required). Atomically creates the
+task (with a brief built from the message, quoted message, and recent context in its room) and its
+anchored task thread room (inheriting the parent room's model and execution target unless
+overridden), and starts its worker when `start` is true. 200 `BranchTaskReply`:
+`{ ok: true, task, key, room, parent, anchor, thread }`; 400 when the parent is a family room or
+invalid body; 401 without a signed-in device; 404 when the message does not exist.
+
+### POST /api/rooms/{id}/steer
+
+Thread composer steering inside a task thread room (`ThreadSteerRequest`: `{ text, files?, replyTo? }`;
+signed-in device required). Stores the message in the thread room and routes it straight to the
+task's linked runner session or worker (queued while running, or resuming on the same session when
+idle). 200 `ThreadSteerReply`: `{ ok: true, room, task, message, to, session?, queued }`; 400 when
+the room is not a task thread or nothing was sent; 401 without a signed-in device; 404 when the room
+does not exist.
 
 ### The sessions w-{task}
 
@@ -1770,9 +1806,10 @@ word in their title, then the newest. A list with no `q` has no findings.
 
 ### GET /api/tasks/{id}
 
-One task (`TaskDetail`): its fields, `history` (oldest first, `{ at, who, text }`), `subtasks`,
-`findings`, `links` (`{ kind, ref, machine, title, status, at, line }`), `runs` (newest first),
-`sessions` and `ultraRun`. 404 `{ "error": "no such task" }`.
+One task (`TaskDetail`): its fields (including `threadRoom?`), `history` (oldest first, `{ at, who,
+text }`), `subtasks`, `findings`, `links` (`{ kind, ref, machine, title, status, at, line }`),
+`runs` (newest first), `sessions`, `ultraRun`, and `thread?` (`ThreadMeta`). 404
+`{ "error": "no such task" }`.
 
 ### PATCH /api/tasks/{id}
 

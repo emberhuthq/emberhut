@@ -56,6 +56,7 @@ mod settings_pages;
 mod setup;
 mod state;
 mod talk;
+mod task_threads;
 mod task_views;
 mod tasks;
 mod tasks_model;
@@ -148,6 +149,8 @@ fn api() -> OpenApiRouter<AppState> {
         .routes(routes!(live::live))
         .routes(routes!(talk::talk))
         .routes(routes!(talk::seen))
+        .routes(routes!(task_threads::branch))
+        .routes(routes!(task_threads::steer))
         .routes(routes!(threads::activity))
         .routes(routes!(document::openapi_json))
         .routes(routes!(settings::settings))
@@ -224,6 +227,7 @@ fn api() -> OpenApiRouter<AppState> {
         .routes(routes!(runner::interrupt))
         .routes(routes!(runner::settings))
         .routes(routes!(runner::move_to_task))
+        .routes(routes!(runner::track))
         .routes(routes!(runner::worker_transcript))
         .routes(routes!(runner::worker_live))
         .routes(routes!(runner::worker_send))

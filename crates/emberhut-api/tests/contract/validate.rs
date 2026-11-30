@@ -290,3 +290,36 @@ fn an_event_has_bounded_text_and_a_plain_kind() {
         );
     }
 }
+
+#[test]
+fn task_thread_requests_validate_text_and_bounds() {
+    use emberhut_api::task_thread::{BranchTaskRequest, ThreadSteerRequest, TrackSessionRequest};
+
+    BranchTaskRequest::default().validate().unwrap();
+    let long_title = BranchTaskRequest {
+        title: Some("a".repeat(501)),
+        ..BranchTaskRequest::default()
+    };
+    assert!(long_title.validate().is_err());
+
+    let track_default = TrackSessionRequest::default();
+    track_default.validate().unwrap();
+    let bad_room = TrackSessionRequest {
+        room: RoomId::new(0),
+        title: None,
+    };
+    assert!(bad_room.validate().is_err());
+
+    let blank_steer = ThreadSteerRequest {
+        text: "   ".to_owned(),
+        files: Vec::new(),
+        reply_to: None,
+    };
+    assert!(blank_steer.validate().is_err());
+    let ok_steer = ThreadSteerRequest {
+        text: "Please check logs".to_owned(),
+        files: Vec::new(),
+        reply_to: None,
+    };
+    ok_steer.validate().unwrap();
+}

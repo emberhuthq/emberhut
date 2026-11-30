@@ -39,6 +39,15 @@ impl Action for Interrupt {
         if body.get("interrupt") != Some(&Value::Bool(true)) {
             return Ok(());
         }
+        if ctx
+            .app
+            .task_threads()
+            .interrupt_thread(ctx.room)
+            .await
+            .map_err(ActionError::failed)?
+        {
+            return Ok(());
+        }
         ctx.app
             .talk()
             .interrupt(ctx.room)

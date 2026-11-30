@@ -2,6 +2,8 @@
 //! reply on a task's page.
 
 use emberhut_api as api;
+use emberhut_core::guard::key_mask::mask as mask_secrets;
+use emberhut_core::message::{Author, HistoryQuery, NewMessage};
 use emberhut_core::task::ask::{
     Card, OptionIn, action_from, answer_line, cancels, choices_of, plain_text,
 };
@@ -466,9 +468,50 @@ impl TaskService {
         self.note(id, by, summary, true).await?;
         self.update(id, TaskChange::status(Status::Done), by, None)
             .await?;
+        self.mirror_done_to_thread(id, summary).await;
         self.issue(id)
             .await?
             .ok_or_else(|| TaskRefusal::NoTask(id).into())
+    }
+
+    async fn mirror_done_to_thread(&self, id: TaskId, summary: &str) {
+        let Ok(Some(room)) = self.rooms.of_task(id).await else {
+            return;
+        };
+        let masked = mask_secrets(summary, &[], None);
+        let text = masked.trim();
+        if text.is_empty() {
+            return;
+        }
+        let already = self
+            .messages
+            .page(room.id, HistoryQuery::default())
+            .await
+            .ok()
+            .and_then(|page| {
+                page.into_iter()
+                    .rfind(|m| m.author == Author::Assistant)
+                    .map(|m| m.text.trim() == text)
+            })
+            .unwrap_or(false);
+        if already {
+            return;
+        }
+        if let Err(error) = self
+            .messages
+            .append(
+                NewMessage {
+                    room: room.id,
+                    author: Author::Assistant,
+                    text: text.to_owned(),
+                    reply_to: None,
+                },
+                self.now(),
+            )
+            .await
+        {
+            tracing::warn!(%error, task = id.get(), "done summary could not be mirrored to thread");
+        }
     }
 
     /// The task in full, as the tools answer it: its fields and its history.

@@ -51,6 +51,7 @@ pub mod theme;
 pub mod thread;
 mod token;
 pub mod trace;
+pub mod tree;
 pub mod ultra;
 pub mod upload;
 pub mod wake;

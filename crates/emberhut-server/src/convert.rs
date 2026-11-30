@@ -32,6 +32,20 @@ pub(crate) fn device_to_api(device: emberhut_core::DeviceId) -> api::ids::Device
     api::ids::DeviceId::from(i64::from(device))
 }
 
+/// The contract's task id for a domain one.
+pub(crate) fn task_to_api(task: emberhut_core::task::TaskId) -> api::ids::TaskId {
+    api::ids::TaskId::new(task.get())
+}
+
+/// The domain's task id for a contract one.
+#[expect(
+    dead_code,
+    reason = "symmetric task id helper kept alongside task_to_api"
+)]
+pub(crate) fn task_from_api(task: api::ids::TaskId) -> emberhut_core::task::TaskId {
+    emberhut_core::task::TaskId::new(task.get())
+}
+
 /// An instant as the contract writes it: `2026-11-24T21:57:53.410Z`.
 pub(crate) fn timestamp_to_api(instant: Timestamp) -> api::time::Timestamp {
     api::time::Timestamp::new(instant.strftime("%Y-%m-%dT%H:%M:%S%.3fZ").to_string())

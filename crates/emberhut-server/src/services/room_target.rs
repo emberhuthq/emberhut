@@ -14,6 +14,7 @@ use emberhut_core::message::{Author, NewMessage};
 use emberhut_core::room_target::{
     HutStatus, Pinned, ResolvedTarget, RoomKind, Target, can_pin, changed_line, resolve,
 };
+use emberhut_core::tree::RoomTree;
 use emberhut_core::{Clock, RoomId};
 use emberhut_db::{
     AgentStore, DbError, FamilyStore, MessageStore, RoomStore, SettingStore, TurnMark,
@@ -103,16 +104,19 @@ impl RoomTargetService {
         drop(self.inner.talk.set(talk));
     }
 
-    /// Returns whether `room` is Main, a configured agent's room, a family room, or pinnable.
-    ///
-    /// # Errors
-    ///
-    /// [`DbError`] when querying family or agent stores fails.
-    pub async fn room_kind(&self, room: RoomId) -> Result<RoomKind, DbError> {
+    async fn room_tree(&self) -> Result<RoomTree, DbError> {
+        let rooms = self.inner.parts.rooms.list().await?;
+        Ok(RoomTree::from_rooms(&rooms))
+    }
+
+    async fn room_kind_in(&self, room: RoomId, tree: &RoomTree) -> Result<RoomKind, DbError> {
         if room == RoomId::MAIN {
             return Ok(RoomKind::Main);
         }
-        if self.inner.parts.family.person_of(room).await?.is_some() {
+        let ancestor = tree.root_room(room);
+        if self.inner.parts.family.person_of(room).await?.is_some()
+            || (ancestor != room && self.inner.parts.family.person_of(ancestor).await?.is_some())
+        {
             return Ok(RoomKind::Family);
         }
         if self
@@ -122,11 +126,25 @@ impl RoomTargetService {
             .list()
             .await?
             .iter()
-            .any(|agent| !agent.id.is_main() && agent.room == room)
+            .any(|agent| !agent.id.is_main() && (agent.room == room || agent.room == ancestor))
         {
             return Ok(RoomKind::Agent);
         }
         Ok(RoomKind::Normal)
+    }
+
+    /// Returns whether `room` is Main, a configured agent's room (or a thread under one), a
+    /// family room (or a thread under one), or pinnable.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError`] when querying family, agent, or room stores fails.
+    pub async fn room_kind(&self, room: RoomId) -> Result<RoomKind, DbError> {
+        if room == RoomId::MAIN {
+            return Ok(RoomKind::Main);
+        }
+        let tree = self.room_tree().await?;
+        self.room_kind_in(room, &tree).await
     }
 
     /// Current online/offline status for every known runner hut.
@@ -176,23 +194,59 @@ impl RoomTargetService {
             .unwrap_or(RoomTarget::Auto))
     }
 
+    async fn inherited_pinned(
+        &self,
+        room: RoomId,
+        tree: &RoomTree,
+    ) -> Result<Option<Pinned>, DbError> {
+        for ancestor in tree.inheritance_chain(room, false) {
+            if ancestor == room {
+                continue;
+            }
+            if let RoomTarget::Pinned(pinned) = self.saved_target(ancestor).await? {
+                return Ok(Some(Pinned {
+                    machine: pinned.machine.as_str().to_owned(),
+                    cwd: pinned.cwd,
+                    worktree: pinned.worktree,
+                }));
+            }
+        }
+        Ok(None)
+    }
+
+    async fn resolve_with(
+        &self,
+        room: RoomId,
+        huts: &[HutStatus],
+    ) -> Result<(RoomKind, RoomTarget, ResolvedTarget), DbError> {
+        let tree = self.room_tree().await?;
+        let kind = self.room_kind_in(room, &tree).await?;
+        let saved = self.saved_target(room).await?;
+        let inherited = if matches!(saved, RoomTarget::Auto) {
+            self.inherited_pinned(room, &tree).await?
+        } else {
+            None
+        };
+        let core_target = to_core_target(&saved);
+        let resolved = resolve(
+            kind,
+            &core_target,
+            inherited.as_ref(),
+            huts,
+            self.inner.parts.clock.now(),
+        );
+        Ok((kind, saved, resolved))
+    }
+
     /// Resolves `room`'s current effective execution target.
     ///
     /// # Errors
     ///
     /// [`DbError`] when reading settings or hut status fails.
     pub async fn resolve_for(&self, room: RoomId) -> Result<ResolvedTarget, DbError> {
-        let kind = self.room_kind(room).await?;
-        let saved = self.saved_target(room).await?;
-        let core_target = to_core_target(&saved);
         let huts = self.hut_statuses().await?;
-        Ok(resolve(
-            kind,
-            &core_target,
-            None,
-            &huts,
-            self.inner.parts.clock.now(),
-        ))
+        let (_, _, resolved) = self.resolve_with(room, &huts).await?;
+        Ok(resolved)
     }
 
     /// Builds the header badge (`state.roomTarget`) for `room`.
@@ -219,21 +273,12 @@ impl RoomTargetService {
     /// DB errors.
     pub async fn page(&self, room: RoomId) -> Result<RoomTargetPage, RoomTargetError> {
         self.ensure_room_exists(room).await?;
-        let kind = self.room_kind(room).await?;
+        let huts_status = self.hut_statuses().await?;
+        let (kind, target, resolved) = self.resolve_with(room, &huts_status).await?;
         let (pinnable, why) = match can_pin(kind) {
             Ok(()) => (true, None),
             Err(reason) => (false, Some(reason.to_owned())),
         };
-        let target = self.saved_target(room).await?;
-        let huts_status = self.hut_statuses().await?;
-        let core_target = to_core_target(&target);
-        let resolved = resolve(
-            kind,
-            &core_target,
-            None,
-            &huts_status,
-            self.inner.parts.clock.now(),
-        );
         let waiting = self
             .inner
             .parts

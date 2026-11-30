@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 use emberhut_api as api;
 use emberhut_core::event::NewEvent;
+use emberhut_core::message::preview;
 use emberhut_core::task::ask::AskRefusal;
 use emberhut_core::task::board::{self, Board, FOCUS_HOURS, Project, week_start};
 use emberhut_core::task::live::{self, live_of};
@@ -22,14 +23,14 @@ use emberhut_core::thread::ThreadStatus;
 use emberhut_core::{Clock, RoomId};
 use emberhut_db::{
     AgentStore, AreaStore, AreaStoreError, ArtifactStore, Database, DbError, EventStore, LinkStore,
-    NewTask, ProjectStore, ProjectStoreError, RoomStore, RunStore, SettingStore, TaskStore,
-    TaskStoreError, TaskViewStore, ThreadStore, UsageStore,
+    MessageStore, NewTask, ProjectStore, ProjectStoreError, RoomStore, RunStore, SettingStore,
+    TaskStore, TaskStoreError, TaskViewStore, ThreadStore, UsageStore,
 };
 use futures_util::future::BoxFuture;
 use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp};
 
-use crate::convert::timestamp_to_api;
+use crate::convert::{message_to_api, room_to_api, timestamp_to_api};
 use crate::services::activity::ActivityLog;
 use crate::services::agents::scope::{self, TaskOwner};
 use crate::services::guard::send_tap::{self, SendResult};
@@ -163,12 +164,20 @@ impl From<PlanError> for TaskError {
 pub trait TaskWorkers: fmt::Debug + Send + Sync {
     /// Starts a worker on the task now.
     fn start(&self, task: TaskId) -> BoxFuture<'_, Result<(), String>>;
+    /// Resumes an idle worker with a newly queued steering message immediately when possible.
+    fn resume(&self, task: TaskId) -> BoxFuture<'_, Result<(), String>> {
+        self.start(task)
+    }
     /// Stops the worker's session on the task; the task's side (its run, its status) is the
     /// tasks' own.
     fn stop(&self, task: TaskId) -> BoxFuture<'_, Result<(), String>>;
     /// The task's worker, when the one `unit` names runs now in this server, or the task's
     /// worker is being started (its unit isn't kept yet); none when it doesn't run.
     fn working(&self, task: TaskId, unit: &str) -> Option<WorkerNow>;
+    /// Whether this implementation is [`NoWorkers`].
+    fn is_noop(&self) -> bool {
+        false
+    }
 }
 
 /// A worker running now, as tasks see it.
@@ -204,6 +213,10 @@ impl TaskWorkers for NoWorkers {
 
     fn working(&self, _task: TaskId, _unit: &str) -> Option<WorkerNow> {
         None
+    }
+
+    fn is_noop(&self) -> bool {
+        true
     }
 }
 
@@ -276,6 +289,7 @@ pub struct TaskService {
     events: EventStore,
     rooms: RoomStore,
     threads: ThreadStore,
+    messages: MessageStore,
     settings: SettingStore,
     usage: UsageStore,
     stale: StaleRuns,
@@ -347,6 +361,7 @@ impl TaskService {
             events: db.events(),
             rooms: db.rooms(),
             threads: db.threads(),
+            messages: db.messages(),
             settings: db.settings(),
             usage: db.usage(),
             stale: StaleRuns::new(&db),
@@ -627,6 +642,7 @@ impl TaskService {
         let asked = self.asked_for(tasks, family).await?;
         let sends = self.send_results().await?;
         let mut plans = self.plan_summaries(&ids).await?;
+        let thread_rooms = self.rooms.of_tasks(&ids).await?;
         Ok(tasks
             .iter()
             .map(|t| {
@@ -653,6 +669,7 @@ impl TaskService {
                         requested_by,
                         send: sends.get(&t.id.get().to_string()).map(send_to_api),
                         plan: plans.remove(&t.id),
+                        thread_room: thread_rooms.get(&t.id).map(|r| room_to_api(r.id)),
                     },
                 )
             })
@@ -1335,6 +1352,7 @@ impl TaskService {
             });
         }
         let runs = self.page_runs(id).await?;
+        let thread = self.thread_meta_of(id, &task).await?;
         Ok(Some(api::task_page::TaskPage {
             task,
             history,
@@ -1345,6 +1363,45 @@ impl TaskService {
             sessions: Vec::new(),
             ultra_run: None,
             plan: self.plan_of(id).await?,
+            thread,
+        }))
+    }
+
+    async fn thread_meta_of(
+        &self,
+        id: TaskId,
+        task: &api::tasks::Issue,
+    ) -> Result<Option<api::task_thread::ThreadMeta>, TaskError> {
+        let Some(row) = self.rooms.of_task(id).await? else {
+            return Ok(None);
+        };
+        let parent_id = row.parent.unwrap_or(RoomId::MAIN);
+        let parent_name = self
+            .rooms
+            .get(parent_id)
+            .await?
+            .map_or_else(|| "Main".to_owned(), |p| p.name);
+        let anchor_preview = match row.anchor {
+            Some(anchor_id) => self
+                .messages
+                .get(anchor_id)
+                .await?
+                .map(|m| preview(&m.text, 120))
+                .filter(|s| !s.is_empty()),
+            None => None,
+        };
+        let running = task
+            .live
+            .as_ref()
+            .is_some_and(|l| matches!(l.state, api::task_live::LiveState::Running));
+        Ok(Some(api::task_thread::ThreadMeta {
+            room: room_to_api(row.id),
+            parent: room_to_api(parent_id),
+            parent_name,
+            task: shape::task_to_api(id),
+            anchor: row.anchor.map(message_to_api),
+            anchor_preview,
+            running,
         }))
     }
 

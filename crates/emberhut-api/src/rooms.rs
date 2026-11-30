@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::ids::{GoalId, ProjectId, RoomId, TaskId};
+use crate::ids::{GoalId, MessageId, ProjectId, RoomId, TaskId};
 use crate::tasks::ProjectStatus;
 use crate::time::{Day, Timestamp};
 
@@ -51,6 +51,15 @@ pub struct RoomRow {
     /// The person said it (a sidebar shows "You: ").
     #[serde(default)]
     pub last_mine: bool,
+    /// Parent room or parent task thread in the conversation tree; absent on older servers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<RoomId>,
+    /// Task id when this room is a task thread; absent for top-level rooms.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<TaskId>,
+    /// Anchor message id in `parent` when this room is an anchored task thread.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub anchor: Option<MessageId>,
 }
 
 impl RoomRow {
@@ -58,6 +67,12 @@ impl RoomRow {
     #[must_use]
     pub fn is_main(&self) -> bool {
         self.id.is_main()
+    }
+
+    /// Whether this room is a task thread (`task` is set).
+    #[must_use]
+    pub fn is_thread(&self) -> bool {
+        self.task.is_some()
     }
 
     /// Whether its project is paused: folded away, no badges, back on `paused_until`.
@@ -85,7 +100,7 @@ pub struct Switcher<'a> {
 }
 
 impl<'a> Switcher<'a> {
-    /// Groups the state's rooms.
+    /// Groups the state's rooms, skipping any task threads (`room.is_thread()`).
     ///
     /// ```
     /// use emberhut_api::rooms::{RoomRow, Switcher};
@@ -97,6 +112,9 @@ impl<'a> Switcher<'a> {
     pub fn new(rooms: &'a [RoomRow]) -> Self {
         let mut switcher = Self::default();
         for room in rooms {
+            if room.is_thread() {
+                continue;
+            }
             if room.active || room.is_main() {
                 switcher.open.push(room);
             } else if room.is_archived() {
@@ -131,7 +149,20 @@ mod tests {
             last: None,
             last_at: None,
             last_mine: false,
+            parent: (id != 1).then_some(RoomId::MAIN),
+            task: None,
+            anchor: None,
         }
+    }
+
+    #[test]
+    fn switcher_omits_task_threads() {
+        let mut thread = room(9, true, "active");
+        thread.task = Some(TaskId::new(42));
+        let rooms = [room(1, true, "active"), room(2, true, "active"), thread];
+        let switcher = Switcher::new(&rooms);
+        let ids: Vec<i64> = switcher.open.iter().map(|r| r.id.get()).collect();
+        assert_eq!(ids, [1, 2]);
     }
 
     #[test]

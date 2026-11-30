@@ -12,6 +12,10 @@ use emberhut_api::runner::pairing::{NewRunnerCode, PairRunner, RunnerCode, Runne
 use emberhut_api::settings::SettingsRequest;
 use emberhut_api::state::State;
 use emberhut_api::switches::{SwitchAction, SwitchPage};
+use emberhut_api::task_thread::{
+    AnchorThread, BranchTaskReply, BranchTaskRequest, ThreadMeta, ThreadSteerReply,
+    ThreadSteerRequest, TrackSessionReply, TrackSessionRequest,
+};
 use emberhut_api::tasks::TaskStatus;
 use emberhut_api::theme::{ThemeChange, ThemeSetReply};
 use emberhut_api::uploads::{UploadQuery, UploadReply};
@@ -50,6 +54,14 @@ fn document() -> Value {
     components = with::<PairRunner>(components);
     components = with::<RunnerCode>(components);
     components = with::<RunnersPage>(components);
+    components = with::<AnchorThread>(components);
+    components = with::<ThreadMeta>(components);
+    components = with::<BranchTaskRequest>(components);
+    components = with::<BranchTaskReply>(components);
+    components = with::<TrackSessionRequest>(components);
+    components = with::<TrackSessionReply>(components);
+    components = with::<ThreadSteerRequest>(components);
+    components = with::<ThreadSteerReply>(components);
     let json = OpenApiBuilder::new()
         .components(Some(components.build()))
         .build()
@@ -88,6 +100,11 @@ fn schemas_use_the_wire_names() {
     assert!(properties(&document, "RunnerRow").contains_key("source"));
     assert!(properties(&document, "Fact").contains_key("nowAt"));
     assert!(properties(&document, "Release").contains_key("minimumOs"));
+    assert!(properties(&document, "AnchorThread").contains_key("planDone"));
+    assert!(properties(&document, "ThreadMeta").contains_key("parentName"));
+    assert!(properties(&document, "BranchTaskReply").contains_key("anchor"));
+    assert!(properties(&document, "TrackSessionReply").contains_key("session"));
+    assert!(properties(&document, "ThreadSteerReply").contains_key("queued"));
 }
 
 #[test]

@@ -20,6 +20,12 @@ pub(crate) struct Model {
     pub(crate) seen_through: Option<i64>,
     /// The project whose room it is; none for Main and every other room.
     pub(crate) project_id: Option<i64>,
+    /// The parent room or thread in the conversation tree; none for Main.
+    pub(crate) parent: Option<i64>,
+    /// The task this room is the thread of; none for top-level rooms.
+    pub(crate) task: Option<i64>,
+    /// The message in `parent` this thread branched from.
+    pub(crate) anchor: Option<i64>,
     /// What was said in it.
     #[sea_orm(has_many)]
     pub(crate) messages: HasMany<super::message::Entity>,

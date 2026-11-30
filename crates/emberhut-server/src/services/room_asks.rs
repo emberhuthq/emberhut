@@ -126,6 +126,9 @@ mod tests {
             last: None,
             last_at: None,
             last_mine: false,
+            parent: None,
+            task: None,
+            anchor: None,
         }
     }
 

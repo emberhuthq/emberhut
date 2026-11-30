@@ -2,7 +2,7 @@
 //! came after a message the app already holds. The messages read as they do in the state's
 //! `chat`, files and quotes included.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use emberhut_api::chat::ChatPage;
 use emberhut_core::message::HistoryQuery;
@@ -10,6 +10,7 @@ use emberhut_core::{Clock, RoomId};
 use emberhut_db::{DbError, MessageRefStore, MessageTraceStore, SnapshotStore};
 
 use crate::services::chat::chat_lines;
+use crate::services::task_threads::TaskThreadService;
 
 /// Reads pages of a room's chat.
 #[derive(Clone, Debug)]
@@ -18,6 +19,7 @@ pub struct HistoryService {
     clock: Arc<dyn Clock>,
     refs: Option<MessageRefStore>,
     traces: Option<MessageTraceStore>,
+    task_threads: Arc<OnceLock<TaskThreadService>>,
 }
 
 impl HistoryService {
@@ -29,7 +31,13 @@ impl HistoryService {
             clock,
             refs: None,
             traces: None,
+            task_threads: Arc::default(),
         }
+    }
+
+    /// Binds [`TaskThreadService`] so paginated history lines populate anchor thread summaries.
+    pub fn use_task_threads(&self, task_threads: TaskThreadService) {
+        drop(self.task_threads.set(task_threads));
     }
 
     /// The same service, putting the answers' chips (kept in `refs`) on their lines.
@@ -60,6 +68,9 @@ impl HistoryService {
         }
         if let Some(traces) = &self.traces {
             crate::services::traces::fill(traces, &mut chat).await?;
+        }
+        if let Some(tt) = self.task_threads.get() {
+            tt.fill_anchors(&mut chat, &[]).await?;
         }
         Ok(ChatPage { chat })
     }

@@ -68,6 +68,7 @@ impl FamilyStore {
             created_at: Set(millis(now)),
             seen_at: Set(None),
             seen_through: Set(None),
+            parent: Set(Some(RoomId::MAIN.get())),
             ..Default::default()
         };
         let id = room::Entity::insert(made).exec(&txn).await?.last_insert_id;

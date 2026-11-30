@@ -66,6 +66,8 @@ mod state;
 #[cfg(test)]
 mod support;
 #[cfg(test)]
+mod task_thread;
+#[cfg(test)]
 mod tasks;
 #[cfg(test)]
 mod theme;

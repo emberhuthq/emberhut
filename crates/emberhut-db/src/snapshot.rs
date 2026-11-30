@@ -7,8 +7,9 @@ use emberhut_core::message::{HistoryQuery, Message};
 use emberhut_core::room::Room;
 use emberhut_core::upload::StoredFile;
 use emberhut_core::{MessageId, RoomId};
-use sea_orm::{DatabaseConnection, TransactionTrait};
+use sea_orm::{DatabaseConnection, EntityTrait, TransactionTrait};
 
+use crate::entity::room;
 use crate::{DbError, files, messages, rooms};
 
 /// A room's line in the switcher, as stored.
@@ -25,8 +26,12 @@ pub struct RoomLine {
 /// What the state of one room reads.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Snapshot {
-    /// Every room's line, oldest room first.
+    /// Every top-level room's line, oldest room first.
     pub rooms: Vec<RoomLine>,
+    /// The viewed room itself (including when it is a task thread excluded from `rooms`).
+    pub current_room: Option<Room>,
+    /// Unread assistant messages in the viewed room (`room`).
+    pub current_unread: u64,
     /// The room's newest page of messages, oldest first.
     pub chat: Vec<Message>,
     /// Whether older messages than the page exist.
@@ -60,7 +65,7 @@ impl SnapshotStore {
         Self { conn }
     }
 
-    /// The snapshot of `room` (and of every room's line), read in one transaction.
+    /// The snapshot of `room` (and of every top-level room's line), read in one transaction.
     ///
     /// # Errors
     ///
@@ -70,7 +75,7 @@ impl SnapshotStore {
         // takes no write lock.
         let txn = self.conn.begin().await?;
         let mut lines = Vec::new();
-        // The owner's rooms only: a family member's are theirs alone.
+        // The owner's top-level rooms only: family rooms and task threads are excluded.
         let all = rooms::owners_rows(&txn).await?;
         for row in all {
             let each = rooms::from_row(row)?;
@@ -82,6 +87,22 @@ impl SnapshotStore {
                 unread,
             });
         }
+        let current_room = if let Some(line) = lines.iter().find(|l| l.room.id == room) {
+            Some(line.room.clone())
+        } else {
+            room::Entity::find_by_id(room.get())
+                .one(&txn)
+                .await?
+                .map(rooms::from_row)
+                .transpose()?
+        };
+        let current_unread = if let Some(line) = lines.iter().find(|l| l.room.id == room) {
+            line.unread
+        } else if let Some(current) = &current_room {
+            messages::count_unread(&txn, current.id, current.seen_through).await?
+        } else {
+            0
+        };
         let chat = messages::page(&txn, room, HistoryQuery::default()).await?;
         let earlier = match chat.first() {
             Some(first) => messages::has_before(&txn, room, first.id).await?,
@@ -99,6 +120,8 @@ impl SnapshotStore {
         txn.commit().await?;
         Ok(Snapshot {
             rooms: lines,
+            current_room,
+            current_unread,
             chat,
             earlier,
             quoted,

@@ -154,6 +154,9 @@ pub struct ChatMessage {
     /// `GET /api/messages/{id}/trace` gives the steps.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trace: Option<crate::trace::TraceSummary>,
+    /// Task threads branched from this message (`↳ Title · state · done/total · N replies`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub threads: Vec<crate::task_thread::AnchorThread>,
 }
 
 /// `GET /api/history`'s answer: up to 60 messages (`PAGE_SIZE`), oldest first.
@@ -288,6 +291,7 @@ mod tests {
             reply: None,
             refs: Vec::new(),
             trace: None,
+            threads: Vec::new(),
         }
     }
 

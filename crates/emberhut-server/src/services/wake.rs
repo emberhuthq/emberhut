@@ -464,6 +464,9 @@ impl WakeService {
         self.inner.routines.tick(&self.inner.room_service).await?;
         self.checkins_due().await?;
         for room in self.inner.rooms.list().await? {
+            if room.task.is_some() {
+                continue;
+            }
             if self.inner.talk.busy(room.id) {
                 continue;
             }

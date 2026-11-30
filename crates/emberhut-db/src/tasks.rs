@@ -26,8 +26,10 @@ use crate::{DbError, begin_write};
 
 mod plan;
 mod rooms;
+mod threads;
 
 pub use plan::StoredPlan;
+pub use threads::{NewTaskThread, TrackedSessionCreated, TrackedSessionTask};
 
 /// Why a task could not be made or changed: one of the rules said no, or the database failed.
 #[derive(Debug, thiserror::Error)]
@@ -39,9 +41,21 @@ pub enum TaskStoreError {
     /// A plan rule refused it; the text is for the caller.
     #[error(transparent)]
     Plan(#[from] emberhut_core::task::plan::PlanRefusal),
+    /// A conversation-tree rule refused it; the text is for the caller.
+    #[error(transparent)]
+    Tree(#[from] emberhut_core::tree::TreeRefusal),
     /// The database failed.
     #[error(transparent)]
     Db(#[from] DbError),
+}
+
+impl From<crate::rooms::RoomStoreError> for TaskStoreError {
+    fn from(error: crate::rooms::RoomStoreError) -> Self {
+        match error {
+            crate::rooms::RoomStoreError::Tree(refusal) => Self::Tree(refusal),
+            crate::rooms::RoomStoreError::Db(error) => Self::Db(error),
+        }
+    }
 }
 
 impl From<DbErr> for TaskStoreError {
@@ -108,6 +122,9 @@ pub struct NewTask {
     /// Who asked for it when it was not the owner, as JSON (`who`, `at`, `how`); shown, never a
     /// grant by itself.
     pub requested_by: Option<String>,
+    /// Task thread room to create atomically in the same transaction as this task (used when
+    /// branching from a message or creating a subtask under a threaded task).
+    pub thread: Option<NewTaskThread>,
 }
 
 /// A line of a task's history.
@@ -603,17 +620,17 @@ impl TaskStore {
     /// # Errors
     ///
     /// [`TaskStoreError::Refused`] when a rule says no (no such parent or area, a finding with
-    /// no scan, a tree too deep), [`TaskStoreError::Db`] when the database fails.
+    /// no scan, a tree too deep), [`TaskStoreError::Tree`] when creating a thread violates tree
+    /// invariants, [`TaskStoreError::Db`] when the database fails.
     pub async fn create(
         &self,
         new: NewTask,
         by: Who,
         now: Timestamp,
     ) -> Result<Task, TaskStoreError> {
-        let txn = begin_write(&self.conn).await?;
-        let task = create(&txn, new, by, now).await?;
-        txn.commit().await?;
-        Ok(task)
+        self.create_with_thread(new, by, now)
+            .await
+            .map(|(task, _)| task)
     }
 
     /// Changes a task, as `by` asked (`said`: the history line for a status change, in place of

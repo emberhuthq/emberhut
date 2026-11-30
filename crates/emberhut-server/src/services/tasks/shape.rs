@@ -139,6 +139,8 @@ pub(crate) struct Extras {
     pub(crate) send: Option<api::tasks::TaskSend>,
     /// Its plan at a glance, on a server that keeps plans.
     pub(crate) plan: Option<api::task_plan::PlanSummary>,
+    /// The task thread room id backing this task, if one exists.
+    pub(crate) thread_room: Option<api::ids::RoomId>,
 }
 
 /// A task as the contract writes it.
@@ -197,6 +199,7 @@ pub(crate) fn issue(t: &Task, extras: Extras) -> api::tasks::Issue {
         send: extras.send,
         plan: extras.plan,
         section: None,
+        thread_room: extras.thread_room,
     };
     issue.section = Some(super::filter::state_of(&issue));
     issue

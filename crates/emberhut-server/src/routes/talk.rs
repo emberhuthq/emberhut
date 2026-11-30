@@ -58,6 +58,27 @@ pub(super) async fn talk(
         .state()
         .resolve(Some(room_from_api(request.room)))
         .await?;
+    if app
+        .task_threads()
+        .is_thread(room)
+        .await
+        .map_err(|e| ApiError::from(crate::services::task_threads::TaskThreadError::Database(e)))?
+    {
+        let reply = app
+            .task_threads()
+            .steer(
+                room,
+                request.text,
+                files,
+                request.reply_to.map(message_from_api),
+            )
+            .await?;
+        return Ok(Json(TalkReply {
+            ok: true,
+            started: true,
+            id: Some(reply.message),
+        }));
+    }
     app.talk()
         .talk_with_files(
             room,

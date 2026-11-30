@@ -1033,6 +1033,15 @@ impl TalkService {
         self.turns().entry(room).or_default().outbox.push(file);
     }
 
+    /// Takes any files queued via `send_file` for `room`.
+    pub(crate) fn take_outbox(&self, room: RoomId) -> Vec<Attachment> {
+        let mut turns = self.turns();
+        match turns.get_mut(&room) {
+            Some(entry) => std::mem::take(&mut entry.outbox),
+            None => Vec::new(),
+        }
+    }
+
     /// The assistant itself.
     #[must_use]
     pub fn assistant(&self) -> &dyn Assistant {

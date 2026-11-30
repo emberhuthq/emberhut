@@ -10,7 +10,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::ids::{SessionId, TaskId, ToolCallId, TurnId};
+use crate::ids::{RoomId, SessionId, TaskId, ToolCallId, TurnId};
 use crate::query::push_encoded;
 use crate::runner::steps::SessionStep;
 use crate::time::Timestamp;
@@ -95,6 +95,9 @@ pub struct SessionHead {
     /// How many messages wait behind the running turn.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub queued: Option<u32>,
+    /// The task thread room mirroring this session, when tracked as a task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_room: Option<RoomId>,
 }
 
 impl SessionHead {

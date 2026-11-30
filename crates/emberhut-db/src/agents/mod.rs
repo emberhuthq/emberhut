@@ -194,6 +194,7 @@ impl AgentStore {
         let room = room::ActiveModel {
             name: Set(agent.name.clone()),
             created_at: Set(millis(now)),
+            parent: Set(Some(RoomId::MAIN.get())),
             ..Default::default()
         }
         .insert(&txn)

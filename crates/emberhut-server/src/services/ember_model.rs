@@ -16,6 +16,7 @@ use emberhut_api::ember_model::{
     EmberModel, EmberModelChange, ModelBadge, ModelChoice, ModelOption, Provider, RoomModel,
 };
 use emberhut_core::message::{Author, NewMessage};
+use emberhut_core::tree::RoomTree;
 use emberhut_core::{Clock, RoomId};
 use emberhut_db::{DbError, MessageStore, RoomStore, SettingKey, SettingStore};
 
@@ -308,6 +309,22 @@ impl EmberModels {
         {
             return Ok(Some((own, true)));
         }
+        let rooms = self.inner.rooms.list().await?;
+        let tree = RoomTree::from_rooms(&rooms);
+        for ancestor in tree.inheritance_chain(room, false) {
+            if ancestor == room {
+                continue;
+            }
+            if let Some(inherited) = self
+                .inner
+                .settings
+                .get(&room_key(ancestor))
+                .await?
+                .filter(|choice| self.known(choice))
+            {
+                return Ok(Some((inherited, false)));
+            }
+        }
         Ok(self.default().await?.map(|choice| (choice, false)))
     }
 
@@ -342,6 +359,9 @@ impl EmberModels {
         let default = self.default().await?.ok_or(ModelError::Nothing)?;
         let mut rooms = Vec::new();
         for room in self.inner.rooms.list().await? {
+            if room.task.is_some() {
+                continue;
+            }
             let own = self
                 .inner
                 .settings

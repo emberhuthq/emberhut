@@ -1,0 +1,19 @@
+{
+  "ok": true,
+  "task": 51,
+  "key": "T-51",
+  "room": 19,
+  "parent": 2,
+  "anchor": 144,
+  "session": "r-a1b2",
+  "thread": {
+    "room": 19,
+    "task": 51,
+    "key": "T-51",
+    "title": "Refactor auth middleware",
+    "status": "working",
+    "live": "running",
+    "replies": 1,
+    "lastAt": "2026-11-30T03:05:00.000Z"
+  }
+}

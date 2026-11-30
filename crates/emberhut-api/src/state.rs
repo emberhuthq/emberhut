@@ -225,6 +225,12 @@ pub struct State {
     /// The Tasks list's views, built in and saved, with their counts; the same on every device.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub task_views: Vec<crate::task_filter::TaskView>,
+    /// Task thread metadata when the requested `room` is a task thread room.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread: Option<crate::task_thread::ThreadMeta>,
+    /// Summary of every task thread room, ordered by activity, for the Sessions filter.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub task_threads: Vec<crate::task_thread::AnchorThread>,
 }
 
 impl State {

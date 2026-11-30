@@ -10,6 +10,7 @@
 use std::sync::Arc;
 
 use emberhut_api::ember_model::{ModelChoice, Provider};
+use emberhut_core::RoomId;
 use emberhut_core::task::{Task, TaskId};
 use emberhut_db::{DbError, SettingKey};
 use futures_util::future::BoxFuture;
@@ -34,9 +35,17 @@ pub(crate) enum Route {
     Acp { model: Option<String> },
 }
 
+/// Parses a hut-hosted worker session string stored in `tasks.session` (`hut:<machine>:<id>`).
+pub(crate) fn hut_session(kept: &str) -> Option<(&str, &str)> {
+    kept.strip_prefix("hut:")?.split_once(':')
+}
+
 impl Route {
     /// Whether a session kept as `kept` is this engine's, so it can be resumed.
     pub(crate) fn resumes(&self, kept: &str) -> bool {
+        if hut_session(kept).is_some() {
+            return false;
+        }
         match self {
             Self::Cli { .. } => acp_session(kept).is_none(),
             Self::Acp { .. } => acp_session(kept).is_some(),
@@ -137,9 +146,14 @@ impl WorkerGate for TaskGate {
 }
 
 impl WorkerService {
-    /// The model task `t` wants, and on which engine: its own, else the default tasks model,
-    /// else the workers' configured one.
-    pub(crate) async fn wanted(&self, t: &Task) -> Result<Wanted, DbError> {
+    /// The model task `t` wants, and on which engine: its own, else its thread room's inherited
+    /// model, else the default tasks model, else the workers' configured one.
+    pub(crate) async fn wanted_for(
+        &self,
+        t: &Task,
+        thread_room: Option<RoomId>,
+        models: Option<&crate::services::ember_model::EmberModels>,
+    ) -> Result<Wanted, DbError> {
         let acp = self.inner.parts.acp.as_ref();
         if let Some(model) = t.model.as_deref().map(str::trim).filter(|m| !m.is_empty()) {
             let on_acp =
@@ -148,6 +162,15 @@ impl WorkerService {
                 Wanted::Acp(Some(model.to_owned()))
             } else {
                 Wanted::Cli(Some(model.to_owned()), None)
+            });
+        }
+        if let (Some(room), Some(models)) = (thread_room, models)
+            && let Some((choice, _)) = models.of(room).await?
+        {
+            let model = Some(choice.model).filter(|m| !m.trim().is_empty());
+            return Ok(match choice.provider {
+                Provider::Gemini => Wanted::Acp(model),
+                Provider::Claude => Wanted::Cli(model, choice.account),
             });
         }
         if let Some(choice) = self.inner.parts.db.settings().get(&TASKS_MODEL).await? {
@@ -161,6 +184,12 @@ impl WorkerService {
             Some(model) => Wanted::Acp(Some(model)),
             None => Wanted::Nothing,
         })
+    }
+
+    /// The model task `t` wants, and on which engine: its own, else the default tasks model,
+    /// else the workers' configured one.
+    pub(crate) async fn wanted(&self, t: &Task) -> Result<Wanted, DbError> {
+        self.wanted_for(t, None, None).await
     }
 
     /// Whether task `t`'s worker would run on the ACP agent.

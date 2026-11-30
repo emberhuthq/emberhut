@@ -77,6 +77,7 @@ pub mod setup;
 pub mod state;
 pub mod switches;
 pub mod talk;
+pub mod task_threads;
 pub mod tasks;
 pub mod tasks_model;
 pub mod theme;

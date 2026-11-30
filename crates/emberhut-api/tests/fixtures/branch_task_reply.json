@@ -1,0 +1,21 @@
+{
+  "ok": true,
+  "task": 42,
+  "key": "T-42",
+  "room": 15,
+  "parent": 2,
+  "anchor": 108,
+  "thread": {
+    "room": 15,
+    "task": 42,
+    "key": "T-42",
+    "title": "Fix login redirect",
+    "status": "working",
+    "live": "running",
+    "planDone": 3,
+    "planTotal": 7,
+    "replies": 12,
+    "unread": 2,
+    "lastAt": "2026-11-30T03:00:00.000Z"
+  }
+}

@@ -27,6 +27,7 @@ use emberhut_api::runners::{
     Listing, NewSession, NewSessionReply, PickerQuery, RunnerReply, SendToSession,
     SessionSettingsReply, SessionsPage, SessionsQuery, SharedMcp, StepsQuery, Transcript,
 };
+use emberhut_api::task_thread::{TrackSessionReply, TrackSessionRequest};
 use emberhut_core::RoomId;
 use emberhut_core::task::Who;
 use futures_util::StreamExt as _;
@@ -35,11 +36,12 @@ use serde_json::{Map, Value};
 
 use crate::app::AppState;
 use crate::error::ApiError;
-use crate::extract::{JsonBody, SignedIn, Viewer};
+use crate::extract::{JsonBody, SignedIn, Valid, Viewer};
 use crate::services::machines::MachineError;
 use crate::services::runner_api::RunnerError;
 use crate::services::runner_links::MESSAGE_MAX;
 use crate::services::runners::{DEFAULT_RUNNER, DirectSession, Filter, SessionError, SessionId};
+use crate::services::task_threads::TaskThreadError;
 use crate::services::tasks::SessionMoveError;
 
 /// Asks proxies (nginx) not to buffer a stream.
@@ -913,6 +915,50 @@ pub(super) async fn move_to_task(
         }
         Err(error) => {
             tracing::error!(%error, "a session could not be moved to another task");
+            Err(Refusal::not_ok(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Something went wrong on the server.",
+            ))
+        }
+    }
+}
+
+/// Promotes an untracked direct runner session into a tracked task and anchored thread room
+/// without restarting the underlying session.
+#[utoipa::path(
+    post,
+    path = "/api/runner/sessions/r-{id}/track",
+    tag = "runners",
+    security(("bearer" = [])),
+    params(("id" = String, Path, description = "The session's id after `r-`")),
+    request_body = TrackSessionRequest,
+    responses(
+        (status = 200, description = "Session promoted into a task thread", body = TrackSessionReply),
+        (status = 400, description = "Already tracked in a task thread, invalid room, or malformed body", body = ErrorBody),
+        (status = 401, description = "No signed-in device (in either auth mode)", body = ErrorBody),
+        (status = 404, description = "No such session or target room", body = ErrorBody),
+    )
+)]
+pub(super) async fn track(
+    State(app): State<AppState>,
+    device: Result<SignedIn, ApiError>,
+    path: Result<Path<String>, PathRejection>,
+    body: Result<JsonBody, crate::extract::Invalid>,
+) -> Result<Json<TrackSessionReply>, Refusal> {
+    SignedIn::acting(device)?;
+    let id = session_id(path)
+        .map_err(|_| Refusal::not_ok(StatusCode::NOT_FOUND, "not a runner session's id"))?;
+    let JsonBody(value) = body.map_err(ApiError::from)?;
+    let Valid(req) = Valid::<TrackSessionRequest>::check(value).map_err(ApiError::from)?;
+    match app.task_threads().track_session(&id, req).await {
+        Ok(reply) => Ok(Json(reply)),
+        Err(TaskThreadError::NotFound) => Err(Refusal::not_ok(
+            StatusCode::NOT_FOUND,
+            "no such runner session or target room",
+        )),
+        Err(TaskThreadError::Refused(why)) => Err(Refusal::plain(StatusCode::BAD_REQUEST, why)),
+        Err(TaskThreadError::Database(error)) => {
+            tracing::error!(%error, "a runner session could not be tracked as a task");
             Err(Refusal::not_ok(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Something went wrong on the server.",

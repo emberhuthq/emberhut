@@ -298,6 +298,9 @@ pub struct Issue {
     /// it belongs in. Left out by older servers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub section: Option<crate::task_filter::TaskState>,
+    /// The task thread room belonging to this task, when it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_room: Option<RoomId>,
 }
 
 /// The person's own request for a task: when, and the message and room it was made from.

@@ -130,7 +130,11 @@ pub(super) async fn mcp_worker(
 /// for that agent, in its room, with an agent worker's tools; the owner's, the owner's worker's,
 /// from Main. A task no agent owns now (or one whose owner can't be read) gets no tools: it
 /// never becomes the owner's.
-async fn worker_tools_of(app: &AppState, task: TaskId, ultra: bool) -> (RoomId, ToolSet) {
+pub(super) async fn worker_tools_of(
+    app: &AppState,
+    task: TaskId,
+    ultra: bool,
+) -> (RoomId, ToolSet) {
     match app.guard().task_owner(task).await {
         Ok(TaskOwner::Owner) => (RoomId::MAIN, worker_tools(ultra)),
         Ok(TaskOwner::Agent(agent)) => (agent.room, agent_worker_tools(ultra)),

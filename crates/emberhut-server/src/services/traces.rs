@@ -3,14 +3,23 @@
 //! demand (`GET /api/messages/{id}/trace`).
 
 use emberhut_api::chat::ChatMessage;
-use emberhut_api::live::{LiveStep, LiveStepKind};
+use emberhut_api::live::{LiveStep, LiveStepKind, StepDetail, TouchedFile};
 use emberhut_api::trace::{MAX_DIFF, MAX_STEPS, MAX_TURN, MessageTrace, OUTPUT_TAIL, TraceSummary};
-use emberhut_core::trace::{truncate_head_bytes, truncate_tail_bytes};
+use emberhut_core::trace::{mask_trace_text, truncate_head_bytes, truncate_tail_bytes};
 use emberhut_core::{MessageId, RoomId};
 use emberhut_db::{DbError, MessageStore, MessageTraceStore, StoredTrace};
+use serde_json::Value;
 
 use crate::convert::{message_from_api, message_to_api};
-use crate::services::live_steps::RecordedTrace;
+use crate::services::live::LiveHub;
+use crate::services::live_steps::detail::{
+    ToolOutcome, extract_call_detail, input_touches_private,
+};
+use crate::services::live_steps::{
+    Activity, RecordedTrace, thought_heading, tool_kind, tool_label,
+};
+use crate::services::private::PrivatePaths;
+use crate::services::talk::LiveSink;
 
 /// Enforces [`MAX_STEPS`], per-step [`MAX_DIFF`] / [`OUTPUT_TAIL`], and the turn-wide
 /// [`MAX_TURN`] serialized JSON budget, marking `cut` if anything had to be trimmed.
@@ -48,6 +57,156 @@ pub(crate) fn bound(mut steps: Vec<LiveStep>, mut cut: bool) -> (Vec<LiveStep>, 
         }
     }
     (steps, cut)
+}
+
+/// Applies one runner step JSON object onto `activity`, keeping masked trace details while
+/// updating `last_text` and `end_outcome`.
+pub(crate) fn apply_step_json(
+    step: &Value,
+    turn_id: &str,
+    activity: &mut Activity,
+    last_text: &mut String,
+    end_outcome: &mut Option<String>,
+) {
+    if let Some(step_turn) = step.get("turn").and_then(Value::as_str)
+        && step_turn != turn_id
+    {
+        return;
+    }
+    if step.get("parent").is_some_and(|p| !p.is_null())
+        && matches!(
+            step.get("kind").and_then(Value::as_str),
+            Some("tool" | "result" | "thinking" | "text")
+        )
+    {
+        return;
+    }
+    match step.get("kind").and_then(Value::as_str) {
+        Some("tool") => apply_tool_step(step, activity),
+        Some("result") => {
+            let id = step
+                .get("id")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("tool");
+            let failed = step.get("error").and_then(Value::as_bool).unwrap_or(false);
+            let output = step
+                .get("text")
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+                .map(str::to_owned);
+            let outcome = ToolOutcome {
+                output,
+                exit: None,
+                patch: None,
+            };
+            activity.call_ended_with(id, failed, Some(&outcome));
+        }
+        Some("thinking") => {
+            let text = step.get("text").and_then(Value::as_str).unwrap_or_default();
+            activity.thinking(thought_heading(text));
+        }
+        Some("text") => {
+            let text = step.get("text").and_then(Value::as_str).unwrap_or_default();
+            if !text.trim().is_empty() {
+                text.clone_into(last_text);
+                activity.writing(last_text.clone());
+            }
+        }
+        Some("end") => {
+            *end_outcome = Some(
+                step.get("outcome")
+                    .and_then(Value::as_str)
+                    .unwrap_or("completed")
+                    .to_owned(),
+            );
+        }
+        _ => {}
+    }
+}
+
+fn apply_tool_step(step: &Value, activity: &mut Activity) {
+    let id = step
+        .get("id")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("tool");
+    let name = step.get("name").and_then(Value::as_str).unwrap_or_default();
+    let input_val: Value = match step.get("input") {
+        Some(Value::String(s)) => serde_json::from_str(s).unwrap_or(Value::Null),
+        Some(v) => v.clone(),
+        None => Value::Null,
+    };
+    let label = if !name.is_empty() && !input_val.is_null() {
+        tool_label(name, &input_val, None)
+    } else {
+        step.get("doing")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map_or_else(|| "Running a tool".to_owned(), mask_trace_text)
+    };
+    let priv_hit = input_touches_private(&input_val, activity.private());
+    let mut step_detail = if priv_hit {
+        None
+    } else {
+        extract_call_detail(name, &input_val, activity.private())
+    };
+    if !priv_hit
+        && let Some(raw_diff) = step.get("diff").and_then(Value::as_str)
+        && !raw_diff.is_empty()
+        && step_detail.as_ref().is_none_or(|d| d.diff.is_none())
+    {
+        let masked = mask_trace_text(raw_diff);
+        let (head, cut) = truncate_head_bytes(&masked, MAX_DIFF);
+        let d = step_detail.get_or_insert_with(StepDetail::default);
+        d.cut |= cut;
+        d.diff = Some(head);
+        if let Some(path) = input_val
+            .get("file_path")
+            .or_else(|| input_val.get("Path"))
+            .or_else(|| input_val.get("path"))
+            .and_then(Value::as_str)
+            && d.files.is_empty()
+        {
+            d.files.push(TouchedFile {
+                path: path.to_owned(),
+                edited: true,
+                added: 0,
+                removed: 0,
+            });
+        }
+    }
+    if priv_hit {
+        activity.mark_private(id);
+    }
+    activity.call_started_with(id, label, tool_kind(name), step_detail);
+}
+
+/// Replays runner transcript step `events` for `turn_id` on `session` into a sanitized,
+/// secret-masked [`RecordedTrace`] (without touching any subscribed room's live stream).
+#[must_use]
+pub(crate) fn from_transcript_steps(
+    events: &[Value],
+    turn_id: &str,
+    session: &str,
+    private: &PrivatePaths,
+) -> Option<RecordedTrace> {
+    let sink = LiveSink::new(LiveHub::default(), RoomId::MAIN).with_private(private.clone());
+    let mut activity = Activity::new(sink.clone());
+    activity.set_session(session);
+    let mut last_text = String::new();
+    let mut outcome_seen = None;
+    for step in events {
+        apply_step_json(
+            step,
+            turn_id,
+            &mut activity,
+            &mut last_text,
+            &mut outcome_seen,
+        );
+    }
+    activity.finish();
+    sink.take_trace()
 }
 
 /// Persists `trace` for assistant message `message` if the turn executed any tool or subagent
@@ -290,6 +449,7 @@ mod tests {
             reply: None,
             refs: Vec::new(),
             trace: None,
+            threads: Vec::new(),
         }];
         fill(&traces, &mut lines).await.unwrap();
         assert_eq!(lines[0].trace, Some(full.summary));

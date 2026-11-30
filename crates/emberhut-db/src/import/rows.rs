@@ -641,6 +641,12 @@ pub struct ImportedRoom {
     pub seen_through: Option<i64>,
     /// The project whose room it is.
     pub project_id: Option<i64>,
+    /// Parent room or task thread in the conversation tree.
+    pub parent: Option<i64>,
+    /// Task id if this room is a task thread.
+    pub task: Option<i64>,
+    /// Anchor message id in `parent` if this room is an anchored task thread.
+    pub anchor: Option<i64>,
 }
 
 /// A message (`messages`).
@@ -724,6 +730,13 @@ impl ImportStore {
                 seen_at: Set(row.seen_at),
                 seen_through: Set(row.seen_through),
                 project_id: Set(row.project_id),
+                parent: Set(if row.id == 1 {
+                    None
+                } else {
+                    Some(row.parent.unwrap_or(1))
+                }),
+                task: Set(row.task),
+                anchor: Set(row.anchor),
             });
             room::Entity::insert_many(models)
                 .on_conflict(
@@ -734,6 +747,9 @@ impl ImportStore {
                             room::Column::SeenAt,
                             room::Column::SeenThrough,
                             room::Column::ProjectId,
+                            room::Column::Parent,
+                            room::Column::Task,
+                            room::Column::Anchor,
                         ])
                         .to_owned(),
                 )
@@ -764,6 +780,9 @@ impl ImportStore {
                         seen_at: row.seen_at,
                         seen_through: row.seen_through,
                         project_id: row.project_id,
+                        parent: row.parent,
+                        task: row.task,
+                        anchor: row.anchor,
                     }),
             );
         }

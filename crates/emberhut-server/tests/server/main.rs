@@ -97,6 +97,7 @@ mod state_route;
 mod talk_routes;
 mod task_rename;
 mod task_states;
+mod task_threads_openapi;
 mod task_views;
 mod tasks;
 mod tasks_model;

@@ -10,34 +10,30 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::Duration;
 
-use emberhut_api::live::{StepDetail, TouchedFile};
 use emberhut_api::runners::{McpEntry, Permission, SendToSession, SessionKind};
-use emberhut_api::trace::MAX_DIFF;
 use emberhut_api::wire::mcp::TOKEN_HEADER_VALUE;
 use emberhut_core::message::{Author, HistoryQuery, Message, NewMessage};
 use emberhut_core::room_target::{ResolvedTarget, dropped_mid_turn_line, handover_prompt};
-use emberhut_core::trace::{mask_trace_text, truncate_head_bytes};
 use emberhut_core::{Clock, RoomId};
 use emberhut_db::{DbError, MessageStore, MessageTraceStore, SettingStore};
 use futures_util::StreamExt as _;
 use futures_util::future::BoxFuture;
 use jiff::Timestamp;
 use serde_json::{Value, json};
+use tokio_util::sync::CancellationToken;
 
 use crate::convert::room_to_api;
 use crate::mcp::hut_tokens::HutTokens;
 use crate::services::claude::{KeptSession, kept_key};
 use crate::services::ember_model::EmberModels;
 use crate::services::live::LiveHub;
-use crate::services::live_steps::detail::{
-    ToolOutcome, extract_call_detail, input_touches_private,
-};
-use crate::services::live_steps::{Activity, thought_heading, tool_kind, tool_label};
+use crate::services::live_steps::{Activity, RecordedTrace, thought_heading};
 use crate::services::private::PrivatePaths;
 use crate::services::room_target::RoomTargetService;
 use crate::services::runner_api::{RunnerApi, RunnerError, Verb, by};
 use crate::services::runners::SessionId;
 use crate::services::talk::{Assistant, AssistantError, LiveSink, NO_REPLY, Turn};
+use crate::services::traces::{apply_step_json, from_transcript_steps};
 
 /// Room sessions on a hut close after this long without a turn (30 minutes).
 pub const IDLE: Duration = Duration::from_mins(30);
@@ -96,6 +92,42 @@ enum HutError {
     Db(#[from] DbError),
     #[error("{0}")]
     Random(#[from] emberhut_core::RandomError),
+}
+
+/// Input for one task worker turn running on a pinned runner hut via `kind: "room"` + `/mcp/hut`.
+#[derive(Clone, Debug)]
+pub(crate) struct HutWorkerTurn {
+    /// Task thread room id (used for `/mcp/hut` token, live hub updates, and MCP context).
+    pub room: RoomId,
+    /// Runner machine hosting the turn.
+    pub machine: String,
+    /// Working directory on the runner machine.
+    pub cwd: String,
+    /// Whether to create/use a worktree on the hut.
+    pub worktree: bool,
+    /// Prompt or follow-up message for the worker.
+    pub prompt: String,
+    /// Worker system prompt.
+    pub system: Option<String>,
+    /// Inherited or task-specific model id.
+    pub model: Option<String>,
+    /// Existing runner session id when resuming.
+    pub existing_session: Option<String>,
+    /// Cancellation token to interrupt the worker cleanly.
+    pub stop: CancellationToken,
+}
+
+/// Output produced by [`HutAssistant::run_worker_turn`].
+#[derive(Clone, Debug)]
+pub(crate) struct HutWorkerResult {
+    /// Runner session id assigned by the runner.
+    pub session_id: String,
+    /// Final assistant answer text.
+    pub answer: String,
+    /// Recorded masked tool/thinking trace for the turn, if any.
+    pub trace: Option<RecordedTrace>,
+    /// `true` when interrupted/cancelled before normal completion.
+    pub cancelled: bool,
 }
 
 /// Runs room turns on pinned runner huts.
@@ -226,7 +258,7 @@ impl HutAssistant {
             return Ok(());
         }
 
-        let sink = self.recover_trace(room, machine, session_id, turn_id).await;
+        let trace = self.recover_trace(room, machine, session_id, turn_id).await;
         // Do not overwrite live state for recovered answers.
         self.parts.live.set(room, None);
 
@@ -245,7 +277,7 @@ impl HutAssistant {
                 self.parts.clock.now(),
             )
             .await?;
-        if let Some(trace) = sink.take_trace() {
+        if let Some(trace) = trace {
             crate::services::traces::keep(&self.parts.traces, msg.id, trace).await?;
         }
         Ok(())
@@ -253,16 +285,12 @@ impl HutAssistant {
 
     async fn recover_trace(
         &self,
-        room: RoomId,
+        _room: RoomId,
         machine: &str,
         session_id: &str,
         turn_id: &str,
-    ) -> LiveSink {
-        let sink =
-            LiveSink::new(self.parts.live.clone(), room).with_private(self.parts.private.clone());
-        let mut activity = Activity::new(sink.clone());
-        activity.set_session(session_id);
-        if let Ok(transcript) = self
+    ) -> Option<RecordedTrace> {
+        let transcript = self
             .parts
             .api
             .call(
@@ -272,24 +300,9 @@ impl HutAssistant {
                 None,
             )
             .await
-            && let Some(events) = transcript.get("events").and_then(Value::as_array)
-        {
-            let mut delta_text = String::new();
-            let mut last_text = String::new();
-            let mut outcome_seen = None;
-            for step in events {
-                apply_step_json(
-                    step,
-                    turn_id,
-                    &mut activity,
-                    &mut delta_text,
-                    &mut last_text,
-                    &mut outcome_seen,
-                );
-            }
-        }
-        activity.finish();
-        sink
+            .ok()?;
+        let events = transcript.get("events").and_then(Value::as_array)?;
+        from_transcript_steps(events, turn_id, session_id, &self.parts.private)
     }
 
     async fn run_turn(&self, turn: Turn, live: LiveSink) -> Result<Option<String>, HutError> {
@@ -840,6 +853,252 @@ impl HutAssistant {
         };
         assistant.room_prompt(room).await
     }
+
+    /// Runs a task worker turn on a pinned runner hut using `kind: "room"` and `/mcp/hut`,
+    /// streaming live steps into `req.room`'s [`LiveSink`] and honoring `req.stop`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a readable refusal/error message if the turn cannot start or fails on the hut.
+    pub(crate) async fn run_worker_turn(
+        &self,
+        req: HutWorkerTurn,
+    ) -> Result<HutWorkerResult, String> {
+        let permission = self
+            .turn_permission(&req.machine, false)
+            .await
+            .map_err(|e| e.to_string())?;
+        let token = self
+            .parts
+            .hut_tokens
+            .issue(req.room, &req.machine)
+            .map_err(|e| e.to_string())?;
+        let (session_id, turn_id) = match req.existing_session.as_deref() {
+            Some(id) => {
+                match self
+                    .send_existing(
+                        &req.machine,
+                        id,
+                        &req.prompt,
+                        by::ASSISTANT,
+                        &[],
+                        token.as_str(),
+                        permission.clone(),
+                    )
+                    .await
+                {
+                    Ok(tid) => (id.to_owned(), tid),
+                    Err(RunnerError::Refused(_)) => self
+                        .open_and_send(
+                            req.room,
+                            &req.machine,
+                            &req.cwd,
+                            req.worktree,
+                            &req.prompt,
+                            by::ASSISTANT,
+                            &[],
+                            req.model.as_deref(),
+                            req.system.as_deref(),
+                            token.as_str(),
+                            None,
+                            permission,
+                        )
+                        .await
+                        .map_err(|e| e.to_string())?,
+                    Err(error) => return Err(error.to_string()),
+                }
+            }
+            None => self
+                .open_and_send(
+                    req.room,
+                    &req.machine,
+                    &req.cwd,
+                    req.worktree,
+                    &req.prompt,
+                    by::ASSISTANT,
+                    &[],
+                    req.model.as_deref(),
+                    req.system.as_deref(),
+                    token.as_str(),
+                    None,
+                    permission,
+                )
+                .await
+                .map_err(|e| e.to_string())?,
+        };
+        self.active().insert(
+            req.room,
+            ActiveSession {
+                machine: req.machine.clone(),
+                session_id: session_id.clone(),
+                used_at: self.parts.clock.now(),
+                dropped: None,
+            },
+        );
+        self.follow_worker_live(&req, &session_id, &turn_id).await
+    }
+
+    async fn follow_worker_live(
+        &self,
+        req: &HutWorkerTurn,
+        session_id: &str,
+        turn_id: &str,
+    ) -> Result<HutWorkerResult, String> {
+        let sink = LiveSink::new(self.parts.live.clone(), req.room)
+            .with_private(self.parts.private.clone());
+        let mut activity = Activity::new(sink.clone());
+        activity.set_session(session_id);
+        let Ok(mut stream) = self
+            .parts
+            .api
+            .stream(
+                &req.machine,
+                &format!("/sessions/{session_id}/live?after=0"),
+            )
+            .await
+        else {
+            self.parts.live.set(req.room, None);
+            return self
+                .recover_worker_turn(&req.machine, session_id, turn_id)
+                .await;
+        };
+
+        let mut buf: Vec<u8> = Vec::new();
+        let mut delta_text = String::new();
+        let mut last_text = String::new();
+        let mut end_outcome: Option<String> = None;
+        let mut interrupted = false;
+
+        loop {
+            let chunk = tokio::select! {
+                biased;
+                () = req.stop.cancelled(), if !interrupted => {
+                    interrupted = true;
+                    drop(
+                        self.parts
+                            .api
+                            .call(&req.machine, Verb::Post, &format!("/sessions/{session_id}/interrupt"), None)
+                            .await,
+                    );
+                    break;
+                }
+                next = stream.next() => next,
+            };
+            let Some(item) = chunk else {
+                break;
+            };
+            let Ok(bytes) = item else {
+                self.parts.live.set(req.room, None);
+                return self
+                    .recover_worker_turn(&req.machine, session_id, turn_id)
+                    .await;
+            };
+            buf.extend_from_slice(&bytes);
+            drain_sse_buf(
+                &mut buf,
+                turn_id,
+                &mut activity,
+                &mut delta_text,
+                &mut last_text,
+                &mut end_outcome,
+            );
+            if end_outcome.is_some() {
+                break;
+            }
+        }
+
+        if interrupted || matches!(end_outcome.as_deref(), Some("interrupted" | "cancelled")) {
+            activity.finish();
+            self.parts.live.set(req.room, None);
+            return Ok(HutWorkerResult {
+                session_id: session_id.to_owned(),
+                answer: String::new(),
+                trace: sink.take_trace(),
+                cancelled: true,
+            });
+        }
+
+        let Some(outcome) = end_outcome else {
+            self.parts.live.set(req.room, None);
+            return self
+                .recover_worker_turn(&req.machine, session_id, turn_id)
+                .await;
+        };
+
+        let answer = self
+            .finish_live_answer(
+                &req.machine,
+                session_id,
+                turn_id,
+                last_text,
+                delta_text,
+                &outcome,
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+        activity.finish();
+        self.parts.live.set(req.room, None);
+        Ok(HutWorkerResult {
+            session_id: session_id.to_owned(),
+            answer,
+            trace: sink.take_trace(),
+            cancelled: false,
+        })
+    }
+
+    async fn recover_worker_turn(
+        &self,
+        machine: &str,
+        session_id: &str,
+        turn_id: &str,
+    ) -> Result<HutWorkerResult, String> {
+        let state = self
+            .parts
+            .api
+            .call(machine, Verb::Get, &format!("/sessions/{session_id}"), None)
+            .await
+            .map_err(|e| e.to_string())?;
+        let Some(turn_obj) = state
+            .get("turns")
+            .and_then(Value::as_array)
+            .and_then(|turns| {
+                turns
+                    .iter()
+                    .find(|t| t.get("id").and_then(Value::as_str) == Some(turn_id))
+            })
+        else {
+            return Err("hut worker turn dropped before reporting status".to_owned());
+        };
+        let outcome = turn_obj
+            .get("outcome")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        if outcome == "interrupted" || outcome == "cancelled" {
+            return Ok(HutWorkerResult {
+                session_id: session_id.to_owned(),
+                answer: String::new(),
+                trace: None,
+                cancelled: true,
+            });
+        }
+        if outcome != "completed" {
+            return Err(format!("hut worker turn ended with outcome {outcome}"));
+        }
+        let answer = turn_obj
+            .get("last")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        let trace = self
+            .recover_trace(RoomId::MAIN, machine, session_id, turn_id)
+            .await;
+        Ok(HutWorkerResult {
+            session_id: session_id.to_owned(),
+            answer,
+            trace,
+            cancelled: false,
+        })
+    }
 }
 
 impl Assistant for HutAssistant {
@@ -954,7 +1213,7 @@ fn apply_live_event(
     match event.get("type").and_then(Value::as_str) {
         Some("step") => {
             if let Some(step) = event.get("step") {
-                apply_step_json(step, turn_id, activity, delta_text, last_text, end_outcome);
+                apply_step_json(step, turn_id, activity, last_text, end_outcome);
             }
         }
         Some("delta") => {
@@ -986,128 +1245,6 @@ fn apply_live_event(
         }
         _ => {}
     }
-}
-
-fn apply_step_json(
-    step: &Value,
-    turn_id: &str,
-    activity: &mut Activity,
-    _delta_text: &mut String,
-    last_text: &mut String,
-    end_outcome: &mut Option<String>,
-) {
-    if let Some(step_turn) = step.get("turn").and_then(Value::as_str)
-        && step_turn != turn_id
-    {
-        return;
-    }
-    if step.get("parent").is_some_and(|p| !p.is_null())
-        && matches!(
-            step.get("kind").and_then(Value::as_str),
-            Some("tool" | "result" | "thinking" | "text")
-        )
-    {
-        return;
-    }
-    match step.get("kind").and_then(Value::as_str) {
-        Some("tool") => apply_tool_step(step, activity),
-        Some("result") => {
-            let id = step
-                .get("id")
-                .and_then(Value::as_str)
-                .filter(|s| !s.is_empty())
-                .unwrap_or("tool");
-            let failed = step.get("error").and_then(Value::as_bool).unwrap_or(false);
-            let output = step
-                .get("text")
-                .and_then(Value::as_str)
-                .filter(|s| !s.trim().is_empty())
-                .map(str::to_owned);
-            let outcome = ToolOutcome {
-                output,
-                exit: None,
-                patch: None,
-            };
-            activity.call_ended_with(id, failed, Some(&outcome));
-        }
-        Some("thinking") => {
-            let text = step.get("text").and_then(Value::as_str).unwrap_or_default();
-            activity.thinking(thought_heading(text));
-        }
-        Some("text") => {
-            let text = step.get("text").and_then(Value::as_str).unwrap_or_default();
-            if !text.trim().is_empty() {
-                text.clone_into(last_text);
-                activity.writing(last_text.clone());
-            }
-        }
-        Some("end") => {
-            *end_outcome = Some(
-                step.get("outcome")
-                    .and_then(Value::as_str)
-                    .unwrap_or("completed")
-                    .to_owned(),
-            );
-        }
-        _ => {}
-    }
-}
-
-fn apply_tool_step(step: &Value, activity: &mut Activity) {
-    let id = step
-        .get("id")
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())
-        .unwrap_or("tool");
-    let name = step.get("name").and_then(Value::as_str).unwrap_or_default();
-    let input_val: Value = match step.get("input") {
-        Some(Value::String(s)) => serde_json::from_str(s).unwrap_or(Value::Null),
-        Some(v) => v.clone(),
-        None => Value::Null,
-    };
-    let label = if !name.is_empty() && !input_val.is_null() {
-        tool_label(name, &input_val, None)
-    } else {
-        step.get("doing")
-            .and_then(Value::as_str)
-            .filter(|s| !s.is_empty())
-            .map_or_else(|| "Running a tool".to_owned(), mask_trace_text)
-    };
-    let priv_hit = input_touches_private(&input_val, activity.private());
-    let mut step_detail = if priv_hit {
-        None
-    } else {
-        extract_call_detail(name, &input_val, activity.private())
-    };
-    if !priv_hit
-        && let Some(raw_diff) = step.get("diff").and_then(Value::as_str)
-        && !raw_diff.is_empty()
-        && step_detail.as_ref().is_none_or(|d| d.diff.is_none())
-    {
-        let masked = mask_trace_text(raw_diff);
-        let (head, cut) = truncate_head_bytes(&masked, MAX_DIFF);
-        let d = step_detail.get_or_insert_with(StepDetail::default);
-        d.cut |= cut;
-        d.diff = Some(head);
-        if let Some(path) = input_val
-            .get("file_path")
-            .or_else(|| input_val.get("Path"))
-            .or_else(|| input_val.get("path"))
-            .and_then(Value::as_str)
-            && d.files.is_empty()
-        {
-            d.files.push(TouchedFile {
-                path: path.to_owned(),
-                edited: true,
-                added: 0,
-                removed: 0,
-            });
-        }
-    }
-    if priv_hit {
-        activity.mark_private(id);
-    }
-    activity.call_started_with(id, label, tool_kind(name), step_detail);
 }
 
 fn speaker_line(msg: Message) -> (String, String) {

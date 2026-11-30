@@ -52,6 +52,9 @@ pub struct TaskPage {
     /// page's task is flattened into it, and the task's own `plan` is its plan at a glance.
     #[serde(default, rename = "fullPlan", skip_serializing_if = "Option::is_none")]
     pub plan: Option<Plan>,
+    /// Task thread metadata when this task has an anchored conversation thread.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread: Option<crate::task_thread::ThreadMeta>,
 }
 
 /// One step of a task's history.

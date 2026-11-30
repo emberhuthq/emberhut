@@ -24,14 +24,20 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use emberhut_core::event::NewEvent;
+use emberhut_core::guard::key_mask::mask as mask_secrets;
+use emberhut_core::message::{Author, NewMessage};
+use emberhut_core::room_target::ResolvedTarget;
 use emberhut_core::task::ask::OptionIn;
 use emberhut_core::task::{Owner, Status, Task, TaskChange, TaskId, Who};
-use emberhut_core::{Clock, RoomId};
-use emberhut_db::{Database, DbError, EventStore, TaskStore, WorkerStore};
+use emberhut_core::{Clock, FileId, RoomId};
+use emberhut_db::{
+    Database, DbError, EventStore, MessageStore, MessageTraceStore, RoomStore, TaskStore,
+    WorkerStore,
+};
 use futures_util::future::BoxFuture;
 use jiff::{SignedDuration, Timestamp};
 use serde_json::{Map, Value, json};
@@ -44,13 +50,20 @@ use crate::services::activity::ActivityLog;
 use crate::services::agents::scope::TaskOwner;
 use crate::services::claude::worker::{AgentWorker, WorkerConfig, WorkerLaunch, WorkerSession};
 use crate::services::claude::{CliSpawner, Said};
+use crate::services::ember_model::EmberModels;
 use crate::services::guard::Guard;
+use crate::services::hut_turns::{HutAssistant, HutWorkerTurn};
+use crate::services::live::LiveHub;
+use crate::services::live_steps::{Activity, RecordedTrace};
 use crate::services::machines::MachineService;
+use crate::services::private::PrivatePaths;
+use crate::services::room_target::RoomTargetService;
 use crate::services::runners::RunnerService;
+use crate::services::talk::{LiveSink, TalkService};
 use crate::services::tasks::{AskInput, TaskService, TaskWorkers, WorkerNow};
 use crate::services::workers_view::WorkerSessions;
 
-use self::engine::{Route, WorkerRun};
+use self::engine::{Route, WorkerRun, hut_session};
 
 pub mod engine;
 pub mod steps;
@@ -149,6 +162,21 @@ struct Live {
     leads: HashMap<i64, LeadSeen>,
 }
 
+/// Late-bound dependencies for task-thread target resolution, model inheritance, hut execution,
+/// and live/trace mirroring inside a task's thread room.
+#[derive(Clone, Debug)]
+pub(crate) struct ThreadRuntime {
+    pub(crate) rooms: RoomStore,
+    pub(crate) messages: MessageStore,
+    pub(crate) traces: MessageTraceStore,
+    pub(crate) live: LiveHub,
+    pub(crate) targets: RoomTargetService,
+    pub(crate) models: EmberModels,
+    pub(crate) huts: Arc<HutAssistant>,
+    pub(crate) talk: TalkService,
+    pub(crate) private: PrivatePaths,
+}
+
 /// The assistant's workers. Cheap to clone.
 #[derive(Clone, Debug)]
 pub struct WorkerService {
@@ -162,6 +190,7 @@ struct Inner {
     db: WorkerStore,
     events: EventStore,
     live: Mutex<Live>,
+    threads: OnceLock<ThreadRuntime>,
 }
 
 /// Why a worker didn't start.
@@ -188,6 +217,15 @@ impl From<crate::services::guard::GuardError> for WorkerError {
     }
 }
 
+impl From<emberhut_db::TaskStoreError> for WorkerError {
+    fn from(error: emberhut_db::TaskStoreError) -> Self {
+        match error {
+            emberhut_db::TaskStoreError::Db(db) => Self::Db(db),
+            other => Self::Refused(other.to_string()),
+        }
+    }
+}
+
 impl WorkerService {
     /// The workers over `parts`.
     #[must_use]
@@ -199,8 +237,14 @@ impl WorkerService {
                 events: parts.db.events(),
                 parts,
                 live: Mutex::default(),
+                threads: OnceLock::new(),
             }),
         }
+    }
+
+    /// Binds task-thread stores and hut execution dependencies after construction.
+    pub(crate) fn use_threads(&self, runtime: ThreadRuntime) {
+        drop(self.inner.threads.set(runtime));
     }
 
     fn live(&self) -> MutexGuard<'_, Live> {
@@ -426,17 +470,113 @@ How you work:
         ))
     }
 
+    async fn thread_target(&self, id: TaskId) -> Result<Option<(RoomId, ResolvedTarget)>, DbError> {
+        let Some(rt) = self.inner.threads.get() else {
+            return Ok(None);
+        };
+        let Some(room) = rt.rooms.of_task(id).await? else {
+            return Ok(None);
+        };
+        let resolved = rt.targets.resolve_for(room.id).await?;
+        Ok(Some((room.id, resolved)))
+    }
+
+    async fn mirror_answer(
+        &self,
+        thread_room: Option<RoomId>,
+        answer: &str,
+        trace: Option<RecordedTrace>,
+    ) {
+        let (Some(room), Some(rt)) = (thread_room, self.inner.threads.get()) else {
+            return;
+        };
+        let masked = mask_secrets(answer, &[], None);
+        let text = masked.trim();
+        let files = rt.talk.take_outbox(room);
+        if text.is_empty() && files.is_empty() {
+            return;
+        }
+        let ids: Vec<FileId> = files.iter().map(|f| f.file.id).collect();
+        match rt
+            .messages
+            .append_with_files(
+                NewMessage {
+                    room,
+                    author: Author::Assistant,
+                    text: text.to_owned(),
+                    reply_to: None,
+                },
+                &ids,
+                self.now(),
+            )
+            .await
+        {
+            Ok(msg) => {
+                if let Some(trace) = trace
+                    && let Err(error) =
+                        crate::services::traces::keep(&rt.traces, msg.id, trace).await
+                {
+                    tracing::warn!(%room, %error, "worker thread trace could not be saved");
+                }
+            }
+            Err(error) => {
+                tracing::warn!(%room, %error, "worker reply could not be written to thread");
+            }
+        }
+    }
+
+    async fn record_started(
+        &self,
+        t: &Task,
+        unit: &str,
+        session: Option<String>,
+        asked: &str,
+        note_line: &str,
+    ) -> Result<(), WorkerError> {
+        let id = t.id;
+        let change = TaskChange {
+            status: Some(Status::Working),
+            action: Some(None),
+            decide_by: Some(None),
+            ..TaskChange::default()
+        };
+        self.tasks()
+            .update(id, change, Who::Assistant, None)
+            .await?;
+        self.tasks().worker_started(id, unit, asked).await?;
+        self.inner
+            .store
+            .set_worker(id, Some(unit.to_owned()), session)
+            .await
+            .map_err(|error| WorkerError::Refused(error.to_string()))?;
+        self.tasks()
+            .note(id, Who::Assistant, note_line, false)
+            .await?;
+        self.inner
+            .parts
+            .activity
+            .note(format!("Working on {}: {}", t.key(), t.title))
+            .await?;
+        Ok(())
+    }
+
+    fn resume_note(resume_with: Option<&str>) -> &'static str {
+        match resume_with {
+            None => "A worker started on it",
+            Some(with) if with.starts_with("The person") || with.starts_with("The owner") => {
+                "Picked up again with the owner's answer"
+            }
+            Some(_) => "Picked up again with its new brief",
+        }
+    }
+
     /// Starts (or resumes) the worker on a task: with `resume_with` (the owner's answer, a
     /// new brief), the same session carries on with it.
     ///
     /// # Errors
     ///
-    /// [`WorkerError::Refused`] when the task can't have a worker (tracked work, no brief, no
-    /// CLI here, it couldn't start).
-    #[expect(
-        clippy::too_many_lines,
-        reason = "one rule, kept whole to read in one go"
-    )]
+    /// [`WorkerError::Refused`] when the task can't have a worker (tracked work, no brief,
+    /// pinned hut offline, no CLI here, it couldn't start).
     pub async fn start(&self, id: TaskId, resume_with: Option<String>) -> Result<(), WorkerError> {
         let t = self.task(id).await?;
         if t.tracked {
@@ -451,6 +591,190 @@ How you work:
                 t.key()
             )));
         }
+        let target = self.thread_target(id).await?;
+        match target {
+            Some((
+                thread_room,
+                ResolvedTarget::Hut {
+                    pinned,
+                    hut_label,
+                    online,
+                    ..
+                },
+            )) => {
+                if !online {
+                    return Err(WorkerError::Refused(format!("hut {hut_label} is offline")));
+                }
+                self.start_on_hut(
+                    &t,
+                    resume_with,
+                    thread_room,
+                    &pinned.machine,
+                    &pinned.cwd,
+                    pinned.worktree,
+                    &hut_label,
+                )
+                .await
+            }
+            Some((thread_room, ResolvedTarget::Server)) => {
+                self.start_local(&t, resume_with, Some(thread_room)).await
+            }
+            None => self.start_local(&t, resume_with, None).await,
+        }
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "pinned hut machine, cwd, worktree, and thread room"
+    )]
+    async fn start_on_hut(
+        &self,
+        t: &Task,
+        resume_with: Option<String>,
+        thread_room: RoomId,
+        machine: &str,
+        cwd: &str,
+        worktree: bool,
+        hut_label: &str,
+    ) -> Result<(), WorkerError> {
+        let Some(rt) = self.inner.threads.get().cloned() else {
+            return Err(WorkerError::Refused(
+                "task thread runtime is not configured".to_owned(),
+            ));
+        };
+        let id = t.id;
+        match self.guard().task_owner(id).await? {
+            TaskOwner::Owner => {}
+            TaskOwner::Agent(agent) if agent.enabled => {}
+            TaskOwner::Agent(_) => {
+                return Err(WorkerError::Refused(format!(
+                    "{}'s agent is disabled: its tasks take no worker",
+                    t.key()
+                )));
+            }
+            TaskOwner::Orphaned => {
+                return Err(WorkerError::Refused(format!(
+                    "{}'s agent is gone: the task is no one's",
+                    t.key()
+                )));
+            }
+        }
+        let Some(slot) = self.reserve(id) else {
+            return Ok(());
+        };
+        let resume_with = resume_with.filter(|r| !r.trim().is_empty());
+        let existing_session = if resume_with.is_some() {
+            t.session
+                .as_deref()
+                .and_then(hut_session)
+                .filter(|(m, _)| *m == machine)
+                .map(|(_, sid)| sid.to_owned())
+        } else {
+            None
+        };
+        let model = match t.model.as_deref().map(str::trim).filter(|m| !m.is_empty()) {
+            Some(m) => Some(m.to_owned()),
+            None => rt
+                .models
+                .of(thread_room)
+                .await?
+                .map(|(choice, _)| choice.model),
+        };
+        let brief = self
+            .brief(t, resume_with.as_deref(), existing_session.is_some())
+            .await?;
+        let system = self
+            .tasks()
+            .keeps_plans()
+            .then(|| crate::services::tasks::WORKER_RULE.to_owned());
+        let ms = self.now().as_millisecond();
+        let unit = format!("hut-worker-{}-{ms}", id.get());
+        let kept_session = existing_session
+            .as_deref()
+            .map(|sid| format!("hut:{machine}:{sid}"));
+        let asked = resume_with
+            .clone()
+            .or_else(|| t.body.clone())
+            .unwrap_or_else(|| t.title.clone());
+        let note_line = format!(
+            "{}, on {hut_label}",
+            Self::resume_note(resume_with.as_deref())
+        );
+        self.record_started(t, &unit, kept_session.clone(), &asked, &note_line)
+            .await?;
+        let stop = CancellationToken::new();
+        slot.run(Running {
+            stop: stop.clone(),
+            unit: unit.clone(),
+            session: kept_session,
+            started: self.now(),
+            account: None,
+        });
+        let me = self.clone();
+        let machine = machine.to_owned();
+        let cwd = cwd.to_owned();
+        tokio::spawn(async move {
+            me.run_hut_turn(
+                rt,
+                id,
+                unit,
+                HutWorkerTurn {
+                    room: thread_room,
+                    machine,
+                    cwd,
+                    worktree,
+                    prompt: brief,
+                    system,
+                    model,
+                    existing_session,
+                    stop,
+                },
+            )
+            .await;
+        });
+        Ok(())
+    }
+
+    async fn run_hut_turn(&self, rt: ThreadRuntime, id: TaskId, unit: String, turn: HutWorkerTurn) {
+        let room = turn.room;
+        let machine = turn.machine.clone();
+        let (said, cancelled) = match rt.huts.run_worker_turn(turn).await {
+            Ok(res) => {
+                let full_session = format!("hut:{machine}:{}", res.session_id);
+                if let Err(error) = self
+                    .inner
+                    .store
+                    .set_worker(id, Some(unit.clone()), Some(full_session))
+                    .await
+                {
+                    tracing::warn!(%error, "hut worker session id wasn't kept");
+                }
+                if !res.cancelled {
+                    self.mirror_answer(Some(room), &res.answer, res.trace).await;
+                }
+                (res.answer, res.cancelled)
+            }
+            Err(err) => {
+                rt.live.set(room, None);
+                (err, false)
+            }
+        };
+        if let Err(error) = self.ended_with(id, &unit, &said, cancelled).await {
+            tracing::warn!(%error, task = id.get(), "the hut worker's end wasn't wrapped up");
+        }
+    }
+
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one rule, kept whole to read in one go"
+    )]
+    async fn start_local(
+        &self,
+        t: &Task,
+        resume_with: Option<String>,
+        thread_room: Option<RoomId>,
+    ) -> Result<(), WorkerError> {
+        let id = t.id;
         let Some(runtime) = self.inner.parts.runtime.clone() else {
             return Err(WorkerError::Refused(
                 "this server runs no workers".to_owned(),
@@ -474,8 +798,9 @@ How you work:
                 )));
             }
         };
+        let models = self.inner.threads.get().map(|rt| &rt.models);
         let route = engine::route(
-            self.wanted(&t).await?,
+            self.wanted_for(t, thread_room, models).await?,
             self.inner.parts.acp.as_ref(),
             agent,
             t.ultra,
@@ -493,7 +818,7 @@ How you work:
         let resume_with = resume_with.filter(|r| !r.trim().is_empty());
         let resume =
             resume_with.is_some() && t.session.as_deref().is_some_and(|s| route.resumes(s));
-        let brief = self.brief(&t, resume_with.as_deref(), resume).await?;
+        let brief = self.brief(t, resume_with.as_deref(), resume).await?;
         let token = self
             .inner
             .parts
@@ -565,36 +890,11 @@ How you work:
                 (WorkerRun::Acp(Box::new(acp)), None)
             }
         };
-        let change = TaskChange {
-            status: Some(Status::Working),
-            action: Some(None),
-            decide_by: Some(None),
-            ..TaskChange::default()
-        };
-        self.tasks()
-            .update(id, change, Who::Assistant, None)
-            .await?;
         let asked = resume_with
             .clone()
             .or_else(|| t.body.clone())
             .unwrap_or_else(|| t.title.clone());
-        self.tasks().worker_started(id, &unit, &asked).await?;
-        self.inner
-            .store
-            .set_worker(id, Some(unit.clone()), session.clone())
-            .await
-            .map_err(|error| WorkerError::Refused(error.to_string()))?;
-        self.inner
-            .db
-            .set_turn_file(id, Some(&file.display().to_string()))
-            .await?;
-        let line = match resume_with.as_deref() {
-            None => "A worker started on it",
-            Some(with) if with.starts_with("The person") || with.starts_with("The owner") => {
-                "Picked up again with the owner's answer"
-            }
-            Some(_) => "Picked up again with its new brief",
-        };
+        let line = Self::resume_note(resume_with.as_deref());
         let line = match &route {
             Route::Acp { model } => format!(
                 "{line}, on {}",
@@ -605,11 +905,11 @@ How you work:
             ),
             Route::Cli { .. } => line.to_owned(),
         };
-        self.tasks().note(id, Who::Assistant, &line, false).await?;
+        self.record_started(t, &unit, session.clone(), &asked, &line)
+            .await?;
         self.inner
-            .parts
-            .activity
-            .note(format!("Working on {}: {}", t.key(), t.title))
+            .db
+            .set_turn_file(id, Some(&file.display().to_string()))
             .await?;
         let stop = CancellationToken::new();
         slot.run(Running {
@@ -621,8 +921,11 @@ How you work:
         });
         let me = self.clone();
         tokio::spawn(async move {
-            let said = me.run(id, cli, file, stop).await;
-            if let Err(error) = me.ended(id, &unit, &said).await {
+            let (said, trace, cancelled) = me.run(id, cli, file, stop, thread_room).await;
+            if !cancelled {
+                me.mirror_answer(thread_room, &said, trace).await;
+            }
+            if let Err(error) = me.ended_with(id, &unit, &said, cancelled).await {
                 tracing::warn!(%error, task = id.get(), "the worker's end wasn't wrapped up");
             }
         });
@@ -630,14 +933,16 @@ How you work:
     }
 
     /// Reads a worker's stream until its result (or its stop): each line goes to its turn
-    /// file, its session's id is kept, an ultra run's sub-agents are seen. Its answer.
+    /// file, its session's id is kept, an ultra run's sub-agents are seen, and live activity /
+    /// trace are streamed to `thread_room` if present.
     async fn run(
         &self,
         id: TaskId,
         mut cli: WorkerRun,
         file: PathBuf,
         stop: CancellationToken,
-    ) -> String {
+        thread_room: Option<RoomId>,
+    ) -> (String, Option<RecordedTrace>, bool) {
         let mut out = match tokio::fs::OpenOptions::new()
             .create(true)
             .append(true)
@@ -650,10 +955,22 @@ How you work:
                 None
             }
         };
+        let sink = thread_room.and_then(|room| {
+            self.inner
+                .threads
+                .get()
+                .map(|rt| LiveSink::new(rt.live.clone(), room).with_private(rt.private.clone()))
+        });
+        let mut activity = sink.as_ref().map(|s| Activity::new(s.clone()));
         let mut said = String::new();
+        let mut last_words = String::new();
+        let mut cancelled = false;
         loop {
             let line = tokio::select! {
-                () = stop.cancelled() => break,
+                () = stop.cancelled() => {
+                    cancelled = true;
+                    break;
+                }
                 line = cli.line() => line,
             };
             let Some(line) = line else { break };
@@ -665,7 +982,11 @@ How you work:
             if let Err(error) = self.scan_line(id, &line).await {
                 tracing::debug!(%error, "a worker's line wasn't read");
             }
-            match Said::read(&line) {
+            let parsed = Said::read(&line);
+            if let Some(act) = activity.as_mut() {
+                crate::services::claude::show(act, &parsed);
+            }
+            match parsed {
                 Said::Init { session_id } if !session_id.is_empty() => {
                     let unit = {
                         let mut held = self.live();
@@ -687,6 +1008,11 @@ How you work:
                         tracing::debug!(%error, "an ultra run's session wasn't kept");
                     }
                 }
+                Said::Assistant { text, .. } => {
+                    if !text.trim().is_empty() {
+                        last_words = text;
+                    }
+                }
                 Said::Result { text, .. } => {
                     said = text;
                     break;
@@ -694,26 +1020,96 @@ How you work:
                 _ => {}
             }
         }
+        if let Some(mut act) = activity {
+            act.finish();
+        }
+        if let (Some(room), Some(rt)) = (thread_room, self.inner.threads.get()) {
+            rt.live.set(room, None);
+        }
+        if !cancelled && said.trim().is_empty() && !last_words.trim().is_empty() {
+            said = last_words;
+        }
         if let Some(mut out) = out
             && let Err(error) = out.flush().await
         {
             tracing::debug!(%error, "a worker's turn file wasn't flushed");
         }
         cli.close().await;
-        said
+        let trace = if cancelled {
+            None
+        } else {
+            sink.and_then(|s| s.take_trace())
+        };
+        (said, trace, cancelled)
     }
 
-    /// A worker ended: its run closes, an ultra run's sub-agents still running are stopped,
-    /// and the task goes on from what it was left at.
-    async fn ended(&self, id: TaskId, unit: &str, said: &str) -> Result<(), WorkerError> {
-        let ended = self.wrap_up(id, unit, said).await;
-        let mut live = self.live();
-        live.running.remove(&id.get());
-        live.stopping.remove(&id.get());
-        ended
+    /// A worker ended: its run closes, its sub-agents are cleaned up, and any queued follow-up
+    /// message (`next`) starts immediately on the same session once the running slot is free.
+    async fn ended_with(
+        &self,
+        id: TaskId,
+        unit: &str,
+        said: &str,
+        cancelled: bool,
+    ) -> Result<(), WorkerError> {
+        let resume_next = self.wrap_up(id, unit, said, cancelled).await;
+        {
+            let mut live = self.live();
+            live.running.remove(&id.get());
+            live.stopping.remove(&id.get());
+        }
+        if resume_next? {
+            self.resume_next_now(id).await?;
+        }
+        Ok(())
     }
 
-    async fn wrap_up(&self, id: TaskId, unit: &str, said: &str) -> Result<(), WorkerError> {
+    fn resume_next_now(&self, id: TaskId) -> BoxFuture<'_, Result<(), WorkerError>> {
+        Box::pin(async move {
+            let Some(next) = self
+                .inner
+                .db
+                .take_next(id)
+                .await?
+                .filter(|n| !n.trim().is_empty())
+            else {
+                return Ok(());
+            };
+            if let Err(error) = self.start(id, Some(next.clone())).await {
+                tracing::info!(%error, task = id.get(), "immediate worker continuation deferred");
+                self.inner
+                    .store
+                    .queue_next(id, &next, true, self.now())
+                    .await?;
+            }
+            Ok(())
+        })
+    }
+
+    /// Resumes `id` immediately with its queued `next` message when idle, or starts it fresh if
+    /// not running.
+    ///
+    /// # Errors
+    ///
+    /// [`WorkerError`] when reading task state or starting the worker fails.
+    pub async fn resume_now(&self, id: TaskId) -> Result<(), WorkerError> {
+        if self.is_running(id) {
+            return Ok(());
+        }
+        let t = self.task(id).await?;
+        if t.next.as_deref().is_some_and(|n| !n.trim().is_empty()) {
+            return self.resume_next_now(id).await;
+        }
+        self.start(id, None).await
+    }
+
+    async fn wrap_up(
+        &self,
+        id: TaskId,
+        unit: &str,
+        said: &str,
+        cancelled: bool,
+    ) -> Result<bool, WorkerError> {
         let (was, stopped) = {
             let live = self.live();
             (
@@ -725,16 +1121,15 @@ How you work:
         if let Some(session) = was.as_ref().and_then(|w| w.session.clone()) {
             self.end_run(id, &session).await?;
         }
-        if stopped {
-            return Ok(());
+        if stopped || cancelled {
+            return Ok(false);
         }
         let t = self.task(id).await?;
         if t.next.as_deref().is_some_and(|n| !n.trim().is_empty()) && t.status != Status::Canceled {
-            // The owner wrote while it ran: the same session carries on with it at the tick.
-            return Ok(());
+            return Ok(true);
         }
         if t.status == Status::Working && self.stood_down(id).await? {
-            return Ok(());
+            return Ok(false);
         }
         if t.status == Status::Working {
             let said = said.replace('\0', "");
@@ -810,6 +1205,62 @@ How you work:
         };
         self.tell(id, kind, text, || agent_news(&t, &last), None)
             .await?;
+        Ok(false)
+    }
+
+    async fn can_run_task(&self, t: &Task, thinks: bool) -> Result<bool, WorkerError> {
+        if self.session_owns(t.id).await? {
+            return Ok(false);
+        }
+        if let Some((_, ResolvedTarget::Hut { online, .. })) = self.thread_target(t.id).await? {
+            return Ok(online);
+        }
+        Ok(self.inner.parts.runtime.is_some() && (thinks || self.on_acp(t).await?))
+    }
+
+    /// Wakes open worker tasks whose thread room resolves onto `machine` (just connected).
+    ///
+    /// # Errors
+    ///
+    /// [`WorkerError::Db`] when reading open tasks or room targets fails.
+    pub async fn wake_for_hut(&self, machine: &str) -> Result<(), WorkerError> {
+        let open = self.inner.store.open().await?;
+        let candidate = |t: &&Task| {
+            t.owner == Owner::Assistant
+                && (t.status == Status::Todo
+                    || (t.status == Status::Working
+                        && t.next.as_deref().is_some_and(|n| !n.trim().is_empty())))
+                && !t.tracked
+                && !t.finding
+                && t.worker.is_none()
+                && t.body.as_deref().is_some_and(|b| !b.trim().is_empty())
+                && !self.is_running(t.id)
+        };
+        let startable = self.startable(open.iter().filter(candidate)).await?;
+        for t in open
+            .iter()
+            .filter(|t| startable.contains(&t.id.get()) && !self.is_running(t.id))
+        {
+            if self.session_owns(t.id).await? {
+                continue;
+            }
+            let Some((_, ResolvedTarget::Hut { pinned, online, .. })) =
+                self.thread_target(t.id).await?
+            else {
+                continue;
+            };
+            if !online || pinned.machine != machine {
+                continue;
+            }
+            let next = if t.next.is_some() {
+                self.inner.db.take_next(t.id).await?
+            } else {
+                None
+            };
+            if let Err(error) = self.start(t.id, next).await {
+                tracing::info!(%error, task = t.id.get(), %machine, "hut worker wake failed");
+            }
+        }
         Ok(())
     }
 
@@ -836,11 +1287,7 @@ How you work:
         if let Err(error) = self.sweep().await {
             tracing::warn!(%error, "the sub-agents' sweep failed");
         }
-        // While the CLI has nothing to think with, only the tasks on the ACP agent start.
         let thinks = self.may_start().await?;
-        if !thinks && (self.inner.parts.runtime.is_none() || self.inner.parts.acp.is_none()) {
-            return Ok(());
-        }
         let now = self.now();
         let open = self.inner.store.open().await?;
         let mut free = self.inner.parts.max_working.map_or(usize::MAX, |max| {
@@ -864,7 +1311,7 @@ How you work:
             if free == 0 {
                 break;
             }
-            if self.session_owns(t.id).await? || (!thinks && !self.on_acp(t).await?) {
+            if !self.can_run_task(t, thinks).await? {
                 continue;
             }
             let next = self.inner.db.take_next(t.id).await?;
@@ -888,7 +1335,7 @@ How you work:
             }
             // Asked at the moment it would start: a session's link can land after the list
             // was read.
-            if self.session_owns(t.id).await? || (!thinks && !self.on_acp(t).await?) {
+            if !self.can_run_task(t, thinks).await? {
                 continue;
             }
             match self.start(t.id, None).await {
@@ -900,8 +1347,7 @@ How you work:
             for t in open.iter().filter(ours).filter(|t| !parked(t)) {
                 if now.duration_since(t.updated) < UNSTARTED
                     || self.is_running(t.id)
-                    || self.session_owns(t.id).await?
-                    || (!thinks && !self.on_acp(t).await?)
+                    || !self.can_run_task(t, thinks).await?
                 {
                     continue;
                 }
@@ -1095,6 +1541,14 @@ impl TaskWorkers for WorkerService {
         })
     }
 
+    fn resume(&self, task: TaskId) -> BoxFuture<'_, Result<(), String>> {
+        Box::pin(async move {
+            Self::resume_now(self, task)
+                .await
+                .map_err(|e| e.to_string())
+        })
+    }
+
     fn stop(&self, task: TaskId) -> BoxFuture<'_, Result<(), String>> {
         Self::stop(self, task);
         Box::pin(async { Ok(()) })
@@ -1196,7 +1650,7 @@ impl Drop for Slot {
 /// The workers, wired into the tasks after both are built: the tasks are built first and
 /// reach the workers through this.
 #[derive(Clone, Debug, Default)]
-pub struct LateWorkers(Arc<std::sync::OnceLock<WorkerService>>);
+pub struct LateWorkers(Arc<OnceLock<WorkerService>>);
 
 impl LateWorkers {
     /// Hands it the workers.
@@ -1212,6 +1666,15 @@ impl TaskWorkers for LateWorkers {
         Box::pin(async move {
             match self.0.get() {
                 Some(workers) => TaskWorkers::start(workers, task).await,
+                None => Err("this server runs no workers".to_owned()),
+            }
+        })
+    }
+
+    fn resume(&self, task: TaskId) -> BoxFuture<'_, Result<(), String>> {
+        Box::pin(async move {
+            match self.0.get() {
+                Some(workers) => TaskWorkers::resume(workers, task).await,
                 None => Err("this server runs no workers".to_owned()),
             }
         })

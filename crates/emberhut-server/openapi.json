@@ -757,6 +757,162 @@
         ]
       }
     },
+    "/api/messages/{id}/branch": {
+      "post": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "Branches a room message into a new task and its anchored task thread in one atomic transaction.",
+        "operationId": "branch",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The message's id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BranchTaskRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Branched task and anchored thread",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BranchTaskReply"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid message id, family room, unknown model, or malformed body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No signed-in device (in either auth mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such message",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/rooms/{id}/steer": {
+      "post": {
+        "tags": [
+          "talk"
+        ],
+        "summary": "Sends a steering message from a task thread's composer straight to its worker or linked\nrunner session.",
+        "operationId": "steer",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The task thread room's id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ThreadSteerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Delivered to the task's worker or session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThreadSteerReply"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid room id, not a task thread, blank text without files, or malformed body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No signed-in device (in either auth mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such room",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/t3/activity": {
       "get": {
         "tags": [
@@ -5164,6 +5320,83 @@
           },
           "404": {
             "description": "No such session (or not a session's id) or task, or a server that keeps no plans (`ok: false`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/runner/sessions/r-{id}/track": {
+      "post": {
+        "tags": [
+          "runners"
+        ],
+        "summary": "Promotes an untracked direct runner session into a tracked task and anchored thread room\nwithout restarting the underlying session.",
+        "operationId": "track",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The session's id after `r-`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrackSessionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Session promoted into a task thread",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrackSessionReply"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Already tracked in a task thread, invalid room, or malformed body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No signed-in device (in either auth mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such session or target room",
             "content": {
               "application/json": {
                 "schema": {
@@ -11137,6 +11370,92 @@
           }
         }
       },
+      "AnchorThread": {
+        "type": "object",
+        "description": "Summary of an anchored task thread displayed under its parent message and on the Sessions list.",
+        "required": [
+          "room",
+          "task",
+          "key",
+          "title",
+          "status",
+          "replies"
+        ],
+        "properties": {
+          "room": {
+            "$ref": "#/components/schemas/RoomId",
+            "description": "The task thread's room id."
+          },
+          "task": {
+            "$ref": "#/components/schemas/TaskId",
+            "description": "Its task id."
+          },
+          "key": {
+            "type": "string",
+            "description": "Its task key (`T-42`)."
+          },
+          "title": {
+            "type": "string",
+            "description": "Its title."
+          },
+          "status": {
+            "$ref": "#/components/schemas/TaskStatus",
+            "description": "The task's status."
+          },
+          "live": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LiveState",
+                "description": "What is actually happening on the task now, when known."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "planDone": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Done plan steps.",
+            "minimum": 0
+          },
+          "planTotal": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Total non-skipped plan steps.",
+            "minimum": 0
+          },
+          "replies": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Number of non-event replies in the thread.",
+            "minimum": 0
+          },
+          "unread": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Unread assistant replies inside the thread.",
+            "minimum": 0
+          },
+          "lastAt": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp",
+                "description": "When the thread last moved."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "Appearance": {
         "type": "string",
         "description": "One of: system, light, dark. A newer server may send another word; clients keep it as it is.",
@@ -12067,6 +12386,91 @@
             ],
             "format": "double",
             "description": "Minutes left on battery."
+          }
+        }
+      },
+      "BranchTaskReply": {
+        "type": "object",
+        "description": "`POST /api/messages/{id}/branch`'s reply.",
+        "required": [
+          "ok",
+          "task",
+          "key",
+          "room",
+          "parent",
+          "anchor",
+          "thread"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "description": "Always `true`; refusals return [`crate::error::ErrorBody`]."
+          },
+          "task": {
+            "$ref": "#/components/schemas/TaskId",
+            "description": "The newly created task's id."
+          },
+          "key": {
+            "type": "string",
+            "description": "Its task key (`T-42`)."
+          },
+          "room": {
+            "$ref": "#/components/schemas/RoomId",
+            "description": "The newly created task thread's room id."
+          },
+          "parent": {
+            "$ref": "#/components/schemas/RoomId",
+            "description": "The parent room or parent task thread id."
+          },
+          "anchor": {
+            "$ref": "#/components/schemas/MessageId",
+            "description": "The anchor message id."
+          },
+          "thread": {
+            "$ref": "#/components/schemas/AnchorThread",
+            "description": "Summary of the new thread."
+          }
+        }
+      },
+      "BranchTaskRequest": {
+        "type": "object",
+        "description": "`POST /api/messages/{id}/branch`: branch a room message into a task and its anchored thread.",
+        "properties": {
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Custom title; defaults to the first line of the message."
+          },
+          "brief": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Extra instructions appended to the generated brief."
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional model override; unset inherits the parent room's model."
+          },
+          "target": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RoomTarget",
+                "description": "Optional execution target override; unset inherits the parent room's target."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "start": {
+            "type": "boolean",
+            "description": "Whether to start the worker immediately (default `true`)."
           }
         }
       },
@@ -13122,6 +13526,13 @@
                 "type": "null"
               }
             ]
+          },
+          "threads": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AnchorThread"
+            },
+            "description": "Task threads branched from this message (`↳ Title · state · done/total · N replies`)."
           }
         }
       },
@@ -16878,6 +17289,17 @@
               {
                 "$ref": "#/components/schemas/TaskState",
                 "description": "Where it stands, by what is actually happening on it: the one section of the Tasks list\nit belongs in. Left out by older servers."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "threadRoom": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RoomId",
+                "description": "The task thread room belonging to this task, when it has one."
               },
               {
                 "type": "null"
@@ -21294,6 +21716,39 @@
           "lastMine": {
             "type": "boolean",
             "description": "The person said it (a sidebar shows \"You: \")."
+          },
+          "parent": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RoomId",
+                "description": "Parent room or parent task thread in the conversation tree; absent on older servers."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "task": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TaskId",
+                "description": "Task id when this room is a task thread; absent for top-level rooms."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "anchor": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MessageId",
+                "description": "Anchor message id in `parent` when this room is an anchored task thread."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -21944,6 +22399,17 @@
           "room": {
             "$ref": "#/components/schemas/RoomId",
             "description": "Its room (Main for one with no project)."
+          },
+          "threadRoom": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RoomId",
+                "description": "Task thread room linked to this session, when promoted or linked to a threaded task."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -23392,6 +23858,24 @@
               "$ref": "#/components/schemas/TaskView"
             },
             "description": "The Tasks list's views, built in and saved, with their counts; the same on every device."
+          },
+          "thread": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ThreadMeta",
+                "description": "Task thread metadata when the requested `room` is a task thread room."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "taskThreads": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AnchorThread"
+            },
+            "description": "Summary of every task thread room, ordered by activity, for the Sessions filter."
           }
         }
       },
@@ -24125,6 +24609,17 @@
                     "type": "null"
                   }
                 ]
+              },
+              "thread": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ThreadMeta",
+                    "description": "Task thread metadata when this task has an anchored conversation thread."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             }
           }
@@ -24643,6 +25138,135 @@
           }
         }
       },
+      "ThreadMeta": {
+        "type": "object",
+        "description": "Metadata carried when viewing a task thread room or task page.",
+        "required": [
+          "room",
+          "parent",
+          "parentName",
+          "task"
+        ],
+        "properties": {
+          "room": {
+            "$ref": "#/components/schemas/RoomId",
+            "description": "This thread's room id."
+          },
+          "parent": {
+            "$ref": "#/components/schemas/RoomId",
+            "description": "Its parent room or parent task thread."
+          },
+          "parentName": {
+            "type": "string",
+            "description": "Display name of the parent room or parent thread."
+          },
+          "task": {
+            "$ref": "#/components/schemas/TaskId",
+            "description": "Its task id."
+          },
+          "anchor": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MessageId",
+                "description": "The message in `parent` this thread branched from, if any."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "anchorPreview": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Short preview of the anchor message."
+          },
+          "running": {
+            "type": "boolean",
+            "description": "Whether the task's worker or linked runner session is running a turn right now."
+          }
+        }
+      },
+      "ThreadSteerReply": {
+        "type": "object",
+        "description": "`POST /api/rooms/{id}/steer`'s reply.",
+        "required": [
+          "ok",
+          "room",
+          "task",
+          "message",
+          "to"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "description": "Always `true`; refusals return [`crate::error::ErrorBody`]."
+          },
+          "room": {
+            "$ref": "#/components/schemas/RoomId",
+            "description": "The task thread room id."
+          },
+          "task": {
+            "$ref": "#/components/schemas/TaskId",
+            "description": "The task id."
+          },
+          "message": {
+            "$ref": "#/components/schemas/MessageId",
+            "description": "Stored user message id inside `room`."
+          },
+          "to": {
+            "$ref": "#/components/schemas/MessageTo",
+            "description": "Where the message was routed (`worker`, `session`, or `assistant`)."
+          },
+          "session": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SessionId",
+                "description": "Runner session id when routed to a runner session."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "queued": {
+            "type": "boolean",
+            "description": "`true` if queued behind an active turn, `false` if starting/resuming now."
+          }
+        }
+      },
+      "ThreadSteerRequest": {
+        "type": "object",
+        "description": "`POST /api/rooms/{id}/steer`: send a steering message from a task thread's composer straight\nto its worker or linked runner session.",
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "Message text (not blank unless files are attached)."
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChatFile"
+            },
+            "description": "Attached files stored with `POST /api/uploads`."
+          },
+          "replyTo": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MessageId",
+                "description": "Optional message inside the thread this message replies to."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "Thresholds": {
         "type": "object",
         "description": "The limits behind the machines' states and warnings.",
@@ -25013,6 +25637,71 @@
             "format": "int32",
             "description": "The commands it ran.",
             "minimum": 0
+          }
+        }
+      },
+      "TrackSessionReply": {
+        "type": "object",
+        "description": "`POST /api/runner/sessions/{id}/track`'s reply.",
+        "required": [
+          "ok",
+          "task",
+          "key",
+          "room",
+          "parent",
+          "anchor",
+          "session",
+          "thread"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "description": "Always `true`; refusals return [`crate::error::ErrorBody`]."
+          },
+          "task": {
+            "$ref": "#/components/schemas/TaskId",
+            "description": "The linked task id."
+          },
+          "key": {
+            "type": "string",
+            "description": "Its task key."
+          },
+          "room": {
+            "$ref": "#/components/schemas/RoomId",
+            "description": "The task thread room id."
+          },
+          "parent": {
+            "$ref": "#/components/schemas/RoomId",
+            "description": "The room containing the anchor message."
+          },
+          "anchor": {
+            "$ref": "#/components/schemas/MessageId",
+            "description": "The anchor event message id in `parent`."
+          },
+          "session": {
+            "$ref": "#/components/schemas/SessionId",
+            "description": "The promoted runner session id (unchanged, never restarted)."
+          },
+          "thread": {
+            "$ref": "#/components/schemas/AnchorThread",
+            "description": "Summary of the task thread."
+          }
+        }
+      },
+      "TrackSessionRequest": {
+        "type": "object",
+        "description": "`POST /api/runner/sessions/{id}/track`: promote an untracked direct session into a task\nthread anchored inside a chosen room without restarting the session.",
+        "properties": {
+          "room": {
+            "$ref": "#/components/schemas/RoomId",
+            "description": "Room where the anchor line (`Started from a session on <hut>`) is posted; defaults to Main."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional title for the promoted task; defaults to the session's title."
           }
         }
       },

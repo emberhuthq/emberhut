@@ -317,9 +317,23 @@ pub async fn serve(config: &ServeConfig, stop: impl Future<Output = ()>) -> Resu
                     }
                 };
                 state.huts().recover_dropped(&machine).await;
+                if let Err(error) = state.workers().wake_for_hut(&machine).await {
+                    tracing::warn!(%machine, %error, "failed waking hut workers on connect");
+                }
                 match state.room_targets().rooms_pinned_to(&machine).await {
                     Ok(rooms) => {
                         for room in rooms {
+                            if state
+                                .rooms()
+                                .store()
+                                .get(room)
+                                .await
+                                .ok()
+                                .flatten()
+                                .is_some_and(|r| r.task.is_some())
+                            {
+                                continue;
+                            }
                             state.talk().drain_waiting(room).await;
                             if let Err(error) = state.wake().nudge(room).await {
                                 tracing::warn!(%room, %machine, %error, "failed waking hut room on connect");

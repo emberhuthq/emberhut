@@ -59,6 +59,12 @@ impl RoomsService {
         }
     }
 
+    /// Underlying [`RoomStore`] for reading rooms and task threads.
+    #[must_use]
+    pub fn store(&self) -> &RoomStore {
+        &self.rooms
+    }
+
     /// The room `name` means: its id (digits), `main`, or a room's name in any case (`'s room`
     /// after it ignored), whole or its start.
     ///

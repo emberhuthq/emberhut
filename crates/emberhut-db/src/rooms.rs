@@ -1,12 +1,15 @@
-//! Rooms.
+//! Rooms and task threads.
+
+use std::collections::BTreeMap;
 
 use emberhut_core::room::Room;
-use emberhut_core::task::ProjectId;
+use emberhut_core::task::{ProjectId, TaskId};
+use emberhut_core::tree::{RoomTree, TreeNode, TreeRefusal};
 use emberhut_core::{MessageId, RoomId};
 use jiff::Timestamp;
 use sea_orm::sea_query::Expr;
 use sea_orm::{
-    ActiveModelTrait, ActiveValue::Set, ColumnTrait, ConnectionTrait, DatabaseConnection,
+    ActiveModelTrait, ActiveValue::Set, ColumnTrait, ConnectionTrait, DatabaseConnection, DbErr,
     EntityTrait, QueryFilter, QueryOrder, QuerySelect,
 };
 
@@ -14,7 +17,51 @@ use crate::entity::{family_room, message, room};
 use crate::time::{instant, millis};
 use crate::{DbError, begin_write};
 
-/// Reads and writes rooms.
+/// Why creating or updating a task thread room was refused or failed.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum RoomStoreError {
+    /// A conversation-tree invariant refused the operation.
+    #[error(transparent)]
+    Tree(#[from] TreeRefusal),
+    /// The database failed.
+    #[error(transparent)]
+    Db(#[from] DbError),
+}
+
+impl From<DbErr> for RoomStoreError {
+    fn from(error: DbErr) -> Self {
+        Self::Db(DbError::Query(error))
+    }
+}
+
+/// Parameters for creating a task thread room.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NewThreadRoom {
+    /// The parent room or parent task thread.
+    pub parent: RoomId,
+    /// The task this thread belongs to.
+    pub task: TaskId,
+    /// The message in `parent` this thread branched from, if anchored.
+    pub anchor: Option<MessageId>,
+    /// The thread's display name (the task's title).
+    pub name: String,
+    /// Its project; none inherits `parent`'s project when it has one.
+    pub project: Option<ProjectId>,
+}
+
+/// Summary counters for one task thread room.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ThreadStats {
+    /// Non-event messages inside the thread.
+    pub replies: u64,
+    /// Assistant replies after the thread room's `seen_through` marker.
+    pub unread: u64,
+    /// Timestamp of the latest message in the thread.
+    pub last_at: Option<Timestamp>,
+}
+
+/// Reads and writes rooms and task threads.
 #[derive(Clone, Debug)]
 pub struct RoomStore {
     conn: DatabaseConnection,
@@ -38,7 +85,7 @@ impl RoomStore {
             .transpose()
     }
 
-    /// Every room, oldest first.
+    /// Every room (top-level rooms, family rooms, and task threads), oldest first.
     ///
     /// # Errors
     ///
@@ -53,7 +100,8 @@ impl RoomStore {
             .collect()
     }
 
-    /// The owner's rooms: every room but the family members' own, oldest first.
+    /// The owner's top-level rooms: every non-thread room except family members' rooms, oldest
+    /// first.
     ///
     /// # Errors
     ///
@@ -64,6 +112,152 @@ impl RoomStore {
             .into_iter()
             .map(from_row)
             .collect()
+    }
+
+    /// Every task thread room, oldest first.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError::Query`], or [`DbError::InstantOutOfRange`] for a corrupt row.
+    pub async fn threads(&self) -> Result<Vec<Room>, DbError> {
+        room::Entity::find()
+            .filter(room::Column::Task.is_not_null())
+            .order_by_asc(room::Column::Id)
+            .all(&self.conn)
+            .await?
+            .into_iter()
+            .map(from_row)
+            .collect()
+    }
+
+    /// The task thread room belonging to `task`, if it has one.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError::Query`], or [`DbError::InstantOutOfRange`] for a corrupt row.
+    pub async fn of_task(&self, task: TaskId) -> Result<Option<Room>, DbError> {
+        room::Entity::find()
+            .filter(room::Column::Task.eq(task.get()))
+            .one(&self.conn)
+            .await?
+            .map(from_row)
+            .transpose()
+    }
+
+    /// Batch lookup of task thread rooms by task id.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError::Query`], or [`DbError::InstantOutOfRange`] for a corrupt row.
+    pub async fn of_tasks(&self, tasks: &[TaskId]) -> Result<BTreeMap<TaskId, Room>, DbError> {
+        let mut out = BTreeMap::new();
+        if tasks.is_empty() {
+            return Ok(out);
+        }
+        for row in room::Entity::find()
+            .filter(room::Column::Task.is_in(tasks.iter().map(|id| id.get())))
+            .all(&self.conn)
+            .await?
+        {
+            let room = from_row(row)?;
+            if let Some(task) = room.task {
+                out.insert(task, room);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Task thread rooms anchored to any of `messages`, oldest first.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError::Query`], or [`DbError::InstantOutOfRange`] for a corrupt row.
+    pub async fn anchored_to(&self, messages: &[MessageId]) -> Result<Vec<Room>, DbError> {
+        if messages.is_empty() {
+            return Ok(Vec::new());
+        }
+        room::Entity::find()
+            .filter(room::Column::Anchor.is_in(messages.iter().map(|id| id.get())))
+            .filter(room::Column::Task.is_not_null())
+            .order_by_asc(room::Column::Id)
+            .all(&self.conn)
+            .await?
+            .into_iter()
+            .map(from_row)
+            .collect()
+    }
+
+    /// Direct children (rooms and task threads) whose `parent` is `parent`, oldest first.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError::Query`], or [`DbError::InstantOutOfRange`] for a corrupt row.
+    pub async fn children(&self, parent: RoomId) -> Result<Vec<Room>, DbError> {
+        room::Entity::find()
+            .filter(room::Column::Parent.eq(parent.get()))
+            .order_by_asc(room::Column::Id)
+            .all(&self.conn)
+            .await?
+            .into_iter()
+            .map(from_row)
+            .collect()
+    }
+
+    /// Reply count, unread assistant replies, and latest activity timestamp per thread room.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError::Query`], or [`DbError::InstantOutOfRange`] for a corrupt row.
+    pub async fn thread_stats(
+        &self,
+        rooms: &[RoomId],
+    ) -> Result<BTreeMap<RoomId, ThreadStats>, DbError> {
+        let mut stats: BTreeMap<RoomId, ThreadStats> = BTreeMap::new();
+        if rooms.is_empty() {
+            return Ok(stats);
+        }
+        let ids: Vec<i64> = rooms.iter().map(|r| r.get()).collect();
+        let seen_map: BTreeMap<i64, Option<i64>> = room::Entity::find()
+            .select_only()
+            .columns([room::Column::Id, room::Column::SeenThrough])
+            .filter(room::Column::Id.is_in(ids.clone()))
+            .into_tuple::<(i64, Option<i64>)>()
+            .all(&self.conn)
+            .await?
+            .into_iter()
+            .collect();
+        for &room_id in rooms {
+            stats.insert(room_id, ThreadStats::default());
+        }
+        let rows = message::Entity::find()
+            .select_only()
+            .columns([
+                message::Column::Id,
+                message::Column::RoomId,
+                message::Column::Author,
+                message::Column::CreatedAt,
+            ])
+            .filter(message::Column::RoomId.is_in(ids))
+            .order_by_asc(message::Column::Id)
+            .into_tuple::<(i64, i64, message::Author, i64)>()
+            .all(&self.conn)
+            .await?;
+        for (msg_id, room_raw, author, created_raw) in rows {
+            let entry = stats.entry(RoomId::new(room_id_val(room_raw))).or_default();
+            let at = instant(created_raw)?;
+            let seen_through = seen_map.get(&room_raw).copied().flatten();
+            if author != message::Author::Event {
+                entry.replies += 1;
+                entry.last_at = Some(at);
+            } else if entry.last_at.is_none() {
+                entry.last_at = Some(at);
+            }
+            if author == message::Author::Assistant && seen_through.is_none_or(|seen| msg_id > seen)
+            {
+                entry.unread += 1;
+            }
+        }
+        Ok(stats)
     }
 
     /// Notes that the user looked at room `id` at `now`, seeing every message in it so far;
@@ -114,7 +308,7 @@ impl RoomStore {
         Ok(updated.rows_affected > 0)
     }
 
-    /// Makes a room called `name` at `now`.
+    /// Makes a room called `name` at `now`, parented to [`RoomId::MAIN`].
     ///
     /// # Errors
     ///
@@ -123,12 +317,113 @@ impl RoomStore {
         let row = room::ActiveModel {
             name: Set(name.to_owned()),
             created_at: Set(millis(now)),
+            parent: Set(Some(RoomId::MAIN.get())),
+            task: Set(None),
+            anchor: Set(None),
             ..Default::default()
         }
         .insert(&self.conn)
         .await?;
         from_row(row)
     }
+
+    /// Creates a task thread room inside a `BEGIN IMMEDIATE` transaction after checking all
+    /// [`emberhut_core::tree`] invariants.
+    ///
+    /// # Errors
+    ///
+    /// [`RoomStoreError::Tree`] when a tree invariant is violated, [`RoomStoreError::Db`] when a
+    /// database operation fails.
+    pub async fn create_thread(
+        &self,
+        new: NewThreadRoom,
+        now: Timestamp,
+    ) -> Result<Room, RoomStoreError> {
+        let txn = begin_write(&self.conn).await?;
+        let parent_task_thread = None;
+        let room = insert_thread(&txn, &new, parent_task_thread, now).await?;
+        txn.commit().await?;
+        Ok(room)
+    }
+}
+
+const fn room_id_val(id: i64) -> i64 {
+    id
+}
+
+pub(crate) async fn load_tree<C: ConnectionTrait>(conn: &C) -> Result<RoomTree, DbError> {
+    let nodes = room::Entity::find()
+        .order_by_asc(room::Column::Id)
+        .all(conn)
+        .await?
+        .into_iter()
+        .map(|row| TreeNode {
+            id: RoomId::new(row.id),
+            parent: row.parent.map(RoomId::new),
+            task: row.task.map(TaskId::new),
+            anchor: row.anchor.map(MessageId::new),
+        });
+    Ok(RoomTree::new(nodes))
+}
+
+pub(crate) async fn thread_of_task<C: ConnectionTrait>(
+    conn: &C,
+    task: TaskId,
+) -> Result<Option<RoomId>, DbError> {
+    Ok(room::Entity::find()
+        .select_only()
+        .column(room::Column::Id)
+        .filter(room::Column::Task.eq(task.get()))
+        .into_tuple::<i64>()
+        .one(conn)
+        .await?
+        .map(RoomId::new))
+}
+
+pub(crate) async fn insert_thread<C: ConnectionTrait>(
+    conn: &C,
+    new: &NewThreadRoom,
+    parent_task_thread: Option<RoomId>,
+    now: Timestamp,
+) -> Result<Room, RoomStoreError> {
+    let Some(parent_row) = room::Entity::find_by_id(new.parent.get()).one(conn).await? else {
+        return Err(TreeRefusal::MissingParent(new.parent).into());
+    };
+    if family_room::Entity::find_by_id(new.parent.get())
+        .one(conn)
+        .await?
+        .is_some()
+    {
+        return Err(TreeRefusal::FamilyRoom(new.parent).into());
+    }
+    let tree = load_tree(conn).await?;
+    tree.validate_new_thread(new.parent, new.task, parent_task_thread)?;
+    if let Some(anchor) = new.anchor {
+        let Some(msg) = message::Entity::find_by_id(anchor.get()).one(conn).await? else {
+            return Err(TreeRefusal::MissingAnchor(anchor).into());
+        };
+        if msg.room_id != new.parent.get() {
+            return Err(TreeRefusal::AnchorRoomMismatch {
+                anchor,
+                expected: new.parent,
+                actual: RoomId::new(msg.room_id),
+            }
+            .into());
+        }
+    }
+    let project_id = new.project.map(ProjectId::get).or(parent_row.project_id);
+    let inserted = room::ActiveModel {
+        name: Set(new.name.clone()),
+        created_at: Set(millis(now)),
+        project_id: Set(project_id),
+        parent: Set(Some(new.parent.get())),
+        task: Set(Some(new.task.get())),
+        anchor: Set(new.anchor.map(MessageId::get)),
+        ..Default::default()
+    }
+    .insert(conn)
+    .await?;
+    Ok(from_row(inserted)?)
 }
 
 pub(crate) fn from_row(row: room::Model) -> Result<Room, DbError> {
@@ -139,10 +434,14 @@ pub(crate) fn from_row(row: room::Model) -> Result<Room, DbError> {
         seen_at: row.seen_at.map(instant).transpose()?,
         seen_through: row.seen_through.map(MessageId::new),
         project: row.project_id.map(ProjectId::new),
+        parent: row.parent.map(RoomId::new),
+        task: row.task.map(TaskId::new),
+        anchor: row.anchor.map(MessageId::new),
     })
 }
 
-/// The rows of the owner's rooms (every room but the family members' own), oldest first.
+/// The rows of the owner's top-level rooms (every non-thread room except family members' own),
+/// oldest first.
 pub(crate) async fn owners_rows<C: ConnectionTrait>(conn: &C) -> Result<Vec<room::Model>, DbError> {
     let family: Vec<i64> = family_room::Entity::find()
         .select_only()
@@ -152,6 +451,7 @@ pub(crate) async fn owners_rows<C: ConnectionTrait>(conn: &C) -> Result<Vec<room
         .await?;
     Ok(room::Entity::find()
         .filter(room::Column::Id.is_not_in(family))
+        .filter(room::Column::Task.is_null())
         .order_by_asc(room::Column::Id)
         .all(conn)
         .await?)

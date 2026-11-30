@@ -562,6 +562,16 @@ impl ToolSet {
         self.tools.retain(|tool| !names.contains(&tool.name()));
         self
     }
+
+    /// Ensures `send_file` is present in this tool set (for hut task-thread workers that can
+    /// pull files from their hut).
+    #[must_use]
+    pub(crate) fn with_send_file(mut self) -> Self {
+        if self.get("send_file").is_none() {
+            self.tools.push(tool(files::SendFile));
+        }
+        self
+    }
 }
 
 #[cfg(test)]

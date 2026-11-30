@@ -128,6 +128,8 @@ pub struct Sections {
     pub agents: crate::services::agents::AgentService,
     /// `approvals`: the requests waiting on an answer.
     pub approvals: crate::services::approvals::ApprovalService,
+    /// `thread`, `taskThreads`, anchor thread summaries, and unread roll-ups.
+    pub task_threads: crate::services::task_threads::TaskThreadService,
 }
 
 /// Builds the state.
@@ -251,10 +253,7 @@ impl StateService {
     pub async fn state(&self, room: RoomId) -> Result<State, StateError> {
         let now = self.clock.now();
         let snapshot = self.snapshots.read(room).await?;
-        let unread = snapshot
-            .rooms
-            .iter()
-            .any(|line| line.room.id == room && line.unread > 0);
+        let unread = snapshot.current_unread > 0;
         let mut chat = chat_lines(&snapshot.chat, &snapshot.quoted, &snapshot.files, now);
         crate::services::refs::fill(&self.sections.refs, &mut chat).await?;
         crate::services::traces::fill(&self.sections.traces, &mut chat).await?;
@@ -269,16 +268,18 @@ impl StateService {
             .plan_state()
             .await
             .map_err(StateError::section)?;
-
-        let rows = self.room_rows(&snapshot, &plan, now);
+        let (thread, task_threads, rows) = self
+            .load_thread_rows(room, &snapshot, &plan, &mut chat, now)
+            .await?;
         let working = self.sections.workers.working(&plan.issues, &threads);
         let (approvals, needs, task_views) =
             self.needs_and_views(now, &working, &plan.issues).await?;
+        let live_busy = live.is_some() || thread.as_ref().is_some_and(|t| t.running);
         Ok(State {
             room: room_to_api(room),
             rooms: rows,
             on: self.sections.wake.is_on().await?,
-            busy: live.is_some(),
+            busy: live_busy,
             live,
             unread,
             pending: u32::try_from(self.sections.wake.pending().await?).unwrap_or(u32::MAX),
@@ -343,7 +344,44 @@ impl StateService {
             approvals,
             needs: Some(needs),
             task_views,
+            thread,
+            task_threads,
         })
+    }
+
+    async fn load_thread_rows(
+        &self,
+        room: RoomId,
+        snapshot: &emberhut_db::Snapshot,
+        plan: &crate::services::tasks::PlanState,
+        chat: &mut [api::chat::ChatMessage],
+        now: jiff::Timestamp,
+    ) -> Result<
+        (
+            Option<api::task_thread::ThreadMeta>,
+            Vec<api::task_thread::AnchorThread>,
+            Vec<RoomRow>,
+        ),
+        DbError,
+    > {
+        self.sections
+            .task_threads
+            .fill_anchors(chat, &plan.issues)
+            .await?;
+        let thread = self.sections.task_threads.thread_meta(room).await?;
+        let task_threads = self
+            .sections
+            .task_threads
+            .all_anchor_threads(&plan.issues)
+            .await?;
+        let rollups = self.sections.task_threads.unread_rollup_by_root().await?;
+        let mut rows = self.room_rows(snapshot, plan, now);
+        for row in &mut rows {
+            if let Some(&extra) = rollups.get(&crate::convert::room_from_api(row.id)) {
+                row.unread = row.unread.saturating_add(extra);
+            }
+        }
+        Ok((thread, task_threads, rows))
     }
 
     /// The activity log's newest [`DID_LINES`] lines, newest first.
@@ -434,6 +472,9 @@ impl StateService {
             last_mine: last
                 .as_ref()
                 .is_some_and(|message| message.author == Author::User),
+            parent: room.parent.map(room_to_api),
+            task: room.task.map(crate::convert::task_to_api),
+            anchor: room.anchor.map(crate::convert::message_to_api),
         }
     }
 
@@ -494,6 +535,9 @@ mod tests {
             last: None,
             last_at: last_at.map(api::time::Timestamp::from),
             last_mine: false,
+            parent: None,
+            task: None,
+            anchor: None,
         }
     }
 

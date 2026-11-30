@@ -106,7 +106,7 @@ pub use projects::{ProjectStore, ProjectStoreError};
 pub use pulls::{PullStore, RemoteFile};
 pub use push::PushStore;
 pub use recall::{IndexBatch, RecallStore, TranscriptOffset};
-pub use rooms::RoomStore;
+pub use rooms::{NewThreadRoom, RoomStore, RoomStoreError, ThreadStats};
 pub use runs::RunStore;
 pub use secret_links::SecretLinkStore;
 pub use sessions::SessionStore;
@@ -115,7 +115,10 @@ pub use settings::{
 };
 pub use snapshot::{HistoryPage, RoomLine, Snapshot, SnapshotStore};
 pub use task_views::{StoredView, TaskViewStore, ViewChange};
-pub use tasks::{HistoryLine, NewTask, StoredPlan, TaskLine, TaskStore, TaskStoreError};
+pub use tasks::{
+    HistoryLine, NewTask, NewTaskThread, StoredPlan, TaskLine, TaskStore, TaskStoreError,
+    TrackedSessionCreated, TrackedSessionTask,
+};
 pub use threads::{Recorded, ThreadStore};
 pub use url::{DatabaseUrl, InvalidDatabaseUrl};
 pub use workers::{Agent, AgentSeen, StreamPlace, WorkerStore, WorkingUnit};

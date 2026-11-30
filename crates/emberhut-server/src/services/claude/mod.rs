@@ -1000,7 +1000,7 @@ impl ClaudeAssistant {
         };
         let others: Vec<String> = rooms
             .iter()
-            .filter(|known| known.id != room)
+            .filter(|known| known.id != room && known.task.is_none())
             .map(|known| known.name.clone())
             .collect();
         let plans = if self.config.task_plans {
@@ -1469,7 +1469,7 @@ async fn stopped(turn: &Turn) {
 /// Says on a turn's `activity` what one line of the CLI's output shows: a tool call by its
 /// note or its words, thinking, a call's end, compaction. A helper agent's own calls show while
 /// the call that started it runs; its thinking and results don't move the line.
-fn show(activity: &mut Activity, said: &Said) {
+pub(crate) fn show(activity: &mut Activity, said: &Said) {
     match said {
         Said::Compacting => activity.compacting(),
         Said::Compacted => activity.compacted(),

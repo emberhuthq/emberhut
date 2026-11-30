@@ -80,10 +80,30 @@ pub const ROOM_TARGET: &str = "/api/rooms/{id}/target";
 /// `GET`: an answer's whole trace ([`crate::trace::MessageTrace`]). `{id}` is the message.
 pub const MESSAGE_TRACE: &str = "/api/messages/{id}/trace";
 
+/// `POST`: branch a room message into a task and its anchored thread
+/// ([`crate::task_thread::BranchTaskRequest`]). `{id}` is the message.
+pub const MESSAGE_BRANCH: &str = "/api/messages/{id}/branch";
+
+/// `POST`: send a steering message from a task thread's composer
+/// ([`crate::task_thread::ThreadSteerRequest`]). `{id}` is the thread room.
+pub const ROOM_STEER: &str = "/api/rooms/{id}/steer";
+
 /// The target of room `id`.
 #[must_use]
 pub fn room_target(id: crate::ids::RoomId) -> String {
     format!("/api/rooms/{id}/target")
+}
+
+/// The branch route of message `id`.
+#[must_use]
+pub fn message_branch(id: crate::ids::MessageId) -> String {
+    format!("/api/messages/{id}/branch")
+}
+
+/// The steering route of thread room `id`.
+#[must_use]
+pub fn room_steer(id: crate::ids::RoomId) -> String {
+    format!("/api/rooms/{id}/steer")
 }
 
 /// The trace of message `id`.
@@ -230,6 +250,8 @@ pub enum SessionRoute {
     Settings,
     /// `POST`: move it to another task ([`crate::runner::actions::MoveSession`]).
     Task,
+    /// `POST`: promote an untracked session into a task thread ([`crate::task_thread::TrackSessionRequest`]).
+    Track,
 }
 
 impl SessionRoute {
@@ -244,6 +266,7 @@ impl SessionRoute {
             Self::Interrupt => "interrupt",
             Self::Settings => "settings",
             Self::Task => "task",
+            Self::Track => "track",
         }
     }
 }

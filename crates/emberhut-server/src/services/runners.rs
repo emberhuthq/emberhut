@@ -10,22 +10,27 @@
 //! passed through with what the server knows added. See [`crate::services::runner_api`] for how
 //! runners are reached.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 use emberhut_api as api;
 use emberhut_api::chat::ChatFile;
 use emberhut_api::wire::session_meta;
 use emberhut_core::account::AccountUse;
+use emberhut_core::guard::key_mask::mask as mask_secrets;
+use emberhut_core::message::{Author, HistoryQuery, NewMessage};
 use emberhut_core::runner::{LAST_LENGTH, QUESTION_LENGTH, asked, clip, status_line};
 use emberhut_core::task::session as task_session;
 use emberhut_core::task::session::session_label;
 use emberhut_core::task::{Owner, TaskId, Who};
 use emberhut_core::thread::{CodingThread, ThreadStatus};
 use emberhut_core::{Clock, RoomId};
-use emberhut_db::{DbError, ThreadStore, UsageStore};
+use emberhut_db::{
+    DbError, MessageStore, MessageTraceStore, RoomStore, SettingKey, SettingStore, ThreadStore,
+    UsageStore,
+};
 use jiff::Timestamp;
 use serde_json::{Map, Value, json};
 use subtle::ConstantTimeEq as _;
@@ -33,6 +38,8 @@ use tokio_util::sync::CancellationToken;
 
 use crate::convert::{room_to_api, timestamp_to_api};
 use crate::services::activity::ActivityLog;
+use crate::services::live::LiveHub;
+use crate::services::private::PrivatePaths;
 use crate::services::runner_api::{ByteStream, RunnerApi, RunnerError, Verb, by};
 use crate::services::tasks::{
     SessionMove, SessionMoveError, SessionTask, SessionTurn, TaskError, TaskService, session_rule,
@@ -246,6 +253,22 @@ pub struct RunnerEngines {
     pub claude_accounts: Option<bool>,
 }
 
+/// Late-bound dependencies for mirroring runner session turns and traces into linked task
+/// thread rooms.
+#[derive(Clone, Debug)]
+pub(crate) struct RunnerThreads {
+    pub(crate) rooms: RoomStore,
+    pub(crate) messages: MessageStore,
+    pub(crate) traces: MessageTraceStore,
+    pub(crate) settings: SettingStore,
+    pub(crate) live: LiveHub,
+    pub(crate) private: PrivatePaths,
+}
+
+fn mirrored_turn_key(room: RoomId) -> SettingKey<String> {
+    SettingKey::named(format!("threadMirroredTurn:{room}"))
+}
+
 /// The runners' sessions, as the server sees and drives them.
 #[derive(Clone, Debug)]
 pub struct RunnerService {
@@ -259,6 +282,9 @@ pub struct RunnerService {
     /// The tasks a session is being started for now (`thread_start` under way): its link
     /// lands only once the runner has opened it, and no worker takes the task meanwhile.
     starting: Arc<Mutex<BTreeSet<i64>>>,
+    threads: OnceLock<RunnerThreads>,
+    mirrored_turns: Arc<Mutex<HashSet<(RoomId, String)>>>,
+    mirrored_prompts: Arc<Mutex<HashSet<(RoomId, String)>>>,
 }
 
 /// A session being started for a task ([`RunnerService::starting_for`]); dropped, the task is
@@ -288,7 +314,15 @@ impl RunnerService {
             engines: Arc::default(),
             tasking: Arc::default(),
             starting: Arc::default(),
+            threads: OnceLock::new(),
+            mirrored_turns: Arc::default(),
+            mirrored_prompts: Arc::default(),
         }
+    }
+
+    /// Binds task-thread stores and live hub for mirroring runner turns into task threads.
+    pub(crate) fn use_threads(&self, threads: RunnerThreads) {
+        drop(self.threads.set(threads));
     }
 
     /// Marks `task` as having a session started for it, until the mark is dropped.
@@ -517,15 +551,49 @@ impl RunnerService {
         threads.sort_by_key(|thread| std::cmp::Reverse(thread.updated_at));
         threads.truncate(LIST_LENGTH);
         let accounts = self.parts.usage.all().await?;
-        let tasks = if plans {
+        let tasks = if plans || self.threads.get().is_some() {
             let ids: Vec<String> = threads.iter().map(|thread| thread.id.clone()).collect();
             self.parts.tasks.sessions_tasks(&ids).await?
         } else {
             BTreeMap::new()
         };
+        let thread_rooms = self.thread_rooms_map(&tasks).await?;
         Ok(threads
             .iter()
-            .map(|thread| self.row(thread, &accounts, tasks.get(&thread.id)))
+            .map(|thread| {
+                let list = tasks.get(&thread.id);
+                let thread_room = list.and_then(|ids| {
+                    ids.iter()
+                        .find_map(|task_id| thread_rooms.get(task_id).copied())
+                });
+                self.row(thread, &accounts, list, thread_room)
+            })
+            .collect())
+    }
+
+    async fn thread_rooms_map(
+        &self,
+        tasks: &BTreeMap<String, Vec<TaskId>>,
+    ) -> Result<BTreeMap<TaskId, RoomId>, DbError> {
+        let Some(rt) = self.threads.get() else {
+            return Ok(BTreeMap::new());
+        };
+        let task_ids: Vec<TaskId> = tasks
+            .values()
+            .flatten()
+            .copied()
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        if task_ids.is_empty() {
+            return Ok(BTreeMap::new());
+        }
+        Ok(rt
+            .rooms
+            .of_tasks(&task_ids)
+            .await?
+            .into_iter()
+            .map(|(task, room)| (task, room.id))
             .collect())
     }
 
@@ -569,6 +637,7 @@ impl RunnerService {
         thread: &CodingThread,
         accounts: &[AccountUse],
         tasks: Option<&Vec<TaskId>>,
+        thread_room: Option<RoomId>,
     ) -> api::work::RunnerSession {
         let running = thread.status == ThreadStatus::Running;
         api::work::RunnerSession {
@@ -602,6 +671,7 @@ impl RunnerService {
                 .map(|task| api::ids::TaskId::new(task.get()))
                 .collect(),
             room: room_to_api(room_of(thread)),
+            thread_room: thread_room.map(room_to_api),
         }
     }
 
@@ -722,6 +792,8 @@ impl RunnerService {
                     if let Some(&task) = tasks.first() {
                         self.keep_turn(machine, &id, &thread, task, first_seen, &kind, turn)
                             .await;
+                        self.mirror_session_turn(machine, &id, &thread, task, &kind, turn, at)
+                            .await;
                     }
                     working_on = tasks;
                 }
@@ -734,6 +806,12 @@ impl RunnerService {
                     "a runner session's task could not be found or made"
                 ),
             }
+        } else if self.threads.get().is_some()
+            && let Ok(linked) = self.parts.tasks.session_tasks(&id).await
+            && let Some(&task) = linked.first()
+        {
+            self.mirror_session_turn(machine, &id, &thread, task, &kind, turn, at)
+                .await;
         }
         if let Some(end) = end {
             self.tell_end(&end, &working_on).await;
@@ -864,6 +942,217 @@ impl RunnerService {
         tasks.link_session(&[made.id], id, machine).await?;
         tracing::info!(task = %made.key(), %machine, session = %id, "a task was made for a session");
         Ok(vec![made.id])
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "what one event says of its session"
+    )]
+    async fn mirror_session_turn(
+        &self,
+        machine: &str,
+        id: &str,
+        thread: &CodingThread,
+        task: TaskId,
+        kind: &str,
+        turn: Option<&Value>,
+        at: Timestamp,
+    ) {
+        let Some(rt) = self.threads.get() else {
+            return;
+        };
+        let Ok(Some(room)) = rt.rooms.of_task(task).await else {
+            return;
+        };
+        let turn_id = turn.and_then(|v| text(v, "id")).filter(|s| !s.is_empty());
+        match kind {
+            "turn_queued" | "turn_started" => {
+                if kind == "turn_started" {
+                    rt.live.update(room.id, |l| {
+                        l.doing = Some("Starting".to_owned());
+                    });
+                }
+                if let Some(turn_val) = turn
+                    && let Some(prompt) = text(turn_val, "prompt").filter(|p| !p.trim().is_empty())
+                    && !matches!(text(turn_val, "by").as_deref(), Some(by::SELF | by::RUNNER))
+                {
+                    self.mirror_session_prompt(rt, room.id, turn_id.as_deref(), &prompt, at)
+                        .await;
+                }
+            }
+            "activity" => {
+                if let Some(doing) = thread.doing.clone() {
+                    rt.live.update(room.id, |l| l.doing = Some(doing));
+                }
+            }
+            "turn_finished" => {
+                rt.live.set(room.id, None);
+                if turn.and_then(|v| text(v, "outcome")).as_deref() == Some("cancelled") {
+                    return;
+                }
+                let answer = turn
+                    .and_then(|v| text(v, "last"))
+                    .or_else(|| thread.last.clone())
+                    .unwrap_or_default();
+                let turn_key = turn_id.as_deref().map_or_else(
+                    || format!("anon:{}:{}", at.as_millisecond(), answer.len()),
+                    str::to_owned,
+                );
+                if !self.claim_mirrored_turn(rt, room.id, &turn_key).await {
+                    return;
+                }
+                let trace = match turn_id.as_deref() {
+                    Some(tid) => self.fetch_turn_trace(rt, machine, id, tid).await,
+                    None => None,
+                };
+                let masked = mask_secrets(&answer, &[], None);
+                let text = masked.trim();
+                if text.is_empty() {
+                    return;
+                }
+                match rt
+                    .messages
+                    .append(
+                        NewMessage {
+                            room: room.id,
+                            author: Author::Assistant,
+                            text: text.to_owned(),
+                            reply_to: None,
+                        },
+                        at,
+                    )
+                    .await
+                {
+                    Ok(msg) => {
+                        if let Some(trace) = trace
+                            && let Err(error) =
+                                crate::services::traces::keep(&rt.traces, msg.id, trace).await
+                        {
+                            tracing::warn!(%error, session = %id, "session trace wasn't kept");
+                        }
+                    }
+                    Err(error) => {
+                        tracing::warn!(%error, session = %id, "session reply wasn't mirrored");
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    async fn mirror_session_prompt(
+        &self,
+        rt: &RunnerThreads,
+        room: RoomId,
+        turn_id: Option<&str>,
+        prompt: &str,
+        at: Timestamp,
+    ) {
+        let masked = mask_secrets(prompt, &[], None);
+        let text = masked.trim();
+        if text.is_empty() {
+            return;
+        }
+        let key = turn_id.map_or_else(|| format!("text:{text}"), str::to_owned);
+        {
+            let mut seen = self
+                .mirrored_prompts
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            if !seen.insert((room, key)) {
+                return;
+            }
+        }
+        let already = rt
+            .messages
+            .page(room, HistoryQuery::default())
+            .await
+            .ok()
+            .and_then(|page| {
+                page.into_iter()
+                    .rfind(|m| m.author != Author::Event)
+                    .map(|m| m.author == Author::User && m.text.trim() == text)
+            })
+            .unwrap_or(false);
+        if already {
+            return;
+        }
+        if let Err(error) = rt
+            .messages
+            .append(
+                NewMessage {
+                    room,
+                    author: Author::User,
+                    text: text.to_owned(),
+                    reply_to: None,
+                },
+                at,
+            )
+            .await
+        {
+            tracing::warn!(%error, %room, "session prompt wasn't mirrored");
+        }
+    }
+
+    async fn claim_mirrored_turn(&self, rt: &RunnerThreads, room: RoomId, turn_key: &str) -> bool {
+        {
+            let seen = self
+                .mirrored_turns
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            if seen.contains(&(room, turn_key.to_owned())) {
+                return false;
+            }
+        }
+        let stored_same = rt
+            .settings
+            .get(&mirrored_turn_key(room))
+            .await
+            .ok()
+            .flatten()
+            .as_deref()
+            == Some(turn_key);
+        let inserted = {
+            let mut seen = self
+                .mirrored_turns
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            let fresh = seen.insert((room, turn_key.to_owned()));
+            fresh && !stored_same
+        };
+        if !inserted {
+            return false;
+        }
+        if let Err(error) = rt
+            .settings
+            .set(&mirrored_turn_key(room), &turn_key.to_owned())
+            .await
+        {
+            tracing::debug!(%error, %room, "failed to store mirrored turn key");
+        }
+        true
+    }
+
+    async fn fetch_turn_trace(
+        &self,
+        rt: &RunnerThreads,
+        machine: &str,
+        session_id: &str,
+        turn_id: &str,
+    ) -> Option<crate::services::live_steps::RecordedTrace> {
+        let transcript = self
+            .parts
+            .api
+            .call(
+                machine,
+                Verb::Get,
+                &format!("/sessions/{session_id}/transcript?limit=400"),
+                None,
+            )
+            .await
+            .ok()?;
+        let events = transcript.get("events").and_then(Value::as_array)?;
+        crate::services::traces::from_transcript_steps(events, turn_id, session_id, &rt.private)
     }
 
     /// Keeps this event's turn of the session `id` on its task `task`: its run opens, starts or
@@ -1024,16 +1313,25 @@ impl RunnerService {
         );
         if let Some(mine) = self.parts.store.get(&machine, id.as_str()).await? {
             let accounts = self.parts.usage.all().await?;
-            let tasks = if self.parts.tasks.keeps_plans() {
+            let tasks = if self.parts.tasks.keeps_plans() || self.threads.get().is_some() {
                 self.parts.tasks.session_tasks(id.as_str()).await?
             } else {
                 Vec::new()
             };
-            let row = self.row(&mine, &accounts, Some(&tasks));
+            let thread_room = if let Some(rt) = self.threads.get()
+                && !tasks.is_empty()
+            {
+                let rooms = rt.rooms.of_tasks(&tasks).await?;
+                tasks.iter().find_map(|tid| rooms.get(tid).map(|r| r.id))
+            } else {
+                None
+            };
+            let row = self.row(&mine, &accounts, Some(&tasks), thread_room);
             head.insert("accountName".to_owned(), json!(row.account_name));
             head.insert("tasks".to_owned(), json!(row.tasks));
             head.insert("doing".to_owned(), json!(row.doing));
             head.insert("project".to_owned(), json!(row.project));
+            head.insert("threadRoom".to_owned(), json!(row.thread_room));
         }
         answer.insert("session".to_owned(), Value::Object(head));
         if !answer.get("events").is_some_and(Value::is_array) {

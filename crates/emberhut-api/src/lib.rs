@@ -104,6 +104,7 @@ pub mod task_page;
 pub mod task_plan;
 pub mod task_rename;
 pub mod task_search;
+pub mod task_thread;
 pub mod tasks;
 pub mod tasks_model;
 pub mod theme;

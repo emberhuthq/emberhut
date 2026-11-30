@@ -3,9 +3,9 @@
 use jiff::Timestamp;
 
 use crate::ids::{MessageId, RoomId};
-use crate::task::ProjectId;
+use crate::task::{ProjectId, TaskId};
 
-/// A room.
+/// A room (a top-level conversation, or a task thread branched from one).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Room {
     /// Its id.
@@ -20,4 +20,35 @@ pub struct Room {
     pub seen_through: Option<MessageId>,
     /// The project whose room it is; none for Main and every other room.
     pub project: Option<ProjectId>,
+    /// The room it branched from; none for Main, Main for top-level rooms, or the parent
+    /// room/thread for task threads.
+    pub parent: Option<RoomId>,
+    /// The task this room is the thread of; none for top-level rooms.
+    pub task: Option<TaskId>,
+    /// The message in `parent` this task thread branched from.
+    pub anchor: Option<MessageId>,
+}
+
+impl Room {
+    /// Whether this is Main ([`RoomId::MAIN`]).
+    #[must_use]
+    pub const fn is_main(&self) -> bool {
+        self.id.get() == RoomId::MAIN.get()
+    }
+
+    /// Whether this room is a task thread (`task` is set).
+    #[must_use]
+    pub const fn is_thread(&self) -> bool {
+        self.task.is_some()
+    }
+
+    /// Its parent in the conversation tree: `None` for Main, else `parent` defaulting to Main.
+    #[must_use]
+    pub fn effective_parent(&self) -> Option<RoomId> {
+        if self.is_main() {
+            None
+        } else {
+            Some(self.parent.unwrap_or(RoomId::MAIN))
+        }
+    }
 }

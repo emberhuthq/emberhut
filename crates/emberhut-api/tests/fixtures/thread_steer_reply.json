@@ -1,0 +1,8 @@
+{
+  "ok": true,
+  "room": 15,
+  "task": 42,
+  "message": 205,
+  "to": "worker",
+  "queued": true
+}

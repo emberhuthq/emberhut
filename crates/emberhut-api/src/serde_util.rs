@@ -9,6 +9,15 @@ pub(crate) fn is_false(flag: &bool) -> bool {
     !*flag
 }
 
+/// For `skip_serializing_if`: skip a zero counter.
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if passes a reference"
+)]
+pub(crate) fn is_zero(count: &u32) -> bool {
+    *count == 0
+}
+
 /// For `deserialize_with` on a defaulted field: `null` reads as the default.
 pub(crate) fn null_as_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
 where

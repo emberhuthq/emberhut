@@ -105,6 +105,7 @@ use crate::services::setup::{SetupParts, SetupService};
 use crate::services::state::{Sections, StateService};
 use crate::services::switches::{SwitchParts, SwitchService};
 use crate::services::talk::{Assistant, Silent, TalkParts, TalkService};
+use crate::services::task_threads::{TaskThreadParts, TaskThreadService};
 use crate::services::tasks::{
     ArtifactFiles, Ffmpeg, NoWorkers, TaskParts, TaskService, TaskWorkers, Thumbnailer,
 };
@@ -138,6 +139,7 @@ struct Inner {
     pairing: PairingService,
     state: StateService,
     talk: TalkService,
+    task_threads: TaskThreadService,
     threads: ThreadService,
     live: LiveHub,
     presence: Presence,
@@ -502,7 +504,7 @@ impl AppState {
             max_working,
         } = worker_setup;
         let late_workers = LateWorkers::default();
-        let workers: Arc<dyn TaskWorkers> = if worker_runtime.is_some() {
+        let workers: Arc<dyn TaskWorkers> = if worker_runtime.is_some() || workers.is_noop() {
             Arc::new(late_workers.clone())
         } else {
             workers
@@ -798,7 +800,7 @@ impl AppState {
                 messages: db.messages(),
                 traces: db.message_traces(),
                 live: live.clone(),
-                private,
+                private: private.clone(),
                 clock: Arc::clone(&clock),
                 mcp_url: format!("{}{}", runner_own.trim_end_matches('/'), paths::MCP_HUT),
             },
@@ -846,6 +848,37 @@ impl AppState {
             max_working,
         });
         late_workers.set(workers.clone());
+        workers.use_threads(crate::services::workers::ThreadRuntime {
+            rooms: db.rooms(),
+            messages: db.messages(),
+            traces: db.message_traces(),
+            live: live.clone(),
+            targets: room_targets.clone(),
+            models: ember_models.clone(),
+            huts: Arc::clone(&huts),
+            talk: talk.clone(),
+            private: private.clone(),
+        });
+        runner_service.use_threads(crate::services::runners::RunnerThreads {
+            rooms: db.rooms(),
+            messages: db.messages(),
+            traces: db.message_traces(),
+            settings: db.settings(),
+            live: live.clone(),
+            private,
+        });
+        let task_threads = TaskThreadService::new(TaskThreadParts {
+            db: db.clone(),
+            clock: Arc::clone(&clock),
+            tasks: tasks.clone(),
+            workers: workers.clone(),
+            runners: runner_service.clone(),
+            ember_models: ember_models.clone(),
+            room_targets: room_targets.clone(),
+            live: live.clone(),
+            family: db.family(),
+        });
+        history.use_task_threads(task_threads.clone());
         tasks.hand_answers_to(Arc::new(crate::services::workers::ultra::UltraAnswers(
             workers.clone(),
         )));
@@ -886,6 +919,7 @@ impl AppState {
                 browser: browser.clone(),
                 agents: agents.clone(),
                 approvals: approvals.clone(),
+                task_threads: task_threads.clone(),
             },
         )
         .with_push(push.clone());
@@ -958,6 +992,7 @@ impl AppState {
                 pairing,
                 state,
                 talk,
+                task_threads,
                 threads,
                 live,
                 presence,
@@ -1430,6 +1465,12 @@ impl AppState {
     #[must_use]
     pub fn worker_sessions(&self) -> &dyn WorkerSessions {
         self.inner.worker_sessions.as_ref()
+    }
+
+    /// Slack-style task threads, branching, session promotion, and steering.
+    #[must_use]
+    pub fn task_threads(&self) -> &TaskThreadService {
+        &self.inner.task_threads
     }
 
     /// The MCP servers and skills switches.

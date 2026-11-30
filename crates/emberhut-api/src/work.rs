@@ -292,6 +292,9 @@ pub struct RunnerSession {
     /// Its room (Main for one with no project).
     #[serde(default)]
     pub room: RoomId,
+    /// Task thread room linked to this session, when promoted or linked to a threaded task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_room: Option<RoomId>,
 }
 
 impl RunnerSession {

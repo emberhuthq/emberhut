@@ -1,0 +1,206 @@
+//! `OpenAPI` coverage tests for ADR 0038 Phase 2 routes: branch message as task, track runner
+//! session as task thread, and steer task thread composer.
+#![expect(
+    clippy::too_many_lines,
+    reason = "exercises 200/400/401/404 status codes explicitly"
+)]
+
+use emberhut_api::paths;
+use emberhut_api::task_thread::{BranchTaskReply, ThreadSteerReply, TrackSessionReply};
+use emberhut_core::RoomId;
+use emberhut_core::message::{Author, NewMessage};
+use emberhut_db::Database;
+use serde_json::json;
+
+use crate::common::{Call, TestApp};
+
+#[tokio::test]
+pub(crate) async fn task_thread_routes_cover_branch_steer_and_track_statuses() {
+    let app = TestApp::new().await;
+    app.runners.on(&[("box", "Workstation", "tok-box")]);
+    app.state.runners().heard("box");
+
+    let db = Database::connect(&app.url).await.unwrap();
+    let msg = db
+        .messages()
+        .append(
+            NewMessage {
+                room: RoomId::MAIN,
+                author: Author::User,
+                text: "Ship thread support".to_owned(),
+                reply_to: None,
+            },
+            app.clock_now(),
+        )
+        .await
+        .unwrap();
+
+    // 401 when unauthenticated.
+    assert_eq!(
+        app.call(Call::post(&paths::message_branch(msg.id.get().into())).json(&json!({})))
+            .await
+            .status,
+        401
+    );
+    assert_eq!(
+        app.call(Call::post(&paths::room_steer(1.into())).json(&json!({ "text": "go" })))
+            .await
+            .status,
+        401
+    );
+    assert_eq!(
+        app.call(Call::post("/api/runner/sessions/r-a1b2/track").json(&json!({ "room": 1 })))
+            .await
+            .status,
+        401
+    );
+
+    let session = app.sign_in().await;
+
+    // 400 and 404 on branch.
+    assert_eq!(
+        app.call(
+            Call::post("/api/messages/0/branch")
+                .token(&session)
+                .json(&json!({})),
+        )
+        .await
+        .status,
+        400
+    );
+    assert_eq!(
+        app.call(
+            Call::post("/api/messages/999999/branch")
+                .token(&session)
+                .json(&json!({})),
+        )
+        .await
+        .status,
+        404
+    );
+
+    // 200 on branch.
+    let branched_res = app
+        .call(
+            Call::post(&paths::message_branch(msg.id.get().into()))
+                .token(&session)
+                .json(&json!({ "start": false })),
+        )
+        .await;
+    assert_eq!(branched_res.status, 200, "{}", branched_res.text);
+    let branched: BranchTaskReply = branched_res.read_as();
+
+    // 400 and 404 on steer.
+    assert_eq!(
+        app.call(
+            Call::post("/api/rooms/0/steer")
+                .token(&session)
+                .json(&json!({ "text": "ping" })),
+        )
+        .await
+        .status,
+        400
+    );
+    assert_eq!(
+        app.call(
+            Call::post(&paths::room_steer(1.into()))
+                .token(&session)
+                .json(&json!({ "text": "not a thread" })),
+        )
+        .await
+        .status,
+        400
+    );
+    assert_eq!(
+        app.call(
+            Call::post("/api/rooms/999999/steer")
+                .token(&session)
+                .json(&json!({ "text": "missing" })),
+        )
+        .await
+        .status,
+        404
+    );
+
+    // 200 on steer.
+    let steered_res = app
+        .call(
+            Call::post(&paths::room_steer(branched.room))
+                .token(&session)
+                .json(&json!({ "text": "please also check tests" })),
+        )
+        .await;
+    assert_eq!(steered_res.status, 200, "{}", steered_res.text);
+    let steered: ThreadSteerReply = steered_res.read_as();
+    assert!(steered.ok);
+
+    // Seed a direct runner session r-a1b2.
+    assert_eq!(
+        app.call(
+            Call::post("/api/runner/events")
+                .header("authorization", "Bearer tok-box")
+                .json(&json!({
+                    "machine": "box",
+                    "kind": "session",
+                    "at": "2026-11-30T06:00:00Z",
+                    "session": {
+                        "id": "r-a1b2",
+                        "title": "Direct session",
+                        "project": "emberhut",
+                        "status": "idle",
+                        "cwd": "/work/emberhut",
+                        "meta": { "direct": true }
+                    }
+                })),
+        )
+        .await
+        .status,
+        200
+    );
+
+    // 404 and 400 on track.
+    assert_eq!(
+        app.call(
+            Call::post("/api/runner/sessions/r-dead/track")
+                .token(&session)
+                .json(&json!({ "room": 1 })),
+        )
+        .await
+        .status,
+        404
+    );
+    assert_eq!(
+        app.call(
+            Call::post("/api/runner/sessions/r-a1b2/track")
+                .token(&session)
+                .json(&json!({ "room": 0 })),
+        )
+        .await
+        .status,
+        400
+    );
+
+    // 200 on track.
+    let tracked_res = app
+        .call(
+            Call::post("/api/runner/sessions/r-a1b2/track")
+                .token(&session)
+                .json(&json!({ "room": 1 })),
+        )
+        .await;
+    assert_eq!(tracked_res.status, 200, "{}", tracked_res.text);
+    let tracked: TrackSessionReply = tracked_res.read_as();
+    assert_eq!(tracked.session.as_str(), "r-a1b2");
+
+    // 400 when trying to track the already-tracked session again.
+    assert_eq!(
+        app.call(
+            Call::post("/api/runner/sessions/r-a1b2/track")
+                .token(&session)
+                .json(&json!({ "room": 1 })),
+        )
+        .await
+        .status,
+        400
+    );
+}

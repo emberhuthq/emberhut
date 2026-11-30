@@ -296,16 +296,38 @@ pub(super) async fn mcp_hut(
         Ok(body) => body,
         Err(rejection) => return too_big(&rejection),
     };
-    let tools = tools_of(&app, room).await;
+    let (worker, tools) = match app.rooms().store().get(room).await {
+        Ok(Some(row)) => match row.task {
+            Some(task) => {
+                let ultra = app
+                    .tasks()
+                    .detail(task)
+                    .await
+                    .ok()
+                    .flatten()
+                    .is_some_and(|d| d.task.ultra);
+                let (_, set) = super::workers::worker_tools_of(&app, task, ultra).await;
+                (Some(task), set.with_send_file())
+            }
+            None => (None, tools_of(&app, room).await),
+        },
+        Ok(None) => (None, tools_of(&app, room).await),
+        Err(error) => {
+            tracing::error!(%room, %error, "could not inspect room for hut mcp");
+            (None, tools_of(&app, room).await)
+        }
+    };
     let tools = if app.task_plans() {
         tools
+    } else if worker.is_some() {
+        tools.without(&PLAN_TOOLS)
     } else {
         tools.without(&PLAN_TOOLS).without(&[SESSION_MOVE])
     };
     let ctx = ToolContext {
         app,
         room,
-        worker: None,
+        worker,
         session: calling_session(&request),
         runner: false,
         hut: Some(machine),
