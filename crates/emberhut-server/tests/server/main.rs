@@ -82,6 +82,7 @@ mod openapi;
 mod parties;
 mod probe;
 mod push_apns;
+mod room_accounts;
 mod room_target_and_trace;
 mod runner_links;
 mod runner_pairing;

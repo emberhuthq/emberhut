@@ -172,6 +172,7 @@ pub(crate) struct ThreadRuntime {
     pub(crate) live: LiveHub,
     pub(crate) targets: RoomTargetService,
     pub(crate) models: EmberModels,
+    pub(crate) room_accounts: crate::services::room_account::RoomAccountService,
     pub(crate) huts: Arc<HutAssistant>,
     pub(crate) talk: TalkService,
     pub(crate) private: PrivatePaths,
@@ -703,14 +704,9 @@ How you work:
         } else {
             None
         };
-        let model = match t.model.as_deref().map(str::trim).filter(|m| !m.is_empty()) {
-            Some(m) => Some(m.to_owned()),
-            None => rt
-                .models
-                .of(thread_room)
-                .await?
-                .map(|(choice, _)| choice.model),
-        };
+        let (model, account) = self
+            .resolve_hut_model_and_account(&rt, t, thread_room, machine)
+            .await?;
         let brief = self
             .brief(t, resume_with.as_deref(), existing_session.is_some())
             .await?;
@@ -739,7 +735,7 @@ How you work:
             unit: unit.clone(),
             session: kept_session,
             started: self.now(),
-            account: None,
+            account: account.clone(),
         });
         let me = self.clone();
         let machine = machine.to_owned();
@@ -757,6 +753,7 @@ How you work:
                     prompt: brief,
                     system,
                     model,
+                    account,
                     existing_session,
                     stop,
                 },
@@ -764,6 +761,41 @@ How you work:
             .await;
         });
         Ok(())
+    }
+
+    async fn resolve_hut_model_and_account(
+        &self,
+        rt: &ThreadRuntime,
+        t: &Task,
+        thread_room: RoomId,
+        machine: &str,
+    ) -> Result<(Option<String>, Option<String>), DbError> {
+        let (model, on_acp) = match t.model.as_deref().map(str::trim).filter(|m| !m.is_empty()) {
+            Some(m) => {
+                let is_acp = self
+                    .inner
+                    .parts
+                    .acp
+                    .as_ref()
+                    .map_or_else(|| m.starts_with("gemini"), |acp| acp.config.runs(m));
+                (Some(m.to_owned()), is_acp)
+            }
+            None => match rt.models.of(thread_room).await? {
+                Some((choice, _)) => (
+                    Some(choice.model).filter(|m| !m.trim().is_empty()),
+                    choice.provider == emberhut_api::ember_model::Provider::Gemini,
+                ),
+                None => (None, false),
+            },
+        };
+        let account = if on_acp {
+            None
+        } else {
+            rt.room_accounts
+                .resolved_claude_account(thread_room, Some(machine))
+                .await?
+        };
+        Ok((model, account))
     }
 
     async fn run_hut_turn(&self, rt: ThreadRuntime, id: TaskId, unit: String, turn: HutWorkerTurn) {
@@ -873,8 +905,14 @@ How you work:
         let session = if resume { t.session.clone() } else { None };
         let (cli, kept_account) = match &route {
             Route::Cli { model, account } => {
-                let account = account
-                    .clone()
+                let mut resolved_account = account.clone();
+                if resolved_account.is_none()
+                    && let Some(room) = thread_room
+                    && let Some(rt) = self.inner.threads.get()
+                {
+                    resolved_account = rt.room_accounts.resolved_claude_account(room, None).await?;
+                }
+                let account = resolved_account
                     .filter(|wanted| runtime.config.accounts.iter().any(|a| &a.id == wanted))
                     .or_else(|| runtime.config.accounts.first().map(|a| a.id.clone()));
                 if t.ultra {

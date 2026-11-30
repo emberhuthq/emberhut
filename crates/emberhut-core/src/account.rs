@@ -10,6 +10,9 @@ use jiff::{SignedDuration, Timestamp};
 /// The scope of an account any work may run on (the runners' word).
 pub const SCOPE_ANY: &str = "any";
 
+/// The default provider identifier for subscription-backed Claude accounts.
+pub const PROVIDER_CLAUDE: &str = "claude";
+
 /// A runner's account and its use, as the runner last reported it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AccountUse {
@@ -19,8 +22,12 @@ pub struct AccountUse {
     pub id: String,
     /// Its name, as shown.
     pub name: String,
+    /// Which provider owns the account (`claude`, `api`, `bedrock`, ...).
+    pub provider: String,
     /// What work it takes: [`SCOPE_ANY`], or another word of the runner's.
     pub scope: String,
+    /// Whether the account is opt-in only (not included in automatic balancing on the runner).
+    pub opt_in: bool,
     /// Whether it may be picked.
     pub enabled: bool,
     /// Whether it is logged in.
@@ -63,7 +70,9 @@ impl AccountUse {
             machine: machine.into(),
             id: id.into(),
             name: name.into(),
+            provider: PROVIDER_CLAUDE.to_owned(),
             scope: SCOPE_ANY.to_owned(),
+            opt_in: false,
             enabled: true,
             logged_in: false,
             rank: None,
@@ -295,5 +304,12 @@ mod tests {
         );
         let later = Some(at("2026-11-25T11:00:00Z"));
         assert_eq!(window(Some(40.0), later, now), (Some(40.0), later));
+    }
+
+    #[test]
+    fn new_account_defaults_to_claude_and_not_opt_in() {
+        let a = AccountUse::new("workstation", "max-1", "Max 1");
+        assert_eq!(a.provider, PROVIDER_CLAUDE);
+        assert!(!a.opt_in);
     }
 }

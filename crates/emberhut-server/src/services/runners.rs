@@ -2027,9 +2027,13 @@ fn js(value: Option<&Value>) -> String {
 fn account_of(machine: &str, item: &Value) -> Option<AccountUse> {
     let id = text(item, "id").filter(|id| !id.is_empty())?;
     let mut account = AccountUse::new(machine, id.clone(), text(item, "name").unwrap_or(id));
+    if let Some(provider) = text(item, "provider").filter(|provider| !provider.is_empty()) {
+        account.provider = provider;
+    }
     if let Some(scope) = text(item, "scope") {
         account.scope = scope;
     }
+    account.opt_in = item.get("optIn").and_then(Value::as_bool) == Some(true);
     account.enabled = item.get("enabled").and_then(Value::as_bool) != Some(false);
     account.logged_in = item.get("loggedIn").and_then(Value::as_bool) == Some(true);
     account.rank = item.get("order").and_then(Value::as_i64);

@@ -45,7 +45,12 @@ impl UsageStore {
             usage::Entity::insert(to_row(machine, account, at))
                 .on_conflict(
                     OnConflict::columns([usage::Column::Machine, usage::Column::Id])
-                        .update_columns([usage::Column::Name, usage::Column::At])
+                        .update_columns([
+                            usage::Column::Name,
+                            usage::Column::Provider,
+                            usage::Column::OptIn,
+                            usage::Column::At,
+                        ])
                         .to_owned(),
                 )
                 .exec(&txn)
@@ -82,7 +87,9 @@ fn to_row(machine: &str, account: &AccountUse, at: Timestamp) -> usage::ActiveMo
         machine: Set(machine.to_owned()),
         id: Set(account.id.clone()),
         name: Set(account.name.clone()),
+        provider: Set(account.provider.clone()),
         scope: Set(account.scope.clone()),
+        opt_in: Set(account.opt_in),
         enabled: Set(account.enabled),
         logged_in: Set(account.logged_in),
         rank: Set(account.rank),
@@ -106,7 +113,9 @@ fn from_row(row: usage::Model) -> Result<AccountUse, DbError> {
         machine: row.machine,
         id: row.id,
         name: row.name,
+        provider: row.provider,
         scope: row.scope,
+        opt_in: row.opt_in,
         enabled: row.enabled,
         logged_in: row.logged_in,
         rank: row.rank,

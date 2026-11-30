@@ -77,6 +77,10 @@ pub const MCP_HUT: &str = crate::wire::mcp::HUT_PATH;
 /// ([`crate::room_target`]). `{id}` is the room.
 pub const ROOM_TARGET: &str = "/api/rooms/{id}/target";
 
+/// `GET`: a room's account override, usage meters, and provider status; `POST`: set or clear it
+/// ([`crate::room_account`]). `{id}` is the room.
+pub const ROOM_ACCOUNT: &str = "/api/rooms/{id}/account";
+
 /// `GET`: an answer's whole trace ([`crate::trace::MessageTrace`]). `{id}` is the message.
 pub const MESSAGE_TRACE: &str = "/api/messages/{id}/trace";
 
@@ -104,6 +108,12 @@ pub const ROOM_LINK: &str = "/api/rooms/{id}/links/{link_id}";
 #[must_use]
 pub fn room_target(id: crate::ids::RoomId) -> String {
     format!("/api/rooms/{id}/target")
+}
+
+/// The account route of room `id`.
+#[must_use]
+pub fn room_account(id: crate::ids::RoomId) -> String {
+    format!("/api/rooms/{id}/account")
 }
 
 /// The card route of room `id`.

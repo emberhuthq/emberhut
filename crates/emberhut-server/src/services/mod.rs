@@ -59,6 +59,7 @@ pub mod push;
 pub mod recall;
 pub mod refs;
 pub mod report;
+pub mod room_account;
 pub(crate) mod room_asks;
 pub mod room_target;
 pub mod rooms;

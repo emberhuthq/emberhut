@@ -89,6 +89,8 @@ pub struct Sections {
     pub ember_models: crate::services::ember_model::EmberModels,
     /// Each room's execution target, for its header and offline banners.
     pub room_targets: crate::services::room_target::RoomTargetService,
+    /// The open room's account and usage or provider status (`State.roomAccount`).
+    pub room_accounts: crate::services::room_account::RoomAccountService,
     /// `builds`: the newest build of the app per platform.
     pub builds: BuildService,
     /// `threads`, `followed` and `t3Running`: the coding-thread app's threads.
@@ -298,6 +300,7 @@ impl StateService {
             room_target: Some(self.sections.room_targets.badge(room).await?),
             ui: Some(self.sections.display.ui().await?),
             account: Some(self.sections.accounts.state_account().await?),
+            room_account: self.sections.room_accounts.badge(room).await?,
             auth: Some(self.auth_info().await?),
             push: match &self.push {
                 Some(push) => push.ready().await,

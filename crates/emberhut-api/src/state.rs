@@ -95,6 +95,9 @@ pub struct State {
     /// Where the room's turns run, for its header beside the model; none from an older server.
     #[serde(default)]
     pub room_target: Option<crate::room_target::TargetBadge>,
+    /// The open room's account and usage or provider status, for its header; none from an older server.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub room_account: Option<crate::room_account::RoomAccountBadge>,
     /// What the app hides for now.
     #[serde(default)]
     pub ui: Option<DisplayUi>,

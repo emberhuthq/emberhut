@@ -265,6 +265,15 @@ pub trait Assistant: fmt::Debug + Send + Sync {
         Vec::new()
     }
 
+    /// Open rooms and the accounts their active sessions run on. Empty by default.
+    fn open_room_accounts(&self) -> Vec<(RoomId, String)> {
+        Vec::new()
+    }
+
+    /// Binds [`RoomAccountService`](crate::services::room_account::RoomAccountService) for
+    /// per-room account overrides.
+    fn use_room_accounts(&self, _accounts: crate::services::room_account::RoomAccountService) {}
+
     /// Binds hut turn execution onto an assistant that routes by room target.
     fn use_huts(
         &self,
@@ -1042,6 +1051,13 @@ impl TalkService {
     #[must_use]
     pub fn assistant(&self) -> &dyn Assistant {
         self.inner.assistant.as_ref()
+    }
+
+    /// Weak reference to the underlying assistant, used to inspect live pool limits without
+    /// creating a retain cycle.
+    #[must_use]
+    pub(crate) fn assistant_weak(&self) -> std::sync::Weak<dyn Assistant> {
+        Arc::downgrade(&self.inner.assistant)
     }
 
     /// Marks `room`'s messages up to now seen.

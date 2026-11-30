@@ -161,14 +161,20 @@ async fn room_target_agent_session_and_hut_unattended_keys_round_trip() {
     let settings = db.settings();
     let room = RoomId::new(3);
     let target_key: SettingKey<String> = emberhut_db::room_target_key(room);
+    let account_key: SettingKey<String> = emberhut_db::room_account_key(room);
     let session_key: SettingKey<String> = emberhut_db::agent_session_key(room);
     let unattended_key = emberhut_db::hut_unattended_key("workstation");
 
     assert_eq!(target_key.name(), "roomTarget:3");
+    assert_eq!(account_key.name(), "roomAccount:3");
     assert_eq!(session_key.name(), "agentSession:3");
     assert_eq!(unattended_key.name(), "hutUnattended:workstation");
 
     settings.set(&target_key, &"auto".to_owned()).await.unwrap();
+    settings
+        .set(&account_key, &"max-2".to_owned())
+        .await
+        .unwrap();
     settings
         .set(&session_key, &"r-1234".to_owned())
         .await
@@ -180,8 +186,38 @@ async fn room_target_agent_session_and_hut_unattended_keys_round_trip() {
         Some("auto")
     );
     assert_eq!(
+        settings.get(&account_key).await.unwrap().as_deref(),
+        Some("max-2")
+    );
+    assert_eq!(
         settings.get(&session_key).await.unwrap().as_deref(),
         Some("r-1234")
     );
     assert_eq!(settings.get(&unattended_key).await.unwrap(), Some(true));
+}
+
+#[tokio::test]
+async fn usage_accounts_round_trip_provider_and_opt_in() {
+    use emberhut_core::account::{AccountUse, PROVIDER_CLAUDE};
+
+    let (_dir, db) = database().await;
+    let usage = db.usage();
+    let claude = AccountUse::new("build", "max-1", "Max 1");
+    let mut api_key = AccountUse::new("build", "openrouter", "OpenRouter");
+    api_key.provider = "api".to_owned();
+    api_key.opt_in = true;
+    api_key.logged_in = true;
+
+    usage
+        .replace("build", &[claude, api_key], at(10))
+        .await
+        .unwrap();
+    let stored = usage.all().await.unwrap();
+    assert_eq!(stored.len(), 2);
+    let first = stored.iter().find(|a| a.id == "max-1").unwrap();
+    assert_eq!(first.provider, PROVIDER_CLAUDE);
+    assert!(!first.opt_in);
+    let second = stored.iter().find(|a| a.id == "openrouter").unwrap();
+    assert_eq!(second.provider, "api");
+    assert!(second.opt_in);
 }

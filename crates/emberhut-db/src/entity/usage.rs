@@ -19,8 +19,12 @@ pub(crate) struct Model {
     pub(crate) id: String,
     /// Its name, as shown.
     pub(crate) name: String,
+    /// Which provider owns the account (`claude`, `api`, `bedrock`, ...).
+    pub(crate) provider: String,
     /// What work it takes (`any`, or the runner's own word).
     pub(crate) scope: String,
+    /// Whether it is opt-in only.
+    pub(crate) opt_in: bool,
     /// Whether it may be picked.
     pub(crate) enabled: bool,
     /// Whether it is logged in.

@@ -152,6 +152,7 @@ struct Inner {
     ember_models: crate::services::ember_model::EmberModels,
     tasks_models: crate::services::tasks_model::TasksModels,
     room_targets: crate::services::room_target::RoomTargetService,
+    room_accounts: crate::services::room_account::RoomAccountService,
     agent_tokens: AgentTokens,
     hut_tokens: HutTokens,
     history: HistoryService,
@@ -791,6 +792,22 @@ impl AppState {
             },
         );
         room_targets.use_talk(talk.clone());
+        accounts.use_assistant(talk.assistant_weak());
+        let room_accounts = crate::services::room_account::RoomAccountService::new(
+            crate::services::room_account::RoomAccountParts {
+                settings: db.settings(),
+                rooms: db.rooms(),
+                messages: db.messages(),
+                usage: db.usage(),
+                prefs: db.prefs(),
+                runners: runner_service.clone(),
+                models: ember_models.clone(),
+                targets: room_targets.clone(),
+                accounts: accounts.clone(),
+                providers: provider_store.clone(),
+                clock: Arc::clone(&clock),
+            },
+        );
         runner_pairing.use_hut_tokens(hut_tokens.clone());
         let huts = Arc::new(crate::services::hut_turns::HutAssistant::new(
             crate::services::hut_turns::HutParts {
@@ -810,9 +827,11 @@ impl AppState {
         ));
         huts.use_assistant(assistant_weak);
         huts.use_nodes(node_service.clone());
+        huts.use_room_accounts(room_accounts.clone());
         talk.assistant()
             .use_huts(Arc::clone(&huts), room_targets.clone());
         talk.assistant().use_nodes(node_service.clone());
+        talk.assistant().use_room_accounts(room_accounts.clone());
         talk.use_targets(room_targets.clone());
         wake.use_targets(room_targets.clone());
         let guard = Guard::new(GuardParts {
@@ -861,6 +880,7 @@ impl AppState {
             live: live.clone(),
             targets: room_targets.clone(),
             models: ember_models.clone(),
+            room_accounts: room_accounts.clone(),
             huts: Arc::clone(&huts),
             talk: talk.clone(),
             private: private.clone(),
@@ -906,6 +926,7 @@ impl AppState {
                 ember_name: ember_name.clone(),
                 ember_models: ember_models.clone(),
                 room_targets: room_targets.clone(),
+                room_accounts: room_accounts.clone(),
                 builds: builds.clone(),
                 threads: threads.clone(),
                 tasks: tasks.clone(),
@@ -1018,6 +1039,7 @@ impl AppState {
                 ),
                 ember_models,
                 room_targets,
+                room_accounts,
                 agent_tokens,
                 hut_tokens,
                 history,
@@ -1311,6 +1333,12 @@ impl AppState {
     #[must_use]
     pub fn room_targets(&self) -> &crate::services::room_target::RoomTargetService {
         &self.inner.room_targets
+    }
+
+    /// Per-room account overrides and live usage/provider status.
+    #[must_use]
+    pub fn room_accounts(&self) -> &crate::services::room_account::RoomAccountService {
+        &self.inner.room_accounts
     }
 
     /// Pages of a room's chat.
@@ -1729,7 +1757,8 @@ fn runner_area(inputs: RunnerInputs<'_>) -> RunnerArea {
         runner_service.clone(),
         activity.clone(),
         Arc::clone(clock),
-    );
+    )
+    .with_rooms(db.rooms());
     let switches = SwitchService::new(SwitchParts {
         prefs: db.prefs(),
         runners: runner_service.clone(),

@@ -8,19 +8,21 @@
 //! on until they set automatic again, unless it can't take work, when the assistant runs on the
 //! one with the most room and says so (`pinOut`).
 
-use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
 use emberhut_api as api;
-use emberhut_core::Clock;
-use emberhut_core::account::{AccountUse, SCOPE_ANY, check_pin, ranked, window};
-use emberhut_db::{DbError, PrefKey, PrefStore, UsageStore};
+use emberhut_core::account::{AccountUse, PROVIDER_CLAUDE, SCOPE_ANY, check_pin, ranked, window};
+use emberhut_core::failover::Limit;
+use emberhut_core::{Clock, RoomId};
+use emberhut_db::{DbError, PrefKey, PrefStore, RoomStore, UsageStore};
 use jiff::{SignedDuration, Timestamp};
 
-use crate::convert::timestamp_to_api;
+use crate::convert::{room_to_api, timestamp_to_api};
 use crate::services::activity::ActivityLog;
 use crate::services::runner_api::Verb;
 use crate::services::runners::RunnerService;
+use crate::services::talk::Assistant;
 
 /// The shortest time between two looks the person asks for.
 pub const CHECK_EVERY: SignedDuration = SignedDuration::from_mins(2);
@@ -46,6 +48,8 @@ pub struct AccountService {
     activity: ActivityLog,
     clock: Arc<dyn Clock>,
     asked: Arc<Mutex<Option<Timestamp>>>,
+    rooms: Option<RoomStore>,
+    assistant: Arc<OnceLock<Weak<dyn Assistant>>>,
 }
 
 impl AccountService {
@@ -65,18 +69,80 @@ impl AccountService {
             activity,
             clock,
             asked: Arc::default(),
+            rooms: None,
+            assistant: Arc::default(),
+        }
+    }
+
+    /// Attaches `rooms` so [`Self::assistant`] can name rooms holding active sessions.
+    #[must_use]
+    pub fn with_rooms(mut self, rooms: RoomStore) -> Self {
+        self.rooms = Some(rooms);
+        self
+    }
+
+    /// Binds the server's runtime assistant so live failover limits and open-room accounts
+    /// appear alongside runner usage data.
+    pub fn use_assistant(&self, assistant: Weak<dyn Assistant>) {
+        drop(self.assistant.set(assistant));
+    }
+
+    /// Live accounts from the server's failover pool and their active limits, if bound.
+    #[must_use]
+    pub fn pool_snapshot(&self) -> Vec<(String, Option<Limit>)> {
+        self.assistant
+            .get()
+            .and_then(Weak::upgrade)
+            .map_or_else(Vec::new, |assistant| assistant.accounts())
+    }
+
+    /// Overlays live server failover pool limits onto `accounts`.
+    pub fn overlay_pool_limits(&self, accounts: &mut [AccountUse]) {
+        let now = self.clock.now();
+        let limits: HashMap<String, Limit> = self
+            .pool_snapshot()
+            .into_iter()
+            .filter_map(|(id, limit)| limit.filter(|l| l.until > now).map(|l| (id, l)))
+            .collect();
+        for account in accounts {
+            if let Some(limit) = limits.get(&account.id)
+                && account.limited_until.is_none_or(|u| limit.until > u)
+            {
+                account.limited_until = Some(limit.until);
+                if account.limited_why.is_none() {
+                    account.limited_why = Some(limit.why.clone());
+                }
+            }
         }
     }
 
     async fn known(&self) -> Result<Vec<AccountUse>, DbError> {
         let runners = self.runners.machines();
-        Ok(self
+        let mut accounts: Vec<AccountUse> = self
             .usage
             .all()
             .await?
             .into_iter()
             .filter(|account| runners.contains(&account.machine))
-            .collect())
+            .collect();
+        self.overlay_pool_limits(&mut accounts);
+        Ok(accounts)
+    }
+
+    fn known_with_pool_fallback(&self, mut accounts: Vec<AccountUse>) -> Vec<AccountUse> {
+        for (id, limit) in self.pool_snapshot() {
+            if accounts.iter().any(|existing| existing.id == id) {
+                continue;
+            }
+            let mut item = AccountUse::new("server", id.clone(), id);
+            item.logged_in = true;
+            if let Some(lim) = limit {
+                item.limited_until = Some(lim.until);
+                item.limited_why = Some(lim.why);
+            }
+            accounts.push(item);
+        }
+        accounts
     }
 
     /// Every account the runners use, each with its machine: in the runners' configured order,
@@ -133,7 +199,7 @@ impl AccountService {
             .known()
             .await?
             .into_iter()
-            .filter(|account| account.scope == SCOPE_ANY)
+            .filter(|account| account.provider == PROVIDER_CLAUDE && account.scope == SCOPE_ANY)
             .collect();
         let mut freshest: BTreeMap<&str, &AccountUse> = BTreeMap::new();
         let mut order = Vec::new();
@@ -209,7 +275,7 @@ impl AccountService {
     ///
     /// [`DbError`].
     pub async fn assistant(&self) -> Result<api::usage::AssistantAccount, DbError> {
-        let accounts = self.known().await?;
+        let accounts = self.known_with_pool_fallback(self.known().await?);
         let pin = self
             .prefs
             .get(PrefKey::Pin)
@@ -221,15 +287,45 @@ impl AccountService {
                 .iter()
                 .any(|account| &account.id == pin)
         });
+        let open_rooms = self.open_rooms().await?;
         Ok(api::usage::AssistantAccount {
             on: self.prefs.get(PrefKey::On).await?,
             mode: if pin.is_some() { "pinned" } else { "auto" }.to_owned(),
             pin,
             pin_out,
-            // The assistant's runtime keeps no rooms open on accounts yet.
-            rooms: Vec::new(),
+            rooms: open_rooms,
             waits: None,
         })
+    }
+
+    async fn open_rooms(&self) -> Result<Vec<api::usage::AccountRoom>, DbError> {
+        let Some(assistant) = self.assistant.get().and_then(Weak::upgrade) else {
+            return Ok(Vec::new());
+        };
+        let active = assistant.open_room_accounts();
+        if active.is_empty() {
+            return Ok(Vec::new());
+        }
+        let names: HashMap<RoomId, String> = match &self.rooms {
+            Some(store) => store
+                .list()
+                .await?
+                .into_iter()
+                .map(|r| (r.id, r.name))
+                .collect(),
+            None => HashMap::new(),
+        };
+        Ok(active
+            .into_iter()
+            .map(|(room, account)| api::usage::AccountRoom {
+                room: room_to_api(room),
+                name: names
+                    .get(&room)
+                    .cloned()
+                    .unwrap_or_else(|| format!("Room {}", room.get())),
+                account: Some(account),
+            })
+            .collect())
     }
 
     /// Notes the account the assistant's main room runs on now (its runtime says).
@@ -254,7 +350,7 @@ impl AccountService {
         id: Option<&str>,
     ) -> Result<api::usage::AssistantAccount, AccountError> {
         let id = id.filter(|id| !id.is_empty() && *id != "auto");
-        let accounts = self.known().await?;
+        let accounts = self.known_with_pool_fallback(self.known().await?);
         let line = if let Some(id) = id {
             check_pin(&accounts, id)?;
             let name = accounts

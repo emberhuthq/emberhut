@@ -81,6 +81,12 @@ pub fn room_target_key<T>(room: emberhut_core::RoomId) -> SettingKey<T> {
     SettingKey::named(format!("roomTarget:{room}"))
 }
 
+/// Where `room`'s own account override is kept (`roomAccount:<room>`).
+#[must_use]
+pub fn room_account_key(room: emberhut_core::RoomId) -> SettingKey<String> {
+    SettingKey::named(format!("roomAccount:{room}"))
+}
+
 /// Where `room`'s agent session state is kept (`agentSession:<room>`, ADR 0038).
 #[must_use]
 pub fn agent_session_key<T>(room: emberhut_core::RoomId) -> SettingKey<T> {

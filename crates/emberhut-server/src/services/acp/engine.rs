@@ -30,6 +30,7 @@ pub struct EngineSwitch {
     acp: Option<Arc<AcpAssistant>>,
     models: EmberModels,
     huts: OnceLock<(Arc<HutAssistant>, RoomTargetService)>,
+    room_accounts: OnceLock<crate::services::room_account::RoomAccountService>,
 }
 
 impl EngineSwitch {
@@ -45,6 +46,7 @@ impl EngineSwitch {
             acp,
             models,
             huts: OnceLock::new(),
+            room_accounts: OnceLock::new(),
         }
     }
 
@@ -126,13 +128,15 @@ impl EngineSwitch {
             };
         }
         let model = Some(choice.model).filter(|model| !model.is_empty());
-        self.cli.choose_for(
-            turn.room,
-            RoomChoice {
-                model,
-                account: choice.account,
-            },
-        );
+        let mut account = choice.account;
+        if choice.provider == Provider::Claude
+            && let Some(service) = self.room_accounts.get()
+            && let Ok(Some(override_account)) = service.resolved_override_for(turn.room).await
+        {
+            account = Some(override_account);
+        }
+        self.cli
+            .choose_for(turn.room, RoomChoice { model, account });
         Assistant::respond(&*self.cli, turn, live).await
     }
 
@@ -285,6 +289,15 @@ impl Assistant for EngineSwitch {
 
     fn accounts(&self) -> Vec<(String, Option<emberhut_core::failover::Limit>)> {
         Assistant::accounts(&*self.cli)
+    }
+
+    fn open_room_accounts(&self) -> Vec<(RoomId, String)> {
+        Assistant::open_room_accounts(&*self.cli)
+    }
+
+    fn use_room_accounts(&self, accounts: crate::services::room_account::RoomAccountService) {
+        drop(self.room_accounts.set(accounts.clone()));
+        self.cli.use_room_accounts(accounts);
     }
 
     fn use_huts(&self, huts: Arc<HutAssistant>, targets: RoomTargetService) {

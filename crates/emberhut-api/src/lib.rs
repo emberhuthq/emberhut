@@ -85,6 +85,7 @@ pub mod projects;
 pub mod push;
 pub mod relay;
 pub mod releases;
+pub mod room_account;
 pub mod room_target;
 pub mod rooms;
 pub mod runner;

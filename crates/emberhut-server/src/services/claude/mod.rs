@@ -294,6 +294,10 @@ pub struct ClaudeAssistant {
     providers: Option<ProviderStore>,
     /// Node cards, sideways links, and context budget assembly, once set.
     nodes: OnceLock<crate::services::nodes::NodeService>,
+    /// Usage store for Auto headroom account ranking, once set.
+    usage: Option<emberhut_db::UsageStore>,
+    /// Room account override service, once set.
+    room_accounts: OnceLock<crate::services::room_account::RoomAccountService>,
 }
 
 impl fmt::Debug for ClaudeAssistant {
@@ -362,6 +366,8 @@ impl ClaudeAssistant {
             agents: None,
             providers: None,
             nodes: OnceLock::new(),
+            usage: None,
+            room_accounts: OnceLock::new(),
         }
     }
 
@@ -369,6 +375,20 @@ impl ClaudeAssistant {
     /// and budgeted start/compaction context assembly.
     pub fn use_nodes(&self, nodes: crate::services::nodes::NodeService) {
         drop(self.nodes.set(nodes));
+    }
+
+    /// Binds [`UsageStore`](emberhut_db::UsageStore) so automatic account selection prefers the
+    /// account with the most headroom.
+    #[must_use]
+    pub fn with_usage(mut self, usage: emberhut_db::UsageStore) -> Self {
+        self.usage = Some(usage);
+        self
+    }
+
+    /// Binds [`RoomAccountService`](crate::services::room_account::RoomAccountService) for
+    /// per-room account overrides.
+    pub fn use_room_accounts(&self, accounts: crate::services::room_account::RoomAccountService) {
+        drop(self.room_accounts.set(accounts));
     }
 
     /// Runs the sessions on the model provider saved in `store` while no account is
@@ -520,13 +540,85 @@ impl ClaudeAssistant {
         }
     }
 
-    /// The account a turn on `chosen` prefers: the room's, while it can take work, else the
-    /// owner's pin.
-    async fn preferred(&self, chosen: &RoomChoice) -> Option<String> {
-        match chosen.account.clone().filter(|id| self.can_take(id)) {
-            Some(account) => Some(account),
-            None => self.pinned().await,
+    /// The account a turn on `chosen` prefers: the room's override while it can take work, else
+    /// the owner's pin.
+    async fn preferred(&self, room: RoomId, chosen: &RoomChoice) -> Option<String> {
+        if let Some(account) = chosen.account.clone().filter(|id| self.can_take(id)) {
+            return Some(account);
         }
+        if let Some(service) = self.room_accounts.get()
+            && let Ok(Some(account)) = service.resolved_override_for(room).await
+            && self.can_take(&account)
+        {
+            return Some(account);
+        }
+        self.pinned().await
+    }
+
+    /// Best automatic Claude account based on `UsageStore` headroom, keeping `keep` sticky while
+    /// it still has >= 10% headroom so live sessions do not churn unnecessarily.
+    async fn best_auto_account(&self, exclude: &[&str], keep: Option<&str>) -> Option<String> {
+        let usage = self.usage.as_ref()?;
+        let now = self.clock.now();
+        let eligible_ids: Vec<String> = {
+            let state = self.state();
+            state
+                .pool
+                .ids()
+                .iter()
+                .filter(|id| !exclude.contains(&id.as_str()) && state.pool.can_work(id, now))
+                .cloned()
+                .collect()
+        };
+        if eligible_ids.len() <= 1 {
+            return eligible_ids.into_iter().next();
+        }
+        let rows = usage.all().await.ok()?;
+        let mut freshest: HashMap<String, emberhut_core::account::AccountUse> = HashMap::new();
+        for row in rows {
+            if row.provider != emberhut_core::account::PROVIDER_CLAUDE
+                || row.scope != emberhut_core::account::SCOPE_ANY
+                || row.opt_in
+                || !row.logged_in
+                || !row.enabled
+                || row.limited(now)
+                || !eligible_ids.contains(&row.id)
+            {
+                continue;
+            }
+            match freshest.get(&row.id) {
+                Some(had) if had.checked >= row.checked => {}
+                _ => {
+                    freshest.insert(row.id.clone(), row);
+                }
+            }
+        }
+        let has_numbers = freshest
+            .values()
+            .any(|row| row.used5h.is_some() || row.used7d.is_some());
+        if !has_numbers {
+            return None;
+        }
+        if let Some(kept) = keep
+            && let Some(row) = freshest.get(kept)
+            && row.room(now) >= 10.0
+        {
+            return Some(kept.to_owned());
+        }
+        freshest
+            .into_values()
+            .max_by(|a, b| {
+                a.room(now).total_cmp(&b.room(now)).then_with(|| {
+                    let pos = |id: &str| {
+                        eligible_ids
+                            .iter()
+                            .position(|x| x == id)
+                            .unwrap_or(usize::MAX)
+                    };
+                    pos(&b.id).cmp(&pos(&a.id))
+                })
+            })
+            .map(|best| best.id)
     }
 
     /// `room`'s open session, when it runs on the model chosen for the room (one on another
@@ -617,7 +709,11 @@ impl ClaudeAssistant {
         self.close_idle_but(Some(room));
         let mut kept = self.kept(room).await?;
         let chosen = self.chosen(room);
-        let pinned = self.preferred(&chosen).await;
+        let pinned = self.preferred(room, &chosen).await;
+        let target_account = match pinned {
+            Some(account) => Some(account),
+            None => self.best_auto_account(&[], kept.account.as_deref()).await,
+        };
         let provider = self.session_provider().await?;
         let taken = self.take_open(room, &chosen);
         let name = self.ember_name(agent).await?;
@@ -626,7 +722,7 @@ impl ClaudeAssistant {
             agent,
             &mut kept,
             taken,
-            pinned.as_deref(),
+            target_account.as_deref(),
             provider.as_ref(),
             name.as_deref(),
         );
@@ -638,7 +734,7 @@ impl ClaudeAssistant {
         let mut session = if let Some(session) = taken {
             session
         } else {
-            let current = pinned.as_deref().or(kept.account.as_deref());
+            let current = target_account.as_deref().or(kept.account.as_deref());
             let account = self.choose(current, &[]);
             self.start(room, turn, agent, account, provider.clone(), &mut kept)
                 .await?
@@ -1454,6 +1550,21 @@ impl Assistant for ClaudeAssistant {
             .iter()
             .map(|id| (id.clone(), state.pool.limit(id, now).cloned()))
             .collect()
+    }
+
+    fn open_room_accounts(&self) -> Vec<(RoomId, String)> {
+        let mut rooms: Vec<(RoomId, String)> = self
+            .state()
+            .open
+            .iter()
+            .filter_map(|(&room, sess)| sess.account.clone().map(|account| (room, account)))
+            .collect();
+        rooms.sort_by_key(|(room, _)| *room);
+        rooms
+    }
+
+    fn use_room_accounts(&self, accounts: crate::services::room_account::RoomAccountService) {
+        Self::use_room_accounts(self, accounts);
     }
 
     /// As the saved provider and the CLI's turns say ([`ProviderStore::thinks_with`]); with

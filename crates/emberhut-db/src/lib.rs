@@ -115,7 +115,8 @@ pub use runs::RunStore;
 pub use secret_links::SecretLinkStore;
 pub use sessions::SessionStore;
 pub use settings::{
-    MACHINE_ID, SettingKey, SettingStore, agent_session_key, hut_unattended_key, room_target_key,
+    MACHINE_ID, SettingKey, SettingStore, agent_session_key, hut_unattended_key, room_account_key,
+    room_target_key,
 };
 pub use snapshot::{HistoryPage, RoomLine, Snapshot, SnapshotStore};
 pub use task_views::{StoredView, TaskViewStore, ViewChange};

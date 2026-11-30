@@ -619,6 +619,84 @@ fn room_target_and_message_trace_routes_round_trip() {
 }
 
 #[test]
+fn room_account_routes_round_trip() {
+    let page = json!({
+        "room": 2,
+        "provider": "claude",
+        "own": "max-2",
+        "defaultMode": "auto",
+        "defaultLabel": "Auto (Max 1)",
+        "current": {
+            "provider": "claude",
+            "mode": "pinned",
+            "own": true,
+            "accountId": "max-2",
+            "label": "Max 2",
+            "used5h": 42.0,
+            "used7d": 19.0,
+            "available": true
+        },
+        "selectable": true,
+        "accounts": [
+            {
+                "id": "max-1",
+                "name": "Max 1",
+                "provider": "claude",
+                "scope": "any",
+                "loggedIn": true,
+                "used5h": 15.0,
+                "used7d": 10.0,
+                "best": true,
+                "availableOnTarget": true,
+                "places": ["Workstation"]
+            },
+            {
+                "id": "max-2",
+                "name": "Max 2",
+                "provider": "claude",
+                "scope": "any",
+                "loggedIn": true,
+                "used5h": 42.0,
+                "used7d": 19.0,
+                "best": false,
+                "availableOnTarget": true,
+                "places": ["Workstation"]
+            }
+        ]
+    });
+    let fake = Fake::new([json_answer(200, &page), json_answer(200, &page)]);
+    let client = client(&fake);
+
+    let fetched = client.room_account(RoomId::new(2)).unwrap();
+    assert_eq!(fetched.provider, "claude");
+    assert_eq!(fetched.own.as_deref(), Some("max-2"));
+    assert!(fetched.selectable);
+    assert_eq!(fetched.accounts.len(), 2);
+
+    let updated = client
+        .set_room_account(
+            RoomId::new(2),
+            &emberhut_api::room_account::RoomAccountChange {
+                account: Some("max-2".to_owned()),
+            },
+        )
+        .unwrap();
+    assert!(updated.current.own);
+
+    let [req_get, req_post] = <[Sent; 2]>::try_from(fake.sent()).unwrap();
+    assert_eq!(
+        (&req_get.method, req_get.path.as_str()),
+        (&Method::GET, "/api/rooms/2/account")
+    );
+    assert_eq!(
+        (&req_post.method, req_post.path.as_str()),
+        (&Method::POST, "/api/rooms/2/account")
+    );
+    let sent_change: Value = serde_json::from_slice(&req_post.body).unwrap();
+    assert_eq!(sent_change, json!({ "account": "max-2" }));
+}
+
+#[test]
 fn task_thread_branch_and_steer_round_trip() {
     let branch_reply = json!({
         "ok": true,

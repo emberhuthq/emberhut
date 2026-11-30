@@ -27,6 +27,7 @@ use emberhut_api::node::{
 };
 use emberhut_api::paths;
 use emberhut_api::projects::ProjectSetRequest;
+use emberhut_api::room_account::{RoomAccountChange, RoomAccountPage};
 use emberhut_api::room_target::{RoomTargetChange, RoomTargetPage};
 use emberhut_api::seen::SeenRequest;
 use emberhut_api::state::State;
@@ -980,6 +981,32 @@ impl Client {
         change: &RoomTargetChange,
     ) -> Result<RoomTargetPage, Error> {
         exchange::json(self.post(&paths::room_target(room), change)?)
+    }
+
+    /// A room's account override, workspace default, and live usage or provider status
+    /// (`GET /api/rooms/{id}/account`).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Status`] 404 when the room does not exist; [`Error::SignInRequired`], the
+    /// transport's and decoding errors.
+    pub fn room_account(&self, room: RoomId) -> Result<RoomAccountPage, Error> {
+        exchange::json(self.get(&paths::room_account(room), "")?)
+    }
+
+    /// Sets or clears `room`'s own account override (`POST /api/rooms/{id}/account`).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Status`] 400 when the provider is unselectable or the account cannot run on the
+    /// room's target, 404 when the room does not exist; [`Error::SignInRequired`], the
+    /// transport's and decoding errors.
+    pub fn set_room_account(
+        &self,
+        room: RoomId,
+        change: &RoomAccountChange,
+    ) -> Result<RoomAccountPage, Error> {
+        exchange::json(self.post(&paths::room_account(room), change)?)
     }
 
     /// The persisted execution trace of assistant answer `id` (`GET /api/messages/{id}/trace`).

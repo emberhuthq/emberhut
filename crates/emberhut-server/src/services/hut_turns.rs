@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::Duration;
 
+use emberhut_api::ember_model::Provider;
 use emberhut_api::runners::{McpEntry, Permission, SendToSession, SessionKind};
 use emberhut_api::wire::mcp::TOKEN_HEADER_VALUE;
 use emberhut_core::message::{Author, HistoryQuery, Message, NewMessage};
@@ -111,6 +112,8 @@ pub(crate) struct HutWorkerTurn {
     pub system: Option<String>,
     /// Inherited or task-specific model id.
     pub model: Option<String>,
+    /// Resolved Claude account id when running on a Claude model (none for Auto or ACP).
+    pub account: Option<String>,
     /// Existing runner session id when resuming.
     pub existing_session: Option<String>,
     /// Cancellation token to interrupt the worker cleanly.
@@ -135,6 +138,7 @@ pub struct HutAssistant {
     parts: HutParts,
     assistant: OnceLock<Weak<dyn Assistant>>,
     nodes: OnceLock<crate::services::nodes::NodeService>,
+    room_accounts: OnceLock<crate::services::room_account::RoomAccountService>,
     active: Mutex<HashMap<RoomId, ActiveSession>>,
     recovering: tokio::sync::Mutex<()>,
 }
@@ -155,6 +159,7 @@ impl HutAssistant {
             parts,
             assistant: OnceLock::new(),
             nodes: OnceLock::new(),
+            room_accounts: OnceLock::new(),
             active: Mutex::default(),
             recovering: tokio::sync::Mutex::new(()),
         }
@@ -170,6 +175,12 @@ impl HutAssistant {
     /// the room's distilled node card alongside recent messages.
     pub fn use_nodes(&self, nodes: crate::services::nodes::NodeService) {
         drop(self.nodes.set(nodes));
+    }
+
+    /// Binds [`RoomAccountService`](crate::services::room_account::RoomAccountService) so Claude
+    /// hut turns forward room account overrides and global pins.
+    pub fn use_room_accounts(&self, accounts: crate::services::room_account::RoomAccountService) {
+        drop(self.room_accounts.set(accounts));
     }
 
     fn active(&self) -> MutexGuard<'_, HashMap<RoomId, ActiveSession>> {
@@ -340,13 +351,14 @@ impl HutAssistant {
             by::ASSISTANT
         };
 
-        let (session_id, turn_id) = self
+        let (session_id, turn_id, applied_account) = self
             .dispatch_turn(
                 room,
                 &machine,
                 &pinned.cwd,
                 pinned.worktree,
                 existing_id.as_deref(),
+                kept.account.as_deref(),
                 &prompt,
                 by_str,
                 &turn.files,
@@ -356,6 +368,7 @@ impl HutAssistant {
             .await?;
 
         kept.machine = Some(machine.clone());
+        kept.account = applied_account;
         kept.huts.insert(machine.clone(), session_id.clone());
         self.parts.settings.set(&kept_key(room), &kept).await?;
         self.active().insert(
@@ -448,21 +461,30 @@ impl HutAssistant {
         cwd: &str,
         worktree: bool,
         existing_id: Option<&str>,
+        previous_account: Option<&str>,
         prompt: &str,
         by_str: &str,
         files: &[crate::services::uploads::Attachment],
         token: &str,
         permission: Option<Permission>,
-    ) -> Result<(String, String), HutError> {
-        let model = self
-            .parts
-            .models
-            .of(room)
-            .await?
-            .map(|(choice, _)| choice.model);
+    ) -> Result<(String, String, Option<String>), HutError> {
+        let choice = self.parts.models.of(room).await?.map(|(choice, _)| choice);
+        let model = choice.as_ref().map(|c| c.model.clone());
+        let is_claude = choice
+            .as_ref()
+            .is_none_or(|c| c.provider == Provider::Claude);
+        let account = if is_claude {
+            if let Some(service) = self.room_accounts.get() {
+                service.resolved_claude_account(room, Some(machine)).await?
+            } else {
+                choice.and_then(|c| c.account)
+            }
+        } else {
+            None
+        };
         let system = self.room_system_prompt(room).await?;
         let Some(id) = existing_id else {
-            return self
+            let (sid, tid) = self
                 .open_and_send(
                     room,
                     machine,
@@ -472,13 +494,37 @@ impl HutAssistant {
                     by_str,
                     files,
                     model.as_deref(),
+                    account.as_deref(),
                     system.as_deref(),
                     token,
                     None,
                     permission,
                 )
-                .await;
+                .await?;
+            return Ok((sid, tid, account));
         };
+        if is_claude
+            && let Some(target_account) = account.as_deref()
+            && previous_account != Some(target_account)
+            && let Err(err) = self
+                .parts
+                .api
+                .call(
+                    machine,
+                    Verb::Post,
+                    &format!("/sessions/{id}/settings"),
+                    Some(json!({ "account": target_account })),
+                )
+                .await
+        {
+            tracing::warn!(
+                %machine,
+                session = %id,
+                account = %target_account,
+                %err,
+                "failed updating hut session account before turn"
+            );
+        }
         match self
             .send_existing(
                 machine,
@@ -491,23 +537,26 @@ impl HutAssistant {
             )
             .await
         {
-            Ok(tid) => Ok((id.to_owned(), tid)),
+            Ok(tid) => Ok((id.to_owned(), tid, account)),
             Err(RunnerError::Refused(_)) => {
-                self.open_and_send(
-                    room,
-                    machine,
-                    cwd,
-                    worktree,
-                    prompt,
-                    by_str,
-                    files,
-                    model.as_deref(),
-                    system.as_deref(),
-                    token,
-                    None,
-                    permission,
-                )
-                .await
+                let (sid, tid) = self
+                    .open_and_send(
+                        room,
+                        machine,
+                        cwd,
+                        worktree,
+                        prompt,
+                        by_str,
+                        files,
+                        model.as_deref(),
+                        account.as_deref(),
+                        system.as_deref(),
+                        token,
+                        None,
+                        permission,
+                    )
+                    .await?;
+                Ok((sid, tid, account))
             }
             Err(err) => Err(err.into()),
         }
@@ -622,6 +671,7 @@ impl HutAssistant {
         by_who: &str,
         files: &[crate::services::uploads::Attachment],
         model: Option<&str>,
+        account: Option<&str>,
         system: Option<&str>,
         token: &str,
         resume: Option<&str>,
@@ -651,6 +701,9 @@ impl HutAssistant {
         }
         if let Some(m) = model {
             obj.insert("model".to_owned(), Value::String(m.to_owned()));
+        }
+        if let Some(a) = account.filter(|a| !a.trim().is_empty()) {
+            obj.insert("account".to_owned(), Value::String(a.to_owned()));
         }
         if let Some(s) = system.filter(|s| !s.trim().is_empty()) {
             obj.insert("system".to_owned(), Value::String(s.to_owned()));
@@ -928,6 +981,7 @@ impl HutAssistant {
                             by::ASSISTANT,
                             &[],
                             req.model.as_deref(),
+                            req.account.as_deref(),
                             req.system.as_deref(),
                             token.as_str(),
                             None,
@@ -948,6 +1002,7 @@ impl HutAssistant {
                     by::ASSISTANT,
                     &[],
                     req.model.as_deref(),
+                    req.account.as_deref(),
                     req.system.as_deref(),
                     token.as_str(),
                     None,

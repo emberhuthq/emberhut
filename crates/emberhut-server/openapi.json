@@ -1526,6 +1526,150 @@
         ]
       }
     },
+    "/api/rooms/{id}/account": {
+      "get": {
+        "tags": [
+          "rooms"
+        ],
+        "summary": "Returns a room's account preference, workspace default, live 5h/7d usage meters for Claude,\nor clean provider status for non-Claude engines.",
+        "operationId": "account",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The room's id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The room's account & usage page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomAccountPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid room id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such room",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "rooms"
+        ],
+        "summary": "Pins a room to a specific account id (`{ \"account\": \"max-2\" }`) or reverts to the workspace\ndefault (`{ \"account\": null }`).",
+        "operationId": "set_account",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The room's id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoomAccountChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Updated room account page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomAccountPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid room id, unselectable provider, unknown/unavailable account, or malformed body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No signed-in device: changing a room account requires a session in either auth mode",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such room",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/rooms/{id}/card": {
       "get": {
         "tags": [
@@ -11173,6 +11317,15 @@
             ]
           }
         }
+      },
+      "AccountMode": {
+        "type": "string",
+        "description": "One of: auto, pinned, providerManaged. A newer server may send another word; clients keep it as it is.",
+        "examples": [
+          "auto",
+          "pinned",
+          "providerManaged"
+        ]
       },
       "AccountRoom": {
         "type": "object",
@@ -21743,6 +21896,54 @@
           "gemini"
         ]
       },
+      "ProviderAccountInfo": {
+        "type": "object",
+        "description": "Extensible provider/account status summary for Claude, Gemini ACP, and API-key providers.",
+        "required": [
+          "kind",
+          "label",
+          "status"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "Provider identifier (`claude`, `gemini`, `anthropic`, `openai`, `openrouter`, `deepseek`, `ollama`, `bedrock`, `api`, ...)."
+          },
+          "label": {
+            "type": "string",
+            "description": "Human-readable plan or account label (`Claude Max`, `Google AI Ultra`, `OpenRouter API key`)."
+          },
+          "plan": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Plan tier when known."
+          },
+          "authMode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Authentication mechanism (`Subscription`, `CLI session`, `API key`, `AWS Bedrock`)."
+          },
+          "status": {
+            "$ref": "#/components/schemas/ProviderStatus",
+            "description": "Current connection/availability status."
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Plain explanation when expired/limited or why usage bars are not exposed."
+          },
+          "supportsUsage": {
+            "type": "boolean",
+            "description": "Whether this provider exposes 5h/7d quota meters (`true` for Claude subscriptions; `false` for Gemini ACP and API keys)."
+          }
+        }
+      },
       "ProviderKind": {
         "type": "string",
         "description": "One of: claude, anthropic, deepseek, openrouter, ollama, anthropic-compatible, openai, openai-compatible. A newer server may send another word; clients keep it as it is.",
@@ -21817,6 +22018,16 @@
             "description": "The model for quick side calls (titles, summaries, the guard's judge); none: the\nprovider's default (`deepseek-v4-flash` for `deepseek`) or `model`."
           }
         }
+      },
+      "ProviderStatus": {
+        "type": "string",
+        "description": "One of: connected, limited, expired, unconfigured. A newer server may send another word; clients keep it as it is.",
+        "examples": [
+          "connected",
+          "limited",
+          "expired",
+          "unconfigured"
+        ]
       },
       "ProviderTest": {
         "type": "object",
@@ -22365,6 +22576,353 @@
           "ask",
           "plan_step"
         ]
+      },
+      "RoomAccountBadge": {
+        "type": "object",
+        "description": "The open room's account and usage summary, as carried in `State.roomAccount`.",
+        "required": [
+          "provider",
+          "mode",
+          "label"
+        ],
+        "properties": {
+          "provider": {
+            "type": "string",
+            "description": "Provider identifier (`claude`, `gemini`, ...)."
+          },
+          "mode": {
+            "$ref": "#/components/schemas/AccountMode",
+            "description": "Resolution mode (`auto`, `pinned`, or `providerManaged`)."
+          },
+          "own": {
+            "type": "boolean",
+            "description": "Whether this room explicitly overrides the workspace default account."
+          },
+          "accountId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Selected or active account id when applicable."
+          },
+          "label": {
+            "type": "string",
+            "description": "Human-readable label (`Max 2`, `Auto · Max 1`, `Google AI Ultra`)."
+          },
+          "targetMachine": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MachineId",
+                "description": "Target runner machine id when the room runs on a pinned hut."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "used5h": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Use of the 5-hour window (0 to 100) when `supportsUsage` is true; `None` for non-usage providers."
+          },
+          "resets5h": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp",
+                "description": "When the 5-hour window resets."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "used7d": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Use of the 7-day window (0 to 100) when `supportsUsage` is true; `None` for non-usage providers."
+          },
+          "resets7d": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp",
+                "description": "When the 7-day window resets."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "limitedUntil": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp",
+                "description": "Account is rate-limited until this timestamp."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "limitedWhy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Reason the account is limited or unavailable."
+          },
+          "available": {
+            "type": "boolean",
+            "description": "Whether this account or provider can take turns right now."
+          },
+          "fallbackLabel": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Fallback account label when the pinned account is currently rate-limited."
+          },
+          "checked": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp",
+                "description": "When usage figures were last refreshed."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "providerInfo": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProviderAccountInfo",
+                "description": "Structured provider details (present especially for non-Claude or single-session providers)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "RoomAccountChange": {
+        "type": "object",
+        "description": "`POST /api/rooms/{id}/account`: pin a room to an account id, or `null` to follow the default.",
+        "properties": {
+          "account": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Account id to pin for this room, or `None` to revert to the workspace default."
+          }
+        }
+      },
+      "RoomAccountOption": {
+        "type": "object",
+        "description": "One selectable (or disabled) account option in `RoomAccountPage`.",
+        "required": [
+          "id",
+          "name",
+          "provider"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Account identifier."
+          },
+          "name": {
+            "type": "string",
+            "description": "Short display name (`Max 1`)."
+          },
+          "provider": {
+            "type": "string",
+            "description": "Provider kind (`claude`, `api`, `bedrock`, ...)."
+          },
+          "scope": {
+            "type": "string",
+            "description": "Scope (`any` for general assistant/room work, or a reserved scope name)."
+          },
+          "loggedIn": {
+            "type": "boolean",
+            "description": "Whether this account is currently logged in."
+          },
+          "used5h": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "5-hour usage percentage (0 to 100)."
+          },
+          "resets5h": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp",
+                "description": "5-hour window reset timestamp."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "used7d": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "7-day usage percentage (0 to 100)."
+          },
+          "resets7d": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp",
+                "description": "7-day window reset timestamp."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "limitedUntil": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp",
+                "description": "Rate-limited until timestamp."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "limitedWhy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Rate-limit reason."
+          },
+          "best": {
+            "type": "boolean",
+            "description": "True if this account currently has the most headroom."
+          },
+          "availableOnTarget": {
+            "type": "boolean",
+            "description": "Whether this account can be picked for the room's current execution target."
+          },
+          "unavailableWhy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Reason when `availableOnTarget` is false or account cannot be selected."
+          },
+          "places": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Machines/places where this account is configured."
+          },
+          "checked": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp",
+                "description": "When this account's usage was last checked."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "RoomAccountPage": {
+        "type": "object",
+        "description": "`GET /api/rooms/{id}/account` and `POST /api/rooms/{id}/account` reply.",
+        "required": [
+          "room",
+          "provider",
+          "defaultMode",
+          "defaultLabel",
+          "current"
+        ],
+        "properties": {
+          "room": {
+            "$ref": "#/components/schemas/RoomId",
+            "description": "The room id."
+          },
+          "provider": {
+            "type": "string",
+            "description": "Active provider in this room (`claude`, `gemini`, ...)."
+          },
+          "own": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Room's own account override id, or `None` when following the default."
+          },
+          "defaultMode": {
+            "$ref": "#/components/schemas/AccountMode",
+            "description": "Workspace global default mode (`auto`, `pinned`, or `providerManaged`)."
+          },
+          "defaultPin": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Workspace global pinned account id when `defaultMode` is `pinned`."
+          },
+          "defaultLabel": {
+            "type": "string",
+            "description": "Human-readable description of the default (`Auto (Max 1)` or `Max 2`)."
+          },
+          "current": {
+            "$ref": "#/components/schemas/RoomAccountBadge",
+            "description": "Current resolved account/provider badge for this room."
+          },
+          "selectable": {
+            "type": "boolean",
+            "description": "Whether per-account selection is supported for this room's provider (`false` for Gemini ACP)."
+          },
+          "providerInfo": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProviderAccountInfo",
+                "description": "Provider status summary (shown when `!selectable` or for extra provider context)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "accounts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RoomAccountOption"
+            },
+            "description": "Available accounts with live usage meters (empty for non-selectable providers)."
+          },
+          "checked": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp",
+                "description": "Oldest or latest usage check timestamp across accounts."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
       },
       "RoomId": {
         "type": "integer",
@@ -24386,6 +24944,17 @@
               {
                 "$ref": "#/components/schemas/TargetBadge",
                 "description": "Where the room's turns run, for its header beside the model; none from an older server."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "roomAccount": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RoomAccountBadge",
+                "description": "The open room's account and usage or provider status, for its header; none from an older server."
               },
               {
                 "type": "null"

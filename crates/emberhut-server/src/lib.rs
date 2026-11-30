@@ -913,6 +913,7 @@ fn assistant(
             time_zone(config.time_zone.as_deref()),
         ))
         .with_accounts(db.prefs())
+        .with_usage(db.usage())
         .with_provider(agent_provider(config, db, bridge))
         .with_agents(services::claude::AgentRooms::new(
             db.agents(),
