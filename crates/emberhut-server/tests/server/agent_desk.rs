@@ -13,7 +13,7 @@ use emberhut_api::mcp::{CallToolResult, RpcResponse};
 use emberhut_core::RoomId;
 use emberhut_core::approvals::{ApprovalRequest, webhook};
 use emberhut_core::session::Session;
-use emberhut_server::app::{Dependencies, GuardDeps, WorkerSetup};
+use emberhut_server::app::{Dependencies, WorkerSetup};
 use emberhut_server::config::AuthMode;
 use emberhut_server::services::agents::slack::{AgentSlack, Place, ThreadMessage};
 use emberhut_server::services::approvals::channels::{ApprovalDeps, ChannelError, DmFile};
@@ -151,7 +151,7 @@ impl AgentDesk {
             public_url: Some("https://emberhut.example".to_owned()),
         };
         let agent_slack: Arc<dyn AgentSlack> = Arc::clone(&slack) as _;
-        let app = TestApp::with_dependencies(AuthMode::Enforce, move |dependencies, _| {
+        let app = TestApp::with_dependencies(AuthMode::Enforce, move |dependencies, dir| {
             let worker_setup = match runtime {
                 Some(runtime) => WorkerSetup {
                     runtime: Some(runtime),
@@ -160,13 +160,11 @@ impl AgentDesk {
                 },
                 None => dependencies.worker_setup,
             };
-            let guard = match judge {
-                Some(judge) => GuardDeps {
-                    judge,
-                    ..dependencies.guard
-                },
-                None => dependencies.guard,
-            };
+            let mut guard = dependencies.guard;
+            guard.config.home = Some(dir.to_path_buf());
+            if let Some(judge) = judge {
+                guard.judge = judge;
+            }
             Dependencies {
                 approvals: deps,
                 agent_slack,

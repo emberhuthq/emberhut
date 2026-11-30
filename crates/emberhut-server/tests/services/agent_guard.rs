@@ -313,13 +313,10 @@ async fn agent_outward_gate_allows_safe_local_commands_holds_unsure_locally_and_
         })
     };
 
-    let env_dir = tempfile::tempdir().unwrap();
-    let env_file = env_dir.path().join("env");
-    std::fs::write(&env_file, "TOKEN=example_secret\n").unwrap();
-    let sourced_curl = format!(
-        r#"set -a; . {}; set +a; curl -s -H "Authorization: Bearer $TOKEN" "https://api.example.com/v1/items""#,
-        env_file.display()
-    );
+    let env_dir = desk.app.dir().join(".config").join("example");
+    std::fs::create_dir_all(&env_dir).unwrap();
+    std::fs::write(env_dir.join("env"), "TOKEN=example_secret\n").unwrap();
+    let sourced_curl = r#"set -a; . ~/.config/example/env; set +a; curl -s -H "Authorization: Bearer $TOKEN" "https://api.example.com/v1/items""#;
 
     // Safe git -c allowlist, local merge/rebase, and sourced static env + read-only curl pass
     // immediately without creating external approval requests.
@@ -327,7 +324,7 @@ async fn agent_outward_gate_allows_safe_local_commands_holds_unsure_locally_and_
         r#"git -c user.name="Example Bot" -c user.email="bot@example.com" commit -m "fix""#,
         "git -c rerere.enabled=false merge main",
         "git rebase main",
-        &sourced_curl,
+        sourced_curl,
     ] {
         assert_eq!(
             workers.gate(task, &bash(safe)).await.unwrap(),
