@@ -13,12 +13,16 @@ export interface Pending {
   note: string | null;
   /** Not sent: a tap sends it again. */
   failed: boolean;
+  /** Preserved so retrying a failed send hits `/api/rooms/{id}/steer` again. */
+  isThread?: boolean;
 }
 
 export interface Draft {
   text: string;
   files: ChatFile[];
   reply?: ChatQuote | null;
+  /** True when sending from a task thread room's composer (routes through steerThread). */
+  isThread?: boolean;
 }
 
 export interface TalkState {
@@ -66,6 +70,7 @@ export function createTalkStore({ api, chat, onSent, lostMs = 45_000 }: TalkDeps
           after: chat(room).at(-1)?.id ?? 0,
           note: null,
           failed: false,
+          isThread: draft.isThread,
         };
         set((s) => ({ pending: { ...s.pending, [room]: sent } }));
         // Never resent by itself: a copy that did arrive late would reach Emberhut twice.
@@ -74,8 +79,10 @@ export function createTalkStore({ api, chat, onSent, lostMs = 45_000 }: TalkDeps
           if (now === sent && !delivered(sent, chat(room))) update(room, sent, { note: lostNote, failed: true });
         }, lostMs);
         try {
-          const result = await api.chat.talk({ text, files: sent.files, room, replyTo: sent.reply?.id });
-          if (!result.started) update(room, sent, null);
+          const started = draft.isThread
+            ? !(await api.chat.steerThread(room, { text, files: sent.files, replyTo: sent.reply?.id })).queued
+            : (await api.chat.talk({ text, files: sent.files, room, replyTo: sent.reply?.id })).started;
+          if (!started) update(room, sent, null);
         } catch (cause) {
           const reason = cause instanceof ApiError && !cause.unreachable ? cause.message : "can't reach Emberhut";
           update(room, sent, { note: `Not sent: ${reason}`, failed: true });
@@ -85,7 +92,7 @@ export function createTalkStore({ api, chat, onSent, lostMs = 45_000 }: TalkDeps
 
       async retry(room) {
         const last = get().pending[room];
-        if (last?.failed) await get().send(room, { text: last.text, files: last.files, reply: last.reply });
+        if (last?.failed) await get().send(room, { text: last.text, files: last.files, reply: last.reply, isThread: last.isThread });
       },
 
       forget(room) {

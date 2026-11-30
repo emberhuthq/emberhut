@@ -12,8 +12,10 @@ import {
 } from "react-native";
 import { taskKey, type ChatFile, type RunnerSession } from "@/api";
 import { Composer, type SlashShortcut, type TurnSend } from "@/features/chat/Composer";
+import { emberName } from "@/features/ember/name";
 import { inBackground } from "@/log";
 import { useOpenLink } from "@/navigation/links";
+import { openChat } from "@/navigation/openChat";
 import type { RootScreenProps } from "@/navigation/types";
 import { api, prefsStore } from "@/services";
 import { usePrefs } from "@/state/hooks";
@@ -30,6 +32,7 @@ import { scrollPlan } from "./scroll";
 import { SessionHeader } from "./SessionHeader";
 import { useMoveToTask } from "./SessionMenu";
 import { allSessions, isRunning, shortTitle } from "./sessionList";
+import { TrackSessionSheet } from "./TrackSessionSheet";
 import { isQueued, liveTodos, liveWord, runningTool, turns, type ToolCall } from "./transcript";
 import { TurnView } from "./TurnView";
 import { useSessionLive } from "./useSessionLive";
@@ -96,6 +99,8 @@ export function SessionScreen({ route, navigation }: RootScreenProps<"Session">)
 
   const moveTo = useMoveToTask();
   const onMove = moveTo && !agent && isMovable(id) ? () => moveTo({ id, title: name, tasks: sessionTasks }) : undefined;
+  const [tracking, setTracking] = useState(false);
+  const onTrack = direct && !agent && sessionTasks.length === 0 ? () => setTracking(true) : undefined;
 
   // ---- Scrolling: follow only at the end; anything you do up the page stays where you put it. ----
   const scroll = useRef<ScrollViewInstance>(null);
@@ -271,6 +276,7 @@ export function SessionScreen({ route, navigation }: RootScreenProps<"Session">)
       tasks={tasks}
       problem={problem}
       onMove={onMove}
+      onTrack={onTrack}
     />
   );
 
@@ -395,6 +401,16 @@ export function SessionScreen({ route, navigation }: RootScreenProps<"Session">)
         )}
       </KeyboardAvoider>
       <ActionSheet visible={menu} actions={menuActions} onClose={() => setMenu(false)} />
+      <TrackSessionSheet
+        target={tracking ? { id, title: name } : null}
+        rooms={state.data?.rooms ?? []}
+        emberName={emberName(state.data)}
+        onClose={() => setTracking(false)}
+        onTracked={(targetRoom) => {
+          prefsStore.getState().setRoom(targetRoom);
+          openChat(navigation, { room: targetRoom });
+        }}
+      />
     </Screen>
   );
 }

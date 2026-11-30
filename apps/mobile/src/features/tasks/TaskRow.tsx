@@ -2,7 +2,9 @@ import { useNavigation } from "@react-navigation/native";
 import { useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import type { Issue } from "@/api";
-import { actionsStore } from "@/services";
+import { openTask, resolveThreadRoom } from "@/navigation/openTask";
+import { actionsStore, prefsStore } from "@/services";
+import { useEmberhutState } from "@/state/queries";
 import { minTap, radius, useTheme } from "@/theme";
 import { ActionSheet, Icon, ProgressBar, Text, type SheetAction } from "@/ui";
 import { DeadlineChip } from "./DeadlineChip";
@@ -27,6 +29,7 @@ export interface TaskRowProps {
 export function TaskRow({ task, project, subtasks = [], indent = false, plans = false }: TaskRowProps) {
   const { colors, spacing } = useTheme();
   const navigation = useNavigation();
+  const state = useEmberhutState();
   const actions = actionsStore.getState();
   const [open, setOpen] = useState(false);
   const [menu, setMenu] = useState(false);
@@ -46,7 +49,9 @@ export function TaskRow({ task, project, subtasks = [], indent = false, plans = 
   return (
     <View>
       <Pressable
-        onPress={() => navigation.navigate("Task", { id: task.id })}
+        onPress={() =>
+          openTask(navigation, prefsStore.getState().setRoom, task.id, resolveThreadRoom(state.data, task.id, task.threadRoom))
+        }
         onLongPress={sheet.length > 0 ? () => setMenu(true) : undefined}
         accessibilityRole="button"
         accessibilityLabel={`${task.title}${line ? `, ${line}` : ""}`}

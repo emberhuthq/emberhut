@@ -244,4 +244,17 @@ describe("the rooms' counts against the server's one count", () => {
     expect(mainRoomOf(reversed, agents)).toBe(1);
     expect(mainRoomOf(rooms, agents)).toBe(1);
   });
+
+  it("hides task thread rooms from open, folded, and agent switcher lists", () => {
+    const rooms = [
+      room(1, { project: null }),
+      room(2),
+      room(3, { active: false, status: "paused" }),
+      room(40, { parent: 2, task: 12, anchor: 9 }),
+      room(41, { active: false, status: "paused", parent: 2, task: 13 }),
+    ];
+    expect(openRooms(rooms).map((r) => r.id)).toEqual([1, 2]);
+    expect(foldedRooms(rooms).map((r) => r.id)).toEqual([3]);
+    expect(splitAgentRooms(rooms, []).rooms.map((r) => r.id)).toEqual([1, 2, 3]);
+  });
 });

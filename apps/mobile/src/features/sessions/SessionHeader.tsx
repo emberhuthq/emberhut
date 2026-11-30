@@ -1,6 +1,9 @@
 import { useNavigation } from "@react-navigation/native";
 import { Pressable, StyleSheet, View } from "react-native";
 import type { SessionHead } from "@/api";
+import { openRoom, openTask, resolveThreadRoom } from "@/navigation/openTask";
+import { prefsStore } from "@/services";
+import { useEmberhutState } from "@/state/queries";
 import { useTheme } from "@/theme";
 import { Icon, Text } from "@/ui";
 import { Elapsed } from "./Elapsed";
@@ -21,6 +24,8 @@ export interface SessionHeaderProps {
   problem: string | null;
   /** Move to task…, where it's offered (a server that keeps plans). */
   onMove?: () => void;
+  /** Track as task…, for untracked direct sessions. */
+  onTrack?: () => void;
 }
 
 /** Its status and how long it's been running, live or reconnecting, where and on what it runs, its tasks, Move to task…. */
@@ -36,9 +41,11 @@ export function SessionHeader({
   tasks,
   problem,
   onMove,
+  onTrack,
 }: SessionHeaderProps) {
   const { colors, radius, spacing } = useTheme();
   const navigation = useNavigation();
+  const state = useEmberhutState();
   const where = [head?.place, head?.accountName ?? head?.account, head?.cwd ? shortPath(head.cwd) : null, head?.branch]
     .filter(Boolean)
     .join(" · ");
@@ -80,7 +87,7 @@ export function SessionHeader({
       {tasks.map((t) => (
         <Pressable
           key={t.id}
-          onPress={() => navigation.navigate("Task", { id: t.id })}
+          onPress={() => openTask(navigation, prefsStore.getState().setRoom, t.id, resolveThreadRoom(state.data, t.id, head?.threadRoom))}
           accessibilityRole="button"
           accessibilityLabel={`Open ${t.title}`}
           style={[styles.row, { gap: spacing.sm, minHeight: 32 }]}
@@ -91,6 +98,34 @@ export function SessionHeader({
           <Icon name="chevron-forward" size={14} color={colors.accent} />
         </Pressable>
       ))}
+      {head?.threadRoom != null && (
+        <Pressable
+          onPress={() => openRoom(navigation, prefsStore.getState().setRoom, head.threadRoom!)}
+          accessibilityRole="button"
+          accessibilityLabel="Open thread"
+          style={[styles.row, { gap: spacing.sm, minHeight: 32 }]}
+        >
+          <Icon name="chatbubbles-outline" size={16} color={colors.accent} />
+          <Text variant="callout" tone="accent" style={styles.fill}>
+            Open thread
+          </Text>
+          <Icon name="chevron-forward" size={14} color={colors.accent} />
+        </Pressable>
+      )}
+      {onTrack && head?.threadRoom == null && (
+        <Pressable
+          onPress={onTrack}
+          accessibilityRole="button"
+          accessibilityLabel="Track as task…"
+          accessibilityHint="Promotes this session into an anchored task thread"
+          style={[styles.row, { gap: spacing.sm, minHeight: 32 }]}
+        >
+          <Icon name="git-branch-outline" size={16} color={colors.accent} />
+          <Text variant="callout" tone="accent" style={styles.fill}>
+            Track as task…
+          </Text>
+        </Pressable>
+      )}
       {onMove && (
         <Pressable
           onPress={onMove}

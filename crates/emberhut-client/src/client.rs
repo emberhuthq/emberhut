@@ -31,6 +31,9 @@ use emberhut_api::task_actions::TaskAction;
 use emberhut_api::task_message::{TaskMessageReply, TaskMessageRequest};
 use emberhut_api::task_page::TaskPage;
 use emberhut_api::task_search::{FoundTasks, TaskQuery};
+use emberhut_api::task_thread::{
+    BranchTaskReply, BranchTaskRequest, ThreadSteerReply, ThreadSteerRequest,
+};
 use emberhut_api::tasks::Issue;
 use emberhut_api::theme::{ThemeChange, ThemePage, ThemeSetReply};
 use emberhut_api::trace::MessageTrace;
@@ -617,6 +620,36 @@ impl Client {
     /// [`Error::SignInRequired`], [`Error::Status`], the transport's and decoding errors.
     pub fn talk(&self, request: &TalkRequest) -> Result<TalkReply, Error> {
         exchange::json(self.post(paths::TALK, request)?)
+    }
+
+    /// Branches message `id` into a new task and its anchored task thread
+    /// (`POST /api/messages/{id}/branch`).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::SignInRequired`], [`Error::Status`] (400 on family rooms or invalid models, 404
+    /// on missing message), the transport's and decoding errors.
+    pub fn branch_message(
+        &self,
+        id: MessageId,
+        request: &BranchTaskRequest,
+    ) -> Result<BranchTaskReply, Error> {
+        exchange::json(self.post(&paths::message_branch(id), request)?)
+    }
+
+    /// Sends a composer message straight to a task thread's worker or linked runner session
+    /// (`POST /api/rooms/{id}/steer`).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::SignInRequired`], [`Error::Status`] (400 when not a task thread or blank without
+    /// files, 404 on missing room), the transport's and decoding errors.
+    pub fn steer_thread(
+        &self,
+        room: RoomId,
+        request: &ThreadSteerRequest,
+    ) -> Result<ThreadSteerReply, Error> {
+        exchange::json(self.post(&paths::room_steer(room), request)?)
     }
 
     /// Stores a file for the chat (`POST /api/uploads?name=`), streamed from disk or memory as

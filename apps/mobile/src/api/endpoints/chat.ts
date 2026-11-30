@@ -1,5 +1,16 @@
 import type { EmberhutHttp } from "../http";
-import type { ChatFile, ChatPage, MessageTrace, Reply, TalkRequest, TalkResult } from "../types";
+import type {
+  BranchTaskReply,
+  BranchTaskRequest,
+  ChatFile,
+  ChatPage,
+  MessageTrace,
+  Reply,
+  TalkRequest,
+  TalkResult,
+  ThreadSteerReply,
+  ThreadSteerRequest,
+} from "../types";
 
 export function chatEndpoints(http: EmberhutHttp) {
   return {
@@ -10,6 +21,18 @@ export function chatEndpoints(http: EmberhutHttp) {
     /** The whole file objects go back: the server only accepts files from its uploads folder. */
     talk(request: TalkRequest): Promise<TalkResult> {
       return http.post<TalkResult>("/api/talk", { ...request, files: request.files.map(fileForSend) }, { timeoutMs: 30_000 });
+    },
+    /** POST /api/messages/{id}/branch: branch a room message into a task and its anchored thread. */
+    branchMessage(messageId: number, request: BranchTaskRequest): Promise<BranchTaskReply> {
+      return http.post<BranchTaskReply>(`/api/messages/${messageId}/branch`, request, { timeoutMs: 30_000 });
+    },
+    /** POST /api/rooms/{id}/steer: send a steering message from a task thread's composer. */
+    steerThread(roomId: number, request: ThreadSteerRequest): Promise<ThreadSteerReply> {
+      return http.post<ThreadSteerReply>(
+        `/api/rooms/${roomId}/steer`,
+        { ...request, files: request.files.map(fileForSend) },
+        { timeoutMs: 30_000 },
+      );
     },
     seen(room: number): Promise<Reply> {
       return http.post<Reply>("/api/seen", { room });

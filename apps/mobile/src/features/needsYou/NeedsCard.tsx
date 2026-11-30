@@ -6,7 +6,9 @@ import { ServerImage } from "@/features/files/ServerImage";
 import { copyDraftFor } from "@/features/tasks/copyDraft";
 import { DeadlineChip } from "@/features/tasks/DeadlineChip";
 import { parseInstant, relative } from "@/format/time";
-import { actionsStore } from "@/services";
+import { openTask, resolveThreadRoom } from "@/navigation/openTask";
+import { actionsStore, prefsStore } from "@/services";
+import { useEmberhutState } from "@/state/queries";
 import { useTheme } from "@/theme";
 import { ActionSheet, Button, Icon, Text, type SheetAction } from "@/ui";
 import { answerLabel, cardAction, cardAnswers, isStale, kindNames } from "./model";
@@ -29,11 +31,13 @@ export function NeedsCard({
 }) {
   const { colors, radius, spacing } = useTheme();
   const navigation = useNavigation();
+  const state = useEmberhutState();
   const [sheet, setSheet] = useState<"answers" | "later" | null>(null);
   const answers = cardAnswers(row, issues);
   const asked = parseInstant(row.asked ?? row.at);
   const stale = isStale(row);
   const task = row.task;
+  const threadRoom = task != null ? resolveThreadRoom(state.data, task, issues.find((i) => i.id === task)?.threadRoom) : null;
   const action = cardAction(row, issues);
   const answer = (choice: string) => {
     if (!answers) return;
@@ -51,7 +55,7 @@ export function NeedsCard({
   return (
     <View style={{ backgroundColor: colors.surface, borderRadius: radius.lg, borderWidth: 1, borderColor: `${colors.needsYou}55` }}>
       <Pressable
-        onPress={task != null ? () => navigation.navigate("Task", { id: task }) : undefined}
+        onPress={task != null ? () => openTask(navigation, prefsStore.getState().setRoom, task, threadRoom) : undefined}
         onLongPress={later.length > 0 ? () => setSheet("later") : undefined}
         accessibilityRole="button"
         accessibilityLabel={`${action}. ${row.title}`}

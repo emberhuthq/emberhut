@@ -617,3 +617,125 @@ fn room_target_and_message_trace_routes_round_trip() {
         (&Method::GET, "/api/messages/42/trace")
     );
 }
+
+#[test]
+fn task_thread_branch_and_steer_round_trip() {
+    let branch_reply = json!({
+        "ok": true,
+        "task": 42,
+        "key": "T-42",
+        "room": 15,
+        "parent": 2,
+        "anchor": 108,
+        "thread": {
+            "room": 15,
+            "task": 42,
+            "key": "T-42",
+            "title": "Fix lock",
+            "status": "working",
+            "live": "running",
+            "replies": 0
+        }
+    });
+    let steer_reply = json!({
+        "ok": true,
+        "room": 15,
+        "task": 42,
+        "message": 201,
+        "to": "worker",
+        "queued": true
+    });
+    let fake = Fake::new([
+        json_answer(200, &branch_reply),
+        json_answer(200, &steer_reply),
+    ]);
+    let client = client(&fake);
+
+    let branched = client
+        .branch_message(
+            emberhut_api::ids::MessageId::new(108),
+            &emberhut_api::task_thread::BranchTaskRequest {
+                title: Some("Fix lock".to_owned()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(branched.room, RoomId::new(15));
+
+    let steered = client
+        .steer_thread(
+            RoomId::new(15),
+            &emberhut_api::task_thread::ThreadSteerRequest {
+                text: "Check timeout".to_owned(),
+                files: Vec::new(),
+                reply_to: None,
+            },
+        )
+        .unwrap();
+    assert!(steered.queued);
+
+    let [req_branch, req_steer] = <[Sent; 2]>::try_from(fake.sent()).unwrap();
+    assert_eq!(
+        (&req_branch.method, req_branch.path.as_str()),
+        (&Method::POST, "/api/messages/108/branch")
+    );
+    assert_eq!(
+        (&req_steer.method, req_steer.path.as_str()),
+        (&Method::POST, "/api/rooms/15/steer")
+    );
+}
+
+#[test]
+fn track_session_round_trip_and_refusal() {
+    let track_reply = json!({
+        "ok": true,
+        "task": 51,
+        "key": "T-51",
+        "room": 19,
+        "parent": 2,
+        "anchor": 144,
+        "session": "r-a1b2",
+        "thread": {
+            "room": 19,
+            "task": 51,
+            "key": "T-51",
+            "title": "Audit locks",
+            "status": "working",
+            "live": "running",
+            "replies": 1
+        }
+    });
+    let fake = Fake::new([
+        json_answer(200, &track_reply),
+        json_answer(400, &json!({ "error": "Already tracked" })),
+    ]);
+    let client = client(&fake);
+
+    let tracked = client
+        .track_session(
+            &"r-a1b2".into(),
+            &emberhut_api::task_thread::TrackSessionRequest {
+                room: RoomId::new(2),
+                title: None,
+            },
+        )
+        .unwrap();
+    assert_eq!(tracked.session.as_str(), "r-a1b2");
+
+    let double_track = client
+        .track_session(
+            &"r-a1b2".into(),
+            &emberhut_api::task_thread::TrackSessionRequest {
+                room: RoomId::new(2),
+                title: None,
+            },
+        )
+        .unwrap_err();
+    assert!(matches!(double_track, Error::Status { status: 400, .. }));
+
+    let [req_track, _] = <[Sent; 2]>::try_from(fake.sent()).unwrap();
+    assert_eq!(
+        (&req_track.method, req_track.path.as_str()),
+        (&Method::POST, "/api/runner/sessions/r-a1b2/track")
+    );
+}

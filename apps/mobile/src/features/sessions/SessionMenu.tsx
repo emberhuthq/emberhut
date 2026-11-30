@@ -16,6 +16,9 @@ export interface MenuSession {
 /** Opens Move to task… for a session. */
 export type MoveTo = (session: MenuSession) => void;
 
+/** Opens Track as task… for an untracked direct session. */
+export type TrackSession = (session: MenuSession) => void;
+
 /** A session row's menu: what to spread on its Pressable, and the sheet to put beside it. */
 export interface SessionMenu {
   press: {
@@ -26,8 +29,8 @@ export interface SessionMenu {
   sheet: ReactNode;
 }
 
-/** The name of the accessibility action that moves a session to another task. */
 const MOVE = "move";
+const TRACK = "track";
 
 /**
  * Opens Move to task… for a session; undefined where it isn't offered: a server that keeps no plans, or a session it
@@ -52,24 +55,28 @@ export function useMoveToTask(): MoveTo | undefined {
  * state), also as an accessibility action. Spread `press` on the row's Pressable and put `sheet` beside it; both are
  * empty where nothing is offered.
  */
-export function useSessionMenu(session: MenuSession, move: MoveTo | undefined): SessionMenu {
+export function useSessionMenu(session: MenuSession, move: MoveTo | undefined, track?: TrackSession): SessionMenu {
   const [open, setOpen] = useState(false);
-  if (!move || !isMovable(session.id)) return { press: {}, sheet: null };
+  const canMove = move !== undefined && isMovable(session.id);
+  const canTrack = track !== undefined;
+  if (!canMove && !canTrack) return { press: {}, sheet: null };
+  const accessibilityActions: AccessibilityActionInfo[] = [
+    ...(canTrack ? [{ name: TRACK, label: "Track as task…" }] : []),
+    ...(canMove ? [{ name: MOVE, label: "Move to task…" }] : []),
+  ];
+  const sheetActions = [
+    ...(canTrack ? [{ label: "Track as task…", icon: "git-branch-outline" as const, onPress: () => track(session) }] : []),
+    ...(canMove ? [{ label: "Move to task…", icon: "swap-horizontal-outline" as const, onPress: () => move(session) }] : []),
+  ];
   return {
     press: {
       onLongPress: () => setOpen(true),
-      accessibilityActions: [{ name: MOVE, label: "Move to task…" }],
+      accessibilityActions,
       onAccessibilityAction: (event) => {
-        if (event.nativeEvent.actionName === MOVE) move(session);
+        if (event.nativeEvent.actionName === TRACK && canTrack) track(session);
+        else if (event.nativeEvent.actionName === MOVE && canMove) move(session);
       },
     },
-    sheet: open ? (
-      <ActionSheet
-        visible
-        title={shortTitle(session.title)}
-        actions={[{ label: "Move to task…", icon: "swap-horizontal-outline", onPress: () => move(session) }]}
-        onClose={() => setOpen(false)}
-      />
-    ) : null,
+    sheet: open ? <ActionSheet visible title={shortTitle(session.title)} actions={sheetActions} onClose={() => setOpen(false)} /> : null,
   };
 }

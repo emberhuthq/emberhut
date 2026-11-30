@@ -10,6 +10,7 @@ import type { Day, Instant, Reply } from "./common";
 import type { Author } from "../wire";
 import type { AgentNow, RunnerSession, ExternalThread } from "./sessions";
 import type { NeedsCount, TaskView } from "./taskFilters";
+import type { AnchorThread, ThreadMeta } from "./taskThread";
 import type { Issue, NeedKind, TaskArtifact, TaskLive } from "./tasks";
 import type { ThemeChoice } from "./theme";
 
@@ -50,6 +51,9 @@ export interface RoomRow {
   /** Its project's status: active, paused, archived, done. */
   status?: string | null;
   pausedUntil?: Day | null;
+  parent?: number | null;
+  task?: number | null;
+  anchor?: number | null;
 }
 
 /** A project. priority: 0 none, 1 urgent … 4 low; health comes from its hard deadlines. */
@@ -355,4 +359,8 @@ export interface EmberhutState {
   needs?: NeedsCount | null;
   /** The Tasks list's views, built in and saved, with their counts; the same on every device. Left out by older servers. */
   taskViews?: TaskView[] | null;
+  /** Task thread metadata when viewing a task thread room. */
+  thread?: ThreadMeta | null;
+  /** Task threads anchored across rooms, listed on Sessions. */
+  taskThreads?: AnchorThread[] | null;
 }

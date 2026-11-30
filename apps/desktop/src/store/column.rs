@@ -146,6 +146,7 @@ impl Store {
         self.live_feed.follow(room);
         self.keep_pictures_for(room, cx);
         self.switch_in(room, cx);
+        self.tasks_on_screen(cx);
         self.room_opened(cx);
         self.kicker.kick();
     }

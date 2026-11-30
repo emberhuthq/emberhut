@@ -24,6 +24,7 @@ mod replying;
 mod row;
 mod target_chip;
 mod target_picker;
+mod thread_bar;
 mod working;
 
 use std::collections::HashSet;
@@ -63,6 +64,8 @@ pub(crate) struct ChatView {
     open_traces: HashSet<MessageId>,
     /// Last trace cache revision observed, to remeasure expanded rows when fetches land.
     traces_seen: u64,
+    /// Whether the pinned plan steps list in a task thread is expanded.
+    thread_plan: thread_bar::PlanFold,
     /// Whether the working line's trail of steps is open.
     trail: working::Trail,
     /// The pictures, by message and path, that had come when their rows were last measured.
@@ -202,6 +205,7 @@ impl ChatView {
             open_events: HashSet::new(),
             open_traces: HashSet::new(),
             traces_seen: 0,
+            thread_plan: thread_bar::PlanFold::Open,
             trail: working::Trail::Closed,
             sized: HashSet::new(),
             pictures_seen: None,
@@ -495,6 +499,7 @@ impl Render for ChatView {
             .flex_col()
             .bg(p.surface)
             .child(self.header(&p, window, cx))
+            .children(self.thread_bar(&p, cx))
             .children(super::fallback_bar::bar(&self.store, &p, cx))
             .children(super::setup::banner::bar(&self.store, &p, cx))
             .children(super::update_bar::bar(&self.store, &p, cx))
@@ -551,6 +556,8 @@ mod picture_layout;
 mod reflow;
 #[cfg(test)]
 mod target_and_trace;
+#[cfg(test)]
+mod task_threads_tests;
 
 #[cfg(test)]
 mod tests {

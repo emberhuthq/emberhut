@@ -1,10 +1,11 @@
 import { memo, useMemo, type ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
-import type { ChatFile, ChatQuote, MessageRef, TaskStatus, TraceSummary } from "@/api";
+import type { AnchorThread, ChatFile, ChatQuote, MessageRef, TaskStatus, TraceSummary } from "@/api";
 import { ServerImage } from "@/features/files/ServerImage";
 import { useTheme } from "@/theme";
 import { Markdown, Text } from "@/ui";
 import { parseBlocks } from "@/ui/markdownParse";
+import { AnchorThreadLine } from "./AnchorThreadLine";
 import { Attachments } from "./Attachments";
 import { QuoteView } from "./QuoteView";
 import { RefChips } from "./RefChips";
@@ -14,6 +15,8 @@ export interface BubbleProps {
   text: string;
   files?: readonly ChatFile[] | null;
   reply?: ChatQuote | null;
+  threads?: readonly AnchorThread[] | null;
+  onOpenThread?: (room: number) => void;
   onLink: (url: string) => void;
   /** A long press: reply, copy. */
   onMenu?: () => void;
@@ -29,7 +32,7 @@ function inlineImage(url: string, alt: string): ReactNode {
 }
 
 /** Your words: in your color, on the right; the message it answers quoted on top. */
-export const UserBubble = memo(function UserBubble({ text, files, reply, onLink, onMenu, onQuote }: BubbleProps) {
+export const UserBubble = memo(function UserBubble({ text, files, reply, threads, onOpenThread, onLink, onMenu, onQuote }: BubbleProps) {
   const { colors, spacing } = useTheme();
   const words = text.trim() !== "";
   const rich = useMemo(() => parseBlocks(text).some((block) => block.kind !== "para"), [text]);
@@ -60,6 +63,9 @@ export const UserBubble = memo(function UserBubble({ text, files, reply, onLink,
           {words && <Markdown text={text} color={colors.onBubbleMine} breaks taskRefs onLink={onLink} image={inlineImage} />}
         </Pressable>
       ) : null}
+      {threads && threads.length > 0 && onOpenThread
+        ? threads.map((t) => <AnchorThreadLine key={t.room} thread={t} align="right" onOpen={onOpenThread} />)
+        : null}
     </View>
   );
 });
@@ -82,6 +88,8 @@ export const AssistantBubble = memo(function AssistantBubble({
   files,
   trace,
   refs,
+  threads,
+  onOpenThread,
   onLink,
   onMenu,
   taskStatus,
@@ -115,6 +123,9 @@ export const AssistantBubble = memo(function AssistantBubble({
       )}
       {messageId !== undefined && trace && trace.steps > 0 ? <TraceRow messageId={messageId} summary={trace} /> : null}
       {refs && refs.length > 0 && <RefChips refs={refs} taskStatus={taskStatus} />}
+      {threads && threads.length > 0 && onOpenThread
+        ? threads.map((t) => <AnchorThreadLine key={t.room} thread={t} align="left" onOpen={onOpenThread} />)
+        : null}
     </View>
   );
 });

@@ -14,6 +14,7 @@ use gpui_kit::{App, ListState, Pixels, WeakEntity, canvas};
 
 use super::ChatView;
 use crate::prose::parsed::Parsed;
+use crate::ui::branch_task::BranchAsTask;
 use crate::ui::message::RowState;
 use crate::ui::prose::Place;
 
@@ -70,9 +71,15 @@ impl ChatView {
     /// What the row of `message` needs from the view.
     pub(super) fn row_state(&mut self, message: &ChatMessage, cx: &Context<'_, Self>) -> RowState {
         let id = message.id;
+        let excerpt = message.text.clone();
         let view = cx.entity().downgrade();
-        let (reply_view, copy_view, all_view, trace_view) =
-            (view.clone(), view.clone(), view.clone(), view.clone());
+        let (reply_view, copy_view, all_view, trace_view, thread_view) = (
+            view.clone(),
+            view.clone(),
+            view.clone(),
+            view.clone(),
+            view.clone(),
+        );
         let trace_open = self.open_traces.contains(&id);
         let trace_state = self.store.read(cx).message_trace(id).cloned();
         RowState {
@@ -104,6 +111,21 @@ impl ChatView {
             trace_state,
             on_toggle_trace: Rc::new(move |_, cx| {
                 on_view(&trace_view, cx, |this, cx| this.toggle_trace(id, cx));
+            }),
+            on_open_thread: Rc::new(move |room, _, cx| {
+                on_view(&thread_view, cx, |this, cx| {
+                    this.store
+                        .update(cx, |store, cx| store.switch_room(room, cx));
+                });
+            }),
+            on_branch: Rc::new(move |window, cx| {
+                window.dispatch_action(
+                    Box::new(BranchAsTask {
+                        message: id,
+                        excerpt: excerpt.clone(),
+                    }),
+                    cx,
+                );
             }),
         }
     }

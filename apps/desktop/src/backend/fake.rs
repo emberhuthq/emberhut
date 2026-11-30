@@ -30,7 +30,11 @@ use emberhut_api::task_filter::{
 use emberhut_api::task_message::{MessageTo, TaskMessageReply, TaskMessageRequest};
 use emberhut_api::task_page::TaskPage;
 use emberhut_api::task_search::TaskQuery;
-use emberhut_api::tasks::Issue;
+use emberhut_api::task_thread::{
+    AnchorThread, BranchTaskReply, BranchTaskRequest, ThreadSteerReply, ThreadSteerRequest,
+    TrackSessionReply, TrackSessionRequest,
+};
+use emberhut_api::tasks::{Issue, TaskStatus};
 use emberhut_api::tasks_model::{TasksModel, TasksModelChange};
 use emberhut_api::theme::{ThemeChange, ThemePage};
 use emberhut_api::time::Timestamp;
@@ -206,6 +210,12 @@ pub(crate) enum Call {
     ChangeSession(SessionId, SessionSettings),
     /// A session moved to a task.
     MoveSession(SessionId, TaskId),
+    /// A message branched into a task and its anchored thread.
+    BranchMessage(MessageId, BranchTaskRequest),
+    /// A steering message sent from a task thread's composer.
+    SteerThread(RoomId, ThreadSteerRequest),
+    /// An untracked direct session promoted to a task thread.
+    TrackSession(SessionId, TrackSessionRequest),
     /// A session of the user's own opened.
     OpenSession(OpenSession),
     /// A machine's folders, by the query string.
@@ -279,6 +289,10 @@ pub(crate) struct FakeBackend {
     states: Mutex<VecDeque<Result<StateReply, Error>>>,
     seen: Mutex<VecDeque<Result<(), Error>>>,
     talk: Mutex<VecDeque<Result<TalkReply, Error>>>,
+    /// Answers to the next Branch as task requests, in turn.
+    branches_task: Mutex<VecDeque<Result<BranchTaskReply, Error>>>,
+    /// Answers to the next task-thread steering requests, in turn.
+    steers: Mutex<VecDeque<Result<ThreadSteerReply, Error>>>,
     uploads: Mutex<VecDeque<Result<ChatFile, Error>>>,
     downloads: Mutex<VecDeque<Result<Vec<u8>, Error>>>,
     /// The answers to the next stops, recordings and transcriptions (then they go through).
@@ -349,6 +363,8 @@ impl FakeBackend {
             states: Mutex::new(states.into_iter().collect()),
             seen: Mutex::new(VecDeque::new()),
             talk: Mutex::new(VecDeque::new()),
+            branches_task: Mutex::new(VecDeque::new()),
+            steers: Mutex::new(VecDeque::new()),
             uploads: Mutex::new(VecDeque::new()),
             downloads: Mutex::new(VecDeque::new()),
             interrupts: Mutex::new(VecDeque::new()),
@@ -457,6 +473,22 @@ impl FakeBackend {
     /// Queues the server's answer to the next answer sent (by default it goes through).
     pub(crate) fn push_decision(&self, reply: Result<(), Error>) {
         self.decisions
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push_back(reply);
+    }
+
+    /// Queues the answer to the next Branch as task request.
+    pub(crate) fn push_branch(&self, reply: Result<BranchTaskReply, Error>) {
+        self.branches_task
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push_back(reply);
+    }
+
+    /// Queues the answer to the next task-thread steer request.
+    pub(crate) fn push_steer(&self, reply: Result<ThreadSteerReply, Error>) {
+        self.steers
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push_back(reply);
@@ -1120,6 +1152,81 @@ impl Backend for FakeBackend {
     fn move_session(&self, id: &SessionId, task: TaskId) -> Result<TaskId, Error> {
         self.record(Call::MoveSession(id.clone(), task));
         self.sessions.moved(task)
+    }
+
+    fn branch_message(
+        &self,
+        message: MessageId,
+        request: &BranchTaskRequest,
+    ) -> Result<BranchTaskReply, Error> {
+        self.record(Call::BranchMessage(message, request.clone()));
+        self.branches_task
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .pop_front()
+            .unwrap_or_else(|| {
+                let room = RoomId::new(900);
+                let task = TaskId::new(900);
+                let key = format!("{}900", crate::wire::TASK_KEY_PREFIX);
+                let title = request
+                    .title
+                    .clone()
+                    .unwrap_or_else(|| "Branched task".to_owned());
+                Ok(BranchTaskReply {
+                    ok: true,
+                    task,
+                    key: key.clone(),
+                    room,
+                    parent: RoomId::MAIN,
+                    anchor: message,
+                    thread: AnchorThread {
+                        room,
+                        task,
+                        key,
+                        title,
+                        status: TaskStatus::Working,
+                        live: None,
+                        plan_done: None,
+                        plan_total: None,
+                        replies: 0,
+                        unread: 0,
+                        last_at: None,
+                    },
+                })
+            })
+    }
+
+    fn steer_thread(
+        &self,
+        room: RoomId,
+        request: &ThreadSteerRequest,
+    ) -> Result<ThreadSteerReply, Error> {
+        self.record(Call::SteerThread(room, request.clone()));
+        self.steers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .pop_front()
+            .unwrap_or_else(|| {
+                Ok(ThreadSteerReply {
+                    ok: true,
+                    room,
+                    task: TaskId::new(900),
+                    message: MessageId::new(900),
+                    to: MessageTo::Worker,
+                    session: None,
+                    queued: false,
+                })
+            })
+    }
+
+    fn track_session(
+        &self,
+        id: &SessionId,
+        request: &TrackSessionRequest,
+    ) -> Result<TrackSessionReply, Error> {
+        self.record(Call::TrackSession(id.clone(), request.clone()));
+        self.sessions
+            .tracked(id, request.room, request.title.as_deref())
     }
 
     fn open_session(&self, session: &OpenSession) -> Result<OpenedSession, Error> {

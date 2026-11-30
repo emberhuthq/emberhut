@@ -47,6 +47,10 @@ export interface MessageListProps {
   onLink: (url: string) => void;
   /** "Explain simply": the same answer again in simpler words. */
   onExplain: (m: ChatMsg) => void;
+  /** "Branch as task…": promote this message into a task thread. */
+  onBranch?: (m: ChatMsg) => void;
+  /** Open an anchored task thread by room id. */
+  onOpenThread?: (room: number) => void;
   onStarter: (text: string) => void;
   taskStatus: (id: number) => TaskStatus | undefined;
   /** How far the list's bottom sits above the screen's when the keyboard is down (the tab bar): the keyboard lifts the
@@ -221,7 +225,16 @@ export function MessageList(props: MessageListProps) {
           <View style={{ gap: spacing.xs }}>
             {item.stamp && <Stamp date={item.stamp} />}
             {m.mine ? (
-              <UserBubble text={m.text} files={m.files} reply={m.reply} onLink={onLink} onMenu={() => setMenu(m)} onQuote={jump} />
+              <UserBubble
+                text={m.text}
+                files={m.files}
+                reply={m.reply}
+                threads={m.threads}
+                onOpenThread={props.onOpenThread}
+                onLink={onLink}
+                onMenu={() => setMenu(m)}
+                onQuote={jump}
+              />
             ) : (
               <AssistantBubble
                 messageId={m.id}
@@ -229,6 +242,8 @@ export function MessageList(props: MessageListProps) {
                 files={m.files}
                 trace={m.trace}
                 refs={m.refs}
+                threads={m.threads}
+                onOpenThread={props.onOpenThread}
                 onLink={onLink}
                 onMenu={() => setMenu(m)}
                 taskStatus={taskStatus}
@@ -261,6 +276,9 @@ export function MessageList(props: MessageListProps) {
   const actions: SheetAction[] = menu
     ? [
         { label: "Reply", icon: "arrow-undo-outline", onPress: () => props.onReply(menu) },
+        ...(props.onBranch
+          ? [{ label: "Branch as task…", icon: "git-branch-outline" as const, onPress: () => props.onBranch?.(menu) }]
+          : []),
         {
           label: "Copy",
           icon: "copy-outline",

@@ -3,7 +3,7 @@
 //! head, what the first load knew, and the session's row in the state; a helper agent's page
 //! takes its status from the agents working now.
 
-use emberhut_api::ids::TaskId;
+use emberhut_api::ids::{RoomId, TaskId};
 use emberhut_api::runner::agents::AgentNow;
 use emberhut_api::state::State;
 use emberhut_api::time::Timestamp;
@@ -39,6 +39,8 @@ pub(crate) struct Summary {
     pub(crate) place: String,
     /// Its tasks.
     pub(crate) tasks: Vec<TaskId>,
+    /// Task thread room backing this session, if tracked.
+    pub(crate) thread_room: Option<RoomId>,
     /// How many messages wait behind the running turn.
     pub(crate) queued: u32,
 }
@@ -163,6 +165,9 @@ pub(crate) fn summary(view: &SessionView, state: Option<&State>) -> Summary {
             .or_else(|| info.and_then(|i| i.effort.clone())),
         place,
         tasks,
+        thread_room: head
+            .and_then(|h| h.thread_room)
+            .or_else(|| known.and_then(|h| h.thread_room)),
         queued: head.and_then(|h| h.queued).unwrap_or(0),
     }
 }

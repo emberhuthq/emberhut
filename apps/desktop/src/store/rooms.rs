@@ -238,4 +238,19 @@ mod tests {
                 .all(|&s| switcher.room_for(s).is_none())
         );
     }
+
+    #[test]
+    fn task_threads_are_left_out_of_the_switcher() {
+        let rooms = vec![
+            room(1, json!({})),
+            room(2, json!({})),
+            room(3, json!({"task": 42, "parent": 2, "anchor": 10})),
+            room(4, json!({"active": false, "status": "paused", "task": 43})),
+        ];
+        let switcher = Switcher::new(&rooms);
+        let listed: Vec<_> = switcher.listed().iter().map(|r| r.id.get()).collect();
+        assert_eq!(listed, [2]);
+        assert_eq!(switcher.paused().len(), 0);
+        assert!(switcher.shortcut_of(RoomId::new(3)).is_none());
+    }
 }

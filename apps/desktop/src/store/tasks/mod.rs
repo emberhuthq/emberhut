@@ -223,13 +223,27 @@ impl Store {
             .map_or_else(|| format!("#{id}"), |task| task.key.clone())
     }
 
-    /// The tasks the windows' columns hold changed: pages off every column are dropped, the
-    /// ones shown are asked for, and a new loop asks for them again while their agents run.
+    /// Tasks currently visible either in the side column or as the open task thread.
+    fn active_tasks(&self) -> Vec<TaskId> {
+        let mut active = self.columns.shown_tasks();
+        if let Some(meta) = self.thread_meta()
+            && !active.contains(&meta.task)
+        {
+            active.push(meta.task);
+        }
+        active
+    }
+
+    /// The tasks the windows' columns or open thread hold changed: pages off every screen are
+    /// dropped, the ones shown are asked for, and a new loop asks for them again while live.
     pub(super) fn tasks_on_screen(&mut self, cx: &mut Context<'_, Self>) {
+        let shown = self.active_tasks();
         let columns = &self.columns;
-        self.tasks.pages.retain(|task| columns.holds_task(task));
+        let thread_task = self.thread_meta().map(|meta| meta.task);
+        self.tasks
+            .pages
+            .retain(|task| columns.holds_task(task) || thread_task == Some(task));
         self.tasks.live_poll += 1;
-        let shown = self.columns.shown_tasks();
         if shown.is_empty() {
             return;
         }
@@ -273,7 +287,7 @@ impl Store {
 
     /// Asks for the pages shown again now: the user changed a task.
     pub(super) fn refetch_open_task(&mut self, cx: &mut Context<'_, Self>) {
-        for task in self.columns.shown_tasks() {
+        for task in self.active_tasks() {
             self.fetch_task_page(task, true, cx);
         }
     }
@@ -282,7 +296,7 @@ impl Store {
     /// found show as the state has them, and the search and the archived list are asked again
     /// when its tasks changed (one unarchived is back in it, one archived or added is new).
     pub(super) fn tasks_follow_state(&mut self, cx: &mut Context<'_, Self>) {
-        for task in self.columns.shown_tasks() {
+        for task in self.active_tasks() {
             self.fetch_task_page(task, false, cx);
         }
         let Some(state) = self.state.as_ref() else {
@@ -319,8 +333,11 @@ impl Store {
                     if store.tasks.live_poll != generation {
                         return false;
                     }
-                    for task in store.columns.shown_tasks() {
-                        if store.tasks.pages.is_live(task) {
+                    for task in store.active_tasks() {
+                        let thread_live = store
+                            .thread_meta()
+                            .is_some_and(|meta| meta.task == task && meta.running);
+                        if store.tasks.pages.is_live(task) || thread_live {
                             store.fetch_task_page(task, true, cx);
                         }
                     }

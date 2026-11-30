@@ -380,6 +380,7 @@ fn call_change_line(action: RecordAction, p: &Pal) -> impl IntoElement {
 pub(super) fn is_working(store: &Store) -> bool {
     store.live().is_some()
         || (store.is_state_here() && store.state().is_some_and(|state| state.busy))
+        || store.thread_meta().is_some_and(|thread| thread.running)
 }
 
 /// A round button at the field's end.

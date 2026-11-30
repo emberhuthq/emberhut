@@ -2,7 +2,9 @@ import { useState, type ReactNode } from "react";
 import { Alert, View } from "react-native";
 import { OWNER, taskKey, type Issue, type EmberhutState, type TaskMoment } from "@/api";
 import { parseDay, parseInstant, shortDate } from "@/format/time";
+import { openTask, resolveThreadRoom } from "@/navigation/openTask";
 import type { RootScreenProps } from "@/navigation/types";
+import { prefsStore } from "@/services";
 import { taskModelLine } from "@/features/ember/tasksModel";
 import { useApplySettings, useTasksModel } from "@/state/queries";
 import { useTheme } from "@/theme";
@@ -133,7 +135,7 @@ export function Details({
           key="parent"
           title="Part of"
           subtitle={parent ? `${parent.key} ${parent.title}` : taskKey(task.parent)}
-          onPress={() => navigate.push("Task", { id: task.parent! })}
+          onPress={() => openTask(navigate, prefsStore.getState().setRoom, task.parent!, resolveThreadRoom(state, task.parent!))}
         />
       ) : null}
       {open && count ? <ListRow key="count" title="Progress" subtitle={count} /> : null}

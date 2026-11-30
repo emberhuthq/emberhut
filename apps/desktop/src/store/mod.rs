@@ -71,6 +71,7 @@ pub(crate) mod spotlight;
 pub(crate) mod status;
 pub(crate) mod stills;
 mod talk;
+pub(crate) mod task_threads;
 pub(crate) mod tasks;
 #[cfg(test)]
 mod tests;

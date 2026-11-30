@@ -2,6 +2,7 @@ import type { ChatFile } from "./chat";
 import type { Day, Instant } from "./common";
 import type { RunnerSession } from "./sessions";
 import type { TaskState } from "./taskFilters";
+import type { ThreadMeta } from "./taskThread";
 import type { ASSISTANT, Author, StepState } from "../wire";
 
 /** todo, working (a worker is on it), waiting (needs your decision), done, canceled (shown as Archived). */
@@ -366,6 +367,8 @@ export interface Issue {
   plan?: PlanSummary | null;
   /** Where it stands by what is happening on it: its one section of the Tasks list. Left out by older servers. */
   section?: TaskState | null;
+  /** Task thread room id when this task has an anchored thread. */
+  threadRoom?: number | null;
 }
 
 /**
@@ -375,6 +378,8 @@ export interface Issue {
 export interface TaskPage extends Issue {
   /** On a server that keeps plans. */
   fullPlan?: Plan | null;
+  /** Task thread metadata when this task has an anchored thread. */
+  thread?: ThreadMeta | null;
 }
 
 /** GET /api/tasks. Statuses are the server's raw ones, comma separated. */

@@ -22,12 +22,22 @@ mod path;
 
 use std::collections::HashMap;
 
+use emberhut_api::ids::{RoomId, TaskId};
 use gpui_kit::prelude::*;
-use gpui_kit::{App, Entity, Global, Window, WindowId};
+use gpui_kit::{Action, App, Entity, Global, Window, WindowId};
 
 pub(crate) use self::frame::{CloseColumn, GoBack, bind_keys};
 use self::path::Path;
 use crate::store::{Page, Store};
+
+/// Explicitly opens a task's ticket details page in the side column (even when the task has an
+/// anchored task thread).
+#[derive(Clone, Copy, PartialEq, Eq, Action)]
+#[action(namespace = column, no_json)]
+pub(crate) struct OpenTaskDetails {
+    /// Task id whose ticket details page should be pushed.
+    pub(crate) task: TaskId,
+}
 
 /// One main window's column.
 pub(crate) struct Column {
@@ -64,6 +74,13 @@ impl Column {
 
     /// Opens `page` afresh, alone in the column.
     pub(crate) fn open(&mut self, page: Page, cx: &mut Context<'_, Self>) {
+        if let Page::Task(task) = page
+            && let Some(thread_room) = self.store.read(cx).thread_room_of_task(task)
+        {
+            self.store
+                .update(cx, |store, cx| store.switch_room(thread_room, cx));
+            return;
+        }
         if self.path.open(page) {
             self.changed(cx);
         }
@@ -71,7 +88,21 @@ impl Column {
 
     /// Opens `page` over what the column shows (alone when it is shut); Back returns there.
     pub(crate) fn push(&mut self, page: Page, cx: &mut Context<'_, Self>) {
+        if let Page::Task(task) = page
+            && let Some(thread_room) = self.store.read(cx).thread_room_of_task(task)
+        {
+            self.store
+                .update(cx, |store, cx| store.switch_room(thread_room, cx));
+            return;
+        }
         if self.path.push(page) {
+            self.changed(cx);
+        }
+    }
+
+    /// Opens task `task`'s ticket page directly in the column without redirecting to its thread.
+    pub(crate) fn push_task_details(&mut self, task: TaskId, cx: &mut Context<'_, Self>) {
+        if self.path.push(Page::Task(task)) {
             self.changed(cx);
         }
     }
@@ -115,18 +146,40 @@ pub(crate) fn of(window: &Window, cx: &App) -> Option<Entity<Column>> {
         .cloned()
 }
 
-/// Opens `page` afresh in `window`'s column.
+fn redirect_task_thread(page: Page, column: &Entity<Column>, cx: &App) -> Option<RoomId> {
+    let Page::Task(task) = page else {
+        return None;
+    };
+    column.read(cx).store.read(cx).thread_room_of_task(task)
+}
+
+/// Opens `page` afresh in `window`'s column (or switches directly to the task's anchored thread).
 pub(crate) fn open(page: Page, window: &Window, cx: &mut App) {
     match of(window, cx) {
-        Some(column) => column.update(cx, |column, cx| column.open(page, cx)),
+        Some(column) => {
+            if let Some(room) = redirect_task_thread(page, &column, cx) {
+                let store = column.read(cx).store.clone();
+                store.update(cx, |store, cx| store.switch_room(room, cx));
+                return;
+            }
+            column.update(cx, |column, cx| column.open(page, cx));
+        }
         None => log::debug!("no column in this window for {page:?}"),
     }
 }
 
-/// Opens `page` over what `window`'s column shows; Back returns there.
+/// Opens `page` over what `window`'s column shows (or switches directly to the task's anchored
+/// thread).
 pub(crate) fn push(page: Page, window: &Window, cx: &mut App) {
     match of(window, cx) {
-        Some(column) => column.update(cx, |column, cx| column.push(page, cx)),
+        Some(column) => {
+            if let Some(room) = redirect_task_thread(page, &column, cx) {
+                let store = column.read(cx).store.clone();
+                store.update(cx, |store, cx| store.switch_room(room, cx));
+                return;
+            }
+            column.update(cx, |column, cx| column.push(page, cx));
+        }
         None => log::debug!("no column in this window for {page:?}"),
     }
 }

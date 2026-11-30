@@ -13,6 +13,8 @@ import type {
   SessionSendResult,
   SessionSettings,
   SessionTranscript,
+  TrackSessionReply,
+  TrackSessionRequest,
   ExternalThreadActivity,
 } from "../types";
 import { agentStep } from "../agentSteps";
@@ -69,6 +71,10 @@ export function sessionEndpoints(http: EmberhutHttp) {
      */
     moveToTask(id: string, task: number): Promise<SessionMoved> {
       return http.post<SessionMoved>(`${base(id)}/${SESSION_TASK_ROUTE}`, { task });
+    },
+    /** POST /api/runner/sessions/{id}/track: promote an untracked direct session into an anchored task thread. */
+    trackSession(id: string, request: TrackSessionRequest): Promise<TrackSessionReply> {
+      return http.post<TrackSessionReply>(`${base(id)}/track`, request, { timeoutMs: 30_000 });
     },
     /** Where to start picking a folder (no path), or one folder's folders. */
     folders<P extends string | undefined>(machine: RunnerMachine, path?: P): Promise<P extends string ? FolderListing : FolderRoots> {

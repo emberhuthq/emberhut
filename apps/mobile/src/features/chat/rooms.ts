@@ -6,13 +6,15 @@ import type { AgentsPlace } from "@/state/prefs";
 import { plainText } from "@/ui/markdownParse";
 
 export const isMain = (r: RoomRow): boolean => r.project === null || r.project === undefined;
+export const isTaskThread = (r: RoomRow): boolean => r.task != null;
 export const isArchived = (r: RoomRow): boolean => r.status === "archived";
 export const isPaused = (r: RoomRow): boolean => r.status === "paused";
 
 /** The switcher's order: Main, then the active projects' rooms by last activity, as the server sends them. */
-export const openRooms = (rooms: readonly RoomRow[]): RoomRow[] => rooms.filter((r) => r.active || isMain(r));
+export const openRooms = (rooms: readonly RoomRow[]): RoomRow[] => rooms.filter((r) => !isTaskThread(r) && (r.active || isMain(r)));
 /** Folded at the bottom: paused and done projects' rooms; archived ones are out of the switcher. */
-export const foldedRooms = (rooms: readonly RoomRow[]): RoomRow[] => rooms.filter((r) => !r.active && !isMain(r) && !isArchived(r));
+export const foldedRooms = (rooms: readonly RoomRow[]): RoomRow[] =>
+  rooms.filter((r) => !isTaskThread(r) && !r.active && !isMain(r) && !isArchived(r));
 
 /** An agent's room in the switcher: its room's line (or one made from the agent while the state has none) and the agent. */
 export interface AgentRoom {
@@ -36,7 +38,7 @@ export function splitAgentRooms(
       : { id: agent.room, name: visible(agent.name), unread: 0, needs: 0, busy: false, active: agent.enabled };
     return { room, agent };
   });
-  return { rooms: rooms.filter((r) => !byRoom.has(r.id)), agents: own };
+  return { rooms: rooms.filter((r) => !byRoom.has(r.id) && !isTaskThread(r)), agents: own };
 }
 
 /** A section of the rooms list: the open rooms, the agents' rooms, the paused fold. */

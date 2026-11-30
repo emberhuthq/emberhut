@@ -4,12 +4,14 @@ import { type Issue, type Plan, type TaskArtifact } from "@/api";
 import { allSessions } from "@/features/sessions/sessionList";
 import { mainRoom } from "@/config";
 import { inBackground } from "@/log";
+import { openRoom, resolveThreadRoom } from "@/navigation/openTask";
 import type { RootScreenProps } from "@/navigation/types";
-import { actionsStore } from "@/services";
+import { actionsStore, prefsStore } from "@/services";
 import { useEmberhutState, useTask } from "@/state/queries";
 import { useTheme } from "@/theme";
 import {
   ActionSheet,
+  Button,
   Card,
   Collapsible,
   EmptyState,
@@ -110,6 +112,12 @@ export function TaskScreen({ route, navigation }: RootScreenProps<"Task">) {
     leaveSoon(navigation);
   };
   const room = state.data?.rooms?.find((r) => r.project != null && r.project === task.pid)?.id ?? mainRoom;
+  const threadRoom = resolveThreadRoom(state.data, id, full?.thread?.room ?? task.threadRoom);
+  const openRelatedTask = (targetId: number) => {
+    const targetRoom = resolveThreadRoom(state.data, targetId);
+    if (targetRoom != null) openRoom(navigation, prefsStore.getState().setRoom, targetRoom);
+    else navigation.push("Task", { id: targetId });
+  };
   // The page's own summary goes with its steps; the state's until the page answers.
   const summary = plans ? (plan?.summary ?? task.plan ?? null) : null;
   const shown: Plan | null = summary ? (plan ?? { steps: [], summary }) : null;
@@ -137,6 +145,14 @@ export function TaskScreen({ route, navigation }: RootScreenProps<"Task">) {
           <Text variant="title" selectable>
             {task.title}
           </Text>
+          {threadRoom != null ? (
+            <Button
+              label="Open thread"
+              icon="chatbubbles-outline"
+              variant="secondary"
+              onPress={() => openRoom(navigation, prefsStore.getState().setRoom, threadRoom)}
+            />
+          ) : null}
           {shown ? (
             <PlanHeader
               task={task}
@@ -196,9 +212,9 @@ export function TaskScreen({ route, navigation }: RootScreenProps<"Task">) {
           </View>
         ) : null}
         {!shown && !decision ? <Results items={results} /> : null}
-        <Subtasks task={task} full={full} navigate={(kid) => navigation.push("Task", { id: kid })} />
-        <Finding task={full ?? task} navigate={(other) => navigation.push("Task", { id: other })} />
-        <Findings full={full} navigate={(other) => navigation.push("Task", { id: other })} />
+        <Subtasks task={task} full={full} navigate={openRelatedTask} />
+        <Finding task={full ?? task} navigate={openRelatedTask} />
+        <Findings full={full} navigate={openRelatedTask} />
         {plans ? (
           <>
             <Activity runs={runs} sessions={sessions} history={history} artifacts={[...fromSteps, ...results]} />

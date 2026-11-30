@@ -43,6 +43,12 @@ impl<'a> AskCards<'a> {
         put_away: &BTreeSet<AskKey>,
     ) -> Self {
         let here = state.rooms.iter().find(|row| row.id == room);
+        let thread_task = state
+            .thread
+            .as_ref()
+            .filter(|thread| thread.room == room)
+            .map(|thread| thread.task)
+            .or_else(|| here.and_then(|row| row.task));
         let project = here.and_then(|row| row.project);
         let later: HashSet<TaskId> = state
             .working
@@ -52,10 +58,14 @@ impl<'a> AskCards<'a> {
             .collect();
         let asks: Vec<&Issue> = asks_waiting(state)
             .filter(|task| {
-                task.parent.is_none()
-                    && project.is_none_or(|project| task.pid == Some(project))
-                    && !later.contains(&task.id)
-                    && needs.waits_on_you(Some(task.id))
+                let in_scope = match thread_task {
+                    Some(thread_id) => task.id == thread_id || task.parent == Some(thread_id),
+                    None => {
+                        task.parent.is_none()
+                            && project.is_none_or(|project| task.pid == Some(project))
+                    }
+                };
+                in_scope && !later.contains(&task.id) && needs.waits_on_you(Some(task.id))
             })
             .collect();
         let mut waiting: Vec<&Issue> = asks
@@ -64,11 +74,13 @@ impl<'a> AskCards<'a> {
             .filter(|task| !put_away.contains(&AskKey::of(task)))
             .collect();
         waiting.sort_by(|a, b| (asked(b), b.id).cmp(&(asked(a), a.id)));
-        let elsewhere = match (project, state.needs) {
-            (None, _) => 0,
+        let elsewhere = match (thread_task, project, state.needs) {
+            (Some(_), _, _) | (None, None, _) => 0,
             // The one count, but this room's own.
-            (Some(_), Some(needs)) => needs.total.saturating_sub(here.map_or(0, |row| row.needs)),
-            (Some(_), None) => state
+            (None, Some(_), Some(needs)) => {
+                needs.total.saturating_sub(here.map_or(0, |row| row.needs))
+            }
+            (None, Some(_), None) => state
                 .rooms
                 .iter()
                 .filter(|row| row.id != room)

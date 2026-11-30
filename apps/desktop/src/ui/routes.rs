@@ -25,8 +25,15 @@ impl MainWindow {
     }
 
     /// Opens `page` over what this window's column shows (Back returns there), as a link to a
-    /// page does; with the column shut it opens alone.
+    /// page does; with the column shut it opens alone. Tasks with an anchored thread open directly
+    /// in chat.
     pub(crate) fn push(&mut self, page: Page, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if let Page::Task(task) = page
+            && let Some(room) = self.store.read(cx).thread_room_of_task(task)
+        {
+            self.open(Page::Room(room), window, cx);
+            return;
+        }
         self.column.update(cx, |column, cx| column.push(page, cx));
         self.keep_focus(window, cx);
     }

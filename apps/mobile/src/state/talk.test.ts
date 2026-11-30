@@ -66,6 +66,30 @@ describe("talk store", () => {
     store.getState().forget(1);
     expect(store.getState().pending[1]).toBeUndefined();
   });
+
+  it("routes thread composer sends through /api/rooms/{id}/steer, clears when queued, and retries on the steer endpoint", async () => {
+    const { server, store, sent } = setup();
+    server.on("POST", "/api/rooms/9/steer", () => json(200, { ok: true, room: 9, task: 12, message: 101, to: "worker", queued: false }));
+    await store.getState().send(9, { text: "steer it", files: [], reply: { id: 5, mine: true, text: "earlier" }, isThread: true });
+    expect(server.to("/api/talk")).toHaveLength(0);
+    expect(server.to("/api/rooms/9/steer")[0]?.body).toEqual({ text: "steer it", files: [], replyTo: 5 });
+    expect(store.getState().pending[9]).toMatchObject({ text: "steer it", after: 5, failed: false, isThread: true });
+    expect(sent).toEqual([9]);
+
+    server.on("POST", "/api/rooms/9/steer", () => json(200, { ok: true, room: 9, task: 12, message: 102, to: "worker", queued: true }));
+    await store.getState().send(9, { text: "queued steer", files: [], isThread: true });
+    expect(store.getState().pending[9]).toBeUndefined();
+
+    server.on("POST", "/api/rooms/9/steer", () => json(500, { error: "worker busy" }));
+    await store.getState().send(9, { text: "retry me", files: [], isThread: true });
+    expect(store.getState().pending[9]).toMatchObject({ note: "Not sent: worker busy", failed: true, isThread: true });
+
+    server.on("POST", "/api/rooms/9/steer", () => json(200, { ok: true, room: 9, task: 12, message: 103, to: "worker", queued: false }));
+    await store.getState().retry(9);
+    expect(server.to("/api/talk")).toHaveLength(0);
+    expect(server.to("/api/rooms/9/steer")).toHaveLength(4);
+    expect(store.getState().pending[9]).toMatchObject({ text: "retry me", failed: false, note: null });
+  });
 });
 
 describe("delivered", () => {

@@ -18,6 +18,7 @@ export type * from "./sessions";
 export type * from "./settings";
 export type * from "./state";
 export type * from "./taskFilters";
+export type * from "./taskThread";
 export type * from "./tasks";
 export type * from "./theme";
 export type * from "./trace";

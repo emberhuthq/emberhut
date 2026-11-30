@@ -85,10 +85,21 @@ impl Composer {
     }
 }
 
-/// The field's prompt to the ember `called` so (cut when long): `Message Juniper` in Main,
-/// `Message Juniper in <room>` in another room.
+/// The field's prompt to the ember `called` so (cut when long): `Steer this task…` or
+/// `Continue this task…` inside a task thread, `Message Juniper` in Main, `Message Juniper in
+/// <room>` in another room.
 #[must_use]
 pub(crate) fn placeholder(state: Option<&State>, room: RoomId, called: &str) -> String {
+    if let Some(thread) = state
+        .and_then(|state| state.thread.as_ref())
+        .filter(|thread| thread.room == room)
+    {
+        return if thread.running {
+            "Steer this task\u{2026}".to_owned()
+        } else {
+            "Continue this task\u{2026}".to_owned()
+        };
+    }
     let called = shorten(called, SHORT);
     state
         .and_then(|state| state.rooms.iter().find(|row| row.id == room))

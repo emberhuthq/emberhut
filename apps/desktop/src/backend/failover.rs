@@ -68,6 +68,10 @@ use emberhut_api::task_filter::{
 use emberhut_api::task_message::{TaskMessageReply, TaskMessageRequest};
 use emberhut_api::task_page::TaskPage;
 use emberhut_api::task_search::TaskQuery;
+use emberhut_api::task_thread::{
+    BranchTaskReply, BranchTaskRequest, ThreadSteerReply, ThreadSteerRequest, TrackSessionReply,
+    TrackSessionRequest,
+};
 use emberhut_api::tasks::Issue;
 use emberhut_api::tasks_model::{TasksModel, TasksModelChange};
 use emberhut_api::theme::{ThemeChange, ThemePage};
@@ -735,6 +739,30 @@ impl Backend for Failover {
 
     fn move_session(&self, id: &SessionId, task: TaskId) -> Result<TaskId, Error> {
         self.active().move_session(id, task)
+    }
+
+    fn branch_message(
+        &self,
+        message: MessageId,
+        request: &BranchTaskRequest,
+    ) -> Result<BranchTaskReply, Error> {
+        self.active().branch_message(message, request)
+    }
+
+    fn steer_thread(
+        &self,
+        room: RoomId,
+        request: &ThreadSteerRequest,
+    ) -> Result<ThreadSteerReply, Error> {
+        self.active().steer_thread(room, request)
+    }
+
+    fn track_session(
+        &self,
+        id: &SessionId,
+        request: &TrackSessionRequest,
+    ) -> Result<TrackSessionReply, Error> {
+        self.active().track_session(id, request)
     }
 
     fn open_session(&self, session: &OpenSession) -> Result<OpenedSession, Error> {

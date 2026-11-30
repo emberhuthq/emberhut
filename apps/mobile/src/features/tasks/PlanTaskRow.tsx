@@ -2,6 +2,9 @@ import { useNavigation } from "@react-navigation/native";
 import { memo } from "react";
 import { StyleSheet, View, Pressable } from "react-native";
 import type { Issue } from "@/api";
+import { openTask, resolveThreadRoom } from "@/navigation/openTask";
+import { prefsStore } from "@/services";
+import { useEmberhutState } from "@/state/queries";
 import { minTap, useTheme } from "@/theme";
 import { Icon, Text, type TextTone } from "@/ui";
 import { currentLine, isEmptyPlan, isRunningTask, planFraction, planTicks } from "./plan";
@@ -54,6 +57,7 @@ interface PlanTaskRowProps {
 function PlanTaskRowView({ task, project, under = null, quiet = null, live = null }: PlanTaskRowProps) {
   const { colors, spacing } = useTheme();
   const navigation = useNavigation();
+  const emberhut = useEmberhutState();
   const summary = task.plan;
   const detail = detailOf(task);
   const planned = summary && !isEmptyPlan(summary) ? summary : null;
@@ -80,7 +84,9 @@ function PlanTaskRowView({ task, project, under = null, quiet = null, live = nul
     .join(", ");
   return (
     <Pressable
-      onPress={() => navigation.navigate("Task", { id: task.id })}
+      onPress={() =>
+        openTask(navigation, prefsStore.getState().setRoom, task.id, resolveThreadRoom(emberhut.data, task.id, task.threadRoom))
+      }
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityHint="Opens the task"

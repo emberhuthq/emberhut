@@ -33,6 +33,7 @@ use emberhut_api::chat::{ChatFile, ChatMessage, FileKind};
 
 mod parts;
 mod picture;
+mod threads;
 mod trace;
 mod video;
 

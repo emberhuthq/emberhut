@@ -10,9 +10,10 @@ use gpui_kit::{
     point, px,
 };
 
+use super::branch_task::{BranchAsTask, BranchTaskView};
 use super::chat::ChatView;
 use super::chat::ask::ShowRooms;
-use super::column::{self, Column};
+use super::column::{self, Column, OpenTaskDetails};
 use super::files::status_line;
 use super::move_to_task::MoveToTask;
 use super::pairing::PairingForm;
@@ -23,6 +24,7 @@ use super::setup::SetupView;
 use super::spotlight::{OpenSpotlight, SpotlightView};
 use super::task_page::{self, TaskView};
 use super::tasks::TasksView;
+use super::track_session::{TrackSession, TrackSessionView};
 use super::viewer::{self, FileViewer, OpenInViewer};
 use super::{gate, machines, needs, report, sign_in, toast};
 use crate::assets::UI_FONT;
@@ -241,6 +243,10 @@ pub(crate) struct MainWindow {
     pub(super) spotlight_open: bool,
     /// Move to task…'s picker, over the window while it is up.
     pub(super) move_picker: Option<Entity<super::move_to_task::MoveToTaskView>>,
+    /// Branch as task modal sheet, over the window while it is up.
+    pub(super) branch_sheet: Option<Entity<BranchTaskView>>,
+    /// Track as task modal sheet, over the window while it is up.
+    pub(super) track_picker: Option<Entity<TrackSessionView>>,
     /// The Sessions screen.
     sessions: Entity<super::sessions::SessionsView>,
     /// A session's page, for the session the column shows.
@@ -355,6 +361,8 @@ impl MainWindow {
             spotlight,
             spotlight_open: false,
             move_picker: None,
+            branch_sheet: None,
+            track_picker: None,
             sessions,
             session_page,
             viewer,
@@ -398,6 +406,13 @@ impl MainWindow {
     /// whatever the column shows. Choosing a page, even the one showing, brings an expanded
     /// report back, so the choice is seen.
     pub(crate) fn open(&mut self, page: Page, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let page = if let Page::Task(task) = page
+            && let Some(room) = self.store.read(cx).thread_room_of_task(task)
+        {
+            Page::Room(room)
+        } else {
+            page
+        };
         // With the column in the chat's place, a room chosen brings its chat back.
         let chat_hidden =
             self.column.read(cx).current().is_some() && self.room_for_column(window, cx).is_none();
@@ -792,6 +807,21 @@ impl MainWindow {
                 window.dispatch_action(Box::new(ToggleSidebar), cx);
             }
         }))
+        .map(|d| Self::with_thread_actions(d, cx))
+    }
+
+    fn with_thread_actions(div: Div, cx: &mut Context<'_, Self>) -> Div {
+        div.on_action(cx.listener(|this, action: &BranchAsTask, window, cx| {
+            this.open_branch_sheet(action, window, cx);
+        }))
+        .on_action(cx.listener(|this, action: &TrackSession, window, cx| {
+            this.open_track_picker(action, window, cx);
+        }))
+        .on_action(cx.listener(|this, action: &OpenTaskDetails, window, cx| {
+            this.column
+                .update(cx, |column, cx| column.push_task_details(action.task, cx));
+            this.keep_focus(window, cx);
+        }))
     }
 }
 
@@ -890,7 +920,11 @@ impl Render for MainWindow {
             .when(open && self.spotlight_open, |d| {
                 d.child(self.spotlight.clone())
             })
-            .when(open, |d| d.children(self.move_picker.clone()))
+            .when(open, |d| {
+                d.children(self.move_picker.clone())
+                    .children(self.branch_sheet.clone())
+                    .children(self.track_picker.clone())
+            })
             .children(add_hut)
             .child(self.pause.clone())
             .child(self.viewer.clone())

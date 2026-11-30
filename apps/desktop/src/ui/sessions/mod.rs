@@ -304,7 +304,9 @@ impl SessionsView {
             accounts: state.map_or(&[], |state| state.accounts.as_slice()),
             moves: can_move(state),
         };
-        let filter_empty = read.session_filter().is_empty();
+        let filter = read.session_filter();
+        let threads = filtered_threads(state, read.task_threads(), filter.room);
+        let filter_empty = filter.is_empty();
         let mut body = div()
             .flex()
             .flex_col()
@@ -317,6 +319,9 @@ impl SessionsView {
                 p,
                 cx,
             ));
+        if !threads.is_empty() {
+            body = add_task_threads_section(body, &rows, &threads, p);
+        }
         if !screen.working.is_empty() {
             body = body.child(counted(p, "Working now", screen.working.len(), true));
             for (has_lead, group) in lists::by_task(&screen.working) {
@@ -325,7 +330,7 @@ impl SessionsView {
                 }
             }
         }
-        if screen.is_empty() {
+        if screen.is_empty() && threads.is_empty() {
             body = body.child(Self::empty(p, filter_empty, cx));
         }
         for group in lists::by_task_groups(screen) {
@@ -341,24 +346,7 @@ impl SessionsView {
             body = self.recent(body, &rows, &group, cx);
         }
         if !screen.threads.is_empty() {
-            body = body.child(crate::ui::widgets::section_title(
-                p,
-                "Still in the coding-thread app",
-            ));
-            for thread in &screen.threads {
-                body = body.child(rows.thread(thread, cx));
-            }
-            body = body.child(
-                div()
-                    .px(px(10.))
-                    .pb(px(4.))
-                    .text_size(px(11.5))
-                    .text_color(p.faint)
-                    .child(format!(
-                        "Read only: these finish in the coding-thread app. New work runs on {}'s runner.",
-                        crate::brand::APP_NAME
-                    )),
-            );
+            body = add_external_section(body, &rows, &screen.threads, p, cx);
         }
         if !filter_empty && screen.hidden > 0 && state.is_some() {
             let store = self.store.clone();
@@ -470,6 +458,67 @@ impl SessionsView {
                 )
             })
     }
+}
+
+fn add_external_section(
+    mut body: Div,
+    rows: &Rows<'_>,
+    threads: &[&emberhut_api::threads::ExternalThread],
+    p: &Pal,
+    cx: &App,
+) -> Div {
+    body = body.child(crate::ui::widgets::section_title(
+        p,
+        "Still in the coding-thread app",
+    ));
+    for thread in threads {
+        body = body.child(rows.thread(thread, cx));
+    }
+    body.child(
+        div()
+            .px(px(10.))
+            .pb(px(4.))
+            .text_size(px(11.5))
+            .text_color(p.faint)
+            .child(format!(
+                "Read only: these finish in the coding-thread app. New work runs on {}'s runner.",
+                crate::brand::APP_NAME
+            )),
+    )
+}
+
+fn add_task_threads_section(
+    mut body: Div,
+    rows: &Rows<'_>,
+    threads: &[&emberhut_api::task_thread::AnchorThread],
+    p: &Pal,
+) -> Div {
+    body = body.child(counted(p, "Task threads", threads.len(), false));
+    for thread in threads {
+        body = body.child(rows.task_thread(thread));
+    }
+    body
+}
+
+fn filtered_threads<'a>(
+    state: Option<&emberhut_api::state::State>,
+    threads: &'a [emberhut_api::task_thread::AnchorThread],
+    room: Option<emberhut_api::ids::RoomId>,
+) -> Vec<&'a emberhut_api::task_thread::AnchorThread> {
+    let Some(filter_room) = room else {
+        return threads.iter().collect();
+    };
+    threads
+        .iter()
+        .filter(|thread| {
+            thread.room == filter_room
+                || state.is_some_and(|s| {
+                    s.rooms
+                        .iter()
+                        .any(|r| r.id == thread.room && r.parent == Some(filter_room))
+                })
+        })
+        .collect()
 }
 
 impl Render for SessionsView {

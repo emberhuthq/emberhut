@@ -4,7 +4,9 @@ import { Alert, View } from "react-native";
 import { taskKey, type Approval } from "@/api";
 import { isOlderServer } from "@/features/machines/machines";
 import { inBackground } from "@/log";
+import { openTask, resolveThreadRoom } from "@/navigation/openTask";
 import type { RootScreenProps } from "@/navigation/types";
+import { prefsStore } from "@/services";
 import { useAgents, useApproval, useEmberhutState } from "@/state/queries";
 import { useTheme } from "@/theme";
 import { Button, EmptyState, ErrorState, ListRow, Loading, Screen, Section, Text, usePullRefresh } from "@/ui";
@@ -141,7 +143,10 @@ function ApprovalPage({ id, navigation }: { id: number; navigation: RootScreenPr
           <ListRow
             title={`From ${taskKey(shown.task)}`}
             icon="list-outline"
-            onPress={() => shown.task != null && navigation.navigate("Task", { id: shown.task })}
+            onPress={() =>
+              shown.task != null &&
+              openTask(navigation, prefsStore.getState().setRoom, shown.task, resolveThreadRoom(state.data, shown.task))
+            }
           />
         </Section>
       )}

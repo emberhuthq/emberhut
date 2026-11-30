@@ -23,7 +23,7 @@ use emberhut_api::task_plan::{PlanStep, StepState};
 use emberhut_api::tasks::TaskStatus;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Sizable as _;
-use gpui_kit::component::button::Button;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::prelude::*;
 use gpui_kit::{Div, ElementId, FontWeight, Hsla, div, px};
 
@@ -76,10 +76,27 @@ pub(super) fn head(part: &Part<'_>, view: &TaskView, cx: &Context<'_, TaskView>)
             lines.push(("Needs you", one_line(decision.question.clone(), p.accent)));
         }
     }
+    let thread_room = part
+        .page
+        .and_then(|page| page.thread.as_ref().map(|thread| thread.room))
+        .or(task.thread_room);
+    let open_thread = thread_room.map(|room| {
+        let store = part.store.clone();
+        div().pt(px(6.)).child(
+            Button::new("task-open-thread")
+                .label("Open thread")
+                .xsmall()
+                .ghost()
+                .on_click(move |_, _, cx| {
+                    store.update(cx, |store, cx| store.switch_room(room, cx));
+                }),
+        )
+    });
     div()
         .flex()
         .flex_col()
         .child(super::title::title(part, view, cx))
+        .children(open_thread)
         .child(labelled(p, lines))
         .children(session_line(part))
 }

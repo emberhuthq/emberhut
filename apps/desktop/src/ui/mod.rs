@@ -3,6 +3,7 @@
 pub(crate) mod a11y;
 pub(crate) mod add_hut;
 mod approvals;
+pub(crate) mod branch_task;
 pub(crate) mod browser;
 pub(crate) mod calendar;
 mod chat;
@@ -53,6 +54,7 @@ pub(crate) mod spotlight;
 mod task_page;
 mod tasks;
 mod toast;
+pub(crate) mod track_session;
 mod update_bar;
 pub(crate) mod update_dialog;
 pub(crate) mod viewer;

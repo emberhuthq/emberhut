@@ -3,7 +3,17 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useState, type Dispat
 import { Platform, Pressable, StyleSheet, View } from "react-native";
 import { useBottomTabBarHeight } from "react-native-bottom-tabs";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
-import type { AgentRow, ChatFile, ChatMsg, ChatQuote, EmberhutState, ModelBadge, TargetBadge } from "@/api";
+import {
+  taskKey,
+  type AgentRow,
+  type ChatFile,
+  type ChatMsg,
+  type ChatQuote,
+  type EmberhutState,
+  type ModelBadge,
+  type TargetBadge,
+  type ThreadMeta,
+} from "@/api";
 import { agentsByRoom, agentWaitingOnYou, visible, waitingWords } from "@/features/approvals/model";
 import { handoffLine } from "@/features/browser/browser";
 import { useBrowserDevice } from "@/features/browser/browserDevice";
@@ -26,6 +36,7 @@ import { delivered } from "@/state/talk";
 import { useTheme } from "@/theme";
 import { ErrorState, Icon, Loading, Screen, Text, useBarInsets, useSeeThrough } from "@/ui";
 import { FallbackBanner, HandoffBanner, HutOfflineBanner, OfflineBanner, PausedBanner } from "./Banners";
+import { BranchSheet } from "./BranchSheet";
 import { ChatTitle } from "./ChatTitle";
 import { headerItems } from "@/navigation/headerButtons";
 import { Composer } from "./Composer";
@@ -33,6 +44,7 @@ import { setDraft } from "./composerText";
 import { MessageList } from "./MessageList";
 import { quoteOf } from "./rows";
 import { emberhutStatus } from "./status";
+import { TaskThreadBar } from "./TaskThreadBar";
 import { useSeen } from "./useSeen";
 
 /** Main or a project's room: its conversation, Emberhut's step while it works, and the message box. */
@@ -53,8 +65,10 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
   const here = data !== undefined && (data.room === null || data.room === undefined || data.room === room);
   const chat = useChat((s) => s.chats[room]);
   const complete = useChat((s) => s.complete[room] ?? false);
+  const thread = here ? (data?.thread ?? null) : null;
+  const threadIssue = thread ? data?.issues?.find((t) => t.id === thread.task) : undefined;
   const live = useLive((s) => liveLine(s, room, here ? data?.live : null));
-  const working = live !== null || (here && data?.busy === true);
+  const working = live !== null || (here && data?.busy === true) || thread?.running === true;
   const pending = useTalk((s) => s.pending[room]);
   const sent = pending !== undefined && chat !== undefined && delivered(pending, chat);
   const latest = useMemo(() => chat?.findLast((m) => !m.mine && !m.event)?.id, [chat]);
@@ -62,20 +76,47 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
 
   const current = data?.rooms?.find((r) => r.id === room);
   const agent = useMemo(() => agentsByRoom(data?.agents).get(room), [data?.agents, room]);
-  const name = chatTitle({ main: room === mainRoom, name: current?.name }, agent ? visible(agent.name) : undefined, customEmberName(data));
+  const name = thread
+    ? `${threadIssue?.key ?? taskKey(thread.task)} · ${threadIssue?.title ?? current?.name ?? "Task thread"}`
+    : chatTitle({ main: room === mainRoom, name: current?.name }, agent ? visible(agent.name) : undefined, customEmberName(data));
   // Who notices the room's events and whom the message box writes to: the room's agent, else the ember by its name.
   const noticer = agent ? visible(agent.name) : emberName(data);
-  const prompt = composerPrompt(agent ? visible(agent.name) : undefined, current?.project ? current.name : undefined, emberCalled(data));
+  const prompt = thread
+    ? thread.running
+      ? "Steer this task…"
+      : "Continue this task…"
+    : composerPrompt(agent ? visible(agent.name) : undefined, current?.project ? current.name : undefined, emberCalled(data));
   const model = here ? data?.emberModel : null;
   const target = here ? data?.roomTarget : null;
   const status = useMemo(() => emberhutStatus(data, working, offline !== null, model), [data, working, offline, model]);
   // The room's model & target, from its header's chips.
   const [picking, setPicking] = useState(false);
   const [pickingTarget, setPickingTarget] = useState(false);
+  const [branchMsg, setBranchMsg] = useState<ChatMsg | null>(null);
   const openModel = useCallback(() => setPicking(true), []);
   const openTarget = useCallback(() => setPickingTarget(true), []);
   const setTarget = useSetRoomTarget(room);
-  useChatHeader(navigation, name, status, data, agent, model, target, openModel, openTarget);
+  const openRoom = useCallback(
+    (targetRoom: number) => {
+      prefsStore.getState().setRoom(targetRoom);
+      navigation.navigate("Chat", { room: targetRoom });
+    },
+    [navigation],
+  );
+  useChatHeader(
+    navigation,
+    name,
+    status,
+    data,
+    agent,
+    model,
+    target,
+    openModel,
+    openTarget,
+    thread,
+    thread ? () => openRoom(thread.parent) : undefined,
+    thread ? () => navigation.navigate("Task", { id: thread.task, details: true }) : undefined,
+  );
 
   // A draft per room: what's half typed in one room stays there when you switch, and isn't sent to the next.
   const [drafts, setDrafts] = useState<Record<number, string>>({});
@@ -105,21 +146,25 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
 
   const send = useCallback(
     (words: string, files: ChatFile[]) => {
-      inBackground(talkStore.getState().send(room, { text: words, files, reply: replying }), "ChatScreen: send");
+      inBackground(talkStore.getState().send(room, { text: words, files, reply: replying, isThread: thread !== null }), "ChatScreen: send");
       setQuoted(null);
     },
-    [room, replying],
+    [room, replying, thread],
   );
   const explain = useCallback(
     (m: ChatMsg) => {
       const words = m.text.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
       const quote = words.length > 120 ? `${words.slice(0, 120)}…` : words;
       inBackground(
-        talkStore.getState().send(room, { text: `Explain this in simpler words, with a real example: “${quote}”`, files: [] }),
+        talkStore.getState().send(room, {
+          text: `Explain this in simpler words, with a real example: “${quote}”`,
+          files: [],
+          isThread: thread !== null,
+        }),
         "ChatScreen: send",
       );
     },
-    [room],
+    [room, thread],
   );
   const stop = useCallback(() => {
     talkStore.getState().forget(room);
@@ -132,7 +177,9 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
   const seeThrough = useSeeThrough();
   const { colors } = useTheme();
   const [dock, setDock] = useState(0);
+  const [threadBarHeight, setThreadBarHeight] = useState(0);
   const keyboardOffset = useMemo(() => ({ closed: 0, opened: tabBar }), [tabBar]);
+  const topInset = bars.top + (thread ? threadBarHeight : 0);
 
   // Before anything of the room is here, the list shows why (its own empty state), so the list is mounted from the first
   // frame (MessageList). The message box is mounted too, hidden, so its height is known before the first message: the
@@ -163,12 +210,32 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
         onRetry={() => inBackground(talkStore.getState().retry(room), "ChatScreen: retry")}
         onLink={openLink}
         onExplain={explain}
+        onBranch={setBranchMsg}
+        onOpenThread={openRoom}
         onStarter={setText}
         taskStatus={taskStatus}
         keyboardOffset={tabBar}
-        insets={{ top: bars.top, bottom: bars.bottom + dock }}
+        insets={{ top: topInset, bottom: bars.bottom + dock }}
         waiting={waiting}
       />
+      {thread ? (
+        <View style={{ position: "absolute", left: 0, right: 0, top: bars.top }}>
+          <TaskThreadBar
+            thread={thread}
+            stateIssue={threadIssue}
+            onStop={stop}
+            onOpenTask={() => navigation.navigate("Task", { id: thread.task, details: true })}
+            onOpenFile={(artifact) =>
+              navigation.navigate("File", {
+                path: artifact.url,
+                name: artifact.name,
+                kind: artifact.kind === "video" ? "video" : artifact.kind === "image" ? "image" : "file",
+              })
+            }
+            onHeightChange={setThreadBarHeight}
+          />
+        </View>
+      ) : null}
       {/* The message box floats over the list's end, in glass, so the conversation scrolls under it. Where nothing is
           see-through (Android, Reduce Transparency) the dock is solid, so no message shows through its gaps. */}
       <KeyboardStickyView
@@ -216,6 +283,7 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
       </KeyboardStickyView>
       <ModelSheet visible={picking} room={room} roomName={name} onClose={() => setPicking(false)} />
       <TargetSheet visible={pickingTarget} room={room} roomName={name} onClose={() => setPickingTarget(false)} />
+      <BranchSheet message={branchMsg} onClose={() => setBranchMsg(null)} onBranched={openRoom} />
     </Screen>
   );
 }
@@ -235,6 +303,9 @@ function useChatHeader(
   target: TargetBadge | null | undefined,
   onModel: () => void,
   onTarget: () => void,
+  thread: ThreadMeta | null,
+  onBackToParent?: () => void,
+  onOpenThreadTask?: () => void,
 ) {
   const { colors, spacing } = useTheme();
   const running = runningNow(data);
@@ -282,6 +353,23 @@ function useChatHeader(
       // The title is a button with its chevron, centred as on iOS. Android's toolbar starts a custom title at its left,
       // where the title's own centred row (ChatTitle) left a short room name floating part way across the bar.
       headerTitleAlign: "center",
+      headerLeft:
+        thread && onBackToParent
+          ? () => (
+              <Pressable
+                onPress={onBackToParent}
+                accessibilityRole="button"
+                accessibilityLabel={`Back to ${thread.parentName}`}
+                hitSlop={8}
+                style={{ flexDirection: "row", alignItems: "center", gap: 2, paddingLeft: ios ? 4 : 0 }}
+              >
+                <Icon name="chevron-back" size={18} color={colors.accent} />
+                <Text variant="callout" tone="accent" numberOfLines={1} style={{ maxWidth: 110 }}>
+                  {thread.parentName}
+                </Text>
+              </Pressable>
+            )
+          : undefined,
       headerTitle: () => (
         <ChatTitle
           name={name}
@@ -289,7 +377,7 @@ function useChatHeader(
           agent={agent}
           model={model}
           target={target}
-          onPress={() => navigation.navigate("Rooms")}
+          onPress={thread && onOpenThreadTask ? onOpenThreadTask : () => navigation.navigate("Rooms")}
           onModel={onModel}
           onTarget={onTarget}
         />
@@ -334,7 +422,24 @@ function useChatHeader(
             ),
           }),
     });
-  }, [navigation, name, status, running, colors, spacing, agent, waiting, plans, model, target, onModel, onTarget]);
+  }, [
+    navigation,
+    name,
+    status,
+    running,
+    colors,
+    spacing,
+    agent,
+    waiting,
+    plans,
+    model,
+    target,
+    onModel,
+    onTarget,
+    thread,
+    onBackToParent,
+    onOpenThreadTask,
+  ]);
 }
 
 /** What runs now: each agent, the sessions with no agent row of their own, external threads still running. */

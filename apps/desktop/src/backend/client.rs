@@ -50,6 +50,10 @@ use emberhut_api::task_filter::{
 use emberhut_api::task_message::{TaskMessageReply, TaskMessageRequest};
 use emberhut_api::task_page::TaskPage;
 use emberhut_api::task_search::TaskQuery;
+use emberhut_api::task_thread::{
+    BranchTaskReply, BranchTaskRequest, ThreadSteerReply, ThreadSteerRequest, TrackSessionReply,
+    TrackSessionRequest,
+};
 use emberhut_api::tasks::Issue;
 use emberhut_api::tasks_model::{TasksModel, TasksModelChange};
 use emberhut_api::theme::{ThemeChange, ThemePage};
@@ -538,6 +542,30 @@ impl Backend for EmberhutBackend {
             .post_to_session(id, SESSION_TASK_ROUTE, &MoveToTask { task })
             .map_err(error)?;
         Ok(moved.task)
+    }
+
+    fn branch_message(
+        &self,
+        message: MessageId,
+        request: &BranchTaskRequest,
+    ) -> Result<BranchTaskReply, Error> {
+        self.client.branch_message(message, request).map_err(error)
+    }
+
+    fn steer_thread(
+        &self,
+        room: RoomId,
+        request: &ThreadSteerRequest,
+    ) -> Result<ThreadSteerReply, Error> {
+        self.client.steer_thread(room, request).map_err(error)
+    }
+
+    fn track_session(
+        &self,
+        id: &SessionId,
+        request: &TrackSessionRequest,
+    ) -> Result<TrackSessionReply, Error> {
+        self.client.track_session(id, request).map_err(error)
     }
 
     fn open_session(&self, session: &OpenSession) -> Result<OpenedSession, Error> {

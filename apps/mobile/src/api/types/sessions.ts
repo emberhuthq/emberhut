@@ -159,6 +159,8 @@ export interface SessionHead {
   tokens?: number | null;
   agents?: LiveAgent[];
   queued?: number;
+  /** Task thread room backing this session, if tracked. */
+  threadRoom?: number | null;
 }
 
 /** GET /api/runner/sessions/<id>/transcript. */

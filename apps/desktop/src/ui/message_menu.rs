@@ -22,6 +22,9 @@ use crate::ui::a11y::Accessible as _;
 /// What Reply does for one message.
 pub(crate) type OnReply = Rc<dyn Fn(&mut Window, &mut App)>;
 
+/// What Branch as task does for one message.
+pub(crate) type OnBranch = Rc<dyn Fn(&mut Window, &mut App)>;
+
 /// One item of the menu, as data (the view turns it into a menu item).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Item {
@@ -62,10 +65,11 @@ pub(crate) fn menu(
     mine: bool,
     store: &Entity<Store>,
     on_reply: OnReply,
+    on_branch: OnBranch,
 ) -> impl Fn(PopupMenu, &mut Window, &mut Context<'_, PopupMenu>) -> PopupMenu + 'static {
     let store = store.clone();
     move |menu, _, _| {
-        items(&text, mine).into_iter().fold(menu, |menu, item| {
+        let built = items(&text, mine).into_iter().fold(menu, |menu, item| {
             let entry = match item {
                 Item::Reply => {
                     let on_reply = Rc::clone(&on_reply);
@@ -93,7 +97,12 @@ pub(crate) fn menu(
                 }
             };
             menu.item(entry)
-        })
+        });
+        let on_branch = Rc::clone(&on_branch);
+        built.separator().item(
+            PopupMenuItem::new("Branch as task\u{2026}")
+                .on_click(move |_, window, cx| on_branch(window, cx)),
+        )
     }
 }
 

@@ -3,6 +3,8 @@ import { useState } from "react";
 import { View } from "react-native";
 import type { AreaTree, Project, WorkRow } from "@/api";
 import { needsRows } from "@/features/needsYou/model";
+import { openTask, resolveThreadRoom } from "@/navigation/openTask";
+import { prefsStore } from "@/services";
 import { useActions } from "@/state/hooks";
 import { useEmberhutState, useTasks } from "@/state/queries";
 import { useTheme } from "@/theme";
@@ -81,13 +83,19 @@ function ProjectTop({ project, areas }: { project: Project; areas: AreaTree[] })
 /** One thing that waits on you in the project: what you should do, the task under it, by when. */
 function NeedsInboxRow({ row }: { row: WorkRow }) {
   const navigation = useNavigation();
+  const state = useEmberhutState();
+  const taskId = row.task;
   return (
     <ListRow
       icon="hand-left"
       title={row.action ?? row.ask ?? row.title}
       subtitle={row.title}
       trailing={<DeadlineChip day={row.decideBy} hard={row.hardBy === true} decide />}
-      onPress={row.task != null ? () => navigation.navigate("Task", { id: row.task! }) : undefined}
+      onPress={
+        taskId != null
+          ? () => openTask(navigation, prefsStore.getState().setRoom, taskId, resolveThreadRoom(state.data, taskId))
+          : undefined
+      }
     />
   );
 }

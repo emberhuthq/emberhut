@@ -31,7 +31,9 @@ use crate::ui::controls::tab_stop;
 use crate::ui::move_to_task;
 use crate::ui::palette::Pal;
 use crate::ui::reads::reads;
+use crate::ui::settings::OpenAgentRoom;
 use crate::ui::tasks::marks::glyph;
+use crate::ui::track_session;
 
 /// The head: actions, then the card.
 pub(crate) fn bar(
@@ -153,6 +155,25 @@ fn actions(
         .items_center()
         .gap(px(8.))
         .justify_end();
+    if let Some(room) = head.thread_room {
+        let store = page.store.clone();
+        actions = actions.child(
+            Button::new("session-open-thread")
+                .label("Open thread")
+                .small()
+                .ghost()
+                .on_click(move |_, window, cx| {
+                    store.update(cx, |store, cx| store.switch_room(room, cx));
+                    window.dispatch_action(Box::new(OpenAgentRoom { room }), cx);
+                }),
+        );
+    } else if head.direct && head.tasks.is_empty() && !helper {
+        actions = actions.child(track_session::button(
+            "session-track-as-task",
+            shown.id.clone(),
+            head.title.clone(),
+        ));
+    }
     if !helper && can_move(page.store.read(cx).state()) {
         let moving = Moving::new(shown.id.clone(), &head.title, head.tasks.clone());
         actions = actions.child(move_to_task::button("session-move-to-task", moving));

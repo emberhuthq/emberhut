@@ -25,7 +25,7 @@ export type RootStackParamList = {
   Tabs: NavigatorScreenParams<TabParamList> | undefined;
   /** The room switcher. */
   Rooms: undefined;
-  Task: { id: number };
+  Task: { id: number; details?: boolean };
   Project: { id: number };
   Area: { id: number };
   Today: undefined;

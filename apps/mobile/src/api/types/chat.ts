@@ -1,4 +1,5 @@
 import type { Instant } from "./common";
+import type { AnchorThread } from "./taskThread";
 import type { StepDetail, TraceSummary } from "./trace";
 
 /** A file stored on the server for the chat (POST /api/uploads). Sending one back needs its `path` unchanged. */
@@ -48,6 +49,8 @@ export interface ChatMsg {
   refs?: MessageRef[] | null;
   /** Summary of the turn's tool/step trace; `GET /api/messages/{id}/trace` fetches the full steps. */
   trace?: TraceSummary | null;
+  /** Anchored task threads branched or tracked from this message. */
+  threads?: AnchorThread[] | null;
 }
 
 /** GET /api/history: at most 60 messages, oldest first. */

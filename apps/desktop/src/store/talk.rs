@@ -19,6 +19,7 @@ use crate::backend::Error;
 use crate::brand::APP_NAME;
 use emberhut_api::chat::{ChatFile, ChatMessage, Quote};
 use emberhut_api::talk::{TalkReply, TalkRequest};
+use emberhut_api::task_thread::{ThreadSteerReply, ThreadSteerRequest};
 
 /// How long a message may go without an answer, and without the chat having it, before its
 /// note says it was lost.
@@ -46,10 +47,25 @@ impl Stage {
     #[must_use]
     pub(crate) fn of(reply: &Result<TalkReply, Error>) -> Self {
         match reply {
-            Ok(reply) if reply.ok && reply.started => Self::Typing,
-            Ok(reply) if reply.ok => Self::Taken,
-            Ok(_) => Self::Failed("no reason given".to_owned()),
+            Ok(reply) => Self::of_ok(reply.ok, reply.started),
             Err(error) => Self::Failed(reason(error)),
+        }
+    }
+
+    /// The stage a task-thread steering send leaves it at.
+    #[must_use]
+    pub(crate) fn of_steer(reply: &Result<ThreadSteerReply, Error>) -> Self {
+        match reply {
+            Ok(reply) => Self::of_ok(reply.ok, !reply.queued),
+            Err(error) => Self::Failed(reason(error)),
+        }
+    }
+
+    fn of_ok(ok: bool, active: bool) -> Self {
+        match (ok, active) {
+            (true, true) => Self::Typing,
+            (true, false) => Self::Taken,
+            (false, _) => Self::Failed("no reason given".to_owned()),
         }
     }
 
@@ -185,13 +201,12 @@ impl Store {
     ) {
         self.sends += 1;
         let attempt = self.sends;
-        let mut request = TalkRequest::text(self.room, text.clone()).with_files(files.clone());
-        if let Some(quote) = &reply {
-            request = request.with_reply_to(quote.id);
-        }
+        let in_thread = self.thread_meta().is_some();
+        let reply_to = reply.as_ref().map(|quote| quote.id);
+        let room = self.room;
         self.pending = Some(PendingMessage {
-            text,
-            files,
+            text: text.clone(),
+            files: files.clone(),
             stage: Stage::Sending,
             reply,
             attempt,
@@ -199,18 +214,31 @@ impl Store {
         cx.notify();
         let (backend, kicker) = (Arc::clone(&self.backend), self.kicker.clone());
         let sending = self.in_flight.start();
-        let reply = cx.background_spawn(async move {
-            let reply = backend.talk(&request);
+        let outcome = cx.background_spawn(async move {
+            let stage = if in_thread {
+                let req = ThreadSteerRequest {
+                    text,
+                    files,
+                    reply_to,
+                };
+                Stage::of_steer(&backend.steer_thread(room, &req))
+            } else {
+                let mut req = TalkRequest::text(room, text).with_files(files);
+                if let Some(id) = reply_to {
+                    req = req.with_reply_to(id);
+                }
+                Stage::of(&backend.talk(&req))
+            };
             drop(sending);
-            reply
+            stage
         });
         cx.spawn(async move |this, cx| {
-            let reply = reply.await;
+            let stage = outcome.await;
             kicker.kick();
             update_or_log(&this, cx, |store, cx| {
                 // Only the note of this send: the user may have switched rooms or sent another.
                 if let Some(pending) = store.pending_attempt(attempt) {
-                    pending.stage = Stage::of(&reply);
+                    pending.stage = stage;
                     cx.notify();
                 }
             });

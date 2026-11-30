@@ -7,13 +7,15 @@
 //! ([`super::model_chip`]).
 
 use emberhut_api::agents::AgentRow;
+use emberhut_api::task_thread::ThreadMeta;
+use gpui_kit::TestSupportExt as _;
 use gpui_kit::assets::IconName as AssetIcon;
+use gpui_kit::component::Sizable as _;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, IconName};
 use gpui_kit::prelude::*;
-use gpui_kit::{
-    Context, Div, FontWeight, SharedString, Stateful, TestSupportExt as _, Window, div, px,
-};
+use gpui_kit::{Context, Div, FontWeight, SharedString, Stateful, Window, div, px};
 
 use super::model_chip::model_chip;
 use super::target_chip::target_chip;
@@ -23,7 +25,7 @@ use crate::store::approvals::words::{agent_caption, approvals_count};
 use crate::store::settings::ember_name::is_long;
 use crate::store::{Page, lookup};
 use crate::ui::a11y::Accessible as _;
-use crate::ui::column;
+use crate::ui::column::{self, OpenTaskDetails};
 use crate::ui::palette::{Pal, room_color};
 use crate::ui::widgets::{dot, icon, pill};
 
@@ -42,7 +44,11 @@ pub(super) const ROOM_NEEDS: &str = "room-needs";
 impl ChatView {
     /// The bar over the chat.
     pub(super) fn header(&self, p: &Pal, window: &Window, cx: &mut Context<'_, Self>) -> Div {
-        // Lit while this window's column shows Needs you; a click opens it, or shuts it.
+        let compact = self.is_compact_header(window);
+        let chips = self.room_chips(compact, p, cx);
+        if let Some(meta) = self.store.read(cx).thread_meta().cloned() {
+            return self.thread_header(&meta, chips, compact, p, cx);
+        }
         let needs_open = column::shows(Page::Needs, window, cx);
         let store = self.store.read(cx);
         let room = store
@@ -52,7 +58,6 @@ impl ChatView {
         let waiting = agent
             .as_ref()
             .map_or(0, |agent| store.waiting_on_you(&agent.id));
-        // Main is the ember's own room: it is named as the ember is.
         let name = match &agent {
             Some(agent) => visible(&agent.name).into_owned(),
             None => room
@@ -78,18 +83,6 @@ impl ChatView {
         };
         let needs = room.map_or(0, |room| room.needs);
         let all_needs = store.needs_count();
-        // In a narrow chat the buttons (and the model/target chips) drop their words for icons,
-        // and the room's name and status give way first (ending in "…"), so nothing is pushed
-        // out of the bar. Before the list is laid out its width is unknown (0): the window's,
-        // which is at least the chat's, says whether there is room then.
-        let laid_out = f32::from(self.list.viewport_bounds().size.width);
-        let width = if laid_out > 0. {
-            laid_out
-        } else {
-            f32::from(window.viewport_size().width)
-        };
-        let compact = width > 0. && width < COMPACT_BELOW;
-        let chips = self.room_chips(compact, p, cx);
         div()
             .debug_selector(|| HEADER.to_owned())
             .flex()
@@ -146,6 +139,96 @@ impl ChatView {
                     },
                 )))
             })
+    }
+
+    fn is_compact_header(&self, window: &Window) -> bool {
+        let laid_out = f32::from(self.list.viewport_bounds().size.width);
+        let width = if laid_out > 0. {
+            laid_out
+        } else {
+            f32::from(window.viewport_size().width)
+        };
+        width > 0. && width < COMPACT_BELOW
+    }
+
+    fn thread_header(
+        &self,
+        meta: &ThreadMeta,
+        chips: Div,
+        compact: bool,
+        p: &Pal,
+        cx: &mut Context<'_, Self>,
+    ) -> Div {
+        let store = self.store.read(cx);
+        let room_title = store
+            .state()
+            .and_then(|s| s.rooms.iter().find(|r| r.id == meta.room))
+            .map(|r| r.name.clone())
+            .filter(|name| !name.trim().is_empty());
+        let task_title = store
+            .task_of(meta.task)
+            .map(|issue| issue.title.clone())
+            .or(room_title)
+            .unwrap_or_else(|| "Task thread".to_owned());
+        let key = store.task_key(meta.task);
+        let heading = format!("{key} \u{00b7} {task_title}");
+        let subtitle = if let Some(preview) = &meta.anchor_preview {
+            format!("In {} \u{00b7} \u{201c}{preview}\u{201d}", meta.parent_name)
+        } else {
+            format!("In {}", meta.parent_name)
+        };
+        let parent = meta.parent;
+        let task = meta.task;
+        div()
+            .debug_selector(|| HEADER.to_owned())
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .h(px(52.))
+            .px(px(16.))
+            .border_b_1()
+            .border_color(p.border)
+            .child(
+                Button::new("thread-back")
+                    .label(if compact {
+                        "\u{2190}".to_owned()
+                    } else {
+                        format!("\u{2190} {}", meta.parent_name)
+                    })
+                    .xsmall()
+                    .ghost()
+                    .tooltip(format!("Back to {}", meta.parent_name))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.store
+                            .update(cx, |store, cx| store.switch_room(parent, cx));
+                    })),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .child(title(heading, None, p))
+                    .child(
+                        div()
+                            .truncate()
+                            .text_size(px(11.5))
+                            .text_color(if meta.running { p.warn } else { p.muted })
+                            .child(subtitle),
+                    ),
+            )
+            .child(chips)
+            .child(
+                Button::new("thread-task-details")
+                    .label("Details")
+                    .xsmall()
+                    .ghost()
+                    .tooltip("Open full task page in side column")
+                    .on_click(move |_, window, cx| {
+                        window.dispatch_action(Box::new(OpenTaskDetails { task }), cx);
+                    }),
+            )
     }
 
     fn room_chips(&self, compact: bool, p: &Pal, cx: &mut Context<'_, Self>) -> Div {

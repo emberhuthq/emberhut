@@ -2,6 +2,9 @@ import { useNavigation } from "@react-navigation/native";
 import { useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { taskKey } from "@/api";
+import { openTask, resolveThreadRoom } from "@/navigation/openTask";
+import { prefsStore } from "@/services";
+import { useEmberhutState } from "@/state/queries";
 import { minTap, useTheme } from "@/theme";
 import { Icon, Text } from "@/ui";
 import { DeadlineChip } from "./DeadlineChip";
@@ -12,12 +15,13 @@ import { AreaStateMark } from "./StateMark";
 export function WorkItemRow({ item, depth = 0 }: { item: WorkItem; depth?: number }) {
   const { colors, spacing } = useTheme();
   const navigation = useNavigation();
+  const state = useEmberhutState();
   const [open, setOpen] = useState(false);
   const count = item.kids.length > 0 ? leaves(item) : null;
   return (
     <View>
       <Pressable
-        onPress={() => navigation.navigate("Task", { id: item.id })}
+        onPress={() => openTask(navigation, prefsStore.getState().setRoom, item.id, resolveThreadRoom(state.data, item.id))}
         accessibilityRole="button"
         accessibilityLabel={`${taskKey(item.id)} ${item.title}${item.action ? `, ${item.action}` : ""}`}
         style={({ pressed }) => [

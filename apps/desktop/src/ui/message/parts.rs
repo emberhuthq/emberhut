@@ -15,6 +15,7 @@ use gpui_kit::{
 use jiff::ZonedDateTime;
 
 use super::picture::picture;
+use super::threads::{self, OnOpenThread};
 use super::trace::{self, OnToggleTrace};
 use super::video::video;
 use super::{file_chip, is_video, shown_files, shows_as_picture};
@@ -23,7 +24,7 @@ use crate::store::Store;
 use crate::store::traces::TraceState;
 use crate::ui::a11y::Accessible as _;
 use crate::ui::chat::ChatView;
-use crate::ui::message_menu::{self, OnReply};
+use crate::ui::message_menu::{self, OnBranch, OnReply};
 use crate::ui::palette::Pal;
 use crate::ui::prose::{self, Place};
 use crate::ui::quote::{self, Surface};
@@ -52,6 +53,10 @@ pub(crate) struct RowState {
     pub(crate) trace_state: Option<TraceState>,
     /// Toggles expanding or collapsing this answer's inline tool trace.
     pub(crate) on_toggle_trace: OnToggleTrace,
+    /// Opens an anchored task thread by its room id.
+    pub(crate) on_open_thread: OnOpenThread,
+    /// Branches this message into a task thread.
+    pub(crate) on_branch: OnBranch,
 }
 
 /// What a click on a quote does: go to the message it quotes.
@@ -68,6 +73,8 @@ struct Parts {
     chips: Vec<AnyElement>,
     /// Collapsible inline trace under an answer.
     trace: Option<AnyElement>,
+    /// Anchored task threads under the message.
+    threads: Option<AnyElement>,
     /// The tint while it is lit.
     lit: gpui_kit::Hsla,
 }
@@ -117,6 +124,7 @@ pub(crate) fn bubble(
                         .children(parts.chips),
                 )
             })
+            .children(parts.threads)
     } else {
         column
             .items_start()
@@ -136,6 +144,7 @@ pub(crate) fn bubble(
                 )
             })
             .children(parts.trace)
+            .children(parts.threads)
     }
 }
 
@@ -189,6 +198,7 @@ fn parts(
         message.mine,
         store,
         Rc::clone(&row.on_reply),
+        Rc::clone(&row.on_branch),
     );
     let bubble = div()
         .id(ElementId::Name(format!("bubble-{}", message.id).into()))
@@ -237,6 +247,8 @@ fn parts(
         pictures,
         chips,
         trace: trace_part(message, row, p),
+        threads: threads::list(&message.threads, message.mine, &row.on_open_thread, p)
+            .map(IntoElement::into_any_element),
         lit: if row.lit {
             p.warn.opacity(0.22)
         } else {

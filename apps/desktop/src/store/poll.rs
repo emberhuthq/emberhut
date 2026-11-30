@@ -295,11 +295,20 @@ impl Store {
         if let Some(brief) = &state.theme {
             self.theme_seen(brief, cx);
         }
+        let prev_thread = self
+            .thread_meta()
+            .map(|thread| (thread.task, thread.running));
         self.state = Some(*state);
         self.settle_put_away(cx);
         self.problem = None;
         self.needs_sign_in = false;
         self.ask_to_sign_in();
+        let now_thread = self
+            .thread_meta()
+            .map(|thread| (thread.task, thread.running));
+        if now_thread != prev_thread && now_thread.is_some() {
+            self.tasks_on_screen(cx);
+        }
         self.tasks_follow_state(cx);
         self.task_query_follows_state(cx);
         self.fetch_needs_pictures(cx);

@@ -5,10 +5,12 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Mutex, PoisonError};
 
-use emberhut_api::ids::{SessionId, TaskId, TurnId};
+use emberhut_api::ids::{MessageId, RoomId, SessionId, TaskId, TurnId};
 use emberhut_api::runner::actions::SentToSession;
 use emberhut_api::runner::new_session::{BranchList, FolderList, OpenedSession};
 use emberhut_api::runner::transcript::{SessionLive, Transcript};
+use emberhut_api::task_thread::{AnchorThread, TrackSessionReply};
+use emberhut_api::tasks::TaskStatus;
 use emberhut_api::threads::ThreadActivity;
 
 use crate::backend::Error;
@@ -25,6 +27,8 @@ pub(crate) struct SessionReplies {
     actions: Mutex<VecDeque<Result<(), Error>>>,
     /// Moves to another task, in turn.
     moves: Mutex<VecDeque<Result<(), Error>>>,
+    /// Promotions of untracked direct sessions into task threads, in turn.
+    tracks: Mutex<VecDeque<Result<TrackSessionReply, Error>>>,
     opens: Mutex<VecDeque<Result<OpenedSession, Error>>>,
     folders: Mutex<VecDeque<Result<FolderList, Error>>>,
     branches: Mutex<VecDeque<Result<BranchList, Error>>>,
@@ -83,6 +87,11 @@ impl SessionReplies {
         push(&self.moves, reply);
     }
 
+    /// Queues the answer to the next Track as task request.
+    pub(crate) fn push_track(&self, reply: Result<TrackSessionReply, Error>) {
+        push(&self.tracks, reply);
+    }
+
     /// Queues the answer to the next new session (by default `r-new` opens).
     pub(crate) fn push_open(&self, reply: Result<OpenedSession, Error>) {
         push(&self.opens, reply);
@@ -133,6 +142,42 @@ impl SessionReplies {
     /// The answer to a move to `task`: on it, unless a refusal was queued.
     pub(super) fn moved(&self, task: TaskId) -> Result<TaskId, Error> {
         pop(&self.moves).unwrap_or(Ok(())).map(|()| task)
+    }
+
+    pub(super) fn tracked(
+        &self,
+        id: &SessionId,
+        parent: RoomId,
+        title: Option<&str>,
+    ) -> Result<TrackSessionReply, Error> {
+        pop(&self.tracks).unwrap_or_else(|| {
+            let room = RoomId::new(901);
+            let task = TaskId::new(901);
+            let key = format!("{}901", crate::wire::TASK_KEY_PREFIX);
+            let title = title.unwrap_or("Tracked session").to_owned();
+            Ok(TrackSessionReply {
+                ok: true,
+                task,
+                key: key.clone(),
+                room,
+                parent,
+                anchor: MessageId::new(901),
+                session: id.clone(),
+                thread: AnchorThread {
+                    room,
+                    task,
+                    key,
+                    title,
+                    status: TaskStatus::Working,
+                    live: None,
+                    plan_done: None,
+                    plan_total: None,
+                    replies: 0,
+                    unread: 0,
+                    last_at: None,
+                },
+            })
+        })
     }
 
     pub(super) fn open(&self) -> Result<OpenedSession, Error> {

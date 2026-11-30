@@ -16,6 +16,7 @@ use emberhut_api::runner::new_session::{
     BranchList, BranchQuery, FolderList, FolderQuery, OpenSession, OpenedSession,
 };
 use emberhut_api::runner::transcript::{SessionLive, StepsQuery, Transcript};
+use emberhut_api::task_thread::{TrackSessionReply, TrackSessionRequest};
 use emberhut_api::threads::{self, ActivityQuery, ThreadActivity};
 
 use crate::live::{self, LiveEnd};
@@ -130,6 +131,21 @@ impl Client {
     /// the transport's and decoding errors.
     pub fn move_session(&self, id: &SessionId, to: &MoveSession) -> Result<MovedSession, Error> {
         exchange::json(self.post(&paths::session(id, SessionRoute::Task), to)?)
+    }
+
+    /// Promotes an untracked direct session into a task thread anchored inside the chosen room
+    /// without restarting the session (`POST /api/runner/sessions/{id}/track`).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Status`] 404 for a session the server doesn't have, 400 when already tracked or
+    /// targeting an invalid room; [`Error::SignInRequired`], the transport's and decoding errors.
+    pub fn track_session(
+        &self,
+        id: &SessionId,
+        request: &TrackSessionRequest,
+    ) -> Result<TrackSessionReply, Error> {
+        exchange::json(self.post(&paths::session(id, SessionRoute::Track), request)?)
     }
 
     /// Posts `body` to route `route` of session `id` (`POST .../{route}`) and reads the answer:

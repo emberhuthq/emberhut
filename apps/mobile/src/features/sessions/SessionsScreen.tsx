@@ -1,10 +1,13 @@
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationOptions } from "@react-navigation/native-stack";
-import { useLayoutEffect } from "react";
+import { useLayoutEffect, useState } from "react";
 import { Pressable, RefreshControl, SectionList, StyleSheet, View } from "react-native";
-import type { AgentNow, RunnerSession, ExternalThread } from "@/api";
+import type { AgentNow, AnchorThread, RunnerSession, ExternalThread } from "@/api";
+import { emberName } from "@/features/ember/name";
 import { machineLabel } from "@/features/machines/machineNames";
 import { useMachineNames } from "@/features/machines/useMachineNames";
+import { openRoom, openTask, resolveThreadRoom } from "@/navigation/openTask";
+import { prefsStore } from "@/services";
 import { usePrefs } from "@/state/hooks";
 import { useEmberhutState } from "@/state/queries";
 import { useTheme } from "@/theme";
@@ -12,10 +15,12 @@ import { Button, EmptyState, Icon, Loading, Screen, Text, usePullRefresh } from 
 import { SessionFilterBar } from "./SessionFilterBar";
 import { isFiltered } from "./sessionFilters";
 import { agentsByTask, groupSessions, isRunning, shortTitle } from "./sessionList";
-import { useMoveToTask } from "./SessionMenu";
-import { AgentRow, RecentRow, RunningRow, ExternalThreadRow } from "./SessionRows";
+import { useMoveToTask, type MenuSession } from "./SessionMenu";
+import { AgentRow, RecentRow, RunningRow, ExternalThreadRow, TaskThreadRow } from "./SessionRows";
+import { TrackSessionSheet, type TrackSessionTarget } from "./TrackSessionSheet";
 
 type Entry =
+  | { kind: "thread"; thread: AnchorThread }
   | { kind: "agent"; agent: AgentNow; alone: boolean }
   | { kind: "running"; session: RunnerSession; noTask: boolean }
   | { kind: "external"; thread: ExternalThread }
@@ -51,6 +56,7 @@ export function SessionsScreen({
   const names = useMachineNames();
   const { refreshing, onRefresh } = usePullRefresh(state.refetch);
   const move = useMoveToTask();
+  const [tracking, setTracking] = useState<TrackSessionTarget | null>(null);
 
   useLayoutEffect(() => {
     header.setOptions({
@@ -77,7 +83,19 @@ export function SessionsScreen({
     ...rest.map((session): Entry => ({ kind: "recent", session, noTask })),
   ];
   const noTaskRunning = groups.noTask.filter((s) => isRunning(s.status));
+  const taskThreads =
+    filter.machines?.length || filter.accounts?.length
+      ? []
+      : filter.workers?.length && !filter.workers.some((w) => w === "worker" || w === "session")
+        ? []
+        : (state.data.taskThreads ?? []);
   const sections: Group[] = [
+    {
+      key: "task-threads",
+      title: "Task threads",
+      count: taskThreads.filter((t) => t.live === "running" || t.live === "queued").length,
+      data: taskThreads.map((thread): Entry => ({ kind: "thread", thread })),
+    },
     {
       key: "agents",
       title: "Working now",
@@ -114,9 +132,22 @@ export function SessionsScreen({
         // Under the see-through bars iOS insets the list itself, so the large title shrinks as it scrolls.
         contentInsetAdjustmentBehavior="automatic"
         sections={sections}
-        keyExtractor={(e) => (e.kind === "agent" ? e.agent.id : e.kind === "external" ? `external-${e.thread.id}` : e.session.id)}
+        keyExtractor={(e) =>
+          e.kind === "thread"
+            ? `thread-${e.thread.room}`
+            : e.kind === "agent"
+              ? e.agent.id
+              : e.kind === "external"
+                ? `external-${e.thread.id}`
+                : e.session.id
+        }
         renderItem={({ item }) => {
+          const track = (s: MenuSession) => setTracking({ id: s.id, title: shortTitle(s.title) });
           switch (item.kind) {
+            case "thread":
+              return (
+                <TaskThreadRow thread={item.thread} onOpen={() => openRoom(navigation, prefsStore.getState().setRoom, item.thread.room)} />
+              );
             case "agent":
               return (
                 <AgentRow
@@ -130,18 +161,26 @@ export function SessionsScreen({
                 />
               );
             case "running":
-              return <RunningRow session={item.session} onOpen={() => open(item.session)} onMove={move} noTask={item.noTask} />;
+              return (
+                <RunningRow session={item.session} onOpen={() => open(item.session)} onMove={move} onTrack={track} noTask={item.noTask} />
+              );
             case "external":
               return <ExternalThreadRow thread={item.thread} place={machineLabel(names, item.thread.machine)} />;
             case "recent":
-              return <RecentRow session={item.session} onOpen={() => open(item.session)} onMove={move} noTask={item.noTask} />;
+              return (
+                <RecentRow session={item.session} onOpen={() => open(item.session)} onMove={move} onTrack={track} noTask={item.noTask} />
+              );
           }
         }}
         renderSectionHeader={({ section }) => {
           const task = section.task;
           return (
             <Pressable
-              onPress={task !== undefined ? () => navigation.navigate("Task", { id: task }) : undefined}
+              onPress={
+                task !== undefined
+                  ? () => openTask(navigation, prefsStore.getState().setRoom, task, resolveThreadRoom(state.data, task))
+                  : undefined
+              }
               disabled={task === undefined}
               accessibilityRole={task !== undefined ? "button" : "header"}
               accessibilityLabel={`${section.title}${section.count > 0 ? `, ${section.count} running` : ""}`}
@@ -214,6 +253,13 @@ export function SessionsScreen({
           )
         }
         contentContainerStyle={{ paddingBottom: spacing.xl }}
+      />
+      <TrackSessionSheet
+        target={tracking}
+        rooms={state.data.rooms ?? []}
+        emberName={emberName(state.data)}
+        onClose={() => setTracking(null)}
+        onTracked={(targetRoom) => openRoom(navigation, prefsStore.getState().setRoom, targetRoom)}
       />
     </Screen>
   );

@@ -6,6 +6,8 @@
 //! (with Move to task… while sessions move).
 
 use emberhut_api::runner::agents::AgentNow;
+use emberhut_api::task_live::LiveState;
+use emberhut_api::task_thread::AnchorThread;
 use emberhut_api::threads::ExternalThread;
 use emberhut_api::work::RunnerSession;
 use gpui_kit::TestSupportExt as _;
@@ -31,7 +33,10 @@ use crate::ui::controls::tab_stop;
 use crate::ui::move_to_task;
 use crate::ui::palette::Pal;
 use crate::ui::reads;
+use crate::ui::settings::OpenAgentRoom;
 use crate::ui::tasks::marks::glyph;
+use crate::ui::track_session;
+use crate::ui::widgets::pill;
 
 /// What opens or folds a row's last answer.
 pub(crate) type Toggle = Box<dyn Fn(&mut gpui_kit::Window, &mut gpui_kit::App)>;
@@ -72,17 +77,29 @@ impl Rows<'_> {
         )
     }
 
-    /// `row`, with Move to task… for `session` in its right-click menu while sessions move.
+    /// `row`, with Track as task… / Move to task… for `session` in its right-click menu.
     fn with_menu<E>(&self, row: E, session: &RunnerSession) -> AnyElement
     where
         E: InteractiveElement + ParentElement + Styled + IntoElement + 'static,
     {
-        if !self.moves {
+        let can_track = Store::is_untracked_direct_session(session);
+        if !self.moves && !can_track {
             return row.into_any_element();
         }
         let moving = Moving::of(session);
-        row.context_menu(move |menu, _, _| menu.item(move_to_task::menu_item(moving.clone())))
-            .into_any_element()
+        let session_id = session.id.clone();
+        let title = session.title.clone();
+        let moves = self.moves;
+        row.context_menu(move |mut menu, _, _| {
+            if can_track {
+                menu = menu.item(track_session::menu_item(session_id.clone(), title.clone()));
+            }
+            if moves {
+                menu = menu.item(move_to_task::menu_item(moving.clone()));
+            }
+            menu
+        })
+        .into_any_element()
     }
 
     fn timer(&self, since: Option<&emberhut_api::time::Timestamp>) -> Option<String> {
@@ -428,7 +445,7 @@ impl Rows<'_> {
         let p = self.p;
         let count = |d: Div| {
             let running = group.running.len();
-            d.child(crate::ui::widgets::pill(
+            d.child(pill(
                 if running > 0 {
                     format!("{running} running")
                 } else {
@@ -506,7 +523,8 @@ impl Rows<'_> {
         .into_any_element()
     }
 
-    /// The mark under a session on no task: `No task`, and Move to task… while sessions move.
+    /// The mark under a session on no task: `No task`, `Track as task…` on direct sessions, and
+    /// `Move to task…` while sessions move.
     pub(crate) fn no_task(&self, session: &RunnerSession) -> Div {
         let p = self.p;
         div()
@@ -531,6 +549,14 @@ impl Rows<'_> {
                     .child(glyph(IconName::TriangleAlert, p.warn, 10.))
                     .child("No task"),
             )
+            .when(Store::is_untracked_direct_session(session), |d| {
+                d.child(track_session::link(
+                    ElementId::Name(format!("session-track-{}", session.id).into()),
+                    session.id.clone(),
+                    session.title.clone(),
+                    p,
+                ))
+            })
             .when(self.moves, |d| {
                 d.child(move_to_task::link(
                     ElementId::Name(format!("session-move-{}", session.id).into()),
@@ -538,6 +564,63 @@ impl Rows<'_> {
                     p,
                 ))
             })
+    }
+
+    /// A task thread row on the Sessions screen: opens its thread directly on click.
+    pub(crate) fn task_thread(&self, thread: &AnchorThread) -> AnyElement {
+        let p = self.p;
+        let room = thread.room;
+        let store = self.store.clone();
+        let running = matches!(thread.live, Some(LiveState::Running | LiveState::Queued));
+        let summary = thread.summary_line();
+        tab_stop(
+            div()
+                .id(ElementId::Name(format!("sessions-thread-{room}").into()))
+                .button_named(summary.clone())
+                .hint("Opens this task thread")
+                .border_1()
+                .rounded(px(8.))
+                .px(px(10.))
+                .py(px(7.))
+                .cursor_pointer()
+                .hover(|d| d.bg(p.hover))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .when(running, |d| {
+                    d.child(div().size(px(7.)).rounded_full().bg(p.warn))
+                })
+                .when(!running, |d| {
+                    d.child(div().size(px(7.)).rounded_full().bg(p.border))
+                })
+                .child(
+                    div()
+                        .flex_none()
+                        .text_size(px(11.5))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(p.muted)
+                        .child(thread.key.clone()),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(px(12.5))
+                        .child(summary),
+                )
+                .when(thread.unread > 0, |d| {
+                    d.child(pill(thread.unread.to_string(), p.accent, p.on_accent))
+                })
+                .child(glyph(IconName::ChevronRight, p.faint, 12.))
+                .on_click(move |_, window, cx| {
+                    store.update(cx, |store, cx| store.switch_room(room, cx));
+                    window.dispatch_action(Box::new(OpenAgentRoom { room }), cx);
+                }),
+            p,
+        )
+        .test_support()
+        .into_any_element()
     }
 }
 
@@ -557,7 +640,7 @@ pub(crate) fn counted(p: &Pal, title: &'static str, count: usize, green: bool) -
                 .text_color(p.faint)
                 .child(title),
         )
-        .child(crate::ui::widgets::pill(
+        .child(pill(
             count.to_string(),
             if green { p.success } else { p.border },
             if green { p.on_accent } else { p.muted },

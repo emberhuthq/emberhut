@@ -70,6 +70,10 @@ use emberhut_api::task_filter::{
 use emberhut_api::task_message::{TaskMessageReply, TaskMessageRequest};
 use emberhut_api::task_page::TaskPage;
 use emberhut_api::task_search::TaskQuery;
+use emberhut_api::task_thread::{
+    BranchTaskReply, BranchTaskRequest, ThreadSteerReply, ThreadSteerRequest, TrackSessionReply,
+    TrackSessionRequest,
+};
 use emberhut_api::tasks::Issue;
 use emberhut_api::tasks_model::{TasksModel, TasksModelChange};
 use emberhut_api::theme::{ThemeChange, ThemePage};
@@ -596,6 +600,41 @@ pub(crate) trait Backend: Send + Sync {
     /// As [`Backend::send_to_session`]: 404 for a session or task the server doesn't have, 400
     /// for a task that is done or archived, each with the server's reason.
     fn move_session(&self, id: &SessionId, task: TaskId) -> Result<TaskId, Error>;
+
+    /// Branches a room message into a new task and its anchored task thread.
+    ///
+    /// # Errors
+    ///
+    /// As [`Backend::send_to_session`].
+    fn branch_message(
+        &self,
+        message: MessageId,
+        request: &BranchTaskRequest,
+    ) -> Result<BranchTaskReply, Error>;
+
+    /// Sends a steering message from a task thread's composer straight to its worker or linked
+    /// runner session.
+    ///
+    /// # Errors
+    ///
+    /// As [`Backend::talk`].
+    fn steer_thread(
+        &self,
+        room: RoomId,
+        request: &ThreadSteerRequest,
+    ) -> Result<ThreadSteerReply, Error>;
+
+    /// Promotes an untracked direct runner session into a task thread anchored in a room without
+    /// restarting the session.
+    ///
+    /// # Errors
+    ///
+    /// As [`Backend::move_session`].
+    fn track_session(
+        &self,
+        id: &SessionId,
+        request: &TrackSessionRequest,
+    ) -> Result<TrackSessionReply, Error>;
 
     /// Opens a session of the user's own with their first message.
     ///
