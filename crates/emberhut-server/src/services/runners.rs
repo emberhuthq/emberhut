@@ -37,7 +37,7 @@ use crate::services::runner_api::{ByteStream, RunnerApi, RunnerError, Verb, by};
 use crate::services::tasks::{
     SessionMove, SessionMoveError, SessionTask, SessionTurn, TaskError, TaskService, session_rule,
 };
-use crate::services::threads::ThreadService;
+use crate::services::threads::{FollowedEnd, ThreadService};
 use crate::services::transfer::{TransferError, TransferService};
 
 /// The runner a request names when it names none.
@@ -654,27 +654,19 @@ impl RunnerService {
         if let Some(line) = thread.last.as_deref().and_then(status_line) {
             thread.status_line = Some(line);
         }
-        if let Some(end) =
-            self.parts
-                .threads
-                .record(&thread)
-                .await
-                .map_err(|error| match error {
-                    crate::services::threads::ThreadError::Database(error) => {
-                        SessionError::Database(error)
-                    }
-                    other => SessionError::Malformed(other.to_string()),
-                })?
-        {
-            tracing::info!(
-                machine = %end.thread.machine,
-                thread = %end.thread.id,
-                status = %end.thread.status,
-                why = %end.followed.why,
-                "a followed session came to an end"
-            );
-        }
+        let end = self
+            .parts
+            .threads
+            .record(&thread)
+            .await
+            .map_err(|error| match error {
+                crate::services::threads::ThreadError::Database(error) => {
+                    SessionError::Database(error)
+                }
+                other => SessionError::Malformed(other.to_string()),
+            })?;
         // A session's task is followed only on a server that keeps plans.
+        let mut working_on = Vec::new();
         if self.parts.tasks.keeps_plans() {
             let first_seen = was.is_none();
             match self
@@ -686,6 +678,7 @@ impl RunnerService {
                         self.keep_turn(machine, &id, &thread, task, first_seen, &kind, turn)
                             .await;
                     }
+                    working_on = tasks;
                 }
                 // The task's bookkeeping never fails the event: its note and account lines
                 // go on.
@@ -696,6 +689,9 @@ impl RunnerService {
                     "a runner session's task could not be found or made"
                 ),
             }
+        }
+        if let Some(end) = end {
+            self.tell_end(&end, &working_on).await;
         }
         match kind.as_str() {
             "note" => {
@@ -904,6 +900,29 @@ impl RunnerService {
                 )
             },
         )
+    }
+
+    /// Tells the assistant that the followed session of `end`, working on `tasks`, came to an
+    /// end or waits for an answer ([`TaskService::tell_session_end`]), after its turn was
+    /// kept, so the task it hears of shows the turn's end: the room of its task's project, or
+    /// Main, wakes for it. Never fails the event: a failure is logged.
+    async fn tell_end(&self, end: &FollowedEnd, tasks: &[TaskId]) {
+        match self.parts.tasks.tell_session_end(end, tasks).await {
+            Ok(told) => tracing::info!(
+                machine = %end.thread.machine,
+                thread = %end.thread.id,
+                status = %end.thread.status,
+                why = %end.followed.why,
+                told,
+                "a followed session came to an end"
+            ),
+            Err(error) => tracing::warn!(
+                machine = %end.thread.machine,
+                thread = %end.thread.id,
+                %error,
+                "a followed session's end could not be told"
+            ),
+        }
     }
 
     async fn note(&self, text: String) {

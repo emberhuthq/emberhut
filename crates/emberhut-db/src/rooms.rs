@@ -92,6 +92,28 @@ impl RoomStore {
         Ok(updated.rows_affected > 0)
     }
 
+    /// Makes room `id` the room of `project` (none: no project's); `false` when there is no
+    /// such room.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError::Query`].
+    pub async fn set_project(
+        &self,
+        id: RoomId,
+        project: Option<ProjectId>,
+    ) -> Result<bool, DbError> {
+        let updated = room::Entity::update_many()
+            .col_expr(
+                room::Column::ProjectId,
+                Expr::value(project.map(ProjectId::get)),
+            )
+            .filter(room::Column::Id.eq(id.get()))
+            .exec(&self.conn)
+            .await?;
+        Ok(updated.rows_affected > 0)
+    }
+
     /// Makes a room called `name` at `now`.
     ///
     /// # Errors

@@ -21,6 +21,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use emberhut_api as api;
+use emberhut_core::event::NewEvent;
+use emberhut_core::message::preview;
+use emberhut_core::task::Task;
 use emberhut_core::thread::{
     ACTIVITY_ITEMS, ACTIVITY_TEXT, CodingThread, DIGEST_ANSWER, DIGEST_ASK, Digest, Ending,
     Followed, ThreadStatus, WHY_LENGTH, resolve_thread_id, shown_activity, tail_start,
@@ -72,6 +75,69 @@ pub struct FollowedEnd {
     pub thread: CodingThread,
     /// Whether it ended (and is no longer followed) or waits for an answer.
     pub ending: Ending,
+}
+
+/// The most characters of a thread's last answer its end's news quotes.
+const END_ANSWER: usize = 400;
+
+impl FollowedEnd {
+    /// The `thread` event its follower hears in `room`, once per look of the thread: what the
+    /// thread is, why it was followed and how it came to an end (its status, or that it waits
+    /// for an answer), the tasks it works on (`tasks`, by key and title), its status line and
+    /// its last answer.
+    #[must_use]
+    pub fn event(&self, room: RoomId, tasks: &[Task]) -> NewEvent {
+        let thread = &self.thread;
+        NewEvent::new(room, "thread", self.news(tasks)).once(format!(
+            "thread:{}:{}:{}",
+            thread.machine,
+            thread.id,
+            thread.updated_at.as_millisecond()
+        ))
+    }
+
+    /// The event's text ([`Self::event`]).
+    fn news(&self, tasks: &[Task]) -> String {
+        let thread = &self.thread;
+        let why = &self.followed.why;
+        let head = match self.ending {
+            Ending::Ended => format!(
+                "The thread \"{}\" on {} you followed ({why}) is {}.",
+                thread.title, thread.machine, thread.status
+            ),
+            Ending::Waiting => format!(
+                "The thread \"{}\" on {} you followed ({why}) waits for an answer.",
+                thread.title, thread.machine
+            ),
+        };
+        let works_on = if tasks.is_empty() {
+            String::new()
+        } else {
+            let named: Vec<String> = tasks
+                .iter()
+                .map(|task| format!("{} \"{}\"", task.key(), task.title))
+                .collect();
+            format!(" It works on {}.", named.join(", "))
+        };
+        let status = thread
+            .status_line
+            .as_deref()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .map_or_else(String::new, |line| format!(" Its status line: {line}"));
+        let last = thread
+            .last
+            .as_deref()
+            .filter(|last| !last.is_empty())
+            .map_or_else(String::new, |last| {
+                let lead = match self.ending {
+                    Ending::Ended => "Its last answer",
+                    Ending::Waiting => "It asks",
+                };
+                format!(" {lead}: {}", preview(last, END_ANSWER))
+            });
+        format!("{head}{works_on}{status}{last}")
+    }
 }
 
 /// The `threads` tool's answer, as far as threads go: every known thread, and the machines

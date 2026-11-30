@@ -258,9 +258,14 @@ pub(crate) async fn a_task_runs_only_while_its_turn_runs_then_waits_between_turn
         "a new stall after a new run"
     );
 
-    // A turn that ends done, or asks the person, isn't between turns.
+    // A turn that ends done is between turns too while the assistant closes the task, with
+    // nothing it waits on; left open, it stalls as any other.
     turn_starts(&app, id, "r-1e8", 3).await;
     turn_ends(&app, id, "r-1e8", 3, "Merged.\nSTATUS: done").await;
+    let handing = live(&app, id).await;
+    assert_eq!(handing.state, LiveState::Between);
+    assert!(handing.waiting_on.is_none() && !handing.alarm);
+    app.advance_minutes(30);
     assert_eq!(live(&app, id).await.state, LiveState::Stalled);
 }
 
@@ -989,5 +994,266 @@ pub(crate) async fn everything_at_work_shows_under_running_subtasks_and_blocked_
     assert_eq!(
         blocked,
         [("the merge queue".to_owned(), "blocked".to_owned())]
+    );
+}
+
+/// Turn `n` of the followed session `session` on `task` ends with `last`, the session
+/// `completed`, as a runner says it.
+async fn session_completes(app: &TestApp, task: TaskId, session: &str, n: u32, last: &str) {
+    report(
+        app,
+        task,
+        session,
+        "turn_finished",
+        "completed",
+        json!({ "id": format!("{session}:{n}"), "outcome": "completed", "last": last }),
+    )
+    .await;
+}
+
+/// `room`'s `thread` events not read yet.
+async fn thread_events(app: &TestApp, room: RoomId) -> Vec<Event> {
+    let db = Database::connect(&app.url).await.unwrap();
+    db.events()
+        .waiting(room, 100)
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|event| event.kind == "thread")
+        .collect()
+}
+
+#[tokio::test]
+pub(crate) async fn a_followed_sessions_end_wakes_main_and_its_task_hands_off_between_turns() {
+    let app = app(true).await;
+    app.state.routines().set(Some(&[]), None).await.unwrap();
+    app.assistant.answers(&[], None);
+    let id = working_task(&app, "the lexer").await;
+    app.state
+        .threads()
+        .follow("build", "r-e1", "the lexer fix")
+        .await
+        .unwrap();
+    turn_starts(&app, id, "r-e1", 1).await;
+    assert!(
+        thread_events(&app, RoomId::MAIN).await.is_empty(),
+        "still running"
+    );
+
+    session_completes(&app, id, "r-e1", 1, "Merged it.\nSTATUS: done").await;
+    let events = thread_events(&app, RoomId::MAIN).await;
+    assert_eq!(events.len(), 1, "{events:?}");
+    let text = &events[0].text;
+    assert!(
+        text.starts_with(
+            "The thread \"The lexer\" on build you followed (the lexer fix) is completed."
+        ),
+        "{text}"
+    );
+    assert!(
+        text.contains(&format!("It works on {} \"the lexer\".", id.key())),
+        "{text}"
+    );
+    assert!(text.contains("Its status line: STATUS: done"), "{text}");
+    assert!(text.contains("Its last answer: Merged it."), "{text}");
+
+    // The same look again (a runner sending an event twice): told once.
+    session_completes(&app, id, "r-e1", 1, "Merged it.\nSTATUS: done").await;
+    assert_eq!(thread_events(&app, RoomId::MAIN).await.len(), 1, "once");
+
+    // Finished, not working on: between turns while the assistant wakes to close it.
+    let handing = live(&app, id).await;
+    assert_eq!(handing.state, LiveState::Between);
+    assert!(handing.waiting_on.is_none() && !handing.alarm);
+    app.advance_minutes(29);
+    assert_eq!(live(&app, id).await.state, LiveState::Between);
+
+    app.state.wake().tick().await.unwrap();
+    app.settle().await;
+    let turns = app.assistant.turns();
+    assert_eq!(turns.len(), 1);
+    assert!(
+        turns[0]
+            .prompt
+            .starts_with("Event: - [thread] The thread \"The lexer\" on build you followed"),
+        "{}",
+        turns[0].prompt
+    );
+    assert!(thread_events(&app, RoomId::MAIN).await.is_empty(), "read");
+
+    app.advance_minutes(1);
+    assert_eq!(
+        live(&app, id).await.state,
+        LiveState::Stalled,
+        "left open past the stall time"
+    );
+}
+
+#[tokio::test]
+pub(crate) async fn a_followed_sessions_end_wakes_its_tasks_project_room() {
+    let app = app(true).await;
+    let db = Database::connect(&app.url).await.unwrap();
+    let project = db
+        .projects()
+        .set(
+            None,
+            emberhut_core::task::board::ProjectChange {
+                name: Some("Compiler".to_owned()),
+                ..Default::default()
+            },
+            jiff::Timestamp::now(),
+        )
+        .await
+        .unwrap();
+    let room = db
+        .rooms()
+        .create("Compiler", jiff::Timestamp::now())
+        .await
+        .unwrap()
+        .id;
+    assert!(db.rooms().set_project(room, Some(project)).await.unwrap());
+    let id = task_as(
+        &app,
+        NewTask {
+            pid: Some(project),
+            ..assistant_task("the parser")
+        },
+        TaskChange::default(),
+    )
+    .await;
+    app.state
+        .threads()
+        .follow("build", "r-p1", "the parser")
+        .await
+        .unwrap();
+    turn_starts(&app, id, "r-p1", 1).await;
+    session_completes(&app, id, "r-p1", 1, "Parsed.\nSTATUS: done").await;
+    let events = thread_events(&app, room).await;
+    assert_eq!(events.len(), 1, "its project's room");
+    assert!(events[0].text.contains(&id.key()), "{}", events[0].text);
+    assert!(
+        thread_events(&app, RoomId::MAIN).await.is_empty(),
+        "not Main"
+    );
+
+    // A task with a project that has no room of its own: Main.
+    let other = db
+        .projects()
+        .set(
+            None,
+            emberhut_core::task::board::ProjectChange {
+                name: Some("Linker".to_owned()),
+                ..Default::default()
+            },
+            jiff::Timestamp::now(),
+        )
+        .await
+        .unwrap();
+    let elsewhere = task_as(
+        &app,
+        NewTask {
+            pid: Some(other),
+            ..assistant_task("the linker")
+        },
+        TaskChange::default(),
+    )
+    .await;
+    app.state
+        .threads()
+        .follow("build", "r-p2", "the linker")
+        .await
+        .unwrap();
+    turn_starts(&app, elsewhere, "r-p2", 1).await;
+    session_completes(&app, elsewhere, "r-p2", 1, "Linked.").await;
+    let main = thread_events(&app, RoomId::MAIN).await;
+    assert_eq!(main.len(), 1);
+    assert!(main[0].text.contains(&elsewhere.key()), "{}", main[0].text);
+}
+
+#[tokio::test]
+pub(crate) async fn a_session_no_one_follows_wakes_no_room_when_it_ends() {
+    let app = app(true).await;
+    let id = working_task(&app, "the lexer").await;
+    turn_starts(&app, id, "r-n1", 1).await;
+    session_completes(&app, id, "r-n1", 1, "STATUS: done").await;
+    assert_eq!(thread_events(&app, RoomId::MAIN).await, Vec::new());
+}
+
+#[tokio::test]
+pub(crate) async fn a_tracked_task_a_session_ran_wakes_its_assistant_when_left_open() {
+    let app = app(true).await;
+    let tasks = app.state.tasks();
+    tasks.tick().await.unwrap();
+    let tracked = || NewTask {
+        tracked: true,
+        ..assistant_task("tracked")
+    };
+    // Done elsewhere, nothing run here: quiet.
+    let elsewhere = task_as(&app, tracked(), TaskChange::default()).await;
+    // Run by a runner session whose end was missed (nobody followed it), then left open.
+    let ran = task_as(&app, tracked(), TaskChange::default()).await;
+    turn_starts(&app, ran, "r-t1", 1).await;
+    turn_ends(&app, ran, "r-t1", 1, "Shipped.\nSTATUS: done").await;
+
+    app.advance_minutes(10);
+    tasks.tick().await.unwrap();
+    assert_eq!(
+        live(&app, ran).await.state,
+        LiveState::Between,
+        "handing off"
+    );
+    assert!(woken_for(&app, ran).await.is_empty(), "not yet");
+
+    app.advance_minutes(21);
+    for _ in 0..3 {
+        tasks.tick().await.unwrap();
+        app.advance_minutes(5);
+    }
+    let woken = woken_for(&app, ran).await;
+    assert_eq!(woken.len(), 1, "the safety net, once");
+    assert!(woken[0].contains("ended \"STATUS: done\""), "{}", woken[0]);
+    assert!(
+        woken_for(&app, elsewhere).await.is_empty(),
+        "work done elsewhere"
+    );
+    let quiet = live(&app, elsewhere).await;
+    assert_eq!(quiet.state, LiveState::Stalled);
+    assert!(!quiet.alarm);
+}
+
+#[tokio::test]
+pub(crate) async fn a_task_whose_plan_is_all_done_waits_between_turns_then_stalls() {
+    let app = app(true).await;
+    let id = working_task(&app, "the lexer").await;
+    app.call_tool(
+        "plan_set",
+        json!({ "task": id.get(), "steps": [
+            { "title": "Read it", "state": "done" },
+            { "title": "Fix it", "state": "done" },
+        ] }),
+    )
+    .await;
+    let finished = live(&app, id).await;
+    assert_eq!(
+        finished.state,
+        LiveState::Between,
+        "its close is on the way"
+    );
+    app.advance_minutes(31);
+    assert_eq!(live(&app, id).await.state, LiveState::Stalled);
+
+    let open = working_task(&app, "the parser").await;
+    app.call_tool(
+        "plan_set",
+        json!({ "task": open.get(), "steps": [
+            { "title": "Read it", "state": "done" },
+            { "title": "Fix it" },
+        ] }),
+    )
+    .await;
+    assert_eq!(
+        live(&app, open).await.state,
+        LiveState::Stalled,
+        "a plan with steps to go is stalled as before"
     );
 }

@@ -25,7 +25,7 @@ use crate::services::activity::ActivityLog;
 use crate::services::rooms::RoomsService;
 use crate::services::routines::RoutineService;
 use crate::services::talk::{TalkError, TalkService};
-use crate::services::threads::{FollowedEnd, ThreadService};
+use crate::services::threads::ThreadService;
 
 /// Whether the assistant is on (not paused); on until switched off.
 const ON: SettingKey<bool> = SettingKey::new("on");
@@ -79,49 +79,6 @@ pub enum WakeError {
     /// The coding threads could not be looked at.
     #[error("the coding threads could not be looked at")]
     Threads(#[source] crate::services::threads::ThreadError),
-}
-
-/// The event a followed thread's end is: in Main, once per look of the thread.
-fn thread_event(end: &FollowedEnd) -> NewEvent {
-    let thread = &end.thread;
-    let why = &end.followed.why;
-    let text = match end.ending {
-        emberhut_core::thread::Ending::Ended => {
-            let last = thread
-                .last
-                .as_deref()
-                .filter(|last| !last.is_empty())
-                .map_or_else(String::new, |last| {
-                    format!(
-                        " Its last answer: {}",
-                        emberhut_core::message::preview(last, 400)
-                    )
-                });
-            format!(
-                "The thread \"{}\" on {} you followed ({why}) is {}.{last}",
-                thread.title, thread.machine, thread.status
-            )
-        }
-        emberhut_core::thread::Ending::Waiting => {
-            let ask = thread
-                .last
-                .as_deref()
-                .filter(|last| !last.is_empty())
-                .map_or_else(String::new, |last| {
-                    format!(" It asks: {}", emberhut_core::message::preview(last, 400))
-                });
-            format!(
-                "The thread \"{}\" on {} you followed ({why}) waits for an answer.{ask}",
-                thread.title, thread.machine
-            )
-        }
-    };
-    NewEvent::new(RoomId::MAIN, "thread", text).once(format!(
-        "thread:{}:{}:{}",
-        thread.machine,
-        thread.id,
-        thread.updated_at.as_millisecond()
-    ))
 }
 
 /// A new watch: what to keep an eye on, how often, for how long.
@@ -535,7 +492,10 @@ impl WakeService {
                 other => WakeError::Threads(other),
             })?;
         for end in &ends {
-            self.inner.events.add(thread_event(end), self.now()).await?;
+            self.inner
+                .events
+                .add(end.event(RoomId::MAIN, &[]), self.now())
+                .await?;
         }
         Ok(ends.len())
     }

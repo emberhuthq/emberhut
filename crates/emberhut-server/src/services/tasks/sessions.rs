@@ -8,12 +8,16 @@
 
 use std::collections::BTreeMap;
 
-use emberhut_core::task::TaskId;
+use emberhut_core::RoomId;
 use emberhut_core::task::live::{NewRun, RunKind};
+use emberhut_core::task::{ProjectId, Task, TaskId};
+use emberhut_core::thread::Ending;
 use emberhut_db::DbError;
 
 use super::stale::Workers;
 use super::{TaskError, TaskService};
+use crate::services::agents::scope::{self, TaskOwner};
+use crate::services::threads::FollowedEnd;
 
 /// A task link's kind for a coding thread or a runner session.
 pub(crate) const THREAD_LINK: &str = "thread";
@@ -187,5 +191,80 @@ impl TaskService {
             .filter(|link| link.kind == THREAD_LINK)
             .map(|link| link.reference)
             .collect())
+    }
+}
+
+impl TaskService {
+    /// Tells whoever the tasks `tasks` (a followed session's, the one its turns run for first)
+    /// are for that the session came to an end, or waits for an answer: the `thread` event of
+    /// `end` ([`FollowedEnd::event`]), once per look of the session, routed as a stall's news
+    /// is. The owner's assistant hears it in the room of the first task's
+    /// project, or in Main when that project has no room of the owner's (or the session works
+    /// on no task), naming the owner's tasks; a configured agent hears of its own task in its
+    /// room, a neutral line naming only the task; nobody hears of a task no one owns. Whether
+    /// anyone was told now (`false`: told of this look already, or nobody to tell).
+    ///
+    /// # Errors
+    ///
+    /// [`TaskError::Db`].
+    pub async fn tell_session_end(
+        &self,
+        end: &FollowedEnd,
+        tasks: &[TaskId],
+    ) -> Result<bool, TaskError> {
+        let mut found = self.tasks.many(tasks).await?;
+        found.sort_by_key(|task| tasks.iter().position(|id| *id == task.id));
+        let mut owners: Vec<Task> = Vec::with_capacity(found.len());
+        for (at, task) in found.into_iter().enumerate() {
+            match scope::task_owner(&self.tasks, &self.agents, task.id).await? {
+                TaskOwner::Owner => owners.push(task),
+                TaskOwner::Agent(agent) if at == 0 => {
+                    let what = match end.ending {
+                        Ending::Ended => {
+                            format!("had its session come to an end ({})", end.thread.status)
+                        }
+                        Ending::Waiting => "has a session waiting for an answer".to_owned(),
+                    };
+                    let news = format!(
+                        "Your task {} \"{}\" {what}. Read it with tasks (its id) if you need to.",
+                        task.key(),
+                        task.title
+                    );
+                    let key = end.event(agent.room, &[]).key;
+                    return self
+                        .tell_in_as(agent.room, "thread", news, key, false)
+                        .await;
+                }
+                TaskOwner::Orphaned if at == 0 => {
+                    tracing::info!(task = %task.key(), "a task no one owns: nobody is told");
+                    return Ok(false);
+                }
+                // Another's task, after the owner's: left unnamed.
+                TaskOwner::Agent(_) | TaskOwner::Orphaned => {}
+            }
+        }
+        let room = match owners.first().and_then(|task| task.pid) {
+            Some(project) => self.project_room(project).await?,
+            None => RoomId::MAIN,
+        };
+        Ok(self
+            .events
+            .add(end.event(room, &owners), self.now())
+            .await?
+            .is_some())
+    }
+
+    /// The owner's room of `project`: a room that carries it, not a configured agent's; Main
+    /// when it has none.
+    async fn project_room(&self, project: ProjectId) -> Result<RoomId, DbError> {
+        for room in self.rooms.owners().await? {
+            if room.project == Some(project)
+                && room.id != RoomId::MAIN
+                && self.agents.by_room(room.id).await?.id.is_main()
+            {
+                return Ok(room.id);
+            }
+        }
+        Ok(RoomId::MAIN)
     }
 }

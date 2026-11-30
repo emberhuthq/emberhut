@@ -1,13 +1,16 @@
 //! Runs: every turn of work on a task (one turn of a thread, or one worker session), so a
 //! task's state is a fact, not a label. From its runs, a task's live state: running (a run is
 //! open and started), queued (sent, waiting behind another turn), waiting (an action for the
-//! person), between turns (its last turn ended saying it works on, waiting on something, a
-//! short while ago), stalled (open, nothing running, nothing asked), done or canceled.
+//! person), between turns (its last turn ended a short while ago: it works on, waiting on
+//! something, or it finished and its close is on the way), stalled (open, nothing running,
+//! nothing asked), done or canceled.
 //!
 //! Between turns and stalled are told apart by the time since the last turn ended
 //! ([`STALL_AFTER`] by default): a task whose last turn ended `STATUS: working: waiting for the
 //! build` is between turns, waiting on the build, until that long has gone by with nothing run;
-//! then it is stalled, and its assistant is woken for it once ([`stall_began`]).
+//! then it is stalled, and its assistant is woken for it once ([`stall_began`]). A turn that
+//! ended `STATUS: done`, or with no status line, is between turns for as long: its end wakes
+//! the assistant, who closes the task, and the task never shows stalled meanwhile.
 
 use std::borrow::Cow;
 use std::sync::LazyLock;
@@ -107,8 +110,8 @@ pub enum LiveState {
     Queued,
     /// Waiting on the person.
     Waiting,
-    /// Nothing runs, but its last turn ended saying it works on, waiting on something, a
-    /// short while ago.
+    /// Nothing runs, but its last turn ended a short while ago: saying it works on, waiting on
+    /// something, or finished, its close on the way.
     Between,
     /// Open, with nothing running and nothing asked.
     Stalled,
@@ -281,11 +284,47 @@ pub fn waiting_on(text: &str) -> Option<String> {
 }
 
 /// Whether a stalled `task` is the assistant's to carry on, so its stall wakes the assistant
-/// and shows the alarm: the assistant's own work, not the person's to do, not tracked work
-/// (done elsewhere), not a finding, and not work a unit or a watch does (`runner`).
+/// and shows the alarm: the assistant's own work, not the person's to do, not a finding, and
+/// not work a unit or a watch does (`runner`). Tracked work (done elsewhere) stays quiet,
+/// unless its `last` run was a runner session's turn that ended ([`ran_in_a_session`]): then
+/// the work was done here after all, and a task left open after it is the assistant's to close.
 #[must_use]
-pub fn wakes_on_stall(task: &Task) -> bool {
-    task.owner == Owner::Assistant && !task.tracked && !task.finding && task.runner.is_none()
+pub fn wakes_on_stall(task: &Task, last: Option<&Run>) -> bool {
+    task.owner == Owner::Assistant
+        && !task.finding
+        && task.runner.is_none()
+        && (!task.tracked || last.is_some_and(ran_in_a_session))
+}
+
+/// Whether `run` is a runner session's turn that ended.
+#[must_use]
+pub fn ran_in_a_session(run: &Run) -> bool {
+    run.kind == RunKind::Thread
+        && run.ended.is_some()
+        && run.thread.starts_with(super::wire::RUNNER_SESSION_PREFIX)
+}
+
+/// A stalled task whose plan is all done (`done` of `total` steps, some at least) is between
+/// turns until its stall clock (`live.since`) is `stall_after` old: its work is finished and
+/// its close is on the way, so it doesn't show stalled the moment its last step is ticked.
+/// After that it is stalled as any other ([`stall_began`] is unchanged).
+pub fn finished_plan_waits(
+    live: &mut Live,
+    done: u32,
+    total: u32,
+    now: Timestamp,
+    stall_after: SignedDuration,
+) {
+    if live.state == LiveState::Stalled
+        && total > 0
+        && done >= total
+        && live
+            .since
+            .is_some_and(|since| now.duration_since(since) < stall_after)
+    {
+        live.state = LiveState::Between;
+        live.alarm = false;
+    }
 }
 
 /// When a stalled task's stall began: once [`STALL_AFTER`] (the server's `stall_after`) had
@@ -577,9 +616,9 @@ pub fn stale_end(run: &Run, clues: &EndClues<'_>) -> StaleEnd {
 /// With `stall_after` (a server that keeps plans), the stall clock starts at the later of its
 /// last run's end and `worked`, when the assistant or its sessions last changed the task (its
 /// history's last line of theirs that is not the server's bookkeeping; none: its creation). A
-/// task whose last run ended saying it works on (`STATUS: working`, or `blocked`) is between
-/// turns, since that end, with what it waits on, until the clock has run that long; after that
-/// it is stalled with it, and shows its alarm [`ALARM_AFTER`] after its stall began
+/// task whose last run ended is between turns, since that end, until the clock has run that
+/// long, with what it waits on when it ended saying it works on (`STATUS: working`, or
+/// `blocked`); after that it is stalled, and shows its alarm [`ALARM_AFTER`] after its stall began
 /// ([`stall_began`]), when its assistant was woken.
 ///
 /// `open` must be a run with a process behind it, and `task.worker` a worker that runs: a run
@@ -682,7 +721,7 @@ pub fn live_of(
 }
 
 /// [`live_of`]'s last case: an open task with nothing running and nothing asked is stalled;
-/// with `stall_after`, between turns first when its last run ended saying it works on.
+/// with `stall_after`, between turns first while its last run's end is recent.
 fn between_or_stalled(
     task: &Task,
     last: Option<&Run>,
@@ -706,7 +745,10 @@ fn between_or_stalled(
         .filter(|status| status.kind == "working" || status.kind == "blocked");
     let waiting = said.as_ref().and_then(|status| waiting_on(&status.text));
     let blocked = said.as_ref().is_some_and(|status| status.kind == "blocked");
-    if let (Some(_), Some(ended)) = (&said, ended)
+    // A turn that just ended is between turns whatever it said (`STATUS: done`, no line at
+    // all): its end is handed to the assistant, who closes the task or carries it on, and the
+    // task is not stalled while that happens.
+    if let Some(ended) = ended
         && now.duration_since(clock) < stall_after
     {
         return Live {
@@ -724,7 +766,7 @@ fn between_or_stalled(
         blocked,
         ..Live::bare(LiveState::Stalled)
     };
-    stalled.alarm = wakes_on_stall(task)
+    stalled.alarm = wakes_on_stall(task, last)
         && stall_began(&stalled, stall_after)
             .and_then(|began| began.checked_add(ALARM_AFTER).ok())
             .is_some_and(|alarm| now >= alarm);
@@ -908,7 +950,17 @@ mod tests {
             "No status line",
             "STATUS: needs you: a key",
         ] {
-            let live = live_of(&t, None, Some(&ended_with(answer)), None, now, after, None);
+            let last = ended_with(answer);
+            let live = live_of(&t, None, Some(&last), None, now, after, None);
+            assert_eq!(
+                (live.state, live.since),
+                (LiveState::Between, Some(minutes(0))),
+                "a turn that just ended hands off, whatever it said: {answer}"
+            );
+            assert_eq!(live.waiting_on, None, "{answer}");
+            assert!(!live.blocked && !live.alarm, "{answer}");
+            assert_eq!(stall_began(&live, STALL_AFTER), None, "{answer}");
+            let live = live_of(&t, None, Some(&last), None, minutes(30), after, None);
             assert_eq!(live.state, LiveState::Stalled, "{answer}");
             assert_eq!(live.waiting_on, None, "{answer}");
             assert_eq!(
@@ -1025,22 +1077,104 @@ mod tests {
         t.status = Status::Working;
         let last = ended_with("STATUS: working: the build");
         let after = Some(STALL_AFTER);
-        assert!(wakes_on_stall(&t));
+        assert!(wakes_on_stall(&t, Some(&last)));
+        assert!(wakes_on_stall(&t, None));
         assert!(live_of(&t, None, Some(&last), None, minutes(60), after, None).alarm);
         let mut person = t.clone();
         person.owner = Owner::Person;
-        let mut tracked = t.clone();
-        tracked.tracked = true;
         let mut finding = t.clone();
         finding.finding = true;
         let mut watched = t.clone();
         watched.runner = Some("watch:3".to_owned());
-        for other in [person, tracked, finding, watched] {
-            assert!(!wakes_on_stall(&other), "{other:?}");
+        for other in [person, finding, watched] {
+            assert!(!wakes_on_stall(&other, Some(&last)), "{other:?}");
             let live = live_of(&other, None, Some(&last), None, minutes(60), after, None);
             assert_eq!(live.state, LiveState::Stalled, "still stalled: {other:?}");
             assert!(!live.alarm, "{other:?}");
         }
+    }
+
+    #[test]
+    fn tracked_work_wakes_only_once_a_runner_session_ran_it() {
+        let mut t = task(1);
+        t.status = Status::Working;
+        t.tracked = true;
+        let after = Some(STALL_AFTER);
+        // Done elsewhere: no run, or a coding-thread app's turn, stays quiet.
+        let elsewhere = Run {
+            machine: "laptop".to_owned(),
+            thread: "019a-thread".to_owned(),
+            ..ended_with("STATUS: done")
+        };
+        for last in [None, Some(&elsewhere)] {
+            assert!(!wakes_on_stall(&t, last), "{last:?}");
+            let live = live_of(&t, None, last, None, minutes(60), after, None);
+            assert_eq!(live.state, LiveState::Stalled);
+            assert!(!live.alarm, "{last:?}");
+        }
+        // A runner session's turn ended on it, and it was left open: the safety net.
+        let session = ended_with("Merged.\nSTATUS: done");
+        assert!(ran_in_a_session(&session));
+        assert!(wakes_on_stall(&t, Some(&session)));
+        let between = live_of(&t, None, Some(&session), None, minutes(10), after, None);
+        assert_eq!(between.state, LiveState::Between, "handing off first");
+        let stalled = live_of(&t, None, Some(&session), None, minutes(30), after, None);
+        assert_eq!(stalled.state, LiveState::Stalled);
+        assert_eq!(stall_began(&stalled, STALL_AFTER), Some(minutes(30)));
+        assert!(live_of(&t, None, Some(&session), None, minutes(45), after, None).alarm);
+        // A session's turn still going is not one that ran it.
+        assert!(!ran_in_a_session(&run(true, false)));
+        let worker = Run {
+            kind: RunKind::Worker,
+            ..session
+        };
+        assert!(
+            !ran_in_a_session(&worker),
+            "a worker's run is not a session's"
+        );
+    }
+
+    #[test]
+    fn a_finished_plan_is_between_turns_until_its_stall_clock_runs_out() {
+        let mut t = task(1);
+        t.status = Status::Working;
+        t.created = minutes(-600);
+        // Its last step ticked at minute 40, with no run on it.
+        let worked = Some(minutes(40));
+        let after = Some(STALL_AFTER);
+        let fresh = live_of(&t, None, None, None, minutes(45), after, worked);
+        assert_eq!(fresh.state, LiveState::Stalled, "nothing ended: stalled");
+        let mut finished = fresh.clone();
+        finished_plan_waits(&mut finished, 4, 4, minutes(45), STALL_AFTER);
+        assert_eq!(
+            (finished.state, finished.since),
+            (LiveState::Between, Some(minutes(40)))
+        );
+        assert_eq!(stall_began(&finished, STALL_AFTER), None);
+        for (done, total) in [(3, 4), (0, 0)] {
+            let mut open = fresh.clone();
+            finished_plan_waits(&mut open, done, total, minutes(45), STALL_AFTER);
+            assert_eq!(open.state, LiveState::Stalled, "{done} of {total}");
+        }
+        let mut late = live_of(&t, None, None, None, minutes(70), after, worked);
+        finished_plan_waits(&mut late, 4, 4, minutes(70), STALL_AFTER);
+        assert_eq!(late.state, LiveState::Stalled, "once the clock ran out");
+        assert_eq!(stall_began(&late, STALL_AFTER), Some(minutes(70)));
+        let mut running = live_of(
+            &t,
+            Some(&run(true, false)),
+            None,
+            None,
+            minutes(45),
+            after,
+            worked,
+        );
+        finished_plan_waits(&mut running, 4, 4, minutes(45), STALL_AFTER);
+        assert_eq!(
+            running.state,
+            LiveState::Running,
+            "only a stalled task changes"
+        );
     }
 
     #[test]

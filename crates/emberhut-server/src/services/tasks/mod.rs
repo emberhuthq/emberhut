@@ -22,8 +22,8 @@ use emberhut_core::thread::ThreadStatus;
 use emberhut_core::{Clock, RoomId};
 use emberhut_db::{
     AgentStore, AreaStore, AreaStoreError, ArtifactStore, Database, DbError, EventStore, LinkStore,
-    NewTask, ProjectStore, ProjectStoreError, RunStore, SettingStore, TaskStore, TaskStoreError,
-    TaskViewStore, ThreadStore, UsageStore,
+    NewTask, ProjectStore, ProjectStoreError, RoomStore, RunStore, SettingStore, TaskStore,
+    TaskStoreError, TaskViewStore, ThreadStore, UsageStore,
 };
 use futures_util::future::BoxFuture;
 use jiff::tz::TimeZone;
@@ -274,6 +274,7 @@ pub struct TaskService {
     extras_cache: Kept<api::tasks::Issue>,
     runs: RunStore,
     events: EventStore,
+    rooms: RoomStore,
     threads: ThreadStore,
     settings: SettingStore,
     usage: UsageStore,
@@ -344,6 +345,7 @@ impl TaskService {
             views_counting: Arc::default(),
             runs: db.runs(),
             events: db.events(),
+            rooms: db.rooms(),
             threads: db.threads(),
             settings: db.settings(),
             usage: db.usage(),
@@ -746,6 +748,7 @@ impl TaskService {
             .collect();
         if plans {
             Self::held_by_subtasks(&every, family, &mut lives);
+            self.finished_plans_wait(&mut lives, now).await?;
             self.alarm_after_a_wake(&mut lives, now).await?;
         }
         Ok(tasks
@@ -836,6 +839,33 @@ impl TaskService {
 
     /// The alarm of a stalled task shows only once its assistant was woken for this stall and
     /// [`live::ALARM_AFTER`] has gone by since: not for a stall recorded as told without a wake.
+    /// A stalled task whose plan is all done is between turns until its stall clock runs out
+    /// ([`live::finished_plan_waits`]): its close is on the way.
+    async fn finished_plans_wait(
+        &self,
+        lives: &mut BTreeMap<TaskId, (live::Live, Option<live::Run>)>,
+        now: Timestamp,
+    ) -> Result<(), DbError> {
+        let Some(after) = self.stall_after else {
+            return Ok(());
+        };
+        let stalled: Vec<TaskId> = lives
+            .iter()
+            .filter(|(_, (live, _))| live.state == live::LiveState::Stalled)
+            .map(|(id, _)| *id)
+            .collect();
+        if stalled.is_empty() {
+            return Ok(());
+        }
+        for (id, stored) in self.tasks.plans(&stalled).await? {
+            if let Some((live, _)) = lives.get_mut(&id) {
+                let glance = emberhut_core::task::plan::summary(&stored.steps);
+                live::finished_plan_waits(live, glance.done, glance.total, now, after);
+            }
+        }
+        Ok(())
+    }
+
     async fn alarm_after_a_wake(
         &self,
         lives: &mut BTreeMap<TaskId, (live::Live, Option<live::Run>)>,

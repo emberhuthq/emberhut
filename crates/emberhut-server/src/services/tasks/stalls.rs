@@ -6,7 +6,9 @@
 //! session and status line, and what can be done ([`live::stall_news`]).
 //!
 //! Only the assistant's own work wakes it ([`live::wakes_on_stall`]): not the person's to do,
-//! tracked work, a finding, or work a unit or a watch does.
+//! a finding, or work a unit or a watch does; tracked work only once a runner session's turn
+//! ended on it (the safety net for a session's end whose wake was missed, a restart between
+//! them: the task is not left open for good).
 //!
 //! Once per stall: the event's key is the task and its last ended run, so it is told again only
 //! after something has run on the task and stalled once more. The stall clock starts at the
@@ -60,7 +62,10 @@ impl TaskService {
             .open()
             .await?
             .into_iter()
-            .filter(|task| task.status == Status::Working && live::wakes_on_stall(task))
+            // Whether it wakes is known only with its last run: pass every task that may.
+            .filter(|task| {
+                task.status == Status::Working && (live::wakes_on_stall(task, None) || task.tracked)
+            })
             .collect();
         let family = self.tasks.family().await?;
         let lives = self.lives(&working, &family).await?;
@@ -69,6 +74,9 @@ impl TaskService {
             let Some((live, last)) = lives.get(&task.id) else {
                 continue;
             };
+            if !live::wakes_on_stall(task, last.as_ref()) {
+                continue;
+            }
             let Some(began) = live::stall_began(live, after) else {
                 continue;
             };
