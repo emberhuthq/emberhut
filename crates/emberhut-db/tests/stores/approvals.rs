@@ -6,12 +6,13 @@ use emberhut_core::OsRandom;
 use emberhut_core::agents::Agent;
 use emberhut_core::approvals::link::LinkNonce;
 use emberhut_core::approvals::{
-    ActionKind, ApprovalFile, ApprovalRequest, Approver, DecidedVia, Decision, DecisionRecord,
-    FileDigest, ImportedApproval, MonthKey, NewApproval, PayloadHash, Policy, RequestError,
-    RequestState, Sha256Digest, SlackPost,
+    ActionKind, ApprovalFile, ApprovalRequest, Approver, ApproverId, DecidedVia, Decision,
+    DecisionRecord, FileDigest, ImportedApproval, MonthKey, NewApproval, PayloadHash, Policy,
+    RequestError, RequestState, Sha256Digest, SlackIdentity, SlackPost,
 };
 use emberhut_db::{
-    ApprovalFilter, ApprovalStoreError, Database, DecisionMade, StepToUse, UNANSWERED, UNUSED,
+    ApprovalFilter, ApprovalStore, ApprovalStoreError, Database, DecisionMade, StepToUse,
+    UNANSWERED, UNUSED,
 };
 use jiff::tz::TimeZone;
 
@@ -691,7 +692,7 @@ async fn an_approver_open_requests_name_is_not_deleted() {
         .await
         .unwrap();
     db.agents().replace_policies(&agent.id, &[]).await.unwrap();
-    let id = &emberhut_core::approvals::ApproverId::parse("example-lead").unwrap();
+    let id = &ApproverId::parse("example-lead").unwrap();
     assert!(matches!(
         db.agents().delete_approver(id).await,
         Err(emberhut_db::AgentStoreError::ApproverHasRequests(_))
@@ -703,4 +704,252 @@ async fn an_approver_open_requests_name_is_not_deleted() {
             .unwrap()
     );
     assert!(db.agents().delete_approver(id).await.unwrap());
+}
+
+#[tokio::test]
+async fn pending_delivery_reason_is_set_while_pending_and_cleared_on_delivery_or_resolution() {
+    let (_dir, db) = database().await;
+    let (agent, lead) = set_up(&db).await;
+    let approvals = db.approvals();
+
+    // Delivery failure note is stored while pending and cleared by mark_shown.
+    let (first, _) = approvals
+        .create_or_find_pending(&post(&agent, &lead, "one"), at(0))
+        .await
+        .unwrap();
+    assert!(
+        approvals
+            .set_pending_reason(first.id, Some("Slack DM delivery failed: missing_scope"))
+            .await
+            .unwrap()
+    );
+    assert_eq!(
+        approvals
+            .get(first.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .state_reason
+            .as_deref(),
+        Some("Slack DM delivery failed: missing_scope")
+    );
+    assert!(
+        approvals
+            .mark_shown(
+                first.id,
+                &SlackPost {
+                    channel: "D0FIRST".to_owned(),
+                    ts: "1800000000.000001".to_owned(),
+                },
+            )
+            .await
+            .unwrap()
+    );
+    assert_eq!(
+        approvals.get(first.id).await.unwrap().unwrap().state_reason,
+        None,
+        "mark_shown clears a prior pending delivery failure reason"
+    );
+
+    // decide(..., reason: None) clears a prior pending reason, and set_pending_reason becomes a
+    // no-op once no longer pending.
+    let (second, _) = approvals
+        .create_or_find_pending(&post(&agent, &lead, "two"), at(1))
+        .await
+        .unwrap();
+    assert!(
+        approvals
+            .set_pending_reason(second.id, Some("temporary failure"))
+            .await
+            .unwrap()
+    );
+    assert!(
+        approvals
+            .decide(&decision(&second, &lead, Decision::Approve), at(2))
+            .await
+            .unwrap()
+    );
+    assert_eq!(
+        approvals
+            .get(second.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .state_reason,
+        None,
+        "deciding without a reason clears a prior pending delivery failure reason"
+    );
+    assert!(
+        !approvals
+            .set_pending_reason(second.id, Some("too late"))
+            .await
+            .unwrap(),
+        "set_pending_reason is ignored once the request is decided"
+    );
+
+    // withdraw(..., reason: None) clears a prior pending reason too.
+    let (third, _) = approvals
+        .create_or_find_pending(&post(&agent, &lead, "three"), at(3))
+        .await
+        .unwrap();
+    assert!(
+        approvals
+            .set_pending_reason(third.id, Some("temporary failure"))
+            .await
+            .unwrap()
+    );
+    assert!(
+        approvals
+            .withdraw(third.id, None, None, at(4))
+            .await
+            .unwrap()
+    );
+    assert_eq!(
+        approvals.get(third.id).await.unwrap().unwrap().state_reason,
+        None
+    );
+    assert!(
+        !approvals
+            .set_pending_reason(third.id, Some("too late"))
+            .await
+            .unwrap()
+    );
+}
+
+#[tokio::test]
+async fn undelivered_slack_pending_filters_open_external_requests() {
+    let (_dir, db) = database().await;
+    let (agent, lead) = set_up(&db).await;
+    let approvals = db.approvals();
+
+    // 1. Stale pending external request (created at t=0, queried at t=3 days -> expired).
+    let (stale, _) = approvals
+        .create_or_find_pending(&post(&agent, &lead, "stale"), at(0))
+        .await
+        .unwrap();
+    // 2. Owner request (never an external Slack DM target).
+    let (owner_req, _) = approvals
+        .create_or_find_pending(&post(&agent, &Approver::Owner, "owner"), at(60))
+        .await
+        .unwrap();
+    // 3. External request already shown in Slack.
+    let (already_dm, _) = approvals
+        .create_or_find_pending(&post(&agent, &lead, "already dm"), at(61))
+        .await
+        .unwrap();
+    approvals
+        .mark_shown(
+            already_dm.id,
+            &SlackPost {
+                channel: "D0VERIFIED1".to_owned(),
+                ts: "1800000002.000001".to_owned(),
+            },
+        )
+        .await
+        .unwrap();
+    // 4. Two open undelivered external requests.
+    let (first_open, _) = approvals
+        .create_or_find_pending(&post(&agent, &lead, "first open"), at(62))
+        .await
+        .unwrap();
+    let (second_open, _) = approvals
+        .create_or_find_pending(&post(&agent, &lead, "second open"), at(64))
+        .await
+        .unwrap();
+
+    // At 3 days + 1 minute after t=0, `stale` is expired even before expire_due runs;
+    // `first_open` and `second_open` are within 3 days and returned oldest first.
+    let due_ids: Vec<_> = approvals
+        .undelivered_slack_pending(at(3 * 24 * 60 + 1))
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|r| r.id)
+        .collect();
+    assert_ne!(stale.id, owner_req.id);
+    assert_eq!(due_ids, vec![first_open.id, second_open.id]);
+}
+
+async fn record_shown(
+    approvals: &ApprovalStore,
+    agent: &Agent,
+    lead: &Approver,
+    text: &str,
+    channel: &str,
+    minute: i64,
+) {
+    let (req, _) = approvals
+        .create_or_find_pending(&post(agent, lead, text), at(minute))
+        .await
+        .unwrap();
+    approvals
+        .mark_shown(
+            req.id,
+            &SlackPost {
+                channel: channel.to_owned(),
+                ts: format!("180000000{minute}.000001"),
+            },
+        )
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn last_slack_channel_tracks_verified_dm_until_approver_update() {
+    let (_dir, db) = database().await;
+    let (agent, lead) = set_up(&db).await;
+    let approver_id = ApproverId::parse("example-lead").unwrap();
+    let approvals = db.approvals();
+
+    record_shown(&approvals, &agent, &lead, "non dm", "C0WRONG", 1).await;
+    record_shown(&approvals, &agent, &lead, "verified dm", "D0VERIFIED1", 2).await;
+    assert_eq!(
+        approvals
+            .last_slack_channel(&agent.id, &approver_id)
+            .await
+            .unwrap()
+            .as_deref(),
+        Some("D0VERIFIED1")
+    );
+
+    // If the most recent shown post carries a non-DM (`C...`) channel, `last_slack_channel`
+    // returns `None`.
+    record_shown(&approvals, &agent, &lead, "later non dm", "C0NOTADM", 3).await;
+    assert_eq!(
+        approvals
+            .last_slack_channel(&agent.id, &approver_id)
+            .await
+            .unwrap(),
+        None,
+        "only verified D... DM channels are returned"
+    );
+
+    // Record another valid D... channel, then update the approver: old DM must not be reused.
+    record_shown(&approvals, &agent, &lead, "renewed", "D0VERIFIED2", 4).await;
+    assert_eq!(
+        approvals
+            .last_slack_channel(&agent.id, &approver_id)
+            .await
+            .unwrap()
+            .as_deref(),
+        Some("D0VERIFIED2")
+    );
+
+    let mut updated_approver = approver("example-lead");
+    updated_approver.slack = Some(SlackIdentity {
+        workspace: "T0EXAMPLE".to_owned(),
+        user: "U0NEWUSER".to_owned(),
+    });
+    db.agents()
+        .update_approver(&updated_approver, at(5))
+        .await
+        .unwrap();
+    assert_eq!(
+        approvals
+            .last_slack_channel(&agent.id, &approver_id)
+            .await
+            .unwrap(),
+        None,
+        "updating the approver invalidates earlier DM channels"
+    );
 }

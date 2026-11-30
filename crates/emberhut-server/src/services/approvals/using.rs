@@ -225,7 +225,8 @@ impl ApprovalService {
         Ok(expired)
     }
 
-    /// Expires what is due every `every`, until `stop` is cancelled.
+    /// Expires what is due and retries undelivered external Slack DMs every `every`, until
+    /// `stop` is cancelled.
     pub async fn keep_expiring(self, every: Duration, stop: CancellationToken) {
         let mut ticks = tokio::time::interval(every);
         ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -236,6 +237,9 @@ impl ApprovalService {
             }
             if let Err(error) = self.expire_due().await {
                 tracing::warn!(%error, "approvals: expiring what is due failed");
+            }
+            if let Err(error) = self.deliver_pending_slack().await {
+                tracing::warn!(%error, "approvals: delivering pending Slack DMs failed");
             }
         }
     }

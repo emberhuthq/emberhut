@@ -13,10 +13,11 @@ use emberhut_api::mcp::{CallToolResult, RpcResponse};
 use emberhut_core::RoomId;
 use emberhut_core::approvals::{ApprovalRequest, webhook};
 use emberhut_core::session::Session;
-use emberhut_server::app::{Dependencies, WorkerSetup};
+use emberhut_server::app::{Dependencies, GuardDeps, WorkerSetup};
 use emberhut_server::config::AuthMode;
 use emberhut_server::services::agents::slack::{AgentSlack, Place, ThreadMessage};
 use emberhut_server::services::approvals::channels::{ApprovalDeps, ChannelError, DmFile};
+use emberhut_server::services::guard::Judge;
 use emberhut_server::services::workers::WorkerRuntime;
 use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
@@ -107,7 +108,12 @@ pub(crate) struct AgentDesk {
 impl AgentDesk {
     /// The app with `client-a` listing `tools` (server tools by name).
     pub(crate) async fn new(tools: &[&str]) -> Self {
-        Self::build(tools, None, None).await
+        Self::build(tools, None, None, None).await
+    }
+
+    /// [`Self::new`], with a custom read-only command `judge` in the guard rails.
+    pub(crate) async fn with_judge(tools: &[&str], judge: Arc<dyn Judge>) -> Self {
+        Self::build(tools, None, None, Some(judge)).await
     }
 
     /// [`Self::new`], its workers run on `cli`.
@@ -116,7 +122,7 @@ impl AgentDesk {
             spawner: Arc::clone(cli) as _,
             config: crate::worker_common::worker_config(),
         };
-        Self::build(tools, Some(runtime), None).await
+        Self::build(tools, Some(runtime), None, None).await
     }
 
     /// [`Self::with_workers`], and the ACP agent `acp` for the workers on its models.
@@ -129,13 +135,14 @@ impl AgentDesk {
             spawner: Arc::clone(cli) as _,
             config: crate::worker_common::worker_config(),
         };
-        Self::build(tools, Some(runtime), Some(acp)).await
+        Self::build(tools, Some(runtime), Some(acp), None).await
     }
 
     async fn build(
         tools: &[&str],
         runtime: Option<WorkerRuntime>,
         acp: Option<emberhut_server::services::acp::worker::AcpWorkers>,
+        judge: Option<Arc<dyn Judge>>,
     ) -> Self {
         let slack = Arc::new(FakeAgentSlack::default());
         let deps = ApprovalDeps {
@@ -153,10 +160,18 @@ impl AgentDesk {
                 },
                 None => dependencies.worker_setup,
             };
+            let guard = match judge {
+                Some(judge) => GuardDeps {
+                    judge,
+                    ..dependencies.guard
+                },
+                None => dependencies.guard,
+            };
             Dependencies {
                 approvals: deps,
                 agent_slack,
                 worker_setup,
+                guard,
                 ..dependencies
             }
         })

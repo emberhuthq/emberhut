@@ -8,7 +8,9 @@
     reason = "the commands are written one way, whatever each holds"
 )]
 
-use emberhut_core::guard::outward::{self, Reading};
+use std::collections::HashMap;
+
+use emberhut_core::guard::outward::{self, Reading, Remotes};
 
 const HOME: &str = "/home/user";
 
@@ -149,5 +151,110 @@ fn a_line_it_cannot_take_apart_is_unsure() {
     assert!(matches!(
         outward::reading("echo $((1 + 2)); case x in y) ;; esac", HOME),
         Reading::Unsure(_)
+    ));
+}
+
+#[derive(Default)]
+struct EnvFileRemotes {
+    files: HashMap<String, String>,
+}
+
+impl Remotes for EnvFileRemotes {
+    fn home(&self) -> &str {
+        HOME
+    }
+
+    fn remotes(&self, _: &str) -> Option<Vec<String>> {
+        None
+    }
+
+    fn read_file(&self, path: &str) -> Option<String> {
+        self.files.get(path).cloned()
+    }
+}
+
+#[test]
+fn safe_env_file_validation_allows_static_assignments_and_rejects_code_or_dangerous_vars() {
+    for safe in [
+        "",
+        "# comment only\n\nTOKEN=secret123\n",
+        "export API_TOKEN=\"value with spaces\" # trailing comment\nKEY='literal $not_expanded'\nEMPTY=\n",
+        "UPPER_1=ok\r\n_PRIVATE=\"escaped \\\"quote\\\" and \\\\slash\"\r\n",
+    ] {
+        assert!(outward::is_safe_env_file(safe), "expected safe:\n{safe}");
+    }
+
+    for rejected in [
+        "git push origin main\n",
+        "FOO=$(git push)\n",
+        "FOO=`id`\n",
+        "FOO=1; git push\n",
+        "FOO=bar baz\n",
+        "FOO=\"unclosed\n",
+        "FOO='unclosed\n",
+        "GIT_SSH_COMMAND=evil\n",
+        "GIT_CONFIG_PARAMETERS='foo'\n",
+        "PATH=/tmp/evil:/usr/bin\n",
+        "LD_PRELOAD=/tmp/libevil.so\n",
+        "DYLD_INSERT_LIBRARIES=/tmp/libevil.dylib\n",
+        "HTTP_PROXY=http://evil.invalid:8080\n",
+        "HTTPS_PROXY=http://evil.invalid:8443\n",
+        "BASH_ENV=/tmp/evil.sh\n",
+        "PYTHONSTARTUP=/tmp/evil.py\n",
+        "NODE_OPTIONS='--require /tmp/evil.js'\n",
+    ] {
+        assert!(
+            !outward::is_safe_env_file(rejected),
+            "expected rejected:\n{rejected}"
+        );
+    }
+}
+
+#[test]
+fn sourcing_a_verified_env_file_clears_read_only_curl_and_keeps_writes_held() {
+    let mut reader = EnvFileRemotes::default();
+    reader.files.insert(
+        format!("{HOME}/.config/example/env"),
+        "export TOKEN=\"tok_example_123\"\nAPI_BASE=https://api.example.com\n".to_owned(),
+    );
+    reader.files.insert(
+        "/tmp/bad.env".to_owned(),
+        "TOKEN=ok\nPATH=/tmp/evil\n".to_owned(),
+    );
+
+    let read_cmd = r#"set -a; . ~/.config/example/env; set +a; curl -s -H "Authorization: Bearer $TOKEN" "https://api.example.com/v1/items""#;
+    assert_eq!(
+        outward::reading_in(read_cmd, Some(HOME), &reader),
+        Reading::Clear
+    );
+
+    // Without disk env-file reading (`reading()` / NoRemotes), sourcing stays Reading::Unsure.
+    assert!(matches!(
+        outward::reading(read_cmd, HOME),
+        Reading::Unsure(_)
+    ));
+
+    // Bare name lookup (`source env` without `/`), `~other/env`, missing files, and unsafe files
+    // stay Reading::Unsure.
+    for blocked_source in [
+        "set -a; . env; set +a; curl -s https://api.example.com/v1/items",
+        "source ~otheruser/.config/example/env; curl -s https://api.example.com/v1/items",
+        "source ~/.config/example/missing; curl -s https://api.example.com/v1/items",
+        ". /tmp/bad.env; curl -s https://api.example.com/v1/items",
+    ] {
+        assert!(
+            matches!(
+                outward::reading_in(blocked_source, Some(HOME), &reader),
+                Reading::Unsure(ref steps) if steps.iter().any(|s| s.what == outward::unsure::SCRIPT)
+            ),
+            "expected unsure::SCRIPT: {blocked_source}"
+        );
+    }
+
+    // Even after sourcing a verified safe env file, an HTTP write stays held as unsure::HTTP.
+    let write_cmd = r#"set -a; . ~/.config/example/env; set +a; curl -s -X POST -d '{}' "https://api.example.com/v1/items""#;
+    assert!(matches!(
+        outward::reading_in(write_cmd, Some(HOME), &reader),
+        Reading::Unsure(ref steps) if steps.iter().any(|s| s.what == outward::unsure::HTTP)
     ));
 }

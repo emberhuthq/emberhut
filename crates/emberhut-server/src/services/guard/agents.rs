@@ -33,7 +33,6 @@ use emberhut_db::{AgentStore, DbError};
 use serde_json::Value;
 
 use super::agent_files::{self, FILE_TOOLS};
-use super::outward::Reader;
 use super::{Guard, GuardError};
 use crate::services::agents::scope::{self, AgentRoots, TaskOwner};
 use crate::services::approvals::{ApprovalService, Gate, StepAsk};
@@ -48,8 +47,7 @@ runs. Stop now.";
 /// What an agent's policy makes of a step.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AgentCheck {
-    /// The owner's rules decide (a default agent's task, a hard step, or a command with no
-    /// outward step).
+    /// The owner's rules decide (a default agent's task, or a hard step).
     Owner,
     /// It goes through; the line says why.
     Through(String),
@@ -160,8 +158,10 @@ impl Guard {
     }
 
     /// An outward command of `task`'s worker (`command`, run in `cwd`), as its agent's policy
-    /// decides it. A command with no outward step is the owner's rules' (which let it run),
-    /// except on a disabled agent's task or no one's, where nothing runs.
+    /// decides it. Commands with no outward step run immediately; unsure local commands are
+    /// checked by the assistant's read-only judge and otherwise held without generating an
+    /// external approval request; true outward steps and external writes follow the agent's
+    /// approval policy. On a disabled agent's task or no one's, nothing runs.
     ///
     /// # Errors
     ///
@@ -180,10 +180,38 @@ impl Guard {
         if !agent.enabled {
             return Ok(AgentCheck::Held(DISABLED.to_owned()));
         }
-        if !self.is_outward(command) {
-            return Ok(AgentCheck::Owner);
-        }
-        let (kind, target) = self.outward_target(command, cwd).await;
+        let steps = match self.read_outward(command, cwd).await {
+            outward_rules::Reading::Clear => {
+                return Ok(AgentCheck::Through("no outward step".to_owned()));
+            }
+            outward_rules::Reading::Unsure(steps) => {
+                if self.assistant_reads_only(command, cwd, &steps).await {
+                    tracing::info!(
+                        task = %task.key(),
+                        command = %emberhut_core::guard::key_mask::mask(
+                            &command.chars().take(160).collect::<String>(),
+                            &[],
+                            None
+                        ),
+                        "the assistant read a command the rules couldn't as only reading"
+                    );
+                    return Ok(AgentCheck::Through("read-only command".to_owned()));
+                }
+                if !steps.iter().any(outward_rules::Step::is_external_unsure) {
+                    let mut reasons: Vec<&str> =
+                        steps.iter().map(|step| step.what.as_str()).collect();
+                    reasons.dedup();
+                    return Ok(AgentCheck::Held(format!(
+                        "Held: the gate could not verify this command as local/read-only ({}). \
+                         Run its steps as plain commands where you can.",
+                        reasons.join("; ")
+                    )));
+                }
+                steps
+            }
+            outward_rules::Reading::Outward(steps) => steps,
+        };
+        let (kind, target) = outward_target_from(&steps, cwd);
         let ask = StepAsk {
             kind,
             target,
@@ -235,45 +263,6 @@ impl Guard {
                  folders."
             )),
             None => AgentCheck::Through(format!("{tool} in the agent's own folders")),
-        })
-    }
-
-    /// The kind of an outward command and where it goes: the repositories its steps touch, or
-    /// the folder it runs in. Reads the folders' git remotes, off the async threads.
-    async fn outward_target(&self, command: &str, cwd: &str) -> (ActionKind, String) {
-        let guard = self.clone();
-        let (command, cwd) = (command.to_owned(), cwd.to_owned());
-        let fallback = cwd.clone();
-        tokio::task::spawn_blocking(move || {
-            let reader = Reader {
-                home: guard.home(),
-                remotes: guard.inner.remotes.as_ref(),
-            };
-            let found = outward_rules::steps_or_none(&command, Some(&cwd), &reader);
-            let words: Option<Vec<&str>> = found
-                .as_ref()
-                .map(|found| found.iter().map(|step| step.what.as_str()).collect());
-            let kind = steps::outward(words.as_deref());
-            let mut repos: Vec<String> = found
-                .iter()
-                .flatten()
-                .filter_map(|step| step.repos.clone())
-                .flatten()
-                .collect();
-            repos.sort_unstable();
-            repos.dedup();
-            let target = if repos.is_empty() {
-                cwd
-            } else {
-                repos.join(", ")
-            };
-            (kind, target)
-        })
-        .await
-        .unwrap_or_else(|error| {
-            // Fails closed: the strictest kind, and where it runs.
-            tracing::error!(%error, "an outward command's repositories couldn't be read");
-            (ActionKind::Deploy, fallback)
         })
     }
 
@@ -340,6 +329,26 @@ impl Guard {
             ),
         )))
     }
+}
+
+/// The kind of an outward command and where it goes, from already-parsed `steps`: the
+/// repositories they touch, or `cwd` when none can be told.
+fn outward_target_from(steps: &[outward_rules::Step], cwd: &str) -> (ActionKind, String) {
+    let words: Vec<&str> = steps.iter().map(|step| step.what.as_str()).collect();
+    let kind = steps::outward(Some(&words));
+    let mut repos: Vec<String> = steps
+        .iter()
+        .filter_map(|step| step.repos.clone())
+        .flatten()
+        .collect();
+    repos.sort_unstable();
+    repos.dedup();
+    let target = if repos.is_empty() {
+        cwd.to_owned()
+    } else {
+        repos.join(", ")
+    };
+    (kind, target)
 }
 
 /// Who a task was made for, when not the owner (`requested_by`, the reference server's shape).

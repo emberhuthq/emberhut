@@ -23,9 +23,16 @@ pub const fn final_step(kind: StepKind) -> Option<ActionKind> {
 /// HTTP write, or a step that can't be read).
 #[must_use]
 pub fn outward<S: AsRef<str>>(steps: Option<&[S]>) -> ActionKind {
-    let to_a_repository = |what: &str| what.starts_with("git ") || what.starts_with("gh pr ");
+    let to_a_repository = |what: &str| {
+        !crate::guard::outward::unsure::ALL.contains(&what)
+            && (what.starts_with("git ") || what.starts_with("gh pr "))
+    };
     match steps {
-        Some(steps) if steps.iter().all(|what| to_a_repository(what.as_ref())) => ActionKind::Merge,
+        Some(steps)
+            if !steps.is_empty() && steps.iter().all(|what| to_a_repository(what.as_ref())) =>
+        {
+            ActionKind::Merge
+        }
         _ => ActionKind::Deploy,
     }
 }
@@ -55,6 +62,15 @@ mod tests {
             outward(Some(&["systemctl restart"][..])),
             ActionKind::Deploy
         );
+        assert_eq!(
+            outward(Some(&[crate::guard::outward::unsure::GIT][..])),
+            ActionKind::Deploy
+        );
+        assert_eq!(
+            outward(Some(&["git push", crate::guard::outward::unsure::GIT][..])),
+            ActionKind::Deploy
+        );
+        assert_eq!(outward(Some(&[""; 0][..])), ActionKind::Deploy);
         assert_eq!(outward::<&str>(None), ActionKind::Deploy);
     }
 }

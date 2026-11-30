@@ -25,8 +25,9 @@ mod secrets;
 mod using;
 mod view;
 
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use emberhut_api::approvals::{Approval, ApprovalsEvent};
 use emberhut_core::agents::{Agent, AgentId};
@@ -41,8 +42,8 @@ use emberhut_db::{
     AgentStore, AgentStoreError, ApprovalFilter, ApprovalStore, ApprovalStoreError, DbError,
     OverCap,
 };
-use jiff::Timestamp;
 use jiff::tz::TimeZone;
+use jiff::{SignedDuration, Timestamp};
 use tokio_util::task::TaskTracker;
 
 use self::channels::{ApprovalDeps, SlackDm, Webhook};
@@ -202,6 +203,36 @@ pub struct ApprovalService {
     inner: Arc<Inner>,
 }
 
+/// Maximum automatic Slack DM delivery retries for an undelivered pending request.
+const MAX_DELIVERY_RETRIES: u32 = 8;
+/// Initial backoff in seconds after a failed Slack DM delivery.
+const INITIAL_RETRY_SECS: i64 = 60;
+/// Maximum backoff in seconds between automatic Slack DM retries.
+const MAX_RETRY_SECS: i64 = 3600;
+
+/// Per-request retry backoff state for failed Slack DM deliveries.
+#[derive(Clone, Copy, Debug)]
+struct RetryState {
+    attempts: u32,
+    next_at: Timestamp,
+}
+
+/// RAII guard keeping a request marked in-flight while Slack DM delivery runs.
+pub(super) struct InFlightGuard {
+    inner: Arc<Inner>,
+    id: ApprovalId,
+}
+
+impl Drop for InFlightGuard {
+    fn drop(&mut self) {
+        self.inner
+            .in_flight
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&self.id);
+    }
+}
+
 #[derive(Debug)]
 struct Inner {
     approvals: ApprovalStore,
@@ -218,6 +249,10 @@ struct Inner {
     events: ApprovalEvents,
     /// What follows a decision (its live event, its DM's update), done in the background.
     followups: TaskTracker,
+    /// Requests currently attempting Slack DM delivery.
+    in_flight: Mutex<HashSet<ApprovalId>>,
+    /// Exponential backoff state per request for failed Slack DM deliveries.
+    retries: Mutex<HashMap<ApprovalId, RetryState>>,
 }
 
 /// A request ready to be made: its agent, the request, and its files as read.
@@ -268,8 +303,70 @@ impl ApprovalService {
                     .filter(|url| !url.is_empty()),
                 events: ApprovalEvents::default(),
                 followups: TaskTracker::new(),
+                in_flight: Mutex::new(HashSet::new()),
+                retries: Mutex::new(HashMap::new()),
             }),
         }
+    }
+
+    pub(super) fn try_claim_delivery(&self, id: ApprovalId) -> Option<InFlightGuard> {
+        let inserted = self
+            .inner
+            .in_flight
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(id);
+        inserted.then(|| InFlightGuard {
+            inner: Arc::clone(&self.inner),
+            id,
+        })
+    }
+
+    pub(super) fn record_delivery_failure(&self, id: ApprovalId) {
+        let now = self.now();
+        let mut retries = self
+            .inner
+            .retries
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let entry = retries.entry(id).or_insert(RetryState {
+            attempts: 0,
+            next_at: now,
+        });
+        entry.attempts = entry.attempts.saturating_add(1);
+        let shift = entry.attempts.saturating_sub(1).min(6);
+        let backoff_secs = INITIAL_RETRY_SECS
+            .saturating_mul(1_i64 << shift)
+            .min(MAX_RETRY_SECS);
+        entry.next_at = now + SignedDuration::from_secs(backoff_secs);
+    }
+
+    pub(super) fn clear_delivery_retry(&self, id: ApprovalId) {
+        self.inner
+            .retries
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&id);
+    }
+
+    pub(super) fn can_retry_delivery(&self, id: ApprovalId, now: Timestamp) -> bool {
+        let retries = self
+            .inner
+            .retries
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        match retries.get(&id) {
+            None => true,
+            Some(state) => state.attempts < MAX_DELIVERY_RETRIES && now >= state.next_at,
+        }
+    }
+
+    pub(super) fn prune_delivery_retries(&self, active_ids: &HashSet<ApprovalId>) {
+        self.inner
+            .retries
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|id, _| active_ids.contains(id));
     }
 
     /// The live stream's approvals events.
@@ -393,14 +490,29 @@ impl ApprovalService {
             .create_or_find_pending(&ready.new, self.now())
             .await?;
         if !made {
+            let delivery = if request.state == RequestState::Pending
+                && matches!(request.approver, Approver::External(_))
+                && request.shown.is_none()
+                && let Some(reason) = request.state_reason.clone()
+            {
+                Delivery::Failed(reason)
+            } else {
+                Delivery::AskedBefore
+            };
             return Ok(Requested {
                 request,
                 made,
-                delivery: Delivery::AskedBefore,
+                delivery,
             });
         }
-        self.publish(&request).await;
         let delivery = self.route(&ready.agent, &request, &ready.files).await;
+        let request = self
+            .inner
+            .approvals
+            .get(request.id)
+            .await?
+            .unwrap_or(request);
+        self.publish(&request).await;
         Ok(Requested {
             request,
             made,

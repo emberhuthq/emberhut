@@ -8,6 +8,8 @@
     reason = "test helpers: a failure here fails the test that called them"
 )]
 
+use std::sync::Arc;
+
 use emberhut_core::agents::AgentId;
 use emberhut_core::task::{TaskId, Who};
 use emberhut_server::services::guard::agents::AgentCheck;
@@ -16,6 +18,7 @@ use serde_json::json;
 
 use crate::agent_desk::AgentDesk;
 use crate::common::text;
+use crate::guard_common::FakeJudge;
 
 const PAGE: &str = "Example blog · https://blog.example/new";
 
@@ -287,5 +290,166 @@ async fn no_grant_of_the_owners_ever_opens_an_agents_task_and_a_default_task_is_
             .unwrap()
             .unwrap()
             .starts_with("approved by your request at ")
+    );
+}
+
+#[tokio::test]
+async fn agent_outward_gate_allows_safe_local_commands_holds_unsure_locally_and_gates_external_writes()
+ {
+    let desk = AgentDesk::new(&["task_create"]).await;
+    desk.set_policies(&json!([
+        { "kind": "merge", "approver": "none" },
+        { "kind": "deploy", "approver": "example-lead" },
+    ]))
+    .await;
+    let task = agents_task(&desk, "Example person").await;
+    let workers = desk.app.state.workers();
+    let approvals = desk.app.state.approvals();
+    let bash = |command: &str| {
+        json!({
+            "tool_name": "Bash",
+            "tool_input": { "command": command },
+            "cwd": "/tmp",
+        })
+    };
+
+    let env_dir = tempfile::tempdir().unwrap();
+    let env_file = env_dir.path().join("env");
+    std::fs::write(&env_file, "TOKEN=example_secret\n").unwrap();
+    let sourced_curl = format!(
+        r#"set -a; . {}; set +a; curl -s -H "Authorization: Bearer $TOKEN" "https://api.example.com/v1/items""#,
+        env_file.display()
+    );
+
+    // Safe git -c allowlist, local merge/rebase, and sourced static env + read-only curl pass
+    // immediately without creating external approval requests.
+    for safe in [
+        r#"git -c user.name="Example Bot" -c user.email="bot@example.com" commit -m "fix""#,
+        "git -c rerere.enabled=false merge main",
+        "git rebase main",
+        &sourced_curl,
+    ] {
+        assert_eq!(
+            workers.gate(task, &bash(safe)).await.unwrap(),
+            None,
+            "{safe}"
+        );
+    }
+    assert_eq!(
+        approvals
+            .list(Some("pending"), Some("client-a"))
+            .await
+            .unwrap(),
+        []
+    );
+
+    // Local unsure commands (with NoJudge) hold locally WITHOUT creating external approval
+    // requests.
+    for local_unsure in [
+        "python3 scripts/check.py",
+        "./helper.sh",
+        "git -c core.hooksPath=/tmp/h commit -m x",
+    ] {
+        let held = workers
+            .gate(task, &bash(local_unsure))
+            .await
+            .unwrap()
+            .expect("local unsure should be held");
+        assert!(held.contains("Held:"), "{local_unsure}: {held}");
+        assert!(
+            !held.contains("approver's approval"),
+            "{local_unsure}: must not route to external approver: {held}"
+        );
+    }
+    assert_eq!(
+        approvals
+            .list(Some("pending"), Some("client-a"))
+            .await
+            .unwrap(),
+        [],
+        "local unsure commands must never create external deploy requests"
+    );
+
+    // Real outward writes and external HTTP/SSH mutations still route through the agent's
+    // external deploy policy.
+    for external in [
+        r"curl -X POST -d '{}' https://api.example.com/items",
+        "npm publish",
+        "ssh prod.example 'systemctl restart app'",
+    ] {
+        let held = workers
+            .gate(task, &bash(external))
+            .await
+            .unwrap()
+            .expect("external write should be held");
+        assert!(
+            held.contains("waits on the approver's approval"),
+            "{external}: {held}"
+        );
+    }
+    let created = approvals
+        .list(Some("pending"), Some("client-a"))
+        .await
+        .unwrap();
+    assert_eq!(created.len(), 3);
+    assert!(created.iter().all(|req| req.kind.as_str() == "deploy"));
+}
+
+#[tokio::test]
+async fn agent_outward_gate_consults_judge_for_unsure_local_commands_only() {
+    let judge = Arc::new(FakeJudge::default());
+    *judge.answer.lock().unwrap() =
+        Some(r#"{"reads_only": true, "why": "it checks status locally"}"#.to_owned());
+    let desk = AgentDesk::with_judge(&["task_create"], judge.clone()).await;
+    desk.set_policies(&json!([
+        { "kind": "merge", "approver": "none" },
+        { "kind": "deploy", "approver": "example-lead" },
+    ]))
+    .await;
+    let task = agents_task(&desk, "Example person").await;
+    let workers = desk.app.state.workers();
+    let approvals = desk.app.state.approvals();
+    let bash = |command: &str| {
+        json!({
+            "tool_name": "Bash",
+            "tool_input": { "command": command },
+            "cwd": "/tmp",
+        })
+    };
+
+    assert_eq!(
+        workers
+            .gate(task, &bash("python3 scripts/check.py"))
+            .await
+            .unwrap(),
+        None
+    );
+    assert_eq!(judge.prompts.lock().unwrap().len(), 1);
+    assert_eq!(
+        approvals
+            .list(Some("pending"), Some("client-a"))
+            .await
+            .unwrap(),
+        []
+    );
+
+    let held = workers
+        .gate(task, &bash("npm publish"))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(held.contains("waits on the approver's approval"), "{held}");
+    assert_eq!(
+        judge.prompts.lock().unwrap().len(),
+        1,
+        "real outward commands never consult the judge"
+    );
+    assert_eq!(
+        approvals
+            .list(Some("pending"), Some("client-a"))
+            .await
+            .unwrap()
+            .len(),
+        1
     );
 }
