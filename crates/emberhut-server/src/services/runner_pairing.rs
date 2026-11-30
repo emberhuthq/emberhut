@@ -125,6 +125,7 @@ pub struct RunnerPairingParts {
 pub struct RunnerPairingService {
     parts: RunnerPairingParts,
     brake: Mutex<WrongCodeBrake>,
+    hut_tokens: std::sync::OnceLock<crate::mcp::hut_tokens::HutTokens>,
     /// Held while a runner is paired or forgotten, so the rows kept in memory follow the
     /// database's changes in the order they were made.
     writing: tokio::sync::Mutex<()>,
@@ -137,8 +138,15 @@ impl RunnerPairingService {
         Self {
             parts,
             brake: Mutex::default(),
+            hut_tokens: std::sync::OnceLock::new(),
             writing: tokio::sync::Mutex::new(()),
         }
+    }
+
+    /// Binds [`crate::mcp::hut_tokens::HutTokens`] so forgetting a paired runner immediately
+    /// revokes its hut tokens.
+    pub fn use_hut_tokens(&self, tokens: crate::mcp::hut_tokens::HutTokens) {
+        drop(self.hut_tokens.set(tokens));
     }
 
     /// Reads the paired runners, as the server starts.
@@ -304,6 +312,9 @@ impl RunnerPairingService {
         if self.parts.paired.store().forget(name).await? {
             self.parts.paired.drop_runner(name);
             self.parts.links.close(name);
+            if let Some(tokens) = self.hut_tokens.get() {
+                tokens.revoke_machine(name);
+            }
             tracing::info!(runner = %name, "forgot a paired runner");
             Ok(())
         } else if self.is_configured(name) {

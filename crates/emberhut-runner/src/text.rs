@@ -88,10 +88,10 @@ fn one_edit(old: Option<&Value>, new: Option<&Value>) -> Vec<String> {
     gone.chain(came).collect()
 }
 
-/// An edit as the lines that changed, `- ` before and `+ ` after (a new file: its first 40 lines);
-/// `None` for other tools.
+/// An edit as the lines that changed, `- ` before and `+ ` after (a new file: its first 40 lines),
+/// clipped to `limit` characters; `None` for other tools.
 #[must_use]
-pub fn diff_of(name: &str, input: &Value) -> Option<String> {
+pub fn diff_of_limit(name: &str, input: &Value, limit: usize) -> Option<String> {
     if input.is_null() {
         return None;
     }
@@ -115,7 +115,14 @@ pub fn diff_of(name: &str, input: &Value) -> Option<String> {
             .collect(),
         _ => return None,
     };
-    (!out.is_empty()).then(|| clip(&out.join("\n"), 4000))
+    (!out.is_empty()).then(|| clip(&out.join("\n"), limit))
+}
+
+/// An edit as the lines that changed, `- ` before and `+ ` after (a new file: its first 40 lines);
+/// `None` for other tools.
+#[must_use]
+pub fn diff_of(name: &str, input: &Value) -> Option<String> {
+    diff_of_limit(name, input, 4000)
 }
 
 /// A size in words: tenths of a MB from 1 MiB up, whole KB (1 at least) below.

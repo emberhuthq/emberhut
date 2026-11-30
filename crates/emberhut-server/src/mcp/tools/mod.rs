@@ -306,6 +306,8 @@ pub(crate) struct ToolContext {
     /// The call came with the runner sessions' token: a call that names no session linked to
     /// a task ([`Self::session`]) and leaves the task out is told the session header is missing.
     pub(crate) runner: bool,
+    /// The runner hut machine name when called via `/mcp/hut`, so file tools pull from that hut.
+    pub(crate) hut: Option<String>,
 }
 
 /// One MCP tool.

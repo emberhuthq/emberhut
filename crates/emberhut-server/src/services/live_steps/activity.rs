@@ -4,13 +4,30 @@
 //! The status line (`doing`) is the latest call still running; once none runs, the stretch's
 //! thought (a heading, a plan's step) or [`THINKING`], unless the answer is being written. The
 //! trail (`steps`) has a step per call (done or failed when it ends), per stretch of thinking the
-//! agent reported (done when the next call, the answer or compaction comes) and per compaction,
-//! the latest [`MAX_STEPS`] of them.
+//! agent reported (done when the next call, the answer or compaction comes) and per compaction:
+//! the live stream receives the latest [`MAX_STEPS`] light steps, while the turn's persisted
+//! trace keeps up to [`TRACE_MAX_STEPS`] steps with masked details.
 
-use emberhut_api::live::{LiveStep, LiveStepKind, LiveStepStatus, MAX_STEPS};
+use std::collections::HashSet;
 
+use emberhut_api::live::{LiveStep, LiveStepKind, LiveStepStatus, MAX_STEPS, StepDetail};
+use emberhut_api::trace::MAX_STEPS as TRACE_MAX_STEPS;
+
+use super::detail::{ToolOutcome, apply_outcome, sanitize_detail};
 use super::{COMPACTING, THINKING};
+use crate::services::private::PrivatePaths;
 use crate::services::talk::LiveSink;
+
+/// A turn's full recorded trace, kept on [`LiveSink`] for persistence with the assistant answer.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct RecordedTrace {
+    /// Its steps in order, oldest first, capped at [`TRACE_MAX_STEPS`].
+    pub(crate) steps: Vec<LiveStep>,
+    /// Whether the turn produced more steps than [`TRACE_MAX_STEPS`].
+    pub(crate) cut: bool,
+    /// The runner session whose transcript holds the complete turn, when it ran on a hut.
+    pub(crate) session: Option<String>,
+}
 
 /// A turn's live activity, said on its room's sink.
 #[derive(Debug)]
@@ -22,8 +39,18 @@ pub struct Activity {
     thought: Option<String>,
     /// The answer is being written since the last call.
     writing: bool,
-    /// The trail, oldest first.
+    /// The live trail, oldest first, latest [`MAX_STEPS`] with light details.
     steps: Vec<LiveStep>,
+    /// The turn's full trace, oldest first, first [`TRACE_MAX_STEPS`] with sanitized details.
+    trace: Vec<LiveStep>,
+    /// Call ids that touched a private path, whose detail must stay omitted.
+    private_calls: HashSet<String>,
+    /// Whether trace steps exceeded [`TRACE_MAX_STEPS`].
+    trace_cut: bool,
+    /// Runner session id, when running on a hut.
+    session: Option<String>,
+    /// Whether `finish` already flushed the trace to `live`.
+    finished: bool,
     /// Steps given an id by the server so far.
     made: u32,
 }
@@ -31,32 +58,91 @@ pub struct Activity {
 impl Activity {
     /// A turn's activity, said on `live`.
     #[must_use]
-    pub const fn new(live: LiveSink) -> Self {
+    pub fn new(live: LiveSink) -> Self {
+        live.clear_trace();
         Self {
             live,
             calls: Vec::new(),
             thought: None,
             writing: false,
             steps: Vec::new(),
+            trace: Vec::new(),
+            private_calls: HashSet::new(),
+            trace_cut: false,
+            session: None,
+            finished: false,
             made: 0,
+        }
+    }
+
+    /// Records the runner session id whose transcript contains the full turn.
+    pub fn set_session(&mut self, session: impl Into<String>) {
+        self.session = Some(session.into());
+    }
+
+    /// The server's private paths for stripping private step details.
+    #[must_use]
+    pub(crate) const fn private(&self) -> &PrivatePaths {
+        self.live.private()
+    }
+
+    /// Marks `id` as having touched a private path and clears any recorded detail for it.
+    pub(crate) fn mark_private(&mut self, id: &str) {
+        self.private_calls.insert(id.to_owned());
+        if let Some(step) = live_step_mut(&mut self.steps, id) {
+            step.detail = None;
+        }
+        if let Some(step) = live_step_mut(&mut self.trace, id) {
+            step.detail = None;
         }
     }
 
     /// A call of `kind` started (or was heard of again): `line` is what it does.
     pub fn call_started(&mut self, id: &str, line: String, kind: LiveStepKind) {
+        self.call_started_with(id, line, kind, None);
+    }
+
+    /// A call of `kind` started with optional `detail`: `line` is what it does.
+    pub fn call_started_with(
+        &mut self,
+        id: &str,
+        line: String,
+        kind: LiveStepKind,
+        detail: Option<StepDetail>,
+    ) {
         self.writing = false;
         self.thought = None;
+        self.finished = false;
         self.end_running(&[LiveStepKind::Thinking], &LiveStepStatus::Done);
         if let Some(call) = self.calls.iter_mut().find(|(call, _)| call == id) {
             call.1.clone_from(&line);
         } else {
             self.calls.push((id.to_owned(), line.clone()));
         }
-        if let Some(step) = self.step_mut(id) {
-            step.label.clone_from(&line);
-            step.status = LiveStepStatus::Running;
+        let clean_detail = if self.private_calls.contains(id) {
+            None
         } else {
-            self.push(id.to_owned(), kind, line.clone());
+            detail.and_then(|d| sanitize_detail(d, self.live.private()))
+        };
+        if live_step_mut(&mut self.trace, id).is_some()
+            || live_step_mut(&mut self.steps, id).is_some()
+        {
+            if let Some(step) = live_step_mut(&mut self.steps, id) {
+                step.label.clone_from(&line);
+                step.status = LiveStepStatus::Running;
+                if let Some(d) = &clean_detail {
+                    step.detail = Some(d.light());
+                }
+            }
+            if let Some(step) = live_step_mut(&mut self.trace, id) {
+                step.label.clone_from(&line);
+                step.status = LiveStepStatus::Running;
+                if let Some(d) = clean_detail {
+                    step.detail = Some(d);
+                }
+            }
+        } else {
+            self.push(id.to_owned(), kind, line.clone(), clean_detail);
         }
         self.show(Some(line));
     }
@@ -64,35 +150,105 @@ impl Activity {
     /// A running call's line changed (the agent told more about it); the status line shows it
     /// when it is the latest call.
     pub fn call_changed(&mut self, id: &str, line: String) {
+        self.call_changed_with(id, line, None, false);
+    }
+
+    /// A running call's line or detail changed; omits detail forever if `private_hit`.
+    pub(crate) fn call_changed_with(
+        &mut self,
+        id: &str,
+        line: String,
+        detail: Option<StepDetail>,
+        private_hit: bool,
+    ) {
+        if private_hit {
+            self.mark_private(id);
+        }
         let latest = self.calls.last().is_some_and(|(call, _)| call == id);
         let Some(call) = self.calls.iter_mut().find(|(call, _)| call == id) else {
             return;
         };
-        if call.1 == line {
+        let label_changed = call.1 != line;
+        let clean_detail = if self.private_calls.contains(id) {
+            None
+        } else {
+            detail.and_then(|d| sanitize_detail(d, self.live.private()))
+        };
+        if !label_changed && clean_detail.is_none() && !private_hit {
             return;
         }
+        self.finished = false;
         call.1.clone_from(&line);
-        if let Some(step) = self.step_mut(id) {
+        if let Some(step) = live_step_mut(&mut self.steps, id) {
             step.label.clone_from(&line);
+            if self.private_calls.contains(id) {
+                step.detail = None;
+            } else if let Some(d) = &clean_detail {
+                step.detail = Some(d.light());
+            }
         }
-        self.show(latest.then_some(line));
+        if let Some(step) = live_step_mut(&mut self.trace, id) {
+            step.label.clone_from(&line);
+            if self.private_calls.contains(id) {
+                step.detail = None;
+            } else if let Some(d) = clean_detail {
+                step.detail = Some(d);
+            }
+        }
+        self.show((latest && label_changed).then_some(line));
     }
 
     /// A call ended (`failed`: with an error): the latest one still running shows, else the
     /// assistant thinks again (unless its answer is being written).
     pub fn call_ended(&mut self, id: &str, failed: bool) {
+        self.call_ended_with(id, failed, None);
+    }
+
+    /// A call ended (`failed`: with an error) with optional completion `outcome`.
+    pub(crate) fn call_ended_with(
+        &mut self,
+        id: &str,
+        failed: bool,
+        outcome: Option<&ToolOutcome>,
+    ) {
         let before = self.calls.len();
         self.calls.retain(|(call, _)| call != id);
         if self.calls.len() == before {
             return;
         }
+        self.finished = false;
         self.thought = None;
-        if let Some(step) = self.step_mut(id) {
-            step.status = if failed {
-                LiveStepStatus::Failed
+        let status = if failed {
+            LiveStepStatus::Failed
+        } else {
+            LiveStepStatus::Done
+        };
+        let is_private = self.private_calls.contains(id);
+        let mut trace_updated = false;
+        let final_detail = if let Some(step) = live_step_mut(&mut self.trace, id) {
+            trace_updated = true;
+            step.status = status.clone();
+            if is_private {
+                step.detail = None;
             } else {
-                LiveStepStatus::Done
-            };
+                step.detail =
+                    apply_outcome(step.detail.take(), failed, outcome, self.live.private());
+            }
+            step.detail.clone()
+        } else {
+            None
+        };
+        if let Some(step) = live_step_mut(&mut self.steps, id) {
+            step.status = status;
+            if is_private {
+                step.detail = None;
+            } else if trace_updated {
+                step.detail = final_detail.map(|d| d.light());
+            } else {
+                step.detail =
+                    apply_outcome(step.detail.take(), failed, outcome, self.live.private())
+                        .map(|d| d.light());
+            }
         }
         let line = if let Some((_, line)) = self.calls.last() {
             Some(line.clone())
@@ -123,7 +279,7 @@ impl Activity {
         self.end_running(&[LiveStepKind::Thinking], &LiveStepStatus::Done);
         if !self.running(&LiveStepKind::System) {
             let id = self.made_id("system");
-            self.push(id, LiveStepKind::System, COMPACTING.to_owned());
+            self.push(id, LiveStepKind::System, COMPACTING.to_owned(), None);
         }
         self.show(Some(COMPACTING.to_owned()));
     }
@@ -152,24 +308,55 @@ impl Activity {
         self.live.writing(text);
     }
 
+    /// Closes any still-open thinking/system steps and stores the recorded trace on [`LiveSink`]
+    /// when the turn used tools or helper agents.
+    pub fn finish(&mut self) {
+        self.finished = true;
+        self.end_running(
+            &[LiveStepKind::Thinking, LiveStepKind::System],
+            &LiveStepStatus::Done,
+        );
+        let used_tools = self
+            .trace
+            .iter()
+            .any(|step| matches!(step.kind, LiveStepKind::Tool | LiveStepKind::Subagent));
+        if used_tools {
+            self.live.set_trace(RecordedTrace {
+                steps: self.trace.clone(),
+                cut: self.trace_cut,
+                session: self.session.clone(),
+            });
+        }
+    }
+
     /// Shows `line` (or the stretch's thought, or [`THINKING`]) when nothing else is shown,
     /// with the stretch's step in the trail; whether it did.
     fn between(&mut self, line: Option<String>) -> bool {
         if !self.calls.is_empty() || self.writing {
             return false;
         }
+        self.finished = false;
         if line.is_some() {
             self.thought = line;
         }
         let shown = self.thought.clone().unwrap_or_else(|| THINKING.to_owned());
-        let stretch = self.steps.iter_mut().rev().find(|step| {
+        let has_stretch = self.trace.iter().rev().any(|step| {
             step.kind == LiveStepKind::Thinking && step.status == LiveStepStatus::Running
         });
-        if let Some(step) = stretch {
-            step.label.clone_from(&shown);
+        if has_stretch {
+            if let Some(step) = self.steps.iter_mut().rev().find(|step| {
+                step.kind == LiveStepKind::Thinking && step.status == LiveStepStatus::Running
+            }) {
+                step.label.clone_from(&shown);
+            }
+            if let Some(step) = self.trace.iter_mut().rev().find(|step| {
+                step.kind == LiveStepKind::Thinking && step.status == LiveStepStatus::Running
+            }) {
+                step.label.clone_from(&shown);
+            }
         } else {
             let id = self.made_id("thinking");
-            self.push(id, LiveStepKind::Thinking, shown.clone());
+            self.push(id, LiveStepKind::Thinking, shown.clone(), None);
         }
         self.show(Some(shown));
         true
@@ -178,10 +365,6 @@ impl Activity {
     /// Says the trail, with `doing` as the status line when it changes.
     fn show(&self, doing: Option<String>) {
         self.live.activity(doing, &self.steps);
-    }
-
-    fn step_mut(&mut self, id: &str) -> Option<&mut LiveStep> {
-        self.steps.iter_mut().rev().find(|step| step.id == id)
     }
 
     fn running(&self, kind: &LiveStepKind) -> bool {
@@ -199,6 +382,12 @@ impl Activity {
                 ended = true;
             }
         }
+        for step in &mut self.trace {
+            if step.status == LiveStepStatus::Running && kinds.contains(&step.kind) {
+                step.status = status.clone();
+                ended = true;
+            }
+        }
         ended
     }
 
@@ -207,25 +396,45 @@ impl Activity {
         format!("{kind}-{}", self.made)
     }
 
-    /// Adds a running step, keeping the latest [`MAX_STEPS`].
-    fn push(&mut self, id: String, kind: LiveStepKind, label: String) {
-        self.steps.push(LiveStep {
+    /// Adds a running step: light to the live stream (capped at [`MAX_STEPS`]), and full to the
+    /// persisted trace (capped at [`TRACE_MAX_STEPS`]).
+    fn push(&mut self, id: String, kind: LiveStepKind, label: String, detail: Option<StepDetail>) {
+        let full = LiveStep {
             id,
             kind,
             label,
             status: LiveStepStatus::Running,
-            detail: None,
-        });
+            detail,
+        };
+        let light = full.light();
+        self.steps.push(light);
         if self.steps.len() > MAX_STEPS {
             let over = self.steps.len() - MAX_STEPS;
             self.steps.drain(..over);
         }
+        if self.trace.len() < TRACE_MAX_STEPS {
+            self.trace.push(full);
+        } else {
+            self.trace_cut = true;
+        }
     }
+}
+
+impl Drop for Activity {
+    fn drop(&mut self) {
+        if !self.finished {
+            self.finish();
+        }
+    }
+}
+
+fn live_step_mut<'a>(steps: &'a mut [LiveStep], id: &str) -> Option<&'a mut LiveStep> {
+    steps.iter_mut().rev().find(|step| step.id == id)
 }
 
 #[cfg(test)]
 mod tests {
-    use emberhut_api::live::Live;
+    use emberhut_api::live::{Live, TouchedFile};
     use emberhut_core::RoomId;
 
     use super::*;
@@ -309,5 +518,50 @@ mod tests {
             live.steps.last().map(|step| step.label.as_str()),
             Some("Step 24")
         );
+    }
+
+    #[test]
+    fn live_steps_drop_diff_and_output_while_recorded_trace_keeps_them_up_to_cap() {
+        let hub = LiveHub::default();
+        let room = RoomId::MAIN;
+        let sink = LiveSink::new(hub.clone(), room);
+        let mut activity = Activity::new(sink.clone());
+        activity.set_session("sess-1");
+
+        let edit_detail = StepDetail {
+            files: vec![TouchedFile {
+                path: "src/lib.rs".to_owned(),
+                edited: true,
+                added: 1,
+                removed: 1,
+            }],
+            diff: Some("-old\n+new\n".to_owned()),
+            ..StepDetail::default()
+        };
+        activity.call_started_with(
+            "e-1",
+            "Editing lib.rs".to_owned(),
+            LiveStepKind::Tool,
+            Some(edit_detail),
+        );
+        activity.call_ended("e-1", false);
+
+        let live = hub.now(room).unwrap();
+        let live_detail = live.steps[0].detail.as_ref().unwrap();
+        assert_eq!(live_detail.files.len(), 1);
+        assert!(live_detail.diff.is_none());
+
+        for n in 0..(TRACE_MAX_STEPS + 5) {
+            let id = format!("t-{n}");
+            activity.call_started(&id, format!("Step {n}"), LiveStepKind::Tool);
+            activity.call_ended(&id, false);
+        }
+        activity.finish();
+
+        let trace = sink.take_trace().unwrap();
+        assert!(trace.cut);
+        assert_eq!(trace.session.as_deref(), Some("sess-1"));
+        assert_eq!(trace.steps.len(), TRACE_MAX_STEPS);
+        assert!(trace.steps[0].detail.as_ref().unwrap().diff.is_some());
     }
 }

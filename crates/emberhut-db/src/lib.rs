@@ -45,6 +45,7 @@ mod links;
 mod log_lines;
 mod machines;
 mod message_refs;
+mod message_traces;
 mod messages;
 pub mod messaging;
 mod migration;
@@ -94,6 +95,7 @@ pub use links::{Link, LinkStore};
 pub use log_lines::LogStore;
 pub use machines::{MachineStore, StoredSample};
 pub use message_refs::MessageRefStore;
+pub use message_traces::{MessageTraceStore, StoredTrace};
 pub use messages::{MessageStore, TurnMark};
 pub use messaging::{MailStore, SlackStore, VoiceNoteStore, WhatsAppStore};
 pub use notes::{NoteStore, OwnerNote};
@@ -108,7 +110,9 @@ pub use rooms::RoomStore;
 pub use runs::RunStore;
 pub use secret_links::SecretLinkStore;
 pub use sessions::SessionStore;
-pub use settings::{MACHINE_ID, SettingKey, SettingStore};
+pub use settings::{
+    MACHINE_ID, SettingKey, SettingStore, agent_session_key, hut_unattended_key, room_target_key,
+};
 pub use snapshot::{HistoryPage, RoomLine, Snapshot, SnapshotStore};
 pub use task_views::{StoredView, TaskViewStore, ViewChange};
 pub use tasks::{HistoryLine, NewTask, StoredPlan, TaskLine, TaskStore, TaskStoreError};
@@ -429,6 +433,12 @@ impl Database {
     #[must_use]
     pub fn message_refs(&self) -> MessageRefStore {
         MessageRefStore::new(self.conn.clone())
+    }
+
+    /// The answers' tool traces.
+    #[must_use]
+    pub fn message_traces(&self) -> MessageTraceStore {
+        MessageTraceStore::new(self.conn.clone())
     }
 
     /// The owner's quick notes and the assistant's diary.

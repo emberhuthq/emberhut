@@ -18,11 +18,13 @@
 //! room's live value as they start and end.
 
 mod activity;
+pub(crate) mod detail;
 
 use emberhut_api::live::LiveStepKind;
 use serde_json::Value;
 
 pub use activity::Activity;
+pub(crate) use activity::RecordedTrace;
 
 /// The status line while the assistant reasons between steps.
 pub const THINKING: &str = "Thinking…";
@@ -44,6 +46,11 @@ const HEADING_LENGTH: usize = 60;
 /// `mcp_<server>_<tool>` for the server's own tools.
 #[must_use]
 pub fn tool_label(name: &str, input: &Value, title: Option<&str>) -> String {
+    let raw = raw_tool_label(name, input, title);
+    emberhut_core::trace::mask_trace_text(&raw)
+}
+
+fn raw_tool_label(name: &str, input: &Value, title: Option<&str>) -> String {
     if let Some(summary) = text(input, &["toolSummary"]) {
         return status_line(summary);
     }
@@ -94,7 +101,7 @@ pub fn thought_heading(thought: &str) -> Option<String> {
 }
 
 /// `name` without an MCP prefix: `mcp__emberhut__tasks` and `mcp_emberhut_tasks` are `tasks`.
-fn bare_name(name: &str) -> &str {
+pub(crate) fn bare_name(name: &str) -> &str {
     if let Some(rest) = name.strip_prefix("mcp__") {
         return rest.split_once("__").map_or(rest, |(_, tool)| tool);
     }
@@ -198,7 +205,7 @@ fn builtin(tool: &str, input: &Value) -> Option<String> {
 }
 
 /// The keys a file's path comes under, in the agent CLI's tools and an ACP agent's.
-const PATH_KEYS: &[&str] = &[
+pub(crate) const PATH_KEYS: &[&str] = &[
     "file_path",
     "notebook_path",
     "Path",
@@ -301,7 +308,7 @@ fn is_name(text: &str) -> bool {
 }
 
 /// The first of `keys` in `input` that holds text with words in it.
-fn text<'a>(input: &'a Value, keys: &[&str]) -> Option<&'a str> {
+pub(crate) fn text<'a>(input: &'a Value, keys: &[&str]) -> Option<&'a str> {
     keys.iter()
         .filter_map(|key| input.get(*key).and_then(Value::as_str))
         .find(|value| !value.trim().is_empty())

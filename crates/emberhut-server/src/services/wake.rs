@@ -9,11 +9,14 @@
 //! `watchSeq`), so they survive a restart and import as they are.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 use emberhut_api::wake::{Checkin, Watch};
 use emberhut_core::event::NewEvent;
+use emberhut_core::room_target::{
+    ResolvedTarget, UNATTENDED_NOTIFY_AFTER, unattended_waiting_event,
+};
 use emberhut_core::wake::{PER_WAKE, WakeBudget, event_line, wakes_now};
 use emberhut_core::{Clock, RoomId};
 use emberhut_db::{DbError, EventStore, RoomStore, SettingKey, SettingStore};
@@ -22,6 +25,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::convert::{room_from_api, room_to_api, timestamp_to_api};
 use crate::services::activity::ActivityLog;
+use crate::services::room_target::RoomTargetService;
 use crate::services::rooms::RoomsService;
 use crate::services::routines::RoutineService;
 use crate::services::talk::{TalkError, TalkService};
@@ -116,6 +120,8 @@ struct Inner {
     activity: ActivityLog,
     clock: Arc<dyn Clock>,
     budget: Mutex<WakeBudget>,
+    targets: OnceLock<RoomTargetService>,
+    offline_since: Mutex<HashMap<RoomId, (Timestamp, bool)>>,
     /// One change of the check-ins or the watches at a time (each is read, changed, written).
     writing: tokio::sync::Mutex<()>,
 }
@@ -170,9 +176,26 @@ impl WakeService {
                 activity,
                 clock,
                 budget: Mutex::default(),
+                targets: OnceLock::new(),
+                offline_since: Mutex::default(),
                 writing: tokio::sync::Mutex::new(()),
             }),
         }
+    }
+
+    /// Binds [`RoomTargetService`] so offline-hut rooms keep unattended events waiting instead of
+    /// falling back to the server.
+    pub fn use_targets(&self, targets: RoomTargetService) {
+        drop(self.inner.targets.set(targets));
+    }
+
+    /// Wakes `room` immediately if its pending events qualify (e.g. after its hut returns online).
+    ///
+    /// # Errors
+    ///
+    /// [`WakeError`] on DB or talk errors.
+    pub async fn nudge(&self, room: RoomId) -> Result<(), WakeError> {
+        self.wake_room(room).await
     }
 
     fn now(&self) -> Timestamp {
@@ -444,6 +467,10 @@ impl WakeService {
             if self.inner.talk.busy(room.id) {
                 continue;
             }
+            self.inner.talk.drain_waiting(room.id).await;
+            if self.inner.talk.busy(room.id) {
+                continue;
+            }
             // The owner first: a message of theirs a restart left unanswered.
             match self.inner.talk.redeliver(room.id).await {
                 Ok(true) | Err(TalkError::Busy | TalkError::ShuttingDown) => continue,
@@ -544,10 +571,59 @@ impl WakeService {
     async fn wake_room(&self, room: RoomId) -> Result<(), WakeError> {
         let waiting = self.inner.events.waiting(room, PER_WAKE).await?;
         let (Some(first), Some(last)) = (waiting.first(), waiting.last()) else {
+            self.inner
+                .offline_since
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .remove(&room);
             return Ok(());
         };
-        let kinds: Vec<&str> = waiting.iter().map(|event| event.kind.as_str()).collect();
         let now = self.now();
+        if let Some(targets) = self.inner.targets.get()
+            && let ResolvedTarget::Hut {
+                hut_label,
+                online: false,
+                ..
+            } = targets.resolve_for(room).await?
+        {
+            let should_notify = {
+                let mut map = self
+                    .inner
+                    .offline_since
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner);
+                let (since, alerted) = map.entry(room).or_insert((now, false));
+                if !*alerted && now.duration_since(*since) >= UNATTENDED_NOTIFY_AFTER {
+                    *alerted = true;
+                    true
+                } else {
+                    false
+                }
+            };
+            if should_notify && room != RoomId::MAIN {
+                let room_name = self
+                    .inner
+                    .rooms
+                    .list()
+                    .await?
+                    .into_iter()
+                    .find(|r| r.id == room)
+                    .map_or_else(|| format!("room {}", room.get()), |r| r.name);
+                if let Some(line) = unattended_waiting_event(&[(room_name, hut_label)]) {
+                    self.inner
+                        .events
+                        .add(NewEvent::new(RoomId::MAIN, "hut", line), now)
+                        .await?;
+                }
+            }
+            return Ok(());
+        }
+        self.inner
+            .offline_since
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&room);
+        let kinds: Vec<&str> = waiting.iter().map(|event| event.kind.as_str()).collect();
         if !wakes_now(&kinds, first.at, now) {
             return Ok(());
         }

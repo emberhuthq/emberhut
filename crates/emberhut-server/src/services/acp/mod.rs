@@ -31,7 +31,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use emberhut_api::live::LiveStepKind;
+use emberhut_api::live::{LiveStepKind, StepDetail};
 use emberhut_core::upload::FileKind;
 use emberhut_core::{Clock, RoomId};
 use emberhut_db::{DbError, SettingKey, SettingStore};
@@ -39,7 +39,9 @@ use jiff::Timestamp;
 use serde_json::{Value, json};
 
 use crate::services::claude::{CliPipes, CliSpawner, Launch, SpawnError};
+use crate::services::live_steps::detail::{ToolOutcome, extract_acp_call};
 use crate::services::live_steps::{Activity, status_line, thought_heading, tool_kind, tool_label};
+use crate::services::private::PrivatePaths;
 use crate::services::talk::{LiveSink, Turn};
 
 use self::protocol::{Incoming, Rpc};
@@ -443,6 +445,7 @@ impl AcpAssistant {
                             if stop == Some("cancelled") || cancelled_at.is_some() {
                                 Ok(None)
                             } else {
+                                reading.activity.finish();
                                 Ok(Some(reading))
                             }
                         }
@@ -597,14 +600,21 @@ fn on_update(update: &Value, reading: &mut Reading) {
         }
         Some("tool_call") => {
             reading.acted = true;
-            let Some(call) = reading.call(update) else {
+            let Some(call) =
+                Reading::read_call(&mut reading.calls, reading.activity.private(), update)
+            else {
                 return;
             };
+            if call.private_hit {
+                reading.activity.mark_private(&call.id);
+            }
             reading
                 .activity
-                .call_started(&call.id, call.line, call.kind);
+                .call_started_with(&call.id, call.line, call.kind, call.detail);
             if let Some(failed) = call.ended {
-                reading.activity.call_ended(&call.id, failed);
+                reading
+                    .activity
+                    .call_ended_with(&call.id, failed, call.outcome.as_ref());
             }
             if reading
                 .pieces
@@ -615,14 +625,26 @@ fn on_update(update: &Value, reading: &mut Reading) {
             }
         }
         Some("tool_call_update") => {
-            let Some(call) = reading.call(update) else {
+            let Some(call) =
+                Reading::read_call(&mut reading.calls, reading.activity.private(), update)
+            else {
                 return;
             };
+            if call.private_hit {
+                reading.activity.mark_private(&call.id);
+            }
             if let Some(failed) = call.ended {
-                reading.activity.call_ended(&call.id, failed);
+                reading
+                    .activity
+                    .call_ended_with(&call.id, failed, call.outcome.as_ref());
                 reading.calls.remove(&call.id);
             } else {
-                reading.activity.call_changed(&call.id, call.line);
+                reading.activity.call_changed_with(
+                    &call.id,
+                    call.line,
+                    call.detail,
+                    call.private_hit,
+                );
             }
         }
         Some("plan") => {
@@ -651,15 +673,22 @@ struct Call {
     id: String,
     line: String,
     kind: LiveStepKind,
+    detail: Option<StepDetail>,
+    outcome: Option<ToolOutcome>,
+    private_hit: bool,
     /// It ended: whether it failed.
     ended: Option<bool>,
 }
 
 impl Reading {
     /// Takes a `tool_call` or `tool_call_update` into what is known of its call.
-    fn call(&mut self, update: &Value) -> Option<Call> {
+    fn read_call(
+        calls: &mut HashMap<String, serde_json::Map<String, Value>>,
+        private: &PrivatePaths,
+        update: &Value,
+    ) -> Option<Call> {
         let id = update.get("toolCallId").and_then(Value::as_str)?.to_owned();
-        let known = self.calls.entry(id.clone()).or_default();
+        let known = calls.entry(id.clone()).or_default();
         if let Value::Object(fields) = update {
             for (key, value) in fields {
                 if !value.is_null() {
@@ -675,6 +704,7 @@ impl Reading {
             .cloned()
             .unwrap_or(Value::Null);
         let line = tool_label(name, &input, field("title"));
+        let (detail, outcome, private_hit) = extract_acp_call(known, private);
         let ended = match field("status") {
             Some("completed") => Some(false),
             Some("failed") => Some(true),
@@ -684,6 +714,9 @@ impl Reading {
             id,
             line,
             kind: tool_kind(name),
+            detail,
+            outcome,
+            private_hit,
             ended,
         })
     }

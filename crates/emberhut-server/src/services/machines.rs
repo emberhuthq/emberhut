@@ -139,6 +139,21 @@ impl MachineService {
         Ok(())
     }
 
+    /// Latest sample timestamps per machine id.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError`] when reading machine samples fails.
+    pub async fn latest_times(&self) -> Result<BTreeMap<String, Timestamp>, DbError> {
+        Ok(self
+            .store
+            .latest()
+            .await?
+            .into_iter()
+            .map(|row| (row.machine, row.at))
+            .collect())
+    }
+
     async fn latest(&self) -> Result<BTreeMap<String, Latest>, DbError> {
         Ok(self
             .store

@@ -81,6 +81,7 @@ mod push_fcm;
 mod push_looking;
 mod refs;
 mod restart_turns;
+mod room_target_and_trace;
 mod room_tools;
 mod runner_links;
 mod runner_pairing;

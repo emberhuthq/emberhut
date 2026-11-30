@@ -170,6 +170,12 @@ pub struct SendToSession {
     /// conversation with it. Only the server sends it; an app's is ignored.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub token: Option<String>,
+    /// A room session's permission mode for this turn (`ask` for the owner's turns, `dontAsk`
+    /// for unattended ones). When it differs from the running process's mode, the runner
+    /// restarts the agent on the same conversation with it. Only the server sends it; an app's
+    /// is ignored.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permission: Option<Permission>,
 }
 
 /// A runner's answer passed through with `ok: true` in front (a send's `{ turn, queued }`, a
@@ -275,4 +281,77 @@ pub struct SharedMcp {
     /// The servers, by name.
     #[cfg_attr(feature = "openapi", schema(value_type = Object))]
     pub mcp_servers: Map<String, Value>,
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::ids::RoomId;
+    use crate::wire::mcp;
+
+    #[test]
+    fn room_session_and_send_fields_round_trip() {
+        let mut headers = std::collections::BTreeMap::new();
+        headers.insert(
+            "Authorization".to_owned(),
+            mcp::TOKEN_HEADER_VALUE.to_owned(),
+        );
+        let new = NewSession {
+            machine: Some("workstation".to_owned()),
+            cwd: Some("~/src/api".to_owned()),
+            text: Some("Check the tests".to_owned()),
+            kind: Some(SessionKind::Room),
+            room: Some(RoomId::new(3)),
+            system: Some("You are in the API room.".to_owned()),
+            mcp: Some(McpEntry {
+                url: format!("http://127.0.0.1:8080{}", mcp::HUT_PATH),
+                headers,
+            }),
+            token: Some("hut-token-1".to_owned()),
+            resume: Some("r-prev".to_owned()),
+            permission: Some(Permission::Ask),
+            by: Some("owner".to_owned()),
+            ..NewSession::default()
+        };
+        let encoded = serde_json::to_value(&new).unwrap_or_default();
+        assert_eq!(encoded["kind"], "room");
+        assert_eq!(encoded["room"], 3);
+        assert_eq!(encoded["permission"], "ask");
+        assert_eq!(
+            encoded["mcp"]["headers"]["Authorization"],
+            "Bearer ${EMBERHUT_MCP_TOKEN}"
+        );
+        let decoded: NewSession = serde_json::from_value(encoded).unwrap_or_default();
+        assert_eq!(decoded, new);
+
+        let send = SendToSession {
+            text: Some("Run cargo test".to_owned()),
+            token: Some("hut-token-2".to_owned()),
+            permission: Some(Permission::DontAsk),
+            ..SendToSession::default()
+        };
+        let send_json = serde_json::to_value(&send).unwrap_or_default();
+        assert_eq!(send_json["token"], "hut-token-2");
+        assert_eq!(send_json["permission"], "dontAsk");
+        let send_back: SendToSession = serde_json::from_value(send_json).unwrap_or_default();
+        assert_eq!(send_back, send);
+    }
+
+    #[test]
+    fn plain_new_session_omits_room_fields() {
+        let plain = NewSession {
+            machine: Some("workstation".to_owned()),
+            cwd: Some("/tmp".to_owned()),
+            ..NewSession::default()
+        };
+        let v = serde_json::to_value(&plain).unwrap_or_default();
+        assert!(v.get("kind").is_none());
+        assert!(v.get("room").is_none());
+        assert!(v.get("token").is_none());
+        assert!(v.get("permission").is_none());
+        assert!(json!(SendToSession::default()).get("token").is_none());
+        assert!(json!(SendToSession::default()).get("permission").is_none());
+    }
 }

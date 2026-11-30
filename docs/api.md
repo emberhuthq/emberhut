@@ -358,6 +358,7 @@ request and fingerprints it:
 | `accounts` | `AccountRow[]` | every account the runners use, by machine, with its use (0 to 100) |
 | `usage` | `UsageRow[]` | the Usage card: one row per account any work may run on, names and percentages only, `best` the roomiest |
 | `assistantAccount` | `AssistantAccount` | the account the assistant runs on (`on`), the person's `pin`, `mode` (`auto`, `pinned`), `pinOut`, `rooms` |
+| `roomTarget` | `TargetBadge?` | the open room's execution target (`{ label, machine?, folder?, online, own, waiting? }`) beside its model |
 
 **Rows** (each type's docs in `emberhut-api` list every field):
 
@@ -370,7 +371,9 @@ request and fingerprints it:
   `time`, `at`, `files` (always an array), `reply` (only on a reply: `{ id, mine, at, text, file }`,
   the text cut to ~160 characters, `file` its first non-`file` attachment or null), `refs` (only
   when there are some: `{ kind, label, task?, title?, url?, name? }`, kind `task`, `pr`, `report`,
-  `card`, `ticket` or `file`).
+  `card`, `ticket` or `file`), `trace` (only on assistant answers that ran tools or sub-agents:
+  `{ steps, files, added, removed, commands }`, fetched in full from
+  `GET /api/messages/{id}/trace`).
 - `ChatFile`: `{ name, url, kind, path }`; `kind` is `image`, `video` or `file` for uploads; `url`
   is `/uploads/<name>` behind the same sign-in.
 - `Issue`: the fields the desktop reads; `status` `todo`, `working`, `waiting`, `done`,
@@ -402,6 +405,12 @@ means the start). `after=<message id>`: newer than it (to catch up). Neither: th
 full page after `after` may leave a gap behind it, so a client joins pages into what it holds by
 the rule in `emberhut_api::chat::join`.
 
+### GET /api/messages/{id}/trace
+
+Returns `MessageTrace` for an assistant answer `{ message, summary, steps, cut?, session? }`.
+Secret tokens are masked and steps touching sensitive paths strip details before persistence. `400`
+for an invalid id; `404` when the message has no recorded trace.
+
 ## The live stream
 
 ### GET /api/live?room=
@@ -423,10 +432,11 @@ data: null
   its current step (null right at the start). `text` is `""`: only the final answer reaches the
   chat.
 - `steps` (left out when there are none): the turn's trail so far, oldest first, the latest 20.
-  Each is `{ id, kind, label, status }`: `kind` is `thinking`, `tool`, `subagent` or `system`
-  (compaction), `status` is `running`, `done` or `failed`; both are open sets, so keep a word you
-  don't know. A tool call's step is done or failed when its result comes; a stretch of thinking's
-  when the next call, the answer or compaction does. `doing` stays the one line to show.
+  Each is `{ id, kind, label, status, detail? }`: `kind` is `thinking`, `tool`, `subagent` or
+  `system` (compaction), `status` is `running`, `done` or `failed`; both are open sets, so keep a
+  word you don't know. `detail` optionally carries touched files, masked diffs/commands, and exit
+  status. A tool call's step is done or failed when its result comes; a stretch of thinking's when
+  the next call, the answer or compaction does. `doing` stays the one line to show.
 - `data: null` (`LiveEvent::Idle`): nothing is being written. Its turn has ended and the answer is
   in the chat: fetch the state.
 - `: ping` every 15 s keeps proxies from closing a quiet stream. A client's read timeout should be
@@ -940,7 +950,10 @@ called <machine>`), nothing to start with (`say something to start it with`), or
 refusal. With `--task-plans` the server first makes the session a task (the
 person's, working, titled from `text`), opens it with `meta: { direct: true, task }`, and adds
 the plan ask for that task to the first message after a blank line; a session the runner
-refuses leaves that task archived.
+refuses leaves that task archived. Internally, a runner's `POST /sessions` and
+`POST /sessions/{id}/send` also accept `kind: "room"`, `room`, `system`, `mcp`, `token`,
+`resume`, and `permission` (`ask` | `dontAsk`), injecting `token` only via the
+`EMBERHUT_MCP_TOKEN` environment variable and hiding `room` sessions from `GET /sessions`.
 
 ### GET /api/runner/folders?machine=&path= and GET /api/runner/branches?machine=&cwd=
 
@@ -1111,6 +1124,15 @@ any spacing) go back to the default. 200
 for a body without `name` as text or `null`, `"name: text, or null for the default"`. Nothing
 changes on a 400.
 
+### GET /api/rooms/{id}/target and POST /api/rooms/{id}/target
+
+Reads or changes a room's execution target (`"auto"` or `{ machine, cwd, worktree? }`). `GET`
+returns `RoomTargetPage`: `{ room, target, current, pinnable, why?, huts, unavailable? }`. `POST`
+accepts `RoomTargetChange` (`{ target }` or `{ serverOnce: true }` to answer waiting messages from
+the server once without unpinning) and returns the updated `RoomTargetPage`; changing the target
+requires a signed-in device in both auth modes. Main, configured agent rooms, and family rooms
+cannot be pinned (`400`).
+
 ## The MCP endpoint
 
 ### POST /mcp/emberhut
@@ -1153,6 +1175,14 @@ session's own). A session the `x-emberhut-session` header names that is linked t
 only those tasks; a call naming no such session writes the task it names, as a room token does,
 and leaving the task out is refused with a message naming the header (ADR 0035). The runner sets
 `EMBERHUT_SESSION` to each session's id, which the agent CLI puts in the header.
+
+### POST /mcp/hut
+
+The same transport and room tools as `POST /mcp/emberhut`, authenticated with a per-`(room, hut)`
+in-memory hashed bearer token (`Authorization: Bearer <token>`) passed to runner `kind: "room"`
+sessions via `EMBERHUT_MCP_TOKEN`. `send_file` on a hut pulls non-secret files via the runner's
+`GET /files` and stores them under uploads. Tokens are revoked when the room's target changes,
+when the runner is forgotten, or on server restart (`401`).
 
 ## Party
 

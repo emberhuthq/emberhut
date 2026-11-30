@@ -52,6 +52,7 @@ pub(crate) mod mark;
 pub(crate) mod message;
 pub(crate) mod message_file;
 pub(crate) mod message_ref;
+pub(crate) mod message_trace;
 pub(crate) mod note;
 pub(crate) mod paired_runner;
 pub(crate) mod pairing_code;

@@ -8,15 +8,19 @@
 //! the other provider), and the room is told once, with why, until that provider answers again;
 //! one it fails after acting fails as any turn does.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use emberhut_api::ember_model::{ModelChoice, Provider};
 use emberhut_core::RoomId;
+use emberhut_core::room_target::ResolvedTarget;
+use emberhut_db::DbError;
 use futures_util::future::BoxFuture;
 
 use super::{AcpAssistant, AcpError};
 use crate::services::claude::{ClaudeAssistant, RoomChoice};
 use crate::services::ember_model::EmberModels;
+use crate::services::hut_turns::HutAssistant;
+use crate::services::room_target::RoomTargetService;
 use crate::services::talk::{Assistant, AssistantError, LiveSink, Turn};
 
 /// The assistant that answers each room on its model.
@@ -25,6 +29,7 @@ pub struct EngineSwitch {
     cli: Arc<ClaudeAssistant>,
     acp: Option<Arc<AcpAssistant>>,
     models: EmberModels,
+    huts: OnceLock<(Arc<HutAssistant>, RoomTargetService)>,
 }
 
 impl EngineSwitch {
@@ -35,11 +40,28 @@ impl EngineSwitch {
         acp: Option<Arc<AcpAssistant>>,
         models: EmberModels,
     ) -> Self {
-        Self { cli, acp, models }
+        Self {
+            cli,
+            acp,
+            models,
+            huts: OnceLock::new(),
+        }
     }
 
     async fn answer(&self, turn: Turn, live: LiveSink) -> Result<Option<String>, AssistantError> {
         let room = turn.room;
+        if let Some((huts, targets)) = self.huts.get()
+            && !targets.take_server_once(room)
+            && matches!(
+                targets
+                    .resolve_for(room)
+                    .await
+                    .map_err(AssistantError::new)?,
+                ResolvedTarget::Hut { .. }
+            )
+        {
+            return Assistant::respond(huts.as_ref(), turn, live).await;
+        }
         let chosen = self
             .models
             .of(room)
@@ -227,6 +249,9 @@ impl Assistant for EngineSwitch {
 
     fn close_all(&self) -> BoxFuture<'_, ()> {
         Box::pin(async move {
+            if let Some((huts, _)) = self.huts.get() {
+                Assistant::close_all(huts.as_ref()).await;
+            }
             if let Some(acp) = &self.acp {
                 acp.close_all().await;
             }
@@ -235,6 +260,9 @@ impl Assistant for EngineSwitch {
     }
 
     fn close_idle(&self) {
+        if let Some((huts, _)) = self.huts.get() {
+            Assistant::close_idle(huts.as_ref());
+        }
         if let Some(acp) = &self.acp {
             acp.close_idle();
         }
@@ -257,5 +285,13 @@ impl Assistant for EngineSwitch {
 
     fn accounts(&self) -> Vec<(String, Option<emberhut_core::failover::Limit>)> {
         Assistant::accounts(&*self.cli)
+    }
+
+    fn use_huts(&self, huts: Arc<HutAssistant>, targets: RoomTargetService) {
+        drop(self.huts.set((huts, targets)));
+    }
+
+    fn room_prompt(&self, room: RoomId) -> BoxFuture<'_, Result<Option<String>, DbError>> {
+        Box::pin(self.cli.default_prompt(room))
     }
 }

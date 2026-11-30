@@ -32,7 +32,7 @@ use emberhut_api::runner::link::{
 use futures_util::{SinkExt as _, StreamExt as _};
 use serde_json::Value;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
-use tokio::sync::mpsc;
+use tokio::sync::{broadcast, mpsc};
 use tokio_util::sync::CancellationToken;
 
 use crate::services::runner_api::{
@@ -60,10 +60,22 @@ const DROPPED: &str = "the connection dropped";
 
 /// The live connection of each runner that has one, by its name. Cheap to clone: clones share
 /// the connections.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct RunnerLinks {
     links: Arc<Mutex<HashMap<String, Arc<Link>>>>,
     generation: Arc<AtomicU64>,
+    connected_tx: broadcast::Sender<String>,
+}
+
+impl Default for RunnerLinks {
+    fn default() -> Self {
+        let (connected_tx, _) = broadcast::channel(64);
+        Self {
+            links: Arc::default(),
+            generation: Arc::default(),
+            connected_tx,
+        }
+    }
 }
 
 impl RunnerLinks {
@@ -71,6 +83,12 @@ impl RunnerLinks {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Subscribes to runner machine names as live WebSocket links connect.
+    #[must_use]
+    pub fn on_connect(&self) -> broadcast::Receiver<String> {
+        self.connected_tx.subscribe()
     }
 
     /// `machine`'s live connection, if it has one.
@@ -115,6 +133,7 @@ impl RunnerLinks {
         } else {
             tracing::info!(runner = %machine, "a runner connected");
         }
+        drop(self.connected_tx.send(machine.clone()));
         let (mut sink, mut stream) = socket.split();
         let writer = async {
             loop {

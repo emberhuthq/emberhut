@@ -7,7 +7,7 @@ use std::sync::Arc;
 use emberhut_api::chat::ChatPage;
 use emberhut_core::message::HistoryQuery;
 use emberhut_core::{Clock, RoomId};
-use emberhut_db::{DbError, MessageRefStore, SnapshotStore};
+use emberhut_db::{DbError, MessageRefStore, MessageTraceStore, SnapshotStore};
 
 use crate::services::chat::chat_lines;
 
@@ -17,6 +17,7 @@ pub struct HistoryService {
     snapshots: SnapshotStore,
     clock: Arc<dyn Clock>,
     refs: Option<MessageRefStore>,
+    traces: Option<MessageTraceStore>,
 }
 
 impl HistoryService {
@@ -27,6 +28,7 @@ impl HistoryService {
             snapshots,
             clock,
             refs: None,
+            traces: None,
         }
     }
 
@@ -34,6 +36,13 @@ impl HistoryService {
     #[must_use]
     pub fn with_refs(mut self, refs: MessageRefStore) -> Self {
         self.refs = Some(refs);
+        self
+    }
+
+    /// The same service, putting the answers' trace summaries on their lines.
+    #[must_use]
+    pub fn with_traces(mut self, traces: MessageTraceStore) -> Self {
+        self.traces = Some(traces);
         self
     }
 
@@ -48,6 +57,9 @@ impl HistoryService {
         let mut chat = chat_lines(&page.chat, &page.quoted, &page.files, self.clock.now());
         if let Some(refs) = &self.refs {
             crate::services::refs::fill(refs, &mut chat).await?;
+        }
+        if let Some(traces) = &self.traces {
+            crate::services::traces::fill(traces, &mut chat).await?;
         }
         Ok(ChatPage { chat })
     }

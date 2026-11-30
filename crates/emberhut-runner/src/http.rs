@@ -175,6 +175,9 @@ async fn route(
             let limit = int(q, "limit", 100).min(500);
             let mut list = Vec::new();
             for s in api.store.sessions(limit).await.unwrap_or_default() {
+                if Sessions::is_room(&s) {
+                    continue;
+                }
                 if let Some(h) = api.sessions.head_of(&s.id).await {
                     list.push(h);
                 }
@@ -321,13 +324,7 @@ async fn session(
                 .await;
             Ok(ok(&serde_json::to_value(&got).unwrap_or_default()))
         }
-        ("POST", Some("send")) => {
-            let b = json_body(body).await?;
-            let prompt = b.get("prompt").and_then(Value::as_str).unwrap_or_default();
-            let by = b.get("by").and_then(Value::as_str).unwrap_or_default();
-            let (turn, queued) = api.sessions.send(id, prompt, by, b.get("files")).await?;
-            Ok(ok(&json!({ "ok": true, "turn": turn, "queued": queued })))
-        }
+        ("POST", Some("send")) => send_to_session(api, id, body).await,
         ("POST", Some("settings")) => Ok(ok(&api
             .sessions
             .settings(id, &json_body(body).await?)
@@ -340,6 +337,30 @@ async fn session(
         )),
         _ => Err(Refused::missing("not found")),
     }
+}
+
+async fn send_to_session(api: &Api, id: &str, body: Body) -> Result<Response, Refused> {
+    let b = json_body(body).await?;
+    let prompt = b
+        .get("prompt")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .or_else(|| b.get("text").and_then(Value::as_str))
+        .unwrap_or_default();
+    let by = b.get("by").and_then(Value::as_str).unwrap_or_default();
+    let token = b
+        .get("token")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty());
+    let permission = b
+        .get("permission")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty());
+    let (turn, queued) = api
+        .sessions
+        .send_with(id, prompt, by, b.get("files"), token, permission)
+        .await?;
+    Ok(ok(&json!({ "ok": true, "turn": turn, "queued": queued })))
 }
 
 /// The live stream: the head, the steps after the watcher's last, what's being typed and

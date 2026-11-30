@@ -6,6 +6,41 @@
 use jiff::Timestamp;
 use serde_json::{Value, json};
 
+use crate::services::live_steps::detail::{
+    PatchDiff, ToolOutcome, extract_raw_output, patch_from_structured,
+};
+
+/// A tool call declared inside an assistant message.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ToolUse {
+    /// The tool call's id.
+    pub id: String,
+    /// The tool's name.
+    pub name: String,
+    /// Its raw input object.
+    pub input: Value,
+}
+
+/// The outcome of one tool call inside a user tool-result message.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ToolOutcomeRecord {
+    pub(crate) id: String,
+    pub(crate) failed: bool,
+    pub(crate) output: Option<String>,
+    pub(crate) exit: Option<i32>,
+    pub(crate) patch: Option<PatchDiff>,
+}
+
+impl ToolOutcomeRecord {
+    pub(crate) fn as_outcome(&self) -> ToolOutcome {
+        ToolOutcome {
+            output: self.output.clone(),
+            exit: self.exit,
+            patch: self.patch.clone(),
+        }
+    }
+}
+
 /// What one line of the CLI's output says, as far as a turn cares.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Said {
@@ -28,6 +63,8 @@ pub enum Said {
         tool: Option<(String, Value)>,
         /// The ids of its tool calls.
         calls: Vec<String>,
+        /// All tool calls in this message, in order.
+        tools: Vec<ToolUse>,
         /// It has a thinking block.
         thinking: bool,
         /// It is a helper agent's (a sub-agent's), not the session's own.
@@ -39,6 +76,8 @@ pub enum Said {
     ToolResults {
         /// The ids of the calls, each with whether it failed (its result is an error).
         calls: Vec<(String, bool)>,
+        /// Detailed outcomes per call (output, exit code, structured patch).
+        outcomes: Vec<ToolOutcomeRecord>,
         /// They are a helper agent's (a sub-agent's), not the session's own.
         nested: bool,
     },
@@ -173,21 +212,52 @@ impl Said {
 
 /// A user message: the results of tool calls, when it carries some.
 fn tool_results(message: &serde_json::Map<String, Value>) -> Said {
-    let calls: Vec<(String, bool)> = blocks(message)
+    let blocks_slice = blocks(message);
+    let raw_calls: Vec<(&str, bool, &Value)> = blocks_slice
         .iter()
         .filter(|block| block.get("type").and_then(Value::as_str) == Some("tool_result"))
         .filter_map(|block| {
             let id = block.get("tool_use_id").and_then(Value::as_str)?;
-            Some((id.to_owned(), truthy(block.get("is_error"))))
+            let content = block.get("content").unwrap_or(&Value::Null);
+            Some((id, truthy(block.get("is_error")), content))
         })
         .collect();
-    if calls.is_empty() {
-        Said::Other
-    } else {
-        Said::ToolResults {
-            calls,
-            nested: truthy(message.get("parent_tool_use_id")),
+    if raw_calls.is_empty() {
+        return Said::Other;
+    }
+    let result_meta = message.get("tool_use_result");
+    let single = raw_calls.len() == 1;
+    let mut calls = Vec::with_capacity(raw_calls.len());
+    let mut outcomes = Vec::with_capacity(raw_calls.len());
+    for (id, failed, content) in raw_calls {
+        calls.push((id.to_owned(), failed));
+        let (mut output, mut exit) = extract_raw_output(content);
+        let mut patch = None;
+        if single && let Some(meta) = result_meta {
+            let (meta_output, meta_exit) = extract_raw_output(meta);
+            if (output.is_none() || (meta_output.is_some() && meta.is_object()))
+                && let Some(mo) = meta_output
+            {
+                output = Some(mo);
+            }
+            exit = exit.or(meta_exit);
+            if let Some(sp) = meta.get("structuredPatch") {
+                let file_path = meta.get("filePath").and_then(Value::as_str);
+                patch = patch_from_structured(file_path, sp);
+            }
         }
+        outcomes.push(ToolOutcomeRecord {
+            id: id.to_owned(),
+            failed,
+            output,
+            exit,
+            patch,
+        });
+    }
+    Said::ToolResults {
+        calls,
+        outcomes,
+        nested: truthy(message.get("parent_tool_use_id")),
     }
 }
 
@@ -198,6 +268,22 @@ fn assistant(message: &serde_json::Map<String, Value>) -> Said {
         .iter()
         .filter(|block| block.get("type").and_then(Value::as_str) == Some("text"))
         .filter_map(|block| block.get("text").and_then(Value::as_str))
+        .collect();
+    let tools: Vec<ToolUse> = blocks
+        .iter()
+        .filter(|block| block.get("type").and_then(Value::as_str) == Some("tool_use"))
+        .filter_map(|block| {
+            let id = block.get("id").and_then(Value::as_str)?;
+            Some(ToolUse {
+                id: id.to_owned(),
+                name: block
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned(),
+                input: block.get("input").cloned().unwrap_or(Value::Null),
+            })
+        })
         .collect();
     let tool = blocks
         .iter()
@@ -217,6 +303,7 @@ fn assistant(message: &serde_json::Map<String, Value>) -> Said {
         text: words.join(" ").trim().to_owned(),
         tool,
         calls: call_ids(blocks),
+        tools,
         thinking: blocks.iter().any(|block| {
             matches!(
                 block.get("type").and_then(Value::as_str),
@@ -394,6 +481,11 @@ mod tests {
                 text: "Let me look.".to_owned(),
                 tool: Some(("Bash".to_owned(), json!({ "command": "ls" }))),
                 calls: vec!["t-1".to_owned()],
+                tools: vec![ToolUse {
+                    id: "t-1".to_owned(),
+                    name: "Bash".to_owned(),
+                    input: json!({ "command": "ls" }),
+                }],
                 thinking: false,
                 nested: false,
                 rate_limited: false,
@@ -457,9 +549,38 @@ mod tests {
             ),
             Said::ToolResults {
                 calls: vec![("t-1".to_owned(), false), ("t-2".to_owned(), true)],
+                outcomes: vec![
+                    ToolOutcomeRecord {
+                        id: "t-1".to_owned(),
+                        failed: false,
+                        output: Some("ok".to_owned()),
+                        exit: None,
+                        patch: None,
+                    },
+                    ToolOutcomeRecord {
+                        id: "t-2".to_owned(),
+                        failed: true,
+                        output: Some("no".to_owned()),
+                        exit: None,
+                        patch: None,
+                    },
+                ],
                 nested: false,
             }
         );
+
+        let patched = Said::read(
+            r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t-3","content":"updated"}]},
+            "tool_use_result":{"filePath":"src/lib.rs","structuredPatch":[{"oldStart":1,"oldLines":1,"newStart":1,"newLines":2,"lines":[" old","+new"]}]}}"#,
+        );
+        let Said::ToolResults { outcomes, .. } = patched else {
+            panic!("expected ToolResults");
+        };
+        assert_eq!(outcomes.len(), 1);
+        let patch = outcomes[0].patch.as_ref().unwrap();
+        assert_eq!(patch.file_path.as_deref(), Some("src/lib.rs"));
+        assert_eq!(patch.added, 1);
+        assert!(patch.diff.contains("+new"));
         assert_eq!(
             Said::read(r#"{"type":"user","message":{"content":"hi"}}"#),
             Said::Other

@@ -193,6 +193,44 @@ impl MessageStore {
             .collect())
     }
 
+    /// `room`'s messages whose turn is marked `mark`, oldest first.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError::Query`], or [`DbError::InstantOutOfRange`] for a corrupt row.
+    pub async fn marked_in_room(
+        &self,
+        room: RoomId,
+        mark: TurnMark,
+    ) -> Result<Vec<Message>, DbError> {
+        message::Entity::find()
+            .filter(message::Column::RoomId.eq(room.get()))
+            .filter(message::Column::Turn.eq(message::Turn::from(mark)))
+            .order_by_asc(message::Column::Id)
+            .all(&self.conn)
+            .await?
+            .into_iter()
+            .map(from_row)
+            .collect()
+    }
+
+    /// Whether `room` has any message whose turn is marked `mark`.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError::Query`].
+    pub async fn has_marked_in_room(&self, room: RoomId, mark: TurnMark) -> Result<bool, DbError> {
+        let found = message::Entity::find()
+            .select_only()
+            .column(message::Column::Id)
+            .filter(message::Column::RoomId.eq(room.get()))
+            .filter(message::Column::Turn.eq(message::Turn::from(mark)))
+            .into_tuple::<i64>()
+            .one(&self.conn)
+            .await?;
+        Ok(found.is_some())
+    }
+
     /// A page of `room`'s history, oldest first (see [`HistoryQuery`]).
     ///
     /// # Errors

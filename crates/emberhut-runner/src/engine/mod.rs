@@ -51,6 +51,9 @@ pub struct Launch {
     /// Whether permission questions come to the runner (`can_use_tool`), so a question for the
     /// owner can go to their app.
     pub ask_runner: bool,
+    /// Permission mode override (e.g. `"ask"` or `"dontAsk"` for room sessions); `None` uses
+    /// `bypassPermissions`.
+    pub permission_mode: Option<String>,
     /// Whether its words and thinking stream as they're written.
     pub partial_messages: bool,
     /// Only the MCP servers given here, none of the folder's or the account's (a probe).

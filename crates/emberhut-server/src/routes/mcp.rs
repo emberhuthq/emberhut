@@ -105,6 +105,7 @@ pub(super) async fn mcp_room(
         worker: None,
         session: calling_session(&request),
         runner: false,
+        hut: None,
     };
     if wants_flat(&request) {
         return reply_flat(&body, &tools, &ctx).await;
@@ -240,8 +241,75 @@ pub(super) async fn mcp_runner(
         worker: None,
         session: calling_session(&request),
         runner: true,
+        hut: None,
     };
     // A session on an ACP agent asks for flat tool schemas, as a room's does.
+    if wants_flat(&request) {
+        return reply_flat(&body, &tools, &ctx).await;
+    }
+    reply(&body, &tools, &ctx).await
+}
+
+/// One MCP message (JSON-RPC 2.0) from a room's agent session running on a hut (`POST /mcp/hut`):
+/// authenticated by the scoped `(room, hut)` bearer token issued by [`HutTokens`].
+#[utoipa::path(
+    post,
+    path = "/mcp/hut",
+    tag = "mcp",
+    security(("bearer" = [])),
+    request_body = RpcRequest,
+    responses(
+        (
+            status = 200,
+            description = "The request's answer: its result, or a JSON-RPC error. A tool call \
+                always has a result (`isError` when it failed)",
+            body = RpcResponse
+        ),
+        (status = 202, description = "A notification, taken; no body"),
+        (
+            status = 400,
+            description = "Not JSON, or not one JSON-RPC message (a JSON-RPC error)",
+            body = RpcResponse
+        ),
+        (
+            status = 413,
+            description = "The body is over the server's limit (a JSON-RPC error)",
+            body = RpcResponse
+        ),
+        (
+            status = 401,
+            description = "No hut token, or one that was revoked (target changed, runner forgotten, or server restarted)",
+            body = ErrorBody
+        ),
+    )
+)]
+pub(super) async fn mcp_hut(
+    State(app): State<AppState>,
+    request: HeaderMap,
+    body: Result<Bytes, BytesRejection>,
+) -> Response {
+    let Some((room, machine)) = bearer(&request).and_then(|token| app.hut_tokens().verify(token))
+    else {
+        return unknown();
+    };
+    let body = match body {
+        Ok(body) => body,
+        Err(rejection) => return too_big(&rejection),
+    };
+    let tools = tools_of(&app, room).await;
+    let tools = if app.task_plans() {
+        tools
+    } else {
+        tools.without(&PLAN_TOOLS).without(&[SESSION_MOVE])
+    };
+    let ctx = ToolContext {
+        app,
+        room,
+        worker: None,
+        session: calling_session(&request),
+        runner: false,
+        hut: Some(machine),
+    };
     if wants_flat(&request) {
         return reply_flat(&body, &tools, &ctx).await;
     }

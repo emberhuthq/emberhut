@@ -47,13 +47,34 @@ impl ClaudeCode {
         .into_iter()
         .map(str::to_owned)
         .collect();
-        // Every session runs with full access in its folder, as a terminal session with the flag
-        // would; since `-p` without a mode starts in the asking mode, the mode is always given.
-        a.extend([
-            "--permission-mode".to_owned(),
-            "bypassPermissions".to_owned(),
-            "--allow-dangerously-skip-permissions".to_owned(),
-        ]);
+        match launch.permission_mode.as_deref() {
+            Some("dontAsk") => {
+                a.extend([
+                    "--permission-mode".to_owned(),
+                    "dontAsk".to_owned(),
+                    "--allowedTools".to_owned(),
+                    "mcp__emberhut__*".to_owned(),
+                ]);
+            }
+            Some("ask") => {
+                a.extend([
+                    "--permission-mode".to_owned(),
+                    "default".to_owned(),
+                    "--allowedTools".to_owned(),
+                    "mcp__emberhut__*".to_owned(),
+                ]);
+            }
+            _ => {
+                // Every session runs with full access in its folder, as a terminal session with
+                // the flag would; since `-p` without a mode starts in the asking mode, the mode
+                // is always given.
+                a.extend([
+                    "--permission-mode".to_owned(),
+                    "bypassPermissions".to_owned(),
+                    "--allow-dangerously-skip-permissions".to_owned(),
+                ]);
+            }
+        }
         if launch.partial_messages {
             a.push("--include-partial-messages".to_owned());
             a.extend([
@@ -285,5 +306,32 @@ mod tests {
                 && a.contains("--disallowedTools AskUserQuestion")
         );
         assert!(!a.contains("--permission-prompt-tool"));
+    }
+
+    #[test]
+    fn room_permission_modes_and_env_tokens_never_enter_cli_args() {
+        let ask = Launch {
+            ask_runner: true,
+            permission_mode: Some("ask".to_owned()),
+            set_env: vec![("EMBERHUT_MCP_TOKEN".to_owned(), "tok-secret-123".to_owned())],
+            ..Launch::default()
+        };
+        let ask_args = ClaudeCode::args(&ask).join(" ");
+        assert!(ask_args.contains("--permission-mode default"));
+        assert!(ask_args.contains("--allowedTools mcp__emberhut__*"));
+        assert!(ask_args.contains("--permission-prompt-tool=stdio"));
+        assert!(!ask_args.contains("bypassPermissions"));
+        assert!(!ask_args.contains("tok-secret-123"));
+
+        let dont_ask = Launch {
+            ask_runner: false,
+            permission_mode: Some("dontAsk".to_owned()),
+            ..Launch::default()
+        };
+        let da_args = ClaudeCode::args(&dont_ask).join(" ");
+        assert!(da_args.contains("--permission-mode dontAsk"));
+        assert!(da_args.contains("--allowedTools mcp__emberhut__*"));
+        assert!(!da_args.contains("--permission-prompt-tool"));
+        assert!(!da_args.contains("bypassPermissions"));
     }
 }

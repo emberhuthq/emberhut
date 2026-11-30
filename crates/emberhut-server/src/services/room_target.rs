@@ -1,0 +1,801 @@
+//! Where each room's turns run (ADR 0038): resolving `auto` or pinned hut targets, building
+//! header badges and picker pages, rejecting pins on Main/agent/family rooms, and persisting
+//! target changes.
+
+use std::collections::HashSet;
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+
+use emberhut_api::ember_model::Provider;
+use emberhut_api::room_target::{
+    PinnedTarget, RoomTarget, RoomTargetChange, RoomTargetPage, TargetBadge, TargetHut,
+    UnavailableModel,
+};
+use emberhut_core::message::{Author, NewMessage};
+use emberhut_core::room_target::{
+    HutStatus, Pinned, ResolvedTarget, RoomKind, Target, can_pin, changed_line, resolve,
+};
+use emberhut_core::{Clock, RoomId};
+use emberhut_db::{
+    AgentStore, DbError, FamilyStore, MessageStore, RoomStore, SettingStore, TurnMark,
+    hut_unattended_key, room_target_key,
+};
+
+use crate::convert::room_to_api;
+use crate::mcp::hut_tokens::HutTokens;
+use crate::services::ember_model::EmberModels;
+use crate::services::machines::MachineService;
+use crate::services::runner_links::RunnerLinks;
+use crate::services::runners::RunnerService;
+use crate::services::talk::TalkService;
+
+/// Why reading or changing a room's execution target was refused or failed.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum RoomTargetError {
+    /// The request cannot be applied (`Main`, agent room, family room, unknown hut, or blank cwd).
+    #[error("{0}")]
+    Refused(String),
+    /// The requested room does not exist.
+    #[error("no such room")]
+    NotFound,
+    /// Reading or writing settings failed.
+    #[error("database error")]
+    Database(#[from] DbError),
+}
+
+/// Dependencies needed to construct [`RoomTargetService`].
+#[derive(Clone, Debug)]
+pub struct RoomTargetParts {
+    /// Target settings (`roomTarget:<room>`, `hutUnattended:<machine>`).
+    pub settings: SettingStore,
+    /// Rooms list and existence checks.
+    pub rooms: RoomStore,
+    /// Waiting message checks and target-changed chat event lines.
+    pub messages: MessageStore,
+    /// Configured agents (their own rooms cannot be pinned).
+    pub agents: AgentStore,
+    /// Family member rooms (cannot be pinned).
+    pub family: FamilyStore,
+    /// Configured and paired runners, looks, and engine capabilities.
+    pub runners: RunnerService,
+    /// Live WebSocket connections to runners.
+    pub links: RunnerLinks,
+    /// Machine telemetry samples.
+    pub machines: MachineService,
+    /// Catalog of available models.
+    pub models: EmberModels,
+    /// Scoped `/mcp/hut` bearer tokens, revoked on target change.
+    pub hut_tokens: HutTokens,
+    /// Server clock.
+    pub clock: Arc<dyn Clock>,
+}
+
+/// Manages room execution targets (`Server` vs runner huts). Cheap to clone.
+#[derive(Clone, Debug)]
+pub struct RoomTargetService {
+    inner: Arc<Inner>,
+}
+
+#[derive(Debug)]
+struct Inner {
+    parts: RoomTargetParts,
+    talk: OnceLock<TalkService>,
+    server_once: Mutex<HashSet<RoomId>>,
+    handover_needed: Mutex<HashSet<RoomId>>,
+}
+
+impl RoomTargetService {
+    /// Creates a new service from `parts`.
+    #[must_use]
+    pub fn new(parts: RoomTargetParts) -> Self {
+        Self {
+            inner: Arc::new(Inner {
+                parts,
+                talk: OnceLock::new(),
+                server_once: Mutex::default(),
+                handover_needed: Mutex::default(),
+            }),
+        }
+    }
+
+    /// Binds [`TalkService`] after construction so target changes can drain waiting messages.
+    pub fn use_talk(&self, talk: TalkService) {
+        drop(self.inner.talk.set(talk));
+    }
+
+    /// Returns whether `room` is Main, a configured agent's room, a family room, or pinnable.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError`] when querying family or agent stores fails.
+    pub async fn room_kind(&self, room: RoomId) -> Result<RoomKind, DbError> {
+        if room == RoomId::MAIN {
+            return Ok(RoomKind::Main);
+        }
+        if self.inner.parts.family.person_of(room).await?.is_some() {
+            return Ok(RoomKind::Family);
+        }
+        if self
+            .inner
+            .parts
+            .agents
+            .list()
+            .await?
+            .iter()
+            .any(|agent| !agent.id.is_main() && agent.room == room)
+        {
+            return Ok(RoomKind::Agent);
+        }
+        Ok(RoomKind::Normal)
+    }
+
+    /// Current online/offline status for every known runner hut.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError`] when reading latest machine telemetry fails.
+    pub async fn hut_statuses(&self) -> Result<Vec<HutStatus>, DbError> {
+        let looks = self.inner.parts.runners.looks();
+        let samples = self.inner.parts.machines.latest_times().await?;
+        let mut out = Vec::new();
+        for machine in self.inner.parts.runners.machines() {
+            let connected = self.inner.parts.links.is_connected(&machine);
+            let has_address = self.inner.parts.runners.api().address(&machine).is_some();
+            let look = looks.get(&machine);
+            let address_reachable = has_address && look.is_some_and(|l| l.error.is_none());
+            let last_sample_at = match (samples.get(&machine).copied(), look.and_then(|l| l.at)) {
+                (Some(a), Some(b)) => Some(if a > b { a } else { b }),
+                (a, b) => a.or(b),
+            };
+            let engines = self.inner.parts.runners.engines(&machine);
+            out.push(HutStatus {
+                label: self.inner.parts.runners.place(&machine),
+                machine,
+                connected,
+                has_address,
+                address_reachable,
+                last_sample_at,
+                acp: engines.acp,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Reads the saved target preference for `room` (defaulting to [`RoomTarget::Auto`]).
+    ///
+    /// # Errors
+    ///
+    /// [`DbError`] when reading settings fails.
+    pub async fn saved_target(&self, room: RoomId) -> Result<RoomTarget, DbError> {
+        Ok(self
+            .inner
+            .parts
+            .settings
+            .get(&room_target_key::<RoomTarget>(room))
+            .await?
+            .unwrap_or(RoomTarget::Auto))
+    }
+
+    /// Resolves `room`'s current effective execution target.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError`] when reading settings or hut status fails.
+    pub async fn resolve_for(&self, room: RoomId) -> Result<ResolvedTarget, DbError> {
+        let kind = self.room_kind(room).await?;
+        let saved = self.saved_target(room).await?;
+        let core_target = to_core_target(&saved);
+        let huts = self.hut_statuses().await?;
+        Ok(resolve(
+            kind,
+            &core_target,
+            None,
+            &huts,
+            self.inner.parts.clock.now(),
+        ))
+    }
+
+    /// Builds the header badge (`state.roomTarget`) for `room`.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError`] when reading settings, status, or waiting turns fails.
+    pub async fn badge(&self, room: RoomId) -> Result<TargetBadge, DbError> {
+        let resolved = self.resolve_for(room).await?;
+        let waiting = self
+            .inner
+            .parts
+            .messages
+            .has_marked_in_room(room, TurnMark::Waiting)
+            .await?;
+        Ok(badge_of(&resolved, waiting))
+    }
+
+    /// Builds `GET /api/rooms/{id}/target` for `room`.
+    ///
+    /// # Errors
+    ///
+    /// [`RoomTargetError::NotFound`] if `room` does not exist; [`RoomTargetError::Database`] on
+    /// DB errors.
+    pub async fn page(&self, room: RoomId) -> Result<RoomTargetPage, RoomTargetError> {
+        self.ensure_room_exists(room).await?;
+        let kind = self.room_kind(room).await?;
+        let (pinnable, why) = match can_pin(kind) {
+            Ok(()) => (true, None),
+            Err(reason) => (false, Some(reason.to_owned())),
+        };
+        let target = self.saved_target(room).await?;
+        let huts_status = self.hut_statuses().await?;
+        let core_target = to_core_target(&target);
+        let resolved = resolve(
+            kind,
+            &core_target,
+            None,
+            &huts_status,
+            self.inner.parts.clock.now(),
+        );
+        let waiting = self
+            .inner
+            .parts
+            .messages
+            .has_marked_in_room(room, TurnMark::Waiting)
+            .await?;
+        let current = badge_of(&resolved, waiting);
+        let unavailable = self.unavailable_models(&resolved);
+        let now = self.inner.parts.clock.now();
+        let huts = huts_status
+            .iter()
+            .map(|hut| TargetHut {
+                machine: hut.machine.clone().into(),
+                label: hut.label.clone(),
+                online: hut.is_online(now),
+                acp: hut.acp,
+            })
+            .collect();
+        Ok(RoomTargetPage {
+            room: room_to_api(room),
+            target,
+            current,
+            pinnable,
+            why,
+            huts,
+            unavailable,
+        })
+    }
+
+    /// Applies `change` (`POST /api/rooms/{id}/target`) for `room` and returns the updated page.
+    ///
+    /// # Errors
+    ///
+    /// [`RoomTargetError::NotFound`] for unknown rooms, [`RoomTargetError::Refused`] for invalid
+    /// changes or non-pinnable rooms, [`RoomTargetError::Database`] on storage failures.
+    pub async fn change(
+        &self,
+        room: RoomId,
+        change: RoomTargetChange,
+    ) -> Result<RoomTargetPage, RoomTargetError> {
+        self.ensure_room_exists(room).await?;
+        if change.server_once {
+            self.server_once_set().insert(room);
+            if let Some(talk) = self.inner.talk.get() {
+                talk.drain_waiting(room).await;
+            }
+            return self.page(room).await;
+        }
+        let Some(target) = change.target else {
+            return Err(RoomTargetError::Refused(
+                "Specify a target or serverOnce".to_owned(),
+            ));
+        };
+        let kind = self.room_kind(room).await?;
+        let normalized = match target {
+            RoomTarget::Auto => RoomTarget::Auto,
+            RoomTarget::Pinned(mut pinned) => {
+                if let Err(why) = can_pin(kind) {
+                    return Err(RoomTargetError::Refused(why.to_owned()));
+                }
+                if !self.inner.parts.runners.is_runner(pinned.machine.as_str()) {
+                    return Err(RoomTargetError::Refused(format!(
+                        "No runner called {}",
+                        pinned.machine
+                    )));
+                }
+                pinned.cwd = pinned.cwd.trim().to_owned();
+                if pinned.cwd.is_empty() {
+                    return Err(RoomTargetError::Refused(
+                        "Choose a folder on the hut".to_owned(),
+                    ));
+                }
+                RoomTarget::Pinned(pinned)
+            }
+        };
+        let before = self.resolve_for(room).await?;
+        self.inner
+            .parts
+            .settings
+            .set(&room_target_key(room), &normalized)
+            .await?;
+        self.inner.parts.hut_tokens.revoke_room(room);
+        self.server_once_set().remove(&room);
+        let after = self.resolve_for(room).await?;
+        if resolved_differs(&before, &after) {
+            self.handover_set().insert(room);
+            let line = changed_line(&after);
+            self.inner
+                .parts
+                .messages
+                .append(
+                    NewMessage {
+                        room,
+                        author: Author::Event,
+                        text: line,
+                        reply_to: None,
+                    },
+                    self.inner.parts.clock.now(),
+                )
+                .await?;
+        }
+        if after.is_online()
+            && let Some(talk) = self.inner.talk.get()
+        {
+            talk.drain_waiting(room).await;
+        }
+        self.page(room).await
+    }
+
+    /// Returns all rooms currently resolved to `machine`.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError`] when listing rooms or resolving targets fails.
+    pub async fn rooms_pinned_to(&self, machine: &str) -> Result<Vec<RoomId>, DbError> {
+        let rooms = self.inner.parts.rooms.list().await?;
+        let mut out = Vec::new();
+        for room in rooms {
+            if let ResolvedTarget::Hut { pinned, .. } = self.resolve_for(room.id).await?
+                && pinned.machine == machine
+            {
+                out.push(room.id);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Returns whether `room` is temporarily allowed to answer once from the server.
+    #[must_use]
+    pub fn is_server_once(&self, room: RoomId) -> bool {
+        self.server_once_set().contains(&room)
+    }
+
+    /// Consumes the `serverOnce` flag for `room`, returning whether it was set.
+    #[must_use]
+    pub fn take_server_once(&self, room: RoomId) -> bool {
+        self.server_once_set().remove(&room)
+    }
+
+    /// Consumes whether `room` needs a recent-conversation handover on its next session start.
+    #[must_use]
+    pub fn take_handover(&self, room: RoomId) -> bool {
+        self.handover_set().remove(&room)
+    }
+
+    /// Whether unattended turns on `machine` use the room's usual mode instead of `dontAsk`.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError`] when reading settings fails.
+    pub async fn unattended_allowed(&self, machine: &str) -> Result<bool, DbError> {
+        Ok(self
+            .inner
+            .parts
+            .settings
+            .get(&hut_unattended_key(machine))
+            .await?
+            .unwrap_or(false))
+    }
+
+    /// Models from the server catalog that cannot run on `resolved`, paired with reasons.
+    #[must_use]
+    pub fn unavailable_models(&self, resolved: &ResolvedTarget) -> Vec<UnavailableModel> {
+        let options = self.inner.parts.models.options();
+        match resolved {
+            ResolvedTarget::Server => options
+                .into_iter()
+                .filter(|opt| !opt.available)
+                .map(|opt| UnavailableModel {
+                    model: opt.model,
+                    why: opt
+                        .why
+                        .unwrap_or_else(|| "Unavailable on the server".to_owned()),
+                })
+                .collect(),
+            ResolvedTarget::Hut {
+                pinned, hut_label, ..
+            } => {
+                let engines = self.inner.parts.runners.engines(&pinned.machine);
+                options
+                    .into_iter()
+                    .filter_map(|opt| match opt.provider {
+                        Provider::Gemini if !engines.acp => Some(UnavailableModel {
+                            model: opt.model,
+                            why: format!("{hut_label}'s runner has no ACP agent"),
+                        }),
+                        Provider::Gemini
+                            if !engines.acp_models.is_empty()
+                                && !engines.acp_models.contains(&opt.model) =>
+                        {
+                            Some(UnavailableModel {
+                                model: opt.model,
+                                why: format!(
+                                    "{hut_label}'s ACP agent does not offer {}",
+                                    opt.label
+                                ),
+                            })
+                        }
+                        Provider::Claude if engines.claude_accounts == Some(false) => {
+                            Some(UnavailableModel {
+                                model: opt.model,
+                                why: format!("{hut_label} has no signed-in Claude account"),
+                            })
+                        }
+                        _ => None,
+                    })
+                    .collect()
+            }
+        }
+    }
+
+    async fn ensure_room_exists(&self, room: RoomId) -> Result<(), RoomTargetError> {
+        if room == RoomId::MAIN
+            || self
+                .inner
+                .parts
+                .rooms
+                .list()
+                .await?
+                .iter()
+                .any(|known| known.id == room)
+        {
+            Ok(())
+        } else {
+            Err(RoomTargetError::NotFound)
+        }
+    }
+
+    fn server_once_set(&self) -> MutexGuard<'_, HashSet<RoomId>> {
+        self.inner
+            .server_once
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn handover_set(&self) -> MutexGuard<'_, HashSet<RoomId>> {
+        self.inner
+            .handover_needed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+fn to_core_target(target: &RoomTarget) -> Target {
+    match target {
+        RoomTarget::Auto => Target::Auto,
+        RoomTarget::Pinned(PinnedTarget {
+            machine,
+            cwd,
+            worktree,
+        }) => Target::Pinned(Pinned {
+            machine: machine.as_str().to_owned(),
+            cwd: cwd.clone(),
+            worktree: *worktree,
+        }),
+    }
+}
+
+fn badge_of(resolved: &ResolvedTarget, waiting: bool) -> TargetBadge {
+    match resolved {
+        ResolvedTarget::Server => TargetBadge {
+            waiting,
+            ..TargetBadge::server()
+        },
+        ResolvedTarget::Hut {
+            pinned,
+            badge_label,
+            online,
+            own,
+            ..
+        } => TargetBadge {
+            label: badge_label.clone(),
+            machine: Some(pinned.machine.clone().into()),
+            folder: Some(pinned.cwd.clone()),
+            online: *online,
+            own: *own,
+            waiting,
+        },
+    }
+}
+
+fn resolved_differs(before: &ResolvedTarget, after: &ResolvedTarget) -> bool {
+    match (before, after) {
+        (ResolvedTarget::Server, ResolvedTarget::Server) => false,
+        (ResolvedTarget::Hut { pinned: a, .. }, ResolvedTarget::Hut { pinned: b, .. }) => a != b,
+        _ => true,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use emberhut_api::ember_model::Provider;
+    use emberhut_core::agents::AgentId;
+    use emberhut_core::{OsRandom, RandomSource};
+    use emberhut_db::Database;
+    use futures_util::future::BoxFuture;
+    use jiff::Timestamp;
+    use serde_json::{Value, json};
+
+    use super::*;
+    use crate::services::activity::ActivityLog;
+    use crate::services::coding_app::NoCodingApp;
+    use crate::services::ember_model::{Catalog, CatalogModel};
+    use crate::services::runner_api::{ByteStream, RunnerApi, RunnerError, Verb};
+    use crate::services::runners::RunnerParts;
+    use crate::services::tasks::{ArtifactFiles, NoWorkers, TaskParts, TaskService, Thumbnailer};
+    use crate::services::tasks_model::TasksDefault;
+    use crate::services::threads::ThreadService;
+    use crate::services::transfer::{Roots, TransferParts, TransferService};
+
+    #[derive(Debug)]
+    struct FixedClock(Timestamp);
+    impl Clock for FixedClock {
+        fn now(&self) -> Timestamp {
+            self.0
+        }
+    }
+
+    #[derive(Debug)]
+    struct NoThumbs;
+    impl Thumbnailer for NoThumbs {
+        fn make<'a>(
+            &'a self,
+            _: &'a Path,
+            _: &'a Path,
+            _: bool,
+        ) -> BoxFuture<'a, Result<(), String>> {
+            Box::pin(async { Err("none".to_owned()) })
+        }
+    }
+
+    #[derive(Debug)]
+    struct StubRunner;
+    impl RunnerApi for StubRunner {
+        fn machines(&self) -> Vec<String> {
+            vec!["workstation".to_owned()]
+        }
+        fn place(&self, _machine: &str) -> String {
+            "workstation".to_owned()
+        }
+        fn address(&self, _machine: &str) -> Option<String> {
+            Some("http://127.0.0.1:9999".to_owned())
+        }
+        fn tokens(&self) -> BoxFuture<'_, std::collections::BTreeMap<String, String>> {
+            Box::pin(async { std::collections::BTreeMap::new() })
+        }
+        fn call<'a>(
+            &'a self,
+            _machine: &'a str,
+            _verb: Verb,
+            _path: &'a str,
+            _body: Option<Value>,
+        ) -> BoxFuture<'a, Result<Value, RunnerError>> {
+            Box::pin(async {
+                Ok(json!({
+                    "accounts": [{ "id": "a1", "name": "Primary", "enabled": true, "loggedIn": true }],
+                    "engines": [{ "kind": "claude", "available": true }, { "kind": "acp", "available": false }]
+                }))
+            })
+        }
+        fn stream<'a>(
+            &'a self,
+            _machine: &'a str,
+            _path: &'a str,
+        ) -> BoxFuture<'a, Result<ByteStream, RunnerError>> {
+            Box::pin(async { Err(RunnerError::Unknown("stub".to_owned())) })
+        }
+        fn upload<'a>(
+            &'a self,
+            _machine: &'a str,
+            _path: &'a str,
+            _file: &'a Path,
+        ) -> BoxFuture<'a, Result<Value, RunnerError>> {
+            Box::pin(async { Ok(json!({})) })
+        }
+        fn download<'a>(
+            &'a self,
+            _machine: &'a str,
+            _path: &'a str,
+            _file: &'a Path,
+            _limit: u64,
+        ) -> BoxFuture<'a, Result<u64, RunnerError>> {
+            Box::pin(async { Ok(0) })
+        }
+        fn health<'a>(&'a self, _machine: &'a str) -> BoxFuture<'a, Result<(), String>> {
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    async fn setup(db: &Database, now: Timestamp) -> (RoomTargetService, RoomId, HutTokens) {
+        let clock: Arc<dyn Clock> = Arc::new(FixedClock(now));
+        let random: Arc<dyn RandomSource> = Arc::new(OsRandom);
+        let api: Arc<dyn RunnerApi> = Arc::new(StubRunner);
+        let activity = ActivityLog::new(db.clone(), Arc::clone(&clock));
+        let threads = ThreadService::new(db.threads(), Arc::clone(&clock), Arc::new(NoCodingApp));
+        let plan =
+            crate::services::plan::PlanService::new(db.settings(), db.log(), Arc::clone(&clock));
+        let tasks = TaskService::new(TaskParts {
+            db: db.clone(),
+            clock: Arc::clone(&clock),
+            zone: jiff::tz::TimeZone::UTC,
+            plan,
+            activity: activity.clone(),
+            files: ArtifactFiles::new(
+                None,
+                Path::new("/tmp"),
+                std::path::PathBuf::from("/tmp/thumbs"),
+                Arc::new(NoThumbs),
+            ),
+            workers: Arc::new(NoWorkers),
+            task_plans: false,
+            stall_after: jiff::SignedDuration::from_hours(1),
+        });
+        let transfer = TransferService::new(TransferParts {
+            api: Arc::clone(&api),
+            pulls: db.pulls(),
+            activity: activity.clone(),
+            roots: Roots {
+                uploads: std::path::PathBuf::from("/tmp"),
+                home: None,
+                private: crate::services::private::PrivatePaths::default(),
+            },
+            clock: Arc::clone(&clock),
+            random: Arc::clone(&random),
+        });
+        let runners = RunnerService::new(RunnerParts {
+            api,
+            threads,
+            store: db.threads(),
+            usage: db.usage(),
+            activity,
+            transfer,
+            clock: Arc::clone(&clock),
+            tasks,
+            models: TasksDefault::new(db.settings()),
+        });
+        runners.tick_one("workstation").await;
+
+        let machines = MachineService::new(
+            db.machines(),
+            db.threads(),
+            db.usage(),
+            runners.clone(),
+            Arc::clone(&clock),
+        );
+        let mut catalog = Catalog::default();
+        catalog.models.push(CatalogModel {
+            provider: Provider::Claude,
+            model: "claude-sonnet-4-6".to_owned(),
+            label: "Sonnet 4.6".to_owned(),
+        });
+        catalog.models.push(CatalogModel {
+            provider: Provider::Gemini,
+            model: "gemini-3-pro".to_owned(),
+            label: "Gemini 3 Pro".to_owned(),
+        });
+        let models = EmberModels::new(
+            db.settings(),
+            db.rooms(),
+            db.messages(),
+            Arc::clone(&clock),
+            catalog,
+            None,
+        );
+        let hut_tokens = HutTokens::new(random);
+        let service = RoomTargetService::new(RoomTargetParts {
+            settings: db.settings(),
+            rooms: db.rooms(),
+            messages: db.messages(),
+            agents: db.agents(),
+            family: db.family(),
+            runners,
+            links: RunnerLinks::new(),
+            machines,
+            models,
+            hut_tokens: hut_tokens.clone(),
+            clock,
+        });
+        let room = db.rooms().create("api", now).await.unwrap();
+        (service, room.id, hut_tokens)
+    }
+
+    #[tokio::test]
+    async fn pins_normal_room_rejects_main_and_greys_gemini_without_acp() {
+        let dir = tempfile::tempdir().unwrap();
+        let url = emberhut_db::DatabaseUrl::from_path(&dir.path().join("emberhut.db")).unwrap();
+        let db = Database::connect(&url).await.unwrap();
+        let now = Timestamp::from_second(1_770_000_000).unwrap();
+        let (service, room, hut_tokens) = setup(&db, now).await;
+
+        // Main cannot be pinned.
+        let err = service
+            .change(
+                RoomId::MAIN,
+                RoomTargetChange {
+                    target: Some(RoomTarget::Pinned(PinnedTarget {
+                        machine: "workstation".into(),
+                        cwd: "~/api".to_owned(),
+                        worktree: false,
+                    })),
+                    server_once: false,
+                },
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(err, RoomTargetError::Refused(_)));
+
+        let tok = hut_tokens.issue(room, "workstation").unwrap();
+        let page = service
+            .change(
+                room,
+                RoomTargetChange {
+                    target: Some(RoomTarget::Pinned(PinnedTarget {
+                        machine: "workstation".into(),
+                        cwd: "~/src/api".to_owned(),
+                        worktree: true,
+                    })),
+                    server_once: false,
+                },
+            )
+            .await
+            .unwrap();
+        assert!(page.pinnable);
+        assert_eq!(page.current.label, "workstation · api");
+        assert!(page.current.online);
+        assert!(page.current.own);
+        assert!(service.take_handover(room));
+        assert_eq!(hut_tokens.verify(tok.as_str()), None);
+        assert_eq!(
+            page.unavailable,
+            vec![UnavailableModel {
+                model: "gemini-3-pro".to_owned(),
+                why: "workstation's runner has no ACP agent".to_owned(),
+            }]
+        );
+        let history = db
+            .messages()
+            .page(room, emberhut_core::message::HistoryQuery::default())
+            .await
+            .unwrap();
+        assert_eq!(
+            history.last().unwrap().text,
+            "Now running on workstation, in api."
+        );
+
+        // Non-default agent rooms stay on the server too.
+        let agent_room = db.rooms().create("researcher", now).await.unwrap();
+        let agent = emberhut_core::agents::Agent {
+            id: AgentId::parse("researcher").unwrap(),
+            name: "Researcher".to_owned(),
+            persona: Some("Help".to_owned()),
+            principal: "the owner".to_owned(),
+            room: agent_room.id,
+            project: None,
+            spend_cap: None,
+            enabled: true,
+            worker_shell: false,
+        };
+        db.agents().create(&agent, now).await.unwrap();
+        let agent_page = service.page(agent_room.id).await.unwrap();
+        assert!(!agent_page.pinnable);
+    }
+}

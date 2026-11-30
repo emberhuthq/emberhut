@@ -12,7 +12,9 @@ use emberhut_api::tasks::ProjectStatus;
 use emberhut_core::message::{Author, preview};
 use emberhut_core::upload::StoredFile;
 use emberhut_core::{Clock, MessageId, RoomId};
-use emberhut_db::{DbError, LogStore, MessageRefStore, RoomLine, RoomStore, SnapshotStore};
+use emberhut_db::{
+    DbError, LogStore, MessageRefStore, MessageTraceStore, RoomLine, RoomStore, SnapshotStore,
+};
 
 use crate::config::AuthMode;
 use crate::convert::{device_to_api, room_to_api, timestamp_to_api};
@@ -85,6 +87,8 @@ pub struct Sections {
     pub ember_name: EmberNameService,
     /// The ember's model, for the room's header.
     pub ember_models: crate::services::ember_model::EmberModels,
+    /// Each room's execution target, for its header and offline banners.
+    pub room_targets: crate::services::room_target::RoomTargetService,
     /// `builds`: the newest build of the app per platform.
     pub builds: BuildService,
     /// `threads`, `followed` and `t3Running`: the coding-thread app's threads.
@@ -101,6 +105,8 @@ pub struct Sections {
     pub awareness: AwarenessService,
     /// The chips on `chat`'s answers.
     pub refs: MessageRefStore,
+    /// The trace summaries on `chat`'s answers.
+    pub traces: MessageTraceStore,
     /// `contextAt`: when the assistant's awareness was last brought up to date.
     pub context: ContextService,
     /// `sessions`, `mySessions` and the runners' part of `machines`: the runners' sessions.
@@ -251,6 +257,7 @@ impl StateService {
             .any(|line| line.room.id == room && line.unread > 0);
         let mut chat = chat_lines(&snapshot.chat, &snapshot.quoted, &snapshot.files, now);
         crate::services::refs::fill(&self.sections.refs, &mut chat).await?;
+        crate::services::traces::fill(&self.sections.traces, &mut chat).await?;
         let earlier = snapshot.earlier;
         let live = self.live.now(room);
         let threads = self.sections.threads.recent().await?;
@@ -287,7 +294,7 @@ impl StateService {
             theme: Some(self.sections.theme.choice().await?),
             ember_name: Some(self.sections.ember_name.name().await?),
             ember_model: self.sections.ember_models.badge(room).await?,
-            room_target: None,
+            room_target: Some(self.sections.room_targets.badge(room).await?),
             ui: Some(self.sections.display.ui().await?),
             account: Some(self.sections.accounts.state_account().await?),
             auth: Some(self.auth_info().await?),

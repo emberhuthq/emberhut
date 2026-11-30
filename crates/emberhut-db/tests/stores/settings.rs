@@ -154,3 +154,34 @@ async fn a_room_reads_its_waiting_events_once() {
             .is_err()
     );
 }
+
+#[tokio::test]
+async fn room_target_agent_session_and_hut_unattended_keys_round_trip() {
+    let (_dir, db) = database().await;
+    let settings = db.settings();
+    let room = RoomId::new(3);
+    let target_key: SettingKey<String> = emberhut_db::room_target_key(room);
+    let session_key: SettingKey<String> = emberhut_db::agent_session_key(room);
+    let unattended_key = emberhut_db::hut_unattended_key("workstation");
+
+    assert_eq!(target_key.name(), "roomTarget:3");
+    assert_eq!(session_key.name(), "agentSession:3");
+    assert_eq!(unattended_key.name(), "hutUnattended:workstation");
+
+    settings.set(&target_key, &"auto".to_owned()).await.unwrap();
+    settings
+        .set(&session_key, &"r-1234".to_owned())
+        .await
+        .unwrap();
+    settings.set(&unattended_key, &true).await.unwrap();
+
+    assert_eq!(
+        settings.get(&target_key).await.unwrap().as_deref(),
+        Some("auto")
+    );
+    assert_eq!(
+        settings.get(&session_key).await.unwrap().as_deref(),
+        Some("r-1234")
+    );
+    assert_eq!(settings.get(&unattended_key).await.unwrap(), Some(true));
+}

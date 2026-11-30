@@ -435,6 +435,7 @@ struct Driver {
     prompt: Option<String>,
     mcp: Value,
     ask_runner: bool,
+    refuse_permissions: bool,
     asked: HashMap<String, Asked>,
     queue: VecDeque<String>,
     /// The running prompt's request id.
@@ -443,6 +444,10 @@ struct Driver {
     preface: Option<String>,
     id: String,
     translator: Translator,
+}
+
+fn acp_tool_allowed_dont_ask(tool: &str) -> bool {
+    tool.starts_with("mcp__emberhut__") || tool.starts_with("emberhut")
 }
 
 impl Driver {
@@ -463,6 +468,7 @@ impl Driver {
             prompt: launch.append_system_prompt.clone(),
             mcp: mcp_servers(launch.mcp_servers.as_ref(), &launch.set_env),
             ask_runner: launch.ask_runner,
+            refuse_permissions: launch.permission_mode.as_deref() == Some("dontAsk"),
             asked: HashMap::new(),
             queue: VecDeque::new(),
             running: None,
@@ -645,7 +651,14 @@ impl Driver {
                 );
                 return Ok(());
             }
-            let result = permission_answer(&options, true);
+            let allow = if !self.ask_runner && self.refuse_permissions {
+                let call = params.get("toolCall").cloned().unwrap_or(Value::Null);
+                let (tool, _) = self.translator.tool_of(&call);
+                acp_tool_allowed_dont_ask(&tool)
+            } else {
+                true
+            };
+            let result = permission_answer(&options, allow);
             return self
                 .write(&json!({ "jsonrpc": "2.0", "id": id, "result": result }))
                 .await;
@@ -1340,6 +1353,21 @@ mod tests {
         assert_eq!(
             permission_answer(&[], true),
             json!({ "outcome": { "outcome": "cancelled" } })
+        );
+    }
+
+    #[test]
+    fn dont_ask_mode_allows_only_emberhut_tools() {
+        let options = vec![
+            json!({ "optionId": "a", "kind": "allow_once" }),
+            json!({ "optionId": "r", "kind": "reject_once" }),
+        ];
+        assert!(acp_tool_allowed_dont_ask("mcp__emberhut__send_file"));
+        assert!(!acp_tool_allowed_dont_ask("Bash"));
+        assert!(!acp_tool_allowed_dont_ask("Edit"));
+        assert_eq!(
+            permission_answer(&options, acp_tool_allowed_dont_ask("Bash")),
+            json!({ "outcome": { "outcome": "selected", "optionId": "r" } })
         );
     }
 }

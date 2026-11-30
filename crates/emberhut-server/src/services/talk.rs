@@ -31,7 +31,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::error::Error;
 use std::fmt;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use emberhut_api::live::LiveStep;
@@ -40,8 +40,8 @@ use emberhut_core::push::Alert;
 use emberhut_core::upload::FileKind;
 use emberhut_core::{Clock, FileId, MessageId, RoomId, Token};
 use emberhut_db::{
-    AgentStore, DbError, FileStore, MessageRefStore, MessageStore, RoomStore, SettingKey,
-    SettingStore, TurnMark,
+    AgentStore, DbError, FileStore, MessageRefStore, MessageStore, MessageTraceStore, RoomStore,
+    SettingKey, SettingStore, TurnMark,
 };
 use futures_util::future::BoxFuture;
 use tokio::sync::watch;
@@ -52,7 +52,9 @@ use crate::mcp::tokens::AgentTokens;
 use crate::services::activity::ActivityLog;
 use crate::services::learning::LearningService;
 use crate::services::live::LiveHub;
+use crate::services::live_steps::RecordedTrace;
 use crate::services::notes::NoteService;
+use crate::services::private::PrivatePaths;
 use crate::services::push::PushService;
 use crate::services::routines::RoutineService;
 use crate::services::same_task::SameTaskService;
@@ -114,13 +116,54 @@ pub struct Turn {
 pub struct LiveSink {
     hub: LiveHub,
     room: RoomId,
+    private: PrivatePaths,
+    trace: Arc<Mutex<Option<RecordedTrace>>>,
 }
 
 impl LiveSink {
     /// The sink of `room`'s live value in `hub`.
     #[must_use]
     pub fn new(hub: LiveHub, room: RoomId) -> Self {
-        Self { hub, room }
+        Self {
+            hub,
+            room,
+            private: PrivatePaths::default(),
+            trace: Arc::new(Mutex::new(None)),
+        }
+    }
+
+    /// Attaches the server's private paths so steps touching them drop their detail.
+    #[must_use]
+    pub fn with_private(mut self, private: PrivatePaths) -> Self {
+        self.private = private;
+        self
+    }
+
+    /// The server's private paths for filtering trace details.
+    #[must_use]
+    pub(crate) const fn private(&self) -> &PrivatePaths {
+        &self.private
+    }
+
+    /// Stores the turn's recorded trace for persistence once the answer is saved.
+    pub(crate) fn set_trace(&self, trace: RecordedTrace) {
+        let mut slot = self.trace.lock().unwrap_or_else(PoisonError::into_inner);
+        *slot = Some(trace);
+    }
+
+    /// Clears any recorded trace from an earlier retry in the same turn.
+    pub(crate) fn clear_trace(&self) {
+        let mut slot = self.trace.lock().unwrap_or_else(PoisonError::into_inner);
+        *slot = None;
+    }
+
+    /// Takes the turn's recorded trace once it finishes.
+    #[must_use]
+    pub(crate) fn take_trace(&self) -> Option<RecordedTrace> {
+        self.trace
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
     }
 
     /// Says what the assistant is doing now, in one plain line.
@@ -221,6 +264,19 @@ pub trait Assistant: fmt::Debug + Send + Sync {
     fn accounts(&self) -> Vec<(String, Option<emberhut_core::failover::Limit>)> {
         Vec::new()
     }
+
+    /// Binds hut turn execution onto an assistant that routes by room target.
+    fn use_huts(
+        &self,
+        _huts: Arc<crate::services::hut_turns::HutAssistant>,
+        _targets: crate::services::room_target::RoomTargetService,
+    ) {
+    }
+
+    /// Reads the default system prompt for `room` so a hut turn gets the same instructions.
+    fn room_prompt(&self, _room: RoomId) -> BoxFuture<'_, Result<Option<String>, DbError>> {
+        Box::pin(async { Ok(None) })
+    }
 }
 
 /// The assistant until the agent runtime lands: it answers nothing.
@@ -290,6 +346,7 @@ struct Inner {
     routines: RoutineService,
     activity: ActivityLog,
     refs: MessageRefStore,
+    traces: MessageTraceStore,
     same_task: SameTaskService,
     settings: SettingStore,
     notes: NoteService,
@@ -297,6 +354,9 @@ struct Inner {
     agents: AgentStore,
     files: FileStore,
     uploads: UploadService,
+    private: PrivatePaths,
+    /// Room target resolver (for holding messages on offline huts).
+    targets: OnceLock<crate::services::room_target::RoomTargetService>,
     /// The owner's messages sent again after they went unanswered, never twice.
     redelivered: Mutex<std::collections::HashSet<MessageId>>,
     tracker: TaskTracker,
@@ -356,6 +416,8 @@ pub struct TalkParts {
     pub activity: ActivityLog,
     /// The answers' chips.
     pub refs: MessageRefStore,
+    /// The answers' tool traces.
+    pub traces: MessageTraceStore,
     /// What the other rooms said about a turn's tasks.
     pub same_task: SameTaskService,
     /// The settings, where each room's last stopped message is kept.
@@ -370,6 +432,8 @@ pub struct TalkParts {
     pub files: FileStore,
     /// The uploads folder those files are in.
     pub uploads: UploadService,
+    /// Paths that never carry tool trace details.
+    pub private: PrivatePaths,
 }
 
 impl TalkService {
@@ -388,6 +452,7 @@ impl TalkService {
             routines,
             activity,
             refs,
+            traces,
             same_task,
             settings,
             notes,
@@ -395,6 +460,7 @@ impl TalkService {
             agents,
             files,
             uploads,
+            private,
         } = parts;
         Self {
             inner: Arc::new(Inner {
@@ -410,6 +476,7 @@ impl TalkService {
                 routines,
                 activity,
                 refs,
+                traces,
                 same_task,
                 settings,
                 notes,
@@ -417,6 +484,8 @@ impl TalkService {
                 agents,
                 files,
                 uploads,
+                private,
+                targets: OnceLock::new(),
                 redelivered: Mutex::default(),
                 tracker: TaskTracker::new(),
                 turns: Mutex::default(),
@@ -528,6 +597,9 @@ impl TalkService {
             return Ok(said);
         };
         self.mark(&[said.id], Some(TurnMark::Waiting)).await;
+        if self.offline_hut(room).await? {
+            return Ok(said);
+        }
         if self.inner.live.now(room).is_none() {
             self.sink(room).doing(READING);
         }
@@ -715,7 +787,7 @@ impl TalkService {
     ///
     /// [`TalkError::Busy`], [`TalkError::ShuttingDown`] and [`TalkError::Database`].
     pub async fn redeliver(&self, room: RoomId) -> Result<bool, TalkError> {
-        if self.busy(room) || self.is_draining() {
+        if self.busy(room) || self.is_draining() || self.offline_hut(room).await? {
             return Ok(false);
         }
         let page = self
@@ -842,7 +914,7 @@ impl TalkService {
                     .mark_turns(&failed, Some(TurnMark::Replayed))
                     .await?;
             }
-            if !again.is_empty() {
+            if !again.is_empty() && !self.offline_hut(room).await? {
                 self.replay_room(room, again).await?;
                 started += 1;
             }
@@ -852,6 +924,15 @@ impl TalkService {
 
     /// One turn in `room` answering `lost` (oldest first) again, as [`Self::replay`] says.
     async fn replay_room(&self, room: RoomId, lost: Vec<Message>) -> Result<(), TalkError> {
+        self.enqueue_batch(room, lost, true).await
+    }
+
+    async fn enqueue_batch(
+        &self,
+        room: RoomId,
+        lost: Vec<Message>,
+        replay: bool,
+    ) -> Result<(), TalkError> {
         let messages = &self.inner.messages;
         let ids: Vec<MessageId> = lost.iter().map(|message| message.id).collect();
         let mut stored = self.inner.files.of_messages(&ids).await?;
@@ -883,14 +964,16 @@ impl TalkService {
             return Ok(());
         };
         let slot = self.reserve(room)?;
-        // Before the turn: whatever becomes of it, these are never replayed again.
-        messages.mark_turns(&ids, Some(TurnMark::Replaying)).await?;
+        if replay {
+            // Before the turn: whatever becomes of it, these are never replayed again.
+            messages.mark_turns(&ids, Some(TurnMark::Replaying)).await?;
+            tracing::info!(%room, messages = ids.len(), "answering what a restart cut off");
+        }
         self.inner
             .redelivered
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .extend(ids.iter().copied());
-        tracing::info!(%room, messages = ids.len(), "answering what a restart cut off");
         let same = self.same_task(room, &said).await;
         if self.inner.live.now(room).is_none() {
             self.sink(room).doing(READING);
@@ -900,7 +983,7 @@ impl TalkService {
             from_owner: true,
             doing: READING.to_owned(),
             marks: ids,
-            replay: true,
+            replay,
         };
         let turn = self.clone();
         self.inner
@@ -1008,6 +1091,47 @@ impl TalkService {
         done
     }
 
+    /// Binds [`crate::services::room_target::RoomTargetService`] so offline hut pins hold messages
+    /// in waiting instead of falling back to the server.
+    pub fn use_targets(&self, targets: crate::services::room_target::RoomTargetService) {
+        drop(self.inner.targets.set(targets));
+    }
+
+    async fn offline_hut(&self, room: RoomId) -> Result<bool, DbError> {
+        let Some(targets) = self.inner.targets.get() else {
+            return Ok(false);
+        };
+        if targets.is_server_once(room) {
+            return Ok(false);
+        }
+        Ok(targets.resolve_for(room).await?.is_offline_hut())
+    }
+
+    /// Re-enqueues messages waiting on an offline hut once the target becomes online or when
+    /// asked to answer from the server once.
+    pub async fn drain_waiting(&self, room: RoomId) {
+        if self.busy(room) || self.is_draining() {
+            return;
+        }
+        if self.offline_hut(room).await.unwrap_or(false) {
+            return;
+        }
+        let Ok(waiting) = self
+            .inner
+            .messages
+            .marked_in_room(room, TurnMark::Waiting)
+            .await
+        else {
+            return;
+        };
+        if waiting.is_empty() {
+            return;
+        }
+        if let Err(error) = self.enqueue_batch(room, waiting, false).await {
+            tracing::warn!(%room, %error, "could not drain waiting hut messages");
+        }
+    }
+
     /// Takes one of `room`'s turn places.
     fn reserve(&self, room: RoomId) -> Result<Slot, TalkError> {
         let mut turns = self.turns();
@@ -1038,10 +1162,7 @@ impl TalkService {
     }
 
     fn sink(&self, room: RoomId) -> LiveSink {
-        LiveSink {
-            hub: self.inner.live.clone(),
-            room,
-        }
+        LiveSink::new(self.inner.live.clone(), room).with_private(self.inner.private.clone())
     }
 
     /// One turn, after the room's turns before it; given up if draining begins first. Its
@@ -1172,10 +1293,11 @@ impl TalkService {
         // bookkeeping of it.
         let assistant = Arc::clone(&self.inner.assistant);
         let sink = self.sink(room);
+        let turn_sink = sink.clone();
         let answered = self
             .inner
             .tracker
-            .spawn(async move { assistant.respond(turn, sink).await })
+            .spawn(async move { assistant.respond(turn, turn_sink).await })
             .await;
         let reply = match self.reply_of(room, answered).await? {
             Ok(reply) => reply,
@@ -1212,25 +1334,31 @@ impl TalkService {
             )
             .await?;
         crate::services::refs::keep(&self.inner.refs, answer.id, &text).await?;
+        if let Some(trace) = sink.take_trace() {
+            crate::services::traces::keep(&self.inner.traces, answer.id, trace).await?;
+        }
         // The reply is in the chat: the room is no longer busy, and the phones are told off
         // the turn, so the room's next turn doesn't wait for APNs or FCM. The assistant's own
         // news (an event's turn) stays off the phones in quiet hours.
         self.inner.live.set(room, None);
-        let quiet_hours = !start.from_owner && self.inner.routines.is_quiet().await?;
-        if !quiet_hours {
-            let push = self.inner.push.clone();
-            let pushing = Pushing::start(&self.inner.pushing);
+        if start.from_owner || !self.inner.routines.is_quiet().await? {
             let body = if text.is_empty() {
                 sent_files(&sent)
             } else {
                 text
             };
-            self.inner.tracker.spawn(async move {
-                push.reply(room, &body).await;
-                drop(pushing);
-            });
+            self.notify_reply(room, body);
         }
         Ok(Ended::Settled)
+    }
+
+    fn notify_reply(&self, room: RoomId, body: String) {
+        let push = self.inner.push.clone();
+        let pushing = Pushing::start(&self.inner.pushing);
+        self.inner.tracker.spawn(async move {
+            push.reply(room, &body).await;
+            drop(pushing);
+        });
     }
 
     /// The reply of `room`'s turn as its assistant `answered`, or how the turn ended without

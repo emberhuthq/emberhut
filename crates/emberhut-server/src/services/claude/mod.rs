@@ -51,7 +51,7 @@ pub mod judge;
 mod stream;
 pub mod worker;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -66,10 +66,10 @@ use serde::{Deserialize, Serialize};
 
 pub use agent_room::{AgentRooms, FIXED_CORE};
 pub use cli::{CliPipes, CliSpawner, Launch, ProcessSpawner, STOP_GRACE, SpawnError};
-pub use stream::{MCP_TOKEN_VAR, Said};
+pub use stream::{MCP_TOKEN_VAR, Said, ToolOutcomeRecord, ToolUse};
 
 use crate::services::agent_provider::{AgentLogin, Heard, ProviderEnv, ProviderStore};
-use crate::services::live_steps::{Activity, tool_kind, tool_label};
+use crate::services::live_steps::{Activity, detail, tool_kind, tool_label};
 use crate::services::talk::{Assistant, AssistantError, LiveSink, Turn};
 use emberhut_api as api;
 
@@ -186,21 +186,28 @@ pub enum ClaudeError {
     Disabled,
 }
 
-/// A room's session as it is kept between starts: its id, the account it last ran on, and
-/// the fingerprint of the configured agent it ran as (none: the default agent).
+/// A room's session as it is kept between starts: its local id, the account it last ran on,
+/// the fingerprint of the configured agent it ran as (none: the default agent), plus per-hut
+/// runner session ids and the last runner turn delivered (ADR 0038).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-struct Kept {
+pub(crate) struct KeptSession {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    id: Option<String>,
+    pub(crate) id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    account: Option<String>,
+    pub(crate) account: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    agent: Option<String>,
+    pub(crate) agent: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) machine: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) huts: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) last_turn: Option<String>,
 }
 
 /// Where a room's session is kept.
-fn kept_key(room: RoomId) -> SettingKey<Kept> {
-    SettingKey::named(format!("agentSession:{room}"))
+pub(crate) fn kept_key(room: RoomId) -> SettingKey<KeptSession> {
+    emberhut_db::agent_session_key(room)
 }
 
 /// The model and account chosen for a room's turns.
@@ -755,7 +762,7 @@ impl ClaudeAssistant {
         agent: &agent_room::RoomAgent,
         account: Option<String>,
         provider: Option<ProviderEnv>,
-        kept: &mut Kept,
+        kept: &mut KeptSession,
     ) -> Result<Session, ClaudeError> {
         let setup = match agent {
             agent_room::RoomAgent::Configured(setup) => Some(setup.as_ref()),
@@ -928,7 +935,7 @@ impl ClaudeAssistant {
     }
 
     /// How `room`'s session was last kept.
-    async fn kept(&self, room: RoomId) -> Result<Kept, DbError> {
+    async fn kept(&self, room: RoomId) -> Result<KeptSession, DbError> {
         Ok(self
             .settings
             .get(&kept_key(room))
@@ -1045,7 +1052,7 @@ Rooms: you are in {}{}.",
         turn: &Turn,
         status: &LiveSink,
         prompt: &str,
-        kept: &mut Kept,
+        kept: &mut KeptSession,
     ) -> Result<Ending, ClaudeError> {
         if !session.pipes.send(stream::user_message(prompt)) {
             return Err(ended(session).await);
@@ -1085,9 +1092,7 @@ Rooms: you are in {}{}.",
                         self.settings.set(&kept_key(room), kept).await?;
                     }
                 }
-                Said::Compacted => {
-                    tracing::info!(%room, "the agent's conversation was compacted");
-                }
+                Said::Compacted => tracing::info!(%room, "the agent's conversation was compacted"),
                 Said::Assistant {
                     text,
                     tool,
@@ -1133,16 +1138,13 @@ Rooms: you are in {}{}.",
                             .as_ref()
                             .is_some_and(ProviderEnv::elsewhere),
                     };
+                    activity.finish();
                     return self.ending(room, ran, is_error, text);
                 }
                 said @ (Said::TaskStarted { .. }
                 | Said::BackgroundTasks { .. }
                 | Said::TaskEnded { .. }) => self.background(room, said).await,
-                Said::RateLimit { .. }
-                | Said::Compacting
-                | Said::Thinking
-                | Said::ToolResults { .. }
-                | Said::Other => {}
+                _ => {}
             }
         }
     }
@@ -1314,7 +1316,7 @@ impl crate::services::workers_view::AssistantTasks for ClaudeAssistant {
 fn reusable(
     room: RoomId,
     agent: &agent_room::RoomAgent,
-    kept: &mut Kept,
+    kept: &mut KeptSession,
     taken: Option<Session>,
     pinned: Option<&str>,
     provider: Option<&ProviderEnv>,
@@ -1476,11 +1478,48 @@ fn show(activity: &mut Activity, said: &Said) {
             text,
             tool,
             calls,
+            tools,
             thinking,
             nested,
             ..
         } => {
-            if let Some((name, input)) = tool {
+            if !tools.is_empty() {
+                let note = first_sentence(text);
+                if *nested {
+                    if let Some(last) = tools.last() {
+                        let line = if note.is_empty() {
+                            tool_label(&last.name, &last.input, None)
+                        } else {
+                            note
+                        };
+                        activity.note(line);
+                    }
+                } else {
+                    for (index, item) in tools.iter().enumerate() {
+                        let line = if index + 1 == tools.len() && !note.is_empty() {
+                            note.clone()
+                        } else {
+                            tool_label(&item.name, &item.input, None)
+                        };
+                        let private = activity.private();
+                        let priv_hit = detail::input_touches_private(&item.input, private);
+                        let step_detail = if priv_hit {
+                            None
+                        } else {
+                            detail::extract_call_detail(&item.name, &item.input, private)
+                        };
+                        if priv_hit {
+                            activity.mark_private(&item.id);
+                        }
+                        activity.call_started_with(
+                            &item.id,
+                            line,
+                            tool_kind(&item.name),
+                            step_detail,
+                        );
+                    }
+                }
+            } else if let Some((name, input)) = tool {
                 let note = first_sentence(text);
                 let line = if note.is_empty() {
                     tool_label(name, input, None)
@@ -1490,17 +1529,35 @@ fn show(activity: &mut Activity, said: &Said) {
                 if *nested || calls.is_empty() {
                     activity.note(line);
                 } else {
+                    let private = activity.private();
+                    let priv_hit = detail::input_touches_private(input, private);
+                    let step_detail = if priv_hit {
+                        None
+                    } else {
+                        detail::extract_call_detail(name, input, private)
+                    };
                     for id in calls {
-                        activity.call_started(id, line.clone(), tool_kind(name));
+                        if priv_hit {
+                            activity.mark_private(id);
+                        }
+                        activity.call_started_with(
+                            id,
+                            line.clone(),
+                            tool_kind(name),
+                            step_detail.clone(),
+                        );
                     }
                 }
             } else if *thinking && text.is_empty() && !*nested {
                 activity.thinking(None);
             }
         }
-        Said::ToolResults { calls, nested } if !*nested => {
-            for (id, failed) in calls {
-                activity.call_ended(id, *failed);
+        Said::ToolResults {
+            outcomes, nested, ..
+        } if !*nested => {
+            for record in outcomes {
+                let outcome = record.as_outcome();
+                activity.call_ended_with(&record.id, record.failed, Some(&outcome));
             }
         }
         _ => {}

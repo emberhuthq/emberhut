@@ -162,11 +162,17 @@ impl Files {
         self.home.join("inbox").join(session)
     }
 
+    /// Whether a path matches any secret directory or secret file pattern.
+    #[must_use]
+    pub fn is_secret_path(path: &str) -> bool {
+        hits(SECRET_DIRS.as_ref(), path) || hits(SECRET_FILES.as_ref(), path)
+    }
+
     /// Whether a real path is private: a key or login folder or file, or the runner's own data
     /// (but the inboxes).
     async fn secret(&self, r: &Path) -> bool {
         let s = r.to_string_lossy();
-        if hits(SECRET_DIRS.as_ref(), &s) || hits(SECRET_FILES.as_ref(), &s) {
+        if Self::is_secret_path(&s) {
             return true;
         }
         let Some(own) = real(&self.home).await else {

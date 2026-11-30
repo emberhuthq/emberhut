@@ -234,11 +234,24 @@ pub struct RunnerParts {
     pub models: crate::services::tasks_model::TasksDefault,
 }
 
+/// What the server last saw of a runner's engines (`GET /accounts`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RunnerEngines {
+    /// Whether an ACP engine is configured on the runner.
+    pub acp: bool,
+    /// Model ids reported for the ACP engine, if any.
+    pub acp_models: Vec<String>,
+    /// Whether `GET /accounts` has been read cleanly: `Some(true)` if at least one enabled,
+    /// logged-in Claude account exists, `Some(false)` if none do, `None` if not checked yet.
+    pub claude_accounts: Option<bool>,
+}
+
 /// The runners' sessions, as the server sees and drives them.
 #[derive(Clone, Debug)]
 pub struct RunnerService {
     parts: RunnerParts,
     looks: Arc<Mutex<BTreeMap<String, RunnerLook>>>,
+    engines: Arc<Mutex<BTreeMap<String, RunnerEngines>>>,
     /// Held while a session with no task is linked to its parent's or gets one made for it,
     /// and while a session moves to another task: two events of one session taken at once (a
     /// runner sending again what the server was still taking) make one task, not two.
@@ -272,6 +285,7 @@ impl RunnerService {
         Self {
             parts,
             looks: Arc::default(),
+            engines: Arc::default(),
             tasking: Arc::default(),
             starting: Arc::default(),
         }
@@ -328,6 +342,32 @@ impl RunnerService {
     #[must_use]
     pub fn api(&self) -> &dyn RunnerApi {
         self.parts.api.as_ref()
+    }
+
+    /// A cloneable handle to the runner API transport.
+    #[must_use]
+    pub fn shared_api(&self) -> &Arc<dyn RunnerApi> {
+        &self.parts.api
+    }
+
+    /// What engines `machine`'s runner last reported on `GET /accounts`.
+    #[must_use]
+    pub fn engines(&self, machine: &str) -> RunnerEngines {
+        self.engines
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(machine)
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    /// Every runner account's cached state across all machines.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError`] when reading the accounts table fails.
+    pub async fn all_accounts(&self) -> Result<Vec<AccountUse>, DbError> {
+        self.parts.usage.all().await
     }
 
     /// The known runners' names: the configured ones, then the paired ones.
@@ -588,6 +628,11 @@ impl RunnerService {
             )));
         }
         self.heard(machine);
+        let session_kind = text(session, "kind")
+            .or_else(|| text(session.get("meta").unwrap_or(&Value::Null), "kind"));
+        if session_kind.as_deref() == Some("room") {
+            return Ok(());
+        }
         let now = self.parts.clock.now();
         let title = text(session, "title").unwrap_or_default();
         let kind = text(event, "kind").unwrap_or_default();
@@ -1513,6 +1558,11 @@ impl RunnerService {
                     .filter_map(|item| account_of(machine, item))
                     .collect()
             });
+        let parsed_engines = parse_engines(&answer, &accounts);
+        self.engines
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(machine.to_owned(), parsed_engines);
         self.parts
             .usage
             .replace(machine, &accounts, self.parts.clock.now())
@@ -1697,6 +1747,38 @@ fn account_of(machine: &str, item: &Value) -> Option<AccountUse> {
     account.checked = when("checked");
     account.error = text(item, "error");
     Some(account)
+}
+
+fn parse_engines(answer: &Value, accounts: &[AccountUse]) -> RunnerEngines {
+    let mut acp = false;
+    let mut acp_models = Vec::new();
+    if let Some(engines) = answer.get("engines").and_then(Value::as_array) {
+        for engine in engines {
+            if engine.get("kind").and_then(Value::as_str) != Some("acp") {
+                continue;
+            }
+            acp = engine
+                .get("available")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            for key in ["models", "extra"] {
+                if let Some(list) = engine.get(key).and_then(Value::as_array) {
+                    for model in list.iter().filter_map(Value::as_str) {
+                        let owned = model.to_owned();
+                        if !acp_models.contains(&owned) {
+                            acp_models.push(owned);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let has_claude = accounts.iter().any(|a| a.enabled && a.logged_in);
+    RunnerEngines {
+        acp,
+        acp_models,
+        claude_accounts: Some(has_claude),
+    }
 }
 
 /// The account `id`'s name: `machine`'s runner's, else another runner's, else the id.

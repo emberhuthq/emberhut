@@ -1226,6 +1226,150 @@
         ]
       }
     },
+    "/api/rooms/{id}/target": {
+      "get": {
+        "tags": [
+          "rooms"
+        ],
+        "summary": "Returns a room's target preference, what it resolves to right now, available runner huts,\nand any models unavailable on the chosen target.",
+        "operationId": "target",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The room's id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The room's execution target page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomTargetPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid room id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such room",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "rooms"
+        ],
+        "summary": "Changes a room's execution target (`\"auto\"` or `{ machine, cwd, worktree? }`) or asks for\nmessages waiting on an offline hut to be answered once from the server (`{ \"serverOnce\": true }`).",
+        "operationId": "set_target",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The room's id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoomTargetChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Updated execution target page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomTargetPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid room id, un-pinnable room, unknown hut, blank folder, or malformed body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No signed-in device: changing a room target requires a session in either auth mode",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such room",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/tasks-model": {
       "get": {
         "tags": [
@@ -1405,6 +1549,75 @@
         ]
       }
     },
+    "/mcp/hut": {
+      "post": {
+        "tags": [
+          "mcp"
+        ],
+        "summary": "One MCP message (JSON-RPC 2.0) from a room's agent session running on a hut (`POST /mcp/hut`):\nauthenticated by the scoped `(room, hut)` bearer token issued by [`HutTokens`].",
+        "operationId": "mcp_hut",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RpcRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The request's answer: its result, or a JSON-RPC error. A tool call always has a result (`isError` when it failed)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RpcResponse"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "A notification, taken; no body"
+          },
+          "400": {
+            "description": "Not JSON, or not one JSON-RPC message (a JSON-RPC error)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RpcResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No hut token, or one that was revoked (target changed, runner forgotten, or server restarted)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body is over the server's limit (a JSON-RPC error)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RpcResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/mcp/runner": {
       "post": {
         "tags": [
@@ -1523,6 +1736,74 @@
           },
           "401": {
             "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/messages/{id}/trace": {
+      "get": {
+        "tags": [
+          "state"
+        ],
+        "summary": "An answer's full step-by-step trace: files touched, diffs rendered, and command outputs.",
+        "operationId": "trace",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The answer's message id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The answer's tool trace",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageTrace"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid message id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No trace for that message",
             "content": {
               "application/json": {
                 "schema": {
@@ -12830,6 +13111,17 @@
               "$ref": "#/components/schemas/MessageRef"
             },
             "description": "What an answer is about. Sent only when there are some."
+          },
+          "trace": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TraceSummary",
+                "description": "An answer's trace in numbers, when its turn used tools: the collapsed line under it.\n`GET /api/messages/{id}/trace` gives the steps."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -17309,6 +17601,17 @@
           "status": {
             "$ref": "#/components/schemas/LiveStepStatus",
             "description": "Where it is."
+          },
+          "detail": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StepDetail",
+                "description": "What it did, when the server knows: the files it touched, its command and exit code, an\nedit's diff. The live stream leaves out diffs and outputs (a trace keeps them,\n[`crate::trace`]); a step on a private path has none."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -17877,6 +18180,29 @@
           }
         }
       },
+      "McpEntry": {
+        "type": "object",
+        "description": "The server's MCP endpoint, as a room session's agent is configured to reach it.",
+        "required": [
+          "url"
+        ],
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "Its address (the server's own, [`crate::wire::mcp::HUT_PATH`])."
+          },
+          "headers": {
+            "type": "object",
+            "description": "The headers each call sends, by name; a value may name an environment variable\n(`${EMBERHUT_MCP_TOKEN}`), which the agent fills in.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "McpServer": {
         "type": "object",
         "description": "An MCP server.",
@@ -18061,6 +18387,43 @@
           "worker",
           "session"
         ]
+      },
+      "MessageTrace": {
+        "type": "object",
+        "description": "`GET /api/messages/{id}/trace`: an answer's whole trace.",
+        "required": [
+          "message",
+          "summary",
+          "steps"
+        ],
+        "properties": {
+          "message": {
+            "$ref": "#/components/schemas/MessageId",
+            "description": "The answer."
+          },
+          "summary": {
+            "$ref": "#/components/schemas/TraceSummary",
+            "description": "Its numbers."
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LiveStep"
+            },
+            "description": "Its steps, in order, each with its detail."
+          },
+          "cut": {
+            "type": "boolean",
+            "description": "The turn had more than the trace keeps: steps, or diff, past the limits."
+          },
+          "session": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The runner session whose transcript has the whole turn, when it ran on a hut\n(`GET /api/runner/sessions/{id}/transcript`)."
+          }
+        }
       },
       "ModelBadge": {
         "type": "object",
@@ -18452,6 +18815,75 @@
               "null"
             ],
             "description": "Its title (default: the runner's)."
+          },
+          "kind": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SessionKind",
+                "description": "What kind of session: `room` for a room's session on a hut (ADR 0038); none: one of\nthe person's or the assistant's sessions, as before. Only the server opens a room's."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "room": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "A room session's room."
+          },
+          "system": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A room session's system prompt, appended to the agent's own."
+          },
+          "mcp": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/McpEntry",
+                "description": "A room session's entry for the server's MCP endpoint: its address and headers, which\nname [`crate::wire::mcp::TOKEN_VAR`] and never hold the token."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "token": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A room session's token for that endpoint: the runner sets it in the agent's environment\nas [`crate::wire::mcp::TOKEN_VAR`], never on its command line or in a file it writes."
+          },
+          "resume": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The room's session on that hut to carry on with (its id), when it has one."
+          },
+          "permission": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Permission",
+                "description": "How a room session's agent asks for permission: `ask` for the owner's turns (its\nquestions go to the app), `dontAsk` for unattended ones."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who the first message is from, in the runners' words (`owner`, `assistant`)."
           }
         }
       },
@@ -19501,6 +19933,14 @@
           "stopped"
         ]
       },
+      "Permission": {
+        "type": "string",
+        "description": "One of: ask, dontAsk. A newer server may send another word; clients keep it as it is.",
+        "examples": [
+          "ask",
+          "dontAsk"
+        ]
+      },
       "PersonChange": {
         "type": "object",
         "description": "`personSet`: whether a person's messages wake the assistant at once (instead of with its\nnext look, every 15 minutes).",
@@ -19554,6 +19994,28 @@
       "PersonaId": {
         "type": "string",
         "description": "A persona: `p1` to `p5` in a party, a ready-made one's own id (`skeptic`) among the\npresets, `recent1`… among the person's own from earlier parties."
+      },
+      "PinnedTarget": {
+        "type": "object",
+        "description": "A pinned target: the hut, the folder, and whether the room gets a worktree of its own.",
+        "required": [
+          "machine",
+          "cwd"
+        ],
+        "properties": {
+          "machine": {
+            "$ref": "#/components/schemas/MachineId",
+            "description": "The runner's machine."
+          },
+          "cwd": {
+            "type": "string",
+            "description": "The folder on it (`~/` is the home folder there)."
+          },
+          "worktree": {
+            "type": "boolean",
+            "description": "The room works in a git worktree of its own, made from `cwd`'s checkout."
+          }
+        }
       },
       "Plan": {
         "type": "object",
@@ -20835,6 +21297,90 @@
           }
         }
       },
+      "RoomTarget": {
+        "oneOf": [
+          {
+            "type": "string",
+            "enum": [
+              "auto"
+            ]
+          },
+          {
+            "$ref": "#/components/schemas/PinnedTarget"
+          }
+        ],
+        "description": "`auto`, or a hut and a folder on it"
+      },
+      "RoomTargetChange": {
+        "type": "object",
+        "description": "`POST /api/rooms/{id}/target`: a new target (`\"auto\"` or `{ machine, cwd, worktree? }`), or\n`{ \"serverOnce\": true }` to answer the messages waiting for an offline hut on the server's\nmachine this time, leaving the target as it is. A target that can't be chosen is refused\nwith 400.",
+        "properties": {
+          "target": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RoomTarget",
+                "description": "The new target; none with `serverOnce`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "serverOnce": {
+            "type": "boolean",
+            "description": "Answer what waits on the server's machine this time."
+          }
+        }
+      },
+      "RoomTargetPage": {
+        "type": "object",
+        "description": "`GET /api/rooms/{id}/target` (and `POST`'s answer): the room's own target, what it runs on\nnow, the huts to choose from and the models its target can't run.",
+        "required": [
+          "room",
+          "target",
+          "current",
+          "pinnable"
+        ],
+        "properties": {
+          "room": {
+            "$ref": "#/components/schemas/RoomId",
+            "description": "The room."
+          },
+          "target": {
+            "$ref": "#/components/schemas/RoomTarget",
+            "description": "Its own choice (`auto` when it has none)."
+          },
+          "current": {
+            "$ref": "#/components/schemas/TargetBadge",
+            "description": "What it resolves to now."
+          },
+          "pinnable": {
+            "type": "boolean",
+            "description": "Whether the room may be pinned: Main, an agent's room and a family member's room can't."
+          },
+          "why": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it can't, when it can't."
+          },
+          "huts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TargetHut"
+            },
+            "description": "The huts, in the runners' order. Their recent folders come from `GET\n/api/runner/folders?machine=`."
+          },
+          "unavailable": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UnavailableModel"
+            },
+            "description": "The models the current target can't run."
+          }
+        }
+      },
       "RpcError": {
         "type": "object",
         "description": "A JSON-RPC error.",
@@ -21637,12 +22183,37 @@
               "$ref": "#/components/schemas/ChatFile"
             },
             "description": "Files sent with it."
+          },
+          "token": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A room session's token, sent with each of its turns: one that differs from the one its\nagent started with (a server restart made a new one) restarts the agent on the same\nconversation with it. Only the server sends it; an app's is ignored."
+          },
+          "permission": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Permission",
+                "description": "A room session's permission mode for this turn (`ask` for the owner's turns, `dontAsk`\nfor unattended ones). When it differs from the running process's mode, the runner\nrestarts the agent on the same conversation with it. Only the server sends it; an app's\nis ignored."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
       "SessionId": {
         "type": "string",
         "description": "A session on a runner."
+      },
+      "SessionKind": {
+        "type": "string",
+        "description": "One of: room. A newer server may send another word; clients keep it as it is.",
+        "examples": [
+          "room"
+        ]
       },
       "SessionSettingsReply": {
         "type": "object",
@@ -22471,6 +23042,17 @@
               }
             ]
           },
+          "roomTarget": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TargetBadge",
+                "description": "Where the room's turns run, for its header beside the model; none from an older server."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "ui": {
             "oneOf": [
               {
@@ -22813,6 +23395,52 @@
           }
         }
       },
+      "StepDetail": {
+        "type": "object",
+        "description": "What a step did: the files it touched, its command and how it ended, an edit's diff.",
+        "properties": {
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TouchedFile"
+            },
+            "description": "The files it read or changed."
+          },
+          "command": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The command it ran, masked."
+          },
+          "exit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The command's exit code, once it ended."
+          },
+          "output": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The last of the command's output ([`crate::trace::OUTPUT_TAIL`] bytes), masked."
+          },
+          "diff": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "An edit's diff, unified (`-` old lines, `+` new ones), masked; at most\n[`crate::trace::MAX_DIFF`] bytes."
+          },
+          "cut": {
+            "type": "boolean",
+            "description": "Its diff or output was cut to fit."
+          }
+        }
+      },
       "StepState": {
         "type": "string",
         "description": "One of: todo, doing, done, blocked, skipped. A newer server may send another word; clients keep it as it is.",
@@ -23015,6 +23643,78 @@
           "room": {
             "$ref": "#/components/schemas/RoomId",
             "description": "The room; Main when left out."
+          }
+        }
+      },
+      "TargetBadge": {
+        "type": "object",
+        "description": "The open room's target, as its header shows it (the state's `roomTarget`).",
+        "required": [
+          "label",
+          "online",
+          "own"
+        ],
+        "properties": {
+          "label": {
+            "type": "string",
+            "description": "What the chip says: `Server`, or the hut's name and the folder's last part\n(`workstation · api`)."
+          },
+          "machine": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MachineId",
+                "description": "The hut; none: the server's own machine."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "folder": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The folder on the hut."
+          },
+          "online": {
+            "type": "boolean",
+            "description": "Whether the hut can take a turn now (the server's machine always can)."
+          },
+          "own": {
+            "type": "boolean",
+            "description": "The room chose it (a dot on the chip); `false`: `auto`."
+          },
+          "waiting": {
+            "type": "boolean",
+            "description": "Messages wait for the hut to come online: the room offers `Answer from the server this\ntime` and `Change target`."
+          }
+        }
+      },
+      "TargetHut": {
+        "type": "object",
+        "description": "A hut the picker lists.",
+        "required": [
+          "machine",
+          "label",
+          "online"
+        ],
+        "properties": {
+          "machine": {
+            "$ref": "#/components/schemas/MachineId",
+            "description": "Its runner's machine."
+          },
+          "label": {
+            "type": "string",
+            "description": "Its name for people."
+          },
+          "online": {
+            "type": "boolean",
+            "description": "Whether it can take a turn now."
+          },
+          "acp": {
+            "type": "boolean",
+            "description": "Its runner has the ACP engine, so the ACP agent's models run there."
           }
         }
       },
@@ -24244,6 +24944,78 @@
           }
         }
       },
+      "TouchedFile": {
+        "type": "object",
+        "description": "A file a step touched.",
+        "required": [
+          "path"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Its path, as the agent named it."
+          },
+          "edited": {
+            "type": "boolean",
+            "description": "The step changed it (otherwise it read it)."
+          },
+          "added": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Lines added.",
+            "minimum": 0
+          },
+          "removed": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Lines removed.",
+            "minimum": 0
+          }
+        }
+      },
+      "TraceSummary": {
+        "type": "object",
+        "description": "What a trace holds, in numbers: the collapsed line under an answer.",
+        "required": [
+          "steps",
+          "files",
+          "added",
+          "removed",
+          "commands"
+        ],
+        "properties": {
+          "steps": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Its steps.",
+            "minimum": 0
+          },
+          "files": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The files it changed.",
+            "minimum": 0
+          },
+          "added": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The lines it added, across those files.",
+            "minimum": 0
+          },
+          "removed": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The lines it removed.",
+            "minimum": 0
+          },
+          "commands": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The commands it ran.",
+            "minimum": 0
+          }
+        }
+      },
       "TranscribeReply": {
         "type": "object",
         "description": "`POST /api/transcribe`'s answer.",
@@ -24859,6 +25631,24 @@
           "running",
           "capped"
         ]
+      },
+      "UnavailableModel": {
+        "type": "object",
+        "description": "A model the room's target can't run, and why, for the model chip to grey it out.",
+        "required": [
+          "model",
+          "why"
+        ],
+        "properties": {
+          "model": {
+            "type": "string",
+            "description": "The model's id."
+          },
+          "why": {
+            "type": "string",
+            "description": "Why not, in one plain line (`The workstation's runner has no ACP agent`)."
+          }
+        }
       },
       "UploadReply": {
         "type": "object",
@@ -26414,6 +27204,10 @@
     {
       "name": "state",
       "description": "What the app shows for a room"
+    },
+    {
+      "name": "rooms",
+      "description": "Per-room execution target and configuration"
     },
     {
       "name": "live",

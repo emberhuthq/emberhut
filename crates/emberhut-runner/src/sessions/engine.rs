@@ -14,7 +14,7 @@
 //!   their own words, and a question (`AskUserQuestion`) goes to the app as a card while the
 //!   session waits for the answer.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
@@ -37,7 +37,7 @@ use crate::engine::{Agent, AgentOutput, Engine, Launch, SessionStart};
 use crate::files::Files;
 use crate::report::Reporter;
 use crate::store::{self, SessionChange, Store, event, now, session, turn};
-use crate::text::{clip, diff_of, doing, mb, tool_summary};
+use crate::text::{clip, diff_of_limit, doing, mb, tool_summary};
 use crate::wire::{self, Refused, event as ev, live};
 
 /// A session with nothing to do closes its agent process after this long; its next turn resumes it.
@@ -124,6 +124,10 @@ struct Live {
     todos: Option<Vec<Value>>,
     creating: HashMap<String, Value>,
     agents: HashMap<String, AgentInfo>,
+    is_room: bool,
+    mcp_token: Option<String>,
+    permission: Option<String>,
+    secret_calls: HashSet<String>,
 }
 
 impl Live {
@@ -154,6 +158,10 @@ impl Live {
             todos: None,
             creating: HashMap::new(),
             agents: HashMap::new(),
+            is_room: false,
+            mcp_token: None,
+            permission: None,
+            secret_calls: HashSet::new(),
         }
     }
 
@@ -192,6 +200,7 @@ impl Live {
         self.thinking.clear();
         self.think_at = None;
         self.tok = Tok::default();
+        self.secret_calls.clear();
     }
 }
 
@@ -230,6 +239,22 @@ fn meta_of(s: &session::Model) -> Map<String, Value> {
 
 fn is_direct(s: &session::Model) -> bool {
     meta_of(s).get("direct") == Some(&Value::Bool(true))
+}
+
+fn secret_in_input(name: &str, input: &Value) -> bool {
+    for key in ["file_path", "path", "Path", "target_file"] {
+        if let Some(p) = input.get(key).and_then(Value::as_str)
+            && Files::is_secret_path(p)
+        {
+            return true;
+        }
+    }
+    if name == "Bash"
+        && let Some(cmd) = input.get("command").and_then(Value::as_str)
+    {
+        return cmd.split_whitespace().any(Files::is_secret_path);
+    }
+    false
 }
 
 /// A JSON value as text (a string as it is, a number or a bool printed).
@@ -449,6 +474,13 @@ impl Sessions {
 
     // ── Shapes ──────────────────────────────────────────────────────────────────────────────
 
+    /// Whether `s` is a room-backed hut session (`meta.kind == "room"`), excluded from the
+    /// Sessions list while still counted in runner capacity.
+    #[must_use]
+    pub fn is_room(s: &session::Model) -> bool {
+        meta_of(s).get("kind").and_then(Value::as_str) == Some("room")
+    }
+
     /// A session as the protocol carries it.
     #[must_use]
     pub fn shape(&self, s: &session::Model) -> Map<String, Value> {
@@ -457,12 +489,16 @@ impl Sessions {
             .as_deref()
             .and_then(|m| serde_json::from_str::<Value>(m).ok())
             .unwrap_or(Value::Null);
-        obj(json!({
+        let mut map = obj(json!({
             "id": s.id, "title": s.title, "cwd": s.cwd, "project": s.project, "status": s.status, "account": s.account,
             "claude": s.claude, "worktree": s.worktree, "branch": s.branch, "meta": meta, "created": s.created,
             "updated": s.updated, "model": s.model.clone().or_else(|| self.config.model.clone()), "effort": s.effort,
             "engine": if self.on_acp(s) { "acp" } else { "claude" },
-        }))
+        }));
+        if let Some(kind) = meta.get("kind").and_then(Value::as_str) {
+            map.insert("kind".to_owned(), Value::String(kind.to_owned()));
+        }
+        map
     }
 
     /// A turn as the protocol carries it.
@@ -722,6 +758,71 @@ impl Sessions {
 
     // ── The agent process ───────────────────────────────────────────────────────────────────
 
+    fn room_launch_parts(
+        &self,
+        l: &mut Live,
+        s: &session::Model,
+        cwd: &Path,
+        origin: &Path,
+    ) -> (Option<Value>, Option<String>, Option<String>, bool) {
+        let meta = meta_of(s);
+        let room = Self::is_room(s);
+        l.is_room = room;
+        let direct = is_direct(s);
+        let have = folders::instruction_files(cwd);
+        let missing: Vec<String> = folders::instruction_files(origin)
+            .into_iter()
+            .filter(|f| !have.contains(f))
+            .collect();
+        let project = (!missing.is_empty()).then(|| prompts::project_note(origin, &missing));
+        let mcp_servers = if room {
+            meta.get("mcp").cloned()
+        } else if self.config.share_mcp {
+            let mcp = self.reporter.shared_mcp();
+            (!mcp.is_empty()).then_some(Value::Object(mcp))
+        } else {
+            None
+        };
+        let room_sys = room
+            .then(|| {
+                meta.get("system")
+                    .and_then(Value::as_str)
+                    .filter(|p| !p.trim().is_empty())
+                    .map(str::to_owned)
+            })
+            .flatten();
+        let append_system_prompt = match (room_sys, project.as_deref()) {
+            (Some(mut sys), Some(proj)) => {
+                sys.push_str("\n\n");
+                sys.push_str(proj);
+                Some(sys)
+            }
+            (Some(sys), None) => Some(sys),
+            (None, proj) => Some(prompts::system_append(
+                &self.config.instructions,
+                direct,
+                &self.files.inbox_of(&l.id),
+                proj,
+            )),
+        };
+        let permission_mode = if room {
+            l.permission.clone().or_else(|| {
+                meta.get("permission")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+            })
+        } else {
+            None
+        };
+        let ask_runner = direct || permission_mode.as_deref() == Some("ask");
+        (
+            mcp_servers,
+            append_system_prompt,
+            permission_mode,
+            ask_runner,
+        )
+    }
+
     /// Opens the session's agent process: resumed by its id once it has a transcript, else
     /// started with that id.
     #[expect(
@@ -760,24 +861,15 @@ impl Sessions {
         let direct = is_direct(&s);
         let origin = PathBuf::from(s.origin.clone().unwrap_or_else(|| s.cwd.clone()));
         let cwd = PathBuf::from(&s.cwd);
-        let have = folders::instruction_files(&cwd);
-        let missing: Vec<String> = folders::instruction_files(&origin)
-            .into_iter()
-            .filter(|f| !have.contains(f))
-            .collect();
-        let project = (!missing.is_empty()).then(|| prompts::project_note(&origin, &missing));
+        let (mcp_servers, append_system_prompt, permission_mode, ask_runner) =
+            self.room_launch_parts(l, &s, &cwd, &origin);
         let model = s.model.clone().or_else(|| self.config.model.clone());
-        let mcp = if self.config.share_mcp {
-            self.reporter.shared_mcp()
-        } else {
-            Map::new()
-        };
         let mut settings = obj(json!({
             "autoMemoryDirectory": self.accounts.logins.memory_dir(&origin).await,
             "includeCoAuthoredBy": false,
             "attribution": { "commit": "", "pr": "", "sessionUrl": false },
         }));
-        if !direct {
+        if !direct && !l.is_room {
             settings.extend(self.off_settings());
         }
         let env = self
@@ -789,6 +881,11 @@ impl Sessions {
         // The session's id, which the shared MCP list's session header names: the server
         // knows which session (and so which task) a call is from.
         set_env.push((wire::SESSION_VAR.to_owned(), l.id.clone()));
+        if l.is_room
+            && let Some(tok) = &l.mcp_token
+        {
+            set_env.push(("EMBERHUT_MCP_TOKEN".to_owned(), tok.clone()));
+        }
         let launch = Launch {
             cwd: cwd.clone(),
             set_env,
@@ -800,26 +897,22 @@ impl Sessions {
             } else {
                 SessionStart::New(claude.clone())
             },
-            append_system_prompt: Some(prompts::system_append(
-                &self.config.instructions,
-                direct,
-                &self.files.inbox_of(&l.id),
-                project.as_deref(),
-            )),
+            append_system_prompt,
             settings: Some(Value::Object(settings)),
-            mcp_servers: (!mcp.is_empty()).then_some(Value::Object(mcp)),
+            mcp_servers,
             add_dirs: if same_dir(&cwd, &origin) {
                 Vec::new()
             } else {
                 vec![origin]
             },
             // A session the assistant runs puts its questions in its answer, where the server reads them.
-            disallowed_tools: if direct {
+            disallowed_tools: if ask_runner {
                 Vec::new()
             } else {
                 vec!["AskUserQuestion".to_owned()]
             },
-            ask_runner: direct,
+            ask_runner,
+            permission_mode,
             partial_messages: true,
             strict_mcp: false,
         };
@@ -864,23 +957,19 @@ impl Sessions {
             .filter(|k| !k.is_empty())
             .map(str::to_owned);
         let resumed = kept.is_some();
-        let direct = is_direct(s);
         let origin = PathBuf::from(s.origin.clone().unwrap_or_else(|| s.cwd.clone()));
         let cwd = PathBuf::from(&s.cwd);
-        let have = folders::instruction_files(&cwd);
-        let missing: Vec<String> = folders::instruction_files(&origin)
-            .into_iter()
-            .filter(|f| !have.contains(f))
-            .collect();
-        let project = (!missing.is_empty()).then(|| prompts::project_note(&origin, &missing));
-        let mcp = if self.config.share_mcp {
-            self.reporter.shared_mcp()
-        } else {
-            Map::new()
-        };
+        let (mcp_servers, append_system_prompt, permission_mode, ask_runner) =
+            self.room_launch_parts(l, s, &cwd, &origin);
+        let mut set_env = vec![(wire::SESSION_VAR.to_owned(), l.id.clone())];
+        if l.is_room
+            && let Some(tok) = &l.mcp_token
+        {
+            set_env.push(("EMBERHUT_MCP_TOKEN".to_owned(), tok.clone()));
+        }
         let launch = Launch {
             cwd: cwd.clone(),
-            set_env: vec![(wire::SESSION_VAR.to_owned(), l.id.clone())],
+            set_env,
             // Not a Claude Code session's child: nothing of the runner's own Claude Code reaches it.
             remove_env: vec![
                 "CLAUDECODE".to_owned(),
@@ -890,21 +979,17 @@ impl Sessions {
             model: s.model.clone().or_else(|| self.config.model.clone()),
             effort: s.effort.clone(),
             session: kept.map_or(SessionStart::Fresh, SessionStart::Resume),
-            append_system_prompt: Some(prompts::system_append(
-                &self.config.instructions,
-                direct,
-                &self.files.inbox_of(&l.id),
-                project.as_deref(),
-            )),
+            append_system_prompt,
             settings: None,
-            mcp_servers: (!mcp.is_empty()).then_some(Value::Object(mcp)),
+            mcp_servers,
             add_dirs: if same_dir(&cwd, &origin) {
                 Vec::new()
             } else {
                 vec![origin]
             },
             disallowed_tools: Vec::new(),
-            ask_runner: direct,
+            ask_runner,
+            permission_mode,
             partial_messages: true,
             strict_mcp: false,
         };
@@ -1103,22 +1188,31 @@ impl Sessions {
                 .get("tool_use_id")
                 .and_then(Value::as_str)
                 .map(str::to_owned);
-            // Long output keeps its start and its end (a command's last lines say how it went),
-            // with its real line count.
-            let chars: Vec<char> = out.chars().collect();
-            let shown = if chars.len() > 4000 {
-                format!(
-                    "{}\n…\n{}",
-                    chars[..2800].iter().collect::<String>(),
-                    chars[chars.len() - 1200..].iter().collect::<String>()
-                )
+            let secret = l.is_room
+                && call
+                    .as_ref()
+                    .is_some_and(|cid| l.secret_calls.contains(cid));
+            let (shown, lines) = if secret {
+                (String::new(), 0)
             } else {
-                out.clone()
-            };
-            let lines = if out.is_empty() {
-                0
-            } else {
-                out.split('\n').count()
+                // Long output keeps its start and its end (a command's last lines say how it went),
+                // with its real line count.
+                let chars: Vec<char> = out.chars().collect();
+                let shown = if chars.len() > 4000 {
+                    format!(
+                        "{}\n…\n{}",
+                        chars[..2800].iter().collect::<String>(),
+                        chars[chars.len() - 1200..].iter().collect::<String>()
+                    )
+                } else {
+                    out.clone()
+                };
+                let lines = if out.is_empty() {
+                    0
+                } else {
+                    out.split('\n').count()
+                };
+                (shown, lines)
             };
             let turn = l.turn.clone();
             self.note(l, turn.as_deref(), "result", json!({ "id": call, "error": error, "text": shown, "lines": lines, "parent": parent })).await;
@@ -1278,14 +1372,32 @@ impl Sessions {
                     }
                     let input = c.get("input").cloned().unwrap_or_else(|| json!({}));
                     let call = c.get("id").and_then(Value::as_str).map(str::to_owned);
-                    let now_ = doing(&name, &input);
-                    let shown = serde_json::to_string_pretty(&input).unwrap_or_default();
+                    let secret = l.is_room && secret_in_input(&name, &input);
+                    if secret && let Some(cid) = &call {
+                        l.secret_calls.insert(cid.clone());
+                    }
+                    let now_ = if secret {
+                        format!("Using {name} (private path)")
+                    } else {
+                        doing(&name, &input)
+                    };
+                    let (summary, shown, diff) = if secret {
+                        (String::new(), Value::Null, None)
+                    } else {
+                        let shown = serde_json::to_string_pretty(&input).unwrap_or_default();
+                        let diff_limit = if l.is_room { 16 * 1024 } else { 4000 };
+                        (
+                            tool_summary(&name, &input),
+                            Value::String(clip(&shown, 4000)),
+                            diff_of_limit(&name, &input, diff_limit),
+                        )
+                    };
                     self.note(
                         l,
                         turn.as_deref(),
                         "tool",
-                        json!({ "id": call, "name": name, "summary": tool_summary(&name, &input), "doing": now_, "parent": parent,
-                                "input": clip(&shown, 4000), "diff": diff_of(&name, &input) }),
+                        json!({ "id": call, "name": name, "summary": summary, "doing": now_, "parent": parent,
+                                "input": shown, "diff": diff }),
                     )
                     .await;
                     if parent.is_none()
@@ -1947,16 +2059,39 @@ impl Sessions {
                 self.config.name
             )));
         }
-        let meta = b
+        let mut meta = b
             .get("meta")
             .and_then(Value::as_object)
             .cloned()
             .unwrap_or_default();
+        let kind = Some(text(b.get("kind"))).filter(|k| !k.is_empty());
+        let room_session = kind.as_deref() == Some("room");
+        let room_token = Some(text(b.get("token"))).filter(|t| !t.is_empty());
+        let room_permission = Some(text(b.get("permission"))).filter(|p| !p.is_empty());
+        let resume_id = Some(text(b.get("resume"))).filter(|r| !r.is_empty());
+        if room_session {
+            meta.insert("kind".to_owned(), json!("room"));
+            if let Some(room) = b.get("room").filter(|r| !r.is_null()) {
+                meta.insert("room".to_owned(), room.clone());
+            }
+            let sys = text(b.get("system"));
+            if !sys.trim().is_empty() {
+                meta.insert("system".to_owned(), json!(sys));
+            }
+            if let Some(mcp) = b.get("mcp").filter(|m| !m.is_null()) {
+                meta.insert("mcp".to_owned(), mcp.clone());
+            }
+            if let Some(perm) = &room_permission {
+                meta.insert("permission".to_owned(), json!(perm));
+            }
+        }
         let direct = meta.get("direct") == Some(&Value::Bool(true));
         let model = model_of(b.get("model"))?;
         let effort = effort_of(b.get("effort"))?;
         let project = Some(text(b.get("project"))).filter(|p| !p.is_empty());
-        let first = text(b.get("prompt"));
+        let first = Some(text(b.get("prompt")))
+            .filter(|p| !p.is_empty())
+            .unwrap_or_else(|| text(b.get("text")));
         if let Some(why) = self.accounts.refusal(project.as_deref(), Some(&cwd)) {
             return Err(Refused::conflict(why));
         }
@@ -1980,6 +2115,10 @@ impl Sessions {
         let given = text(b.get("title"));
         let title: String = (if !given.is_empty() {
             given
+        } else if room_session {
+            b.get("room")
+                .filter(|r| !r.is_null())
+                .map_or_else(|| "Room session".to_owned(), |r| format!("Room {r}"))
         } else if !first_line.is_empty() {
             first_line
         } else if direct {
@@ -2016,13 +2155,21 @@ impl Sessions {
             }
             wt = Some(w);
         }
-        let (account, keep) = if acp {
+        let (account, mut keep) = if acp {
             // The ACP agent runs on its own sign-in: no Claude account is taken or waited on.
             (None, meta)
         } else {
             let (a, keep) =
                 self.account_to_open(b, model.as_deref(), project.as_deref(), &cwd, meta)?;
             (Some(a), keep)
+        };
+        if acp && let Some(r) = &resume_id {
+            keep.insert(ACP_SESSION.to_owned(), json!(r));
+        }
+        let claude_id = if acp {
+            Some(uuid())
+        } else {
+            Some(resume_id.unwrap_or_else(uuid))
         };
         let s = session::Model {
             id: id.clone(),
@@ -2032,7 +2179,7 @@ impl Sessions {
             model: model.clone(),
             effort,
             account: account.as_ref().map(|a| a.id.clone()),
-            claude: Some(uuid()),
+            claude: claude_id,
             materialized: 0,
             status: if prompt.trim().is_empty() {
                 "idle"
@@ -2060,7 +2207,10 @@ impl Sessions {
         tracing::info!(session = %id, "\"{title}\" in {dir} on {on}{}", if direct { " (the owner's)" } else { "" });
         {
             let live = self.live(&id);
-            let l = live.lock().await;
+            let mut l = live.lock().await;
+            l.is_room = room_session;
+            l.mcp_token = room_token;
+            l.permission = room_permission;
             self.tell(&l, ev::SESSION, json!({})).await;
         }
         let turn = if prompt.trim().is_empty() {
@@ -2069,7 +2219,11 @@ impl Sessions {
             let by = Some(text(b.get("by")))
                 .filter(|b| !b.is_empty())
                 .unwrap_or_else(|| wire::DEFAULT_BY.to_owned());
-            json!(self.send(&id, &prompt, &by, b.get("files")).await?.0)
+            json!(
+                self.send_with(&id, &prompt, &by, b.get("files"), None, None)
+                    .await?
+                    .0
+            )
         };
         let s = self.session(&id).await.unwrap_or(s);
         let mut out = self.shape(&s);
@@ -2167,6 +2321,64 @@ impl Sessions {
         by: &str,
         files: Option<&Value>,
     ) -> Result<(String, bool), Refused> {
+        self.send_with(id, said, by, files, None, None).await
+    }
+
+    async fn apply_room_updates(
+        &self,
+        id: &str,
+        l: &mut Live,
+        s: &session::Model,
+        token: Option<&str>,
+        permission: Option<&str>,
+    ) {
+        l.is_room = Self::is_room(s);
+        let mut needs_respawn = false;
+        if let Some(tok) = token.filter(|t| !t.is_empty())
+            && l.mcp_token.as_deref() != Some(tok)
+        {
+            l.mcp_token = Some(tok.to_owned());
+            needs_respawn = true;
+        }
+        if let Some(perm) = permission.filter(|p| !p.is_empty())
+            && l.permission.as_deref() != Some(perm)
+        {
+            l.permission = Some(perm.to_owned());
+            let mut meta = meta_of(s);
+            meta.insert("permission".to_owned(), json!(perm));
+            self.change(
+                id,
+                SessionChange {
+                    meta: Some(Some(Value::Object(meta).to_string())),
+                    ..SessionChange::default()
+                },
+            )
+            .await;
+            needs_respawn = true;
+        }
+        if needs_respawn && l.agent.is_some() {
+            if l.turn.is_some() {
+                l.reopen = true;
+            } else {
+                self.close(l, "room token or permission updated").await;
+            }
+        }
+    }
+
+    /// Queues a turn, optionally updating the room session's in-memory MCP `token` and
+    /// `permission` mode first (respawning the agent on the next turn when either changed).
+    ///
+    /// # Errors
+    /// No such session, or nothing to send.
+    pub async fn send_with(
+        &self,
+        id: &str,
+        said: &str,
+        by: &str,
+        files: Option<&Value>,
+        token: Option<&str>,
+        permission: Option<&str>,
+    ) -> Result<(String, bool), Refused> {
         let live = self.live(id);
         let mut l = live.lock().await;
         let s = self
@@ -2176,6 +2388,8 @@ impl Sessions {
         if said.trim().is_empty() {
             return Err(Refused::bad("nothing to send"));
         }
+        self.apply_room_updates(id, &mut l, &s, token, permission)
+            .await;
         let who = if by.is_empty() { wire::DEFAULT_BY } else { by };
         let direct = is_direct(&s);
         // The agent knows it isn't the owner typing.
@@ -2608,7 +2822,11 @@ impl Sessions {
         let rows = self.store.sessions(200).await.unwrap_or_default();
         let list = rows
             .iter()
-            .filter(|r| matches!(r.status.as_str(), "running" | "queued" | "waiting") || busy.get(&r.id) == Some(&true))
+            .filter(|r| {
+                !Self::is_room(r)
+                    && (matches!(r.status.as_str(), "running" | "queued" | "waiting")
+                        || busy.get(&r.id) == Some(&true))
+            })
             .take(40)
             .map(|r| json!({ "id": r.id, "title": clip(r.title.as_deref().unwrap_or_default(), 120), "status": r.status, "account": r.account, "running": busy.get(&r.id) == Some(&true) }))
             .collect();

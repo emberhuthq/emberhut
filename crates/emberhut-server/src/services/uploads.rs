@@ -211,6 +211,90 @@ impl UploadService {
         Ok(noted?)
     }
 
+    /// Registers a file already pulled into the uploads folder (`stored_name`, e.g. from
+    /// [`crate::services::transfer::TransferService::pull`]), verifying it stays inside uploads,
+    /// is not private, fits [`MAX_SIZE`], and notes it in [`FileStore`].
+    ///
+    /// # Errors
+    ///
+    /// [`UploadError::Storage`], [`UploadError::Private`], [`UploadError::TooLarge`], or
+    /// [`UploadError::Database`].
+    pub async fn keep_pulled(
+        &self,
+        stored_name: &str,
+        display_name: &str,
+    ) -> Result<StoredFile, UploadError> {
+        let pulled = is_pulled_name(stored_name);
+        if !pulled && !is_stored_name(stored_name) {
+            return Err(UploadError::Storage(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "invalid pulled file name",
+            )));
+        }
+        if let Some(existing) = self.inner.files.by_stored_name(stored_name).await? {
+            return Ok(existing);
+        }
+        tokio::fs::create_dir_all(&self.inner.dir)
+            .await
+            .map_err(UploadError::Storage)?;
+        let uploads = tokio::fs::canonicalize(&self.inner.dir)
+            .await
+            .map_err(UploadError::Storage)?;
+        let candidate = self.inner.dir.join(stored_name);
+        if pulled
+            && !tokio::fs::symlink_metadata(candidate.parent().unwrap_or(&self.inner.dir))
+                .await
+                .is_ok_and(|meta| meta.is_dir())
+        {
+            return Err(UploadError::Storage(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "pulled file folder is not a real directory",
+            )));
+        }
+        let real = tokio::fs::canonicalize(&candidate)
+            .await
+            .map_err(UploadError::Storage)?;
+        if self.inner.private.holds(&real) {
+            return Err(UploadError::Private);
+        }
+        if !real.starts_with(&uploads) {
+            return Err(UploadError::Storage(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "pulled file outside uploads",
+            )));
+        }
+        let meta = tokio::fs::metadata(&real)
+            .await
+            .map_err(UploadError::Storage)?;
+        if !meta.is_file() {
+            return Err(UploadError::Storage(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "not a file",
+            )));
+        }
+        if meta.len() > MAX_SIZE {
+            return Err(UploadError::TooLarge);
+        }
+        let clean_name = if display_name.trim().is_empty() {
+            UNNAMED
+        } else {
+            display_name.trim()
+        };
+        Ok(self
+            .inner
+            .files
+            .add(
+                NewFile {
+                    stored_name: stored_name.to_owned(),
+                    kind: FileKind::of(clean_name),
+                    name: clean_name.to_owned(),
+                    size: meta.len(),
+                },
+                self.inner.clock.now(),
+            )
+            .await?)
+    }
+
     /// Copies the file at `source` (one the server sends in the chat: a chart, a report) into
     /// the uploads folder and notes it, under its own file name.
     ///

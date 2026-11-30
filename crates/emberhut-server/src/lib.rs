@@ -302,6 +302,37 @@ pub async fn serve(config: &ServeConfig, stop: impl Future<Output = ()>) -> Resu
             .clone()
             .keep_ticking(state.stopping().clone()),
     );
+    let huts_reconnect = {
+        let state = state.clone();
+        let stop = state.stopping().clone();
+        let mut connected = state.runner_links().on_connect();
+        tokio::spawn(async move {
+            loop {
+                let machine = tokio::select! {
+                    () = stop.cancelled() => return,
+                    res = connected.recv() => match res {
+                        Ok(machine) => machine,
+                        Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                        Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
+                    }
+                };
+                state.huts().recover_dropped(&machine).await;
+                match state.room_targets().rooms_pinned_to(&machine).await {
+                    Ok(rooms) => {
+                        for room in rooms {
+                            state.talk().drain_waiting(room).await;
+                            if let Err(error) = state.wake().nudge(room).await {
+                                tracing::warn!(%room, %machine, %error, "failed waking hut room on connect");
+                            }
+                        }
+                    }
+                    Err(error) => {
+                        tracing::warn!(%machine, %error, "failed listing rooms for reconnected hut");
+                    }
+                }
+            }
+        })
+    };
     // Its first round runs beside start-up, which neither waits for it nor fails with it.
     let keeping_folder = tokio::spawn(
         state
@@ -353,6 +384,7 @@ pub async fn serve(config: &ServeConfig, stop: impl Future<Output = ()>) -> Resu
     expiring.abort();
     working.abort();
     collecting.abort();
+    huts_reconnect.abort();
     if let Some(bridging) = bridging {
         bridging.abort();
     }

@@ -47,6 +47,7 @@ mod memory;
 mod pair_sealed;
 mod parties;
 mod push;
+mod room_target;
 mod runner;
 mod runner_pairing;
 mod secret_links;
@@ -60,6 +61,7 @@ mod tasks;
 mod tasks_model;
 mod theme;
 mod threads;
+mod trace;
 mod uploads;
 mod voice;
 mod waitlist;
@@ -84,6 +86,7 @@ const BEARER: &str = "bearer";
         (name = "agent", description = "The model provider the agent runs on"),
         (name = "connect", description = "The machine's identity, and linking it to an account"),
         (name = "state", description = "What the app shows for a room"),
+        (name = "rooms", description = "Per-room execution target and configuration"),
         (name = "live", description = "What the assistant is doing, as it does it"),
         (name = "talk", description = "Saying something, and marking a room read"),
         (name = "settings", description = "The app's small changes, answered with the state"),
@@ -151,9 +154,14 @@ fn api() -> OpenApiRouter<AppState> {
         .routes(routes!(theme::theme, theme::set_theme))
         .routes(routes!(ember_name::name, ember_name::set_name))
         .routes(routes!(ember_model::model, ember_model::set_model))
+        .routes(routes!(room_target::target, room_target::set_target))
         .routes(routes!(tasks_model::model, tasks_model::set_model))
         .routes({
             let (schemas, paths, method) = routes!(mcp::mcp_room);
+            (schemas, paths, method.fallback(mcp::post_only))
+        })
+        .routes({
+            let (schemas, paths, method) = routes!(mcp::mcp_hut);
             (schemas, paths, method.fallback(mcp::post_only))
         })
         .routes({
@@ -161,6 +169,7 @@ fn api() -> OpenApiRouter<AppState> {
             (schemas, paths, method.fallback(mcp::post_only))
         })
         .routes(routes!(history::history))
+        .routes(routes!(trace::trace))
         .routes(routes!(uploads::upload))
         .routes(routes!(uploads::file))
         .routes(routes!(health::health))

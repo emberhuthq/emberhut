@@ -38,6 +38,7 @@ mod m20261128_000010_memory_trust;
 mod m20261129_000001_task_views;
 mod m20261129_000002_message_turns;
 mod m20261129_000003_device_keys;
+mod m20261130_000001_message_traces;
 
 /// Every migration of the server's database.
 #[derive(Debug)]
@@ -76,6 +77,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261129_000001_task_views::Migration),
             Box::new(m20261129_000002_message_turns::Migration),
             Box::new(m20261129_000003_device_keys::Migration),
+            Box::new(m20261130_000001_message_traces::Migration),
         ]
     }
 }

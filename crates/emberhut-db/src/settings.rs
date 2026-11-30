@@ -75,6 +75,25 @@ impl<T> fmt::Debug for SettingKey<T> {
 /// that keep devices carry it with them.
 pub const MACHINE_ID: SettingKey<String> = SettingKey::new("machineId");
 
+/// Where `room`'s execution target is kept (`roomTarget:<room>`, ADR 0038).
+#[must_use]
+pub fn room_target_key<T>(room: emberhut_core::RoomId) -> SettingKey<T> {
+    SettingKey::named(format!("roomTarget:{room}"))
+}
+
+/// Where `room`'s agent session state is kept (`agentSession:<room>`, ADR 0038).
+#[must_use]
+pub fn agent_session_key<T>(room: emberhut_core::RoomId) -> SettingKey<T> {
+    SettingKey::named(format!("agentSession:{room}"))
+}
+
+/// Whether unattended turns on `machine` run with the room's usual mode and the workers' gate
+/// instead of `dontAsk` (`hutUnattended:<machine>`, ADR 0038).
+#[must_use]
+pub fn hut_unattended_key(machine: &str) -> SettingKey<bool> {
+    SettingKey::named(format!("hutUnattended:{machine}"))
+}
+
 /// Reads and writes settings.
 #[derive(Clone, Debug)]
 pub struct SettingStore {

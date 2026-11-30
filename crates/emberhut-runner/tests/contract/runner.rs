@@ -58,6 +58,13 @@ impl Engine for Scripted {
             SessionStart::New(id) | SessionStart::Resume(id) => id.clone(),
             SessionStart::Fresh => "00000000-0000-4000-8000-000000000000".to_owned(),
         };
+        if launch.permission_mode.is_some()
+            && let Some(ref config_dir) = dir
+        {
+            let proj = config_dir.join("projects").join("stub");
+            drop(std::fs::create_dir_all(&proj));
+            drop(std::fs::write(proj.join(format!("{session}.jsonl")), ""));
+        }
         tokio::spawn(async move {
             let mut lines = BufReader::new(agent_in).lines();
             let mut waiting = false;
@@ -95,6 +102,24 @@ impl Engine for Scripted {
                         } else if text.contains("SLOW") {
                             say.push(json!({ "type": "assistant", "message": { "content": [ { "type": "text", "text": "Starting." } ] } }));
                             waiting = true;
+                        } else if text.contains("SECRET") {
+                            let long_new = "line\n".repeat(1200);
+                            say.extend([
+                                json!({ "type": "assistant", "message": { "content": [
+                                    { "type": "tool_use", "id": "c-sec", "name": "Read", "input": { "file_path": "/work/.env" } },
+                                ] } }),
+                                json!({ "type": "user", "message": { "content": [
+                                    { "type": "tool_result", "tool_use_id": "c-sec", "content": "PRIVATE_VALUE_DO_NOT_LEAK" },
+                                ] } }),
+                                json!({ "type": "assistant", "message": { "content": [
+                                    { "type": "tool_use", "id": "c-edit", "name": "Edit", "input": { "file_path": "/work/big.txt", "old_string": "old", "new_string": long_new } },
+                                ] } }),
+                                json!({ "type": "user", "message": { "content": [
+                                    { "type": "tool_result", "tool_use_id": "c-edit", "content": "ok" },
+                                ] } }),
+                                json!({ "type": "assistant", "message": { "content": [ { "type": "text", "text": "Room answer." } ] } }),
+                                json!({ "type": "result", "subtype": "success", "is_error": false, "result": "Room answer." }),
+                            ]);
                         } else {
                             say.extend(answer());
                         }
@@ -957,5 +982,123 @@ async fn a_gemini_session_runs_on_the_acp_agent_without_an_account() {
     assert_eq!(info["engines"][1]["kind"], "acp");
     assert_eq!(info["engines"][1]["available"], true);
     assert_eq!(info["engines"][1]["models"][0], "gemini-4-neon-high");
+    h.close().await;
+}
+
+fn assert_room_transcript(tr: &Value) {
+    let tr_str = tr.to_string();
+    assert!(!tr_str.contains("PRIVATE_VALUE_DO_NOT_LEAK"), "{tr_str}");
+    let steps = tr["events"].as_array().unwrap();
+    let sec_step = steps
+        .iter()
+        .find(|s| s["kind"] == "tool" && s["name"] == "Read")
+        .unwrap();
+    assert!(sec_step.get("input").is_none());
+    let edit_step = steps
+        .iter()
+        .find(|s| s["kind"] == "tool" && s["name"] == "Edit")
+        .unwrap();
+    let diff = edit_step["diff"].as_str().unwrap();
+    assert!(
+        diff.len() > 4000 && diff.len() <= 16 * 1024 + 16,
+        "len={}",
+        diff.len()
+    );
+}
+
+#[tokio::test]
+async fn room_session_isolates_token_hides_from_list_scrubs_secrets_and_respawns_on_rotation() {
+    let h = hut(false).await;
+    let tok_one = format!("{}{}", "hut_tok_", "alpha1111");
+    let tok_two = format!("{}{}", "hut_tok_", "beta2222");
+    let mcp = json!({
+        "emberhut": {
+            "type": "http",
+            "url": "http://127.0.0.1:18990/mcp/hut",
+            "headers": { "Authorization": "Bearer ${EMBERHUT_MCP_TOKEN}" }
+        }
+    });
+    let (status, opened) = h
+        .call(
+            "POST",
+            "/sessions",
+            Some(json!({
+                "kind": "room",
+                "room": 7,
+                "cwd": h.work,
+                "text": "SECRET turn one",
+                "by": "owner",
+                "system": "Stay strictly inside /work.",
+                "mcp": mcp,
+                "token": tok_one,
+                "permission": "ask",
+            })),
+        )
+        .await;
+    assert_eq!(status, 200, "{opened}");
+    let id = opened["id"].as_str().unwrap().to_owned();
+    assert_eq!(opened["kind"], "room");
+
+    h.until("room turn 1 finishes", |h| {
+        events(&h.heard, "turn_finished").len() == 1
+    })
+    .await;
+
+    let l1 = h.engine.launches.lock().unwrap()[0].clone();
+    assert!(
+        l1.set_env
+            .contains(&("EMBERHUT_MCP_TOKEN".to_owned(), tok_one.clone()))
+    );
+    assert_eq!(
+        l1.append_system_prompt.as_deref(),
+        Some("Stay strictly inside /work.")
+    );
+    assert_eq!(l1.mcp_servers, Some(mcp));
+    assert_eq!(l1.permission_mode.as_deref(), Some("ask"));
+    assert!(l1.ask_runner);
+
+    let (_, sessions_list) = h.call("GET", "/sessions", None).await;
+    assert_eq!(sessions_list["sessions"].as_array().unwrap().len(), 0);
+    let (_, head) = h.call("GET", &format!("/sessions/{id}"), None).await;
+    assert!(!head.to_string().contains(&tok_one));
+    assert!(
+        events(&h.heard, "session")
+            .iter()
+            .all(|e| e["session"]["kind"] == "room" && !e.to_string().contains(&tok_one))
+    );
+
+    let (_, tr) = h
+        .call("GET", &format!("/sessions/{id}/transcript"), None)
+        .await;
+    assert_room_transcript(&tr);
+
+    let (status2, sent2) = h
+        .call(
+            "POST",
+            &format!("/sessions/{id}/send"),
+            Some(json!({
+                "text": "Normal turn two",
+                "by": "wake",
+                "token": tok_two,
+                "permission": "dontAsk",
+            })),
+        )
+        .await;
+    assert_eq!(status2, 200, "{sent2}");
+    h.until("room turn 2 finishes", |h| {
+        events(&h.heard, "turn_finished").len() == 2
+    })
+    .await;
+
+    let launches = h.engine.launches.lock().unwrap().clone();
+    assert_eq!(launches.len(), 2);
+    assert!(matches!(&launches[1].session, SessionStart::Resume(_)));
+    assert!(
+        launches[1]
+            .set_env
+            .contains(&("EMBERHUT_MCP_TOKEN".to_owned(), tok_two))
+    );
+    assert_eq!(launches[1].permission_mode.as_deref(), Some("dontAsk"));
+    assert!(!launches[1].ask_runner);
     h.close().await;
 }

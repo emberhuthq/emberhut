@@ -13,7 +13,7 @@ use axum::response::{IntoResponse, Response};
 use emberhut_api::paths;
 use emberhut_core::lag::masked_path;
 use emberhut_core::{Clock, OsRandom, RandomSource, SystemClock};
-use emberhut_db::Database;
+use emberhut_db::{Database, MessageStore, MessageTraceStore};
 use emberhut_identity::Scheme;
 use tokio_util::sync::CancellationToken;
 use tower::ServiceBuilder;
@@ -30,6 +30,7 @@ use tracing::Level;
 use crate::config::AuthMode;
 use crate::error::ApiError;
 use crate::identity::Machine;
+use crate::mcp::hut_tokens::HutTokens;
 use crate::mcp::tokens::AgentTokens;
 use crate::routes;
 use crate::services::accounts::AccountService;
@@ -147,8 +148,12 @@ struct Inner {
     ember_name: EmberNameService,
     ember_models: crate::services::ember_model::EmberModels,
     tasks_models: crate::services::tasks_model::TasksModels,
+    room_targets: crate::services::room_target::RoomTargetService,
     agent_tokens: AgentTokens,
+    hut_tokens: HutTokens,
     history: HistoryService,
+    messages: MessageStore,
+    message_traces: MessageTraceStore,
     uploads: UploadService,
     lag: LoopMonitor,
     push: PushService,
@@ -177,6 +182,7 @@ struct Inner {
     runners: RunnerService,
     runner_pairing: RunnerPairingService,
     runner_links: RunnerLinks,
+    huts: Arc<crate::services::hut_turns::HutAssistant>,
     machines: MachineService,
     accounts: AccountService,
     transfer: TransferService,
@@ -575,8 +581,9 @@ impl AppState {
             Arc::clone(&clock),
             Arc::clone(&random),
         );
-        let history =
-            HistoryService::new(db.snapshots(), Arc::clone(&clock)).with_refs(db.message_refs());
+        let history = HistoryService::new(db.snapshots(), Arc::clone(&clock))
+            .with_refs(db.message_refs())
+            .with_traces(db.message_traces());
         let live = LiveHub::default();
         let display = DisplayService::new(db.settings(), db.log(), Arc::clone(&clock))
             .with_task_plans(task_plans);
@@ -649,6 +656,8 @@ impl AppState {
             Arc::clone(&clock),
         );
         let agent_tokens = AgentTokens::new(Arc::clone(&random));
+        let hut_tokens = HutTokens::new(Arc::clone(&random));
+        let assistant_weak = Arc::downgrade(&assistant);
         let talk = TalkService::new(TalkParts {
             messages: db.messages(),
             rooms: db.rooms(),
@@ -661,6 +670,7 @@ impl AppState {
             routines: routines.clone(),
             activity: activity.clone(),
             refs: db.message_refs(),
+            traces: db.message_traces(),
             same_task: SameTaskService::new(db.messages(), db.rooms(), Arc::clone(&clock)),
             settings: db.settings(),
             notes: notes.clone(),
@@ -668,6 +678,7 @@ impl AppState {
             agents: db.agents(),
             files: db.files(),
             uploads: uploads.clone(),
+            private: private.clone(),
         });
         let rooms = RoomsService::new(db.rooms(), db.messages(), db.events(), Arc::clone(&clock));
         let wake = WakeService::new(WakeParts {
@@ -752,13 +763,51 @@ impl AppState {
             threads: &threads,
             uploads: uploads.dir().to_path_buf(),
             home,
-            private,
+            private: private.clone(),
             runners,
             assistant_tasks: &assistant_tasks,
             tasks: &tasks,
             advertised: runner_routes,
-            own: runner_own,
+            own: runner_own.clone(),
         });
+        let room_targets = crate::services::room_target::RoomTargetService::new(
+            crate::services::room_target::RoomTargetParts {
+                settings: db.settings(),
+                rooms: db.rooms(),
+                messages: db.messages(),
+                agents: db.agents(),
+                family: db.family(),
+                runners: runner_service.clone(),
+                links: runner_links.clone(),
+                machines: machines.clone(),
+                models: ember_models.clone(),
+                hut_tokens: hut_tokens.clone(),
+                clock: Arc::clone(&clock),
+            },
+        );
+        room_targets.use_talk(talk.clone());
+        runner_pairing.use_hut_tokens(hut_tokens.clone());
+        let huts = Arc::new(crate::services::hut_turns::HutAssistant::new(
+            crate::services::hut_turns::HutParts {
+                api: Arc::clone(runner_service.shared_api()),
+                targets: room_targets.clone(),
+                models: ember_models.clone(),
+                hut_tokens: hut_tokens.clone(),
+                transfer: transfer.clone(),
+                settings: db.settings(),
+                messages: db.messages(),
+                traces: db.message_traces(),
+                live: live.clone(),
+                private,
+                clock: Arc::clone(&clock),
+                mcp_url: format!("{}{}", runner_own.trim_end_matches('/'), paths::MCP_HUT),
+            },
+        ));
+        huts.use_assistant(assistant_weak);
+        talk.assistant()
+            .use_huts(Arc::clone(&huts), room_targets.clone());
+        talk.use_targets(room_targets.clone());
+        wake.use_targets(room_targets.clone());
         let guard = Guard::new(GuardParts {
             db: db.clone(),
             tasks: tasks.clone(),
@@ -817,6 +866,7 @@ impl AppState {
                 theme: theme.clone(),
                 ember_name: ember_name.clone(),
                 ember_models: ember_models.clone(),
+                room_targets: room_targets.clone(),
                 builds: builds.clone(),
                 threads: threads.clone(),
                 tasks: tasks.clone(),
@@ -825,6 +875,7 @@ impl AppState {
                 log: db.log(),
                 awareness: AwarenessService::new(threads.clone()),
                 refs: db.message_refs(),
+                traces: db.message_traces(),
                 context: context.clone(),
                 runners: runner_service.clone(),
                 accounts: accounts.clone(),
@@ -923,8 +974,12 @@ impl AppState {
                     ember_models.clone(),
                 ),
                 ember_models,
+                room_targets,
                 agent_tokens,
+                hut_tokens,
                 history,
+                messages: db.messages(),
+                message_traces: db.message_traces(),
                 uploads,
                 lag: LoopMonitor::new(),
                 push,
@@ -953,6 +1008,7 @@ impl AppState {
                 runners: runner_service,
                 runner_pairing,
                 runner_links,
+                huts,
                 machines,
                 accounts,
                 transfer,
@@ -1202,10 +1258,34 @@ impl AppState {
         &self.inner.agent_tokens
     }
 
+    /// Per-(room, hut) tokens authenticating `/mcp/hut` calls.
+    #[must_use]
+    pub fn hut_tokens(&self) -> &HutTokens {
+        &self.inner.hut_tokens
+    }
+
+    /// Execution targets for rooms (`Server` vs runner huts).
+    #[must_use]
+    pub fn room_targets(&self) -> &crate::services::room_target::RoomTargetService {
+        &self.inner.room_targets
+    }
+
     /// Pages of a room's chat.
     #[must_use]
     pub fn history(&self) -> &HistoryService {
         &self.inner.history
+    }
+
+    /// The rooms' messages.
+    #[must_use]
+    pub fn messages(&self) -> &MessageStore {
+        &self.inner.messages
+    }
+
+    /// The answers' tool traces.
+    #[must_use]
+    pub fn message_traces(&self) -> &MessageTraceStore {
+        &self.inner.message_traces
     }
 
     /// The chat's files.
@@ -1320,6 +1400,12 @@ impl AppState {
     #[must_use]
     pub fn runner_links(&self) -> &RunnerLinks {
         &self.inner.runner_links
+    }
+
+    /// Runs room turns on pinned runner huts.
+    #[must_use]
+    pub fn huts(&self) -> &Arc<crate::services::hut_turns::HutAssistant> {
+        &self.inner.huts
     }
 
     /// The runner machines' samples and states.

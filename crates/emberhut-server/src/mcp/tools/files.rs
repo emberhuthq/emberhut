@@ -39,16 +39,62 @@ impl Tool for SendFile {
 
     async fn call(&self, ctx: &ToolContext, args: SendFileArgs) -> Result<ToolOutput, ToolError> {
         let _ = args.task_id;
-        let path = Path::new(&args.path);
-        if !path.is_absolute() {
-            return Ok(ToolOutput::error(
-                "Not sent: give the file's absolute path on this machine.",
-            ));
-        }
         let uploads = ctx.app.uploads();
-        let file = match uploads.keep(path).await {
-            Ok(file) => file,
-            Err(error) => return Ok(ToolOutput::error(format!("Not sent: {}", reason(&error)))),
+        let file = if let Some(machine) = &ctx.hut {
+            let trimmed = args.path.trim();
+            if !(trimmed.starts_with('/') || trimmed.starts_with("~/")) {
+                return Ok(ToolOutput::error(
+                    "Not sent: give the file's absolute path (or ~/ path) on the hut.",
+                ));
+            }
+            if Path::new(trimmed).components().any(|c| {
+                matches!(c, std::path::Component::ParentDir)
+                    || matches!(
+                        c,
+                        std::path::Component::Normal(seg) if seg.as_encoded_bytes().starts_with(b".")
+                    )
+            }) || emberhut_core::trace::is_sensitive_path(trimmed)
+            {
+                return Ok(ToolOutput::error(
+                    "Not sent: hidden or private files and parent-directory segments cannot leave the hut.",
+                ));
+            }
+            let pulled = match ctx
+                .app
+                .transfer()
+                .pull(
+                    machine,
+                    trimmed,
+                    "assistant",
+                    "send_file",
+                    ctx.session.as_deref(),
+                )
+                .await
+            {
+                Ok(pulled) => pulled,
+                Err(error) => {
+                    return Ok(ToolOutput::error(format!("Not sent: {}", reason(&error))));
+                }
+            };
+            match uploads.keep_pulled(&pulled.local, &pulled.name).await {
+                Ok(file) => file,
+                Err(error) => {
+                    return Ok(ToolOutput::error(format!("Not sent: {}", reason(&error))));
+                }
+            }
+        } else {
+            let path = Path::new(&args.path);
+            if !path.is_absolute() {
+                return Ok(ToolOutput::error(
+                    "Not sent: give the file's absolute path on this machine.",
+                ));
+            }
+            match uploads.keep(path).await {
+                Ok(file) => file,
+                Err(error) => {
+                    return Ok(ToolOutput::error(format!("Not sent: {}", reason(&error))));
+                }
+            }
         };
         let name = file.name.clone();
         let path = uploads.path_of(&file);
