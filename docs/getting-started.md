@@ -47,27 +47,33 @@ updates work.
 
 ## First run
 
-The desktop app opens on **Set up your ember**: five steps. The first two get it going; the other
-three are optional, and you can come back to them later.
+The desktop app opens on **Set up your ember**. Pills along the top show its four stages, **Hut**,
+**Model**, **Reach** and **Extras**; a stage you've passed opens again from its pill or **Back**.
+Each stage is one row of big cards to choose from.
 
-1. **Give your ember a home.** Choose **Here, on this computer** (on a Mac, **Here, on this
-   Mac**) to run the hut inside the app. The app starts it, pairs itself with it, and you type
-   nothing. Choose **On another computer I already set up** if your hut runs elsewhere; you'll
-   type a pairing code from it.
-2. **Light it.** Pick what your ember thinks with and paste a key, or choose a local Ollama and one
-   of its models. The key is checked before it's saved, and it stays on the hut.
-3. **Let it reach you.** A QR code to pair your phone. See [Pairing a phone](#pairing-a-phone).
-4. **Show it your world.** Tiles for Calendar, Gmail, Slack and Chrome. Chrome can be connected
-   from here; the others wait in **Settings › Connections**.
-5. **Share your ember.** Where sharing will live. It's an early preview.
+1. **Hut: where should your ember live?** Choose **This Mac** (or **This computer**) to run the
+   hut inside the app. The app starts it, pairs itself with it, and you type nothing. Choose **An
+   always-on hut** if your hut runs on a PC, home server or VPS you own; you'll type a pairing
+   code from it. **A hut in the cloud** is coming; **Tell me when it's ready** puts you on the list.
+2. **Model: what does your ember think with?** Plans first: sign in with your Claude plan on
+   Anthropic's page. ChatGPT and Codex plans are coming (an OpenAI API key works now), and Gemini
+   takes a Gemini API key. **More ways** unfolds every API key and a local Ollama model. A key is
+   checked before it's saved, and it stays on the hut.
+3. **Reach: how does your phone reach it?** Three ways in, tried in order: your home Wi-Fi,
+   [Tailscale](https://tailscale.com) (only your own devices, nothing open to the internet), and
+   the Emberhut Relay, which is coming and stays off unless you turn it on. The Tailscale card
+   says when your hut is on your tailnet, with its address there, or offers **Set up Tailscale**.
+   Scan the QR code with your phone. See [Pairing a phone](#pairing-a-phone).
+4. **Extras.** **Your ember is lit**, with **Say hello**, and boxes for what can wait: its name
+   and look, your world (Calendar, Gmail, Slack and Chrome), another hut, and sharing (an early
+   preview). Each opens in place and comes back here.
 
-When every step is behind you, the app says **Your ember is lit.** Choose **Say hello** to open
-the Main room and send your first message.
+Choose **Say hello** to open the Main room and send your first message.
 
 ### Keeping it lit
 
 With the hut inside the app, the first step turns on two switches: **Stays lit when the window is
-closed** and **Lights up when you log in**. Change them from the done line's **Change**. On macOS
+closed** and **Lights up when you log in**. Change them from **Change** on the hut's card. On macOS
 the hut then runs as a launch agent, and on Linux as a systemd user unit. On Windows it runs only
 while Emberhut is open for now. [Huts and runners](huts.md) has the details.
 
@@ -80,7 +86,7 @@ EMBERHUT_AGENT_COMMAND=claude ./emberhut-server   # serve; Claude Code must be i
 ./emberhut-server pair                            # a code that works once, for ten minutes
 ```
 
-In the desktop app, choose **On another computer I already set up** and type the code. By default
+In the desktop app, choose **An always-on hut** and type the code. By default
 the hut listens on `127.0.0.1:18990`, so only its own computer reaches it. To reach it from other
 devices, listen on an address they can reach (`--listen`, or `EMBERHUT_LISTEN`), such as your
 home network or a VPN, or give it an HTTPS address of your own. [connect.md](connect.md) explains
@@ -91,7 +97,7 @@ the routes, and `emberhut-server --help` lists every setting.
 Every device gets in by pairing: a one-time code that works once, for ten minutes.
 
 1. In the desktop app, open **Settings › Devices** and choose **Pair another device**, or use the
-   QR code in **Let it reach you**. On the hut's computer, `emberhut-server pair` works too.
+   QR code in the setup's **Reach** stage. On the hut's computer, `emberhut-server pair` works too.
 2. In the phone app, scan the QR code, paste the pairing link, or type the hut's address and the
    code.
 
