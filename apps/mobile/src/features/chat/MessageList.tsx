@@ -242,6 +242,7 @@ export function MessageList(props: MessageListProps) {
                 files={m.files}
                 trace={m.trace}
                 refs={m.refs}
+                rollup={m.rollup}
                 threads={m.threads}
                 onOpenThread={props.onOpenThread}
                 onLink={onLink}

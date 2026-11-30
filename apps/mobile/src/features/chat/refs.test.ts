@@ -13,6 +13,10 @@ describe("refs", () => {
 
   it("opens each kind where it lives", () => {
     expect(refTarget({ kind: "task", label: taskKey(1), task: 1 })).toEqual({ open: "task", id: 1 });
+    expect(refTarget({ kind: "thread", label: taskKey(12), task: 12, title: "Schema", room: 42, trigger: "done" })).toEqual({
+      open: "thread",
+      room: 42,
+    });
     expect(refTarget({ kind: "report", label: "Report", url: "/api/artifacts/8218", name: "pm.html" })).toEqual({
       open: "file",
       path: "/api/artifacts/8218",

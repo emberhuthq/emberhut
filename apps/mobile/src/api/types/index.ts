@@ -11,6 +11,7 @@ export type * from "./common";
 export type * from "./facts";
 export type * from "./healthData";
 export type * from "./machines";
+export type * from "./node";
 export type * from "./notes";
 export type * from "./parties";
 export type * from "./roomTarget";

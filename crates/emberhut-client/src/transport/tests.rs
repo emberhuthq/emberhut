@@ -739,3 +739,119 @@ fn track_session_round_trip_and_refusal() {
         (&Method::POST, "/api/runner/sessions/r-a1b2/track")
     );
 }
+
+#[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "covers card GET/PUT, links GET/POST/DELETE, and refusal in one sequence"
+)]
+fn node_card_and_links_round_trip_and_refusal() {
+    let card_resp = json!({
+        "room": 2,
+        "card": {
+            "room": 2,
+            "summary": "Goal: ship contract\nState: tests green",
+            "updatedAt": "2026-11-30T08:00:00Z"
+        }
+    });
+    let saved_card = json!({
+        "room": 2,
+        "summary": "Updated summary",
+        "updatedAt": "2026-11-30T08:05:00Z"
+    });
+    let links_resp = json!({
+        "room": 2,
+        "links": [
+            {
+                "id": 9,
+                "from": 2,
+                "to": 4,
+                "peer": 4,
+                "peerName": "Backend",
+                "peerTask": 12,
+                "kind": "depends_on",
+                "direction": "outgoing",
+                "note": "Needs API spec",
+                "createdAt": "2026-11-30T08:01:00Z",
+                "updatedAt": "2026-11-30T08:01:00Z"
+            }
+        ]
+    });
+    let set_link_reply = json!({
+        "ok": true,
+        "link": links_resp["links"][0]
+    });
+    let drop_link_reply = json!({ "ok": true });
+    let fake = Fake::new([
+        json_answer(200, &card_resp),
+        json_answer(200, &saved_card),
+        json_answer(200, &links_resp),
+        json_answer(200, &set_link_reply),
+        json_answer(200, &drop_link_reply),
+        json_answer(400, &json!({ "error": "Cycle refused" })),
+    ]);
+    let client = client(&fake);
+    let room = RoomId::new(2);
+
+    let got_card = client.room_card(room).unwrap();
+    assert_eq!(got_card.room, room);
+    assert_eq!(
+        got_card.card.as_ref().map(|c| c.summary.as_str()),
+        Some("Goal: ship contract\nState: tests green")
+    );
+
+    let put_card = client
+        .set_room_card(
+            room,
+            &emberhut_api::node::SetNodeCardRequest {
+                summary: "Updated summary".to_owned(),
+            },
+        )
+        .unwrap();
+    assert_eq!(put_card.summary, "Updated summary");
+
+    let got_links = client.room_links(room).unwrap();
+    assert_eq!(got_links.links.len(), 1);
+    assert_eq!(got_links.links[0].peer_name, "Backend");
+
+    let created = client
+        .set_room_link(
+            room,
+            &emberhut_api::node::SetNodeLinkRequest {
+                to: RoomId::new(4),
+                kind: emberhut_api::node::LinkKind::DependsOn,
+                note: Some("Needs API spec".to_owned()),
+            },
+        )
+        .unwrap();
+    assert!(created.ok);
+
+    let dropped = client.drop_room_link(room, 9).unwrap();
+    assert!(dropped.ok);
+
+    let refused = client
+        .set_room_link(
+            room,
+            &emberhut_api::node::SetNodeLinkRequest {
+                to: RoomId::new(2),
+                kind: emberhut_api::node::LinkKind::DependsOn,
+                note: None,
+            },
+        )
+        .unwrap_err();
+    assert!(matches!(refused, Error::Status { status: 400, .. }));
+
+    let sent = fake.sent();
+    let pairs: Vec<_> = sent.iter().map(|s| (&s.method, s.path.as_str())).collect();
+    assert_eq!(
+        pairs,
+        vec![
+            (&Method::GET, "/api/rooms/2/card"),
+            (&Method::PUT, "/api/rooms/2/card"),
+            (&Method::GET, "/api/rooms/2/links"),
+            (&Method::POST, "/api/rooms/2/links"),
+            (&Method::DELETE, "/api/rooms/2/links/9"),
+            (&Method::POST, "/api/rooms/2/links"),
+        ]
+    );
+}

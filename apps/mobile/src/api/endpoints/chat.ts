@@ -4,8 +4,15 @@ import type {
   BranchTaskRequest,
   ChatFile,
   ChatPage,
+  DropNodeLinkReply,
   MessageTrace,
+  NodeCard,
+  NodeCardResponse,
+  NodeLinksResponse,
   Reply,
+  SetNodeCardRequest,
+  SetNodeLinkReply,
+  SetNodeLinkRequest,
   TalkRequest,
   TalkResult,
   ThreadSteerReply,
@@ -44,6 +51,26 @@ export function chatEndpoints(http: EmberhutHttp) {
     /** GET /api/messages/{id}/trace: the full tool/step trace of assistant message `id`. */
     messageTrace(id: number, signal?: AbortSignal): Promise<MessageTrace> {
       return http.get<MessageTrace>(`/api/messages/${id}/trace`, undefined, { signal });
+    },
+    /** GET /api/rooms/{id}/card: distilled node card for a room or task thread. */
+    roomCard(room: number): Promise<NodeCardResponse> {
+      return http.get<NodeCardResponse>(`/api/rooms/${room}/card`);
+    },
+    /** PUT /api/rooms/{id}/card: save or replace a room's distilled node card. */
+    setRoomCard(room: number, request: SetNodeCardRequest): Promise<NodeCard> {
+      return http.put<NodeCard>(`/api/rooms/${room}/card`, request);
+    },
+    /** GET /api/rooms/{id}/links: sideways links touching a room or task thread. */
+    roomLinks(room: number): Promise<NodeLinksResponse> {
+      return http.get<NodeLinksResponse>(`/api/rooms/${room}/links`);
+    },
+    /** POST /api/rooms/{id}/links: create or update a sideways link from a room. */
+    setRoomLink(room: number, request: SetNodeLinkRequest): Promise<SetNodeLinkReply> {
+      return http.post<SetNodeLinkReply>(`/api/rooms/${room}/links`, request);
+    },
+    /** DELETE /api/rooms/{id}/links/{linkId}: remove a sideways link touching a room. */
+    dropRoomLink(room: number, linkId: number): Promise<DropNodeLinkReply> {
+      return http.delete<DropNodeLinkReply>(`/api/rooms/${room}/links/${linkId}`);
     },
   };
 }

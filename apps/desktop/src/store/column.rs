@@ -143,6 +143,7 @@ impl Store {
         self.etag = None;
         self.live = None;
         self.pending = None;
+        self.nodes.reset();
         self.live_feed.follow(room);
         self.keep_pictures_for(room, cx);
         self.switch_in(room, cx);

@@ -9,18 +9,24 @@ export type Row =
 
 const gapMs = 15 * 60_000;
 
+/** Whether an event message is a structured child thread roll-up (kept standalone, never batched). */
+export function isRollup(m: ChatMsg): boolean {
+  return m.rollup != null || Boolean(m.refs?.some((r) => r.kind === "thread"));
+}
+
 export function buildRows(chat: readonly ChatMsg[]): Row[] {
   const out: Row[] = [];
   let last: number | null = null;
   for (const m of chat) {
     const at = m.at ? Date.parse(m.at) : NaN;
     const prev = out.at(-1);
-    if (m.event && prev?.kind === "events") {
+    const eventRow = Boolean(m.event) && !isRollup(m);
+    if (eventRow && prev?.kind === "events") {
       out[out.length - 1] = { ...prev, text: `${prev.text}\n${m.text}`, ids: [...prev.ids, m.id] };
     } else {
       const stamp = Number.isNaN(at) || (last !== null && at - last <= gapMs) ? null : new Date(at);
       out.push(
-        m.event
+        eventRow
           ? { kind: "events", key: String(m.id), text: m.text, ids: [m.id], stamp }
           : { kind: "message", key: String(m.id), msg: m, stamp },
       );

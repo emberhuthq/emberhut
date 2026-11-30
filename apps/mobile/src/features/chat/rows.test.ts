@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { ChatMsg } from "@/api";
-import { buildRows, eventLines, eventSummary, noticedLine, quoteOf } from "./rows";
+import { taskKey, type ChatMsg } from "@/api";
+import { buildRows, eventLines, eventSummary, isRollup, noticedLine, quoteOf } from "./rows";
 
 const at = (minutes: number) => new Date(Date.UTC(2026, 10, 24, 9, minutes)).toISOString();
 const m = (id: number, minutes: number | null, extra: Partial<ChatMsg> = {}): ChatMsg => ({
@@ -22,6 +22,19 @@ describe("buildRows", () => {
   it("stamps the first row and any after a 15-minute gap", () => {
     const rows = buildRows([m(1, 0), m(2, 10), m(3, 26), m(4, null), m(5, 30)]);
     expect(rows.map((r) => r.stamp !== null)).toEqual([true, false, true, false, false]);
+  });
+
+  it("keeps roll-up messages as standalone message rows outside event batches", () => {
+    const key = taskKey(12);
+    const rollup = m(2, 1, {
+      event: true,
+      text: `${key} done: Migrated schema.`,
+      rollup: { room: 42, task: 12, key, title: "Refactor storage", trigger: "done" },
+      refs: [{ kind: "thread", label: key, task: 12, title: "Refactor storage", room: 42, trigger: "done" }],
+    });
+    expect(isRollup(rollup)).toBe(true);
+    const rows = buildRows([m(1, 0, { event: true, text: "- [checkin] am" }), rollup, m(3, 2, { event: true, text: "- [note] pm" })]);
+    expect(rows.map((r) => r.kind)).toEqual(["events", "message", "events"]);
   });
 });
 

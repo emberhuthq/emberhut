@@ -42,6 +42,7 @@ import { headerItems } from "@/navigation/headerButtons";
 import { Composer } from "./Composer";
 import { setDraft } from "./composerText";
 import { MessageList } from "./MessageList";
+import { NodeDetailsSheet } from "./NodeDetailsSheet";
 import { quoteOf } from "./rows";
 import { emberhutStatus } from "./status";
 import { TaskThreadBar } from "./TaskThreadBar";
@@ -92,9 +93,12 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
   // The room's model & target, from its header's chips.
   const [picking, setPicking] = useState(false);
   const [pickingTarget, setPickingTarget] = useState(false);
+  const [nodeDetailsOpen, setNodeDetailsOpen] = useState(false);
   const [branchMsg, setBranchMsg] = useState<ChatMsg | null>(null);
   const openModel = useCallback(() => setPicking(true), []);
   const openTarget = useCallback(() => setPickingTarget(true), []);
+  const openNodeDetails = useCallback(() => setNodeDetailsOpen(true), []);
+  const linksCount = here ? (data?.nodeLinks?.length ?? 0) : 0;
   const setTarget = useSetRoomTarget(room);
   const openRoom = useCallback(
     (targetRoom: number) => {
@@ -113,6 +117,8 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
     target,
     openModel,
     openTarget,
+    openNodeDetails,
+    linksCount,
     thread,
     thread ? () => openRoom(thread.parent) : undefined,
     thread ? () => navigation.navigate("Task", { id: thread.task, details: true }) : undefined,
@@ -283,6 +289,14 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
       </KeyboardStickyView>
       <ModelSheet visible={picking} room={room} roomName={name} onClose={() => setPicking(false)} />
       <TargetSheet visible={pickingTarget} room={room} roomName={name} onClose={() => setPickingTarget(false)} />
+      <NodeDetailsSheet
+        visible={nodeDetailsOpen}
+        room={room}
+        roomName={name}
+        data={here ? data : undefined}
+        onClose={() => setNodeDetailsOpen(false)}
+        onOpenRoom={openRoom}
+      />
       <BranchSheet message={branchMsg} onClose={() => setBranchMsg(null)} onBranched={openRoom} />
     </Screen>
   );
@@ -303,6 +317,8 @@ function useChatHeader(
   target: TargetBadge | null | undefined,
   onModel: () => void,
   onTarget: () => void,
+  onNodeDetails: () => void,
+  linksCount: number,
   thread: ThreadMeta | null,
   onBackToParent?: () => void,
   onOpenThreadTask?: () => void,
@@ -349,6 +365,24 @@ function useChatHeader(
         )}
       </Pressable>
     ) : null;
+    const nodeDetails = (
+      <Pressable
+        onPress={onNodeDetails}
+        accessibilityRole="button"
+        accessibilityLabel="Node card and links"
+        hitSlop={ios ? 8 : undefined}
+        style={ios ? { marginRight: spacing.lg } : styles.action}
+      >
+        <Icon name="layers-outline" size={ios ? undefined : 24} color={colors.text} />
+        {linksCount > 0 && (
+          <View style={[ios ? styles.badge : styles.actionBadge, { backgroundColor: colors.accent, borderColor: colors.surface }]}>
+            <Text variant="caption" weight="700" style={[!ios && styles.badgeText, { color: colors.onAccent }]}>
+              {linksCount}
+            </Text>
+          </View>
+        )}
+      </Pressable>
+    );
     navigation.setOptions({
       // The title is a button with its chevron, centred as on iOS. Android's toolbar starts a custom title at its left,
       // where the title's own centred row (ChatTitle) left a short room name floating part way across the bar.
@@ -402,6 +436,14 @@ function useChatHeader(
                       ]
                     : []),
                   {
+                    id: "node-details",
+                    symbol: "rectangle.stack" as const,
+                    label: "Node card and links",
+                    onPress: onNodeDetails,
+                    count: linksCount,
+                    badge: { color: colors.onAccent, background: colors.accent },
+                  },
+                  {
                     id: "sessions",
                     symbol: "terminal" as const,
                     label: `Sessions, ${running} running`,
@@ -417,6 +459,7 @@ function useChatHeader(
             headerRight: () => (
               <View style={styles.actions}>
                 {approvals}
+                {nodeDetails}
                 {sessions}
               </View>
             ),
@@ -436,6 +479,8 @@ function useChatHeader(
     target,
     onModel,
     onTarget,
+    onNodeDetails,
+    linksCount,
     thread,
     onBackToParent,
     onOpenThreadTask,

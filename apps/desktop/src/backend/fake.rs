@@ -4,6 +4,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::io::Write;
 use std::ops::ControlFlow;
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
@@ -20,6 +21,10 @@ use emberhut_api::headers::ETag;
 use emberhut_api::ids::{ApprovalId, DeviceId, MessageId, RoomId, TaskId};
 use emberhut_api::live::LiveEvent;
 use emberhut_api::machines::MachinesPage;
+use emberhut_api::node::{
+    DropNodeLinkReply, LinkDirection, LinkKind, NodeCard, NodeLink, SetNodeCardRequest,
+    SetNodeLinkReply, SetNodeLinkRequest,
+};
 use emberhut_api::projects::ProjectSetRequest;
 use emberhut_api::room_target::{RoomTargetChange, RoomTargetPage};
 use emberhut_api::talk::{TalkReply, TalkRequest};
@@ -216,6 +221,12 @@ pub(crate) enum Call {
     SteerThread(RoomId, ThreadSteerRequest),
     /// An untracked direct session promoted to a task thread.
     TrackSession(SessionId, TrackSessionRequest),
+    /// A node card updated for `room`.
+    SetRoomCard(RoomId, SetNodeCardRequest),
+    /// A sideways link added or updated from `room`.
+    SetRoomLink(RoomId, SetNodeLinkRequest),
+    /// A sideways link removed from `room`.
+    DropRoomLink(RoomId, i64),
     /// A session of the user's own opened.
     OpenSession(OpenSession),
     /// A machine's folders, by the query string.
@@ -293,6 +304,14 @@ pub(crate) struct FakeBackend {
     branches_task: Mutex<VecDeque<Result<BranchTaskReply, Error>>>,
     /// Answers to the next task-thread steering requests, in turn.
     steers: Mutex<VecDeque<Result<ThreadSteerReply, Error>>>,
+    /// In-memory node cards keyed by room.
+    node_cards: Mutex<HashMap<RoomId, NodeCard>>,
+    /// In-memory sideways links.
+    node_links: Mutex<Vec<NodeLink>>,
+    /// Sequence id for created fake links.
+    next_link_id: AtomicI64,
+    /// Queued errors injected for node card / link mutations.
+    node_errors: Mutex<VecDeque<Error>>,
     uploads: Mutex<VecDeque<Result<ChatFile, Error>>>,
     downloads: Mutex<VecDeque<Result<Vec<u8>, Error>>>,
     /// The answers to the next stops, recordings and transcriptions (then they go through).
@@ -365,6 +384,10 @@ impl FakeBackend {
             talk: Mutex::new(VecDeque::new()),
             branches_task: Mutex::new(VecDeque::new()),
             steers: Mutex::new(VecDeque::new()),
+            node_cards: Mutex::new(HashMap::new()),
+            node_links: Mutex::new(Vec::new()),
+            next_link_id: AtomicI64::new(1),
+            node_errors: Mutex::new(VecDeque::new()),
             uploads: Mutex::new(VecDeque::new()),
             downloads: Mutex::new(VecDeque::new()),
             interrupts: Mutex::new(VecDeque::new()),
@@ -403,8 +426,7 @@ impl FakeBackend {
 
     /// The same fake, with a session of its own already (as after a pairing).
     pub(crate) fn with_session(self) -> Self {
-        self.session
-            .store(true, std::sync::atomic::Ordering::SeqCst);
+        self.session.store(true, Ordering::SeqCst);
         self
     }
 
@@ -492,6 +514,21 @@ impl FakeBackend {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push_back(reply);
+    }
+
+    /// Queues an error to be returned by the next node card/link mutation.
+    pub(crate) fn push_node_error(&self, error: Error) {
+        self.node_errors
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push_back(error);
+    }
+
+    fn take_node_error(&self) -> Option<Error> {
+        self.node_errors
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .pop_front()
     }
 
     /// Queues the answer to the next message on a task.
@@ -643,7 +680,7 @@ impl Backend for FakeBackend {
     }
 
     fn is_signed_in(&self) -> bool {
-        self.session.load(std::sync::atomic::Ordering::SeqCst)
+        self.session.load(Ordering::SeqCst)
     }
 
     fn state(&self, room: RoomId, etag: Option<&ETag>, looking: bool) -> Result<StateReply, Error> {
@@ -832,8 +869,7 @@ impl Backend for FakeBackend {
         self.record(Call::Pair(code.to_owned()));
         let paired = self.account.pairing();
         if paired.is_ok() {
-            self.session
-                .store(true, std::sync::atomic::Ordering::SeqCst);
+            self.session.store(true, Ordering::SeqCst);
         }
         paired
     }
@@ -1229,6 +1265,70 @@ impl Backend for FakeBackend {
             .tracked(id, request.room, request.title.as_deref())
     }
 
+    fn set_room_card(&self, room: RoomId, request: &SetNodeCardRequest) -> Result<NodeCard, Error> {
+        self.record(Call::SetRoomCard(room, request.clone()));
+        if let Some(err) = self.take_node_error() {
+            return Err(err);
+        }
+        let card = NodeCard {
+            room,
+            summary: request.summary.clone(),
+            updated_at: fake_node_timestamp(),
+        };
+        self.node_cards
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(room, card.clone());
+        Ok(card)
+    }
+
+    fn set_room_link(
+        &self,
+        room: RoomId,
+        request: &SetNodeLinkRequest,
+    ) -> Result<SetNodeLinkReply, Error> {
+        self.record(Call::SetRoomLink(room, request.clone()));
+        if let Some(err) = self.take_node_error() {
+            return Err(err);
+        }
+        let direction = if request.kind == LinkKind::RelatesTo {
+            LinkDirection::Mutual
+        } else {
+            LinkDirection::Outgoing
+        };
+        let ts = fake_node_timestamp();
+        let link = NodeLink {
+            id: self.next_link_id.fetch_add(1, Ordering::Relaxed),
+            from: room,
+            to: request.to,
+            peer: request.to,
+            peer_name: format!("Room {}", request.to.get()),
+            peer_task: None,
+            kind: request.kind.clone(),
+            direction,
+            note: request.note.clone(),
+            created_at: ts.clone(),
+            updated_at: ts,
+        };
+        self.node_links
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(link.clone());
+        Ok(SetNodeLinkReply { ok: true, link })
+    }
+
+    fn drop_room_link(&self, room: RoomId, link_id: i64) -> Result<DropNodeLinkReply, Error> {
+        self.record(Call::DropRoomLink(room, link_id));
+        if let Some(err) = self.take_node_error() {
+            return Err(err);
+        }
+        self.node_links
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|l| l.id != link_id);
+        Ok(DropNodeLinkReply { ok: true })
+    }
+
     fn open_session(&self, session: &OpenSession) -> Result<OpenedSession, Error> {
         self.record(Call::OpenSession(session.clone()));
         self.sessions.open()
@@ -1459,4 +1559,8 @@ impl Backend for FakeBackend {
         }
         failover.0 == Serving::Primary
     }
+}
+
+fn fake_node_timestamp() -> Timestamp {
+    serde_json::from_value(serde_json::json!("2026-11-30T08:00:00Z")).expect("valid timestamp")
 }

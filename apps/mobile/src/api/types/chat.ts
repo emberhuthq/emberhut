@@ -1,4 +1,5 @@
 import type { Instant } from "./common";
+import type { RollupMeta, RollupTrigger } from "./node";
 import type { AnchorThread } from "./taskThread";
 import type { StepDetail, TraceSummary } from "./trace";
 
@@ -17,12 +18,14 @@ export interface ChatFile {
  * an HTML report is also a ChatFile ending in .html.
  */
 export interface MessageRef {
-  kind: "task" | "pr" | "ticket" | "card" | "report" | "file";
+  kind: "task" | "pr" | "ticket" | "card" | "report" | "file" | "thread";
   label: string;
   title?: string;
   url?: string;
   task?: number;
   name?: string;
+  room?: number;
+  trigger?: RollupTrigger;
 }
 
 /** The message a reply quotes. */
@@ -51,6 +54,8 @@ export interface ChatMsg {
   trace?: TraceSummary | null;
   /** Anchored task threads branched or tracked from this message. */
   threads?: AnchorThread[] | null;
+  /** Structured metadata when this message is a child thread roll-up. */
+  rollup?: RollupMeta | null;
 }
 
 /** GET /api/history: at most 60 messages, oldest first. */

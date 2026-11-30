@@ -7,6 +7,9 @@ use std::rc::Rc;
 
 use emberhut_api::chat::ChatMessage;
 use emberhut_api::ids::MessageId;
+use emberhut_api::node::{RollupMeta, RollupTrigger};
+use gpui_kit::assets::IconName as AssetIcon;
+use gpui_kit::component::Icon;
 use gpui_kit::component::menu::ContextMenuExt as _;
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -95,6 +98,7 @@ pub(crate) fn bubble(
     cx: &Context<'_, ChatView>,
 ) -> Div {
     let parts = parts(message, row, store, p, cx);
+    let rollup_header = message.rollup.as_ref().map(|meta| rollup_badge(meta, p));
     let column = div()
         .debug_selector(|| format!("message-{}", message.id))
         .group(group(message.id))
@@ -128,6 +132,7 @@ pub(crate) fn bubble(
     } else {
         column
             .items_start()
+            .children(rollup_header)
             .when_some(parts.words, |d, words| {
                 d.child(line.child(words).child(parts.reply))
             })
@@ -146,6 +151,32 @@ pub(crate) fn bubble(
             .children(parts.trace)
             .children(parts.threads)
     }
+}
+
+fn rollup_badge(meta: &RollupMeta, p: &Pal) -> AnyElement {
+    let (label, fg, bg) = match &meta.trigger {
+        RollupTrigger::Done => ("Thread update · Done", p.success, p.card),
+        RollupTrigger::Blocked => ("Thread update · Blocked", p.danger, p.card),
+        RollupTrigger::Ask => ("Thread update · Needs decision", p.warn, p.card),
+        RollupTrigger::PlanStep => ("Thread update · Plan step", p.accent, p.accent_soft),
+        _ => ("Thread update", p.muted, p.card),
+    };
+    div()
+        .debug_selector(|| format!("rollup-badge-{}", meta.room.get()))
+        .flex()
+        .items_center()
+        .gap(px(5.))
+        .px(px(8.))
+        .py(px(2.))
+        .rounded(px(8.))
+        .border_1()
+        .border_color(p.border)
+        .bg(bg)
+        .text_size(px(11.))
+        .text_color(fg)
+        .child(Icon::new(AssetIcon::GitBranch).size(px(11.)).text_color(fg))
+        .child(label)
+        .into_any_element()
 }
 
 fn parts(

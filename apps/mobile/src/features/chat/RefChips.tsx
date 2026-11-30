@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Linking, Pressable, StyleSheet, View } from "react-native";
 import type { MessageRef, TaskStatus } from "@/api";
 import { inBackground } from "@/log";
-import { openTask, resolveThreadRoom } from "@/navigation/openTask";
+import { openRoom, openTask, resolveThreadRoom } from "@/navigation/openTask";
 import { prefsStore } from "@/services";
 import { useEmberhutState } from "@/state/queries";
 import { useTheme, type Palette } from "@/theme";
@@ -18,6 +18,7 @@ const icons: Record<MessageRef["kind"], IconName> = {
   card: "albums-outline",
   report: "newspaper-outline",
   file: "document-outline",
+  thread: "git-branch-outline",
 };
 
 /** What one of Emberhut's answers is about: small chips under it. A task's opens its page, a report the viewer, a PR its link. */
@@ -78,6 +79,7 @@ function RefChip({ item: ref, status }: { item: MessageRef; status: TaskStatus |
   const target = refTarget(ref);
   const open = () => {
     if (target.open === "task") openTask(navigation, prefsStore.getState().setRoom, target.id, resolveThreadRoom(state.data, target.id));
+    else if (target.open === "thread") openRoom(navigation, prefsStore.getState().setRoom, target.room);
     else if (target.open === "file") navigation.navigate("File", { path: target.path, name: target.name, kind: "file" });
     else if (target.open === "link") inBackground(Linking.openURL(target.url), "RefChips: openURL");
   };

@@ -17,6 +17,7 @@ mod header;
 mod hut_offline;
 mod jump;
 mod model_chip;
+mod node_details;
 mod paste;
 mod paused;
 pub(super) mod reading;
@@ -110,6 +111,8 @@ pub(crate) struct ChatView {
     text_width: f32,
     /// Open target picker overlay, when opened from the target chip or offline banner.
     target_picker: Option<Entity<target_picker::TargetPickerView>>,
+    /// Open node details overlay (card editor & sideways links).
+    node_details: Option<Entity<node_details::NodeDetailsView>>,
     /// The automation hooks' view of the chat.
     #[cfg(feature = "automation")]
     pub(crate) probe: crate::automation::ChatProbe,
@@ -226,6 +229,7 @@ impl ChatView {
             jump: None,
             text_width: row::TEXT_WIDTH_AT_FIRST,
             target_picker: None,
+            node_details: None,
             #[cfg(feature = "automation")]
             probe: crate::automation::ChatProbe::default(),
         };
@@ -281,6 +285,26 @@ impl ChatView {
         let focus = picker.read(cx).focus_handle(cx);
         window.focus(&focus, cx);
         self.target_picker = Some(picker);
+        cx.notify();
+    }
+
+    /// Opens the node card & sideways-links details overlay for the active room or thread.
+    pub(super) fn open_node_details(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let room = self.store.read(cx).room();
+        let store = self.store.clone();
+        let details = cx.new(|cx| node_details::NodeDetailsView::new(&store, room, window, cx));
+        cx.subscribe_in(
+            &details,
+            window,
+            |this, _, _: &node_details::NodeDetailsEvent, _, cx| {
+                this.node_details = None;
+                cx.notify();
+            },
+        )
+        .detach();
+        let focus = details.read(cx).focus_handle(cx);
+        window.focus(&focus, cx);
+        self.node_details = Some(details);
         cx.notify();
     }
 
@@ -529,7 +553,8 @@ impl Render for ChatView {
             ))
             .children(paused::banner(&self.store, &p, cx))
             .child(self.footer(&p, cx))
-            .children(self.target_picker.clone());
+            .children(self.target_picker.clone())
+            .children(self.node_details.clone());
         self.drop_target(chat, &p, cx)
     }
 }
@@ -550,6 +575,8 @@ fn runs(rows: &[usize]) -> Vec<Range<usize>> {
 mod ask_width;
 #[cfg(test)]
 mod header_width;
+#[cfg(test)]
+mod node_graph_tests;
 #[cfg(test)]
 mod picture_layout;
 #[cfg(test)]

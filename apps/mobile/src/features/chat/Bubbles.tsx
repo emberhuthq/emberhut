@@ -1,6 +1,6 @@
 import { memo, useMemo, type ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
-import type { AnchorThread, ChatFile, ChatQuote, MessageRef, TaskStatus, TraceSummary } from "@/api";
+import type { AnchorThread, ChatFile, ChatQuote, MessageRef, RollupMeta, TaskStatus, TraceSummary } from "@/api";
 import { ServerImage } from "@/features/files/ServerImage";
 import { useTheme } from "@/theme";
 import { Markdown, Text } from "@/ui";
@@ -74,7 +74,14 @@ export interface AssistantBubbleProps extends BubbleProps {
   messageId?: number;
   trace?: TraceSummary | null;
   refs?: readonly MessageRef[] | null;
+  rollup?: RollupMeta | null;
   taskStatus: (id: number) => TaskStatus | undefined;
+}
+
+function rollupToneColor(trigger: RollupMeta["trigger"], colors: ReturnType<typeof useTheme>["colors"]): string {
+  if (trigger === "done") return colors.done;
+  if (trigger === "blocked" || trigger === "ask") return colors.needsYou;
+  return colors.accent;
 }
 
 /**
@@ -88,6 +95,7 @@ export const AssistantBubble = memo(function AssistantBubble({
   files,
   trace,
   refs,
+  rollup,
   threads,
   onOpenThread,
   onLink,
@@ -97,8 +105,16 @@ export const AssistantBubble = memo(function AssistantBubble({
   const { colors, spacing } = useTheme();
   const words = text.trim() !== "";
   const rich = useMemo(() => parseBlocks(text).some((block) => block.kind !== "para"), [text]);
+  const badgeColor = rollup ? rollupToneColor(rollup.trigger, colors) : colors.accent;
   return (
     <View style={[styles.answer, rich && styles.answerWide, { gap: spacing.sm }]}>
+      {rollup ? (
+        <View style={[styles.rollupBadge, { borderColor: badgeColor, backgroundColor: colors.surfaceRaised }]}>
+          <Text variant="caption" weight="600" style={{ color: badgeColor }}>
+            {`Roll-up · ${rollup.key} · ${rollup.trigger}`}
+          </Text>
+        </View>
+      ) : null}
       {files && files.length > 0 && <Attachments files={files} />}
       {words && (
         <Pressable
@@ -162,6 +178,13 @@ const styles = StyleSheet.create({
   // As yours: a bubble holding a list, a quote or code gets the full width, measured and drawn at the same one.
   answerWide: { width: "88%", alignItems: "stretch" },
   bubble: { borderRadius: radius },
+  rollupBadge: {
+    alignSelf: "flex-start",
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+  },
   stamp: { paddingTop: 10, paddingBottom: 2 },
   inlineImage: { width: 240, height: 180, borderRadius: 12 },
 });

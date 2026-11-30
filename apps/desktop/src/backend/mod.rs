@@ -48,6 +48,9 @@ use emberhut_api::ids::{DeviceId, MessageId, RoomId, TaskId};
 use emberhut_api::jobs::{JobAction, JobsPage};
 use emberhut_api::live::LiveEvent;
 use emberhut_api::machines::MachinesPage;
+use emberhut_api::node::{
+    DropNodeLinkReply, NodeCard, SetNodeCardRequest, SetNodeLinkReply, SetNodeLinkRequest,
+};
 use emberhut_api::notes::{NoteSave, NoteSaved, NotesPage};
 use emberhut_api::party::{NewParty, PartiesPage, Party, PartyAction, PartyEvent};
 use emberhut_api::projects::ProjectSetRequest;
@@ -635,6 +638,31 @@ pub(crate) trait Backend: Send + Sync {
         id: &SessionId,
         request: &TrackSessionRequest,
     ) -> Result<TrackSessionReply, Error>;
+
+    /// Creates or replaces `room`'s distilled node card (`<= 1 500` chars).
+    ///
+    /// # Errors
+    ///
+    /// As [`Backend::talk`].
+    fn set_room_card(&self, room: RoomId, request: &SetNodeCardRequest) -> Result<NodeCard, Error>;
+
+    /// Creates or updates a sideways link from `room`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Backend::talk`].
+    fn set_room_link(
+        &self,
+        room: RoomId,
+        request: &SetNodeLinkRequest,
+    ) -> Result<SetNodeLinkReply, Error>;
+
+    /// Removes sideways link `link_id` touching `room`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Backend::move_session`].
+    fn drop_room_link(&self, room: RoomId, link_id: i64) -> Result<DropNodeLinkReply, Error>;
 
     /// Opens a session of the user's own with their first message.
     ///

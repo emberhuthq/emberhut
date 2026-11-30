@@ -29,7 +29,7 @@ use crate::store::files::titles;
 use crate::store::files::{Kind, RemoteFile};
 use crate::store::{OpenReport, Opening, Store};
 use crate::ui::a11y::{self, Accessible};
-use emberhut_api::chat::{ChatFile, ChatMessage, FileKind};
+use emberhut_api::chat::{ChatFile, ChatMessage, FileKind, RefKind};
 
 mod parts;
 mod picture;
@@ -58,6 +58,17 @@ pub(crate) enum Item<'a> {
     },
 }
 
+/// Whether a message is a visible task-thread roll-up (must stay standalone, never folded into
+/// an [`Item::Events`] batch).
+#[must_use]
+pub(crate) fn is_rollup(message: &ChatMessage) -> bool {
+    message.rollup.is_some()
+        || message
+            .refs
+            .iter()
+            .any(|reference| reference.kind == RefKind::Thread)
+}
+
 impl<'a> Item<'a> {
     /// The row for `messages[at]`, `now` placing its time stamp.
     #[must_use]
@@ -66,16 +77,16 @@ impl<'a> Item<'a> {
             return Self::Folded;
         };
         let stamp = stamp_of(messages, at, now);
-        if !message.event {
+        if !message.event || is_rollup(message) {
             return Self::Message { message, stamp };
         }
         if !starts_run(messages, at) {
             return Self::Folded;
         }
-        // The run goes on while events follow, across a gap too: only its start is stamped.
+        // The run goes on while non-rollup events follow, across a gap too: only its start is stamped.
         let length = 1 + messages[at + 1..]
             .iter()
-            .take_while(|next| next.event)
+            .take_while(|next| next.event && !is_rollup(next))
             .count();
         Self::Events {
             run: &messages[at..at + length],
@@ -95,10 +106,10 @@ fn stamp_of(messages: &[ChatMessage], at: usize, now: &ZonedDateTime) -> Option<
     )
 }
 
-/// Whether the event `messages[at]` starts a run: the one before isn't an event.
+/// Whether the event `messages[at]` starts a run: the one before isn't a batchable event.
 fn starts_run(messages: &[ChatMessage], at: usize) -> bool {
     let previous = at.checked_sub(1).and_then(|before| messages.get(before));
-    !previous.is_some_and(|previous| previous.event)
+    !previous.is_some_and(|previous| previous.event && !is_rollup(previous))
 }
 
 /// The event lines of a run, as each of its messages was read, up to

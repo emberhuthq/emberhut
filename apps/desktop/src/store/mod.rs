@@ -42,6 +42,7 @@ mod metrics;
 pub(crate) mod need_card;
 pub(crate) mod needs;
 pub(crate) mod needs_view;
+pub(crate) mod nodes;
 mod on_disk;
 pub(crate) mod party;
 mod pasted;
@@ -308,6 +309,8 @@ pub(crate) struct Store {
     adding_hut: huts_add::AddingHut,
     /// Cached execution traces for assistant answers.
     traces: traces::TraceCache,
+    /// Node card & sideways-link mutation status for the active room.
+    nodes: nodes::NodeState,
 }
 
 impl Store {
@@ -428,6 +431,7 @@ impl Store {
             setup,
             adding_hut: huts_add::AddingHut::default(),
             traces: traces::TraceCache::default(),
+            nodes: nodes::NodeState::default(),
         }
     }
 

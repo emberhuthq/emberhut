@@ -5,6 +5,7 @@ import type { AuthInfo } from "./auth";
 import type { BrowserInfo, ChromePairing, ChromeProfile } from "./browser";
 import type { ChatMsg, Live } from "./chat";
 import type { ModelBadge } from "./emberModel";
+import type { NodeCard, NodeLink } from "./node";
 import type { TargetBadge } from "./roomTarget";
 import type { Day, Instant, Reply } from "./common";
 import type { Author } from "../wire";
@@ -363,4 +364,8 @@ export interface EmberhutState {
   thread?: ThreadMeta | null;
   /** Task threads anchored across rooms, listed on Sessions. */
   taskThreads?: AnchorThread[] | null;
+  /** Distilled node card for the open room or task thread, if set. */
+  nodeCard?: NodeCard | null;
+  /** Sideways links involving the open room or task thread. */
+  nodeLinks?: NodeLink[] | null;
 }

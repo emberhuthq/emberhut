@@ -29,6 +29,9 @@ use emberhut_api::ids::{BrowserDeviceId, PartyId};
 use emberhut_api::ids::{DeviceId, MessageId, RoomId, TaskId};
 use emberhut_api::jobs::{JobAction, JobActionRequest, JobsPage};
 use emberhut_api::machines::MachinesPage;
+use emberhut_api::node::{
+    DropNodeLinkReply, NodeCard, SetNodeCardRequest, SetNodeLinkReply, SetNodeLinkRequest,
+};
 use emberhut_api::notes::{NoteSave, NoteSaved, NotesPage};
 use emberhut_api::party::{NewParty, PartiesPage, Party, PartyAction, PartyEvent};
 use emberhut_api::projects::ProjectSetRequest;
@@ -566,6 +569,22 @@ impl Backend for EmberhutBackend {
         request: &TrackSessionRequest,
     ) -> Result<TrackSessionReply, Error> {
         self.client.track_session(id, request).map_err(error)
+    }
+
+    fn set_room_card(&self, room: RoomId, request: &SetNodeCardRequest) -> Result<NodeCard, Error> {
+        self.client.set_room_card(room, request).map_err(error)
+    }
+
+    fn set_room_link(
+        &self,
+        room: RoomId,
+        request: &SetNodeLinkRequest,
+    ) -> Result<SetNodeLinkReply, Error> {
+        self.client.set_room_link(room, request).map_err(error)
+    }
+
+    fn drop_room_link(&self, room: RoomId, link_id: i64) -> Result<DropNodeLinkReply, Error> {
+        self.client.drop_room_link(room, link_id).map_err(error)
     }
 
     fn open_session(&self, session: &OpenSession) -> Result<OpenedSession, Error> {

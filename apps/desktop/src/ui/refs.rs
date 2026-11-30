@@ -18,6 +18,7 @@ use super::palette::Pal;
 use super::prose::follow_link;
 use crate::prose::links;
 use crate::store::{OpenReport, Page, Store, lookup};
+use emberhut_api::ids::RoomId;
 
 /// The most characters of a title a chip shows.
 const TITLE_CHARS: usize = 34;
@@ -60,7 +61,7 @@ pub(crate) enum Tint {
 /// The tint of `reference`'s chip in `state`.
 #[must_use]
 pub(crate) fn tint(reference: &MessageRef, state: Option<&State>) -> Tint {
-    let task = (reference.kind == RefKind::Task)
+    let task = (reference.kind == RefKind::Task || reference.kind == RefKind::Thread)
         .then_some(reference.task)
         .flatten()
         .zip(state)
@@ -104,6 +105,7 @@ pub(crate) fn copied_link(reference: &MessageRef) -> Option<String> {
 fn kind_icon(kind: &RefKind) -> AssetIcon {
     match kind {
         RefKind::Task => AssetIcon::ListChecks,
+        RefKind::Thread => AssetIcon::GitBranch,
         RefKind::Pr => AssetIcon::GitPullRequest,
         RefKind::Ticket => AssetIcon::Ticket,
         RefKind::Card => AssetIcon::Layers,
@@ -187,6 +189,13 @@ fn open(
     window: &mut gpui_kit::Window,
     cx: &mut gpui_kit::App,
 ) {
+    if reference.kind == RefKind::Thread
+        && let Some(room) = reference.room
+    {
+        let room = RoomId::new(room.get());
+        store.update(cx, |store, cx| store.switch_room(room, cx));
+        return;
+    }
     if reference.kind == RefKind::Task
         && let Some(task) = reference.task
     {

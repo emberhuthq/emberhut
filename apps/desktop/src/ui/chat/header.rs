@@ -72,17 +72,10 @@ impl ChatView {
                 p,
             )
         });
-        let status = store.status();
-        let (status_text, status_color) = match &agent {
-            Some(agent) if !agent.enabled => (agent_caption(agent, &status.text), p.faint),
-            Some(agent) => (
-                agent_caption(agent, &status.text),
-                reading::status_color(status.tone, p),
-            ),
-            None => (status.text, reading::status_color(status.tone, p)),
-        };
+        let (status_text, status_color) = status_line(store, agent.as_ref(), p);
         let needs = room.map_or(0, |room| room.needs);
         let all_needs = store.needs_count();
+        let (has_card, links_count) = (store.node_card().is_some(), store.node_links().len());
         div()
             .debug_selector(|| HEADER.to_owned())
             .flex()
@@ -121,6 +114,11 @@ impl ChatView {
                     },
                 )))
             })
+            .child(
+                node_details_button(has_card, links_count, compact, p)
+                    .on_click(cx.listener(|this, _, window, cx| this.open_node_details(window, cx)))
+                    .test_support(),
+            )
             .child(div().flex_none().child(crate::ui::diary::note_button(p)))
             .child(crate::ui::spotlight::search_button(p, compact))
             .when(self.sidebar_hidden, |d| {
@@ -177,6 +175,8 @@ impl ChatView {
         } else {
             format!("In {}", meta.parent_name)
         };
+        let has_card = store.node_card().is_some();
+        let links_count = store.node_links().len();
         let parent = meta.parent;
         let task = meta.task;
         div()
@@ -220,6 +220,11 @@ impl ChatView {
             )
             .child(chips)
             .child(
+                node_details_button(has_card, links_count, compact, p)
+                    .on_click(cx.listener(|this, _, window, cx| this.open_node_details(window, cx)))
+                    .test_support(),
+            )
+            .child(
                 Button::new("thread-task-details")
                     .label("Details")
                     .xsmall()
@@ -254,6 +259,53 @@ impl ChatView {
             .children(target_el)
             .children(model_el)
     }
+}
+
+fn node_details_button(
+    has_card: bool,
+    links_count: usize,
+    compact: bool,
+    p: &Pal,
+) -> Stateful<Div> {
+    let label = if compact {
+        if links_count > 0 {
+            links_count.to_string()
+        } else {
+            String::new()
+        }
+    } else if links_count > 0 {
+        format!("Card · {links_count}")
+    } else {
+        "Card".to_owned()
+    };
+    div()
+        .id("room-node-details")
+        .button_named("Node card and links")
+        .hint("View and edit this node's card and sideways links")
+        .cursor_pointer()
+        .flex_none()
+        .flex()
+        .items_center()
+        .gap(px(5.))
+        .px(px(8.))
+        .py(px(4.))
+        .rounded(px(10.))
+        .border_1()
+        .border_color(p.border)
+        .when(has_card || links_count > 0, |d| d.bg(p.card))
+        .hover(|d| d.bg(p.hover))
+        .text_size(px(11.5))
+        .text_color(if has_card || links_count > 0 {
+            p.text
+        } else {
+            p.muted
+        })
+        .child(
+            Icon::new(AssetIcon::Layers)
+                .size(px(13.))
+                .text_color(if has_card { p.accent } else { p.muted }),
+        )
+        .when(!label.is_empty(), |d| d.child(label))
 }
 
 /// The room's button with how many of its asks wait on the user: "3 need you", or the count
@@ -346,4 +398,20 @@ fn approvals_button(agent: &AgentRow, waiting: usize, p: &Pal) -> Stateful<Div> 
                 .text_color(if waiting > 0 { p.accent } else { p.muted }),
         )
         .child(label)
+}
+
+fn status_line(
+    store: &crate::store::Store,
+    agent: Option<&AgentRow>,
+    p: &Pal,
+) -> (String, gpui_kit::Hsla) {
+    let status = store.status();
+    match agent {
+        Some(agent) if !agent.enabled => (agent_caption(agent, &status.text), p.faint),
+        Some(agent) => (
+            agent_caption(agent, &status.text),
+            reading::status_color(status.tone, p),
+        ),
+        None => (status.text, reading::status_color(status.tone, p)),
+    }
 }

@@ -21,6 +21,10 @@ use emberhut_api::ids::{DeviceId, InstallId, MessageId, RoomId, TaskId};
 use emberhut_api::interrupt::InterruptRequest;
 use emberhut_api::live::{LiveEvent, RoomQuery};
 use emberhut_api::machines::MachinesPage;
+use emberhut_api::node::{
+    DropNodeLinkReply, NodeCard, NodeCardResponse, NodeLinksResponse, SetNodeCardRequest,
+    SetNodeLinkReply, SetNodeLinkRequest,
+};
 use emberhut_api::paths;
 use emberhut_api::projects::ProjectSetRequest;
 use emberhut_api::room_target::{RoomTargetChange, RoomTargetPage};
@@ -339,6 +343,12 @@ impl Client {
         Ok(answer)
     }
 
+    /// A `PUT` of a JSON body, using the standard request timeout.
+    pub(crate) fn put<B: Serialize>(&self, path: &str, body: &B) -> Result<Answer, Error> {
+        let body = exchange::encode(body)?;
+        self.send(|bearer| self.http.put_json(path, &body, bearer))
+    }
+
     /// A `PUT` of a JSON body, given `within` for the whole answer in place of the request
     /// timeout.
     pub(crate) fn put_within<B: Serialize>(
@@ -650,6 +660,64 @@ impl Client {
         request: &ThreadSteerRequest,
     ) -> Result<ThreadSteerReply, Error> {
         exchange::json(self.post(&paths::room_steer(room), request)?)
+    }
+
+    /// Reads `room`'s distilled node card (`GET /api/rooms/{id}/card`).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::SignInRequired`], [`Error::Status`] (400 on invalid room id, 404 on missing room),
+    /// the transport's and decoding errors.
+    pub fn room_card(&self, room: RoomId) -> Result<NodeCardResponse, Error> {
+        exchange::json(self.get(&paths::room_card(room), "")?)
+    }
+
+    /// Sets or replaces `room`'s distilled node card (`PUT /api/rooms/{id}/card`).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::SignInRequired`], [`Error::Status`] (400 on blank or over-limit summary, 404 on
+    /// missing room), the transport's and decoding errors.
+    pub fn set_room_card(
+        &self,
+        room: RoomId,
+        request: &SetNodeCardRequest,
+    ) -> Result<NodeCard, Error> {
+        exchange::json(self.put(&paths::room_card(room), request)?)
+    }
+
+    /// Lists sideways links touching `room` (`GET /api/rooms/{id}/links`).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::SignInRequired`], [`Error::Status`] (400 on invalid room id, 404 on missing room),
+    /// the transport's and decoding errors.
+    pub fn room_links(&self, room: RoomId) -> Result<NodeLinksResponse, Error> {
+        exchange::json(self.get(&paths::room_links(room), "")?)
+    }
+
+    /// Creates or updates a sideways link from `room` (`POST /api/rooms/{id}/links`).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::SignInRequired`], [`Error::Status`] (400 on self-link/cycle/isolation refusal,
+    /// 404 on missing room), the transport's and decoding errors.
+    pub fn set_room_link(
+        &self,
+        room: RoomId,
+        request: &SetNodeLinkRequest,
+    ) -> Result<SetNodeLinkReply, Error> {
+        exchange::json(self.post(&paths::room_links(room), request)?)
+    }
+
+    /// Removes sideways link `link_id` touching `room` (`DELETE /api/rooms/{id}/links/{link_id}`).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::SignInRequired`], [`Error::Status`] (400 on invalid ids, 404 on missing room or
+    /// link), the transport's and decoding errors.
+    pub fn drop_room_link(&self, room: RoomId, link_id: i64) -> Result<DropNodeLinkReply, Error> {
+        exchange::json(self.delete(&paths::room_link(room, link_id))?)
     }
 
     /// Stores a file for the chat (`POST /api/uploads?name=`), streamed from disk or memory as

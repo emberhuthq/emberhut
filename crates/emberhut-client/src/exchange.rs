@@ -175,6 +175,19 @@ impl Http {
 }
 
 impl Http {
+    /// A `PUT` of a JSON body (see [`encode`]) to a route, signed when there is a token.
+    pub(crate) fn put_json(
+        &self,
+        path: &str,
+        body: &[u8],
+        bearer: Option<&AccessToken>,
+    ) -> Result<Answer, Error> {
+        let request = request(Method::PUT, path, "", bearer)?
+            .with_header(CONTENT_TYPE, HeaderValue::from_static("application/json"))
+            .with_body(Body::Bytes(Cow::Borrowed(body)));
+        self.send(request, self.request)
+    }
+
     /// A `PUT` of a JSON body (see [`encode`]) to a route, signed when there is a token, given
     /// `within` for the whole answer.
     pub(crate) fn put_json_within(
