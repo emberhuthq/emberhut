@@ -856,7 +856,11 @@ How you work:
             .tokens
             .for_task(id)
             .map_err(|error| WorkerError::Refused(error.to_string()))?;
-        let deny_outward = self.guard().covered_by(id).await?.is_none();
+        // The owner's commands a worker may not run without their OK. Not on an agent's task:
+        // no OK of the owner's ever covers one, and its gate decides every shell command by
+        // the agent's policy and exemptions, so a step its approver approved (or no approver
+        // needs) runs.
+        let deny_outward = agent.is_none() && self.guard().covered_by(id).await?.is_none();
         let folder = self.folder(id);
         if let Err(error) = tokio::fs::create_dir_all(&folder).await {
             return Err(WorkerError::Refused(format!(

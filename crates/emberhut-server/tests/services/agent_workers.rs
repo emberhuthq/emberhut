@@ -104,9 +104,17 @@ async fn an_agents_worker_runs_apart_from_the_owners_setup_and_is_told_in_its_ro
     let shell = agents_task(&desk, "Build the landing page, then hand it back.").await;
     desk.app.state.tasks().start_worker(shell).await.unwrap();
     until_ended(&desk.app, shell).await;
+    let launched = cli.launches().pop().unwrap();
     assert_eq!(
-        cli.launches().last().unwrap().flag("--tools"),
+        launched.flag("--tools"),
         Some("Read,Glob,Grep,Write,Edit,Bash")
+    );
+    // Its outward commands aren't refused outright: its gate decides each one by the agent's
+    // policy and exemptions, so one its approver approved can run.
+    assert!(
+        !launched.args.iter().any(|arg| arg == "--disallowedTools"),
+        "{:?}",
+        launched.args
     );
 }
 

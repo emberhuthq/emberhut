@@ -68,6 +68,7 @@ pub struct WorkerLaunch {
     /// It leads an ultra run: the gate is its hook before each new sub-agent.
     pub ultra: bool,
     /// Its outward commands are refused, and the gate is its hook before each shell command.
+    /// Never on an agent's task, whose gate decides them by the agent's policy.
     pub deny_outward: bool,
     /// The task's model.
     pub model: Option<String>,
@@ -207,7 +208,7 @@ impl WorkerConfig {
             None => args.push(format!("--allowedTools={own}")),
         }
         args.push(format!("--add-dir={}", run.folder.display()));
-        if run.deny_outward {
+        if run.deny_outward && run.agent.is_none() {
             args.push("--disallowedTools".to_owned());
             args.extend(DENY.iter().map(|c| format!("Bash({c}:*)")));
         }

@@ -343,6 +343,7 @@ pub fn verdict(policy: &AcpPolicy, call: &Value, cwd: &str) -> Verdict {
                 return Verdict::Refuse("This agent's workers run no shell commands.".to_owned());
             }
             if policy.deny_outward
+                && policy.agent.is_none()
                 && let Some(denied) = outward_denied(&command)
             {
                 return Verdict::Refuse(format!(
@@ -1120,9 +1121,10 @@ mod tests {
             verdict(&with_shell, &shell("ls"), "/t"),
             Verdict::Gate(_)
         ));
+        // An outward command goes to the gate too, which decides it by the agent's policy.
         assert!(matches!(
             verdict(&with_shell, &shell("git push"), "/t"),
-            Verdict::Refuse(_)
+            Verdict::Gate(_)
         ));
     }
 
