@@ -300,10 +300,20 @@ pub struct Policy {
     /// The kind of action.
     #[cfg_attr(feature = "validate", garde(skip))]
     pub kind: ActionKind,
-    /// `owner`, `none` (no approval needed), or an approver's id. The fixed core's kinds are
-    /// only ever the owner's.
-    #[cfg_attr(feature = "validate", garde(length(min = 1, max = 40)))]
+    /// `owner`, `none` (no approval needed), or an approver's id (or comma-joined summary for
+    /// multi-approver reads; optional when `approvers` is given on write). The fixed core's
+    /// kinds are only ever the owner's.
+    #[serde(default)]
+    #[cfg_attr(feature = "validate", garde(length(max = 700)))]
     pub approver: String,
+    /// Multiple external approver ids (1 to 16) for a multi-approver policy; omitted for
+    /// `owner`, `none`, or a single external approver (`approver` alone carries that value).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(
+        feature = "validate",
+        garde(length(max = 16), inner(length(min = 1, max = 40)))
+    )]
+    pub approvers: Vec<String>,
 }
 
 /// `PUT /api/agents/{id}/channels`: the agent's whole list of channels.
@@ -433,16 +443,36 @@ pub struct ApproversPage {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[cfg_attr(feature = "validate", derive(garde::Validate))]
 pub struct TrustedRequester {
-    /// The name a task's request carries, 1 to 120 characters.
+    /// The name a task's request carries (or display label for a verified identity), 1 to 120
+    /// characters.
     #[cfg_attr(
         feature = "validate",
         garde(custom(crate::rules::not_blank), length(chars, max = 120))
     )]
     pub requester: String,
-    /// The agent whose tasks it counts for; none: every agent's.
+    /// The agent whose tasks it counts for; none: every agent's (legacy name-based only).
     #[serde(default)]
     #[cfg_attr(feature = "validate", garde(skip))]
     pub agent: Option<ConfiguredAgentId>,
+    /// Optional verified inbound channel kind (`slack`, `whatsapp`, `app`) bound to this
+    /// trusted requester.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "validate", garde(skip))]
+    pub channel_kind: Option<ChannelKind>,
+    /// Optional verified Slack team id (`T0EXAMPLE`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(
+        feature = "validate",
+        garde(custom(crate::rules::one_line_opt), length(max = 64))
+    )]
+    pub workspace: Option<String>,
+    /// Optional verified external user id in that channel (such as a Slack user id `U0TRUSTED`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(
+        feature = "validate",
+        garde(custom(crate::rules::one_line_opt), length(max = 256))
+    )]
+    pub user: Option<String>,
 }
 
 /// `GET /api/trusted-requesters`, and the whole list `PUT` there.
@@ -750,5 +780,45 @@ mod tests {
         );
         assert!(message("Example person", "a\u{2028}b").validate().is_err());
         assert!(message("Example\u{1b}[2J", "brief.pdf").validate().is_err());
+    }
+
+    #[test]
+    fn policies_and_trusted_requesters_are_backwards_compatible() {
+        let legacy_policy: Policy =
+            serde_json::from_value(json!({ "kind": "post", "approver": "example-lead" })).unwrap();
+        assert_eq!(legacy_policy.approvers, Vec::<String>::new());
+        assert_eq!(
+            serde_json::to_value(&legacy_policy).unwrap(),
+            json!({ "kind": "post", "approver": "example-lead" })
+        );
+
+        let multi_policy: Policy = serde_json::from_value(json!({
+            "kind": "deploy",
+            "approvers": ["example-lead", "example-peer"]
+        }))
+        .unwrap();
+        assert_eq!(multi_policy.approver, "");
+        assert_eq!(multi_policy.approvers, vec!["example-lead", "example-peer"]);
+
+        let legacy_req: TrustedRequester =
+            serde_json::from_value(json!({ "requester": "Example Person", "agent": null }))
+                .unwrap();
+        assert_eq!(legacy_req.channel_kind, None);
+        assert_eq!(
+            serde_json::to_value(&legacy_req).unwrap(),
+            json!({ "requester": "Example Person", "agent": null })
+        );
+
+        let verified_req: TrustedRequester = serde_json::from_value(json!({
+            "requester": "Example Lead",
+            "agent": "client-a",
+            "channel_kind": "slack",
+            "workspace": "T0EXAMPLE",
+            "user": "U0TRUSTED"
+        }))
+        .unwrap();
+        assert_eq!(verified_req.channel_kind, Some(ChannelKind::Slack));
+        assert_eq!(verified_req.workspace.as_deref(), Some("T0EXAMPLE"));
+        assert_eq!(verified_req.user.as_deref(), Some("U0TRUSTED"));
     }
 }

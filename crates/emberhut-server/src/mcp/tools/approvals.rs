@@ -11,7 +11,7 @@ use std::path::PathBuf;
 
 use emberhut_core::ApprovalId;
 use emberhut_core::agents::Agent;
-use emberhut_core::approvals::{ActionKind, ApprovalRequest as Request, Approver, RequestState};
+use emberhut_core::approvals::{ActionKind, ApprovalRequest as Request, RequestState};
 use emberhut_core::task::TaskId;
 use jiff::Timestamp;
 use serde::Deserialize;
@@ -146,6 +146,9 @@ impl Tool for ApprovalRequest {
             Asked::NotNeeded(kind) => {
                 format!("No approval is needed for a {kind}: go ahead.")
             }
+            Asked::TrustedRequest { kind, .. } => {
+                format!("Approved by a verified trusted requester for a {kind}: go ahead.")
+            }
             Asked::Waiting(requested) => {
                 let request = &requested.request;
                 let raised = if request.kind == kind {
@@ -188,7 +191,7 @@ fn status_text(ctx: &ToolContext, request: &Request) -> String {
         request.approver.role()
     )];
     if request.state == RequestState::Pending
-        && matches!(request.approver, Approver::External(_))
+        && request.approver.is_external()
         && request.state_reason.is_some()
     {
         parts.push(

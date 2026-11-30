@@ -22,9 +22,28 @@ pub(crate) struct Names {
 
 /// `request` as the contract shows it at `now`.
 pub(crate) fn approval(request: &ApprovalRequest, names: &Names, now: Timestamp) -> api::Approval {
-    let approver_name = match &request.approver {
-        Approver::External(id) => names.approvers.get(id.as_str()).cloned(),
-        Approver::Owner | Approver::Nobody => None,
+    let (approver_name, approvers, approver_names) = match &request.approver {
+        Approver::External(id) => (
+            names.approvers.get(id.as_str()).cloned(),
+            Vec::new(),
+            Vec::new(),
+        ),
+        Approver::AnyOf(ids) => {
+            let approvers: Vec<String> = ids.iter().map(ToString::to_string).collect();
+            let approver_names: Vec<String> = ids
+                .iter()
+                .map(|id| {
+                    names
+                        .approvers
+                        .get(id.as_str())
+                        .cloned()
+                        .unwrap_or_else(|| id.to_string())
+                })
+                .collect();
+            let joined = (!approver_names.is_empty()).then(|| approver_names.join(", "));
+            (joined, approvers, approver_names)
+        }
+        Approver::Owner | Approver::Nobody => (None, Vec::new(), Vec::new()),
     };
     let decided = request.decided.as_ref();
     api::Approval {
@@ -47,6 +66,8 @@ pub(crate) fn approval(request: &ApprovalRequest, names: &Names, now: Timestamp)
         payload_hash: request.payload_hash.to_hex(),
         approver: request.approver.as_str().into_owned(),
         approver_name,
+        approvers,
+        approver_names,
         waits_on_owner: request.approver == Approver::Owner && request.is_open(now),
         amount_cents: request.amount_cents,
         amount_currency: request

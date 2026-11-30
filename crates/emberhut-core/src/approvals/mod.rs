@@ -31,17 +31,17 @@ mod payload;
 mod request;
 
 pub use approver::{
-    APPROVER_NAME_MAX, Approver, ApproverError, ApproverId, ApproverRecord, InvalidApproverId,
-    SlackIdentity, WebhookTarget,
+    APPROVER_NAME_MAX, Approver, ApproverError, ApproverGroupError, ApproverId, ApproverRecord,
+    InvalidApproverId, POLICY_APPROVERS_MAX, SlackIdentity, WebhookTarget,
 };
 pub use fixed_core::{Policy, PolicyError};
 pub use kind::ActionKind;
 pub use mac::{MAX_SIGNATURE_AGE, SignatureError};
 pub use payload::{FileDigest, PAYLOAD_TAG, Payload, PayloadHash, Sha256Digest};
 pub use request::{
-    ApprovalFile, ApprovalRequest, DecisionRecord, FILE_NAME_MAX, FILES_MAX, IMPORT_TAG,
-    ImportedApproval, NOTE_MAX, NewApproval, RequestError, SUMMARY_MAX, SlackPost, TARGET_MAX,
-    TEXT_MAX, UseRecord,
+    ApprovalFile, ApprovalRequest, ApproverSlackPost, DecisionRecord, FILE_NAME_MAX, FILES_MAX,
+    IMPORT_TAG, ImportedApproval, NOTE_MAX, NewApproval, RequestError, SUMMARY_MAX, SlackPost,
+    TARGET_MAX, TEXT_MAX, UseRecord,
 };
 pub use spend::{MonthKey, within_cap};
 pub use state::{DecidedVia, Decision, RequestState};

@@ -18,6 +18,12 @@ pub(crate) struct Model {
     pub(crate) requester: String,
     /// The agent it counts for; none: every agent.
     pub(crate) agent_id: Option<String>,
+    /// Optional verified channel kind (`slack`, `whatsapp`, `app`).
+    pub(crate) channel_kind: Option<String>,
+    /// Optional verified Slack team id.
+    pub(crate) workspace: Option<String>,
+    /// Optional verified external user id.
+    pub(crate) user_id: Option<String>,
 }
 
 impl ActiveModelBehavior for ActiveModel {}

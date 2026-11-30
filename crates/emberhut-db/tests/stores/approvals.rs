@@ -6,9 +6,9 @@ use emberhut_core::OsRandom;
 use emberhut_core::agents::Agent;
 use emberhut_core::approvals::link::LinkNonce;
 use emberhut_core::approvals::{
-    ActionKind, ApprovalFile, ApprovalRequest, Approver, ApproverId, DecidedVia, Decision,
-    DecisionRecord, FileDigest, ImportedApproval, MonthKey, NewApproval, PayloadHash, Policy,
-    RequestError, RequestState, Sha256Digest, SlackIdentity, SlackPost,
+    ActionKind, ApprovalFile, ApprovalRequest, Approver, ApproverId, ApproverSlackPost, DecidedVia,
+    Decision, DecisionRecord, FileDigest, ImportedApproval, MonthKey, NewApproval, PayloadHash,
+    Policy, RequestError, RequestState, Sha256Digest, SlackIdentity, SlackPost,
 };
 use emberhut_db::{
     ApprovalFilter, ApprovalStore, ApprovalStoreError, Database, DecisionMade, StepToUse,
@@ -952,4 +952,200 @@ async fn last_slack_channel_tracks_verified_dm_until_approver_update() {
         None,
         "updating the approver invalidates earlier DM channels"
     );
+}
+
+async fn multi_approver_setup(
+    db: &Database,
+) -> (
+    Agent,
+    emberhut_core::approvals::ApproverRecord,
+    emberhut_core::approvals::ApproverRecord,
+    Approver,
+) {
+    let agent = agent_in_own_room(db, "client-a").await;
+    let lead = approver("example-lead");
+    let peer = approver("example-peer");
+    db.agents().create_approver(&lead, at(0)).await.unwrap();
+    db.agents().create_approver(&peer, at(0)).await.unwrap();
+    let group = Approver::from_externals([lead.id.clone(), peer.id.clone()]).unwrap();
+    db.agents()
+        .replace_policies(
+            &agent.id,
+            &[Policy {
+                kind: ActionKind::Post,
+                approver: group.clone(),
+            }],
+        )
+        .await
+        .unwrap();
+    (agent, lead, peer, group)
+}
+
+#[tokio::test]
+async fn multi_approver_slack_posts_and_delete_guards() {
+    let (_dir, db) = database().await;
+    let (agent, lead, peer, group) = multi_approver_setup(&db).await;
+    let approvals = db.approvals();
+    let (request, created) = approvals
+        .create_or_find_pending(&post(&agent, &group, "Launch note"), at(0))
+        .await
+        .unwrap();
+    assert!(created);
+
+    assert!(matches!(
+        db.agents().delete_approver(&peer.id).await,
+        Err(emberhut_db::AgentStoreError::ApproverInUse(_))
+    ));
+    db.agents().replace_policies(&agent.id, &[]).await.unwrap();
+    assert!(matches!(
+        db.agents().delete_approver(&peer.id).await,
+        Err(emberhut_db::AgentStoreError::ApproverHasRequests(_))
+    ));
+
+    let lead_post = SlackPost {
+        channel: "D0LEAD".to_owned(),
+        ts: "1800000001.000100".to_owned(),
+    };
+    let peer_post = SlackPost {
+        channel: "D0PEER".to_owned(),
+        ts: "1800000002.000100".to_owned(),
+    };
+    assert!(
+        approvals
+            .mark_shown_for(request.id, &lead.id, &lead_post)
+            .await
+            .unwrap()
+    );
+    assert!(
+        approvals
+            .mark_shown_for(request.id, &peer.id, &peer_post)
+            .await
+            .unwrap()
+    );
+
+    let loaded = approvals.get(request.id).await.unwrap().unwrap();
+    assert_eq!(
+        loaded.slack_posts,
+        vec![
+            ApproverSlackPost {
+                approver: lead.id,
+                post: lead_post.clone(),
+            },
+            ApproverSlackPost {
+                approver: peer.id,
+                post: peer_post,
+            },
+        ]
+    );
+    assert_eq!(loaded.shown, Some(lead_post));
+}
+
+#[tokio::test]
+async fn multi_approver_links_invalidate_atomically() {
+    let (_dir, db) = database().await;
+    let (agent, lead, peer, group) = multi_approver_setup(&db).await;
+    let approvals = db.approvals();
+    let (request, _) = approvals
+        .create_or_find_pending(&post(&agent, &group, "Launch note"), at(0))
+        .await
+        .unwrap();
+
+    let n1 = LinkNonce::generate(&OsRandom).unwrap();
+    let n2 = LinkNonce::generate(&OsRandom).unwrap();
+    assert!(
+        approvals
+            .add_link_nonce(request.id, &lead.id, &n1.hash())
+            .await
+            .unwrap()
+    );
+    assert!(
+        approvals
+            .add_link_nonce(request.id, &peer.id, &n2.hash())
+            .await
+            .unwrap()
+    );
+    assert_eq!(
+        approvals
+            .by_link_nonce_with_approver(&n1.hash())
+            .await
+            .unwrap()
+            .and_then(|(_, who)| who),
+        Some(lead.id)
+    );
+    assert_eq!(
+        approvals
+            .by_link_nonce_with_approver(&n2.hash())
+            .await
+            .unwrap()
+            .and_then(|(_, who)| who),
+        Some(peer.id)
+    );
+
+    assert!(
+        approvals
+            .decide(&decision(&request, &group, Decision::Approve), at(1))
+            .await
+            .unwrap()
+    );
+    assert!(
+        approvals
+            .by_link_nonce_with_approver(&n1.hash())
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        approvals
+            .by_link_nonce_with_approver(&n2.hash())
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn mark_shown_for_clears_pending_reason_and_tracks_last_slack_channel() {
+    let (_dir, db) = database().await;
+    let (agent, lead, peer, group) = multi_approver_setup(&db).await;
+    let approvals = db.approvals();
+    let (request, _) = approvals
+        .create_or_find_pending(&post(&agent, &group, "Multi DM"), at(1))
+        .await
+        .unwrap();
+    assert!(
+        approvals
+            .set_pending_reason(request.id, Some("temporary Slack failure"))
+            .await
+            .unwrap()
+    );
+    let peer_dm = SlackPost {
+        channel: "D0PEER99".to_owned(),
+        ts: "1800000010.000100".to_owned(),
+    };
+    assert!(
+        approvals
+            .mark_shown_for(request.id, &peer.id, &peer_dm)
+            .await
+            .unwrap()
+    );
+    assert_eq!(
+        approvals
+            .get(request.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .state_reason,
+        None,
+        "mark_shown_for clears a prior pending delivery failure reason"
+    );
+    assert_eq!(
+        approvals
+            .last_slack_channel(&agent.id, &peer.id)
+            .await
+            .unwrap()
+            .as_deref(),
+        Some("D0PEER99"),
+        "last_slack_channel resolves verified DM channel recorded for secondary approver"
+    );
+    let _ = lead;
 }

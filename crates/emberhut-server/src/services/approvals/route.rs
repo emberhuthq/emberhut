@@ -14,7 +14,8 @@ use emberhut_core::agents::{Agent, AgentId, ChannelKind};
 use emberhut_core::approvals::link::{LinkNonce, link_token};
 use emberhut_core::approvals::shown::visible;
 use emberhut_core::approvals::{
-    ApprovalRequest, Approver, ApproverRecord, Decision, NOTE_MAX, RequestState, webhook,
+    ApprovalRequest, Approver, ApproverId, ApproverRecord, Decision, NOTE_MAX, RequestState,
+    webhook,
 };
 use jiff::Timestamp;
 use serde::Serialize;
@@ -82,17 +83,35 @@ struct NoticeFile<'a> {
     sha256: String,
 }
 
+#[derive(Default)]
+struct DeliveryOutcome {
+    can_send_slack: bool,
+    any_sent: bool,
+    any_slack_sent: bool,
+    slack_errors: Vec<String>,
+    errors: Vec<String>,
+}
+
+impl DeliveryOutcome {
+    fn record_error(&mut self, error: String) {
+        if !self.errors.contains(&error) {
+            self.errors.push(error);
+        }
+    }
+}
+
 impl ApprovalService {
-    /// Sends the new `request` of `agent` to its approver; `files` are its files as read.
+    /// Sends the new `request` of `agent` to its approver(s); `files` are its files as read.
     pub(super) async fn route(
         &self,
         agent: &Agent,
         request: &ApprovalRequest,
         files: &[StepFile],
     ) -> Delivery {
-        let Approver::External(approver) = &request.approver else {
+        let external_ids = request.approver.external_ids();
+        if external_ids.is_empty() {
             return Delivery::Owner;
-        };
+        }
         let Some(public) = self.inner.public_url.clone() else {
             return Delivery::AppsOnly(
                 "It waits in the apps only: this server has no public address to send it from.",
@@ -101,32 +120,13 @@ impl ApprovalService {
         if !agent.enabled {
             return Delivery::AppsOnly("It waits in the apps only: the agent is disabled.");
         }
-        let record = match self.inner.agents.approver(approver).await {
-            Ok(Some(record)) => record,
-            Ok(None) => return Delivery::AppsOnly("It waits in the apps only."),
-            Err(error) => {
-                tracing::warn!(%error, request = %request.id, "approvals: the approver could not be read");
-                return Delivery::AppsOnly("It waits in the apps only.");
-            }
+        let slack_guard = self.try_claim_delivery(request.id);
+        let mut outcome = DeliveryOutcome {
+            can_send_slack: slack_guard.is_some(),
+            ..DeliveryOutcome::default()
         };
-        let link = if record.link && record.webhook.is_some() {
-            self.make_link(request, &public).await
-        } else {
-            None
-        };
-        let mut sent = false;
-        let mut slack_err = None;
-        let mut webhook_err = None;
-        if record.slack.is_some() {
-            if let Some(_guard) = self.try_claim_delivery(request.id) {
-                match self.send_dm(agent, request, &record, files).await {
-                    Ok(()) => sent = true,
-                    Err(reason) => {
-                        self.record_delivery_failure(request.id);
-                        slack_err = Some(reason);
-                    }
-                }
-            } else if self
+        if !outcome.can_send_slack
+            && self
                 .inner
                 .approvals
                 .get(request.id)
@@ -134,49 +134,107 @@ impl ApprovalService {
                 .ok()
                 .flatten()
                 .is_some_and(|fresh| fresh.shown.is_some())
-            {
-                sent = true;
+        {
+            outcome.any_sent = true;
+            outcome.any_slack_sent = true;
+        }
+        for approver_id in external_ids {
+            self.route_to_approver(agent, request, approver_id, files, &public, &mut outcome)
+                .await;
+        }
+        if !outcome.any_slack_sent && !outcome.slack_errors.is_empty() {
+            self.record_delivery_failure(request.id);
+        }
+        if outcome.any_sent {
+            return Delivery::Sent;
+        }
+        let reason = if outcome.errors.is_empty() {
+            "Delivery to the approver failed: no delivery channel is configured.".to_owned()
+        } else {
+            truncate_chars(&outcome.errors.join("; "), NOTE_MAX)
+        };
+        if let Err(error) = self
+            .inner
+            .approvals
+            .set_pending_reason(request.id, Some(&reason))
+            .await
+        {
+            tracing::warn!(%error, request = %request.id, "approvals: delivery failure note was not kept");
+        }
+        Delivery::Failed(reason)
+    }
+
+    async fn route_to_approver(
+        &self,
+        agent: &Agent,
+        request: &ApprovalRequest,
+        approver_id: &ApproverId,
+        files: &[StepFile],
+        public: &str,
+        outcome: &mut DeliveryOutcome,
+    ) {
+        let record = match self.inner.agents.approver(approver_id).await {
+            Ok(Some(record)) => record,
+            Ok(None) => {
+                tracing::warn!(
+                    request = %request.id,
+                    approver = %approver_id,
+                    "approvals: the approver could not be found"
+                );
+                outcome.record_error(
+                    "Delivery to the approver failed: approver could not be found".to_owned(),
+                );
+                return;
+            }
+            Err(error) => {
+                tracing::warn!(
+                    %error,
+                    request = %request.id,
+                    approver = %approver_id,
+                    "approvals: the approver could not be read"
+                );
+                outcome.record_error(
+                    "Delivery to the approver failed: approver could not be read".to_owned(),
+                );
+                return;
+            }
+        };
+        let link = if record.link && record.webhook.is_some() {
+            self.make_link(request, approver_id, public).await
+        } else {
+            None
+        };
+        if record.slack.is_some() && outcome.can_send_slack {
+            match self.send_dm(agent, request, &record, files).await {
+                Ok(()) => {
+                    outcome.any_sent = true;
+                    outcome.any_slack_sent = true;
+                }
+                Err(reason) => {
+                    outcome.slack_errors.push(reason.clone());
+                    outcome.record_error(reason);
+                }
             }
         }
         if record.webhook.is_some() {
             match self
-                .call_webhook(agent, request, &record, &public, link.as_deref())
+                .call_webhook(agent, request, &record, public, link.as_deref())
                 .await
             {
-                Ok(()) => sent = true,
-                Err(reason) => webhook_err = Some(reason),
+                Ok(()) => outcome.any_sent = true,
+                Err(reason) => outcome.record_error(reason),
             }
-        }
-        if sent {
-            Delivery::Sent
-        } else {
-            let mut errors = Vec::new();
-            if let Some(err) = slack_err {
-                errors.push(err);
-            }
-            if let Some(err) = webhook_err {
-                errors.push(err);
-            }
-            let reason = if errors.is_empty() {
-                "Delivery to the approver failed: no delivery channel is configured.".to_owned()
-            } else {
-                truncate_chars(&errors.join("; "), NOTE_MAX)
-            };
-            if let Err(error) = self
-                .inner
-                .approvals
-                .set_pending_reason(request.id, Some(&reason))
-                .await
-            {
-                tracing::warn!(%error, request = %request.id, "approvals: delivery failure note was not kept");
-            }
-            Delivery::Failed(reason)
         }
     }
 
-    /// A one-time link to `request`'s page: its nonce kept (hashed) as the request's, the
-    /// token signed with the link key (made on first use). None when it could not be made.
-    async fn make_link(&self, request: &ApprovalRequest, public: &str) -> Option<String> {
+    /// A one-time link to `request`'s page for `approver`: its nonce kept (hashed), the token
+    /// signed with the link key (made on first use). None when it could not be made.
+    async fn make_link(
+        &self,
+        request: &ApprovalRequest,
+        approver: &ApproverId,
+        public: &str,
+    ) -> Option<String> {
         let made = async {
             let nonce = LinkNonce::generate(self.inner.random.as_ref())
                 .map_err(super::secrets::SecretError::from)?;
@@ -188,7 +246,7 @@ impl ApprovalService {
             if !self
                 .inner
                 .approvals
-                .set_link_nonce(request.id, &nonce.hash())
+                .add_link_nonce(request.id, approver, &nonce.hash())
                 .await?
             {
                 return Ok::<_, ApprovalError>(None);
@@ -271,7 +329,12 @@ impl ApprovalService {
         let message = dm_message(agent, request, &slack.user, known_channel, files).await;
         match self.inner.slack.post(&token, &message).await {
             Ok(post) => {
-                if let Err(error) = self.inner.approvals.mark_shown(request.id, &post).await {
+                if let Err(error) = self
+                    .inner
+                    .approvals
+                    .mark_shown_for(request.id, &record.id, &post)
+                    .await
+                {
                     tracing::warn!(%error, request = %request.id, "approvals: the DM's place was not kept");
                 }
                 self.clear_delivery_retry(request.id);
@@ -401,16 +464,44 @@ impl ApprovalService {
         self.prune_delivery_retries(&active_ids);
         let mut delivered = 0;
         for request in pending {
-            let Approver::External(approver_id) = &request.approver else {
-                continue;
-            };
-            if !self.can_retry_delivery(request.id, now) {
-                continue;
+            if self.deliver_one_pending_slack(request, now).await? {
+                delivered += 1;
             }
-            let Some(agent) = self.inner.agents.get(&request.agent).await? else {
-                continue;
-            };
-            if !agent.enabled {
+        }
+        Ok(delivered)
+    }
+
+    async fn deliver_one_pending_slack(
+        &self,
+        request: ApprovalRequest,
+        now: Timestamp,
+    ) -> Result<bool, ApprovalError> {
+        if !request.approver.is_external() || !self.can_retry_delivery(request.id, now) {
+            return Ok(false);
+        }
+        let Some(agent) = self.inner.agents.get(&request.agent).await? else {
+            return Ok(false);
+        };
+        if !agent.enabled {
+            return Ok(false);
+        }
+        let Some(_guard) = self.try_claim_delivery(request.id) else {
+            return Ok(false);
+        };
+        let Some(fresh) = self.inner.approvals.get(request.id).await? else {
+            return Ok(false);
+        };
+        if !fresh.is_open(self.now()) || fresh.shown.is_some() {
+            return Ok(false);
+        }
+        let mut any_delivered = false;
+        let mut errors = Vec::new();
+        for approver_id in fresh.approver.external_ids() {
+            if fresh
+                .slack_posts
+                .iter()
+                .any(|post| post.approver == *approver_id)
+            {
                 continue;
             }
             let Some(record) = self.inner.agents.approver(approver_id).await? else {
@@ -419,82 +510,105 @@ impl ApprovalService {
             if record.slack.is_none() {
                 continue;
             }
-            let Some(_guard) = self.try_claim_delivery(request.id) else {
-                continue;
-            };
-            let Some(fresh) = self.inner.approvals.get(request.id).await? else {
-                continue;
-            };
-            if !fresh.is_open(self.now()) || fresh.shown.is_some() {
-                continue;
-            }
             match self.send_dm(&agent, &fresh, &record, &[]).await {
                 Ok(()) => {
                     tracing::info!(
                         request = %fresh.id,
                         agent = %agent.id,
+                        approver = %record.id,
                         "approvals: delivered pending Slack DM on retry"
                     );
-                    let updated = self.inner.approvals.get(fresh.id).await?.unwrap_or(fresh);
-                    self.publish(&updated).await;
-                    delivered += 1;
+                    any_delivered = true;
                 }
                 Err(reason) => {
-                    self.record_delivery_failure(fresh.id);
-                    let reason = truncate_chars(&reason, NOTE_MAX);
-                    match self
-                        .inner
-                        .approvals
-                        .set_pending_reason(fresh.id, Some(&reason))
-                        .await
-                    {
-                        Ok(true) => {
-                            let updated =
-                                self.inner.approvals.get(fresh.id).await?.unwrap_or(fresh);
-                            self.publish(&updated).await;
-                        }
-                        Ok(false) => {}
-                        Err(error) => {
-                            tracing::warn!(%error, request = %fresh.id, "approvals: delivery failure note was not kept");
-                        }
+                    if !errors.contains(&reason) {
+                        errors.push(reason);
                     }
                 }
             }
         }
-        Ok(delivered)
+        if any_delivered {
+            let updated = self.inner.approvals.get(fresh.id).await?.unwrap_or(fresh);
+            self.publish(&updated).await;
+            return Ok(true);
+        }
+        if !errors.is_empty() {
+            self.record_delivery_failure(fresh.id);
+            let reason = truncate_chars(&errors.join("; "), NOTE_MAX);
+            match self
+                .inner
+                .approvals
+                .set_pending_reason(fresh.id, Some(&reason))
+                .await
+            {
+                Ok(true) => {
+                    let updated = self.inner.approvals.get(fresh.id).await?.unwrap_or(fresh);
+                    self.publish(&updated).await;
+                }
+                Ok(false) => {}
+                Err(error) => {
+                    tracing::warn!(%error, request = %fresh.id, "approvals: delivery failure note was not kept");
+                }
+            }
+        }
+        Ok(false)
     }
 
-    /// Says in `request`'s Slack DM what became of it, when it was posted there.
+    /// Says in `request`'s Slack DM(s) what became of it, for every approver's card posted.
     pub(super) async fn tell_slack(&self, request: &ApprovalRequest) {
-        let (Some(post), Approver::External(approver)) = (&request.shown, &request.approver) else {
-            return;
-        };
-        let told = async {
-            let Some(slack) = self
-                .inner
-                .agents
-                .approver(approver)
-                .await?
-                .and_then(|record| record.slack)
-            else {
-                return Ok(());
+        let legacy;
+        let posts: &[emberhut_core::approvals::ApproverSlackPost] =
+            if !request.slack_posts.is_empty() {
+                &request.slack_posts
+            } else if let (Some(post), Approver::External(approver)) =
+                (&request.shown, &request.approver)
+            {
+                legacy = [emberhut_core::approvals::ApproverSlackPost {
+                    approver: approver.clone(),
+                    post: post.clone(),
+                }];
+                &legacy
+            } else {
+                return;
             };
-            let Some(token) = self.bot_token(&request.agent, &slack.workspace).await? else {
-                return Ok(());
+        let outcome = outcome(request, &self.inner.zone);
+        for entry in posts {
+            let told = async {
+                let Some(slack) = self
+                    .inner
+                    .agents
+                    .approver(&entry.approver)
+                    .await?
+                    .and_then(|record| record.slack)
+                else {
+                    return Ok(());
+                };
+                let Some(token) = self.bot_token(&request.agent, &slack.workspace).await? else {
+                    return Ok(());
+                };
+                self.inner
+                    .slack
+                    .update(&token, &entry.post, &outcome)
+                    .await
+                    .map_err(|error| {
+                        tracing::warn!(
+                            %error,
+                            request = %request.id,
+                            approver = %entry.approver,
+                            "approvals: the DM was not updated"
+                        );
+                    })
+                    .ok();
+                Ok::<_, ApprovalError>(())
             };
-            let outcome = outcome(request, &self.inner.zone);
-            self.inner
-                .slack
-                .update(&token, post, &outcome)
-                .await
-                .map_err(|error| {
-                    tracing::warn!(%error, request = %request.id, "approvals: the DM was not updated");
-                })
-                .ok();
-            Ok::<_, ApprovalError>(())
-        };
-        if let Err(error) = told.await {
-            tracing::warn!(%error, request = %request.id, "approvals: the DM could not be updated");
+            if let Err(error) = told.await {
+                tracing::warn!(
+                    %error,
+                    request = %request.id,
+                    approver = %entry.approver,
+                    "approvals: the DM could not be updated"
+                );
+            }
         }
     }
 }

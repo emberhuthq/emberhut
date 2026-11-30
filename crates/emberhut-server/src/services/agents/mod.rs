@@ -11,7 +11,7 @@ pub mod conversations;
 mod inbound;
 pub mod scope;
 pub mod slack;
-mod wire;
+pub(crate) mod wire;
 
 use std::collections::HashMap;
 use std::sync::Arc;

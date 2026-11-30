@@ -149,11 +149,18 @@ pub struct Approval {
     pub files: Vec<ApprovalFile>,
     /// The payload's hash, 64 hex digits: a decision carries it back.
     pub payload_hash: String,
-    /// `owner`, or the external approver's id.
+    /// `owner`, one external approver's id, or comma-joined external approver ids.
     pub approver: String,
-    /// The external approver's name.
+    /// The external approver's name (or comma-joined names when multiple).
     #[serde(default)]
     pub approver_name: Option<String>,
+    /// External approver ids when multiple approvers may decide; omitted for `owner` or a
+    /// single approver.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub approvers: Vec<String>,
+    /// External approver names matching `approvers`; omitted when `approvers` is empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub approver_names: Vec<String>,
     /// It waits on the owner: the apps offer Approve and Reject (else it is shown read-only).
     #[serde(default)]
     pub waits_on_owner: bool,
@@ -410,6 +417,16 @@ mod tests {
         });
         let approval: Approval = serde_json::from_value(body.clone()).unwrap();
         assert_eq!(approval.state, ApprovalState::Pending);
+        assert_eq!(approval.approvers, Vec::<String>::new());
         assert_eq!(serde_json::to_value(&approval).unwrap(), body);
+
+        let mut multi = body;
+        multi["approver"] = json!("example-lead,example-peer");
+        multi["approverName"] = json!("Example Lead, Example Peer");
+        multi["approvers"] = json!(["example-lead", "example-peer"]);
+        multi["approverNames"] = json!(["Example Lead", "Example Peer"]);
+        let decoded: Approval = serde_json::from_value(multi.clone()).unwrap();
+        assert_eq!(decoded.approvers, vec!["example-lead", "example-peer"]);
+        assert_eq!(serde_json::to_value(&decoded).unwrap(), multi);
     }
 }

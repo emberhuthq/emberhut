@@ -379,4 +379,51 @@ mod tests {
             Ok(())
         );
     }
+
+    #[test]
+    fn multi_approver_policies_follow_the_same_fixed_core_rules() {
+        let group = Approver::from_externals([
+            ApproverId::parse("example-lead").unwrap(),
+            ApproverId::parse("example-peer").unwrap(),
+        ])
+        .unwrap();
+        assert_eq!(
+            check_policy(
+                &agent(),
+                &Policy {
+                    kind: ActionKind::Deploy,
+                    approver: group.clone(),
+                }
+            ),
+            Ok(())
+        );
+        assert_eq!(
+            check_policy(
+                &agent(),
+                &Policy {
+                    kind: ActionKind::Secret,
+                    approver: group.clone(),
+                }
+            ),
+            Err(PolicyError::FixedCore(ActionKind::Secret))
+        );
+        assert_eq!(
+            check_policy(
+                &AgentId::MAIN,
+                &Policy {
+                    kind: ActionKind::Deploy,
+                    approver: group.clone(),
+                }
+            ),
+            Err(PolicyError::DefaultAgent)
+        );
+        assert_eq!(
+            effective_approver(&agent(), ActionKind::Secret, Some(&group)),
+            Approver::Owner
+        );
+        assert_eq!(
+            effective_approver(&agent(), ActionKind::Deploy, Some(&group)),
+            group
+        );
+    }
 }

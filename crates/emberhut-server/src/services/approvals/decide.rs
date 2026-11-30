@@ -167,15 +167,18 @@ impl ApprovalService {
         Ok(decided)
     }
 
-    /// The external approver whose request `request` is.
-    async fn approver_of(
+    /// All external approver records named on `request`.
+    async fn approvers_of(
         &self,
         request: &ApprovalRequest,
-    ) -> Result<Option<ApproverRecord>, ApprovalError> {
-        match &request.approver {
-            Approver::External(id) => Ok(self.inner.agents.approver(id).await?),
-            Approver::Owner | Approver::Nobody => Ok(None),
+    ) -> Result<Vec<ApproverRecord>, ApprovalError> {
+        let mut records = Vec::new();
+        for id in request.approver.external_ids() {
+            if let Some(record) = self.inner.agents.approver(id).await? {
+                records.push(record);
+            }
         }
+        Ok(records)
     }
 
     /// Records a Slack button click (`POST /api/approvals/slack`): Slack's form body with its
@@ -273,20 +276,32 @@ impl ApprovalService {
             workspace: team.to_owned(),
             user: user.to_owned(),
         };
-        let theirs = self
-            .approver_of(&request)
-            .await?
-            .and_then(|record| record.slack)
-            .is_some_and(|slack| slack == clicked);
-        if !theirs {
+        let approvers = self.approvers_of(&request).await?;
+        let matching: Vec<&ApproverRecord> = approvers
+            .iter()
+            .filter(|record| record.slack.as_ref() == Some(&clicked))
+            .collect();
+        if matching.is_empty() {
             return Err(ApprovalError::NotYours(
                 "only the request's approver decides it",
             ));
         }
         let container = &payload["container"];
-        let on_its_message = request.shown.as_ref().is_some_and(|shown| {
-            container["channel_id"].as_str() == Some(shown.channel.as_str())
-                && container["message_ts"].as_str() == Some(shown.ts.as_str())
+        let chan = container["channel_id"].as_str();
+        let ts = container["message_ts"].as_str();
+        let on_its_message = matching.iter().any(|record| {
+            if request.slack_posts.is_empty() {
+                matches!(&request.approver, Approver::External(id) if *id == record.id)
+                    && request.shown.as_ref().is_some_and(|shown| {
+                        chan == Some(shown.channel.as_str()) && ts == Some(shown.ts.as_str())
+                    })
+            } else {
+                request.slack_posts.iter().any(|posted| {
+                    posted.approver == record.id
+                        && chan == Some(posted.post.channel.as_str())
+                        && ts == Some(posted.post.ts.as_str())
+                })
+            }
         });
         if !on_its_message {
             return Err(ApprovalError::NotYours(
@@ -323,17 +338,35 @@ impl ApprovalService {
             .ok_or(ApprovalError::Gone)?;
         let now = self.now();
         let claims = link::verify(&key, token, now).map_err(|_| ApprovalError::Gone)?;
-        let request = self
+        let Some((request, linked_approver)) = self
             .inner
             .approvals
-            .by_link_nonce(&claims.nonce.hash())
+            .by_link_nonce_with_approver(&claims.nonce.hash())
             .await?
-            .filter(|request| {
+            .filter(|(request, _)| {
                 claims.is_for(request.id, &request.payload_hash) && request.is_open(now)
             })
-            .ok_or(ApprovalError::Gone)?;
+        else {
+            return Err(ApprovalError::Gone);
+        };
+        let target_id = match linked_approver {
+            Some(id) => {
+                if !request.approver.contains_external(&id) {
+                    return Err(ApprovalError::Gone);
+                }
+                id
+            }
+            None => match &request.approver {
+                Approver::External(id) => id.clone(),
+                Approver::AnyOf(_) | Approver::Owner | Approver::Nobody => {
+                    return Err(ApprovalError::Gone);
+                }
+            },
+        };
         let record = self
-            .approver_of(&request)
+            .inner
+            .agents
+            .approver(&target_id)
             .await?
             .filter(|record| record.link)
             .ok_or(ApprovalError::Gone)?;
@@ -409,27 +442,34 @@ impl ApprovalService {
         let unproven = || ApprovalError::Unproven(UNPROVEN);
         let id = request_id(id).ok_or_else(unproven)?;
         let request = self.inner.approvals.get(id).await?.ok_or_else(unproven)?;
-        let target = self
-            .approver_of(&request)
-            .await?
-            .and_then(|record| record.webhook)
-            .ok_or_else(unproven)?;
-        let secret = self
-            .inner
-            .secrets
-            .read(&target.secret)
-            .await?
-            .ok_or_else(unproven)?;
-        webhook::verify(
-            secret.as_bytes(),
-            timestamp,
-            signature,
-            "POST",
-            path,
-            call.body,
-            self.now(),
-        )
-        .map_err(|_| unproven())?;
+        let approvers = self.approvers_of(&request).await?;
+        let now = self.now();
+        let mut verified = false;
+        for record in approvers {
+            let Some(target) = record.webhook else {
+                continue;
+            };
+            let Some(secret) = self.inner.secrets.read(&target.secret).await? else {
+                continue;
+            };
+            if webhook::verify(
+                secret.as_bytes(),
+                timestamp,
+                signature,
+                "POST",
+                path,
+                call.body,
+                now,
+            )
+            .is_ok()
+            {
+                verified = true;
+                break;
+            }
+        }
+        if !verified {
+            return Err(unproven());
+        }
         let answer: WebhookDecision = serde_json::from_slice(call.body)
             .map_err(|_| ApprovalError::Malformed("not a decision"))?;
         answer

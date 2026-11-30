@@ -109,6 +109,8 @@ pub(crate) struct Model {
     /// Its worker's current stream file.
     pub(crate) turn_file: Option<String>,
     pub(crate) requested_by: Option<String>,
+    /// Server-verified external inbound sender identity (JSON); never settable by an agent.
+    pub(crate) verified_requester: Option<String>,
     /// When its plan last changed.
     pub(crate) plan_updated: Option<i64>,
     /// The highest step id its plan has given out.

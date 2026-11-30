@@ -3,7 +3,7 @@
 
 use jiff::Timestamp;
 
-use super::approver::Approver;
+use super::approver::{Approver, ApproverId};
 use super::kind::ActionKind;
 use super::payload::{FileDigest, Payload, PayloadHash, Sha256Digest, count, put};
 use super::state::{self, DecidedVia, Decision, RequestState};
@@ -254,6 +254,15 @@ pub struct SlackPost {
     pub ts: String,
 }
 
+/// One Slack DM posted for an external approver of a request.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ApproverSlackPost {
+    /// Which external approver received the DM.
+    pub approver: ApproverId,
+    /// Where it was posted in Slack.
+    pub post: SlackPost,
+}
+
 /// A request from an earlier installation's history: already over, and never usable.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ImportedApproval {
@@ -407,8 +416,10 @@ pub struct ApprovalRequest {
     pub used: Option<UseRecord>,
     /// When it expired or was withdrawn.
     pub closed_at: Option<Timestamp>,
-    /// Where it was posted to its approver in Slack.
+    /// Where it was posted to its approver in Slack (legacy single-post fallback).
     pub shown: Option<SlackPost>,
+    /// Where it was posted in Slack, per named external approver.
+    pub slack_posts: Vec<ApproverSlackPost>,
 }
 
 impl ApprovalRequest {
@@ -600,6 +611,7 @@ mod tests {
             used: None,
             closed_at: None,
             shown: None,
+            slack_posts: Vec::new(),
         }
     }
 
@@ -627,5 +639,20 @@ mod tests {
         request.decided = None;
         assert!(request.is_open(at(71)));
         assert!(!request.is_open(at(72)));
+    }
+
+    #[test]
+    fn fixed_core_rejects_multi_approver_group() {
+        let mut payment = new();
+        payment.kind = ActionKind::Payment;
+        payment.amount_cents = Some(500);
+        payment.approver = Approver::AnyOf(vec![
+            ApproverId::parse("example-lead").unwrap(),
+            ApproverId::parse("example-peer").unwrap(),
+        ]);
+        assert_eq!(
+            payment.validate(),
+            Err(RequestError::FixedCore(ActionKind::Payment))
+        );
     }
 }

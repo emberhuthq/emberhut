@@ -30,4 +30,6 @@ pub use id::{AGENT_FACTS_PREFIX, AgentId, InvalidAgentId};
 pub use tools::{
     AgentTool, OWNER_TOOL_PREFIXES, OWNER_TOOLS, ToolKind, acts_as_owner, validate_tools,
 };
-pub use trusted::{REQUESTER_MAX, TrustedRequester, validate_requesters};
+pub use trusted::{
+    REQUESTER_MAX, TRUSTED_USER_MAX, TrustedRequester, VerifiedIdentity, validate_requesters,
+};

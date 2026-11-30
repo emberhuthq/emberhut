@@ -471,6 +471,9 @@ pub struct Task {
     /// It came from the ask of someone other than the owner: who, when and how (JSON, the wire
     /// shape).
     pub requested_by: Option<String>,
+    /// Server-verified inbound bridge identity of who asked for this task (`kind`, optional
+    /// `workspace`, `user` as JSON). Never written by an agent.
+    pub verified_requester: Option<String>,
 }
 
 impl Task {
@@ -805,6 +808,7 @@ pub(crate) mod tests {
             session: None,
             requested: None,
             requested_by: None,
+            verified_requester: None,
         }
     }
 

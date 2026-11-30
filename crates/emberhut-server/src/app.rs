@@ -568,6 +568,7 @@ impl AppState {
         let approvals = ApprovalService::new(ApprovalParts {
             approvals: db.approvals(),
             agents: db.agents(),
+            tasks: db.tasks(),
             clock: Arc::clone(&clock),
             random: Arc::clone(&random),
             zone: zone.clone(),

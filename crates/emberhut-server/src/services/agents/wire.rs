@@ -6,7 +6,7 @@ use emberhut_api::agents as api;
 use emberhut_api::ids::{ApproverId as ApiApproverId, ConfiguredAgentId};
 use emberhut_core::agents::{
     Agent, AgentAccount, AgentId, AgentTool, Channel, ChannelKind, Currency, SpendCap,
-    TrustedRequester,
+    TrustedRequester, VerifiedIdentity,
 };
 use emberhut_core::approvals::{
     ActionKind, Approver, ApproverId, ApproverRecord, Policy, SlackIdentity, WebhookTarget,
@@ -192,9 +192,14 @@ pub(crate) fn accounts(accounts: &[api::Account]) -> Result<Vec<AgentAccount>, R
 
 /// A policy as the contract shows it.
 pub(crate) fn policy_to_api(policy: &Policy) -> api::Policy {
+    let approvers = match &policy.approver {
+        Approver::AnyOf(ids) => ids.iter().map(ToString::to_string).collect(),
+        Approver::Owner | Approver::Nobody | Approver::External(_) => Vec::new(),
+    };
     api::Policy {
         kind: emberhut_api::approvals::ActionKind::from(policy.kind.as_str()),
         approver: policy.approver.as_str().into_owned(),
+        approvers,
     }
 }
 
@@ -204,12 +209,33 @@ pub(crate) fn policies(policies: &[api::Policy]) -> Result<Vec<Policy>, Refusal>
         .iter()
         .enumerate()
         .map(|(index, policy)| {
-            Ok(Policy {
-                kind: ActionKind::parse(policy.kind.as_str())
-                    .ok_or_else(|| format!("policies[{index}].kind: not a kind of action"))?,
-                approver: Approver::parse(&policy.approver)
-                    .map_err(|error| format!("policies[{index}].approver: {error}"))?,
-            })
+            let kind = ActionKind::parse(policy.kind.as_str())
+                .ok_or_else(|| format!("policies[{index}].kind: not a kind of action"))?;
+            let approver =
+                if !policy.approvers.is_empty() {
+                    let mut ids = Vec::with_capacity(policy.approvers.len());
+                    for (sub, id) in policy.approvers.iter().enumerate() {
+                        ids.push(ApproverId::parse(id).map_err(|error| {
+                            format!("policies[{index}].approvers[{sub}]: {error}")
+                        })?);
+                    }
+                    let built = Approver::from_externals(ids)
+                        .map_err(|error| format!("policies[{index}].approvers: {error}"))?;
+                    if !policy.approver.is_empty() && policy.approver != built.as_str().as_ref() {
+                        return Err(format!(
+                            "policies[{index}]: approver and approvers conflict"
+                        ));
+                    }
+                    built
+                } else if policy.approver.trim().is_empty() {
+                    return Err(format!(
+                        "policies[{index}].approver: an approver or approvers list is required"
+                    ));
+                } else {
+                    Approver::parse(&policy.approver)
+                        .map_err(|error| format!("policies[{index}].approver: {error}"))?
+                };
+            Ok(Policy { kind, approver })
         })
         .collect()
 }
@@ -259,12 +285,23 @@ pub(crate) fn approver(approver: &api::Approver) -> Result<ApproverRecord, Refus
 
 /// A trusted requester as the contract shows it.
 pub(crate) fn requester_to_api(requester: &TrustedRequester) -> api::TrustedRequester {
+    let (channel_kind, workspace, user) = match &requester.identity {
+        Some(id) => (
+            Some(api::ChannelKind::from(id.kind.as_str())),
+            id.workspace.clone(),
+            Some(id.user.clone()),
+        ),
+        None => (None, None, None),
+    };
     api::TrustedRequester {
         requester: requester.requester.clone(),
         agent: requester
             .agent
             .as_ref()
             .map(|agent| ConfiguredAgentId::new(agent.as_str())),
+        channel_kind,
+        workspace,
+        user,
     }
 }
 
@@ -276,6 +313,36 @@ pub(crate) fn requesters(
         .iter()
         .enumerate()
         .map(|(index, requester)| {
+            let has_identity = requester.channel_kind.is_some()
+                || requester.workspace.is_some()
+                || requester.user.is_some();
+            let identity = if has_identity {
+                let Some(kind) = &requester.channel_kind else {
+                    return Err(format!(
+                        "requesters[{index}].channel_kind: channel_kind is required with an \
+                         external identity"
+                    ));
+                };
+                let kind = ChannelKind::parse(kind.as_str()).ok_or_else(|| {
+                    format!("requesters[{index}].channel_kind: slack, whatsapp or app is required")
+                })?;
+                let Some(user) = requester.user.clone() else {
+                    return Err(format!(
+                        "requesters[{index}].user: user is required with an external identity"
+                    ));
+                };
+                let verified = VerifiedIdentity {
+                    kind,
+                    workspace: requester.workspace.clone(),
+                    user,
+                };
+                verified
+                    .validate()
+                    .map_err(|why| format!("requesters[{index}]: {why}"))?;
+                Some(verified)
+            } else {
+                None
+            };
             Ok(TrustedRequester {
                 requester: requester.requester.clone(),
                 agent: requester
@@ -286,7 +353,39 @@ pub(crate) fn requesters(
                             .map_err(|error| format!("requesters[{index}].agent: {error}"))
                     })
                     .transpose()?,
+                identity,
             })
         })
         .collect()
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct VerifiedRequesterJson {
+    kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    workspace: Option<String>,
+    user: String,
+}
+
+/// Serializes `identity` into the server-managed `issues.verified_requester` JSON shape.
+pub(crate) fn verified_requester_to_json(identity: &VerifiedIdentity) -> String {
+    let wire = VerifiedRequesterJson {
+        kind: identity.kind.as_str().to_owned(),
+        workspace: identity.workspace.clone(),
+        user: identity.user.clone(),
+    };
+    serde_json::to_string(&wire).unwrap_or_default()
+}
+
+/// Parses and validates `raw` from `issues.verified_requester`, failing closed if malformed.
+pub(crate) fn verified_requester_from_json(raw: &str) -> Option<VerifiedIdentity> {
+    let parsed: VerifiedRequesterJson = serde_json::from_str(raw).ok()?;
+    let kind = ChannelKind::parse(&parsed.kind)?;
+    let identity = VerifiedIdentity {
+        kind,
+        workspace: parsed.workspace,
+        user: parsed.user,
+    };
+    identity.validate().ok()?;
+    Some(identity)
 }

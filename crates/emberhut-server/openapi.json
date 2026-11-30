@@ -11893,14 +11893,28 @@
           },
           "approver": {
             "type": "string",
-            "description": "`owner`, or the external approver's id."
+            "description": "`owner`, one external approver's id, or comma-joined external approver ids."
           },
           "approverName": {
             "type": [
               "string",
               "null"
             ],
-            "description": "The external approver's name."
+            "description": "The external approver's name (or comma-joined names when multiple)."
+          },
+          "approvers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "External approver ids when multiple approvers may decide; omitted for `owner` or a\nsingle approver."
+          },
+          "approverNames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "External approver names matching `approvers`; omitted when `approvers` is empty."
           },
           "waitsOnOwner": {
             "type": "boolean",
@@ -21249,8 +21263,7 @@
         "type": "object",
         "description": "Who approves one kind of an agent's actions.",
         "required": [
-          "kind",
-          "approver"
+          "kind"
         ],
         "properties": {
           "kind": {
@@ -21259,7 +21272,14 @@
           },
           "approver": {
             "type": "string",
-            "description": "`owner`, `none` (no approval needed), or an approver's id. The fixed core's kinds are\nonly ever the owner's."
+            "description": "`owner`, `none` (no approval needed), or an approver's id (or comma-joined summary for\nmulti-approver reads; optional when `approvers` is given on write). The fixed core's\nkinds are only ever the owner's."
+          },
+          "approvers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Multiple external approver ids (1 to 16) for a multi-approver policy; omitted for\n`owner`, `none`, or a single external approver (`approver` alone carries that value)."
           }
         }
       },
@@ -26581,18 +26601,43 @@
         "properties": {
           "requester": {
             "type": "string",
-            "description": "The name a task's request carries, 1 to 120 characters."
+            "description": "The name a task's request carries (or display label for a verified identity), 1 to 120\ncharacters."
           },
           "agent": {
             "oneOf": [
               {
                 "$ref": "#/components/schemas/ConfiguredAgentId",
-                "description": "The agent whose tasks it counts for; none: every agent's."
+                "description": "The agent whose tasks it counts for; none: every agent's (legacy name-based only)."
               },
               {
                 "type": "null"
               }
             ]
+          },
+          "channel_kind": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ChannelKind",
+                "description": "Optional verified inbound channel kind (`slack`, `whatsapp`, `app`) bound to this\ntrusted requester."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "workspace": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional verified Slack team id (`T0EXAMPLE`)."
+          },
+          "user": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional verified external user id in that channel (such as a Slack user id `U0TRUSTED`)."
           }
         }
       },

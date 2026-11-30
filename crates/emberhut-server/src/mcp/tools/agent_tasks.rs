@@ -115,6 +115,7 @@ impl Tool for AgentTaskCreate {
         args: AgentTaskCreateArgs,
     ) -> Result<ToolOutput, ToolError> {
         let agent = enabled(ctx).await?;
+        let verified_requester = ctx.app.talk().verified_sender(agent.room);
         let made = ctx
             .app
             .tasks()
@@ -124,6 +125,7 @@ impl Tool for AgentTaskCreate {
                 title: args.title,
                 brief: args.brief,
                 requested_by: args.requested_by,
+                verified_requester,
                 project: agent.project,
             })
             .await?;

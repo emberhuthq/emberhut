@@ -1,7 +1,8 @@
-//! Who approves: the owner, an external approver, or nobody; and how an external approver is
-//! reached and recognised.
+//! Who approves: the owner, one or more external approvers, or nobody; and how an external
+//! approver is reached and recognised.
 
 use std::borrow::Cow;
+use std::collections::HashSet;
 use std::fmt;
 
 use url::Url;
@@ -11,6 +12,8 @@ use crate::secret_link::SecretName;
 
 /// The longest approver name, in characters.
 pub const APPROVER_NAME_MAX: usize = 80;
+/// Most external approvers that a single policy may name.
+pub const POLICY_APPROVERS_MAX: usize = 16;
 
 /// The words an [`Approver`] is written as that no approver's id may be.
 const RESERVED: [&str; 2] = [Approver::OWNER, Approver::NOBODY];
@@ -55,13 +58,34 @@ impl fmt::Display for ApproverId {
     }
 }
 
+/// Why a group of external approvers can't be used on one policy.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum ApproverGroupError {
+    /// No approver was named.
+    #[error("at least one approver is required")]
+    Empty,
+    /// Too many external approvers on one policy.
+    #[error("at most {max} approvers may be named on one policy")]
+    TooMany {
+        /// The limit.
+        max: usize,
+    },
+    /// The same approver was named more than once.
+    #[error("approver {0:?} is named twice")]
+    Duplicate(ApproverId),
+}
+
 /// Who approves an action.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Approver {
     /// The owner, from a signed-in device.
     Owner,
-    /// An external approver, by id.
+    /// One external approver, by id.
     External(ApproverId),
+    /// Two or more external approvers; any one may decide (first decision wins). Never for
+    /// the fixed core.
+    AnyOf(Vec<ApproverId>),
     /// Nobody: the action needs no approval. Never for the fixed core.
     Nobody,
 }
@@ -72,18 +96,80 @@ impl Approver {
     /// How [`Approver::Nobody`] is written.
     pub const NOBODY: &'static str = "none";
 
-    /// How it is written in the database and on the wire: `owner`, `none`, or the approver's
-    /// id.
+    /// Builds an external approver (`External` for one id, `AnyOf` for 2..=[`POLICY_APPROVERS_MAX`]),
+    /// preserving order and rejecting empty, over-long, or duplicate lists.
+    ///
+    /// # Errors
+    ///
+    /// [`ApproverGroupError`].
+    pub fn from_externals<I>(ids: I) -> Result<Self, ApproverGroupError>
+    where
+        I: IntoIterator<Item = ApproverId>,
+    {
+        let mut out = Vec::new();
+        let mut seen = HashSet::new();
+        for id in ids {
+            if !seen.insert(id.clone()) {
+                return Err(ApproverGroupError::Duplicate(id));
+            }
+            out.push(id);
+            if out.len() > POLICY_APPROVERS_MAX {
+                return Err(ApproverGroupError::TooMany {
+                    max: POLICY_APPROVERS_MAX,
+                });
+            }
+        }
+        match out.len() {
+            0 => Err(ApproverGroupError::Empty),
+            1 => Ok(Self::External(out.remove(0))),
+            _ => Ok(Self::AnyOf(out)),
+        }
+    }
+
+    /// All external approver ids named here (`&[]` for `Owner` or `Nobody`).
+    #[must_use]
+    pub fn external_ids(&self) -> &[ApproverId] {
+        match self {
+            Self::External(id) => std::slice::from_ref(id),
+            Self::AnyOf(ids) => ids.as_slice(),
+            Self::Owner | Self::Nobody => &[],
+        }
+    }
+
+    /// Whether `id` is among the external approvers named here.
+    #[must_use]
+    pub fn contains_external(&self, id: &ApproverId) -> bool {
+        self.external_ids().contains(id)
+    }
+
+    /// Whether one or more external approvers are named.
+    #[must_use]
+    pub fn is_external(&self) -> bool {
+        !self.external_ids().is_empty()
+    }
+
+    /// How it is written in the database and on the wire: `owner`, `none`, an approver's id,
+    /// or comma-separated approver ids.
     #[must_use]
     pub fn as_str(&self) -> Cow<'_, str> {
         match self {
             Self::Owner => Cow::Borrowed(Self::OWNER),
             Self::Nobody => Cow::Borrowed(Self::NOBODY),
             Self::External(id) => Cow::Borrowed(id.as_str()),
+            Self::AnyOf(ids) => {
+                let mut joined = String::new();
+                for (index, id) in ids.iter().enumerate() {
+                    if index > 0 {
+                        joined.push(',');
+                    }
+                    joined.push_str(id.as_str());
+                }
+                Cow::Owned(joined)
+            }
         }
     }
 
-    /// The approver written as `text`.
+    /// The approver written as `text` (`owner`, `none`, one id, or comma-separated unique ids).
     ///
     /// ```
     /// use emberhut_core::approvals::{Approver, ApproverId};
@@ -94,26 +180,43 @@ impl Approver {
     ///     Approver::parse("example-lead"),
     ///     Ok(Approver::External(ApproverId::parse("example-lead").unwrap()))
     /// );
+    /// assert_eq!(
+    ///     Approver::parse("example-lead,example-peer"),
+    ///     Ok(Approver::AnyOf(vec![
+    ///         ApproverId::parse("example-lead").unwrap(),
+    ///         ApproverId::parse("example-peer").unwrap(),
+    ///     ]))
+    /// );
     /// ```
     ///
     /// # Errors
     ///
-    /// [`InvalidApproverId`] for text that is neither word nor an id.
+    /// [`InvalidApproverId`] for text that is neither word nor valid approver id(s).
     pub fn parse(text: &str) -> Result<Self, InvalidApproverId> {
         match text {
             Self::OWNER => Ok(Self::Owner),
             Self::NOBODY => Ok(Self::Nobody),
-            id => ApproverId::parse(id).map(Self::External),
+            _ if !text.contains(',') => ApproverId::parse(text).map(Self::External),
+            _ => {
+                let mut ids = Vec::new();
+                for part in text.split(',') {
+                    ids.push(
+                        ApproverId::parse(part).map_err(|_| InvalidApproverId(text.to_owned()))?,
+                    );
+                }
+                Self::from_externals(ids).map_err(|_| InvalidApproverId(text.to_owned()))
+            }
         }
     }
 
-    /// The role an agent is told, never the approver's identity: "the owner", "the approver"
-    /// or "nobody".
+    /// The role an agent is told, never the approver's identity: "the owner", "the approver",
+    /// "an approver", or "nobody".
     #[must_use]
     pub fn role(&self) -> &'static str {
         match self {
             Self::Owner => "the owner",
             Self::External(_) => "the approver",
+            Self::AnyOf(_) => "an approver",
             Self::Nobody => "nobody",
         }
     }
@@ -239,22 +342,48 @@ mod tests {
 
     #[test]
     fn approvers_round_trip() {
+        let a = ApproverId::parse("a").unwrap();
+        let b = ApproverId::parse("b").unwrap();
         for approver in [
             Approver::Owner,
             Approver::Nobody,
-            Approver::External(ApproverId::parse("a").unwrap()),
+            Approver::External(a.clone()),
+            Approver::AnyOf(vec![a.clone(), b.clone()]),
         ] {
             assert_eq!(Approver::parse(&approver.as_str()), Ok(approver.clone()));
             assert_eq!(approver.to_string(), approver.as_str());
         }
+        assert_eq!(
+            Approver::from_externals([a.clone()]),
+            Ok(Approver::External(a.clone()))
+        );
+        assert_eq!(
+            Approver::from_externals(Vec::new()),
+            Err(ApproverGroupError::Empty)
+        );
+        assert_eq!(
+            Approver::from_externals([a.clone(), a]),
+            Err(ApproverGroupError::Duplicate(
+                ApproverId::parse("a").unwrap()
+            ))
+        );
         assert!(Approver::parse("Owner").is_err());
+        assert!(Approver::parse("a,a").is_err());
+        assert!(Approver::parse("a,owner").is_err());
+        assert!(Approver::parse("a,").is_err());
     }
 
     #[test]
     fn an_agent_hears_a_role_only() {
         let external = Approver::External(ApproverId::parse("example-lead").unwrap());
+        let group = Approver::AnyOf(vec![
+            ApproverId::parse("example-lead").unwrap(),
+            ApproverId::parse("example-peer").unwrap(),
+        ]);
         assert_eq!(external.role(), "the approver");
+        assert_eq!(group.role(), "an approver");
         assert_eq!(Approver::Owner.role(), "the owner");
+        assert!(group.contains_external(&ApproverId::parse("example-peer").unwrap()));
     }
 
     #[test]

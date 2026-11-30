@@ -4,6 +4,7 @@
 use emberhut_core::RoomId;
 use emberhut_core::agents::{
     Agent, AgentAccount, AgentId, AgentTool, Channel, ChannelKind, Currency, SpendCap, ToolKind,
+    TrustedRequester, VerifiedIdentity,
 };
 use emberhut_core::approvals::{
     ActionKind, Approver, ApproverId, ApproverRecord, Policy, SlackIdentity, WebhookTarget,
@@ -16,6 +17,7 @@ use sea_orm::ActiveValue::{NotSet, Set};
 use crate::DbError;
 use crate::entity::{
     agent_account, agent_channel, agent_tool, approval_policy, approver, configured_agent,
+    trusted_requester,
 };
 use crate::time::millis;
 
@@ -248,5 +250,50 @@ pub(crate) fn approver_row(
         link: Set(record.link),
         created_at: Set(created_at),
         updated_at: Set(millis(now)),
+    }
+}
+
+pub(crate) fn trusted_requester(
+    row: trusted_requester::Model,
+) -> Result<TrustedRequester, DbError> {
+    let identity = match (row.channel_kind, row.workspace, row.user_id) {
+        (None, None, None) => None,
+        (Some(kind_raw), workspace, Some(user)) => {
+            let kind = ChannelKind::parse(&kind_raw)
+                .ok_or_else(|| corrupt("trusted_requesters.channel_kind", &kind_raw))?;
+            let id = VerifiedIdentity {
+                kind,
+                workspace,
+                user,
+            };
+            id.validate()
+                .map_err(|_| corrupt("trusted_requesters.user_id", &id.user))?;
+            Some(id)
+        }
+        (kind, workspace, user) => {
+            return Err(corrupt(
+                "trusted_requesters.channel_kind",
+                kind.as_deref()
+                    .or(workspace.as_deref())
+                    .or(user.as_deref())
+                    .unwrap_or(""),
+            ));
+        }
+    };
+    Ok(TrustedRequester {
+        agent: row.agent_id.as_deref().map(agent_id).transpose()?,
+        requester: row.requester,
+        identity,
+    })
+}
+
+pub(crate) fn trusted_requester_row(r: &TrustedRequester) -> trusted_requester::ActiveModel {
+    trusted_requester::ActiveModel {
+        requester: Set(r.requester.clone()),
+        agent_id: Set(r.agent.as_ref().map(|a| a.as_str().to_owned())),
+        channel_kind: Set(r.identity.as_ref().map(|id| id.kind.as_str().to_owned())),
+        workspace: Set(r.identity.as_ref().and_then(|id| id.workspace.clone())),
+        user_id: Set(r.identity.as_ref().map(|id| id.user.clone())),
+        ..Default::default()
     }
 }

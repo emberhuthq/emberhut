@@ -40,7 +40,7 @@ use emberhut_core::task::TaskId;
 use emberhut_core::{ApprovalId, Clock, RandomSource};
 use emberhut_db::{
     AgentStore, AgentStoreError, ApprovalFilter, ApprovalStore, ApprovalStoreError, DbError,
-    OverCap,
+    OverCap, TaskStore,
 };
 use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp};
@@ -55,7 +55,8 @@ pub use self::route::Delivery;
 use self::secrets::SecretFiles;
 pub use self::secrets::{LINK_KEY, SecretError};
 pub use self::using::{Gate, StepUse, UseOutcome};
-use crate::services::agents::scope::AgentRoots;
+use crate::services::agents::scope::{self, AgentRoots, TaskOwner};
+use crate::services::agents::wire;
 use crate::services::private::PrivatePaths;
 
 /// Why an approval could not be asked for, decided, withdrawn or used.
@@ -170,6 +171,13 @@ pub struct Requested {
 pub enum Asked {
     /// Nobody approves this kind for the agent: the step needs no request.
     NotNeeded(ActionKind),
+    /// Covered by a server-verified trusted requester for this agent.
+    TrustedRequest {
+        /// The raised kind of action.
+        kind: ActionKind,
+        /// The trusted requester's display name.
+        requester: String,
+    },
     /// The request waits on its approver.
     Waiting(Box<Requested>),
 }
@@ -181,6 +189,8 @@ pub struct ApprovalParts {
     pub approvals: ApprovalStore,
     /// The agents, their policies, channels and approvers.
     pub agents: AgentStore,
+    /// The tasks (used to verify task ownership and server-recorded requester identity).
+    pub tasks: TaskStore,
     /// What time it is.
     pub clock: Arc<dyn Clock>,
     /// Where link nonces and keys come from.
@@ -237,6 +247,7 @@ impl Drop for InFlightGuard {
 struct Inner {
     approvals: ApprovalStore,
     agents: AgentStore,
+    tasks: TaskStore,
     clock: Arc<dyn Clock>,
     random: Arc<dyn RandomSource>,
     zone: TimeZone,
@@ -263,10 +274,12 @@ struct Ready {
     files: Vec<StepFile>,
 }
 
-/// A step's ask, read: nobody approves it, or it is ready to be made.
+/// A step's ask, read: nobody approves it, a verified trusted requester covers it, or it is
+/// ready to be made.
 #[derive(Clone, Debug)]
 enum Prepared {
     NotNeeded(ActionKind),
+    TrustedRequest { kind: ActionKind, requester: String },
     Ready(Box<Ready>),
 }
 
@@ -277,6 +290,7 @@ impl ApprovalService {
         let ApprovalParts {
             approvals,
             agents,
+            tasks,
             clock,
             random,
             zone,
@@ -289,6 +303,7 @@ impl ApprovalService {
             inner: Arc::new(Inner {
                 approvals,
                 agents,
+                tasks,
                 clock,
                 random,
                 zone,
@@ -421,11 +436,60 @@ impl ApprovalService {
     pub async fn request(&self, agent: &AgentId, ask: &StepAsk) -> Result<Asked, ApprovalError> {
         match self.prepare(agent, ask).await? {
             Prepared::NotNeeded(kind) => Ok(Asked::NotNeeded(kind)),
+            Prepared::TrustedRequest { kind, requester } => {
+                Ok(Asked::TrustedRequest { kind, requester })
+            }
             Prepared::Ready(ready) => self
                 .make(*ready)
                 .await
                 .map(|made| Asked::Waiting(Box::new(made))),
         }
+    }
+
+    /// Whether an open `task_id` owned by configured `agent` carries a server-verified external
+    /// sender identity matching a configured trusted requester for `agent`, walking up parents
+    /// at most 8 hops.
+    async fn trusted_verified_requester(
+        &self,
+        agent: &AgentId,
+        task_id: TaskId,
+    ) -> Result<Option<String>, ApprovalError> {
+        let Some(mut current) = self.inner.tasks.get(task_id).await? else {
+            return Ok(None);
+        };
+        if !current.status.is_open() {
+            return Ok(None);
+        }
+        let TaskOwner::Agent(owner) =
+            scope::task_owner(&self.inner.tasks, &self.inner.agents, task_id).await?
+        else {
+            return Ok(None);
+        };
+        if owner.id != *agent {
+            return Ok(None);
+        }
+        let mut identity = None;
+        for _ in 0..8 {
+            if let Some(raw) = current.verified_requester.as_deref() {
+                identity = wire::verified_requester_from_json(raw);
+                break;
+            }
+            let Some(parent_id) = current.parent else {
+                break;
+            };
+            let Some(parent) = self.inner.tasks.get(parent_id).await? else {
+                break;
+            };
+            current = parent;
+        }
+        let Some(identity) = identity else {
+            return Ok(None);
+        };
+        let requesters = self.inner.agents.trusted_requesters().await?;
+        Ok(requesters
+            .into_iter()
+            .find(|entry| entry.covers_verified(&identity, agent))
+            .map(|entry| entry.requester))
     }
 
     /// The folders `agent`'s files must be in: a configured agent's roots; none for the
@@ -438,7 +502,8 @@ impl ApprovalService {
     }
 
     /// Reads `ask` for `agent`: the fixed core's raise, then the agent's policy for the raised
-    /// kind, the files, the request's own checks, and a payment's cap.
+    /// kind, verified trusted-requester coverage (non-fixed-core open tasks only), the files,
+    /// the request's own checks, and a payment's cap.
     async fn prepare(&self, agent: &AgentId, ask: &StepAsk) -> Result<Prepared, ApprovalError> {
         let agents = &self.inner.agents;
         let agent = agents
@@ -452,6 +517,13 @@ impl ApprovalService {
         let approver = agents.approver_for(&agent.id, kind).await?;
         if approver == Approver::Nobody {
             return Ok(Prepared::NotNeeded(kind));
+        }
+        if !kind.is_fixed_core()
+            && !agent.id.is_main()
+            && let Some(task_id) = ask.task
+            && let Some(requester) = self.trusted_verified_requester(&agent.id, task_id).await?
+        {
+            return Ok(Prepared::TrustedRequest { kind, requester });
         }
         let within = self.within(&agent).await?;
         let files = files::read_all(&ask.files, &self.inner.private, within.as_deref()).await?;
@@ -491,7 +563,7 @@ impl ApprovalService {
             .await?;
         if !made {
             let delivery = if request.state == RequestState::Pending
-                && matches!(request.approver, Approver::External(_))
+                && request.approver.is_external()
                 && request.shown.is_none()
                 && let Some(reason) = request.state_reason.clone()
             {

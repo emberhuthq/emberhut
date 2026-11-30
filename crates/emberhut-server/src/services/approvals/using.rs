@@ -187,6 +187,11 @@ impl ApprovalService {
                     "No approval is needed for a {kind}."
                 )));
             }
+            Ok(Prepared::TrustedRequest { requester, .. }) => {
+                return Ok(Gate::Through(format!(
+                    "Went through: requested by verified trusted requester {requester}."
+                )));
+            }
             Ok(Prepared::Ready(ready)) => ready,
             Err(ApprovalError::OverCap(over)) => return Ok(Gate::Held(over.to_string())),
             Err(error) => return Err(error),

@@ -217,7 +217,9 @@ claims no more than that. A disabled agent's note is left.
   an account, permissions), and `as_owner` (anything said or sent in the owner's name).
 
 **Policies** (`approval_policies`): one row per agent and kind, naming the approver: `owner`, an
-external approver by id, or `none` (no approval needed). No row: `owner`.
+external approver by id, a comma-separated group of 2–16 external approver ids (`AnyOf`, any
+one named approver may decide; first decision wins atomically and every approver's Slack card is
+updated), or `none` (no approval needed). No row: `owner`.
 
 **Approvers** (`approvers`): `id`, `name`, and how they are reached and recognised:
 `slack_workspace` and `slack_user` (their Slack team and user id), `webhook_url` and
@@ -341,16 +343,20 @@ approver's workspace; an agent without one there reaches the approver by webhook
 
 ### Trusted requesters
 
-`trusted_requesters` rows (`requester`, the name a task's request carries; `agent_id`, or none
-for every agent) make that person's requests count as the owner's own request, for the job's
-grant (ADR 0018): their posts and comments on that task go through without an OK per text, as
-the owner's own request would. The name is the one in a default agent's task's `requested_by`
-(`who`, `at`, `how`, the reference server's shape for a task asked for by someone other than
-the owner, as an import keeps it). A trusted requester never applies to a task made in a
-configured agent's room, whoever it names: the agent writes that name itself, so it proves
-nothing, and no job grant applies to an agent's task anyway. They never cover the fixed core or
-anything said in the owner's name, and they are data, changed only from a signed-in device; the
-configured list of the reference server becomes rows at import.
+`trusted_requesters` rows come in two forms, both editable only from a signed-in owner device:
+
+- **Default-agent name entries** (`channel_kind` / `workspace` / `user_id` unset): match
+  `requested_by.who` on the default agent's tasks (the reference server's shape for imported or
+  person-created tasks). These never apply to a configured agent's task, whoever it names: the
+  agent writes `requested_by` text itself, so it proves nothing, and no owner job grant applies to an
+  agent's task anyway.
+- **Verified per-agent identities** (`channel_kind`, optional `workspace` for Slack, and `user_id`
+  set): bound to an authenticated channel bridge's verified sender identity (`(kind, workspace,
+  user)` recorded by the server on active inbound turns onto `issues.verified_requester`, never
+  writable via agent MCP arguments or bridge notes). When an open task owned by that configured agent
+  carries a matching server-verified requester, non-fixed-core steps go through without a redundant
+  approval card; fixed-core steps (or steps raised to the fixed core by their words) still require
+  owner approval every time.
 
 ### API, tools and the apps
 
@@ -450,11 +456,15 @@ room was made with it, and leaves an existing room it was given (a project's roo
 room) as it was. A second migration, `m20261127_000002_agent_worker_shell`, adds
 `configured_agents.worker_shell` (off), `configured_agents.made_room` (whether the agent's room
 was made with it; off for an agent given an existing room, or moved to another one) and
-`agent_threads.workspace` (the Slack team of a conversation an agent is in). Times are milliseconds
-since the epoch. Every table is a `SeaORM` entity in `emberhut-db`, reached through `AgentStore` and
-`ApprovalStore`; no SQL outside the migration. The rules (validation, the fixed core, the payload
-hash, the link's token, the policy's answer) are `emberhut_core::agents` and `emberhut_core::approvals`,
-without I/O.
+`agent_threads.workspace` (the Slack team of a conversation an agent is in). Migration
+`m20261130_000004_multi_approver_and_verified_requesters` adds `approval_slack_posts` (keyed by
+`(request_id, approver_id)` so multi-approver Slack DMs and card updates track every named
+approver), `approval_link_nonces` (per-approver signed links cleared atomically on decision,
+withdrawal, or expiry), nullable `(channel_kind, workspace, user_id)` on `trusted_requesters`,
+and `issues.verified_requester`. Times are milliseconds since the epoch. Every table is a `SeaORM`
+entity in `emberhut-db`, reached through `AgentStore` and `ApprovalStore`; no SQL outside the
+migration. The rules (validation, the fixed core, the payload hash, the link's token, the policy's
+answer) are `emberhut_core::agents` and `emberhut_core::approvals`, without I/O.
 
 An imported request is stored as it ended (used, expired, rejected or withdrawn), with its
 `source_ref`, and its hash is taken under a tag of its own (`emberhut-approval-import-v1`), so no

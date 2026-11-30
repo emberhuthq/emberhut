@@ -3,10 +3,12 @@
 //! it), and passes a message on to one's worker as itself, never as the person.
 
 use emberhut_core::RoomId;
+use emberhut_core::agents::VerifiedIdentity;
 use emberhut_core::task::{Owner, ProjectId, Status, Task, TaskChange, TaskId, Who};
 use emberhut_db::NewTask;
 
 use super::{TaskError, TaskService};
+use crate::services::agents::wire;
 
 /// The most of a room's tasks read at once.
 pub const ROOM_TASKS: u64 = 60;
@@ -24,6 +26,8 @@ pub struct RoomTask {
     pub brief: String,
     /// Who asked for it.
     pub requested_by: String,
+    /// Server-verified external identity from the active inbound turn, if any.
+    pub verified_requester: Option<VerifiedIdentity>,
     /// The project it is in: the agent's.
     pub project: Option<ProjectId>,
 }
@@ -31,7 +35,8 @@ pub struct RoomTask {
 impl TaskService {
     /// Makes `new`, the assistant's to work, in its agent's room, written with its room in one
     /// insert (it is never an owner's task, not for a moment): who asked is kept for showing
-    /// (`requested_by`, as the agent wrote it), never a grant; its history says whose task it is.
+    /// (`requested_by`, as the agent wrote it), never a grant; `verified_requester` is attached
+    /// solely from server-side inbound turn state; its history says whose task it is.
     ///
     /// # Errors
     ///
@@ -42,6 +47,10 @@ impl TaskService {
             "at": self.iso(),
             "how": format!("asked {} in its room", new.agent),
         });
+        let verified_requester = new
+            .verified_requester
+            .as_ref()
+            .map(wire::verified_requester_to_json);
         let made = self
             .create(
                 NewTask {
@@ -51,6 +60,7 @@ impl TaskService {
                     pid: new.project,
                     room: Some(new.room),
                     requested_by: Some(requested_by.to_string()),
+                    verified_requester,
                     ..NewTask::default()
                 },
                 Who::Assistant,

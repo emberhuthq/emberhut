@@ -4,15 +4,15 @@ use std::collections::HashMap;
 
 use emberhut_core::ApprovalId;
 use emberhut_core::approvals::{
-    ApprovalFile, ApprovalRequest, DecidedVia, Decision, DecisionRecord, RequestState,
-    Sha256Digest, SlackPost, UseRecord,
+    ApprovalFile, ApprovalRequest, ApproverSlackPost, DecidedVia, Decision, DecisionRecord,
+    RequestState, Sha256Digest, SlackPost, UseRecord,
 };
 use emberhut_core::task::TaskId;
 use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder};
 
 use crate::DbError;
-use crate::agents::rows::{agent_id, approver_of, corrupt, kind_of};
-use crate::entity::{approval_file, approval_request};
+use crate::agents::rows::{agent_id, approver_id, approver_of, corrupt, kind_of};
+use crate::entity::{approval_file, approval_request, approval_slack_post};
 use crate::time::instant;
 
 fn digest(bytes: &[u8]) -> Result<Sha256Digest, DbError> {
@@ -53,6 +53,7 @@ fn decided(row: &approval_request::Model) -> Result<Option<DecisionRecord>, DbEr
 fn request(
     row: approval_request::Model,
     files: Vec<ApprovalFile>,
+    slack_posts: Vec<ApproverSlackPost>,
 ) -> Result<ApprovalRequest, DbError> {
     let decided = decided(&row)?;
     let used = match row.used_at {
@@ -92,19 +93,21 @@ fn request(
         used,
         closed_at: row.closed_at.map(instant).transpose()?,
         shown,
+        slack_posts,
     })
 }
 
-/// `rows` as requests, each with its files, in the rows' order.
+/// `rows` as requests, each with its files and Slack posts, in the rows' order.
 pub(crate) async fn requests(
     conn: &impl ConnectionTrait,
     rows: Vec<approval_request::Model>,
 ) -> Result<Vec<ApprovalRequest>, DbError> {
     let ids: Vec<i64> = rows.iter().map(|row| row.id).collect();
     let mut files: HashMap<i64, Vec<ApprovalFile>> = HashMap::new();
+    let mut slack_posts: HashMap<i64, Vec<ApproverSlackPost>> = HashMap::new();
     if !ids.is_empty() {
         for row in approval_file::Entity::find()
-            .filter(approval_file::Column::RequestId.is_in(ids))
+            .filter(approval_file::Column::RequestId.is_in(ids.clone()))
             .order_by_asc(approval_file::Column::RequestId)
             .order_by_asc(approval_file::Column::Position)
             .all(conn)
@@ -112,11 +115,28 @@ pub(crate) async fn requests(
         {
             files.entry(row.request_id).or_default().push(file(row)?);
         }
+        for row in approval_slack_post::Entity::find()
+            .filter(approval_slack_post::Column::RequestId.is_in(ids))
+            .order_by_asc(approval_slack_post::Column::RequestId)
+            .order_by_asc(approval_slack_post::Column::ApproverId)
+            .all(conn)
+            .await?
+        {
+            let entry = ApproverSlackPost {
+                approver: approver_id(&row.approver_id)?,
+                post: SlackPost {
+                    channel: row.channel,
+                    ts: row.ts,
+                },
+            };
+            slack_posts.entry(row.request_id).or_default().push(entry);
+        }
     }
     rows.into_iter()
         .map(|row| {
-            let own = files.remove(&row.id).unwrap_or_default();
-            request(row, own)
+            let own_files = files.remove(&row.id).unwrap_or_default();
+            let own_posts = slack_posts.remove(&row.id).unwrap_or_default();
+            request(row, own_files, own_posts)
         })
         .collect()
 }

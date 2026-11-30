@@ -41,6 +41,7 @@ mod m20261129_000003_device_keys;
 mod m20261130_000001_message_traces;
 mod m20261130_000002_room_tree;
 mod m20261130_000003_room_links_and_cards;
+mod m20261130_000004_multi_approver_and_verified_requesters;
 
 /// Every migration of the server's database.
 #[derive(Debug)]
@@ -82,6 +83,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261130_000001_message_traces::Migration),
             Box::new(m20261130_000002_room_tree::Migration),
             Box::new(m20261130_000003_room_links_and_cards::Migration),
+            Box::new(m20261130_000004_multi_approver_and_verified_requesters::Migration),
         ]
     }
 }

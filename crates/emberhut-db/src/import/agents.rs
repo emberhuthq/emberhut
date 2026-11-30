@@ -210,12 +210,7 @@ impl ImportStore {
             .all(&self.txn)
             .await?
             .into_iter()
-            .map(|row| {
-                Ok(TrustedRequester {
-                    agent: row.agent_id.as_deref().map(rows::agent_id).transpose()?,
-                    requester: row.requester,
-                })
-            })
+            .map(rows::trusted_requester)
             .collect()
     }
 

@@ -19,7 +19,7 @@
 use emberhut_api::agents::{ChannelKind as ApiKind, InboundMessage, InboundNote, InboundReply};
 use emberhut_core::RoomId;
 use emberhut_core::agents::quote;
-use emberhut_core::agents::{Agent, AgentId, ChannelKind};
+use emberhut_core::agents::{Agent, AgentId, ChannelKind, VerifiedIdentity};
 use emberhut_db::{DbError, ThreadPlace};
 use subtle::ConstantTimeEq as _;
 
@@ -116,7 +116,8 @@ impl AgentConversations {
         if !is_direct(kind, message) && !message.mention && !known {
             return Ok(skipped("not for the agent: no mention, not its thread"));
         }
-        self.deliver(agent.room, channel_text(kind, message, in_thread))
+        let verified = verified_sender(kind, message);
+        self.deliver(agent.room, channel_text(kind, message, in_thread), verified)
             .await?;
         // Remembered once the message is taken (a turn, or waiting), so a failed one leaves
         // no thread behind.
@@ -161,7 +162,7 @@ impl AgentConversations {
         if !agent.enabled {
             return Ok(skipped("the agent is disabled"));
         }
-        self.deliver(agent.room, note_text(note)).await?;
+        self.deliver(agent.room, note_text(note), None).await?;
         Ok(InboundReply {
             turn: true,
             skipped: None,
@@ -170,9 +171,19 @@ impl AgentConversations {
 
     /// `text` as a turn in `room`, read as it is (never as `Event:`); when the room has its
     /// most turns waiting, or the server is stopping, it waits as an urgent event instead, in
-    /// the order it came.
-    async fn deliver(&self, room: RoomId, text: String) -> Result<(), InboundError> {
-        match self.inner.talk.channel_message(room, text.clone()).await {
+    /// the order it came (failing closed with no verified sender identity).
+    async fn deliver(
+        &self,
+        room: RoomId,
+        text: String,
+        verified_sender: Option<VerifiedIdentity>,
+    ) -> Result<(), InboundError> {
+        match self
+            .inner
+            .talk
+            .channel_message_from(room, text.clone(), verified_sender)
+            .await
+        {
             Ok(_) => Ok(()),
             Err(TalkError::Busy | TalkError::ShuttingDown) => {
                 Ok(self.inner.wake.event(room, WAITING_KIND, &text).await?)
@@ -217,6 +228,18 @@ impl AgentConversations {
             )))
         }
     }
+}
+
+/// Verified external sender identity from an authenticated bridge's `message`, when valid.
+fn verified_sender(kind: ChannelKind, message: &InboundMessage) -> Option<VerifiedIdentity> {
+    let user = message.user.as_ref()?;
+    let identity = VerifiedIdentity {
+        kind,
+        workspace: message.workspace.clone(),
+        user: user.clone(),
+    };
+    identity.validate().ok()?;
+    Some(identity)
 }
 
 fn skipped(why: &str) -> InboundReply {

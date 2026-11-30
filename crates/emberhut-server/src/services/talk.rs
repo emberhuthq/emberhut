@@ -35,6 +35,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use emberhut_api::live::LiveStep;
+use emberhut_core::agents::VerifiedIdentity;
 use emberhut_core::message::{Author, HistoryQuery, Message, NewMessage};
 use emberhut_core::push::Alert;
 use emberhut_core::upload::FileKind;
@@ -383,6 +384,8 @@ struct RoomTurns {
     outbox: Vec<Attachment>,
     /// What started the running turn.
     started: Option<TurnStart>,
+    /// Server-verified external sender identity for the active inbound channel turn, if any.
+    verified_sender: Option<VerifiedIdentity>,
 }
 
 /// What started a turn, as the memory tools ask (ADR 0034): what the assistant keeps from a
@@ -618,6 +621,7 @@ impl TalkService {
             doing: READING.to_owned(),
             marks: vec![said.id],
             replay: false,
+            verified_sender: None,
         };
         self.inner
             .tracker
@@ -633,7 +637,7 @@ impl TalkService {
     /// [`TalkError::Blank`] for a blank text, [`TalkError::Busy`],
     /// [`TalkError::ShuttingDown`] and [`TalkError::Database`].
     pub async fn post(&self, room: RoomId, text: String) -> Result<Message, TalkError> {
-        self.post_as(room, text, Framing::Event).await
+        self.post_as(room, text, Framing::Event, None).await
     }
 
     /// A message from one of a configured agent's channels, as its bridge passed it on (`text`,
@@ -644,7 +648,23 @@ impl TalkService {
     ///
     /// As [`Self::post`].
     pub async fn channel_message(&self, room: RoomId, text: String) -> Result<Message, TalkError> {
-        self.post_as(room, text, Framing::Channel).await
+        self.channel_message_from(room, text, None).await
+    }
+
+    /// [`Self::channel_message`] carrying an optional server-verified external sender identity
+    /// for the duration of the turn.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::post`].
+    pub async fn channel_message_from(
+        &self,
+        room: RoomId,
+        text: String,
+        verified_sender: Option<VerifiedIdentity>,
+    ) -> Result<Message, TalkError> {
+        self.post_as(room, text, Framing::Channel, verified_sender)
+            .await
     }
 
     async fn post_as(
@@ -652,6 +672,7 @@ impl TalkService {
         room: RoomId,
         text: String,
         framing: Framing,
+        verified_sender: Option<VerifiedIdentity>,
     ) -> Result<Message, TalkError> {
         if text.trim().is_empty() {
             return Err(TalkError::Blank);
@@ -687,6 +708,7 @@ impl TalkService {
             doing: about,
             marks: Vec::new(),
             replay: false,
+            verified_sender,
         };
         let turn = self.clone();
         let message = said.clone();
@@ -821,6 +843,7 @@ impl TalkService {
             doing: READING.to_owned(),
             marks: Vec::new(),
             replay: false,
+            verified_sender: None,
         };
         let turn = self.clone();
         self.inner
@@ -956,6 +979,7 @@ impl TalkService {
             doing: READING.to_owned(),
             marks: ids,
             replay,
+            verified_sender: None,
         };
         let turn = self.clone();
         self.inner
@@ -1134,6 +1158,14 @@ impl TalkService {
         self.turns().get(&room).and_then(|turns| turns.started)
     }
 
+    /// Server-verified external sender identity of `room`'s currently running inbound turn.
+    #[must_use]
+    pub fn verified_sender(&self, room: RoomId) -> Option<VerifiedIdentity> {
+        self.turns()
+            .get(&room)
+            .and_then(|turns| turns.verified_sender.clone())
+    }
+
     fn turns(&self) -> MutexGuard<'_, HashMap<RoomId, RoomTurns>> {
         // Counters and locks: a panic elsewhere cannot leave the map half-written.
         self.inner
@@ -1250,6 +1282,7 @@ impl TalkService {
                 by_owner: start.from_owner,
                 message: said.id,
             });
+            turn.verified_sender.clone_from(&start.verified_sender);
         }
         let agent_token = match self.inner.tokens.for_room(room) {
             Ok(token) => Some(token),
@@ -1428,6 +1461,7 @@ struct Start {
     doing: String,
     marks: Vec<MessageId>,
     replay: bool,
+    verified_sender: Option<VerifiedIdentity>,
 }
 
 /// How a turn ended.
@@ -1517,6 +1551,7 @@ impl Drop for EndOfTurn {
         if let Some(turns) = self.service.turns().get_mut(&self.room) {
             turns.running = None;
             turns.started = None;
+            turns.verified_sender = None;
         }
     }
 }

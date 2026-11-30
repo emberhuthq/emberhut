@@ -278,13 +278,14 @@ pub(crate) async fn replace_policies_in(
     validate_policies(agent, policies)?;
     check_agent(conn, agent).await?;
     for policy in policies {
-        if let Approver::External(id) = &policy.approver
-            && approver::Entity::find_by_id(id.as_str())
+        for id in policy.approver.external_ids() {
+            if approver::Entity::find_by_id(id.as_str())
                 .one(conn)
                 .await?
                 .is_none()
-        {
-            return Err(AgentStoreError::NoApprover(id.clone()));
+            {
+                return Err(AgentStoreError::NoApprover(id.clone()));
+            }
         }
     }
     approval_policy::Entity::delete_many()

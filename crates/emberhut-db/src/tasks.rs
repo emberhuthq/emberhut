@@ -122,6 +122,8 @@ pub struct NewTask {
     /// Who asked for it when it was not the owner, as JSON (`who`, `at`, `how`); shown, never a
     /// grant by itself.
     pub requested_by: Option<String>,
+    /// Server-verified inbound bridge identity (`kind`, optional `workspace`, `user` as JSON).
+    pub verified_requester: Option<String>,
     /// Task thread room to create atomically in the same transaction as this task (used when
     /// branching from a message or creating a subtask under a threaded task).
     pub thread: Option<NewTaskThread>,
@@ -963,6 +965,7 @@ fn from_row(row: issue::Model) -> Result<Task, DbError> {
         session: row.session,
         requested: row.requested,
         requested_by: row.requested_by,
+        verified_requester: row.verified_requester,
     })
 }
 
@@ -1230,6 +1233,7 @@ async fn create(
         }),
         room: Set(new.room.map(RoomId::get)),
         requested_by: Set(new.requested_by),
+        verified_requester: Set(new.verified_requester),
         ..Default::default()
     };
     let id = TaskId::new(row.insert(txn).await?.id);

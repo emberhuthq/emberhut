@@ -1311,11 +1311,17 @@ signed-in device in either auth mode; a refusal is `{ "error" }` with 400 (a rul
   with approval history is not deleted (409: disable it).
 - `PUT /api/agents/{id}/channels`, `/tools`, `/accounts`, `/policies`: the whole list, in one
   transaction. A tool that acts as the owner, or a fixed-core kind (`payment`, `credential`,
-  `secret`, `account_security`, `as_owner`) given to anyone but `owner`, is 400.
-- `GET`/`POST /api/approvers`, `PATCH`/`DELETE /api/approvers/{id}` (409 while a policy names
-  one); `GET`/`PUT /api/trusted-requesters`.
+  `secret`, `account_security`, `as_owner`) given to anyone but `owner`, is 400. A non-fixed-core
+  `Policy` may name `owner`, `none`, one external approver id (`approver`), or 2–16 external
+  approver ids (`approvers`: any one named approver may decide, first decision wins atomically,
+  and every approver's Slack card updates cleanly).
+- `GET`/`POST /api/approvers`, `PATCH`/`DELETE /api/approvers/{id}` (409 while any single- or
+  multi-approver policy or open request names one); `GET`/`PUT /api/trusted-requesters` (optional
+  server-verified `channel_kind`, `workspace`, `user` bind verified inbound identities to an agent;
+  agent tokens are refused on all management routes).
 - `GET /api/approvals?state=&agent=`, `GET /api/approvals/{id}`: `Approval`s, with
-  `waitsOnOwner`, and `amountCurrency` beside a payment's `amountCents`.
+  `waitsOnOwner`, `approvers` and `approverNames` (when multi-approver), and `amountCurrency`
+  beside a payment's `amountCents`.
 - `POST /api/approvals/{id}/decision` `{ "decision": "approve" | "reject", "payloadHash" }`: the
   owner's, on a request that waits on the owner (403 for one that waits on an approver, 409 for a
   hash that isn't the request's or a request no longer pending). `POST /api/approvals/{id}/withdraw`.

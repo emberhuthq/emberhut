@@ -5,7 +5,7 @@
 use emberhut_core::RoomId;
 use emberhut_core::agents::{
     Agent, AgentAccount, AgentError, AgentId, AgentTool, Channel, ChannelKind, Currency, SpendCap,
-    TrustedRequester,
+    TrustedRequester, VerifiedIdentity,
 };
 use emberhut_core::approvals::{
     ActionKind, Approver, ApproverId, ApproverRecord, Policy, PolicyError, SlackIdentity,
@@ -328,10 +328,21 @@ async fn trusted_requesters_are_replaced_whole() {
         TrustedRequester {
             requester: "Example Person".to_owned(),
             agent: None,
+            identity: None,
         },
         TrustedRequester {
             requester: "Example Person".to_owned(),
             agent: Some(agent.id.clone()),
+            identity: None,
+        },
+        TrustedRequester {
+            requester: "Verified Lead".to_owned(),
+            agent: Some(agent.id.clone()),
+            identity: Some(VerifiedIdentity {
+                kind: ChannelKind::Slack,
+                workspace: Some("T0EXAMPLE".to_owned()),
+                user: "U0TRUSTED".to_owned(),
+            }),
         },
     ];
     agents.replace_trusted_requesters(&list).await.unwrap();
@@ -341,11 +352,49 @@ async fn trusted_requesters_are_replaced_whole() {
     let unknown = [TrustedRequester {
         requester: "Someone".to_owned(),
         agent: Some(AgentId::parse("nobody").unwrap()),
+        identity: None,
     }];
     assert!(matches!(
         agents.replace_trusted_requesters(&unknown).await,
         Err(AgentStoreError::NoAgent(_))
     ));
+}
+
+#[tokio::test]
+async fn multi_approver_policies_block_deleting_any_member() {
+    let (_dir, db) = database().await;
+    let agents = db.agents();
+    let agent = agent_in_own_room(&db, "client-a").await;
+    let lead = approver("example-lead");
+    let peer = approver("example-peer");
+    agents.create_approver(&lead, at(0)).await.unwrap();
+    agents.create_approver(&peer, at(0)).await.unwrap();
+    let group = Approver::from_externals([lead.id.clone(), peer.id.clone()]).unwrap();
+    agents
+        .replace_policies(
+            &agent.id,
+            &[Policy {
+                kind: ActionKind::Deploy,
+                approver: group.clone(),
+            }],
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        agents.policy(&agent.id, ActionKind::Deploy).await.unwrap(),
+        Some(group)
+    );
+    assert!(matches!(
+        agents.delete_approver(&lead.id).await,
+        Err(AgentStoreError::ApproverInUse(_))
+    ));
+    assert!(matches!(
+        agents.delete_approver(&peer.id).await,
+        Err(AgentStoreError::ApproverInUse(_))
+    ));
+    agents.replace_policies(&agent.id, &[]).await.unwrap();
+    assert!(agents.delete_approver(&lead.id).await.unwrap());
+    assert!(agents.delete_approver(&peer.id).await.unwrap());
 }
 
 #[tokio::test]

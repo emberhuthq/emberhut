@@ -1,7 +1,7 @@
 //! External approvers and trusted requesters: set only by the owner, from a signed-in device.
 
 use emberhut_core::agents::{TrustedRequester, validate_requesters};
-use emberhut_core::approvals::{Approver, ApproverId, ApproverRecord, RequestState};
+use emberhut_core::approvals::{ApproverId, ApproverRecord, RequestState};
 use jiff::Timestamp;
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder,
@@ -94,29 +94,24 @@ impl AgentStore {
     /// (a new approver given the same id must not decide or use them), or the database's.
     pub async fn delete_approver(&self, id: &ApproverId) -> Result<bool, AgentStoreError> {
         let txn = begin_write(&self.conn).await?;
-        let named = approval_policy::Entity::find()
-            .filter(
-                approval_policy::Column::Approver
-                    .eq(Approver::External(id.clone()).as_str().into_owned()),
-            )
-            .one(&txn)
-            .await?;
-        if named.is_some() {
-            return Err(AgentStoreError::ApproverInUse(id.clone()));
+        let policies = approval_policy::Entity::find().all(&txn).await?;
+        for row in policies {
+            if rows::approver_of(&row.approver, "approval_policy.approver")?.contains_external(id) {
+                return Err(AgentStoreError::ApproverInUse(id.clone()));
+            }
         }
-        let open = approval_request::Entity::find()
-            .filter(
-                approval_request::Column::Approver
-                    .eq(Approver::External(id.clone()).as_str().into_owned()),
-            )
+        let open_rows = approval_request::Entity::find()
             .filter(
                 approval_request::Column::State
                     .is_in(RequestState::WITHDRAWABLE.map(RequestState::as_str)),
             )
-            .one(&txn)
+            .all(&txn)
             .await?;
-        if open.is_some() {
-            return Err(AgentStoreError::ApproverHasRequests(id.clone()));
+        for row in open_rows {
+            if rows::approver_of(&row.approver, "approval_requests.approver")?.contains_external(id)
+            {
+                return Err(AgentStoreError::ApproverHasRequests(id.clone()));
+            }
         }
         let deleted = approver::Entity::delete_by_id(id.as_str())
             .exec(&txn)
@@ -129,20 +124,17 @@ impl AgentStore {
     ///
     /// # Errors
     ///
-    /// [`DbError`], [`DbError::CorruptValue`] for a row whose agent isn't an agent's id.
+    /// [`DbError`], [`DbError::CorruptValue`] for a row whose agent or verified identity is
+    /// invalid.
     pub async fn trusted_requesters(&self) -> Result<Vec<TrustedRequester>, DbError> {
         trusted_requester::Entity::find()
             .order_by_asc(trusted_requester::Column::Requester)
             .order_by_asc(trusted_requester::Column::AgentId)
+            .order_by_asc(trusted_requester::Column::Id)
             .all(&self.conn)
             .await?
             .into_iter()
-            .map(|row| {
-                Ok(TrustedRequester {
-                    agent: row.agent_id.as_deref().map(rows::agent_id).transpose()?,
-                    requester: row.requester,
-                })
-            })
+            .map(rows::trusted_requester)
             .collect()
     }
 
@@ -196,17 +188,9 @@ pub(crate) async fn replace_trusted_requesters_in(
     }
     trusted_requester::Entity::delete_many().exec(conn).await?;
     if !requesters.is_empty() {
-        trusted_requester::Entity::insert_many(requesters.iter().map(|r| {
-            trusted_requester::ActiveModel {
-                requester: sea_orm::ActiveValue::Set(r.requester.clone()),
-                agent_id: sea_orm::ActiveValue::Set(
-                    r.agent.as_ref().map(|a| a.as_str().to_owned()),
-                ),
-                ..Default::default()
-            }
-        }))
-        .exec(conn)
-        .await?;
+        trusted_requester::Entity::insert_many(requesters.iter().map(rows::trusted_requester_row))
+            .exec(conn)
+            .await?;
     }
     Ok(())
 }
