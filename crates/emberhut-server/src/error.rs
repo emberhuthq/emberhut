@@ -33,6 +33,7 @@ use crate::services::agent_provider::ProviderError;
 use crate::services::auth::AuthError;
 use crate::services::backup::BackupError;
 use crate::services::mac::MacError;
+use crate::services::nodes::NodeError;
 use crate::services::pairing::PairingError;
 use crate::services::state::StateError;
 use crate::services::talk::TalkError;
@@ -105,6 +106,9 @@ pub enum ApiError {
     /// A task-thread action failed or was refused.
     #[error(transparent)]
     TaskThread(#[from] TaskThreadError),
+    /// A node card, sideways link, or node read request failed or was refused.
+    #[error(transparent)]
+    Node(#[from] NodeError),
 }
 
 impl ApiError {
@@ -125,11 +129,14 @@ impl ApiError {
             | Self::Mac(_)
             | Self::Talk(TalkError::Blank)
             | Self::Provider(ProviderError::Malformed(_))
-            | Self::TaskThread(TaskThreadError::Refused(_)) => StatusCode::BAD_REQUEST,
+            | Self::TaskThread(TaskThreadError::Refused(_))
+            | Self::Node(NodeError::Refused(_)) => StatusCode::BAD_REQUEST,
             Self::Provider(ProviderError::Refused(_)) => StatusCode::UNPROCESSABLE_ENTITY,
             Self::Provider(ProviderError::Unreachable { .. }) => StatusCode::BAD_GATEWAY,
             Self::Talk(TalkError::Busy) => StatusCode::TOO_MANY_REQUESTS,
-            Self::NotFound | Self::TaskThread(TaskThreadError::NotFound) => StatusCode::NOT_FOUND,
+            Self::NotFound
+            | Self::TaskThread(TaskThreadError::NotFound)
+            | Self::Node(NodeError::NotFound) => StatusCode::NOT_FOUND,
             Self::Timeout
             | Self::ShuttingDown
             | Self::Talk(TalkError::ShuttingDown)
@@ -147,7 +154,8 @@ impl ApiError {
             | Self::Encode(_)
             | Self::Backup(_)
             | Self::Provider(_)
-            | Self::TaskThread(TaskThreadError::Database(_)) => StatusCode::INTERNAL_SERVER_ERROR,
+            | Self::TaskThread(TaskThreadError::Database(_))
+            | Self::Node(NodeError::Database(_)) => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
 
@@ -182,7 +190,9 @@ impl ApiError {
             Self::ShuttingDown | Self::Talk(TalkError::ShuttingDown) => {
                 "The server is restarting. Try again in a moment."
             }
-            Self::NotFound | Self::TaskThread(TaskThreadError::NotFound) => "not found",
+            Self::NotFound
+            | Self::TaskThread(TaskThreadError::NotFound)
+            | Self::Node(NodeError::NotFound) => "not found",
             Self::Timeout => "The server took too long to answer. Try again.",
             Self::Auth(AuthError::RefreshRejected) => "Sign in again.",
             Self::Pairing(PairingError::Refused(refusal)) => return refusal_message(*refusal),
@@ -191,7 +201,8 @@ impl ApiError {
                 "A backup is being made already. Try again when it is done."
             }
             Self::Provider(ProviderError::Malformed(why) | ProviderError::Refused(why))
-            | Self::TaskThread(TaskThreadError::Refused(why)) => {
+            | Self::TaskThread(TaskThreadError::Refused(why))
+            | Self::Node(NodeError::Refused(why)) => {
                 return why.clone().into();
             }
             Self::Provider(ProviderError::Unreachable { provider, .. }) => {
@@ -209,7 +220,8 @@ impl ApiError {
             | Self::Encode(_)
             | Self::Backup(_)
             | Self::Provider(_)
-            | Self::TaskThread(TaskThreadError::Database(_)) => FAULT,
+            | Self::TaskThread(TaskThreadError::Database(_))
+            | Self::Node(NodeError::Database(_)) => FAULT,
         })
     }
 

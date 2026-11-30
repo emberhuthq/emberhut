@@ -208,6 +208,10 @@ impl TaskService {
             named.push_str(line);
         }
         self.scan(id, &named, true).await?;
+        if !input.same {
+            self.maybe_rollup(id, api::node::RollupTrigger::Ask, &input.question)
+                .await;
+        }
         let issue = self.issue(id).await?.ok_or(TaskRefusal::NoTask(id))?;
         Ok((issue, ask))
     }

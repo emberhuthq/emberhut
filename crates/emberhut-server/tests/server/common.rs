@@ -877,9 +877,9 @@ impl Assistant for Scripted {
 const MCP: &str = emberhut_api::paths::MCP_ROOM;
 
 impl TestApp {
-    /// A JSON-RPC request to the endpoint as Main's agent session.
-    pub(crate) async fn rpc(&self, method: &str, params: Value) -> Answer {
-        let token = self.state.agent_tokens().for_room(RoomId::MAIN).unwrap();
+    /// A JSON-RPC request to the endpoint as `room`'s agent session.
+    pub(crate) async fn rpc_in(&self, room: RoomId, method: &str, params: Value) -> Answer {
+        let token = self.state.agent_tokens().for_room(room).unwrap();
         let body = json!({ "jsonrpc": "2.0", "id": 7, "method": method, "params": params });
         self.call(
             Call::post(MCP)
@@ -890,10 +890,21 @@ impl TestApp {
         .await
     }
 
-    /// `tools/call` of `name` with `arguments`: its result.
-    pub(crate) async fn call_tool(&self, name: &str, arguments: Value) -> CallToolResult {
+    /// A JSON-RPC request to the endpoint as Main's agent session.
+    pub(crate) async fn rpc(&self, method: &str, params: Value) -> Answer {
+        self.rpc_in(RoomId::MAIN, method, params).await
+    }
+
+    /// `tools/call` of `name` with `arguments` as `room`'s agent session.
+    pub(crate) async fn call_tool_in(
+        &self,
+        room: RoomId,
+        name: &str,
+        arguments: Value,
+    ) -> CallToolResult {
         let answer = self
-            .rpc(
+            .rpc_in(
+                room,
                 "tools/call",
                 json!({ "name": name, "arguments": arguments }),
             )
@@ -902,6 +913,11 @@ impl TestApp {
         let reply: RpcResponse = answer.read_as();
         assert_eq!(reply.id, json!(7));
         serde_json::from_value(reply.result.unwrap()).unwrap()
+    }
+
+    /// `tools/call` of `name` with `arguments`: its result.
+    pub(crate) async fn call_tool(&self, name: &str, arguments: Value) -> CallToolResult {
+        self.call_tool_in(RoomId::MAIN, name, arguments).await
     }
 }
 

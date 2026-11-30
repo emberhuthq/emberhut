@@ -21,8 +21,8 @@ use emberhut_core::task::{Owner, Task, TaskId, Who};
 use emberhut_core::tree::{RoomTree, TreeRefusal};
 use emberhut_core::{Clock, FileId, MessageId, RoomId};
 use emberhut_db::{
-    Database, DbError, FamilyStore, MessageStore, NewTask, NewTaskThread, RoomStore, TaskStore,
-    TaskStoreError, ThreadStats, TrackedSessionTask,
+    Database, DbError, FamilyStore, MessageStore, NewTask, NewTaskThread, RoomCardStore, RoomStore,
+    TaskStore, TaskStoreError, ThreadStats, TrackedSessionTask,
 };
 
 use crate::convert::{
@@ -149,6 +149,7 @@ pub struct TaskThreadService {
 #[derive(Debug)]
 struct Inner {
     rooms: RoomStore,
+    room_cards: RoomCardStore,
     messages: MessageStore,
     tasks_store: TaskStore,
     clock: Arc<dyn Clock>,
@@ -168,6 +169,7 @@ impl TaskThreadService {
         Self {
             inner: Arc::new(Inner {
                 rooms: parts.db.rooms(),
+                room_cards: parts.db.room_cards(),
                 messages: parts.db.messages(),
                 tasks_store: parts.db.tasks(),
                 clock: parts.clock,
@@ -235,8 +237,10 @@ impl TaskThreadService {
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map_or_else(|| title_from_message(&anchor_msg.text), str::to_owned);
+        let parent_card = self.inner.room_cards.get(parent_room.id).await?;
         let brief = build_branch_brief(
             &parent_room.name,
+            parent_card.as_ref().map(|c| c.body.as_str()),
             &anchor_msg.text,
             req.brief.as_deref(),
             &title,
@@ -826,11 +830,15 @@ fn title_from_message(text: &str) -> String {
 
 fn build_branch_brief(
     parent_name: &str,
+    parent_card: Option<&str>,
     anchor_text: &str,
     extra: Option<&str>,
     fallback: &str,
 ) -> String {
     let mut sections = Vec::new();
+    if let Some(card) = parent_card.map(str::trim).filter(|s| !s.is_empty()) {
+        sections.push(format!("Parent node card ({parent_name}):\n{card}"));
+    }
     let trimmed = anchor_text.trim();
     if !trimmed.is_empty() {
         sections.push(format!("Branched from {parent_name}:\n{trimmed}"));

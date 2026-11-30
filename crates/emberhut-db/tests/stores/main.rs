@@ -18,6 +18,7 @@ mod paired_runners;
 mod pairing;
 mod parties;
 mod push;
+mod room_links_cards;
 mod room_tree;
 mod rooms;
 mod secret_links;

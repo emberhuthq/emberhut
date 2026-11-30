@@ -231,6 +231,12 @@ pub struct State {
     /// Summary of every task thread room, ordered by activity, for the Sessions filter.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub task_threads: Vec<crate::task_thread::AnchorThread>,
+    /// Distilled node card for the open room or task thread, if set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node_card: Option<crate::node::NodeCard>,
+    /// Sideways links involving the open room or task thread.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub node_links: Vec<crate::node::NodeLink>,
 }
 
 impl State {

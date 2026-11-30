@@ -37,6 +37,8 @@ mod machines;
 #[cfg(test)]
 mod mcp;
 #[cfg(test)]
+mod node;
+#[cfg(test)]
 #[cfg(feature = "openapi")]
 mod openapi;
 #[cfg(test)]

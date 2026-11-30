@@ -120,13 +120,16 @@ impl TaskService {
         eta: Option<Option<String>>,
         who: Who,
     ) -> Result<StoredPlan, TaskError> {
+        let prev = self.tasks.plan(id).await?.map(|p| summary(&p));
         for step in &mut steps {
             mask_new(step);
         }
-        Ok(self
+        let saved = self
             .tasks
             .set_plan(id, &steps, eta, who, self.now())
-            .await?)
+            .await?;
+        self.rollup_plan_change(id, prev.as_ref(), &saved).await;
+        Ok(saved)
     }
 
     /// Changes one step of the task `id`'s plan, or adds one, as `who` asked ([`plan::edit`]);
@@ -143,16 +146,46 @@ impl TaskService {
         eta: Option<Option<String>>,
         who: Who,
     ) -> Result<StoredPlan, TaskError> {
+        let prev = self.tasks.plan(id).await?.map(|p| summary(&p));
         if let Some(add) = &mut edit.add {
             add.title = masked(&add.title);
         }
         edit.title = edit.title.as_deref().map(masked);
         edit.note = edit.note.as_deref().map(masked);
         edit.link = edit.link.as_deref().map(masked);
-        Ok(self
+        let saved = self
             .tasks
             .edit_plan(id, &edit, eta, who, self.now())
-            .await?)
+            .await?;
+        self.rollup_plan_change(id, prev.as_ref(), &saved).await;
+        Ok(saved)
+    }
+
+    async fn rollup_plan_change(
+        &self,
+        id: TaskId,
+        prev: Option<&api::task_plan::PlanSummary>,
+        saved: &StoredPlan,
+    ) {
+        let next = summary(saved);
+        let prev_blocker = prev.and_then(|p| p.blocker.as_deref());
+        if let Some(blocker) = &next.blocker
+            && prev_blocker != Some(blocker.as_str())
+        {
+            self.maybe_rollup(id, api::node::RollupTrigger::Blocked, blocker)
+                .await;
+            return;
+        }
+        let prev_current = prev
+            .and_then(|p| p.current.as_ref())
+            .map(|c| (c.id, c.state.as_str()));
+        if let Some(cur) = &next.current
+            && prev_current != Some((cur.id, cur.state.as_str()))
+        {
+            let hint = format!("Step: {} ({}/{})", cur.title, next.done, next.total);
+            self.maybe_rollup(id, api::node::RollupTrigger::PlanStep, &hint)
+                .await;
+        }
     }
 
     /// A turn of work on the task `id` ended (a worker's session, a runner session's turn):

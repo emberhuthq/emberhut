@@ -361,6 +361,8 @@ request and fingerprints it:
 | `roomTarget` | `TargetBadge?` | the open room's execution target (`{ label, machine?, folder?, online, own, waiting? }`) beside its model |
 | `thread` | `ThreadMeta?` | task thread metadata when `room` is a task thread (`{ room, parent, parentName, task, anchor?, anchorPreview?, running }`) |
 | `taskThreads` | `AnchorThread[]` | summary of every task thread room, ordered by activity, for the Sessions filter |
+| `nodeCard` | `NodeCard?` | distilled card summary (`<= 1 500` chars) for `room`, if written |
+| `nodeLinks` | `NodeLink[]` | sideways links (`depends_on`, `informs`, `relates_to`) connected to `room` |
 
 **Rows** (each type's docs in `emberhut-api` list every field):
 
@@ -374,12 +376,13 @@ request and fingerprints it:
 - `ChatMessage`: `id`, `mine`, `event` (only when true: the server's own line), `text` (Markdown),
   `time`, `at`, `files` (always an array), `reply` (only on a reply: `{ id, mine, at, text, file }`,
   the text cut to ~160 characters, `file` its first non-`file` attachment or null), `refs` (only
-  when there are some: `{ kind, label, task?, title?, url?, name? }`, kind `task`, `pr`, `report`,
-  `card`, `ticket` or `file`), `trace` (only on assistant answers that ran tools or sub-agents:
-  `{ steps, files, added, removed, commands }`, fetched in full from
-  `GET /api/messages/{id}/trace`), and `threads` (only when tasks branched from this message:
+  when there are some: `{ kind, label, task?, title?, url?, name?, room?, trigger? }`, kind `task`,
+  `pr`, `report`, `card`, `ticket`, `file` or `thread`), `trace` (only on assistant answers that
+  ran tools or sub-agents: `{ steps, files, added, removed, commands }`, fetched in full from
+  `GET /api/messages/{id}/trace`), `threads` (only when tasks branched from this message:
   `AnchorThread[]`, `{ room, task, key, title, status, live?, planDone?, planTotal?, replies,
-  unread?, lastAt? }`).
+  unread?, lastAt? }`), and `rollup` (only on parent roll-up events: `{ room, task?, key?, title?,
+  trigger }`, trigger `done`, `blocked`, `ask` or `plan_step`).
 - `ChatFile`: `{ name, url, kind, path }`; `kind` is `image`, `video` or `file` for uploads; `url`
   is `/uploads/<name>` behind the same sign-in.
 - `Issue`: the fields the desktop reads; `status` `todo`, `working`, `waiting`, `done`,
@@ -1169,6 +1172,26 @@ the server once without unpinning) and returns the updated `RoomTargetPage`; cha
 requires a signed-in device in both auth modes. Main, configured agent rooms, and family rooms
 cannot be pinned (`400`).
 
+### GET /api/rooms/{id}/card and PUT /api/rooms/{id}/card
+
+Reads or sets a node's distilled summary card (`<= 1 500` characters). `GET` returns
+`NodeCardResponse`: `{ room, card }` (`card`: `{ room, summary, updatedAt }` or `null`). `PUT`
+accepts `SetNodeCardRequest` (`{ summary }`) and returns the saved `NodeCard` (secrets masked),
+writing a history line into the node and, for task threads, its task history. `400` on blank or
+overlong summaries, `401` without a signed-in device, `404` when `{id}` does not exist.
+
+### GET /api/rooms/{id}/links, POST /api/rooms/{id}/links, and DELETE /api/rooms/{id}/links/{link_id}
+
+Reads, adds/updates, or removes sideways links connected to node `{id}` (`depends_on`, `informs`,
+or `relates_to`). `GET` returns `NodeLinksResponse`: `{ room, links[] }`, where each `NodeLink`
+is `{ id, from, to, peer, peerName, peerTask?, kind, direction, note?, createdAt, updatedAt }`
+(`direction` is `outgoing`, `incoming`, or `mutual`). `POST` accepts `SetNodeLinkRequest`
+(`{ to, kind, note? }`, note `<= 500` chars) and returns `SetNodeLinkReply` (`{ ok, link }`);
+self-links, `depends_on` cycles, and cross-isolation-boundary links return `400`, `relates_to`
+canonicalizes `(from, to)` so one mutual edge exists per pair. `DELETE` removes `{link_id}` if it
+belongs to `{id}` and returns `DropNodeLinkReply` (`{ ok: true }`); `401` without a signed-in
+device, `404` when the room or link is not found.
+
 ## The MCP endpoint
 
 ### POST /mcp/emberhut
@@ -1193,9 +1216,12 @@ other method than `POST` is 405 `{ "error": "POST only" }`, token or not. Each t
 - The tools a room's session has besides the areas' own: `wake_me_at`, `list_checkins`,
   `cancel_checkin`, `watch`, `watch_note`, `list_watches`, `stop_watch` (its appointments: every
   room's from the owner's rooms, only its own from a configured agent's),
-  `room_send`, `rooms` (the other rooms), `send_file` (a file with its reply), `set_routines`
-  (routines and quiet hours) and `tell_owner` (an alert on the owner's phone).
-  [ADR 0014](adr/0014-agent-runtime-and-wake-rule.md) has what each does.
+  `room_send`, `rooms` (the other rooms), `card_set`, `link_set`, `link_drop`, `node_read`
+  (conversation tree cards, sideways links, and purposeful reads across ancestors, descendants, and
+  linked nodes), `send_file` (a file with its reply), `set_routines` (routines and quiet hours) and
+  `tell_owner` (an alert on the owner's phone).
+  [ADR 0014](adr/0014-agent-runtime-and-wake-rule.md) and
+  [ADR 0038](adr/0038-conversation-tree-and-hut-execution.md) describe what each does.
 - Another method: the JSON-RPC error -32601. A notification: 202, no body. A body that isn't
   JSON (-32700), isn't one JSON-RPC 2.0 message (-32600), or is over the limit (413, -32600):
   the error, `id` null.

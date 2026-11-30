@@ -130,6 +130,8 @@ pub struct Sections {
     pub approvals: crate::services::approvals::ApprovalService,
     /// `thread`, `taskThreads`, anchor thread summaries, and unread roll-ups.
     pub task_threads: crate::services::task_threads::TaskThreadService,
+    /// `nodeCard` and `nodeLinks` for the requested room or task thread.
+    pub nodes: crate::services::nodes::NodeService,
 }
 
 /// Builds the state.
@@ -252,11 +254,8 @@ impl StateService {
     /// [`StateError`] when a store fails.
     pub async fn state(&self, room: RoomId) -> Result<State, StateError> {
         let now = self.clock.now();
-        let snapshot = self.snapshots.read(room).await?;
+        let (snapshot, mut chat) = self.load_chat(room, now).await?;
         let unread = snapshot.current_unread > 0;
-        let mut chat = chat_lines(&snapshot.chat, &snapshot.quoted, &snapshot.files, now);
-        crate::services::refs::fill(&self.sections.refs, &mut chat).await?;
-        crate::services::traces::fill(&self.sections.traces, &mut chat).await?;
         let earlier = snapshot.earlier;
         let live = self.live.now(room);
         let threads = self.sections.threads.recent().await?;
@@ -274,6 +273,7 @@ impl StateService {
         let working = self.sections.workers.working(&plan.issues, &threads);
         let (approvals, needs, task_views) =
             self.needs_and_views(now, &working, &plan.issues).await?;
+        let (node_card, node_links) = self.load_node_graph(room).await?;
         let live_busy = live.is_some() || thread.as_ref().is_some_and(|t| t.running);
         Ok(State {
             room: room_to_api(room),
@@ -346,7 +346,38 @@ impl StateService {
             task_views,
             thread,
             task_threads,
+            node_card,
+            node_links,
         })
+    }
+
+    async fn load_chat(
+        &self,
+        room: RoomId,
+        now: jiff::Timestamp,
+    ) -> Result<(emberhut_db::Snapshot, Vec<api::chat::ChatMessage>), StateError> {
+        let snapshot = self.snapshots.read(room).await?;
+        let mut chat = chat_lines(&snapshot.chat, &snapshot.quoted, &snapshot.files, now);
+        crate::services::refs::fill(&self.sections.refs, &mut chat).await?;
+        crate::services::traces::fill(&self.sections.traces, &mut chat).await?;
+        Ok((snapshot, chat))
+    }
+
+    async fn load_node_graph(
+        &self,
+        room: RoomId,
+    ) -> Result<(Option<api::node::NodeCard>, Vec<api::node::NodeLink>), StateError> {
+        let card = match self.sections.nodes.card(room).await {
+            Ok(resp) => resp.card,
+            Err(crate::services::nodes::NodeError::Database(db)) => return Err(db.into()),
+            Err(_) => return Ok((None, Vec::new())),
+        };
+        let links = match self.sections.nodes.links(room).await {
+            Ok(resp) => resp.links,
+            Err(crate::services::nodes::NodeError::Database(db)) => return Err(db.into()),
+            Err(_) => Vec::new(),
+        };
+        Ok((card, links))
     }
 
     async fn load_thread_rows(

@@ -294,4 +294,8 @@ impl Assistant for EngineSwitch {
     fn room_prompt(&self, room: RoomId) -> BoxFuture<'_, Result<Option<String>, DbError>> {
         Box::pin(self.cli.default_prompt(room))
     }
+
+    fn use_nodes(&self, nodes: crate::services::nodes::NodeService) {
+        self.cli.use_nodes(nodes);
+    }
 }

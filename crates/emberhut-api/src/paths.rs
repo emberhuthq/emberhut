@@ -88,10 +88,40 @@ pub const MESSAGE_BRANCH: &str = "/api/messages/{id}/branch";
 /// ([`crate::task_thread::ThreadSteerRequest`]). `{id}` is the thread room.
 pub const ROOM_STEER: &str = "/api/rooms/{id}/steer";
 
+/// `GET`: a node's card ([`crate::node::NodeCardResponse`]); `PUT`: set it
+/// ([`crate::node::SetNodeCardRequest`] → [`crate::node::NodeCard`]). `{id}` is the room.
+pub const ROOM_CARD: &str = "/api/rooms/{id}/card";
+
+/// `GET`: a node's sideways links ([`crate::node::NodeLinksResponse`]); `POST`: create or update
+/// one ([`crate::node::SetNodeLinkRequest`] → [`crate::node::SetNodeLinkReply`]). `{id}` is the
+/// room.
+pub const ROOM_LINKS: &str = "/api/rooms/{id}/links";
+
+/// `DELETE`: remove a sideways link (`{id}` is the room, `{link_id}` is the link row id).
+pub const ROOM_LINK: &str = "/api/rooms/{id}/links/{link_id}";
+
 /// The target of room `id`.
 #[must_use]
 pub fn room_target(id: crate::ids::RoomId) -> String {
     format!("/api/rooms/{id}/target")
+}
+
+/// The card route of room `id`.
+#[must_use]
+pub fn room_card(id: crate::ids::RoomId) -> String {
+    format!("/api/rooms/{id}/card")
+}
+
+/// The sideways links route of room `id`.
+#[must_use]
+pub fn room_links(id: crate::ids::RoomId) -> String {
+    format!("/api/rooms/{id}/links")
+}
+
+/// The sideways link delete route for room `id` and `link_id`.
+#[must_use]
+pub fn room_link(id: crate::ids::RoomId, link_id: i64) -> String {
+    format!("/api/rooms/{id}/links/{link_id}")
 }
 
 /// The branch route of message `id`.

@@ -35,6 +35,8 @@ pub const URGENT_KINDS: &[&str] = &[
     "important",
     "limits",
     "room",
+    "link",
+    "rollup",
 ];
 
 /// Whether a room with waiting events of these `kinds`, the oldest told at `oldest`, wakes
@@ -117,6 +119,8 @@ fn kind_words(kind: &str) -> Option<&'static str> {
         "stalled" => "A task stalled",
         "browser" => "Browser",
         "room" => "From another room",
+        "link" => "Linked node update",
+        "rollup" => "Thread update",
         "messages" => "New messages",
         "important" => "A message that can't wait",
         "work" => "Work back",
@@ -215,6 +219,11 @@ mod tests {
             event_line("room", "From Main: hi"),
             "- [room] From Main: hi"
         );
+        assert_eq!(about("- [link] API: ready"), "Linked node update");
+        assert_eq!(about("- [rollup] T-4 done"), "Thread update");
+        let first = at("2026-11-26T10:00:00Z");
+        assert!(wakes_now(&["link"], first, first));
+        assert!(wakes_now(&["rollup"], first, first));
     }
 
     #[test]

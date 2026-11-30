@@ -1526,6 +1526,372 @@
         ]
       }
     },
+    "/api/rooms/{id}/card": {
+      "get": {
+        "tags": [
+          "rooms"
+        ],
+        "summary": "Reads a room or task thread's distilled node card, if one is set.",
+        "operationId": "card",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The room or task thread's id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The node's card (null when none is set yet)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NodeCardResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid room id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such room",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "rooms"
+        ],
+        "summary": "Creates or replaces a room or task thread's distilled node card summary (`<= 1 500` chars).",
+        "operationId": "set_card",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The room or task thread's id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetNodeCardRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Saved node card",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NodeCard"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid room id, blank summary, or exceeds 1500 characters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No signed-in device (in either auth mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such room",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/rooms/{id}/links": {
+      "get": {
+        "tags": [
+          "rooms"
+        ],
+        "summary": "Lists all sideways links connected to this room or task thread.",
+        "operationId": "links",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The room or task thread's id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sideways links involving this node",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NodeLinksResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid room id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such room",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "rooms"
+        ],
+        "summary": "Creates or updates a sideways link from room `{id}` to target node `to`.",
+        "operationId": "set_link",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The source room or task thread's id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetNodeLinkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Created or updated sideways link",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetNodeLinkReply"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid room id, self-link, depends_on cycle, isolation refusal, or invalid body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No signed-in device (in either auth mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Source or target room does not exist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/rooms/{id}/links/{link_id}": {
+      "delete": {
+        "tags": [
+          "rooms"
+        ],
+        "summary": "Deletes sideways link `{link_id}` connected to room `{id}`.",
+        "operationId": "drop_link",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The room or task thread's id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "link_id",
+            "in": "path",
+            "description": "The sideways link id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sideways link removed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DropNodeLinkReply"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid room or link id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No signed-in device (in either auth mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such room or link on this room",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/tasks-model": {
       "get": {
         "tags": [
@@ -13533,6 +13899,17 @@
               "$ref": "#/components/schemas/AnchorThread"
             },
             "description": "Task threads branched from this message (`↳ Title · state · done/total · N replies`)."
+          },
+          "rollup": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RollupMeta",
+                "description": "Structured metadata when this message is a child thread roll-up."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -15042,6 +15419,19 @@
               "null"
             ],
             "description": "Hide the projects."
+          }
+        }
+      },
+      "DropNodeLinkReply": {
+        "type": "object",
+        "description": "`DELETE /api/rooms/{id}/links/{link_id}`'s reply.",
+        "required": [
+          "ok"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "description": "Always `true`."
           }
         }
       },
@@ -17722,6 +18112,15 @@
           "steer"
         ]
       },
+      "LinkDirection": {
+        "type": "string",
+        "description": "One of: outgoing, incoming, mutual. A newer server may send another word; clients keep it as it is.",
+        "examples": [
+          "outgoing",
+          "incoming",
+          "mutual"
+        ]
+      },
       "LinkKind": {
         "type": "string",
         "description": "One of: thread, ticket, chat. A newer server may send another word; clients keep it as it is.",
@@ -18753,7 +19152,7 @@
       },
       "MessageRef": {
         "type": "object",
-        "description": "What an answer is about, as a chip under it: a task, a pull request, a report, a card or a\nticket. Only the fields of its kind are sent.",
+        "description": "What an answer is about, as a chip under it: a task, a pull request, a report, a card, a\nticket, or a task thread. Only the fields of its kind are sent.",
         "required": [
           "kind",
           "label"
@@ -18798,6 +19197,28 @@
               "null"
             ],
             "description": "A file's name."
+          },
+          "room": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RoomId",
+                "description": "Target thread room id (set on `thread` chips)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "trigger": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RollupTrigger",
+                "description": "Roll-up trigger for a `thread` chip (`done`, `blocked`, `ask`, `plan_step`)."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -19421,6 +19842,146 @@
           "pinned": {
             "type": "boolean",
             "description": "Pinned to the top of Tasks."
+          }
+        }
+      },
+      "NodeCard": {
+        "type": "object",
+        "description": "A room or task thread's distilled summary card (`<= 1500` chars).",
+        "required": [
+          "room",
+          "summary",
+          "updatedAt"
+        ],
+        "properties": {
+          "room": {
+            "$ref": "#/components/schemas/RoomId",
+            "description": "The node room id."
+          },
+          "summary": {
+            "type": "string",
+            "description": "Distilled summary covering goal, state, decisions, and interfaces."
+          },
+          "updatedAt": {
+            "$ref": "#/components/schemas/Timestamp",
+            "description": "When the card was last updated."
+          }
+        }
+      },
+      "NodeCardResponse": {
+        "type": "object",
+        "description": "`GET /api/rooms/{id}/card`: the node's card, if set.",
+        "required": [
+          "room"
+        ],
+        "properties": {
+          "room": {
+            "$ref": "#/components/schemas/RoomId",
+            "description": "The node room id."
+          },
+          "card": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NodeCard",
+                "description": "The stored card, or `null` before one is written."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "NodeLink": {
+        "type": "object",
+        "description": "One sideways link from a queried node's point of view.",
+        "required": [
+          "id",
+          "from",
+          "to",
+          "peer",
+          "peerName",
+          "kind",
+          "direction",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Row id of this link (used for `DELETE /api/rooms/{id}/links/{link_id}`)."
+          },
+          "from": {
+            "$ref": "#/components/schemas/RoomId",
+            "description": "Stored source room id (`min(a, b)` for symmetric links)."
+          },
+          "to": {
+            "$ref": "#/components/schemas/RoomId",
+            "description": "Stored target room id (`max(a, b)` for symmetric links)."
+          },
+          "peer": {
+            "$ref": "#/components/schemas/RoomId",
+            "description": "The other endpoint relative to the queried room."
+          },
+          "peerName": {
+            "type": "string",
+            "description": "Display name of `peer`."
+          },
+          "peerTask": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TaskId",
+                "description": "Task id of `peer` when `peer` is a task thread."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "$ref": "#/components/schemas/LinkKind",
+            "description": "Link kind (`depends_on`, `informs`, `relates_to`)."
+          },
+          "direction": {
+            "$ref": "#/components/schemas/LinkDirection",
+            "description": "Direction relative to the queried room (`outgoing`, `incoming`, `mutual`)."
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional short note describing why the nodes are linked."
+          },
+          "createdAt": {
+            "$ref": "#/components/schemas/Timestamp",
+            "description": "When the link was first created."
+          },
+          "updatedAt": {
+            "$ref": "#/components/schemas/Timestamp",
+            "description": "When the link or its note was last updated."
+          }
+        }
+      },
+      "NodeLinksResponse": {
+        "type": "object",
+        "description": "`GET /api/rooms/{id}/links`: sideways links connected to this node.",
+        "required": [
+          "room",
+          "links"
+        ],
+        "properties": {
+          "room": {
+            "$ref": "#/components/schemas/RoomId",
+            "description": "The queried node room id."
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NodeLink"
+            },
+            "description": "Sideways links involving `room`."
           }
         }
       },
@@ -21266,14 +21827,15 @@
       },
       "RefKind": {
         "type": "string",
-        "description": "One of: task, pr, report, card, ticket, file. A newer server may send another word; clients keep it as it is.",
+        "description": "One of: task, pr, report, card, ticket, file, thread. A newer server may send another word; clients keep it as it is.",
         "examples": [
           "task",
           "pr",
           "report",
           "card",
           "ticket",
-          "file"
+          "file",
+          "thread"
         ]
       },
       "RefreshRequest": {
@@ -21548,6 +22110,59 @@
             "description": "What is counted."
           }
         }
+      },
+      "RollupMeta": {
+        "type": "object",
+        "description": "Structured roll-up metadata carried on a parent room's roll-up event message.",
+        "required": [
+          "room",
+          "trigger"
+        ],
+        "properties": {
+          "room": {
+            "$ref": "#/components/schemas/RoomId",
+            "description": "The child thread room that rolled up this update."
+          },
+          "task": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TaskId",
+                "description": "The task id backing the child thread, if known."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The task key (`T-42`), when available."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Short title of the rolled-up task thread."
+          },
+          "trigger": {
+            "$ref": "#/components/schemas/RollupTrigger",
+            "description": "Trigger that produced this roll-up."
+          }
+        }
+      },
+      "RollupTrigger": {
+        "type": "string",
+        "description": "One of: done, blocked, ask, plan_step. A newer server may send another word; clients keep it as it is.",
+        "examples": [
+          "done",
+          "blocked",
+          "ask",
+          "plan_step"
+        ]
       },
       "RoomId": {
         "type": "integer",
@@ -22715,6 +23330,62 @@
           }
         }
       },
+      "SetNodeCardRequest": {
+        "type": "object",
+        "description": "`PUT /api/rooms/{id}/card`: create or replace a node's card summary.",
+        "required": [
+          "summary"
+        ],
+        "properties": {
+          "summary": {
+            "type": "string",
+            "description": "Distilled summary (non-blank, at most 1 500 characters)."
+          }
+        }
+      },
+      "SetNodeLinkReply": {
+        "type": "object",
+        "description": "`POST /api/rooms/{id}/links`'s reply with the created or updated link.",
+        "required": [
+          "ok",
+          "link"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "description": "Always `true`."
+          },
+          "link": {
+            "$ref": "#/components/schemas/NodeLink",
+            "description": "The persisted link from the source node's perspective."
+          }
+        }
+      },
+      "SetNodeLinkRequest": {
+        "type": "object",
+        "description": "`POST /api/rooms/{id}/links`: create or update a sideways link from `{id}` to `to`.",
+        "required": [
+          "to",
+          "kind"
+        ],
+        "properties": {
+          "to": {
+            "$ref": "#/components/schemas/RoomId",
+            "description": "Target room or task thread id."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/LinkKind",
+            "description": "Relationship semantics."
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional short note (at most 500 characters)."
+          }
+        }
+      },
       "SettingsReply": {
         "allOf": [
           {
@@ -23876,6 +24547,24 @@
               "$ref": "#/components/schemas/AnchorThread"
             },
             "description": "Summary of every task thread room, ordered by activity, for the Sessions filter."
+          },
+          "nodeCard": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NodeCard",
+                "description": "Distilled node card for the open room or task thread, if set."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "nodeLinks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NodeLink"
+            },
+            "description": "Sideways links involving the open room or task thread."
           }
         }
       },

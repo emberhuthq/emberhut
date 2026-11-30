@@ -450,6 +450,7 @@ mod tests {
             refs: Vec::new(),
             trace: None,
             threads: Vec::new(),
+            rollup: None,
         }];
         fill(&traces, &mut lines).await.unwrap();
         assert_eq!(lines[0].trace, Some(full.summary));

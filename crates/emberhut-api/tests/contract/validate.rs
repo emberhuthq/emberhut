@@ -323,3 +323,61 @@ fn task_thread_requests_validate_text_and_bounds() {
     };
     ok_steer.validate().unwrap();
 }
+
+#[test]
+fn node_card_and_link_requests_validate_bounds() {
+    use emberhut_api::node::{
+        CARD_MAX_CHARS, LINK_NOTE_MAX_CHARS, LinkKind, SetNodeCardRequest, SetNodeLinkRequest,
+    };
+
+    SetNodeCardRequest {
+        summary: "Goal: ship cursor pagination".to_owned(),
+    }
+    .validate()
+    .unwrap();
+    assert!(
+        SetNodeCardRequest {
+            summary: "   \n ".to_owned(),
+        }
+        .validate()
+        .is_err()
+    );
+    assert!(
+        SetNodeCardRequest {
+            summary: "é".repeat(CARD_MAX_CHARS + 1),
+        }
+        .validate()
+        .is_err()
+    );
+    SetNodeCardRequest {
+        summary: "é".repeat(CARD_MAX_CHARS),
+    }
+    .validate()
+    .unwrap();
+
+    SetNodeLinkRequest {
+        to: RoomId::new(2),
+        kind: LinkKind::DependsOn,
+        note: Some("é".repeat(LINK_NOTE_MAX_CHARS)),
+    }
+    .validate()
+    .unwrap();
+    assert!(
+        SetNodeLinkRequest {
+            to: RoomId::new(0),
+            kind: LinkKind::DependsOn,
+            note: None,
+        }
+        .validate()
+        .is_err()
+    );
+    assert!(
+        SetNodeLinkRequest {
+            to: RoomId::new(2),
+            kind: LinkKind::Informs,
+            note: Some("é".repeat(LINK_NOTE_MAX_CHARS + 1)),
+        }
+        .validate()
+        .is_err()
+    );
+}

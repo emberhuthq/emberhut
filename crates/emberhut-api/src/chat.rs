@@ -80,11 +80,13 @@ open_enum! {
         Ticket = "ticket",
         /// A file.
         File = "file",
+        /// A task thread (from a parent roll-up message).
+        Thread = "thread",
     }
 }
 
-/// What an answer is about, as a chip under it: a task, a pull request, a report, a card or a
-/// ticket. Only the fields of its kind are sent.
+/// What an answer is about, as a chip under it: a task, a pull request, a report, a card, a
+/// ticket, or a task thread. Only the fields of its kind are sent.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct MessageRef {
@@ -104,6 +106,12 @@ pub struct MessageRef {
     /// A file's name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// Target thread room id (set on `thread` chips).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub room: Option<RoomId>,
+    /// Roll-up trigger for a `thread` chip (`done`, `blocked`, `ask`, `plan_step`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trigger: Option<crate::node::RollupTrigger>,
 }
 
 /// The message a reply quotes, as its bubble shows it.
@@ -157,6 +165,9 @@ pub struct ChatMessage {
     /// Task threads branched from this message (`↳ Title · state · done/total · N replies`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub threads: Vec<crate::task_thread::AnchorThread>,
+    /// Structured metadata when this message is a child thread roll-up.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rollup: Option<crate::node::RollupMeta>,
 }
 
 /// `GET /api/history`'s answer: up to 60 messages (`PAGE_SIZE`), oldest first.
@@ -292,6 +303,7 @@ mod tests {
             refs: Vec::new(),
             trace: None,
             threads: Vec::new(),
+            rollup: None,
         }
     }
 

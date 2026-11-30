@@ -1,0 +1,26 @@
+{
+  "id": 210,
+  "mine": false,
+  "event": true,
+  "text": "T-42 done: Added cursor pagination to /api/v2/orders.",
+  "time": "now",
+  "at": "2026-11-30T08:20:00.000Z",
+  "files": [],
+  "refs": [
+    {
+      "kind": "thread",
+      "label": "T-42",
+      "task": 42,
+      "title": "Add cursor pagination",
+      "room": 5,
+      "trigger": "done"
+    }
+  ],
+  "rollup": {
+    "room": 5,
+    "task": 42,
+    "key": "T-42",
+    "title": "Add cursor pagination",
+    "trigger": "done"
+  }
+}

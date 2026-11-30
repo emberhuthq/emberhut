@@ -57,6 +57,8 @@ mod projects;
 mod pulls;
 mod push;
 mod recall;
+mod room_cards;
+mod room_links;
 mod rooms;
 mod runs;
 mod secret_links;
@@ -96,7 +98,7 @@ pub use log_lines::LogStore;
 pub use machines::{MachineStore, StoredSample};
 pub use message_refs::MessageRefStore;
 pub use message_traces::{MessageTraceStore, StoredTrace};
-pub use messages::{MessageStore, TurnMark};
+pub use messages::{AroundPage, MessageStore, TurnMark};
 pub use messaging::{MailStore, SlackStore, VoiceNoteStore, WhatsAppStore};
 pub use notes::{NoteStore, OwnerNote};
 pub use paired_runners::{PairedRunner, PairedRunnerStore, RunnerPairing, RunnerRedemption};
@@ -106,6 +108,8 @@ pub use projects::{ProjectStore, ProjectStoreError};
 pub use pulls::{PullStore, RemoteFile};
 pub use push::PushStore;
 pub use recall::{IndexBatch, RecallStore, TranscriptOffset};
+pub use room_cards::{RoomCardStore, StoredRoomCard};
+pub use room_links::{RoomLinkStore, StoredRoomLink};
 pub use rooms::{NewThreadRoom, RoomStore, RoomStoreError, ThreadStats};
 pub use runs::RunStore;
 pub use secret_links::SecretLinkStore;
@@ -442,6 +446,18 @@ impl Database {
     #[must_use]
     pub fn message_traces(&self) -> MessageTraceStore {
         MessageTraceStore::new(self.conn.clone())
+    }
+
+    /// Distilled node cards (`room_cards`).
+    #[must_use]
+    pub fn room_cards(&self) -> RoomCardStore {
+        RoomCardStore::new(self.conn.clone())
+    }
+
+    /// Sideways links (`room_links`).
+    #[must_use]
+    pub fn room_links(&self) -> RoomLinkStore {
+        RoomLinkStore::new(self.conn.clone())
     }
 
     /// The owner's quick notes and the assistant's diary.

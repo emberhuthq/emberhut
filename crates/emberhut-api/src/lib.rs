@@ -74,6 +74,7 @@ pub mod live;
 pub mod mac;
 pub mod machines;
 pub mod mcp;
+pub mod node;
 pub mod notes;
 pub mod parties;
 pub mod party;

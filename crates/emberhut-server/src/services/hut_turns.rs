@@ -134,6 +134,7 @@ pub(crate) struct HutWorkerResult {
 pub struct HutAssistant {
     parts: HutParts,
     assistant: OnceLock<Weak<dyn Assistant>>,
+    nodes: OnceLock<crate::services::nodes::NodeService>,
     active: Mutex<HashMap<RoomId, ActiveSession>>,
     recovering: tokio::sync::Mutex<()>,
 }
@@ -153,6 +154,7 @@ impl HutAssistant {
         Self {
             parts,
             assistant: OnceLock::new(),
+            nodes: OnceLock::new(),
             active: Mutex::default(),
             recovering: tokio::sync::Mutex::new(()),
         }
@@ -162,6 +164,12 @@ impl HutAssistant {
     /// creating a strong reference cycle).
     pub fn use_assistant(&self, assistant: Weak<dyn Assistant>) {
         drop(self.assistant.set(assistant));
+    }
+
+    /// Binds [`NodeService`](crate::services::nodes::NodeService) so target-change handovers carry
+    /// the room's distilled node card alongside recent messages.
+    pub fn use_nodes(&self, nodes: crate::services::nodes::NodeService) {
+        drop(self.nodes.set(nodes));
     }
 
     fn active(&self) -> MutexGuard<'_, HashMap<RoomId, ActiveSession>> {
@@ -390,20 +398,42 @@ impl HutAssistant {
         if !self.parts.targets.take_handover(room) || has_existing {
             return Ok(turn.prompt.clone());
         }
-        let prior: Vec<(String, String)> = self
+        let card_block = if let Some(nodes) = self.nodes.get() {
+            match nodes.card(room).await {
+                Ok(resp) => resp
+                    .card
+                    .map(|c| format!("Node card:\n{}", c.summary.trim())),
+                Err(error) => {
+                    tracing::warn!(%room, %error, "node card could not be read for handover");
+                    None
+                }
+            }
+        } else {
+            None
+        };
+        let mut recent: Vec<(String, String)> = self
             .parts
             .messages
             .page(room, HistoryQuery::default())
             .await?
             .into_iter()
             .filter(|m| m.id != turn.said.id)
+            .rev()
+            .take(emberhut_core::tree::MAX_RECENT_MESSAGES)
             .map(speaker_line)
             .collect();
-        let block = handover_prompt(&prior);
-        if block.is_empty() {
+        recent.reverse();
+        let history_block = handover_prompt(&recent);
+        let prefix = match (card_block, history_block.is_empty()) {
+            (Some(card), false) => format!("{card}\n\n{history_block}"),
+            (Some(card), true) => card,
+            (None, false) => history_block,
+            (None, true) => String::new(),
+        };
+        if prefix.is_empty() {
             Ok(turn.prompt.clone())
         } else {
-            Ok(format!("{block}\n\n{}", turn.prompt))
+            Ok(format!("{prefix}\n\n{}", turn.prompt))
         }
     }
 
@@ -1108,6 +1138,10 @@ impl Assistant for HutAssistant {
         live: LiveSink,
     ) -> BoxFuture<'_, Result<Option<String>, AssistantError>> {
         Box::pin(async move { self.run_turn(turn, live).await.map_err(AssistantError::new) })
+    }
+
+    fn use_nodes(&self, nodes: crate::services::nodes::NodeService) {
+        Self::use_nodes(self, nodes);
     }
 
     fn close_idle(&self) {

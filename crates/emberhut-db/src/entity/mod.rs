@@ -64,6 +64,8 @@ pub(crate) mod project;
 pub(crate) mod pull;
 pub(crate) mod push_device;
 pub(crate) mod room;
+pub(crate) mod room_card;
+pub(crate) mod room_link;
 pub(crate) mod run;
 pub(crate) mod runner_code;
 pub(crate) mod screentime_day;

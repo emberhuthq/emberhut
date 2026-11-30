@@ -54,7 +54,7 @@ pub mod worker;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use emberhut_core::failover::{AccountPool, LimitHit, says_not_logged_in, says_out_of_usage};
@@ -98,7 +98,10 @@ server: check-ins you scheduled, your watches' reminders, notes programs sent, r
 messages in the owner's chats (\"messages\" every 15 minutes, \"important\" at once when one \
 can't wait), and what another room hands you. Every other message is the owner. The server's \
 tools are in your MCP server: wake_me_at schedules a check-in, watch keeps an eye on something, \
-room_send hands work to another room, rooms reads what was said in every room, send_file shows \
+room_send hands work to another room, rooms reads what was said in every room, card_set maintains \
+this node's distilled summary card (decisions, state, interfaces), link_set / link_drop manage \
+sideways links (`depends_on`, `informs`, `relates_to`) across nodes, node_read purposefully reads \
+another readable node (ancestors, descendants, or linked nodes), send_file shows \
 the owner a file with your reply, tell_owner alerts their phone when it can't wait, set_routines \
 changes their routines and quiet hours, and turns the message and meeting prep wakes off or on. \
 Your answer goes to the chat and the owner's phone. After an Event, reply only when the owner \
@@ -239,6 +242,9 @@ struct Session {
     /// What it was last told the assistant always knows about the owner (none: an agent's
     /// session, or no profile).
     profile: Option<String>,
+    /// Whether this session compacted during an earlier turn so the next turn refreshes card +
+    /// tree/linked context.
+    compacted: bool,
 }
 
 impl Session {
@@ -286,6 +292,8 @@ pub struct ClaudeAssistant {
     agents: Option<AgentRooms>,
     /// Where the model provider the sessions run on is saved, once set.
     providers: Option<ProviderStore>,
+    /// Node cards, sideways links, and context budget assembly, once set.
+    nodes: OnceLock<crate::services::nodes::NodeService>,
 }
 
 impl fmt::Debug for ClaudeAssistant {
@@ -353,7 +361,14 @@ impl ClaudeAssistant {
             accounts: None,
             agents: None,
             providers: None,
+            nodes: OnceLock::new(),
         }
+    }
+
+    /// Binds [`NodeService`](crate::services::nodes::NodeService) for node cards, sideways links,
+    /// and budgeted start/compaction context assembly.
+    pub fn use_nodes(&self, nodes: crate::services::nodes::NodeService) {
+        drop(self.nodes.set(nodes));
     }
 
     /// Runs the sessions on the model provider saved in `store` while no account is
@@ -629,6 +644,26 @@ impl ClaudeAssistant {
                 .await?
         };
         let mut prompt = turn.prompt.clone();
+        if session.compacted {
+            session.compacted = false;
+            if let Some(nodes) = self.nodes.get() {
+                match nodes
+                    .assemble_start_context(room, emberhut_core::tree::Budget::default())
+                    .await
+                {
+                    Ok(ctx) if !ctx.text.is_empty() => {
+                        prompt = format!(
+                            "(The session was compacted. Refreshed node context:)\n{}\n\n{prompt}",
+                            ctx.text
+                        );
+                    }
+                    Ok(_) => {}
+                    Err(error) => {
+                        tracing::warn!(%room, %error, "post-compaction context could not be assembled");
+                    }
+                }
+            }
+        }
         // A session lives for days: what it always knows is brought up to date with the turn.
         if session.profile.is_some()
             && let Some(about) = self.about(room).await
@@ -796,6 +831,7 @@ impl ClaudeAssistant {
             requests: 0,
             heard: 0,
             profile: about.clone(),
+            compacted: false,
         };
         let id = session.request_id("init");
         if !session.pipes.send(stream::initialize(
@@ -1042,6 +1078,20 @@ Rooms: you are in {}{}.",
             prompt.push_str("\n\n");
             prompt.push_str(about);
         }
+        if let Some(nodes) = self.nodes.get() {
+            // Keep own recent messages out of the static system prompt (already in the live
+            // session transcript) so back-to-back turns keep the same ACP/CLI prompt fingerprint;
+            // bounded recents are included on post-compaction refresh and worker/hut handovers.
+            let budget = emberhut_core::tree::Budget {
+                max_recents: 0,
+                ..emberhut_core::tree::Budget::default()
+            };
+            let ctx = nodes.assemble_start_context(room, budget).await?;
+            if !ctx.text.is_empty() {
+                prompt.push_str("\n\nConversation context:\n");
+                prompt.push_str(&ctx.text);
+            }
+        }
         Ok(prompt)
     }
 
@@ -1092,7 +1142,10 @@ Rooms: you are in {}{}.",
                         self.settings.set(&kept_key(room), kept).await?;
                     }
                 }
-                Said::Compacted => tracing::info!(%room, "the agent's conversation was compacted"),
+                Said::Compacted => {
+                    session.compacted = true;
+                    tracing::info!(%room, "the agent's conversation was compacted");
+                }
                 Said::Assistant {
                     text,
                     tool,
@@ -1401,6 +1454,16 @@ impl Assistant for ClaudeAssistant {
             .iter()
             .map(|id| (id.clone(), state.pool.limit(id, now).cloned()))
             .collect()
+    }
+
+    /// As the saved provider and the CLI's turns say ([`ProviderStore::thinks_with`]); with
+    /// nowhere to read them, yes: only the CLI can tell.
+    fn room_prompt(&self, room: RoomId) -> BoxFuture<'_, Result<Option<String>, DbError>> {
+        Box::pin(self.default_prompt(room))
+    }
+
+    fn use_nodes(&self, nodes: crate::services::nodes::NodeService) {
+        Self::use_nodes(self, nodes);
     }
 
     /// As the saved provider and the CLI's turns say ([`ProviderStore::thinks_with`]); with

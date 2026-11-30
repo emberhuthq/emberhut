@@ -39,6 +39,7 @@ mod health_data;
 mod learning;
 mod mac;
 mod messages;
+mod nodes;
 mod notes;
 mod parties;
 mod plan;
@@ -104,6 +105,10 @@ pub(crate) fn room_tools() -> ToolSet {
         tool(alerts::TellOwner),
         tool(rooms::RoomSend),
         tool(rooms::Rooms),
+        tool(nodes::CardSet),
+        tool(nodes::LinkSet),
+        tool(nodes::LinkDrop),
+        tool(nodes::NodeRead),
         tool(facts::Facts),
         tool(facts::FactSetTool),
         tool(facts::FactDropTool),
@@ -228,6 +233,10 @@ pub(crate) fn worker_tools(ultra: bool) -> ToolSet {
         tool(task_plan::PlanSet),
         tool(task_plan::PlanStepTool),
         tool(task_plan::PlanRead),
+        tool(nodes::CardSet),
+        tool(nodes::LinkSet),
+        tool(nodes::LinkDrop),
+        tool(nodes::NodeRead),
     ]);
     if ultra {
         tools.extend([

@@ -54,6 +54,17 @@ impl From<message::Turn> for TurnMark {
     }
 }
 
+/// A slice of a room's messages around an anchor (or at the newest end), oldest first.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AroundPage {
+    /// Messages in chronological order (oldest first).
+    pub messages: Vec<Message>,
+    /// Whether messages older than `messages.first()` exist in the room.
+    pub has_earlier: bool,
+    /// Whether messages newer than `messages.last()` exist in the room.
+    pub has_later: bool,
+}
+
 /// Reads and writes messages.
 #[derive(Clone, Debug)]
 pub struct MessageStore {
@@ -350,30 +361,89 @@ impl MessageStore {
         Ok(said)
     }
 
-    /// The messages of every room after `since` whose text contains `needle`, the newest
-    /// `limit`, oldest first.
+    /// Returns up to `limit` messages of `room` centered around `anchor`, oldest first, together
+    /// with whether older or newer messages exist outside the returned window.
     ///
     /// # Errors
     ///
     /// [`DbError::Query`], or [`DbError::InstantOutOfRange`] for a corrupt row.
-    pub async fn naming(
+    pub async fn around(
         &self,
-        needle: &str,
-        since: Timestamp,
+        room: RoomId,
+        anchor: MessageId,
         limit: u64,
-    ) -> Result<Vec<Message>, DbError> {
-        let mut found = message::Entity::find()
-            .filter(message::Column::Text.contains(needle))
-            .filter(message::Column::CreatedAt.gt(millis(since)))
+    ) -> Result<AroundPage, DbError> {
+        let cap = usize::try_from(limit).unwrap_or(usize::MAX);
+        let mut before_rows = message::Entity::find()
+            .filter(message::Column::RoomId.eq(room.get()))
+            .filter(message::Column::Id.lte(anchor.get()))
             .order_by_desc(message::Column::Id)
-            .limit(limit)
+            .limit(limit.saturating_add(1))
             .all(&self.conn)
-            .await?
+            .await?;
+        let mut after_rows = message::Entity::find()
+            .filter(message::Column::RoomId.eq(room.get()))
+            .filter(message::Column::Id.gt(anchor.get()))
+            .order_by_asc(message::Column::Id)
+            .limit(limit.saturating_add(1))
+            .all(&self.conn)
+            .await?;
+
+        let target_before = cap.saturating_add(1) / 2;
+        let target_after = cap / 2;
+        let mut take_before = before_rows.len().min(target_before);
+        let mut take_after = after_rows.len().min(target_after);
+
+        let mut slack = cap.saturating_sub(take_before + take_after);
+        let extra_after = slack.min(after_rows.len().saturating_sub(take_after));
+        take_after += extra_after;
+        slack -= extra_after;
+        let extra_before = slack.min(before_rows.len().saturating_sub(take_before));
+        take_before += extra_before;
+
+        let has_earlier = before_rows.len() > take_before;
+        let has_later = after_rows.len() > take_after;
+        before_rows.truncate(take_before);
+        before_rows.reverse();
+        after_rows.truncate(take_after);
+
+        let messages = before_rows
+            .into_iter()
+            .chain(after_rows)
+            .map(from_row)
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(AroundPage {
+            messages,
+            has_earlier,
+            has_later,
+        })
+    }
+
+    /// Returns up to `limit` newest messages of `room`, oldest first.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError::Query`], or [`DbError::InstantOutOfRange`] for a corrupt row.
+    pub async fn latest_page(&self, room: RoomId, limit: u64) -> Result<AroundPage, DbError> {
+        let mut rows = message::Entity::find()
+            .filter(message::Column::RoomId.eq(room.get()))
+            .order_by_desc(message::Column::Id)
+            .limit(limit.saturating_add(1))
+            .all(&self.conn)
+            .await?;
+        let cap = usize::try_from(limit).unwrap_or(usize::MAX);
+        let has_earlier = rows.len() > cap;
+        rows.truncate(cap);
+        rows.reverse();
+        let messages = rows
             .into_iter()
             .map(from_row)
             .collect::<Result<Vec<_>, _>>()?;
-        found.reverse();
-        Ok(found)
+        Ok(AroundPage {
+            messages,
+            has_earlier,
+            has_later: false,
+        })
     }
 }
 

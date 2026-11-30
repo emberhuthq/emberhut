@@ -44,6 +44,7 @@ mod live;
 mod mac;
 mod mcp;
 mod memory;
+mod nodes;
 mod pair_sealed;
 mod parties;
 mod push;
@@ -158,6 +159,9 @@ fn api() -> OpenApiRouter<AppState> {
         .routes(routes!(ember_name::name, ember_name::set_name))
         .routes(routes!(ember_model::model, ember_model::set_model))
         .routes(routes!(room_target::target, room_target::set_target))
+        .routes(routes!(nodes::card, nodes::set_card))
+        .routes(routes!(nodes::links, nodes::set_link))
+        .routes(routes!(nodes::drop_link))
         .routes(routes!(tasks_model::model, tasks_model::set_model))
         .routes({
             let (schemas, paths, method) = routes!(mcp::mcp_room);

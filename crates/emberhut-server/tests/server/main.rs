@@ -76,6 +76,7 @@ mod memory_trust;
     reason = "shared harness across server and services test binaries"
 )]
 mod messaging_fakes;
+mod nodes_openapi;
 mod openai_bridge;
 mod openapi;
 mod parties;

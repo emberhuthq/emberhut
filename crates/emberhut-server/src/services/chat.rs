@@ -44,6 +44,7 @@ pub(crate) fn chat_lines(
             refs: Vec::new(),
             trace: None,
             threads: Vec::new(),
+            rollup: None,
         })
         .collect()
 }

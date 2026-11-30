@@ -313,6 +313,8 @@ pub struct TaskService {
     /// The areas that may take the person's answers first, in the order they were handed
     /// them (they are built after the tasks, over them).
     answers: Arc<std::sync::RwLock<Vec<Arc<dyn AnswerTaker>>>>,
+    /// Node card / link / roll-up coordinator, bound after construction.
+    nodes: Arc<std::sync::OnceLock<crate::services::nodes::NodeService>>,
 }
 
 /// The records of the sessions read for one answer, by machine and session.
@@ -376,6 +378,26 @@ impl TaskService {
             looked_at_stalls: Arc::default(),
             worked: Arc::default(),
             answers: Arc::default(),
+            nodes: Arc::default(),
+        }
+    }
+
+    /// Binds [`NodeService`](crate::services::nodes::NodeService) so task completion, asks, blocks, and plan steps roll up.
+    pub fn use_nodes(&self, nodes: crate::services::nodes::NodeService) {
+        drop(self.nodes.set(nodes));
+    }
+
+    pub(super) async fn maybe_rollup(
+        &self,
+        id: TaskId,
+        trigger: api::node::RollupTrigger,
+        summary_hint: &str,
+    ) {
+        let Some(nodes) = self.nodes.get() else {
+            return;
+        };
+        if let Err(error) = nodes.rollup_for_task(id, trigger, summary_hint).await {
+            tracing::warn!(task = id.get(), %error, "node roll-up failed");
         }
     }
 
@@ -1553,7 +1575,14 @@ impl TaskService {
             change.title.as_deref(),
             change.body.as_ref().and_then(Option::as_deref),
         )?;
-        Ok(self.tasks.update(id, change, by, said, self.now()).await?)
+        let before_status = self.tasks.get(id).await?.map(|task| task.status);
+        let updated = self.tasks.update(id, change, by, said, self.now()).await?;
+        if before_status != Some(Status::Done) && updated.status == Status::Done {
+            let hint = updated.last.as_deref().unwrap_or(&updated.title);
+            self.maybe_rollup(id, api::node::RollupTrigger::Done, hint)
+                .await;
+        }
+        Ok(updated)
     }
 
     /// Adds a line to a task's history; the files and links it names become its artifacts

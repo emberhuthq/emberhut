@@ -191,6 +191,7 @@ struct Inner {
     events: EventStore,
     live: Mutex<Live>,
     threads: OnceLock<ThreadRuntime>,
+    nodes: OnceLock<crate::services::nodes::NodeService>,
 }
 
 /// Why a worker didn't start.
@@ -238,6 +239,7 @@ impl WorkerService {
                 parts,
                 live: Mutex::default(),
                 threads: OnceLock::new(),
+                nodes: OnceLock::new(),
             }),
         }
     }
@@ -245,6 +247,12 @@ impl WorkerService {
     /// Binds task-thread stores and hut execution dependencies after construction.
     pub(crate) fn use_threads(&self, runtime: ThreadRuntime) {
         drop(self.inner.threads.set(runtime));
+    }
+
+    /// Binds [`NodeService`](crate::services::nodes::NodeService) so fresh task-thread worker
+    /// briefs receive budgeted tree/linked context.
+    pub fn use_nodes(&self, nodes: crate::services::nodes::NodeService) {
+        drop(self.inner.nodes.set(nodes));
     }
 
     fn live(&self) -> MutexGuard<'_, Live> {
@@ -420,6 +428,29 @@ impl WorkerService {
             .as_deref()
             .map_or(String::new(), |p| format!("Project: {p}\n"));
         let history = self.history(t.id).await?;
+        let thread_room = match self.inner.threads.get() {
+            Some(rt) => rt.rooms.of_task(t.id).await?.map(|r| r.id),
+            None => None,
+        };
+        let node_context = match (thread_room, self.inner.nodes.get()) {
+            (Some(room), Some(nodes)) => {
+                let ctx = nodes
+                    .assemble_start_context(room, emberhut_core::tree::Budget::default())
+                    .await?;
+                if ctx.text.trim().is_empty() {
+                    String::new()
+                } else {
+                    format!("\nNode context:\n{}\n", ctx.text)
+                }
+            }
+            _ => String::new(),
+        };
+        let card_rule = if thread_room.is_some() {
+            "\n- Keep this task thread's node card current with card_set on key decisions, \
+             interfaces, and before finishing with task_done or task_ask."
+        } else {
+            ""
+        };
         let plan = if plans {
             format!("\n{}", crate::services::tasks::WORKER_RULE)
         } else {
@@ -435,13 +466,13 @@ impl WorkerService {
             "You are one of the owner's assistant's workers: you own exactly one task and work on it alone.
 
 Task {key}: {title}
-{body}{with}{project}
+{body}{with}{project}{node_context}
 History so far:
 {history}
 
 How you work:
 - Do the work now: research, reading the repositories and docs, analysis, drafts, code on a new branch (a git worktree under {folder} if you change code). Your scratch folder is {folder}.
-- After each meaningful step, call task_note with one plain line the owner can read.{plan}
+- After each meaningful step, call task_note with one plain line the owner can read.{plan}{card_rule}
 - The owner's request is their go: do the task end to end, never stop to ask \"should I go ahead?\". Payments, passwords, codes and account security ask on the step, by themselves. Only these are never yours to do without them: messages as the owner (Slack, WhatsApp, email, PR comments), public posts, pushing to main or merging, and deleting their data outside the job. When the task needs one, prepare it completely (the branch, the exact text) and call task_ask with the exact question and short options, then stop.
 - A message the owner will send to a person is plain text in their voice, no markdown. Put it in task_ask's draft, with the chat it goes to and a \"Send it\" option: their tap then sends that exact draft there as them.
 - Anything you start that keeps running after you (a long render, a server): run it detached and call task_runner with its unit right away, so the owner sees it running and the assistant hears when it ends.

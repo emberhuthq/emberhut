@@ -1,63 +1,68 @@
-//! Same-task memory across rooms: a turn that names a task's key is shown what the other rooms
-//! said about it in the last 48 hours, each line once.
+//! Cross-room same-task text heuristic is retired in favor of explicit node links and `node_read`.
 
 use emberhut_core::RoomId;
+use serde_json::json;
 
-use crate::common::TestApp;
+use crate::common::{TestApp, text};
 
 #[tokio::test]
-async fn a_turn_naming_a_key_hears_what_the_other_rooms_said_about_it() {
+async fn cross_room_same_task_heuristic_is_retired_and_explicit_links_enable_node_read() {
     let app = TestApp::new().await;
     let db = emberhut_db::Database::connect(&app.url).await.unwrap();
     let atlas = db.rooms().create("Atlas", app.clock_now()).await.unwrap();
+    let boreal = db.rooms().create("Boreal", app.clock_now()).await.unwrap();
     let talk = app.state.talk();
     app.assistant.answers(&[], Some("Noted, TASK-12 waits."));
     talk.talk(atlas.id, "Hold TASK-12 until Friday".to_owned(), None)
         .await
         .unwrap();
     app.settle().await;
-    talk.talk(atlas.id, "Something else".to_owned(), None)
+
+    // Talking about TASK-12 in sibling Boreal or Main must not inject unlinked Atlas messages.
+    talk.talk(boreal.id, "Ship TASK-12 today".to_owned(), None)
         .await
         .unwrap();
     app.settle().await;
-
-    talk.talk(RoomId::MAIN, "Ship TASK-12 today".to_owned(), None)
+    talk.talk(RoomId::MAIN, "Review TASK-12".to_owned(), None)
         .await
         .unwrap();
     app.settle().await;
     let turns = app.assistant.turns();
-    let prompt = &turns[2].prompt;
-    assert!(
-        prompt.starts_with("Ship TASK-12 today\n\n(Same task"),
-        "{prompt}"
-    );
-    assert!(
-        prompt.contains("TASK-12:\n- [")
-            && prompt.contains(", Atlas] Owner: Hold TASK-12 until Friday"),
-        "{prompt}"
-    );
-    assert!(
-        prompt.contains(", Atlas] Assistant: Noted, TASK-12 waits."),
-        "{prompt}"
-    );
-    assert!(!prompt.contains("Something else"), "{prompt}");
-    assert!(
-        !prompt.contains("Owner: Ship TASK-12 today"),
-        "not its own message"
-    );
+    assert_eq!(turns[1].prompt, "Ship TASK-12 today");
+    assert_eq!(turns[2].prompt, "Review TASK-12");
 
-    // Given once: the next turn about it in Main hears only what is new.
-    talk.talk(RoomId::MAIN, "And TASK-12 again".to_owned(), None)
-        .await
-        .unwrap();
-    app.settle().await;
-    let again = &app.assistant.turns()[3].prompt;
-    assert!(!again.contains("Hold TASK-12 until Friday"), "{again}");
+    // Sibling Boreal cannot read Atlas without an explicit link.
+    let denied = app
+        .call_tool_in(
+            boreal.id,
+            "node_read",
+            json!({ "target": atlas.id.get().to_string() }),
+        )
+        .await;
+    assert_eq!(denied.is_error, Some(true));
 
-    // A turn naming no key gets nothing.
-    talk.talk(RoomId::MAIN, "Thanks".to_owned(), None)
-        .await
-        .unwrap();
-    app.settle().await;
-    assert_eq!(app.assistant.turns()[4].prompt, "Thanks");
+    // Linking Boreal -> Atlas grants explicit read access.
+    let linked = app
+        .call_tool_in(
+            boreal.id,
+            "link_set",
+            json!({
+                "to": atlas.id.get().to_string(),
+                "kind": "relates_to",
+                "note": "Track TASK-12 blocker"
+            }),
+        )
+        .await;
+    assert_ne!(linked.is_error, Some(true), "{linked:?}");
+
+    let allowed = app
+        .call_tool_in(
+            boreal.id,
+            "node_read",
+            json!({ "target": atlas.id.get().to_string() }),
+        )
+        .await;
+    assert_ne!(allowed.is_error, Some(true), "{allowed:?}");
+    let body = text(&allowed);
+    assert!(body.contains("Hold TASK-12 until Friday"), "{body}");
 }

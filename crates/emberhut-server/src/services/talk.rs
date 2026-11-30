@@ -57,7 +57,6 @@ use crate::services::notes::NoteService;
 use crate::services::private::PrivatePaths;
 use crate::services::push::PushService;
 use crate::services::routines::RoutineService;
-use crate::services::same_task::SameTaskService;
 use crate::services::uploads::{Attachment, UploadService, describe};
 
 /// Turns a room may have at once, the running one included; one more message is refused.
@@ -277,6 +276,9 @@ pub trait Assistant: fmt::Debug + Send + Sync {
     fn room_prompt(&self, _room: RoomId) -> BoxFuture<'_, Result<Option<String>, DbError>> {
         Box::pin(async { Ok(None) })
     }
+
+    /// Binds [`NodeService`](crate::services::nodes::NodeService) for start/compaction context.
+    fn use_nodes(&self, _nodes: crate::services::nodes::NodeService) {}
 }
 
 /// The assistant until the agent runtime lands: it answers nothing.
@@ -347,10 +349,13 @@ struct Inner {
     activity: ActivityLog,
     refs: MessageRefStore,
     traces: MessageTraceStore,
-    same_task: SameTaskService,
     settings: SettingStore,
     notes: NoteService,
     learning: LearningService,
+    #[expect(
+        dead_code,
+        reason = "kept for room-level isolation checks if needed alongside NodeService"
+    )]
     agents: AgentStore,
     files: FileStore,
     uploads: UploadService,
@@ -418,8 +423,6 @@ pub struct TalkParts {
     pub refs: MessageRefStore,
     /// The answers' tool traces.
     pub traces: MessageTraceStore,
-    /// What the other rooms said about a turn's tasks.
-    pub same_task: SameTaskService,
     /// The settings, where each room's last stopped message is kept.
     pub settings: SettingStore,
     /// The owner's quick notes: the new ones ride along with Main's next turn.
@@ -453,7 +456,6 @@ impl TalkService {
             activity,
             refs,
             traces,
-            same_task,
             settings,
             notes,
             learning,
@@ -477,7 +479,6 @@ impl TalkService {
                 activity,
                 refs,
                 traces,
-                same_task,
                 settings,
                 notes,
                 learning,
@@ -603,9 +604,8 @@ impl TalkService {
         if self.inner.live.now(room).is_none() {
             self.sink(room).doing(READING);
         }
-        let same = self.same_task(room, &said).await;
         let prompt = format!(
-            "{}{}{}{same}",
+            "{}{}{}",
             replying_to(quoted.as_ref()),
             said.text,
             describe(&files)
@@ -677,10 +677,9 @@ impl TalkService {
         if self.inner.live.now(room).is_none() {
             self.sink(room).doing(about.clone());
         }
-        let same = self.same_task(room, &said).await;
         let prompt = match framing {
-            Framing::Event => format!("Event: {}{same}", said.text),
-            Framing::Channel => format!("{}{same}", said.text),
+            Framing::Event => format!("Event: {}", said.text),
+            Framing::Channel => said.text.clone(),
         };
         let start = Start {
             prompt,
@@ -695,32 +694,6 @@ impl TalkService {
             .tracker
             .spawn(async move { turn.run(message, Vec::new(), slot, start).await });
         Ok(said)
-    }
-
-    /// What the rooms said about the keys `said` names, for its turn; nothing when that
-    /// can't be read (the turn goes on without it).
-    async fn same_task(&self, room: RoomId, said: &Message) -> String {
-        // A configured agent's room hears nothing of the other rooms, the owner's least of all.
-        match self.inner.agents.by_room(room).await {
-            Ok(agent) if agent.id.is_main() => {}
-            Ok(_) => return String::new(),
-            Err(error) => {
-                tracing::warn!(%room, %error, "whose room it is wasn't read: no other room's words");
-                return String::new();
-            }
-        }
-        match self
-            .inner
-            .same_task
-            .for_turn(room, &said.text, Some(said.id))
-            .await
-        {
-            Ok(block) => block,
-            Err(error) => {
-                tracing::warn!(%room, %error, "the same-task lines could not be read");
-                String::new()
-            }
-        }
     }
 
     /// Whether `room` has a turn running or waiting.
@@ -974,12 +947,11 @@ impl TalkService {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .extend(ids.iter().copied());
-        let same = self.same_task(room, &said).await;
         if self.inner.live.now(room).is_none() {
             self.sink(room).doing(READING);
         }
         let start = Start {
-            prompt: format!("{}{same}", parts.join("\n\n")),
+            prompt: parts.join("\n\n"),
             from_owner: true,
             doing: READING.to_owned(),
             marks: ids,

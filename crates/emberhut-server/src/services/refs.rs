@@ -3,6 +3,7 @@
 //! chat is shown (the state's `chat`, `GET /api/history`).
 
 use emberhut_api::chat::{ChatMessage, MessageRef, RefKind};
+use emberhut_api::node::RollupMeta;
 use emberhut_core::MessageId;
 use emberhut_core::refs::{LinkKind, LinkRef, link_refs};
 use emberhut_db::{DbError, MessageRefStore};
@@ -28,6 +29,30 @@ fn to_api(chip: LinkRef) -> MessageRef {
         title: Some(chip.title),
         url: Some(chip.url),
         name: None,
+        room: None,
+        trigger: None,
+    }
+}
+
+/// Stores explicit `refs` (such as roll-up `thread` chips) on `message`.
+///
+/// # Errors
+///
+/// [`DbError`].
+pub async fn keep_refs(
+    store: &MessageRefStore,
+    message: MessageId,
+    refs: &[MessageRef],
+) -> Result<(), DbError> {
+    if refs.is_empty() {
+        return Ok(());
+    }
+    match serde_json::to_string(refs) {
+        Ok(json) => store.set(message, json).await,
+        Err(error) => {
+            tracing::warn!(%error, "explicit message chips could not be written");
+            Ok(())
+        }
     }
 }
 
@@ -64,7 +89,23 @@ pub async fn fill(store: &MessageRefStore, lines: &mut [ChatMessage]) -> Result<
     for line in lines {
         if let Some(json) = kept.get(&message_from_api(line.id)) {
             match serde_json::from_str::<Vec<MessageRef>>(json) {
-                Ok(refs) => line.refs = refs,
+                Ok(refs) => {
+                    if let Some(thread_ref) = refs
+                        .iter()
+                        .find(|r| r.kind == RefKind::Thread && r.room.is_some())
+                        && let (Some(room), Some(trigger)) =
+                            (thread_ref.room, thread_ref.trigger.clone())
+                    {
+                        line.rollup = Some(RollupMeta {
+                            room,
+                            task: thread_ref.task,
+                            key: Some(thread_ref.label.clone()),
+                            title: thread_ref.title.clone(),
+                            trigger,
+                        });
+                    }
+                    line.refs = refs;
+                }
                 Err(error) => tracing::warn!(%error, "an answer's chips could not be read"),
             }
         }

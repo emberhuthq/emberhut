@@ -136,7 +136,17 @@ pub(super) async fn worker_tools_of(
     ultra: bool,
 ) -> (RoomId, ToolSet) {
     match app.guard().task_owner(task).await {
-        Ok(TaskOwner::Owner) => (RoomId::MAIN, worker_tools(ultra)),
+        Ok(TaskOwner::Owner) => {
+            let room = match app.rooms().store().of_task(task).await {
+                Ok(Some(row)) => row.id,
+                Ok(None) => RoomId::MAIN,
+                Err(error) => {
+                    tracing::warn!(%error, task = task.get(), "could not resolve task thread room");
+                    RoomId::MAIN
+                }
+            };
+            (room, worker_tools(ultra))
+        }
         Ok(TaskOwner::Agent(agent)) => (agent.room, agent_worker_tools(ultra)),
         Ok(TaskOwner::Orphaned) => (RoomId::MAIN, ToolSet::new(Vec::new())),
         Err(error) => {

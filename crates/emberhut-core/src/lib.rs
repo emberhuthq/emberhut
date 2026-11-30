@@ -41,7 +41,6 @@ pub mod refs;
 pub mod room;
 pub mod room_target;
 pub mod runner;
-pub mod same_task;
 pub mod schedule;
 mod secret;
 pub mod secret_link;

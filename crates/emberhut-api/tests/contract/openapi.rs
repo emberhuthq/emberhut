@@ -7,6 +7,10 @@ use emberhut_api::facts::FactsPage;
 use emberhut_api::health::{Health, LoopReport};
 use emberhut_api::live::LiveEvent;
 use emberhut_api::machines::MachinesPage;
+use emberhut_api::node::{
+    DropNodeLinkReply, NodeCard, NodeCardResponse, NodeLink, NodeLinksResponse, RollupMeta,
+    SetNodeCardRequest, SetNodeLinkReply, SetNodeLinkRequest,
+};
 use emberhut_api::releases::ReleaseFeed;
 use emberhut_api::runner::pairing::{NewRunnerCode, PairRunner, RunnerCode, RunnersPage};
 use emberhut_api::settings::SettingsRequest;
@@ -62,6 +66,15 @@ fn document() -> Value {
     components = with::<TrackSessionReply>(components);
     components = with::<ThreadSteerRequest>(components);
     components = with::<ThreadSteerReply>(components);
+    components = with::<NodeCard>(components);
+    components = with::<NodeCardResponse>(components);
+    components = with::<SetNodeCardRequest>(components);
+    components = with::<NodeLink>(components);
+    components = with::<NodeLinksResponse>(components);
+    components = with::<SetNodeLinkRequest>(components);
+    components = with::<SetNodeLinkReply>(components);
+    components = with::<DropNodeLinkReply>(components);
+    components = with::<RollupMeta>(components);
     let json = OpenApiBuilder::new()
         .components(Some(components.build()))
         .build()
@@ -105,6 +118,10 @@ fn schemas_use_the_wire_names() {
     assert!(properties(&document, "BranchTaskReply").contains_key("anchor"));
     assert!(properties(&document, "TrackSessionReply").contains_key("session"));
     assert!(properties(&document, "ThreadSteerReply").contains_key("queued"));
+    assert!(properties(&document, "NodeCard").contains_key("updatedAt"));
+    assert!(properties(&document, "NodeLink").contains_key("peerName"));
+    assert!(properties(&document, "NodeLink").contains_key("peerTask"));
+    assert!(properties(&document, "RollupMeta").contains_key("trigger"));
 }
 
 #[test]

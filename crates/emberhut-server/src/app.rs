@@ -79,6 +79,7 @@ use crate::services::mac::{MacHelper, MacService, NoMacHelper};
 use crate::services::machines::MachineService;
 use crate::services::messaging::hooks::{ServerTasks, WhatsAppAnswers};
 use crate::services::messaging::{Messaging, MessagingDeps, MessagingParts};
+use crate::services::nodes::NodeService;
 use crate::services::notes::NoteService;
 use crate::services::paired_runners::PairedRunners;
 use crate::services::pairing::PairingService;
@@ -96,7 +97,6 @@ use crate::services::runner_links::RunnerLinks;
 use crate::services::runner_pairing::{RunnerPairingParts, RunnerPairingService};
 use crate::services::runner_registry::RunnerRegistry;
 use crate::services::runners::{RunnerParts, RunnerService};
-use crate::services::same_task::SameTaskService;
 use crate::services::schedule_sources::AssistantSchedule;
 use crate::services::scheduled::{ScheduleSource, ScheduledService};
 use crate::services::secret_links::{SecretLinkParts, SecretLinkService};
@@ -140,6 +140,7 @@ struct Inner {
     state: StateService,
     talk: TalkService,
     task_threads: TaskThreadService,
+    nodes: NodeService,
     threads: ThreadService,
     live: LiveHub,
     presence: Presence,
@@ -660,6 +661,8 @@ impl AppState {
         let agent_tokens = AgentTokens::new(Arc::clone(&random));
         let hut_tokens = HutTokens::new(Arc::clone(&random));
         let assistant_weak = Arc::downgrade(&assistant);
+        let node_service = NodeService::new(db, Arc::clone(&clock));
+        tasks.use_nodes(node_service.clone());
         let talk = TalkService::new(TalkParts {
             messages: db.messages(),
             rooms: db.rooms(),
@@ -673,7 +676,6 @@ impl AppState {
             activity: activity.clone(),
             refs: db.message_refs(),
             traces: db.message_traces(),
-            same_task: SameTaskService::new(db.messages(), db.rooms(), Arc::clone(&clock)),
             settings: db.settings(),
             notes: notes.clone(),
             learning: learning.clone(),
@@ -806,8 +808,10 @@ impl AppState {
             },
         ));
         huts.use_assistant(assistant_weak);
+        huts.use_nodes(node_service.clone());
         talk.assistant()
             .use_huts(Arc::clone(&huts), room_targets.clone());
+        talk.assistant().use_nodes(node_service.clone());
         talk.use_targets(room_targets.clone());
         wake.use_targets(room_targets.clone());
         let guard = Guard::new(GuardParts {
@@ -848,6 +852,7 @@ impl AppState {
             max_working,
         });
         late_workers.set(workers.clone());
+        workers.use_nodes(node_service.clone());
         workers.use_threads(crate::services::workers::ThreadRuntime {
             rooms: db.rooms(),
             messages: db.messages(),
@@ -920,6 +925,7 @@ impl AppState {
                 agents: agents.clone(),
                 approvals: approvals.clone(),
                 task_threads: task_threads.clone(),
+                nodes: node_service.clone(),
             },
         )
         .with_push(push.clone());
@@ -993,6 +999,7 @@ impl AppState {
                 state,
                 talk,
                 task_threads,
+                nodes: node_service,
                 threads,
                 live,
                 presence,
@@ -1471,6 +1478,12 @@ impl AppState {
     #[must_use]
     pub fn task_threads(&self) -> &TaskThreadService {
         &self.inner.task_threads
+    }
+
+    /// Node cards, sideways links, permissioned node reads, context assembly, and roll-ups.
+    #[must_use]
+    pub fn nodes(&self) -> &NodeService {
+        &self.inner.nodes
     }
 
     /// The MCP servers and skills switches.

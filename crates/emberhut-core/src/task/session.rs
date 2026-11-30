@@ -108,10 +108,48 @@ pub fn bookkeeping_patterns() -> Vec<String> {
     ]
 }
 
+/// Every key `text` names, in order, each once: a word of capitals and digits starting with
+/// an ASCII uppercase letter (up to 10 chars), a dash, and digits.
+fn all_keys(text: &str) -> Vec<String> {
+    let mut keys: Vec<String> = Vec::new();
+    let chars: Vec<char> = text.chars().collect();
+    let mut at = 0;
+    while at < chars.len() {
+        let starts_word = at == 0 || !chars[at - 1].is_alphanumeric();
+        if !(starts_word && chars[at].is_ascii_uppercase()) {
+            at += 1;
+            continue;
+        }
+        let mut end = at;
+        while end < chars.len() && (chars[end].is_ascii_uppercase() || chars[end].is_ascii_digit())
+        {
+            end += 1;
+        }
+        let prefix = end - at;
+        if prefix > 10 || chars.get(end) != Some(&'-') {
+            at = end.max(at + 1);
+            continue;
+        }
+        let mut digits = end + 1;
+        while digits < chars.len() && chars[digits].is_ascii_digit() {
+            digits += 1;
+        }
+        let ends_word = chars.get(digits).is_none_or(|c| !c.is_alphanumeric());
+        if digits > end + 1 && ends_word {
+            let key: String = chars[at..digits].iter().collect();
+            if !keys.contains(&key) {
+                keys.push(key);
+            }
+        }
+        at = digits.max(at + 1);
+    }
+    keys
+}
+
 /// The task keys `text` names, in order, each once: keys of this server's prefix only (`T-12`,
 /// not `XT-12`), read as [`super::search::key_of`] reads a key.
 fn task_keys(text: &str) -> Vec<TaskId> {
-    crate::same_task::all_keys(text)
+    all_keys(text)
         .into_iter()
         .filter(|key| key.starts_with(super::wire::KEY_PREFIX))
         .filter_map(|key| super::search::key_of(&key))
@@ -416,6 +454,10 @@ mod tests {
             wrong_task(own, TaskId::new(12)),
             "The brief is for T-12 but task_id is 13: pass the right task_id, or name T-13 in \
              the brief."
+        );
+        assert_eq!(
+            all_keys("A1-2 B-3 C-4 D-5 B-3 COVID-19x ABCDEFGHIJK-1 -12 X-"),
+            ["A1-2", "B-3", "C-4", "D-5"]
         );
     }
 

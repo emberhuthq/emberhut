@@ -1,0 +1,8 @@
+{
+  "room": 2,
+  "card": {
+    "room": 2,
+    "summary": "API service v2: /api/v2/orders returns cursor pages; awaiting schema review on thread T-42.",
+    "updatedAt": "2026-11-30T08:15:00.000Z"
+  }
+}
