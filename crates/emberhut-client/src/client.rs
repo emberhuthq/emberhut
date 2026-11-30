@@ -17,12 +17,13 @@ use emberhut_api::ember_name::{EmberName, EmberNameChange, EmberNameReply};
 use emberhut_api::error::OkReply;
 use emberhut_api::headers::{self, ETag};
 use emberhut_api::health::Health;
-use emberhut_api::ids::{DeviceId, InstallId, RoomId, TaskId};
+use emberhut_api::ids::{DeviceId, InstallId, MessageId, RoomId, TaskId};
 use emberhut_api::interrupt::InterruptRequest;
 use emberhut_api::live::{LiveEvent, RoomQuery};
 use emberhut_api::machines::MachinesPage;
 use emberhut_api::paths;
 use emberhut_api::projects::ProjectSetRequest;
+use emberhut_api::room_target::{RoomTargetChange, RoomTargetPage};
 use emberhut_api::seen::SeenRequest;
 use emberhut_api::state::State;
 use emberhut_api::talk::{TalkReply, TalkRequest};
@@ -32,6 +33,7 @@ use emberhut_api::task_page::TaskPage;
 use emberhut_api::task_search::{FoundTasks, TaskQuery};
 use emberhut_api::tasks::Issue;
 use emberhut_api::theme::{ThemeChange, ThemePage, ThemeSetReply};
+use emberhut_api::trace::MessageTrace;
 use emberhut_api::transcribe::{self, TranscribeQuery, TranscribeReply};
 use emberhut_api::uploads::{UploadQuery, UploadReply};
 use emberhut_identity::MachineId;
@@ -850,6 +852,43 @@ impl Client {
         change: &emberhut_api::tasks_model::TasksModelChange,
     ) -> Result<emberhut_api::tasks_model::TasksModel, Error> {
         exchange::json(self.post(paths::TASKS_MODEL, change)?)
+    }
+
+    /// The execution target of `room` (`GET /api/rooms/{id}/target`): what it chose, what it
+    /// resolves to now, the huts available to pin, and models incompatible with the target.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Status`] 404 when the room does not exist; [`Error::SignInRequired`], the
+    /// transport's and decoding errors.
+    pub fn room_target(&self, room: RoomId) -> Result<RoomTargetPage, Error> {
+        exchange::json(self.get(&paths::room_target(room), "")?)
+    }
+
+    /// Changes the execution target of `room` (`POST /api/rooms/{id}/target`), or asks to answer
+    /// messages waiting for an offline hut on the server this once.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Status`] 400 with the server's reason for a target or flag that cannot be set,
+    /// 404 when the room does not exist; [`Error::SignInRequired`], the transport's and decoding
+    /// errors.
+    pub fn set_room_target(
+        &self,
+        room: RoomId,
+        change: &RoomTargetChange,
+    ) -> Result<RoomTargetPage, Error> {
+        exchange::json(self.post(&paths::room_target(room), change)?)
+    }
+
+    /// The persisted execution trace of assistant answer `id` (`GET /api/messages/{id}/trace`).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Status`] 404 when the answer has no trace; [`Error::SignInRequired`], the
+    /// transport's and decoding errors.
+    pub fn message_trace(&self, id: MessageId) -> Result<MessageTrace, Error> {
+        exchange::json(self.get(&paths::message_trace(id), "")?)
     }
 
     /// Sets a project's status (`POST /api/settings` with `projectSet`): pauses it until a

@@ -1,6 +1,6 @@
 import { ActivityIndicator, Modal, Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useChooseModel, useEmberModel } from "@/state/queries";
+import { useChooseModel, useEmberModel, useRoomTarget } from "@/state/queries";
 import { useTheme } from "@/theme";
 import { Text } from "@/ui";
 import { changeFor, roomRows, type ModelRow } from "./model";
@@ -24,6 +24,7 @@ export function ModelSheet({
   const { colors, radius, spacing } = useTheme();
   const insets = useSafeAreaInsets();
   const model = useEmberModel(visible);
+  const target = useRoomTarget(room, visible);
   const choose = useChooseModel();
   const close = () => {
     choose.reset();
@@ -56,7 +57,7 @@ export function ModelSheet({
           </Text>
         </View>
         {model.data ? (
-          <ModelRows rows={roomRows(model.data, room)} onChoose={pick} busy={choose.isPending} />
+          <ModelRows rows={roomRows(model.data, room, target.data?.unavailable)} onChoose={pick} busy={choose.isPending} />
         ) : model.isError ? (
           <Text tone="danger" style={{ padding: spacing.lg }}>
             {model.error.message}

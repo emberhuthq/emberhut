@@ -21,6 +21,7 @@ use emberhut_api::ids::{ApprovalId, DeviceId, MessageId, RoomId, TaskId};
 use emberhut_api::live::LiveEvent;
 use emberhut_api::machines::MachinesPage;
 use emberhut_api::projects::ProjectSetRequest;
+use emberhut_api::room_target::{RoomTargetChange, RoomTargetPage};
 use emberhut_api::talk::{TalkReply, TalkRequest};
 use emberhut_api::task_actions::TaskAction;
 use emberhut_api::task_filter::{
@@ -33,6 +34,7 @@ use emberhut_api::tasks::Issue;
 use emberhut_api::tasks_model::{TasksModel, TasksModelChange};
 use emberhut_api::theme::{ThemeChange, ThemePage};
 use emberhut_api::time::Timestamp;
+use emberhut_api::trace::MessageTrace;
 
 use super::{Backend, Error, RoomEvent, Serving, StateReply, UploadSource};
 use crate::config::ServerUrl;
@@ -122,6 +124,12 @@ pub(crate) enum Call {
     TasksModel,
     /// A change of the tasks' model.
     SetTasksModel(TasksModelChange),
+    /// A room's execution target read.
+    RoomTarget(RoomId),
+    /// A change of a room's execution target.
+    SetRoomTarget(RoomId, RoomTargetChange),
+    /// An answer's execution trace read.
+    MessageTrace(MessageId),
     /// The machines.
     Machines,
     /// A file, by its path.
@@ -753,6 +761,25 @@ impl Backend for FakeBackend {
     fn set_tasks_model(&self, change: &TasksModelChange) -> Result<TasksModel, Error> {
         self.record(Call::SetTasksModel(change.clone()));
         Ok(self.replies.set_tasks_model(change))
+    }
+
+    fn room_target(&self, room: RoomId) -> Result<RoomTargetPage, Error> {
+        self.record(Call::RoomTarget(room));
+        self.replies.room_target(room)
+    }
+
+    fn set_room_target(
+        &self,
+        room: RoomId,
+        change: &RoomTargetChange,
+    ) -> Result<RoomTargetPage, Error> {
+        self.record(Call::SetRoomTarget(room, change.clone()));
+        self.replies.set_room_target(room, change)
+    }
+
+    fn message_trace(&self, id: MessageId) -> Result<MessageTrace, Error> {
+        self.record(Call::MessageTrace(id));
+        self.replies.message_trace(id)
     }
 
     fn machines(&self) -> Result<MachinesPage, Error> {

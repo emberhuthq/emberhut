@@ -1,5 +1,14 @@
 import type { EmberhutHttp } from "../http";
-import type { EmberModel, EmberModelChange, EmberName, EmberNameReply, TasksModel, TasksModelChange } from "../types";
+import type {
+  EmberModel,
+  EmberModelChange,
+  EmberName,
+  EmberNameReply,
+  RoomTargetChange,
+  RoomTargetPage,
+  TasksModel,
+  TasksModelChange,
+} from "../types";
 
 export function emberEndpoints(http: EmberhutHttp) {
   return {
@@ -29,6 +38,14 @@ export function emberEndpoints(http: EmberhutHttp) {
     /** POST /api/tasks-model: a new default (`choice: null`: each runner's own); a model that isn't an option is a 400. */
     chooseTasksModel(change: TasksModelChange): Promise<TasksModel> {
       return http.post<TasksModel>("/api/tasks-model", change);
+    },
+    /** GET /api/rooms/{id}/target: the room's own target, what it runs on now, the huts, and incompatible models. */
+    roomTarget(room: number, signal?: AbortSignal): Promise<RoomTargetPage> {
+      return http.get<RoomTargetPage>(`/api/rooms/${room}/target`, undefined, { signal });
+    },
+    /** POST /api/rooms/{id}/target: sets the room's target, or answers waiting turns on the server this once. */
+    setRoomTarget(room: number, change: RoomTargetChange): Promise<RoomTargetPage> {
+      return http.post<RoomTargetPage>(`/api/rooms/${room}/target`, change);
     },
   };
 }

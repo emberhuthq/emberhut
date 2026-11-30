@@ -36,6 +36,12 @@ export const queryKeys = {
   agentProvider: ["agentProvider"] as const,
   /** The ember's model: the default, each room's and the options. */
   emberModel: ["emberModel"] as const,
+  /** The execution target page for `room` (`GET /api/rooms/{id}/target`). */
+  roomTarget: (room: number) => ["roomTarget", room] as const,
+  /** Every room target query. */
+  allRoomTargets: ["roomTarget"] as const,
+  /** Full persisted tool trace for assistant message `id`. */
+  messageTrace: (id: number) => ["messageTrace", id] as const,
   /** The tasks' model: what coding sessions on the runners run on when they name none. */
   tasksModel: ["tasksModel"] as const,
   /** Every approvals list and request: what an `approvals` event or a decision refreshes. */

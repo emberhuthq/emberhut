@@ -14,6 +14,7 @@ mod empty;
 mod focus;
 mod footer;
 mod header;
+mod hut_offline;
 mod jump;
 mod model_chip;
 mod paste;
@@ -21,6 +22,8 @@ mod paused;
 pub(super) mod reading;
 mod replying;
 mod row;
+mod target_chip;
+mod target_picker;
 mod working;
 
 use std::collections::HashSet;
@@ -56,6 +59,10 @@ pub(crate) struct ChatView {
     shown: Shown,
     /// Event runs opened by a click, by their first message.
     open_events: HashSet<MessageId>,
+    /// Message tool traces expanded by the user.
+    open_traces: HashSet<MessageId>,
+    /// Last trace cache revision observed, to remeasure expanded rows when fetches land.
+    traces_seen: u64,
     /// Whether the working line's trail of steps is open.
     trail: working::Trail,
     /// The pictures, by message and path, that had come when their rows were last measured.
@@ -98,6 +105,8 @@ pub(crate) struct ChatView {
     /// How wide an answer's text may be this frame, in pixels (from the list's last width: the
     /// list can't be asked while it lays its rows out).
     text_width: f32,
+    /// Open target picker overlay, when opened from the target chip or offline banner.
+    target_picker: Option<Entity<target_picker::TargetPickerView>>,
     /// The automation hooks' view of the chat.
     #[cfg(feature = "automation")]
     pub(crate) probe: crate::automation::ChatProbe,
@@ -191,6 +200,8 @@ impl ChatView {
             input,
             shown: Shown::default(),
             open_events: HashSet::new(),
+            open_traces: HashSet::new(),
+            traces_seen: 0,
             trail: working::Trail::Closed,
             sized: HashSet::new(),
             pictures_seen: None,
@@ -210,6 +221,7 @@ impl ChatView {
             copied: None,
             jump: None,
             text_width: row::TEXT_WIDTH_AT_FIRST,
+            target_picker: None,
             #[cfg(feature = "automation")]
             probe: crate::automation::ChatProbe::default(),
         };
@@ -248,6 +260,26 @@ impl ChatView {
         cx.notify();
     }
 
+    /// Opens the room target picker overlay for the current room.
+    pub(super) fn open_target_picker(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let room = self.store.read(cx).room();
+        let store = self.store.clone();
+        let picker = cx.new(|cx| target_picker::TargetPickerView::new(&store, room, window, cx));
+        cx.subscribe_in(
+            &picker,
+            window,
+            |this, _, _: &target_picker::TargetPickerEvent, _, cx| {
+                this.target_picker = None;
+                cx.notify();
+            },
+        )
+        .detach();
+        let focus = picker.read(cx).focus_handle(cx);
+        window.focus(&focus, cx);
+        self.target_picker = Some(picker);
+        cx.notify();
+    }
+
     /// Scrolls to the newest message (after sending, back to the front, the pill).
     fn scroll_to_newest(&mut self, cx: &mut Context<'_, Self>) {
         self.list.scroll_to_end();
@@ -266,7 +298,18 @@ impl ChatView {
     fn sync(&mut self, cx: &mut Context<'_, Self>) {
         self.sync_rows(cx);
         self.sync_pictures(cx);
+        self.sync_traces(cx);
         self.ask = ask::AskArea::of(self.store.read(cx));
+    }
+
+    fn sync_traces(&mut self, cx: &mut Context<'_, Self>) {
+        let rev = self.store.read(cx).traces_revision();
+        if rev != self.traces_seen {
+            self.traces_seen = rev;
+            if !self.open_traces.is_empty() {
+                self.list.remeasure();
+            }
+        }
     }
 
     /// Messages appended splice in at the end (the list stays at the bottom if it was),
@@ -297,6 +340,7 @@ impl ChatView {
             self.places
                 .switch(was.room, now.room, now.count + 1, &self.list);
             self.new_below.seen();
+            self.target_picker = None;
         } else {
             self.list.reset(now.count + 1);
             self.list.scroll_to_end();
@@ -472,8 +516,15 @@ impl Render for ChatView {
                 )
             }))
             .children(reading::banners(&self.store, &p, cx))
+            .children(hut_offline::banner(
+                &self.store,
+                &p,
+                cx,
+                cx.listener(|this, _, window, cx| this.open_target_picker(window, cx)),
+            ))
             .children(paused::banner(&self.store, &p, cx))
-            .child(self.footer(&p, cx));
+            .child(self.footer(&p, cx))
+            .children(self.target_picker.clone());
         self.drop_target(chat, &p, cx)
     }
 }
@@ -498,6 +549,8 @@ mod header_width;
 mod picture_layout;
 #[cfg(test)]
 mod reflow;
+#[cfg(test)]
+mod target_and_trace;
 
 #[cfg(test)]
 mod tests {

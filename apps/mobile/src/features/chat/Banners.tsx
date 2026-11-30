@@ -69,6 +69,47 @@ export function OfflineBanner({ reason }: { reason: string }) {
   );
 }
 
+/** Pinned hut is offline: offer answering on the server once or changing target. */
+export function HutOfflineBanner({
+  label,
+  waiting,
+  busy,
+  onServerOnce,
+  onChangeTarget,
+}: {
+  label: string;
+  waiting: boolean;
+  busy: boolean;
+  onServerOnce: () => void;
+  onChangeTarget: () => void;
+}) {
+  const { colors, radius, spacing } = useTheme();
+  return (
+    <View
+      style={[
+        styles.columnBanner,
+        { gap: spacing.sm, padding: spacing.md, borderRadius: radius.lg, backgroundColor: colors.surface, borderColor: colors.border },
+      ]}
+    >
+      <View style={[styles.rowHeader, { gap: spacing.md }]}>
+        <Icon name="hardware-chip-outline" color={colors.warning} />
+        <View style={styles.fill}>
+          <Text variant="callout" weight="600">
+            {waiting ? `Waiting for ${label} to come back online` : `${label} is offline`}
+          </Text>
+          <Text variant="footnote" tone="secondary">
+            Turns hold until the hut reconnects instead of falling back quietly.
+          </Text>
+        </View>
+      </View>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
+        <Button label="Answer from the server this time" onPress={onServerOnce} loading={busy} />
+        <Button label="Change target" variant="secondary" onPress={onChangeTarget} />
+      </View>
+    </View>
+  );
+}
+
 /**
  * On the fallback server: the server stopped answering, so requests go to the fallback server until Try again finds the
  * server answering (the app never goes back by itself).
@@ -122,5 +163,7 @@ export function HandoffBanner({ line, onOpen }: { line: string; onOpen: () => vo
 
 const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", borderWidth: StyleSheet.hairlineWidth },
+  columnBanner: { borderWidth: StyleSheet.hairlineWidth },
+  rowHeader: { flexDirection: "row", alignItems: "center" },
   fill: { flex: 1 },
 });

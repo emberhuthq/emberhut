@@ -6,6 +6,7 @@
 
 use emberhut_api::ember_model::{EmberModel, ModelBadge, ModelChoice};
 use emberhut_api::ids::RoomId;
+use emberhut_api::room_target::UnavailableModel;
 use gpui_kit::assets::IconName as AssetIcon;
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
@@ -92,6 +93,9 @@ pub(super) fn model_chip(
 fn picker(menu: PopupMenu, store: &Entity<Store>, room: RoomId, cx: &mut App) -> PopupMenu {
     let held = store.read(cx);
     let (page, badge) = (held.ember_models().cloned(), held.room_model());
+    let unavailable: Vec<UnavailableModel> = held
+        .room_target_page(room)
+        .map_or_default(|target| target.unavailable.clone());
     let problem = held.ember_models_problem().map(str::to_owned);
     let Some(page) = page else {
         store.update(cx, Store::load_ember_models);
@@ -99,7 +103,14 @@ fn picker(menu: PopupMenu, store: &Entity<Store>, room: RoomId, cx: &mut App) ->
             problem.unwrap_or_else(|| "Reading the models…".to_owned()),
         ));
     };
-    items(menu.min_w(px(240.)), store, room, &page, badge.as_ref())
+    items(
+        menu.min_w(px(240.)),
+        store,
+        room,
+        &page,
+        badge.as_ref(),
+        &unavailable,
+    )
 }
 
 /// The picker's items: "Use default (…)", then each model.
@@ -109,6 +120,7 @@ fn items(
     room: RoomId,
     page: &EmberModel,
     badge: Option<&ModelBadge>,
+    unavailable: &[UnavailableModel],
 ) -> PopupMenu {
     let own = badge.filter(|badge| badge.own);
     menu = menu
@@ -121,13 +133,19 @@ fn items(
     for option in &page.options {
         let choice = choice_of(option);
         let checked = own.is_some_and(|own| is_model(&choice, own));
+        let target_why = unavailable
+            .iter()
+            .find(|u| u.model == option.model)
+            .map(|u| u.why.clone());
+        let available = option.available && target_why.is_none();
+        let why = target_why.or_else(|| (!option.available).then(|| option.why.clone()).flatten());
         menu = menu.item(
             PopupMenuItem::new(option.label.clone())
                 .checked(checked)
-                .disabled(!option.available)
+                .disabled(!available)
                 .on_click(choose(store, room, Some(choice), checked)),
         );
-        if let Some(why) = option.why.clone().filter(|_| !option.available) {
+        if let Some(why) = why {
             menu =
                 menu.item(PopupMenuItem::element(move |_, cx| why_line(&why, cx)).disabled(true));
         }

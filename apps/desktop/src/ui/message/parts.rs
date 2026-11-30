@@ -15,10 +15,12 @@ use gpui_kit::{
 use jiff::ZonedDateTime;
 
 use super::picture::picture;
+use super::trace::{self, OnToggleTrace};
 use super::video::video;
 use super::{file_chip, is_video, shown_files, shows_as_picture};
 use crate::prose::parsed::Parsed;
 use crate::store::Store;
+use crate::store::traces::TraceState;
 use crate::ui::a11y::Accessible as _;
 use crate::ui::chat::ChatView;
 use crate::ui::message_menu::{self, OnReply};
@@ -44,6 +46,12 @@ pub(crate) struct RowState {
     pub(crate) on_reply: OnReply,
     /// A click on its quote: go to the message quoted.
     pub(crate) on_jump: OnJump,
+    /// Whether this answer's inline tool trace is expanded.
+    pub(crate) trace_open: bool,
+    /// Cached trace payload (loading / loaded / failed) for this answer.
+    pub(crate) trace_state: Option<TraceState>,
+    /// Toggles expanding or collapsing this answer's inline tool trace.
+    pub(crate) on_toggle_trace: OnToggleTrace,
 }
 
 /// What a click on a quote does: go to the message it quotes.
@@ -58,6 +66,8 @@ struct Parts {
     reply: AnyElement,
     pictures: Vec<AnyElement>,
     chips: Vec<AnyElement>,
+    /// Collapsible inline trace under an answer.
+    trace: Option<AnyElement>,
     /// The tint while it is lit.
     lit: gpui_kit::Hsla,
 }
@@ -125,6 +135,7 @@ pub(crate) fn bubble(
                         .children(parts.chips),
                 )
             })
+            .children(parts.trace)
     }
 }
 
@@ -225,10 +236,29 @@ fn parts(
         .into_any_element(),
         pictures,
         chips,
+        trace: trace_part(message, row, p),
         lit: if row.lit {
             p.warn.opacity(0.22)
         } else {
             gpui_kit::transparent_black()
         },
     }
+}
+
+fn trace_part(message: &ChatMessage, row: &RowState, p: &Pal) -> Option<AnyElement> {
+    (!message.mine)
+        .then_some(message.trace)
+        .flatten()
+        .filter(|summary| !summary.is_empty())
+        .map(|summary| {
+            trace::section(
+                message.id,
+                summary,
+                row.trace_open,
+                row.trace_state.as_ref(),
+                Rc::clone(&row.on_toggle_trace),
+                p,
+            )
+            .into_any_element()
+        })
 }

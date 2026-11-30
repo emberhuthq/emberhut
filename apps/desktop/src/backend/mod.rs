@@ -51,6 +51,7 @@ use emberhut_api::machines::MachinesPage;
 use emberhut_api::notes::{NoteSave, NoteSaved, NotesPage};
 use emberhut_api::party::{NewParty, PartiesPage, Party, PartyAction, PartyEvent};
 use emberhut_api::projects::ProjectSetRequest;
+use emberhut_api::room_target::{RoomTargetChange, RoomTargetPage};
 use emberhut_api::runner::actions::{SendToSession, SentToSession, SessionSettings};
 use emberhut_api::runner::new_session::{
     BranchList, BranchQuery, FolderList, FolderQuery, OpenSession, OpenedSession,
@@ -73,6 +74,7 @@ use emberhut_api::tasks::Issue;
 use emberhut_api::tasks_model::{TasksModel, TasksModelChange};
 use emberhut_api::theme::{ThemeChange, ThemePage};
 use emberhut_api::threads::{ActivityQuery, ThreadActivity};
+use emberhut_api::trace::MessageTrace;
 use emberhut_api::usage::{UseAccountReply, UseAccountRequest};
 use emberhut_identity::MachineId;
 
@@ -219,6 +221,33 @@ pub(crate) trait Backend: Send + Sync {
     /// As [`Backend::state`]; a choice that isn't one of the options is [`Error::Refused`]
     /// with the server's reason.
     fn set_tasks_model(&self, change: &TasksModelChange) -> Result<TasksModel, Error>;
+
+    /// `room`'s execution target, what it resolves to now, the huts to choose from and any
+    /// models its target cannot run.
+    ///
+    /// # Errors
+    ///
+    /// As [`Backend::state`]; [`Error::Refused`] 404 from an older server or unknown room.
+    fn room_target(&self, room: RoomId) -> Result<RoomTargetPage, Error>;
+
+    /// Changes `room`'s execution target (`target`), or answers waiting messages on the server
+    /// this once (`server_once`).
+    ///
+    /// # Errors
+    ///
+    /// As [`Backend::room_target`]; [`Error::Refused`] with the server's reason.
+    fn set_room_target(
+        &self,
+        room: RoomId,
+        change: &RoomTargetChange,
+    ) -> Result<RoomTargetPage, Error>;
+
+    /// The persisted execution trace of assistant answer `id`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Backend::state`]; [`Error::Refused`] 404 when the answer has no trace.
+    fn message_trace(&self, id: MessageId) -> Result<MessageTrace, Error>;
 
     /// The machines page.
     ///

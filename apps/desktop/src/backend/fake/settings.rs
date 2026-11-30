@@ -2,7 +2,7 @@
 //! with a plain default once a queue is empty. The ember's model is kept as a server would:
 //! [`sample_models`] to begin with, each change applied to it.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Mutex, PoisonError};
 
 use emberhut_api::chrome::ChromeReply;
@@ -11,9 +11,11 @@ use emberhut_api::ember_model::{
 };
 use emberhut_api::ember_name::{EmberName, clean_name};
 use emberhut_api::facts::FactsPage;
-use emberhut_api::ids::RoomId;
+use emberhut_api::ids::{MessageId, RoomId};
+use emberhut_api::room_target::{RoomTarget, RoomTargetChange, RoomTargetPage, TargetBadge};
 use emberhut_api::switches::SwitchPage;
 use emberhut_api::tasks_model::{TasksModel, TasksModelChange};
+use emberhut_api::trace::MessageTrace;
 
 use crate::backend::{Attachment, Error};
 
@@ -31,6 +33,23 @@ pub(crate) struct SettingsReplies {
     model_changes: Mutex<VecDeque<Result<EmberModel, Error>>>,
     /// The tasks' default model (none: each runner's own).
     tasks_default: Mutex<Option<ModelChoice>>,
+    room_targets: Mutex<HashMap<RoomId, RoomTargetPage>>,
+    room_target_reads: Mutex<VecDeque<Result<RoomTargetPage, Error>>>,
+    room_target_changes: Mutex<VecDeque<Result<RoomTargetPage, Error>>>,
+    message_traces: Mutex<HashMap<MessageId, Result<MessageTrace, String>>>,
+}
+
+#[must_use]
+fn default_target_page(room: RoomId) -> RoomTargetPage {
+    RoomTargetPage {
+        room,
+        target: RoomTarget::Auto,
+        current: TargetBadge::server(),
+        pinnable: room != RoomId::MAIN,
+        why: (room == RoomId::MAIN).then(|| "Main stays on the server.".to_owned()),
+        huts: Vec::new(),
+        unavailable: Vec::new(),
+    }
 }
 
 /// The tasks' model as a server with [`sample_models`] gives it: its options (on the runners'
@@ -285,6 +304,108 @@ impl SettingsReplies {
     pub(super) fn set_tasks_model(&self, change: &TasksModelChange) -> TasksModel {
         self.set_tasks_default(change.choice.clone());
         self.tasks_model()
+    }
+
+    /// Sets the target page `room` sees for the next reads and changes.
+    pub(crate) fn set_room_target_page(&self, room: RoomId, page: RoomTargetPage) {
+        self.room_targets
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(room, page);
+    }
+
+    /// Sets the persisted trace returned for `id`.
+    pub(crate) fn set_message_trace(&self, id: MessageId, reply: Result<MessageTrace, String>) {
+        self.message_traces
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(id, reply);
+    }
+
+    pub(super) fn room_target(&self, room: RoomId) -> Result<RoomTargetPage, Error> {
+        if let Some(reply) = pop(&self.room_target_reads) {
+            return reply;
+        }
+        let targets = self
+            .room_targets
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        Ok(targets
+            .get(&room)
+            .cloned()
+            .unwrap_or_else(|| default_target_page(room)))
+    }
+
+    pub(super) fn set_room_target(
+        &self,
+        room: RoomId,
+        change: &RoomTargetChange,
+    ) -> Result<RoomTargetPage, Error> {
+        if let Some(reply) = pop(&self.room_target_changes) {
+            return reply;
+        }
+        let mut targets = self
+            .room_targets
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let mut page = targets
+            .get(&room)
+            .cloned()
+            .unwrap_or_else(|| default_target_page(room));
+        if change.server_once {
+            page.current.waiting = false;
+        } else if let Some(target) = &change.target {
+            page.target = target.clone();
+            page.current = match target {
+                RoomTarget::Auto => TargetBadge::server(),
+                RoomTarget::Pinned(pinned) => {
+                    let hut = page
+                        .huts
+                        .iter()
+                        .find(|h| h.machine == pinned.machine)
+                        .map_or_else(|| pinned.machine.as_str().to_owned(), |h| h.label.clone());
+                    let folder = pinned
+                        .cwd
+                        .trim_end_matches('/')
+                        .rsplit('/')
+                        .next()
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or(&pinned.cwd);
+                    TargetBadge {
+                        label: format!("{hut} · {folder}"),
+                        machine: Some(pinned.machine.clone()),
+                        folder: Some(pinned.cwd.clone()),
+                        online: page
+                            .huts
+                            .iter()
+                            .find(|h| h.machine == pinned.machine)
+                            .is_none_or(|h| h.online),
+                        own: true,
+                        waiting: false,
+                    }
+                }
+            };
+        }
+        targets.insert(room, page.clone());
+        Ok(page)
+    }
+
+    pub(super) fn message_trace(&self, id: MessageId) -> Result<MessageTrace, Error> {
+        let traces = self
+            .message_traces
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        match traces.get(&id) {
+            Some(Ok(trace)) => Ok(trace.clone()),
+            Some(Err(message)) => Err(Error::Refused {
+                status: Some(500),
+                message: Some(message.clone()),
+            }),
+            None => Err(Error::Refused {
+                status: Some(404),
+                message: Some("trace not found".to_owned()),
+            }),
+        }
     }
 
     pub(super) fn settings(&self) -> Result<(), Error> {

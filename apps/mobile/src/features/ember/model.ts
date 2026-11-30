@@ -4,7 +4,7 @@
  * shows as a chip. A tap on the chip picks the room's; Settings › Your ember's model picks the default.
  */
 
-import type { EmberModel, EmberModelChange, ModelBadge, ModelChoice, ModelOption } from "@/api";
+import type { EmberModel, EmberModelChange, ModelBadge, ModelChoice, ModelOption, UnavailableModel } from "@/api";
 import type { IconName } from "@/ui";
 
 /** How the header's chip looks: its words, its tone and mark, and what a screen reader says. */
@@ -55,18 +55,20 @@ export interface ModelRow {
 }
 
 /** What an option's row says under it: why it can't answer, else where it runs. */
-function optionDetail(option: ModelOption): string | undefined {
+function optionDetail(option: ModelOption, targetWhy?: string): string | undefined {
+  if (targetWhy) return targetWhy;
   if (!option.available) return option.why?.trim() || "Can't answer now";
   return option.accounts.length > 0 ? `On ${option.accounts.join(", then ")}` : undefined;
 }
 
-function optionRow(option: ModelOption, checked: boolean): ModelRow {
+function optionRow(option: ModelOption, checked: boolean, targetWhy?: string): ModelRow {
+  const unavailable = targetWhy !== undefined || !option.available;
   return {
     key: `${option.provider}/${option.model}`,
     label: option.label,
-    detail: optionDetail(option),
+    detail: optionDetail(option, targetWhy),
     checked,
-    disabled: !option.available,
+    disabled: unavailable,
     choice: choiceOf(option),
   };
 }
@@ -76,9 +78,10 @@ export function roomOwn(model: EmberModel, room: number): ModelChoice | undefine
   return model.rooms.find((r) => r.room === room)?.own ?? undefined;
 }
 
-/** A room's picker: "Use default (…)" first, then every option, the one answering checked. */
-export function roomRows(model: EmberModel, room: number): ModelRow[] {
+/** A room's picker: "Use default (…)" first, then every option, the one answering checked; models unavailable on the room's target are greyed with their reason. */
+export function roomRows(model: EmberModel, room: number, unavailable: readonly UnavailableModel[] = []): ModelRow[] {
   const own = roomOwn(model, room);
+  const byModel = new Map(unavailable.map((u) => [u.model, u.why]));
   return [
     {
       key: "default",
@@ -88,7 +91,7 @@ export function roomRows(model: EmberModel, room: number): ModelRow[] {
       disabled: false,
       choice: null,
     },
-    ...model.options.map((option) => optionRow(option, own !== undefined && sameModel(own, option))),
+    ...model.options.map((option) => optionRow(option, own !== undefined && sameModel(own, option), byModel.get(option.model))),
   ];
 }
 

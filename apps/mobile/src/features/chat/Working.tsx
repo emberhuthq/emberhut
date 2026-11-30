@@ -6,6 +6,7 @@ import { inBackground } from "@/log";
 import { useTheme } from "@/theme";
 import { Face, Icon, Text } from "@/ui";
 import { stepMark, stepSpoken, stepsWord, trailCount } from "./liveSteps";
+import { stepDetailSubline } from "./trace";
 
 /** A value going 0 → 1 → 0 forever, gently (standing still at 1 under Reduce Motion). */
 function useBreath(): Animated.Value {
@@ -89,13 +90,14 @@ export function Working({ doing, steps = [] }: { doing: string | null; steps?: r
   );
 }
 
-/** One step of the trail: its mark and its label, muted. */
+/** One step of the trail: its mark and its label, muted, with an optional detail subline. */
 function TrailRow({ step, breath }: { step: LiveStep; breath: Animated.Value }) {
   const { spacing, colors } = useTheme();
   const mark = stepMark(step);
+  const subline = stepDetailSubline(step.detail);
   return (
-    <View style={[styles.row, { gap: spacing.sm }]} accessible accessibilityLabel={stepSpoken(step)}>
-      <View style={styles.mark}>
+    <View style={[styles.rowStart, { gap: spacing.sm }]} accessible accessibilityLabel={stepSpoken(step)}>
+      <View style={[styles.mark, { paddingTop: 4 }]}>
         {mark === "done" ? (
           <Icon name="checkmark" size={12} color={colors.textTertiary} />
         ) : mark === "failed" ? (
@@ -111,15 +113,23 @@ function TrailRow({ step, breath }: { step: LiveStep; breath: Animated.Value }) 
           />
         )}
       </View>
-      <Text variant="footnote" tone={mark === "running" ? "secondary" : "tertiary"} numberOfLines={1} style={styles.shrink}>
-        {step.label}
-      </Text>
+      <View style={styles.shrink}>
+        <Text variant="footnote" tone={mark === "running" ? "secondary" : "tertiary"} numberOfLines={1}>
+          {step.label}
+        </Text>
+        {subline ? (
+          <Text variant="caption" tone="tertiary" numberOfLines={1}>
+            {subline}
+          </Text>
+        ) : null}
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center" },
+  rowStart: { flexDirection: "row", alignItems: "flex-start" },
   shrink: { flexShrink: 1 },
   mark: { width: 12, alignItems: "center", justifyContent: "center" },
   dot: { width: 6, height: 6, borderRadius: 3 },

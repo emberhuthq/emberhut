@@ -74,7 +74,8 @@ mod talk;
 pub(crate) mod tasks;
 #[cfg(test)]
 mod tests;
-mod theme;
+pub(crate) mod theme;
+pub(crate) mod traces;
 pub(crate) mod updates;
 mod uploads;
 mod view_file;
@@ -304,6 +305,8 @@ pub(crate) struct Store {
     setup: setup::Setup,
     /// "Add a hut": another computer joining as a hut.
     adding_hut: huts_add::AddingHut,
+    /// Cached execution traces for assistant answers.
+    traces: traces::TraceCache,
 }
 
 impl Store {
@@ -423,6 +426,7 @@ impl Store {
             credentials: credentials::Credentials::default(),
             setup,
             adding_hut: huts_add::AddingHut::default(),
+            traces: traces::TraceCache::default(),
         }
     }
 

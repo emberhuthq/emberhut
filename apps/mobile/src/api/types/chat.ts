@@ -1,4 +1,5 @@
 import type { Instant } from "./common";
+import type { StepDetail, TraceSummary } from "./trace";
 
 /** A file stored on the server for the chat (POST /api/uploads). Sending one back needs its `path` unchanged. */
 export interface ChatFile {
@@ -45,6 +46,8 @@ export interface ChatMsg {
   files?: ChatFile[] | null;
   reply?: ChatQuote | null;
   refs?: MessageRef[] | null;
+  /** Summary of the turn's tool/step trace; `GET /api/messages/{id}/trace` fetches the full steps. */
+  trace?: TraceSummary | null;
 }
 
 /** GET /api/history: at most 60 messages, oldest first. */
@@ -70,6 +73,8 @@ export interface LiveStep {
   label: string;
   /** One of `LIVE_STEP_STATUS`'s words, or a newer one (read as running). */
   status: string;
+  /** What it did (files touched, command, exit code); diff & output are included in persisted traces. */
+  detail?: StepDetail | null;
 }
 
 /** POST /api/talk. */

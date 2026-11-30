@@ -3,11 +3,13 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useState, type Dispat
 import { Platform, Pressable, StyleSheet, View } from "react-native";
 import { useBottomTabBarHeight } from "react-native-bottom-tabs";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
-import type { AgentRow, ChatFile, ChatMsg, ChatQuote, EmberhutState, ModelBadge } from "@/api";
+import type { AgentRow, ChatFile, ChatMsg, ChatQuote, EmberhutState, ModelBadge, TargetBadge } from "@/api";
 import { agentsByRoom, agentWaitingOnYou, visible, waitingWords } from "@/features/approvals/model";
 import { handoffLine } from "@/features/browser/browser";
 import { useBrowserDevice } from "@/features/browser/browserDevice";
 import { ModelSheet } from "@/features/ember/ModelSheet";
+import { TargetSheet } from "@/features/ember/TargetSheet";
+import { isTargetOffline } from "@/features/ember/target";
 import { chatTitle, composerPrompt, customEmberName, emberCalled, emberName } from "@/features/ember/name";
 import { mainRoom } from "@/config";
 import { inBackground } from "@/log";
@@ -18,12 +20,12 @@ import { api, chatStore, prefsStore, talkStore } from "@/services";
 import { offlineReason } from "@/state/connection";
 import { useChat, useConnection, useFallback, useLive, usePrefs, useTalk } from "@/state/hooks";
 import { liveLine } from "@/state/live";
-import { useEmberhutState, useRoomLive } from "@/state/queries";
+import { useEmberhutState, useRoomLive, useSetRoomTarget } from "@/state/queries";
 import { queryKeys } from "@/state/query";
 import { delivered } from "@/state/talk";
 import { useTheme } from "@/theme";
 import { ErrorState, Icon, Loading, Screen, Text, useBarInsets, useSeeThrough } from "@/ui";
-import { FallbackBanner, HandoffBanner, OfflineBanner, PausedBanner } from "./Banners";
+import { FallbackBanner, HandoffBanner, HutOfflineBanner, OfflineBanner, PausedBanner } from "./Banners";
 import { ChatTitle } from "./ChatTitle";
 import { headerItems } from "@/navigation/headerButtons";
 import { Composer } from "./Composer";
@@ -65,11 +67,15 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
   const noticer = agent ? visible(agent.name) : emberName(data);
   const prompt = composerPrompt(agent ? visible(agent.name) : undefined, current?.project ? current.name : undefined, emberCalled(data));
   const model = here ? data?.emberModel : null;
+  const target = here ? data?.roomTarget : null;
   const status = useMemo(() => emberhutStatus(data, working, offline !== null, model), [data, working, offline, model]);
-  // The room's model, from its header's chip: a sheet to pick the room's own.
+  // The room's model & target, from its header's chips.
   const [picking, setPicking] = useState(false);
+  const [pickingTarget, setPickingTarget] = useState(false);
   const openModel = useCallback(() => setPicking(true), []);
-  useChatHeader(navigation, name, status, data, agent, model, openModel);
+  const openTarget = useCallback(() => setPickingTarget(true), []);
+  const setTarget = useSetRoomTarget(room);
+  useChatHeader(navigation, name, status, data, agent, model, target, openModel, openTarget);
 
   // A draft per room: what's half typed in one room stays there when you switch, and isn't sent to the next.
   const [drafts, setDrafts] = useState<Record<number, string>>({});
@@ -180,6 +186,15 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
       >
         <View style={styles.accessory}>
           {here && data?.on === false && <PausedBanner onResume={() => settings.mutate({ on: true })} resuming={settings.isPending} />}
+          {here && isTargetOffline(target) && target ? (
+            <HutOfflineBanner
+              label={target.label}
+              waiting={target.waiting === true}
+              busy={setTarget.isPending}
+              onServerOnce={() => setTarget.mutate({ serverOnce: true })}
+              onChangeTarget={openTarget}
+            />
+          ) : null}
           {onFallback && <FallbackBanner />}
           {offline && <OfflineBanner reason={offline} />}
           {handoff && <HandoffBanner line={handoff} onOpen={() => navigation.navigate("Browser")} />}
@@ -200,6 +215,7 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
         />
       </KeyboardStickyView>
       <ModelSheet visible={picking} room={room} roomName={name} onClose={() => setPicking(false)} />
+      <TargetSheet visible={pickingTarget} room={room} roomName={name} onClose={() => setPickingTarget(false)} />
     </Screen>
   );
 }
@@ -216,7 +232,9 @@ function useChatHeader(
   data: EmberhutState | undefined,
   agent: AgentRow | undefined,
   model: ModelBadge | null | undefined,
+  target: TargetBadge | null | undefined,
   onModel: () => void,
+  onTarget: () => void,
 ) {
   const { colors, spacing } = useTheme();
   const running = runningNow(data);
@@ -265,7 +283,16 @@ function useChatHeader(
       // where the title's own centred row (ChatTitle) left a short room name floating part way across the bar.
       headerTitleAlign: "center",
       headerTitle: () => (
-        <ChatTitle name={name} status={status} agent={agent} model={model} onPress={() => navigation.navigate("Rooms")} onModel={onModel} />
+        <ChatTitle
+          name={name}
+          status={status}
+          agent={agent}
+          model={model}
+          target={target}
+          onPress={() => navigation.navigate("Rooms")}
+          onModel={onModel}
+          onTarget={onTarget}
+        />
       ),
       // iOS 26 on: UIKit's own bar button items, centred on the bar and sized like its other controls, with UIKit's badge
       // (headerButtons.ts). Before iOS 26 there is no glass around a custom view and no bar item badge: the view as it was.
@@ -307,7 +334,7 @@ function useChatHeader(
             ),
           }),
     });
-  }, [navigation, name, status, running, colors, spacing, agent, waiting, plans, model, onModel]);
+  }, [navigation, name, status, running, colors, spacing, agent, waiting, plans, model, target, onModel, onTarget]);
 }
 
 /** What runs now: each agent, the sessions with no agent row of their own, external threads still running. */

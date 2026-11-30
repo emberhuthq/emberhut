@@ -81,6 +81,13 @@ describe("a room's model picker", () => {
     expect(changeFor(sonnetRow!, 2)).toBeNull();
     expect(changeFor(neonRow!, 2)).toBeNull();
   });
+
+  it("greys out models unavailable on the room's chosen target with the target's reason", () => {
+    const rows = roomRows(model, 1, [{ model: "claude-sonnet-5-5", why: "The workstation's runner has no ACP agent" }]);
+    const sonnetRow = rows.find((r) => r.label === "Claude Sonnet 5.5");
+    expect(sonnetRow?.disabled).toBe(true);
+    expect(sonnetRow?.detail).toBe("The workstation's runner has no ACP agent");
+  });
 });
 
 describe("the default's picker", () => {

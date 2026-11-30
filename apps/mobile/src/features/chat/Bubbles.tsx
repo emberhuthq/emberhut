@@ -1,6 +1,6 @@
 import { memo, useMemo, type ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
-import type { ChatFile, ChatQuote, MessageRef, TaskStatus } from "@/api";
+import type { ChatFile, ChatQuote, MessageRef, TaskStatus, TraceSummary } from "@/api";
 import { ServerImage } from "@/features/files/ServerImage";
 import { useTheme } from "@/theme";
 import { Markdown, Text } from "@/ui";
@@ -8,6 +8,7 @@ import { parseBlocks } from "@/ui/markdownParse";
 import { Attachments } from "./Attachments";
 import { QuoteView } from "./QuoteView";
 import { RefChips } from "./RefChips";
+import { TraceRow } from "./TraceRow";
 
 export interface BubbleProps {
   text: string;
@@ -64,6 +65,8 @@ export const UserBubble = memo(function UserBubble({ text, files, reply, onLink,
 });
 
 export interface AssistantBubbleProps extends BubbleProps {
+  messageId?: number;
+  trace?: TraceSummary | null;
   refs?: readonly MessageRef[] | null;
   taskStatus: (id: number) => TaskStatus | undefined;
 }
@@ -73,7 +76,16 @@ export interface AssistantBubbleProps extends BubbleProps {
  * bubble holding a list, a quote, a table or code takes the full width it may have. Its height is its words' own:
  * nothing sizes it but its content.
  */
-export const AssistantBubble = memo(function AssistantBubble({ text, files, refs, onLink, onMenu, taskStatus }: AssistantBubbleProps) {
+export const AssistantBubble = memo(function AssistantBubble({
+  messageId,
+  text,
+  files,
+  trace,
+  refs,
+  onLink,
+  onMenu,
+  taskStatus,
+}: AssistantBubbleProps) {
   const { colors, spacing } = useTheme();
   const words = text.trim() !== "";
   const rich = useMemo(() => parseBlocks(text).some((block) => block.kind !== "para"), [text]);
@@ -101,6 +113,7 @@ export const AssistantBubble = memo(function AssistantBubble({ text, files, refs
           <Markdown text={text} split taskRefs onLink={onLink} image={inlineImage} />
         </Pressable>
       )}
+      {messageId !== undefined && trace && trace.steps > 0 ? <TraceRow messageId={messageId} summary={trace} /> : null}
       {refs && refs.length > 0 && <RefChips refs={refs} taskStatus={taskStatus} />}
     </View>
   );

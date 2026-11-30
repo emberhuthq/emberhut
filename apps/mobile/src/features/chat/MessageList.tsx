@@ -224,8 +224,10 @@ export function MessageList(props: MessageListProps) {
               <UserBubble text={m.text} files={m.files} reply={m.reply} onLink={onLink} onMenu={() => setMenu(m)} onQuote={jump} />
             ) : (
               <AssistantBubble
+                messageId={m.id}
                 text={m.text}
                 files={m.files}
+                trace={m.trace}
                 refs={m.refs}
                 onLink={onLink}
                 onMenu={() => setMenu(m)}

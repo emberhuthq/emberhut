@@ -5,6 +5,7 @@ import type { AuthInfo } from "./auth";
 import type { BrowserInfo, ChromePairing, ChromeProfile } from "./browser";
 import type { ChatMsg, Live } from "./chat";
 import type { ModelBadge } from "./emberModel";
+import type { TargetBadge } from "./roomTarget";
 import type { Day, Instant, Reply } from "./common";
 import type { Author } from "../wire";
 import type { AgentNow, RunnerSession, ExternalThread } from "./sessions";
@@ -344,6 +345,8 @@ export interface EmberhutState {
   emberName?: EmberName | null;
   /** The open room's model, for its header; a server on older code has none. */
   emberModel?: ModelBadge | null;
+  /** The open room's execution target, for its header beside `emberModel`. */
+  roomTarget?: TargetBadge | null;
   /** Every agent, the default agent ("main") first. Left out by a server without agents. */
   agents?: AgentRow[] | null;
   /** The approval requests waiting on an answer, yours or an approver's, newest first. Left out when there are none. */

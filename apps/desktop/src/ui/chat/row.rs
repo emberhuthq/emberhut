@@ -71,7 +71,10 @@ impl ChatView {
     pub(super) fn row_state(&mut self, message: &ChatMessage, cx: &Context<'_, Self>) -> RowState {
         let id = message.id;
         let view = cx.entity().downgrade();
-        let (reply_view, copy_view, all_view) = (view.clone(), view.clone(), view.clone());
+        let (reply_view, copy_view, all_view, trace_view) =
+            (view.clone(), view.clone(), view.clone(), view.clone());
+        let trace_open = self.open_traces.contains(&id);
+        let trace_state = self.store.read(cx).message_trace(id).cloned();
         RowState {
             parsed: self.parsed.get(message),
             lit: self.lit == Some(id),
@@ -97,7 +100,27 @@ impl ChatView {
             on_jump: Rc::new(move |quoted, _, cx| {
                 on_view(&view, cx, |this, cx| this.jump_to(quoted, cx));
             }),
+            trace_open,
+            trace_state,
+            on_toggle_trace: Rc::new(move |_, cx| {
+                on_view(&trace_view, cx, |this, cx| this.toggle_trace(id, cx));
+            }),
         }
+    }
+
+    /// Toggles showing the inline tool trace under answer `id`, fetching it on first expand.
+    fn toggle_trace(&mut self, id: MessageId, cx: &mut Context<'_, Self>) {
+        if self.open_traces.remove(&id) {
+            self.list.remeasure();
+            cx.notify();
+            return;
+        }
+        self.open_traces.insert(id);
+        self.store.update(cx, |store, cx| {
+            store.load_message_trace(id, cx);
+        });
+        self.list.remeasure();
+        cx.notify();
     }
 
     /// "Show all" on message `id`: all of its text shows, as plain text.
@@ -119,6 +142,7 @@ impl ChatView {
             .collect();
         self.parsed.keep(|id| held.contains(&id));
         self.whole.retain(|id| held.contains(id));
+        self.open_traces.retain(|id| held.contains(id));
     }
 }
 

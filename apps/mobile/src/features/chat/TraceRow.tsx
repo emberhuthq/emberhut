@@ -1,0 +1,201 @@
+import { useState } from "react";
+import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
+import type { LiveStep, MessageTrace, TraceSummary } from "@/api";
+import { useMessageTrace } from "@/state/queries";
+import { monoFont, useTheme } from "@/theme";
+import { Icon, Text } from "@/ui";
+import { stepMark } from "./liveSteps";
+import { classifyDiffLine, traceSummaryLine } from "./trace";
+
+const maxDiffLines = 60;
+const maxOutputLines = 20;
+
+/**
+ * Collapsible inline execution trace rendered collapsed by default underneath an assistant answer
+ * (`▸ N steps · M files changed +X −Y · K commands`). Tapping fetches `GET /api/messages/{id}/trace` lazily.
+ */
+export function TraceRow({ messageId, summary }: { messageId: number; summary: TraceSummary }) {
+  const { colors, radius, spacing } = useTheme();
+  const [open, setOpen] = useState(false);
+  const query = useMessageTrace(messageId, open);
+  const label = traceSummaryLine(summary);
+
+  return (
+    <View style={{ gap: spacing.xs }}>
+      <Pressable
+        onPress={() => setOpen((was) => !was)}
+        hitSlop={6}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        accessibilityLabel={`${label}, ${open ? "collapse trace" : "expand trace"}`}
+        style={({ pressed }) => [
+          styles.toggle,
+          {
+            gap: 4,
+            paddingHorizontal: spacing.xs,
+            paddingVertical: 2,
+            borderRadius: radius.sm,
+            opacity: pressed ? 0.6 : 1,
+          },
+        ]}
+      >
+        <Icon name={open ? "chevron-down" : "chevron-forward"} size={12} color={colors.textTertiary} />
+        <Text variant="footnote" tone="secondary" numberOfLines={1} style={styles.shrink}>
+          {label}
+        </Text>
+      </Pressable>
+
+      {open ? (
+        <View
+          style={{
+            backgroundColor: colors.surface,
+            borderColor: colors.border,
+            borderWidth: StyleSheet.hairlineWidth,
+            borderRadius: radius.md,
+            padding: spacing.sm + 2,
+            gap: spacing.sm,
+          }}
+        >
+          {query.data ? (
+            <TraceDetailBody trace={query.data} />
+          ) : query.isError ? (
+            <Text variant="footnote" tone="danger">
+              {query.error.message}
+            </Text>
+          ) : (
+            <ActivityIndicator size="small" color={colors.accent} />
+          )}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+function TraceDetailBody({ trace }: { trace: MessageTrace }) {
+  const { spacing } = useTheme();
+  return (
+    <View style={{ gap: spacing.sm }}>
+      {trace.steps.map((step) => (
+        <TraceStepItem key={step.id} step={step} />
+      ))}
+      {trace.cut ? (
+        <Text variant="caption" tone="tertiary">
+          {trace.session
+            ? `Some details were trimmed to fit. Full transcript stays on the hut (${trace.session}).`
+            : "Some details were trimmed to fit."}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+function TraceStepItem({ step }: { step: LiveStep }) {
+  const { colors, radius, spacing } = useTheme();
+  const mark = stepMark(step);
+  const detail = step.detail;
+  const diffLines = detail?.diff ? detail.diff.split("\n").slice(0, maxDiffLines) : [];
+  const outputLines = detail?.output ? detail.output.split("\n").slice(0, maxOutputLines).join("\n") : "";
+
+  return (
+    <View style={{ gap: 4 }}>
+      <View style={[styles.row, { gap: 6 }]}>
+        {mark === "done" ? (
+          <Icon name="checkmark" size={12} color={colors.done} />
+        ) : mark === "failed" ? (
+          <Text variant="caption" tone="danger" weight="700">
+            !
+          </Text>
+        ) : (
+          <View style={[styles.dot, { backgroundColor: colors.accent }]} />
+        )}
+        <Text variant="footnote" weight="600" style={styles.shrink}>
+          {step.label}
+        </Text>
+      </View>
+
+      {detail ? (
+        <View style={{ paddingLeft: 18, gap: 4 }}>
+          {detail.command ? (
+            <View style={[styles.row, { flexWrap: "wrap", gap: 6 }]}>
+              <Text
+                variant="caption"
+                tone="secondary"
+                style={{
+                  fontFamily: monoFont,
+                  backgroundColor: colors.surfaceRaised,
+                  paddingHorizontal: 6,
+                  paddingVertical: 2,
+                  borderRadius: radius.sm,
+                }}
+              >
+                $ {detail.command}
+              </Text>
+              {detail.exit !== null && detail.exit !== undefined ? (
+                <Text
+                  variant="caption"
+                  style={{
+                    color: detail.exit === 0 ? colors.done : colors.danger,
+                    borderColor: detail.exit === 0 ? colors.done : colors.danger,
+                    borderWidth: 1,
+                    borderRadius: radius.sm,
+                    paddingHorizontal: 5,
+                    paddingVertical: 1,
+                  }}
+                >
+                  exit {detail.exit}
+                </Text>
+              ) : null}
+            </View>
+          ) : null}
+
+          {detail.files?.map((file) => {
+            const added = file.added ?? 0;
+            const removed = file.removed ?? 0;
+            const suffix =
+              file.edited && (added > 0 || removed > 0) ? ` (+${added} \u2212${removed})` : file.edited ? " (edited)" : " (read)";
+            return (
+              <Text key={file.path} variant="caption" tone="secondary" style={{ fontFamily: monoFont }}>
+                {file.path}
+                <Text variant="caption" tone="tertiary">
+                  {suffix}
+                </Text>
+              </Text>
+            );
+          })}
+
+          {diffLines.length > 0 ? (
+            <View style={{ backgroundColor: colors.surfaceRaised, borderRadius: radius.sm, padding: spacing.xs + 2 }}>
+              {diffLines.map((line, ix) => {
+                const kind = classifyDiffLine(line);
+                const color =
+                  kind === "add" ? colors.done : kind === "remove" ? colors.danger : kind === "meta" ? colors.info : colors.textSecondary;
+                return (
+                  <Text key={ix} variant="caption" style={{ fontFamily: monoFont, color }}>
+                    {line}
+                  </Text>
+                );
+              })}
+            </View>
+          ) : null}
+
+          {outputLines.trim() !== "" ? (
+            <Text
+              variant="caption"
+              tone="secondary"
+              style={{ fontFamily: monoFont, backgroundColor: colors.surfaceRaised, borderRadius: radius.sm, padding: spacing.xs + 2 }}
+            >
+              {outputLines}
+            </Text>
+          ) : null}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  toggle: { flexDirection: "row", alignItems: "center", alignSelf: "flex-start" },
+  row: { flexDirection: "row", alignItems: "center" },
+  shrink: { flexShrink: 1 },
+  dot: { width: 6, height: 6, borderRadius: 3 },
+});

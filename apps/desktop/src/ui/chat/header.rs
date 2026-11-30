@@ -16,6 +16,7 @@ use gpui_kit::{
 };
 
 use super::model_chip::model_chip;
+use super::target_chip::target_chip;
 use super::{ChatView, reading};
 use crate::store::approvals::shown::visible;
 use crate::store::approvals::words::{agent_caption, approvals_count};
@@ -75,10 +76,9 @@ impl ChatView {
             ),
             None => (status.text, reading::status_color(status.tone, p)),
         };
-        let model = store.room_model();
         let needs = room.map_or(0, |room| room.needs);
         let all_needs = store.needs_count();
-        // In a narrow chat the buttons (and the model's chip) drop their words for their icons,
+        // In a narrow chat the buttons (and the model/target chips) drop their words for icons,
         // and the room's name and status give way first (ending in "…"), so nothing is pushed
         // out of the bar. Before the list is laid out its width is unknown (0): the window's,
         // which is at least the chat's, says whether there is room then.
@@ -89,7 +89,7 @@ impl ChatView {
             f32::from(window.viewport_size().width)
         };
         let compact = width > 0. && width < COMPACT_BELOW;
-        let chip = model.map(|badge| model_chip(&self.store, store.room(), &badge, compact, p, cx));
+        let chips = self.room_chips(compact, p, cx);
         div()
             .debug_selector(|| HEADER.to_owned())
             .flex()
@@ -117,7 +117,7 @@ impl ChatView {
                             .child(status_text),
                     ),
             )
-            .children(chip)
+            .child(chips)
             .when_some(agent, |d, agent| {
                 d.child(approvals_button(&agent, waiting, p).on_click(cx.listener(
                     move |this, _, window, cx| {
@@ -146,6 +146,30 @@ impl ChatView {
                     },
                 )))
             })
+    }
+
+    fn room_chips(&self, compact: bool, p: &Pal, cx: &mut Context<'_, Self>) -> Div {
+        let store = self.store.read(cx);
+        let room_id = store.room();
+        let model = store.room_model();
+        let target = store.room_target_badge();
+        let target_el = target.map(|badge| {
+            target_chip(
+                &self.store,
+                &badge,
+                compact,
+                p,
+                cx,
+                cx.listener(|this, _, window, cx| this.open_target_picker(window, cx)),
+            )
+        });
+        let model_el = model.map(|badge| model_chip(&self.store, room_id, &badge, compact, p, cx));
+        div()
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .children(target_el)
+            .children(model_el)
     }
 }
 

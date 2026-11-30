@@ -50,6 +50,7 @@ use emberhut_api::machines::MachinesPage;
 use emberhut_api::notes::{NoteSave, NoteSaved, NotesPage};
 use emberhut_api::party::{NewParty, PartiesPage, Party, PartyAction, PartyEvent};
 use emberhut_api::projects::ProjectSetRequest;
+use emberhut_api::room_target::{RoomTargetChange, RoomTargetPage};
 use emberhut_api::runner::actions::{SendToSession, SentToSession, SessionSettings};
 use emberhut_api::runner::new_session::{
     BranchList, BranchQuery, FolderList, FolderQuery, OpenSession, OpenedSession,
@@ -71,6 +72,7 @@ use emberhut_api::tasks::Issue;
 use emberhut_api::tasks_model::{TasksModel, TasksModelChange};
 use emberhut_api::theme::{ThemeChange, ThemePage};
 use emberhut_api::threads::{ActivityQuery, ThreadActivity};
+use emberhut_api::trace::MessageTrace;
 use emberhut_api::usage::{UseAccountReply, UseAccountRequest};
 use emberhut_identity::MachineId;
 use serde::{Deserialize, Serialize};
@@ -514,6 +516,22 @@ impl Backend for Failover {
 
     fn set_tasks_model(&self, change: &TasksModelChange) -> Result<TasksModel, Error> {
         self.active().set_tasks_model(change)
+    }
+
+    fn room_target(&self, room: RoomId) -> Result<RoomTargetPage, Error> {
+        self.active().room_target(room)
+    }
+
+    fn set_room_target(
+        &self,
+        room: RoomId,
+        change: &RoomTargetChange,
+    ) -> Result<RoomTargetPage, Error> {
+        self.active().set_room_target(room, change)
+    }
+
+    fn message_trace(&self, id: MessageId) -> Result<MessageTrace, Error> {
+        self.active().message_trace(id)
     }
 
     fn machines(&self) -> Result<MachinesPage, Error> {

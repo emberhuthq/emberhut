@@ -6,6 +6,7 @@ import {
   followRoomLive,
   type ApprovalsQuery,
   type EmberModelChange,
+  type RoomTargetChange,
   type TasksModelChange,
   type EmberhutState,
   type NewTaskView,
@@ -173,6 +174,41 @@ export function useChooseTasksModel() {
     mutationFn: (change: TasksModelChange) => api.ember.chooseTasksModel(change),
     onSuccess: (model) => client.setQueryData(queryKeys.tasksModel, model),
     onSettled: () => client.invalidateQueries({ queryKey: queryKeys.tasksModel }),
+  });
+}
+
+/** `room`'s execution target, huts, and unavailable models (`GET /api/rooms/{id}/target`). */
+export function useRoomTarget(room: number, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.roomTarget(room),
+    queryFn: ({ signal }) => api.ember.roomTarget(room, signal),
+    enabled,
+    retry: (failures, error) => !notThere(error) && failures < 2,
+  });
+}
+
+/** Updates `room`'s execution target or asks to answer waiting messages on the server once. */
+export function useSetRoomTarget(room: number) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (change: RoomTargetChange) => api.ember.setRoomTarget(room, change),
+    onSuccess: (page) => client.setQueryData(queryKeys.roomTarget(room), page),
+    onSettled: () =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: queryKeys.allStates }),
+        client.invalidateQueries({ queryKey: queryKeys.roomTarget(room) }),
+      ]),
+  });
+}
+
+/** Lazy trace fetch for an expanded assistant answer (`GET /api/messages/{id}/trace`). */
+export function useMessageTrace(id: number, enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.messageTrace(id),
+    queryFn: ({ signal }) => api.chat.messageTrace(id, signal),
+    enabled,
+    staleTime: Infinity,
+    retry: (failures, error) => !notThere(error) && failures < 2,
   });
 }
 

@@ -32,6 +32,7 @@ use emberhut_api::machines::MachinesPage;
 use emberhut_api::notes::{NoteSave, NoteSaved, NotesPage};
 use emberhut_api::party::{NewParty, PartiesPage, Party, PartyAction, PartyEvent};
 use emberhut_api::projects::ProjectSetRequest;
+use emberhut_api::room_target::{RoomTargetChange, RoomTargetPage};
 use emberhut_api::runner::actions::{SendToSession, SentToSession, SessionSettings};
 use emberhut_api::runner::new_session::{
     BranchList, BranchQuery, FolderList, FolderQuery, OpenSession, OpenedSession,
@@ -53,6 +54,7 @@ use emberhut_api::tasks::Issue;
 use emberhut_api::tasks_model::{TasksModel, TasksModelChange};
 use emberhut_api::theme::{ThemeChange, ThemePage};
 use emberhut_api::threads::{ActivityQuery, ThreadActivity};
+use emberhut_api::trace::MessageTrace;
 use emberhut_api::transcribe::TranscribeQuery;
 use emberhut_api::uploads::UploadQuery;
 use emberhut_api::usage::{UseAccountReply, UseAccountRequest};
@@ -276,6 +278,22 @@ impl Backend for EmberhutBackend {
 
     fn set_tasks_model(&self, change: &TasksModelChange) -> Result<TasksModel, Error> {
         self.client.set_tasks_model(change).map_err(error)
+    }
+
+    fn room_target(&self, room: RoomId) -> Result<RoomTargetPage, Error> {
+        self.client.room_target(room).map_err(error)
+    }
+
+    fn set_room_target(
+        &self,
+        room: RoomId,
+        change: &RoomTargetChange,
+    ) -> Result<RoomTargetPage, Error> {
+        self.client.set_room_target(room, change).map_err(error)
+    }
+
+    fn message_trace(&self, id: MessageId) -> Result<MessageTrace, Error> {
+        self.client.message_trace(id).map_err(error)
     }
 
     fn machines(&self) -> Result<MachinesPage, Error> {

@@ -1,5 +1,5 @@
 import type { EmberhutHttp } from "../http";
-import type { ChatFile, ChatPage, Reply, TalkRequest, TalkResult } from "../types";
+import type { ChatFile, ChatPage, MessageTrace, Reply, TalkRequest, TalkResult } from "../types";
 
 export function chatEndpoints(http: EmberhutHttp) {
   return {
@@ -17,6 +17,10 @@ export function chatEndpoints(http: EmberhutHttp) {
     /** Starts or stops recording a call on the desktop app's machine; the transcript comes to `room`. */
     recordCall(action: "start" | "stop", room: number): Promise<Reply> {
       return http.post<Reply>("/api/calls/record", { action, room }, { timeoutMs: 40_000 });
+    },
+    /** GET /api/messages/{id}/trace: the full tool/step trace of assistant message `id`. */
+    messageTrace(id: number, signal?: AbortSignal): Promise<MessageTrace> {
+      return http.get<MessageTrace>(`/api/messages/${id}/trace`, undefined, { signal });
     },
   };
 }

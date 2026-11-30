@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use emberhut_api::live::{LiveStep, LiveStepStatus};
+use emberhut_api::live::{LiveStep, LiveStepStatus, StepDetail};
 use gpui_kit::TestSupportExt as _;
 use gpui_kit::component::IconName;
 use gpui_kit::prelude::*;
@@ -133,6 +133,50 @@ fn steps_word(count: usize) -> String {
     }
 }
 
+/// Short subline describing a live step's command or touched files, if any.
+pub(super) fn step_subline(detail: &StepDetail) -> Option<String> {
+    if let Some(cmd) = detail
+        .command
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        return Some(match detail.exit {
+            Some(code) => format!("{cmd} (exit {code})"),
+            None => cmd.to_owned(),
+        });
+    }
+    if !detail.files.is_empty() {
+        let mut parts: Vec<String> = detail
+            .files
+            .iter()
+            .take(2)
+            .map(|f| {
+                if f.edited && (f.added > 0 || f.removed > 0) {
+                    format!("{} +{} \u{2212}{}", f.path, f.added, f.removed)
+                } else {
+                    f.path.clone()
+                }
+            })
+            .collect();
+        if detail.files.len() > 2 {
+            parts.push(format!("+{} more", detail.files.len() - 2));
+        }
+        return Some(parts.join(", "));
+    }
+    detail
+        .output
+        .as_deref()
+        .and_then(|out| out.lines().map(str::trim).find(|l| !l.is_empty()))
+        .map(|line| {
+            let mut clipped: String = line.chars().take(80).collect();
+            if line.chars().count() > 80 {
+                clipped.push('…');
+            }
+            clipped
+        })
+}
+
 /// The trail: a muted row per step, under the line.
 fn trail_view(steps: &[LiveStep], still: bool, p: &Pal) -> Div {
     div()
@@ -147,23 +191,41 @@ fn trail_view(steps: &[LiveStep], still: bool, p: &Pal) -> Div {
                 LiveStepStatus::Failed => (failed_mark(p), p.muted),
                 _ => (running_mark(at, still, p), p.muted),
             };
+            let subline = step.detail.as_ref().and_then(step_subline);
             div()
                 .id(("working-step", at))
                 .read_as(gpui_kit::Role::ListItem, a11y::live_step(step))
                 .flex()
-                .items_center()
+                .items_start()
                 .gap(px(7.))
                 .min_w_0()
                 .text_color(color)
                 .child(
                     div()
                         .w(px(12.))
+                        .pt(px(3.))
                         .flex_none()
                         .flex()
                         .justify_center()
                         .child(mark),
                 )
-                .child(div().min_w_0().truncate().child(step.label.clone()))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .min_w_0()
+                        .child(div().min_w_0().truncate().child(step.label.clone()))
+                        .when_some(subline, |d, sub| {
+                            d.child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_size(px(11.))
+                                    .text_color(p.faint)
+                                    .child(sub),
+                            )
+                        }),
+                )
                 .test_support()
         }))
 }
@@ -240,5 +302,40 @@ mod tests {
         assert_eq!(trail_count(&[step(LiveStepStatus::Failed)]), Some(1));
         assert_eq!(steps_word(1), "1 step");
         assert_eq!(steps_word(3), "3 steps");
+    }
+
+    #[test]
+    fn step_subline_summarizes_commands_and_files() {
+        let cmd = StepDetail {
+            command: Some("cargo test -p emberhut-api".to_owned()),
+            exit: Some(0),
+            ..StepDetail::default()
+        };
+        assert_eq!(
+            step_subline(&cmd).as_deref(),
+            Some("cargo test -p emberhut-api (exit 0)")
+        );
+
+        let files = StepDetail {
+            files: vec![
+                emberhut_api::live::TouchedFile {
+                    path: "src/main.rs".to_owned(),
+                    edited: true,
+                    added: 5,
+                    removed: 2,
+                },
+                emberhut_api::live::TouchedFile {
+                    path: "src/lib.rs".to_owned(),
+                    edited: false,
+                    added: 0,
+                    removed: 0,
+                },
+            ],
+            ..StepDetail::default()
+        };
+        assert_eq!(
+            step_subline(&files).as_deref(),
+            Some("src/main.rs +5 \u{2212}2, src/lib.rs")
+        );
     }
 }

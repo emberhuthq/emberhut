@@ -1,8 +1,9 @@
 import * as Haptics from "expo-haptics";
 import { Pressable, StyleSheet, View } from "react-native";
-import type { AgentRow, ModelBadge } from "@/api";
+import type { AgentRow, ModelBadge, TargetBadge } from "@/api";
 import { agentCaption } from "@/features/approvals/model";
 import { ModelChip } from "@/features/ember/ModelChip";
+import { TargetChip } from "@/features/ember/TargetChip";
 import { inBackground } from "@/log";
 import { useTheme } from "@/theme";
 import { Icon, Text } from "@/ui";
@@ -18,15 +19,19 @@ export function ChatTitle({
   status,
   agent,
   model,
+  target,
   onPress,
   onModel,
+  onTarget,
 }: {
   name: string;
   status: EmberhutStatus;
   agent?: AgentRow;
   model?: ModelBadge | null;
+  target?: TargetBadge | null;
   onPress: () => void;
   onModel?: () => void;
+  onTarget?: () => void;
 }) {
   const { colors, spacing } = useTheme();
   const caption = agent ? agentCaption(agent, status.text) : status.text;
@@ -59,6 +64,7 @@ export function ChatTitle({
         >
           {caption}
         </Text>
+        {onTarget ? <TargetChip badge={target} onPress={onTarget} maxFontSizeMultiplier={barTextScale} /> : null}
         {onModel ? <ModelChip badge={model} onPress={onModel} maxFontSizeMultiplier={barTextScale} /> : null}
       </View>
     </Pressable>

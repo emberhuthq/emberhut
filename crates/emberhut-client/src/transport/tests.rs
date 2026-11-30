@@ -538,3 +538,82 @@ fn a_streamed_request_goes_once_and_its_failure_back_to_the_caller() {
     assert!(matches!(error, Error::Network(_)), "{error}");
     assert_eq!(fake.sent().len(), 1, "sent once");
 }
+
+#[test]
+fn room_target_and_message_trace_routes_round_trip() {
+    let page = json!({
+        "room": 2,
+        "target": { "machine": "workstation", "cwd": "~/api", "worktree": true },
+        "current": {
+            "label": "workstation · api",
+            "machine": "workstation",
+            "folder": "~/api",
+            "online": true,
+            "own": true
+        },
+        "pinnable": true,
+        "huts": [{ "machine": "workstation", "label": "Workstation", "online": true, "acp": false }],
+        "unavailable": [{ "model": "codex", "why": "The runner has no ACP agent" }]
+    });
+    let trace = json!({
+        "message": 42,
+        "summary": { "steps": 2, "files": 1, "added": 3, "removed": 1, "commands": 1 },
+        "steps": [
+            { "id": "s1", "kind": "tool", "label": "Editing lib.rs", "status": "done" }
+        ]
+    });
+    let fake = Fake::new([
+        json_answer(200, &page),
+        json_answer(200, &page),
+        json_answer(200, &trace),
+        json_answer(404, &json!({ "error": "trace not found" })),
+    ]);
+    let client = client(&fake);
+
+    let got_page = client.room_target(RoomId::new(2)).unwrap();
+    assert_eq!(got_page.current.label, "workstation · api");
+    assert_eq!(got_page.unavailable.len(), 1);
+
+    let change = emberhut_api::room_target::RoomTargetChange {
+        target: Some(emberhut_api::room_target::RoomTarget::Pinned(
+            emberhut_api::room_target::PinnedTarget {
+                machine: "workstation".into(),
+                cwd: "~/api".to_owned(),
+                worktree: true,
+            },
+        )),
+        server_once: false,
+    };
+    let updated = client.set_room_target(RoomId::new(2), &change).unwrap();
+    assert!(updated.current.own);
+
+    let fetched_trace = client
+        .message_trace(emberhut_api::ids::MessageId::new(42))
+        .unwrap();
+    assert_eq!(fetched_trace.summary.steps, 2);
+    assert_eq!(fetched_trace.summary.added, 3);
+
+    let missing = client
+        .message_trace(emberhut_api::ids::MessageId::new(99))
+        .unwrap_err();
+    assert!(matches!(missing, Error::Status { status: 404, .. }));
+
+    let [req_target, send_target, req_trace, _] = <[Sent; 4]>::try_from(fake.sent()).unwrap();
+    assert_eq!(
+        (&req_target.method, req_target.path.as_str()),
+        (&Method::GET, "/api/rooms/2/target")
+    );
+    assert_eq!(
+        (&send_target.method, send_target.path.as_str()),
+        (&Method::POST, "/api/rooms/2/target")
+    );
+    let sent_change: Value = serde_json::from_slice(&send_target.body).unwrap();
+    assert_eq!(
+        sent_change,
+        json!({ "target": { "machine": "workstation", "cwd": "~/api", "worktree": true } })
+    );
+    assert_eq!(
+        (&req_trace.method, req_trace.path.as_str()),
+        (&Method::GET, "/api/messages/42/trace")
+    );
+}
