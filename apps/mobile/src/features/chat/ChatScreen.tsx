@@ -3,21 +3,12 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useState, type Dispat
 import { Platform, Pressable, StyleSheet, View } from "react-native";
 import { useBottomTabBarHeight } from "react-native-bottom-tabs";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
-import {
-  taskKey,
-  type AgentRow,
-  type ChatFile,
-  type ChatMsg,
-  type ChatQuote,
-  type EmberhutState,
-  type ModelBadge,
-  type TargetBadge,
-  type ThreadMeta,
-} from "@/api";
+import { taskKey, type AgentRow, type ChatFile, type ChatMsg, type ChatQuote, type EmberhutState, type ThreadMeta } from "@/api";
 import { agentsByRoom, agentWaitingOnYou, visible, waitingWords } from "@/features/approvals/model";
 import { handoffLine } from "@/features/browser/browser";
 import { useBrowserDevice } from "@/features/browser/browserDevice";
-import { ModelSheet } from "@/features/ember/ModelSheet";
+import { RuntimeBar } from "@/features/ember/RuntimeBar";
+import { RuntimeSheet } from "@/features/ember/RuntimeSheet";
 import { TargetSheet } from "@/features/ember/TargetSheet";
 import { isTargetOffline } from "@/features/ember/target";
 import { chatTitle, composerPrompt, customEmberName, emberCalled, emberName } from "@/features/ember/name";
@@ -92,13 +83,14 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
     : composerPrompt(agent ? visible(agent.name) : undefined, current?.project ? current.name : undefined, emberCalled(data));
   const model = here ? data?.emberModel : null;
   const target = here ? data?.roomTarget : null;
+  const roomAccount = here ? data?.roomAccount : null;
   const status = useMemo(() => emberhutStatus(data, working, offline !== null, model), [data, working, offline, model]);
-  // The room's model & target, from its header's chips.
-  const [picking, setPicking] = useState(false);
+  // The room's unified runtime strip (target, model, account/usage) & node details.
+  const [runtimeOpen, setRuntimeOpen] = useState(false);
   const [pickingTarget, setPickingTarget] = useState(false);
   const [nodeDetailsOpen, setNodeDetailsOpen] = useState(false);
   const [branchMsg, setBranchMsg] = useState<ChatMsg | null>(null);
-  const openModel = useCallback(() => setPicking(true), []);
+  const openRuntime = useCallback(() => setRuntimeOpen(true), []);
   const openTarget = useCallback(() => setPickingTarget(true), []);
   const openNodeDetails = useCallback(() => setNodeDetailsOpen(true), []);
   const linksCount = here ? (data?.nodeLinks?.length ?? 0) : 0;
@@ -116,10 +108,6 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
     status,
     data,
     agent,
-    model,
-    target,
-    openModel,
-    openTarget,
     openNodeDetails,
     linksCount,
     thread,
@@ -186,9 +174,12 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
   const seeThrough = useSeeThrough();
   const { colors } = useTheme();
   const [dock, setDock] = useState(0);
+  const [runtimeBarHeight, setRuntimeBarHeight] = useState(0);
   const [threadBarHeight, setThreadBarHeight] = useState(0);
+  const hasRuntimeBar = Boolean(model || target || roomAccount);
+  const effectiveRuntimeHeight = hasRuntimeBar ? runtimeBarHeight : 0;
   const keyboardOffset = useMemo(() => ({ closed: 0, opened: tabBar }), [tabBar]);
-  const topInset = bars.top + (thread ? threadBarHeight : 0);
+  const topInset = bars.top + effectiveRuntimeHeight + (thread ? threadBarHeight : 0);
 
   // Before anything of the room is here, the list shows why (its own empty state), so the list is mounted from the first
   // frame (MessageList). The message box is mounted too, hidden, so its height is known before the first message: the
@@ -234,8 +225,13 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
         insets={{ top: topInset, bottom: bars.bottom + dock }}
         waiting={waiting}
       />
-      {thread ? (
+      {hasRuntimeBar ? (
         <View style={{ position: "absolute", left: 0, right: 0, top: bars.top }}>
+          <RuntimeBar model={model} target={target} account={roomAccount} onPress={openRuntime} onHeightChange={setRuntimeBarHeight} />
+        </View>
+      ) : null}
+      {thread ? (
+        <View style={{ position: "absolute", left: 0, right: 0, top: bars.top + effectiveRuntimeHeight }}>
           <TaskThreadBar
             thread={thread}
             stateIssue={threadIssue}
@@ -296,7 +292,17 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
           onQuickNote={() => navigation.navigate("QuickNote")}
         />
       </KeyboardStickyView>
-      <ModelSheet visible={picking} room={room} roomName={name} onClose={() => setPicking(false)} />
+      <RuntimeSheet
+        visible={runtimeOpen}
+        room={room}
+        roomName={name}
+        targetBadge={target}
+        onClose={() => setRuntimeOpen(false)}
+        onChangeTarget={() => {
+          setRuntimeOpen(false);
+          setPickingTarget(true);
+        }}
+      />
       <TargetSheet visible={pickingTarget} room={room} roomName={name} onClose={() => setPickingTarget(false)} />
       <NodeDetailsSheet
         visible={nodeDetailsOpen}
@@ -322,10 +328,6 @@ function useChatHeader(
   status: ReturnType<typeof emberhutStatus>,
   data: EmberhutState | undefined,
   agent: AgentRow | undefined,
-  model: ModelBadge | null | undefined,
-  target: TargetBadge | null | undefined,
-  onModel: () => void,
-  onTarget: () => void,
   onNodeDetails: () => void,
   linksCount: number,
   thread: ThreadMeta | null,
@@ -418,11 +420,7 @@ function useChatHeader(
           name={name}
           status={status}
           agent={agent}
-          model={model}
-          target={target}
           onPress={thread && onOpenThreadTask ? onOpenThreadTask : () => navigation.navigate("Rooms")}
-          onModel={onModel}
-          onTarget={onTarget}
         />
       ),
       // iOS 26 on: UIKit's own bar button items, centred on the bar and sized like its other controls, with UIKit's badge
@@ -484,10 +482,6 @@ function useChatHeader(
     agent,
     waiting,
     plans,
-    model,
-    target,
-    onModel,
-    onTarget,
     onNodeDetails,
     linksCount,
     thread,

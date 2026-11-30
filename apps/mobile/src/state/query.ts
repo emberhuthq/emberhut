@@ -43,6 +43,10 @@ export const queryKeys = {
   roomTarget: (room: number) => ["roomTarget", room] as const,
   /** Every room target query. */
   allRoomTargets: ["roomTarget"] as const,
+  /** The account & usage page for `room` (`GET /api/rooms/{id}/account`). */
+  roomAccount: (room: number) => ["roomAccount", room] as const,
+  /** Every room account query. */
+  allRoomAccounts: ["roomAccount"] as const,
   /** Full persisted tool trace for assistant message `id`. */
   messageTrace: (id: number) => ["messageTrace", id] as const,
   /** The tasks' model: what coding sessions on the runners run on when they name none. */

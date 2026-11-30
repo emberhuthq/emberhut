@@ -10,6 +10,7 @@ import {
   type ApproverChange,
   type EmberModelChange,
   type PoliciesRequest,
+  type RoomAccountChange,
   type RoomTargetChange,
   type TasksModelChange,
   type EmberhutState,
@@ -203,6 +204,56 @@ export function useSetRoomTarget(room: number) {
       Promise.all([
         client.invalidateQueries({ queryKey: queryKeys.allStates }),
         client.invalidateQueries({ queryKey: queryKeys.roomTarget(room) }),
+      ]),
+  });
+}
+
+/** `room`'s account, live usage meters, or provider status (`GET /api/rooms/{id}/account`). */
+export function useRoomAccount(room: number, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.roomAccount(room),
+    queryFn: ({ signal }) => api.ember.roomAccount(room, signal),
+    enabled,
+    retry: (failures, error) => !notThere(error) && failures < 2,
+  });
+}
+
+/** Pins `room` to an account id or reverts to the workspace default (`POST /api/rooms/{id}/account`). */
+export function useSetRoomAccount(room: number) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (change: RoomAccountChange) => api.ember.setRoomAccount(room, change),
+    onSuccess: (page) => client.setQueryData(queryKeys.roomAccount(room), page),
+    onSettled: () =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: queryKeys.allStates }),
+        client.invalidateQueries({ queryKey: queryKeys.roomAccount(room) }),
+      ]),
+  });
+}
+
+/** Switches the global workspace default Claude account (`"auto"` or pinned id). */
+export function useUseAccount() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (account: string) => api.settings.useAccount(account),
+    onSettled: () =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: queryKeys.allStates }),
+        client.invalidateQueries({ queryKey: queryKeys.allRoomAccounts }),
+      ]),
+  });
+}
+
+/** Triggers a live usage check on the server (`POST /api/usage/check`). */
+export function useCheckUsage() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.settings.checkUsage(),
+    onSettled: () =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: queryKeys.allStates }),
+        client.invalidateQueries({ queryKey: queryKeys.allRoomAccounts }),
       ]),
   });
 }

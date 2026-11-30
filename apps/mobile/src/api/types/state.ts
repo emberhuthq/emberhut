@@ -6,6 +6,7 @@ import type { BrowserInfo, ChromePairing, ChromeProfile } from "./browser";
 import type { ChatMsg, Live } from "./chat";
 import type { ModelBadge } from "./emberModel";
 import type { NodeCard, NodeLink } from "./node";
+import type { RoomAccountBadge } from "./roomAccount";
 import type { TargetBadge } from "./roomTarget";
 import type { Day, Instant, Reply } from "./common";
 import type { Author } from "../wire";
@@ -352,6 +353,8 @@ export interface EmberhutState {
   emberModel?: ModelBadge | null;
   /** The open room's execution target, for its header beside `emberModel`. */
   roomTarget?: TargetBadge | null;
+  /** The open room's account and usage or provider status; none from an older server. */
+  roomAccount?: RoomAccountBadge | null;
   /** Every agent, the default agent ("main") first. Left out by a server without agents. */
   agents?: AgentRow[] | null;
   /** The approval requests waiting on an answer, yours or an approver's, newest first. Left out when there are none. */

@@ -4,6 +4,8 @@ import type {
   EmberModelChange,
   EmberName,
   EmberNameReply,
+  RoomAccountChange,
+  RoomAccountPage,
   RoomTargetChange,
   RoomTargetPage,
   TasksModel,
@@ -46,6 +48,14 @@ export function emberEndpoints(http: EmberhutHttp) {
     /** POST /api/rooms/{id}/target: sets the room's target, or answers waiting turns on the server this once. */
     setRoomTarget(room: number, change: RoomTargetChange): Promise<RoomTargetPage> {
       return http.post<RoomTargetPage>(`/api/rooms/${room}/target`, change);
+    },
+    /** GET /api/rooms/{id}/account: the room's account override, usage meters, or provider status. */
+    roomAccount(room: number, signal?: AbortSignal): Promise<RoomAccountPage> {
+      return http.get<RoomAccountPage>(`/api/rooms/${room}/account`, undefined, { signal });
+    },
+    /** POST /api/rooms/{id}/account: pins the room to an account id or clears back to the workspace default. */
+    setRoomAccount(room: number, change: RoomAccountChange): Promise<RoomAccountPage> {
+      return http.post<RoomAccountPage>(`/api/rooms/${room}/account`, change);
     },
   };
 }
