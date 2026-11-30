@@ -223,6 +223,7 @@ async fn the_request_timeout_does_not_cut_a_stream() {
             text: String::new(),
             doing: Some("Still here".to_owned()),
             steps: Vec::new(),
+            ..emberhut_api::live::Live::default()
         }),
     );
     assert_eq!(
@@ -259,4 +260,78 @@ async fn a_live_sink_can_show_the_answer_as_it_is_written() {
         .update(RoomId::MAIN, |live| live.text = "Half an".to_owned());
     let event = events.next().await;
     assert_eq!(event.live().unwrap().text, "Half an");
+}
+
+impl Events {
+    async fn next_named(&mut self) -> (Option<String>, String) {
+        loop {
+            if let Some(end) = self.buffer.find("\n\n") {
+                let block: String = self.buffer.drain(..end + 2).collect();
+                let mut event_name = None;
+                let mut data = Vec::new();
+                for line in block.lines() {
+                    if let Some(name) = line.strip_prefix("event: ") {
+                        event_name = Some(name.to_owned());
+                    } else if let Some(d) = line.strip_prefix("data: ") {
+                        data.push(d);
+                    }
+                }
+                if data.is_empty() {
+                    continue;
+                }
+                return (event_name, data.join("\n"));
+            }
+            let frame = tokio::time::timeout(Duration::from_secs(5), self.body.frame())
+                .await
+                .expect("an event within 5 s")
+                .expect("the stream is open")
+                .expect("a frame");
+            if let Ok(chunk) = frame.into_data() {
+                self.buffer.push_str(std::str::from_utf8(&chunk).unwrap());
+            }
+        }
+    }
+}
+
+#[tokio::test]
+pub(crate) async fn v2_stream_emits_snapshot_deltas_and_committed_messages() {
+    let app = TestApp::new().await;
+    let session = app.sign_in().await;
+    let mut events = open(&app, Call::get("/api/live?v=2").token(&session)).await;
+    let (name, data) = events.next_named().await;
+    assert_eq!(name.as_deref(), Some("snapshot"));
+    let snap: emberhut_api::live::LiveSnapshot = serde_json::from_str(&data).unwrap();
+    assert_eq!(snap.live, None);
+
+    app.assistant.answers(&["Checking files"], Some("Done!"));
+    app.state
+        .talk()
+        .talk(RoomId::MAIN, "Hello".to_owned(), None)
+        .await
+        .unwrap();
+
+    let mut saw_user = false;
+    let mut saw_assistant = false;
+    let mut saw_end = false;
+    while !saw_end {
+        let (name, data) = events.next_named().await;
+        match name.as_deref() {
+            Some("chat_message") => {
+                let msg: emberhut_api::live::LiveMessageEvent =
+                    serde_json::from_str(&data).unwrap();
+                if msg.message.mine {
+                    saw_user = msg.message.text == "Hello";
+                } else {
+                    saw_assistant = msg.message.text == "Done!";
+                }
+            }
+            Some("turn_end") => {
+                let end: emberhut_api::live::LiveTurnEnd = serde_json::from_str(&data).unwrap();
+                assert_eq!(end.reason, emberhut_api::live::TurnEndReason::Replied);
+                saw_end = true;
+            }
+            _ => {}
+        }
+    }
+    assert!(saw_user && saw_assistant);
 }

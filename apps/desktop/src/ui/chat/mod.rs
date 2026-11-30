@@ -18,34 +18,42 @@ mod hut_offline;
 mod jump;
 mod model_chip;
 mod node_details;
+mod pacer;
 mod paste;
 mod paused;
 pub(super) mod reading;
 mod replying;
 mod row;
+mod streaming;
 mod target_chip;
 mod target_picker;
 mod thread_bar;
 mod working;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
+use std::time::{Duration, Instant};
 
 use emberhut_api::chat::FileKind;
 use emberhut_api::ids::{MessageId, RoomId};
 use gpui_kit::Focusable as _;
 use gpui_kit::component::input::{InputEvent, TextareaState};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, Div, Entity, ListAlignment, ListState, Window, div, list, px};
+use gpui_kit::{
+    Animation, AnimationExt as _, AnyElement, App, Div, ElementId, Entity, ListAlignment,
+    ListState, Task, Window, div, list, px,
+};
 use jiff::ZonedDateTime;
 
 use super::message;
 use super::palette::{Pal, pal};
 use crate::dictation::Dictation;
 use crate::prose::parsed::ParsedCache;
+use crate::prose::streaming::StreamingParsed;
 use crate::store::Store;
 use crate::store::approvals::shown::visible;
 use crate::store::composer::placeholder;
+use crate::ui::a11y;
 
 pub(crate) use self::composer::bind_keys;
 
@@ -69,6 +77,18 @@ pub(crate) struct ChatView {
     thread_plan: thread_bar::PlanFold,
     /// Whether the working line's trail of steps is open.
     trail: working::Trail,
+    /// Whether the collapsible live thinking excerpt is expanded.
+    thinking_fold: ThinkingFold,
+    /// Frame-paced streaming text reveal state.
+    pacer: pacer::TextPacer,
+    /// Incremental markdown cache for streaming reply text.
+    streaming_prose: StreamingParsed,
+    /// Newly appended non-handed-off messages eligible for a one-shot entrance fade.
+    animated_rows: HashMap<MessageId, Instant>,
+    /// Last measured key of the streaming row `(visible_len, trail_open, steps_sig, thinking_open, thinking_len, has_working)`.
+    last_streaming_measure: (usize, bool, usize, bool, usize, bool),
+    /// 1-second timer keeping the elapsed timer ticking when Reduce Motion pauses animations.
+    elapsed_tick: Option<Task<()>>,
     /// The pictures, by message and path, that had come when their rows were last measured.
     /// The list keeps the heights of the rows it measured out of sight (above or below the
     /// view), so a row whose picture comes is measured again, at the picture's size.
@@ -119,11 +139,33 @@ pub(crate) struct ChatView {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum ThinkingFold {
+    #[default]
+    Closed,
+    Open,
+}
+
+impl ThinkingFold {
+    const fn is_open(self) -> bool {
+        matches!(self, Self::Open)
+    }
+
+    const fn toggle(&mut self) {
+        *self = match self {
+            Self::Closed => Self::Open,
+            Self::Open => Self::Closed,
+        };
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Shown {
     room: Option<RoomId>,
     count: usize,
     first: Option<MessageId>,
     last: Option<MessageId>,
+    has_pending: bool,
+    has_streaming: bool,
 }
 
 impl ChatView {
@@ -210,6 +252,12 @@ impl ChatView {
             traces_seen: 0,
             thread_plan: thread_bar::PlanFold::Open,
             trail: working::Trail::Closed,
+            thinking_fold: ThinkingFold::Closed,
+            pacer: pacer::TextPacer::default(),
+            streaming_prose: StreamingParsed::default(),
+            animated_rows: HashMap::new(),
+            last_streaming_measure: (0, false, 0, false, 0, false),
+            elapsed_tick: None,
             sized: HashSet::new(),
             pictures_seen: None,
             now: ZonedDateTime::now(),
@@ -342,38 +390,89 @@ impl ChatView {
 
     /// Messages appended splice in at the end (the list stays at the bottom if it was),
     /// earlier ones at the top; anything else starts over at the bottom, every row measured
-    /// afresh. Row 0 is the "Show earlier" row.
+    /// afresh. Row 0 is the "Show earlier" row; optional pending and live-streaming rows follow
+    /// the persisted messages.
     fn sync_rows(&mut self, cx: &mut Context<'_, Self>) {
-        let store = self.store.read(cx);
-        let messages = store.chats().messages(store.room());
-        let now = Shown {
-            room: Some(store.room()),
-            count: messages.len(),
-            first: messages.first().map(|m| m.id),
-            last: messages.last().map(|m| m.id),
-        };
         let was = self.shown;
+        let (now, mine, new_ids) = {
+            let store = self.store.read(cx);
+            let room = store.room();
+            let messages = store.chats().messages(room);
+            let has_pending = store.pending().is_some();
+            let has_streaming = store.live_turn().is_some() || composer::is_working(store);
+            let now = Shown {
+                room: Some(room),
+                count: messages.len(),
+                first: messages.first().map(|m| m.id),
+                last: messages.last().map(|m| m.id),
+                has_pending,
+                has_streaming,
+            };
+            let mine = messages.last().is_some_and(|message| message.mine);
+            let new_ids: Vec<MessageId> = if now.room == was.room
+                && was.count > 0
+                && now.count > was.count
+                && now.first == was.first
+            {
+                messages[was.count..].iter().map(|m| m.id).collect()
+            } else {
+                Vec::new()
+            };
+            (now, mine, new_ids)
+        };
         if now == was {
             return;
         }
-        let grew = now.room == was.room && now.count > was.count && was.count > 0;
-        if grew && now.first == was.first {
-            let mine = messages.last().is_some_and(|message| message.mine);
-            self.new_below.added(self.list.is_scrolled_to_end(), mine);
-            self.list
-                .splice(was.count + 1..was.count + 1, now.count - was.count);
-        } else if grew && now.last == was.last {
-            self.list.splice(1..1, now.count - was.count);
-        } else if now.room != was.room {
-            self.places
-                .switch(was.room, now.room, now.count + 1, &self.list);
+        let total = 1 + now.count + usize::from(now.has_pending) + usize::from(now.has_streaming);
+        let old_tail = usize::from(was.has_pending) + usize::from(was.has_streaming);
+        let new_tail = usize::from(now.has_pending) + usize::from(now.has_streaming);
+
+        if now.room != was.room {
+            self.places.switch(was.room, now.room, total, &self.list);
             self.new_below.seen();
             self.target_picker = None;
+            self.pacer.reset();
+            self.streaming_prose.reset();
+            self.thinking_fold = ThinkingFold::Closed;
+            self.animated_rows.clear();
+            self.last_streaming_measure = (0, false, 0, false, 0, false);
+            self.elapsed_tick = None;
+        } else if now.count > was.count && was.count > 0 && now.last == was.last {
+            self.list.splice(1..1, now.count - was.count);
+            if old_tail != new_tail {
+                let tail_at = 1 + now.count;
+                self.list.splice(tail_at..tail_at + old_tail, new_tail);
+            }
+        } else if now.count >= was.count && (now.first == was.first || was.count == 0) {
+            if !new_ids.is_empty() {
+                let handed_off = self.store.update(cx, |s, _| s.take_handed_off());
+                if !crate::motion::reduced(cx) {
+                    let entered_at = Instant::now();
+                    for id in new_ids {
+                        if Some(id) != handed_off {
+                            self.animated_rows.insert(id, entered_at);
+                        }
+                    }
+                }
+                self.new_below.added(self.list.is_scrolled_to_end(), mine);
+            }
+            let splice_at = 1 + was.count;
+            self.list.splice(
+                splice_at..splice_at + old_tail,
+                (now.count - was.count) + new_tail,
+            );
         } else {
-            self.list.reset(now.count + 1);
+            self.list.reset(total);
             self.list.scroll_to_end();
             self.sized.clear();
             self.pictures_seen = None;
+        }
+        if !now.has_streaming {
+            self.pacer.reset();
+            self.streaming_prose.reset();
+            self.thinking_fold = ThinkingFold::Closed;
+            self.last_streaming_measure = (0, false, 0, false, 0, false);
+            self.elapsed_tick = None;
         }
         self.forget_parsed(cx);
         self.shown = now;
@@ -412,18 +511,78 @@ impl ChatView {
         if ix == 0 {
             return self.earlier_row(&p, cx).into_any_element();
         }
+        let still = crate::motion::reduced(cx);
+        let (count, has_pending, has_streaming) = {
+            let store = self.store.read(cx);
+            (
+                store.chats().messages(store.room()).len(),
+                store.pending().is_some(),
+                store.live_turn().is_some() || composer::is_working(store),
+            )
+        };
+        let at = ix - 1;
+        if at < count {
+            return self.render_persisted_row(at, still, &p, cx);
+        }
+
+        let tail_at = at - count;
+        if has_pending && tail_at == 0 {
+            let store = self.store.read(cx);
+            if let Some(pending) = store.pending() {
+                let bubble = footer::pending_bubble(pending, &self.now, store, &self.store, &p);
+                let col = div()
+                    .w_full()
+                    .min_w_0()
+                    .max_w(px(880.))
+                    .px(px(28.))
+                    .py(px(4.))
+                    .child(bubble);
+                return div()
+                    .w_full()
+                    .flex()
+                    .justify_center()
+                    .child(col)
+                    .into_any_element();
+            }
+        }
+
+        let streaming_tail = usize::from(has_pending);
+        if has_streaming && tail_at == streaming_tail {
+            return self.render_streaming_row(1 + count + streaming_tail, still, &p, cx);
+        }
+
+        div().into_any_element()
+    }
+
+    fn render_persisted_row(
+        &mut self,
+        at: usize,
+        still: bool,
+        p: &Pal,
+        cx: &mut Context<'_, Self>,
+    ) -> AnyElement {
         let store = self.store.read(cx);
         let messages = store.chats().messages(store.room());
-        let Some(at) = ix.checked_sub(1).filter(|&at| at < messages.len()) else {
-            return div().into_any_element();
-        };
         let item = message::Item::at(messages, at, &self.now);
         match item {
             message::Item::Folded => div().h(px(0.)).into_any_element(),
             message::Item::Message { message, stamp } => {
+                let id = message.id;
+                let animate = !still && self.animated_rows.contains_key(&id);
                 let row = self.row_state(message, cx);
-                let body = message::bubble(message, &row, &self.store, &p, cx).into_any_element();
-                message::row(stamp, body, &p).into_any_element()
+                let body = message::bubble(message, &row, &self.store, p, cx).into_any_element();
+                let rendered = message::row(stamp, body, p);
+                if animate {
+                    rendered
+                        .with_animation(
+                            ElementId::Name(format!("msg-enter-{id}").into()),
+                            Animation::new(Duration::from_millis(200)),
+                            |el, t| el.opacity(0.2 + 0.8 * t),
+                        )
+                        .into_any_element()
+                } else {
+                    rendered.into_any_element()
+                }
             }
             message::Item::Events { run, stamp } => {
                 let Some(first) = run.first().map(|m| m.id) else {
@@ -441,7 +600,7 @@ impl ChatView {
                     run,
                     &parsed,
                     open,
-                    &p,
+                    p,
                     cx.listener(move |this, _, _, cx| {
                         if !this.open_events.remove(&first) {
                             this.open_events.insert(first);
@@ -450,9 +609,83 @@ impl ChatView {
                         cx.notify();
                     }),
                 );
-                message::row(stamp, body.into_any_element(), &p).into_any_element()
+                message::row(stamp, body.into_any_element(), p).into_any_element()
             }
         }
+    }
+
+    fn render_streaming_row(
+        &self,
+        streaming_ix: usize,
+        still: bool,
+        p: &Pal,
+        cx: &mut Context<'_, Self>,
+    ) -> AnyElement {
+        let (work, thinking_owned, heading_owned, active_cursor) = {
+            let store = self.store.read(cx);
+            let name = store.ember_name();
+            let live_turn = store.live_turn();
+            let live = store.live();
+            let doing = live_turn
+                .and_then(|t| t.doing.clone())
+                .or_else(|| live.and_then(|l| l.doing.clone()));
+            let doing_seq = live_turn.map_or(1, |t| t.doing_seq);
+            let steps = live_turn
+                .map(|t| t.steps.clone())
+                .or_else(|| live.map(|l| l.steps.clone()))
+                .unwrap_or_default();
+            let started_at = live_turn
+                .and_then(|t| t.started_at.as_ref())
+                .or_else(|| live.and_then(|l| l.started_at.as_ref()));
+            let elapsed = working::format_elapsed(started_at, self.now.timestamp());
+            let spoken = a11y::working(name, doing.as_deref());
+            let settling = live_turn.is_some_and(|t| t.settling_until.is_some());
+            let work = (!settling).then(|| working::Working {
+                line: doing.unwrap_or_else(|| format!("{name} is working…")),
+                doing_seq,
+                elapsed,
+                spoken,
+                steps,
+            });
+            let thinking = live_turn
+                .map(|t| t.thinking.clone())
+                .or_else(|| live.and_then(|l| l.thinking.clone()))
+                .unwrap_or_default();
+            let heading = live_turn.and_then(|t| t.thinking_heading.clone());
+            let active_cursor = !settling && !self.pacer.visible().is_empty();
+            (work, thinking, heading, active_cursor)
+        };
+        streaming::view(
+            streaming::StreamingSlot {
+                working: work,
+                trail: self.trail,
+                thinking: &thinking_owned,
+                thinking_heading: heading_owned.as_deref(),
+                thinking_open: self.thinking_fold.is_open(),
+                parsed: self.streaming_prose.current(),
+                text_width: self.text_width,
+                active_cursor,
+                still,
+            },
+            &self.store,
+            p,
+            cx,
+            cx.listener(move |this, _, _, cx| {
+                this.trail = this.trail.toggled();
+                if streaming_ix < this.list.item_count() {
+                    this.list.remeasure_items(streaming_ix..streaming_ix + 1);
+                }
+                cx.notify();
+            }),
+            cx.listener(move |this, _, _, cx| {
+                this.thinking_fold.toggle();
+                if streaming_ix < this.list.item_count() {
+                    this.list.remeasure_items(streaming_ix..streaming_ix + 1);
+                }
+                cx.notify();
+            }),
+        )
+        .into_any_element()
     }
 
     fn earlier_row(&self, p: &Pal, cx: &mut Context<'_, Self>) -> Div {
@@ -483,6 +716,136 @@ impl ChatView {
             )
         })
     }
+    fn sync_streaming_render(
+        &mut self,
+        still: bool,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> (usize, bool, bool, RoomId) {
+        let (
+            count,
+            has_pending,
+            has_streaming,
+            turn_id,
+            live_text,
+            thinking_len,
+            steps_sig,
+            has_working,
+            room,
+        ) = {
+            let store = self.store.read(cx);
+            let room = store.room();
+            let count = store.chats().messages(room).len();
+            let has_pending = store.pending().is_some();
+            let has_streaming = store.live_turn().is_some() || composer::is_working(store);
+            let turn_id = store.live_turn().and_then(|t| t.turn);
+            let live_text = store
+                .live_turn()
+                .map(|t| t.text.as_str())
+                .or_else(|| store.live().map(|l| l.text.as_str()))
+                .unwrap_or("")
+                .to_owned();
+            let thinking_len = store
+                .live_turn()
+                .map(|t| t.thinking.len())
+                .or_else(|| {
+                    store
+                        .live()
+                        .and_then(|l| l.thinking.as_ref().map(String::len))
+                })
+                .unwrap_or(0);
+            let steps_slice = store
+                .live_turn()
+                .map(|t| t.steps.as_slice())
+                .or_else(|| store.live().map(|l| l.steps.as_slice()))
+                .unwrap_or(&[]);
+            let steps_sig = steps_slice.iter().fold(steps_slice.len(), |acc, s| {
+                acc.wrapping_mul(31)
+                    .wrapping_add(s.label.len())
+                    .wrapping_add(usize::from(s.detail.is_some()))
+                    .wrapping_add(usize::from(
+                        s.status != emberhut_api::live::LiveStepStatus::Running,
+                    ))
+            });
+            let has_working = store.live_turn().is_none_or(|t| t.settling_until.is_none());
+            (
+                count,
+                has_pending,
+                has_streaming,
+                turn_id,
+                live_text,
+                thinking_len,
+                steps_sig,
+                has_working,
+                room,
+            )
+        };
+        if has_streaming {
+            self.pacer.sync(turn_id, &live_text, still);
+            self.pacer.tick(Instant::now(), still);
+            let visible = self.pacer.visible();
+            if visible.is_empty() {
+                self.streaming_prose.reset();
+            } else {
+                self.streaming_prose.update(visible);
+            }
+            let measure_key = (
+                visible.len(),
+                self.trail == working::Trail::Open,
+                steps_sig,
+                self.thinking_fold.is_open(),
+                thinking_len,
+                has_working,
+            );
+            if measure_key != self.last_streaming_measure {
+                self.last_streaming_measure = measure_key;
+                let at_end = self.list.is_scrolled_to_end() == Some(true);
+                let streaming_ix = 1 + count + usize::from(has_pending);
+                if streaming_ix < self.list.item_count() {
+                    self.list.remeasure_items(streaming_ix..streaming_ix + 1);
+                    if at_end {
+                        self.list.scroll_to_end();
+                    }
+                }
+            }
+            if self.pacer.is_catching_up() && !still {
+                window.request_animation_frame();
+            }
+        }
+        self.sync_elapsed_tick(has_streaming, still, cx);
+        (count, has_pending, has_streaming, room)
+    }
+
+    fn sync_elapsed_tick(&mut self, has_streaming: bool, still: bool, cx: &mut Context<'_, Self>) {
+        if !(has_streaming && still) {
+            self.elapsed_tick = None;
+            return;
+        }
+        if self.elapsed_tick.is_none() {
+            self.elapsed_tick = Some(cx.spawn(async move |this, cx| {
+                loop {
+                    cx.background_executor().timer(Duration::from_secs(1)).await;
+                    let keep = this
+                        .update(cx, |this, cx| {
+                            let store = this.store.read(cx);
+                            let streaming =
+                                store.live_turn().is_some() || composer::is_working(store);
+                            if streaming && crate::motion::reduced(cx) {
+                                cx.notify();
+                                true
+                            } else {
+                                this.elapsed_tick = None;
+                                false
+                            }
+                        })
+                        .unwrap_or(false);
+                    if !keep {
+                        break;
+                    }
+                }
+            }));
+        }
+    }
 }
 
 impl Render for ChatView {
@@ -492,23 +855,26 @@ impl Render for ChatView {
         let laid_out = self.list.viewport_bounds().size.width;
         self.text_width = row::text_width(f32::from(laid_out));
         let p = pal(cx);
-        let store = self.store.read(cx);
-        let count = store.chats().messages(store.room()).len();
+        let still = crate::motion::reduced(cx);
+        self.animated_rows
+            .retain(|_, at| at.elapsed() < Duration::from_millis(350));
+        let (count, has_pending, has_streaming, room) =
+            self.sync_streaming_render(still, window, cx);
         #[cfg(feature = "automation")]
         {
-            let room = store.room();
             self.probe.painted(room, count);
             if let Some(by) = self.probe.bench_frame() {
                 self.list.scroll_by(px(by));
                 window.request_animation_frame();
             }
         }
+        #[cfg(not(feature = "automation"))]
+        let _ = room;
         if self.new_below.shows() && self.list.is_scrolled_to_end() == Some(true) {
             self.new_below.seen();
         }
-        let body = if count == 0 {
-            self.empty_body(&p, cx)
-        } else {
+        let has_rows = count > 0 || has_pending || has_streaming;
+        let body = if has_rows {
             list(
                 self.list.clone(),
                 cx.processor(|this, ix, _window, cx| this.render_item(ix, cx)),
@@ -516,6 +882,8 @@ impl Render for ChatView {
             .flex_1()
             .w_full()
             .into_any_element()
+        } else {
+            self.empty_body(&p, cx)
         };
         let chat = div()
             .size_full()
@@ -528,7 +896,7 @@ impl Render for ChatView {
             .children(super::setup::banner::bar(&self.store, &p, cx))
             .children(super::update_bar::bar(&self.store, &p, cx))
             .child(body)
-            .children((count > 0).then(|| row::follow_width(self.list.clone(), laid_out)))
+            .children(has_rows.then(|| row::follow_width(self.list.clone(), laid_out)))
             .children(self.new_below.shows().then(|| {
                 div().relative().child(
                     div()

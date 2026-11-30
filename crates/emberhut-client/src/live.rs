@@ -3,7 +3,10 @@
 use std::io::BufRead;
 
 use emberhut_api::approvals::{APPROVALS_EVENT, ApprovalsEvent};
-use emberhut_api::live::LiveEvent;
+use emberhut_api::live::{
+    DELTA_EVENT, LiveEvent, MESSAGE_EVENT, RoomStreamEvent, SNAPSHOT_EVENT, STEP_EVENT,
+    THINK_EVENT, TURN_END_EVENT,
+};
 use serde::de::DeserializeOwned;
 
 use crate::Error;
@@ -29,6 +32,9 @@ pub enum RoomEvent {
     /// An approval request changed ([`APPROVALS_EVENT`]): what shows approvals fetches them
     /// again. Sent to a signed-in device's stream only.
     Approvals(ApprovalsEvent),
+    /// A sequenced v2 room stream event (`snapshot`, `delta`, `think`, `step`, `chat_message`,
+    /// `turn_end`).
+    Stream(RoomStreamEvent),
 }
 
 /// Reads a room's live stream: each line to `on_event`, until `stop` says so or the stream
@@ -110,6 +116,24 @@ fn room_event(event: &SseEvent) -> Option<RoomEvent> {
     match event.event.as_deref() {
         None | Some("message") => decoded(&event.data).map(RoomEvent::Live),
         Some(APPROVALS_EVENT) => decoded(&event.data).map(RoomEvent::Approvals),
+        Some(SNAPSHOT_EVENT) => {
+            decoded(&event.data).map(|s| RoomEvent::Stream(RoomStreamEvent::Snapshot(s)))
+        }
+        Some(DELTA_EVENT) => {
+            decoded(&event.data).map(|d| RoomEvent::Stream(RoomStreamEvent::Delta(d)))
+        }
+        Some(THINK_EVENT) => {
+            decoded(&event.data).map(|t| RoomEvent::Stream(RoomStreamEvent::Think(t)))
+        }
+        Some(STEP_EVENT) => {
+            decoded(&event.data).map(|s| RoomEvent::Stream(RoomStreamEvent::Step(s)))
+        }
+        Some(MESSAGE_EVENT) => {
+            decoded(&event.data).map(|m| RoomEvent::Stream(RoomStreamEvent::Message(Box::new(m))))
+        }
+        Some(TURN_END_EVENT) => {
+            decoded(&event.data).map(|e| RoomEvent::Stream(RoomStreamEvent::TurnEnd(e)))
+        }
         Some(other) => {
             tracing::debug!(
                 event = other,
@@ -140,6 +164,7 @@ mod tests {
             text: String::new(),
             doing: Some("Reading".to_owned()),
             steps: Vec::new(),
+            ..Live::default()
         });
         assert_eq!(
             events,
@@ -219,5 +244,37 @@ mod tests {
         }
         let error = follow(io::BufReader::new(Broken), || false, |_| {}).unwrap_err();
         assert!(matches!(error, Error::Network(_)), "{error}");
+    }
+
+    #[test]
+    fn v2_stream_events_decode_by_event_name() {
+        let stream = "\
+event: snapshot\ndata: {\"seq\":1,\"live\":{\"text\":\"\",\"doing\":\"Thinking…\",\"turn\":3}}\n\n\
+event: delta\ndata: {\"turn\":3,\"seq\":2,\"start\":true,\"text\":\"Hello\"}\n\n\
+event: think\ndata: {\"turn\":3,\"seq\":3,\"start\":true,\"text\":\"Plan\",\"heading\":\"Plan\"}\n\n\
+event: step\ndata: {\"turn\":3,\"seq\":4,\"doing\":\"Reading\",\"steps\":[]}\n\n\
+event: chat_message\ndata: {\"turn\":3,\"message\":{\"id\":9,\"mine\":false,\"text\":\"Hello\",\"time\":\"now\",\"at\":\"2026-11-30T22:00:00Z\",\"files\":[]}}\n\n\
+event: turn_end\ndata: {\"turn\":3,\"seq\":5,\"reason\":\"replied\",\"messageId\":9}\n\n";
+        let mut events = Vec::new();
+        follow_room(stream.as_bytes(), || false, |e| events.push(e)).unwrap();
+        assert_eq!(events.len(), 6);
+        assert!(
+            matches!(&events[0], RoomEvent::Stream(RoomStreamEvent::Snapshot(s)) if s.seq == 1)
+        );
+        assert!(
+            matches!(&events[1], RoomEvent::Stream(RoomStreamEvent::Delta(d)) if d.start && d.text == "Hello")
+        );
+        assert!(
+            matches!(&events[2], RoomEvent::Stream(RoomStreamEvent::Think(t)) if t.heading.as_deref() == Some("Plan"))
+        );
+        assert!(
+            matches!(&events[3], RoomEvent::Stream(RoomStreamEvent::Step(s)) if s.doing.as_deref() == Some("Reading"))
+        );
+        assert!(
+            matches!(&events[4], RoomEvent::Stream(RoomStreamEvent::Message(m)) if m.message.id.get() == 9)
+        );
+        assert!(
+            matches!(&events[5], RoomEvent::Stream(RoomStreamEvent::TurnEnd(e)) if e.message_id.map(emberhut_api::ids::MessageId::get) == Some(9))
+        );
     }
 }

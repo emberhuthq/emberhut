@@ -8,6 +8,7 @@ use emberhut_api::state::State;
 use emberhut_api::task_live::LiveState;
 use emberhut_api::tasks::{AskKind, ProjectHealth, ProjectStatus, TaskSize, TaskStatus};
 use emberhut_api::theme::Appearance;
+use emberhut_api::time::Timestamp;
 use emberhut_api::work::WorkState;
 use serde_json::json;
 
@@ -27,6 +28,9 @@ fn reads_the_state_fixture() {
             text: String::new(),
             doing: Some("Reading the example files".to_owned()),
             steps: Vec::new(),
+            thinking: Some("Checking the example files".to_owned()),
+            started_at: Some(Timestamp::from("2026-11-24T21:50:00.000Z".to_owned())),
+            turn: Some(1),
         })
     );
 

@@ -11,4 +11,5 @@ pub(crate) mod links;
 pub(crate) mod literal;
 pub(crate) mod parsed;
 mod scan;
+pub(crate) mod streaming;
 pub(crate) mod tables;

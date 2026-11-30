@@ -63,13 +63,68 @@ export interface ChatPage {
   chat: ChatMsg[];
 }
 
-/** One /api/live value while Emberhut works: its current step. `text` is always "" now; the answer arrives in the chat. */
+/** One /api/live value while Emberhut works: its current step, steps trail, and optional streaming text. */
 export interface Live {
   text: string;
   doing: string | null;
   /** The turn's steps so far, oldest first (the latest 20); left out by a server that has none or doesn't send them. */
   steps?: LiveStep[];
+  /** Masked live thinking summary tail while reasoning. */
+  thinking?: string | null;
+  /** ISO-8601 UTC timestamp when the active turn started. */
+  startedAt?: string | null;
+  /** Monotonic server turn id for correlating deltas and committed messages. */
+  turn?: number | null;
 }
+
+export interface LiveSnapshot {
+  seq: number;
+  live: Live | null;
+}
+
+export interface LiveDelta {
+  turn: number;
+  seq: number;
+  start?: boolean;
+  text: string;
+}
+
+export interface LiveThink {
+  turn: number;
+  seq: number;
+  start?: boolean;
+  text: string;
+  heading?: string | null;
+}
+
+export interface LiveStepEvent {
+  turn: number;
+  seq: number;
+  doing?: string | null;
+  steps?: LiveStep[];
+}
+
+export interface LiveMessageEvent {
+  turn?: number | null;
+  message: ChatMsg;
+}
+
+export type TurnEndReason = "replied" | "no_reply" | "stopped" | "failed" | "idle" | (string & {});
+
+export interface LiveTurnEnd {
+  turn: number;
+  seq: number;
+  reason: TurnEndReason;
+  messageId?: number | null;
+}
+
+export type RoomStreamEvent =
+  | { kind: "snapshot"; payload: LiveSnapshot }
+  | { kind: "delta"; payload: LiveDelta }
+  | { kind: "think"; payload: LiveThink }
+  | { kind: "step"; payload: LiveStepEvent }
+  | { kind: "chat_message"; payload: LiveMessageEvent }
+  | { kind: "turn_end"; payload: LiveTurnEnd };
 
 /** One step of a turn's trail: a stretch of thinking, a tool call, a helper agent or the agent's own work. */
 export interface LiveStep {

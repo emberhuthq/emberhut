@@ -142,6 +142,8 @@ impl Store {
         self.room = room;
         self.etag = None;
         self.live = None;
+        self.live_turn = None;
+        self.handed_off_message = None;
         self.pending = None;
         self.nodes.reset();
         self.live_feed.follow(room);

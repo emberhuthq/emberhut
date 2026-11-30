@@ -3,7 +3,19 @@ import { ApiError } from "./errors";
 import type { Query } from "./fetch";
 import type { EmberhutHttp } from "./http";
 import { parseSse, type SseMessage } from "./sse";
-import type { ApprovalsEvent, Live, PartyLiveEvent, SessionLiveEvent } from "./types";
+import type {
+  ApprovalsEvent,
+  Live,
+  LiveDelta,
+  LiveMessageEvent,
+  LiveSnapshot,
+  LiveStepEvent,
+  LiveThink,
+  LiveTurnEnd,
+  PartyLiveEvent,
+  RoomStreamEvent,
+  SessionLiveEvent,
+} from "./types";
 
 export interface StreamOptions {
   signal: AbortSignal;
@@ -68,18 +80,62 @@ async function follow(
   }
 }
 
+/** Query version (`v=2`) for the sequenced v2 room live stream. */
+export const LIVE_STREAM_V2 = 2;
+
+/** SSE `event:` names for the v2 room live stream. */
+export const SNAPSHOT_EVENT = "snapshot";
+export const DELTA_EVENT = "delta";
+export const THINK_EVENT = "think";
+export const STEP_EVENT = "step";
+export const MESSAGE_EVENT = "chat_message";
+export const TURN_END_EVENT = "turn_end";
+
 /** The room stream's event when an approval request changes; its data is an ApprovalsEvent. */
 export const APPROVALS_EVENT = "approvals";
 
 export interface RoomLiveOptions extends FollowOptions {
   /** An approval request changed (an `approvals` event): what shows approvals should be fetched again. */
   onApprovals?: (event: ApprovalsEvent) => void;
+  /** A typed v2 live stream event (`snapshot`, `delta`, `think`, `step`, `chat_message`, `turn_end`). */
+  onStreamEvent?: (event: RoomStreamEvent) => void;
+}
+
+/** Decodes one named v2 SSE event payload into a typed [`RoomStreamEvent`]. */
+export function decodeRoomStreamEvent(http: EmberhutHttp, event: string, data: string): RoomStreamEvent | undefined {
+  switch (event) {
+    case SNAPSHOT_EVENT: {
+      const payload = parseJson<LiveSnapshot>(http, data);
+      return payload && typeof payload === "object" && "seq" in payload ? { kind: "snapshot", payload } : undefined;
+    }
+    case DELTA_EVENT: {
+      const payload = parseJson<LiveDelta>(http, data);
+      return payload && typeof payload === "object" && typeof payload.turn === "number" ? { kind: "delta", payload } : undefined;
+    }
+    case THINK_EVENT: {
+      const payload = parseJson<LiveThink>(http, data);
+      return payload && typeof payload === "object" && typeof payload.turn === "number" ? { kind: "think", payload } : undefined;
+    }
+    case STEP_EVENT: {
+      const payload = parseJson<LiveStepEvent>(http, data);
+      return payload && typeof payload === "object" && typeof payload.turn === "number" ? { kind: "step", payload } : undefined;
+    }
+    case MESSAGE_EVENT: {
+      const payload = parseJson<LiveMessageEvent>(http, data);
+      return payload && typeof payload === "object" && payload.message ? { kind: "chat_message", payload } : undefined;
+    }
+    case TURN_END_EVENT: {
+      const payload = parseJson<LiveTurnEnd>(http, data);
+      return payload && typeof payload === "object" && typeof payload.turn === "number" ? { kind: "turn_end", payload } : undefined;
+    }
+    default:
+      return undefined;
+  }
 }
 
 /**
- * A room's live line while Emberhut works (GET /api/live): a Live, then null when the turn is over, each an unnamed event.
- * A named event is something else: `approvals` goes to `onApprovals`, and a name this app doesn't know is left alone
- * (it would never read as a Live).
+ * A room's live stream while Emberhut works (GET /api/live?v=2): handles v2 incremental events (`snapshot`, `delta`,
+ * `think`, `step`, `chat_message`, `turn_end`), legacy unnamed v1 `LiveEvent` frames, and `approvals` updates.
  */
 export function followRoomLive(
   http: EmberhutHttp,
@@ -88,11 +144,16 @@ export function followRoomLive(
   options: RoomLiveOptions,
 ): Promise<void> {
   return follow(
-    (signal) => openStream(http, "/api/live", { room }, { signal, idleMs: options.idleMs }),
+    (signal) => openStream(http, "/api/live", { room, v: LIVE_STREAM_V2 }, { signal, idleMs: options.idleMs }),
     (message) => {
       if (message.event === APPROVALS_EVENT) {
         const event = parseJson<ApprovalsEvent>(http, message.data);
         if (typeof event === "object" && event !== null && typeof event.id === "number") options.onApprovals?.(event);
+        return;
+      }
+      const streamEvent = decodeRoomStreamEvent(http, message.event, message.data);
+      if (streamEvent !== undefined) {
+        options.onStreamEvent?.(streamEvent);
         return;
       }
       if (message.event !== "message") return;

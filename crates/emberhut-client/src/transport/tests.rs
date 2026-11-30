@@ -242,6 +242,7 @@ fn the_live_stream_is_read_as_it_comes_through_the_transport() {
         text: String::new(),
         doing: Some("Reading".to_owned()),
         steps: Vec::new(),
+        ..Live::default()
     });
     assert_eq!(events, [working, LiveEvent::Idle]);
 

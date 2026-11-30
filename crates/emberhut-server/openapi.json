@@ -496,6 +496,17 @@
             }
           },
           {
+            "name": "v",
+            "in": "query",
+            "description": "Live stream protocol version (`2` for sequenced v2 events; none for v1).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
             "name": "if-none-match",
             "in": "header",
             "description": "The ETag of the state the client holds",
@@ -573,7 +584,7 @@
         "tags": [
           "live"
         ],
-        "summary": "The room's live stream: the room as it is now, then each change, each event's data a\n`LiveEvent` (a `Live` object while the assistant works, `null` when its turn ends); an\n`approvals` event (`ApprovalsEvent`) when an approval request changes; a `: ping` comment\nevery 15 s on a quiet stream. Open until the client leaves or the server stops.",
+        "summary": "The room's live stream: the room as it is now, then each change, each event's data a\n`LiveEvent` (a `Live` object while the assistant works, `null` when its turn ends) — or,\nwith `?v=2`, sequenced named events (`snapshot`, `delta`, `think`, `step`, `chat_message`,\n`turn_end`); an `approvals` event (`ApprovalsEvent`) when an approval request changes; a\n`: ping` comment every 15 s on a quiet stream. Open until the client leaves or the server\nstops.",
         "operationId": "live",
         "parameters": [
           {
@@ -583,6 +594,17 @@
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/RoomId"
+            }
+          },
+          {
+            "name": "v",
+            "in": "query",
+            "description": "Live stream protocol version (`2` for sequenced v2 events; none for v1).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
             }
           }
         ],
@@ -18530,6 +18552,33 @@
               "$ref": "#/components/schemas/LiveStep"
             },
             "description": "The turn's steps so far, oldest first, at most [`MAX_STEPS`] (the latest): its thinking,\ntool calls, helper agents and the agent's own work (compaction). Left out when there are\nnone, so a client that only reads `doing` sees the same object as before."
+          },
+          "thinking": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Masked live thinking summary tail while reasoning, if available."
+          },
+          "startedAt": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp",
+                "description": "When the running turn started, for elapsed timers."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "turn": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Monotonic server turn id for correlating deltas and committed messages.",
+            "minimum": 0
           }
         }
       },
@@ -18630,6 +18679,33 @@
                   "$ref": "#/components/schemas/LiveStep"
                 },
                 "description": "The turn's steps so far, oldest first, at most [`MAX_STEPS`] (the latest): its thinking,\ntool calls, helper agents and the agent's own work (compaction). Left out when there are\nnone, so a client that only reads `doing` sees the same object as before."
+              },
+              "thinking": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Masked live thinking summary tail while reasoning, if available."
+              },
+              "startedAt": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Timestamp",
+                    "description": "When the running turn started, for elapsed timers."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "turn": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "Monotonic server turn id for correlating deltas and committed messages.",
+                "minimum": 0
               }
             }
           }

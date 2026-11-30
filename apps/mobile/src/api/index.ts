@@ -108,5 +108,19 @@ export {
   type Author,
   type StepState,
 } from "./wire";
-export { APPROVALS_EVENT, followParty, followRoomLive, followSession, type RoomLiveOptions } from "./live";
+export {
+  APPROVALS_EVENT,
+  DELTA_EVENT,
+  LIVE_STREAM_V2,
+  MESSAGE_EVENT,
+  SNAPSHOT_EVENT,
+  STEP_EVENT,
+  THINK_EVENT,
+  TURN_END_EVENT,
+  decodeRoomStreamEvent,
+  followParty,
+  followRoomLive,
+  followSession,
+  type RoomLiveOptions,
+} from "./live";
 export type * from "./types";

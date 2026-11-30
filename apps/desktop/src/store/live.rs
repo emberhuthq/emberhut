@@ -11,12 +11,16 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use emberhut_api::ids::RoomId;
-use emberhut_api::live::LiveEvent;
 #[cfg(doc)]
 use emberhut_api::live::PING_INTERVAL_SECS;
+use emberhut_api::live::{
+    Live, LiveDelta, LiveEvent, LiveMessageEvent, LiveSnapshot, LiveStep, LiveStepEvent, LiveThink,
+    LiveTurnEnd, RoomStreamEvent,
+};
+use emberhut_api::time::Timestamp;
 use gpui_kit::Context;
 
 use super::{Store, update_or_log};
@@ -24,6 +28,84 @@ use crate::backend::{Backend, RoomEvent};
 
 /// How long to wait before following the stream again after it ended or failed.
 const RECONNECT_AFTER: Duration = Duration::from_secs(2);
+
+/// How long a v1 `Idle` turn stays visible while `/api/state` fetches the committed message.
+const SETTLING_HOLD: Duration = Duration::from_millis(1500);
+
+/// Streaming state for an active (or just-settling) assistant turn in the open room.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct LiveTurn {
+    /// Server turn id when known (`v2` stream).
+    pub(crate) turn: Option<u64>,
+    /// When the turn started, for elapsed timer display.
+    pub(crate) started_at: Option<Timestamp>,
+    /// Current single-line activity label (`doing`).
+    pub(crate) doing: Option<String>,
+    /// Monotonic counter bumped whenever `doing` changes text (keys crossfade animations).
+    pub(crate) doing_seq: u64,
+    /// Steps recorded in the current turn, oldest first.
+    pub(crate) steps: Vec<LiveStep>,
+    /// Masked live thinking summary tail.
+    pub(crate) thinking: String,
+    /// Current thinking heading, if any.
+    pub(crate) thinking_heading: Option<String>,
+    /// Streamed response text accumulated so far.
+    pub(crate) text: String,
+    /// Grace deadline after v1 `Idle` so the bubble remains until state sync arrives.
+    pub(crate) settling_until: Option<Instant>,
+}
+
+fn now_wire() -> Timestamp {
+    Timestamp::new(jiff::Timestamp::now().to_string())
+}
+
+impl LiveTurn {
+    /// Builds a [`LiveTurn`] from a server [`Live`] snapshot.
+    pub(crate) fn from_live(live: &Live, prev_doing: Option<&str>, prev_seq: u64) -> Self {
+        let doing_changed = prev_doing != live.doing.as_deref();
+        Self {
+            turn: live.turn,
+            started_at: live.started_at.clone().or_else(|| Some(now_wire())),
+            doing: live.doing.clone(),
+            doing_seq: if doing_changed {
+                prev_seq.saturating_add(1)
+            } else {
+                prev_seq
+            },
+            steps: live.steps.clone(),
+            thinking: live.thinking.clone().unwrap_or_default(),
+            thinking_heading: None,
+            text: live.text.clone(),
+            settling_until: None,
+        }
+    }
+
+    /// Converts this turn state back into a [`Live`] view value for status/composer callers.
+    pub(crate) fn to_live(&self) -> Live {
+        Live {
+            text: self.text.clone(),
+            doing: self.doing.clone(),
+            steps: self.steps.clone(),
+            thinking: (!self.thinking.is_empty()).then(|| self.thinking.clone()),
+            started_at: self.started_at.clone(),
+            turn: self.turn,
+        }
+    }
+
+    fn blank(turn: Option<u64>) -> Self {
+        Self {
+            turn,
+            started_at: Some(now_wire()),
+            doing: None,
+            doing_seq: 1,
+            steps: Vec::new(),
+            thinking: String::new(),
+            thinking_heading: None,
+            text: String::new(),
+            settling_until: None,
+        }
+    }
+}
 
 /// An event of a room's stream, sent from its thread to the store.
 type Sent = (RoomId, RoomEvent);
@@ -55,6 +137,7 @@ impl LiveFeed {
             while let Ok((room, event)) = received.recv().await {
                 let taken = update_or_log(&this, cx, |store, cx| match event {
                     RoomEvent::Live(live) => store.take_live(room, live, cx),
+                    RoomEvent::Stream(stream) => store.take_stream_event(room, stream, cx),
                     RoomEvent::Approvals(changed) => store.approvals_changed(&changed, cx),
                 });
                 if taken.is_none() {
@@ -133,24 +216,206 @@ fn follow(
 }
 
 impl Store {
+    /// Applies a legacy v1 live event (`Working` or `Idle`).
     pub(super) fn take_live(&mut self, room: RoomId, event: LiveEvent, cx: &mut Context<'_, Self>) {
         if room != self.room {
             return;
         }
-        let live = match event {
-            LiveEvent::Working(live) => Some(live),
+        let mut changed = false;
+        match event {
+            LiveEvent::Working(live) => {
+                let (prev_doing, prev_seq) = self
+                    .live_turn
+                    .as_ref()
+                    .map_or((None, 0), |t| (t.doing.as_deref(), t.doing_seq));
+                let next_turn = LiveTurn::from_live(&live, prev_doing, prev_seq);
+                if self.live_turn.as_ref() != Some(&next_turn) {
+                    self.live_turn = Some(next_turn);
+                    changed = true;
+                }
+                if self.live.as_ref() != Some(&live) {
+                    self.live = Some(live);
+                    changed = true;
+                }
+            }
             LiveEvent::Idle => {
                 // The turn is over: the answer is in the server's chat already, so fetch it now.
                 if self.live.is_some() {
                     self.kicker.kick();
+                    self.live = None;
+                    changed = true;
                 }
-                None
+                if let Some(turn) = self.live_turn.as_mut() {
+                    if turn.text.is_empty() {
+                        self.live_turn = None;
+                        changed = true;
+                    } else {
+                        let deadline = Instant::now() + SETTLING_HOLD;
+                        turn.settling_until = Some(deadline);
+                        turn.doing = None;
+                        Self::schedule_settling_clear(room, deadline, cx);
+                        changed = true;
+                    }
+                }
             }
-        };
-        if self.live != live {
-            self.live = live;
+        }
+        if changed {
             cx.notify();
         }
+    }
+
+    /// Applies one sequenced v2 stream event for `room`.
+    pub(super) fn take_stream_event(
+        &mut self,
+        room: RoomId,
+        event: RoomStreamEvent,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if room != self.room {
+            return;
+        }
+        match event {
+            RoomStreamEvent::Snapshot(snapshot) => self.apply_snapshot(snapshot, cx),
+            RoomStreamEvent::Delta(delta) => self.apply_delta(&delta, cx),
+            RoomStreamEvent::Think(think) => self.apply_think(think, cx),
+            RoomStreamEvent::Step(step) => self.apply_step(&step, cx),
+            RoomStreamEvent::Message(message) => self.apply_message(room, *message, cx),
+            RoomStreamEvent::TurnEnd(end) => self.apply_turn_end(&end, cx),
+        }
+    }
+
+    fn apply_snapshot(&mut self, snapshot: LiveSnapshot, cx: &mut Context<'_, Self>) {
+        let ended = self.live.is_some() && snapshot.live.is_none();
+        let next_turn = snapshot.live.as_ref().map(|live| {
+            let (prev_doing, prev_seq, prev_started) =
+                self.live_turn.as_ref().map_or((None, 0, None), |t| {
+                    (t.doing.as_deref(), t.doing_seq, t.started_at.clone())
+                });
+            let mut turn = LiveTurn::from_live(live, prev_doing, prev_seq);
+            if live.started_at.is_none() {
+                turn.started_at = prev_started.or(turn.started_at);
+            }
+            turn
+        });
+        if ended {
+            self.kicker.kick();
+        }
+        if self.live != snapshot.live || self.live_turn != next_turn {
+            self.live = snapshot.live;
+            self.live_turn = next_turn;
+            cx.notify();
+        }
+    }
+
+    fn ensure_turn_for(&mut self, turn_id: u64) -> &mut LiveTurn {
+        if self
+            .live_turn
+            .as_ref()
+            .is_some_and(|t| t.turn.is_some_and(|id| id != turn_id))
+        {
+            self.live_turn = None;
+        }
+        let turn = self
+            .live_turn
+            .get_or_insert_with(|| LiveTurn::blank(Some(turn_id)));
+        turn.turn = Some(turn_id);
+        turn.settling_until = None;
+        turn
+    }
+
+    fn apply_delta(&mut self, delta: &LiveDelta, cx: &mut Context<'_, Self>) {
+        let turn = self.ensure_turn_for(delta.turn);
+        if delta.start {
+            turn.text.clear();
+        }
+        if !delta.text.is_empty() || delta.start {
+            turn.text.push_str(&delta.text);
+        }
+        let next_live = turn.to_live();
+        self.live = Some(next_live);
+        cx.notify();
+    }
+
+    fn apply_think(&mut self, think: LiveThink, cx: &mut Context<'_, Self>) {
+        let turn = self.ensure_turn_for(think.turn);
+        if think.start {
+            turn.thinking.clear();
+            turn.thinking_heading = think.heading.clone();
+        } else if think.heading.is_some() {
+            turn.thinking_heading = think.heading;
+        }
+        turn.thinking.push_str(&think.text);
+        let next_live = turn.to_live();
+        self.live = Some(next_live);
+        cx.notify();
+    }
+
+    fn apply_step(&mut self, step: &LiveStepEvent, cx: &mut Context<'_, Self>) {
+        let turn = self.ensure_turn_for(step.turn);
+        if turn.doing != step.doing {
+            turn.doing_seq = turn.doing_seq.saturating_add(1);
+            turn.doing.clone_from(&step.doing);
+        }
+        turn.steps.clone_from(&step.steps);
+        let next_live = turn.to_live();
+        self.live = Some(next_live);
+        cx.notify();
+    }
+
+    fn apply_message(&mut self, room: RoomId, event: LiveMessageEvent, cx: &mut Context<'_, Self>) {
+        let message = event.message;
+        let msg_id = message.id;
+        let single = std::slice::from_ref(&message);
+        let changed = self.chats.join_new(room, single);
+        let had_pending = self.pending.is_some();
+        self.settle_pending(single);
+        let handed_off = event.turn.is_some()
+            && self
+                .live_turn
+                .as_ref()
+                .is_some_and(|t| t.turn == event.turn || t.turn.is_none());
+        if handed_off {
+            self.handed_off_message = Some(msg_id);
+            self.live_turn = None;
+            self.live = None;
+        }
+        if changed {
+            self.chat_changed(room, cx);
+        } else if handed_off || (had_pending && self.pending.is_none()) {
+            cx.notify();
+        }
+    }
+
+    fn apply_turn_end(&mut self, end: &LiveTurnEnd, cx: &mut Context<'_, Self>) {
+        let matches_turn = self
+            .live_turn
+            .as_ref()
+            .is_some_and(|t| t.turn == Some(end.turn) || t.turn.is_none());
+        if matches_turn || self.live.is_some() {
+            self.live_turn = None;
+            self.live = None;
+            self.kicker.kick();
+            cx.notify();
+        }
+    }
+
+    fn schedule_settling_clear(room: RoomId, deadline: Instant, cx: &mut Context<'_, Self>) {
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(SETTLING_HOLD).await;
+            update_or_log(&this, cx, |store, cx| {
+                if store.room == room
+                    && store
+                        .live_turn
+                        .as_ref()
+                        .and_then(|t| t.settling_until)
+                        .is_some_and(|until| until <= deadline)
+                {
+                    store.live_turn = None;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 }
 
@@ -178,6 +443,7 @@ mod tests {
             text: String::new(),
             doing: Some("Reading".into()),
             steps: Vec::new(),
+            ..Live::default()
         };
         let backend =
             Arc::new(FakeBackend::new([]).with_live(vec![LiveEvent::Working(step.clone())]));

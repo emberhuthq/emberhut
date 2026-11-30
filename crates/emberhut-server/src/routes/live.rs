@@ -3,28 +3,62 @@
 use std::convert::Infallible;
 use std::time::Duration;
 
-use axum::extract::State;
+use axum::extract::{FromRequestParts, Query, State};
 use axum::http::HeaderName;
+use axum::http::request::Parts;
 use axum::response::IntoResponse;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use emberhut_api::approvals::{APPROVALS_EVENT, ApprovalsEvent};
 use emberhut_api::error::ErrorBody;
-use emberhut_api::live::{Live, LiveEvent, PING_INTERVAL_SECS, RoomQuery};
+use emberhut_api::live::{
+    DELTA_EVENT, LIVE_STREAM_V2, Live, LiveDelta, LiveEvent, LiveThink, MESSAGE_EVENT,
+    PING_INTERVAL_SECS, RoomQuery, RoomStreamEvent, SNAPSHOT_EVENT, STEP_EVENT, THINK_EVENT,
+    TURN_END_EVENT,
+};
+use emberhut_core::RoomId;
 use futures_util::Stream;
-use tokio::sync::watch;
+use serde::Deserialize;
+use tokio::sync::{broadcast, mpsc, watch};
 use tokio_util::sync::CancellationToken;
 
 use crate::app::AppState;
 use crate::error::ApiError;
 use crate::extract::{RoomParam, Viewer};
+use crate::services::live::LiveHub;
 
 /// Asks proxies (nginx) not to buffer the stream.
 const NO_BUFFERING: (HeaderName, &str) = (HeaderName::from_static("x-accel-buffering"), "no");
 
+/// Coalescing window for consecutive delta/think chunks on v2 live streams.
+const COALESCE_WINDOW: Duration = Duration::from_millis(30);
+
+#[derive(Debug, Default, Deserialize)]
+struct VersionParam {
+    v: Option<u8>,
+}
+
+/// Optional `?v=` query parameter, ignoring malformed values like `RoomParam` does.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct LiveVersion(Option<u8>);
+
+impl<S: Send + Sync> FromRequestParts<S> for LiveVersion {
+    type Rejection = Infallible;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        let v = Query::<VersionParam>::from_request_parts(parts, state)
+            .await
+            .ok()
+            .and_then(|Query(p)| p.v);
+        Ok(Self(v))
+    }
+}
+
 /// The room's live stream: the room as it is now, then each change, each event's data a
-/// `LiveEvent` (a `Live` object while the assistant works, `null` when its turn ends); an
-/// `approvals` event (`ApprovalsEvent`) when an approval request changes; a `: ping` comment
-/// every 15 s on a quiet stream. Open until the client leaves or the server stops.
+/// `LiveEvent` (a `Live` object while the assistant works, `null` when its turn ends) — or,
+/// with `?v=2`, sequenced named events (`snapshot`, `delta`, `think`, `step`, `chat_message`,
+/// `turn_end`); an `approvals` event (`ApprovalsEvent`) when an approval request changes; a
+/// `: ping` comment every 15 s on a quiet stream. Open until the client leaves or the server
+/// stops.
 #[utoipa::path(
     get,
     path = "/api/live",
@@ -46,15 +80,23 @@ const NO_BUFFERING: (HeaderName, &str) = (HeaderName::from_static("x-accel-buffe
             body = ErrorBody
         ),
     )
-)]
+ )]
 pub(super) async fn live(
     State(app): State<AppState>,
     Viewer(viewer): Viewer,
     RoomParam(asked): RoomParam,
+    LiveVersion(v): LiveVersion,
 ) -> Result<impl IntoResponse, ApiError> {
     let room = app.state().resolve(asked).await?;
+    let v2 = v == Some(LIVE_STREAM_V2);
+    let live_stream: std::pin::Pin<Box<dyn Stream<Item = Result<Event, Infallible>> + Send>> = if v2
+    {
+        Box::pin(events_v2(app.live().clone(), room, app.stopping().clone()))
+    } else {
+        Box::pin(events(app.live().subscribe(room), app.stopping().clone()))
+    };
     let events = futures_util::stream::select(
-        events(app.live().subscribe(room), app.stopping().clone()),
+        live_stream,
         // Approvals are a signed-in device's to hear of, never report mode's pass.
         approval_events(
             viewer.map(|_| app.approvals().events().subscribe()),
@@ -65,6 +107,175 @@ pub(super) async fn live(
         .interval(Duration::from_secs(PING_INTERVAL_SECS))
         .text("ping");
     Ok(([NO_BUFFERING], Sse::new(events).keep_alive(keep_alive)))
+}
+
+enum Coalesced {
+    Delta(LiveDelta),
+    Think(LiveThink),
+}
+
+/// Sequenced v2 room events with ~30 ms coalescing for consecutive `delta`/`think` chunks and
+/// automatic snapshot recovery on broadcast lag.
+pub(super) fn events_v2(
+    hub: LiveHub,
+    room: RoomId,
+    stopping: CancellationToken,
+) -> impl Stream<Item = Result<Event, Infallible>> {
+    let (tx, rx) = mpsc::channel::<Event>(128);
+    tokio::spawn(relay_v2(hub, room, stopping, tx));
+    futures_util::stream::unfold(rx, |mut rx| async move {
+        rx.recv().await.map(|event| (Ok(event), rx))
+    })
+}
+
+async fn relay_v2(
+    hub: LiveHub,
+    room: RoomId,
+    stopping: CancellationToken,
+    tx: mpsc::Sender<Event>,
+) {
+    let (initial, mut bcast) = hub.subscribe_v2(room);
+    if tx
+        .send(stream_event(&RoomStreamEvent::Snapshot(initial)))
+        .await
+        .is_err()
+    {
+        return;
+    }
+    let mut buffered: Option<Coalesced> = None;
+    let mut deadline: Option<tokio::time::Instant> = None;
+    loop {
+        tokio::select! {
+            () = tx.closed() => break,
+            () = stopping.cancelled() => {
+                if let Some(pending) = buffered.take() {
+                    drop(tx.send(coalesced_event(pending)).await);
+                }
+                break;
+            }
+            () = async {
+                if let Some(at) = deadline {
+                    tokio::time::sleep_until(at).await;
+                }
+            }, if deadline.is_some() => {
+                deadline = None;
+                if let Some(pending) = buffered.take()
+                    && tx.send(coalesced_event(pending)).await.is_err()
+                {
+                    break;
+                }
+            }
+            recv = bcast.recv() => {
+                if !handle_v2_recv(
+                    recv,
+                    &hub,
+                    room,
+                    &tx,
+                    &mut buffered,
+                    &mut deadline,
+                    &mut bcast,
+                )
+                .await
+                {
+                    break;
+                }
+            }
+        }
+    }
+}
+
+async fn handle_v2_recv(
+    recv: Result<RoomStreamEvent, broadcast::error::RecvError>,
+    hub: &LiveHub,
+    room: RoomId,
+    tx: &mpsc::Sender<Event>,
+    buffered: &mut Option<Coalesced>,
+    deadline: &mut Option<tokio::time::Instant>,
+    bcast: &mut broadcast::Receiver<RoomStreamEvent>,
+) -> bool {
+    match recv {
+        Ok(RoomStreamEvent::Delta(delta)) => match buffered {
+            Some(Coalesced::Delta(prev)) if !delta.start && prev.turn == delta.turn => {
+                prev.seq = delta.seq;
+                prev.text.push_str(&delta.text);
+                true
+            }
+            _ => {
+                if let Some(prev) = buffered.take()
+                    && tx.send(coalesced_event(prev)).await.is_err()
+                {
+                    return false;
+                }
+                *buffered = Some(Coalesced::Delta(delta));
+                *deadline = Some(tokio::time::Instant::now() + COALESCE_WINDOW);
+                true
+            }
+        },
+        Ok(RoomStreamEvent::Think(think)) => match buffered {
+            Some(Coalesced::Think(prev)) if !think.start && prev.turn == think.turn => {
+                prev.seq = think.seq;
+                prev.text.push_str(&think.text);
+                if think.heading.is_some() {
+                    prev.heading = think.heading;
+                }
+                true
+            }
+            _ => {
+                if let Some(prev) = buffered.take()
+                    && tx.send(coalesced_event(prev)).await.is_err()
+                {
+                    return false;
+                }
+                *buffered = Some(Coalesced::Think(think));
+                *deadline = Some(tokio::time::Instant::now() + COALESCE_WINDOW);
+                true
+            }
+        },
+        Ok(other) => {
+            *deadline = None;
+            if let Some(prev) = buffered.take()
+                && tx.send(coalesced_event(prev)).await.is_err()
+            {
+                return false;
+            }
+            tx.send(stream_event(&other)).await.is_ok()
+        }
+        Err(broadcast::error::RecvError::Lagged(_)) => {
+            *buffered = None;
+            *deadline = None;
+            let (snap, fresh) = hub.subscribe_v2(room);
+            *bcast = fresh;
+            tx.send(stream_event(&RoomStreamEvent::Snapshot(snap)))
+                .await
+                .is_ok()
+        }
+        Err(broadcast::error::RecvError::Closed) => {
+            if let Some(prev) = buffered.take() {
+                drop(tx.send(coalesced_event(prev)).await);
+            }
+            false
+        }
+    }
+}
+
+fn coalesced_event(item: Coalesced) -> Event {
+    match item {
+        Coalesced::Delta(d) => stream_event(&RoomStreamEvent::Delta(d)),
+        Coalesced::Think(t) => stream_event(&RoomStreamEvent::Think(t)),
+    }
+}
+
+fn stream_event(event: &RoomStreamEvent) -> Event {
+    let (name, json) = match event {
+        RoomStreamEvent::Snapshot(snap) => (SNAPSHOT_EVENT, serde_json::to_string(snap)),
+        RoomStreamEvent::Delta(delta) => (DELTA_EVENT, serde_json::to_string(delta)),
+        RoomStreamEvent::Think(think) => (THINK_EVENT, serde_json::to_string(think)),
+        RoomStreamEvent::Step(step) => (STEP_EVENT, serde_json::to_string(step)),
+        RoomStreamEvent::Message(msg) => (MESSAGE_EVENT, serde_json::to_string(msg)),
+        RoomStreamEvent::TurnEnd(end) => (TURN_END_EVENT, serde_json::to_string(end)),
+    };
+    let payload = json.unwrap_or_else(|_| "null".to_owned());
+    Event::default().event(name).data(payload)
 }
 
 /// The receiver's current value, then each change, until the channel closes or `stopping` is

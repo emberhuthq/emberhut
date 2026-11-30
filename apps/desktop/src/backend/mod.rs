@@ -50,7 +50,7 @@ use emberhut_api::ids::{ApprovalId, ApproverId, ConfiguredAgentId, MachineJobId}
 use emberhut_api::ids::{BrowserDeviceId, PartyId};
 use emberhut_api::ids::{DeviceId, MessageId, RoomId, TaskId};
 use emberhut_api::jobs::{JobAction, JobsPage};
-use emberhut_api::live::LiveEvent;
+use emberhut_api::live::{LiveEvent, RoomStreamEvent};
 use emberhut_api::machines::MachinesPage;
 use emberhut_api::node::{
     DropNodeLinkReply, NodeCard, SetNodeCardRequest, SetNodeLinkReply, SetNodeLinkRequest,
@@ -1140,6 +1140,8 @@ pub(crate) enum Serving {
 pub(crate) enum RoomEvent {
     /// The assistant's line in the room: what it is doing, or that its turn is over.
     Live(LiveEvent),
+    /// A sequenced v2 live stream event (snapshot, delta, think, step, message, turn end).
+    Stream(RoomStreamEvent),
     /// An approval request changed (made, decided, used, withdrawn or expired).
     Approvals(ApprovalsEvent),
 }

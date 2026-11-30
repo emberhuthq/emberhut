@@ -205,6 +205,7 @@ mod tests {
             text: String::new(),
             doing: Some(doing.into()),
             steps: Vec::new(),
+            ..Live::default()
         }
     }
 

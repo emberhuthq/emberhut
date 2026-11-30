@@ -23,7 +23,8 @@ import {
 import { isOlderServer } from "@/features/diary/store";
 import { renameEmber, type RenameOutcome } from "@/features/ember/name";
 import { inBackground } from "@/log";
-import { api, chatStore, connectionStore, diaryStore, liveStore, themeStore } from "@/services";
+import { api, chatStore, connectionStore, diaryStore, liveStore, talkStore, themeStore } from "@/services";
+import { delivered } from "./talk";
 import { usePrefs, useServerInUse, useSession } from "./hooks";
 import { queryKeys } from "./query";
 
@@ -489,6 +490,41 @@ export function useRoomLive(room: number) {
         {
           signal: controller.signal,
           onConnection: (connected) => liveStore.getState().setFollowing(room, connected),
+          onStreamEvent: (event) => {
+            const state = liveStore.getState();
+            switch (event.kind) {
+              case "snapshot": {
+                const before = state.byRoom[room] ?? null;
+                state.applySnapshot(room, event.payload);
+                if (event.payload.live === null && before !== null) {
+                  inBackground(client.invalidateQueries({ queryKey: queryKeys.state(room) }), "queries: invalidateQueries");
+                }
+                break;
+              }
+              case "delta":
+                state.applyDelta(room, event.payload);
+                break;
+              case "think":
+                state.applyThink(room, event.payload);
+                break;
+              case "step":
+                state.applyStep(room, event.payload);
+                break;
+              case "chat_message": {
+                chatStore.getState().hold(room, [event.payload.message]);
+                const pending = talkStore.getState().pending[room];
+                if (pending && delivered(pending, chatStore.getState().chats[room] ?? [])) {
+                  talkStore.getState().forget(room);
+                }
+                state.handOff(room, event.payload.turn, event.payload.message.id);
+                break;
+              }
+              case "turn_end":
+                state.endTurn(room, event.payload.turn);
+                inBackground(client.invalidateQueries({ queryKey: queryKeys.state(room) }), "queries: invalidateQueries");
+                break;
+            }
+          },
           // A request changed: the states carry the pending ones and the counts, the approvals pages the rest.
           onApprovals: () => {
             inBackground(client.invalidateQueries({ queryKey: queryKeys.allStates }), "queries: invalidateQueries");

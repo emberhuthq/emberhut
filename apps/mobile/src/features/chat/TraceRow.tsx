@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
+import Animated, { FadeIn, FadeOut, LinearTransition, useReducedMotion } from "react-native-reanimated";
 import type { LiveStep, MessageTrace, TraceSummary } from "@/api";
 import { useMessageTrace } from "@/state/queries";
 import { monoFont, useTheme } from "@/theme";
@@ -16,12 +17,13 @@ const maxOutputLines = 20;
  */
 export function TraceRow({ messageId, summary }: { messageId: number; summary: TraceSummary }) {
   const { colors, radius, spacing } = useTheme();
+  const reduced = useReducedMotion();
   const [open, setOpen] = useState(false);
   const query = useMessageTrace(messageId, open);
   const label = traceSummaryLine(summary);
 
   return (
-    <View style={[traceLayout.root, { gap: spacing.xs }]}>
+    <Animated.View layout={reduced ? undefined : LinearTransition.duration(160)} style={[traceLayout.root, { gap: spacing.xs }]}>
       <Pressable
         onPress={() => setOpen((was) => !was)}
         hitSlop={6}
@@ -46,7 +48,9 @@ export function TraceRow({ messageId, summary }: { messageId: number; summary: T
       </Pressable>
 
       {open ? (
-        <View
+        <Animated.View
+          entering={reduced ? undefined : FadeIn.duration(160)}
+          exiting={reduced ? undefined : FadeOut.duration(120)}
           style={[
             traceLayout.card,
             {
@@ -68,9 +72,9 @@ export function TraceRow({ messageId, summary }: { messageId: number; summary: T
           ) : (
             <ActivityIndicator size="small" color={colors.accent} />
           )}
-        </View>
+        </Animated.View>
       ) : null}
-    </View>
+    </Animated.View>
   );
 }
 

@@ -93,6 +93,7 @@ use gpui_kit::{AsyncApp, Context, Task, WeakEntity};
 pub(crate) use self::disk::Kept;
 pub(crate) use self::fetched::Fetched;
 pub(crate) use self::files::Opening;
+pub(crate) use self::live::LiveTurn;
 pub(crate) use self::machines::MachinesFeed;
 pub(crate) use self::metrics::Metrics;
 pub(crate) use self::on_disk::DiskCache;
@@ -191,6 +192,10 @@ pub(crate) struct Store {
     chats: Chats,
     /// The assistant's step from the live stream, newer than the state's.
     live: Option<Live>,
+    /// Rich streaming turn state for the open room (text deltas, thinking, doing sequence).
+    live_turn: Option<LiveTurn>,
+    /// Message just handed off from streaming to persisted chat (skips slide-in animation).
+    handed_off_message: Option<emberhut_api::ids::MessageId>,
     /// Why the last poll failed, worded for the user.
     problem: Option<String>,
     needs_sign_in: bool,
@@ -368,6 +373,8 @@ impl Store {
             room,
             chats: Chats::default(),
             live: None,
+            live_turn: None,
+            handed_off_message: None,
             problem: None,
             needs_sign_in: false,
             preview_sign_in: false,
@@ -537,6 +544,17 @@ impl Store {
         self.live
             .as_ref()
             .or_else(|| self.state.as_ref()?.live.as_ref())
+    }
+
+    /// Rich streaming turn state for the open room, if a turn is active or settling.
+    #[must_use]
+    pub(crate) fn live_turn(&self) -> Option<&LiveTurn> {
+        self.live_turn.as_ref()
+    }
+
+    /// Takes the id of a message just handed off from a live turn, if any.
+    pub(crate) fn take_handed_off(&mut self) -> Option<emberhut_api::ids::MessageId> {
+        self.handed_off_message.take()
     }
 
     /// Why the last poll failed, if it did.

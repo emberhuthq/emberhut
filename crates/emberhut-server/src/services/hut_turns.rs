@@ -28,7 +28,7 @@ use crate::mcp::hut_tokens::HutTokens;
 use crate::services::claude::{KeptSession, kept_key};
 use crate::services::ember_model::EmberModels;
 use crate::services::live::LiveHub;
-use crate::services::live_steps::{Activity, RecordedTrace, thought_heading};
+use crate::services::live_steps::{Activity, RecordedTrace};
 use crate::services::private::PrivatePaths;
 use crate::services::room_target::RoomTargetService;
 use crate::services::runner_api::{RunnerApi, RunnerError, Verb, by};
@@ -775,7 +775,7 @@ impl HutAssistant {
             }
         };
 
-        let mut activity = Activity::new(live.clone());
+        let mut activity = Activity::new(live.clone()).suppress_no_reply(!turn.from_owner);
         activity.set_session(session_id);
         let mut buf: Vec<u8> = Vec::new();
         let mut delta_text = String::new();
@@ -1313,11 +1313,13 @@ fn apply_live_event(
             }
             if event.get("start").and_then(Value::as_bool) == Some(true) {
                 delta_text.clear();
-            } else if let Some(t) = event.get("text").and_then(Value::as_str) {
-                delta_text.push_str(t);
+                activity.text_start();
             }
-            if !delta_text.trim().is_empty() {
-                activity.writing(delta_text.clone());
+            if let Some(t) = event.get("text").and_then(Value::as_str)
+                && !t.is_empty()
+            {
+                delta_text.push_str(t);
+                activity.text_delta(t);
             }
         }
         Some("think") => {
@@ -1326,11 +1328,16 @@ fn apply_live_event(
             {
                 return;
             }
+            if event.get("start").and_then(Value::as_bool) == Some(true) {
+                activity.think_start();
+            }
             let text = event
                 .get("text")
                 .and_then(Value::as_str)
                 .unwrap_or_default();
-            activity.thinking(thought_heading(text));
+            if !text.is_empty() {
+                activity.think_delta(text);
+            }
         }
         _ => {}
     }

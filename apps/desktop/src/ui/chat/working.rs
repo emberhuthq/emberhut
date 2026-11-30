@@ -5,16 +5,15 @@
 use std::time::Duration;
 
 use emberhut_api::live::{LiveStep, LiveStepStatus, StepDetail};
+use emberhut_api::time::Timestamp;
 use gpui_kit::TestSupportExt as _;
 use gpui_kit::component::IconName;
 use gpui_kit::prelude::*;
-use gpui_kit::{
-    Animation, AnimationExt as _, AnyElement, App, ClickEvent, Div, Transformation, Window, div,
-    percentage, px,
-};
+use gpui_kit::{Animation, AnimationExt as _, AnyElement, App, ClickEvent, Div, Window, div, px};
 
 use crate::ui::a11y::{self, Accessible as _};
 use crate::ui::palette::Pal;
+use crate::ui::sessions::spark;
 use crate::ui::widgets::icon;
 
 /// Whether the working line's trail is open: closed until a click opens it.
@@ -40,10 +39,28 @@ impl Trail {
 pub(super) struct Working {
     /// The step, one line.
     pub(super) line: String,
+    /// Monotonic sequence bumped when `line` changes, for smooth crossfade keys.
+    pub(super) doing_seq: u64,
+    /// Formatted elapsed duration for the running turn (`12s`, `1m 04s`), if started.
+    pub(super) elapsed: Option<String>,
     /// What a screen reader hears.
     pub(super) spoken: String,
     /// The turn's steps so far, oldest first.
     pub(super) steps: Vec<LiveStep>,
+}
+
+/// Formats elapsed seconds from `started_at` to `now` (`12s`, `1m 04s`).
+pub(super) fn format_elapsed(
+    started_at: Option<&Timestamp>,
+    now: jiff::Timestamp,
+) -> Option<String> {
+    let started: jiff::Timestamp = started_at?.as_str().parse().ok()?;
+    let secs = now.as_second().saturating_sub(started.as_second()).max(0);
+    if secs < 60 {
+        Some(format!("{secs}s"))
+    } else {
+        Some(format!("{}m {:02}s", secs / 60, secs % 60))
+    }
 }
 
 /// The working line, and its trail under it when `trail` is open; `toggle` opens or closes it.
@@ -53,32 +70,57 @@ pub(super) fn view(
     trail: Trail,
     still: bool,
     p: &Pal,
+    cx: &App,
     toggle: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> Div {
     let Working {
         line,
+        doing_seq,
+        elapsed,
         spoken,
         steps,
     } = working;
     let count = trail_count(&steps);
     let open = trail == Trail::Open;
+    let label_el: AnyElement = if still {
+        div().min_w_0().truncate().child(line).into_any_element()
+    } else {
+        div()
+            .id(("working-label", doing_seq))
+            .min_w_0()
+            .truncate()
+            .child(spark::shimmer(("working-shimmer", doing_seq), line, cx))
+            .with_animation(
+                ("working-label-fade", doing_seq),
+                Animation::new(Duration::from_millis(160)),
+                |el, t| el.opacity(0.35 + 0.65 * t),
+            )
+            .into_any_element()
+    };
     let row = div()
         .flex()
         .items_center()
         .gap(px(8.))
         .w_full()
         .min_w_0()
-        .child(spinner(p, still))
+        .child(spark::spark(p.accent, 14., cx))
         .child(
             div()
                 .id("working-line")
                 .announced(spoken)
                 .min_w_0()
                 .truncate()
-                .child(line)
+                .child(label_el)
                 // Seen by the headless tests (a no-op outside them).
                 .test_support(),
         )
+        .children(elapsed.map(|elapsed| {
+            div()
+                .flex_none()
+                .text_size(px(11.5))
+                .text_color(p.faint)
+                .child(elapsed)
+        }))
         .children(count.map(|count| {
             div()
                 .id("working-steps")
@@ -114,7 +156,16 @@ pub(super) fn view(
         .text_color(p.muted)
         .child(row)
         .when(open && count.is_some(), |d| {
-            d.child(trail_view(&steps, still, p))
+            let trail = trail_view(&steps, still, p);
+            if still {
+                d.child(trail)
+            } else {
+                d.child(trail.with_animation(
+                    "working-trail-open",
+                    Animation::new(Duration::from_millis(160)),
+                    Styled::opacity,
+                ))
+            }
         })
 }
 
@@ -265,22 +316,6 @@ fn running_mark(at: usize, still: bool, p: &Pal) -> AnyElement {
         },
     )
     .into_any_element()
-}
-
-/// The line's spinner (standing still under Reduce motion).
-fn spinner(p: &Pal, still: bool) -> AnyElement {
-    let loader = icon(IconName::LoaderCircle, p.info, 14.);
-    if still {
-        loader.into_any_element()
-    } else {
-        loader
-            .with_animation(
-                "spin",
-                Animation::new(Duration::from_secs(1)).repeat(),
-                |icon, t| icon.transform(Transformation::rotate(percentage(t))),
-            )
-            .into_any_element()
-    }
 }
 
 #[cfg(test)]

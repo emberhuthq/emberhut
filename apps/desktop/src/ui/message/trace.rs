@@ -2,6 +2,7 @@
 //! recorded tool/thinking/subagent steps (`ChatMessage.trace` + lazy `GET /api/messages/{id}/trace`).
 
 use std::rc::Rc;
+use std::time::Duration;
 
 use emberhut_api::ids::MessageId;
 use emberhut_api::live::{LiveStep, LiveStepStatus, StepDetail, TouchedFile};
@@ -9,7 +10,10 @@ use emberhut_api::trace::{MessageTrace, TraceSummary};
 use gpui_kit::TestSupportExt as _;
 use gpui_kit::component::IconName;
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, Div, ElementId, FontWeight, Stateful, Window, div, px, relative};
+use gpui_kit::{
+    Animation, AnimationExt as _, AnyElement, App, Div, ElementId, FontWeight, Stateful, Window,
+    div, px, relative,
+};
 
 use crate::store::traces::TraceState;
 use crate::ui::a11y::Accessible as _;
@@ -50,6 +54,7 @@ pub(crate) fn section(
     id: MessageId,
     summary: TraceSummary,
     open: bool,
+    still: bool,
     state: Option<&TraceState>,
     on_toggle: OnToggleTrace,
     p: &Pal,
@@ -100,10 +105,10 @@ pub(crate) fn section(
         .min_w_0()
         .max_w(relative(0.86))
         .child(toggle)
-        .when(open, |d| d.child(expanded_card(id, state, p)))
+        .when(open, |d| d.child(expanded_card(id, state, still, p)))
 }
 
-fn expanded_card(id: MessageId, state: Option<&TraceState>, p: &Pal) -> AnyElement {
+fn expanded_card(id: MessageId, state: Option<&TraceState>, still: bool, p: &Pal) -> AnyElement {
     let card = div()
         .id(ElementId::Name(format!("trace-body-{id}").into()))
         .debug_selector(move || format!("trace-body-{id}"))
@@ -140,7 +145,17 @@ fn expanded_card(id: MessageId, state: Option<&TraceState>, p: &Pal) -> AnyEleme
         ),
         Some(TraceState::Loaded(trace)) => trace_rows(id, card, trace, p),
     };
-    populated.test_support().into_any_element()
+    let card = populated.test_support();
+    if still {
+        card.into_any_element()
+    } else {
+        card.with_animation(
+            ElementId::Name(format!("trace-open-{id}").into()),
+            Animation::new(Duration::from_millis(180)),
+            Styled::opacity,
+        )
+        .into_any_element()
+    }
 }
 
 fn trace_rows(id: MessageId, card: Stateful<Div>, trace: &MessageTrace, p: &Pal) -> Stateful<Div> {

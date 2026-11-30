@@ -62,7 +62,7 @@ export const Markdown = memo(function Markdown({
   );
 });
 
-function BlockView({
+export function BlockView({
   block,
   inline,
   color,
@@ -167,7 +167,7 @@ function Table({ rows, inline }: { rows: string[][]; inline: (text: string, styl
   );
 }
 
-interface InlineProps {
+export interface InlineProps {
   text: string;
   taskRefs: boolean;
   color: string;
@@ -178,7 +178,7 @@ interface InlineProps {
   style?: TextStyle;
 }
 
-function Inline({ text, taskRefs, color, linkColor, variant, onLink, selectable, style }: InlineProps) {
+export function Inline({ text, taskRefs, color, linkColor, variant, onLink, selectable, style }: InlineProps) {
   const theme = useTheme();
   const spans = useMemo(() => parseInline(text, { taskRefs }), [text, taskRefs]);
   return (

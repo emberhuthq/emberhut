@@ -34,11 +34,13 @@ use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
-use emberhut_api::live::LiveStep;
+use emberhut_api::chat::MessageRef;
+use emberhut_api::live::{LiveStep, TurnEndReason};
+use emberhut_api::trace::TraceSummary;
 use emberhut_core::agents::VerifiedIdentity;
 use emberhut_core::message::{Author, HistoryQuery, Message, NewMessage};
 use emberhut_core::push::Alert;
-use emberhut_core::upload::FileKind;
+use emberhut_core::upload::{FileKind, StoredFile};
 use emberhut_core::{Clock, FileId, MessageId, RoomId, Token};
 use emberhut_db::{
     AgentStore, DbError, FileStore, MessageRefStore, MessageStore, MessageTraceStore, RoomStore,
@@ -168,27 +170,44 @@ impl LiveSink {
 
     /// Says what the assistant is doing now, in one plain line.
     pub fn doing(&self, step: impl Into<String>) {
-        let step = step.into();
-        self.hub.update(self.room, |live| live.doing = Some(step));
+        self.hub.push_doing(self.room, step.into());
     }
 
     /// Shows the turn's trail of steps, and `doing` as its current step when it is given: one
     /// change, so a watcher never sees the one without the other.
     pub fn activity(&self, doing: Option<String>, steps: &[LiveStep]) {
-        self.hub.update(self.room, |live| {
-            if let Some(doing) = doing {
-                live.doing = Some(doing);
-            }
-            if live.steps != steps {
-                live.steps = steps.to_vec();
-            }
-        });
+        self.hub.push_activity(self.room, doing, steps);
     }
 
     /// Shows the answer as it is written so far.
     pub fn writing(&self, text: impl Into<String>) {
-        let text = text.into();
-        self.hub.update(self.room, |live| live.text = text);
+        self.hub.push_delta(self.room, true, &text.into());
+    }
+
+    /// Starts a fresh answer text block on the live stream.
+    pub fn text_start(&self) {
+        self.hub.push_delta(self.room, true, "");
+    }
+
+    /// Appends an incremental reply text delta to the live stream.
+    pub fn text_delta(&self, delta: &str) {
+        self.hub.push_delta(self.room, false, delta);
+    }
+
+    /// Starts a fresh thinking summary block on the live stream.
+    pub fn think_start(&self) {
+        self.hub.push_think(self.room, true, "", None);
+    }
+
+    /// Appends an incremental thinking summary delta to the live stream.
+    pub fn think_delta(&self, delta: &str, heading: Option<String>) {
+        self.hub.push_think(self.room, false, delta, heading);
+    }
+
+    /// Replaces the live thinking summary buffer on the live stream (for cross-chunk secret
+    /// redaction or tail capping).
+    pub fn think_replace(&self, text: &str, heading: Option<String>) {
+        self.hub.push_think(self.room, true, text, heading);
     }
 }
 
@@ -600,6 +619,17 @@ impl TalkService {
                 self.inner.clock.now(),
             )
             .await?;
+        let stored_files: Vec<StoredFile> = files.iter().map(|file| file.file.clone()).collect();
+        self.push_chat_message(
+            room,
+            None,
+            &said,
+            quoted.as_ref(),
+            &stored_files,
+            Vec::new(),
+            None,
+        )
+        .await;
         let Some(slot) = slot else {
             tracing::info!(
                 %room,
@@ -703,6 +733,8 @@ impl TalkService {
                 self.inner.clock.now(),
             )
             .await?;
+        self.push_chat_message(room, None, &said, None, &[], Vec::new(), None)
+            .await;
         let about = emberhut_core::wake::about(&said.text);
         if self.inner.live.now(room).is_none() {
             self.sink(room).doing(about.clone());
@@ -766,7 +798,8 @@ impl TalkService {
                 .set(&stopped_through(room), &last.id.get())
                 .await?;
         }
-        self.inner
+        let stopped_msg = self
+            .inner
             .messages
             .append(
                 NewMessage {
@@ -778,6 +811,8 @@ impl TalkService {
                 self.inner.clock.now(),
             )
             .await?;
+        self.push_chat_message(room, None, &stopped_msg, None, &[], Vec::new(), None)
+            .await;
         self.inner.activity.note("Stopped by the owner").await?;
         Ok(())
     }
@@ -1221,16 +1256,24 @@ impl TalkService {
             self.settle(&start, Ended::CutOff).await;
             return;
         };
+        let turn_id = self.inner.live.begin_turn(
+            room,
+            crate::convert::timestamp_to_api(self.inner.clock.now()),
+            Some(start.doing.clone()),
+        );
         // Whatever happens below, the room's live value ends with the turn.
         let _end = EndOfTurn {
             service: self.clone(),
             room,
+            turn_id,
         };
-        self.sink(room).doing(start.doing.clone());
-        let ended = match self.answer(said, files, &start).await {
+        let ended = match self.answer(said, files, &start, turn_id).await {
             Ok(ended) => ended,
             Err(error) => {
                 tracing::error!(%room, error = %error_chain(&error), "a turn failed");
+                self.inner
+                    .live
+                    .end_turn(room, Some(turn_id), TurnEndReason::Failed, None);
                 Ended::Settled
             }
         };
@@ -1277,6 +1320,7 @@ impl TalkService {
         said: Message,
         files: Vec<Attachment>,
         start: &Start,
+        turn_id: u64,
     ) -> Result<Ended, TalkError> {
         let messages = &self.inner.messages;
         let room = said.room;
@@ -1319,6 +1363,7 @@ impl TalkService {
             interrupt,
             agent_token,
         };
+        let interrupt_token = turn.interrupt.clone();
         // On a task of its own, so a panicking assistant ends its turn rather than the server's
         // bookkeeping of it.
         let assistant = Arc::clone(&self.inner.assistant);
@@ -1329,13 +1374,19 @@ impl TalkService {
             .tracker
             .spawn(async move { assistant.respond(turn, turn_sink).await })
             .await;
-        let reply = match self.reply_of(room, answered).await? {
+        let reply = match self
+            .reply_of(room, turn_id, interrupt_token.is_cancelled(), answered)
+            .await?
+        {
             Ok(reply) => reply,
             Err(ended) => return Ok(ended),
         };
         let sent = std::mem::take(&mut self.turns().entry(room).or_default().outbox);
         let quiet = reply.trim() == NO_REPLY;
         if quiet && sent.is_empty() {
+            self.inner
+                .live
+                .end_turn(room, Some(turn_id), TurnEndReason::NoReply, None);
             self.inner
                 .activity
                 .note("Checked · nothing for the owner")
@@ -1344,14 +1395,36 @@ impl TalkService {
         }
         let text = if quiet { String::new() } else { reply };
         if text.is_empty() && sent.is_empty() {
+            let reason = if interrupt_token.is_cancelled() {
+                TurnEndReason::Stopped
+            } else {
+                TurnEndReason::NoReply
+            };
+            self.inner.live.end_turn(room, Some(turn_id), reason, None);
             self.inner
                 .activity
                 .note("Turn ended without a reply")
                 .await?;
             return Ok(Ended::Settled);
         }
+        self.commit_reply(room, turn_id, start, &sink, text, sent)
+            .await?;
+        Ok(Ended::Settled)
+    }
+
+    async fn commit_reply(
+        &self,
+        room: RoomId,
+        turn_id: u64,
+        start: &Start,
+        sink: &LiveSink,
+        text: String,
+        sent: Vec<Attachment>,
+    ) -> Result<(), TalkError> {
         let ids: Vec<FileId> = sent.iter().map(|file| file.file.id).collect();
-        let answer = messages
+        let answer = self
+            .inner
+            .messages
             .append_with_files(
                 NewMessage {
                     room,
@@ -1363,14 +1436,33 @@ impl TalkService {
                 self.inner.clock.now(),
             )
             .await?;
+        let refs = crate::services::refs::refs_of(&text);
         crate::services::refs::keep(&self.inner.refs, answer.id, &text).await?;
-        if let Some(trace) = sink.take_trace() {
-            crate::services::traces::keep(&self.inner.traces, answer.id, trace).await?;
-        }
+        let trace_summary = if let Some(trace) = sink.take_trace() {
+            crate::services::traces::keep(&self.inner.traces, answer.id, trace).await?
+        } else {
+            None
+        };
+        let sent_files_stored: Vec<StoredFile> = sent.iter().map(|f| f.file.clone()).collect();
+        self.push_chat_message(
+            room,
+            Some(turn_id),
+            &answer,
+            None,
+            &sent_files_stored,
+            refs,
+            trace_summary,
+        )
+        .await;
         // The reply is in the chat: the room is no longer busy, and the phones are told off
         // the turn, so the room's next turn doesn't wait for APNs or FCM. The assistant's own
         // news (an event's turn) stays off the phones in quiet hours.
-        self.inner.live.set(room, None);
+        self.inner.live.end_turn(
+            room,
+            Some(turn_id),
+            TurnEndReason::Replied,
+            Some(crate::convert::message_to_api(answer.id)),
+        );
         if start.from_owner || !self.inner.routines.is_quiet().await? {
             let body = if text.is_empty() {
                 sent_files(&sent)
@@ -1379,7 +1471,7 @@ impl TalkService {
             };
             self.notify_reply(room, body);
         }
-        Ok(Ended::Settled)
+        Ok(())
     }
 
     fn notify_reply(&self, room: RoomId, body: String) {
@@ -1397,11 +1489,16 @@ impl TalkService {
     async fn reply_of(
         &self,
         room: RoomId,
+        turn_id: u64,
+        interrupted: bool,
         answered: Result<Result<Option<String>, AssistantError>, tokio::task::JoinError>,
     ) -> Result<Result<String, Ended>, TalkError> {
         match answered {
             Ok(Ok(None)) if self.inner.stopping.is_cancelled() => {
                 tracing::info!(%room, "a turn was cut off by the shutdown");
+                self.inner
+                    .live
+                    .end_turn(room, Some(turn_id), TurnEndReason::Stopped, None);
                 Ok(Err(Ended::CutOff))
             }
             Ok(Ok(reply)) => Ok(Ok(reply.unwrap_or_default())),
@@ -1411,15 +1508,31 @@ impl TalkService {
                     error = %error_chain(&error),
                     "a turn was cut off by the shutdown"
                 );
+                self.inner
+                    .live
+                    .end_turn(room, Some(turn_id), TurnEndReason::Stopped, None);
                 Ok(Err(Ended::CutOff))
             }
             Ok(Err(error)) => {
                 tracing::error!(%room, error = %error_chain(&error), "the assistant failed");
+                self.inner.live.end_turn(
+                    room,
+                    Some(turn_id),
+                    if interrupted {
+                        TurnEndReason::Stopped
+                    } else {
+                        TurnEndReason::Failed
+                    },
+                    None,
+                );
                 self.note_failure(room).await?;
                 Ok(Err(Ended::Settled))
             }
             Err(join) => {
                 tracing::error!(%room, error = %join, "the assistant panicked");
+                self.inner
+                    .live
+                    .end_turn(room, Some(turn_id), TurnEndReason::Failed, None);
                 self.note_failure(room).await?;
                 Ok(Err(Ended::Settled))
             }
@@ -1428,7 +1541,8 @@ impl TalkService {
 
     /// A turn whose assistant failed: a note in the chat in place of a reply.
     async fn note_failure(&self, room: RoomId) -> Result<(), TalkError> {
-        self.inner
+        let note = self
+            .inner
             .messages
             .append(
                 NewMessage {
@@ -1440,7 +1554,49 @@ impl TalkService {
                 self.inner.clock.now(),
             )
             .await?;
+        self.push_chat_message(room, None, &note, None, &[], Vec::new(), None)
+            .await;
         Ok(())
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "builds a wire ChatMessage for live push with its committed attachments, refs, and trace"
+    )]
+    async fn push_chat_message(
+        &self,
+        room: RoomId,
+        turn: Option<u64>,
+        message: &Message,
+        quoted: Option<&Message>,
+        files: &[StoredFile],
+        refs: Vec<MessageRef>,
+        trace: Option<TraceSummary>,
+    ) {
+        let mut files_map: BTreeMap<MessageId, Vec<StoredFile>> = BTreeMap::new();
+        if !files.is_empty() {
+            files_map.insert(message.id, files.to_vec());
+        }
+        let mut quoted_slice: Vec<Message> = Vec::new();
+        if let Some(q) = quoted {
+            if let Ok(mut q_files) = self.inner.files.of_messages(&[q.id]).await
+                && let Some(qf) = q_files.remove(&q.id)
+            {
+                files_map.insert(q.id, qf);
+            }
+            quoted_slice.push(q.clone());
+        }
+        let mut lines = crate::services::chat::chat_lines(
+            std::slice::from_ref(message),
+            &quoted_slice,
+            &files_map,
+            self.inner.clock.now(),
+        );
+        if let Some(mut chat_msg) = lines.pop() {
+            chat_msg.refs = refs;
+            chat_msg.trace = trace;
+            self.inner.live.push_message(room, turn, chat_msg);
+        }
     }
 
     /// Pushes `title` and `detail` to the phones as an alert from `room`, whatever the quiet
@@ -1559,11 +1715,15 @@ impl Drop for Pushing {
 struct EndOfTurn {
     service: TalkService,
     room: RoomId,
+    turn_id: u64,
 }
 
 impl Drop for EndOfTurn {
     fn drop(&mut self) {
-        self.service.inner.live.set(self.room, None);
+        self.service
+            .inner
+            .live
+            .end_turn(self.room, Some(self.turn_id), TurnEndReason::Idle, None);
         if let Some(turns) = self.service.turns().get_mut(&self.room) {
             turns.running = None;
             turns.started = None;

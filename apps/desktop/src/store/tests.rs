@@ -352,6 +352,7 @@ fn the_end_of_a_turn_kicks_the_poll_and_other_rooms_are_ignored(cx: &mut TestApp
         text: String::new(),
         doing: Some("Reading".into()),
         steps: Vec::new(),
+        ..Live::default()
     };
     store.update(cx, |store, cx| {
         store.take_live(OTHER, LiveEvent::Working(step.clone()), cx);
@@ -364,6 +365,108 @@ fn the_end_of_a_turn_kicks_the_poll_and_other_rooms_are_ignored(cx: &mut TestApp
     // The clock hasn't moved: only the kick can have polled again.
     cx.run_until_parked();
     assert_eq!(backend.calls().len(), 2, "the turn's end polled at once");
+}
+
+#[gpui_kit::test]
+fn v2_stream_events_update_live_turn_and_hand_off_atomically(cx: &mut TestAppContext) {
+    use emberhut_api::live::{
+        LiveDelta, LiveMessageEvent, LiveSnapshot, LiveStep, LiveStepEvent, LiveStepKind,
+        LiveStepStatus, LiveThink, RoomStreamEvent,
+    };
+
+    let backend = Arc::new(FakeBackend::new([]));
+    let store = store(cx, &backend);
+    store.update(cx, |store, cx| {
+        store.take_stream_event(
+            RoomId::MAIN,
+            RoomStreamEvent::Snapshot(LiveSnapshot { seq: 1, live: None }),
+            cx,
+        );
+        assert!(store.live_turn().is_none());
+
+        store.take_stream_event(
+            RoomId::MAIN,
+            RoomStreamEvent::Step(LiveStepEvent {
+                turn: 9,
+                seq: 2,
+                doing: Some("Reading main.rs".into()),
+                steps: vec![LiveStep {
+                    id: "s1".into(),
+                    kind: LiveStepKind::Tool,
+                    label: "Reading main.rs".into(),
+                    status: LiveStepStatus::Running,
+                    detail: None,
+                }],
+            }),
+            cx,
+        );
+        assert_eq!(
+            store.live_turn().and_then(|t| t.doing.as_deref()),
+            Some("Reading main.rs")
+        );
+        assert_eq!(store.live_turn().map(|t| t.doing_seq), Some(2));
+
+        store.take_stream_event(
+            RoomId::MAIN,
+            RoomStreamEvent::Think(LiveThink {
+                turn: 9,
+                seq: 3,
+                start: true,
+                text: "Checking the parser".into(),
+                heading: Some("Reasoning".into()),
+            }),
+            cx,
+        );
+        assert_eq!(
+            store.live_turn().map(|t| t.thinking.as_str()),
+            Some("Checking the parser")
+        );
+
+        store.take_stream_event(
+            RoomId::MAIN,
+            RoomStreamEvent::Delta(LiveDelta {
+                turn: 9,
+                seq: 4,
+                start: true,
+                text: "Hello ".into(),
+            }),
+            cx,
+        );
+        store.take_stream_event(
+            RoomId::MAIN,
+            RoomStreamEvent::Delta(LiveDelta {
+                turn: 9,
+                seq: 5,
+                start: false,
+                text: "world!".into(),
+            }),
+            cx,
+        );
+        assert_eq!(
+            store.live_turn().map(|t| t.text.as_str()),
+            Some("Hello world!")
+        );
+
+        let reply = message_at(77, "2026-01-01T00:00:00Z", json!({"text": "Hello world!"}));
+        store.take_stream_event(
+            RoomId::MAIN,
+            RoomStreamEvent::Message(Box::new(LiveMessageEvent {
+                turn: Some(9),
+                message: reply,
+            })),
+            cx,
+        );
+        assert!(store.live_turn().is_none());
+        assert!(store.live().is_none());
+        assert_eq!(
+            store.take_handed_off(),
+            Some(emberhut_api::ids::MessageId::new(77))
+        );
+        assert_eq!(
+            store.chats().messages(RoomId::MAIN).last().map(|m| m.id),
+            Some(emberhut_api::ids::MessageId::new(77))
+        );
+    });
 }
 
 mod reading {

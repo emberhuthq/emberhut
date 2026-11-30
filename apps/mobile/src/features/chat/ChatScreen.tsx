@@ -69,6 +69,9 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
   const thread = here ? (data?.thread ?? null) : null;
   const threadIssue = thread ? data?.issues?.find((t) => t.id === thread.task) : undefined;
   const live = useLive((s) => liveLine(s, room, here ? data?.live : null));
+  const doingSeq = useLive((s) => s.doingSeq[room] ?? 1);
+  const thinkingHeading = useLive((s) => s.thinkingHeading[room] ?? null);
+  const handedOffId = useLive((s) => s.handedOffId[room] ?? null);
   const working = live !== null || (here && data?.busy === true) || thread?.running === true;
   const pending = useTalk((s) => s.pending[room]);
   const sent = pending !== undefined && chat !== undefined && delivered(pending, chat);
@@ -209,7 +212,14 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
         delivered={sent}
         working={working}
         doing={live?.doing ?? null}
+        doingSeq={doingSeq}
         steps={live?.steps}
+        liveText={live?.text ?? ""}
+        thinking={live?.thinking ?? null}
+        thinkingHeading={thinkingHeading}
+        startedAt={live?.startedAt ?? null}
+        turnId={live?.turn ?? null}
+        handedOffId={handedOffId}
         hasEarlier={here && data?.earlier === true && !complete}
         onLoadEarlier={() => chatStore.getState().loadEarlier(room)}
         onReply={(m) => setQuoted({ room, quote: quoteOf(m) })}

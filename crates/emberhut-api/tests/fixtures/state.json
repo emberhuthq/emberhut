@@ -24,7 +24,7 @@
   ],
   "on": true,
   "busy": true,
-  "live": { "text": "", "doing": "Reading the example files" },
+  "live": { "text": "", "doing": "Reading the example files", "thinking": "Checking the example files", "startedAt": "2026-11-24T21:50:00.000Z", "turn": 1 },
   "push": true,
   "unread": true,
   "pending": 3,

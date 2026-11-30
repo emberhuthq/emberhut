@@ -278,7 +278,7 @@ fn parts(
         .into_any_element(),
         pictures,
         chips,
-        trace: trace_part(message, row, p),
+        trace: trace_part(message, row, p, crate::motion::reduced(cx)),
         threads: threads::list(&message.threads, message.mine, &row.on_open_thread, p)
             .map(IntoElement::into_any_element),
         lit: if row.lit {
@@ -289,7 +289,7 @@ fn parts(
     }
 }
 
-fn trace_part(message: &ChatMessage, row: &RowState, p: &Pal) -> Option<AnyElement> {
+fn trace_part(message: &ChatMessage, row: &RowState, p: &Pal, still: bool) -> Option<AnyElement> {
     (!message.mine)
         .then_some(message.trace)
         .flatten()
@@ -299,6 +299,7 @@ fn trace_part(message: &ChatMessage, row: &RowState, p: &Pal) -> Option<AnyEleme
                 message.id,
                 summary,
                 row.trace_open,
+                still,
                 row.trace_state.as_ref(),
                 Rc::clone(&row.on_toggle_trace),
                 p,

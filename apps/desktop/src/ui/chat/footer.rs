@@ -10,27 +10,12 @@ use jiff::ZonedDateTime;
 
 use super::ChatView;
 use super::attachments;
-use super::composer::is_working;
-use super::working;
 use crate::store::{PendingMessage, Store};
-use crate::ui::a11y;
 use crate::ui::palette::Pal;
 use crate::ui::quote::{self, Surface};
 
 impl ChatView {
     pub(super) fn footer(&self, p: &Pal, cx: &mut Context<'_, Self>) -> Div {
-        let store = self.store.read(cx);
-        let doing = store.live().and_then(|live| live.doing.clone());
-        let steps = store
-            .live()
-            .map_or_else(Vec::new, |live| live.steps.clone());
-        let name = store.ember_name();
-        let spoken = a11y::working(name, doing.as_deref());
-        let working = is_working(store).then(|| working::Working {
-            line: doing.unwrap_or_else(|| format!("{name} is working…")),
-            spoken,
-            steps,
-        });
         let column = div()
             .flex()
             .flex_col()
@@ -41,23 +26,6 @@ impl ChatView {
             .px(px(24.))
             .pb(px(16.))
             .pt(px(6.))
-            .children(
-                store
-                    .pending()
-                    .map(|pending| pending_bubble(pending, &self.now, store, &self.store, p)),
-            )
-            .children(working.map(|working| {
-                working::view(
-                    working,
-                    self.trail,
-                    crate::motion::reduced(cx),
-                    p,
-                    cx.listener(|this, _, _, cx| {
-                        this.trail = this.trail.toggled();
-                        cx.notify();
-                    }),
-                )
-            }))
             .children(self.ask_area(p, cx))
             .children(self.replying_chip(p, cx))
             .child(self.composer(p, cx));
@@ -68,7 +36,7 @@ impl ChatView {
 /// The message sent from here, until the chat has it, with the message it replies to, its
 /// files and how it is going; a failed one's note is a button that sends it again (`entity` is
 /// `store`'s). `now` is the chat's clock this frame.
-fn pending_bubble(
+pub(super) fn pending_bubble(
     pending: &PendingMessage,
     now: &ZonedDateTime,
     store: &Store,

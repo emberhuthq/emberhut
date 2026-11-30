@@ -131,6 +131,21 @@ impl Parsed {
         parsed
     }
 
+    /// Wraps pre-parsed `blocks` for `text` (used by incremental streaming markdown).
+    #[must_use]
+    pub(crate) fn from_blocks(text: &str, blocks: Vec<Drawn>) -> Self {
+        Self {
+            text: Rc::from(text),
+            mine: false,
+            event: false,
+            blocks,
+            direction: direction::of_first_letter(text),
+            whole: None,
+            event_lines: Vec::new(),
+            first_line: String::new(),
+        }
+    }
+
     /// The text read: the message's, trimmed.
     #[must_use]
     pub(crate) fn text(&self) -> &Rc<str> {
@@ -161,7 +176,7 @@ impl Parsed {
 }
 
 /// A block as it is drawn, its table taking from the `cells` left.
-fn drawn(block: Block, cells: &mut usize) -> Drawn {
+pub(super) fn drawn(block: Block, cells: &mut usize) -> Drawn {
     match block {
         Block::Markdown(markdown) => {
             let runs = direction::runs(&markdown);

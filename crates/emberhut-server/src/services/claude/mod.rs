@@ -970,6 +970,9 @@ impl ClaudeAssistant {
             "--verbose",
             "--input-format",
             "stream-json",
+            "--include-partial-messages",
+            "--thinking=adaptive",
+            "--thinking-display=summarized",
         ]
         .map(str::to_owned)
         .to_vec();
@@ -1204,7 +1207,7 @@ Rooms: you are in {}{}.",
             return Err(ended(session).await);
         }
         let room = turn.room;
-        let mut activity = Activity::new(status.clone());
+        let mut activity = Activity::new(status.clone()).suppress_no_reply(!turn.from_owner);
         let mut interrupted = false;
         let mut stepped = false;
         let mut last_words = String::new();
@@ -1648,6 +1651,10 @@ pub(crate) fn show(activity: &mut Activity, said: &Said) {
         Said::Compacting => activity.compacting(),
         Said::Compacted => activity.compacted(),
         Said::Thinking => activity.thinking(None),
+        Said::TextStart => activity.text_start(),
+        Said::TextDelta(delta) => activity.text_delta(delta),
+        Said::ThinkingStart => activity.think_start(),
+        Said::ThinkingDelta(delta) => activity.think_delta(delta),
         Said::Assistant {
             text,
             tool,

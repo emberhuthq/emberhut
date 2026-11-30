@@ -40,7 +40,7 @@ use serde_json::{Value, json};
 
 use crate::services::claude::{CliPipes, CliSpawner, Launch, SpawnError};
 use crate::services::live_steps::detail::{ToolOutcome, extract_acp_call};
-use crate::services::live_steps::{Activity, status_line, thought_heading, tool_kind, tool_label};
+use crate::services::live_steps::{Activity, status_line, tool_kind, tool_label};
 use crate::services::private::PrivatePaths;
 use crate::services::talk::{LiveSink, Turn};
 
@@ -176,6 +176,8 @@ struct Reading {
     activity: Activity,
     /// What the agent said of each call so far (its `tool_call` and updates merged), by id.
     calls: HashMap<String, serde_json::Map<String, Value>>,
+    /// Whether the current stretch is already inside a thinking block.
+    in_thinking: bool,
 }
 
 impl Reading {
@@ -405,8 +407,9 @@ impl AcpAssistant {
         let mut reading = Reading {
             pieces: vec![String::new()],
             acted: false,
-            activity: Activity::new(live.clone()),
+            activity: Activity::new(live.clone()).suppress_no_reply(!turn.from_owner),
             calls: HashMap::new(),
+            in_thinking: false,
         };
         let mut cancelled_at: Option<tokio::time::Instant> = None;
         loop {
@@ -586,67 +589,36 @@ fn on_update(update: &Value, reading: &mut Reading) {
             if text.is_empty() {
                 return;
             }
+            reading.in_thinking = false;
             reading.acted = true;
             if let Some(piece) = reading.pieces.last_mut() {
-                piece.push_str(text);
-                reading.activity.writing(piece.trim_start().to_owned());
+                if piece.is_empty() {
+                    let trimmed = text.trim_start();
+                    if !trimmed.is_empty() {
+                        piece.push_str(trimmed);
+                        reading.activity.text_start();
+                        reading.activity.text_delta(trimmed);
+                    }
+                } else {
+                    piece.push_str(text);
+                    reading.activity.text_delta(text);
+                }
             }
         }
         Some("agent_thought_chunk") => {
             let text = chunk_text(update);
-            if !text.trim().is_empty() {
-                reading.activity.thinking(thought_heading(text));
+            if reading.in_thinking {
+                if !text.is_empty() {
+                    reading.activity.think_delta(text);
+                }
+            } else if !text.trim().is_empty() {
+                reading.in_thinking = true;
+                reading.activity.think_start();
+                reading.activity.think_delta(text.trim_start());
             }
         }
-        Some("tool_call") => {
-            reading.acted = true;
-            let Some(call) =
-                Reading::read_call(&mut reading.calls, reading.activity.private(), update)
-            else {
-                return;
-            };
-            if call.private_hit {
-                reading.activity.mark_private(&call.id);
-            }
-            reading
-                .activity
-                .call_started_with(&call.id, call.line, call.kind, call.detail);
-            if let Some(failed) = call.ended {
-                reading
-                    .activity
-                    .call_ended_with(&call.id, failed, call.outcome.as_ref());
-            }
-            if reading
-                .pieces
-                .last()
-                .is_some_and(|piece| !piece.trim().is_empty())
-            {
-                reading.pieces.push(String::new());
-            }
-        }
-        Some("tool_call_update") => {
-            let Some(call) =
-                Reading::read_call(&mut reading.calls, reading.activity.private(), update)
-            else {
-                return;
-            };
-            if call.private_hit {
-                reading.activity.mark_private(&call.id);
-            }
-            if let Some(failed) = call.ended {
-                reading
-                    .activity
-                    .call_ended_with(&call.id, failed, call.outcome.as_ref());
-                reading.calls.remove(&call.id);
-            } else {
-                reading.activity.call_changed_with(
-                    &call.id,
-                    call.line,
-                    call.detail,
-                    call.private_hit,
-                );
-            }
-        }
+        Some("tool_call") => on_tool_call(update, reading),
+        Some("tool_call_update") => on_tool_call_update(update, reading),
         Some("plan") => {
             let step = update
                 .get("entries")
@@ -665,6 +637,53 @@ fn on_update(update: &Value, reading: &mut Reading) {
             }
         }
         _ => {}
+    }
+}
+
+fn on_tool_call(update: &Value, reading: &mut Reading) {
+    reading.in_thinking = false;
+    reading.acted = true;
+    let Some(call) = Reading::read_call(&mut reading.calls, reading.activity.private(), update)
+    else {
+        return;
+    };
+    if call.private_hit {
+        reading.activity.mark_private(&call.id);
+    }
+    reading
+        .activity
+        .call_started_with(&call.id, call.line, call.kind, call.detail);
+    if let Some(failed) = call.ended {
+        reading
+            .activity
+            .call_ended_with(&call.id, failed, call.outcome.as_ref());
+    }
+    if reading
+        .pieces
+        .last()
+        .is_some_and(|piece| !piece.trim().is_empty())
+    {
+        reading.pieces.push(String::new());
+    }
+}
+
+fn on_tool_call_update(update: &Value, reading: &mut Reading) {
+    let Some(call) = Reading::read_call(&mut reading.calls, reading.activity.private(), update)
+    else {
+        return;
+    };
+    if call.private_hit {
+        reading.activity.mark_private(&call.id);
+    }
+    if let Some(failed) = call.ended {
+        reading
+            .activity
+            .call_ended_with(&call.id, failed, call.outcome.as_ref());
+        reading.calls.remove(&call.id);
+    } else {
+        reading
+            .activity
+            .call_changed_with(&call.id, call.line, call.detail, call.private_hit);
     }
 }
 
@@ -750,6 +769,7 @@ mod tests {
             acted: false,
             activity: Activity::new(LiveSink::new(hub.clone(), room)),
             calls: HashMap::new(),
+            in_thinking: false,
         };
         let lines = updates
             .iter()

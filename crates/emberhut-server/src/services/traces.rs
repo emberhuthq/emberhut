@@ -210,7 +210,7 @@ pub(crate) fn from_transcript_steps(
 }
 
 /// Persists `trace` for assistant message `message` if the turn executed any tool or subagent
-/// step; thinking-only turns do not produce a collapsed trace row.
+/// step, returning its [`TraceSummary`]; thinking-only turns do not produce a collapsed trace row.
 ///
 /// # Errors
 ///
@@ -219,13 +219,13 @@ pub(crate) async fn keep(
     store: &MessageTraceStore,
     message: MessageId,
     trace: RecordedTrace,
-) -> Result<(), DbError> {
+) -> Result<Option<TraceSummary>, DbError> {
     let used_tools = trace
         .steps
         .iter()
         .any(|step| matches!(step.kind, LiveStepKind::Tool | LiveStepKind::Subagent));
     if !used_tools {
-        return Ok(());
+        return Ok(None);
     }
     let (steps, cut) = bound(trace.steps, trace.cut);
     let summary = TraceSummary::of(&steps);
@@ -234,7 +234,7 @@ pub(crate) async fn keep(
         serde_json::to_string(&steps),
     ) else {
         tracing::warn!(%message, "an answer's trace could not be serialized");
-        return Ok(());
+        return Ok(None);
     };
     store
         .set(StoredTrace {
@@ -244,7 +244,8 @@ pub(crate) async fn keep(
             cut,
             session: trace.session,
         })
-        .await
+        .await?;
+    Ok(Some(summary))
 }
 
 /// Populates [`ChatMessage::trace`] summaries on assistant answers in `lines`.

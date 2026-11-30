@@ -15,7 +15,7 @@ use emberhut_api::trace::MAX_STEPS as TRACE_MAX_STEPS;
 use emberhut_core::trace::mask_trace_text;
 
 use super::detail::{ToolOutcome, apply_outcome, sanitize_detail};
-use super::{COMPACTING, THINKING};
+use super::{COMPACTING, THINKING, thought_heading};
 use crate::services::private::PrivatePaths;
 use crate::services::talk::LiveSink;
 
@@ -34,6 +34,27 @@ pub(crate) struct RecordedTrace {
     pub(crate) cut: bool,
     /// The runner session whose transcript holds the complete turn, when it ran on a hut.
     pub(crate) session: Option<String>,
+}
+
+#[derive(Debug)]
+enum NoReplyGate {
+    Off,
+    Buffering(String),
+    Released,
+}
+
+#[derive(Debug)]
+enum ThoughtHeading {
+    Open(Option<String>),
+    Locked(Option<String>),
+}
+
+impl ThoughtHeading {
+    fn current(&self) -> Option<String> {
+        match self {
+            Self::Open(h) | Self::Locked(h) => h.clone(),
+        }
+    }
 }
 
 /// A turn's live activity, said on its room's sink.
@@ -60,6 +81,14 @@ pub struct Activity {
     finished: bool,
     /// Steps given an id by the server so far.
     made: u32,
+    /// Hold the opening text of non-owner turns until we know it isn't `NO_REPLY`.
+    no_reply: NoReplyGate,
+    /// Accumulated thinking text for extracting headings mid-stream.
+    thought_buf: String,
+    /// Masked thinking prefix already pushed to the live stream.
+    thought_masked: String,
+    /// Masked thinking heading state for the active thought block.
+    thought_heading: ThoughtHeading,
 }
 
 impl Activity {
@@ -79,7 +108,22 @@ impl Activity {
             session: None,
             finished: false,
             made: 0,
+            no_reply: NoReplyGate::Off,
+            thought_buf: String::new(),
+            thought_masked: String::new(),
+            thought_heading: ThoughtHeading::Open(None),
         }
+    }
+
+    /// Holds opening text on event turns until it diverges from `NO_REPLY`.
+    #[must_use]
+    pub fn suppress_no_reply(mut self, suppress: bool) -> Self {
+        self.no_reply = if suppress {
+            NoReplyGate::Buffering(String::new())
+        } else {
+            NoReplyGate::Off
+        };
+        self
     }
 
     /// Records the runner session id whose transcript contains the full turn.
@@ -315,6 +359,96 @@ impl Activity {
             self.show(None);
         }
         self.live.writing(text);
+    }
+
+    /// Starts a fresh answer text block, ending any open stretch of thinking.
+    pub fn text_start(&mut self) {
+        self.writing = true;
+        let ended = self.end_running(&[LiveStepKind::Thinking], &LiveStepStatus::Done);
+        if ended {
+            self.show(None);
+        }
+        match &mut self.no_reply {
+            NoReplyGate::Off => self.live.text_start(),
+            NoReplyGate::Buffering(buf) => buf.clear(),
+            NoReplyGate::Released => {
+                self.no_reply = NoReplyGate::Buffering(String::new());
+            }
+        }
+    }
+
+    /// Streams an incremental reply text chunk, holding `NO_REPLY` prefixes on event turns.
+    pub fn text_delta(&mut self, chunk: &str) {
+        if chunk.is_empty() {
+            return;
+        }
+        self.writing = true;
+        let ended = self.end_running(&[LiveStepKind::Thinking], &LiveStepStatus::Done);
+        if ended {
+            self.show(None);
+        }
+        if let NoReplyGate::Buffering(buf) = &mut self.no_reply {
+            buf.push_str(chunk);
+            let trimmed = buf.trim();
+            if buf.len() <= 64 && "NO_REPLY".starts_with(trimmed) {
+                return;
+            }
+            let buffered = std::mem::take(buf);
+            self.no_reply = NoReplyGate::Released;
+            self.live.text_start();
+            self.live.text_delta(&buffered);
+            return;
+        }
+        self.live.text_delta(chunk);
+    }
+
+    /// Starts a fresh thinking block.
+    pub fn think_start(&mut self) {
+        self.thought_buf.clear();
+        self.thought_masked.clear();
+        self.thought_heading = ThoughtHeading::Open(None);
+        self.thinking(None);
+        self.live.think_start();
+    }
+
+    /// Streams an incremental thinking summary chunk (masked), updating the heading when one
+    /// forms at the start of the thought.
+    pub fn think_delta(&mut self, chunk: &str) {
+        if chunk.is_empty() {
+            return;
+        }
+        self.thought_buf.push_str(chunk);
+        if let ThoughtHeading::Open(slot) = &mut self.thought_heading {
+            if let Some(heading) = thought_heading(&self.thought_buf) {
+                *slot = Some(mask_trace_text(&heading));
+            }
+            if self.thought_buf.trim_start().contains('\n') {
+                self.thought_heading = ThoughtHeading::Locked(slot.take());
+            }
+        }
+        let max_bytes = crate::services::live::MAX_LIVE_THINKING_BYTES;
+        if self.thought_buf.len() > max_bytes {
+            let mut cut = self.thought_buf.len() - max_bytes;
+            while cut < self.thought_buf.len() && !self.thought_buf.is_char_boundary(cut) {
+                cut += 1;
+            }
+            self.thought_buf.drain(..cut);
+            let current = self.thought_heading.current();
+            self.thought_heading = ThoughtHeading::Locked(current);
+        }
+        let heading = self.thought_heading.current();
+        self.thinking(heading.clone());
+        let masked_full = mask_trace_text(&self.thought_buf);
+        if let Some(delta) = masked_full.strip_prefix(&self.thought_masked) {
+            let delta_owned = delta.to_owned();
+            self.thought_masked = masked_full;
+            if !delta_owned.is_empty() {
+                self.live.think_delta(&delta_owned, heading);
+            }
+        } else {
+            self.thought_masked = masked_full;
+            self.live.think_replace(&self.thought_masked, heading);
+        }
     }
 
     /// Closes any still-open thinking/system steps and stores the recorded trace on [`LiveSink`]
@@ -572,5 +706,39 @@ mod tests {
         assert_eq!(trace.session.as_deref(), Some("sess-1"));
         assert_eq!(trace.steps.len(), TRACE_MAX_STEPS);
         assert!(trace.steps[0].detail.as_ref().unwrap().diff.is_some());
+    }
+
+    #[test]
+    fn event_turns_suppress_no_reply_until_text_diverges() {
+        let hub = LiveHub::default();
+        let room = RoomId::MAIN;
+        let mut activity = Activity::new(LiveSink::new(hub.clone(), room)).suppress_no_reply(true);
+        activity.text_start();
+        activity.text_delta("  \nNO_");
+        activity.text_delta("REPLY");
+        activity.text_delta("\n  ");
+        assert!(hub.now(room).is_none_or(|l| l.text.is_empty()));
+
+        activity.text_start();
+        activity.text_delta("NO");
+        assert!(hub.now(room).is_none_or(|l| l.text.is_empty()));
+        activity.text_delta(" problem at all");
+        assert_eq!(hub.now(room).unwrap().text, "NO problem at all");
+    }
+
+    #[test]
+    fn think_delta_extracts_heading_and_masks_secrets() {
+        let hub = LiveHub::default();
+        let room = RoomId::MAIN;
+        let mut activity = Activity::new(LiveSink::new(hub.clone(), room));
+        activity.think_start();
+        activity.think_delta("**Checking ");
+        activity.think_delta("logs**\nUsing token sk-12345");
+        activity.think_delta("67890abcdefghijklmnop");
+        let live = hub.now(room).unwrap();
+        assert_eq!(live.doing.as_deref(), Some("Checking logs"));
+        let thinking = live.thinking.unwrap();
+        assert!(!thinking.contains("sk-12345"), "{thinking}");
+        assert!(!thinking.contains("67890abcdefgh"), "{thinking}");
     }
 }

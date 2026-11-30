@@ -154,6 +154,8 @@ impl Store {
         self.state = None;
         self.etag = None;
         self.live = None;
+        self.live_turn = None;
+        self.handed_off_message = None;
         self.problem = None;
         self.needs_sign_in = false;
         self.report = None;

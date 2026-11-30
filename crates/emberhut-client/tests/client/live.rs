@@ -31,6 +31,7 @@ fn hands_on_each_event_until_the_server_closes() {
             text: String::new(),
             doing: Some(doing.to_owned()),
             steps: Vec::new(),
+            ..Live::default()
         })
     };
     assert_eq!(
@@ -71,7 +72,7 @@ fn a_rooms_stream_hands_on_the_approvals_changes_too() {
             RoomEvent::Live(LiveEvent::Idle)
         ]
     );
-    assert_eq!(server.requests_to("/api/live")[0].query, "room=2");
+    assert_eq!(server.requests_to("/api/live")[0].query, "room=2&v=2");
 }
 
 #[test]

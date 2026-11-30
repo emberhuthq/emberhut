@@ -11,6 +11,7 @@ export { Icon, type IconName, type IconProps } from "./Icon";
 export { KeyboardAvoider, type KeyboardAvoiderProps } from "./KeyboardAvoider";
 export { ListRow, type ListRowProps } from "./ListRow";
 export { Markdown, type MarkdownProps } from "./Markdown";
+export { StreamingMarkdown, type StreamingMarkdownProps } from "./StreamingMarkdown";
 export { PickChip, type PickChipProps } from "./PickChip";
 export { ProgressBar } from "./ProgressBar";
 export { QrCode } from "./QrCode";

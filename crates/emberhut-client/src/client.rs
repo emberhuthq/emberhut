@@ -19,7 +19,7 @@ use emberhut_api::headers::{self, ETag};
 use emberhut_api::health::Health;
 use emberhut_api::ids::{DeviceId, InstallId, MessageId, RoomId, TaskId};
 use emberhut_api::interrupt::InterruptRequest;
-use emberhut_api::live::{LiveEvent, RoomQuery};
+use emberhut_api::live::{LIVE_STREAM_V2, LiveEvent, RoomQuery};
 use emberhut_api::machines::MachinesPage;
 use emberhut_api::node::{
     DropNodeLinkReply, NodeCard, NodeCardResponse, NodeLinksResponse, SetNodeCardRequest,
@@ -616,7 +616,8 @@ impl Client {
         stop: impl FnMut() -> bool,
         on_event: impl FnMut(RoomEvent),
     ) -> Result<LiveEnd, Error> {
-        let response = self.get_stream(paths::LIVE, &RoomQuery::new(room).to_query())?;
+        let query = RoomQuery::new(room).with_version(LIVE_STREAM_V2).to_query();
+        let response = self.get_stream(paths::LIVE, &query)?;
         live::follow_room(
             BufReader::new(response.into_body()),
             self.or_stopped(stop),

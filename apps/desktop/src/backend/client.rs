@@ -339,6 +339,7 @@ impl Backend for EmberhutBackend {
         self.client
             .follow_room(room, stop, |event| match event {
                 emberhut_client::RoomEvent::Live(live) => on(RoomEvent::Live(live)),
+                emberhut_client::RoomEvent::Stream(stream) => on(RoomEvent::Stream(stream)),
                 emberhut_client::RoomEvent::Approvals(changed) => on(RoomEvent::Approvals(changed)),
                 other => log::debug!("a room event this app doesn't know: {other:?}"),
             })

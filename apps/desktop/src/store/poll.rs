@@ -282,8 +282,21 @@ impl Store {
         if self.chats.join(room, &state.chat) {
             self.chat_changed(room, cx);
         }
-        if state.live.is_none() {
+        if let Some(live) = state.live.as_ref() {
+            if self.live.is_none() && room == self.room {
+                let (prev_doing, prev_seq, prev_started) =
+                    self.live_turn.as_ref().map_or((None, 0, None), |t| {
+                        (t.doing.as_deref(), t.doing_seq, t.started_at.clone())
+                    });
+                let mut turn = super::LiveTurn::from_live(live, prev_doing, prev_seq);
+                if live.started_at.is_none() {
+                    turn.started_at = prev_started.or(turn.started_at);
+                }
+                self.live_turn = Some(turn);
+            }
+        } else {
             self.live = None;
+            self.live_turn = None;
         }
         self.settle_pending(&state.chat);
         self.answers.settle(asked, |task| {

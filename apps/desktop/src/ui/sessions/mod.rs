@@ -16,7 +16,7 @@ pub(crate) mod page;
 mod reply;
 mod rows;
 mod sheet;
-mod spark;
+pub(crate) mod spark;
 mod t3_page;
 #[cfg(test)]
 mod tests;

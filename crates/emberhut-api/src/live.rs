@@ -9,14 +9,36 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::ids::RoomId;
+use crate::chat::ChatMessage;
+use crate::ids::{MessageId, RoomId};
 use crate::open_enum::open_enum;
+use crate::serde_util::is_false;
+use crate::time::Timestamp;
 
 /// How often the server writes a `: ping` comment on a quiet stream, in seconds.
 pub const PING_INTERVAL_SECS: u64 = 15;
 
 /// The most steps a [`Live`] carries: the latest ones of its turn.
 pub const MAX_STEPS: usize = 20;
+
+/// Query parameter version (`?v=2`) for the sequenced v2 room live stream.
+pub const LIVE_STREAM_V2: u8 = 2;
+
+/// SSE `event:` name for a v2 full live snapshot (sent on connect and after lag).
+pub const SNAPSHOT_EVENT: &str = "snapshot";
+/// SSE `event:` name for a v2 incremental assistant text delta.
+pub const DELTA_EVENT: &str = "delta";
+/// SSE `event:` name for a v2 incremental thinking summary delta.
+pub const THINK_EVENT: &str = "think";
+/// SSE `event:` name for a v2 step / status update.
+pub const STEP_EVENT: &str = "step";
+/// SSE `event:` name for a committed room chat message.
+///
+/// Named `"chat_message"` (never `"message"`) so it never collides with unnamed SSE frames,
+/// which default to event type `"message"`.
+pub const MESSAGE_EVENT: &str = "chat_message";
+/// SSE `event:` name for the end of a turn on the v2 stream.
+pub const TURN_END_EVENT: &str = "turn_end";
 
 /// What the assistant is doing while it works in a room.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -31,6 +53,15 @@ pub struct Live {
     /// none, so a client that only reads `doing` sees the same object as before.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub steps: Vec<LiveStep>,
+    /// Masked live thinking summary tail while reasoning, if available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thinking: Option<String>,
+    /// When the running turn started, for elapsed timers.
+    #[serde(rename = "startedAt", default, skip_serializing_if = "Option::is_none")]
+    pub started_at: Option<Timestamp>,
+    /// Monotonic server turn id for correlating deltas and committed messages.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn: Option<u64>,
 }
 
 /// One step of a turn, as the assistant's activity trail shows it.
@@ -245,6 +276,130 @@ impl utoipa::ToSchema for LiveEvent {
     }
 }
 
+/// Sequenced snapshot of a room's live state, sent on v2 connect and lag recovery.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct LiveSnapshot {
+    /// Monotonic event sequence at the time of the snapshot.
+    pub seq: u64,
+    /// Current live turn state, or `None` when idle.
+    pub live: Option<Live>,
+}
+
+/// Incremental assistant text delta on the v2 stream.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct LiveDelta {
+    /// Server turn id.
+    pub turn: u64,
+    /// Monotonic sequence id.
+    pub seq: u64,
+    /// Whether this begins a fresh text block (clearing any prior narration text).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub start: bool,
+    /// Text chunk to append.
+    pub text: String,
+}
+
+/// Incremental thinking summary delta on the v2 stream.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct LiveThink {
+    /// Server turn id.
+    pub turn: u64,
+    /// Monotonic sequence id.
+    pub seq: u64,
+    /// Whether this begins a fresh thinking block.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub start: bool,
+    /// Masked thinking summary chunk to append.
+    pub text: String,
+    /// Optional short heading extracted from the thinking block.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heading: Option<String>,
+}
+
+/// Step trail and status line update on the v2 stream.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct LiveStepEvent {
+    /// Server turn id.
+    pub turn: u64,
+    /// Monotonic sequence id.
+    pub seq: u64,
+    /// Current status line, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub doing: Option<String>,
+    /// Current step trail, oldest first (at most [`MAX_STEPS`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<LiveStep>,
+}
+
+/// Committed room chat message pushed over the v2 stream.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct LiveMessageEvent {
+    /// Server turn id that produced this message, when it ends/answers a turn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn: Option<u64>,
+    /// The persisted chat message.
+    pub message: ChatMessage,
+}
+
+open_enum! {
+    /// Why a turn ended on the v2 live stream.
+    pub enum TurnEndReason {
+        /// Assistant posted a reply in chat.
+        Replied = "replied",
+        /// Assistant intentionally stayed silent (`NO_REPLY` or empty).
+        NoReply = "no_reply",
+        /// Owner interrupted the turn.
+        Stopped = "stopped",
+        /// Assistant failed before answering.
+        Failed = "failed",
+        /// Turn settled / became idle.
+        Idle = "idle",
+    }
+}
+
+/// Turn completion event on the v2 live stream.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct LiveTurnEnd {
+    /// Server turn id.
+    pub turn: u64,
+    /// Monotonic sequence id.
+    pub seq: u64,
+    /// How the turn ended.
+    pub reason: TurnEndReason,
+    /// Committed reply message id when `reason` is [`TurnEndReason::Replied`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message_id: Option<MessageId>,
+}
+
+/// One typed event of the v2 room live stream (`GET /api/live?v=2`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RoomStreamEvent {
+    /// Full live snapshot (`event: snapshot`).
+    Snapshot(LiveSnapshot),
+    /// Incremental reply text delta (`event: delta`).
+    Delta(LiveDelta),
+    /// Incremental thinking summary delta (`event: think`).
+    Think(LiveThink),
+    /// Step trail and `doing` status update (`event: step`).
+    Step(LiveStepEvent),
+    /// Committed room chat message (`event: chat_message`).
+    Message(Box<LiveMessageEvent>),
+    /// End of a turn (`event: turn_end`).
+    TurnEnd(LiveTurnEnd),
+}
+
 /// The query of `GET /api/state` and `GET /api/live`: the room.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema, utoipa::IntoParams), into_params(parameter_in = Query))]
@@ -254,26 +409,47 @@ pub struct RoomQuery {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "validate", garde(dive))]
     pub room: Option<RoomId>,
+    /// Live stream protocol version (`2` for sequenced v2 events; none for v1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "validate", garde(skip))]
+    pub v: Option<u8>,
 }
 
 impl RoomQuery {
     /// The query for a room.
     #[must_use]
     pub fn new(room: RoomId) -> Self {
-        Self { room: Some(room) }
+        Self {
+            room: Some(room),
+            v: None,
+        }
     }
 
-    /// The query string, without the `?`: `room=2`, or empty for Main by default.
+    /// Sets the live stream protocol version (`v`).
+    #[must_use]
+    pub const fn with_version(mut self, v: u8) -> Self {
+        self.v = Some(v);
+        self
+    }
+
+    /// The query string, without the `?`: `room=2`, `room=2&v=2`, or empty for Main by default.
     #[must_use]
     pub fn to_query(&self) -> String {
-        self.room
-            .map_or_else(String::new, |room| format!("room={room}"))
+        let mut parts = Vec::new();
+        if let Some(room) = self.room {
+            parts.push(format!("room={room}"));
+        }
+        if let Some(v) = self.v {
+            parts.push(format!("v={v}"));
+        }
+        parts.join("&")
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::MessageId;
 
     #[test]
     fn events_convert_to_and_from_options() {
@@ -281,6 +457,7 @@ mod tests {
             text: String::new(),
             doing: Some("Reading".to_owned()),
             steps: Vec::new(),
+            ..Live::default()
         };
         assert_eq!(
             LiveEvent::from(Some(live.clone())),
@@ -298,6 +475,81 @@ mod tests {
     #[test]
     fn room_queries() {
         assert_eq!(RoomQuery::new(RoomId::new(3)).to_query(), "room=3");
+        assert_eq!(
+            RoomQuery::new(RoomId::new(3))
+                .with_version(LIVE_STREAM_V2)
+                .to_query(),
+            "room=3&v=2"
+        );
+        assert_eq!(
+            RoomQuery::default().with_version(LIVE_STREAM_V2).to_query(),
+            "v=2"
+        );
         assert_eq!(RoomQuery::default().to_query(), "");
+    }
+
+    #[test]
+    fn v2_events_round_trip_with_camel_case_wire_names() {
+        let snap = LiveSnapshot {
+            seq: 4,
+            live: Some(Live {
+                text: "hi".to_owned(),
+                doing: Some("Thinking…".to_owned()),
+                thinking: Some("Checking".to_owned()),
+                started_at: Some(Timestamp::from("2026-11-30T22:00:00Z".to_owned())),
+                turn: Some(7),
+                ..Live::default()
+            }),
+        };
+        let snap_json = serde_json::to_string(&snap).unwrap();
+        assert!(snap_json.contains("startedAt"), "{snap_json}");
+        assert_eq!(
+            serde_json::from_str::<LiveSnapshot>(&snap_json).unwrap(),
+            snap
+        );
+
+        let delta = LiveDelta {
+            turn: 7,
+            seq: 5,
+            start: true,
+            text: "Hello".to_owned(),
+        };
+        assert_eq!(
+            serde_json::from_str::<LiveDelta>(&serde_json::to_string(&delta).unwrap()).unwrap(),
+            delta
+        );
+
+        let think = LiveThink {
+            turn: 7,
+            seq: 6,
+            start: false,
+            text: "Checking".to_owned(),
+            heading: Some("Checking".to_owned()),
+        };
+        assert_eq!(
+            serde_json::from_str::<LiveThink>(&serde_json::to_string(&think).unwrap()).unwrap(),
+            think
+        );
+
+        let step = LiveStepEvent {
+            turn: 7,
+            seq: 7,
+            doing: Some("Reading".to_owned()),
+            steps: Vec::new(),
+        };
+        assert_eq!(
+            serde_json::from_str::<LiveStepEvent>(&serde_json::to_string(&step).unwrap()).unwrap(),
+            step
+        );
+
+        let end = LiveTurnEnd {
+            turn: 7,
+            seq: 8,
+            reason: TurnEndReason::Replied,
+            message_id: Some(MessageId::new(42)),
+        };
+        let end_json = serde_json::to_string(&end).unwrap();
+        assert!(end_json.contains("messageId"), "{end_json}");
+        assert_eq!(serde_json::from_str::<LiveTurnEnd>(&end_json).unwrap(), end);
     }
 }

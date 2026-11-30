@@ -55,6 +55,14 @@ pub enum Said {
     Compacted,
     /// The model is thinking (the CLI counts its thinking as it streams).
     Thinking,
+    /// A text block started streaming (`--include-partial-messages`).
+    TextStart,
+    /// Incremental text delta (`content_block_delta` / `text_delta`).
+    TextDelta(String),
+    /// A thinking block started streaming.
+    ThinkingStart,
+    /// Incremental thinking summary delta (`content_block_delta` / `thinking_delta`).
+    ThinkingDelta(String),
     /// The assistant's message: its words and the tool it calls last, if any.
     Assistant {
         /// Its text blocks, joined.
@@ -145,6 +153,9 @@ impl Said {
             ("system", "compact_boundary") => Self::Compacted,
             ("system", "status") if text("status") == "compacting" => Self::Compacting,
             ("system", "thinking_tokens") => Self::Thinking,
+            ("stream_event", _) if !truthy(message.get("parent_tool_use_id")) => {
+                stream_event(&message)
+            }
             ("system", "task_started") => Self::TaskStarted {
                 id: text("task_id").to_owned(),
             },
@@ -207,6 +218,35 @@ impl Said {
             }
             _ => Self::Other,
         }
+    }
+}
+
+/// A `stream_event` line emitted when `--include-partial-messages` is enabled.
+fn stream_event(message: &serde_json::Map<String, Value>) -> Said {
+    let Some(event) = message.get("event") else {
+        return Said::Other;
+    };
+    let event_type = event
+        .get("type")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let block = event.pointer("/content_block/type").and_then(Value::as_str);
+    let delta = event.get("delta");
+    let delta_type = delta.and_then(|d| d.get("type")).and_then(Value::as_str);
+    match (event_type, block, delta_type) {
+        ("content_block_start", Some("text"), _) => Said::TextStart,
+        ("content_block_start", Some("thinking"), _) => Said::ThinkingStart,
+        ("content_block_delta", _, Some("text_delta")) => delta
+            .and_then(|d| d.get("text"))
+            .and_then(Value::as_str)
+            .filter(|t| !t.is_empty())
+            .map_or(Said::Other, |t| Said::TextDelta(t.to_owned())),
+        ("content_block_delta", _, Some("thinking_delta")) => delta
+            .and_then(|d| d.get("thinking"))
+            .and_then(Value::as_str)
+            .filter(|t| !t.is_empty())
+            .map_or(Said::Other, |t| Said::ThinkingDelta(t.to_owned())),
+        _ => Said::Other,
     }
 }
 
@@ -616,5 +656,40 @@ mod tests {
         assert_eq!(stop["request"]["subtype"], "interrupt");
         let no: Value = serde_json::from_str(&unsupported("r", "can_use_tool")).unwrap();
         assert_eq!(no["response"]["subtype"], "error");
+    }
+
+    #[test]
+    fn partial_stream_events_decode_text_and_thinking_deltas() {
+        assert_eq!(
+            Said::read(
+                r#"{"type":"stream_event","parent_tool_use_id":null,"event":{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}}"#
+            ),
+            Said::ThinkingStart
+        );
+        assert_eq!(
+            Said::read(
+                r#"{"type":"stream_event","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"**Plan**\nLook"}}}"#
+            ),
+            Said::ThinkingDelta("**Plan**\nLook".to_owned())
+        );
+        assert_eq!(
+            Said::read(
+                r#"{"type":"stream_event","parent_tool_use_id":null,"event":{"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}}"#
+            ),
+            Said::TextStart
+        );
+        assert_eq!(
+            Said::read(
+                r#"{"type":"stream_event","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"Hello"}}}"#
+            ),
+            Said::TextDelta("Hello".to_owned())
+        );
+        assert_eq!(
+            Said::read(
+                r#"{"type":"stream_event","parent_tool_use_id":"sub-1","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"nested"}}}"#
+            ),
+            Said::Other,
+            "nested helper deltas do not leak into the room answer stream"
+        );
     }
 }

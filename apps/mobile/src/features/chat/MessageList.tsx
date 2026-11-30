@@ -11,6 +11,7 @@ import {
   type ScrollViewProps,
 } from "react-native";
 import { KeyboardChatScrollView, KeyboardEvents } from "react-native-keyboard-controller";
+import Animated, { FadeInDown, useReducedMotion } from "react-native-reanimated";
 import type { ChatMsg, LiveStep, TaskStatus } from "@/api";
 import { inBackground } from "@/log";
 import type { Pending } from "@/state/talk";
@@ -19,6 +20,7 @@ import { ActionSheet, Button, Icon, Loading, Text, type SheetAction } from "@/ui
 import { copyText } from "@/ui/markdownParse";
 import { AssistantBubble, Stamp, UserBubble } from "./Bubbles";
 import { EventBatch } from "./EventBatch";
+import { StreamingBubble } from "./StreamingBubble";
 import { fromNewest, isAway, isNewSend, newestOffset } from "./pinning";
 import { buildRows, type Row } from "./rows";
 import { Welcome } from "./Welcome";
@@ -38,8 +40,21 @@ export interface MessageListProps {
   delivered: boolean;
   working: boolean;
   doing: string | null;
+  doingSeq?: number;
   /** The turn's trail of steps, while Emberhut works. */
   steps?: readonly LiveStep[];
+  /** Streamed reply text accumulated so far in the live turn. */
+  liveText?: string;
+  /** Masked live thinking summary tail. */
+  thinking?: string | null;
+  /** Optional heading for the active thinking block. */
+  thinkingHeading?: string | null;
+  /** ISO-8601 UTC start timestamp for elapsed timer display. */
+  startedAt?: string | null;
+  /** Monotonic server turn id for scoping text reveal progress. */
+  turnId?: number | null;
+  /** Id of the message that was just morphed atomically from the live stream. */
+  handedOffId?: number | null;
   hasEarlier: boolean;
   onLoadEarlier: () => Promise<void>;
   onReply: (m: ChatMsg) => void;
@@ -76,7 +91,14 @@ export function MessageList(props: MessageListProps) {
     delivered,
     working,
     doing,
+    doingSeq,
     steps,
+    liveText = "",
+    thinking = null,
+    thinkingHeading = null,
+    startedAt = null,
+    turnId = null,
+    handedOffId = null,
     hasEarlier,
     onLoadEarlier,
     onLink,
@@ -85,11 +107,32 @@ export function MessageList(props: MessageListProps) {
     insets,
   } = props;
   const { colors, spacing } = useTheme();
+  const reduced = useReducedMotion();
   const list = useRef<FlatList<Item>>(null);
   const [away, setAway] = useState(false);
   const [unseen, setUnseen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [menu, setMenu] = useState<ChatMsg | null>(null);
+  const [seenChat, setSeenChat] = useState<{ room: number; skipIds: Set<number> | null }>(() => ({
+    room,
+    skipIds: chat !== undefined ? new Set(chat.map((m) => m.id)) : null,
+  }));
+
+  if (seenChat.room !== room) {
+    setSeenChat({
+      room,
+      skipIds: chat !== undefined ? new Set(chat.map((m) => m.id)) : null,
+    });
+  } else if (seenChat.skipIds === null && chat !== undefined) {
+    setSeenChat({
+      room,
+      skipIds: new Set(chat.map((m) => m.id)),
+    });
+  } else if (handedOffId !== null && seenChat.skipIds !== null && !seenChat.skipIds.has(handedOffId)) {
+    const nextSkip = new Set(seenChat.skipIds);
+    nextSkip.add(handedOffId);
+    setSeenChat({ room, skipIds: nextSkip });
+  }
   // The keyboard's share of the list's end (its inset there), and how far up from the newest you last were.
   const keyboardInset = useRef(0);
   const distance = useRef(0);
@@ -170,12 +213,14 @@ export function MessageList(props: MessageListProps) {
   }, [toGo, hold, toNewest]);
 
   const rows = useMemo(() => buildRows(chat ?? []), [chat]);
+  const hasStreamText = liveText.trim() !== "";
   const items = useMemo<Item[]>(() => {
     const top: Item[] = [];
-    if (working || (pending && !delivered && pending.note === null && !pending.failed)) top.push({ kind: "working", key: "working" });
+    if (working || hasStreamText || (pending && !delivered && pending.note === null && !pending.failed))
+      top.push({ kind: "working", key: "working" });
     if (pending && !delivered) top.push({ kind: "pending", key: "pending" });
     return [...top, ...[...rows].reverse()];
-  }, [rows, pending, delivered, working]);
+  }, [rows, pending, delivered, working, hasStreamText]);
 
   const latest = useMemo(() => chat?.findLast((m) => !m.mine && !m.event)?.id, [chat]);
   const seenLatest = useRef(latest);
@@ -209,7 +254,19 @@ export function MessageList(props: MessageListProps) {
   const renderItem = ({ item }: { item: Item }) => {
     switch (item.kind) {
       case "working":
-        return <Working doing={doing} steps={steps} />;
+        return (
+          <View style={{ gap: spacing.xs }}>
+            <Working
+              doing={doing}
+              doingSeq={doingSeq}
+              steps={steps}
+              thinking={thinking}
+              thinkingHeading={thinkingHeading}
+              startedAt={startedAt}
+            />
+            {hasStreamText ? <StreamingBubble text={liveText} turnId={turnId} onLink={onLink} showCursor={working} /> : null}
+          </View>
+        );
       case "pending":
         return pending ? <PendingRow pending={pending} onRetry={props.onRetry} onLink={onLink} /> : null;
       case "events":
@@ -221,7 +278,8 @@ export function MessageList(props: MessageListProps) {
         );
       case "message": {
         const m = item.msg;
-        return (
+        const animateEnter = !reduced && seenChat.room === room && seenChat.skipIds !== null && !seenChat.skipIds.has(m.id);
+        const content = (
           <View style={{ gap: spacing.xs }}>
             {item.stamp && <Stamp date={item.stamp} />}
             {m.mine ? (
@@ -252,6 +310,7 @@ export function MessageList(props: MessageListProps) {
             )}
           </View>
         );
+        return <Animated.View entering={animateEnter ? FadeInDown.duration(200) : undefined}>{content}</Animated.View>;
       }
     }
   };
