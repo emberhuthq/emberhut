@@ -25,6 +25,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use emberhut_api::agent_provider::{AgentProvider, ProviderRequest, ProviderTest};
+use emberhut_api::agents::{
+    AgentChange, AgentPage, AgentsPage, Approver, ApproverChange, ApproversPage, PoliciesRequest,
+    TrustedRequestersPage,
+};
 use emberhut_api::approvals::{
     ApprovalReply, ApprovalsEvent, ApprovalsPage, ApprovalsQuery, DecisionRequest, WithdrawRequest,
 };
@@ -42,7 +46,7 @@ use emberhut_api::environments::{EnvActionRequest, EnvPage};
 use emberhut_api::facts::FactsPage;
 use emberhut_api::headers::ETag;
 use emberhut_api::ids::SessionId;
-use emberhut_api::ids::{ApprovalId, MachineJobId};
+use emberhut_api::ids::{ApprovalId, ApproverId, ConfiguredAgentId, MachineJobId};
 use emberhut_api::ids::{BrowserDeviceId, PartyId};
 use emberhut_api::ids::{DeviceId, MessageId, RoomId, TaskId};
 use emberhut_api::jobs::{JobAction, JobsPage};
@@ -911,6 +915,87 @@ pub(crate) trait Backend: Send + Sync {
         id: ApprovalId,
         withdrawal: &WithdrawRequest,
     ) -> Result<ApprovalReply, Error>;
+
+    /// Lists every configured agent (`GET /api/agents`).
+    ///
+    /// # Errors
+    ///
+    /// As [`Backend::approvals`].
+    fn agents(&self) -> Result<AgentsPage, Error>;
+
+    /// Reads one configured agent with its lists and policies (`GET /api/agents/{id}`).
+    ///
+    /// # Errors
+    ///
+    /// As [`Backend::approvals`]; [`Error::Refused`] 404 when no such agent exists.
+    fn agent(&self, id: &ConfiguredAgentId) -> Result<AgentPage, Error>;
+
+    /// Updates a configured agent (`PATCH /api/agents/{id}`).
+    ///
+    /// # Errors
+    ///
+    /// As [`Backend::agent`]; [`Error::Refused`] with the server's words.
+    fn update_agent(
+        &self,
+        id: &ConfiguredAgentId,
+        change: &AgentChange,
+    ) -> Result<AgentPage, Error>;
+
+    /// Replaces an agent's approval policies (`PUT /api/agents/{id}/policies`).
+    ///
+    /// # Errors
+    ///
+    /// As [`Backend::agent`]; [`Error::Refused`] with the server's words.
+    fn replace_agent_policies(
+        &self,
+        id: &ConfiguredAgentId,
+        policies: &PoliciesRequest,
+    ) -> Result<AgentPage, Error>;
+
+    /// Lists all configured external approvers (`GET /api/approvers`).
+    ///
+    /// # Errors
+    ///
+    /// As [`Backend::approvals`].
+    fn approvers(&self) -> Result<ApproversPage, Error>;
+
+    /// Creates an external approver (`POST /api/approvers`).
+    ///
+    /// # Errors
+    ///
+    /// As [`Backend::approvals`]; [`Error::Refused`] with the server's words.
+    fn create_approver(&self, approver: &Approver) -> Result<Approver, Error>;
+
+    /// Updates an external approver (`PATCH /api/approvers/{id}`).
+    ///
+    /// # Errors
+    ///
+    /// As [`Backend::approvals`]; [`Error::Refused`] with the server's words.
+    fn update_approver(&self, id: &ApproverId, change: &ApproverChange) -> Result<Approver, Error>;
+
+    /// Deletes an external approver (`DELETE /api/approvers/{id}`).
+    ///
+    /// # Errors
+    ///
+    /// As [`Backend::approvals`]; [`Error::Refused`] with the server's words.
+    fn delete_approver(&self, id: &ApproverId) -> Result<ApproversPage, Error>;
+
+    /// Lists all configured trusted requesters (`GET /api/trusted-requesters`).
+    ///
+    /// # Errors
+    ///
+    /// As [`Backend::approvals`].
+    fn trusted_requesters(&self) -> Result<TrustedRequestersPage, Error>;
+
+    /// Replaces the trusted requesters list (`PUT /api/trusted-requesters`).
+    ///
+    /// # Errors
+    ///
+    /// As [`Backend::approvals`]; [`Error::Refused`] with the server's words.
+    fn replace_trusted_requesters(
+        &self,
+        requesters: &TrustedRequestersPage,
+    ) -> Result<TrustedRequestersPage, Error>;
 
     /// Stops for good, for another copy of the app to take the session over (an update's new
     /// copy): waits for a renewal in flight, saves the session, then sends and renews nothing

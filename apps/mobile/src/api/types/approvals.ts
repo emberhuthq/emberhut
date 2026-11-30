@@ -56,6 +56,8 @@ export interface Approval {
   /** "owner", or the external approver's id. */
   approver: string;
   approverName?: string | null;
+  approvers?: string[];
+  approverNames?: string[];
   /** It waits on you: Approve and Reject are offered (else it is shown read-only). */
   waitsOnOwner?: boolean | null;
   /** A payment's amount, in cents. */

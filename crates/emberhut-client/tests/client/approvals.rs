@@ -1,9 +1,14 @@
 //! Agents and approvals: what the client sends and how it reads the answers.
 
-use emberhut_api::approvals::{
-    ApprovalState, ApprovalsQuery, Decision, DecisionRequest, WithdrawRequest,
+use emberhut_api::agents::{
+    AgentChange, Approver, ApproverChange, ChannelKind, NewAgent, PoliciesRequest, Policy,
+    TrustedRequester, TrustedRequestersPage,
 };
-use emberhut_api::ids::{ApprovalId, ConfiguredAgentId};
+use emberhut_api::approvals::{
+    ActionKind, ApprovalState, ApprovalsQuery, Decision, DecisionRequest, WithdrawRequest,
+};
+use emberhut_api::ids::{ApprovalId, ApproverId, ConfiguredAgentId};
+use emberhut_api::patch::Patch;
 use serde_json::json;
 
 use crate::support::{Reply, TestServer, fresh};
@@ -104,5 +109,193 @@ fn reads_one_request_and_a_changed_one_is_a_conflict() {
     assert!(
         matches!(error, emberhut_client::Error::Status { status: 409, .. }),
         "{error:?}"
+    );
+}
+
+fn agent_json(id: &str) -> serde_json::Value {
+    json!({
+        "id": id, "name": "Example helper", "persona": "You help customers.",
+        "principal": "Example Ltd", "room": 9, "project": null,
+        "spendCapCents": null, "spendCurrency": null,
+        "enabled": true, "pendingApprovals": 0
+    })
+}
+
+fn approver_json(id: &str, name: &str) -> serde_json::Value {
+    json!({
+        "id": id, "name": name, "slackWorkspace": "T0EXAMPLE", "slackUser": "U0APPROVER",
+        "webhookUrl": null, "webhookSecret": null, "link": true
+    })
+}
+
+#[test]
+fn owner_manages_agents_and_multi_approver_policies() {
+    let server = TestServer::start(|request| {
+        match (request.method.as_str(), request.path.as_str()) {
+            ("GET" | "PATCH", "/api/agents/client-a")
+            | ("PUT", "/api/agents/client-a/policies") => Reply::Json(
+                200,
+                json!({
+                    "agent": agent_json("client-a"),
+                    "channels": [],
+                    "tools": [],
+                    "accounts": [],
+                    "policies": [
+                        { "kind": "post", "approver": "lead-a,lead-b", "approvers": ["lead-a", "lead-b"] }
+                    ]
+                }),
+            ),
+            ("POST", "/api/agents") => Reply::Json(
+                200,
+                json!({
+                    "agent": agent_json("client-b"),
+                    "channels": [], "tools": [], "accounts": [], "policies": []
+                }),
+            ),
+            ("DELETE", "/api/agents/client-b") => {
+                Reply::Json(200, json!({ "agents": [agent_json("client-a")] }))
+            }
+            _ => Reply::Json(404, json!({ "error": "unexpected route" })),
+        }
+    });
+    let client = server.client(fresh("r1"));
+    let agent_id = ConfiguredAgentId::new("client-a");
+    let created_id = ConfiguredAgentId::new("client-b");
+
+    let page = client.agent(&agent_id).unwrap();
+    assert_eq!(page.policies[0].approvers, vec!["lead-a", "lead-b"]);
+
+    let created = client
+        .create_agent(&NewAgent {
+            id: created_id.clone(),
+            name: "Second".to_owned(),
+            persona: None,
+            principal: "Example Ltd".to_owned(),
+            room: None,
+            project: None,
+            spend_cap: None,
+            enabled: true,
+            worker_shell: false,
+        })
+        .unwrap();
+    assert_eq!(created.agent.id, created_id);
+
+    let updated = client
+        .update_agent(
+            &agent_id,
+            &AgentChange {
+                persona: Patch::Set("Updated persona".to_owned()),
+                ..AgentChange::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(updated.agent.id, agent_id);
+
+    let policies = client
+        .replace_agent_policies(
+            &agent_id,
+            &PoliciesRequest {
+                policies: vec![Policy {
+                    kind: ActionKind::Post,
+                    approver: String::new(),
+                    approvers: vec!["lead-a".to_owned(), "lead-b".to_owned()],
+                }],
+            },
+        )
+        .unwrap();
+    assert_eq!(policies.policies[0].approvers.len(), 2);
+    assert_eq!(client.delete_agent(&created_id).unwrap().agents.len(), 1);
+    assert_eq!(
+        server.requests_to("/api/agents/client-a/policies")[0].json(),
+        json!({ "policies": [{ "kind": "post", "approver": "", "approvers": ["lead-a", "lead-b"] }] })
+    );
+}
+
+#[test]
+fn owner_manages_approvers_and_trusted_requesters() {
+    let server =
+        TestServer::start(
+            |request| match (request.method.as_str(), request.path.as_str()) {
+                ("GET", "/api/approvers") => Reply::Json(
+                    200,
+                    json!({ "approvers": [approver_json("lead-a", "Lead A")] }),
+                ),
+                ("POST", "/api/approvers") | ("PATCH", "/api/approvers/lead-a") => {
+                    Reply::Json(200, approver_json("lead-a", "Lead A Updated"))
+                }
+                ("DELETE", "/api/approvers/lead-a") => Reply::Json(200, json!({ "approvers": [] })),
+                ("GET" | "PUT", "/api/trusted-requesters") => Reply::Json(
+                    200,
+                    json!({
+                        "requesters": [{
+                            "requester": "Trusted Lead",
+                            "agent": "client-a",
+                            "channel_kind": "slack",
+                            "workspace": "T0EXAMPLE",
+                            "user": "U0TRUSTED"
+                        }]
+                    }),
+                ),
+                _ => Reply::Json(404, json!({ "error": "unexpected route" })),
+            },
+        );
+    let client = server.client(fresh("r1"));
+    let agent_id = ConfiguredAgentId::new("client-a");
+    let approver_id = ApproverId::new("lead-a");
+
+    assert_eq!(client.approvers().unwrap().approvers.len(), 1);
+    let made_approver = client
+        .create_approver(&Approver {
+            id: approver_id.clone(),
+            name: "Lead A".to_owned(),
+            slack_workspace: Some("T0EXAMPLE".to_owned()),
+            slack_user: Some("U0APPROVER".to_owned()),
+            webhook_url: None,
+            webhook_secret: None,
+            link: true,
+        })
+        .unwrap();
+    assert_eq!(made_approver.id, approver_id);
+
+    let changed_approver = client
+        .update_approver(
+            &approver_id,
+            &ApproverChange {
+                name: Some("Lead A Updated".to_owned()),
+                ..ApproverChange::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(changed_approver.name, "Lead A Updated");
+    assert_eq!(
+        client.delete_approver(&approver_id).unwrap().approvers,
+        Vec::<Approver>::new()
+    );
+
+    let requesters = client.trusted_requesters().unwrap();
+    assert_eq!(requesters.requesters[0].user.as_deref(), Some("U0TRUSTED"));
+    let saved_requesters = client
+        .replace_trusted_requesters(&TrustedRequestersPage {
+            requesters: vec![TrustedRequester {
+                requester: "Trusted Lead".to_owned(),
+                agent: Some(agent_id),
+                channel_kind: Some(ChannelKind::Slack),
+                workspace: Some("T0EXAMPLE".to_owned()),
+                user: Some("U0TRUSTED".to_owned()),
+            }],
+        })
+        .unwrap();
+    assert_eq!(saved_requesters.requesters.len(), 1);
+    assert_eq!(
+        server.requests_to("/api/trusted-requesters")[1].json(),
+        json!({
+            "requesters": [{
+                "requester": "Trusted Lead",
+                "agent": "client-a",
+                "channel_kind": "slack",
+                "workspace": "T0EXAMPLE",
+                "user": "U0TRUSTED"
+            }]
+        })
     );
 }

@@ -1,5 +1,15 @@
 import type { EmberhutHttp } from "../http";
-import type { Agent, AgentsPage } from "../types";
+import type {
+  Agent,
+  AgentChange,
+  AgentPage,
+  AgentsPage,
+  Approver,
+  ApproverChange,
+  ApproversPage,
+  PoliciesRequest,
+  TrustedRequestersPage,
+} from "../types/agents";
 
 export function agentEndpoints(http: EmberhutHttp) {
   return {
@@ -7,6 +17,44 @@ export function agentEndpoints(http: EmberhutHttp) {
     async list(signal?: AbortSignal): Promise<Agent[]> {
       const page = await http.get<AgentsPage>("/api/agents", undefined, { signal });
       return page.agents;
+    },
+    /** GET /api/agents/{id}: one agent with its channels, tools, accounts and policies. */
+    get(id: string, signal?: AbortSignal): Promise<AgentPage> {
+      return http.get<AgentPage>(`/api/agents/${encodeURIComponent(id)}`, undefined, { signal });
+    },
+    /** PATCH /api/agents/{id}: updates a configured agent's persona, enabled state, or settings. */
+    update(id: string, change: AgentChange): Promise<AgentPage> {
+      return http.patch<AgentPage>(`/api/agents/${encodeURIComponent(id)}`, change);
+    },
+    /** PUT /api/agents/{id}/policies: replaces an agent's approval policies. */
+    replacePolicies(id: string, request: PoliciesRequest): Promise<AgentPage> {
+      return http.put<AgentPage>(`/api/agents/${encodeURIComponent(id)}/policies`, request);
+    },
+    /** GET /api/approvers: every external approver. */
+    async approvers(signal?: AbortSignal): Promise<Approver[]> {
+      const page = await http.get<ApproversPage>("/api/approvers", undefined, { signal });
+      return page.approvers;
+    },
+    /** POST /api/approvers: creates an external approver. */
+    createApprover(approver: Approver): Promise<Approver> {
+      return http.post<Approver>("/api/approvers", approver);
+    },
+    /** PATCH /api/approvers/{id}: updates an external approver. */
+    updateApprover(id: string, change: ApproverChange): Promise<Approver> {
+      return http.patch<Approver>(`/api/approvers/${encodeURIComponent(id)}`, change);
+    },
+    /** DELETE /api/approvers/{id}: deletes an unused external approver. */
+    async deleteApprover(id: string): Promise<Approver[]> {
+      const page = await http.delete<ApproversPage>(`/api/approvers/${encodeURIComponent(id)}`);
+      return page.approvers;
+    },
+    /** GET /api/trusted-requesters: every trusted requester. */
+    trustedRequesters(signal?: AbortSignal): Promise<TrustedRequestersPage> {
+      return http.get<TrustedRequestersPage>("/api/trusted-requesters", undefined, { signal });
+    },
+    /** PUT /api/trusted-requesters: replaces the trusted requesters list. */
+    replaceTrustedRequesters(request: TrustedRequestersPage): Promise<TrustedRequestersPage> {
+      return http.put<TrustedRequestersPage>("/api/trusted-requesters", request);
     },
   };
 }

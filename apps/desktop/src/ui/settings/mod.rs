@@ -6,6 +6,7 @@
 
 mod about;
 mod account;
+mod agents;
 pub(crate) mod appearance;
 mod chrome;
 mod chrome_profile;
@@ -64,6 +65,7 @@ pub(crate) struct SettingsView {
     name: Entity<NameTitle>,
     about: Entity<AboutPane>,
     chrome: Entity<ChromePane>,
+    agents: Entity<agents::AgentsPane>,
     credentials: Entity<CredentialsView>,
     /// Your ember's look, on its page.
     look: Entity<LookPicker>,
@@ -126,6 +128,7 @@ impl SettingsView {
         let name = cx.new(|cx| NameTitle::new(store.clone(), window, cx));
         let about = cx.new(|cx| AboutPane::new(store.clone(), window, cx));
         let chrome = cx.new(|cx| ChromePane::new(store.clone(), window, cx));
+        let agents = cx.new(|cx| agents::AgentsPane::new(store.clone(), window, cx));
         // Once a provider is saved, back to where the picker was opened from.
         let credentials = cx.new(|cx| {
             CredentialsView::new(
@@ -161,6 +164,7 @@ impl SettingsView {
             name,
             about,
             chrome,
+            agents,
             credentials,
             look,
             account_sheet: cx.focus_handle(),
@@ -297,6 +301,7 @@ impl SettingsView {
             SettingsPane::ChromeProfiles => return Self::titled(pane, self.chrome.clone(), &p),
             SettingsPane::AboutYou => return Self::titled(pane, self.about.clone(), &p),
             SettingsPane::Credentials => return Self::titled(pane, self.credentials.clone(), &p),
+            SettingsPane::Agents => return Self::titled(pane, self.agents.clone(), &p),
             SettingsPane::Updates => return Self::titled(pane, self.updates_page(&p, cx), &p),
             SettingsPane::Ember => self.ember_blocks(&now, &p, cx),
             SettingsPane::Devices => self.devices_blocks(scale, &p, cx),

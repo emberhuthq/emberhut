@@ -29,6 +29,60 @@ use crate::ui::palette::{Pal, category_color};
 use crate::ui::settings_more;
 use crate::ui::widgets::group;
 
+fn agents_block(p: &Pal) -> Block {
+    let row = nav_row(
+        "agents-row",
+        p,
+        (IconName::Bot, category_color(1)),
+        "Agents",
+        (
+            "Personas, approvers, approval policies and trusted requesters".to_owned(),
+            Health::Off,
+        ),
+        "",
+    )
+    .on_click(SettingsView::opens(SettingsPane::Agents))
+    .test_support();
+    block(
+        &["agents"],
+        section(p, "Agents", None, vec![row.into_any_element()], None),
+    )
+}
+
+fn about_block(called: &str, now: &Now, p: &Pal) -> Block {
+    let knows = match (now.facts, now.lessons) {
+        (Some(facts), 0) => format!("{facts} things"),
+        (Some(facts), lessons) => format!("{facts} things · {lessons} lessons to review"),
+        (None, _) => "Facts, and lessons from your corrections".to_owned(),
+    };
+    let health = if now.lessons > 0 {
+        Health::Warn
+    } else {
+        Health::Off
+    };
+    let about = nav_row(
+        "about-you-row",
+        p,
+        (IconName::BookOpen, category_color(0)),
+        // Under "What Juniper knows": the row needn't say it again.
+        "About you",
+        (knows, health),
+        "",
+    )
+    .on_click(SettingsView::opens(SettingsPane::AboutYou))
+    .test_support();
+    block(
+        &["about-you", "lessons"],
+        section(
+            p,
+            format!("What {called} knows"),
+            None,
+            vec![about.into_any_element()],
+            None,
+        ),
+    )
+}
+
 /// Where the agent's model sends what it reads, said once on Privacy.
 const DATA_FLOW: &str = "Your messages, and what your ember reads to answer them (facts about \
     you, mail, pages), go to the model you picked. Gmail and Slack are read from their own \
@@ -84,37 +138,8 @@ impl SettingsView {
         if has_usage {
             blocks.push(block(&["usage"], usage::card(&self.store, p, cx)));
         }
-        let knows = match (now.facts, now.lessons) {
-            (Some(facts), 0) => format!("{facts} things"),
-            (Some(facts), lessons) => format!("{facts} things · {lessons} lessons to review"),
-            (None, _) => "Facts, and lessons from your corrections".to_owned(),
-        };
-        let health = if now.lessons > 0 {
-            Health::Warn
-        } else {
-            Health::Off
-        };
-        let about = nav_row(
-            "about-you-row",
-            p,
-            (IconName::BookOpen, category_color(0)),
-            // Under "What Juniper knows": the row needn't say it again.
-            "About you",
-            (knows, health),
-            "",
-        )
-        .on_click(Self::opens(SettingsPane::AboutYou))
-        .test_support();
-        blocks.push(block(
-            &["about-you", "lessons"],
-            section(
-                p,
-                format!("What {called} knows"),
-                None,
-                vec![about.into_any_element()],
-                None,
-            ),
-        ));
+        blocks.push(about_block(&called, now, p));
+        blocks.push(agents_block(p));
         blocks.push(block(
             &["ember-look"],
             section(

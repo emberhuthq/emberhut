@@ -6,6 +6,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use emberhut_api::agent_provider::{AgentProvider, ProviderRequest, ProviderTest};
+use emberhut_api::agents::{
+    AgentChange, AgentPage, AgentsPage, Approver, ApproverChange, ApproversPage, PoliciesRequest,
+    TrustedRequestersPage,
+};
 use emberhut_api::answers::AnswerRequest;
 use emberhut_api::approvals::{
     ApprovalReply, ApprovalsPage, ApprovalsQuery, DecisionRequest, WithdrawRequest,
@@ -24,7 +28,7 @@ use emberhut_api::environments::{EnvActionRequest, EnvPage};
 use emberhut_api::facts::FactsPage;
 use emberhut_api::headers::ETag;
 use emberhut_api::ids::SessionId;
-use emberhut_api::ids::{ApprovalId, MachineJobId};
+use emberhut_api::ids::{ApprovalId, ApproverId, ConfiguredAgentId, MachineJobId};
 use emberhut_api::ids::{BrowserDeviceId, PartyId};
 use emberhut_api::ids::{DeviceId, MessageId, RoomId, TaskId};
 use emberhut_api::jobs::{JobAction, JobActionRequest, JobsPage};
@@ -752,6 +756,61 @@ impl Backend for EmberhutBackend {
         withdrawal: &WithdrawRequest,
     ) -> Result<ApprovalReply, Error> {
         self.client.withdraw(id, withdrawal).map_err(error)
+    }
+
+    fn agents(&self) -> Result<AgentsPage, Error> {
+        self.client.agents().map_err(error)
+    }
+
+    fn agent(&self, id: &ConfiguredAgentId) -> Result<AgentPage, Error> {
+        self.client.agent(id).map_err(error)
+    }
+
+    fn update_agent(
+        &self,
+        id: &ConfiguredAgentId,
+        change: &AgentChange,
+    ) -> Result<AgentPage, Error> {
+        self.client.update_agent(id, change).map_err(error)
+    }
+
+    fn replace_agent_policies(
+        &self,
+        id: &ConfiguredAgentId,
+        policies: &PoliciesRequest,
+    ) -> Result<AgentPage, Error> {
+        self.client
+            .replace_agent_policies(id, policies)
+            .map_err(error)
+    }
+
+    fn approvers(&self) -> Result<ApproversPage, Error> {
+        self.client.approvers().map_err(error)
+    }
+
+    fn create_approver(&self, approver: &Approver) -> Result<Approver, Error> {
+        self.client.create_approver(approver).map_err(error)
+    }
+
+    fn update_approver(&self, id: &ApproverId, change: &ApproverChange) -> Result<Approver, Error> {
+        self.client.update_approver(id, change).map_err(error)
+    }
+
+    fn delete_approver(&self, id: &ApproverId) -> Result<ApproversPage, Error> {
+        self.client.delete_approver(id).map_err(error)
+    }
+
+    fn trusted_requesters(&self) -> Result<TrustedRequestersPage, Error> {
+        self.client.trusted_requesters().map_err(error)
+    }
+
+    fn replace_trusted_requesters(
+        &self,
+        requesters: &TrustedRequestersPage,
+    ) -> Result<TrustedRequestersPage, Error> {
+        self.client
+            .replace_trusted_requesters(requesters)
+            .map_err(error)
     }
 
     fn stop(&self) -> Result<(), Error> {

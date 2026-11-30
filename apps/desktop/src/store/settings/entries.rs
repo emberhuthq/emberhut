@@ -507,6 +507,22 @@ pub(crate) const ENTRIES: &[Entry] = &[
     .at("What it knows")
     .also(&["trial", "corrections", "keep", "drop", "trying out"]),
     everyday(
+        "agents",
+        "Agents",
+        Line::Fixed("Personas, approvers, approval policies and trusted requesters"),
+        Group::Ember,
+        Destination::Pane(SettingsPane::Agents),
+        IconName::Bot,
+    )
+    .also(&[
+        "personas",
+        "approvers",
+        "policies",
+        "trusted requesters",
+        "delegation",
+        "external approvers",
+    ]),
+    everyday(
         LOOK,
         "Look",
         Line::Live(|now| {

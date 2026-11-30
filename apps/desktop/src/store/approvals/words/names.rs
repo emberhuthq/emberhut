@@ -80,6 +80,24 @@ pub(crate) fn approver_role(approval: &Approval) -> String {
     if approval.approver == OWNER {
         return "You".to_owned();
     }
+    let names: Vec<String> = if approval.approver_names.len() > 1 {
+        approval
+            .approver_names
+            .iter()
+            .map(|name| visible(name).into_owned())
+            .collect()
+    } else if approval.approvers.len() > 1 {
+        approval
+            .approvers
+            .iter()
+            .map(|id| visible(id).into_owned())
+            .collect()
+    } else {
+        Vec::new()
+    };
+    if !names.is_empty() {
+        return format!("Any of {}", names.join(", "));
+    }
     let name = approval
         .approver_name
         .as_deref()
@@ -115,6 +133,20 @@ mod tests {
         assert_eq!(approver_role(&other), "Example Lead, the approver");
         let unnamed = approval(&json!({"approver": "example-lead"}));
         assert_eq!(approver_role(&unnamed), "example-lead, the approver");
+        let any_named = approval(&json!({
+            "approver": "example-lead,peer",
+            "approvers": ["example-lead", "peer"],
+            "approverNames": ["Example Lead", "Peer\u{202E}Two"]
+        }));
+        assert_eq!(
+            approver_role(&any_named),
+            "Any of Example Lead, Peer[U+202E]Two"
+        );
+        let any_ids = approval(&json!({
+            "approver": "example-lead,peer",
+            "approvers": ["example-lead", "peer"]
+        }));
+        assert_eq!(approver_role(&any_ids), "Any of example-lead, peer");
     }
 
     #[test]

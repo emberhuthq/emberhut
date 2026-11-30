@@ -102,7 +102,8 @@ export const nothingKnown: Now = {
 
 /** Where opening a setting goes: its group's screen, or a screen of its own. */
 export type Destination =
-  { group: GroupId; focus?: "ember-name" } | { screen: "Credentials" | "EmberModel" | "TasksModel" | "AboutYou" | "Machines" | "Account" };
+  | { group: GroupId; focus?: "ember-name" }
+  | { screen: "Credentials" | "Agents" | "EmberModel" | "TasksModel" | "AboutYou" | "Machines" | "Account" };
 
 export interface Entry {
   /** Its id: the desktop's list uses the same. */
@@ -216,6 +217,15 @@ export const entries: readonly Entry[] = [
     synonyms: ["trial", "corrections", "keep", "drop", "trying out"],
     to: { screen: "AboutYou" },
     icon: "school-outline",
+  },
+  {
+    id: "agents",
+    title: "Agents",
+    line: "Personas, approvers, approval policies and trusted requesters",
+    group: "ember",
+    synonyms: ["personas", "approvers", "policies", "trusted requesters", "delegation", "external approvers"],
+    to: { screen: "Agents" },
+    icon: "people-outline",
   },
   {
     id: "ember-look",

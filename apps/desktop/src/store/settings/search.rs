@@ -217,7 +217,7 @@ mod tests {
             ("beta", "updates"),
             ("install", "updates"),
             ("hide agents", "show-agents"),
-            ("agents", "show-agents"),
+            ("agents", "agents"),
             ("agents below rooms", "agents-place"),
             ("move agents", "agents-place"),
             ("name", "ember-name"),

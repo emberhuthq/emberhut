@@ -123,9 +123,15 @@ export function agentName(approval: Approval, agents: readonly AgentRow[] = []):
   return visible(approval.agentName ?? agents.find((a) => a.id === approval.agent)?.name ?? approval.agent);
 }
 
-/** Who decides it, as a role: you, or the approver by name. */
+/** Who decides it, as a role: you, any of several named approvers, or the approver by name. */
 export function approverRole(approval: Approval): string {
   if (approval.approver === "owner") return "You";
+  if (approval.approverNames && approval.approverNames.length > 1) {
+    return `Any of ${approval.approverNames.map((name) => visible(name)).join(", ")}`;
+  }
+  if (approval.approvers && approval.approvers.length > 1) {
+    return `Any of ${approval.approvers.map((id) => visible(id)).join(", ")}`;
+  }
   return `${visible(approval.approverName ?? approval.approver)}, the approver`;
 }
 

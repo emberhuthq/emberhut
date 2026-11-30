@@ -341,6 +341,8 @@ pub(crate) enum SettingsArg {
     AboutYou,
     /// What your ember thinks with: the model provider it runs on.
     Credentials,
+    /// Configured agents, approvers, policies, and trusted requesters.
+    Agents,
     /// Privacy, with the archived rooms unfolded.
     ArchivedRooms,
     /// The machines, over Settings.
@@ -366,6 +368,7 @@ impl SettingsArg {
             Self::ChromeProfiles => SettingsPane::ChromeProfiles,
             Self::AboutYou => SettingsPane::AboutYou,
             Self::Credentials => SettingsPane::Credentials,
+            Self::Agents => SettingsPane::Agents,
         };
         Some(Page::SettingsPane(pane))
     }

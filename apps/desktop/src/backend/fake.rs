@@ -9,6 +9,10 @@ use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use emberhut_api::agent_provider::{AgentProvider, ProviderRequest, ProviderTest};
+use emberhut_api::agents::{
+    AgentChange, AgentPage, AgentsPage, Approver, ApproverChange, ApproversPage, PoliciesRequest,
+    TrustedRequestersPage,
+};
 use emberhut_api::approvals::{
     ApprovalReply, ApprovalsPage, ApprovalsQuery, Decision, DecisionRequest, WithdrawRequest,
 };
@@ -18,7 +22,9 @@ use emberhut_api::chat::{ChatFile, ChatPage, FileKind};
 use emberhut_api::ember_model::{EmberModel, EmberModelChange};
 use emberhut_api::ember_name::EmberName;
 use emberhut_api::headers::ETag;
-use emberhut_api::ids::{ApprovalId, DeviceId, MessageId, RoomId, TaskId};
+use emberhut_api::ids::{
+    ApprovalId, ApproverId, ConfiguredAgentId, DeviceId, MessageId, RoomId, TaskId,
+};
 use emberhut_api::live::LiveEvent;
 use emberhut_api::machines::MachinesPage;
 use emberhut_api::node::{
@@ -65,6 +71,7 @@ use emberhut_api::switches::{SwitchAction, SwitchPage};
 use emberhut_api::usage::{UseAccountReply, UseAccountRequest};
 
 pub(crate) mod account;
+pub(crate) mod agents;
 pub(crate) mod approvals;
 pub(crate) mod browser;
 pub(crate) mod days;
@@ -77,6 +84,7 @@ pub(crate) mod task_views;
 pub(crate) mod working;
 
 use self::account::AccountReplies;
+use self::agents::AgentReplies;
 use self::approvals::ApprovalReplies;
 use self::browser::BrowserReplies;
 use self::days::DaysReplies;
@@ -287,6 +295,26 @@ pub(crate) enum Call {
     DecideApproval(ApprovalId, Decision, String),
     /// An approval request withdrawn.
     WithdrawApproval(ApprovalId),
+    /// The configured agents listed.
+    Agents,
+    /// One configured agent read.
+    Agent(ConfiguredAgentId),
+    /// A configured agent updated.
+    UpdateAgent(ConfiguredAgentId, AgentChange),
+    /// A configured agent's policies replaced.
+    ReplaceAgentPolicies(ConfiguredAgentId, PoliciesRequest),
+    /// The external approvers listed.
+    Approvers,
+    /// An external approver created.
+    CreateApprover(Approver),
+    /// An external approver updated.
+    UpdateApprover(ApproverId, ApproverChange),
+    /// An external approver deleted.
+    DeleteApprover(ApproverId),
+    /// The trusted requesters listed.
+    TrustedRequesters,
+    /// The trusted requesters replaced.
+    ReplaceTrustedRequesters(TrustedRequestersPage),
     /// Stopped for another copy of the app.
     Stop,
     /// The user's Try again of the server, from the fallback server.
@@ -364,6 +392,8 @@ pub(crate) struct FakeBackend {
     pub(crate) account: AccountReplies,
     /// The approval requests and the answers on them.
     pub(crate) approvals: ApprovalReplies,
+    /// Configured agents, external approvers and trusted requesters.
+    pub(crate) agents: AgentReplies,
     /// Which server it stands for, and whether the server answers a Try again.
     failover: Mutex<(Serving, bool)>,
     /// The agent's provider: what is saved, checks and saves.
@@ -417,6 +447,7 @@ impl FakeBackend {
             task_views: TaskViewReplies::default(),
             account: AccountReplies::default(),
             approvals: ApprovalReplies::default(),
+            agents: AgentReplies::default(),
             failover: Mutex::new((Serving::Primary, false)),
             provider: ProviderReplies::default(),
             setup: SetupReplies::default(),
@@ -1536,6 +1567,67 @@ impl Backend for FakeBackend {
     ) -> Result<ApprovalReply, Error> {
         self.record(Call::WithdrawApproval(id));
         self.approvals.withdraw(id)
+    }
+
+    fn agents(&self) -> Result<AgentsPage, Error> {
+        self.record(Call::Agents);
+        Ok(self.agents.list())
+    }
+
+    fn agent(&self, id: &ConfiguredAgentId) -> Result<AgentPage, Error> {
+        self.record(Call::Agent(id.clone()));
+        self.agents.get(id)
+    }
+
+    fn update_agent(
+        &self,
+        id: &ConfiguredAgentId,
+        change: &AgentChange,
+    ) -> Result<AgentPage, Error> {
+        self.record(Call::UpdateAgent(id.clone(), change.clone()));
+        self.agents.update(id, change)
+    }
+
+    fn replace_agent_policies(
+        &self,
+        id: &ConfiguredAgentId,
+        policies: &PoliciesRequest,
+    ) -> Result<AgentPage, Error> {
+        self.record(Call::ReplaceAgentPolicies(id.clone(), policies.clone()));
+        self.agents.replace_policies(id, policies)
+    }
+
+    fn approvers(&self) -> Result<ApproversPage, Error> {
+        self.record(Call::Approvers);
+        Ok(self.agents.approvers())
+    }
+
+    fn create_approver(&self, approver: &Approver) -> Result<Approver, Error> {
+        self.record(Call::CreateApprover(approver.clone()));
+        self.agents.create_approver(approver)
+    }
+
+    fn update_approver(&self, id: &ApproverId, change: &ApproverChange) -> Result<Approver, Error> {
+        self.record(Call::UpdateApprover(id.clone(), change.clone()));
+        self.agents.update_approver(id, change)
+    }
+
+    fn delete_approver(&self, id: &ApproverId) -> Result<ApproversPage, Error> {
+        self.record(Call::DeleteApprover(id.clone()));
+        self.agents.delete_approver(id)
+    }
+
+    fn trusted_requesters(&self) -> Result<TrustedRequestersPage, Error> {
+        self.record(Call::TrustedRequesters);
+        Ok(self.agents.trusted_requesters())
+    }
+
+    fn replace_trusted_requesters(
+        &self,
+        requesters: &TrustedRequestersPage,
+    ) -> Result<TrustedRequestersPage, Error> {
+        self.record(Call::ReplaceTrustedRequesters(requesters.clone()));
+        Ok(self.agents.replace_trusted_requesters(requesters))
     }
 
     fn stop(&self) -> Result<(), Error> {

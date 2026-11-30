@@ -142,6 +142,15 @@ function OpensRows({ now }: { now: Now }) {
           onPress={() => navigate("AboutYou")}
         />
       </Section>
+      <Section title="Agents">
+        <ListRow
+          key="agents"
+          icon="people-outline"
+          title="Agents"
+          subtitle="Personas, approvers, approval policies and trusted requesters"
+          onPress={() => navigate("Agents")}
+        />
+      </Section>
     </>
   );
 }
@@ -149,7 +158,7 @@ function OpensRows({ now }: { now: Now }) {
 /** Opens one of the screens a group's rows lead to. */
 function useNavigate() {
   const navigation = useNavigation();
-  return (screen: "Credentials" | "EmberModel" | "TasksModel" | "AboutYou" | "Machines") => navigation.navigate(screen);
+  return (screen: "Credentials" | "EmberModel" | "TasksModel" | "AboutYou" | "Agents" | "Machines") => navigation.navigate(screen);
 }
 
 /** Devices: this phone's alerts, the signed-in devices, pairing another, the huts. */

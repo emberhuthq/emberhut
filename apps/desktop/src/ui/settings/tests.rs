@@ -1834,3 +1834,123 @@ fn the_model_setting_is_found_by_gemini_and_lands_on_your_embers_page(cx: &mut T
         Some("ember-model")
     );
 }
+
+fn seed_agents_settings(backend: &FakeBackend) -> emberhut_api::ids::ConfiguredAgentId {
+    use emberhut_api::agents::{Agent, AgentPage, Approver, ChannelKind, Policy, TrustedRequester};
+    use emberhut_api::approvals::ActionKind;
+    use emberhut_api::ids::{ApproverId, ConfiguredAgentId};
+
+    let agent_id = ConfiguredAgentId::new("client-a");
+    backend.agents.seed_agent(AgentPage {
+        agent: Agent {
+            id: agent_id.clone(),
+            name: "Example Helper".to_owned(),
+            persona: Some("Initial persona".to_owned()),
+            principal: "Example Ltd".to_owned(),
+            room: RoomId::new(9),
+            project: None,
+            spend_cap_cents: Some(5_000),
+            spend_currency: Some("EUR".to_owned()),
+            enabled: true,
+            worker_shell: false,
+            pending_approvals: 0,
+        },
+        channels: Vec::new(),
+        tools: Vec::new(),
+        accounts: Vec::new(),
+        policies: vec![Policy {
+            kind: ActionKind::Post,
+            approver: "lead-a".to_owned(),
+            approvers: Vec::new(),
+        }],
+    });
+    backend.agents.seed_approvers(vec![
+        Approver {
+            id: ApproverId::new("lead-a"),
+            name: "Lead A".to_owned(),
+            slack_workspace: Some("T0EXAMPLE".to_owned()),
+            slack_user: Some("U0LEADA".to_owned()),
+            webhook_url: None,
+            webhook_secret: None,
+            link: true,
+        },
+        Approver {
+            id: ApproverId::new("lead-b"),
+            name: "Lead B".to_owned(),
+            slack_workspace: Some("T0EXAMPLE".to_owned()),
+            slack_user: Some("U0LEADB".to_owned()),
+            webhook_url: None,
+            webhook_secret: None,
+            link: true,
+        },
+    ]);
+    backend.agents.seed_requesters(vec![TrustedRequester {
+        requester: "Other Peer".to_owned(),
+        agent: Some(ConfiguredAgentId::new("client-b")),
+        channel_kind: Some(ChannelKind::Slack),
+        workspace: Some("T0EXAMPLE".to_owned()),
+        user: Some("U0OTHER".to_owned()),
+    }]);
+    agent_id
+}
+
+#[gpui_kit::test]
+fn agents_settings_loads_and_saves_persona_multi_approver_policies_and_trusted_requesters(
+    cx: &mut TestAppContext,
+) {
+    use crate::store::settings::agents::{
+        PolicyTarget, policy_target, toggle_policy_approver, upsert_agent_requester,
+    };
+    use emberhut_api::agents::ChannelKind;
+    use emberhut_api::approvals::ActionKind;
+
+    let (backend, store, _view, mut cx) = open_settings_view(cx, Some(SettingsPane::Agents));
+    let agent_id = seed_agents_settings(&backend);
+
+    store.update(&mut cx, Store::load_agents_settings);
+    cx.run_until_parked();
+    cx.update(Window::render_frame);
+
+    let policies = store.read_with(&cx, |store, _| {
+        store
+            .agents_settings()
+            .selected_page
+            .as_ref()
+            .unwrap()
+            .policies
+            .clone()
+    });
+    let updated_policies = toggle_policy_approver(&policies, &ActionKind::Post, "lead-b");
+    assert_eq!(
+        policy_target(&updated_policies, &ActionKind::Post),
+        PolicyTarget::External(vec!["lead-a".to_owned(), "lead-b".to_owned()])
+    );
+    store.update(&mut cx, |store, cx| {
+        store.save_agent_policies(agent_id.clone(), updated_policies, cx);
+    });
+    cx.run_until_parked();
+
+    let all_requesters = store.read_with(&cx, |store, _| {
+        store.agents_settings().trusted_requesters.clone()
+    });
+    let next_requesters = upsert_agent_requester(
+        &all_requesters,
+        &agent_id,
+        "Trusted Lead",
+        ChannelKind::Slack,
+        Some("T0EXAMPLE".to_owned()),
+        "U0TRUSTED",
+    );
+    store.update(&mut cx, |store, cx| {
+        store.save_trusted_requesters(next_requesters, cx);
+    });
+    cx.run_until_parked();
+    cx.update(Window::render_frame);
+
+    let state = store.read_with(&cx, |store, _| store.agents_settings().clone());
+    assert_eq!(
+        state.selected_page.as_ref().unwrap().policies[0].approvers,
+        vec!["lead-a", "lead-b"]
+    );
+    assert_eq!(state.trusted_requesters.len(), 2);
+}

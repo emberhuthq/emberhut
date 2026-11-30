@@ -4,8 +4,12 @@ import { AppState } from "react-native";
 import {
   ApiError,
   followRoomLive,
+  type AgentChange,
   type ApprovalsQuery,
+  type Approver,
+  type ApproverChange,
   type EmberModelChange,
+  type PoliciesRequest,
   type RoomTargetChange,
   type TasksModelChange,
   type EmberhutState,
@@ -14,6 +18,7 @@ import {
   type TaskQueryRequest,
   type TasksQuery,
   type TaskViewPatch,
+  type TrustedRequestersPage,
 } from "@/api";
 import { isOlderServer } from "@/features/diary/store";
 import { renameEmber, type RenameOutcome } from "@/features/ember/name";
@@ -287,6 +292,108 @@ export function useAgents(enabled = true) {
     staleTime: 60_000,
     enabled,
     retry: (failures, error) => !notThere(error) && failures < 2,
+  });
+}
+
+/** One configured agent with its channels, tools, accounts and policies (GET /api/agents/{id}). */
+export function useAgent(id: string) {
+  return useQuery({
+    queryKey: queryKeys.agent(id),
+    queryFn: ({ signal }) => api.agents.get(id, signal),
+    retry: (failures, error) => !notThere(error) && failures < 2,
+  });
+}
+
+/** Updates a configured agent's persona or enabled toggle (PATCH /api/agents/{id}). */
+export function useUpdateAgent(id: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (change: AgentChange) => api.agents.update(id, change),
+    onSuccess: (page) => {
+      client.setQueryData(queryKeys.agent(id), page);
+    },
+    onSettled: async () => {
+      await Promise.all([
+        client.invalidateQueries({ queryKey: queryKeys.agents }),
+        client.invalidateQueries({ queryKey: queryKeys.agent(id) }),
+        client.invalidateQueries({ queryKey: queryKeys.allStates }),
+      ]);
+    },
+  });
+}
+
+/** Replaces an agent's approval policies (PUT /api/agents/{id}/policies). */
+export function useReplaceAgentPolicies(id: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (request: PoliciesRequest) => api.agents.replacePolicies(id, request),
+    onSuccess: (page) => {
+      client.setQueryData(queryKeys.agent(id), page);
+    },
+    onSettled: async () => {
+      await Promise.all([
+        client.invalidateQueries({ queryKey: queryKeys.agent(id) }),
+        client.invalidateQueries({ queryKey: queryKeys.agents }),
+        client.invalidateQueries({ queryKey: queryKeys.allApprovals }),
+      ]);
+    },
+  });
+}
+
+/** Every external approver (GET /api/approvers). */
+export function useApprovers() {
+  return useQuery({
+    queryKey: queryKeys.approvers,
+    queryFn: ({ signal }) => api.agents.approvers(signal),
+    retry: (failures, error) => !notThere(error) && failures < 2,
+  });
+}
+
+/** Creates an external approver (POST /api/approvers). */
+export function useCreateApprover() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (approver: Approver) => api.agents.createApprover(approver),
+    onSettled: () => client.invalidateQueries({ queryKey: queryKeys.approvers }),
+  });
+}
+
+/** Updates an external approver (PATCH /api/approvers/{id}). */
+export function useUpdateApprover() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, change }: { id: string; change: ApproverChange }) => api.agents.updateApprover(id, change),
+    onSettled: () => client.invalidateQueries({ queryKey: queryKeys.approvers }),
+  });
+}
+
+/** Deletes an external approver (DELETE /api/approvers/{id}). */
+export function useDeleteApprover() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.agents.deleteApprover(id),
+    onSettled: () => client.invalidateQueries({ queryKey: queryKeys.approvers }),
+  });
+}
+
+/** All configured trusted requesters (GET /api/trusted-requesters). */
+export function useTrustedRequesters() {
+  return useQuery({
+    queryKey: queryKeys.trustedRequesters,
+    queryFn: ({ signal }) => api.agents.trustedRequesters(signal),
+    retry: (failures, error) => !notThere(error) && failures < 2,
+  });
+}
+
+/** Replaces the trusted requesters list (PUT /api/trusted-requesters). */
+export function useReplaceTrustedRequesters() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (request: TrustedRequestersPage) => api.agents.replaceTrustedRequesters(request),
+    onSuccess: (page) => {
+      client.setQueryData(queryKeys.trustedRequesters, page);
+    },
+    onSettled: () => client.invalidateQueries({ queryKey: queryKeys.trustedRequesters }),
   });
 }
 

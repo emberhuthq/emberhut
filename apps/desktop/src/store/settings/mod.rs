@@ -37,6 +37,8 @@ use emberhut_api::ids::ChromeProfileId;
 
 /// The pages Settings opens, each over its front door in a window's column (Back returns to
 /// it), so every window has its own: a group's page, or a page one of their rows opens.
+pub(crate) mod agents;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum SettingsPane {
     /// Your ember: on duty, what it thinks with and its usage, what it knows.
@@ -61,6 +63,8 @@ pub(crate) enum SettingsPane {
     AboutYou,
     /// What the ember thinks with: the model provider the server's agent runs on.
     Credentials,
+    /// Configured agents, external approvers, approval policies, and trusted requesters.
+    Agents,
     /// Updates, opened from Advanced: the version, the channel, checking, what's new,
     /// installing.
     Updates,
@@ -74,6 +78,7 @@ impl SettingsPane {
             Self::ChromeProfiles => "Chrome profiles",
             Self::AboutYou => about::TITLE,
             Self::Credentials => "What your ember thinks with",
+            Self::Agents => "Agents",
             Self::Updates => "Updates",
             group => entries::Group::of_pane(group).map_or("Settings", entries::Group::name),
         }
@@ -91,6 +96,7 @@ pub(crate) struct SettingsData {
     models: EmberModels,
     tasks_models: TasksModels,
     room_targets: RoomTargets,
+    agents: agents::AgentsSettings,
 }
 
 impl Store {
@@ -109,6 +115,7 @@ impl Store {
             }
             SettingsPane::Connections => self.settings.switches.kick(),
             SettingsPane::Devices => self.machines.kick(),
+            SettingsPane::Agents => self.load_agents_settings(cx),
             SettingsPane::ChromeProfiles
             | SettingsPane::Sharing
             | SettingsPane::Updates

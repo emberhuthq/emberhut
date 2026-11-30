@@ -88,6 +88,23 @@ describe("the payload as shown", () => {
     expect(approverRole(approval(1))).toBe("You");
     expect(approverRole(approval(1, { approver: "example-lead", approverName: "Example Lead" }))).toBe("Example Lead, the approver");
     expect(approverRole(approval(1, { approver: "example-lead" }))).toBe("example-lead, the approver");
+    expect(
+      approverRole(
+        approval(1, {
+          approver: "example-lead,peer",
+          approvers: ["example-lead", "peer"],
+          approverNames: ["Example Lead", "Peer\u202ETwo"],
+        }),
+      ),
+    ).toBe("Any of Example Lead, Peer[U+202E]Two");
+    expect(
+      approverRole(
+        approval(1, {
+          approver: "example-lead,peer",
+          approvers: ["example-lead", "peer"],
+        }),
+      ),
+    ).toBe("Any of example-lead, peer");
   });
 
   it("asks before an approve, naming the agent, the amount and where it goes", () => {

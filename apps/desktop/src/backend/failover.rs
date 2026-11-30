@@ -25,6 +25,10 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError, Weak};
 use std::time::Duration;
 
 use emberhut_api::agent_provider::{AgentProvider, ProviderRequest, ProviderTest};
+use emberhut_api::agents::{
+    AgentChange, AgentPage, AgentsPage, Approver, ApproverChange, ApproversPage, PoliciesRequest,
+    TrustedRequestersPage,
+};
 use emberhut_api::approvals::{
     ApprovalReply, ApprovalsPage, ApprovalsQuery, DecisionRequest, WithdrawRequest,
 };
@@ -42,7 +46,7 @@ use emberhut_api::environments::{EnvActionRequest, EnvPage};
 use emberhut_api::facts::FactsPage;
 use emberhut_api::headers::ETag;
 use emberhut_api::ids::SessionId;
-use emberhut_api::ids::{ApprovalId, MachineJobId};
+use emberhut_api::ids::{ApprovalId, ApproverId, ConfiguredAgentId, MachineJobId};
 use emberhut_api::ids::{BrowserDeviceId, PartyId};
 use emberhut_api::ids::{DeviceId, MessageId, RoomId, TaskId};
 use emberhut_api::jobs::{JobAction, JobsPage};
@@ -925,6 +929,57 @@ impl Backend for Failover {
         withdrawal: &WithdrawRequest,
     ) -> Result<ApprovalReply, Error> {
         self.active().withdraw_approval(id, withdrawal)
+    }
+
+    fn agents(&self) -> Result<AgentsPage, Error> {
+        self.active().agents()
+    }
+
+    fn agent(&self, id: &ConfiguredAgentId) -> Result<AgentPage, Error> {
+        self.active().agent(id)
+    }
+
+    fn update_agent(
+        &self,
+        id: &ConfiguredAgentId,
+        change: &AgentChange,
+    ) -> Result<AgentPage, Error> {
+        self.active().update_agent(id, change)
+    }
+
+    fn replace_agent_policies(
+        &self,
+        id: &ConfiguredAgentId,
+        policies: &PoliciesRequest,
+    ) -> Result<AgentPage, Error> {
+        self.active().replace_agent_policies(id, policies)
+    }
+
+    fn approvers(&self) -> Result<ApproversPage, Error> {
+        self.active().approvers()
+    }
+
+    fn create_approver(&self, approver: &Approver) -> Result<Approver, Error> {
+        self.active().create_approver(approver)
+    }
+
+    fn update_approver(&self, id: &ApproverId, change: &ApproverChange) -> Result<Approver, Error> {
+        self.active().update_approver(id, change)
+    }
+
+    fn delete_approver(&self, id: &ApproverId) -> Result<ApproversPage, Error> {
+        self.active().delete_approver(id)
+    }
+
+    fn trusted_requesters(&self) -> Result<TrustedRequestersPage, Error> {
+        self.active().trusted_requesters()
+    }
+
+    fn replace_trusted_requesters(
+        &self,
+        requesters: &TrustedRequestersPage,
+    ) -> Result<TrustedRequestersPage, Error> {
+        self.active().replace_trusted_requesters(requesters)
     }
 }
 

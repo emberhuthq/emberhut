@@ -29,3 +29,63 @@ export interface Agent extends AgentRow {
 export interface AgentsPage {
   agents: Agent[];
 }
+
+export type ChannelKind = "slack" | "whatsapp" | "app";
+
+export interface Policy {
+  kind: string;
+  approver: string;
+  approvers?: string[];
+}
+
+export interface PoliciesRequest {
+  policies: Policy[];
+}
+
+export interface AgentPage {
+  agent: Agent;
+  policies: Policy[];
+}
+
+export interface AgentChange {
+  name?: string;
+  persona?: string | null;
+  principal?: string;
+  enabled?: boolean;
+  workerShell?: boolean;
+}
+
+export interface Approver {
+  id: string;
+  name: string;
+  slackWorkspace?: string | null;
+  slackUser?: string | null;
+  webhookUrl?: string | null;
+  webhookSecret?: string | null;
+  link: boolean;
+}
+
+export interface ApproverChange {
+  name?: string;
+  slackWorkspace?: string | null;
+  slackUser?: string | null;
+  webhookUrl?: string | null;
+  webhookSecret?: string | null;
+  link?: boolean;
+}
+
+export interface ApproversPage {
+  approvers: Approver[];
+}
+
+export interface TrustedRequester {
+  requester: string;
+  agent?: string | null;
+  channel_kind?: ChannelKind | null;
+  workspace?: string | null;
+  user?: string | null;
+}
+
+export interface TrustedRequestersPage {
+  requesters: TrustedRequester[];
+}

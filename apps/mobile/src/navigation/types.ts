@@ -57,6 +57,8 @@ export type RootStackParamList = {
   SettingsGroup: { group: SettingsGroupId; focus?: "ember-name" };
   /** What your ember thinks with: the model provider, its key and model, checked with the provider before it's saved. */
   Credentials: undefined;
+  Agents: undefined;
+  AgentDetail: { id: string; name?: string };
   /** Your ember's model: the default for every room, and the rooms with their own. */
   EmberModel: undefined;
   TasksModel: undefined;

@@ -1,10 +1,13 @@
 //! Agents and approvals: the agents, the approval requests, and the owner's answers on them.
 
-use emberhut_api::agents::AgentsPage;
+use emberhut_api::agents::{
+    AgentChange, AgentList, AgentPage, AgentsPage, Approver, ApproverChange, ApproversPage,
+    NewAgent, PoliciesRequest, TrustedRequestersPage,
+};
 use emberhut_api::approvals::{
     ApprovalReply, ApprovalsPage, ApprovalsQuery, DecisionRequest, WithdrawRequest,
 };
-use emberhut_api::ids::ApprovalId;
+use emberhut_api::ids::{ApprovalId, ApproverId, ConfiguredAgentId};
 use emberhut_api::paths;
 
 use crate::exchange;
@@ -67,5 +70,119 @@ impl Client {
         request: &WithdrawRequest,
     ) -> Result<ApprovalReply, Error> {
         exchange::json(self.post(&paths::approval_withdraw(id), request)?)
+    }
+
+    /// Reads one agent's full settings (`GET /api/agents/{id}`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error`] when the transport fails or the server refuses the request.
+    pub fn agent(&self, id: &ConfiguredAgentId) -> Result<AgentPage, Error> {
+        exchange::json(self.get(&paths::agent(id), "")?)
+    }
+
+    /// Creates a new configured agent (`POST /api/agents`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error`] when the transport fails or the server refuses the request.
+    pub fn create_agent(&self, agent: &NewAgent) -> Result<AgentPage, Error> {
+        exchange::json(self.post(paths::AGENTS, agent)?)
+    }
+
+    /// Updates a configured agent (`PATCH /api/agents/{id}`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error`] when the transport fails or the server refuses the request.
+    pub fn update_agent(
+        &self,
+        id: &ConfiguredAgentId,
+        change: &AgentChange,
+    ) -> Result<AgentPage, Error> {
+        exchange::json(self.patch(&paths::agent(id), change)?)
+    }
+
+    /// Deletes a configured agent (`DELETE /api/agents/{id}`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error`] when the transport fails or the server refuses the request.
+    pub fn delete_agent(&self, id: &ConfiguredAgentId) -> Result<AgentsPage, Error> {
+        exchange::json(self.delete(&paths::agent(id))?)
+    }
+
+    /// Replaces an agent's approval policies (`PUT /api/agents/{id}/policies`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error`] when the transport fails or the server refuses the request.
+    pub fn replace_agent_policies(
+        &self,
+        id: &ConfiguredAgentId,
+        policies: &PoliciesRequest,
+    ) -> Result<AgentPage, Error> {
+        exchange::json(self.put(&paths::agent_list(id, AgentList::Policies), policies)?)
+    }
+
+    /// Lists all configured external approvers (`GET /api/approvers`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error`] when the transport fails or the server refuses the request.
+    pub fn approvers(&self) -> Result<ApproversPage, Error> {
+        exchange::json(self.get(paths::APPROVERS, "")?)
+    }
+
+    /// Creates an external approver (`POST /api/approvers`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error`] when the transport fails or the server refuses the request.
+    pub fn create_approver(&self, approver: &Approver) -> Result<Approver, Error> {
+        exchange::json(self.post(paths::APPROVERS, approver)?)
+    }
+
+    /// Updates an external approver (`PATCH /api/approvers/{id}`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error`] when the transport fails or the server refuses the request.
+    pub fn update_approver(
+        &self,
+        id: &ApproverId,
+        change: &ApproverChange,
+    ) -> Result<Approver, Error> {
+        exchange::json(self.patch(&paths::approver(id), change)?)
+    }
+
+    /// Deletes an external approver (`DELETE /api/approvers/{id}`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error`] when the transport fails or the server refuses the request.
+    pub fn delete_approver(&self, id: &ApproverId) -> Result<ApproversPage, Error> {
+        exchange::json(self.delete(&paths::approver(id))?)
+    }
+
+    /// Lists all configured trusted requesters (`GET /api/trusted-requesters`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error`] when the transport fails or the server refuses the request.
+    pub fn trusted_requesters(&self) -> Result<TrustedRequestersPage, Error> {
+        exchange::json(self.get(paths::TRUSTED_REQUESTERS, "")?)
+    }
+
+    /// Replaces the trusted requesters list (`PUT /api/trusted-requesters`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error`] when the transport fails or the server refuses the request.
+    pub fn replace_trusted_requesters(
+        &self,
+        requesters: &TrustedRequestersPage,
+    ) -> Result<TrustedRequestersPage, Error> {
+        exchange::json(self.put(paths::TRUSTED_REQUESTERS, requesters)?)
     }
 }

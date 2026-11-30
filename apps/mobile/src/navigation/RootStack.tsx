@@ -4,6 +4,8 @@ import { Platform } from "react-native";
 import { linkSchemes } from "@/config";
 import { accountConfig } from "@/config/account";
 import { AboutYouScreen } from "@/features/aboutYou/AboutYouScreen";
+import { AgentDetailScreen } from "@/features/agents/AgentDetailScreen";
+import { AgentsScreen } from "@/features/agents/AgentsScreen";
 import { ApprovalScreen } from "@/features/approvals/ApprovalScreen";
 import { ApprovalsScreen } from "@/features/approvals/ApprovalsScreen";
 import { FactScreen } from "@/features/aboutYou/FactScreen";
@@ -151,6 +153,12 @@ export function RootStack() {
             options={({ route }) => ({ title: groupName[route.params.group] })}
           />
           <Stack.Screen name="Credentials" component={CredentialsScreen} options={{ title: "What your ember thinks with" }} />
+          <Stack.Screen name="Agents" component={AgentsScreen} options={{ title: "Agents" }} />
+          <Stack.Screen
+            name="AgentDetail"
+            component={AgentDetailScreen}
+            options={({ route }) => ({ title: route.params.name ?? route.params.id })}
+          />
           <Stack.Screen name="EmberModel" component={EmberModelScreen} options={{ title: "Your ember's model" }} />
           <Stack.Screen name="TasksModel" component={TasksModelScreen} options={{ title: "Default tasks model" }} />
           <Stack.Screen name="Machines" component={MachinesScreen} options={{ title: "Huts" }} />
