@@ -17,6 +17,10 @@ steps, each of which checks the one before it:
 5. **Live**: the release page lists everything, `emberhut.com/releases/v1/` serves the new channel
    feeds within a few minutes (`max-age=300`), and the apps on its channel find it.
 
+Synced phone builds for Google Play and TestFlight cut from the exact same tag with
+`cargo xtask release android --tag <tag>`, `release ios --tag <tag>`, or `release mobile --tag <tag>`,
+so every server, desktop, Android, and iOS build shares one version and build number (`1000N`).
+
 ## Versions
 
 Emberhut is in **alpha**. A version goes through these stages, each a tag:
@@ -129,6 +133,72 @@ the same for the command line's `emberhut-V-macos-arm64.tar.gz` and `…-macos-x
 (binary `emberhut`, identifier `com.emberhut.cli`). For a tool with no archives on the draft it
 says so and skips it. `--no-publish` stops before starting the publish stage.
 
+## Mobile builds (Android and iOS)
+
+`apps/mobile/app.config.ts` (`apps/mobile/src/config/release.ts`) reads `EMBERHUT_BUILD` and
+`EMBERHUT_VERSION` directly from the environment:
+
+- `EMBERHUT_BUILD` sets both Android `versionCode` and iOS `CFBundleVersion` to the exact ADR 0032
+  build number (`1000N`, e.g. `10006` for `v0.1.0-alpha.6`), with no per-release edit to `app.config.ts`.
+- `EMBERHUT_VERSION` provides the plain `X.Y.Z` store marketing version (`CFBundleShortVersionString`,
+  Android `versionName`, since App Store Connect rejects pre-release suffixes there) and sets
+  `EmberhutVersion` in iOS `Info.plist`.
+- Leaving `EMBERHUT_BUILD` unset keeps safe local development fallbacks; invalid values fail config
+  evaluation immediately.
+
+Mobile store artifacts are built locally from a clean checkout of the release tag (never uploaded to
+GitHub Releases):
+
+### Android (Google Play AAB)
+
+Prerequisites: Node 22, pnpm, JDK 17+ (`jarsigner`), Android SDK (`ANDROID_HOME`), the upload
+keystore properties file (`EMBERHUT_ANDROID_KEYSTORE_PROPERTIES`), and optionally
+`GOOGLE_SERVICES_FILE` for FCM push.
+
+```sh
+git fetch --tags origin
+git switch --detach v0.1.0-alpha.6
+export EMBERHUT_ANDROID_KEYSTORE_PROPERTIES=/path/to/emberhut-android-keystore.properties
+cargo xtask release android --tag v0.1.0-alpha.6 --notes
+```
+
+`release android` checks the clean tag checkout against `origin`, runs `expo prebuild --platform android --clean`
+and Gradle `bundleRelease` (`--abis` defaults to `armeabi-v7a,arm64-v8a,x86_64`), verifies
+`jarsigner` (refusing debug-signed bundles), inspects the `.aab` proto manifest (`com.emberhut.mobile`,
+`versionCode`, `versionName`) and packaged ABIs, writes `target/bundle/Emberhut-<version>-android.aab`
+plus `.sha256`, and with `--notes` writes/prints 500-character Play release notes from
+`docs/releases/<tag>.md`.
+
+### iOS (TestFlight IPA, macOS only)
+
+Prerequisites: macOS with Xcode, CocoaPods, your Apple Team ID (`APPLE_TEAM_ID`), and—when passing
+`--upload`—either an App Store Connect API key (`EMBERHUT_ASC_KEY`, `EMBERHUT_ASC_KEY_ID`,
+`EMBERHUT_ASC_ISSUER`) or a login keychain item (`EMBERHUT_APPLE_ID`, `EMBERHUT_ASC_KEYCHAIN_ITEM`).
+
+```sh
+git fetch --tags origin
+git switch --detach v0.1.0-alpha.6
+export APPLE_TEAM_ID=ABCDE12345
+cargo xtask release ios --tag v0.1.0-alpha.6 --notes --upload
+```
+
+`release ios` checks the clean tag checkout against `origin`, runs `expo prebuild --platform ios --clean --no-install`
+and `pod install`, archives (`xcodebuild archive`) and exports (default `--export-method app-store-connect`,
+automatic signing or `--provisioning-profile` for manual), verifies `Info.plist` inside the exported
+`.ipa` (`CFBundleIdentifier`, `CFBundleShortVersionString`, `CFBundleVersion == EMBERHUT_BUILD`,
+`EmberhutVersion`), writes `target/bundle/Emberhut-<version>-ios.ipa` plus `.sha256`, writes/prints
+TestFlight notes (up to 4,000 characters) with `--notes`, and optionally uploads via `xcrun altool`
+without logging credentials.
+
+### Building both together
+
+```sh
+cargo xtask release mobile --tag v0.1.0-alpha.6 --notes
+```
+
+`release mobile` validates enabled targets up front and runs `android` then `ios` from the same clean
+tag checkout (pass `--skip-ios` off macOS or `--skip-android` when building iOS only).
+
 ## The assets
 
 V is the full version (`0.1.0-alpha.1`).
@@ -204,6 +274,12 @@ admits `v*` tags only. Only the publish job uses it. No Apple credential is in G
   developer account and imported into the Keychain; set the new name in `EMBERHUT_SIGN_IDENTITY`)
   and the App Store Connect API key used for notarization (revoked and made anew in App Store
   Connect, then stored again with `xcrun notarytool store-credentials emberhut-notary …`).
+- **Mobile signing credentials (local only, never in GitHub)**:
+  - Android: the upload keystore and `.properties` file (`EMBERHUT_ANDROID_KEYSTORE_PROPERTIES`)
+    and optional Firebase `google-services.json` (`GOOGLE_SERVICES_FILE`).
+  - iOS: `APPLE_TEAM_ID`, distribution certificates/profiles in Xcode, and TestFlight upload
+    credentials (`EMBERHUT_ASC_KEY` / `EMBERHUT_ASC_KEY_ID` / `EMBERHUT_ASC_ISSUER` or
+    `EMBERHUT_APPLE_ID` / `EMBERHUT_ASC_KEYCHAIN_ITEM`).
 
 ## Signing the Windows installer
 

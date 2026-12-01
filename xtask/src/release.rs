@@ -8,10 +8,16 @@
 //! - `mac` is the Mac's part: it builds, signs and notarizes the macOS assets on the Mac whose
 //!   Keychain holds the Developer ID identity, uploads them to the draft release and starts the
 //!   publish stage.
+//! - `android`, `ios` and `mobile` build synced phone releases (`Emberhut-<version>-android.aab`
+//!   and `Emberhut-<version>-ios.ipa`) from a clean checkout of the release tag.
 
+mod android;
 pub(crate) mod feed;
+mod git;
+mod ios;
 mod keygen;
 mod mac;
+mod mobile;
 pub(crate) mod notes;
 pub(crate) mod tag;
 mod tools;
@@ -24,7 +30,10 @@ use anyhow::{Context as _, ensure};
 use clap::{Args, Subcommand};
 use emberhut_api::releases::Platform;
 
+pub(crate) use self::android::AndroidArgs;
+pub(crate) use self::ios::IosArgs;
 pub(crate) use self::mac::MacArgs;
+pub(crate) use self::mobile::MobileArgs;
 use self::tag::Tag;
 use crate::say;
 use crate::workspace::Workspace;
@@ -128,6 +137,18 @@ pub(crate) enum Step {
     /// `emberhut-runner-<version>-macos-*.tar.gz` and `emberhut-<version>-macos-*.tar.gz` and
     /// upload them again, and start the release workflow's publish stage. Runs on macOS only.
     Mac(MacArgs),
+
+    /// Build, sign and verify the Android Play `.aab` for a release tag (`EMBERHUT_VERSION`,
+    /// `EMBERHUT_BUILD`), writing `Emberhut-<version>-android.aab` and its `.sha256`.
+    Android(AndroidArgs),
+
+    /// Archive, export, verify and optionally upload the iOS TestFlight `.ipa` for a release
+    /// tag (`EMBERHUT_VERSION`, `EMBERHUT_BUILD`, `APPLE_TEAM_ID`), writing
+    /// `Emberhut-<version>-ios.ipa` and its `.sha256`. Runs on macOS only.
+    Ios(Box<IosArgs>),
+
+    /// Build synced mobile releases (`android` and `ios`) for a release tag in sequence.
+    Mobile(Box<MobileArgs>),
 }
 
 /// Runs `release` with `args`.
@@ -223,6 +244,9 @@ pub(crate) fn run(args: &ReleaseArgs) -> anyhow::Result<()> {
             Ok(())
         }
         Step::Mac(args) => mac::run(args),
+        Step::Android(args) => android::run(args),
+        Step::Ios(args) => ios::run(args),
+        Step::Mobile(args) => mobile::run(args),
     }
 }
 

@@ -75,6 +75,10 @@ reads GitHub's public API, with no credential, and verifies every payload as bef
   strings with the repository's gitleaks rules and a private set of rules; any finding stops it.
   Then it writes and signs the feeds and sums with the update key, checks them as the app would,
   uploads them, writes the notes and publishes the draft.
+- **Maintainer machines build the synced mobile store packages.** `cargo xtask release android --tag <tag>`,
+  `cargo xtask release ios --tag <tag>` (macOS), and `cargo xtask release mobile --tag <tag>` build,
+  sign, and verify the Google Play `.aab` and TestFlight `.ipa` from a clean checkout of the same
+  tag using local upload keystores and Apple credentials; no mobile store credential is kept in GitHub.
 
 ADR 0005's trust section stands for Apple's credentials: the Developer ID identity never leaves
 the Mac's Keychain, and no Apple credential (certificate, API key, password) is a GitHub secret.
@@ -116,8 +120,13 @@ code is the same either way.
   compares only the first three fields.
 - On macOS, `CFBundleShortVersionString` is `X.Y.Z` (Apple accepts only numbers there),
   `CFBundleVersion` is the build, and `EmberhutVersion` holds the full version.
+- On mobile (`apps/mobile/app.config.ts`), when `EMBERHUT_BUILD` and `EMBERHUT_VERSION` are set,
+  `ios.buildNumber` and `android.versionCode` use `EMBERHUT_BUILD` (`1000N`), `version`
+  (`CFBundleShortVersionString` and Android `versionName`) uses plain `X.Y.Z`, and iOS
+  `Info.plist` carries `EmberhutVersion`. Unset falls back to local development build numbers, and
+  invalid values fail config evaluation.
 - `cargo xtask release version <tag>` does the check and prints these values; the workflow, the
-  Mac's leg and `bundle-macos` (when `EMBERHUT_VERSION` and `EMBERHUT_BUILD` are set) all use it.
+  Mac's leg, `bundle-macos`, `release android`, `release ios`, and `release mobile` all use it.
 - Before building, the workflow requires the tagged commit to be on `main` and CI's `ci-ok`
   check to have passed on it, waiting up to an hour for a run in progress.
 
@@ -153,5 +162,5 @@ updater also checks the installer's Authenticode signature (docs/releasing.md).
 - The update key is in GitHub; its exposure is limited to the tag-only publish stage, and
   macOS's own checks don't depend on it.
 - There is no `CHANGELOG.md`: the release notes are only as good as the pull request titles.
-- The phones keep their store builds (ADR 0005 section 6); their build numbers come from the same
-  formula when their release step is built.
+- The phones keep their store channels (ADR 0005 section 6) while sharing the exact tag version and
+  build number via `cargo xtask release android`, `release ios`, and `release mobile`.

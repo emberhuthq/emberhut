@@ -13348,6 +13348,7 @@ dependencies = [
  "clap",
  "emberhut-api",
  "emberhut-core",
+ "flate2",
  "jiff",
  "minisign",
  "minisign-verify",
@@ -13355,6 +13356,7 @@ dependencies = [
  "sha2 0.11.1",
  "tempfile",
  "url",
+ "zip",
 ]
 
 [[package]]

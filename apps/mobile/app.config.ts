@@ -3,17 +3,9 @@ import { cidrOf, privateIpv4Ranges, privateIpv6Ranges } from "./src/api/localNet
 import { dialect } from "./src/api/dialect.ts";
 import { PUSH_CHANNEL } from "./src/api/wire.ts";
 import { readAccountSettings } from "./src/config/account.ts";
+import { readReleaseBuild, type ReleaseBuildConfig } from "./src/config/release.ts";
 
 // android/ and ios/ are generated from this file by `expo prebuild` (Expo CNG) and never committed.
-
-/**
- * The Android versionCode. Bump before every Google Play upload: Play takes each one once (1 is taken), and Android never
- * installs over a higher one.
- */
-const BUILD_NUMBER = 5;
-/** Bump before every TestFlight upload: App Store Connect takes each build number once per version. */
-const IOS_BUILD_NUMBER = 9;
-const VERSION = "0.1.0";
 
 /**
  * The app's name and domain. The name is what the home screen shows; the domain gives the bundle id and the Android
@@ -22,11 +14,6 @@ const VERSION = "0.1.0";
 const BRAND = { name: "Emberhut", domain: "emberhut.com" };
 const appId = `${BRAND.domain.split(".").reverse().join(".")}.mobile`;
 const scheme = BRAND.domain.split(".")[0];
-
-// What differs between builders comes from the environment (env.example): the Firebase file, the Apple team and, at
-// Gradle time, the release keystore (plugins/withReleaseSigning.js). The server is typed in at pairing, never built in.
-const googleServicesFile = process.env.GOOGLE_SERVICES_FILE;
-const appleTeamId = process.env.APPLE_TEAM_ID;
 
 /**
  * The Android channel the server's pushes name, in its spelling when the build has a wire dialect
@@ -48,6 +35,15 @@ export function checkAccountSettings(env: Record<string, string | undefined>): v
   if (!account.ok) throw new Error(account.error);
 }
 checkAccountSettings(process.env);
+
+/** Validates release build overrides from the environment and resolves version and build numbers. */
+export function checkReleaseBuild(env: Record<string, string | undefined>): ReleaseBuildConfig {
+  return readReleaseBuild({
+    EMBERHUT_BUILD: env.EMBERHUT_BUILD,
+    EMBERHUT_VERSION: env.EMBERHUT_VERSION,
+  });
+}
+checkReleaseBuild(process.env);
 
 /** Why the camera is asked for: photos, videos and scanned documents you attach to a message, and the pairing QR code. */
 export const cameraReason =
@@ -84,83 +80,99 @@ const plainHttpExceptions = Object.fromEntries(
   [...privateIpv4Ranges.map(cidrOf), ...privateIpv6Ranges].map((range) => [range, { NSExceptionAllowsInsecureHTTPLoads: true }]),
 );
 
-export default ({ config }: ConfigContext): ExpoConfig => ({
-  ...config,
-  name: BRAND.name,
-  slug: "emberhut",
-  scheme,
-  version: VERSION,
-  orientation: "default",
-  // The ember on its light tile; iOS and Android get their own variants below.
-  icon: "./assets/icon.png",
-  userInterfaceStyle: "automatic",
-  platforms: ["android", "ios"],
-  ios: {
-    bundleIdentifier: appId,
-    // iOS 18's home screen styles: dark draws the ember on the system's dark backdrop, tinted is greyscale for the tint.
-    icon: { light: "./assets/icon.png", dark: "./assets/icon-dark.png", tinted: "./assets/icon-tinted.png" },
-    buildNumber: String(IOS_BUILD_NUMBER),
-    supportsTablet: false,
-    ...(appleTeamId ? { appleTeamId } : {}),
-    // Share Health (modules/health): reading HealthKit, and Health waking the app for new data. Nothing is written to it,
-    // and no clinical records are read, so the access list is empty.
-    entitlements: {
-      "com.apple.developer.healthkit": true,
-      "com.apple.developer.healthkit.access": [],
-      "com.apple.developer.healthkit.background-delivery": true,
-    },
-    infoPlist: {
-      NSAppTransportSecurity: { NSExceptionDomains: plainHttpExceptions },
-      NSHealthShareUsageDescription: healthReason,
-      NSHealthUpdateUsageDescription: healthWriteReason,
-      // No encryption of its own beyond HTTPS: TestFlight needs no export compliance answer.
-      ITSAppUsesNonExemptEncryption: false,
-    },
-  },
-  android: {
-    package: appId,
-    versionCode: BUILD_NUMBER,
-    // Android 13 on: a back swipe shows where it goes before it gets there.
-    predictiveBackGestureEnabled: true,
-    // The ember inside the adaptive icon's safe zone, on the light tile; the monochrome layer is Android 13's themed icon.
-    adaptiveIcon: {
-      foregroundImage: "./assets/adaptive-foreground.png",
-      backgroundImage: "./assets/adaptive-background.png",
-      monochromeImage: "./assets/adaptive-monochrome.png",
-      backgroundColor: "#FFE6C4",
-    },
-    // FCM push: without the file the app builds and runs, only without push.
-    ...(googleServicesFile ? { googleServicesFile } : {}),
-  },
-  plugins: [
-    "expo-secure-store",
-    // The native tab bar: Material 3's bottom navigation on Android wants a Material 3 app theme.
-    ["react-native-bottom-tabs", { theme: "material3" }],
-    // The server's pushes name this channel (its name on the wire); FCM uses it too for any that arrive before
-    // the app made it.
-    ["expo-notifications", { defaultChannel: pushChannel, icon: "./assets/notification-icon.png", color: "#E0501E" }],
-    // Plain HTTP to a server on a private network, in release builds too. Android's network security config can't name
-    // address ranges (only hosts), so cleartext is on for the app and the sign-in screen keeps plain http to private and
-    // CGNAT addresses and localhost (src/api/localNetwork.ts); host names always need https.
-    ["expo-build-properties", { android: { usesCleartextTraffic: true } }],
-    // Dictation into the message box records the microphone; nothing plays or records in the background.
-    ["expo-audio", { microphonePermission: microphoneReason, enableBackgroundPlayback: false }],
-    // expo-camera scans pairing QR codes and documents; it records no video itself, so it asks for no microphone on
-    // Android. Each plugin gets the same reasons: one given none puts in its own default.
-    ["expo-camera", { cameraPermission: cameraReason, microphonePermission: microphoneReason, recordAudioAndroid: false }],
-    // Photos and videos come from the photo picker or the system camera; a video's sound needs the microphone
-    // (RECORD_AUDIO on Android, which expo-audio asks for too).
-    [
-      "expo-image-picker",
-      {
-        cameraPermission: cameraReason,
-        microphonePermission: microphoneReason,
-        photosPermission: "Pictures you pick go to Emberhut with your message.",
+/**
+ * Builds the Expo config from `config` and `env`.
+ * Tag-driven release builds set EMBERHUT_BUILD and EMBERHUT_VERSION (ADR 0032); local dev builds leave them unset.
+ */
+export function createExpoConfig(config: ConfigContext["config"], env: Record<string, string | undefined> = process.env): ExpoConfig {
+  checkAccountSettings(env);
+  const release = checkReleaseBuild(env);
+  // What differs between builders comes from the environment (env.example): the Firebase file, the Apple team and, at
+  // Gradle time, the release keystore (plugins/withReleaseSigning.js). The server is typed in at pairing, never built in.
+  const googleServicesFile = env.GOOGLE_SERVICES_FILE;
+  const appleTeamId = env.APPLE_TEAM_ID;
+
+  return {
+    ...config,
+    name: BRAND.name,
+    slug: "emberhut",
+    scheme,
+    version: release.version,
+    orientation: "default",
+    // The ember on its light tile; iOS and Android get their own variants below.
+    icon: "./assets/icon.png",
+    userInterfaceStyle: "automatic",
+    platforms: ["android", "ios"],
+    ios: {
+      bundleIdentifier: appId,
+      // iOS 18's home screen styles: dark draws the ember on the system's dark backdrop, tinted is greyscale for the tint.
+      icon: { light: "./assets/icon.png", dark: "./assets/icon-dark.png", tinted: "./assets/icon-tinted.png" },
+      buildNumber: release.iosBuildNumber,
+      supportsTablet: false,
+      ...(appleTeamId ? { appleTeamId } : {}),
+      // Share Health (modules/health): reading HealthKit, and Health waking the app for new data. Nothing is written to it,
+      // and no clinical records are read, so the access list is empty.
+      entitlements: {
+        "com.apple.developer.healthkit": true,
+        "com.apple.developer.healthkit.access": [],
+        "com.apple.developer.healthkit.background-delivery": true,
       },
+      infoPlist: {
+        NSAppTransportSecurity: { NSExceptionDomains: plainHttpExceptions },
+        NSHealthShareUsageDescription: healthReason,
+        NSHealthUpdateUsageDescription: healthWriteReason,
+        // No encryption of its own beyond HTTPS: TestFlight needs no export compliance answer.
+        ITSAppUsesNonExemptEncryption: false,
+        ...(release.fullVersion ? { EmberhutVersion: release.fullVersion } : {}),
+      },
+    },
+    android: {
+      package: appId,
+      versionCode: release.androidVersionCode,
+      // Android 13 on: a back swipe shows where it goes before it gets there.
+      predictiveBackGestureEnabled: true,
+      // The ember inside the adaptive icon's safe zone, on the light tile; the monochrome layer is Android 13's themed icon.
+      adaptiveIcon: {
+        foregroundImage: "./assets/adaptive-foreground.png",
+        backgroundImage: "./assets/adaptive-background.png",
+        monochromeImage: "./assets/adaptive-monochrome.png",
+        backgroundColor: "#FFE6C4",
+      },
+      // FCM push: without the file the app builds and runs, only without push.
+      ...(googleServicesFile ? { googleServicesFile } : {}),
+    },
+    plugins: [
+      "expo-secure-store",
+      // The native tab bar: Material 3's bottom navigation on Android wants a Material 3 app theme.
+      ["react-native-bottom-tabs", { theme: "material3" }],
+      // The server's pushes name this channel (its name on the wire); FCM uses it too for any that arrive before
+      // the app made it.
+      ["expo-notifications", { defaultChannel: pushChannel, icon: "./assets/notification-icon.png", color: "#E0501E" }],
+      // Plain HTTP to a server on a private network, in release builds too. Android's network security config can't name
+      // address ranges (only hosts), so cleartext is on for the app and the sign-in screen keeps plain http to private and
+      // CGNAT addresses and localhost (src/api/localNetwork.ts); host names always need https.
+      ["expo-build-properties", { android: { usesCleartextTraffic: true } }],
+      // Dictation into the message box records the microphone; nothing plays or records in the background.
+      ["expo-audio", { microphonePermission: microphoneReason, enableBackgroundPlayback: false }],
+      // expo-camera scans pairing QR codes and documents; it records no video itself, so it asks for no microphone on
+      // Android. Each plugin gets the same reasons: one given none puts in its own default.
+      ["expo-camera", { cameraPermission: cameraReason, microphonePermission: microphoneReason, recordAudioAndroid: false }],
+      // Photos and videos come from the photo picker or the system camera; a video's sound needs the microphone
+      // (RECORD_AUDIO on Android, which expo-audio asks for too).
+      [
+        "expo-image-picker",
+        {
+          cameraPermission: cameraReason,
+          microphonePermission: microphoneReason,
+          photosPermission: "Pictures you pick go to Emberhut with your message.",
+        },
+      ],
+      "expo-video",
+      // The camera is optional on Android: the app installs on a device without one.
+      "./plugins/withScannerCamera.js",
+      "./plugins/withReleaseSigning.js",
     ],
-    "expo-video",
-    // The camera is optional on Android: the app installs on a device without one.
-    "./plugins/withScannerCamera.js",
-    "./plugins/withReleaseSigning.js",
-  ],
-});
+  };
+}
+
+export default ({ config }: ConfigContext): ExpoConfig => createExpoConfig(config, process.env);

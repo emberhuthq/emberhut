@@ -276,17 +276,22 @@ Not run by CI (no Xcode or Android SDK there); record the result in the pull req
   signed with: a development build's profile says `development` (the sandbox); TestFlight and App Store builds carry no
   profile, and ad hoc ones say `production` (production). The server's APNs key must be for the bundle id
   `com.emberhut.mobile`.
-- TestFlight: bump `IOS_BUILD_NUMBER` in `app.config.ts`, prebuild, archive the `Emberhut` scheme with an App Store profile
-  for `com.emberhut.mobile` (`APPLE_TEAM_ID` in `.env`), and upload with an App Store Connect API key.
+- TestFlight: for synced tag releases ([docs/releasing.md](../../docs/releasing.md)), run
+  `cargo xtask release ios --tag <tag>` (on macOS with `APPLE_TEAM_ID`, plus `--upload` with an App Store Connect API
+  key or keychain item); it sets `EMBERHUT_BUILD` and `EMBERHUT_VERSION` automatically via `src/config/release.ts`,
+  prebuilds, archives the `Emberhut` scheme, exports the `.ipa`, and verifies `Info.plist`. Local development builds
+  without those env vars fall back to the constants in `src/config/release.ts`.
 
 ## Android
 
 - `pnpm run android:prebuild` generates `android/` (never committed); `pnpm run android:release` builds a release APK
   with the bundle inside: `android/app/build/outputs/apk/release/app-release.apk`.
-- Google Play: `pnpm run android:bundle` makes the signed AAB (`android/app/build/outputs/bundle/release/app-release.aab`),
-  signed with the upload key (it stops without one); Play App Signing re-signs it for phones. It leaves out 32-bit x86,
-  which no phone runs, to stay under the console's upload size. Bump `BUILD_NUMBER` (the versionCode) in
-  `app.config.ts` before every upload: Play takes each one once.
+- Google Play: for synced tag releases ([docs/releasing.md](../../docs/releasing.md)), run
+  `cargo xtask release android --tag <tag>` (with `EMBERHUT_ANDROID_KEYSTORE_PROPERTIES`, or `cargo xtask release mobile --tag <tag>`
+  for both phones); it passes `EMBERHUT_BUILD` and `EMBERHUT_VERSION`, prebuilds, builds `bundleRelease`, verifies
+  signing and the AAB manifest, and writes `Emberhut-<version>-android.aab`. Or run `pnpm run android:bundle` directly
+  for a signed AAB (`android/app/build/outputs/bundle/release/app-release.aab`), which leaves out 32-bit x86 to stay
+  under Play's upload limit. Local development builds without `EMBERHUT_BUILD` fall back to `src/config/release.ts`.
 - Push: a Firebase project with an Android app for `com.emberhut.mobile`, its `google-services.json` at
   `GOOGLE_SERVICES_FILE`, then build again.
 - Release signing: a keystore and a properties file beside it (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`),

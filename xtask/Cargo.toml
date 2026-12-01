@@ -29,9 +29,17 @@ minisign.workspace = true
 minisign-verify.workspace = true
 # The payloads' and the notes' SHA-256 (the feed, SHA256SUMS).
 sha2.workspace = true
+# Only picks the deflate backend for zip's `deflate-flate2` (pure Rust); nothing in xtask names flate2.
+flate2 = { workspace = true, features = ["rust_backend"] }
+# Reads built Android `.aab` and iOS `.ipa` archives to verify manifests and Info.plist.
+zip = { workspace = true, features = ["deflate-flate2"] }
 
 [dev-dependencies]
 tempfile.workspace = true
+
+[package.metadata.cargo-machete]
+# Used for its backend feature only (see the dependency's comment).
+ignored = ["flate2"]
 
 [lints]
 workspace = true

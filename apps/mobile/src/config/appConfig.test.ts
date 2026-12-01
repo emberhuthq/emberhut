@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
-import appConfig, { cameraReason, microphoneReason } from "../../app.config";
+import appConfig, { cameraReason, createExpoConfig, microphoneReason } from "../../app.config";
 import { cidrOf, privateIpv4Ranges, privateIpv6Ranges } from "@/api/localNetwork";
 import { dialect } from "@/api/dialect";
 import { PUSH_CHANNEL } from "@/api/wire";
 import { channelId } from "@/push/link";
+import { DEFAULT_ANDROID_BUILD_NUMBER, DEFAULT_IOS_BUILD_NUMBER, DEFAULT_VERSION } from "./release";
 
 const config = appConfig({ config: {} } as Parameters<typeof appConfig>[0]);
 
@@ -44,5 +45,39 @@ describe("app.config", () => {
       expect(options(name).microphonePermission).toBe(microphoneReason);
     }
     expect(options("expo-audio").microphonePermission).toBe(microphoneReason);
+  });
+
+  it("falls back to local development build numbers when EMBERHUT_BUILD and EMBERHUT_VERSION are unset", () => {
+    const dev = createExpoConfig({}, {});
+    expect(dev.version).toBe(DEFAULT_VERSION);
+    expect(dev.ios?.buildNumber).toBe(String(DEFAULT_IOS_BUILD_NUMBER));
+    expect(dev.android?.versionCode).toBe(DEFAULT_ANDROID_BUILD_NUMBER);
+    expect(dev.ios?.infoPlist).not.toHaveProperty("EmberhutVersion");
+    expect(dev.ios).not.toHaveProperty("appleTeamId");
+    expect(dev.android).not.toHaveProperty("googleServicesFile");
+  });
+
+  it("wires EMBERHUT_BUILD, EMBERHUT_VERSION, APPLE_TEAM_ID, and GOOGLE_SERVICES_FILE into the config", () => {
+    const release = createExpoConfig(
+      {},
+      {
+        EMBERHUT_BUILD: "10006",
+        EMBERHUT_VERSION: "0.1.0-alpha.6",
+        APPLE_TEAM_ID: "ABCDE12345",
+        GOOGLE_SERVICES_FILE: "/path/to/google-services.json",
+      },
+    );
+    expect(release.version).toBe("0.1.0");
+    expect(release.ios?.buildNumber).toBe("10006");
+    expect(release.android?.versionCode).toBe(10_006);
+    expect(release.ios?.infoPlist?.EmberhutVersion).toBe("0.1.0-alpha.6");
+    expect(release.ios?.appleTeamId).toBe("ABCDE12345");
+    expect(release.android?.googleServicesFile).toBe("/path/to/google-services.json");
+  });
+
+  it("fails loudly when EMBERHUT_BUILD or EMBERHUT_VERSION is invalid", () => {
+    expect(() => createExpoConfig({}, { EMBERHUT_BUILD: "0" })).toThrow(/EMBERHUT_BUILD/);
+    expect(() => createExpoConfig({}, { EMBERHUT_BUILD: "abc" })).toThrow(/EMBERHUT_BUILD/);
+    expect(() => createExpoConfig({}, { EMBERHUT_VERSION: "v0.1.0-alpha.6" })).toThrow(/EMBERHUT_VERSION/);
   });
 });

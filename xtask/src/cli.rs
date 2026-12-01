@@ -52,7 +52,7 @@ pub(crate) enum Task {
     WindowsInstaller(WindowsArgs),
 
     /// The steps of a GitHub release: tag numbers, notes, the updater's signed feed, a new
-    /// update key, and the Mac's part (docs/releasing.md).
+    /// update key, the Mac's part, and synced mobile builds (docs/releasing.md).
     Release(ReleaseArgs),
 
     /// Research pieces for emberhut.com/research: `research new "<title>"` starts one from the

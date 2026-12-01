@@ -27,6 +27,7 @@ use crate::bundle_macos::{self, BundleArgs, Layout, dmg, sign, tool};
 use crate::cmd;
 use crate::files::{remove_dir_if_present, remove_file_if_present};
 use crate::release::feed::REPOSITORY;
+use crate::release::git::check_tag_checkout;
 use crate::release::release_tag;
 use crate::release::tag::Tag;
 use crate::say;
@@ -122,23 +123,6 @@ impl MacArgs {
 pub(crate) fn server_archive(version: &str) -> (String, String) {
     let dir = format!("emberhut-server-{version}-macos-universal");
     (format!("{dir}.tar.gz"), dir)
-}
-
-/// The commit `git ls-remote origin refs/tags/<tag>*` says `tag` is on: the peeled `^{}` line
-/// of an annotated tag, else the tag's own.
-#[must_use]
-pub(crate) fn remote_tag_commit(ls_remote: &str, tag: &str) -> Option<String> {
-    let reference = format!("refs/tags/{tag}");
-    let peeled = format!("{reference}^{{}}");
-    let lines: Vec<(&str, &str)> = ls_remote
-        .lines()
-        .filter_map(|line| line.split_once('\t'))
-        .collect();
-    lines
-        .iter()
-        .find(|(_, name)| *name == peeled)
-        .or_else(|| lines.iter().find(|(_, name)| *name == reference))
-        .map(|(sha, _)| (*sha).to_owned())
 }
 
 /// The title release.yml's `run-name` gives the build stage's run of `tag` (the tag's push, or
@@ -258,13 +242,6 @@ pub(crate) fn publish_command(tag: &Tag) -> Command {
     ])
 }
 
-/// A git command in `root`.
-fn git(root: &Path, args: &[&str]) -> Command {
-    let mut command = Command::new("git");
-    command.arg("-C").arg(root).args(args);
-    command
-}
-
 /// Runs `release mac`.
 ///
 /// # Errors
@@ -309,35 +286,8 @@ pub(crate) fn run(args: &MacArgs) -> anyhow::Result<()> {
 /// The checks before anything is built.
 fn check(tag: &Tag, root: &Path) -> anyhow::Result<()> {
     let name = tag.name();
-    let status = cmd::stdout(&mut git(root, &["status", "--porcelain"]))?;
-    ensure!(
-        status.trim().is_empty(),
-        "the checkout has changes; release from a clean checkout of {name}:\n{status}"
-    );
-    let head = cmd::stdout(&mut git(root, &["rev-parse", "HEAD"]))?;
-    let tagged = cmd::stdout(&mut git(
-        root,
-        &["rev-parse", &format!("{name}^{{commit}}")],
-    ))
-    .with_context(|| format!("there's no tag {name} here; `git fetch --tags` first"))?;
-    ensure!(
-        head.trim() == tagged.trim(),
-        "HEAD isn't {name}; `git switch --detach {name}` first"
-    );
-    let remote = cmd::stdout(&mut git(
-        root,
-        &[
-            "ls-remote",
-            "origin",
-            &format!("refs/tags/{name}"),
-            &format!("refs/tags/{name}^{{}}"),
-        ],
-    ))?;
-    ensure!(
-        remote_tag_commit(&remote, &name).as_deref() == Some(tagged.trim()),
-        "{name} on origin isn't this commit"
-    );
-    let runs = cmd::stdout(&mut run_list_command(tagged.trim()))?;
+    let commit = check_tag_checkout(tag, root)?;
+    let runs = cmd::stdout(&mut run_list_command(&commit))?;
     ensure!(
         tag_run_succeeded(&runs, &name),
         "the release workflow's build run for {name} (\"{}\") hasn't succeeded (yet); see \
@@ -433,8 +383,8 @@ mod tests {
     use clap::{CommandFactory as _, FromArgMatches as _};
 
     use super::{
-        MacArgs, draft_problem, publish_command, remote_tag_commit, run_list_command,
-        server_archive, tag_run_succeeded, upload_command,
+        MacArgs, draft_problem, publish_command, run_list_command, server_archive,
+        tag_run_succeeded, upload_command,
     };
     use crate::bundle_macos::plan::{Notarization, Signing};
     use crate::cli::{Cli, Task};
@@ -538,23 +488,6 @@ mod tests {
                 "emberhut-server-0.1.0-alpha.1-macos-universal".to_owned()
             )
         );
-    }
-
-    #[test]
-    fn the_remote_tag_is_its_peeled_commit() {
-        let annotated = "1111111111111111111111111111111111111111\trefs/tags/v0.1.0\n\
-                         2222222222222222222222222222222222222222\trefs/tags/v0.1.0^{}\n";
-        assert_eq!(
-            remote_tag_commit(annotated, "v0.1.0").as_deref(),
-            Some("2222222222222222222222222222222222222222")
-        );
-        let light = "3333333333333333333333333333333333333333\trefs/tags/v0.1.0\n";
-        assert_eq!(
-            remote_tag_commit(light, "v0.1.0").as_deref(),
-            Some("3333333333333333333333333333333333333333")
-        );
-        assert_eq!(remote_tag_commit(light, "v0.1.0-alpha.1"), None);
-        assert_eq!(remote_tag_commit("", "v0.1.0"), None);
     }
 
     #[test]
