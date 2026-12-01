@@ -1430,7 +1430,39 @@ impl RunnerService {
                 Some(body),
             )
             .await?;
+        if from == by::ASSISTANT {
+            self.follow_turn(machine, id).await;
+        }
         Ok(object(answer))
+    }
+
+    /// Follows the session `id` on `machine` again for the turn the assistant just sent it, so
+    /// that turn's end is news as its first one was: a followed session is no longer followed
+    /// once it ends, and a follow-up turn on it would otherwise end unheard. A session the
+    /// person drives themselves, or one still followed (its reason kept), is left as it was.
+    /// Never fails the send: logged.
+    async fn follow_turn(&self, machine: &str, id: &SessionId) {
+        match self.parts.threads.followed().await {
+            Ok(followed) if followed.iter().any(|thread| thread.id == id.as_str()) => return,
+            Ok(_) => {}
+            Err(error) => {
+                tracing::warn!(%machine, session = %id, %error, "the followed sessions could not be read");
+            }
+        }
+        let thread = match self.parts.store.get(machine, id.as_str()).await {
+            Ok(thread) => thread,
+            Err(error) => {
+                tracing::warn!(%machine, session = %id, %error, "a session sent a turn could not be read to follow it");
+                return;
+            }
+        };
+        if thread.as_ref().is_some_and(|thread| thread.direct) {
+            return;
+        }
+        let why = thread.map_or_else(|| id.to_string(), |thread| thread.title);
+        if let Err(error) = self.parts.threads.follow(machine, id.as_str(), &why).await {
+            tracing::warn!(%machine, session = %id, %error, "a session sent a turn could not be followed");
+        }
     }
 
     /// Stops the session `id`'s running turn (`interrupt`), or it and its queued turns

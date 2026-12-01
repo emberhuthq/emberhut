@@ -25,6 +25,18 @@ impl Token {
         Ok(Self(URL_SAFE_NO_PAD.encode(random::bytes::<32>(random)?)))
     }
 
+    /// A token saved earlier as its text: `None` unless `text` (trimmed) is what [`Self::generate`]
+    /// writes, 43 URL-safe base64 characters.
+    #[must_use]
+    pub fn from_saved(text: &str) -> Option<Self> {
+        let text = text.trim();
+        (text.len() == 43
+            && text
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'))
+        .then(|| Self(text.to_owned()))
+    }
+
     /// The token as the client sends it back.
     #[must_use]
     pub fn as_str(&self) -> &str {
@@ -67,6 +79,21 @@ mod tests {
         let b = Token::generate(&OsRandom).unwrap();
         assert_ne!(a.as_str(), b.as_str());
         assert_eq!(a.hash().as_bytes(), SecretHash::of(a.as_str()).as_bytes());
+    }
+
+    #[test]
+    fn a_saved_token_reads_back_and_nothing_else_does() {
+        let token = Token::generate(&OsRandom).unwrap();
+        let saved = format!("{}\n", token.as_str());
+        assert_eq!(Token::from_saved(&saved).unwrap().as_str(), token.as_str());
+        for bad in [
+            "",
+            "short",
+            &"a".repeat(44),
+            &format!("{}!", &token.as_str()[..42]),
+        ] {
+            assert!(Token::from_saved(bad).is_none(), "{bad}");
+        }
     }
 
     #[test]

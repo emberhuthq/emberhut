@@ -470,3 +470,82 @@ async fn threads_lists_the_runners_accounts_and_machines() {
         ])
     );
 }
+
+/// The followed threads: each one's id and why.
+#[expect(
+    clippy::unwrap_used,
+    reason = "a test helper: a failure here fails the test that called it"
+)]
+async fn followed(app: &TestApp) -> Vec<(String, String)> {
+    app.state
+        .threads()
+        .followed()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|thread| (thread.id, thread.why))
+        .collect()
+}
+
+#[tokio::test]
+async fn a_follow_up_turn_the_assistant_sends_is_followed_to_its_end() {
+    let app = app().await;
+    let ended = |id: &str| {
+        json!({
+            "machine": "build", "kind": "turn_finished", "at": "2026-11-25T10:05:00.000Z",
+            "session": { "id": id, "title": "Fix the build", "project": "", "status": "completed",
+                         "account": "work", "cwd": "/work/app", "meta": { "direct": false } },
+        })
+    };
+
+    // A followed session's first turn ends: it is no longer followed.
+    session(&app, "r-1a", false).await;
+    app.state
+        .threads()
+        .follow("build", "r-1a", "the build fix")
+        .await
+        .unwrap();
+    // A turn sent while it is still followed keeps the reason it was followed for.
+    app.runners
+        .answer("build", "/sessions/r-1a/send", json!({ "turn": "r-1a:2" }));
+    app.call_tool(
+        "thread_send",
+        json!({ "machine": "build", "thread": "r-1a", "message": "Also check the docs" }),
+    )
+    .await;
+    assert_eq!(
+        followed(&app).await,
+        vec![("r-1a".to_owned(), "the build fix".to_owned())]
+    );
+    report(&app, "/api/runner/events", &ended("r-1a")).await;
+    assert_eq!(followed(&app).await, Vec::<(String, String)>::new());
+
+    // The assistant sends it a follow-up: followed again, so that turn's end is news too.
+    app.call_tool(
+        "thread_send",
+        json!({ "machine": "build", "thread": "r-1a", "message": "Redo it" }),
+    )
+    .await;
+    assert_eq!(
+        followed(&app).await,
+        vec![("r-1a".to_owned(), "Fix the build".to_owned())]
+    );
+    session(&app, "r-1a", false).await;
+    report(&app, "/api/runner/events", &ended("r-1a")).await;
+    assert_eq!(
+        followed(&app).await,
+        Vec::<(String, String)>::new(),
+        "its second end was told"
+    );
+
+    // A session the person drives themselves isn't followed for the assistant's word in it.
+    session(&app, "r-2b", true).await;
+    app.runners
+        .answer("build", "/sessions/r-2b/send", json!({ "turn": "r-2b:2" }));
+    app.call_tool(
+        "session_send",
+        json!({ "thread": "r-2b", "message": "The answer is B." }),
+    )
+    .await;
+    assert_eq!(followed(&app).await, Vec::<(String, String)>::new());
+}

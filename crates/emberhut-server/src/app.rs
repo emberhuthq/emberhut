@@ -512,7 +512,8 @@ impl AppState {
             workers
         };
         let worker_tokens = crate::mcp::worker_tokens::WorkerTokens::new(Arc::clone(&random));
-        let runner_token = crate::mcp::runner_token::RunnerToken::new(Arc::clone(&random));
+        let runner_token =
+            crate::mcp::runner_token::RunnerToken::kept_in(Arc::clone(&random), &secrets_dir);
         let (secrets_dir_for_messaging, public_url_for_messaging) =
             (secrets_dir.clone(), public_url.clone());
         let direct_scheme = direct_scheme(&public_url);

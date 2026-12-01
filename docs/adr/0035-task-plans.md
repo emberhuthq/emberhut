@@ -93,8 +93,9 @@ flag on, the list now always carries the server's own entry (named `emberhut`, a
 names itself to MCP clients):
 
 - **Its own endpoint, `POST /mcp/runner`, and a token kind of its own.** The runner sessions'
-  token is one random token per server process, made the first time the list hands it out and
-  held in memory as its hash, like the rooms' and the workers' tokens. Only the list hands it out,
+  token is one random token per server, made the first time the list hands it out and checked by
+  its hash. A server with a secrets directory keeps it there, readable by its owner only, and reads
+  it back after a restart; without one it lives in memory. Only the list hands it out,
   and only a runner's token reaches the list. One path per kind of token is how the server
   already tells callers apart (rooms on `/mcp/emberhut`, workers on `/mcp/worker`): each route
   reads one token store and picks its tools from it alone, so a room token on the runner path, or
@@ -124,10 +125,12 @@ names itself to MCP clients):
   at another address, the operator lists the entry in the file instead: a file entry for one of the
   server's endpoints (by its URL's path) or named `emberhut` is kept as written, gets the session
   header, and, pointing at `/mcp/runner` without an `Authorization`, gets the token.
-- **After a restart** the token is new and the old one is an unknown caller (401). Runners fetch
-  the list when they start and every ten minutes after, and give each new turn the list they last
-  had, so a session works again from its first turn after the next fetch; a runner that can't
-  reach the list keeps the one it had.
+- **After a restart** the kept token is read back, so a turn opened before the restart, and every
+  turn opened before its runner next fetches the list, keeps reaching its plan. (Before it was
+  kept, a restart made a new one and the old one was an unknown caller, 401, until the next
+  fetch.) Runners fetch the list when they start and every ten minutes after, and give each new
+  turn the list they last had; a runner that can't reach the list keeps the one it had. Deleting
+  the kept file and restarting makes a new token, which reaches the sessions from the next fetch.
 
 With the flag off the list is the file's alone, no token is made, and every call to
 `/mcp/runner` is an unknown caller.
