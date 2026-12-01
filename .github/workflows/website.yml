@@ -24,13 +24,15 @@ on:
       - "website/**"
       - "CONTRIBUTING.md"
       - ".github/workflows/website.yml"
+  release:
+    types: [published, edited, deleted]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: website-${{ github.event.pull_request.number || github.ref }}
+  group: website-${{ github.event.pull_request.number || (github.event_name == 'release' && 'refs/heads/main' || github.ref) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 defaults:
@@ -42,12 +44,17 @@ jobs:
     name: build
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    outputs:
+      sha: ${{ steps.sha.outputs.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event_name == 'release' && 'main' || '' }}
           persist-credentials: false
           # Each docs page shows when it last changed, from git.
           fetch-depth: 0
+      - id: sha
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22"
@@ -56,9 +63,14 @@ jobs:
           npm install --global --prefix "$RUNNER_TEMP/pnpm" "pnpm@$(node -p "require('./website/package.json').packageManager.replace(/^pnpm@/, '')")"
           echo "$RUNNER_TEMP/pnpm/bin" >> "$GITHUB_PATH"
       - run: pnpm --dir website install --frozen-lockfile
+      - name: Release feed tests
+        run: pnpm --dir website test
       - name: Chromium, to draw the Mermaid diagrams
         run: pnpm --dir website exec playwright install --with-deps chromium
       - name: Build (fails on a broken link)
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          EMBERHUT_RELEASES_REQUIRED: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
         run: pnpm --dir website build
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -72,6 +84,7 @@ jobs:
     needs: build
     if: >-
       (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'release') ||
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
       (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-24.04
@@ -96,7 +109,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           PR: ${{ github.event.pull_request.number }}
-          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          SHA: ${{ github.event.pull_request.head.sha || needs.build.outputs.sha }}
         run: |
           test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::CLOUDFLARE_API_TOKEN isn't set for this repository"; exit 1; }
           if [ -n "$PR" ]; then branch="pr-$PR"; message="Preview of pull request #$PR"; else branch=main; message="main"; fi

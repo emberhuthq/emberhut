@@ -1,10 +1,10 @@
-// Download: picks the right installer for this visitor from the repository's GitHub releases, for every download button
+// Download: picks the right installer for this visitor from the site's static release feed, for every download button
 // ([data-dl-button], with its [data-dl-meta] line) and the download card ([data-download]). Without JavaScript, or if
-// GitHub doesn't answer, the plain links in the page stay: the buttons go to the releases page. Asks
-// GitHub's public API straight from the browser (no token, no cookies, no referrer) and keeps the answer in this tab's
-// session storage for ten minutes, so moving between pages doesn't ask again.
+// the feed doesn't answer, the plain links in the page stay: the buttons go to the releases page. Reads
+// /releases/v1/index.json from this site (built from GitHub Releases; no third-party request, no cookies) and keeps
+// the answer in this tab's session storage for ten minutes, so moving between pages doesn't ask again.
 const REPO = "emberhuthq/emberhut";
-const API = `https://api.github.com/repos/${REPO}/releases?per_page=20`;
+const FEED = "/releases/v1/index.json";
 const RELEASES = `https://github.com/${REPO}/releases`;
 const GUIDE = "/docs/install/";
 const FROM_SOURCE = "/docs/contributing/";
@@ -90,12 +90,13 @@ async function releases() {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
   try {
-    const res = await fetch(API, { signal: ctl.signal, headers: { Accept: "application/vnd.github+json" }, credentials: "omit", referrerPolicy: "no-referrer" });
-    if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
+    const res = await fetch(FEED, { signal: ctl.signal, headers: { Accept: "application/json" }, credentials: "omit" });
+    if (!res.ok) throw new Error(`Feed answered ${res.status}`);
     const raw = await res.json();
-    if (!Array.isArray(raw)) throw new Error("not a list");
+    const items = Array.isArray(raw) ? raw : raw?.releases;
+    if (!Array.isArray(items)) throw new Error("not a list");
     // keep only what the page uses
-    const list = raw.map((r) => ({
+    const list = items.map((r) => ({
       tag_name: String(r.tag_name || ""), name: r.name, draft: !!r.draft, prerelease: !!r.prerelease, html_url: r.html_url, published_at: r.published_at,
       assets: (r.assets || []).map((a) => ({ name: String(a.name || ""), browser_download_url: a.browser_download_url, size: a.size })),
     }));

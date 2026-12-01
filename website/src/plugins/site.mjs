@@ -6,6 +6,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { generateReleaseFeeds } from "../lib/releases.mjs";
 
 // /pagefind/ holds the search, whose worker compiles WebAssembly under its own response's policy.
 const BUILT = ["/docs/*", "/research/*", "/pagefind/*"];
@@ -23,9 +24,11 @@ export function emberhutSite() {
   return {
     name: "emberhut-site",
     hooks: {
-      "astro:build:done": ({ dir, logger }) => {
+      "astro:build:done": async ({ dir, logger }) => {
         const out = fileURLToPath(dir);
         fs.rmSync(path.join(out, "README.md"), { force: true });
+
+        await generateReleaseFeeds(out, { logger });
 
         checkLinks(out, logger);
 

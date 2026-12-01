@@ -18,12 +18,12 @@
 <link rel="icon" href="/favicon.ico" sizes="32x32">
 <link rel="icon" href="/shared/brand/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/shared/brand/apple-touch-icon.png">
-<link rel="stylesheet" href="/shared/cbase.css?v=b806b218c0">
-<link rel="stylesheet" href="/shared/ember.css?v=b806b218c0">
-<link rel="stylesheet" href="/shared/app.css?v=b806b218c0">
-<link rel="stylesheet" href="/shared/cta.css?v=b806b218c0">
-<link rel="stylesheet" href="/site.css?v=b806b218c0">
-<script src="/shared/theme.js?v=b806b218c0"></script>
+<link rel="stylesheet" href="/shared/cbase.css?v=4c1cb8c657">
+<link rel="stylesheet" href="/shared/ember.css?v=4c1cb8c657">
+<link rel="stylesheet" href="/shared/app.css?v=4c1cb8c657">
+<link rel="stylesheet" href="/shared/cta.css?v=4c1cb8c657">
+<link rel="stylesheet" href="/site.css?v=4c1cb8c657">
+<script src="/shared/theme.js?v=4c1cb8c657"></script>
 </head>
 <body class="doc">
 <a class="skip" href="#main">Skip to content</a>
@@ -56,7 +56,7 @@
 <div class="wrap doc-wrap">
 <article class="doc-body">
 <h1>Privacy</h1>
-<p class="updated">Emberhut by Symploc · Last updated 28 November 2026</p>
+<p class="updated">Emberhut by Symploc · Last updated 1 December 2026</p>
 <p class="lede">The short version: Emberhut runs on your computer and keeps your data there, Symploc runs no server your messages or data pass through, and this website doesn't track you.</p>
 <p>Emberhut is made by <a href="https://symploc.com">Symploc</a> (Symploc, LLC, a Delaware limited liability company; "we", "us"). This page explains what data the Emberhut software, its Chrome extension and the emberhut.com website handle, and where it goes.</p>
 
@@ -68,7 +68,7 @@
   <li><b>Notifications on Android.</b> If you turn them on, your hut sends them through Google's Firebase Cloud Messaging, from your own Firebase project. Each one carries the room's name and the start of the reply.</li>
   <li><b>The optional account.</b> If you sign in with an emberhut.com account (optional, and not part of builds from source), our directory keeps your account id and, for each computer you add, its id, public key, name and when you added it, so your apps can find it. It never receives your messages or data and gives no one access to your computers. Sign-in is handled by Clerk.</li>
   <li><b>No telemetry.</b> The software doesn't send usage analytics or crash reports to us. If that ever changes, it will be opt-in and described here first.</li>
-  <li><b>Updates.</b> The desktop app looks for updates on Emberhut's public GitHub Releases page once a day, or when you ask it to. GitHub sees your IP address, as for any download; the app sends no account, device or usage data with the request. You can turn the daily check off in Settings → Updates.</li>
+  <li><b>Updates.</b> The desktop app reads a static release feed on emberhut.com once a day, or when you ask it to, falling back to GitHub's public Releases API if emberhut.com can't be reached, and downloads installers from GitHub Releases. The feed host sees your IP address, as for any download; the app sends no account, device or usage data with the request. You can turn the daily check off in Settings → Updates.</li>
 </ul>
 
 <h2 id="chrome-extension">The Chrome extension</h2>
@@ -87,7 +87,7 @@
 <ul>
   <li>The site is served by Cloudflare. Like any web host, Cloudflare processes technical data needed to deliver and protect the site, such as your IP address, browser and the pages requested, under its privacy policy.</li>
   <li>If you email us, for example to join the waitlist, we keep your email address and message to reply and to tell you about Emberhut. We don't sell it or share it for marketing. Ask us and we'll delete it.</li>
-  <li>The download buttons ask GitHub's public API which releases exist, straight from your browser, with no cookies or referrer. That request sends your IP address and browser details to GitHub, under GitHub's privacy statement; we never see it. Your browser keeps the answer in this tab's session storage for ten minutes.</li>
+  <li>The download buttons read a static release list on emberhut.com (<code>/releases/v1/index.json</code>) built from GitHub Releases, so no request goes to GitHub until you click a download link. Your browser keeps the answer in this tab's session storage for ten minutes.</li>
   <li>A pairing link (emberhut.com/pair) keeps its code after the "#", which your browser never sends to any server.</li>
 </ul>
 
@@ -116,6 +116,6 @@
     <span class="foot-links"><a href="/download/">Download</a><a href="/docs/">Docs</a><a href="/research/">Research</a><a href="/privacy/">Privacy</a><a href="/terms/">Terms</a><a href="/trademarks/">Trademarks</a><a href="https://github.com/emberhuthq/emberhut">GitHub</a><a href="mailto:hello@emberhut.com">Contact</a><button type="button" class="theme-toggle" data-theme-toggle aria-pressed="false">Dark paper</button></span>
   </div>
 </footer>
-<script type="module" src="/shared/doc.js?v=b806b218c0"></script>
+<script type="module" src="/shared/doc.js?v=4c1cb8c657"></script>
 </body>
 </html>

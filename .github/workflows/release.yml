@@ -446,6 +446,7 @@ jobs:
     environment: release
     permissions:
       contents: write
+      actions: write
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -589,6 +590,11 @@ jobs:
             gh release edit "$TAG" --draft=false --latest
           fi
           echo "### Published $TAG: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG" >> "$GITHUB_STEP_SUMMARY"
+      - name: Refresh the website's release feeds
+        run: |
+          # Publishing with GITHUB_TOKEN does not fire `on: release` on other workflows,
+          # so dispatch website.yml on main explicitly to rebuild /releases/v1/*.json.
+          gh workflow run website.yml --ref main
       - name: Remove the key and the rules
         if: always()
         run: rm -f "$RUNNER_TEMP/update.key" "$RUNNER_TEMP/private-words.toml"

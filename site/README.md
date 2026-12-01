@@ -6,8 +6,7 @@ home page, the download page, the privacy and terms pages, the pairing page and 
 `website/`, which publishes this folder as it is beside them; see [website/README.md](../website/README.md).
 
 It's hand-written HTML and CSS with a few small ES modules, no build step and no third-party scripts: fonts,
-images and scripts all load from this site, and nothing tracks visitors. The one request to another site is the
-download section's, to GitHub's public releases API (below).
+images, scripts and release metadata all load from this site, and nothing tracks visitors.
 
 ```
 index.html              the home page
@@ -26,14 +25,14 @@ shared/
   ember.css, ember.js   the living ember: its layers are in ember/, and it glows, blinks, hops and talks
   reveal.js, copy.js    sections that fade in, copy buttons
   doc.js, pair.js       the inner pages' script, and reading a pairing link's code
-  download.js           the download buttons and card: pick this visitor's installer from the GitHub releases
+  download.js           the download buttons and card: pick this visitor's installer from `/releases/v1/index.json`
   fonts/                Instrument Serif and Instrument Sans (Latin subsets) for the pages, each with its
                         licence; Baloo 2 and Figtree come with the shared base styles and aren't used here
   brand/                the app icon and favicon
   logos/                the services' logos, unchanged from each brand's own files (see below)
   theme.js              light paper for everyone; the footer's Dark paper button switches, kept in the browser
-_headers                response headers: CSP (scripts from this site only; connections to this site and
-                        api.github.com), HSTS, caching
+_headers                response headers: CSP (scripts and connections to this site only), HSTS, caching (including
+                        5-minute caching on `/releases/*`)
 favicon.svg, apple-touch-icon.png, og.png, robots.txt, sitemap.xml
 ```
 
@@ -49,10 +48,10 @@ installer isn't code-signed yet, and the page says so. Change the page when thos
 The main action on every page is downloading Emberhut for the visitor's own system. `shared/download.js` fills
 every `data-dl-button` link (the header's compact one, the hero's and the closing section's), every `data-dl-meta`
 line under them, and the card marked `data-download` on the home page and on `/download/`. Without JavaScript, or
-when GitHub doesn't answer, the buttons go to the releases page. With it:
+when the static feed doesn't answer, the buttons go to the releases page. With it:
 
-- it reads `https://api.github.com/repos/emberhuthq/emberhut/releases?per_page=20` (unauthenticated, no cookies,
-  no referrer), gives up after 5 seconds, and keeps the answer in session storage for 10 minutes;
+- it reads `/releases/v1/index.json` from this site (built at deploy time from GitHub Releases; no cookies, no
+  third-party API request), gives up after 5 seconds, and keeps the answer in session storage for 10 minutes;
 - the newest release wins by its tag (`-alpha.N`, then `-beta.N`, then `-rc.N`, then the plain `vX.Y.Z`). A
   pre-release is labelled by its suffix ("Alpha · 0.1.0-alpha.1", "Beta · …", "Release candidate · …"), and the
   newest stable release, if any, is offered beside it;
@@ -64,7 +63,8 @@ when GitHub doesn't answer, the buttons go to the releases page. With it:
 - the waitlist is never the main action: one small "Not ready for alpha? Get notified for beta" link in the card;
 - while `WINDOWS_SIGNED` is `false`, the Windows link carries a note about SmartScreen.
 
-Calling the API from the browser sends the visitor's IP address to GitHub; the privacy page says so.
+Reading `/releases/v1/index.json` avoids sending the visitor's browser straight to GitHub's API; GitHub sees the
+visitor only once they click a download link.
 
 The services are shown with their own logos, taken unchanged from each brand's published files (Google's
 PNG icons for Gmail and Google Calendar, SVGs for the rest), only to say what Emberhut works with. Keep them
