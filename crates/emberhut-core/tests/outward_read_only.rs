@@ -609,3 +609,59 @@ fn a_steps_targets_are_the_branch_it_reaches_or_the_address_it_writes_to() {
         );
     }
 }
+
+/// Script files a staging check runs, by path, under `/w/task`.
+struct TaskFiles;
+
+impl Remotes for TaskFiles {
+    fn home(&self) -> &str {
+        HOME
+    }
+
+    fn remotes(&self, _: &str) -> Option<Vec<String>> {
+        None
+    }
+
+    fn read_file(&self, path: &str) -> Option<String> {
+        let text = match path {
+            "/w/task/film.cjs" => {
+                "// https://www.apache.org/licenses\nawait page.goto('https://staging.example.com/settings');"
+            }
+            "/w/task/both.cjs" => {
+                "await page.goto('https://staging.example.com/a');\nawait fetch('https://api.example.com/b', { method: 'POST' });"
+            }
+            "/w/task/cli.js" => {
+                "#!/usr/bin/env node\n// http://www.apache.org/licenses/LICENSE-2.0\nrequire('./lib/cli');"
+            }
+            _ => return None,
+        };
+        Some(text.to_owned())
+    }
+}
+
+#[test]
+fn a_browser_run_on_staging_is_staging_work() {
+    let check = |command: &str| match outward::reading_in(command, Some("/w/task"), &TaskFiles) {
+        Reading::Outward(steps) | Reading::Unsure(steps) => steps
+            .iter()
+            .all(|step| outward::is_staging_check(step, &TaskFiles)),
+        Reading::Clear => false,
+    };
+    for run in [
+        "node /w/task/cli.js screenshot --load-storage /srv/live/state.json https://staging.example.com/settings shot.png",
+        "node film.cjs",
+        "node staging-walk.cjs",
+    ] {
+        assert!(check(run), "{run}");
+    }
+    for run in [
+        // A production address beside the staging one, in the script or in the command.
+        "node both.cjs",
+        "node /w/task/cli.js screenshot https://staging.example.com/a https://www.example.com/b shot.png",
+        "node staging-walk.cjs --env prod",
+        // Nothing says staging.
+        "node walk.cjs",
+    ] {
+        assert!(!check(run), "{run}");
+    }
+}

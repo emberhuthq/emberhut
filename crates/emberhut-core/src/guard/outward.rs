@@ -496,10 +496,73 @@ pub fn is_staging_write(step: &Step) -> bool {
                 .nth(1)
                 .and_then(|address| address.split('/').next())
                 .map_or("", |host| host.split(':').next().unwrap_or(host));
-            let labels: Vec<&str> = host.split(['.', '-']).collect();
-            !labels.iter().any(|label| is(&PRODUCTION_WORD, label))
-                && labels.iter().any(|label| is(&STAGING_WORD, label))
+            is_staging_host(host)
         })
+}
+
+/// Whether `host` is a staging host: a staging word (`staging`, `stage`, `stg`, `preview`) and
+/// no production word between its dots and dashes.
+fn is_staging_host(host: &str) -> bool {
+    let labels: Vec<&str> = host.split(['.', '-']).collect();
+    !labels.iter().any(|label| is(&PRODUCTION_WORD, label))
+        && labels.iter().any(|label| is(&STAGING_WORD, label))
+}
+
+// An address's host, in a command or a script's text.
+pattern!(ADDRESS_HOST, r"(?i)\bhttps?://([a-z0-9.-]+)");
+
+/// A host's domain: its last two names (`api-staging.example.com`: `example.com`).
+fn domain_of(host: &str) -> String {
+    let names: Vec<&str> = host.trim_end_matches('.').rsplitn(3, '.').collect();
+    names
+        .iter()
+        .take(2)
+        .rev()
+        .copied()
+        .collect::<Vec<_>>()
+        .join(".")
+        .to_ascii_lowercase()
+}
+
+/// Whether `step` is a staging check: a script or inline code (a browser run that films the
+/// staging site, a walkthrough) whose words name nothing that names production, as
+/// [`is_staging_preview`] reads a deploy script's, and that names a staging target (in its
+/// words, or as a staging host in its command or the script files it runs that can be read:
+/// `files`, as [`shown_files`] reads them), with no address that is not a staging host on a
+/// staging host's domain (`api.example.com` beside `staging.example.com`: production).
+#[must_use]
+pub fn is_staging_check(step: &Step, files: &dyn Remotes) -> bool {
+    if !matches!(step.what.as_str(), unsure::SCRIPT | unsure::CODE) {
+        return false;
+    }
+    let mut staging = false;
+    for word in step.argv.iter().flat_map(|word| target_words(word)) {
+        if is(&PRODUCTION_WORD, word) {
+            return false;
+        }
+        staging |= is(&STAGING_WORD, word);
+    }
+    let Some(re) = ADDRESS_HOST.as_ref() else {
+        return false;
+    };
+    let shown = shown_files(std::slice::from_ref(step), "", files);
+    let hosts: Vec<&str> = step
+        .argv
+        .iter()
+        .map(String::as_str)
+        .chain(shown.iter().map(|(_, text)| text.as_str()))
+        .flat_map(|text| re.captures_iter(text))
+        .filter_map(|found| found.get(1).map(|host| host.as_str()))
+        .collect();
+    let domains: Vec<String> = hosts
+        .iter()
+        .filter(|host| is_staging_host(host))
+        .map(|host| domain_of(host))
+        .collect();
+    (staging || !domains.is_empty())
+        && !hosts
+            .iter()
+            .any(|host| !is_staging_host(host) && domains.contains(&domain_of(host)))
 }
 
 /// The words of one of a deploy's arguments that can name where it goes: of a path, its file
