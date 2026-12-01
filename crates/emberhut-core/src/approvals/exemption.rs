@@ -9,7 +9,8 @@
 //! the guard rails' to say:
 //!
 //! - a push or a merge into a branch: `owner/repo:branch`;
-//! - an HTTP write: `METHOD host/path` (`POST api.example.com/v1/items/12`);
+//! - an HTTP write: `METHOD host/path`, then its body when the command holds all of it, JSON
+//!   with its keys sorted (`POST api.example.com/v1/deploy {"app":"a1"}`);
 //! - a final click in a page: the page's address without its scheme (`app.example.com/board`).
 //!
 //! The fixed core is never exempt, and the default agent has none.

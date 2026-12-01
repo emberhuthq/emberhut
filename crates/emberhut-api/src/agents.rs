@@ -358,7 +358,8 @@ pub struct PoliciesRequest {
 
 /// A kind of an agent's steps that needs no approval for targets matching a pattern, whatever
 /// the kind's policy says. A target is what the step reaches: `owner/repo:branch` for a push
-/// or a merge into a branch, `METHOD host/path` for an HTTP write, a page's address without
+/// or a merge into a branch, `METHOD host/path` for an HTTP write (then its body, JSON keys
+/// sorted, when the command holds all of it), a page's address without
 /// its scheme for a final click. `*` stands for any run of characters; letters match in
 /// either case. The fixed core's kinds are never exempt.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

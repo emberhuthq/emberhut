@@ -551,8 +551,9 @@ fn pushed_branch(spec: &str) -> Option<&str> {
 
 /// What `step` reaches, as exemptions name targets ([`crate::approvals::exemption`]): the
 /// `owner/repo:branch` a push sends to or a pull request merges into (its base asked through
-/// `remotes`), or the `METHOD host/path` of each address an HTTP write (by `curl`) sends to.
-/// Empty when that can't be told, or for any other step.
+/// `remotes`), or the `METHOD host/path` of each address an HTTP write (by `curl`) sends to,
+/// with its body when the command holds all of it. Empty when that can't be told, or for any
+/// other step.
 #[must_use]
 pub fn step_targets(step: &Step, remotes: &dyn Remotes) -> Vec<String> {
     match step.what.as_str() {
@@ -660,17 +661,29 @@ fn merge_targets(step: &Step, remotes: &dyn Remotes) -> Vec<String> {
         .map_or_else(Vec::new, |base| vec![format!("{repo}:{base}")])
 }
 
-/// `METHOD host/path` for each address a `curl` write names; empty for another program, a
-/// config file or input of addresses, or a write with no address.
+/// `METHOD host/path` for each address a `curl` write names, followed by its body when the
+/// command holds all of it (`POST api.example.com/v1/deploy {"app":"a1"}`): a JSON body in a
+/// canonical form (keys sorted, a repeated key kept once with its last value, as servers read
+/// it), form fields sorted (`app=a1&file=@pack.zip`), other data as written. Empty for another
+/// program, a config file or input of addresses, or a write with no address.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one table of curl's options that name a method, a body or an address"
+)]
 fn http_targets(argv: &[String]) -> Vec<String> {
     let Some(at) = argv.iter().position(|word| base(word) == "curl") else {
         return Vec::new();
     };
     let words = &argv[at + 1..];
     let mut method: Option<String> = None;
-    let mut body = false;
     let mut upload = false;
     let mut urls: Vec<&str> = Vec::new();
+    // The data and form fields as written; `None` once one of them can't be known here.
+    let mut data: Option<Vec<&str>> = Some(Vec::new());
+    let mut form: Option<Vec<&str>> = Some(Vec::new());
+    let mut any_data = false;
+    let mut any_form = false;
+    let unknown = |value: &str| value.contains(['$', '`']);
     let mut k = 0;
     while k < words.len() {
         let word = words[k].as_str();
@@ -681,9 +694,28 @@ fn http_targets(argv: &[String]) -> Vec<String> {
                 method = value.map(str::to_uppercase);
                 k += 1;
             }
-            "-d" | "--data" | "--data-raw" | "--data-binary" | "--data-urlencode" | "--json"
-            | "-F" | "--form" | "--form-string" => {
-                body = true;
+            "-d" | "--data" | "--data-binary" | "--data-urlencode" | "--json" | "--data-raw" => {
+                any_data = true;
+                match value {
+                    Some(v) if !unknown(v) && (word == "--data-raw" || !v.starts_with('@')) => {
+                        if let Some(all) = data.as_mut() {
+                            all.push(v);
+                        }
+                    }
+                    _ => data = None,
+                }
+                k += 1;
+            }
+            "-F" | "--form" | "--form-string" => {
+                any_form = true;
+                match value {
+                    Some(v) if !unknown(v) && v.contains('=') => {
+                        if let Some(all) = form.as_mut() {
+                            all.push(v);
+                        }
+                    }
+                    _ => form = None,
+                }
                 k += 1;
             }
             "-T" | "--upload-file" => {
@@ -707,16 +739,19 @@ fn http_targets(argv: &[String]) -> Vec<String> {
                     urls.push(word);
                 } else if let Some(rest) = word.strip_prefix("-X").filter(|rest| !rest.is_empty()) {
                     method = Some(rest.to_uppercase());
-                } else if let Some((flag, _)) = word.split_once('=') {
+                } else if let Some((flag, given)) = word.split_once('=') {
                     match flag {
-                        "--request" => {
-                            method = word.split_once('=').map(|(_, m)| m.to_uppercase());
+                        "--request" => method = Some(given.to_uppercase()),
+                        "--data" | "--data-binary" | "--data-urlencode" | "--json"
+                        | "--data-raw" => {
+                            any_data = true;
+                            if unknown(given) || (flag != "--data-raw" && given.starts_with('@')) {
+                                data = None;
+                            } else if let Some(all) = data.as_mut() {
+                                all.push(given);
+                            }
                         }
-                        "--data" | "--data-raw" | "--data-binary" | "--data-urlencode"
-                        | "--json" => {
-                            body = true;
-                        }
-                        "--url" => urls.push(&word[6..]),
+                        "--url" => urls.push(given),
                         "--config" => return Vec::new(),
                         _ => {}
                     }
@@ -728,12 +763,21 @@ fn http_targets(argv: &[String]) -> Vec<String> {
     let method = method.unwrap_or_else(|| {
         if upload {
             "PUT".to_owned()
-        } else if body {
+        } else if any_data || any_form {
             "POST".to_owned()
         } else {
             "GET".to_owned()
         }
     });
+    let body = match (any_data, any_form) {
+        (true, false) => data.map(|all| body_text(&all)),
+        (false, true) => form.map(|mut all| {
+            all.sort_by(|a, b| a.split('=').next().cmp(&b.split('=').next()));
+            all.join("&")
+        }),
+        // Both, or neither: no body a target can name.
+        _ => None,
+    };
     let mut targets = Vec::new();
     for url in urls {
         let Some(rest) = url
@@ -747,9 +791,56 @@ fn http_targets(argv: &[String]) -> Vec<String> {
         if host.is_empty() || host.contains(['@', '$', '`']) {
             return Vec::new();
         }
-        targets.push(format!("{method} {}/{path}", host.to_lowercase()));
+        let mut target = format!("{method} {}/{path}", host.to_lowercase());
+        if let Some(body) = body.as_deref().filter(|body| !body.is_empty()) {
+            target.push(' ');
+            target.push_str(body);
+        }
+        targets.push(target);
     }
     targets
+}
+
+/// A request body as a target shows it: one JSON value in canonical form, or the data as curl
+/// joins it (`&`).
+fn body_text(data: &[&str]) -> String {
+    if let [one] = data
+        && let Ok(value) = serde_json::from_str::<serde_json::Value>(one)
+        && (value.is_object() || value.is_array())
+    {
+        return canonical_json(&value);
+    }
+    data.join("&")
+}
+
+/// `value` as compact JSON with every object's keys sorted.
+fn canonical_json(value: &serde_json::Value) -> String {
+    match value {
+        serde_json::Value::Object(map) => {
+            let sorted: std::collections::BTreeMap<&String, &serde_json::Value> =
+                map.iter().collect();
+            let fields: Vec<String> = sorted
+                .into_iter()
+                .map(|(key, item)| {
+                    format!(
+                        "{}:{}",
+                        serde_json::Value::String(key.clone()),
+                        canonical_json(item)
+                    )
+                })
+                .collect();
+            format!("{{{}}}", fields.join(","))
+        }
+        serde_json::Value::Array(items) => format!(
+            "[{}]",
+            items
+                .iter()
+                .map(canonical_json)
+                .collect::<Vec<_>>()
+                .join(",")
+        ),
+        other => other.to_string(),
+    }
 }
 
 /// Whether the refspec `spec`, pushed from `dir`, sends a branch to a work branch.

@@ -531,7 +531,33 @@ fn a_steps_targets_are_the_branch_it_reaches_or_the_address_it_writes_to() {
         targets(
             r#"curl -sf -X PATCH --data '{"status":"done"}' "https://API.example.com/v1/items/12?x=1""#
         ),
-        [["PATCH api.example.com/v1/items/12"]]
+        [[r#"PATCH api.example.com/v1/items/12 {"status":"done"}"#]]
+    );
+    // The body names what is written: JSON with its keys sorted and a repeated key read as a
+    // server reads it (the last), form fields sorted, nothing when part of it isn't known.
+    assert_eq!(
+        targets(
+            r#"curl -s -X POST -H "x-api-key: $KEY" --data '{"title":"t","app":"a1","app":"a2"}' https://deploy.example.com/api/application.deploy"#
+        ),
+        [[r#"POST deploy.example.com/api/application.deploy {"app":"a2","title":"t"}"#]]
+    );
+    assert_eq!(
+        targets(
+            r#"curl -s -F "zip=@/tmp/pack.zip;type=application/zip" -F app=a1 https://deploy.example.com/api/application.drop"#
+        ),
+        [[
+            "POST deploy.example.com/api/application.drop app=a1&zip=@/tmp/pack.zip;type=application/zip"
+        ]]
+    );
+    assert_eq!(
+        targets(r#"curl -s --data @post.json https://api.example.com/v1/items"#),
+        [["POST api.example.com/v1/items"]]
+    );
+    assert_eq!(
+        targets(
+            r#"curl -s --data "{"app":"$APP"}" https://deploy.example.com/api/application.deploy"#
+        ),
+        [["POST deploy.example.com/api/application.deploy"]]
     );
     assert_eq!(
         targets(r#"curl --data @- https://api.example.com/v1/items"#),

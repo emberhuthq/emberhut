@@ -17,6 +17,7 @@ getrandom = { workspace = true, features = ["std"] }
 hmac = { workspace = true }
 jiff = { workspace = true, features = ["std"] }
 regex = { workspace = true, features = ["perf", "std", "unicode"] }
+serde_json = { workspace = true }
 sha2 = { workspace = true }
 subtle = { workspace = true }
 thiserror = { workspace = true }

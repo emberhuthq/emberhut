@@ -16376,7 +16376,7 @@
       },
       "Exemption": {
         "type": "object",
-        "description": "A kind of an agent's steps that needs no approval for targets matching a pattern, whatever\nthe kind's policy says. A target is what the step reaches: `owner/repo:branch` for a push\nor a merge into a branch, `METHOD host/path` for an HTTP write, a page's address without\nits scheme for a final click. `*` stands for any run of characters; letters match in\neither case. The fixed core's kinds are never exempt.",
+        "description": "A kind of an agent's steps that needs no approval for targets matching a pattern, whatever\nthe kind's policy says. A target is what the step reaches: `owner/repo:branch` for a push\nor a merge into a branch, `METHOD host/path` for an HTTP write (then its body, JSON keys\nsorted, when the command holds all of it), a page's address without\nits scheme for a final click. `*` stands for any run of characters; letters match in\neither case. The fixed core's kinds are never exempt.",
         "required": [
           "kind",
           "target"

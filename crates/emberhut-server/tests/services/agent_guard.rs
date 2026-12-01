@@ -627,6 +627,7 @@ async fn an_agents_exemptions_free_the_targets_they_name_and_nothing_else() {
         { "kind": "deploy", "target": "POST api.example.com/v1/items*" },
         { "kind": "deploy", "target": "PATCH api.example.com/v1/items/*" },
         { "kind": "post", "target": "blog.example/new" },
+        { "kind": "deploy", "target": r#"POST deploy.example.com/api/application.deploy {"app":"staging-1"*"# },
     ]))
     .await;
     let task = agents_task(&desk, "Example person").await;
@@ -670,6 +671,7 @@ async fn an_agents_exemptions_free_the_targets_they_name_and_nothing_else() {
         "git push origin HEAD:staging",
         r#"curl -sf -X POST -H "Authorization: Bearer $TOKEN" --data '{"text":"done"}' https://api.example.com/v1/items/12/comments"#,
         r#"curl -sf -X PATCH --data '{"status":"In Review"}' "https://api.example.com/v1/items/12""#,
+        r#"curl -s -X POST --data '{"title":"t","app":"staging-1"}' https://deploy.example.com/api/application.deploy"#,
     ] {
         assert_eq!(
             workers.gate(task, &bash(exempt)).await.unwrap(),
@@ -703,6 +705,9 @@ async fn an_agents_exemptions_free_the_targets_they_name_and_nothing_else() {
         "curl -X DELETE https://api.example.com/v1/items/12",
         r"curl -X POST --data '{}' https://other.example.com/v1/items",
         r"curl -X POST --data '{}' -K more-addresses.cfg https://api.example.com/v1/items",
+        r#"curl -s -X POST --data '{"app":"production-1"}' https://deploy.example.com/api/application.deploy"#,
+        r#"curl -s -X POST --data '{"app":"staging-1","app":"production-1"}' https://deploy.example.com/api/application.deploy"#,
+        r"curl -s -X POST --data @deploy.json https://deploy.example.com/api/application.deploy",
     ];
     for step in held {
         let line = workers
