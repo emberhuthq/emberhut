@@ -183,10 +183,11 @@ for example "0.1.0-alpha.1 · Alpha channel".
   alpha, beta, release candidates and stable, newest first. **Beta** gets betas, release
   candidates and stable releases. **Stable** gets stable releases only. Moving to a later channel
   never installs an older version; you stay where you are until that channel catches up.
-- The app checks GitHub's releases once a day (on by default; you can turn it off), and whenever you
+- The app checks for new releases once a day (on by default; you can turn it off), and whenever you
   choose **Check for updates**.
 - When an update is ready it's downloaded and its signature checked; choose **Install and restart**.
 
-The check reads the public release list from GitHub, with no account and nothing about you or your
-hut beyond what any web request carries. The server archives don't update themselves: download the
-new archive and replace the binary.
+The check reads a static release feed from `emberhut.com` (falling back to GitHub's public API if
+`emberhut.com` can't be reached), with no account and nothing about you or your hut beyond what any
+web request carries. The server archives don't update themselves: download the new archive and
+replace the binary.

@@ -10,6 +10,7 @@ they are, with the docs and the research built around them in the same paper loo
 | `docs/**/*.md`, `CONTRIBUTING.md` | `/docs/…` | Starlight; `sidebar.mjs` is the sidebar |
 | `research/<piece>/index.md` | `/research/<piece>/` | `src/pages/research/` |
 | `research/about.md` | `/research/about/` | `src/pages/research/about.astro` |
+| GitHub Releases | `/releases/v1/...` | `src/lib/releases.mjs` (in `astro:build:done`) |
 
 How to write a page or a piece: [Writing docs and research](../docs/writing.md).
 
@@ -20,8 +21,9 @@ Node 22.23.4 or newer, and pnpm. The website is its own pnpm workspace, so its t
 ```sh
 pnpm --dir website install
 pnpm --dir website exec playwright install chromium   # once: draws the Mermaid diagrams
+pnpm --dir website test                               # unit tests for the release feed builder
 pnpm --dir website dev                                # http://localhost:4321/
-pnpm --dir website build                              # dist/, the whole site
+pnpm --dir website build                              # dist/, the whole site + /releases/v1/
 ```
 
 ## How it fits together
@@ -37,7 +39,12 @@ pnpm --dir website build                              # dist/, the whole site
   theme switch (the site's own `shared/theme.js`: light paper unless a visitor picks dark).
 - `src/styles/paper.css` maps the site's colours and type (from `site/site.css`, linked on every page at the same
   `?v=` version as the home page) onto Starlight's, and styles the research.
-- `src/plugins/site.mjs`, after the build: leaves `site/README.md` out, checks that every link and asset on every
+- `src/lib/releases.mjs`: fetches published GitHub Releases (authenticated with `GITHUB_TOKEN` in CI) and their
+  signed `emberhut-desktop-<platform>.json` assets, validates the schemas and download URLs without modifying the
+  signed entries, and writes `dist/releases/v1/index.json` (for `site/shared/download.js`) and
+  `dist/releases/v1/<platform>/<channel>.json` (for desktop updates). Set `EMBERHUT_RELEASES_SKIP=1` for empty feeds
+  offline, or `EMBERHUT_RELEASES_REQUIRED=1` to fail the build if fetching fails.
+- `src/plugins/site.mjs`, after the build: leaves `site/README.md` out, runs the release feed generator, checks that every link and asset on every
   built page lands (a broken one fails the build), and writes the docs' and the research's Content-Security-Policy
   into `_headers`. It's the site's policy plus WebAssembly for the search and the hashes of the few inline scripts
   Starlight writes; no `'unsafe-inline'` for scripts.
@@ -45,8 +52,9 @@ pnpm --dir website build                              # dist/, the whole site
 ## Deploys
 
 `.github/workflows/website.yml` builds the site on every pull request and every push to `main` that touches
-`site/`, `docs/`, `research/`, `website/` or `CONTRIBUTING.md`, and deploys `dist/` to the Cloudflare Pages project
-`emberhut`:
+`site/`, `docs/`, `research/`, `website/` or `CONTRIBUTING.md`, as well as on `release` (`published`, `edited`,
+`deleted`) and `workflow_dispatch` (which `.github/workflows/release.yml` calls after publishing a release so the
+static feeds refresh immediately), and deploys `dist/` to the Cloudflare Pages project `emberhut`:
 
 - a pull request from a branch of this repository gets a preview at `pr-<number>.emberhut.pages.dev`, linked in a
   comment on the pull request and updated on each push (pull requests from forks are built and checked, not

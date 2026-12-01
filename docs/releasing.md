@@ -12,8 +12,10 @@ steps, each of which checks the one before it:
    `cargo xtask release mac --tag <tag>` builds, signs and notarizes the macOS disk image and
    server, uploads them to the draft and starts the publish stage.
 4. **CI publishes**: the publish stage scans every asset, writes the updater's signed feeds and
-   `SHA256SUMS`, writes the notes and publishes the draft.
-5. **Live**: the release page lists everything, and the apps on its channel find it.
+   `SHA256SUMS`, writes the notes, publishes the draft, and dispatches `website.yml` on `main` to
+   refresh the static channel feeds on `emberhut.com/releases/v1/`.
+5. **Live**: the release page lists everything, `emberhut.com/releases/v1/` serves the new channel
+   feeds within a few minutes (`max-age=300`), and the apps on its channel find it.
 
 ## Versions
 
@@ -172,6 +174,9 @@ or throw away.
   listed). Fix the asset (rerun the build or `release mac`) and start the stage again with the
   command above; it replaces the feeds and sums it wrote before. A scan finding in a binary
   means a source change: delete the draft and the tag, fix, and tag again.
+- **The static feeds on `emberhut.com` are stale**: `publish` triggers `.github/workflows/website.yml`
+  on `main`, and manual edits or deletions of releases in GitHub also trigger it via `on: release`.
+  To refresh them by hand: `gh workflow run website.yml --ref main`.
 
 ## Secrets and keys
 

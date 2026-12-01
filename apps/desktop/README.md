@@ -860,8 +860,10 @@ shadow). Each check passes when:
 ### Updates
 
 A release build (one built in CI with `EMBERHUT_VERSION` and `EMBERHUT_BUILD` from its tag, ADR
-0032) on macOS or Windows updates itself from the repository's GitHub Releases (ADR 0005 has the
-checks; `src/updates/`). Settings › Updates, a page of its own opened from Advanced's Updates
+0032) on macOS or Windows discovers updates from static CDN-served channel feeds on `emberhut.com`
+(ADR 0039) with GitHub Releases as a fallback, and downloads verified payloads from the
+repository's GitHub Releases (ADR 0005 has the checks; `src/updates/`). Settings › Updates, a page
+of its own opened from Advanced's Updates
 row (or the search's Updates, or the front door's "Install Emberhut 0.3.0 and restart" while a
 build is ready), shows the version, the channel, Check for updates, what's new, Install and
 restart, and Check automatically. The product's stage shows as a small outlined tag ("Alpha")
@@ -882,11 +884,15 @@ beside the version on that page and on the front door's last line, and About say
   rate-limit headers; the page says when it checks again). A ready build also installs by itself
   after 10 minutes without input and with no message being written. Off: only Check for updates
   and the app menu's Check for Updates… (which opens the page) check.
-- **How it finds a release.** `GET https://api.github.com/repos/emberhuthq/emberhut/releases?per_page=30`
-  (unauthenticated, `User-Agent: Emberhut/<version>`), the highest release on the channel with a
-  `emberhut-desktop-<platform>.json` asset, then that feed, then the payload it names. Redirects to
-  GitHub's file host are followed. No token is ever sent, and only the repository's release
-  downloads are fetched. Notes of skipped releases come from their own feeds.
+- **How it finds a release.** `GET https://emberhut.com/releases/v1/<platform>/<channel>.json`
+  (`User-Agent: Emberhut/<version>`), one static GET containing the newest signed releases for that
+  platform and channel, then the payload it names from GitHub Releases. Only if `emberhut.com` is
+  unreachable or returns an error does it fall back to
+  `GET https://api.github.com/repos/emberhuthq/emberhut/releases?per_page=30` (unauthenticated),
+  the highest release on the channel with an `emberhut-desktop-<platform>.json` asset, then that
+  feed, then the payload it names. Redirects are followed. No token is ever sent, and only the
+  repository's release downloads are fetched. Notes of skipped releases come directly from the
+  static channel feed (or from their own release feeds on GitHub fallback).
 - **What's verified** before anything changes: the size (under a 1 GiB ceiling) and SHA-256, the
   minisign signature by the release key in `src/updates/keys.rs` with the trusted comment naming
   the platform, arch, version, build, payload hash and notes hash

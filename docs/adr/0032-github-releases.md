@@ -1,6 +1,8 @@
 # 0032. GitHub releases: built in CI, signed for macOS on the Mac, versions from the tag
 
-- Status: Accepted
+- Status: Accepted; superseded in part by [ADR 0039](0039-static-release-feeds.md) (desktop update
+  discovery now reads static feeds on `emberhut.com/releases/v1/` first and falls back to
+  `api.github.com`)
 - Date: 2026-11-28
 - Supersedes parts of: [ADR 0005](0005-releases-and-updates.md) (hosting, the build counter, the
   release commands and the tag job; its signing-on-the-Mac trust model stays)
