@@ -1,21 +1,22 @@
-//! Where releases come from: the repository's GitHub Releases. The app lists them through
-//! GitHub's REST API, unauthenticated (60 requests an hour per address is plenty for a daily
-//! check), picks the newest on its channel by the build its tag gives ([`super::tag`]), and
-//! reads that release's feed, the `emberhut-desktop-<platform>.json` file attached to it. The
-//! feed's payload URLs are the release's own download links, which GitHub redirects to its file
-//! host.
+//! Where releases come from: static CDN-served channel feeds on `emberhut.com` as the primary
+//! source (one HTTPS GET per check, no GitHub API call), with GitHub's REST API as a fallback
+//! when `emberhut.com` is unreachable or returns an error. Each static feed carries the newest
+//! signed releases for its platform and channel; on fallback, the app lists releases from GitHub,
+//! picks the newest on its channel by the build its tag gives ([`super::tag`]), and reads that
+//! release's `emberhut-desktop-<platform>.json` asset. In both cases, payload URLs must point to
+//! the repository's own release downloads on GitHub, which redirect to GitHub's file host.
 //!
-//! No token of any kind is sent: not the hut's device session, not a GitHub login. Only the
-//! repository's release downloads are fetched, every answer is read under a cap, and a payload
-//! is hashed as it streams to disk. When GitHub limits requests (`403` or `429` with its
-//! rate-limit headers) the answer says until when, and the app waits that long.
+//! No token of any kind is sent: not the hut's device session, not a GitHub login. Every answer
+//! is read under a cap, and a payload is hashed as it streams to disk. When GitHub limits
+//! requests (`403` or `429` with its rate-limit headers) the answer says until when, and the app
+//! waits before asking GitHub again.
 
 use std::fmt;
 use std::io::{self, Read as _, Write};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use emberhut_api::releases::{Platform, ReleaseFeed};
+use emberhut_api::releases::{FORMAT, Platform, ReleaseFeed};
 use serde::Deserialize;
 use sha2::{Digest as _, Sha256};
 use ureq::Agent;
@@ -28,6 +29,9 @@ use super::version::VERSION;
 
 /// The repository releases are published in.
 pub(crate) const REPO: &str = "emberhuthq/emberhut";
+
+/// Base URL for static CDN-served channel feeds.
+pub(crate) const STATIC_FEEDS: &str = "https://emberhut.com/releases";
 
 /// The most releases listed: the newest page.
 const PER_PAGE: u32 = 30;
@@ -135,11 +139,11 @@ pub(crate) struct Got {
 /// The cause behind a [`FetchError`].
 pub(crate) type Cause = Box<dyn std::error::Error + Send + Sync>;
 
-/// Why a fetch from GitHub failed.
+/// Why a fetch from the update host failed.
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum FetchError {
     /// No whole answer came: no connection, a timeout, a broken stream.
-    #[error("couldn't reach GitHub")]
+    #[error("couldn't reach the update server")]
     Unreachable(#[source] Cause),
     /// GitHub limits this address's requests until then.
     #[error("GitHub is limiting requests from this network")]
@@ -148,10 +152,10 @@ pub(crate) enum FetchError {
         until: SystemTime,
     },
     /// Another status than 200.
-    #[error("GitHub answered {0}")]
+    #[error("update server answered {0}")]
     Status(u16),
     /// The answer didn't read as what was asked for.
-    #[error("GitHub's answer didn't read ({0})")]
+    #[error("answer didn't read ({0})")]
     Malformed(String),
     /// The file came larger than the cap.
     #[error("the file is larger than it should be")]
@@ -166,6 +170,17 @@ pub(crate) enum FetchError {
 
 /// Fetches what a check needs. Blocks: call it on a background thread.
 pub(crate) trait Source: Send + Sync + fmt::Debug {
+    /// The static channel feed for `platform` and `channel` (`/releases/v1/<platform>/<channel>.json`).
+    ///
+    /// # Errors
+    ///
+    /// What [`FetchError`] lists.
+    fn channel_feed(
+        &self,
+        platform: &Platform,
+        channel: Channel,
+    ) -> Result<ReleaseFeed, FetchError>;
+
     /// The newest releases, as GitHub lists them.
     ///
     /// # Errors
@@ -220,10 +235,12 @@ pub(crate) fn limited_until(
     (status == 429).then_some(now + LIMIT_WAIT)
 }
 
-/// [`Source`] over GitHub, with ureq and rustls.
+/// [`Source`] over static `emberhut.com` feeds and GitHub fallback, with ureq and rustls.
 #[derive(Debug)]
 pub(crate) struct Github {
     agent: Agent,
+    /// Base URL for static channel feeds.
+    feeds: String,
     /// The API's list of the repository's releases.
     list: String,
     /// What every release download's address starts with.
@@ -231,20 +248,24 @@ pub(crate) struct Github {
 }
 
 impl Github {
-    /// GitHub itself.
+    /// Static `emberhut.com` feeds with GitHub Releases fallback.
     #[must_use]
     pub(crate) fn new() -> Self {
-        Self::at("https://api.github.com", "https://github.com")
+        Self::at(STATIC_FEEDS, "https://api.github.com", "https://github.com")
     }
 
-    /// A GitHub whose API is at `api` and whose web pages are at `web` (a stand-in server in
-    /// the tests). Redirects are followed (a download goes on to GitHub's file host), only over
-    /// HTTPS when `api` is.
+    /// Static feeds at `feeds`, GitHub API at `api`, and GitHub web downloads at `web` (local
+    /// stand-in servers in the tests). Redirects are followed, only over HTTPS when all three
+    /// origins are HTTPS.
     #[must_use]
-    pub(crate) fn at(api: &str, web: &str) -> Self {
+    pub(crate) fn at(feeds: &str, api: &str, web: &str) -> Self {
         let agent = Agent::config_builder()
             .http_status_as_error(false)
-            .https_only(api.starts_with("https://"))
+            .https_only(
+                feeds.starts_with("https://")
+                    && api.starts_with("https://")
+                    && web.starts_with("https://"),
+            )
             .max_redirects(5)
             .timeout_connect(Some(SHORT))
             .user_agent(AutoHeaderValue::Provided(Arc::new(format!(
@@ -254,8 +275,12 @@ impl Github {
             .new_agent();
         Self {
             agent,
-            list: format!("{api}/repos/{REPO}/releases?per_page={PER_PAGE}"),
-            downloads: format!("{web}/{REPO}/releases/download/"),
+            feeds: feeds.trim_end_matches('/').to_owned(),
+            list: format!(
+                "{}/repos/{REPO}/releases?per_page={PER_PAGE}",
+                api.trim_end_matches('/')
+            ),
+            downloads: format!("{}/{REPO}/releases/download/", web.trim_end_matches('/')),
         }
     }
 
@@ -333,6 +358,19 @@ impl Github {
 }
 
 impl Source for Github {
+    fn channel_feed(
+        &self,
+        platform: &Platform,
+        channel: Channel,
+    ) -> Result<ReleaseFeed, FetchError> {
+        let url = format!(
+            "{}/v{FORMAT}/{platform}/{}.json",
+            self.feeds,
+            channel.slug()
+        );
+        self.json(&url, "application/json", MAX_FEED)
+    }
+
     fn releases(&self) -> Result<Vec<Listed>, FetchError> {
         self.json(&self.list, "application/vnd.github+json", MAX_LIST)
     }
@@ -390,14 +428,18 @@ pub(crate) mod fake {
     use std::io::Write;
     use std::sync::{Mutex, PoisonError};
 
-    use emberhut_api::releases::ReleaseFeed;
+    use emberhut_api::releases::{FORMAT, Platform, ReleaseFeed};
+    use emberhut_api::time::Timestamp;
     use sha2::{Digest as _, Sha256};
 
-    use super::{FetchError, Got, Listed, Source};
+    use super::{FetchError, Got, Listed, PRODUCT, Source};
+    use crate::updates::channel::Channel;
 
     /// A call the fake was asked.
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub(crate) enum Asked {
+        /// The static channel feed for a platform and channel.
+        ChannelFeed(Platform, Channel),
         /// The list of releases.
         Releases,
         /// The feed at this URL.
@@ -406,9 +448,12 @@ pub(crate) mod fake {
         Download(String, u64),
     }
 
+    type ChannelFeeds = HashMap<(Platform, Channel), VecDeque<Result<ReleaseFeed, FetchError>>>;
+
     /// The fake.
     #[derive(Debug, Default)]
     pub(crate) struct FakeSource {
+        channel_feeds: Mutex<ChannelFeeds>,
         lists: Mutex<VecDeque<Result<Vec<Listed>, FetchError>>>,
         feeds: Mutex<HashMap<String, VecDeque<ReleaseFeed>>>,
         payloads: Mutex<VecDeque<Vec<u8>>>,
@@ -416,6 +461,20 @@ pub(crate) mod fake {
     }
 
     impl FakeSource {
+        /// Queues the next static channel feed for `(platform, channel)` (by default: an empty
+        /// feed with no releases published).
+        pub(crate) fn push_channel_feed(
+            &self,
+            platform: Platform,
+            channel: Channel,
+            feed: Result<ReleaseFeed, FetchError>,
+        ) {
+            lock(&self.channel_feeds)
+                .entry((platform, channel))
+                .or_default()
+                .push_back(feed);
+        }
+
         /// Queues the next list of releases (by default: none published).
         pub(crate) fn push_list(&self, list: Result<Vec<Listed>, FetchError>) {
             lock(&self.lists).push_back(list);
@@ -449,6 +508,26 @@ pub(crate) mod fake {
     }
 
     impl Source for FakeSource {
+        fn channel_feed(
+            &self,
+            platform: &Platform,
+            channel: Channel,
+        ) -> Result<ReleaseFeed, FetchError> {
+            self.note(Asked::ChannelFeed(platform.clone(), channel));
+            lock(&self.channel_feeds)
+                .get_mut(&(platform.clone(), channel))
+                .and_then(VecDeque::pop_front)
+                .unwrap_or_else(|| {
+                    Ok(ReleaseFeed {
+                        format: FORMAT,
+                        product: PRODUCT.to_owned(),
+                        platform: platform.clone(),
+                        published: Timestamp::new("2026-12-08T10:00:00.000Z"),
+                        releases: Vec::new(),
+                    })
+                })
+        }
+
         fn releases(&self) -> Result<Vec<Listed>, FetchError> {
             self.note(Asked::Releases);
             lock(&self.lists).pop_front().unwrap_or(Ok(Vec::new()))
@@ -613,7 +692,7 @@ mod tests {
         });
         let base = server.url().to_string();
         let base = base.trim_end_matches('/');
-        let github = Github::at(base, base);
+        let github = Github::at(base, base, base);
         let listed = github.releases().unwrap();
         assert_eq!(listed[0].tag_name, "v0.1.0");
         let feed = github
@@ -643,7 +722,7 @@ mod tests {
         let server = TestServer::start(2, |_| Reply::text(200, "a disk image"));
         let base = server.url().to_string();
         let base = base.trim_end_matches('/');
-        let github = Github::at(base, base);
+        let github = Github::at(base, base, base);
         let url = format!("{base}/{REPO}/releases/download/v0.1.0/Emberhut-0.1.0-windows-x64.msi");
         let mut kept = Vec::new();
         let came = std::cell::Cell::new(0);
@@ -676,7 +755,7 @@ mod tests {
         });
         let base = server.url().to_string();
         let base = base.trim_end_matches('/');
-        let github = Github::at(base, base);
+        let github = Github::at(base, base, base);
         let Err(FetchError::RateLimited { until }) = github.releases() else {
             panic!("a limit")
         };
@@ -712,5 +791,336 @@ mod tests {
                 .ours("https://github.com/emberhuthq/emberhut/releases/download/v0.1.0/x.json")
                 .is_ok()
         );
+    }
+
+    #[test]
+    fn static_channel_feeds_fetch_the_right_platform_and_channel_path() {
+        let server = TestServer::start(4, |request| match request.target.as_str() {
+            "/releases/v1/macos/alpha.json" => Reply::json(
+                200,
+                &json!({"format": 1, "product": "emberhut-desktop", "platform": "macos",
+                    "published": "2026-12-08T10:00:00.000Z", "releases": []}),
+            ),
+            "/releases/v1/windows/beta.json" => {
+                Reply::text(302, "").header("Location", "/cdn/windows-beta.json")
+            }
+            "/cdn/windows-beta.json" => Reply::json(200, &feed_json()),
+            _ => Reply::text(404, "Not Found"),
+        });
+        let base = server.url().to_string();
+        let base = base.trim_end_matches('/');
+        let github = Github::at(&format!("{base}/releases"), base, base);
+
+        let alpha = github
+            .channel_feed(&Platform::Macos, Channel::Alpha)
+            .unwrap();
+        assert_eq!(alpha.platform, Platform::Macos);
+
+        let beta = github
+            .channel_feed(&Platform::Windows, Channel::Beta)
+            .unwrap();
+        assert_eq!(beta.platform, Platform::Windows);
+
+        let missing = github
+            .channel_feed(&Platform::Windows, Channel::Stable)
+            .unwrap_err();
+        assert!(matches!(missing, FetchError::Status(404)), "{missing:?}");
+
+        let seen = server.finish();
+        assert_eq!(seen[0].target, "/releases/v1/macos/alpha.json");
+        assert_eq!(seen[0].headers["accept"], "application/json");
+        assert_eq!(seen[1].target, "/releases/v1/windows/beta.json");
+        assert_eq!(seen[2].target, "/cdn/windows-beta.json");
+        for request in &seen {
+            assert!(request.headers["user-agent"].starts_with("Emberhut/"));
+            assert!(!request.headers.contains_key("authorization"), "no token");
+        }
+    }
+
+    #[test]
+    fn static_channel_feed_enforces_size_cap_and_rejects_malformed_json() {
+        let huge = " ".repeat(usize::try_from(MAX_FEED).unwrap() + 1);
+        let server = TestServer::start(2, move |request| {
+            if request.target.ends_with("/alpha.json") {
+                Reply::text(200, &huge)
+            } else {
+                Reply::text(200, "{not-json")
+            }
+        });
+        let base = server.url().to_string();
+        let base = base.trim_end_matches('/');
+        let github = Github::at(&format!("{base}/releases"), base, base);
+
+        let too_large = github
+            .channel_feed(&Platform::Macos, Channel::Alpha)
+            .unwrap_err();
+        assert!(matches!(too_large, FetchError::TooLarge), "{too_large:?}");
+
+        let malformed = github
+            .channel_feed(&Platform::Macos, Channel::Stable)
+            .unwrap_err();
+        assert!(
+            matches!(malformed, FetchError::Malformed(_)),
+            "{malformed:?}"
+        );
+        server.finish();
+    }
+
+    #[derive(Debug)]
+    struct TestInstaller;
+
+    impl super::super::installer::Installer for TestInstaller {
+        fn stage(
+            &self,
+            _payload: &std::path::Path,
+            release: &emberhut_api::releases::Release,
+        ) -> Result<super::super::installer::Staged, super::super::installer::InstallError>
+        {
+            Ok(super::super::installer::Staged {
+                build: release.build,
+                version: release.version.clone(),
+            })
+        }
+
+        fn swap(
+            &self,
+            _staged: &super::super::installer::Staged,
+            _running: super::super::version::Running,
+        ) -> Result<Box<dyn super::super::installer::Watch>, super::super::installer::InstallError>
+        {
+            Err(super::super::installer::InstallError::NotStaged)
+        }
+    }
+
+    fn signed_feed_json(
+        key: &super::super::tests::TestKey,
+        web_base: &str,
+        tag: &str,
+        build: u64,
+        notes: &str,
+        payload: &[u8],
+    ) -> serde_json::Value {
+        let version = &tag[1..];
+        let sha = super::super::trusted::hex(&Sha256::digest(payload).into());
+        let comment = format!(
+            "emberhut-desktop macos arm64 {version} build {build} sha256:{sha} notes:{}",
+            super::super::trusted::hex(&Sha256::digest(notes.as_bytes()).into())
+        );
+        let dmg_url = format!(
+            "{web_base}/{REPO}/releases/download/{tag}/Emberhut-{version}-macos-universal.dmg"
+        );
+        json!({
+            "format": 1,
+            "product": "emberhut-desktop",
+            "platform": "macos",
+            "published": "2026-12-08T10:00:00.000Z",
+            "releases": [{
+                "version": version,
+                "build": build,
+                "date": "2026-12-08",
+                "notes": notes,
+                "minimumOs": "13.0",
+                "assets": [{
+                    "arch": "arm64",
+                    "url": dmg_url,
+                    "size": payload.len(),
+                    "sha256": sha,
+                    "signature": key.sign(payload, &comment)
+                }]
+            }]
+        })
+    }
+
+    #[test]
+    fn engine_check_over_http_uses_static_feed_without_calling_github_api() {
+        let key = super::super::tests::TestKey::new();
+        let keys: &'static [_] = Box::leak(vec![key.trusted].into_boxed_slice());
+        let payload = b"static dmg payload";
+        let key_copy = key;
+        let server = TestServer::start(2, move |request| {
+            if request.target == "/releases/v1/macos/stable.json" {
+                let host = &request.headers["host"];
+                let feed = signed_feed_json(
+                    &key_copy,
+                    &format!("http://{host}/web"),
+                    "v0.2.0",
+                    20099,
+                    "- Static feed.\n",
+                    payload,
+                );
+                Reply::json(200, &feed)
+            } else if request.target
+                == format!(
+                    "/web/{REPO}/releases/download/v0.2.0/Emberhut-0.2.0-macos-universal.dmg"
+                )
+            {
+                Reply::text(200, "static dmg payload")
+            } else {
+                Reply::text(500, "unexpected request")
+            }
+        });
+        let base = server.url().to_string();
+        let base = base.trim_end_matches('/');
+        let source = Arc::new(Github::at(
+            &format!("{base}/releases"),
+            &format!("{base}/api"),
+            &format!("{base}/web"),
+        ));
+        let dir = tempfile::tempdir().unwrap();
+        let engine = super::super::Engine::for_tests(
+            ("0.1.0", 10099),
+            keys,
+            source,
+            dir.path(),
+            Arc::new(TestInstaller),
+        );
+        let (record, found) = engine.check(
+            super::super::record::Record::default(),
+            None,
+            Channel::Stable,
+            SystemTime::now(),
+            &|_, _| {},
+        );
+        assert!(
+            matches!(found, Ok(super::super::Found::Ready(_))),
+            "{found:?}"
+        );
+        assert_eq!(
+            record.published.as_deref(),
+            Some("2026-12-08T10:00:00.000Z")
+        );
+        let seen = server.finish();
+        assert_eq!(seen.len(), 2);
+        assert!(
+            seen.iter().all(|req| !req.target.starts_with("/api")),
+            "no GitHub API request on normal check: {seen:?}"
+        );
+    }
+
+    #[test]
+    fn engine_check_over_http_falls_back_to_github_when_static_feed_is_unavailable() {
+        let key = super::super::tests::TestKey::new();
+        let keys: &'static [_] = Box::leak(vec![key.trusted].into_boxed_slice());
+        let payload = b"fallback dmg payload";
+        let key_copy = key;
+        let server = TestServer::start(4, move |request| {
+            let host = &request.headers["host"];
+            let web = format!("http://{host}/web");
+            if request.target == "/releases/v1/macos/stable.json" {
+                Reply::text(404, "Not Found")
+            } else if request.target == format!("/api/repos/{REPO}/releases?per_page=30") {
+                Reply::json(
+                    200,
+                    &json!([{
+                        "tag_name": "v0.2.0",
+                        "draft": false,
+                        "prerelease": false,
+                        "assets": [{
+                            "name": "emberhut-desktop-macos.json",
+                            "browser_download_url": format!("{web}/{REPO}/releases/download/v0.2.0/emberhut-desktop-macos.json")
+                        }]
+                    }]),
+                )
+            } else if request.target
+                == format!("/web/{REPO}/releases/download/v0.2.0/emberhut-desktop-macos.json")
+            {
+                Reply::json(
+                    200,
+                    &signed_feed_json(
+                        &key_copy,
+                        &web,
+                        "v0.2.0",
+                        20099,
+                        "- Fallback feed.\n",
+                        payload,
+                    ),
+                )
+            } else if request.target
+                == format!(
+                    "/web/{REPO}/releases/download/v0.2.0/Emberhut-0.2.0-macos-universal.dmg"
+                )
+            {
+                Reply::text(200, "fallback dmg payload")
+            } else {
+                Reply::text(500, "unexpected request")
+            }
+        });
+        let base = server.url().to_string();
+        let base = base.trim_end_matches('/');
+        let source = Arc::new(Github::at(
+            &format!("{base}/releases"),
+            &format!("{base}/api"),
+            &format!("{base}/web"),
+        ));
+        let dir = tempfile::tempdir().unwrap();
+        let engine = super::super::Engine::for_tests(
+            ("0.1.0", 10099),
+            keys,
+            source,
+            dir.path(),
+            Arc::new(TestInstaller),
+        );
+        let (_, found) = engine.check(
+            super::super::record::Record::default(),
+            None,
+            Channel::Stable,
+            SystemTime::now(),
+            &|_, _| {},
+        );
+        assert!(
+            matches!(found, Ok(super::super::Found::Ready(_))),
+            "{found:?}"
+        );
+        server.finish();
+    }
+
+    #[test]
+    fn static_feed_payload_pointing_off_github_releases_is_refused() {
+        let key = super::super::tests::TestKey::new();
+        let keys: &'static [_] = Box::leak(vec![key.trusted].into_boxed_slice());
+        let payload = b"evil payload";
+        let key_copy = key;
+        let server = TestServer::start(1, move |request| {
+            let host = &request.headers["host"];
+            let mut feed = signed_feed_json(
+                &key_copy,
+                &format!("http://{host}/web"),
+                "v0.2.0",
+                20099,
+                "- Evil URL.\n",
+                payload,
+            );
+            feed["releases"][0]["assets"][0]["url"] = json!(format!(
+                "http://{host}/releases/Emberhut-0.2.0-macos-universal.dmg"
+            ));
+            Reply::json(200, &feed)
+        });
+        let base = server.url().to_string();
+        let base = base.trim_end_matches('/');
+        let source = Arc::new(Github::at(
+            &format!("{base}/releases"),
+            &format!("{base}/api"),
+            &format!("{base}/web"),
+        ));
+        let dir = tempfile::tempdir().unwrap();
+        let engine = super::super::Engine::for_tests(
+            ("0.1.0", 10099),
+            keys,
+            source,
+            dir.path(),
+            Arc::new(TestInstaller),
+        );
+        let (_, found) = engine.check(
+            super::super::record::Record::default(),
+            None,
+            Channel::Stable,
+            SystemTime::now(),
+            &|_, _| {},
+        );
+        assert!(
+            matches!(found, Err(super::super::CheckError::Failed(ref msg)) if msg.contains("isn't one of Emberhut's release files")),
+            "{found:?}"
+        );
+        server.finish();
     }
 }

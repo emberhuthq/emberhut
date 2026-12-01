@@ -1563,6 +1563,7 @@ impl crate::updates::installer::Installer for NoInstaller {
 fn the_updates_page_switches_the_channel_checks_and_offers_a_ready_build(cx: &mut TestAppContext) {
     use crate::updates::channel::Channel;
     use crate::updates::github::fake::{Asked, FakeSource};
+    use emberhut_api::releases::Platform;
 
     let (_backend, store, view, mut cx) = open_settings_view(cx, Some(SettingsPane::Updates));
     let github = Arc::new(FakeSource::default());
@@ -1601,7 +1602,7 @@ fn the_updates_page_switches_the_channel_checks_and_offers_a_ready_build(cx: &mu
     );
     assert_eq!(
         github.asked(),
-        [Asked::Releases],
+        [Asked::ChannelFeed(Platform::Macos, Channel::Beta)],
         "switching checks at once"
     );
     cx.update(|window, cx| {
@@ -1609,7 +1610,13 @@ fn the_updates_page_switches_the_channel_checks_and_offers_a_ready_build(cx: &mu
         window.click(updates::CHECK, cx);
     });
     cx.run_until_parked();
-    assert_eq!(github.asked(), [Asked::Releases, Asked::Releases]);
+    assert_eq!(
+        github.asked(),
+        [
+            Asked::ChannelFeed(Platform::Macos, Channel::Beta),
+            Asked::ChannelFeed(Platform::Macos, Channel::Beta),
+        ]
+    );
     cx.update(|window, cx| {
         window.render_frame(cx);
         window.click(updates::AUTOMATIC, cx);

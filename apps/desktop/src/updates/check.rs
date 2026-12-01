@@ -1,6 +1,7 @@
-//! One check: list the releases on GitHub, take the highest on the channel, read its feed,
-//! choose, and take the chosen payload through every check before it is staged. At most one
-//! payload is downloaded a check, and nothing of the running app changes.
+//! One check: read the static channel feed on `emberhut.com` (falling back to GitHub's Releases
+//! API if `emberhut.com` is unavailable), choose the newest fitting build on the channel, and take
+//! the chosen payload through every check before it is staged. At most one payload is downloaded a
+//! check, and nothing of the running app changes.
 
 use std::cell::Cell;
 use std::time::SystemTime;
@@ -9,13 +10,13 @@ use emberhut_api::releases::{Build, FORMAT, ReleaseFeed};
 use emberhut_api::time::Timestamp;
 
 use super::channel::Channel;
-use super::choose::{Choice, Offer, Unfit, choose};
+use super::choose::{Choice, Offer, PRODUCT, Unfit, choose};
 use super::download::{self, Payload};
 use super::github::{self, FetchError, OnChannel};
 use super::installer::Staged;
 use super::marker::Marker;
 use super::record::{Held, Record};
-use super::{Engine, signature, system, trusted};
+use super::{Engine, signature, system, tag, trusted};
 
 /// The most releases skipped on the way to the one offered whose notes are fetched.
 const EARLIER_NOTES: usize = 5;
@@ -68,8 +69,8 @@ pub(crate) struct Earlier {
 /// Why a check failed, worded for the user.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub(crate) enum CheckError {
-    /// GitHub couldn't be reached.
-    #[error("Couldn't reach GitHub")]
+    /// Neither emberhut.com nor GitHub could be reached.
+    #[error("Couldn't reach emberhut.com or GitHub")]
     Unreachable,
     /// GitHub limits this network's requests until then.
     #[error("GitHub is limiting requests from this network; Emberhut checks again at {}", clock(*.0))]
@@ -132,10 +133,128 @@ impl Engine {
         now: SystemTime,
         on_download: &dyn Fn(&str, Option<u8>),
     ) -> Result<Found, CheckError> {
-        if let Some(until) = record.limited_at(now) {
-            return Err(CheckError::Limited(until));
-        }
         record.attempted(now);
+        match self.source.channel_feed(&self.here.platform, channel) {
+            Ok(feed) => self.check_static_feed(feed, record, staged, channel, now, on_download),
+            Err(error) => {
+                log::warn!(
+                    "static release feed for {}/{} unavailable ({error}); falling back to GitHub",
+                    self.here.platform,
+                    channel.slug()
+                );
+                if let Some(until) = record.limited_at(now) {
+                    return Err(CheckError::Limited(until));
+                }
+                self.check_github(record, staged, channel, now, on_download)
+            }
+        }
+    }
+
+    fn check_static_feed(
+        &self,
+        mut feed: ReleaseFeed,
+        record: &mut Record,
+        staged: Option<Build>,
+        channel: Channel,
+        now: SystemTime,
+        on_download: &dyn Fn(&str, Option<u8>),
+    ) -> Result<Found, CheckError> {
+        if feed.format > FORMAT {
+            record.checked(now, Some(feed.published.as_str().to_owned()));
+            return Ok(Found::ByHand);
+        }
+        if feed.product != PRODUCT || feed.platform != self.here.platform {
+            return Err(CheckError::NotOurs);
+        }
+        if feed.releases.is_empty() {
+            record.checked(now, Some(feed.published.as_str().to_owned()));
+            return Ok(Found::NothingPublished);
+        }
+        feed.releases.retain(|release| {
+            tag::parse(&format!("v{}", release.version))
+                .is_some_and(|parsed| parsed.build == release.build && channel.takes(parsed.stage))
+        });
+        if feed.releases.is_empty() {
+            log::error!(
+                "the static feed for {}/{} lists no valid release for that channel",
+                self.here.platform,
+                channel.slug()
+            );
+            return Err(CheckError::NotOurs);
+        }
+        record.checked(now, Some(feed.published.as_str().to_owned()));
+        let refused = self.refused(&feed, now);
+        match choose(&feed, self.build, &self.here, refused) {
+            Choice::ByHand => Ok(Found::ByHand),
+            Choice::NotOurs => Err(CheckError::NotOurs),
+            Choice::Latest(unfit) => {
+                let notes = feed
+                    .releases
+                    .iter()
+                    .find(|release| release.build == self.build)
+                    .map(|release| release.notes.clone())
+                    .or_else(|| {
+                        (unfit.is_none() && channel != Channel::Alpha)
+                            .then(|| self.static_own_notes())
+                            .flatten()
+                    });
+                Ok(Found::Latest {
+                    published: Some(feed.published.clone()),
+                    unfit: unfit.map(|unfit| self.word(&unfit)),
+                    notes,
+                })
+            }
+            Choice::Newer(offer) if staged == Some(offer.release.build) => Ok(Found::AlreadyReady),
+            Choice::Newer(offer) => {
+                let staged = self.take(record, &offer, now, on_download)?;
+                let earlier = offer
+                    .earlier
+                    .iter()
+                    .take(EARLIER_NOTES)
+                    .map(|release| Earlier {
+                        version: release.version.clone(),
+                        notes: release.notes.clone(),
+                    })
+                    .collect();
+                Ok(Found::Ready(Ready {
+                    staged,
+                    notes: offer.release.notes.clone(),
+                    earlier,
+                    published: feed.published.clone(),
+                }))
+            }
+        }
+    }
+
+    fn static_own_notes(&self) -> Option<String> {
+        let feed = self
+            .source
+            .channel_feed(&self.here.platform, Channel::Alpha)
+            .inspect_err(|error| {
+                log::debug!("no static notes for build {}: {error}", self.build);
+            })
+            .ok()?;
+        if feed.format > FORMAT || feed.product != PRODUCT || feed.platform != self.here.platform {
+            return None;
+        }
+        feed.releases
+            .into_iter()
+            .find(|release| {
+                release.build == self.build
+                    && tag::parse(&format!("v{}", release.version))
+                        .is_some_and(|parsed| parsed.build == release.build)
+            })
+            .map(|release| release.notes)
+    }
+
+    fn check_github(
+        &self,
+        record: &mut Record,
+        staged: Option<Build>,
+        channel: Channel,
+        now: SystemTime,
+        on_download: &dyn Fn(&str, Option<u8>),
+    ) -> Result<Found, CheckError> {
         let listed = self
             .source
             .releases()
@@ -342,7 +461,7 @@ fn percent(came: u64, size: u64) -> u8 {
     u8::try_from(percent.min(100)).unwrap_or(100)
 }
 
-/// A fetch's error, as a check's; a limit is kept in `record`, so no check asks before it ends.
+/// A fetch's error, as a check's; a limit is kept in `record`, so no check asks GitHub before it ends.
 fn fetch_error(error: FetchError, record: &mut Record) -> CheckError {
     log::warn!("the update check couldn't read GitHub: {error}");
     match error {

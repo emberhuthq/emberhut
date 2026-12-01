@@ -60,6 +60,16 @@ impl Channel {
         }
     }
 
+    /// Its lowercase slug in static release feed URLs (`alpha`, `beta` or `stable`).
+    #[must_use]
+    pub(crate) fn slug(self) -> &'static str {
+        match self {
+            Self::Alpha => "alpha",
+            Self::Beta => "beta",
+            Self::Stable => "stable",
+        }
+    }
+
     /// Its one line under the choice.
     #[must_use]
     pub(crate) fn line(self) -> &'static str {
@@ -128,5 +138,8 @@ mod tests {
             Channel::Beta,
             "a copy that followed release candidates follows Beta"
         );
+        assert_eq!(Channel::Alpha.slug(), "alpha");
+        assert_eq!(Channel::Beta.slug(), "beta");
+        assert_eq!(Channel::Stable.slug(), "stable");
     }
 }

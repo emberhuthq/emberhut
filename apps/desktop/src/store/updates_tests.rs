@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use emberhut_api::ids::RoomId;
-use emberhut_api::releases::{Build, Release, ReleaseFeed};
+use emberhut_api::releases::{Build, Platform, Release, ReleaseFeed};
 use gpui_kit::{AppContext as _, Entity, TestAppContext};
 use serde_json::json;
 use sha2::{Digest as _, Sha256};
@@ -67,22 +67,41 @@ fn listed(releases: &[(&str, bool)]) -> Vec<Listed> {
 
 /// The feed of `tag` (build `build`), its payload signed by `key` with its trusted comment.
 fn feed(key: &TestKey, tag: &str, build: u64, notes: &str) -> ReleaseFeed {
-    let version = &tag[1..];
+    static_feed(key, &[(tag, build, notes)])
+}
+
+/// A static channel feed containing `releases` (each `(tag, build, notes)`), newest first.
+fn static_feed(key: &TestKey, releases: &[(&str, u64, &str)]) -> ReleaseFeed {
     let sha = hex(&Sha256::digest(PAYLOAD));
-    let comment = format!(
-        "emberhut-desktop macos arm64 {version} build {build} sha256:{sha} notes:{}",
-        hex(&Sha256::digest(notes.as_bytes()))
-    );
-    let asset = |arch: &str| {
-        json!({"arch": arch, "url": dmg_url(tag), "size": PAYLOAD.len(), "sha256": sha,
-            "signature": key.sign(PAYLOAD, &comment.replace(" arm64 ", &format!(" {arch} ")))})
-    };
-    serde_json::from_value(
-        json!({"format": 1, "product": "emberhut-desktop", "platform": "macos",
-        "published": "2026-12-08T10:00:00.000Z", "releases": [
-            {"version": version, "build": build, "date": "2026-12-08", "notes": notes,
-             "minimumOs": "13.0", "assets": [asset("arm64"), asset("x86_64")]}]}),
-    )
+    let entries: Vec<_> = releases
+        .iter()
+        .map(|(tag, build, notes)| {
+            let version = &tag[1..];
+            let comment = format!(
+                "emberhut-desktop macos arm64 {version} build {build} sha256:{sha} notes:{}",
+                hex(&Sha256::digest(notes.as_bytes()))
+            );
+            let asset = |arch: &str| {
+                json!({"arch": arch, "url": dmg_url(tag), "size": PAYLOAD.len(), "sha256": sha,
+                    "signature": key.sign(PAYLOAD, &comment.replace(" arm64 ", &format!(" {arch} ")))})
+            };
+            json!({
+                "version": version,
+                "build": build,
+                "date": "2026-12-08",
+                "notes": notes,
+                "minimumOs": "13.0",
+                "assets": [asset("arm64"), asset("x86_64")]
+            })
+        })
+        .collect();
+    serde_json::from_value(json!({
+        "format": 1,
+        "product": "emberhut-desktop",
+        "platform": "macos",
+        "published": "2026-12-08T10:00:00.000Z",
+        "releases": entries
+    }))
     .unwrap()
 }
 
@@ -199,22 +218,20 @@ fn downloads(setup: &Setup) -> usize {
         .count()
 }
 
-/// GitHub offers 0.2.0 (20099) on Stable, with 0.1.1 (10199) skipped on the way.
+/// Static feed offers 0.2.0 (20099) on Stable, with 0.1.1 (10199) skipped on the way.
 fn offer_0_2_0(setup: &Setup) {
     let github = &setup.github;
-    github.push_list(Ok(listed(&[
-        ("v0.2.0", false),
-        ("v0.2.0-alpha.1", true),
-        ("v0.1.1", false),
-        ("v0.1.0", false),
-    ])));
-    github.push_feed(
-        &feed_url("v0.2.0"),
-        feed(&setup.key, "v0.2.0", 20099, "- Rooms open faster (#12)"),
-    );
-    github.push_feed(
-        &feed_url("v0.1.1"),
-        feed(&setup.key, "v0.1.1", 10199, "- A fix (#9)"),
+    github.push_channel_feed(
+        Platform::Macos,
+        Channel::Stable,
+        Ok(static_feed(
+            &setup.key,
+            &[
+                ("v0.2.0", 20099, "- Rooms open faster (#12)"),
+                ("v0.1.1", 10199, "- A fix (#9)"),
+                ("v0.1.0", 10099, "- The first release."),
+            ],
+        )),
     );
     github.push_payload(PAYLOAD);
 }
@@ -238,10 +255,8 @@ fn a_newer_build_is_downloaded_verified_and_staged_and_the_bar_says_so(cx: &mut 
     assert_eq!(
         setup.github.asked(),
         [
-            Asked::Releases,
-            Asked::Feed(feed_url("v0.2.0")),
+            Asked::ChannelFeed(Platform::Macos, Channel::Stable),
             Asked::Download(dmg_url("v0.2.0"), PAYLOAD.len() as u64),
-            Asked::Feed(feed_url("v0.1.1")),
         ]
     );
     assert_eq!(setup.backend.calls(), [], "nothing asked of the hut");
@@ -316,7 +331,6 @@ fn with_no_trusted_key_every_update_fails_closed(cx: &mut TestAppContext) {
 fn a_payload_signed_for_windows_doesnt_verify_on_a_mac(cx: &mut TestAppContext) {
     let setup = setup(cx, true);
     let github = &setup.github;
-    github.push_list(Ok(listed(&[("v0.2.0", false)])));
     let mut windows = feed(&setup.key, "v0.2.0", 20099, "- Faster.");
     let sha = hex(&Sha256::digest(PAYLOAD));
     let comment = format!(
@@ -324,7 +338,7 @@ fn a_payload_signed_for_windows_doesnt_verify_on_a_mac(cx: &mut TestAppContext) 
         hex(&Sha256::digest(b"- Faster."))
     );
     windows.releases[0].assets[0].signature = setup.key.sign(PAYLOAD, &comment);
-    github.push_feed(&feed_url("v0.2.0"), windows);
+    github.push_channel_feed(Platform::Macos, Channel::Stable, Ok(windows));
     github.push_payload(PAYLOAD);
     let Answer::Failed(why) = check(&setup, cx) else {
         panic!("refused")
@@ -345,13 +359,14 @@ fn nothing_newer_or_nothing_published_is_up_to_date(cx: &mut TestAppContext) {
             detail: Some("No release on this channel yet".into())
         }
     );
-    // This copy's own release is the newest: its notes come from its feed.
-    setup
-        .github
-        .push_list(Ok(listed(&[("v0.1.0", false), ("v0.1.0-alpha.1", true)])));
-    setup.github.push_feed(
-        &feed_url("v0.1.0"),
-        feed(&setup.key, "v0.1.0", 10099, "- The first release."),
+    // This copy's own release is the newest: its notes come from the static feed.
+    setup.github.push_channel_feed(
+        Platform::Macos,
+        Channel::Stable,
+        Ok(static_feed(
+            &setup.key,
+            &[("v0.1.0", 10099, "- The first release.")],
+        )),
     );
     assert!(matches!(check(&setup, cx), Answer::Latest { .. }));
     setup.store.read_with(cx, |store, _| {
@@ -368,24 +383,50 @@ fn nothing_newer_or_nothing_published_is_up_to_date(cx: &mut TestAppContext) {
         assert_eq!(panel.waiting, None);
     });
     assert_eq!(downloads(&setup), 0);
+    assert!(
+        setup
+            .github
+            .asked()
+            .iter()
+            .all(|asked| matches!(asked, Asked::ChannelFeed(..))),
+        "no GitHub API calls: {:?}",
+        setup.github.asked()
+    );
 }
 
 #[gpui_kit::test]
-fn an_unreachable_github_says_so(cx: &mut TestAppContext) {
+fn an_unreachable_static_feed_and_github_says_so(cx: &mut TestAppContext) {
     let setup = setup(cx, true);
+    setup.github.push_channel_feed(
+        Platform::Macos,
+        Channel::Stable,
+        Err(FetchError::Unreachable("cdn down".into())),
+    );
     setup
         .github
         .push_list(Err(FetchError::Unreachable("refused".into())));
     assert_eq!(
         check(&setup, cx),
-        Answer::Failed("Couldn't reach GitHub".into())
+        Answer::Failed("Couldn't reach emberhut.com or GitHub".into())
+    );
+    assert_eq!(
+        setup.github.asked(),
+        [
+            Asked::ChannelFeed(Platform::Macos, Channel::Stable),
+            Asked::Releases,
+        ]
     );
 }
 
 #[gpui_kit::test]
-fn a_limit_says_when_it_checks_again_and_nothing_asks_before(cx: &mut TestAppContext) {
+fn a_limit_says_when_it_checks_again_and_recovers_when_static_returns(cx: &mut TestAppContext) {
     let setup = setup(cx, true);
     let until = SystemTime::now() + Duration::from_mins(20);
+    setup.github.push_channel_feed(
+        Platform::Macos,
+        Channel::Stable,
+        Err(FetchError::Status(503)),
+    );
     setup
         .github
         .push_list(Err(FetchError::RateLimited { until }));
@@ -396,12 +437,46 @@ fn a_limit_says_when_it_checks_again_and_nothing_asks_before(cx: &mut TestAppCon
         why.starts_with("GitHub is limiting requests from this network; Emberhut checks again at "),
         "{why}"
     );
-    // Neither the button nor the tick asks GitHub again before then.
+    // While static fails, neither a manual check nor the tick asks GitHub again before `until`.
+    setup.github.push_channel_feed(
+        Platform::Macos,
+        Channel::Stable,
+        Err(FetchError::Status(503)),
+    );
     let again = check(&setup, cx);
     assert_eq!(again, Answer::Failed(why));
     setup.store.update(cx, Store::tick);
     cx.run_until_parked();
-    assert_eq!(setup.github.asked(), [Asked::Releases]);
+    assert_eq!(
+        setup.github.asked(),
+        [
+            Asked::ChannelFeed(Platform::Macos, Channel::Stable),
+            Asked::Releases,
+            Asked::ChannelFeed(Platform::Macos, Channel::Stable),
+        ]
+    );
+
+    // Once the static feed recovers, a manual check succeeds and clears the rate limit.
+    setup.github.push_channel_feed(
+        Platform::Macos,
+        Channel::Stable,
+        Ok(static_feed(
+            &setup.key,
+            &[("v0.1.0", 10099, "- Recovered.")],
+        )),
+    );
+    assert!(matches!(check(&setup, cx), Answer::Latest { .. }));
+    setup.github.push_channel_feed(
+        Platform::Macos,
+        Channel::Stable,
+        Err(FetchError::Status(503)),
+    );
+    setup.github.push_list(Ok(listed(&[("v0.1.0", false)])));
+    setup.github.push_feed(
+        &feed_url("v0.1.0"),
+        feed(&setup.key, "v0.1.0", 10099, "- GitHub fallback."),
+    );
+    assert!(matches!(check(&setup, cx), Answer::Latest { .. }));
 }
 
 #[gpui_kit::test]
@@ -415,25 +490,40 @@ fn an_alpha_follows_alpha_and_on_beta_never_goes_back(cx: &mut TestAppContext) {
     );
     // A newer alpha is offered on Alpha.
     let github = &setup.github;
-    let releases = [
-        ("v0.2.0-alpha.2", true),
-        ("v0.2.0-alpha.1", true),
-        ("v0.1.0", false),
-    ];
-    github.push_list(Ok(listed(&releases)));
-    github.push_feed(
-        &feed_url("v0.2.0-alpha.2"),
-        feed(&setup.key, "v0.2.0-alpha.2", 20002, "- Alpha notes."),
+    github.push_channel_feed(
+        Platform::Macos,
+        Channel::Alpha,
+        Ok(static_feed(
+            &setup.key,
+            &[
+                ("v0.2.0-alpha.2", 20002, "- Alpha notes."),
+                ("v0.2.0-alpha.1", 20001, "- This alpha."),
+                ("v0.1.0", 10099, "- First."),
+            ],
+        )),
     );
     github.push_payload(PAYLOAD);
     assert!(matches!(check(&setup, cx), Answer::Ready { .. }));
 
     // On to Beta: the alpha ready is dropped, and the check that follows finds only 0.1.0,
-    // older than this copy: nothing is offered, and the page says why.
-    github.push_list(Ok(listed(&releases)));
-    github.push_feed(
-        &feed_url("v0.2.0-alpha.1"),
-        feed(&setup.key, "v0.2.0-alpha.1", 20001, "- This alpha."),
+    // older than this copy: nothing is offered, own notes come from the alpha static feed, and
+    // the page says why.
+    github.push_channel_feed(
+        Platform::Macos,
+        Channel::Beta,
+        Ok(static_feed(&setup.key, &[("v0.1.0", 10099, "- First.")])),
+    );
+    github.push_channel_feed(
+        Platform::Macos,
+        Channel::Alpha,
+        Ok(static_feed(
+            &setup.key,
+            &[
+                ("v0.2.0-alpha.2", 20002, "- Alpha notes."),
+                ("v0.2.0-alpha.1", 20001, "- This alpha."),
+                ("v0.1.0", 10099, "- First."),
+            ],
+        )),
     );
     setup.store.update(cx, |store, cx| {
         store.set_update_channel(Channel::Beta, cx);
@@ -454,27 +544,58 @@ fn an_alpha_follows_alpha_and_on_beta_never_goes_back(cx: &mut TestAppContext) {
     assert_eq!(downloads(&setup), 1, "nothing older is downloaded");
 
     // The first beta of 0.2.0 comes out: it is above every alpha, and offered.
-    github.push_list(Ok(listed(&[
-        ("v0.2.0-beta.1", true),
-        ("v0.2.0-alpha.2", true),
-        ("v0.1.0", false),
-    ])));
-    github.push_feed(
-        &feed_url("v0.2.0-beta.1"),
-        feed(&setup.key, "v0.2.0-beta.1", 20033, "- The beta."),
+    github.push_channel_feed(
+        Platform::Macos,
+        Channel::Beta,
+        Ok(static_feed(
+            &setup.key,
+            &[
+                ("v0.2.0-beta.1", 20033, "- The beta."),
+                ("v0.1.0", 10099, "- First."),
+            ],
+        )),
     );
     github.push_payload(PAYLOAD);
     let Answer::Ready { title, .. } = check(&setup, cx) else {
         panic!("the beta is offered")
     };
     assert_eq!(title, "Emberhut 0.2.0-beta.1 (build 20033) is ready");
+    assert!(
+        setup
+            .github
+            .asked()
+            .iter()
+            .all(|asked| !matches!(asked, Asked::Releases | Asked::Feed(_))),
+        "channel switching never calls GitHub API: {:?}",
+        setup.github.asked()
+    );
 }
 
 #[gpui_kit::test]
-fn a_feed_that_doesnt_describe_its_tag_is_refused(cx: &mut TestAppContext) {
+fn a_feed_that_doesnt_describe_its_tag_or_channel_is_refused(cx: &mut TestAppContext) {
     let setup = setup(cx, true);
+    // Static feed on Stable carrying an alpha entry is refused.
+    setup.github.push_channel_feed(
+        Platform::Macos,
+        Channel::Stable,
+        Ok(static_feed(
+            &setup.key,
+            &[("v0.3.0-alpha.1", 30001, "- Not stable.")],
+        )),
+    );
+    assert_eq!(
+        check(&setup, cx),
+        Answer::Failed("The release's update file isn't for this app".into())
+    );
+    assert_eq!(downloads(&setup), 0);
+
+    // Fallback feed whose version doesn't match its GitHub release tag is also refused.
+    setup.github.push_channel_feed(
+        Platform::Macos,
+        Channel::Stable,
+        Err(FetchError::Status(404)),
+    );
     setup.github.push_list(Ok(listed(&[("v0.2.0", false)])));
-    // The stable tag's feed lists an alpha's build.
     setup.github.push_feed(
         &feed_url("v0.2.0"),
         feed(&setup.key, "v0.3.0-alpha.1", 30001, "- Not this."),
@@ -484,6 +605,85 @@ fn a_feed_that_doesnt_describe_its_tag_is_refused(cx: &mut TestAppContext) {
         Answer::Failed("The release's update file isn't for this app".into())
     );
     assert_eq!(downloads(&setup), 0);
+}
+
+#[gpui_kit::test]
+fn fallback_to_github_succeeds_when_static_feed_errors(cx: &mut TestAppContext) {
+    for error in [
+        FetchError::Status(404),
+        FetchError::Status(500),
+        FetchError::Malformed("bad json".into()),
+    ] {
+        let setup = setup_as(cx, ("0.1.0", 10099), true);
+        let gh = &setup.github;
+        gh.push_channel_feed(Platform::Macos, Channel::Stable, Err(error));
+        gh.push_list(Ok(listed(&[
+            ("v0.2.0", false),
+            ("v0.1.1", false),
+            ("v0.1.0", false),
+        ])));
+        gh.push_feed(
+            &feed_url("v0.2.0"),
+            feed(&setup.key, "v0.2.0", 20099, "- Fallback 0.2.0"),
+        );
+        gh.push_feed(
+            &feed_url("v0.1.1"),
+            feed(&setup.key, "v0.1.1", 10199, "- Fallback 0.1.1"),
+        );
+        gh.push_payload(PAYLOAD);
+
+        let Answer::Ready { title, notes } = check(&setup, cx) else {
+            panic!("expected Ready on GitHub fallback")
+        };
+        assert_eq!(title, "Emberhut 0.2.0 (build 20099) is ready");
+        assert!(notes.contains("0.1.1: - Fallback 0.1.1"), "{notes}");
+        assert_eq!(
+            gh.asked(),
+            [
+                Asked::ChannelFeed(Platform::Macos, Channel::Stable),
+                Asked::Releases,
+                Asked::Feed(feed_url("v0.2.0")),
+                Asked::Download(dmg_url("v0.2.0"), PAYLOAD.len() as u64),
+                Asked::Feed(feed_url("v0.1.1")),
+            ]
+        );
+    }
+}
+
+#[gpui_kit::test]
+fn static_feed_rejects_wrong_platform_size_or_hash(cx: &mut TestAppContext) {
+    let setup = setup(cx, true);
+    let mut wrong_platform = static_feed(&setup.key, &[("v0.2.0", 20099, "- Windows.")]);
+    wrong_platform.platform = Platform::Windows;
+    setup
+        .github
+        .push_channel_feed(Platform::Macos, Channel::Stable, Ok(wrong_platform));
+    assert_eq!(
+        check(&setup, cx),
+        Answer::Failed("The release's update file isn't for this app".into())
+    );
+
+    let mut wrong_size = static_feed(&setup.key, &[("v0.2.0", 20099, "- Tampered size.")]);
+    wrong_size.releases[0].assets[0].size += 1;
+    setup
+        .github
+        .push_channel_feed(Platform::Macos, Channel::Stable, Ok(wrong_size));
+    setup.github.push_payload(PAYLOAD);
+    let Answer::Failed(why) = check(&setup, cx) else {
+        panic!("expected size failure")
+    };
+    assert!(why.contains("isn't the size"), "{why}");
+
+    let setup_hash = setup_as(cx, ("0.1.0", 10099), true);
+    let bad_hash = static_feed(&setup_hash.key, &[("v0.2.0", 20099, "- Tampered bytes.")]);
+    setup_hash
+        .github
+        .push_channel_feed(Platform::Macos, Channel::Stable, Ok(bad_hash));
+    setup_hash.github.push_payload(b"wrong bytes!");
+    let Answer::Failed(why) = check(&setup_hash, cx) else {
+        panic!("expected hash failure")
+    };
+    assert!(why.contains("isn't the file"), "{why}");
 }
 
 #[gpui_kit::test]
@@ -500,14 +700,20 @@ fn with_automatic_checks_off_only_the_button_checks(cx: &mut TestAppContext) {
     }));
     setup.store.update(cx, Store::check_updates_now);
     cx.run_until_parked();
-    assert_eq!(setup.github.asked(), [Asked::Releases]);
+    assert_eq!(
+        setup.github.asked(),
+        [Asked::ChannelFeed(Platform::Macos, Channel::Stable)]
+    );
     // On again: the tick checks once the last check is a day old (not now, it just checked).
     setup.store.update(cx, |store, cx| {
         store.set_update_automatic(true, cx);
         store.tick(cx);
     });
     cx.run_until_parked();
-    assert_eq!(setup.github.asked(), [Asked::Releases]);
+    assert_eq!(
+        setup.github.asked(),
+        [Asked::ChannelFeed(Platform::Macos, Channel::Stable)]
+    );
 }
 
 #[gpui_kit::test]

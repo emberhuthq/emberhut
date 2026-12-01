@@ -1,12 +1,13 @@
-//! The app updating itself (ADR 0005, "The update", as ADR 0032 moves releases to GitHub): the
-//! repository's GitHub Releases, read at launch and then once a day when automatic checks are
-//! on; the newest release on the chosen channel (Alpha, Beta or Stable) whose build is
-//! above this one; its payload for this computer downloaded under a hard cap and checked (size,
-//! SHA-256, and the update signature with its trusted comment; on macOS also the bundle's code
-//! signature, team, notarization and `Info.plist`) before anything of the running app is
-//! touched; then, on Install and restart or after 10 idle minutes, the install. On macOS that is
-//! the atomic swap with the old copy watching the new one start and rolling back if it doesn't;
-//! on Windows, the release's `.msi` run once the app has quit, and the app started again.
+//! The app updating itself (ADR 0005, "The update", ADR 0032, and ADR 0039): static
+//! channel feeds on `emberhut.com` read at launch and then once a day when automatic checks are
+//! on (falling back to GitHub Releases only if `emberhut.com` is unavailable); the newest release
+//! on the chosen channel (Alpha, Beta or Stable) whose build is above this one; its payload for
+//! this computer downloaded from GitHub under a hard cap and checked (size, SHA-256, and the
+//! update signature with its trusted comment; on macOS also the bundle's code signature, team,
+//! notarization and `Info.plist`) before anything of the running app is touched; then, on Install
+//! and restart or after 10 idle minutes, the install. On macOS that is the atomic swap with the
+//! old copy watching the new one start and rolling back if it doesn't; on Windows, the release's
+//! `.msi` run once the app has quit, and the app started again.
 //!
 //! Only a release build (one with `EMBERHUT_BUILD`) on macOS or Windows updates itself: a
 //! development build, a Mac app that isn't signed with a Developer ID, a Windows app that isn't
