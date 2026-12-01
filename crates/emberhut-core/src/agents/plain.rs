@@ -103,7 +103,7 @@ mod tests {
             "deploy to /home/someone/live/data/work/T-1/platform",
             "the file is at ~/work/notes.md",
             "saved in \"/tmp/out.png\"",
-            "path=/Users/me/x",
+            "path=/Users/example/x",
             r"C:\Users\me\file.txt",
             "under /data/work/T-12",
         ] {
