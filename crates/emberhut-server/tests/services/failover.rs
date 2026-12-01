@@ -96,6 +96,80 @@ async fn a_session_whose_account_runs_out_moves_to_the_next_and_carries_on() {
 }
 
 #[tokio::test]
+async fn a_conversation_the_next_account_lacks_starts_afresh_once_and_is_not_asked_for_again() {
+    // The first account runs out; the second has no transcript of `s-1` (each account is its
+    // own config directory), so its CLI says so, the way the real one does, and does nothing.
+    let cli = FakeCli::new(|launch, line| {
+        if !is_user(line) {
+            return Vec::new();
+        }
+        let said = line["message"]["content"].as_str().unwrap_or_default();
+        match (account(launch).as_str(), launch.flag("--resume")) {
+            ("first", _) => vec![
+                init("s-1"),
+                rejected(1_900_000_000),
+                error_result("You've hit your weekly limit · resets 4pm"),
+            ],
+            ("second", Some("s-1")) => vec![
+                json!({ "type": "result", "subtype": "error_during_execution",
+                    "is_error": true, "num_turns": 0, "session_id": "s-1",
+                    "errors": ["No conversation found with session ID: s-1"] })
+                .to_string(),
+            ],
+            _ => {
+                let last = said.lines().last().unwrap_or_default();
+                vec![init("s-2"), result(&format!("Fresh: {last}"))]
+            }
+        }
+    });
+    let app = TestApp::with_agent(agent(
+        &cli,
+        config(&[("first", "/accounts/first"), ("second", "/accounts/second")]),
+    ))
+    .await;
+    app.state
+        .talk()
+        .talk(RoomId::MAIN, "Check the deploys".to_owned(), None)
+        .await
+        .unwrap();
+    app.settle().await;
+    assert_eq!(
+        texts(&app).await,
+        ["Check the deploys", "Fresh: Check the deploys"],
+        "the CLI's words never reach the chat"
+    );
+    let launches = cli.launches();
+    assert_eq!(launches.len(), 3);
+    assert_eq!(launches[1].flag("--resume"), Some("s-1"));
+    assert_eq!(
+        launches[2].flag("--resume"),
+        None,
+        "a fresh conversation on the same account"
+    );
+    assert_eq!(account(&launches[2]), "second");
+    let said = cli.said();
+    assert_eq!(said.len(), 3);
+    assert!(
+        said[2].ends_with("Check the deploys"),
+        "the same message again: {said:?}"
+    );
+
+    // The fresh conversation is the one kept, so no later start asks for `s-1` again.
+    let kept = emberhut_db::Database::connect(&app.url)
+        .await
+        .unwrap()
+        .settings()
+        .get(&emberhut_db::agent_session_key::<serde_json::Value>(
+            RoomId::MAIN,
+        ))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(kept["id"], "s-2");
+    assert_eq!(kept["account"], "second");
+}
+
+#[tokio::test]
 async fn a_turn_that_had_done_something_is_told_to_carry_on() {
     let cli = FakeCli::new(|launch, line| {
         if !is_user(line) {

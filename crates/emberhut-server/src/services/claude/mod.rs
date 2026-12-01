@@ -40,6 +40,10 @@
 //! - **A session that dies** (the CLI crashed or was updated) fails its turn; the next turn
 //!   starts it again on the same conversation. A kept session found dead at a turn's start
 //!   (it ends before writing a line for the turn) is started again for that turn, once.
+//! - **A conversation that can't be resumed** (the CLI says it has no conversation with the
+//!   kept id: its transcript is in another account's config directory, or was cleaned up) is
+//!   forgotten, logged once, and the turn starts a fresh session with the room's recent
+//!   context, the same message again: the next turns never ask for the missing id.
 //!
 //! Nothing here is tied to one account or machine: the command, its extra arguments, the
 //! model, the working directory, the accounts and an extra system prompt all come from the
@@ -119,6 +123,11 @@ someone else, is not the owner's. A fact you keep while you handle an Event wait
 to confirm it (fact_confirm, only when they say so in their own message). When the owner \
 corrects you, log it with correction_log and the lesson that would have avoided it; your \
 standing and trial rules follow. Keep health and money only when the owner brings them up.";
+
+/// What goes before a turn's message when its session started afresh because the kept
+/// conversation could not be resumed, with the room's recent context after it.
+const STARTED_AFRESH: &str = "(Your earlier conversation in this room could not be \
+resumed, so this is a fresh session. What the room said recently:)";
 
 /// What goes before an updated profile at the start of a turn.
 const PROFILE_CHANGED: &str =
@@ -335,6 +344,9 @@ enum Ending {
         answer: String,
         stepped: bool,
     },
+    /// The CLI has no conversation with the id it was asked to resume, and did nothing: the
+    /// CLI's words, for the chat if starting afresh does not help.
+    Gone { text: String },
 }
 
 impl ClaudeAssistant {
@@ -731,6 +743,8 @@ impl ClaudeAssistant {
         // stopped, the turn starts it again once. Once it said something (a tool may have run),
         // the turn fails instead: sending the message again could do the work twice.
         let mut kept_open = taken.is_some();
+        // Whether this turn already started afresh for a conversation that can't be resumed.
+        let mut afresh = false;
         let mut session = if let Some(session) = taken {
             session
         } else {
@@ -742,23 +756,13 @@ impl ClaudeAssistant {
         let mut prompt = turn.prompt.clone();
         if session.compacted {
             session.compacted = false;
-            if let Some(nodes) = self.nodes.get() {
-                match nodes
-                    .assemble_start_context(room, emberhut_core::tree::Budget::default())
-                    .await
-                {
-                    Ok(ctx) if !ctx.text.is_empty() => {
-                        prompt = format!(
-                            "(The session was compacted. Refreshed node context:)\n{}\n\n{prompt}",
-                            ctx.text
-                        );
-                    }
-                    Ok(_) => {}
-                    Err(error) => {
-                        tracing::warn!(%room, %error, "post-compaction context could not be assembled");
-                    }
-                }
-            }
+            prompt = self
+                .with_context(
+                    room,
+                    "(The session was compacted. Refreshed node context:)",
+                    prompt,
+                )
+                .await;
         }
         // A session lives for days: what it always knows is brought up to date with the turn.
         if session.profile.is_some()
@@ -831,7 +835,53 @@ impl ClaudeAssistant {
                         CARRY_ON.clone_into(&mut prompt);
                     }
                 }
+                Ok(Ending::Gone { text }) => {
+                    // Once per turn, and only for a kept id: a fresh session has none to miss.
+                    let Some(gone) = kept.id.take_if(|_| !afresh) else {
+                        return Ok(Some(text));
+                    };
+                    afresh = true;
+                    tracing::warn!(
+                        %room,
+                        session = gone,
+                        account = session.account.as_deref().unwrap_or("-"),
+                        "the room's kept conversation can't be resumed; starting a fresh one"
+                    );
+                    self.settings.set(&kept_key(room), &kept).await?;
+                    let account = session.account.clone();
+                    drop(session);
+                    session = self
+                        .start(room, turn, agent, account, provider.clone(), &mut kept)
+                        .await?;
+                    // The turn's own message again, or the note to carry on when an account
+                    // ran out after it had done something.
+                    let message = if prompt == CARRY_ON {
+                        CARRY_ON.to_owned()
+                    } else {
+                        turn.prompt.clone()
+                    };
+                    prompt = self.with_context(room, STARTED_AFRESH, message).await;
+                }
                 Err(error) => return Err(error),
+            }
+        }
+    }
+
+    /// `prompt` after `note` and `room`'s recent context, for a session that lost its
+    /// conversation (compacted, or started afresh); `prompt` alone when there is none.
+    async fn with_context(&self, room: RoomId, note: &str, prompt: String) -> String {
+        let Some(nodes) = self.nodes.get() else {
+            return prompt;
+        };
+        match nodes
+            .assemble_start_context(room, emberhut_core::tree::Budget::default())
+            .await
+        {
+            Ok(ctx) if !ctx.text.is_empty() => format!("{note}\n{}\n\n{prompt}", ctx.text),
+            Ok(_) => prompt,
+            Err(error) => {
+                tracing::warn!(%room, %error, "the room's recent context could not be assembled");
+                prompt
             }
         }
     }
@@ -1330,6 +1380,9 @@ Rooms: you are in {}{}.",
         if says_not_logged_in(&text, is_error) {
             return Ok(Ending::SignedOut);
         }
+        if is_error && !ran.stepped && says_no_conversation(&text) {
+            return Ok(Ending::Gone { text });
+        }
         if ran.elsewhere && is_error && limit.is_none() {
             return Err(ClaudeError::Unreachable(text));
         }
@@ -1613,6 +1666,14 @@ impl Drop for InTurn<'_> {
 /// Whether a turn's `read` ended because its session's CLI was gone (exited or killed).
 fn died(read: &Result<Ending, ClaudeError>) -> bool {
     matches!(read, Err(ClaudeError::SessionEnded | ClaudeError::Stopped))
+}
+
+/// Whether a result's error `text` is the CLI's own words for a `--resume` whose conversation it
+/// doesn't have (`No conversation found with session ID: <id>`).
+fn says_no_conversation(text: &str) -> bool {
+    text.trim_start()
+        .to_lowercase()
+        .starts_with("no conversation found with session id")
 }
 
 /// How long a session whose output ended is given to be waited for, so its exit says why.
