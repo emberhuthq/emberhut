@@ -524,15 +524,19 @@ fn domain_of(host: &str) -> String {
         .to_ascii_lowercase()
 }
 
-/// Whether `step` is a staging check: a script or inline code (a browser run that films the
-/// staging site, a walkthrough) whose words name nothing that names production, as
+/// Whether `step` is a staging check: a script, inline code or a command on another machine (a
+/// browser run that films the staging site, a walkthrough, a query in the staging database's
+/// container) whose words name nothing that names production, as
 /// [`is_staging_preview`] reads a deploy script's, and that names a staging target (in its
 /// words, or as a staging host in its command or the script files it runs that can be read:
 /// `files`, as [`shown_files`] reads them), with no address that is not a staging host on a
 /// staging host's domain (`api.example.com` beside `staging.example.com`: production).
 #[must_use]
 pub fn is_staging_check(step: &Step, files: &dyn Remotes) -> bool {
-    if !matches!(step.what.as_str(), unsure::SCRIPT | unsure::CODE) {
+    if !matches!(
+        step.what.as_str(),
+        unsure::SCRIPT | unsure::CODE | unsure::REMOTE
+    ) {
         return false;
     }
     let mut staging = false;
@@ -569,16 +573,20 @@ pub fn is_staging_check(step: &Step, files: &dyn Remotes) -> bool {
 /// name only (the folders it sits in say where work is kept, not where it ships: a checkout
 /// under a folder named `live` deploys nothing live), split at anything but a letter or a
 /// digit, where a small letter meets a capital and where letters meet digits
-/// (`StagingWalk2.cs`: `Staging`, `Walk`, `2`, `cs`). An address keeps its host and path.
+/// (`StagingWalk2.cs`: `Staging`, `Walk`, `2`, `cs`). An address keeps its host and path, and
+/// a command line held in one argument is read word by word.
 #[must_use]
 pub fn target_words(word: &str) -> Vec<&str> {
-    let named = if word.contains("://") {
-        word
-    } else {
-        base(word)
-    };
     let mut words = Vec::new();
-    for part in named.split(|c: char| !c.is_ascii_alphanumeric()) {
+    // A command line held in one word (run on another machine) is read word by word.
+    let named = word.split_whitespace().map(|token| {
+        if token.contains("://") {
+            token
+        } else {
+            base(token)
+        }
+    });
+    for part in named.flat_map(|token| token.split(|c: char| !c.is_ascii_alphanumeric())) {
         let mut start = 0;
         let bytes = part.as_bytes();
         for at in 1..bytes.len() {

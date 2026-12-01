@@ -651,6 +651,7 @@ fn a_browser_run_on_staging_is_staging_work() {
         "node /w/task/cli.js screenshot --load-storage /srv/live/state.json https://staging.example.com/settings shot.png",
         "node film.cjs",
         "node staging-walk.cjs",
+        r#"ssh db-host "docker exec -i app-staging-db.1.x2 psql -c 'update t set a = 1'""#,
     ] {
         assert!(check(run), "{run}");
     }
@@ -659,8 +660,12 @@ fn a_browser_run_on_staging_is_staging_work() {
         "node both.cjs",
         "node /w/task/cli.js screenshot https://staging.example.com/a https://www.example.com/b shot.png",
         "node staging-walk.cjs --env prod",
+        r#"ssh db-host "docker exec -i $(docker ps -qf name=app-prod-db) psql -c 'select 1'""#,
+        r#"ssh db-host "docker exec -i app-staging-db psql && docker restart app-live""#,
         // Nothing says staging.
         "node walk.cjs",
+        r#"ssh db-host "docker exec -i $C psql""#,
+        r#"ssh db-host "docker exec -i $(docker ps -qf name=app-staging-db) psql""#,
     ] {
         assert!(!check(run), "{run}");
     }
