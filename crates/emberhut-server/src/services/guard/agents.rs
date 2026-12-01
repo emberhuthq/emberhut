@@ -188,8 +188,8 @@ impl Guard {
     /// checked by the assistant's judge (with the scripts they run, and the task's work folder
     /// and the agent's own as where they may write) and otherwise held without generating an
     /// external approval request, the worker told that an approval isn't the way. A push to a
-    /// work branch, a pull request opened and a staging preview go through
-    /// ([`outward_rules::is_branch_work`], [`outward_rules::is_staging_preview`]); a merge, a
+    /// work branch, a pull request opened, a staging preview and a write to a staging host go
+    /// through ([`outward_rules::is_branch_work`], [`outward_rules::is_staging_preview`]); a merge, a
     /// push to a shared branch or a tag, a production deploy, and the other outward steps and
     /// external writes follow the agent's approval policy. On a disabled agent's task or no one's, nothing runs.
     ///
@@ -228,16 +228,16 @@ impl Guard {
         if !agent.enabled {
             return Ok(AgentCheck::Held(DISABLED.to_owned()));
         }
-        // A push to a work branch, a pull request opened and a staging preview merge and ship
-        // nothing: an agent's work goes through them like its local work. What else the
-        // command does is read as before.
+        // A push to a work branch, a pull request opened, a staging preview and a write to a
+        // staging host merge and ship nothing: an agent's work goes through them like its
+        // local work. What else the command does is read as before.
         let reading = match self.read_outward(command, cwd).await {
-            outward_rules::Reading::Outward(steps) => {
+            outward_rules::Reading::Outward(steps) | outward_rules::Reading::Unsure(steps) => {
                 let rest = self.past_internal_work(steps).await;
                 if rest.is_empty() {
                     return Ok(AgentCheck::Through(
-                        "a work branch, a pull request opened or a staging preview: nothing \
-                         merged or shipped"
+                        "a work branch, a pull request opened or staging work: nothing merged \
+                         or shipped"
                             .to_owned(),
                     ));
                 }
@@ -247,7 +247,7 @@ impl Guard {
                     outward_rules::Reading::Outward(rest)
                 }
             }
-            other => other,
+            clear @ outward_rules::Reading::Clear => clear,
         };
         let steps = match reading {
             outward_rules::Reading::Clear => {

@@ -563,6 +563,7 @@ async fn an_agents_work_branch_pull_request_and_staging_preview_go_through_and_m
         "git push origin HEAD:fix/build && gh pr create --base staging --fill",
         "gh pr create --base staging --title 'Fix the build' --body-file body.md",
         "dotnet run tools/deploy/deploy.cs -- staging-cc --execute",
+        r#"curl -s -X POST https://api-staging.example.com/v1/tags --data '{"name":"a"}'"#,
     ] {
         assert_eq!(
             workers.gate(task, &bash(work)).await.unwrap(),
@@ -576,7 +577,7 @@ async fn an_agents_work_branch_pull_request_and_staging_preview_go_through_and_m
             .await
             .unwrap(),
         [],
-        "a work branch, a new pull request or a staging preview never asks the approver"
+        "a work branch, a new pull request or staging work never asks the approver"
     );
 
     let merges = [

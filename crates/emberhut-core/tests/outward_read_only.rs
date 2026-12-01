@@ -455,6 +455,9 @@ fn a_staging_preview_is_a_deploy_script_naming_staging_and_nothing_live() {
         "deploy-staging --execute",
         "npm run deploy:preview",
         "make deploy-staging",
+        // A folder's name says where work is kept, not where it ships.
+        "dotnet run walk.cs -- /srv/live/work/walk /home/user/.config/app/staging-login.txt",
+        "dotnet run StagingWalk2.cs -- /srv/live/work/shots",
     ] {
         assert!(preview(staging), "{staging}");
     }
@@ -466,8 +469,33 @@ fn a_staging_preview_is_a_deploy_script_naming_staging_and_nothing_live() {
         "npm publish",
         "fly deploy --app app-staging",
         "deploy-staging && git push origin main",
+        "dotnet run ProdWalk.cs -- /w/staging/shots",
     ] {
         assert!(!preview(live), "{live}");
+    }
+}
+
+#[test]
+fn a_write_to_a_staging_host_is_staging_work() {
+    let staging = |command: &str| match outward::reading_in(command, Some("/w/repo"), &TaggedRepo) {
+        Reading::Outward(steps) | Reading::Unsure(steps) => {
+            steps.iter().all(outward::is_staging_preview)
+        }
+        Reading::Clear => false,
+    };
+    for write in [
+        r#"curl -s -X POST https://api-staging.example.com/v1/tags -H 'Content-Type: application/json' --data '{"name":"a"}'"#,
+        r#"echo '{"name":"a"}' | curl -s -b cookies --data @- https://staging.example.com/api/tags"#,
+    ] {
+        assert!(staging(write), "{write}");
+    }
+    for write in [
+        r#"curl -s -X POST https://api.example.com/v1/tags --data '{"name":"a"}'"#,
+        r#"curl -s -X POST https://staging-to-prod.example.com/v1/promote --data x"#,
+        r#"curl -s -X POST https://api-staging.example.com/v1/a https://api.example.com/v1/b --data x"#,
+        r#"curl -s -X POST "$URL" --data x"#,
+    ] {
+        assert!(!staging(write), "{write}");
     }
 }
 
