@@ -454,10 +454,15 @@ pattern!(
 /// Whether `step` is a staging preview: a project's own deploy script (run by name, by
 /// `dotnet`, `make` or a package manager's `run`) whose words name a staging or preview target
 /// (`staging`, `stage`, `stg`, `preview`) and nothing that names production or a release
-/// (`prod`, `production`, `live`, `main`, `master`, `release`, `publish`). A hosting tool's
-/// preview (`vercel`, `netlify` without `--prod`) isn't an outward step to begin with.
+/// (`prod`, `production`, `live`, `main`, `master`, `release`, `publish`), or an HTTP write
+/// whose every address is on a staging host ([`is_staging_write`]). Words are read as
+/// [`target_words`] splits them. A hosting tool's preview (`vercel`, `netlify` without
+/// `--prod`) isn't an outward step to begin with.
 #[must_use]
 pub fn is_staging_preview(step: &Step) -> bool {
+    if is_staging_write(step) {
+        return true;
+    }
     let what = step.what.to_lowercase();
     let script = what == "a deploy script"
         || what == "make deploy"
@@ -466,17 +471,67 @@ pub fn is_staging_preview(step: &Step) -> bool {
         return false;
     }
     let mut staging = false;
-    for word in step
-        .argv
-        .iter()
-        .flat_map(|word| word.split(|c: char| !c.is_ascii_alphanumeric()))
-    {
+    for word in step.argv.iter().flat_map(|word| target_words(word)) {
         if is(&PRODUCTION_WORD, word) {
             return false;
         }
         staging |= is(&STAGING_WORD, word);
     }
     staging
+}
+
+/// Whether `step` is an HTTP write (by `curl`) whose addresses can all be told and each is on a
+/// staging host: one whose name has a staging word (`staging`, `stage`, `stg`, `preview`) and
+/// no production word between its dots and dashes (`api-staging.example.com`).
+#[must_use]
+pub fn is_staging_write(step: &Step) -> bool {
+    if step.what != unsure::HTTP {
+        return false;
+    }
+    let targets = http_targets(&step.argv);
+    !targets.is_empty()
+        && targets.iter().all(|target| {
+            let host = target
+                .split_whitespace()
+                .nth(1)
+                .and_then(|address| address.split('/').next())
+                .map_or("", |host| host.split(':').next().unwrap_or(host));
+            let labels: Vec<&str> = host.split(['.', '-']).collect();
+            !labels.iter().any(|label| is(&PRODUCTION_WORD, label))
+                && labels.iter().any(|label| is(&STAGING_WORD, label))
+        })
+}
+
+/// The words of one of a deploy's arguments that can name where it goes: of a path, its file
+/// name only (the folders it sits in say where work is kept, not where it ships: a checkout
+/// under a folder named `live` deploys nothing live), split at anything but a letter or a
+/// digit, where a small letter meets a capital and where letters meet digits
+/// (`StagingWalk2.cs`: `Staging`, `Walk`, `2`, `cs`). An address keeps its host and path.
+#[must_use]
+pub fn target_words(word: &str) -> Vec<&str> {
+    let named = if word.contains("://") {
+        word
+    } else {
+        base(word)
+    };
+    let mut words = Vec::new();
+    for part in named.split(|c: char| !c.is_ascii_alphanumeric()) {
+        let mut start = 0;
+        let bytes = part.as_bytes();
+        for at in 1..bytes.len() {
+            let (before, here) = (bytes[at - 1], bytes[at]);
+            let lower_to_upper = before.is_ascii_lowercase() && here.is_ascii_uppercase();
+            let letter_digit = before.is_ascii_alphabetic() != here.is_ascii_alphabetic();
+            if lower_to_upper || letter_digit {
+                words.push(&part[start..at]);
+                start = at;
+            }
+        }
+        if start < part.len() {
+            words.push(&part[start..]);
+        }
+    }
+    words
 }
 
 /// Whether the `git … push …` words `argv`, run in `dir`, push only named work branches.
