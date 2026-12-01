@@ -10,7 +10,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use emberhut_core::agents::{Agent, AgentId, Channel, ChannelKind};
+use emberhut_core::agents::{Agent, AgentId, Channel, ChannelKind, plain};
 use emberhut_core::{Clock, RoomId};
 use emberhut_db::{AgentStore, DbError, MessageStore, ThreadPlace};
 
@@ -127,8 +127,10 @@ impl AgentConversations {
     ///
     /// # Errors
     ///
-    /// [`ConversationError::Refused`] for a disabled agent, a conversation that isn't its own,
-    /// or a channel it can't post in; [`ConversationError::File`], Slack's, or the database's.
+    /// [`ConversationError::Refused`] for a disabled agent, words that name a path, a command
+    /// or a hash ([`plain::inner_detail`]: the people in its conversations see what was done,
+    /// not how), a conversation that isn't its own, or a channel it can't post in;
+    /// [`ConversationError::File`], Slack's, or the database's.
     pub async fn reply(
         &self,
         agent: &Agent,
@@ -136,6 +138,13 @@ impl AgentConversations {
     ) -> Result<Option<String>, ConversationError> {
         if !agent.enabled {
             return Err(refused("The agent is disabled: nothing is posted."));
+        }
+        if let Some(detail) = plain::inner_detail(&reply.text) {
+            return Err(refused(&format!(
+                "Nothing is posted: the text names {}. Say what was done in plain words \
+                 (\"Redeployed staging\"), with no file paths, commands or hashes.",
+                detail.describe()
+            )));
         }
         let (token, workspace) = self.token_for(&agent.id, &reply.channel).await?;
         let place = Place {

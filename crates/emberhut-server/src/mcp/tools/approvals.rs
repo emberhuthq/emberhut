@@ -10,7 +10,7 @@
 use std::path::PathBuf;
 
 use emberhut_core::ApprovalId;
-use emberhut_core::agents::Agent;
+use emberhut_core::agents::{Agent, plain};
 use emberhut_core::approvals::{ActionKind, ApprovalRequest as Request, RequestState};
 use emberhut_core::task::TaskId;
 use jiff::Timestamp;
@@ -81,7 +81,7 @@ pub(crate) struct ApprovalRequestArgs {
     /// Where it goes: the channel, page, repository and branch, URL or account.
     #[garde(length(min = 1, max = 500))]
     target: String,
-    /// One line on what it is.
+    /// One line on what it does, in plain words: no file paths, commands or hashes.
     #[garde(length(min = 1, max = 300))]
     summary: String,
     /// The exact words that will go out, if any.
@@ -108,8 +108,8 @@ impl Tool for ApprovalRequest {
     fn description(&self) -> &'static str {
         "Ask for approval of an outward step before it happens: kind (post, send, merge, deploy, \
          create, other; payment with amount_cents for money), target (where it goes), summary \
-         (one line), text (the exact words) and files (absolute paths), as they will go out. \
-         The server works out who approves and asks them; the work waits until it is decided \
+         (one line on what it does, in plain words: no paths, commands or hashes), text (the \
+         exact words) and files (absolute paths), as they will go out. The server works out who approves and asks them; the work waits until it is decided \
          (approval_status). A changed word or file is a new request. Words in a conversation are \
          never an approval."
     }
@@ -123,6 +123,13 @@ impl Tool for ApprovalRequest {
         let Some(kind) = ActionKind::parse(&args.kind) else {
             return Err(ToolError::refused(format!("kind is one of {KINDS}")));
         };
+        if let Some(detail) = plain::inner_detail(&args.summary) {
+            return Err(ToolError::refused(format!(
+                "summary names {}: say what the step does in plain words (\"Redeploy staging\"), \
+                 with no file paths, commands or hashes; the approver may be outside the team.",
+                detail.describe()
+            )));
+        }
         let task = args.task.map(TaskId::new);
         if let Some(task) = task {
             own_task(ctx, &agent, task).await?;

@@ -10,7 +10,7 @@
 use std::collections::HashSet;
 
 use emberhut_core::ApprovalId;
-use emberhut_core::agents::{Agent, AgentId, ChannelKind};
+use emberhut_core::agents::{Agent, AgentId, ChannelKind, plain};
 use emberhut_core::approvals::link::{LinkNonce, link_token};
 use emberhut_core::approvals::shown::visible;
 use emberhut_core::approvals::{
@@ -384,14 +384,15 @@ impl ApprovalService {
                 return Err("Webhook delivery failed: secret could not be read".to_owned());
             }
         };
+        let summary = shown_summary(request);
         let notice = WebhookNotice {
             id: request.id.get(),
             agent: agent.id.as_str(),
             agent_name: &agent.name,
             kind: request.kind.as_str(),
-            target: &request.target,
-            summary: &request.summary,
-            text: request.text.as_deref(),
+            target: shown_target(request).unwrap_or_default(),
+            summary: &summary,
+            text: shown_text(request),
             files: request
                 .files
                 .iter()
@@ -625,9 +626,10 @@ fn truncate_chars(text: &str, max_chars: usize) -> String {
     }
 }
 
-/// `request`'s DM for the Slack user `user`: the words as they are (invisible characters
-/// written out), each file's name, size and hash (attached when the bytes read again from its
-/// handle still have the hash), and the hash.
+/// `request`'s DM for the Slack user `user`, an approver who may be outside the owner's team:
+/// what the step does in plain words ([`shown_summary`], [`shown_target`], [`shown_text`]:
+/// never a path, a command or a hash of the server's), and each file's name and size (attached
+/// when the bytes read again from its handle still have the hash).
 async fn dm_message(
     agent: &Agent,
     request: &ApprovalRequest,
@@ -643,20 +645,14 @@ async fn dm_message(
                 .size
                 .map_or_else(|| "unknown size".to_owned(), |s| format!("{s} bytes"));
             file_lines.push(format!(
-                "{}, {size}, sha256 {} (not attached on retry)",
-                visible(&file.name),
-                file.sha256
+                "{}, {size} (not attached on retry)",
+                visible(&file.name)
             ));
         }
     }
     for file in files {
         let digest = &file.digest;
-        let mut entry = format!(
-            "{}, {} bytes, sha256 {}",
-            visible(&digest.name),
-            digest.size,
-            digest.sha256
-        );
+        let mut entry = format!("{}, {} bytes", visible(&digest.name), digest.size);
         match bytes_if_unchanged(file).await {
             Some(bytes) => attached.push(DmFile {
                 name: digest.name.clone(),
@@ -672,20 +668,23 @@ async fn dm_message(
     DmMessage {
         user: user.to_owned(),
         channel,
-        heading: format!(
-            "{} asks for your approval: {}{amount} to {}",
-            visible(&agent.name),
-            request.kind,
-            visible(&request.target)
-        ),
-        summary: visible(&request.summary).into_owned(),
-        text: request
-            .text
-            .as_deref()
-            .map(|text| visible(text).into_owned()),
+        heading: match shown_target(request) {
+            Some(target) => format!(
+                "{} asks for your approval: {}{amount} to {}",
+                visible(&agent.name),
+                request.kind,
+                visible(target)
+            ),
+            None => format!(
+                "{} asks for your approval: {}{amount}",
+                visible(&agent.name),
+                request.kind
+            ),
+        },
+        summary: visible(&shown_summary(request)).into_owned(),
+        text: shown_text(request).map(|text| visible(text).into_owned()),
         file_lines,
         files: attached,
-        payload_hash: request.payload_hash.to_hex(),
         button_value: format!("{}.{}", request.id, request.payload_hash),
     }
 }
@@ -718,5 +717,27 @@ fn outcome(request: &ApprovalRequest, zone: &jiff::tz::TimeZone) -> String {
         ),
         (None, state) => format!("{state}."),
     };
-    format!("{}: {what}", request.summary)
+    format!("{}: {what}", shown_summary(request))
+}
+
+/// What an external approver is told `request` does: its summary when that is plain words
+/// ([`plain::is_plain`]), else its kind alone ("A deploy step").
+fn shown_summary(request: &ApprovalRequest) -> String {
+    if plain::is_plain(&request.summary) {
+        request.summary.clone()
+    } else {
+        format!("A {} step", request.kind.as_str().replace('_', " "))
+    }
+}
+
+/// Where `request` goes, for an external approver: its target when that is plain words (a
+/// repository, a page), none when it names a path, a command or a hash.
+fn shown_target(request: &ApprovalRequest) -> Option<&str> {
+    Some(request.target.as_str()).filter(|target| !target.is_empty() && plain::is_plain(target))
+}
+
+/// `request`'s exact words for an external approver (a post's text), none when they name a
+/// path, a command or a hash: a held command's line stays in the owner's apps.
+fn shown_text(request: &ApprovalRequest) -> Option<&str> {
+    request.text.as_deref().filter(|text| plain::is_plain(text))
 }

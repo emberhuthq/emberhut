@@ -29,7 +29,7 @@
 //! touched: the owner's rules decide, as before. A trusted requester's request
 //! (`Guard::trusted_request`) counts for a default agent's task only.
 
-use emberhut_core::agents::{Agent, AgentId};
+use emberhut_core::agents::{Agent, AgentId, plain};
 use emberhut_core::approvals::{ActionKind, steps};
 use emberhut_core::guard::grants as grant_rules;
 use emberhut_core::guard::outward as outward_rules;
@@ -202,6 +202,24 @@ impl Guard {
         command: &str,
         cwd: &str,
     ) -> Result<AgentCheck, GuardError> {
+        self.agent_outward_described(task, command, cwd, None).await
+    }
+
+    /// As [`Self::agent_outward`], with the worker's own words for what the command does
+    /// (`description`, its shell tool's): an approval it asks for says that, when it is plain
+    /// words ([`plain::is_plain`]), and otherwise the step's kind and repositories alone, never
+    /// the command, a path or the task.
+    ///
+    /// # Errors
+    ///
+    /// [`GuardError`].
+    pub async fn agent_outward_described(
+        &self,
+        task: TaskId,
+        command: &str,
+        cwd: &str,
+        description: Option<&str>,
+    ) -> Result<AgentCheck, GuardError> {
         let (agent, hook) = match self.scope(task).await? {
             Scope::Owner => return Ok(AgentCheck::Owner),
             Scope::Orphaned => return Ok(AgentCheck::Held(ORPHANED.to_owned())),
@@ -278,10 +296,11 @@ impl Guard {
             )));
         }
         let (kind, target) = outward_target_from(&steps, cwd);
+        let summary = plain_summary(kind, &target, cwd, description);
         let ask = StepAsk {
             kind,
             target,
-            summary: format!("a {kind} from {}", task.key()),
+            summary,
             text: Some(command.to_owned()),
             files: Vec::new(),
             amount_cents: None,
@@ -397,6 +416,30 @@ impl Guard {
     }
 }
 
+/// Longest a held step's summary is, in characters.
+const SUMMARY_MAX: usize = 200;
+
+/// A held step's summary, in plain words: the worker's `description` of it when that is plain,
+/// else its kind and, when they can be told, its repositories (`target`, unless it is the
+/// folder `cwd`): "A merge to owner/repo", "A deploy".
+fn plain_summary(kind: ActionKind, target: &str, cwd: &str, description: Option<&str>) -> String {
+    if let Some(words) = description.map(str::trim).filter(|words| !words.is_empty()) {
+        let words: String = words.chars().take(SUMMARY_MAX).collect();
+        if plain::is_plain(&words) {
+            return words;
+        }
+    }
+    let what = match kind.as_str() {
+        "other" => "An outward step".to_owned(),
+        word => format!("A {}", word.replace('_', " ")),
+    };
+    if target != cwd && plain::is_plain(target) {
+        format!("{what} to {target}")
+    } else {
+        what
+    }
+}
+
 /// The kind of an outward command and where it goes, from already-parsed `steps`: the
 /// repositories they touch, or `cwd` when none can be told.
 fn outward_target_from(steps: &[outward_rules::Step], cwd: &str) -> (ActionKind, String) {
@@ -424,4 +467,48 @@ struct RequestedBy {
     who: String,
     /// When (an ISO instant).
     at: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use emberhut_core::approvals::ActionKind;
+
+    use super::plain_summary;
+
+    #[test]
+    fn a_held_steps_summary_is_the_workers_plain_words() {
+        assert_eq!(
+            plain_summary(
+                ActionKind::Deploy,
+                "/srv/work/T-1/app",
+                "/srv/work/T-1/app",
+                Some("Redeploy staging")
+            ),
+            "Redeploy staging"
+        );
+    }
+
+    #[test]
+    fn a_summary_never_names_a_path_a_command_or_the_task() {
+        let cwd = "/home/someone/live/data/work/T-4/platform";
+        for description in [
+            None,
+            Some(""),
+            Some("deploy from /home/someone/live/data/work/T-4/platform"),
+            Some("curl -X POST https://api.example.com/deploy"),
+        ] {
+            assert_eq!(
+                plain_summary(ActionKind::Deploy, cwd, cwd, description),
+                "A deploy"
+            );
+        }
+        assert_eq!(
+            plain_summary(ActionKind::Merge, "owner/repo", cwd, None),
+            "A merge to owner/repo"
+        );
+        assert_eq!(
+            plain_summary(ActionKind::Other, cwd, cwd, None),
+            "An outward step"
+        );
+    }
 }

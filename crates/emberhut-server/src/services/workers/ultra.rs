@@ -657,7 +657,15 @@ impl WorkerService {
                 .get("cwd")
                 .and_then(Value::as_str)
                 .map_or_else(|| "/".to_owned(), str::to_owned);
-            match self.guard().agent_outward(task, command, &cwd).await? {
+            let description = hook
+                .get("tool_input")
+                .and_then(|i| i.get("description"))
+                .and_then(Value::as_str);
+            match self
+                .guard()
+                .agent_outward_described(task, command, &cwd, description)
+                .await?
+            {
                 AgentCheck::Owner => {}
                 AgentCheck::Through(_) => return Ok(None),
                 AgentCheck::Held(why) => return Ok(Some(why)),

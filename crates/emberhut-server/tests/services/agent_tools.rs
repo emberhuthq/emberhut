@@ -278,6 +278,32 @@ async fn an_agent_never_reaches_another_agents_approvals_and_a_disabled_one_asks
 }
 
 #[tokio::test]
+async fn an_agents_words_name_no_server_path_command_or_hash() {
+    let desk = AgentDesk::new(&[]).await;
+    for words in [
+        "Deployed from /home/someone/live/data/work/T-1/platform",
+        "Ran `git push origin staging`",
+        "Live at commit 3f2a1b9c",
+    ] {
+        let tried = desk
+            .call(
+                "agent_reply",
+                json!({ "channel": CHANNEL, "thread": "1800000000.000100", "text": words }),
+            )
+            .await;
+        assert!(is_error(&tried), "{words}: {tried:?}");
+    }
+    let asked = desk
+        .call(
+            "approval_request",
+            json!({ "kind": "deploy", "target": "staging", "summary": "cd /srv/app && make deploy" }),
+        )
+        .await;
+    assert!(is_error(&asked), "{asked:?}");
+    assert!(desk.slack.posts.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn an_agent_answers_in_its_own_conversations_in_plain_text_and_reads_its_threads() {
     let desk = AgentDesk::new(&[]).await;
     let posted = desk

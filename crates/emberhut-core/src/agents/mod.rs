@@ -12,6 +12,7 @@ mod agent;
 mod channel;
 mod error;
 mod id;
+pub mod plain;
 pub mod quote;
 mod tools;
 mod trusted;

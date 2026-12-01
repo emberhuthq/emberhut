@@ -115,8 +115,27 @@ async fn use_step(
         .unwrap()
 }
 
+/// A request whose words name the server's own details (a command, a path) reaches the external
+/// approver as what it does alone: no command line, no path, no hash on the card.
+#[tokio::test]
+pub(crate) async fn an_external_card_carries_no_command_path_or_hash() {
+    let desk = Desk::new().await;
+    let mut step = post("cd /home/someone/live/work/T-1 && ./deploy.sh", Vec::new());
+    step.target = "/home/someone/live/work/T-1".to_owned();
+    step.summary = "a post from /home/someone/live/work/T-1".to_owned();
+    let requested = ask(&desk, &step).await;
+    assert_eq!(requested.delivery, Delivery::Sent);
+    let posts = desk.slack.posts.lock().unwrap().clone();
+    let (_, message) = &posts[0];
+    let shown = format!("{} {} {:?}", message.heading, message.summary, message.text);
+    assert!(!shown.contains("/home/"), "{shown}");
+    assert!(!shown.contains("deploy.sh"), "{shown}");
+    assert_eq!(message.summary, "A post step");
+    assert_eq!(message.text, None);
+}
+
 /// A request to the approver goes out word for word: the DM through the agent's bot token, its
-/// file uploaded and listed with its hash, the buttons carrying the request and its hash; the
+/// file uploaded and listed by name (no hash shown), the buttons carrying the request and its hash; the
 /// approver's app gets it signed with their secret, with the one-time link.
 #[tokio::test]
 pub(crate) async fn a_request_reaches_its_approver_word_for_word() {
@@ -137,7 +156,11 @@ pub(crate) async fn a_request_reaches_its_approver_word_for_word() {
     assert_eq!(message.text.as_deref(), Some(words));
     assert_eq!(message.files.len(), 1);
     assert_eq!(message.files[0].bytes, b"png bytes");
-    assert!(message.file_lines[0].contains(&request.files[0].sha256.to_hex()));
+    assert!(message.file_lines[0].starts_with("cover.png"));
+    assert!(
+        !message.file_lines[0].contains(&request.files[0].sha256.to_hex()),
+        "the approver may be outside the team: the card shows no hash"
+    );
     assert_eq!(
         message.button_value,
         format!("{}.{}", request.id, request.payload_hash)

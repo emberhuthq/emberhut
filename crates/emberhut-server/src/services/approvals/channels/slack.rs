@@ -55,12 +55,10 @@ pub struct DmMessage {
     pub summary: String,
     /// The exact words, shown as they are.
     pub text: Option<String>,
-    /// One line per file: its name, size and SHA-256.
+    /// One line per file: its name and size.
     pub file_lines: Vec<String>,
     /// The files to upload (those still matching their hash).
     pub files: Vec<DmFile>,
-    /// The payload hash, as the approver may compare it.
-    pub payload_hash: String,
     /// The buttons' value: the request id and the payload hash.
     pub button_value: String,
 }
@@ -433,7 +431,8 @@ fn plain_section(text: &str) -> Value {
 }
 
 /// The request's message: its heading and summary, the exact words in a preformatted block,
-/// its files and hash, the link, and the two buttons carrying the request id and hash.
+/// its files, and the two buttons carrying the request id and hash (no hash is shown: the
+/// approver may be outside the owner's team, so the card names what the step does and no more).
 fn request_blocks(message: &DmMessage) -> Value {
     let mut blocks = vec![
         plain_section(&message.heading),
@@ -448,9 +447,10 @@ fn request_blocks(message: &DmMessage) -> Value {
             }],
         }));
     }
-    let mut context: Vec<Value> = message.file_lines.iter().map(|line| plain(line)).collect();
-    context.push(plain(&format!("Payload hash: {}", message.payload_hash)));
-    blocks.push(json!({ "type": "context", "elements": context }));
+    let context: Vec<Value> = message.file_lines.iter().map(|line| plain(line)).collect();
+    if !context.is_empty() {
+        blocks.push(json!({ "type": "context", "elements": context }));
+    }
     blocks.push(json!({
         "type": "actions",
         "elements": [
@@ -619,9 +619,8 @@ mod tests {
             heading: "Example helper asks to post to example blog".to_owned(),
             summary: "The launch post".to_owned(),
             text: Some("We *shipped* <it> & more".to_owned()),
-            file_lines: vec!["cover.png, 9 bytes, sha256 ab".to_owned()],
+            file_lines: vec!["cover.png, 9 bytes".to_owned()],
             files,
-            payload_hash: "ab".repeat(32),
             button_value: format!("7.{}", "ab".repeat(32)),
         }
     }
@@ -640,6 +639,17 @@ mod tests {
         assert_eq!(buttons[0]["value"], message.button_value);
         let context = blocks[3]["elements"].to_string();
         assert!(context.contains("cover.png"));
+        let shown: String = blocks
+            .as_array()
+            .expect("blocks")
+            .iter()
+            .filter(|block| block["type"] != "actions")
+            .map(ToString::to_string)
+            .collect();
+        assert!(
+            !shown.contains(&"ab".repeat(32)[..16]),
+            "no hash is shown, only carried in the buttons' value"
+        );
         assert!(
             !blocks.to_string().contains("/approve/"),
             "the bot's DM never carries a link"
