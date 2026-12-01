@@ -351,7 +351,8 @@ impl Guard {
     }
 
     /// `steps` less an agent's internal ones: those that only take work to a work branch
-    /// ([`rules::is_branch_work`]) and staging previews ([`rules::is_staging_preview`]), read
+    /// ([`rules::is_branch_work`]), staging previews ([`rules::is_staging_preview`]) and staging
+    /// checks ([`rules::is_staging_check`]), read
     /// off the async threads (a tag is looked up in its repository).
     pub(super) async fn past_internal_work(&self, steps: Vec<rules::Step>) -> Vec<rules::Step> {
         let guard = self.clone();
@@ -364,7 +365,9 @@ impl Guard {
             steps
                 .into_iter()
                 .filter(|step| {
-                    !rules::is_branch_work(step, &reader) && !rules::is_staging_preview(step)
+                    !rules::is_branch_work(step, &reader)
+                        && !rules::is_staging_preview(step)
+                        && !rules::is_staging_check(step, &reader)
                 })
                 .collect()
         })
