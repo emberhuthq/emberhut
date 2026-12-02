@@ -57,6 +57,7 @@ use emberhut_api::node::{
 use emberhut_api::notes::{NoteSave, NoteSaved, NotesPage};
 use emberhut_api::party::{NewParty, PartiesPage, Party, PartyAction, PartyEvent};
 use emberhut_api::projects::ProjectSetRequest;
+use emberhut_api::room_account::{RoomAccountChange, RoomAccountPage};
 use emberhut_api::room_target::{RoomTargetChange, RoomTargetPage};
 use emberhut_api::runner::actions::{SendToSession, SentToSession, SessionSettings};
 use emberhut_api::runner::new_session::{
@@ -539,6 +540,18 @@ impl Backend for Failover {
         change: &RoomTargetChange,
     ) -> Result<RoomTargetPage, Error> {
         self.active().set_room_target(room, change)
+    }
+
+    fn room_account(&self, room: RoomId) -> Result<RoomAccountPage, Error> {
+        self.active().room_account(room)
+    }
+
+    fn set_room_account(
+        &self,
+        room: RoomId,
+        change: &RoomAccountChange,
+    ) -> Result<RoomAccountPage, Error> {
+        self.active().set_room_account(room, change)
     }
 
     fn message_trace(&self, id: MessageId) -> Result<MessageTrace, Error> {

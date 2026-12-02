@@ -58,6 +58,7 @@ use emberhut_api::node::{
 use emberhut_api::notes::{NoteSave, NoteSaved, NotesPage};
 use emberhut_api::party::{NewParty, PartiesPage, Party, PartyAction, PartyEvent};
 use emberhut_api::projects::ProjectSetRequest;
+use emberhut_api::room_account::{RoomAccountChange, RoomAccountPage};
 use emberhut_api::room_target::{RoomTargetChange, RoomTargetPage};
 use emberhut_api::runner::actions::{SendToSession, SentToSession, SessionSettings};
 use emberhut_api::runner::new_session::{
@@ -252,6 +253,24 @@ pub(crate) trait Backend: Send + Sync {
         room: RoomId,
         change: &RoomTargetChange,
     ) -> Result<RoomTargetPage, Error>;
+
+    /// A room's account and usage or provider status (`GET /api/rooms/{id}/account`).
+    ///
+    /// # Errors
+    ///
+    /// As [`Backend::state`].
+    fn room_account(&self, room: RoomId) -> Result<RoomAccountPage, Error>;
+
+    /// Sets or clears `room`'s account override (`POST /api/rooms/{id}/account`).
+    ///
+    /// # Errors
+    ///
+    /// As [`Backend::room_account`]; [`Error::Refused`] with the server's reason.
+    fn set_room_account(
+        &self,
+        room: RoomId,
+        change: &RoomAccountChange,
+    ) -> Result<RoomAccountPage, Error>;
 
     /// The persisted execution trace of assistant answer `id`.
     ///

@@ -117,18 +117,46 @@ pub(crate) fn line(standing: Standing<'_>) -> StatusLine {
         text = format!("{text} · {jobs} job{plural}");
     }
     let base_tone = if working { Tone::Working } else { Tone::Quiet };
-    if standing
-        .model
-        .is_some_and(|model| model != Provider::Claude)
+    let (limited_until, five_hour, weekly) = if let Some(room_account) = state.room_account.as_ref()
     {
-        return StatusLine {
-            text,
-            tone: base_tone,
-        };
-    }
-    let account = state.account.as_ref();
-    let limited = account
-        .and_then(|account| account.limited_until.as_ref())
+        let supports_usage = room_account.provider == "claude"
+            && room_account
+                .provider_info
+                .as_ref()
+                .is_none_or(|info| info.supports_usage);
+        if !supports_usage
+            || standing
+                .model
+                .is_some_and(|model| model != Provider::Claude)
+        {
+            return StatusLine {
+                text,
+                tone: base_tone,
+            };
+        }
+        (
+            room_account.limited_until.as_ref(),
+            room_account.used_5h.map(|pct| pct / 100.0),
+            room_account.used_7d.map(|pct| pct / 100.0),
+        )
+    } else {
+        if standing
+            .model
+            .is_some_and(|model| model != Provider::Claude)
+        {
+            return StatusLine {
+                text,
+                tone: base_tone,
+            };
+        }
+        let account = state.account.as_ref();
+        (
+            account.and_then(|account| account.limited_until.as_ref()),
+            account.and_then(|account| account.used5h),
+            account.and_then(|account| account.used7d),
+        )
+    };
+    let limited = limited_until
         .and_then(|until| until.as_str().parse::<Timestamp>().ok())
         .filter(|until| *until > standing.now);
     if let Some(until) = limited {
@@ -138,14 +166,11 @@ pub(crate) fn line(standing: Standing<'_>) -> StatusLine {
             tone: Tone::Danger,
         };
     }
-    let fullest = [
-        ("5-hour", account.and_then(|account| account.used5h)),
-        ("weekly", account.and_then(|account| account.used7d)),
-    ]
-    .into_iter()
-    .filter_map(|(window, used)| Some((window, used?)))
-    .filter(|(_, used)| *used >= 0.8)
-    .max_by(|a, b| a.1.total_cmp(&b.1));
+    let fullest = [("5-hour", five_hour), ("weekly", weekly)]
+        .into_iter()
+        .filter_map(|(window, used)| Some((window, used?)))
+        .filter(|(_, used)| *used >= 0.8)
+        .max_by(|a, b| a.1.total_cmp(&b.1));
     let tone = match fullest {
         Some((window, used)) => {
             text = format!("{text} · {} of {window} used", crate::format::percent(used));
@@ -382,6 +407,43 @@ mod tests {
             "Out of quota until 3:00 PM",
             "model not known"
         );
+    }
+
+    #[test]
+    fn room_account_percentage_scale_and_non_claude_suppression_work() {
+        let claude_room = state(json!({
+            "on": true,
+            "roomAccount": {
+                "provider": "claude",
+                "mode": "pinned",
+                "own": true,
+                "label": "Max 2",
+                "used5h": 84.0,
+                "used7d": 41.0,
+                "available": true
+            }
+        }));
+        let out = line(Standing {
+            model: Some(Provider::Claude),
+            ..standing(Some(&claude_room))
+        });
+        assert_eq!(out.text, "Watching · 84% of 5-hour used");
+        assert_eq!(out.tone, Tone::Warn);
+
+        let gemini_room = state(json!({
+            "on": true,
+            "roomAccount": {
+                "provider": "gemini",
+                "mode": "providerManaged",
+                "own": false,
+                "label": "Google AI Ultra",
+                "used5h": 95.0,
+                "available": true
+            }
+        }));
+        let gem = line(standing(Some(&gemini_room)));
+        assert_eq!(gem.text, "Watching");
+        assert_eq!(gem.tone, Tone::Quiet);
     }
 
     #[test]

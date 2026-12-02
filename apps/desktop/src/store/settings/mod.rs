@@ -15,6 +15,7 @@ pub(crate) mod ember_name;
 pub(crate) mod entries;
 pub(crate) mod now;
 pub(crate) mod on_duty;
+pub(crate) mod room_account;
 pub(crate) mod room_target;
 pub(crate) mod search;
 pub(crate) mod suggest;
@@ -29,6 +30,7 @@ use self::chrome::{ChromeFeed, ChromeSheet};
 use self::ember_model::EmberModels;
 use self::ember_name::EmberNaming;
 use self::on_duty::OnDuty;
+use self::room_account::RoomAccounts;
 use self::room_target::RoomTargets;
 use self::switches::SwitchesFeed;
 use self::tasks_model::TasksModels;
@@ -95,6 +97,7 @@ pub(crate) struct SettingsData {
     naming: EmberNaming,
     models: EmberModels,
     tasks_models: TasksModels,
+    room_accounts: RoomAccounts,
     room_targets: RoomTargets,
     agents: agents::AgentsSettings,
 }

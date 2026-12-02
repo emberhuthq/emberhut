@@ -16,16 +16,16 @@ mod footer;
 mod header;
 mod hut_offline;
 mod jump;
-mod model_chip;
-mod node_details;
+pub(in crate::ui) mod node_details;
 mod pacer;
 mod paste;
 mod paused;
 pub(super) mod reading;
 mod replying;
 mod row;
+mod runtime_capsule;
+pub(in crate::ui) mod runtime_popover;
 mod streaming;
-mod target_chip;
 mod target_picker;
 mod thread_bar;
 mod working;
@@ -55,7 +55,11 @@ use crate::store::approvals::shown::visible;
 use crate::store::composer::placeholder;
 use crate::ui::a11y;
 
-pub(crate) use self::composer::bind_keys;
+/// Registers keybindings owned by the chat composer and runtime popover.
+pub(crate) fn bind_keys(cx: &mut App) {
+    composer::bind_keys(cx);
+    runtime_popover::bind_keys(cx);
+}
 
 /// The most lines the field grows to before it scrolls.
 const FIELD_LINES: usize = 6;
@@ -129,13 +133,23 @@ pub(crate) struct ChatView {
     /// How wide an answer's text may be this frame, in pixels (from the list's last width: the
     /// list can't be asked while it lays its rows out).
     text_width: f32,
-    /// Open target picker overlay, when opened from the target chip or offline banner.
+    /// Open target picker overlay, when opened from the runtime popover or offline banner.
     target_picker: Option<Entity<target_picker::TargetPickerView>>,
-    /// Open node details overlay (card editor & sideways links).
+    /// Unified room runtime popover (`Model`, `Account & usage`, `Target`).
+    runtime_popover: Option<Entity<runtime_popover::RuntimePopoverView>>,
+    /// Open node details overlay (standalone `ChatView` fallback when no column is present).
     node_details: Option<Entity<node_details::NodeDetailsView>>,
+    /// How node details open in this chat view (docked right column vs modal overlay).
+    node_details_mode: NodeDetailsMode,
     /// The automation hooks' view of the chat.
     #[cfg(feature = "automation")]
     pub(crate) probe: crate::automation::ChatProbe,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum NodeDetailsMode {
+    Overlay,
+    Docked,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -195,53 +209,7 @@ impl ChatView {
                 .submit_on_enter(true)
                 .placeholder(prompt.clone())
         });
-        cx.subscribe_in(
-            &input,
-            window,
-            |this, input, event: &InputEvent, window, cx| {
-                match event {
-                    // Return and Cmd-Return send; Shift-Return has started a new line.
-                    InputEvent::PressEnter { shift: false, .. } => this.send(window, cx),
-                    // The send button shows once there is text, and goes again without it: a
-                    // redraw then, not on every key. A field emptied drops a dictation.
-                    InputEvent::Change => {
-                        let has_text = !input.read(cx).value().trim().is_empty();
-                        if input.read(cx).value().is_empty() {
-                            this.discard_dictation(cx);
-                        }
-                        if has_text != this.has_text {
-                            this.has_text = has_text;
-                            cx.notify();
-                        }
-                    }
-                    _ => {}
-                }
-            },
-        )
-        .detach();
-        // Back to the front: the newest, even if the user was reading above.
-        cx.observe_window_activation(window, |this, window, cx| {
-            if window.is_window_active() {
-                this.scroll_to_newest(cx);
-            }
-        })
-        .detach();
-        // Talk about a task starts the composer with the task named: taken once, here.
-        cx.observe_in(&store, window, |this, store, window, cx| {
-            if let Some(start) = store.update(cx, |store, _| store.take_composer_start()) {
-                this.input
-                    .update(cx, |input, cx| input.set_value(start, window, cx));
-                let focus = this.input.read(cx).focus_handle(cx);
-                window.focus(&focus, cx);
-            }
-        })
-        .detach();
-        // A chat that goes away with words in its field isn't being written in any more.
-        let view_id = cx.entity_id();
-        cx.on_release(move |this: &mut Self, cx| {
-            super::update_bar::note_writing(&this.store, view_id, false, cx);
-        })
-        .detach();
+        Self::subscribe_composer(&store, &input, window, cx);
         let mut view = Self {
             store,
             list: ListState::new(0, ListAlignment::Bottom, px(600.)),
@@ -277,12 +245,67 @@ impl ChatView {
             jump: None,
             text_width: row::TEXT_WIDTH_AT_FIRST,
             target_picker: None,
+            runtime_popover: None,
             node_details: None,
+            node_details_mode: NodeDetailsMode::Overlay,
             #[cfg(feature = "automation")]
             probe: crate::automation::ChatProbe::default(),
         };
         view.sync(cx);
         view
+    }
+
+    fn subscribe_composer(
+        store: &Entity<Store>,
+        input: &Entity<TextareaState>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        cx.subscribe_in(
+            input,
+            window,
+            |this, input, event: &InputEvent, window, cx| match event {
+                // Return and Cmd-Return send; Shift-Return has started a new line.
+                InputEvent::PressEnter { shift: false, .. } => this.send(window, cx),
+                // The send button shows once there is text, and goes again without it: a
+                // redraw then, not on every key. A field emptied drops a dictation.
+                InputEvent::Change => {
+                    let has_text = !input.read(cx).value().trim().is_empty();
+                    if input.read(cx).value().is_empty() {
+                        this.discard_dictation(cx);
+                    }
+                    if has_text != this.has_text {
+                        this.has_text = has_text;
+                        cx.notify();
+                    }
+                }
+                _ => {}
+            },
+        )
+        .detach();
+        // Back to the front: the newest, even if the user was reading above.
+        cx.observe_window_activation(window, |this, window, cx| {
+            if window.is_window_active() {
+                this.scroll_to_newest(cx);
+            }
+        })
+        .detach();
+        // Talk about a task starts the composer with the task named: taken once, here.
+        cx.observe_in(store, window, |this, store, window, cx| {
+            if let Some(start) = store.update(cx, |store, _| store.take_composer_start()) {
+                this.input
+                    .update(cx, |input, cx| input.set_value(start, window, cx));
+                let focus = this.input.read(cx).focus_handle(cx);
+                window.focus(&focus, cx);
+            }
+        })
+        .detach();
+        // A chat that goes away with words in its field isn't being written in any more.
+        let view_id = cx.entity_id();
+        cx.on_release(move |this: &mut Self, cx| {
+            super::update_bar::note_writing(&this.store, view_id, false, cx);
+        })
+        .detach();
     }
 
     /// Sends what the composer holds (Enter, or the send button), and empties it; nothing
@@ -316,6 +339,48 @@ impl ChatView {
         cx.notify();
     }
 
+    /// Configures this chat view to toggle node details in the window's docked column.
+    pub(crate) fn with_docked_node_details(mut self) -> Self {
+        self.node_details_mode = NodeDetailsMode::Docked;
+        self
+    }
+
+    /// Toggles the room runtime popover (Model, Account & usage, Target).
+    pub(crate) fn toggle_runtime_popover(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if self.runtime_popover.is_some() {
+            self.runtime_popover = None;
+            cx.notify();
+            return;
+        }
+        let room = self.store.read(cx).room();
+        let store = self.store.clone();
+        let popover =
+            cx.new(|cx| runtime_popover::RuntimePopoverView::new(&store, room, window, cx));
+        cx.subscribe_in(
+            &popover,
+            window,
+            |this, _, event: &runtime_popover::RuntimePopoverEvent, window, cx| match event {
+                runtime_popover::RuntimePopoverEvent::Close => {
+                    this.runtime_popover = None;
+                    cx.notify();
+                }
+                runtime_popover::RuntimePopoverEvent::OpenTargetPicker => {
+                    this.runtime_popover = None;
+                    this.open_target_picker(window, cx);
+                }
+            },
+        )
+        .detach();
+        let focus = popover.read(cx).focus_handle(cx);
+        window.focus(&focus, cx);
+        self.runtime_popover = Some(popover);
+        cx.notify();
+    }
+
     /// Opens the room target picker overlay for the current room.
     pub(super) fn open_target_picker(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let room = self.store.read(cx).room();
@@ -336,8 +401,13 @@ impl ChatView {
         cx.notify();
     }
 
-    /// Opens the node card & sideways-links details overlay for the active room or thread.
+    /// Toggles the node card & sideways-links details panel (docked column when in
+    /// `MainWindow`, or modal overlay fallback in standalone `ChatView`).
     pub(super) fn open_node_details(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if self.node_details_mode == NodeDetailsMode::Docked {
+            crate::ui::column::toggle(crate::store::Page::NodeDetails, window, cx);
+            return;
+        }
         let room = self.store.read(cx).room();
         let store = self.store.clone();
         let details = cx.new(|cx| node_details::NodeDetailsView::new(&store, room, window, cx));
@@ -890,6 +960,11 @@ impl Render for ChatView {
             .flex()
             .flex_col()
             .bg(p.surface)
+            .on_action(cx.listener(
+                |this, _: &runtime_popover::ToggleRuntimePopover, window, cx| {
+                    this.toggle_runtime_popover(window, cx);
+                },
+            ))
             .child(self.header(&p, window, cx))
             .children(self.thread_bar(&p, cx))
             .children(super::fallback_bar::bar(&self.store, &p, cx))
@@ -922,6 +997,7 @@ impl Render for ChatView {
             .children(paused::banner(&self.store, &p, cx))
             .child(self.footer(&p, cx))
             .children(self.target_picker.clone())
+            .children(self.runtime_popover.clone())
             .children(self.node_details.clone());
         self.drop_target(chat, &p, cx)
     }

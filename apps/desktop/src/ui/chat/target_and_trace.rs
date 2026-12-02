@@ -2,12 +2,11 @@
 //! banner, target-based model greying, and collapsible inline answer traces.
 
 use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{Bounds, ElementId, Pixels, TestAppContext, VisualTestContext, Window, px, size};
+use gpui_kit::{Bounds, Pixels, TestAppContext, VisualTestContext, Window, px, size};
 use serde_json::json;
 
 use super::header::{HEADER, ROOM_NEEDS};
-use super::model_chip::MODEL_CHIP;
-use super::target_chip::TARGET_CHIP;
+use super::runtime_capsule::RUNTIME_CAPSULE;
 use super::tests::open_chat_over;
 use crate::backend::fake::{Call, FakeBackend};
 use crate::fixtures::{message_at, room, state};
@@ -46,7 +45,7 @@ fn target_page(online: bool) -> RoomTargetPage {
 }
 
 #[gpui_kit::test]
-fn narrow_header_fits_both_target_and_model_chips_at_340px(cx: &mut TestAppContext) {
+fn narrow_header_fits_capsule_at_340px(cx: &mut TestAppContext) {
     let (_backend, store, window) = open_chat_over(FakeBackend::new([]), cx);
     let mut cx = VisualTestContext::from_window(window.into(), cx);
     store.update(&mut cx, |store, cx| {
@@ -68,11 +67,9 @@ fn narrow_header_fits_both_target_and_model_chips_at_340px(cx: &mut TestAppConte
         cx.update(Window::render_frame);
         let bar = bounds(HEADER, &mut cx);
         let needs = bounds(ROOM_NEEDS, &mut cx);
-        let target = cx.update(|window, _| window.find(TARGET_CHIP).bounds());
-        let model = cx.update(|window, _| window.find(MODEL_CHIP).bounds());
+        let capsule = cx.update(|window, _| window.find(RUNTIME_CAPSULE).bounds());
         assert!(bar.right() <= px(width), "{width}: bar fits");
-        assert!(target.right() <= model.left() && target.size.width > px(0.));
-        assert!(model.right() <= needs.left() && model.size.width > px(0.));
+        assert!(capsule.right() <= needs.left() && capsule.size.width > px(0.));
     }
 }
 
@@ -109,29 +106,16 @@ fn target_picker_pins_hut_with_recent_folder_and_worktree_and_greys_models(
     });
     cx.run_until_parked();
 
-    // Model picker disables models reported in RoomTargetPage.unavailable.
+    // Runtime popover disables models reported in RoomTargetPage.unavailable, and opens target picker via Change.
     cx.update(|window, cx| {
         window.render_frame(cx);
-        window.click(MODEL_CHIP, cx);
+        window.click(RUNTIME_CAPSULE, cx);
     });
+    cx.run_until_parked();
     cx.update(|window, cx| {
         window.render_frame(cx);
-        let menu = window.within("popup-menu");
-        let items: Vec<(Option<String>, bool)> = (0_usize..10)
-            .filter_map(|ix| menu.try_find(ElementId::from(ix)))
-            .map(|item| {
-                (
-                    item.label().map(str::to_owned),
-                    item.checked() == Some(true),
-                )
-            })
-            .collect();
-        assert_eq!(
-            items.iter().filter(|(label, _)| label.is_none()).count(),
-            2,
-            "separator + why line under Sonnet"
-        );
-        window.within("popup-menu").click(3_usize, cx);
+        assert!(window.try_find("runtime-popover").is_some());
+        window.click("runtime-model-1", cx);
     });
     cx.run_until_parked();
     assert!(
@@ -142,14 +126,15 @@ fn target_picker_pins_hut_with_recent_folder_and_worktree_and_greys_models(
         "target-unavailable model cannot be chosen"
     );
 
-    // Open target picker, pick Workstation + ~/api recent folder + worktree -> Pin here.
+    // Click Change -> TargetPicker, pick Workstation + ~/api recent folder + worktree -> Pin here.
     cx.update(|window, cx| {
         window.render_frame(cx);
-        window.click(TARGET_CHIP, cx);
+        window.click("runtime-target-change", cx);
     });
     cx.run_until_parked();
     cx.update(|window, cx| {
         window.render_frame(cx);
+        assert!(window.try_find("target-picker").is_some());
         window.click(("target-hut", 0_usize), cx);
     });
     cx.run_until_parked();
@@ -268,10 +253,12 @@ fn server_and_online_hut_never_show_offline_banner_or_warning_when_waiting(
     cx.update(|window, cx| {
         window.render_frame(cx);
         assert!(window.try_find("hut-offline-banner").is_none());
-        assert_eq!(
-            window.find(TARGET_CHIP).label(),
-            Some("Server runs turns here, automatically chosen")
-        );
+        let words = window
+            .find(RUNTIME_CAPSULE)
+            .label()
+            .unwrap_or_default()
+            .to_owned();
+        assert!(words.contains("Server"), "{words}");
     });
 
     store.update(&mut cx, |store, cx| {
@@ -295,10 +282,13 @@ fn server_and_online_hut_never_show_offline_banner_or_warning_when_waiting(
     cx.update(|window, cx| {
         window.render_frame(cx);
         assert!(window.try_find("hut-offline-banner").is_none());
-        assert_eq!(
-            window.find(TARGET_CHIP).label(),
-            Some("Workstation · api runs this room's turns, its own choice")
-        );
+        let words = window
+            .find(RUNTIME_CAPSULE)
+            .label()
+            .unwrap_or_default()
+            .to_owned();
+        assert!(words.contains("Workstation · api"), "{words}");
+        assert!(words.contains("room override"), "{words}");
     });
 }
 

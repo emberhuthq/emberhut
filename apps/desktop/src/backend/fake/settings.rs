@@ -12,6 +12,10 @@ use emberhut_api::ember_model::{
 use emberhut_api::ember_name::{EmberName, clean_name};
 use emberhut_api::facts::FactsPage;
 use emberhut_api::ids::{MessageId, RoomId};
+use emberhut_api::room_account::{
+    AccountMode, ProviderAccountInfo, ProviderStatus, RoomAccountBadge, RoomAccountChange,
+    RoomAccountOption, RoomAccountPage,
+};
 use emberhut_api::room_target::{RoomTarget, RoomTargetChange, RoomTargetPage, TargetBadge};
 use emberhut_api::switches::SwitchPage;
 use emberhut_api::tasks_model::{TasksModel, TasksModelChange};
@@ -36,7 +40,70 @@ pub(crate) struct SettingsReplies {
     room_targets: Mutex<HashMap<RoomId, RoomTargetPage>>,
     room_target_reads: Mutex<VecDeque<Result<RoomTargetPage, Error>>>,
     room_target_changes: Mutex<VecDeque<Result<RoomTargetPage, Error>>>,
+    room_accounts: Mutex<HashMap<RoomId, RoomAccountPage>>,
+    room_account_reads: Mutex<VecDeque<Result<RoomAccountPage, Error>>>,
+    room_account_changes: Mutex<VecDeque<Result<RoomAccountPage, Error>>>,
     message_traces: Mutex<HashMap<MessageId, Result<MessageTrace, String>>>,
+}
+
+#[must_use]
+fn default_account_page(room: RoomId) -> RoomAccountPage {
+    let account = RoomAccountOption {
+        id: "max-1".to_owned(),
+        name: "Max 1".to_owned(),
+        provider: "claude".to_owned(),
+        scope: "any".to_owned(),
+        logged_in: true,
+        used_5h: Some(28.0),
+        resets_5h: None,
+        used_7d: Some(19.0),
+        resets_7d: None,
+        limited_until: None,
+        limited_why: None,
+        best: true,
+        available_on_target: true,
+        unavailable_why: None,
+        places: vec!["Server".to_owned()],
+        checked: None,
+    };
+    RoomAccountPage {
+        room,
+        provider: "claude".to_owned(),
+        own: None,
+        default_mode: AccountMode::Auto,
+        default_pin: None,
+        default_label: "Auto (Max 1)".to_owned(),
+        current: RoomAccountBadge {
+            provider: "claude".to_owned(),
+            mode: AccountMode::Auto,
+            own: false,
+            account_id: Some(account.id.clone()),
+            label: "Auto · Max 1".to_owned(),
+            target_machine: None,
+            used_5h: account.used_5h,
+            resets_5h: account.resets_5h.clone(),
+            used_7d: account.used_7d,
+            resets_7d: account.resets_7d.clone(),
+            limited_until: None,
+            limited_why: None,
+            available: true,
+            fallback_label: None,
+            checked: None,
+            provider_info: Some(ProviderAccountInfo {
+                kind: "claude".to_owned(),
+                label: "Max 1".to_owned(),
+                plan: Some("max".to_owned()),
+                auth_mode: Some("Subscription".to_owned()),
+                status: ProviderStatus::Connected,
+                note: None,
+                supports_usage: true,
+            }),
+        },
+        selectable: true,
+        provider_info: None,
+        accounts: vec![account],
+        checked: None,
+    }
 }
 
 #[must_use]
@@ -387,6 +454,104 @@ impl SettingsReplies {
             };
         }
         targets.insert(room, page.clone());
+        Ok(page)
+    }
+
+    /// Sets the account page `room` sees for the next reads and changes.
+    pub(crate) fn set_room_account_page(&self, room: RoomId, page: RoomAccountPage) {
+        self.room_accounts
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(room, page);
+    }
+
+    /// Queues the next reply to `room_account`.
+    pub(crate) fn push_room_account_read(&self, reply: Result<RoomAccountPage, Error>) {
+        self.room_account_reads
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push_back(reply);
+    }
+
+    /// Queues the next reply to `set_room_account`.
+    pub(crate) fn push_room_account_change(&self, reply: Result<RoomAccountPage, Error>) {
+        self.room_account_changes
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push_back(reply);
+    }
+
+    pub(super) fn room_account(&self, room: RoomId) -> Result<RoomAccountPage, Error> {
+        if let Some(reply) = pop(&self.room_account_reads) {
+            return reply;
+        }
+        let accounts = self
+            .room_accounts
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        Ok(accounts
+            .get(&room)
+            .cloned()
+            .unwrap_or_else(|| default_account_page(room)))
+    }
+
+    pub(super) fn set_room_account(
+        &self,
+        room: RoomId,
+        change: &RoomAccountChange,
+    ) -> Result<RoomAccountPage, Error> {
+        if let Some(reply) = pop(&self.room_account_changes) {
+            return reply;
+        }
+        let mut accounts = self
+            .room_accounts
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let mut page = accounts
+            .get(&room)
+            .cloned()
+            .unwrap_or_else(|| default_account_page(room));
+        page.own.clone_from(&change.account);
+        if let Some(id) = &change.account {
+            if let Some(option) = page.accounts.iter().find(|account| account.id == *id) {
+                page.current.mode = AccountMode::Pinned;
+                page.current.own = true;
+                page.current.account_id = Some(option.id.clone());
+                page.current.label.clone_from(&option.name);
+                page.current.used_5h = option.used_5h;
+                page.current.resets_5h.clone_from(&option.resets_5h);
+                page.current.used_7d = option.used_7d;
+                page.current.resets_7d.clone_from(&option.resets_7d);
+                page.current.limited_until.clone_from(&option.limited_until);
+                page.current.limited_why.clone_from(&option.limited_why);
+                page.current.available = option.logged_in
+                    && option.limited_until.is_none()
+                    && option.available_on_target;
+            }
+        } else {
+            let chosen = page
+                .default_pin
+                .as_ref()
+                .and_then(|pin| page.accounts.iter().find(|account| account.id == *pin))
+                .or_else(|| page.accounts.iter().find(|account| account.best))
+                .or_else(|| page.accounts.first());
+            page.current.mode = page.default_mode.clone();
+            page.current.own = false;
+            page.current.label.clone_from(&page.default_label);
+            if let Some(option) = chosen {
+                page.current.account_id = Some(option.id.clone());
+                page.current.used_5h = option.used_5h;
+                page.current.resets_5h.clone_from(&option.resets_5h);
+                page.current.used_7d = option.used_7d;
+                page.current.resets_7d.clone_from(&option.resets_7d);
+                page.current.limited_until.clone_from(&option.limited_until);
+                page.current.limited_why.clone_from(&option.limited_why);
+                page.current.available = option.logged_in
+                    && option.limited_until.is_none()
+                    && option.available_on_target;
+            }
+        }
+        accounts.insert(room, page.clone());
         Ok(page)
     }
 

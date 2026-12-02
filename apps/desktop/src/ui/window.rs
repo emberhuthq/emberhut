@@ -188,6 +188,7 @@ pub(super) fn hold_shortcuts<E: InteractiveElement>(element: E) -> E {
         OpenTasks,
         OpenMachines,
         OpenSettings,
+        super::chat::runtime_popover::ToggleRuntimePopover,
         column::GoBack,
         column::CloseColumn,
         TaskPrimary,
@@ -208,6 +209,7 @@ pub(crate) struct MainWindow {
     /// The page the column showed when last drawn, so a page shown afresh starts at its top.
     column_shown: Option<Page>,
     pub(super) chat: Entity<ChatView>,
+    node_details: Entity<super::chat::node_details::NodeDetailsView>,
     settings: Entity<SettingsView>,
     pairing: Entity<PairingForm>,
     /// The first-run setup, in the window's place while the gate says so.
@@ -280,7 +282,9 @@ impl MainWindow {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         let pairing = cx.new(|cx| PairingForm::new(store.clone(), window, cx));
-        let chat = cx.new(|cx| ChatView::new(store.clone(), window, cx));
+        let chat = cx.new(|cx| ChatView::new(store.clone(), window, cx).with_docked_node_details());
+        let node_details =
+            cx.new(|cx| super::chat::node_details::NodeDetailsView::docked(&store, window, cx));
         let settings = cx.new(|cx| SettingsView::new(store.clone(), pairing.clone(), window, cx));
         let setup = cx.new(|cx| SetupView::new(store.clone(), window, cx));
         let pause = cx.new(|cx| PauseSheet::new(store.clone(), window, cx));
@@ -341,6 +345,7 @@ impl MainWindow {
             column,
             column_shown: None,
             chat,
+            node_details,
             settings,
             pairing,
             setup,
@@ -692,6 +697,7 @@ impl MainWindow {
             Page::SettingsPane(shown) => self
                 .settings
                 .update(cx, |settings, cx| settings.pane(shown, scale, cx)),
+            Page::NodeDetails => self.node_details.clone().into_any_element(),
         }
     }
 
@@ -811,7 +817,15 @@ impl MainWindow {
     }
 
     fn with_thread_actions(div: Div, cx: &mut Context<'_, Self>) -> Div {
-        div.on_action(cx.listener(|this, action: &BranchAsTask, window, cx| {
+        div.on_action(cx.listener(
+            |this, _: &super::chat::runtime_popover::ToggleRuntimePopover, window, cx| {
+                if this.store.read(cx).gate() == Gate::Open {
+                    this.chat
+                        .update(cx, |chat, cx| chat.toggle_runtime_popover(window, cx));
+                }
+            },
+        ))
+        .on_action(cx.listener(|this, action: &BranchAsTask, window, cx| {
             this.open_branch_sheet(action, window, cx);
         }))
         .on_action(cx.listener(|this, action: &TrackSession, window, cx| {

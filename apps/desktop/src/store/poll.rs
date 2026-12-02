@@ -328,6 +328,7 @@ impl Store {
         self.browser_follows_state(cx);
         self.ember_model_follows_state(cx);
         self.room_target_follows_state(cx);
+        self.room_account_follows_state(cx);
         // A fresh state (a 200, not a 304) changed something here: the chat, the live step, the
         // pending line, the answers or the pictures being fetched. Redrawing is cheap.
         cx.notify();

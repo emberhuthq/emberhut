@@ -171,6 +171,8 @@ pub(crate) enum Page {
     Approvals(Option<approvals::AgentKey>),
     /// An approval request's page, with its exact payload.
     Approval(ApprovalId),
+    /// The open room's distilled node card and sideways links, docked in the side column.
+    NodeDetails,
 }
 
 /// A report open in the panel beside the page.

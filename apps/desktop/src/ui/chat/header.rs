@@ -3,8 +3,8 @@
 //! this room, and (while the sidebar is hidden) in all of them, lit while the window's column
 //! shows Needs you. An agent's room is marked as one, with who the agent works for beside the
 //! status (Off while it is disabled), and its pending approvals open the agent's own list. The
-//! model that answers in the room has its chip, which opens the room's picker
-//! ([`super::model_chip`]).
+//! room's execution target, model, and active account status live in a single runtime capsule
+//! ([`super::runtime_capsule`]) that opens the runtime popover ([`super::runtime_popover`]).
 
 use emberhut_api::agents::AgentRow;
 use emberhut_api::task_thread::ThreadMeta;
@@ -17,8 +17,7 @@ use gpui_kit::component::{Icon, IconName};
 use gpui_kit::prelude::*;
 use gpui_kit::{Context, Div, FontWeight, SharedString, Stateful, Window, div, px};
 
-use super::model_chip::model_chip;
-use super::target_chip::target_chip;
+use super::runtime_capsule::runtime_capsule;
 use super::{ChatView, reading};
 use crate::store::approvals::shown::visible;
 use crate::store::approvals::words::{agent_caption, approvals_count};
@@ -46,8 +45,10 @@ impl ChatView {
     pub(super) fn header(&self, p: &Pal, window: &Window, cx: &mut Context<'_, Self>) -> Div {
         let compact = self.is_compact_header(window);
         let chips = self.room_chips(compact, p, cx);
+        let details_open =
+            column::shows(Page::NodeDetails, window, cx) || self.node_details.is_some();
         if let Some(meta) = self.store.read(cx).thread_meta().cloned() {
-            return self.thread_header(&meta, chips, compact, p, cx);
+            return self.thread_header(&meta, chips, details_open, compact, p, cx);
         }
         let needs_open = column::shows(Page::Needs, window, cx);
         let store = self.store.read(cx);
@@ -80,9 +81,9 @@ impl ChatView {
             .debug_selector(|| HEADER.to_owned())
             .flex()
             .items_center()
-            .gap(px(8.))
+            .gap(px(if compact { 5. } else { 8. }))
             .h(px(52.))
-            .px(px(20.))
+            .px(px(if compact { 12. } else { 20. }))
             .border_b_1()
             .border_color(p.border)
             .when_some(color, |d, color| {
@@ -115,7 +116,7 @@ impl ChatView {
                 )))
             })
             .child(
-                node_details_button(has_card, links_count, compact, p)
+                node_details_button(has_card, links_count, details_open, compact, p)
                     .on_click(cx.listener(|this, _, window, cx| this.open_node_details(window, cx)))
                     .test_support(),
             )
@@ -153,6 +154,7 @@ impl ChatView {
         &self,
         meta: &ThreadMeta,
         chips: Div,
+        details_open: bool,
         compact: bool,
         p: &Pal,
         cx: &mut Context<'_, Self>,
@@ -220,7 +222,7 @@ impl ChatView {
             )
             .child(chips)
             .child(
-                node_details_button(has_card, links_count, compact, p)
+                node_details_button(has_card, links_count, details_open, compact, p)
                     .on_click(cx.listener(|this, _, window, cx| this.open_node_details(window, cx)))
                     .test_support(),
             )
@@ -237,33 +239,23 @@ impl ChatView {
     }
 
     fn room_chips(&self, compact: bool, p: &Pal, cx: &mut Context<'_, Self>) -> Div {
-        let store = self.store.read(cx);
-        let room_id = store.room();
-        let model = store.room_model();
-        let target = store.room_target_badge();
-        let target_el = target.map(|badge| {
-            target_chip(
-                &self.store,
-                &badge,
-                compact,
-                p,
-                cx,
-                cx.listener(|this, _, window, cx| this.open_target_picker(window, cx)),
-            )
-        });
-        let model_el = model.map(|badge| model_chip(&self.store, room_id, &badge, compact, p, cx));
-        div()
-            .flex()
-            .items_center()
-            .gap(px(6.))
-            .children(target_el)
-            .children(model_el)
+        let open = self.runtime_popover.is_some();
+        let capsule = runtime_capsule(
+            &self.store,
+            open,
+            compact,
+            p,
+            cx,
+            cx.listener(|this, _, window, cx| this.toggle_runtime_popover(window, cx)),
+        );
+        div().flex().items_center().children(capsule)
     }
 }
 
 fn node_details_button(
     has_card: bool,
     links_count: usize,
+    active: bool,
     compact: bool,
     p: &Pal,
 ) -> Stateful<Div> {
@@ -284,18 +276,25 @@ fn node_details_button(
         .hint("View and edit this node's card and sideways links")
         .cursor_pointer()
         .flex_none()
+        .h(px(28.))
         .flex()
         .items_center()
         .gap(px(5.))
-        .px(px(8.))
-        .py(px(4.))
-        .rounded(px(10.))
+        .px(px(if compact { 6. } else { 9. }))
+        .rounded(px(8.))
         .border_1()
-        .border_color(p.border)
-        .when(has_card || links_count > 0, |d| d.bg(p.card))
+        .border_color(if active {
+            p.accent.opacity(0.55)
+        } else {
+            p.border
+        })
+        .when(active, |d| d.bg(p.accent_soft))
+        .when(!active && (has_card || links_count > 0), |d| d.bg(p.card))
         .hover(|d| d.bg(p.hover))
-        .text_size(px(11.5))
-        .text_color(if has_card || links_count > 0 {
+        .text_size(px(12.))
+        .text_color(if active {
+            p.accent
+        } else if has_card || links_count > 0 {
             p.text
         } else {
             p.muted
@@ -303,7 +302,11 @@ fn node_details_button(
         .child(
             Icon::new(AssetIcon::Layers)
                 .size(px(13.))
-                .text_color(if has_card { p.accent } else { p.muted }),
+                .text_color(if active || has_card {
+                    p.accent
+                } else {
+                    p.muted
+                }),
         )
         .when(!label.is_empty(), |d| d.child(label))
 }

@@ -27,10 +27,14 @@ pub(super) enum NodeDetailsEvent {
     Close,
 }
 
-/// Modal panel over the chat for editing the node card and sideways links.
+/// Node details panel for viewing and editing the node card and sideways links.
+///
+/// Renders either as a docked panel inside [`crate::ui::column`] when constructed via
+/// [`Self::docked`], or as a modal dialog overlay when constructed via [`Self::new`].
 pub(crate) struct NodeDetailsView {
     store: Entity<Store>,
     room: RoomId,
+    docked: bool,
     pub(super) card_input: Entity<TextareaState>,
     link_note: Entity<InputState>,
     selected_target: Option<RoomId>,
@@ -45,6 +49,26 @@ impl NodeDetailsView {
     pub(crate) fn new(
         store: &Entity<Store>,
         room: RoomId,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Self {
+        Self::build(store, room, false, window, cx)
+    }
+
+    /// Creates a docked side-column panel that stays synchronized with `store.room()`.
+    pub(crate) fn docked(
+        store: &Entity<Store>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Self {
+        let room = store.read(cx).room();
+        Self::build(store, room, true, window, cx)
+    }
+
+    fn build(
+        store: &Entity<Store>,
+        room: RoomId,
+        docked: bool,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
@@ -63,6 +87,23 @@ impl NodeDetailsView {
         });
         let link_note = cx.new(|cx| InputState::new(window, cx).placeholder("Optional link note"));
         cx.observe_in(store, window, |this, store, window, cx| {
+            if this.docked {
+                let active_room = store.read(cx).room();
+                if active_room != this.room {
+                    this.room = active_room;
+                    let summary = store
+                        .read(cx)
+                        .node_card()
+                        .map_or_default(|c| c.summary.clone());
+                    this.seeded_summary = (!summary.is_empty()).then(|| summary.clone());
+                    this.selected_target = store.read(cx).link_targets().first().map(|(id, _)| *id);
+                    this.card_input.update(cx, |input, cx| {
+                        input.set_value(summary, window, cx);
+                    });
+                    cx.notify();
+                    return;
+                }
+            }
             let latest = store.read(cx).node_card().map(|c| c.summary.clone());
             if this.seeded_summary.is_none()
                 && let Some(summary) = latest
@@ -91,6 +132,7 @@ impl NodeDetailsView {
         Self {
             store: store.clone(),
             room,
+            docked,
             card_input,
             link_note,
             selected_target: first_target,
@@ -459,6 +501,32 @@ impl Render for NodeDetailsView {
         let problem = self.store.read(cx).node_problem().map(str::to_owned);
         let title = self.store.read(cx).room_name(self.room);
 
+        if self.docked {
+            return div()
+                .id("node-details-docked")
+                .track_focus(&self.focus)
+                .size_full()
+                .overflow_y_scroll()
+                .flex()
+                .flex_col()
+                .gap(px(14.))
+                .p(px(18.))
+                .when_some(problem, |d, msg| {
+                    d.child(
+                        div()
+                            .id("node-details-problem")
+                            .text_size(px(12.))
+                            .text_color(p.danger)
+                            .child(msg)
+                            .test_support(),
+                    )
+                })
+                .child(self.card_section(&p, cx))
+                .child(self.links_section(&p, cx))
+                .test_support()
+                .into_any_element();
+        }
+
         div()
             .absolute()
             .inset_0()
@@ -517,5 +585,6 @@ impl Render for NodeDetailsView {
                     )
                     .test_support(),
             )
+            .into_any_element()
     }
 }

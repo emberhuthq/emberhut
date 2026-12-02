@@ -63,6 +63,7 @@ pub(crate) fn name(page: Page) -> &'static str {
         Page::SettingsPane(settings) => settings.title(),
         Page::Approvals(_) => "Approvals",
         Page::Approval(_) => "Approval request",
+        Page::NodeDetails => "Card & links",
     }
 }
 
@@ -72,6 +73,9 @@ pub(crate) fn name(page: Page) -> &'static str {
 pub(crate) fn title(page: Page, store: &Store) -> Option<SharedString> {
     match page {
         Page::Task(task) => Some(store.task_key(task).into()),
+        Page::NodeDetails => {
+            Some(format!("{} · Card & links", store.room_name(store.room())).into())
+        }
         Page::Approval(id) => store
             .approval(id)
             .map(|approval| crate::store::approvals::words::kind_name(&approval.kind).into()),
@@ -352,5 +356,28 @@ mod tests {
         cx.dispatch_action(GoBack);
         assert_eq!(shown(&first, &cx), Some(Page::Settings), "Back to Settings");
         assert!(store.read_with(&cx, |store, _| !store.shows_page(about)));
+    }
+
+    #[gpui_kit::test]
+    fn room_node_details_docks_in_the_right_column_and_toggles(cx: &mut TestAppContext) {
+        let (main, mut cx) = open_window(cx);
+        cx.simulate_resize(gpui_kit::size(px(1200.), px(800.)));
+        cx.run_until_parked();
+        assert_eq!(shown(&main, &cx), None);
+
+        cx.update(|window, cx| {
+            window.render_frame(cx);
+            window.click("room-node-details", cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(shown(&main, &cx), Some(Page::NodeDetails));
+        cx.update(|window, cx| {
+            window.render_frame(cx);
+            assert!(window.try_find("node-details-docked").is_some());
+            assert!(window.try_find("node-details-dialog").is_none());
+            window.click("room-node-details", cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(shown(&main, &cx), None);
     }
 }

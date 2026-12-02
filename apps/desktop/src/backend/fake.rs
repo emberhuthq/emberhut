@@ -32,6 +32,7 @@ use emberhut_api::node::{
     SetNodeLinkReply, SetNodeLinkRequest,
 };
 use emberhut_api::projects::ProjectSetRequest;
+use emberhut_api::room_account::{RoomAccountChange, RoomAccountPage};
 use emberhut_api::room_target::{RoomTargetChange, RoomTargetPage};
 use emberhut_api::talk::{TalkReply, TalkRequest};
 use emberhut_api::task_actions::TaskAction;
@@ -145,6 +146,10 @@ pub(crate) enum Call {
     RoomTarget(RoomId),
     /// A change of a room's execution target.
     SetRoomTarget(RoomId, RoomTargetChange),
+    /// A room's account and usage read.
+    RoomAccount(RoomId),
+    /// A change of a room's account override.
+    SetRoomAccount(RoomId, RoomAccountChange),
     /// An answer's execution trace read.
     MessageTrace(MessageId),
     /// The machines.
@@ -875,6 +880,20 @@ impl Backend for FakeBackend {
     ) -> Result<RoomTargetPage, Error> {
         self.record(Call::SetRoomTarget(room, change.clone()));
         self.replies.set_room_target(room, change)
+    }
+
+    fn room_account(&self, room: RoomId) -> Result<RoomAccountPage, Error> {
+        self.record(Call::RoomAccount(room));
+        self.replies.room_account(room)
+    }
+
+    fn set_room_account(
+        &self,
+        room: RoomId,
+        change: &RoomAccountChange,
+    ) -> Result<RoomAccountPage, Error> {
+        self.record(Call::SetRoomAccount(room, change.clone()));
+        self.replies.set_room_account(room, change)
     }
 
     fn message_trace(&self, id: MessageId) -> Result<MessageTrace, Error> {

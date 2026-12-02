@@ -1,16 +1,13 @@
-//! The bar over the chat, on GPUI's headless test platform: as the chat narrows, with a long
-//! room name, the model's chip and asks waiting, everything on it stays inside the chat; Main's
-//! is named as the user named the ember; the chip opens the room's picker, which chooses the
-//! room's model.
+//! Header layout and Pure Runtime Capsule tests: narrow-width fit, single capsule geometry,
+//! Claude stacked micro-meters (and zero fake bars on Gemini), unified popover switching of
+//! room model/account and global default, and quota warning suppression on non-Claude rooms.
 
 use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{
-    Bounds, ElementId, Entity, Pixels, TestAppContext, VisualTestContext, Window, px, size,
-};
+use gpui_kit::{Bounds, Entity, Pixels, TestAppContext, VisualTestContext, Window, px, size};
 use serde_json::{Value, json};
 
 use super::header::{HEADER, ROOM_NEEDS, TITLE};
-use super::model_chip::MODEL_CHIP;
+use super::runtime_capsule::{RUNTIME_CAPSULE, RUNTIME_CAPSULE_OWN, RUNTIME_MICRO_METERS};
 use super::tests::open_chat_over;
 use crate::backend::Error;
 use crate::backend::fake::settings::sample_models;
@@ -19,8 +16,11 @@ use crate::fixtures::{message_at, room, state};
 use crate::store::Store;
 use emberhut_api::ember_model::{EmberModelChange, ModelChoice, Provider};
 use emberhut_api::ids::RoomId;
+use emberhut_api::room_account::{
+    AccountMode, RoomAccountBadge, RoomAccountChange, RoomAccountOption, RoomAccountPage,
+};
+use emberhut_api::usage::UseAccountRequest;
 
-/// Where the element with `selector` was drawn.
 fn bounds(selector: &'static str, cx: &mut VisualTestContext) -> Bounds<Pixels> {
     cx.debug_bounds(selector)
         .unwrap_or_else(|| panic!("{selector} was drawn"))
@@ -49,11 +49,11 @@ fn the_bar_stays_inside_a_narrow_chat(cx: &mut TestAppContext) {
         cx.update(Window::render_frame);
         let bar = bounds(HEADER, &mut cx);
         let needs = bounds(ROOM_NEEDS, &mut cx);
-        let chip = cx.update(|window, _| window.find(MODEL_CHIP).bounds());
+        let capsule = cx.update(|window, _| window.find(RUNTIME_CAPSULE).bounds());
         assert!(bar.right() <= px(width), "{width}: the bar fits: {bar:?}");
         assert!(
-            chip.right() <= needs.left() && chip.size.width > px(0.),
-            "{width}: the model's chip is whole, before the needs button: {chip:?}"
+            capsule.right() <= needs.left() && capsule.size.width > px(0.),
+            "{width}: the capsule is whole, before the needs button: {capsule:?}"
         );
         assert!(
             needs.right() <= bar.right() && needs.size.width > px(0.),
@@ -88,8 +88,6 @@ fn main_s_bar_names_the_ember_as_the_user_named_it(cx: &mut TestAppContext) {
     assert_eq!(title(Some("Pip"), &mut cx).as_deref(), Some("Pip"));
 }
 
-/// The state's `emberModel`: `model` (`label`), the room's own or the default, able to answer
-/// or not.
 fn badge(model: &str, label: &str, own: bool, available: bool) -> Value {
     let provider = if model.starts_with("gemini") {
         "gemini"
@@ -100,10 +98,79 @@ fn badge(model: &str, label: &str, own: bool, available: bool) -> Value {
         "available": available })
 }
 
-/// Room 2 open over a state whose `emberModel` is `model`, with the models fetched.
+fn two_account_claude_page(room: RoomId) -> RoomAccountPage {
+    RoomAccountPage {
+        room,
+        provider: "claude".to_owned(),
+        own: None,
+        default_mode: AccountMode::Auto,
+        default_pin: None,
+        default_label: "Auto (Max 1)".to_owned(),
+        current: RoomAccountBadge {
+            provider: "claude".to_owned(),
+            mode: AccountMode::Auto,
+            own: false,
+            account_id: Some("max-1".to_owned()),
+            label: "Auto · Max 1".to_owned(),
+            target_machine: None,
+            used_5h: Some(28.0),
+            resets_5h: None,
+            used_7d: Some(19.0),
+            resets_7d: None,
+            limited_until: None,
+            limited_why: None,
+            available: true,
+            fallback_label: None,
+            checked: None,
+            provider_info: None,
+        },
+        selectable: true,
+        provider_info: None,
+        accounts: vec![
+            RoomAccountOption {
+                id: "max-1".to_owned(),
+                name: "Max 1".to_owned(),
+                provider: "claude".to_owned(),
+                scope: "any".to_owned(),
+                logged_in: true,
+                used_5h: Some(28.0),
+                resets_5h: None,
+                used_7d: Some(19.0),
+                resets_7d: None,
+                limited_until: None,
+                limited_why: None,
+                best: true,
+                available_on_target: true,
+                unavailable_why: None,
+                places: vec!["Server".to_owned()],
+                checked: None,
+            },
+            RoomAccountOption {
+                id: "max-2".to_owned(),
+                name: "Max 2".to_owned(),
+                provider: "claude".to_owned(),
+                scope: "any".to_owned(),
+                logged_in: true,
+                used_5h: Some(82.0),
+                resets_5h: None,
+                used_7d: Some(41.0),
+                resets_7d: None,
+                limited_until: None,
+                limited_why: None,
+                best: false,
+                available_on_target: true,
+                unavailable_why: None,
+                places: vec!["Server".to_owned()],
+                checked: None,
+            },
+        ],
+        checked: None,
+    }
+}
+
 fn open_room_two(
     backend: FakeBackend,
-    model: &Value,
+    extra: Value,
     cx: &mut TestAppContext,
 ) -> (
     std::sync::Arc<FakeBackend>,
@@ -112,48 +179,29 @@ fn open_room_two(
 ) {
     let (backend, store, window) = open_chat_over(backend, cx);
     let mut cx = VisualTestContext::from_window(window.into(), cx);
+    let mut base = json!({
+        "room": 2,
+        "rooms": [room(1, json!({})), room(2, json!({ "name": "Release run" }))],
+    });
+    if let (Value::Object(dst), Value::Object(src)) = (&mut base, extra) {
+        dst.extend(src);
+    }
     store.update(&mut cx, |store, cx| {
         store.switch_room(RoomId::new(2), cx);
-        store.take_state_for_tests(
-            state(json!({
-                "room": 2,
-                "rooms": [room(1, json!({})), room(2, json!({ "name": "Release run" }))],
-                "emberModel": model,
-            })),
-            cx,
-        );
+        store.take_state_for_tests(state(base), cx);
     });
     cx.run_until_parked();
     (backend, store, cx)
 }
 
-/// The chip as a screen reader hears it.
-fn chip(cx: &mut VisualTestContext) -> String {
+fn capsule_words(cx: &mut VisualTestContext) -> String {
     cx.update(|window, cx| {
         window.render_frame(cx);
         window
-            .find(MODEL_CHIP)
+            .find(RUNTIME_CAPSULE)
             .label()
             .unwrap_or_default()
             .to_owned()
-    })
-}
-
-/// The open picker's items, top to bottom: each one's label and whether it is checked (the
-/// separator and a line of why have no label).
-fn picker(cx: &mut VisualTestContext) -> Vec<(Option<String>, bool)> {
-    cx.update(|window, cx| {
-        window.render_frame(cx);
-        let menu = window.within("popup-menu");
-        (0_usize..12)
-            .filter_map(|ix| menu.try_find(ElementId::from(ix)))
-            .map(|item| {
-                (
-                    item.label().map(str::to_owned),
-                    item.checked() == Some(true),
-                )
-            })
-            .collect()
     })
 }
 
@@ -166,58 +214,196 @@ fn neon() -> ModelChoice {
 }
 
 #[gpui_kit::test]
-fn the_chip_shows_the_rooms_model_and_its_picker_chooses_one(cx: &mut TestAppContext) {
-    let default = badge("claude-opus-5-5", "Claude Opus 5.5", false, true);
-    let (backend, store, mut cx) = open_room_two(FakeBackend::new([]), &default, cx);
-    assert!(
-        backend.calls().contains(&Call::EmberModel),
-        "the models are fetched once the state has one"
-    );
-    assert_eq!(
-        chip(&mut cx),
-        "Claude Opus 5.5 answers here, the default for every room"
+fn claude_shows_stacked_micro_meters_and_gemini_never_does(cx: &mut TestAppContext) {
+    let backend = FakeBackend::new([]);
+    backend
+        .replies
+        .set_room_account_page(RoomId::new(2), two_account_claude_page(RoomId::new(2)));
+    let (_backend, store, mut cx) = open_room_two(
+        backend,
+        json!({
+            "emberModel": badge("claude-opus-5-5", "Claude Opus 5.5", false, true),
+            "roomTarget": { "label": "Server", "online": true, "own": false },
+            "roomAccount": {
+                "provider": "claude",
+                "mode": "auto",
+                "own": false,
+                "accountId": "max-1",
+                "label": "Auto · Max 1",
+                "used5h": 28.0,
+                "used7d": 19.0,
+                "available": true
+            }
+        }),
+        cx,
     );
     cx.update(|window, cx| {
-        assert!(window.try_find("room-model-own").is_none(), "no mark");
-        window.click(MODEL_CHIP, cx);
-    });
-    let items = picker(&mut cx);
-    let labels: Vec<&str> = items
-        .iter()
-        .filter_map(|(label, ..)| label.as_deref())
-        .collect();
-    assert_eq!(
-        labels,
-        [
-            "Use default (Claude Opus 5.5)",
-            "Claude Opus 5.5",
-            "Claude Sonnet 5.5",
-            "Gemini Neon"
-        ]
-    );
-    assert!(items[0].1, "the default is the room's: checked");
-    assert!(!items.iter().skip(1).any(|(_, checked)| *checked));
-    cx.update(|window, cx| window.within("popup-menu").click(4_usize, cx));
-    cx.run_until_parked();
-    assert_eq!(
-        backend.calls().last(),
-        Some(&Call::SetEmberModel(EmberModelChange {
-            room: Some(RoomId::new(2)),
-            choice: Some(neon()),
-        }))
-    );
-    assert_eq!(
-        chip(&mut cx),
-        "Gemini Neon answers in this room, its own choice",
-        "shown at once"
-    );
-    cx.update(|window, _| {
-        assert!(window.try_find("popup-menu").is_none(), "the picker closed");
+        window.render_frame(cx);
         assert!(
-            window.try_find("room-model-own").is_some(),
-            "marked as the room's"
+            window.try_find(RUNTIME_MICRO_METERS).is_some(),
+            "Claude room shows 5h/7d stacked micro-meters"
+        );
+        window.click(RUNTIME_CAPSULE, cx);
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("runtime-popover").is_some());
+        assert!(window.try_find("runtime-usage-refresh").is_some());
+        assert!(window.try_find("runtime-global-default").is_some());
+        assert!(window.try_find("runtime-provider-card").is_none());
+    });
+
+    // Switch room to Gemini ACP: zero micro-meters in capsule, clean ProviderAccountInfo card in popover.
+    let gemini_room = RoomId::new(3);
+    store.update(&mut cx, |store, cx| {
+        store.switch_room(gemini_room, cx);
+        store.take_state_for_tests(
+            state(json!({
+                "room": 3,
+                "rooms": [room(1, json!({})), room(3, json!({ "name": "Research" }))],
+                "emberModel": badge("gemini-pro-orchestrator-neon", "Gemini Neon", true, true),
+                "roomTarget": { "label": "Server", "online": true, "own": false },
+                "roomAccount": {
+                    "provider": "gemini",
+                    "mode": "providerManaged",
+                    "own": false,
+                    "label": "Google AI Ultra",
+                    "available": true,
+                    "providerInfo": {
+                        "kind": "gemini",
+                        "label": "Google AI Ultra",
+                        "plan": "Google AI Ultra",
+                        "authMode": "CLI session",
+                        "status": "connected",
+                        "note": "Quota is managed by Google.",
+                        "supportsUsage": false
+                    }
+                }
+            })),
+            cx,
         );
     });
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        assert!(
+            window.try_find(RUNTIME_MICRO_METERS).is_none(),
+            "Gemini MUST NEVER render quota micro-meters"
+        );
+        window.click(RUNTIME_CAPSULE, cx);
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("runtime-provider-card").is_some());
+        assert!(window.try_find("runtime-usage-refresh").is_none());
+        assert!(window.try_find("runtime-global-default").is_none());
+    });
+}
+
+#[gpui_kit::test]
+fn popover_switches_room_model_account_and_global_default(cx: &mut TestAppContext) {
+    let room_id = RoomId::new(2);
+    let backend = FakeBackend::new([]);
+    backend
+        .replies
+        .set_room_account_page(room_id, two_account_claude_page(room_id));
+    let (backend, store, mut cx) = open_room_two(
+        backend,
+        json!({
+            "emberModel": badge("claude-opus-5-5", "Claude Opus 5.5", false, true),
+            "roomTarget": { "label": "Server", "online": true, "own": false },
+            "roomAccount": {
+                "provider": "claude",
+                "mode": "auto",
+                "own": false,
+                "accountId": "max-1",
+                "label": "Auto · Max 1",
+                "used5h": 28.0,
+                "used7d": 19.0,
+                "available": true
+            }
+        }),
+        cx,
+    );
+    assert!(backend.calls().contains(&Call::EmberModel));
+    assert!(backend.calls().contains(&Call::RoomAccount(room_id)));
+    cx.update(|window, _| {
+        assert!(window.try_find(RUNTIME_CAPSULE_OWN).is_none());
+    });
+
+    // Open popover, pin Max 2 for this room -> own indicator appears.
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        window.click(RUNTIME_CAPSULE, cx);
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        window.click("runtime-account-1", cx);
+    });
+    cx.run_until_parked();
+    assert!(
+        backend.calls().contains(&Call::SetRoomAccount(
+            room_id,
+            RoomAccountChange {
+                account: Some("max-2".to_owned()),
+            },
+        )),
+        "clicked account pins room override"
+    );
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find(RUNTIME_CAPSULE_OWN).is_some());
+    });
+
+    // Switch room model to Gemini Neon, then back via "Use default".
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        window.click("runtime-model-2", cx);
+    });
+    cx.run_until_parked();
+    assert!(
+        backend
+            .calls()
+            .contains(&Call::SetEmberModel(EmberModelChange {
+                room: Some(room_id),
+                choice: Some(neon()),
+            }))
+    );
+    assert!(capsule_words(&mut cx).contains("Gemini Neon"));
+
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        window.click("runtime-model-default", cx);
+    });
+    cx.run_until_parked();
+    assert!(
+        backend
+            .calls()
+            .contains(&Call::SetEmberModel(EmberModelChange {
+                room: Some(room_id),
+                choice: None,
+            }))
+    );
+
+    // Navigate into Global default subview and set Auto.
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        window.click("runtime-global-default", cx);
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        window.click("runtime-global-auto", cx);
+    });
+    cx.run_until_parked();
+    assert!(
+        backend
+            .calls()
+            .contains(&Call::UseAccount(UseAccountRequest::auto()))
+    );
     assert_eq!(
         store.read_with(&cx, |store, _| store
             .ember_models_problem()
@@ -227,7 +413,7 @@ fn the_chip_shows_the_rooms_model_and_its_picker_chooses_one(cx: &mut TestAppCon
 }
 
 #[gpui_kit::test]
-fn use_default_puts_the_room_back_and_a_model_that_cant_answer_is_off(cx: &mut TestAppContext) {
+fn unavailable_models_cannot_be_clicked_and_refusal_reverts(cx: &mut TestAppContext) {
     let backend = FakeBackend::new([]);
     let mut models = sample_models();
     for option in &mut models.options {
@@ -237,97 +423,49 @@ fn use_default_puts_the_room_back_and_a_model_that_cant_answer_is_off(cx: &mut T
         }
     }
     backend.replies.set_models(models);
-    let own = badge("gemini-pro-orchestrator-neon", "Gemini Neon", true, false);
-    let (backend, _store, mut cx) = open_room_two(backend, &own, cx);
-    assert_eq!(
-        chip(&mut cx),
-        "Gemini Neon can't answer now: choose another model"
-    );
-    cx.update(|window, cx| window.click(MODEL_CHIP, cx));
-    let items = picker(&mut cx);
-    assert_eq!(
-        items,
-        [
-            (Some("Use default (Claude Opus 5.5)".to_owned()), false),
-            (None, false),
-            (Some("Claude Opus 5.5".to_owned()), false),
-            (Some("Claude Sonnet 5.5".to_owned()), false),
-            (None, false),
-            (Some("Gemini Neon".to_owned()), true),
-            (None, false),
-        ],
-        "the room's own checked; why under each model that can't answer"
-    );
-    let sent = |backend: &FakeBackend| {
-        backend
-            .calls()
-            .iter()
-            .filter(|call| matches!(call, Call::SetEmberModel(_)))
-            .count()
-    };
-    cx.update(|window, cx| window.within("popup-menu").click(3_usize, cx));
-    cx.run_until_parked();
-    assert_eq!(sent(&backend), 0, "Sonnet can't answer: not chosen");
-    cx.update(|window, cx| window.within("popup-menu").click(0_usize, cx));
-    cx.run_until_parked();
-    assert_eq!(
-        backend.calls().last(),
-        Some(&Call::SetEmberModel(EmberModelChange {
-            room: Some(RoomId::new(2)),
-            choice: None,
-        }))
-    );
-    assert_eq!(
-        chip(&mut cx),
-        "Claude Opus 5.5 answers here, the default for every room"
-    );
-}
-
-#[gpui_kit::test]
-fn a_choice_the_server_refuses_goes_back_with_its_reason(cx: &mut TestAppContext) {
-    let backend = FakeBackend::new([]);
     backend.replies.push_model_change(Err(Error::Refused {
         status: Some(400),
         message: Some("That model isn't one of the options".to_owned()),
     }));
-    let default = badge("claude-opus-5-5", "Claude Opus 5.5", false, true);
-    let (_backend, store, mut cx) = open_room_two(backend, &default, cx);
+    let (backend, store, mut cx) = open_room_two(
+        backend,
+        json!({
+            "emberModel": badge("claude-opus-5-5", "Claude Opus 5.5", false, true),
+        }),
+        cx,
+    );
     cx.update(|window, cx| {
         window.render_frame(cx);
-        window.click(MODEL_CHIP, cx);
+        window.click(RUNTIME_CAPSULE, cx);
     });
-    picker(&mut cx);
-    cx.update(|window, cx| window.within("popup-menu").click(4_usize, cx));
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        window.click("runtime-model-1", cx);
+    });
     cx.run_until_parked();
     assert_eq!(
-        store.read_with(&cx, |store, _| store
-            .ember_models_problem()
-            .map(str::to_owned)),
-        Some("Not changed: That model isn't one of the options".to_owned())
+        backend
+            .calls()
+            .iter()
+            .filter(|c| matches!(c, Call::SetEmberModel(_)))
+            .count(),
+        0,
+        "unavailable option cannot be picked"
     );
-    assert_eq!(
-        chip(&mut cx),
-        "Claude Opus 5.5 answers here, the default for every room. Not changed: That model \
-         isn't one of the options",
-        "back to the room's, with why"
-    );
+    assert!(store.read_with(&cx, |store, _| store.ember_models_problem().is_none()));
 }
 
-/// The open room's status line, with `model` thinking in it and most of Claude's 5 hours used.
 fn status_with(model: &Value, cx: &mut TestAppContext) -> String {
-    let (_backend, store, mut cx) = open_room_two(FakeBackend::new([]), model, cx);
-    store.update(&mut cx, |store, cx| {
-        store.take_state_for_tests(
-            state(json!({
-                "room": 2,
-                "rooms": [room(1, json!({})), room(2, json!({ "name": "Release run" }))],
-                "emberModel": model,
-                "account": { "used5h": 0.97, "used7d": 0.4 },
-            })),
-            cx,
-        );
-        store.status().text
-    })
+    let (_backend, store, cx) = open_room_two(
+        FakeBackend::new([]),
+        json!({
+            "emberModel": model,
+            "account": { "used5h": 0.97, "used7d": 0.4 },
+        }),
+        cx,
+    );
+    store.read_with(&cx, |store, _| store.status().text)
 }
 
 #[gpui_kit::test]
