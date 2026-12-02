@@ -4,8 +4,8 @@ import { useReducedMotion } from "react-native-reanimated";
 const MIN_DT_MS = 4;
 const MAX_DT_MS = 50;
 const INITIAL_DT_MS = 16;
-const BASE_CHARS_PER_SEC = 96;
-const CATCH_UP_GAIN = 6.5;
+const BASE_CHARS_PER_SEC = 110;
+const CATCH_UP_GAIN = 7.5;
 
 export interface TextPacerResult {
   visibleText: string;
@@ -31,11 +31,6 @@ export function useTextPacer(turnId: number | null | undefined, targetText: stri
   const prefixMatches =
     pacer.turnId === turnId && pacer.shown <= targetText.length && pacer.target.slice(0, pacer.shown) === targetText.slice(0, pacer.shown);
   const activeShown = reducedMotion ? targetText.length : prefixMatches ? pacer.shown : 0;
-
-  if (pacer.turnId !== turnId || pacer.target !== targetText || pacer.shown !== activeShown) {
-    setPacer({ turnId, target: targetText, shown: activeShown });
-  }
-
   const done = reducedMotion || activeShown >= targetText.length;
 
   const stateRef = useRef<{ turnId: number | null | undefined; targetText: string; shown: number }>({
@@ -45,11 +40,11 @@ export function useTextPacer(turnId: number | null | undefined, targetText: stri
   });
 
   useEffect(() => {
-    stateRef.current.turnId = turnId;
-    stateRef.current.targetText = targetText;
-    if (activeShown === 0 || activeShown > stateRef.current.shown || stateRef.current.shown > targetText.length) {
-      stateRef.current.shown = activeShown;
-    }
+    stateRef.current = {
+      turnId,
+      targetText,
+      shown: activeShown,
+    };
   }, [turnId, targetText, activeShown]);
 
   useEffect(() => {
@@ -77,7 +72,7 @@ export function useTextPacer(turnId: number | null | undefined, targetText: stri
       }
 
       stateRef.current.shown = next;
-      setPacer((prev) => (prev.turnId === liveTurn ? { ...prev, shown: Math.min(next, prev.target.length) } : prev));
+      setPacer({ turnId: liveTurn, target: liveTarget, shown: next });
 
       if (next < liveTarget.length) {
         rafId = requestAnimationFrame(step);

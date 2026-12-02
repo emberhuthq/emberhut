@@ -13,7 +13,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { useTheme } from "@/theme";
 import { StreamingMarkdown } from "@/ui";
-import { parseBlocks } from "@/ui/markdownParse";
+import { hasMarkdownBlockSyntax } from "./streamingLayout";
 import { useTextPacer } from "./useTextPacer";
 
 const corner = 6;
@@ -53,7 +53,7 @@ export const StreamingBubble = memo(function StreamingBubble({
   }, [reduced, showCursor, pulse]);
 
   const dotStyle = useAnimatedStyle(() => ({ opacity: pulse.value }));
-  const rich = useMemo(() => parseBlocks(visibleText).some((block) => block.kind !== "para"), [visibleText]);
+  const rich = useMemo(() => hasMarkdownBlockSyntax(visibleText), [visibleText]);
 
   if (visibleText.trim() === "") return null;
 

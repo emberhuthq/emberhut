@@ -49,10 +49,36 @@ describe("live", () => {
 
     store.getState().setFollowing(3, true);
     store.getState().applySnapshot(3, { seq: 1, live: null });
-    store.getState().applyStep(3, { turn: 9, seq: 2, doing: "Editing", steps: [stepA] });
-    store.getState().applyThink(3, { turn: 9, seq: 3, start: true, text: "Inspecting...", heading: "Planning" });
-    store.getState().applyDelta(3, { turn: 9, seq: 4, start: true, text: "Hello " });
-    store.getState().applyDelta(3, { turn: 9, seq: 5, text: "world!" });
+    store.getState().applyStep(3, {
+      turn: 9,
+      seq: 2,
+      doing: "Editing",
+      steps: [stepA],
+      groups: [{ id: "g1", kind: "read", summary: "Read 2 files", status: "done", count: 2 }],
+    });
+    store.getState().applyPlan(3, {
+      turn: 9,
+      seq: 3,
+      source: "acp_steps",
+      items: [{ id: "1", title: "Inspect", status: "done" }],
+    });
+    store.getState().applySubagent(3, {
+      turn: 9,
+      seq: 4,
+      subagents: [{ id: "sub-1", role: "Researcher", status: "running", toolCount: 2 }],
+    });
+    store.getState().applyThink(3, { turn: 9, seq: 5, start: true, text: "Inspecting...", heading: "Planning" });
+    store.getState().applySnapshot(3, {
+      seq: 6,
+      live: { text: "", doing: "Editing", steps: [stepA], turn: 9 },
+    });
+    expect(store.getState().byRoom[3]?.plan).toHaveLength(1);
+    expect(store.getState().byRoom[3]?.groups).toHaveLength(1);
+    expect(store.getState().byRoom[3]?.subagents).toHaveLength(1);
+    expect(store.getState().thinkingHeading[3]).toBe("Planning");
+
+    store.getState().applyDelta(3, { turn: 9, seq: 7, start: true, text: "Hello " });
+    store.getState().applyDelta(3, { turn: 9, seq: 8, text: "world!" });
     expect(store.getState().byRoom[3]?.text).toBe("Hello world!");
     expect(store.getState().byRoom[3]?.thinking).toBe("Inspecting...");
     expect(store.getState().thinkingHeading[3]).toBe("Planning");

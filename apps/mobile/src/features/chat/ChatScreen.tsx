@@ -32,6 +32,7 @@ import { ChatTitle } from "./ChatTitle";
 import { headerItems } from "@/navigation/headerButtons";
 import { Composer } from "./Composer";
 import { setDraft } from "./composerText";
+import { LivePlanDock } from "./LivePlanDock";
 import { MessageList } from "./MessageList";
 import { NodeDetailsSheet } from "./NodeDetailsSheet";
 import { quoteOf } from "./rows";
@@ -174,10 +175,10 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
   const seeThrough = useSeeThrough();
   const { colors } = useTheme();
   const [dock, setDock] = useState(0);
-  const [runtimeBarHeight, setRuntimeBarHeight] = useState(0);
+  const [runtimeBarHeight, setRuntimeBarHeight] = useState(36);
   const [threadBarHeight, setThreadBarHeight] = useState(0);
   const hasRuntimeBar = Boolean(model || target || roomAccount);
-  const effectiveRuntimeHeight = hasRuntimeBar ? runtimeBarHeight : 0;
+  const effectiveRuntimeHeight = hasRuntimeBar ? Math.max(runtimeBarHeight || 36, 34) : 0;
   const keyboardOffset = useMemo(() => ({ closed: 0, opened: tabBar }), [tabBar]);
   const topInset = bars.top + effectiveRuntimeHeight + (thread ? threadBarHeight : 0);
 
@@ -205,9 +206,11 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
         doing={live?.doing ?? null}
         doingSeq={doingSeq}
         steps={live?.steps}
+        groups={live?.groups}
+        subagents={live?.subagents}
         liveText={live?.text ?? ""}
         thinking={live?.thinking ?? null}
-        thinkingHeading={thinkingHeading}
+        thinkingHeading={live?.thinkingHeading ?? thinkingHeading}
         startedAt={live?.startedAt ?? null}
         turnId={live?.turn ?? null}
         handedOffId={handedOffId}
@@ -276,6 +279,7 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
           {onFallback && <FallbackBanner />}
           {offline && <OfflineBanner reason={offline} />}
           {handoff && <HandoffBanner line={handoff} onOpen={() => navigation.navigate("Browser")} />}
+          {live?.plan && live.plan.length > 0 ? <LivePlanDock items={live.plan} /> : null}
         </View>
         <Composer
           text={text}

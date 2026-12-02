@@ -63,6 +63,42 @@ export interface ChatPage {
   chat: ChatMsg[];
 }
 
+export type LivePlanStatus = "pending" | "in_progress" | "done" | "skipped" | "failed" | (string & {});
+
+export interface LivePlanItem {
+  id: string;
+  title: string;
+  status: LivePlanStatus;
+  activeLabel?: string | null;
+}
+
+export type LiveGroupKind = "read" | "search" | "edit" | "run" | "subagent" | "mcp" | "web" | "system" | "tool" | (string & {});
+
+export interface LiveActivityGroup {
+  id: string;
+  kind: LiveGroupKind;
+  summary: string;
+  status: string;
+  count: number;
+  stepIds?: string[];
+  files?: { path: string; edited?: boolean; added?: number; removed?: number }[];
+}
+
+export type LiveSubagentStatus = "running" | "done" | "failed" | (string & {});
+
+export interface LiveSubagent {
+  id: string;
+  conversationId?: string | null;
+  role: string;
+  model?: string | null;
+  status: LiveSubagentStatus;
+  currentStep?: string | null;
+  toolCount?: number;
+  recentSteps?: string[];
+  startedAt?: string | null;
+  finishedAt?: string | null;
+}
+
 /** One /api/live value while Emberhut works: its current step, steps trail, and optional streaming text. */
 export interface Live {
   text: string;
@@ -71,6 +107,14 @@ export interface Live {
   steps?: LiveStep[];
   /** Masked live thinking summary tail while reasoning. */
   thinking?: string | null;
+  /** Masked short heading for the active thinking block, when extracted. */
+  thinkingHeading?: string | null;
+  /** Live turn checklist (`update_steps`, ACP `plan`, or `TodoWrite`). */
+  plan?: LivePlanItem[];
+  /** Purposeful grouped work summaries folded from `steps`. */
+  groups?: LiveActivityGroup[];
+  /** Active and completed helper subagents in this turn. */
+  subagents?: LiveSubagent[];
   /** ISO-8601 UTC timestamp when the active turn started. */
   startedAt?: string | null;
   /** Monotonic server turn id for correlating deltas and committed messages. */
@@ -102,6 +146,20 @@ export interface LiveStepEvent {
   seq: number;
   doing?: string | null;
   steps?: LiveStep[];
+  groups?: LiveActivityGroup[];
+}
+
+export interface LivePlanEvent {
+  turn: number;
+  seq: number;
+  source?: string | null;
+  items: LivePlanItem[];
+}
+
+export interface LiveSubagentEvent {
+  turn: number;
+  seq: number;
+  subagents: LiveSubagent[];
 }
 
 export interface LiveMessageEvent {
@@ -123,6 +181,8 @@ export type RoomStreamEvent =
   | { kind: "delta"; payload: LiveDelta }
   | { kind: "think"; payload: LiveThink }
   | { kind: "step"; payload: LiveStepEvent }
+  | { kind: "plan"; payload: LivePlanEvent }
+  | { kind: "subagent"; payload: LiveSubagentEvent }
   | { kind: "chat_message"; payload: LiveMessageEvent }
   | { kind: "turn_end"; payload: LiveTurnEnd };
 

@@ -12,7 +12,7 @@ import {
 } from "react-native";
 import { KeyboardChatScrollView, KeyboardEvents } from "react-native-keyboard-controller";
 import Animated, { FadeInDown, useReducedMotion } from "react-native-reanimated";
-import type { ChatMsg, LiveStep, TaskStatus } from "@/api";
+import type { ChatMsg, LiveActivityGroup, LiveStep, LiveSubagent, TaskStatus } from "@/api";
 import { inBackground } from "@/log";
 import type { Pending } from "@/state/talk";
 import { useTheme } from "@/theme";
@@ -43,6 +43,10 @@ export interface MessageListProps {
   doingSeq?: number;
   /** The turn's trail of steps, while Emberhut works. */
   steps?: readonly LiveStep[];
+  /** Purposeful grouped work summaries folded from `steps`. */
+  groups?: readonly LiveActivityGroup[];
+  /** Live helper subagents telemetry in the active turn. */
+  subagents?: readonly LiveSubagent[];
   /** Streamed reply text accumulated so far in the live turn. */
   liveText?: string;
   /** Masked live thinking summary tail. */
@@ -93,6 +97,8 @@ export function MessageList(props: MessageListProps) {
     doing,
     doingSeq,
     steps,
+    groups,
+    subagents,
     liveText = "",
     thinking = null,
     thinkingHeading = null,
@@ -260,9 +266,13 @@ export function MessageList(props: MessageListProps) {
               doing={doing}
               doingSeq={doingSeq}
               steps={steps}
+              groups={groups}
+              subagents={subagents}
               thinking={thinking}
               thinkingHeading={thinkingHeading}
               startedAt={startedAt}
+              turnId={turnId}
+              hasStreamText={hasStreamText}
             />
             {hasStreamText ? <StreamingBubble text={liveText} turnId={turnId} onLink={onLink} showCursor={working} /> : null}
           </View>
@@ -366,7 +376,7 @@ export function MessageList(props: MessageListProps) {
           {
             paddingHorizontal: spacing.lg,
             paddingTop: spacing.md + insets.bottom,
-            paddingBottom: spacing.md + insets.top,
+            paddingBottom: spacing.lg + insets.top,
             gap: spacing.sm + 2,
           },
           opening && styles.grow,

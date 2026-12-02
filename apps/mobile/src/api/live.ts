@@ -8,8 +8,10 @@ import type {
   Live,
   LiveDelta,
   LiveMessageEvent,
+  LivePlanEvent,
   LiveSnapshot,
   LiveStepEvent,
+  LiveSubagentEvent,
   LiveThink,
   LiveTurnEnd,
   PartyLiveEvent,
@@ -82,12 +84,16 @@ async function follow(
 
 /** Query version (`v=2`) for the sequenced v2 room live stream. */
 export const LIVE_STREAM_V2 = 2;
+/** Query version (`v=3`) for the sequenced v3 room live stream (plan, grouped activity, subagents). */
+export const LIVE_STREAM_V3 = 3;
 
-/** SSE `event:` names for the v2 room live stream. */
+/** SSE `event:` names for the v2/v3 room live stream. */
 export const SNAPSHOT_EVENT = "snapshot";
 export const DELTA_EVENT = "delta";
 export const THINK_EVENT = "think";
 export const STEP_EVENT = "step";
+export const PLAN_EVENT = "plan";
+export const SUBAGENT_EVENT = "subagent";
 export const MESSAGE_EVENT = "chat_message";
 export const TURN_END_EVENT = "turn_end";
 
@@ -120,6 +126,18 @@ export function decodeRoomStreamEvent(http: EmberhutHttp, event: string, data: s
       const payload = parseJson<LiveStepEvent>(http, data);
       return payload && typeof payload === "object" && typeof payload.turn === "number" ? { kind: "step", payload } : undefined;
     }
+    case PLAN_EVENT: {
+      const payload = parseJson<LivePlanEvent>(http, data);
+      return payload && typeof payload === "object" && typeof payload.turn === "number" && Array.isArray(payload.items)
+        ? { kind: "plan", payload }
+        : undefined;
+    }
+    case SUBAGENT_EVENT: {
+      const payload = parseJson<LiveSubagentEvent>(http, data);
+      return payload && typeof payload === "object" && typeof payload.turn === "number" && Array.isArray(payload.subagents)
+        ? { kind: "subagent", payload }
+        : undefined;
+    }
     case MESSAGE_EVENT: {
       const payload = parseJson<LiveMessageEvent>(http, data);
       return payload && typeof payload === "object" && payload.message ? { kind: "chat_message", payload } : undefined;
@@ -134,8 +152,9 @@ export function decodeRoomStreamEvent(http: EmberhutHttp, event: string, data: s
 }
 
 /**
- * A room's live stream while Emberhut works (GET /api/live?v=2): handles v2 incremental events (`snapshot`, `delta`,
- * `think`, `step`, `chat_message`, `turn_end`), legacy unnamed v1 `LiveEvent` frames, and `approvals` updates.
+ * A room's live stream while Emberhut works (GET /api/live?v=3): handles v2/v3 incremental events
+ * (`snapshot`, `delta`, `think`, `step`, `plan`, `subagent`, `chat_message`, `turn_end`), legacy
+ * unnamed v1 `LiveEvent` frames, and `approvals` updates.
  */
 export function followRoomLive(
   http: EmberhutHttp,
@@ -144,7 +163,7 @@ export function followRoomLive(
   options: RoomLiveOptions,
 ): Promise<void> {
   return follow(
-    (signal) => openStream(http, "/api/live", { room, v: LIVE_STREAM_V2 }, { signal, idleMs: options.idleMs }),
+    (signal) => openStream(http, "/api/live", { room, v: LIVE_STREAM_V3 }, { signal, idleMs: options.idleMs }),
     (message) => {
       if (message.event === APPROVALS_EVENT) {
         const event = parseJson<ApprovalsEvent>(http, message.data);

@@ -561,6 +561,12 @@ export function useRoomLive(room: number) {
               case "step":
                 state.applyStep(room, event.payload);
                 break;
+              case "plan":
+                state.applyPlan(room, event.payload);
+                break;
+              case "subagent":
+                state.applySubagent(room, event.payload);
+                break;
               case "chat_message": {
                 chatStore.getState().hold(room, [event.payload.message]);
                 const pending = talkStore.getState().pending[room];

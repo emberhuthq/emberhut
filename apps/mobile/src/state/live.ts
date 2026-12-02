@@ -1,5 +1,17 @@
 import { createStore } from "zustand/vanilla";
-import type { Live, LiveDelta, LiveSnapshot, LiveStep, LiveStepEvent, LiveThink } from "@/api";
+import type {
+  Live,
+  LiveActivityGroup,
+  LiveDelta,
+  LivePlanEvent,
+  LivePlanItem,
+  LiveSnapshot,
+  LiveStep,
+  LiveStepEvent,
+  LiveSubagent,
+  LiveSubagentEvent,
+  LiveThink,
+} from "@/api";
 
 export interface LiveState {
   /** Each room's live line from its stream; null when Emberhut isn't working there. */
@@ -18,6 +30,8 @@ export interface LiveState {
   applyDelta: (room: number, delta: LiveDelta) => void;
   applyThink: (room: number, think: LiveThink) => void;
   applyStep: (room: number, step: LiveStepEvent) => void;
+  applyPlan: (room: number, plan: LivePlanEvent) => void;
+  applySubagent: (room: number, event: LiveSubagentEvent) => void;
   handOff: (room: number, turn: number | null | undefined, messageId: number) => void;
   endTurn: (room: number, turn: number) => void;
 }
@@ -28,9 +42,17 @@ function emptyLive(turn: number): Live {
     doing: null,
     steps: [],
     thinking: null,
+    thinkingHeading: null,
+    plan: [],
+    groups: [],
+    subagents: [],
     startedAt: new Date().toISOString(),
     turn,
   };
+}
+
+function mergeTurnBase(prev: Live | null | undefined, turn: number): Live {
+  return prev && (prev.turn === undefined || prev.turn === null || prev.turn === turn) ? prev : emptyLive(turn);
 }
 
 export function createLiveStore() {
@@ -46,10 +68,12 @@ export function createLiveStore() {
         if (sameLive(prev, live)) return s;
         const seq = s.doingSeq[room] ?? 1;
         const doingChanged = (prev?.doing ?? null) !== (live?.doing ?? null);
+        const nextHeading =
+          live === null ? null : live.thinkingHeading !== undefined ? (live.thinkingHeading ?? null) : (s.thinkingHeading[room] ?? null);
         return {
           byRoom: { ...s.byRoom, [room]: live },
           doingSeq: doingChanged ? { ...s.doingSeq, [room]: seq + 1 } : s.doingSeq,
-          thinkingHeading: live === null ? { ...s.thinkingHeading, [room]: null } : s.thinkingHeading,
+          thinkingHeading: { ...s.thinkingHeading, [room]: nextHeading },
         };
       }),
     setFollowing: (room, following) =>
@@ -61,31 +85,49 @@ export function createLiveStore() {
     applySnapshot: (room, snapshot) =>
       set((s) => {
         const prev = s.byRoom[room] ?? null;
-        const next = snapshot.live;
+        const raw = snapshot.live;
+        const next: Live | null =
+          raw === null
+            ? null
+            : prev && (raw.turn == null || prev.turn == null || prev.turn === raw.turn)
+              ? {
+                  ...raw,
+                  text: raw.text.length >= prev.text.length ? raw.text : prev.text,
+                  thinking:
+                    (raw.thinking?.length ?? 0) >= (prev.thinking?.length ?? 0)
+                      ? (raw.thinking ?? prev.thinking ?? null)
+                      : (prev.thinking ?? null),
+                  thinkingHeading: raw.thinkingHeading ?? prev.thinkingHeading ?? s.thinkingHeading[room] ?? null,
+                  startedAt: raw.startedAt ?? prev.startedAt,
+                  plan: raw.plan && raw.plan.length > 0 ? raw.plan : (prev.plan ?? []),
+                  groups: raw.groups && raw.groups.length > 0 ? raw.groups : (prev.groups ?? []),
+                  subagents: raw.subagents && raw.subagents.length > 0 ? raw.subagents : (prev.subagents ?? []),
+                }
+              : raw;
         if (sameLive(prev, next)) return s;
         const seq = s.doingSeq[room] ?? 1;
         const doingChanged = (prev?.doing ?? null) !== (next?.doing ?? null);
+        const nextHeading =
+          next === null ? null : next.thinkingHeading !== undefined ? (next.thinkingHeading ?? null) : (s.thinkingHeading[room] ?? null);
         return {
           byRoom: { ...s.byRoom, [room]: next },
           doingSeq: doingChanged ? { ...s.doingSeq, [room]: seq + 1 } : s.doingSeq,
-          thinkingHeading: next === null ? { ...s.thinkingHeading, [room]: null } : s.thinkingHeading,
+          thinkingHeading: { ...s.thinkingHeading, [room]: nextHeading },
         };
       }),
     applyDelta: (room, delta) =>
       set((s) => {
-        const prev = s.byRoom[room];
-        const base = prev && (prev.turn === undefined || prev.turn === null || prev.turn === delta.turn) ? prev : emptyLive(delta.turn);
+        const base = mergeTurnBase(s.byRoom[room], delta.turn);
         const text = delta.start ? delta.text : `${base.text}${delta.text}`;
         const next: Live = { ...base, turn: delta.turn, text };
         return { byRoom: { ...s.byRoom, [room]: next } };
       }),
     applyThink: (room, think) =>
       set((s) => {
-        const prev = s.byRoom[room];
-        const base = prev && (prev.turn === undefined || prev.turn === null || prev.turn === think.turn) ? prev : emptyLive(think.turn);
+        const base = mergeTurnBase(s.byRoom[room], think.turn);
         const thinking = think.start ? think.text : `${base.thinking ?? ""}${think.text}`;
-        const next: Live = { ...base, turn: think.turn, thinking };
         const nextHeading = think.start ? (think.heading ?? null) : (think.heading ?? s.thinkingHeading[room] ?? null);
+        const next: Live = { ...base, turn: think.turn, thinking, thinkingHeading: nextHeading };
         return {
           byRoom: { ...s.byRoom, [room]: next },
           thinkingHeading: { ...s.thinkingHeading, [room]: nextHeading },
@@ -93,8 +135,7 @@ export function createLiveStore() {
       }),
     applyStep: (room, step) =>
       set((s) => {
-        const prev = s.byRoom[room];
-        const base = prev && (prev.turn === undefined || prev.turn === null || prev.turn === step.turn) ? prev : emptyLive(step.turn);
+        const base = mergeTurnBase(s.byRoom[room], step.turn);
         const nextDoing = step.doing ?? null;
         const doingChanged = (base.doing ?? null) !== nextDoing;
         const seq = s.doingSeq[room] ?? 1;
@@ -103,11 +144,24 @@ export function createLiveStore() {
           turn: step.turn,
           doing: nextDoing,
           steps: step.steps ?? [],
+          groups: step.groups ?? base.groups ?? [],
         };
         return {
           byRoom: { ...s.byRoom, [room]: next },
           doingSeq: doingChanged ? { ...s.doingSeq, [room]: seq + 1 } : s.doingSeq,
         };
+      }),
+    applyPlan: (room, plan) =>
+      set((s) => {
+        const base = mergeTurnBase(s.byRoom[room], plan.turn);
+        const next: Live = { ...base, turn: plan.turn, plan: plan.items };
+        return { byRoom: { ...s.byRoom, [room]: next } };
+      }),
+    applySubagent: (room, event) =>
+      set((s) => {
+        const base = mergeTurnBase(s.byRoom[room], event.turn);
+        const next: Live = { ...base, turn: event.turn, subagents: event.subagents };
+        return { byRoom: { ...s.byRoom, [room]: next } };
       }),
     handOff: (room, turn, messageId) =>
       set((s) => {
@@ -156,6 +210,49 @@ function sameSteps(a: readonly LiveStep[] | undefined, b: readonly LiveStep[] | 
   return true;
 }
 
+function samePlan(a: readonly LivePlanItem[] | undefined, b: readonly LivePlanItem[] | undefined): boolean {
+  const la = a ?? [];
+  const lb = b ?? [];
+  if (la.length !== lb.length) return false;
+  return la.every(
+    (item, i) =>
+      item.id === lb[i]?.id &&
+      item.title === lb[i]?.title &&
+      item.status === lb[i]?.status &&
+      (item.activeLabel ?? null) === (lb[i]?.activeLabel ?? null),
+  );
+}
+
+function sameGroups(a: readonly LiveActivityGroup[] | undefined, b: readonly LiveActivityGroup[] | undefined): boolean {
+  const la = a ?? [];
+  const lb = b ?? [];
+  if (la.length !== lb.length) return false;
+  return la.every(
+    (g, i) =>
+      g.id === lb[i]?.id &&
+      g.kind === lb[i]?.kind &&
+      g.summary === lb[i]?.summary &&
+      g.status === lb[i]?.status &&
+      g.count === lb[i]?.count,
+  );
+}
+
+function sameSubagents(a: readonly LiveSubagent[] | undefined, b: readonly LiveSubagent[] | undefined): boolean {
+  const la = a ?? [];
+  const lb = b ?? [];
+  if (la.length !== lb.length) return false;
+  return la.every(
+    (s, i) =>
+      s.id === lb[i]?.id &&
+      s.status === lb[i]?.status &&
+      (s.currentStep ?? null) === (lb[i]?.currentStep ?? null) &&
+      (s.toolCount ?? 0) === (lb[i]?.toolCount ?? 0) &&
+      (s.conversationId ?? null) === (lb[i]?.conversationId ?? null) &&
+      (s.model ?? null) === (lb[i]?.model ?? null) &&
+      (s.recentSteps?.length ?? 0) === (lb[i]?.recentSteps?.length ?? 0),
+  );
+}
+
 export function sameLive(a: Live | null, b: Live | null): boolean {
   if (a === b) return true;
   if (a === null || b === null) return false;
@@ -163,9 +260,13 @@ export function sameLive(a: Live | null, b: Live | null): boolean {
     a.text === b.text &&
     a.doing === b.doing &&
     (a.thinking ?? null) === (b.thinking ?? null) &&
+    (a.thinkingHeading ?? null) === (b.thinkingHeading ?? null) &&
     (a.startedAt ?? null) === (b.startedAt ?? null) &&
     (a.turn ?? null) === (b.turn ?? null) &&
-    sameSteps(a.steps, b.steps)
+    sameSteps(a.steps, b.steps) &&
+    samePlan(a.plan, b.plan) &&
+    sameGroups(a.groups, b.groups) &&
+    sameSubagents(a.subagents, b.subagents)
   );
 }
 
