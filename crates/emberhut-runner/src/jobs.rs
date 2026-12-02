@@ -992,8 +992,15 @@ mod tests {
         assert_eq!(last.at.as_deref(), Some("2023-11-14T22:15:00.000Z"));
         assert!(newest_file(Path::new("/")).is_none());
         assert!(newest_file(&dir.path().join("missing")).is_none());
+        // A folder whose every entry is a folder or a skipped name, so the one entry the budget
+        // lets it see isn't a file whatever order the file system lists them in.
+        let folders = tempfile::tempdir().unwrap();
+        for sub in ["src", ".git", "node_modules"] {
+            std::fs::create_dir_all(folders.path().join(sub)).unwrap();
+        }
+        std::fs::write(folders.path().join("src").join("a.rs"), "x").unwrap();
         assert!(
-            newest_under(dir.path(), 1).is_none(),
+            newest_under(folders.path(), 1).is_none(),
             "one entry seen is a folder or a skipped name"
         );
     }
