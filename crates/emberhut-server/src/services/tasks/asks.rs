@@ -2,6 +2,7 @@
 //! reply on a task's page.
 
 use emberhut_api as api;
+use emberhut_core::RoomId;
 use emberhut_core::guard::key_mask::mask as mask_secrets;
 use emberhut_core::message::{Author, HistoryQuery, NewMessage};
 use emberhut_core::task::ask::{
@@ -237,6 +238,56 @@ impl TaskService {
         ask: AskId,
     ) -> Result<Vec<emberhut_db::HistoryLine>, TaskError> {
         Ok(self.tasks.answers_to(id, ask).await?)
+    }
+
+    /// Takes the task's open ask down without an answer (a program settled it some other way):
+    /// the task goes back to work as an answer would carry it on (the assistant's to working,
+    /// the person's to to do), which clears its decision, action and day, and its history says
+    /// `Ask withdrawn`, with `note` when one is given (a key or token in it masked). Whether
+    /// there was an open ask.
+    ///
+    /// # Errors
+    ///
+    /// [`TaskError::Refused`] when there is no such task.
+    pub async fn withdraw_ask(&self, id: TaskId, note: Option<&str>) -> Result<bool, TaskError> {
+        let task = self.task(id).await?;
+        if task.status != Status::Waiting || task.decision.is_none() {
+            return Ok(false);
+        }
+        let status = if task.owner == Owner::Assistant {
+            Status::Working
+        } else {
+            Status::Todo
+        };
+        let line = note
+            .map(str::trim)
+            .filter(|note| !note.is_empty())
+            .map_or_else(
+                || "Ask withdrawn".to_owned(),
+                |note| format!("Ask withdrawn: {}", mask_secrets(note, &[], None)),
+            );
+        self.update(id, TaskChange::status(status), Who::Assistant, Some(&line))
+            .await?;
+        Ok(true)
+    }
+
+    /// The room an alert about the task opens: its own thread's, else the room it was made in,
+    /// else its project's, else Main.
+    ///
+    /// # Errors
+    ///
+    /// [`TaskError::Refused`] when there is no such task.
+    pub async fn alert_room(&self, id: TaskId) -> Result<RoomId, TaskError> {
+        if let Some(thread) = self.rooms.of_task(id).await? {
+            return Ok(thread.id);
+        }
+        if let Some(made_in) = self.tasks.room_of(id).await? {
+            return Ok(made_in);
+        }
+        match self.task(id).await?.pid {
+            Some(project) => Ok(self.project_room(project).await?),
+            None => Ok(RoomId::MAIN),
+        }
     }
 
     /// Whether the task's ask approves something to go out (`kind: approve`): only a signed-in

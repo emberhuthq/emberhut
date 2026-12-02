@@ -256,7 +256,7 @@ impl TaskService {
 
     /// The owner's room of `project`: a room that carries it, not a configured agent's; Main
     /// when it has none.
-    async fn project_room(&self, project: ProjectId) -> Result<RoomId, DbError> {
+    pub(super) async fn project_room(&self, project: ProjectId) -> Result<RoomId, DbError> {
         for room in self.rooms.owners().await? {
             if room.project == Some(project)
                 && room.id != RoomId::MAIN
