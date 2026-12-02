@@ -98,13 +98,16 @@ fn plan_blocked(task: &Issue) -> bool {
 }
 
 /// Where a task stands: the first that holds of archived, done, needs you, running, blocked,
-/// waiting on others, not started, idle. A run going on now wins over a blocked plan: the
+/// waiting on others, not started, idle. A configured agent's task that asks something waits on
+/// its agent, not on the person. A run going on now wins over a blocked plan: the
 /// session at work is what the task is doing, whatever its plan last said.
 #[must_use]
 pub(crate) fn state_of(task: &Issue) -> TaskState {
     match task.status {
         TaskStatus::Canceled => return TaskState::Archived,
         TaskStatus::Done => return TaskState::Done,
+        // A configured agent's task asks its agent, not the person.
+        TaskStatus::Waiting if task.agent.is_some() => return TaskState::WaitingOthers,
         TaskStatus::Waiting => return TaskState::NeedsYou,
         _ => {}
     }
@@ -123,6 +126,7 @@ pub(crate) fn state_of(task: &Issue) -> TaskState {
         return TaskState::Blocked;
     }
     match live.map(|l| &l.state) {
+        Some(LiveState::Waiting) if task.agent.is_some() => TaskState::WaitingOthers,
         Some(LiveState::Waiting) => TaskState::NeedsYou,
         // Between turns: its last turn ended still working, waiting on something; nothing runs
         // now, so it is never Running. A stall that names what it waits on waits on it still.

@@ -141,6 +141,8 @@ pub(crate) struct Extras {
     pub(crate) plan: Option<api::task_plan::PlanSummary>,
     /// The task thread room id backing this task, if one exists.
     pub(crate) thread_room: Option<api::ids::RoomId>,
+    /// The configured agent whose task it is, by name.
+    pub(crate) agent: Option<String>,
 }
 
 /// A task as the contract writes it.
@@ -200,6 +202,7 @@ pub(crate) fn issue(t: &Task, extras: Extras) -> api::tasks::Issue {
         plan: extras.plan,
         section: None,
         thread_room: extras.thread_room,
+        agent: extras.agent,
     };
     issue.section = Some(super::filter::state_of(&issue));
     issue

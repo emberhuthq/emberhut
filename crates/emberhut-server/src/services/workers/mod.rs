@@ -1773,7 +1773,7 @@ impl TaskWorkers for LateWorkers {
 /// line, and what to do with it (never the owner's words).
 fn agent_news(t: &Task, last: &str) -> String {
     let state = if t.status == Status::Waiting {
-        "asks something"
+        "asks something (yours and your approvers' to answer, not the owner's)"
     } else {
         t.status.as_str()
     };

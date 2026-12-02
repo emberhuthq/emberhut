@@ -371,6 +371,48 @@ async fn nothing_of_an_agents_task_reaches_main_when_it_waits_or_the_owner_chang
 }
 
 #[tokio::test]
+async fn an_agents_task_that_asks_waits_on_its_agent_not_on_the_owner() {
+    let desk = AgentDesk::new(&["task_create"]).await;
+    let task = agents_task(&desk, "Draft the launch post for #launch, word for word.").await;
+    let asked = worker_tool(
+        &desk.app,
+        task,
+        "task_ask",
+        json!({ "action": "Approve the post", "question": "Post it?",
+            "options": ["Yes", "No"] }),
+    )
+    .await;
+    assert_ne!(asked.is_error, Some(true), "{asked:?}");
+    let state = desk
+        .app
+        .call(Call::get("/api/state").token(&desk.session))
+        .await;
+    assert_eq!(state.status, 200, "{}", state.text);
+    let state = state.json();
+    let issue = state["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|issue| issue["id"] == json!(task.get().to_string()) || issue["id"] == task.get())
+        .unwrap_or_else(|| panic!("{}", state["issues"]))
+        .clone();
+    assert_eq!(issue["status"], "waiting", "{issue}");
+    assert!(issue["agent"].is_string(), "{issue}");
+    assert_eq!(issue["section"], "waiting_others", "{issue}");
+    let row = state["working"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["task"] == task.get())
+        .unwrap_or_else(|| panic!("{}", state["working"]))
+        .clone();
+    assert_eq!(row["state"], "between", "{row}");
+    assert!(row["action"].is_null(), "{row}");
+    assert_eq!(state["needs"]["tasks"], 0, "{}", state["needs"]);
+    assert_eq!(state["needs"]["total"], 0, "{}", state["needs"]);
+}
+
+#[tokio::test]
 async fn a_disabled_agents_queued_message_waits_for_it() {
     let cli = answering_cli("Drafted it.");
     let desk = AgentDesk::with_workers(&["task_create"], &cli).await;

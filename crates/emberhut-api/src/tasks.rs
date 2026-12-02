@@ -301,6 +301,10 @@ pub struct Issue {
     /// The task thread room belonging to this task, when it has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thread_room: Option<RoomId>,
+    /// The configured agent whose task it is (made in its room), by name: what it asks is for
+    /// that agent and its approvers to answer, so it never waits on the person.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
 }
 
 /// The person's own request for a task: when, and the message and room it was made from.
@@ -357,6 +361,13 @@ impl Issue {
             self.status,
             TaskStatus::Todo | TaskStatus::Working | TaskStatus::Waiting
         )
+    }
+
+    /// Whether it waits on the person: it asks something, and it is no configured agent's task
+    /// (an agent's asks are the agent's and its approvers').
+    #[must_use]
+    pub fn waits_on_person(&self) -> bool {
+        self.status == TaskStatus::Waiting && self.agent.is_none()
     }
 
     /// Whether it is a finding rather than a task.

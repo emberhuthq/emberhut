@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 
 use emberhut_api::ids::ProjectId;
 use emberhut_api::rooms::RoomRow;
-use emberhut_api::tasks::{Issue, Project, ProjectStatus, TaskStatus};
+use emberhut_api::tasks::{Issue, Project, ProjectStatus};
 use jiff::civil::Date;
 
 use crate::services::personal_tasks::{decide_by_of, later};
@@ -34,7 +34,7 @@ pub(crate) fn fill(
     let mut waiting: Vec<&Issue> = issues
         .iter()
         .filter(|i| {
-            i.status == TaskStatus::Waiting
+            i.waits_on_person()
                 && i.parent.is_none()
                 && (i.action.is_some() || i.decision.is_some())
                 && !decide_by_of(i).is_some_and(|(day, _)| later(day, today))

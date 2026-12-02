@@ -665,6 +665,19 @@ impl TaskService {
         let sends = self.send_results().await?;
         let mut plans = self.plan_summaries(&ids).await?;
         let thread_rooms = self.rooms.of_tasks(&ids).await?;
+        // Configured agents' tasks, by the room they were made in.
+        let agent_rooms: BTreeMap<RoomId, String> = self
+            .agents
+            .list()
+            .await?
+            .into_iter()
+            .filter(|agent| !agent.id.is_main())
+            .map(|agent| (agent.room, agent.name))
+            .collect();
+        let made_in = self
+            .tasks
+            .made_in(&agent_rooms.keys().copied().collect::<Vec<_>>())
+            .await?;
         Ok(tasks
             .iter()
             .map(|t| {
@@ -692,6 +705,10 @@ impl TaskService {
                         send: sends.get(&t.id.get().to_string()).map(send_to_api),
                         plan: plans.remove(&t.id),
                         thread_room: thread_rooms.get(&t.id).map(|r| room_to_api(r.id)),
+                        agent: made_in
+                            .get(&t.id)
+                            .and_then(|room| agent_rooms.get(room))
+                            .cloned(),
                     },
                 )
             })

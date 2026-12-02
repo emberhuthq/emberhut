@@ -86,10 +86,7 @@ pub fn calendar_items(board: &PlanState, from: Date, to: Date, today: Date) -> V
     let open: Vec<&Issue> = board.issues.iter().filter(|i| open(i)).collect();
     let mut items = Vec::new();
     let mut asked = Vec::new();
-    for issue in open
-        .iter()
-        .filter(|i| i.status == TaskStatus::Waiting && top(i))
-    {
+    for issue in open.iter().filter(|i| i.waits_on_person() && top(i)) {
         asked.push(issue.id);
         let Some((day, hard)) = decide_by_of(issue) else {
             continue;

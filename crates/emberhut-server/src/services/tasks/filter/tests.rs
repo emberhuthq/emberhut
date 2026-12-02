@@ -118,6 +118,14 @@ fn each_task_has_exactly_one_state_and_a_live_run_wins_over_a_blocked_plan() {
         TaskState::NeedsYou
     );
     assert_eq!(
+        state_of(&task(
+            6,
+            &serde_json::json!({ "status": "waiting", "agent": "Example helper" })
+        )),
+        TaskState::WaitingOthers,
+        "a configured agent's task asks its agent, not the person"
+    );
+    assert_eq!(
         state_of(&task(4, &serde_json::json!({ "status": "done" }))),
         TaskState::Done
     );

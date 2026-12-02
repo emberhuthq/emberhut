@@ -1,5 +1,6 @@
 //! Everything in flight (the state's `working`): each task being worked or waiting on the
-//! person, and each coding thread running that no task covers; waiting on the person first,
+//! person (a configured agent's task waits on its agent instead), and each coding thread running
+//! that no task covers; waiting on the person first,
 //! then running, queued, and the rest, the newest first within each. Its state comes from
 //! what is happening (the task's live state from its runs), not its stored status.
 
@@ -66,7 +67,11 @@ impl WorkerService {
             let now = t.live.as_ref();
             let live_state = now.map_or_default(|l| l.state.as_str());
             let running_worker = self.is_running(emberhut_core::task::TaskId::new(t.id.get()));
-            let state = if t.status == TaskStatus::Waiting || live_state == "waiting" {
+            let asks = t.status == TaskStatus::Waiting || live_state == "waiting";
+            // A configured agent's task asks its agent, not the person: between turns.
+            let state = if asks && t.agent.is_some() {
+                WorkState::Between
+            } else if asks {
                 WorkState::Waiting
             } else if live_state == "running" || running_worker {
                 WorkState::Running
@@ -85,6 +90,9 @@ impl WorkerService {
             let who = match &state {
                 WorkState::Waiting if assistant => "You, then the assistant carries on".to_owned(),
                 WorkState::Waiting => "You".to_owned(),
+                WorkState::Between if asks => {
+                    format!("Waiting on {}", t.agent.as_deref().unwrap_or("its agent"))
+                }
                 WorkState::Stalled => "Nothing running".to_owned(),
                 WorkState::Between => now.and_then(|l| l.waiting_on.as_deref()).map_or_else(
                     || "Between turns".to_owned(),

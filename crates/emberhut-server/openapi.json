@@ -18066,6 +18066,13 @@
                 "type": "null"
               }
             ]
+          },
+          "agent": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The configured agent whose task it is (made in its room), by name: what it asks is for\nthat agent and its approvers to answer, so it never waits on the person."
           }
         }
       },

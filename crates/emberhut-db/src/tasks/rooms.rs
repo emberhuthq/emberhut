@@ -24,6 +24,32 @@ impl TaskStore {
             .map(RoomId::new))
     }
 
+    /// The tasks made in any of `rooms`, each with the room it was made in.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError`].
+    pub async fn made_in(
+        &self,
+        rooms: &[RoomId],
+    ) -> Result<std::collections::BTreeMap<TaskId, RoomId>, DbError> {
+        if rooms.is_empty() {
+            return Ok(std::collections::BTreeMap::new());
+        }
+        let found: Vec<(i64, Option<i64>)> = issue::Entity::find()
+            .select_only()
+            .column(issue::Column::Id)
+            .column(issue::Column::Room)
+            .filter(issue::Column::Room.is_in(rooms.iter().map(|room| room.get())))
+            .into_tuple()
+            .all(&self.conn)
+            .await?;
+        Ok(found
+            .into_iter()
+            .filter_map(|(id, room)| Some((TaskId::new(id), RoomId::new(room?))))
+            .collect())
+    }
+
     /// The tasks made in `room`, the most recently changed first, at most `limit`.
     ///
     /// # Errors
