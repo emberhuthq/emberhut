@@ -71,16 +71,16 @@ pub(crate) fn trail_toggle(count: usize, open: bool) -> String {
     format!("{steps}, {}", if open { "hide them" } else { "show them" })
 }
 
-/// One step of the working line's trail, as one line: its label and where it is.
+/// One activity row of the Chronicle Spine, as one line: its label and where it is.
 #[must_use]
-pub(crate) fn live_step(step: &emberhut_api::live::LiveStep) -> String {
+pub(crate) fn live_activity(label: &str, status: &emberhut_api::live::LiveStepStatus) -> String {
     use emberhut_api::live::LiveStepStatus;
-    let status = match step.status {
+    let state = match *status {
         LiveStepStatus::Done => "done",
         LiveStepStatus::Failed => "failed",
         _ => "running",
     };
-    format!("{}, {status}", step.label)
+    format!("{label}, {state}")
 }
 
 /// "1 needs you", "3 need you".

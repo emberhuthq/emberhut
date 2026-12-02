@@ -13,9 +13,9 @@ const MAX_DT: Duration = Duration::from_millis(50);
 /// Default frame delta on the first tick before a prior timestamp exists.
 const INITIAL_DT: Duration = Duration::from_millis(16);
 /// Baseline reveal rate in bytes/second during calm token streaming.
-const BASE_RATE_PER_SEC: f64 = 96.0;
+const BASE_RATE_PER_SEC: f64 = 110.0;
 /// Backlog multiplier (bytes/second per buffered byte) so long bursts catch up smoothly.
-const CATCH_UP_GAIN: f64 = 6.5;
+const CATCH_UP_GAIN: f64 = 7.5;
 
 /// Frame-by-frame text reveal pacer scoped to a single turn.
 #[derive(Clone, Debug, Default)]

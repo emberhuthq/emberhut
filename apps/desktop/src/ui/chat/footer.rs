@@ -26,10 +26,32 @@ impl ChatView {
             .px(px(24.))
             .pb(px(16.))
             .pt(px(6.))
+            .children(self.plan_dock_area(p, cx))
             .children(self.ask_area(p, cx))
             .children(self.replying_chip(p, cx))
             .child(self.composer(p, cx));
         div().w_full().flex().justify_center().child(column)
+    }
+
+    fn plan_dock_area(&self, p: &Pal, cx: &mut Context<'_, Self>) -> Option<Div> {
+        let store = self.store.read(cx);
+        let plan = store
+            .live_turn()
+            .map(|t| t.plan.as_slice())
+            .or_else(|| store.live().map(|l| l.plan.as_slice()))
+            .filter(|items| !items.is_empty())?;
+        let still = crate::motion::reduced(cx);
+        Some(super::plan_dock::view(
+            plan,
+            self.plan_dock,
+            still,
+            p,
+            cx,
+            cx.listener(|this, _, _, cx| {
+                this.plan_dock = this.plan_dock.toggled();
+                cx.notify();
+            }),
+        ))
     }
 }
 
@@ -185,9 +207,13 @@ mod tests {
         })
         .unwrap();
         cx.run_until_parked();
-        for at in 0..3usize {
+        for at in 0..2usize {
             assert!(found(cx, ("working-step", at).into()), "step {at} shows");
         }
+        assert!(
+            !found(cx, ("working-step", 2usize).into()),
+            "filler thinking step is filtered out of trail"
+        );
         cx.update_window(window.into(), |_, window, cx| {
             window.render_frame(cx);
             window.click("working-steps", cx);
@@ -195,6 +221,74 @@ mod tests {
         .unwrap();
         cx.run_until_parked();
         assert!(!found(cx, ("working-step", 0usize).into()), "closed again");
+    }
+
+    #[gpui_kit::test]
+    fn v3_chronicle_spine_deduplicates_thinking_and_toggles_plan_dock_and_subagent(
+        cx: &mut TestAppContext,
+    ) {
+        let (_backend, store, window) = open_chat(cx);
+        let found = |cx: &mut TestAppContext, id: gpui_kit::ElementId| {
+            cx.update_window(window.into(), |_, window, cx| {
+                window.render_frame(cx);
+                window.try_find(id).is_some()
+            })
+            .unwrap()
+        };
+        store.update(cx, |store, cx| {
+            store.take_state_for_tests(
+                crate::fixtures::state(serde_json::json!({
+                    "live": {
+                        "text": "",
+                        "doing": "Thinking…",
+                        "thinking": "Comparing stream reducers across mobile and desktop.",
+                        "thinkingHeading": "Auditing live state",
+                        "plan": [
+                            {"id": "1", "title": "Update store", "status": "done"},
+                            {"id": "2", "title": "Wire plan dock", "status": "in_progress", "activeLabel": "Wiring plan dock"}
+                        ],
+                        "subagents": [
+                            {
+                                "id": "sub-1",
+                                "role": "Reviewer",
+                                "model": "flash",
+                                "status": "running",
+                                "currentStep": "Checking footer.rs",
+                                "toolCount": 2,
+                                "recentSteps": ["Read mod.rs", "Read working.rs"]
+                            }
+                        ]
+                    }
+                })),
+                cx,
+            );
+        });
+        cx.run_until_parked();
+
+        assert!(found(cx, "working-line".into()));
+        assert!(found(cx, "working-steps".into()));
+        assert!(
+            !found(cx, "working-thinking".into()),
+            "no separate duplicate thinking disclosure row under working-line"
+        );
+        assert!(found(cx, "live-plan-dock".into()));
+        assert!(!found(cx, ("live-plan-item", 0usize).into()));
+        assert!(found(cx, ("live-subagent", 0usize).into()));
+        assert!(!found(cx, ("live-subagent-steps", 0usize).into()));
+
+        cx.update_window(window.into(), |_, window, cx| {
+            window.render_frame(cx);
+            window.click("working-steps", cx);
+            window.click("live-plan-dock", cx);
+            window.click(("live-subagent", 0usize), cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+
+        assert!(found(cx, "working-thinking-body".into()));
+        assert!(found(cx, ("live-plan-item", 0usize).into()));
+        assert!(found(cx, ("live-plan-item", 1usize).into()));
+        assert!(found(cx, ("live-subagent-steps", 0usize).into()));
     }
 
     #[gpui_kit::test]

@@ -1,12 +1,12 @@
-//! In-list streaming turn slot: Claude Code-style working header, collapsible live thinking
-//! excerpt, and the progressively revealed assistant reply bubble.
+//! In-list streaming turn slot: unified Direction 3 Chronicle Spine (working header, thinking
+//! notes, grouped steps, subagent cards) plus the progressively revealed assistant reply bubble.
 
+use std::collections::HashSet;
 use std::rc::Rc;
 use std::time::Duration;
 
 use emberhut_api::ids::MessageId;
 use gpui_kit::TestSupportExt as _;
-use gpui_kit::component::IconName;
 use gpui_kit::prelude::*;
 use gpui_kit::{
     Animation, AnimationExt as _, AnyElement, App, ClickEvent, Div, Entity, Window, div, px,
@@ -18,29 +18,25 @@ use crate::prose::parsed::Parsed;
 use crate::store::Store;
 use crate::ui::palette::Pal;
 use crate::ui::prose::{self, Place};
-use crate::ui::widgets::icon;
 
 /// Inputs needed to render the in-list live turn row.
 pub(super) struct StreamingSlot<'a> {
     pub(super) working: Option<working::Working>,
-    pub(super) trail: working::Trail,
-    pub(super) thinking: &'a str,
-    pub(super) thinking_heading: Option<&'a str>,
-    pub(super) thinking_open: bool,
+    pub(super) open_subagents: &'a HashSet<String>,
     pub(super) parsed: Option<&'a Rc<Parsed>>,
     pub(super) text_width: f32,
     pub(super) active_cursor: bool,
     pub(super) still: bool,
 }
 
-/// Renders the live turn row inside the chat list (working header, thinking excerpt, live bubble).
+/// Renders the live turn row inside the chat list (Chronicle Spine + live reply bubble).
 pub(super) fn view(
     slot: StreamingSlot<'_>,
     store: &Entity<Store>,
     p: &Pal,
     cx: &App,
     on_toggle_trail: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-    on_toggle_thinking: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    on_toggle_subagent: &working::ToggleSubagent,
 ) -> Div {
     let mut column = div()
         .flex()
@@ -55,22 +51,12 @@ pub(super) fn view(
     if let Some(work) = slot.working {
         column = column.child(working::view(
             work,
-            slot.trail,
+            slot.open_subagents,
             slot.still,
             p,
             cx,
             on_toggle_trail,
-        ));
-    }
-
-    if !slot.thinking.is_empty() {
-        column = column.child(thinking_section(
-            slot.thinking,
-            slot.thinking_heading,
-            slot.thinking_open,
-            slot.still,
-            p,
-            on_toggle_thinking,
+            on_toggle_subagent,
         ));
     }
 
@@ -115,76 +101,6 @@ pub(super) fn view(
     }
 
     div().w_full().flex().justify_center().child(column)
-}
-
-fn thinking_section(
-    thinking: &str,
-    heading: Option<&str>,
-    open: bool,
-    still: bool,
-    p: &Pal,
-    on_toggle: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-) -> Div {
-    let title = heading.unwrap_or("Thinking");
-    let header = div()
-        .id("working-thinking")
-        .flex()
-        .items_center()
-        .w_full()
-        .min_w_0()
-        .gap(px(5.))
-        .px(px(4.))
-        .cursor_pointer()
-        .text_size(px(12.))
-        .text_color(p.faint)
-        .hover(|d| d.text_color(p.muted))
-        .child(div().flex_none().child(icon(
-            if open {
-                IconName::ChevronDown
-            } else {
-                IconName::ChevronRight
-            },
-            p.faint,
-            11.,
-        )))
-        .child(div().min_w_0().truncate().child(title.to_owned()))
-        .on_click(on_toggle)
-        .test_support();
-
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(4.))
-        .w_full()
-        .min_w_0()
-        .child(header)
-        .when(open, |d| {
-            let excerpt = div()
-                .id("working-thinking-body")
-                .min_w_0()
-                .overflow_hidden()
-                .ml(px(8.))
-                .pl(px(10.))
-                .pr(px(8.))
-                .py(px(6.))
-                .border_l_2()
-                .border_color(p.border)
-                .text_size(px(12.5))
-                .line_height(px(18.))
-                .text_color(p.muted)
-                .max_w(relative(0.82))
-                .child(thinking.to_owned())
-                .test_support();
-            if still {
-                d.child(excerpt)
-            } else {
-                d.child(excerpt.with_animation(
-                    "thinking-excerpt-open",
-                    Animation::new(Duration::from_millis(160)),
-                    Styled::opacity,
-                ))
-            }
-        })
 }
 
 fn cursor_dot(p: &Pal) -> AnyElement {

@@ -20,6 +20,7 @@ pub(in crate::ui) mod node_details;
 mod pacer;
 mod paste;
 mod paused;
+mod plan_dock;
 pub(super) mod reading;
 mod replying;
 mod row;
@@ -79,18 +80,24 @@ pub(crate) struct ChatView {
     traces_seen: u64,
     /// Whether the pinned plan steps list in a task thread is expanded.
     thread_plan: thread_bar::PlanFold,
-    /// Whether the working line's trail of steps is open.
+    /// Whether the Chronicle Spine detail drawer (thinking notes + grouped steps) is open.
     trail: working::Trail,
-    /// Whether the collapsible live thinking excerpt is expanded.
-    thinking_fold: ThinkingFold,
+    /// Whether the Chronicle Spine stays auto-folded or was pinned open after streaming started.
+    trail_pin: TrailPin,
+    /// Turn id most recently synced for per-turn auto-fold tracking.
+    last_turn_id: Option<u64>,
+    /// Whether the bottom-docked live checklist is expanded.
+    plan_dock: plan_dock::PlanDockFold,
+    /// Live subagent card ids whose recent step list is expanded.
+    open_subagents: HashSet<String>,
     /// Frame-paced streaming text reveal state.
     pacer: pacer::TextPacer,
     /// Incremental markdown cache for streaming reply text.
     streaming_prose: StreamingParsed,
     /// Newly appended non-handed-off messages eligible for a one-shot entrance fade.
     animated_rows: HashMap<MessageId, Instant>,
-    /// Last measured key of the streaming row `(visible_len, trail_open, steps_sig, thinking_open, thinking_len, has_working)`.
-    last_streaming_measure: (usize, bool, usize, bool, usize, bool),
+    /// Last measured key of the streaming row `(visible_len, trail_open, steps_sig, subagents_sig, thinking_len, has_working)`.
+    last_streaming_measure: (usize, bool, usize, usize, usize, bool),
     /// 1-second timer keeping the elapsed timer ticking when Reduce Motion pauses animations.
     elapsed_tick: Option<Task<()>>,
     /// The pictures, by message and path, that had come when their rows were last measured.
@@ -153,23 +160,10 @@ enum NodeDetailsMode {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum ThinkingFold {
+enum TrailPin {
     #[default]
-    Closed,
-    Open,
-}
-
-impl ThinkingFold {
-    const fn is_open(self) -> bool {
-        matches!(self, Self::Open)
-    }
-
-    const fn toggle(&mut self) {
-        *self = match self {
-            Self::Closed => Self::Open,
-            Self::Open => Self::Closed,
-        };
-    }
+    Auto,
+    ManualDuringReply,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -220,11 +214,14 @@ impl ChatView {
             traces_seen: 0,
             thread_plan: thread_bar::PlanFold::Open,
             trail: working::Trail::Closed,
-            thinking_fold: ThinkingFold::Closed,
+            trail_pin: TrailPin::Auto,
+            last_turn_id: None,
+            plan_dock: plan_dock::PlanDockFold::Closed,
+            open_subagents: HashSet::new(),
             pacer: pacer::TextPacer::default(),
             streaming_prose: StreamingParsed::default(),
             animated_rows: HashMap::new(),
-            last_streaming_measure: (0, false, 0, false, 0, false),
+            last_streaming_measure: (0, false, 0, 0, 0, false),
             elapsed_tick: None,
             sized: HashSet::new(),
             pictures_seen: None,
@@ -503,9 +500,13 @@ impl ChatView {
             self.target_picker = None;
             self.pacer.reset();
             self.streaming_prose.reset();
-            self.thinking_fold = ThinkingFold::Closed;
+            self.trail = working::Trail::Closed;
+            self.trail_pin = TrailPin::Auto;
+            self.last_turn_id = None;
+            self.plan_dock = plan_dock::PlanDockFold::Closed;
+            self.open_subagents.clear();
             self.animated_rows.clear();
-            self.last_streaming_measure = (0, false, 0, false, 0, false);
+            self.last_streaming_measure = (0, false, 0, 0, 0, false);
             self.elapsed_tick = None;
         } else if now.count > was.count && was.count > 0 && now.last == was.last {
             self.list.splice(1..1, now.count - was.count);
@@ -540,8 +541,12 @@ impl ChatView {
         if !now.has_streaming {
             self.pacer.reset();
             self.streaming_prose.reset();
-            self.thinking_fold = ThinkingFold::Closed;
-            self.last_streaming_measure = (0, false, 0, false, 0, false);
+            self.trail = working::Trail::Closed;
+            self.trail_pin = TrailPin::Auto;
+            self.last_turn_id = None;
+            self.plan_dock = plan_dock::PlanDockFold::Closed;
+            self.open_subagents.clear();
+            self.last_streaming_measure = (0, false, 0, 0, 0, false);
             self.elapsed_tick = None;
         }
         self.forget_parsed(cx);
@@ -691,47 +696,78 @@ impl ChatView {
         p: &Pal,
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
-        let (work, thinking_owned, heading_owned, active_cursor) = {
+        let (work, active_cursor) = {
             let store = self.store.read(cx);
             let name = store.ember_name();
             let live_turn = store.live_turn();
             let live = store.live();
-            let doing = live_turn
-                .and_then(|t| t.doing.clone())
-                .or_else(|| live.and_then(|l| l.doing.clone()));
+            let raw_doing = live_turn
+                .and_then(|t| t.doing.as_deref())
+                .or_else(|| live.and_then(|l| l.doing.as_deref()));
+            let thinking_heading = live_turn
+                .and_then(|t| t.thinking_heading.clone())
+                .or_else(|| live.and_then(|l| l.thinking_heading.clone()));
+            let header_line = working::chronicle_header_label(
+                raw_doing,
+                thinking_heading.as_deref(),
+                &format!("{name} is working…"),
+            );
             let doing_seq = live_turn.map_or(1, |t| t.doing_seq);
             let steps = live_turn
                 .map(|t| t.steps.clone())
                 .or_else(|| live.map(|l| l.steps.clone()))
                 .unwrap_or_default();
-            let started_at = live_turn
-                .and_then(|t| t.started_at.as_ref())
-                .or_else(|| live.and_then(|l| l.started_at.as_ref()));
-            let elapsed = working::format_elapsed(started_at, self.now.timestamp());
-            let spoken = a11y::working(name, doing.as_deref());
-            let settling = live_turn.is_some_and(|t| t.settling_until.is_some());
-            let work = (!settling).then(|| working::Working {
-                line: doing.unwrap_or_else(|| format!("{name} is working…")),
-                doing_seq,
-                elapsed,
-                spoken,
-                steps,
-            });
+            let groups = live_turn
+                .map(|t| t.groups.clone())
+                .or_else(|| live.map(|l| l.groups.clone()))
+                .unwrap_or_default();
+            let subagents = live_turn
+                .map(|t| t.subagents.clone())
+                .or_else(|| live.map(|l| l.subagents.clone()))
+                .unwrap_or_default();
             let thinking = live_turn
                 .map(|t| t.thinking.clone())
                 .or_else(|| live.and_then(|l| l.thinking.clone()))
                 .unwrap_or_default();
-            let heading = live_turn.and_then(|t| t.thinking_heading.clone());
+            let started_at = live_turn
+                .and_then(|t| t.started_at.as_ref())
+                .or_else(|| live.and_then(|l| l.started_at.as_ref()));
+            let elapsed = working::format_elapsed(started_at, self.now.timestamp());
+            let spoken = a11y::working(name, Some(header_line.as_str()));
+            let settling = live_turn.is_some_and(|t| t.settling_until.is_some());
+            let work = (!settling).then(|| working::Working {
+                line: header_line,
+                doing_seq,
+                trail: self.trail,
+                elapsed,
+                spoken,
+                steps,
+                groups,
+                subagents,
+                thinking,
+                thinking_heading,
+                now: self.now.timestamp(),
+            });
             let active_cursor = !settling && !self.pacer.visible().is_empty();
-            (work, thinking, heading, active_cursor)
+            (work, active_cursor)
         };
+        let view = cx.entity().downgrade();
+        let on_toggle_subagent: working::ToggleSubagent =
+            std::rc::Rc::new(move |sub_id: &str, _window, cx| {
+                drop(view.update(cx, |this, cx| {
+                    if !this.open_subagents.remove(sub_id) {
+                        this.open_subagents.insert(sub_id.to_owned());
+                    }
+                    if streaming_ix < this.list.item_count() {
+                        this.list.remeasure_items(streaming_ix..streaming_ix + 1);
+                    }
+                    cx.notify();
+                }));
+            });
         streaming::view(
             streaming::StreamingSlot {
                 working: work,
-                trail: self.trail,
-                thinking: &thinking_owned,
-                thinking_heading: heading_owned.as_deref(),
-                thinking_open: self.thinking_fold.is_open(),
+                open_subagents: &self.open_subagents,
                 parsed: self.streaming_prose.current(),
                 text_width: self.text_width,
                 active_cursor,
@@ -742,18 +778,21 @@ impl ChatView {
             cx,
             cx.listener(move |this, _, _, cx| {
                 this.trail = this.trail.toggled();
+                if !this.pacer.visible().is_empty()
+                    || this
+                        .store
+                        .read(cx)
+                        .live_turn()
+                        .is_some_and(|t| !t.text.is_empty())
+                {
+                    this.trail_pin = TrailPin::ManualDuringReply;
+                }
                 if streaming_ix < this.list.item_count() {
                     this.list.remeasure_items(streaming_ix..streaming_ix + 1);
                 }
                 cx.notify();
             }),
-            cx.listener(move |this, _, _, cx| {
-                this.thinking_fold.toggle();
-                if streaming_ix < this.list.item_count() {
-                    this.list.remeasure_items(streaming_ix..streaming_ix + 1);
-                }
-                cx.notify();
-            }),
+            &on_toggle_subagent,
         )
         .into_any_element()
     }
@@ -792,66 +831,16 @@ impl ChatView {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> (usize, bool, bool, RoomId) {
-        let (
-            count,
-            has_pending,
-            has_streaming,
-            turn_id,
-            live_text,
-            thinking_len,
-            steps_sig,
-            has_working,
-            room,
-        ) = {
-            let store = self.store.read(cx);
-            let room = store.room();
-            let count = store.chats().messages(room).len();
-            let has_pending = store.pending().is_some();
-            let has_streaming = store.live_turn().is_some() || composer::is_working(store);
-            let turn_id = store.live_turn().and_then(|t| t.turn);
-            let live_text = store
-                .live_turn()
-                .map(|t| t.text.as_str())
-                .or_else(|| store.live().map(|l| l.text.as_str()))
-                .unwrap_or("")
-                .to_owned();
-            let thinking_len = store
-                .live_turn()
-                .map(|t| t.thinking.len())
-                .or_else(|| {
-                    store
-                        .live()
-                        .and_then(|l| l.thinking.as_ref().map(String::len))
-                })
-                .unwrap_or(0);
-            let steps_slice = store
-                .live_turn()
-                .map(|t| t.steps.as_slice())
-                .or_else(|| store.live().map(|l| l.steps.as_slice()))
-                .unwrap_or(&[]);
-            let steps_sig = steps_slice.iter().fold(steps_slice.len(), |acc, s| {
-                acc.wrapping_mul(31)
-                    .wrapping_add(s.label.len())
-                    .wrapping_add(usize::from(s.detail.is_some()))
-                    .wrapping_add(usize::from(
-                        s.status != emberhut_api::live::LiveStepStatus::Running,
-                    ))
-            });
-            let has_working = store.live_turn().is_none_or(|t| t.settling_until.is_none());
-            (
-                count,
-                has_pending,
-                has_streaming,
-                turn_id,
-                live_text,
-                thinking_len,
-                steps_sig,
-                has_working,
-                room,
-            )
-        };
-        if has_streaming {
-            self.pacer.sync(turn_id, &live_text, still);
+        let snap = streaming_measure_snapshot(self.store.read(cx), &self.open_subagents);
+        if snap.has_streaming {
+            if snap.turn_id != self.last_turn_id {
+                self.last_turn_id = snap.turn_id;
+                self.trail_pin = TrailPin::Auto;
+            }
+            if !snap.live_text.is_empty() && self.trail_pin == TrailPin::Auto {
+                self.trail = working::Trail::Closed;
+            }
+            self.pacer.sync(snap.turn_id, &snap.live_text, still);
             self.pacer.tick(Instant::now(), still);
             let visible = self.pacer.visible();
             if visible.is_empty() {
@@ -862,15 +851,15 @@ impl ChatView {
             let measure_key = (
                 visible.len(),
                 self.trail == working::Trail::Open,
-                steps_sig,
-                self.thinking_fold.is_open(),
-                thinking_len,
-                has_working,
+                snap.steps_sig,
+                snap.subagents_sig,
+                snap.thinking_len,
+                snap.has_working,
             );
             if measure_key != self.last_streaming_measure {
                 self.last_streaming_measure = measure_key;
                 let at_end = self.list.is_scrolled_to_end() == Some(true);
-                let streaming_ix = 1 + count + usize::from(has_pending);
+                let streaming_ix = 1 + snap.count + usize::from(snap.has_pending);
                 if streaming_ix < self.list.item_count() {
                     self.list.remeasure_items(streaming_ix..streaming_ix + 1);
                     if at_end {
@@ -882,8 +871,8 @@ impl ChatView {
                 window.request_animation_frame();
             }
         }
-        self.sync_elapsed_tick(has_streaming, still, cx);
-        (count, has_pending, has_streaming, room)
+        self.sync_elapsed_tick(snap.has_streaming, still, cx);
+        (snap.count, snap.has_pending, snap.has_streaming, snap.room)
     }
 
     fn sync_elapsed_tick(&mut self, has_streaming: bool, still: bool, cx: &mut Context<'_, Self>) {
@@ -1013,6 +1002,95 @@ fn runs(rows: &[usize]) -> Vec<Range<usize>> {
         }
     }
     runs
+}
+
+struct StreamingMeasureSnapshot {
+    count: usize,
+    has_pending: bool,
+    has_streaming: bool,
+    turn_id: Option<u64>,
+    live_text: String,
+    thinking_len: usize,
+    steps_sig: usize,
+    subagents_sig: usize,
+    has_working: bool,
+    room: RoomId,
+}
+
+fn streaming_measure_snapshot(
+    store: &Store,
+    open_subagents: &HashSet<String>,
+) -> StreamingMeasureSnapshot {
+    let room = store.room();
+    let count = store.chats().messages(room).len();
+    let has_pending = store.pending().is_some();
+    let has_streaming = store.live_turn().is_some() || composer::is_working(store);
+    let turn_id = store.live_turn().and_then(|t| t.turn);
+    let live_text = store
+        .live_turn()
+        .map(|t| t.text.as_str())
+        .or_else(|| store.live().map(|l| l.text.as_str()))
+        .unwrap_or("")
+        .to_owned();
+    let thinking_len = store
+        .live_turn()
+        .map(|t| t.thinking.len())
+        .or_else(|| {
+            store
+                .live()
+                .and_then(|l| l.thinking.as_ref().map(String::len))
+        })
+        .unwrap_or(0);
+    let steps_slice = store
+        .live_turn()
+        .map(|t| t.steps.as_slice())
+        .or_else(|| store.live().map(|l| l.steps.as_slice()))
+        .unwrap_or(&[]);
+    let groups_slice = store
+        .live_turn()
+        .map(|t| t.groups.as_slice())
+        .or_else(|| store.live().map(|l| l.groups.as_slice()))
+        .unwrap_or(&[]);
+    let subagents_slice = store
+        .live_turn()
+        .map(|t| t.subagents.as_slice())
+        .or_else(|| store.live().map(|l| l.subagents.as_slice()))
+        .unwrap_or(&[]);
+    let steps_sig = steps_slice
+        .iter()
+        .fold(steps_slice.len(), |acc, s| {
+            acc.wrapping_mul(31)
+                .wrapping_add(s.label.len())
+                .wrapping_add(usize::from(s.detail.is_some()))
+                .wrapping_add(usize::from(
+                    s.status != emberhut_api::live::LiveStepStatus::Running,
+                ))
+        })
+        .wrapping_mul(31)
+        .wrapping_add(groups_slice.len());
+    let subagents_sig = subagents_slice
+        .iter()
+        .fold(subagents_slice.len(), |acc, sub| {
+            acc.wrapping_mul(31)
+                .wrapping_add(sub.id.len())
+                .wrapping_add(sub.recent_steps.len())
+                .wrapping_add(sub.tool_count as usize)
+                .wrapping_add(usize::from(open_subagents.contains(&sub.id)))
+                .wrapping_add(sub.current_step.as_deref().map_or(0, str::len))
+        });
+    let has_working = store.live_turn().is_none_or(|t| t.settling_until.is_none());
+    StreamingMeasureSnapshot {
+        count,
+        has_pending,
+        has_streaming,
+        turn_id,
+        live_text,
+        thinking_len,
+        steps_sig,
+        subagents_sig,
+        has_working,
+        room,
+    }
 }
 
 #[cfg(test)]

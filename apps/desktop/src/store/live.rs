@@ -17,8 +17,9 @@ use emberhut_api::ids::RoomId;
 #[cfg(doc)]
 use emberhut_api::live::PING_INTERVAL_SECS;
 use emberhut_api::live::{
-    Live, LiveDelta, LiveEvent, LiveMessageEvent, LiveSnapshot, LiveStep, LiveStepEvent, LiveThink,
-    LiveTurnEnd, RoomStreamEvent,
+    Live, LiveActivityGroup, LiveDelta, LiveEvent, LiveMessageEvent, LivePlanEvent, LivePlanItem,
+    LiveSnapshot, LiveStep, LiveStepEvent, LiveSubagent, LiveSubagentEvent, LiveThink, LiveTurnEnd,
+    RoomStreamEvent,
 };
 use emberhut_api::time::Timestamp;
 use gpui_kit::Context;
@@ -49,6 +50,12 @@ pub(crate) struct LiveTurn {
     pub(crate) thinking: String,
     /// Current thinking heading, if any.
     pub(crate) thinking_heading: Option<String>,
+    /// Live turn checklist (`update_steps`, ACP `plan`, or `TodoWrite`).
+    pub(crate) plan: Vec<LivePlanItem>,
+    /// Purposeful grouped work summaries folded from `steps`.
+    pub(crate) groups: Vec<LiveActivityGroup>,
+    /// Active and completed helper subagents in this turn.
+    pub(crate) subagents: Vec<LiveSubagent>,
     /// Streamed response text accumulated so far.
     pub(crate) text: String,
     /// Grace deadline after v1 `Idle` so the bubble remains until state sync arrives.
@@ -74,7 +81,10 @@ impl LiveTurn {
             },
             steps: live.steps.clone(),
             thinking: live.thinking.clone().unwrap_or_default(),
-            thinking_heading: None,
+            thinking_heading: live.thinking_heading.clone(),
+            plan: live.plan.clone(),
+            groups: live.groups.clone(),
+            subagents: live.subagents.clone(),
             text: live.text.clone(),
             settling_until: None,
         }
@@ -87,9 +97,12 @@ impl LiveTurn {
             doing: self.doing.clone(),
             steps: self.steps.clone(),
             thinking: (!self.thinking.is_empty()).then(|| self.thinking.clone()),
+            thinking_heading: self.thinking_heading.clone(),
+            plan: self.plan.clone(),
+            groups: self.groups.clone(),
+            subagents: self.subagents.clone(),
             started_at: self.started_at.clone(),
             turn: self.turn,
-            ..Live::default()
         }
     }
 
@@ -102,9 +115,36 @@ impl LiveTurn {
             steps: Vec::new(),
             thinking: String::new(),
             thinking_heading: None,
+            plan: Vec::new(),
+            groups: Vec::new(),
+            subagents: Vec::new(),
             text: String::new(),
             settling_until: None,
         }
+    }
+}
+
+fn preserve_same_turn_fields(turn: &mut LiveTurn, prev: &LiveTurn, incoming_started_at: bool) {
+    if !incoming_started_at {
+        turn.started_at = prev.started_at.clone().or_else(|| turn.started_at.clone());
+    }
+    if turn.text.len() < prev.text.len() {
+        turn.text.clone_from(&prev.text);
+    }
+    if turn.thinking.len() < prev.thinking.len() {
+        turn.thinking.clone_from(&prev.thinking);
+    }
+    if turn.thinking_heading.is_none() {
+        turn.thinking_heading.clone_from(&prev.thinking_heading);
+    }
+    if turn.plan.is_empty() && !prev.plan.is_empty() {
+        turn.plan.clone_from(&prev.plan);
+    }
+    if turn.groups.is_empty() && !prev.groups.is_empty() {
+        turn.groups.clone_from(&prev.groups);
+    }
+    if turn.subagents.is_empty() && !prev.subagents.is_empty() {
+        turn.subagents.clone_from(&prev.subagents);
     }
 }
 
@@ -265,7 +305,7 @@ impl Store {
         }
     }
 
-    /// Applies one sequenced v2 stream event for `room`.
+    /// Applies one sequenced v2/v3 stream event for `room`.
     pub(super) fn take_stream_event(
         &mut self,
         room: RoomId,
@@ -276,34 +316,40 @@ impl Store {
             return;
         }
         match event {
-            RoomStreamEvent::Snapshot(snapshot) => self.apply_snapshot(snapshot, cx),
+            RoomStreamEvent::Snapshot(snapshot) => self.apply_snapshot(&snapshot, cx),
             RoomStreamEvent::Delta(delta) => self.apply_delta(&delta, cx),
             RoomStreamEvent::Think(think) => self.apply_think(think, cx),
             RoomStreamEvent::Step(step) => self.apply_step(&step, cx),
+            RoomStreamEvent::Plan(plan) => self.apply_plan(&plan, cx),
+            RoomStreamEvent::Subagent(subagent) => self.apply_subagent(&subagent, cx),
             RoomStreamEvent::Message(message) => self.apply_message(room, *message, cx),
             RoomStreamEvent::TurnEnd(end) => self.apply_turn_end(&end, cx),
-            RoomStreamEvent::Plan(_) | RoomStreamEvent::Subagent(_) => {}
         }
     }
 
-    fn apply_snapshot(&mut self, snapshot: LiveSnapshot, cx: &mut Context<'_, Self>) {
+    fn apply_snapshot(&mut self, snapshot: &LiveSnapshot, cx: &mut Context<'_, Self>) {
         let ended = self.live.is_some() && snapshot.live.is_none();
         let next_turn = snapshot.live.as_ref().map(|live| {
-            let (prev_doing, prev_seq, prev_started) =
-                self.live_turn.as_ref().map_or((None, 0, None), |t| {
-                    (t.doing.as_deref(), t.doing_seq, t.started_at.clone())
-                });
+            let (prev_doing, prev_seq) = self
+                .live_turn
+                .as_ref()
+                .map_or((None, 0), |t| (t.doing.as_deref(), t.doing_seq));
             let mut turn = LiveTurn::from_live(live, prev_doing, prev_seq);
-            if live.started_at.is_none() {
-                turn.started_at = prev_started.or(turn.started_at);
+            if let Some(prev) = self
+                .live_turn
+                .as_ref()
+                .filter(|t| t.turn.is_none() || live.turn.is_none() || t.turn == live.turn)
+            {
+                preserve_same_turn_fields(&mut turn, prev, live.started_at.is_some());
             }
             turn
         });
+        let next_live = next_turn.as_ref().map(LiveTurn::to_live);
         if ended {
             self.kicker.kick();
         }
-        if self.live != snapshot.live || self.live_turn != next_turn {
-            self.live = snapshot.live;
+        if self.live != next_live || self.live_turn != next_turn {
+            self.live = next_live;
             self.live_turn = next_turn;
             cx.notify();
         }
@@ -359,6 +405,25 @@ impl Store {
             turn.doing.clone_from(&step.doing);
         }
         turn.steps.clone_from(&step.steps);
+        if !step.groups.is_empty() {
+            turn.groups.clone_from(&step.groups);
+        }
+        let next_live = turn.to_live();
+        self.live = Some(next_live);
+        cx.notify();
+    }
+
+    fn apply_plan(&mut self, plan: &LivePlanEvent, cx: &mut Context<'_, Self>) {
+        let turn = self.ensure_turn_for(plan.turn);
+        turn.plan.clone_from(&plan.items);
+        let next_live = turn.to_live();
+        self.live = Some(next_live);
+        cx.notify();
+    }
+
+    fn apply_subagent(&mut self, subagent: &LiveSubagentEvent, cx: &mut Context<'_, Self>) {
+        let turn = self.ensure_turn_for(subagent.turn);
+        turn.subagents.clone_from(&subagent.subagents);
         let next_live = turn.to_live();
         self.live = Some(next_live);
         cx.notify();

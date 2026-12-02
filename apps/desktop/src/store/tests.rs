@@ -470,6 +470,152 @@ fn v2_stream_events_update_live_turn_and_hand_off_atomically(cx: &mut TestAppCon
     });
 }
 
+fn sample_v3_subagent(
+    status: emberhut_api::live::LiveSubagentStatus,
+    current_step: Option<&str>,
+    tool_count: u32,
+    recent_steps: &[&str],
+) -> emberhut_api::live::LiveSubagent {
+    emberhut_api::live::LiveSubagent {
+        id: "sub-1".into(),
+        conversation_id: Some("conv-1".into()),
+        role: "Researcher".into(),
+        model: Some("flash".into()),
+        status,
+        current_step: current_step.map(str::to_owned),
+        tool_count,
+        recent_steps: recent_steps.iter().map(|s| (*s).to_owned()).collect(),
+        started_at: None,
+        finished_at: None,
+    }
+}
+
+fn feed_sample_v3_turn(store: &mut Store, cx: &mut Context<'_, Store>) {
+    use emberhut_api::live::{
+        LiveActivityGroup, LiveGroupKind, LivePlanEvent, LivePlanItem, LivePlanStatus,
+        LiveSnapshot, LiveStep, LiveStepEvent, LiveStepKind, LiveStepStatus, LiveSubagentEvent,
+        LiveSubagentStatus, LiveThink, RoomStreamEvent,
+    };
+
+    let step_a = LiveStep {
+        id: "s1".into(),
+        kind: LiveStepKind::Tool,
+        label: "Reading main.rs".into(),
+        status: LiveStepStatus::Done,
+        detail: None,
+    };
+    store.take_stream_event(
+        RoomId::MAIN,
+        RoomStreamEvent::Step(LiveStepEvent {
+            turn: 12,
+            seq: 1,
+            doing: Some("Editing".into()),
+            steps: vec![step_a.clone()],
+            groups: vec![LiveActivityGroup {
+                id: "g1".into(),
+                kind: LiveGroupKind::Read,
+                summary: "Read 2 files".into(),
+                status: LiveStepStatus::Done,
+                count: 2,
+                step_ids: vec!["s1".into(), "s2".into()],
+                files: Vec::new(),
+            }],
+        }),
+        cx,
+    );
+    store.take_stream_event(
+        RoomId::MAIN,
+        RoomStreamEvent::Plan(LivePlanEvent {
+            turn: 12,
+            seq: 2,
+            source: Some("acp_steps".into()),
+            items: vec![LivePlanItem {
+                id: "p1".into(),
+                title: "Inspect handlers".into(),
+                status: LivePlanStatus::InProgress,
+                active_label: Some("Inspecting handlers".into()),
+            }],
+        }),
+        cx,
+    );
+    for (seq, status, cur, tools, recent) in [
+        (
+            3,
+            LiveSubagentStatus::Running,
+            Some("Reading live.rs"),
+            1,
+            vec!["Read live.rs"],
+        ),
+        (
+            4,
+            LiveSubagentStatus::Done,
+            None,
+            2,
+            vec!["Read live.rs", "Read mod.rs"],
+        ),
+    ] {
+        store.take_stream_event(
+            RoomId::MAIN,
+            RoomStreamEvent::Subagent(LiveSubagentEvent {
+                turn: 12,
+                seq,
+                subagents: vec![sample_v3_subagent(status, cur, tools, &recent)],
+            }),
+            cx,
+        );
+    }
+    store.take_stream_event(
+        RoomId::MAIN,
+        RoomStreamEvent::Think(LiveThink {
+            turn: 12,
+            seq: 5,
+            start: true,
+            text: "Checking the live state".into(),
+            heading: Some("Planning".into()),
+        }),
+        cx,
+    );
+    store.take_stream_event(
+        RoomId::MAIN,
+        RoomStreamEvent::Snapshot(LiveSnapshot {
+            seq: 6,
+            live: Some(Live {
+                text: String::new(),
+                doing: Some("Editing".into()),
+                steps: vec![step_a],
+                turn: Some(12),
+                ..Live::default()
+            }),
+        }),
+        cx,
+    );
+}
+
+#[gpui_kit::test]
+fn v3_stream_events_preserve_plan_groups_subagents_and_heading_across_snapshots(
+    cx: &mut TestAppContext,
+) {
+    use emberhut_api::live::LiveSubagentStatus;
+
+    let backend = Arc::new(FakeBackend::new([]));
+    let store = store(cx, &backend);
+    store.update(cx, |store, cx| {
+        feed_sample_v3_turn(store, cx);
+
+        let turn = store.live_turn().expect("active turn");
+        assert_eq!(turn.plan.len(), 1);
+        assert_eq!(turn.groups.len(), 1);
+        assert_eq!(turn.subagents.len(), 1);
+        assert_eq!(turn.subagents[0].status, LiveSubagentStatus::Done);
+        assert_eq!(turn.subagents[0].tool_count, 2);
+        assert_eq!(turn.thinking, "Checking the live state");
+        assert_eq!(turn.thinking_heading.as_deref(), Some("Planning"));
+
+        let live = store.live().expect("live view mirrors turn");
+        assert_eq!(*live, turn.to_live());
+    });
+}
+
 mod reading {
     use super::*;
     use crate::store::poll::POLL_EVERY;
