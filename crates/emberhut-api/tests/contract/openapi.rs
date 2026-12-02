@@ -5,7 +5,7 @@ use emberhut_api::chrome::{ChromeAction, ChromeReply};
 use emberhut_api::error::ErrorBody;
 use emberhut_api::facts::FactsPage;
 use emberhut_api::health::{Health, LoopReport};
-use emberhut_api::live::LiveEvent;
+use emberhut_api::live::{LiveEvent, LivePlanEvent, LiveSubagentEvent};
 use emberhut_api::machines::MachinesPage;
 use emberhut_api::node::{
     DropNodeLinkReply, NodeCard, NodeCardResponse, NodeLink, NodeLinksResponse, RollupMeta,
@@ -45,6 +45,8 @@ fn document() -> Value {
     components = with::<ThemeSetReply>(components);
     components = with::<MachinesPage>(components);
     components = with::<LiveEvent>(components);
+    components = with::<LivePlanEvent>(components);
+    components = with::<LiveSubagentEvent>(components);
     components = with::<UploadReply>(components);
     components = with::<Health>(components);
     components = with::<LoopReport>(components);
@@ -149,6 +151,15 @@ fn defaulted_fields_are_not_required() {
 fn a_live_event_is_live_or_null() {
     let document = document();
     assert!(properties(&document, "Live").contains_key("doing"));
+    assert!(properties(&document, "Live").contains_key("thinkingHeading"));
+    assert!(properties(&document, "Live").contains_key("plan"));
+    assert!(properties(&document, "Live").contains_key("groups"));
+    assert!(properties(&document, "Live").contains_key("subagents"));
+    assert!(properties(&document, "LivePlanItem").contains_key("activeLabel"));
+    assert!(properties(&document, "LiveActivityGroup").contains_key("stepIds"));
+    assert!(properties(&document, "LiveSubagent").contains_key("conversationId"));
+    assert!(properties(&document, "LiveSubagent").contains_key("currentStep"));
+    assert!(properties(&document, "LiveSubagent").contains_key("toolCount"));
     let schema = serde_json::to_value(LiveEvent::schema()).unwrap();
     let kinds = schema["oneOf"].as_array().unwrap();
     assert!(kinds.iter().any(|kind| kind["type"] == "null"), "{schema}");

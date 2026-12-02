@@ -73,7 +73,8 @@ pub use cli::{CliPipes, CliSpawner, Launch, ProcessSpawner, STOP_GRACE, SpawnErr
 pub use stream::{MCP_TOKEN_VAR, Said, ToolOutcomeRecord, ToolUse};
 
 use crate::services::agent_provider::{AgentLogin, Heard, ProviderEnv, ProviderStore};
-use crate::services::live_steps::{Activity, detail, tool_kind, tool_label};
+use crate::services::live_steps::plan::parse_tool_plan;
+use crate::services::live_steps::{Activity, detail, subagent_meta, tool_kind, tool_label};
 use crate::services::talk::{Assistant, AssistantError, LiveSink, Turn};
 use emberhut_api as api;
 
@@ -1723,87 +1724,120 @@ pub(crate) fn show(activity: &mut Activity, said: &Said) {
             tools,
             thinking,
             nested,
+            parent_tool_use_id,
             ..
-        } => {
-            if !tools.is_empty() {
-                let note = first_sentence(text);
-                if *nested {
-                    if let Some(last) = tools.last() {
-                        let line = if note.is_empty() {
-                            tool_label(&last.name, &last.input, None)
-                        } else {
-                            note
-                        };
-                        activity.note(line);
-                    }
-                } else {
-                    for (index, item) in tools.iter().enumerate() {
-                        let line = if index + 1 == tools.len() && !note.is_empty() {
-                            note.clone()
-                        } else {
-                            tool_label(&item.name, &item.input, None)
-                        };
-                        let private = activity.private();
-                        let priv_hit = detail::input_touches_private(&item.input, private);
-                        let step_detail = if priv_hit {
-                            None
-                        } else {
-                            detail::extract_call_detail(&item.name, &item.input, private)
-                        };
-                        if priv_hit {
-                            activity.mark_private(&item.id);
-                        }
-                        activity.call_started_with(
-                            &item.id,
-                            line,
-                            tool_kind(&item.name),
-                            step_detail,
-                        );
-                    }
-                }
-            } else if let Some((name, input)) = tool {
-                let note = first_sentence(text);
-                let line = if note.is_empty() {
-                    tool_label(name, input, None)
-                } else {
-                    note
-                };
-                if *nested || calls.is_empty() {
-                    activity.note(line);
-                } else {
-                    let private = activity.private();
-                    let priv_hit = detail::input_touches_private(input, private);
-                    let step_detail = if priv_hit {
-                        None
-                    } else {
-                        detail::extract_call_detail(name, input, private)
-                    };
-                    for id in calls {
-                        if priv_hit {
-                            activity.mark_private(id);
-                        }
-                        activity.call_started_with(
-                            id,
-                            line.clone(),
-                            tool_kind(name),
-                            step_detail.clone(),
-                        );
-                    }
-                }
-            } else if *thinking && text.is_empty() && !*nested {
-                activity.thinking(None);
-            }
-        }
+        } => show_assistant(
+            activity,
+            text,
+            tool.as_ref(),
+            calls,
+            tools,
+            *thinking,
+            *nested,
+            parent_tool_use_id.as_deref(),
+        ),
         Said::ToolResults {
             outcomes, nested, ..
         } if !*nested => {
             for record in outcomes {
                 let outcome = record.as_outcome();
                 activity.call_ended_with(&record.id, record.failed, Some(&outcome));
+                activity.subagent_ended(&record.id, record.failed);
             }
         }
         _ => {}
     }
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "mirrors Said::Assistant fields for concise dispatch"
+)]
+fn show_assistant(
+    activity: &mut Activity,
+    text: &str,
+    tool: Option<&(String, serde_json::Value)>,
+    calls: &[String],
+    tools: &[ToolUse],
+    thinking: bool,
+    nested: bool,
+    parent_tool_use_id: Option<&str>,
+) {
+    if !tools.is_empty() {
+        let note = first_sentence(text);
+        if nested {
+            if let Some(last) = tools.last() {
+                let line = if note.is_empty() {
+                    tool_label(&last.name, &last.input, None)
+                } else {
+                    note
+                };
+                if let Some(parent_id) = parent_tool_use_id {
+                    activity.subagent_progress(parent_id, Some(line.clone()), None, true);
+                }
+                activity.note(line);
+            }
+        } else {
+            for (index, item) in tools.iter().enumerate() {
+                if let Some((source, items)) = parse_tool_plan(&item.name, &item.input) {
+                    activity.set_plan(&source, items);
+                    continue;
+                }
+                let line = if index + 1 == tools.len() && !note.is_empty() {
+                    note.clone()
+                } else {
+                    tool_label(&item.name, &item.input, None)
+                };
+                start_tool_call(activity, &item.id, &item.name, &item.input, line);
+            }
+        }
+    } else if let Some((name, input)) = tool {
+        let note = first_sentence(text);
+        let line = if note.is_empty() {
+            tool_label(name, input, None)
+        } else {
+            note
+        };
+        if nested || calls.is_empty() {
+            if let Some(parent_id) = parent_tool_use_id {
+                activity.subagent_progress(parent_id, Some(line.clone()), None, nested);
+            }
+            activity.note(line);
+        } else if let Some((source, items)) = parse_tool_plan(name, input) {
+            activity.set_plan(&source, items);
+        } else {
+            for id in calls {
+                start_tool_call(activity, id, name, input, line.clone());
+            }
+        }
+    } else if thinking && text.is_empty() && !nested {
+        activity.thinking(None);
+    }
+}
+
+fn start_tool_call(
+    activity: &mut Activity,
+    id: &str,
+    name: &str,
+    input: &serde_json::Value,
+    line: String,
+) {
+    let private = activity.private();
+    let priv_hit = detail::input_touches_private(input, private);
+    let step_detail = if priv_hit {
+        None
+    } else {
+        detail::extract_call_detail(name, input, private)
+    };
+    if priv_hit {
+        activity.mark_private(id);
+    }
+    let kind = tool_kind(name);
+    if kind == api::live::LiveStepKind::Subagent {
+        let (role, model) = subagent_meta(name, input, None);
+        activity.subagent_started(id, role, model);
+    }
+    activity.call_started_with(id, line, kind, step_detail);
 }
 
 /// The first sentence of `text` (up to 90 characters, ending in `.`, `!`, `?` or `…`), or its
@@ -1864,9 +1898,8 @@ mod tests {
         ] {
             show(&mut activity, &Said::read(line));
         }
-        let trail: Vec<String> = hub
-            .now(room)
-            .unwrap_or_default()
+        let live = hub.now(room).unwrap_or_default();
+        let trail: Vec<String> = live
             .steps
             .iter()
             .map(|step| format!("{} {} {} {}", step.id, step.status, step.kind, step.label))
@@ -1874,10 +1907,20 @@ mod tests {
         assert_eq!(
             trail,
             [
-                "thinking-1 done thinking Thinking…",
                 "a-1 done subagent Helper agent: Find the loader",
                 "t-1 failed tool Running: make",
             ]
+        );
+        assert_eq!(live.subagents.len(), 1);
+        assert_eq!(live.subagents[0].role, "Find the loader");
+        assert_eq!(live.subagents[0].tool_count, 1);
+        assert_eq!(
+            live.subagents[0].current_step.as_deref(),
+            Some("Reading chat.rs")
+        );
+        assert_eq!(
+            live.subagents[0].status,
+            api::live::LiveSubagentStatus::Done
         );
     }
 

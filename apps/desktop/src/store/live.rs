@@ -89,6 +89,7 @@ impl LiveTurn {
             thinking: (!self.thinking.is_empty()).then(|| self.thinking.clone()),
             started_at: self.started_at.clone(),
             turn: self.turn,
+            ..Live::default()
         }
     }
 
@@ -281,6 +282,7 @@ impl Store {
             RoomStreamEvent::Step(step) => self.apply_step(&step, cx),
             RoomStreamEvent::Message(message) => self.apply_message(room, *message, cx),
             RoomStreamEvent::TurnEnd(end) => self.apply_turn_end(&end, cx),
+            RoomStreamEvent::Plan(_) | RoomStreamEvent::Subagent(_) => {}
         }
     }
 

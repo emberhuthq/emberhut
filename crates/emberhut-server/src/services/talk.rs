@@ -35,7 +35,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use emberhut_api::chat::MessageRef;
-use emberhut_api::live::{LiveStep, TurnEndReason};
+use emberhut_api::live::{LiveActivityGroup, LivePlanItem, LiveStep, LiveSubagent, TurnEndReason};
 use emberhut_api::trace::TraceSummary;
 use emberhut_core::agents::VerifiedIdentity;
 use emberhut_core::message::{Author, HistoryQuery, Message, NewMessage};
@@ -173,10 +173,25 @@ impl LiveSink {
         self.hub.push_doing(self.room, step.into());
     }
 
-    /// Shows the turn's trail of steps, and `doing` as its current step when it is given: one
-    /// change, so a watcher never sees the one without the other.
-    pub fn activity(&self, doing: Option<String>, steps: &[LiveStep]) {
-        self.hub.push_activity(self.room, doing, steps);
+    /// Shows the turn's trail of steps, grouped summaries, and `doing` as one change, so a
+    /// watcher never sees one without the others.
+    pub fn activity(
+        &self,
+        doing: Option<String>,
+        steps: &[LiveStep],
+        groups: &[LiveActivityGroup],
+    ) {
+        self.hub.push_activity(self.room, doing, steps, groups);
+    }
+
+    /// Updates the turn's live checklist on the room's stream.
+    pub fn plan(&self, source: Option<String>, items: &[LivePlanItem]) {
+        self.hub.push_plan(self.room, source, items);
+    }
+
+    /// Updates active and finished helper subagents on the room's stream.
+    pub fn subagents(&self, subagents: &[LiveSubagent]) {
+        self.hub.push_subagents(self.room, subagents);
     }
 
     /// Shows the answer as it is written so far.

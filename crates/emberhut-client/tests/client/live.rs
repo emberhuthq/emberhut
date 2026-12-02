@@ -72,7 +72,7 @@ fn a_rooms_stream_hands_on_the_approvals_changes_too() {
             RoomEvent::Live(LiveEvent::Idle)
         ]
     );
-    assert_eq!(server.requests_to("/api/live")[0].query, "room=2&v=2");
+    assert_eq!(server.requests_to("/api/live")[0].query, "room=2&v=3");
 }
 
 #[test]

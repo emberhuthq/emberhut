@@ -11,9 +11,9 @@ use axum::response::sse::{Event, KeepAlive, Sse};
 use emberhut_api::approvals::{APPROVALS_EVENT, ApprovalsEvent};
 use emberhut_api::error::ErrorBody;
 use emberhut_api::live::{
-    DELTA_EVENT, LIVE_STREAM_V2, Live, LiveDelta, LiveEvent, LiveThink, MESSAGE_EVENT,
-    PING_INTERVAL_SECS, RoomQuery, RoomStreamEvent, SNAPSHOT_EVENT, STEP_EVENT, THINK_EVENT,
-    TURN_END_EVENT,
+    DELTA_EVENT, LIVE_STREAM_V2, LIVE_STREAM_V3, Live, LiveDelta, LiveEvent, LiveThink,
+    MESSAGE_EVENT, PING_INTERVAL_SECS, PLAN_EVENT, RoomQuery, RoomStreamEvent, SNAPSHOT_EVENT,
+    STEP_EVENT, SUBAGENT_EVENT, THINK_EVENT, TURN_END_EVENT,
 };
 use emberhut_core::RoomId;
 use futures_util::Stream;
@@ -88,13 +88,22 @@ pub(super) async fn live(
     LiveVersion(v): LiveVersion,
 ) -> Result<impl IntoResponse, ApiError> {
     let room = app.state().resolve(asked).await?;
-    let v2 = v == Some(LIVE_STREAM_V2);
-    let live_stream: std::pin::Pin<Box<dyn Stream<Item = Result<Event, Infallible>> + Send>> = if v2
-    {
-        Box::pin(events_v2(app.live().clone(), room, app.stopping().clone()))
-    } else {
-        Box::pin(events(app.live().subscribe(room), app.stopping().clone()))
-    };
+    let live_stream: std::pin::Pin<Box<dyn Stream<Item = Result<Event, Infallible>> + Send>> =
+        match v {
+            Some(LIVE_STREAM_V2) => Box::pin(events_sequenced(
+                app.live().clone(),
+                room,
+                app.stopping().clone(),
+                false,
+            )),
+            Some(LIVE_STREAM_V3) => Box::pin(events_sequenced(
+                app.live().clone(),
+                room,
+                app.stopping().clone(),
+                true,
+            )),
+            _ => Box::pin(events(app.live().subscribe(room), app.stopping().clone())),
+        };
     let events = futures_util::stream::select(
         live_stream,
         // Approvals are a signed-in device's to hear of, never report mode's pass.
@@ -114,25 +123,27 @@ enum Coalesced {
     Think(LiveThink),
 }
 
-/// Sequenced v2 room events with ~30 ms coalescing for consecutive `delta`/`think` chunks and
+/// Sequenced v2/v3 room events with ~30 ms coalescing for consecutive `delta`/`think` chunks and
 /// automatic snapshot recovery on broadcast lag.
-pub(super) fn events_v2(
+pub(super) fn events_sequenced(
     hub: LiveHub,
     room: RoomId,
     stopping: CancellationToken,
+    include_v3: bool,
 ) -> impl Stream<Item = Result<Event, Infallible>> {
     let (tx, rx) = mpsc::channel::<Event>(128);
-    tokio::spawn(relay_v2(hub, room, stopping, tx));
+    tokio::spawn(relay_sequenced(hub, room, stopping, tx, include_v3));
     futures_util::stream::unfold(rx, |mut rx| async move {
         rx.recv().await.map(|event| (Ok(event), rx))
     })
 }
 
-async fn relay_v2(
+async fn relay_sequenced(
     hub: LiveHub,
     room: RoomId,
     stopping: CancellationToken,
     tx: mpsc::Sender<Event>,
+    include_v3: bool,
 ) {
     let (initial, mut bcast) = hub.subscribe_v2(room);
     if tx
@@ -166,7 +177,7 @@ async fn relay_v2(
                 }
             }
             recv = bcast.recv() => {
-                if !handle_v2_recv(
+                if !handle_sequenced_recv(
                     recv,
                     &hub,
                     room,
@@ -174,6 +185,7 @@ async fn relay_v2(
                     &mut buffered,
                     &mut deadline,
                     &mut bcast,
+                    include_v3,
                 )
                 .await
                 {
@@ -184,7 +196,11 @@ async fn relay_v2(
     }
 }
 
-async fn handle_v2_recv(
+#[expect(
+    clippy::too_many_arguments,
+    reason = "sequential relay loop state for coalescing and lag snapshot recovery"
+)]
+async fn handle_sequenced_recv(
     recv: Result<RoomStreamEvent, broadcast::error::RecvError>,
     hub: &LiveHub,
     room: RoomId,
@@ -192,6 +208,7 @@ async fn handle_v2_recv(
     buffered: &mut Option<Coalesced>,
     deadline: &mut Option<tokio::time::Instant>,
     bcast: &mut broadcast::Receiver<RoomStreamEvent>,
+    include_v3: bool,
 ) -> bool {
     match recv {
         Ok(RoomStreamEvent::Delta(delta)) => match buffered {
@@ -231,6 +248,7 @@ async fn handle_v2_recv(
                 true
             }
         },
+        Ok(RoomStreamEvent::Plan(_) | RoomStreamEvent::Subagent(_)) if !include_v3 => true,
         Ok(other) => {
             *deadline = None;
             if let Some(prev) = buffered.take()
@@ -271,6 +289,8 @@ fn stream_event(event: &RoomStreamEvent) -> Event {
         RoomStreamEvent::Delta(delta) => (DELTA_EVENT, serde_json::to_string(delta)),
         RoomStreamEvent::Think(think) => (THINK_EVENT, serde_json::to_string(think)),
         RoomStreamEvent::Step(step) => (STEP_EVENT, serde_json::to_string(step)),
+        RoomStreamEvent::Plan(plan) => (PLAN_EVENT, serde_json::to_string(plan)),
+        RoomStreamEvent::Subagent(sub) => (SUBAGENT_EVENT, serde_json::to_string(sub)),
         RoomStreamEvent::Message(msg) => (MESSAGE_EVENT, serde_json::to_string(msg)),
         RoomStreamEvent::TurnEnd(end) => (TURN_END_EVENT, serde_json::to_string(end)),
     };

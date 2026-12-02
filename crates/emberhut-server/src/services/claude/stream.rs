@@ -77,6 +77,8 @@ pub enum Said {
         thinking: bool,
         /// It is a helper agent's (a sub-agent's), not the session's own.
         nested: bool,
+        /// Helper agent call id (`parent_tool_use_id`), when nested.
+        parent_tool_use_id: Option<String>,
         /// The service refused it for the account's usage.
         rate_limited: bool,
     },
@@ -88,6 +90,8 @@ pub enum Said {
         outcomes: Vec<ToolOutcomeRecord>,
         /// They are a helper agent's (a sub-agent's), not the session's own.
         nested: bool,
+        /// Helper agent call id (`parent_tool_use_id`), when nested.
+        parent_tool_use_id: Option<String>,
     },
     /// The account's usage, as the service sees it; `rejected` when it is out.
     RateLimit {
@@ -294,10 +298,16 @@ fn tool_results(message: &serde_json::Map<String, Value>) -> Said {
             patch,
         });
     }
+    let parent_tool_use_id = message
+        .get("parent_tool_use_id")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
     Said::ToolResults {
         calls,
         outcomes,
-        nested: truthy(message.get("parent_tool_use_id")),
+        nested: parent_tool_use_id.is_some(),
+        parent_tool_use_id,
     }
 }
 
@@ -339,6 +349,11 @@ fn assistant(message: &serde_json::Map<String, Value>) -> Said {
                 block.get("input").cloned().unwrap_or(Value::Null),
             )
         });
+    let parent_tool_use_id = message
+        .get("parent_tool_use_id")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
     Said::Assistant {
         text: words.join(" ").trim().to_owned(),
         tool,
@@ -350,7 +365,8 @@ fn assistant(message: &serde_json::Map<String, Value>) -> Said {
                 Some("thinking" | "redacted_thinking")
             )
         }),
-        nested: truthy(message.get("parent_tool_use_id")),
+        nested: parent_tool_use_id.is_some(),
+        parent_tool_use_id,
         rate_limited: message.get("error").and_then(Value::as_str) == Some("rate_limit"),
     }
 }
@@ -528,6 +544,7 @@ mod tests {
                 }],
                 thinking: false,
                 nested: false,
+                parent_tool_use_id: None,
                 rate_limited: false,
             }
         );
@@ -606,6 +623,7 @@ mod tests {
                     },
                 ],
                 nested: false,
+                parent_tool_use_id: None,
             }
         );
 

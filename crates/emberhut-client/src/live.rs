@@ -4,8 +4,8 @@ use std::io::BufRead;
 
 use emberhut_api::approvals::{APPROVALS_EVENT, ApprovalsEvent};
 use emberhut_api::live::{
-    DELTA_EVENT, LiveEvent, MESSAGE_EVENT, RoomStreamEvent, SNAPSHOT_EVENT, STEP_EVENT,
-    THINK_EVENT, TURN_END_EVENT,
+    DELTA_EVENT, LiveEvent, MESSAGE_EVENT, PLAN_EVENT, RoomStreamEvent, SNAPSHOT_EVENT, STEP_EVENT,
+    SUBAGENT_EVENT, THINK_EVENT, TURN_END_EVENT,
 };
 use serde::de::DeserializeOwned;
 
@@ -127,6 +127,12 @@ fn room_event(event: &SseEvent) -> Option<RoomEvent> {
         }
         Some(STEP_EVENT) => {
             decoded(&event.data).map(|s| RoomEvent::Stream(RoomStreamEvent::Step(s)))
+        }
+        Some(PLAN_EVENT) => {
+            decoded(&event.data).map(|p| RoomEvent::Stream(RoomStreamEvent::Plan(p)))
+        }
+        Some(SUBAGENT_EVENT) => {
+            decoded(&event.data).map(|s| RoomEvent::Stream(RoomStreamEvent::Subagent(s)))
         }
         Some(MESSAGE_EVENT) => {
             decoded(&event.data).map(|m| RoomEvent::Stream(RoomStreamEvent::Message(Box::new(m))))
@@ -253,11 +259,13 @@ event: snapshot\ndata: {\"seq\":1,\"live\":{\"text\":\"\",\"doing\":\"Thinkingâ€
 event: delta\ndata: {\"turn\":3,\"seq\":2,\"start\":true,\"text\":\"Hello\"}\n\n\
 event: think\ndata: {\"turn\":3,\"seq\":3,\"start\":true,\"text\":\"Plan\",\"heading\":\"Plan\"}\n\n\
 event: step\ndata: {\"turn\":3,\"seq\":4,\"doing\":\"Reading\",\"steps\":[]}\n\n\
+event: plan\ndata: {\"turn\":3,\"seq\":5,\"source\":\"acp_steps\",\"items\":[{\"id\":\"1\",\"title\":\"Read\",\"status\":\"done\"}]}\n\n\
+event: subagent\ndata: {\"turn\":3,\"seq\":6,\"subagents\":[{\"id\":\"c-1\",\"role\":\"Researcher\",\"status\":\"running\"}]}\n\n\
 event: chat_message\ndata: {\"turn\":3,\"message\":{\"id\":9,\"mine\":false,\"text\":\"Hello\",\"time\":\"now\",\"at\":\"2026-11-30T22:00:00Z\",\"files\":[]}}\n\n\
-event: turn_end\ndata: {\"turn\":3,\"seq\":5,\"reason\":\"replied\",\"messageId\":9}\n\n";
+event: turn_end\ndata: {\"turn\":3,\"seq\":7,\"reason\":\"replied\",\"messageId\":9}\n\n";
         let mut events = Vec::new();
         follow_room(stream.as_bytes(), || false, |e| events.push(e)).unwrap();
-        assert_eq!(events.len(), 6);
+        assert_eq!(events.len(), 8);
         assert!(
             matches!(&events[0], RoomEvent::Stream(RoomStreamEvent::Snapshot(s)) if s.seq == 1)
         );
@@ -271,10 +279,16 @@ event: turn_end\ndata: {\"turn\":3,\"seq\":5,\"reason\":\"replied\",\"messageId\
             matches!(&events[3], RoomEvent::Stream(RoomStreamEvent::Step(s)) if s.doing.as_deref() == Some("Reading"))
         );
         assert!(
-            matches!(&events[4], RoomEvent::Stream(RoomStreamEvent::Message(m)) if m.message.id.get() == 9)
+            matches!(&events[4], RoomEvent::Stream(RoomStreamEvent::Plan(p)) if p.items.len() == 1 && p.items[0].title == "Read")
         );
         assert!(
-            matches!(&events[5], RoomEvent::Stream(RoomStreamEvent::TurnEnd(e)) if e.message_id.map(emberhut_api::ids::MessageId::get) == Some(9))
+            matches!(&events[5], RoomEvent::Stream(RoomStreamEvent::Subagent(s)) if s.subagents.len() == 1 && s.subagents[0].role == "Researcher")
+        );
+        assert!(
+            matches!(&events[6], RoomEvent::Stream(RoomStreamEvent::Message(m)) if m.message.id.get() == 9)
+        );
+        assert!(
+            matches!(&events[7], RoomEvent::Stream(RoomStreamEvent::TurnEnd(e)) if e.message_id.map(emberhut_api::ids::MessageId::get) == Some(9))
         );
     }
 }

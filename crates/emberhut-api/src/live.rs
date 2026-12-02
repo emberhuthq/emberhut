@@ -23,6 +23,9 @@ pub const MAX_STEPS: usize = 20;
 
 /// Query parameter version (`?v=2`) for the sequenced v2 room live stream.
 pub const LIVE_STREAM_V2: u8 = 2;
+/// Query parameter version (`?v=3`) for the sequenced v3 room live stream (with checklists,
+/// grouped activity summaries, and live subagents).
+pub const LIVE_STREAM_V3: u8 = 3;
 
 /// SSE `event:` name for a v2 full live snapshot (sent on connect and after lag).
 pub const SNAPSHOT_EVENT: &str = "snapshot";
@@ -32,6 +35,10 @@ pub const DELTA_EVENT: &str = "delta";
 pub const THINK_EVENT: &str = "think";
 /// SSE `event:` name for a v2 step / status update.
 pub const STEP_EVENT: &str = "step";
+/// SSE `event:` name for a v3 structured live checklist update.
+pub const PLAN_EVENT: &str = "plan";
+/// SSE `event:` name for a v3 live subagents status update.
+pub const SUBAGENT_EVENT: &str = "subagent";
 /// SSE `event:` name for a committed room chat message.
 ///
 /// Named `"chat_message"` (never `"message"`) so it never collides with unnamed SSE frames,
@@ -56,6 +63,22 @@ pub struct Live {
     /// Masked live thinking summary tail while reasoning, if available.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thinking: Option<String>,
+    /// Masked short heading for the active thinking block, when extracted.
+    #[serde(
+        rename = "thinkingHeading",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub thinking_heading: Option<String>,
+    /// Live turn checklist (`update_steps`, ACP `plan`, or `TodoWrite`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub plan: Vec<LivePlanItem>,
+    /// Purposeful grouped work summaries folded from [`Self::steps`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<LiveActivityGroup>,
+    /// Active and completed helper subagents in this turn.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub subagents: Vec<LiveSubagent>,
     /// When the running turn started, for elapsed timers.
     #[serde(rename = "startedAt", default, skip_serializing_if = "Option::is_none")]
     pub started_at: Option<Timestamp>,
@@ -195,6 +218,131 @@ open_enum! {
     }
 }
 
+open_enum! {
+    /// Where a [`LivePlanItem`] is in the turn's live checklist.
+    pub enum LivePlanStatus {
+        /// Not started yet.
+        Pending = "pending",
+        /// Currently being carried out.
+        InProgress = "in_progress",
+        /// Completed successfully.
+        Done = "done",
+        /// Explicitly skipped.
+        Skipped = "skipped",
+        /// Stopped or failed.
+        Failed = "failed",
+    }
+}
+
+/// One checklist item in the assistant's live turn plan (`update_steps`, ACP `plan`, or `TodoWrite`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct LivePlanItem {
+    /// Stable identifier within the live plan.
+    pub id: String,
+    /// Short imperative title.
+    pub title: String,
+    /// Current status (`pending`, `in_progress`, `done`, `skipped`, `failed`).
+    pub status: LivePlanStatus,
+    /// Optional progressive-tense wording while running (`activeForm`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_label: Option<String>,
+}
+
+open_enum! {
+    /// Normalized work category for a [`LiveActivityGroup`].
+    pub enum LiveGroupKind {
+        /// File read / inspect operations.
+        Read = "read",
+        /// Codebase search / glob / grep operations.
+        Search = "search",
+        /// File edits / writes.
+        Edit = "edit",
+        /// Shell command execution.
+        Run = "run",
+        /// Helper agent delegation.
+        Subagent = "subagent",
+        /// MCP tool calls.
+        Mcp = "mcp",
+        /// Web search / fetch operations.
+        Web = "web",
+        /// Runtime system actions such as context compaction.
+        System = "system",
+        /// Other tool calls.
+        Tool = "tool",
+    }
+}
+
+/// Purposeful grouped summary folding consecutive related [`LiveStep`] records.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct LiveActivityGroup {
+    /// Stable identifier within the turn.
+    pub id: String,
+    /// Normalized activity kind (`read`, `search`, `edit`, `run`, `subagent`, `mcp`, `web`, `system`, `tool`).
+    pub kind: LiveGroupKind,
+    /// Calm grouped summary (`Read 3 files`, `Edited 2 files`, `Running tests`).
+    pub summary: String,
+    /// Aggregate execution status (`running`, `done`, `failed`).
+    pub status: LiveStepStatus,
+    /// Number of raw steps combined into this group.
+    pub count: u32,
+    /// Underlying [`LiveStep::id`] entries in this group.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub step_ids: Vec<String>,
+    /// Deduplicated touched files across steps in this group.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<TouchedFile>,
+}
+
+open_enum! {
+    /// Lifecycle state of a live helper [`LiveSubagent`].
+    pub enum LiveSubagentStatus {
+        /// Actively working.
+        Running = "running",
+        /// Finished cleanly.
+        Done = "done",
+        /// Ended with an error.
+        Failed = "failed",
+    }
+}
+
+/// Live telemetry for a helper subagent spawned during a turn.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct LiveSubagent {
+    /// Call id that spawned this subagent (`toolCallId` or `tool_use` id).
+    pub id: String,
+    /// Child conversation id when discovered (e.g. from local ACP transcripts).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conversation_id: Option<String>,
+    /// Short role or task description.
+    pub role: String,
+    /// Model name when specified by the caller or runtime.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// Current lifecycle state (`running`, `done`, `failed`).
+    pub status: LiveSubagentStatus,
+    /// Latest plain-language action reported inside the subagent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current_step: Option<String>,
+    /// Number of child tool calls observed so far.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub tool_count: u32,
+    /// Recent short child step lines (capped).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub recent_steps: Vec<String>,
+    /// When the subagent started.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_at: Option<Timestamp>,
+    /// When the subagent finished, if done or failed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finished_at: Option<Timestamp>,
+}
+
 /// One event of the live stream: the JSON of its `data:` line.
 ///
 /// | `data:`                          | event                       |
@@ -213,6 +361,10 @@ open_enum! {
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(from = "Option<Live>", into = "Option<Live>")]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "Working carries Live inline to preserve public API compatibility"
+)]
 pub enum LiveEvent {
     /// The assistant is working: what it is doing.
     Working(Live),
@@ -322,7 +474,7 @@ pub struct LiveThink {
     pub heading: Option<String>,
 }
 
-/// Step trail and status line update on the v2 stream.
+/// Step trail and status line update on the v2/v3 stream.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -337,9 +489,43 @@ pub struct LiveStepEvent {
     /// Current step trail, oldest first (at most [`MAX_STEPS`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub steps: Vec<LiveStep>,
+    /// Purposeful grouped work summaries folded from [`Self::steps`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<LiveActivityGroup>,
 }
 
-/// Committed room chat message pushed over the v2 stream.
+/// Structured live checklist update on the v3 stream (`event: plan`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct LivePlanEvent {
+    /// Server turn id.
+    pub turn: u64,
+    /// Monotonic sequence id.
+    pub seq: u64,
+    /// Checklist source (`acp_steps`, `acp_plan`, `todo_write`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    /// Current ordered checklist items.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub items: Vec<LivePlanItem>,
+}
+
+/// Live helper subagents update on the v3 stream (`event: subagent`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct LiveSubagentEvent {
+    /// Server turn id.
+    pub turn: u64,
+    /// Monotonic sequence id.
+    pub seq: u64,
+    /// Active and completed subagents in this turn.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub subagents: Vec<LiveSubagent>,
+}
+
+/// Committed room chat message pushed over the v2/v3 stream.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -383,7 +569,7 @@ pub struct LiveTurnEnd {
     pub message_id: Option<MessageId>,
 }
 
-/// One typed event of the v2 room live stream (`GET /api/live?v=2`).
+/// One typed event of the v2/v3 room live stream (`GET /api/live?v=2` or `?v=3`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RoomStreamEvent {
     /// Full live snapshot (`event: snapshot`).
@@ -392,8 +578,12 @@ pub enum RoomStreamEvent {
     Delta(LiveDelta),
     /// Incremental thinking summary delta (`event: think`).
     Think(LiveThink),
-    /// Step trail and `doing` status update (`event: step`).
+    /// Step trail, grouped summaries, and `doing` status update (`event: step`).
     Step(LiveStepEvent),
+    /// Structured live checklist update (`event: plan`, `?v=3`).
+    Plan(LivePlanEvent),
+    /// Live helper subagents telemetry update (`event: subagent`, `?v=3`).
+    Subagent(LiveSubagentEvent),
     /// Committed room chat message (`event: chat_message`).
     Message(Box<LiveMessageEvent>),
     /// End of a turn (`event: turn_end`).
@@ -409,7 +599,7 @@ pub struct RoomQuery {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "validate", garde(dive))]
     pub room: Option<RoomId>,
-    /// Live stream protocol version (`2` for sequenced v2 events; none for v1).
+    /// Live stream protocol version (`2` or `3` for sequenced events; none for v1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "validate", garde(skip))]
     pub v: Option<u8>,
@@ -536,6 +726,7 @@ mod tests {
             seq: 7,
             doing: Some("Reading".to_owned()),
             steps: Vec::new(),
+            groups: Vec::new(),
         };
         assert_eq!(
             serde_json::from_str::<LiveStepEvent>(&serde_json::to_string(&step).unwrap()).unwrap(),
@@ -544,12 +735,95 @@ mod tests {
 
         let end = LiveTurnEnd {
             turn: 7,
-            seq: 8,
+            seq: 10,
             reason: TurnEndReason::Replied,
             message_id: Some(MessageId::new(42)),
         };
         let end_json = serde_json::to_string(&end).unwrap();
         assert!(end_json.contains("messageId"), "{end_json}");
         assert_eq!(serde_json::from_str::<LiveTurnEnd>(&end_json).unwrap(), end);
+    }
+
+    #[test]
+    fn v3_events_round_trip_with_camel_case_wire_names() {
+        let step = LiveStepEvent {
+            turn: 7,
+            seq: 7,
+            doing: Some("Reading".to_owned()),
+            steps: Vec::new(),
+            groups: vec![LiveActivityGroup {
+                id: "grp-1".to_owned(),
+                kind: LiveGroupKind::Read,
+                summary: "Read 2 files".to_owned(),
+                status: LiveStepStatus::Done,
+                count: 2,
+                step_ids: vec!["s-1".to_owned(), "s-2".to_owned()],
+                files: vec![TouchedFile {
+                    path: "src/lib.rs".to_owned(),
+                    edited: false,
+                    added: 0,
+                    removed: 0,
+                }],
+            }],
+        };
+        let step_json = serde_json::to_string(&step).unwrap();
+        assert!(step_json.contains("stepIds"), "{step_json}");
+        assert_eq!(
+            serde_json::from_str::<LiveStepEvent>(&step_json).unwrap(),
+            step
+        );
+
+        let plan = LivePlanEvent {
+            turn: 7,
+            seq: 8,
+            source: Some("acp_steps".to_owned()),
+            items: vec![LivePlanItem {
+                id: "1".to_owned(),
+                title: "Inspect live handler".to_owned(),
+                status: LivePlanStatus::InProgress,
+                active_label: Some("Inspecting live handler".to_owned()),
+            }],
+        };
+        let plan_json = serde_json::to_string(&plan).unwrap();
+        assert!(plan_json.contains("activeLabel"), "{plan_json}");
+        assert_eq!(
+            serde_json::from_str::<LivePlanEvent>(&plan_json).unwrap(),
+            plan
+        );
+
+        let subagent = LiveSubagentEvent {
+            turn: 7,
+            seq: 9,
+            subagents: vec![LiveSubagent {
+                id: "call-1".to_owned(),
+                conversation_id: Some("conv-1".to_owned()),
+                role: "Researcher".to_owned(),
+                model: Some("flash".to_owned()),
+                status: LiveSubagentStatus::Running,
+                current_step: Some("Reading live.rs".to_owned()),
+                tool_count: 1,
+                recent_steps: vec!["Read live.rs".to_owned()],
+                started_at: Some(Timestamp::from("2026-11-30T22:00:05Z".to_owned())),
+                finished_at: None,
+            }],
+        };
+        let subagent_json = serde_json::to_string(&subagent).unwrap();
+        assert!(subagent_json.contains("conversationId"), "{subagent_json}");
+        assert!(subagent_json.contains("currentStep"), "{subagent_json}");
+        assert!(subagent_json.contains("toolCount"), "{subagent_json}");
+        assert_eq!(
+            serde_json::from_str::<LiveSubagentEvent>(&subagent_json).unwrap(),
+            subagent
+        );
+    }
+
+    #[test]
+    fn room_query_supports_v3() {
+        assert_eq!(
+            RoomQuery::new(RoomId::new(2))
+                .with_version(LIVE_STREAM_V3)
+                .to_query(),
+            "room=2&v=3"
+        );
     }
 }

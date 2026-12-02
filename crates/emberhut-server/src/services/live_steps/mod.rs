@@ -19,12 +19,14 @@
 
 mod activity;
 pub(crate) mod detail;
+pub(crate) mod groups;
+pub(crate) mod plan;
 
 use emberhut_api::live::LiveStepKind;
 use serde_json::Value;
 
 pub use activity::Activity;
-pub(crate) use activity::RecordedTrace;
+pub(crate) use activity::{RecordedTrace, subagent_meta};
 
 /// The status line while the assistant reasons between steps.
 pub const THINKING: &str = "Thinking…";

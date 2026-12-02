@@ -335,3 +335,118 @@ pub(crate) async fn v2_stream_emits_snapshot_deltas_and_committed_messages() {
     }
     assert!(saw_user && saw_assistant);
 }
+
+fn emit_sample_v3_turn(hub: &emberhut_server::services::live::LiveHub) {
+    use emberhut_api::live::{
+        LiveActivityGroup, LiveGroupKind, LivePlanItem, LivePlanStatus, LiveStep, LiveStepKind,
+        LiveStepStatus, LiveSubagent, LiveSubagentStatus, TurnEndReason,
+    };
+
+    let room = RoomId::MAIN;
+    let turn = hub.begin_turn(
+        room,
+        emberhut_api::time::Timestamp::from("2026-11-30T22:00:00Z".to_owned()),
+        Some("Thinking…".to_owned()),
+    );
+    hub.push_plan(
+        room,
+        Some("acp_steps".to_owned()),
+        &[LivePlanItem {
+            id: "1".to_owned(),
+            title: "Inspect code".to_owned(),
+            status: LivePlanStatus::InProgress,
+            active_label: None,
+        }],
+    );
+    hub.push_activity(
+        room,
+        Some("Reading 2 files".to_owned()),
+        &[LiveStep {
+            id: "r-1".to_owned(),
+            kind: LiveStepKind::Tool,
+            label: "Reading a.rs".to_owned(),
+            status: LiveStepStatus::Done,
+            detail: None,
+        }],
+        &[LiveActivityGroup {
+            id: "grp-read-r-1".to_owned(),
+            kind: LiveGroupKind::Read,
+            summary: "Read 2 files".to_owned(),
+            status: LiveStepStatus::Done,
+            count: 2,
+            step_ids: vec!["r-1".to_owned()],
+            files: Vec::new(),
+        }],
+    );
+    hub.push_subagents(
+        room,
+        &[LiveSubagent {
+            id: "sub-1".to_owned(),
+            conversation_id: Some("00000000-0000-0000-0000-000000000099".to_owned()),
+            role: "Code Researcher".to_owned(),
+            model: Some("flash".to_owned()),
+            status: LiveSubagentStatus::Running,
+            current_step: Some("Reading mod.rs".to_owned()),
+            tool_count: 1,
+            recent_steps: vec!["Reading mod.rs".to_owned()],
+            started_at: None,
+            finished_at: None,
+        }],
+    );
+    hub.end_turn(room, Some(turn), TurnEndReason::Idle, None);
+}
+
+#[tokio::test]
+async fn v3_stream_emits_plan_groups_and_subagents_while_v2_skips_v3_frames() {
+    let app = TestApp::new().await;
+    let session = app.sign_in().await;
+    let mut v3 = open(&app, Call::get("/api/live?v=3").token(&session)).await;
+    let mut v2 = open(&app, Call::get("/api/live?v=2").token(&session)).await;
+
+    let (name3, _) = v3.next_named().await;
+    let (name2, _) = v2.next_named().await;
+    assert_eq!(name3.as_deref(), Some("snapshot"));
+    assert_eq!(name2.as_deref(), Some("snapshot"));
+
+    emit_sample_v3_turn(app.state.live());
+
+    let mut v3_events = Vec::new();
+    loop {
+        let (name, data) = v3.next_named().await;
+        let ev = name.unwrap_or_default();
+        if ev == "plan" {
+            let plan: emberhut_api::live::LivePlanEvent = serde_json::from_str(&data).unwrap();
+            assert_eq!(plan.source.as_deref(), Some("acp_steps"));
+            assert_eq!(plan.items.len(), 1);
+        } else if ev == "subagent" {
+            let sub: emberhut_api::live::LiveSubagentEvent = serde_json::from_str(&data).unwrap();
+            assert_eq!(sub.subagents.len(), 1);
+            assert_eq!(sub.subagents[0].role, "Code Researcher");
+        } else if ev == "step" {
+            let step: emberhut_api::live::LiveStepEvent = serde_json::from_str(&data).unwrap();
+            if !step.groups.is_empty() {
+                assert_eq!(step.groups[0].summary, "Read 2 files");
+            }
+        }
+        let ended = ev == "turn_end";
+        v3_events.push(ev);
+        if ended {
+            break;
+        }
+    }
+    assert!(v3_events.iter().any(|e| e == "plan"), "{v3_events:?}");
+    assert!(v3_events.iter().any(|e| e == "subagent"), "{v3_events:?}");
+
+    let mut v2_events = Vec::new();
+    loop {
+        let (name, _) = v2.next_named().await;
+        let ev = name.unwrap_or_default();
+        let ended = ev == "turn_end";
+        v2_events.push(ev);
+        if ended {
+            break;
+        }
+    }
+    assert!(!v2_events.iter().any(|e| e == "plan"), "{v2_events:?}");
+    assert!(!v2_events.iter().any(|e| e == "subagent"), "{v2_events:?}");
+}

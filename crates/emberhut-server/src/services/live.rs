@@ -10,8 +10,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use emberhut_api::chat::ChatMessage;
 use emberhut_api::ids::MessageId as ApiMessageId;
 use emberhut_api::live::{
-    Live, LiveDelta, LiveMessageEvent, LiveSnapshot, LiveStep, LiveStepEvent, LiveThink,
-    LiveTurnEnd, RoomStreamEvent, TurnEndReason,
+    Live, LiveActivityGroup, LiveDelta, LiveMessageEvent, LivePlanEvent, LivePlanItem,
+    LiveSnapshot, LiveStep, LiveStepEvent, LiveSubagent, LiveSubagentEvent, LiveThink, LiveTurnEnd,
+    RoomStreamEvent, TurnEndReason,
 };
 use emberhut_api::time::Timestamp as ApiTimestamp;
 use emberhut_core::RoomId;
@@ -134,12 +135,10 @@ impl LiveHub {
         let turn = entry.turn;
         let seq = entry.seq;
         let live = Live {
-            text: String::new(),
             doing,
-            steps: Vec::new(),
-            thinking: None,
             started_at: Some(started_at),
             turn: Some(turn),
+            ..Live::default()
         };
         entry.watch.send_replace(Some(live.clone()));
         drop(
@@ -210,6 +209,10 @@ impl LiveHub {
             let buf = live.thinking.get_or_insert_with(String::new);
             if start {
                 buf.clear();
+                live.thinking_heading = None;
+            }
+            if let Some(h) = &heading {
+                live.thinking_heading = Some(h.clone());
             }
             buf.push_str(delta);
             if buf.len() > MAX_LIVE_THINKING_BYTES {
@@ -240,11 +243,11 @@ impl LiveHub {
         }
     }
 
-    /// Updates `room`'s `doing` status line without altering existing steps.
+    /// Updates `room`'s `doing` status line without altering existing steps or groups.
     pub fn push_doing(&self, room: RoomId, doing: String) {
         let mut rooms = self.channels();
         let entry = rooms.entry(room).or_default();
-        let mut emitted: Option<(u64, Vec<LiveStep>)> = None;
+        let mut emitted: Option<(u64, Vec<LiveStep>, Vec<LiveActivityGroup>)> = None;
         entry.watch.send_if_modified(|current| {
             let mut live = current.clone().unwrap_or_default();
             if live.turn.is_none() && entry.turn > 0 {
@@ -255,11 +258,11 @@ impl LiveHub {
             }
             live.doing = Some(doing.clone());
             let turn = live.turn.unwrap_or(entry.turn);
-            emitted = Some((turn, live.steps.clone()));
+            emitted = Some((turn, live.steps.clone(), live.groups.clone()));
             *current = Some(live);
             true
         });
-        if let Some((turn, steps)) = emitted {
+        if let Some((turn, steps, groups)) = emitted {
             entry.ended = false;
             entry.seq += 1;
             let seq = entry.seq;
@@ -268,15 +271,28 @@ impl LiveHub {
                 seq,
                 doing: Some(doing),
                 steps,
+                groups,
             })));
         }
     }
 
-    /// Updates `room`'s step trail and `doing` status line as one atomic change.
-    pub fn push_activity(&self, room: RoomId, doing: Option<String>, steps: &[LiveStep]) {
+    /// Updates `room`'s step trail, grouped summaries, and `doing` status line as one change.
+    pub fn push_activity(
+        &self,
+        room: RoomId,
+        doing: Option<String>,
+        steps: &[LiveStep],
+        groups: &[LiveActivityGroup],
+    ) {
+        struct PendingStep {
+            turn: u64,
+            doing: Option<String>,
+            steps: Vec<LiveStep>,
+            groups: Vec<LiveActivityGroup>,
+        }
         let mut rooms = self.channels();
         let entry = rooms.entry(room).or_default();
-        let mut emitted: Option<(u64, Option<String>, Vec<LiveStep>)> = None;
+        let mut emitted: Option<PendingStep> = None;
         entry.watch.send_if_modified(|current| {
             let mut live = current.clone().unwrap_or_default();
             if live.turn.is_none() && entry.turn > 0 {
@@ -288,24 +304,100 @@ impl LiveHub {
             if live.steps != steps {
                 live.steps = steps.to_vec();
             }
+            if live.groups != groups {
+                live.groups = groups.to_vec();
+            }
             if current.as_ref() == Some(&live) {
                 return false;
             }
             let turn = live.turn.unwrap_or(entry.turn);
-            emitted = Some((turn, live.doing.clone(), live.steps.clone()));
+            emitted = Some(PendingStep {
+                turn,
+                doing: live.doing.clone(),
+                steps: live.steps.clone(),
+                groups: live.groups.clone(),
+            });
             *current = Some(live);
             true
         });
-        if let Some((turn, doing, steps)) = emitted {
+        if let Some(pending) = emitted {
             entry.ended = false;
             entry.seq += 1;
             let seq = entry.seq;
             drop(entry.broadcast.send(RoomStreamEvent::Step(LiveStepEvent {
+                turn: pending.turn,
+                seq,
+                doing: pending.doing,
+                steps: pending.steps,
+                groups: pending.groups,
+            })));
+        }
+    }
+
+    /// Replaces `room`'s live turn checklist and emits an `event: plan` frame for v3 streams.
+    pub fn push_plan(&self, room: RoomId, source: Option<String>, items: &[LivePlanItem]) {
+        let mut rooms = self.channels();
+        let entry = rooms.entry(room).or_default();
+        let mut emitted: Option<(u64, Vec<LivePlanItem>)> = None;
+        entry.watch.send_if_modified(|current| {
+            let mut live = current.clone().unwrap_or_default();
+            if live.turn.is_none() && entry.turn > 0 {
+                live.turn = Some(entry.turn);
+            }
+            if live.plan == items {
+                return false;
+            }
+            live.plan = items.to_vec();
+            let turn = live.turn.unwrap_or(entry.turn);
+            emitted = Some((turn, live.plan.clone()));
+            *current = Some(live);
+            true
+        });
+        if let Some((turn, items)) = emitted {
+            entry.ended = false;
+            entry.seq += 1;
+            let seq = entry.seq;
+            drop(entry.broadcast.send(RoomStreamEvent::Plan(LivePlanEvent {
                 turn,
                 seq,
-                doing,
-                steps,
+                source,
+                items,
             })));
+        }
+    }
+
+    /// Replaces `room`'s helper subagents telemetry and emits `event: subagent` for v3 streams.
+    pub fn push_subagents(&self, room: RoomId, subagents: &[LiveSubagent]) {
+        let mut rooms = self.channels();
+        let entry = rooms.entry(room).or_default();
+        let mut emitted: Option<(u64, Vec<LiveSubagent>)> = None;
+        entry.watch.send_if_modified(|current| {
+            let mut live = current.clone().unwrap_or_default();
+            if live.turn.is_none() && entry.turn > 0 {
+                live.turn = Some(entry.turn);
+            }
+            if live.subagents == subagents {
+                return false;
+            }
+            live.subagents = subagents.to_vec();
+            let turn = live.turn.unwrap_or(entry.turn);
+            emitted = Some((turn, live.subagents.clone()));
+            *current = Some(live);
+            true
+        });
+        if let Some((turn, subagents)) = emitted {
+            entry.ended = false;
+            entry.seq += 1;
+            let seq = entry.seq;
+            drop(
+                entry
+                    .broadcast
+                    .send(RoomStreamEvent::Subagent(LiveSubagentEvent {
+                        turn,
+                        seq,
+                        subagents,
+                    })),
+            );
         }
     }
 
@@ -399,6 +491,7 @@ impl LiveHub {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use emberhut_api::live::LivePlanStatus;
 
     fn working(step: &str) -> Live {
         Live {
@@ -456,6 +549,21 @@ mod tests {
         hub.push_delta(room, true, "Hello");
         hub.push_delta(room, false, " world");
         hub.push_think(room, true, "Checking", Some("Checking".to_owned()));
+        assert_eq!(
+            hub.now(room).and_then(|l| l.thinking_heading).as_deref(),
+            Some("Checking")
+        );
+        hub.push_plan(
+            room,
+            Some("acp_steps".to_owned()),
+            &[LivePlanItem {
+                id: "1".to_owned(),
+                title: "Check logs".to_owned(),
+                status: LivePlanStatus::Done,
+                active_label: None,
+            }],
+        );
+        assert_eq!(hub.now(room).unwrap().plan.len(), 1);
         hub.end_turn(room, Some(turn), TurnEndReason::NoReply, None);
 
         assert!(matches!(
@@ -469,6 +577,10 @@ mod tests {
         assert!(matches!(
             rx.recv().await.unwrap(),
             RoomStreamEvent::Think(t) if t.start && t.text == "Checking"
+        ));
+        assert!(matches!(
+            rx.recv().await.unwrap(),
+            RoomStreamEvent::Plan(p) if p.items.len() == 1
         ));
         assert!(matches!(
             rx.recv().await.unwrap(),

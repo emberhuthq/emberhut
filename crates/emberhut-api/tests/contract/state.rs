@@ -31,6 +31,7 @@ fn reads_the_state_fixture() {
             thinking: Some("Checking the example files".to_owned()),
             started_at: Some(Timestamp::from("2026-11-24T21:50:00.000Z".to_owned())),
             turn: Some(1),
+            ..Live::default()
         })
     );
 

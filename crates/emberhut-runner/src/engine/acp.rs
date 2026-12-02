@@ -1003,6 +1003,85 @@ impl Translator {
         (claude.to_owned(), Value::Object(input))
     }
 
+    /// Translates an ACP `plan` entries array or `update_steps` `steps` array into a synthetic
+    /// `TodoWrite` call + result pair so the runner session tracks one unified checklist.
+    fn emit_todos(&mut self, todos: &[Value], out: &mut Vec<Value>) {
+        self.plans += 1;
+        let id = format!("acp-plan-{}", self.plans);
+        out.push(assistant(&json!({
+            "type": "tool_use",
+            "id": id,
+            "name": "TodoWrite",
+            "input": { "todos": todos }
+        })));
+        out.push(json!({
+            "type": "user",
+            "message": { "role": "user", "content": [{
+                "type": "tool_result",
+                "tool_use_id": id,
+                "content": "Plan updated",
+                "is_error": false
+            }] },
+            "parent_tool_use_id": null,
+        }));
+    }
+
+    fn plan_todos(u: &Value) -> Vec<Value> {
+        u.get("entries")
+            .and_then(Value::as_array)
+            .map_or_else(Vec::new, |entries| {
+                entries
+                    .iter()
+                    .map(|x| {
+                        let content = x.get("content").and_then(Value::as_str).unwrap_or_default();
+                        let status = x
+                            .get("status")
+                            .and_then(Value::as_str)
+                            .filter(|s| matches!(*s, "in_progress" | "completed"))
+                            .unwrap_or("pending");
+                        json!({ "content": content, "status": status, "activeForm": content })
+                    })
+                    .collect()
+            })
+    }
+
+    fn update_steps_todos(update: &Value) -> Option<Vec<Value>> {
+        let name = update
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        if name != "update_steps" {
+            return None;
+        }
+        let steps = update
+            .get("rawInput")
+            .or_else(|| update.get("args"))
+            .and_then(|v| v.get("steps"))
+            .and_then(Value::as_array)?;
+        let todos = steps
+            .iter()
+            .filter_map(|step| {
+                let title = step
+                    .get("title")
+                    .or_else(|| step.get("content"))
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())?;
+                let status = match step.get("status").and_then(Value::as_str) {
+                    Some("done" | "completed") => "completed",
+                    Some("in_progress" | "doing" | "running") => "in_progress",
+                    _ => "pending",
+                };
+                Some(json!({
+                    "content": title,
+                    "status": status,
+                    "activeForm": title
+                }))
+            })
+            .collect();
+        Some(todos)
+    }
+
     /// A tool call's result, once it has ended (completed or failed), sent once.
     fn result_of(&mut self, id: &str, update: &Value, out: &mut Vec<Value>) {
         let status = update.get("status").and_then(Value::as_str);
@@ -1061,6 +1140,13 @@ impl Translator {
                 let Some(id) = u.get("toolCallId").and_then(Value::as_str) else {
                     return out;
                 };
+                if let Some(todos) = Self::update_steps_todos(u) {
+                    self.calls
+                        .entry(id.to_owned())
+                        .or_insert_with(|| "update_steps".to_owned());
+                    self.emit_todos(&todos, &mut out);
+                    return out;
+                }
                 if self.calls.contains_key(id) {
                     self.result_of(id, u, &mut out);
                     return out;
@@ -1076,6 +1162,18 @@ impl Translator {
                 let Some(id) = u.get("toolCallId").and_then(Value::as_str) else {
                     return out;
                 };
+                let is_update_steps = self.calls.get(id).map(String::as_str)
+                    == Some("update_steps")
+                    || u.get("name").and_then(Value::as_str) == Some("update_steps");
+                if is_update_steps {
+                    if let Some(todos) = Self::update_steps_todos(u) {
+                        self.calls
+                            .entry(id.to_owned())
+                            .or_insert_with(|| "update_steps".to_owned());
+                        self.emit_todos(&todos, &mut out);
+                    }
+                    return out;
+                }
                 if !self.calls.contains_key(id) {
                     // An update for a call never announced: it is announced now.
                     self.flush_thinking(&mut out);
@@ -1088,32 +1186,7 @@ impl Translator {
                 }
                 self.result_of(id, u, &mut out);
             }
-            Some("plan") => {
-                let todos: Vec<Value> = u
-                    .get("entries")
-                    .and_then(Value::as_array)
-                    .map_or_else(Vec::new, |e| {
-                        e.iter()
-                            .map(|x| {
-                                let content = x.get("content").and_then(Value::as_str).unwrap_or_default();
-                                let status = x
-                                    .get("status")
-                                    .and_then(Value::as_str)
-                                    .filter(|s| matches!(*s, "in_progress" | "completed"))
-                                    .unwrap_or("pending");
-                                json!({ "content": content, "status": status, "activeForm": content })
-                            })
-                            .collect()
-                    });
-                self.plans += 1;
-                let id = format!("acp-plan-{}", self.plans);
-                out.push(assistant(&json!({ "type": "tool_use", "id": id, "name": "TodoWrite", "input": { "todos": todos } })));
-                out.push(json!({
-                    "type": "user",
-                    "message": { "role": "user", "content": [{ "type": "tool_result", "tool_use_id": id, "content": "Plan updated", "is_error": false }] },
-                    "parent_tool_use_id": null,
-                }));
-            }
+            Some("plan") => self.emit_todos(&Self::plan_todos(u), &mut out),
             _ => {}
         }
         out
@@ -1289,6 +1362,35 @@ mod tests {
                 .and_then(Value::as_str)
                 .unwrap_or_default()
                 .contains("quota")
+        );
+    }
+
+    #[test]
+    fn update_steps_becomes_todo_write_across_calls_and_updates() {
+        let mut t = Translator::default();
+        let out = t.update(&json!({
+            "sessionUpdate": "tool_call",
+            "toolCallId": "u-1",
+            "name": "update_steps",
+            "status": "in_progress",
+            "rawInput": {
+                "steps": [
+                    { "status": "done", "title": "Inspect" },
+                    { "status": "in_progress", "title": "Implement" }
+                ]
+            }
+        }));
+        assert_eq!(
+            out[0].pointer("/message/content/0/name"),
+            Some(&json!("TodoWrite"))
+        );
+        assert_eq!(
+            out[0].pointer("/message/content/0/input/todos/0/status"),
+            Some(&json!("completed"))
+        );
+        assert_eq!(
+            out[0].pointer("/message/content/0/input/todos/1/status"),
+            Some(&json!("in_progress"))
         );
     }
 

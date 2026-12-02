@@ -57,3 +57,17 @@ fn null_is_idle() {
         "`data: null`: nothing is being written"
     );
 }
+
+#[test]
+fn a_v3_turn_carries_plan_groups_subagents_and_thinking_heading() {
+    let event: LiveEvent = assert_round_trip("live_v3.json");
+    let live = event.live().unwrap();
+    assert_eq!(
+        live.thinking_heading.as_deref(),
+        Some("Designing v3 contract")
+    );
+    assert_eq!(live.plan.len(), 2);
+    assert_eq!(live.groups.len(), 2);
+    assert_eq!(live.subagents.len(), 1);
+    assert_eq!(live.subagents[0].role, "Researcher");
+}

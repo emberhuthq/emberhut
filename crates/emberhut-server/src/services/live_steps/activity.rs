@@ -10,14 +10,24 @@
 
 use std::collections::HashSet;
 
-use emberhut_api::live::{LiveStep, LiveStepKind, LiveStepStatus, MAX_STEPS, StepDetail};
+use emberhut_api::live::{
+    LiveActivityGroup, LivePlanItem, LiveStep, LiveStepKind, LiveStepStatus, LiveSubagent,
+    LiveSubagentStatus, MAX_STEPS, StepDetail,
+};
 use emberhut_api::trace::MAX_STEPS as TRACE_MAX_STEPS;
 use emberhut_core::trace::mask_trace_text;
+use serde_json::Value;
 
 use super::detail::{ToolOutcome, apply_outcome, sanitize_detail};
-use super::{COMPACTING, THINKING, thought_heading};
+use super::groups::group_steps;
+use super::plan::active_plan_label;
+use super::{COMPACTING, THINKING, bare_name, status_line, thought_heading};
+use crate::convert::timestamp_to_api;
 use crate::services::private::PrivatePaths;
 use crate::services::talk::LiveSink;
+
+/// Maximum recent subagent action lines retained on [`LiveSubagent::recent_steps`].
+const MAX_SUBAGENT_RECENT_STEPS: usize = 6;
 
 /// Masks any secrets inside `line` without extra allocation when nothing was redacted.
 fn mask_owned(line: String) -> String {
@@ -89,6 +99,12 @@ pub struct Activity {
     thought_masked: String,
     /// Masked thinking heading state for the active thought block.
     thought_heading: ThoughtHeading,
+    /// Structured live checklist for the active turn.
+    plan: Vec<LivePlanItem>,
+    /// Where [`Self::plan`] came from (`acp_steps`, `acp_plan`, `todo_write`).
+    plan_source: Option<String>,
+    /// Active and completed helper subagents in this turn.
+    subagents: Vec<LiveSubagent>,
 }
 
 impl Activity {
@@ -112,6 +128,9 @@ impl Activity {
             thought_buf: String::new(),
             thought_masked: String::new(),
             thought_heading: ThoughtHeading::Open(None),
+            plan: Vec::new(),
+            plan_source: None,
+            subagents: Vec::new(),
         }
     }
 
@@ -327,6 +346,124 @@ impl Activity {
         self.between(Some(mask_owned(step)));
     }
 
+    /// Replaces the turn's live structured checklist from `source`.
+    pub(crate) fn set_plan(&mut self, source: &str, items: Vec<LivePlanItem>) {
+        if self.plan == items && self.plan_source.as_deref() == Some(source) {
+            return;
+        }
+        self.plan_source = Some(source.to_owned());
+        self.plan = items;
+        self.live.plan(self.plan_source.clone(), &self.plan);
+        if self.calls.is_empty()
+            && !self.writing
+            && self.thought.is_none()
+            && let Some(label) = active_plan_label(&self.plan)
+        {
+            self.between(Some(status_line(&label)));
+        }
+    }
+
+    /// Registers a helper subagent started under call `id`.
+    pub(crate) fn subagent_started(&mut self, id: &str, role: String, model: Option<String>) {
+        let role = mask_owned(role);
+        let now = timestamp_to_api(jiff::Timestamp::now());
+        if let Some(existing) = self.subagents.iter_mut().find(|s| s.id == id) {
+            existing.role = role;
+            if let Some(m) = model {
+                existing.model = Some(m);
+            }
+            existing.status = LiveSubagentStatus::Running;
+        } else {
+            self.subagents.push(LiveSubagent {
+                id: id.to_owned(),
+                conversation_id: None,
+                role,
+                model,
+                status: LiveSubagentStatus::Running,
+                current_step: None,
+                tool_count: 0,
+                recent_steps: Vec::new(),
+                started_at: Some(now),
+                finished_at: None,
+            });
+        }
+        self.live.subagents(&self.subagents);
+    }
+
+    /// Associates child ACP `conversation_id` with subagent call `id`.
+    pub(crate) fn subagent_attach_conversation(&mut self, id: &str, conversation_id: String) {
+        if let Some(sub) = self.subagents.iter_mut().find(|s| s.id == id)
+            && sub.conversation_id.as_deref() != Some(conversation_id.as_str())
+        {
+            sub.conversation_id = Some(conversation_id);
+            self.live.subagents(&self.subagents);
+        }
+    }
+
+    /// Updates live subagent progress (`step`, discovered `model`, and/or `tool_count`).
+    pub(crate) fn subagent_progress(
+        &mut self,
+        id: &str,
+        step: Option<String>,
+        model: Option<String>,
+        increment_tool: bool,
+    ) {
+        let Some(sub) = self.subagents.iter_mut().find(|s| s.id == id) else {
+            return;
+        };
+        let mut changed = false;
+        if let Some(model) = model
+            && sub.model.as_deref() != Some(model.as_str())
+        {
+            sub.model = Some(model);
+            changed = true;
+        }
+        if increment_tool {
+            sub.tool_count = sub.tool_count.saturating_add(1);
+            changed = true;
+        }
+        if let Some(raw_step) = step {
+            let clean = mask_owned(raw_step.trim().to_owned());
+            if !clean.is_empty() {
+                if sub.current_step.as_deref() != Some(clean.as_str()) {
+                    sub.current_step = Some(clean.clone());
+                    changed = true;
+                }
+                if sub.recent_steps.last().map(String::as_str) != Some(clean.as_str()) {
+                    sub.recent_steps.push(clean);
+                    if sub.recent_steps.len() > MAX_SUBAGENT_RECENT_STEPS {
+                        let over = sub.recent_steps.len() - MAX_SUBAGENT_RECENT_STEPS;
+                        sub.recent_steps.drain(..over);
+                    }
+                    changed = true;
+                }
+            }
+        }
+        if changed {
+            self.live.subagents(&self.subagents);
+        }
+    }
+
+    /// Marks subagent `id` as finished (`Done` or `Failed`).
+    pub(crate) fn subagent_ended(&mut self, id: &str, failed: bool) {
+        let Some(sub) = self.subagents.iter_mut().find(|s| s.id == id) else {
+            return;
+        };
+        let next = if failed {
+            LiveSubagentStatus::Failed
+        } else {
+            LiveSubagentStatus::Done
+        };
+        if sub.status == next && sub.finished_at.is_some() {
+            return;
+        }
+        sub.status = next;
+        if sub.finished_at.is_none() {
+            sub.finished_at = Some(timestamp_to_api(jiff::Timestamp::now()));
+        }
+        self.live.subagents(&self.subagents);
+    }
+
     /// The agent compacts its conversation.
     pub fn compacting(&mut self) {
         self.end_running(&[LiveStepKind::Thinking], &LiveStepStatus::Done);
@@ -451,14 +588,28 @@ impl Activity {
         }
     }
 
-    /// Closes any still-open thinking/system steps and stores the recorded trace on [`LiveSink`]
-    /// when the turn used tools or helper agents.
+    /// Closes any still-open thinking/system/subagent steps and stores the recorded trace on
+    /// [`LiveSink`] when the turn used tools or helper agents.
     pub fn finish(&mut self) {
         self.finished = true;
         self.end_running(
             &[LiveStepKind::Thinking, LiveStepKind::System],
             &LiveStepStatus::Done,
         );
+        let now = timestamp_to_api(jiff::Timestamp::now());
+        let mut subagents_changed = false;
+        for sub in &mut self.subagents {
+            if sub.status == LiveSubagentStatus::Running {
+                sub.status = LiveSubagentStatus::Done;
+                if sub.finished_at.is_none() {
+                    sub.finished_at = Some(now.clone());
+                }
+                subagents_changed = true;
+            }
+        }
+        if subagents_changed {
+            self.live.subagents(&self.subagents);
+        }
         let used_tools = self
             .trace
             .iter()
@@ -472,8 +623,8 @@ impl Activity {
         }
     }
 
-    /// Shows `line` (or the stretch's thought, or [`THINKING`]) when nothing else is shown,
-    /// with the stretch's step in the trail; whether it did.
+    /// Shows `line` (or the stretch's thought, active plan item, or [`THINKING`]) when nothing
+    /// else is shown, without pushing redundant `thinking` filler rows into the trail.
     fn between(&mut self, line: Option<String>) -> bool {
         if !self.calls.is_empty() || self.writing {
             return false;
@@ -482,32 +633,19 @@ impl Activity {
         if line.is_some() {
             self.thought = line;
         }
-        let shown = self.thought.clone().unwrap_or_else(|| THINKING.to_owned());
-        let has_stretch = self.trace.iter().rev().any(|step| {
-            step.kind == LiveStepKind::Thinking && step.status == LiveStepStatus::Running
-        });
-        if has_stretch {
-            if let Some(step) = self.steps.iter_mut().rev().find(|step| {
-                step.kind == LiveStepKind::Thinking && step.status == LiveStepStatus::Running
-            }) {
-                step.label.clone_from(&shown);
-            }
-            if let Some(step) = self.trace.iter_mut().rev().find(|step| {
-                step.kind == LiveStepKind::Thinking && step.status == LiveStepStatus::Running
-            }) {
-                step.label.clone_from(&shown);
-            }
-        } else {
-            let id = self.made_id("thinking");
-            self.push(id, LiveStepKind::Thinking, shown.clone(), None);
-        }
+        let shown = self
+            .thought
+            .clone()
+            .or_else(|| active_plan_label(&self.plan).map(|s| status_line(&s)))
+            .unwrap_or_else(|| THINKING.to_owned());
         self.show(Some(shown));
         true
     }
 
-    /// Says the trail, with `doing` as the status line when it changes.
+    /// Says the trail and grouped summaries, with `doing` as the status line when it changes.
     fn show(&self, doing: Option<String>) {
-        self.live.activity(doing, &self.steps);
+        let groups: Vec<LiveActivityGroup> = group_steps(&self.steps);
+        self.live.activity(doing, &self.steps, &groups);
     }
 
     fn running(&self, kind: &LiveStepKind) -> bool {
@@ -575,6 +713,39 @@ fn live_step_mut<'a>(steps: &'a mut [LiveStep], id: &str) -> Option<&'a mut Live
     steps.iter_mut().rev().find(|step| step.id == id)
 }
 
+/// Extracts `(role, optional_model)` metadata for a helper subagent tool call.
+#[must_use]
+pub(crate) fn subagent_meta(
+    name: &str,
+    input: &Value,
+    title: Option<&str>,
+) -> (String, Option<String>) {
+    let bare = bare_name(name);
+    let role = ["Role", "description", "subagent_type", "TypeName"]
+        .iter()
+        .find_map(|k| input.get(*k).and_then(Value::as_str))
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(status_line)
+        .or_else(|| {
+            title
+                .map(str::trim)
+                .filter(|s| !s.is_empty() && *s != name && *s != bare)
+                .map(status_line)
+        })
+        .unwrap_or_else(|| match bare {
+            "browser_subagent" => "Browser agent".to_owned(),
+            _ => "Helper agent".to_owned(),
+        });
+    let model = ["Model", "model"]
+        .iter()
+        .find_map(|k| input.get(*k).and_then(Value::as_str))
+        .map(str::trim)
+        .filter(|m| !m.is_empty() && !matches!(*m, "inherit" | "default"))
+        .map(str::to_owned);
+    (role, model)
+}
+
 #[cfg(test)]
 mod tests {
     use emberhut_api::live::{Live, TouchedFile};
@@ -609,11 +780,12 @@ mod tests {
     }
 
     #[test]
-    fn each_call_and_stretch_of_thinking_is_a_step_with_its_end() {
+    fn each_call_moves_status_and_drops_filler_thinking_steps() {
         let (mut activity, now) = activity();
         activity.thinking(None);
         activity.thinking(Some("Planning".to_owned()));
-        assert_eq!(trail(&now()), [step("thinking", "Planning", "running")]);
+        assert_eq!(now().doing.as_deref(), Some("Planning"));
+        assert_eq!(now().steps, Vec::new());
         activity.call_started("a", "Reading main.rs".to_owned(), LiveStepKind::Tool);
         activity.call_started("b", "Asking a helper".to_owned(), LiveStepKind::Subagent);
         activity.call_changed("a", "Reading lib.rs".to_owned());
@@ -630,16 +802,50 @@ mod tests {
         assert_eq!(
             trail(&live),
             [
-                step("thinking", "Planning", "done"),
                 step("tool", "Reading lib.rs", "done"),
                 step("subagent", "Asking a helper", "failed"),
                 step("system", COMPACTING, "done"),
-                step("thinking", THINKING, "done"),
             ]
         );
         assert_eq!(live.text, "The answer");
         let ids: Vec<&str> = live.steps.iter().map(|step| step.id.as_str()).collect();
-        assert_eq!(ids, ["thinking-1", "a", "b", "system-2", "thinking-3"]);
+        assert_eq!(ids, ["a", "b", "system-1"]);
+    }
+
+    #[test]
+    fn tracks_plan_groups_and_subagent_lifecycle() {
+        use emberhut_api::live::{LivePlanItem, LivePlanStatus};
+
+        let (mut activity, now) = activity();
+        activity.set_plan(
+            "acp_steps",
+            vec![LivePlanItem {
+                id: "1".to_owned(),
+                title: "Inspect logs".to_owned(),
+                status: LivePlanStatus::InProgress,
+                active_label: None,
+            }],
+        );
+        assert_eq!(now().doing.as_deref(), Some("Inspect logs"));
+        assert_eq!(now().plan.len(), 1);
+
+        activity.subagent_started(
+            "sub-1",
+            "Code Researcher".to_owned(),
+            Some("flash".to_owned()),
+        );
+        activity.subagent_attach_conversation("sub-1", "conv-42".to_owned());
+        activity.subagent_progress("sub-1", Some("Reading mod.rs".to_owned()), None, true);
+        let live = now();
+        assert_eq!(live.subagents.len(), 1);
+        assert_eq!(
+            live.subagents[0].conversation_id.as_deref(),
+            Some("conv-42")
+        );
+        assert_eq!(live.subagents[0].tool_count, 1);
+
+        activity.finish();
+        assert_eq!(now().subagents[0].status, LiveSubagentStatus::Done);
     }
 
     #[test]

@@ -15,8 +15,9 @@ use crate::services::live::LiveHub;
 use crate::services::live_steps::detail::{
     ToolOutcome, extract_call_detail, input_touches_private,
 };
+use crate::services::live_steps::plan::{parse_plan_entries, parse_tool_plan};
 use crate::services::live_steps::{
-    Activity, RecordedTrace, thought_heading, tool_kind, tool_label,
+    Activity, RecordedTrace, subagent_meta, thought_heading, tool_kind, tool_label,
 };
 use crate::services::private::PrivatePaths;
 use crate::services::talk::LiveSink;
@@ -73,12 +74,37 @@ pub(crate) fn apply_step_json(
     {
         return;
     }
-    if step.get("parent").is_some_and(|p| !p.is_null())
-        && matches!(
-            step.get("kind").and_then(Value::as_str),
-            Some("tool" | "result" | "thinking" | "text")
-        )
+    if let Some(parent_id) = step
+        .get("parent")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
     {
+        match step.get("kind").and_then(Value::as_str) {
+            Some("tool") => {
+                let name = step.get("name").and_then(Value::as_str).unwrap_or_default();
+                let input_val: Value = match step.get("input") {
+                    Some(Value::String(s)) => serde_json::from_str(s).unwrap_or(Value::Null),
+                    Some(v) => v.clone(),
+                    None => Value::Null,
+                };
+                let label = if !name.is_empty() && !input_val.is_null() {
+                    tool_label(name, &input_val, None)
+                } else {
+                    step.get("doing")
+                        .and_then(Value::as_str)
+                        .filter(|s| !s.is_empty())
+                        .map_or_else(|| "Using a tool".to_owned(), mask_trace_text)
+                };
+                activity.subagent_progress(parent_id, Some(label), None, true);
+            }
+            Some("thinking") => {
+                let text = step.get("text").and_then(Value::as_str).unwrap_or_default();
+                if let Some(heading) = thought_heading(text) {
+                    activity.subagent_progress(parent_id, Some(heading), None, false);
+                }
+            }
+            _ => {}
+        }
         return;
     }
     match step.get("kind").and_then(Value::as_str) {
@@ -101,6 +127,12 @@ pub(crate) fn apply_step_json(
                 patch: None,
             };
             activity.call_ended_with(id, failed, Some(&outcome));
+            activity.subagent_ended(id, failed);
+        }
+        Some("todos") => {
+            if let Some(todos) = step.get("todos").and_then(Value::as_array) {
+                activity.set_plan("todo_write", parse_plan_entries(todos));
+            }
         }
         Some("thinking") => {
             let text = step.get("text").and_then(Value::as_str).unwrap_or_default();
@@ -176,10 +208,19 @@ fn apply_tool_step(step: &Value, activity: &mut Activity) {
             });
         }
     }
+    if let Some((source, items)) = parse_tool_plan(name, &input_val) {
+        activity.set_plan(&source, items);
+        return;
+    }
     if priv_hit {
         activity.mark_private(id);
     }
-    activity.call_started_with(id, label, tool_kind(name), step_detail);
+    let kind = tool_kind(name);
+    if kind == LiveStepKind::Subagent {
+        let (role, model) = subagent_meta(name, &input_val, None);
+        activity.subagent_started(id, role, model);
+    }
+    activity.call_started_with(id, label, kind, step_detail);
 }
 
 /// Replays runner transcript step `events` for `turn_id` on `session` into a sanitized,

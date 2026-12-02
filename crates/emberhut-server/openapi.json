@@ -498,7 +498,7 @@
           {
             "name": "v",
             "in": "query",
-            "description": "Live stream protocol version (`2` for sequenced v2 events; none for v1).",
+            "description": "Live stream protocol version (`2` or `3` for sequenced events; none for v1).",
             "required": false,
             "schema": {
               "type": "integer",
@@ -599,7 +599,7 @@
           {
             "name": "v",
             "in": "query",
-            "description": "Live stream protocol version (`2` for sequenced v2 events; none for v1).",
+            "description": "Live stream protocol version (`2` or `3` for sequenced events; none for v1).",
             "required": false,
             "schema": {
               "type": "integer",
@@ -18567,6 +18567,34 @@
             ],
             "description": "Masked live thinking summary tail while reasoning, if available."
           },
+          "thinkingHeading": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Masked short heading for the active thinking block, when extracted."
+          },
+          "plan": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LivePlanItem"
+            },
+            "description": "Live turn checklist (`update_steps`, ACP `plan`, or `TodoWrite`)."
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LiveActivityGroup"
+            },
+            "description": "Purposeful grouped work summaries folded from [`Self::steps`]."
+          },
+          "subagents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LiveSubagent"
+            },
+            "description": "Active and completed helper subagents in this turn."
+          },
           "startedAt": {
             "oneOf": [
               {
@@ -18586,6 +18614,55 @@
             "format": "int64",
             "description": "Monotonic server turn id for correlating deltas and committed messages.",
             "minimum": 0
+          }
+        }
+      },
+      "LiveActivityGroup": {
+        "type": "object",
+        "description": "Purposeful grouped summary folding consecutive related [`LiveStep`] records.",
+        "required": [
+          "id",
+          "kind",
+          "summary",
+          "status",
+          "count"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Stable identifier within the turn."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/LiveGroupKind",
+            "description": "Normalized activity kind (`read`, `search`, `edit`, `run`, `subagent`, `mcp`, `web`, `system`, `tool`)."
+          },
+          "summary": {
+            "type": "string",
+            "description": "Calm grouped summary (`Read 3 files`, `Edited 2 files`, `Running tests`)."
+          },
+          "status": {
+            "$ref": "#/components/schemas/LiveStepStatus",
+            "description": "Aggregate execution status (`running`, `done`, `failed`)."
+          },
+          "count": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Number of raw steps combined into this group.",
+            "minimum": 0
+          },
+          "stepIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Underlying [`LiveStep::id`] entries in this group."
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TouchedFile"
+            },
+            "description": "Deduplicated touched files across steps in this group."
           }
         }
       },
@@ -18694,6 +18771,34 @@
                 ],
                 "description": "Masked live thinking summary tail while reasoning, if available."
               },
+              "thinkingHeading": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Masked short heading for the active thinking block, when extracted."
+              },
+              "plan": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/LivePlanItem"
+                },
+                "description": "Live turn checklist (`update_steps`, ACP `plan`, or `TodoWrite`)."
+              },
+              "groups": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/LiveActivityGroup"
+                },
+                "description": "Purposeful grouped work summaries folded from [`Self::steps`]."
+              },
+              "subagents": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/LiveSubagent"
+                },
+                "description": "Active and completed helper subagents in this turn."
+              },
               "startedAt": {
                 "oneOf": [
                   {
@@ -18716,6 +18821,21 @@
               }
             }
           }
+        ]
+      },
+      "LiveGroupKind": {
+        "type": "string",
+        "description": "One of: read, search, edit, run, subagent, mcp, web, system, tool. A newer server may send another word; clients keep it as it is.",
+        "examples": [
+          "read",
+          "search",
+          "edit",
+          "run",
+          "subagent",
+          "mcp",
+          "web",
+          "system",
+          "tool"
         ]
       },
       "LiveLast": {
@@ -18741,6 +18861,47 @@
             "description": "Its first line."
           }
         }
+      },
+      "LivePlanItem": {
+        "type": "object",
+        "description": "One checklist item in the assistant's live turn plan (`update_steps`, ACP `plan`, or `TodoWrite`).",
+        "required": [
+          "id",
+          "title",
+          "status"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Stable identifier within the live plan."
+          },
+          "title": {
+            "type": "string",
+            "description": "Short imperative title."
+          },
+          "status": {
+            "$ref": "#/components/schemas/LivePlanStatus",
+            "description": "Current status (`pending`, `in_progress`, `done`, `skipped`, `failed`)."
+          },
+          "activeLabel": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional progressive-tense wording while running (`activeForm`)."
+          }
+        }
+      },
+      "LivePlanStatus": {
+        "type": "string",
+        "description": "One of: pending, in_progress, done, skipped, failed. A newer server may send another word; clients keep it as it is.",
+        "examples": [
+          "pending",
+          "in_progress",
+          "done",
+          "skipped",
+          "failed"
+        ]
       },
       "LiveRun": {
         "type": "object",
@@ -18879,6 +19040,94 @@
         ]
       },
       "LiveStepStatus": {
+        "type": "string",
+        "description": "One of: running, done, failed. A newer server may send another word; clients keep it as it is.",
+        "examples": [
+          "running",
+          "done",
+          "failed"
+        ]
+      },
+      "LiveSubagent": {
+        "type": "object",
+        "description": "Live telemetry for a helper subagent spawned during a turn.",
+        "required": [
+          "id",
+          "role",
+          "status"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Call id that spawned this subagent (`toolCallId` or `tool_use` id)."
+          },
+          "conversationId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Child conversation id when discovered (e.g. from local ACP transcripts)."
+          },
+          "role": {
+            "type": "string",
+            "description": "Short role or task description."
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Model name when specified by the caller or runtime."
+          },
+          "status": {
+            "$ref": "#/components/schemas/LiveSubagentStatus",
+            "description": "Current lifecycle state (`running`, `done`, `failed`)."
+          },
+          "currentStep": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Latest plain-language action reported inside the subagent."
+          },
+          "toolCount": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Number of child tool calls observed so far.",
+            "minimum": 0
+          },
+          "recentSteps": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Recent short child step lines (capped)."
+          },
+          "startedAt": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp",
+                "description": "When the subagent started."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "finishedAt": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp",
+                "description": "When the subagent finished, if done or failed."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "LiveSubagentStatus": {
         "type": "string",
         "description": "One of: running, done, failed. A newer server may send another word; clients keep it as it is.",
         "examples": [

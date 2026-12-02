@@ -397,6 +397,7 @@ fn v2_stream_events_update_live_turn_and_hand_off_atomically(cx: &mut TestAppCon
                     status: LiveStepStatus::Running,
                     detail: None,
                 }],
+                groups: Vec::new(),
             }),
             cx,
         );

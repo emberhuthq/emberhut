@@ -22,6 +22,7 @@
 
 pub mod engine;
 mod protocol;
+mod transcript;
 pub mod worker;
 
 use std::collections::{HashMap, HashSet};
@@ -37,14 +38,16 @@ use emberhut_core::{Clock, RoomId};
 use emberhut_db::{DbError, SettingKey, SettingStore};
 use jiff::Timestamp;
 use serde_json::{Value, json};
-
-use crate::services::claude::{CliPipes, CliSpawner, Launch, SpawnError};
-use crate::services::live_steps::detail::{ToolOutcome, extract_acp_call};
-use crate::services::live_steps::{Activity, status_line, tool_kind, tool_label};
-use crate::services::private::PrivatePaths;
-use crate::services::talk::{LiveSink, Turn};
+use tokio_util::sync::CancellationToken;
 
 use self::protocol::{Incoming, Rpc};
+use self::transcript::{SubagentWatcher, TranscriptUpdate, default_transcripts_dir};
+use crate::services::claude::{CliPipes, CliSpawner, Launch, SpawnError};
+use crate::services::live_steps::detail::{ToolOutcome, extract_acp_call};
+use crate::services::live_steps::plan::{parse_acp_plan, parse_tool_plan};
+use crate::services::live_steps::{Activity, bare_name, subagent_meta, tool_kind, tool_label};
+use crate::services::private::PrivatePaths;
+use crate::services::talk::{LiveSink, Turn};
 
 /// A room's session closes after this long without a turn.
 pub const IDLE: Duration = Duration::from_mins(30);
@@ -156,6 +159,7 @@ pub struct AcpAssistant {
     spawner: Arc<dyn CliSpawner>,
     settings: SettingStore,
     clock: Arc<dyn Clock>,
+    transcripts_dir: Option<PathBuf>,
     state: Mutex<Rooms>,
 }
 
@@ -176,6 +180,12 @@ struct Reading {
     activity: Activity,
     /// What the agent said of each call so far (its `tool_call` and updates merged), by id.
     calls: HashMap<String, serde_json::Map<String, Value>>,
+    /// Call ids suppressed from `steps[]` because they feed structured `Live::plan` directly.
+    plan_calls: HashSet<String>,
+    /// Subagent call ids already announced via `subagent_started`.
+    started_subagents: HashSet<String>,
+    /// Optional documented local transcript watcher for `invoke_subagent` telemetry.
+    watcher: Option<SubagentWatcher>,
     /// Whether the current stretch is already inside a thinking block.
     in_thinking: bool,
 }
@@ -207,8 +217,16 @@ impl AcpAssistant {
             spawner,
             settings,
             clock,
+            transcripts_dir: default_transcripts_dir(),
             state: Mutex::default(),
         }
+    }
+
+    /// Overrides the directory scanned for local ACP subagent transcripts.
+    #[must_use]
+    pub fn with_transcripts_dir(mut self, dir: Option<PathBuf>) -> Self {
+        self.transcripts_dir = dir;
+        self
     }
 
     fn state(&self) -> MutexGuard<'_, Rooms> {
@@ -404,11 +422,20 @@ impl AcpAssistant {
         let Some(request) = request else {
             return Err(Failed::before(AcpError::Ended));
         };
+        let stop_watcher = CancellationToken::new();
+        let watcher = SubagentWatcher::prepare(
+            self.transcripts_dir.clone(),
+            session.id.clone(),
+            &stop_watcher,
+        );
         let mut reading = Reading {
             pieces: vec![String::new()],
             acted: false,
             activity: Activity::new(live.clone()).suppress_no_reply(!turn.from_owner),
             calls: HashMap::new(),
+            plan_calls: HashSet::new(),
+            started_subagents: HashSet::new(),
+            watcher: Some(watcher),
             in_thinking: false,
         };
         let mut cancelled_at: Option<tokio::time::Instant> = None;
@@ -418,14 +445,32 @@ impl AcpAssistant {
                     tokio::time::timeout_at(at + CANCEL_GRACE, session.pipes.output.recv()).await
                 else {
                     tracing::warn!(room = %turn.room, "the ACP agent didn't end a stopped turn: closing its session");
+                    stop_watcher.cancel();
                     session.pipes.stop.cancel();
                     return Ok(None);
                 };
                 heard
             } else {
+                let watcher_active = reading
+                    .watcher
+                    .as_ref()
+                    .is_some_and(SubagentWatcher::is_active);
                 tokio::select! {
                     heard = session.pipes.output.recv() => heard,
+                    update = async {
+                        if let Some(w) = reading.watcher.as_mut() {
+                            w.recv().await
+                        } else {
+                            None
+                        }
+                    }, if watcher_active => {
+                        if let Some(update) = update {
+                            apply_transcript_update(&mut reading.activity, update);
+                        }
+                        continue;
+                    }
                     () = stopped(turn) => {
+                        stop_watcher.cancel();
                         if !session.pipes.send(protocol::cancel(&session.id)) {
                             tracing::info!(room = %turn.room, "the ACP agent was gone when its turn was stopped");
                         }
@@ -435,6 +480,7 @@ impl AcpAssistant {
                 }
             };
             let Some(said) = heard else {
+                stop_watcher.cancel();
                 return Err(Failed {
                     error: AcpError::Ended,
                     acted: reading.acted,
@@ -442,6 +488,7 @@ impl AcpAssistant {
             };
             match Rpc::read(&session.pipes, &said) {
                 Incoming::Response { id, result } if id == request => {
+                    stop_watcher.cancel();
                     return match result {
                         Ok(done) => {
                             let stop = done.get("stopReason").and_then(Value::as_str);
@@ -620,24 +667,81 @@ fn on_update(update: &Value, reading: &mut Reading) {
         Some("tool_call") => on_tool_call(update, reading),
         Some("tool_call_update") => on_tool_call_update(update, reading),
         Some("plan") => {
-            let step = update
-                .get("entries")
-                .and_then(Value::as_array)
-                .and_then(|entries| {
-                    entries.iter().find(|entry| {
-                        entry.get("status").and_then(Value::as_str) == Some("in_progress")
-                    })
-                })
-                .and_then(|entry| entry.get("content"))
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .filter(|step| !step.is_empty());
-            if let Some(step) = step {
-                reading.activity.planning(status_line(step));
+            if let Some((source, items)) = parse_acp_plan(update) {
+                reading.activity.set_plan(&source, items);
             }
         }
         _ => {}
     }
+}
+
+fn apply_transcript_update(activity: &mut Activity, update: TranscriptUpdate) {
+    match update {
+        TranscriptUpdate::Attached {
+            call_id,
+            conversation_id,
+        } => {
+            activity.subagent_attach_conversation(&call_id, conversation_id);
+        }
+        TranscriptUpdate::Progress {
+            call_id,
+            step,
+            model,
+            increment_tool,
+        } => {
+            activity.subagent_progress(&call_id, step, model, increment_tool);
+        }
+        TranscriptUpdate::Ended { call_id, failed } => {
+            activity.subagent_ended(&call_id, failed);
+        }
+    }
+}
+
+fn handle_plan_tool(call: &Call, reading: &mut Reading) -> bool {
+    if bare_name(&call.name) == "update_steps" || reading.plan_calls.contains(&call.id) {
+        reading.plan_calls.insert(call.id.clone());
+        if let Some((source, items)) = parse_tool_plan(&call.name, &call.input) {
+            reading.activity.set_plan(&source, items);
+        }
+        if call.ended.is_some() {
+            reading.plan_calls.remove(&call.id);
+            reading.calls.remove(&call.id);
+        }
+        return true;
+    }
+    false
+}
+
+fn maybe_track_subagent_start(call: &Call, reading: &mut Reading) {
+    if call.kind != LiveStepKind::Subagent {
+        return;
+    }
+    if reading.started_subagents.insert(call.id.clone()) {
+        reading.activity.subagent_started(
+            &call.id,
+            call.subagent_role
+                .clone()
+                .unwrap_or_else(|| call.line.clone()),
+            call.subagent_model.clone(),
+        );
+        if bare_name(&call.name) == "invoke_subagent"
+            && let Some(watcher) = reading.watcher.as_mut()
+        {
+            watcher.track_spawn(call.id.clone());
+        }
+    }
+}
+
+fn maybe_track_subagent_end(call: &Call, failed: bool, reading: &mut Reading) {
+    if call.kind != LiveStepKind::Subagent {
+        return;
+    }
+    // `invoke_subagent` completes immediately once launched asynchronously; only fail-on-launch
+    // ends its LiveSubagent early, otherwise the transcript watcher / finish() completes it.
+    if bare_name(&call.name) == "invoke_subagent" && !failed {
+        return;
+    }
+    reading.activity.subagent_ended(&call.id, failed);
 }
 
 fn on_tool_call(update: &Value, reading: &mut Reading) {
@@ -647,16 +751,24 @@ fn on_tool_call(update: &Value, reading: &mut Reading) {
     else {
         return;
     };
+    if handle_plan_tool(&call, reading) {
+        return;
+    }
     if call.private_hit {
         reading.activity.mark_private(&call.id);
     }
-    reading
-        .activity
-        .call_started_with(&call.id, call.line, call.kind, call.detail);
+    maybe_track_subagent_start(&call, reading);
+    reading.activity.call_started_with(
+        &call.id,
+        call.line.clone(),
+        call.kind.clone(),
+        call.detail.clone(),
+    );
     if let Some(failed) = call.ended {
         reading
             .activity
             .call_ended_with(&call.id, failed, call.outcome.as_ref());
+        maybe_track_subagent_end(&call, failed, reading);
     }
     if reading
         .pieces
@@ -672,13 +784,18 @@ fn on_tool_call_update(update: &Value, reading: &mut Reading) {
     else {
         return;
     };
+    if handle_plan_tool(&call, reading) {
+        return;
+    }
     if call.private_hit {
         reading.activity.mark_private(&call.id);
     }
+    maybe_track_subagent_start(&call, reading);
     if let Some(failed) = call.ended {
         reading
             .activity
             .call_ended_with(&call.id, failed, call.outcome.as_ref());
+        maybe_track_subagent_end(&call, failed, reading);
         reading.calls.remove(&call.id);
     } else {
         reading
@@ -690,8 +807,12 @@ fn on_tool_call_update(update: &Value, reading: &mut Reading) {
 /// What is known of a tool call after one of its updates.
 struct Call {
     id: String,
+    name: String,
+    input: Value,
     line: String,
     kind: LiveStepKind,
+    subagent_role: Option<String>,
+    subagent_model: Option<String>,
     detail: Option<StepDetail>,
     outcome: Option<ToolOutcome>,
     private_hit: bool,
@@ -716,13 +837,21 @@ impl Reading {
             }
         }
         let field = |key: &str| known.get(key).and_then(Value::as_str);
-        let name = field("name").unwrap_or_default();
+        let name = field("name").unwrap_or_default().to_owned();
+        let title = field("title").map(str::to_owned);
         let input = known
             .get("rawInput")
             .or_else(|| known.get("args"))
             .cloned()
             .unwrap_or(Value::Null);
-        let line = tool_label(name, &input, field("title"));
+        let line = tool_label(&name, &input, title.as_deref());
+        let kind = tool_kind(&name);
+        let (subagent_role, subagent_model) = if kind == LiveStepKind::Subagent {
+            let (role, model) = subagent_meta(&name, &input, title.as_deref());
+            (Some(role), model)
+        } else {
+            (None, None)
+        };
         let (detail, outcome, private_hit) = extract_acp_call(known, private);
         let ended = match field("status") {
             Some("completed") => Some(false),
@@ -731,8 +860,12 @@ impl Reading {
         };
         Some(Call {
             id,
+            name,
+            input,
             line,
-            kind: tool_kind(name),
+            kind,
+            subagent_role,
+            subagent_model,
             detail,
             outcome,
             private_hit,
@@ -759,9 +892,15 @@ mod tests {
     use crate::services::live::LiveHub;
     use crate::services::live_steps::THINKING;
 
-    /// The status line, and the answer so far, after each of `updates` (as the ACP agent sends
-    /// them), read in one turn.
-    fn shown(updates: &[Value]) -> (Vec<Option<String>>, Reading, Vec<String>) {
+    /// The status line, live value, and answer so far, after each of `updates`, read in one turn.
+    fn shown_with_live(
+        updates: &[Value],
+    ) -> (
+        Vec<Option<String>>,
+        Reading,
+        Vec<String>,
+        emberhut_api::live::Live,
+    ) {
         let hub = LiveHub::default();
         let room = RoomId::MAIN;
         let mut reading = Reading {
@@ -769,6 +908,9 @@ mod tests {
             acted: false,
             activity: Activity::new(LiveSink::new(hub.clone(), room)),
             calls: HashMap::new(),
+            plan_calls: HashSet::new(),
+            started_subagents: HashSet::new(),
+            watcher: None,
             in_thinking: false,
         };
         let lines = updates
@@ -778,13 +920,17 @@ mod tests {
                 hub.now(room).and_then(|live| live.doing)
             })
             .collect();
-        let trail = hub
-            .now(room)
-            .unwrap_or_default()
+        let live = hub.now(room).unwrap_or_default();
+        let trail = live
             .steps
             .iter()
             .map(|step| format!("{} {} {}", step.status, step.kind, step.label))
             .collect();
+        (lines, reading, trail, live)
+    }
+
+    fn shown(updates: &[Value]) -> (Vec<Option<String>>, Reading, Vec<String>) {
+        let (lines, reading, trail, _) = shown_with_live(updates);
         (lines, reading, trail)
     }
 
@@ -799,7 +945,7 @@ mod tests {
         // A turn as the agent sends it (its fields as they come, outputs left out).
         let run = json!({ "CommandLine": "ls -la", "WaitMsBeforeAsync": 5000,
             "toolSummary": "List directory contents" });
-        let (lines, reading, trail) = shown(&[
+        let (lines, reading, trail, live) = shown_with_live(&[
             json!({ "sessionUpdate": "session_info_update", "title": "Execute Shell Commands" }),
             json!({ "sessionUpdate": "agent_thought_chunk", "content": { "type": "text",
                 "text": "Request requires structuring a multi-step execution plan.\n\n" } }),
@@ -841,7 +987,7 @@ mod tests {
                 None,
                 line(THINKING),
                 line("List the files"),
-                line(THINKING),
+                line("List the files"),
                 line("List directory contents"),
                 line(THINKING),
                 line("Reading notes.txt"),
@@ -859,15 +1005,14 @@ mod tests {
         assert!(reading.acted);
         assert_eq!(reading.reply().as_deref(), Some("All done."));
         assert!(reading.calls.is_empty());
+        assert_eq!(live.plan.len(), 1);
+        assert_eq!(live.plan[0].title, "List the files");
         assert_eq!(
             trail,
             [
-                "done thinking Thinking…",
-                "done tool List the files",
                 "done tool List directory contents",
                 "done tool Reading notes.txt",
                 "failed tool Reading T-12",
-                "done thinking Wrapping up",
             ]
         );
     }
@@ -917,7 +1062,7 @@ mod tests {
 
     #[test]
     fn a_plan_s_step_in_progress_shows_between_calls() {
-        let (lines, _, trail) = shown(&[
+        let (lines, _, trail, live) = shown_with_live(&[
             json!({ "sessionUpdate": "plan", "entries": [
                 { "content": "Read the code", "priority": "high", "status": "completed" },
                 { "content": "write the fix", "priority": "high", "status": "in_progress" },
@@ -938,9 +1083,33 @@ mod tests {
                 line("Editing fix.rs"),
             ]
         );
+        assert_eq!(trail, ["running tool Editing fix.rs"]);
+        assert_eq!(live.plan, Vec::new());
+    }
+
+    #[test]
+    fn invoke_subagent_launch_ack_keeps_subagent_running() {
+        let (_, _, _, live) = shown_with_live(&[
+            json!({
+                "sessionUpdate": "tool_call",
+                "toolCallId": "sub-1",
+                "name": "invoke_subagent",
+                "status": "in_progress",
+                "rawInput": { "Role": "Code Researcher", "Model": "flash_lite" }
+            }),
+            json!({
+                "sessionUpdate": "tool_call_update",
+                "toolCallId": "sub-1",
+                "name": "invoke_subagent",
+                "status": "completed"
+            }),
+        ]);
+        assert_eq!(live.subagents.len(), 1);
+        assert_eq!(live.subagents[0].role, "Code Researcher");
+        assert_eq!(live.subagents[0].model.as_deref(), Some("flash_lite"));
         assert_eq!(
-            trail,
-            ["done thinking Write the fix", "running tool Editing fix.rs"]
+            live.subagents[0].status,
+            emberhut_api::live::LiveSubagentStatus::Running
         );
     }
 }
