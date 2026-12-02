@@ -33,6 +33,23 @@ const RECONNECT_AFTER: Duration = Duration::from_secs(2);
 /// How long a v1 `Idle` turn stays visible while `/api/state` fetches the committed message.
 const SETTLING_HOLD: Duration = Duration::from_millis(1500);
 
+/// How the open room tracks live turns: whether SSE is connected and the newest ended turn id.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct LiveSync {
+    pub(super) following: bool,
+    pub(super) last_ended_turn: Option<u64>,
+}
+
+impl LiveSync {
+    pub(super) fn record_ended_turn(&mut self, turn: u64) {
+        self.last_ended_turn = Some(self.last_ended_turn.map_or(turn, |prev| prev.max(turn)));
+    }
+
+    pub(super) fn is_stale_turn(self, turn: Option<u64>) -> bool {
+        turn.is_some_and(|t| self.last_ended_turn.is_some_and(|ended| t <= ended))
+    }
+}
+
 /// Streaming state for an active (or just-settling) assistant turn in the open room.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct LiveTurn {
@@ -280,6 +297,10 @@ impl Store {
                 }
             }
             LiveEvent::Idle => {
+                if self.live_sync.following {
+                    self.live_sync.following = false;
+                    changed = true;
+                }
                 // The turn is over: the answer is in the server's chat already, so fetch it now.
                 if self.live.is_some() {
                     self.kicker.kick();
@@ -315,20 +336,40 @@ impl Store {
         if room != self.room {
             return;
         }
+        let became_following = !self.live_sync.following;
+        self.live_sync.following = true;
         match event {
-            RoomStreamEvent::Snapshot(snapshot) => self.apply_snapshot(&snapshot, cx),
+            RoomStreamEvent::Snapshot(snapshot) => self.apply_snapshot(room, &snapshot, cx),
             RoomStreamEvent::Delta(delta) => self.apply_delta(&delta, cx),
             RoomStreamEvent::Think(think) => self.apply_think(think, cx),
             RoomStreamEvent::Step(step) => self.apply_step(&step, cx),
             RoomStreamEvent::Plan(plan) => self.apply_plan(&plan, cx),
             RoomStreamEvent::Subagent(subagent) => self.apply_subagent(&subagent, cx),
             RoomStreamEvent::Message(message) => self.apply_message(room, *message, cx),
-            RoomStreamEvent::TurnEnd(end) => self.apply_turn_end(&end, cx),
+            RoomStreamEvent::TurnEnd(end) => self.apply_turn_end(room, &end, cx),
+        }
+        if became_following {
+            cx.notify();
         }
     }
 
-    fn apply_snapshot(&mut self, snapshot: &LiveSnapshot, cx: &mut Context<'_, Self>) {
-        let ended = self.live.is_some() && snapshot.live.is_none();
+    fn clear_state_live(&mut self, room: RoomId) -> bool {
+        let Some(state) = self.state.as_mut().filter(|state| state.room == room) else {
+            return false;
+        };
+        let cleared = state.live.take().is_some() || state.busy;
+        state.busy = false;
+        cleared
+    }
+
+    fn apply_snapshot(
+        &mut self,
+        room: RoomId,
+        snapshot: &LiveSnapshot,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let ended = (self.live.is_some() || self.live_turn.is_some()) && snapshot.live.is_none();
+        let cleared_state = snapshot.live.is_none() && self.clear_state_live(room);
         let next_turn = snapshot.live.as_ref().map(|live| {
             let (prev_doing, prev_seq) = self
                 .live_turn
@@ -348,7 +389,7 @@ impl Store {
         if ended {
             self.kicker.kick();
         }
-        if self.live != next_live || self.live_turn != next_turn {
+        if self.live != next_live || self.live_turn != next_turn || cleared_state {
             self.live = next_live;
             self.live_turn = next_turn;
             cx.notify();
@@ -442,9 +483,14 @@ impl Store {
                 .as_ref()
                 .is_some_and(|t| t.turn == event.turn || t.turn.is_none());
         if handed_off {
+            if let Some(turn) = event.turn {
+                self.live_sync.record_ended_turn(turn);
+            }
             self.handed_off_message = Some(msg_id);
             self.live_turn = None;
             self.live = None;
+            self.clear_state_live(room);
+            self.kicker.kick();
         }
         if changed {
             self.chat_changed(room, cx);
@@ -453,15 +499,27 @@ impl Store {
         }
     }
 
-    fn apply_turn_end(&mut self, end: &LiveTurnEnd, cx: &mut Context<'_, Self>) {
-        let matches_turn = self
+    fn apply_turn_end(&mut self, room: RoomId, end: &LiveTurnEnd, cx: &mut Context<'_, Self>) {
+        self.live_sync.record_ended_turn(end.turn);
+        let newer_turn_active = self
             .live_turn
             .as_ref()
-            .is_some_and(|t| t.turn == Some(end.turn) || t.turn.is_none());
-        if matches_turn || self.live.is_some() {
-            self.live_turn = None;
-            self.live = None;
-            self.kicker.kick();
+            .and_then(|t| t.turn)
+            .is_some_and(|active| active > end.turn);
+        let mut changed = false;
+        if !newer_turn_active {
+            if self.live_turn.take().is_some() {
+                changed = true;
+            }
+            if self.live.take().is_some() {
+                changed = true;
+            }
+            if self.clear_state_live(room) {
+                changed = true;
+            }
+        }
+        self.kicker.kick();
+        if changed {
             cx.notify();
         }
     }
@@ -483,6 +541,23 @@ impl Store {
             });
         })
         .detach();
+    }
+}
+
+#[cfg(test)]
+impl Store {
+    /// Applies a sequenced v2/v3 room stream event for the open room, for the views' tests.
+    pub(crate) fn take_stream_event_for_tests(
+        &mut self,
+        event: RoomStreamEvent,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.take_stream_event(self.room, event, cx);
+    }
+
+    /// Applies a legacy v1 live event for the open room, for the views' tests.
+    pub(crate) fn take_live_for_tests(&mut self, event: LiveEvent, cx: &mut Context<'_, Self>) {
+        self.take_live(self.room, event, cx);
     }
 }
 

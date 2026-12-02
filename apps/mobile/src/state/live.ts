@@ -24,6 +24,8 @@ export interface LiveState {
   thinkingHeading: Record<number, string | null>;
   /** Message id most recently handed off atomically from a live turn to persisted chat. */
   handedOffId: Record<number, number | null>;
+  /** Highest server turn id known to have ended per room. */
+  lastEndedTurn: Record<number, number>;
   set: (room: number, live: Live | null) => void;
   setFollowing: (room: number, following: boolean) => void;
   applySnapshot: (room: number, snapshot: LiveSnapshot) => void;
@@ -32,7 +34,7 @@ export interface LiveState {
   applyStep: (room: number, step: LiveStepEvent) => void;
   applyPlan: (room: number, plan: LivePlanEvent) => void;
   applySubagent: (room: number, event: LiveSubagentEvent) => void;
-  handOff: (room: number, turn: number | null | undefined, messageId: number) => void;
+  handOff: (room: number, turn: number | null | undefined, messageId: number) => boolean;
   endTurn: (room: number, turn: number) => void;
 }
 
@@ -62,6 +64,7 @@ export function createLiveStore() {
     doingSeq: {},
     thinkingHeading: {},
     handedOffId: {},
+    lastEndedTurn: {},
     set: (room, live) =>
       set((s) => {
         const prev = s.byRoom[room] ?? null;
@@ -163,26 +166,45 @@ export function createLiveStore() {
         const next: Live = { ...base, turn: event.turn, subagents: event.subagents };
         return { byRoom: { ...s.byRoom, [room]: next } };
       }),
-    handOff: (room, turn, messageId) =>
+    handOff: (room, turn, messageId) => {
+      let handedOff = false;
       set((s) => {
         const current = s.byRoom[room] ?? null;
         const matchesTurn = turn !== undefined && turn !== null && current !== null && (current.turn == null || current.turn === turn);
         if (!matchesTurn) {
           return s;
         }
+        handedOff = true;
+        const prevEnded = s.lastEndedTurn[room];
+        const nextEnded = prevEnded === undefined ? turn : Math.max(prevEnded, turn);
         return {
           byRoom: { ...s.byRoom, [room]: null },
           thinkingHeading: { ...s.thinkingHeading, [room]: null },
           handedOffId: { ...s.handedOffId, [room]: messageId },
+          lastEndedTurn: nextEnded === prevEnded ? s.lastEndedTurn : { ...s.lastEndedTurn, [room]: nextEnded },
         };
-      }),
+      });
+      return handedOff;
+    },
     endTurn: (room, turn) =>
       set((s) => {
         const current = s.byRoom[room] ?? null;
-        if (current === null || (current.turn != null && current.turn !== turn)) return s;
+        const newerTurnActive = current !== null && current.turn != null && current.turn > turn;
+        const prevEnded = s.lastEndedTurn[room];
+        const nextEnded = prevEnded === undefined ? turn : Math.max(prevEnded, turn);
+        const endedChanged = nextEnded !== prevEnded;
+        const clearsLive = !newerTurnActive && (current !== null || (s.thinkingHeading[room] ?? null) !== null);
+        if (!endedChanged && !clearsLive) {
+          return s;
+        }
         return {
-          byRoom: { ...s.byRoom, [room]: null },
-          thinkingHeading: { ...s.thinkingHeading, [room]: null },
+          ...(clearsLive
+            ? {
+                byRoom: { ...s.byRoom, [room]: null },
+                thinkingHeading: { ...s.thinkingHeading, [room]: null },
+              }
+            : {}),
+          ...(endedChanged ? { lastEndedTurn: { ...s.lastEndedTurn, [room]: nextEnded } } : {}),
         };
       }),
   }));
@@ -270,7 +292,55 @@ export function sameLive(a: Live | null, b: Live | null): boolean {
   );
 }
 
+/** Whether a polled `live` snapshot belongs to a turn already finished on the stream. */
+export function isStalePolledLive(s: LiveState, room: number, polled: Live | null | undefined): boolean {
+  const ended = s.lastEndedTurn[room];
+  if (ended === undefined || polled?.turn == null) return false;
+  return polled.turn <= ended;
+}
+
 /** What Emberhut is doing in a room: the stream's line while connected, the last state's otherwise. */
 export function liveLine(s: LiveState, room: number, polled: Live | null | undefined): Live | null {
-  return s.following[room] ? (s.byRoom[room] ?? null) : (polled ?? null);
+  if (s.following[room]) return s.byRoom[room] ?? null;
+  if (polled == null || isStalePolledLive(s, room, polled)) return null;
+  return polled;
+}
+
+/** Whether the room is actively working: live stream wins while connected, else non-stale polled state or running thread. */
+export function isRoomWorking(
+  s: LiveState,
+  room: number,
+  polled: { here: boolean; live?: Live | null; busy?: boolean; threadRunning?: boolean },
+): boolean {
+  const live = liveLine(s, room, polled.here ? polled.live : null);
+  if (live !== null) return true;
+  if (polled.threadRunning === true) return true;
+  if (!polled.here || s.following[room] === true) return false;
+  if (isStalePolledLive(s, room, polled.live)) return false;
+  return polled.busy === true;
+}
+
+type PolledRoomLiveState = {
+  room?: number | null;
+  live?: Live | null;
+  busy?: boolean;
+  thread?: { running?: boolean } | null;
+};
+
+/** Strips cached `live` and non-thread `busy` from a room's cached `/api/state` entry on handoff or turn end. */
+export function clearPolledRoomLive<T extends PolledRoomLiveState>(room: number, state: T | undefined): T | undefined {
+  if (!state || (state.room != null && state.room !== room)) return state;
+  const threadRunning = state.thread?.running === true;
+  const hadLive = state.live !== undefined && state.live !== null;
+  if (!hadLive && Boolean(state.busy) === threadRunning) return state;
+  return { ...state, live: null, busy: threadRunning };
+}
+
+/** Drops stale `live` / `busy` from a newly fetched `/api/state` when SSE is idle or the turn already ended. */
+export function reconcilePolledState<T extends PolledRoomLiveState>(s: LiveState, room: number, state: T): T {
+  if (state.room != null && state.room !== room) return state;
+  const liveIdleWhileFollowing = s.following[room] === true && (s.byRoom[room] ?? null) === null;
+  const staleTurn = isStalePolledLive(s, room, state.live);
+  if (!liveIdleWhileFollowing && !staleTurn) return state;
+  return clearPolledRoomLive(room, state) ?? state;
 }

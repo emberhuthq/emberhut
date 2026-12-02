@@ -103,7 +103,7 @@ export const liveStore = createLiveStore();
 function serverChanged(): void {
   api.state.reset();
   chatStore.setState({ chats: {}, complete: {} });
-  liveStore.setState({ byRoom: {}, following: {} });
+  liveStore.setState({ byRoom: {}, following: {}, doingSeq: {}, thinkingHeading: {}, handedOffId: {}, lastEndedTurn: {} });
   inBackground(queryClient.resetQueries(), "services: resetQueries");
 }
 
@@ -162,6 +162,7 @@ AppState.addEventListener("change", (state) => state === "active" && sendWaiting
 // What the server held for a session that left belongs to nobody now.
 sessionStore.subscribe((now, before) => {
   if (before.status === "signedIn" && now.status === "signedOut") {
+    liveStore.setState({ byRoom: {}, following: {}, doingSeq: {}, thinkingHeading: {}, handedOffId: {}, lastEndedTurn: {} });
     queryClient.clear();
     diaryStore.getState().forgetServer();
   }

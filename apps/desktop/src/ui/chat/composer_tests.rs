@@ -381,3 +381,126 @@ fn stop_shows_as_soon_as_a_turn_is_live(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(has_stop(cx), "a turn started, no step yet: Stop already");
 }
+
+#[gpui_kit::test]
+fn turn_handoff_removes_streaming_bubble_and_stop_button_despite_cached_poll(
+    cx: &mut TestAppContext,
+) {
+    use emberhut_api::ids::MessageId;
+    use emberhut_api::live::{
+        LiveDelta, LiveMessageEvent, LiveStep, LiveStepEvent, LiveStepKind, LiveStepStatus,
+        LiveTurnEnd, RoomStreamEvent, TurnEndReason,
+    };
+
+    let (_backend, store, window) = open_chat(cx);
+    let reply =
+        crate::fixtures::message_at(77, "2026-01-01T00:00:00Z", json!({"text": "Hello world!"}));
+    let stale_poll = || {
+        state(json!({
+            "busy": true,
+            "live": {"turn": 9, "text": "Hello world!", "doing": "Replying"}
+        }))
+    };
+
+    store.update(cx, |store, cx| {
+        store.take_stream_event_for_tests(
+            RoomStreamEvent::Step(LiveStepEvent {
+                turn: 9,
+                seq: 1,
+                doing: Some("Replying".into()),
+                steps: vec![LiveStep {
+                    id: "s1".into(),
+                    kind: LiveStepKind::Tool,
+                    label: "Checking".into(),
+                    status: LiveStepStatus::Done,
+                    detail: None,
+                }],
+                groups: Vec::new(),
+            }),
+            cx,
+        );
+        store.take_stream_event_for_tests(
+            RoomStreamEvent::Delta(LiveDelta {
+                turn: 9,
+                seq: 2,
+                start: true,
+                text: "Hello world!".into(),
+            }),
+            cx,
+        );
+        store.take_state_for_tests(stale_poll(), cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(drawn(cx, window, "stop"), 1);
+    assert_eq!(drawn(cx, window, "streaming-bubble"), 1);
+    assert_eq!(drawn(cx, window, "working-line"), 1);
+
+    store.update(cx, |store, cx| {
+        store.take_stream_event_for_tests(
+            RoomStreamEvent::Message(Box::new(LiveMessageEvent {
+                turn: Some(9),
+                message: reply,
+            })),
+            cx,
+        );
+        store.take_stream_event_for_tests(
+            RoomStreamEvent::TurnEnd(LiveTurnEnd {
+                turn: 9,
+                seq: 3,
+                reason: TurnEndReason::Replied,
+                message_id: Some(MessageId::new(77)),
+            }),
+            cx,
+        );
+    });
+    cx.run_until_parked();
+    assert_eq!(drawn(cx, window, "stop"), 0, "stop hides at once");
+    assert_eq!(
+        drawn(cx, window, "streaming-bubble"),
+        0,
+        "no duplicate streaming bubble after handoff"
+    );
+    assert_eq!(drawn(cx, window, "working-line"), 0);
+    store.read_with(cx, |store, _| {
+        assert!(store.live().is_none());
+        assert!(store.live_turn().is_none());
+    });
+
+    store.update(cx, |store, cx| store.take_state_for_tests(stale_poll(), cx));
+    cx.run_until_parked();
+    assert_eq!(drawn(cx, window, "stop"), 0);
+    assert_eq!(drawn(cx, window, "streaming-bubble"), 0);
+    assert_eq!(drawn(cx, window, "working-line"), 0);
+}
+
+#[gpui_kit::test]
+fn running_task_thread_keeps_stop_visible_while_sse_is_idle(cx: &mut TestAppContext) {
+    use emberhut_api::live::{LiveEvent, LiveSnapshot, RoomStreamEvent};
+
+    let (_backend, store, window) = open_chat(cx);
+    store.update(cx, |store, cx| {
+        store.take_live_for_tests(LiveEvent::Idle, cx);
+        store.take_state_for_tests(
+            state(json!({
+                "busy": true,
+                "live": null,
+                "thread": {
+                    "room": 1,
+                    "parent": 1,
+                    "parentName": "Main",
+                    "task": 12,
+                    "anchor": 1,
+                    "anchorPreview": "Check",
+                    "running": true
+                }
+            })),
+            cx,
+        );
+        store.take_stream_event_for_tests(
+            RoomStreamEvent::Snapshot(LiveSnapshot { seq: 4, live: None }),
+            cx,
+        );
+    });
+    cx.run_until_parked();
+    assert_eq!(drawn(cx, window, "stop"), 1, "running thread keeps Stop");
+}

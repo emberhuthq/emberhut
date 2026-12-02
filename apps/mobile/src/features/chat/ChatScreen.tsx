@@ -20,7 +20,7 @@ import type { TabScreenProps } from "@/navigation/types";
 import { api, chatStore, prefsStore, talkStore } from "@/services";
 import { offlineReason } from "@/state/connection";
 import { useChat, useConnection, useFallback, useLive, usePrefs, useTalk } from "@/state/hooks";
-import { liveLine } from "@/state/live";
+import { isRoomWorking, liveLine } from "@/state/live";
 import { useEmberhutState, useRoomLive, useSetRoomTarget } from "@/state/queries";
 import { queryKeys } from "@/state/query";
 import { delivered } from "@/state/talk";
@@ -64,7 +64,14 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
   const doingSeq = useLive((s) => s.doingSeq[room] ?? 1);
   const thinkingHeading = useLive((s) => s.thinkingHeading[room] ?? null);
   const handedOffId = useLive((s) => s.handedOffId[room] ?? null);
-  const working = live !== null || (here && data?.busy === true) || thread?.running === true;
+  const working = useLive((s) =>
+    isRoomWorking(s, room, {
+      here,
+      live: data?.live,
+      busy: data?.busy,
+      threadRunning: thread?.running === true,
+    }),
+  );
   const pending = useTalk((s) => s.pending[room]);
   const sent = pending !== undefined && chat !== undefined && delivered(pending, chat);
   const latest = useMemo(() => chat?.findLast((m) => !m.mine && !m.event)?.id, [chat]);

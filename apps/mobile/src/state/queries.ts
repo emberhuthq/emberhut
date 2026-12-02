@@ -26,6 +26,7 @@ import { renameEmber, type RenameOutcome } from "@/features/ember/name";
 import { inBackground } from "@/log";
 import { api, chatStore, connectionStore, diaryStore, liveStore, talkStore, themeStore } from "@/services";
 import { delivered } from "./talk";
+import { clearPolledRoomLive, reconcilePolledState } from "./live";
 import { usePrefs, useServerInUse, useSession } from "./hooks";
 import { queryKeys } from "./query";
 
@@ -49,7 +50,8 @@ export function useEmberhutState(asked?: number) {
     refetchInterval: (query) => (query.state.status === "error" ? retryMs : pollMs),
     queryFn: async ({ signal }): Promise<EmberhutState> => {
       try {
-        const state = await api.state.get({ room, looking: AppState.currentState === "active", signal });
+        const raw = await api.state.get({ room, looking: AppState.currentState === "active", signal });
+        const state = reconcilePolledState(liveStore.getState(), room, raw);
         connectionStore.getState().noteSuccess();
         chatStore.getState().hold(room, state.chat);
         themeStore.getState().noteState(state.theme);
@@ -528,14 +530,19 @@ export function useRoomLive(room: number) {
   useEffect(() => {
     if (!ready) return;
     const controller = new AbortController();
+    const clearCachedLive = () => {
+      client.setQueryData<EmberhutState>(queryKeys.state(room), (prev) => clearPolledRoomLive(room, prev));
+    };
     inBackground(
       followRoomLive(
         api.http,
         room,
         (live) => {
           const before = liveStore.getState().byRoom[room] ?? null;
-          if (live === null && before !== null)
+          if (live === null && before !== null) {
+            clearCachedLive();
             inBackground(client.invalidateQueries({ queryKey: queryKeys.state(room) }), "queries: invalidateQueries");
+          }
           liveStore.getState().set(room, live);
         },
         {
@@ -547,8 +554,11 @@ export function useRoomLive(room: number) {
               case "snapshot": {
                 const before = state.byRoom[room] ?? null;
                 state.applySnapshot(room, event.payload);
-                if (event.payload.live === null && before !== null) {
-                  inBackground(client.invalidateQueries({ queryKey: queryKeys.state(room) }), "queries: invalidateQueries");
+                if (event.payload.live === null) {
+                  clearCachedLive();
+                  if (before !== null) {
+                    inBackground(client.invalidateQueries({ queryKey: queryKeys.state(room) }), "queries: invalidateQueries");
+                  }
                 }
                 break;
               }
@@ -573,11 +583,16 @@ export function useRoomLive(room: number) {
                 if (pending && delivered(pending, chatStore.getState().chats[room] ?? [])) {
                   talkStore.getState().forget(room);
                 }
-                state.handOff(room, event.payload.turn, event.payload.message.id);
+                const handedOff = state.handOff(room, event.payload.turn, event.payload.message.id);
+                if (handedOff) {
+                  clearCachedLive();
+                  inBackground(client.invalidateQueries({ queryKey: queryKeys.state(room) }), "queries: invalidateQueries");
+                }
                 break;
               }
               case "turn_end":
                 state.endTurn(room, event.payload.turn);
+                if ((liveStore.getState().byRoom[room] ?? null) === null) clearCachedLive();
                 inBackground(client.invalidateQueries({ queryKey: queryKeys.state(room) }), "queries: invalidateQueries");
                 break;
             }

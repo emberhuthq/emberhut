@@ -196,6 +196,8 @@ pub(crate) struct Store {
     live: Option<Live>,
     /// Rich streaming turn state for the open room (text deltas, thinking, doing sequence).
     live_turn: Option<LiveTurn>,
+    /// SSE following flag and highest ended turn id for the open room.
+    live_sync: live::LiveSync,
     /// Message just handed off from streaming to persisted chat (skips slide-in animation).
     handed_off_message: Option<emberhut_api::ids::MessageId>,
     /// Why the last poll failed, worded for the user.
@@ -376,6 +378,7 @@ impl Store {
             chats: Chats::default(),
             live: None,
             live_turn: None,
+            live_sync: live::LiveSync::default(),
             handed_off_message: None,
             problem: None,
             needs_sign_in: false,
@@ -540,12 +543,23 @@ impl Store {
             .is_some_and(|state| state.room == self.room)
     }
 
-    /// The assistant's current step in the open room: the live stream's, else the state's.
+    /// Whether the open room's sequenced live stream is currently following the server.
+    #[must_use]
+    pub(crate) fn is_live_following(&self) -> bool {
+        self.live_sync.following
+    }
+
+    /// The assistant's current step in the open room: the live stream's alone while following,
+    /// else falling back to the polled state's.
     #[must_use]
     pub(crate) fn live(&self) -> Option<&Live> {
-        self.live
-            .as_ref()
-            .or_else(|| self.state.as_ref()?.live.as_ref())
+        if self.live_sync.following {
+            self.live.as_ref()
+        } else {
+            self.live
+                .as_ref()
+                .or_else(|| self.state.as_ref()?.live.as_ref())
+        }
     }
 
     /// Rich streaming turn state for the open room, if a turn is active or settling.
@@ -679,9 +693,10 @@ impl Store {
     /// Where the assistant stands at `now`, for its status line.
     fn standing<'a>(&'a self, now: &'a jiff::ZonedDateTime) -> status::Standing<'a> {
         let here = self.is_state_here();
+        let thread_running = self.thread_meta().is_some_and(|thread| thread.running);
         status::Standing {
             state: self.state.as_ref(),
-            here,
+            here: here && (!self.live_sync.following || thread_running),
             offline: self.outage(),
             live: self.live.as_ref(),
             // The chip's model: one just chosen counts before the next state brings it.

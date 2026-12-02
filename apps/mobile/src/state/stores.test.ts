@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { StateStorage } from "zustand/middleware";
 import { createConnectionStore, offlineReason, quietMs } from "@/state/connection";
-import { createLiveStore, liveLine } from "@/state/live";
+import { clearPolledRoomLive, createLiveStore, isRoomWorking, liveLine, reconcilePolledState } from "@/state/live";
 import { createPrefsStore } from "@/state/prefs";
 
 describe("connection", () => {
@@ -91,6 +91,65 @@ describe("live", () => {
     store.getState().handOff(3, 9, 404);
     expect(store.getState().byRoom[3]).toBeNull();
     expect(store.getState().handedOffId[3]).toBe(404);
+    expect(store.getState().lastEndedTurn[3]).toBe(9);
+  });
+
+  it("clears working state immediately on handoff and ignores stale ended-turn polls", () => {
+    const store = createLiveStore();
+    const stalePoll = { text: "Hello world!", doing: "Replying", turn: 9 };
+
+    store.getState().setFollowing(4, true);
+    store.getState().applyDelta(4, { turn: 9, seq: 1, start: true, text: "Hello world!" });
+    expect(isRoomWorking(store.getState(), 4, { here: true, live: stalePoll, busy: true })).toBe(true);
+
+    const handedOff = store.getState().handOff(4, 9, 501);
+    expect(handedOff).toBe(true);
+    expect(store.getState().byRoom[4]).toBeNull();
+    expect(store.getState().lastEndedTurn[4]).toBe(9);
+    expect(liveLine(store.getState(), 4, stalePoll)).toBeNull();
+    expect(isRoomWorking(store.getState(), 4, { here: true, live: stalePoll, busy: true })).toBe(false);
+    expect(isRoomWorking(store.getState(), 4, { here: true, live: stalePoll, busy: true, threadRunning: true })).toBe(true);
+
+    const cachedCleared = clearPolledRoomLive(4, { room: 4, busy: true, live: stalePoll, thread: null });
+    expect(cachedCleared).toEqual({ room: 4, busy: false, live: null, thread: null });
+
+    const threadKept = clearPolledRoomLive(4, {
+      room: 4,
+      busy: true,
+      live: stalePoll,
+      thread: { running: true },
+    });
+    expect(threadKept).toEqual({ room: 4, busy: true, live: null, thread: { running: true } });
+
+    // Even after SSE disconnects, stale ended-turn polls do not resurrect turn 9.
+    store.getState().setFollowing(4, false);
+    expect(liveLine(store.getState(), 4, stalePoll)).toBeNull();
+    expect(isRoomWorking(store.getState(), 4, { here: true, live: stalePoll, busy: true })).toBe(false);
+    expect(reconcilePolledState(store.getState(), 4, { room: 4, busy: true, live: stalePoll })).toEqual({
+      room: 4,
+      busy: false,
+      live: null,
+    });
+
+    // A newer turn (> lastEndedTurn) still works via poll fallback when disconnected.
+    const nextPoll = { text: "Next reply", doing: "Working", turn: 10 };
+    expect(liveLine(store.getState(), 4, nextPoll)).toEqual(nextPoll);
+    expect(isRoomWorking(store.getState(), 4, { here: true, live: nextPoll, busy: true })).toBe(true);
+    expect(reconcilePolledState(store.getState(), 4, { room: 4, busy: true, live: nextPoll })).toEqual({
+      room: 4,
+      busy: true,
+      live: nextPoll,
+    });
+
+    // Stale endTurn for an older turn does not clear a newer active turn.
+    store.getState().setFollowing(4, true);
+    store.getState().applyDelta(4, { turn: 11, seq: 2, start: true, text: "Turn 11" });
+    store.getState().endTurn(4, 10);
+    expect(store.getState().byRoom[4]?.text).toBe("Turn 11");
+    expect(store.getState().lastEndedTurn[4]).toBe(10);
+    store.getState().endTurn(4, 11);
+    expect(store.getState().byRoom[4]).toBeNull();
+    expect(store.getState().lastEndedTurn[4]).toBe(11);
   });
 });
 

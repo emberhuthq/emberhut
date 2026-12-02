@@ -616,6 +616,189 @@ fn v3_stream_events_preserve_plan_groups_subagents_and_heading_across_snapshots(
     });
 }
 
+#[gpui_kit::test]
+fn handoff_and_turn_end_clear_cached_state_live_busy_and_kick_poll(cx: &mut TestAppContext) {
+    use emberhut_api::ids::MessageId;
+    use emberhut_api::live::{
+        LiveDelta, LiveMessageEvent, LiveTurnEnd, RoomStreamEvent, TurnEndReason,
+    };
+
+    let backend = Arc::new(FakeBackend::new([]));
+    let store = store(cx, &backend);
+    let polls = |backend: &FakeBackend| {
+        backend
+            .calls()
+            .iter()
+            .filter(|call| matches!(call, Call::State(..)))
+            .count()
+    };
+    store.update(cx, Store::start_poll);
+    cx.run_until_parked();
+    assert_eq!(polls(&backend), 1, "initial poll");
+
+    store.update(cx, |store, cx| {
+        store.take_stream_event(
+            RoomId::MAIN,
+            RoomStreamEvent::Delta(LiveDelta {
+                turn: 9,
+                seq: 1,
+                start: true,
+                text: "Hello world!".into(),
+            }),
+            cx,
+        );
+        assert!(store.is_live_following());
+        store.take_state_for_tests(
+            state(json!({
+                "busy": true,
+                "live": {"turn": 9, "text": "Hello world!", "doing": "Replying"}
+            })),
+            cx,
+        );
+        assert!(store.state().is_some_and(|s| s.busy && s.live.is_some()));
+
+        let reply = message_at(77, "2026-01-01T00:00:00Z", json!({"text": "Hello world!"}));
+        store.take_stream_event(
+            RoomId::MAIN,
+            RoomStreamEvent::Message(Box::new(LiveMessageEvent {
+                turn: Some(9),
+                message: reply,
+            })),
+            cx,
+        );
+        assert!(store.live().is_none());
+        assert!(store.live_turn().is_none());
+        assert!(!store.is_working());
+        assert_eq!(store.live_sync.last_ended_turn, Some(9));
+        assert!(store.state().is_some_and(|s| !s.busy && s.live.is_none()));
+        assert_eq!(
+            store.chats().messages(RoomId::MAIN).last().map(|m| m.id),
+            Some(MessageId::new(77))
+        );
+    });
+    cx.run_until_parked();
+    assert_eq!(polls(&backend), 2, "handoff kicked poll immediately");
+
+    store.update(cx, |store, cx| {
+        store.take_stream_event(
+            RoomId::MAIN,
+            RoomStreamEvent::TurnEnd(LiveTurnEnd {
+                turn: 9,
+                seq: 2,
+                reason: TurnEndReason::Replied,
+                message_id: Some(MessageId::new(77)),
+            }),
+            cx,
+        );
+    });
+    cx.run_until_parked();
+    assert_eq!(polls(&backend), 3, "turn_end kicked poll unconditionally");
+}
+
+#[gpui_kit::test]
+fn stale_inflight_poll_after_handoff_does_not_resurrect_ended_turn(cx: &mut TestAppContext) {
+    use emberhut_api::ids::MessageId;
+    use emberhut_api::live::{
+        LiveDelta, LiveMessageEvent, LiveTurnEnd, RoomStreamEvent, TurnEndReason,
+    };
+
+    let backend = Arc::new(FakeBackend::new([]));
+    let store = store(cx, &backend);
+    store.update(cx, |store, cx| {
+        store.take_stream_event(
+            RoomId::MAIN,
+            RoomStreamEvent::Delta(LiveDelta {
+                turn: 9,
+                seq: 1,
+                start: true,
+                text: "Hello world!".into(),
+            }),
+            cx,
+        );
+        let reply = message_at(77, "2026-01-01T00:00:00Z", json!({"text": "Hello world!"}));
+        store.take_stream_event(
+            RoomId::MAIN,
+            RoomStreamEvent::Message(Box::new(LiveMessageEvent {
+                turn: Some(9),
+                message: reply,
+            })),
+            cx,
+        );
+        store.take_stream_event(
+            RoomId::MAIN,
+            RoomStreamEvent::TurnEnd(LiveTurnEnd {
+                turn: 9,
+                seq: 2,
+                reason: TurnEndReason::Replied,
+                message_id: Some(MessageId::new(77)),
+            }),
+            cx,
+        );
+
+        let stale_poll = || {
+            state(json!({
+                "busy": true,
+                "live": {"turn": 9, "text": "Hello world!", "doing": "Replying"}
+            }))
+        };
+        store.take_state_for_tests(stale_poll(), cx);
+        assert!(store.live().is_none());
+        assert!(store.live_turn().is_none());
+        assert!(!store.is_working());
+        assert!(store.state().is_some_and(|s| !s.busy && s.live.is_none()));
+
+        store.take_live(RoomId::MAIN, LiveEvent::Idle, cx);
+        assert!(!store.is_live_following());
+        store.take_state_for_tests(stale_poll(), cx);
+        assert!(store.live().is_none());
+        assert!(store.live_turn().is_none());
+        assert!(!store.is_working());
+
+        store.take_state_for_tests(
+            state(json!({
+                "busy": true,
+                "live": {"turn": 10, "text": "Next reply", "doing": "Thinking"}
+            })),
+            cx,
+        );
+        assert_eq!(store.live().map(|l| l.turn), Some(Some(10)));
+        assert_eq!(store.live_turn().and_then(|t| t.turn), Some(10));
+        assert!(store.is_working());
+        assert!(store.state().is_some_and(|s| s.busy && s.live.is_some()));
+
+        store.switch_room(OTHER, cx);
+        assert!(!store.is_live_following());
+        assert_eq!(store.live_sync.last_ended_turn, None);
+    });
+}
+
+#[gpui_kit::test]
+fn non_sse_poll_fallback_tracks_live_turn_and_clears_when_idle(cx: &mut TestAppContext) {
+    let backend = Arc::new(FakeBackend::new([]));
+    let store = store(cx, &backend);
+    store.update(cx, |store, cx| {
+        assert!(!store.is_live_following());
+        store.take_state_for_tests(
+            state(json!({
+                "busy": true,
+                "live": {"text": "Polling reply", "doing": "Working"}
+            })),
+            cx,
+        );
+        assert_eq!(store.live().map(|l| l.text.as_str()), Some("Polling reply"));
+        assert_eq!(
+            store.live_turn().map(|t| t.text.as_str()),
+            Some("Polling reply")
+        );
+        assert!(store.is_working());
+
+        store.take_state_for_tests(state(json!({"busy": false, "live": null})), cx);
+        assert!(store.live().is_none());
+        assert!(store.live_turn().is_none());
+        assert!(!store.is_working());
+    });
+}
+
 mod reading {
     use super::*;
     use crate::store::poll::POLL_EVERY;

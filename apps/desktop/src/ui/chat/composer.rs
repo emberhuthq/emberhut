@@ -376,10 +376,13 @@ fn call_change_line(action: RecordAction, p: &Pal) -> impl IntoElement {
 }
 
 /// Whether the assistant works in the open room now: a turn is live there (with or without a
-/// step yet), or the room's state says so.
+/// step yet), or — when not following the live stream — the room's polled state says so, or a
+/// task thread is running.
 pub(super) fn is_working(store: &Store) -> bool {
     store.live().is_some()
-        || (store.is_state_here() && store.state().is_some_and(|state| state.busy))
+        || (!store.is_live_following()
+            && store.is_state_here()
+            && store.state().is_some_and(|state| state.busy))
         || store.thread_meta().is_some_and(|thread| thread.running)
 }
 

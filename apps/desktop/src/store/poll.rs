@@ -277,12 +277,23 @@ impl Store {
         asked: Instant,
         cx: &mut Context<'_, Self>,
     ) {
-        let FreshState { state, etag } = fresh;
+        let FreshState { mut state, etag } = fresh;
         self.etag = etag;
         if self.chats.join(room, &state.chat) {
             self.chat_changed(room, cx);
         }
-        if let Some(live) = state.live.as_ref() {
+        let thread_running = state
+            .thread
+            .as_ref()
+            .is_some_and(|thread| thread.room == room && thread.running);
+        let stale_turn = self
+            .live_sync
+            .is_stale_turn(state.live.as_ref().and_then(|live| live.turn));
+        let suppress_polled_live = (self.live_sync.following && self.live.is_none()) || stale_turn;
+        if suppress_polled_live {
+            state.live = None;
+            state.busy = thread_running;
+        } else if let Some(live) = state.live.as_ref() {
             if self.live.is_none() && room == self.room {
                 let (prev_doing, prev_seq, prev_started) =
                     self.live_turn.as_ref().map_or((None, 0, None), |t| {
@@ -294,7 +305,7 @@ impl Store {
                 }
                 self.live_turn = Some(turn);
             }
-        } else {
+        } else if !self.live_sync.following {
             self.live = None;
             self.live_turn = None;
         }

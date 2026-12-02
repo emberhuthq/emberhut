@@ -155,6 +155,7 @@ impl Store {
         self.etag = None;
         self.live = None;
         self.live_turn = None;
+        self.live_sync = super::live::LiveSync::default();
         self.handed_off_message = None;
         self.problem = None;
         self.needs_sign_in = false;
