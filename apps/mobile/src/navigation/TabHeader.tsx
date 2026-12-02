@@ -7,6 +7,7 @@ import {
 import { useMemo, type ComponentType } from "react";
 import { Platform } from "react-native";
 import { useTheme } from "@/theme";
+import { SolidHeader } from "@/ui";
 import type { TabParamList, TabScreenProps } from "./types";
 
 /**
@@ -47,7 +48,12 @@ export function withHeader<Name extends keyof TabParamList>(
         }}
       >
         <Stack.Screen name="screen" options={screen}>
-          {(stack) => <Inner tab={tab} header={stack.navigation} />}
+          {(stack) => (
+            // A solid header holds the page below it, so what the page pins to its top sits right under the header.
+            <SolidHeader.Provider value={solid}>
+              <Inner tab={tab} header={stack.navigation} />
+            </SolidHeader.Provider>
+          )}
         </Stack.Screen>
       </Stack.Navigator>
     );

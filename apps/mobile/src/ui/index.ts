@@ -5,7 +5,7 @@ export { Chip, type ChipProps, type ChipTone } from "./Chip";
 export { Collapsible, type CollapsibleProps } from "./Collapsible";
 export { Face } from "./Face";
 export { FoldRow } from "./FoldRow";
-export { TranslucentBars, useBarInsets, useSeeThrough } from "./barInsets";
+export { SolidHeader, TranslucentBars, useBarInsets, useSeeThrough } from "./barInsets";
 export { Glass, reduceTransparencyStore, useReduceTransparency, type GlassProps } from "./Glass";
 export { Icon, type IconName, type IconProps } from "./Icon";
 export { KeyboardAvoider, type KeyboardAvoiderProps } from "./KeyboardAvoider";

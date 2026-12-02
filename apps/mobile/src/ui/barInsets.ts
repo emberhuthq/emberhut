@@ -1,10 +1,14 @@
 import { HeaderHeightContext } from "@react-navigation/elements";
 import { createContext, useContext } from "react";
 import { BottomTabBarHeightContext } from "react-native-bottom-tabs";
+import { barCover } from "./barCover";
 import { useReduceTransparency } from "./Glass";
 
 /** True under the tabs on iOS, where the native header and tab bar are see-through and the page runs under both. */
 export const TranslucentBars = createContext(false);
+
+/** True under a tab whose header is solid even on iOS (the room's): its page starts below the header, not under it. */
+export const SolidHeader = createContext(false);
 
 /**
  * Whether what floats over a page (the bars, the message box) is see-through: iOS's translucent bars, unless Reduce
@@ -22,7 +26,8 @@ export function useSeeThrough(): boolean {
  */
 export function useBarInsets(): { top: number; bottom: number } {
   const translucent = useContext(TranslucentBars);
+  const solidHeader = useContext(SolidHeader);
   const header = useContext(HeaderHeightContext) ?? 0;
   const tabBar = useContext(BottomTabBarHeightContext) ?? 0;
-  return translucent ? { top: header, bottom: tabBar } : { top: 0, bottom: 0 };
+  return barCover({ translucent, solidHeader, header, tabBar });
 }
