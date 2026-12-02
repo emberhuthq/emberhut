@@ -149,6 +149,12 @@ numeric_id! {
 }
 
 numeric_id! {
+    /// One ask put to the person on a task: every ask (a re-check too) has its own, and an
+    /// answer names the ask it answered.
+    AskId
+}
+
+numeric_id! {
     /// A signed-in device's session row.
     DeviceId
 }

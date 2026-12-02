@@ -10,6 +10,7 @@
 
 use crate::chat::ChatFile;
 use crate::ids::{ApproverId, ConfiguredAgentId};
+use crate::tasks::AskKind;
 use crate::theme::{AccentChange, Appearance, is_hex_colour};
 
 /// Text that isn't empty or only whitespace: the server trims what it reads, so blank text is
@@ -119,6 +120,36 @@ pub(crate) fn known_appearance(appearance: &Option<Appearance>, _context: &()) -
         return Err(garde::Error::new(format!(
             "one of {}",
             Appearance::KNOWN.join(", ")
+        )));
+    }
+    Ok(())
+}
+
+/// An ask's kind, when given, is one this contract knows.
+pub(crate) fn known_ask_kind(kind: &Option<AskKind>, _context: &()) -> garde::Result {
+    if kind.as_ref().is_some_and(|kind| !kind.is_known()) {
+        return Err(garde::Error::new(format!(
+            "one of {}",
+            AskKind::KNOWN.join(", ")
+        )));
+    }
+    Ok(())
+}
+
+/// An ask's brief, when given: a few short bullets
+/// ([`crate::task_ask::BRIEF_MAX`] of [`crate::task_ask::BRIEF_LINE_MAX`] characters at most).
+pub(crate) fn ask_brief(brief: &Option<Vec<String>>, _context: &()) -> garde::Result {
+    use crate::task_ask::{BRIEF_LINE_MAX, BRIEF_MAX};
+    let Some(lines) = brief else { return Ok(()) };
+    if lines.len() > BRIEF_MAX {
+        return Err(garde::Error::new(format!("at most {BRIEF_MAX} bullets")));
+    }
+    if lines
+        .iter()
+        .any(|line| line.chars().count() > BRIEF_LINE_MAX)
+    {
+        return Err(garde::Error::new(format!(
+            "a bullet is at most {BRIEF_LINE_MAX} characters"
         )));
     }
     Ok(())

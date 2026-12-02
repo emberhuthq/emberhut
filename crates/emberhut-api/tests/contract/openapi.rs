@@ -17,6 +17,7 @@ use emberhut_api::runner::pairing::{NewRunnerCode, PairRunner, RunnerCode, Runne
 use emberhut_api::settings::SettingsRequest;
 use emberhut_api::state::State;
 use emberhut_api::switches::{SwitchAction, SwitchPage};
+use emberhut_api::task_ask::{ProgramAskReply, ProgramAskRequest, TaskAnswers};
 use emberhut_api::task_thread::{
     AnchorThread, BranchTaskReply, BranchTaskRequest, ThreadMeta, ThreadSteerReply,
     ThreadSteerRequest, TrackSessionReply, TrackSessionRequest,
@@ -81,6 +82,9 @@ fn document() -> Value {
     components = with::<RoomAccountBadge>(components);
     components = with::<RoomAccountPage>(components);
     components = with::<RoomAccountChange>(components);
+    components = with::<ProgramAskRequest>(components);
+    components = with::<ProgramAskReply>(components);
+    components = with::<TaskAnswers>(components);
     let json = OpenApiBuilder::new()
         .components(Some(components.build()))
         .build()
@@ -132,6 +136,9 @@ fn schemas_use_the_wire_names() {
     assert!(properties(&document, "RoomAccountBadge").contains_key("used7d"));
     assert!(properties(&document, "RoomAccountPage").contains_key("defaultMode"));
     assert!(properties(&document, "ProviderAccountInfo").contains_key("supportsUsage"));
+    assert!(properties(&document, "ProgramAskRequest").contains_key("decideBy"));
+    assert!(properties(&document, "ProgramAskReply").contains_key("alerted"));
+    assert!(properties(&document, "TaskAnswer").contains_key("at"));
 }
 
 #[test]
