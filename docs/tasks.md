@@ -53,6 +53,13 @@ worker from the task.
 Programs on the hut's computer can hand your ember a job too, with `POST /api/tasks` and the key
 in the file `--program-key-file` names. Without that file, no program can make a task.
 
+A program that owns a decision, such as a posting queue, can put its own ask on a task with the
+same key: `POST /api/tasks/{id}/ask` puts the card under Needs you exactly as the program wrote it,
+and can alert your phone; `GET /api/tasks/{id}/answers` reads your answer back; and
+`POST /api/tasks/{id}/ask/withdraw` takes the card down when the program settled it another way.
+Your ember isn't woken to ask it, and your answer carries the task on as any answer does.
+[The API](api.md) has the details.
+
 ## Projects and goals
 
 A task can belong to a project, and to an area of that project. Pausing a project until a day
