@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { emberhutLink } from "./emberhutLink";
+import { emberhutLink, isSsoCallbackUrl, SSO_REDIRECT_URL } from "./emberhutLink";
 
 describe("emberhutLink", () => {
   it("reads the app's own links", () => {
@@ -29,6 +29,19 @@ describe("emberhutLink", () => {
     expect(emberhutLink("emberhut://notes")).toBeNull();
     expect(emberhutLink("emberhut://note/3")).toBeNull();
     expect(emberhutLink("emberhut://taskx/7")).toBeNull();
+    expect(emberhutLink("emberhut://sso-callback?rotating_token_nonce=abc")).toBeNull();
+    expect(emberhutLink("emberhut://pair?code=1234")).toBeNull();
     expect(emberhutLink("emberhut://approvals?from=slack")).toEqual({ screen: "Approvals" });
+  });
+
+  it("recognizes OAuth SSO callback links without matching pairing or screen links", () => {
+    expect(SSO_REDIRECT_URL).toBe("emberhut://sso-callback");
+    expect(isSsoCallbackUrl("emberhut://sso-callback")).toBe(true);
+    expect(isSsoCallbackUrl("emberhut://sso-callback?rotating_token_nonce=abc#fragment")).toBe(true);
+    expect(isSsoCallbackUrl("emberhut://sso-callback/done")).toBe(true);
+    expect(isSsoCallbackUrl("emberhut://sso-callback-other")).toBe(false);
+    expect(isSsoCallbackUrl("emberhut://pair?code=1234")).toBe(false);
+    expect(isSsoCallbackUrl("emberhut://task/1")).toBe(false);
+    expect(isSsoCallbackUrl("https://emberhut.com/pair#id=a&code=b")).toBe(false);
   });
 });

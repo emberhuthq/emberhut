@@ -154,8 +154,8 @@ Off unless the build turns it on (ADR 0007, section 5). It finds your machines; 
   for features the app doesn't use (web3 wallets through `@coinbase/wallet-sdk` and `@base-org/account`, Stripe, password
   strength), with `crypto-js` (deprecated upstream, still Clerk's) and `core-js`. `@clerk/react` imports `react-dom`, so
   the app depends on it: keep `react-dom` at exactly the version of `react` (both pinned) when either moves.
-- **On**: More, Account. Sign in or create an account with a code Clerk emails (the app's own screens via `@clerk/expo`'s `useSignIn` and `useSignUp`; Clerk's client token in
-  secure storage through its expo-secure-store cache). A Sign in / Create account toggle lets users pick either flow directly, and entering an unknown email in Sign in automatically falls back to creating the account (`form_identifier_not_found`), while entering an existing email in Create account falls back to signing in (`form_identifier_exists`). The account's machines come from `GET /v1/machines`
+- **On**: More, Account. Sign in or create an account with Apple, Google, or GitHub (`@clerk/expo`'s `useSSO`, using `expo-web-browser` / `expo-auth-session` with `emberhut://sso-callback` via `ASWebAuthenticationSession` on iOS and Chrome Custom Tabs on Android; requires `emberhut://sso-callback` in Clerk's redirect URL allowlist and the providers enabled in Clerk), or with a code Clerk emails (the app's own screens via `@clerk/expo`'s `useSignIn` and `useSignUp`; Clerk's client token in
+  secure storage through its expo-secure-store cache). `notificationLinking` (`src/push/native.ts`) ignores `emberhut://sso-callback` so React Navigation never intercepts OAuth callbacks. A Sign in / Create account toggle lets users pick either flow directly, and entering an unknown email in Sign in automatically falls back to creating the account (`form_identifier_not_found`), while entering an existing email in Create account falls back to signing in (`form_identifier_exists`). The account's machines come from `GET /v1/machines`
   ([docs/directory.md](../../docs/directory.md)) with `getToken({ template: "emberhut-directory" })`, with whether each is
   connected or when it was last seen, polled every 30 s while on screen; Unlink is `DELETE /v1/machines/{id}`. A 401
   signs the phone out of the account (never out of a machine); 429 and 503 only say to try again later.
@@ -166,9 +166,7 @@ Off unless the build turns it on (ADR 0007, section 5). It finds your machines; 
   entry in `pnpm-workspace.yaml`) are required only when `EXPO_PUBLIC_EMBERHUT_PASSKEYS=1`, so their JavaScript is bundled
   only then. Their native module is still linked into every build: Expo's autolinking takes exclusions only from
   `package.json`, not per build. They need Clerk's paid plan, and the app's associated domain (`webcredentials:`) set up
-  with the store builds; until then they stay off. Signing in with Google isn't offered: Clerk's browser flow returns
-  through a custom URL scheme, which ADR 0007 rules out for account codes, and its native Google sign-in needs another
-  native module and Google client ids.
+  with the store builds; until then they stay off.
 
 Plain HTTP is allowed only to localhost and to IP addresses in the private, loopback and CGNAT ranges
 (`src/api/localNetwork.ts`), since a self-hosted server is often reached that way on a home network or a VPN; it is the
@@ -238,7 +236,7 @@ Not run by CI (no Xcode or Android SDK there); record the result in the pull req
 
 - Pairing by QR code, on a device (the Simulator has no camera): the camera is asked for only when Scan is tapped; a QR
   code from Pair another device or the server pairs, a QR code that isn't a pairing link is said so, and a link whose
-  machine answers with another key is refused. With the account on: create an account or sign in by emailed code (including automatic sign-up fallback for new emails and automatic sign-in fallback for existing ones), list machines, Unlink, sign out, delete an account via the two-step confirmation back to the signed-out screen, and pin a tapped machine on the sign-in screen.
+  machine answers with another key is refused. With the account on: test Continue with Apple, Google, and GitHub (including cancelling mid-flow), create an account or sign in by emailed code (including automatic sign-up fallback for new emails and automatic sign-in fallback for existing ones), list machines, Unlink, sign out, delete an account via the two-step confirmation back to the signed-out screen, and pin a tapped machine on the sign-in screen.
 - iOS, a Release build on iOS 26 (Simulator or device), on a Mac:
   - pairing over `http://` to a private (192.168/16) and a CGNAT (100.64/10) address works;
   - an `http://` address by name is refused by the sign-in screen;

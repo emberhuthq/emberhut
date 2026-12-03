@@ -4,6 +4,7 @@ import * as Device from "expo-device";
 import * as Notifications from "expo-notifications";
 import { AndroidImportance } from "expo-notifications";
 import { Linking, Platform } from "react-native";
+import { isSsoCallbackUrl } from "@/navigation/emberhutLink";
 import { channelId, tappedLink } from "./link";
 import { apnsEnv, type PushPlatform } from "./registration";
 
@@ -70,10 +71,14 @@ function responseLink(response: Notifications.NotificationResponse | null): stri
 /** React Navigation's links, with the ones a tapped notification opens (cold start and while running). */
 export const notificationLinking: Pick<LinkingOptions<object>, "getInitialURL" | "subscribe"> = {
   async getInitialURL() {
-    return (await Linking.getInitialURL()) ?? responseLink(Notifications.getLastNotificationResponse());
+    const initial = await Linking.getInitialURL();
+    if (initial && !isSsoCallbackUrl(initial)) return initial;
+    return responseLink(Notifications.getLastNotificationResponse());
   },
   subscribe(listener) {
-    const links = Linking.addEventListener("url", ({ url }) => listener(url));
+    const links = Linking.addEventListener("url", ({ url }) => {
+      if (!isSsoCallbackUrl(url)) listener(url);
+    });
     const taps = Notifications.addNotificationResponseReceivedListener((response) => {
       const link = responseLink(response);
       if (link) listener(link);

@@ -15,6 +15,19 @@ export type EmberhutLink =
 
 const numbered = { task: "Task", project: "Project", party: "Party", approval: "Approval" } as const;
 
+/** Path under the app scheme used as Clerk's OAuth callback redirect (`emberhut://sso-callback`). */
+export const SSO_CALLBACK_PATH = "sso-callback";
+
+/** Redirect URL passed to Clerk's `useSSO().startSSOFlow`. */
+export const SSO_REDIRECT_URL = `${linkSchemes[0]}${SSO_CALLBACK_PATH}`;
+
+/** True when `url` is an OAuth callback intended for `expo-web-browser` / `expo-auth-session`, not screen navigation. */
+export function isSsoCallbackUrl(url: string): boolean {
+  const scheme = linkSchemes.find((s) => url.startsWith(s));
+  if (scheme === undefined) return false;
+  return /^sso-callback(?=$|[/?#])/i.test(url.slice(scheme.length));
+}
+
 export function emberhutLink(url: string): EmberhutLink | null {
   const scheme = linkSchemes.find((s) => url.startsWith(s));
   if (scheme === undefined) return null;

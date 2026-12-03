@@ -1,6 +1,7 @@
-import { useSignIn, useSignUp } from "@clerk/expo";
-import { useState } from "react";
-import { View } from "react-native";
+import { useSignIn, useSignUp, useSSO } from "@clerk/expo";
+import * as WebBrowser from "expo-web-browser";
+import { useEffect, useRef, useState } from "react";
+import { Platform, StyleSheet, View } from "react-native";
 import { accountConfig } from "@/config/account";
 import { inBackground } from "@/log";
 import { useTheme } from "@/theme";
@@ -15,6 +16,10 @@ import {
   type AuthMode,
   type CodeSentReason,
 } from "./emailCodeFlow";
+import { SocialSignInButtons } from "./SocialSignInButtons";
+import { createSsoCoordinator, type SocialStrategy } from "./ssoFlow";
+
+WebBrowser.maybeCompleteAuthSession();
 
 const modeOptions: readonly { value: AuthMode; label: string }[] = [
   { value: "signIn", label: "Sign in" },
@@ -22,81 +27,112 @@ const modeOptions: readonly { value: AuthMode; label: string }[] = [
 ];
 
 /**
- * Signing in to or creating an emberhut.com account: a code Clerk emails (automatically switching between sign-in and
- * sign-up when needed), or a passkey when the build has them. Clerk's own screens aren't used; these are the app's.
- * Your account lists your huts, and nothing more.
+ * Signing in to or creating an emberhut.com account: Apple, Google, or GitHub SSO, a code Clerk emails (automatically
+ * switching between sign-in and sign-up when needed), or a passkey when the build has them. Clerk's own screens aren't
+ * used; these are the app's. Your account lists your huts, and nothing more.
  */
 export function AccountSignIn() {
-  const { spacing } = useTheme();
+  const { colors, spacing } = useTheme();
   const { signIn, fetchStatus: signInFetchStatus } = useSignIn();
   const { signUp, fetchStatus: signUpFetchStatus } = useSignUp();
+  const { startSSOFlow } = useSSO();
+  const ssoCoordinatorRef = useRef(createSsoCoordinator());
+  const mountedRef = useRef(true);
   const [mode, setMode] = useState<AuthMode>("signIn");
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [sent, setSent] = useState<{ flow: AuthMode; reason: CodeSentReason; email: string } | null>(null);
   const [resent, setResent] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [activeProvider, setActiveProvider] = useState<SocialStrategy | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const busy = submitting || signInFetchStatus === "fetching" || signUpFetchStatus === "fetching";
+  const busy = submitting || activeProvider !== null || signInFetchStatus === "fetching" || signUpFetchStatus === "fetching";
   const emailReady = isPlausibleEmail(email);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (Platform.OS !== "android") return;
+    inBackground(WebBrowser.warmUpAsync(), "AccountSignIn: warmUpAsync");
+    return () => {
+      inBackground(WebBrowser.coolDownAsync(), "AccountSignIn: coolDownAsync");
+    };
+  }, []);
 
   const switchMode = (next: AuthMode) => {
     setMode(next);
     setError(null);
   };
 
+  const startSocial = async (strategy: SocialStrategy) => {
+    if (submitting || ssoCoordinatorRef.current.active !== null) return;
+    setActiveProvider(strategy);
+    setError(null);
+    const outcome = await ssoCoordinatorRef.current.run(strategy, startSSOFlow);
+    if (!mountedRef.current || outcome.kind === "busy") return;
+    setActiveProvider(null);
+    if (outcome.kind === "error") setError(outcome.message);
+  };
+
   const sendCode = async () => {
-    if (submitting || !emailReady) return;
+    if (submitting || activeProvider !== null || !emailReady) return;
     setSubmitting(true);
     setError(null);
     setResent(false);
     try {
       const outcome = await startEmailCode({ signIn, signUp }, mode, email);
+      if (!mountedRef.current) return;
       if (outcome.kind === "codeSent") {
         setSent({ flow: outcome.flow, reason: outcome.reason, email: outcome.email });
       } else if (outcome.kind === "error") {
         setError(outcome.message);
       }
     } finally {
-      setSubmitting(false);
+      if (mountedRef.current) setSubmitting(false);
     }
   };
 
   const verify = async () => {
-    if (submitting || !sent || code.trim() === "") return;
+    if (submitting || activeProvider !== null || !sent || code.trim() === "") return;
     setSubmitting(true);
     setError(null);
     try {
       const outcome = await verifyEmailCode({ signIn, signUp }, sent.flow, code);
-      if (!outcome.ok) setError(outcome.message);
+      if (mountedRef.current && !outcome.ok) setError(outcome.message);
     } finally {
-      setSubmitting(false);
+      if (mountedRef.current) setSubmitting(false);
     }
   };
 
   const resend = async () => {
-    if (submitting || !sent) return;
+    if (submitting || activeProvider !== null || !sent) return;
     setSubmitting(true);
     setError(null);
     setResent(false);
     try {
       const outcome = await resendEmailCode({ signIn, signUp }, sent.flow, sent.email);
+      if (!mountedRef.current) return;
       if (outcome.ok) setResent(true);
       else setError(outcome.message);
     } finally {
-      setSubmitting(false);
+      if (mountedRef.current) setSubmitting(false);
     }
   };
 
   const passkey = async () => {
-    if (submitting) return;
+    if (submitting || activeProvider !== null) return;
     setSubmitting(true);
     setError(null);
     try {
       const outcome = await signInWithPasskey(signIn);
-      if (!outcome.ok) setError(outcome.message);
+      if (mountedRef.current && !outcome.ok) setError(outcome.message);
     } finally {
-      setSubmitting(false);
+      if (mountedRef.current) setSubmitting(false);
     }
   };
 
@@ -161,6 +197,18 @@ export function AccountSignIn() {
           </>
         ) : (
           <>
+            <SocialSignInButtons
+              activeProvider={activeProvider}
+              disabled={busy}
+              onSelect={(strategy) => inBackground(startSocial(strategy), "AccountSignIn: sso")}
+            />
+            <View style={[styles.dividerRow, { gap: spacing.sm }]}>
+              <View style={[styles.dividerLine, { backgroundColor: colors.border }]} />
+              <Text variant="footnote" tone="secondary">
+                or continue with email
+              </Text>
+              <View style={[styles.dividerLine, { backgroundColor: colors.border }]} />
+            </View>
             <Segmented
               options={modeOptions}
               value={mode}
@@ -187,7 +235,7 @@ export function AccountSignIn() {
               label={mode === "signIn" ? "Email me a code" : "Send verification code"}
               onPress={() => inBackground(sendCode(), "AccountSignIn: send code")}
               disabled={!emailReady || busy}
-              loading={busy}
+              loading={submitting}
               block
             />
             {accountConfig?.passkeys && mode === "signIn" ? (
@@ -211,3 +259,8 @@ export function AccountSignIn() {
     </Section>
   );
 }
+
+const styles = StyleSheet.create({
+  dividerRow: { flexDirection: "row", alignItems: "center" },
+  dividerLine: { flex: 1, height: StyleSheet.hairlineWidth },
+});
