@@ -349,3 +349,95 @@ fn words_from_elsewhere_go_in_the_composer_beside_the_column(cx: &mut TestAppCon
         assert_eq!(store.take_started(), None);
     });
 }
+
+#[gpui_kit::test]
+fn quoting_selected_excerpt_sets_pending_reply_sends_and_resends_reply_quote(
+    cx: &mut TestAppContext,
+) {
+    let backend = Arc::new(FakeBackend::new([]));
+    backend.push_talk(Err(Error::Unreachable("offline".into())));
+    let store = store(cx, &backend);
+    take_state(
+        &store,
+        json!({
+            "chat": [message_at(14, "2026-11-25T08:00:00Z", json!({
+                "mine": false,
+                "text": "Opening sentence.\nSecond clause to highlight."
+            }))]
+        }),
+        cx,
+    );
+
+    store.update(cx, |store, cx| {
+        assert!(!store.reply_with_quote(MessageId::new(14), "   ", cx));
+        assert!(store.reply_with_quote(MessageId::new(14), "  Second clause  ", cx));
+        let chip = store.replying().unwrap();
+        assert_eq!(chip.id, MessageId::new(14));
+        assert_eq!(chip.text, "Second clause");
+        assert!(chip.quoted);
+
+        assert!(store.talk("Checking this clause", cx));
+        let pending_quote = store.pending().unwrap().reply.as_ref().unwrap();
+        assert_eq!(pending_quote.text, "Second clause");
+        assert!(pending_quote.quoted);
+    });
+    cx.run_until_parked();
+
+    store.update(cx, Store::resend);
+    cx.run_until_parked();
+
+    let expected = TalkRequest::text(RoomId::MAIN, "Checking this clause")
+        .with_reply_to(MessageId::new(14))
+        .with_reply_quote("Second clause");
+    assert_eq!(talks(&backend), [expected.clone(), expected]);
+
+    // Full-message reply continues to omit reply_quote, while thread steer includes it.
+    store.update(cx, |store, cx| {
+        store.reply_to(
+            &message_at(14, "2026-11-25T08:00:00Z", json!({"text": "Opening"})),
+            cx,
+        );
+        assert!(store.talk("Full reply", cx));
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        talks(&backend).last().unwrap(),
+        &TalkRequest::text(RoomId::MAIN, "Full reply").with_reply_to(MessageId::new(14))
+    );
+
+    let thread_state = json!({
+        "room": 42,
+        "rooms": [
+            crate::fixtures::room(1, json!({})),
+            crate::fixtures::room(42, json!({"name": "Thread", "task": 12, "parent": 1, "anchor": 14}))
+        ],
+        "thread": {
+            "room": 42,
+            "parent": 1,
+            "parentName": "Main",
+            "task": 12,
+            "anchor": 14,
+            "anchorPreview": "Opening",
+            "running": true
+        },
+        "chat": [message_at(21, "2026-11-25T08:05:00Z", json!({"mine": false, "text": "Worker note here"}))],
+    });
+    store.update(cx, |store, cx| {
+        store.switch_room(RoomId::new(42), cx);
+        let reply = Ok(StateReply::Fresh(FreshState {
+            state: Box::new(state(thread_state)),
+            etag: Some(ETag::new("\"t1\"")),
+        }));
+        store.apply(RoomId::new(42), reply, Instant::now(), cx);
+        assert!(store.reply_with_quote(MessageId::new(21), "note here", cx));
+        assert!(store.talk("Steer with quote", cx));
+    });
+    cx.run_until_parked();
+    assert!(backend.calls().into_iter().any(|call| matches!(
+        call,
+        Call::SteerThread(room, req)
+            if room == RoomId::new(42)
+                && req.reply_to == Some(MessageId::new(21))
+                && req.reply_quote.as_deref() == Some("note here")
+    )));
+}

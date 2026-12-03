@@ -26,6 +26,47 @@ describe("talk store", () => {
     expect(sent).toEqual([3]);
   });
 
+  it("sends replyQuote only for quoted excerpts, includes it on thread steer, and keeps it on retry", async () => {
+    const { server, store } = setup();
+    server.on("POST", "/api/talk", () => json(500, { error: "temporary failure" }));
+    await store.getState().send(4, {
+      text: "check this clause",
+      files: [],
+      reply: { id: 5, mine: false, text: "exact highlighted phrase", quoted: true },
+    });
+    expect(server.to("/api/talk")[0]?.body).toEqual({
+      text: "check this clause",
+      files: [],
+      room: 4,
+      replyTo: 5,
+      replyQuote: "exact highlighted phrase",
+    });
+
+    server.on("POST", "/api/talk", () => json(200, { ok: true, started: true }));
+    await store.getState().retry(4);
+    expect(server.to("/api/talk")[1]?.body).toEqual({
+      text: "check this clause",
+      files: [],
+      room: 4,
+      replyTo: 5,
+      replyQuote: "exact highlighted phrase",
+    });
+
+    server.on("POST", "/api/rooms/9/steer", () => json(200, { ok: true, room: 9, task: 12, message: 105, to: "worker", queued: false }));
+    await store.getState().send(9, {
+      text: "steer excerpt",
+      files: [],
+      reply: { id: 5, mine: false, text: "highlighted line", quoted: true },
+      isThread: true,
+    });
+    expect(server.to("/api/rooms/9/steer")[0]?.body).toEqual({
+      text: "steer excerpt",
+      files: [],
+      replyTo: 5,
+      replyQuote: "highlighted line",
+    });
+  });
+
   it("lets go when nothing is started", async () => {
     const { server, store } = setup();
     server.on("POST", "/api/talk", () => json(200, { ok: true }));

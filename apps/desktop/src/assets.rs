@@ -265,6 +265,7 @@ gpui_kit::assets::icon_assets!(
         Power,
         Presentation,
         QrCode,
+        Quote,
         Radio,
         Repeat,
         Reply,

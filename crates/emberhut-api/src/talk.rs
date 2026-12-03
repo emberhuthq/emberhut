@@ -6,6 +6,9 @@ use serde::{Deserialize, Serialize};
 use crate::chat::ChatFile;
 use crate::ids::{MessageId, RoomId};
 
+/// Maximum character length of a quoted reply excerpt.
+pub const REPLY_QUOTE_MAX: usize = 1_000;
+
 /// What the person says.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -24,6 +27,10 @@ pub struct TalkRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "validate", garde(dive))]
     pub reply_to: Option<MessageId>,
+    /// Exact excerpt quoted from the replied-to message (trimmed; at most 1 000 characters).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "validate", garde(length(chars, max = REPLY_QUOTE_MAX)))]
+    pub reply_quote: Option<String>,
     /// The room; Main when left out.
     #[serde(default)]
     #[cfg_attr(feature = "validate", garde(dive))]
@@ -38,6 +45,7 @@ impl TalkRequest {
             text: text.into(),
             files: Vec::new(),
             reply_to: None,
+            reply_quote: None,
             room,
         }
     }
@@ -53,6 +61,14 @@ impl TalkRequest {
     #[must_use]
     pub fn with_reply_to(mut self, message: MessageId) -> Self {
         self.reply_to = Some(message);
+        self
+    }
+
+    /// The same message quoting a specific excerpt from the replied-to message.
+    #[must_use]
+    pub fn with_reply_quote(mut self, quote: impl Into<String>) -> Self {
+        let trimmed = quote.into().trim().to_owned();
+        self.reply_quote = (!trimmed.is_empty()).then_some(trimmed);
         self
     }
 }

@@ -26,13 +26,16 @@ mod replying;
 mod row;
 mod runtime_capsule;
 pub(in crate::ui) mod runtime_popover;
+pub(crate) mod selection;
 mod streaming;
 mod target_picker;
 mod thread_bar;
 mod working;
 
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use emberhut_api::chat::FileKind;
@@ -41,8 +44,8 @@ use gpui_kit::Focusable as _;
 use gpui_kit::component::input::{InputEvent, TextareaState};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    Animation, AnimationExt as _, AnyElement, App, Div, ElementId, Entity, ListAlignment,
-    ListState, Task, Window, div, list, px,
+    Animation, AnimationExt as _, AnyElement, App, Bounds, Div, ElementId, Entity, ListAlignment,
+    ListState, Pixels, Task, Window, div, list, px,
 };
 use jiff::ZonedDateTime;
 
@@ -56,10 +59,11 @@ use crate::store::approvals::shown::visible;
 use crate::store::composer::placeholder;
 use crate::ui::a11y;
 
-/// Registers keybindings owned by the chat composer and runtime popover.
+/// Registers keybindings owned by the chat composer, runtime popover, and quote selection.
 pub(crate) fn bind_keys(cx: &mut App) {
     composer::bind_keys(cx);
     runtime_popover::bind_keys(cx);
+    selection::bind_keys(cx);
 }
 
 /// The most lines the field grows to before it scrolls.
@@ -148,6 +152,12 @@ pub(crate) struct ChatView {
     node_details: Option<Entity<node_details::NodeDetailsView>>,
     /// How node details open in this chat view (docked right column vs modal overlay).
     node_details_mode: NodeDetailsMode,
+    /// Which message initiated the active pointer text selection, and where it pressed down.
+    selection_anchor: Option<selection::SelectionAnchor>,
+    /// Finalized non-empty text selection ready for the floating `"Quote"` pill.
+    active_selection: Option<selection::ActiveQuoteSelection>,
+    /// Latest window-space bounds of `ChatView` for positioning the floating `"Quote"` pill.
+    chat_bounds: Rc<Cell<Bounds<Pixels>>>,
     /// The automation hooks' view of the chat.
     #[cfg(feature = "automation")]
     pub(crate) probe: crate::automation::ChatProbe,
@@ -245,6 +255,9 @@ impl ChatView {
             runtime_popover: None,
             node_details: None,
             node_details_mode: NodeDetailsMode::Overlay,
+            selection_anchor: None,
+            active_selection: None,
+            chat_bounds: Rc::new(Cell::new(Bounds::default())),
             #[cfg(feature = "automation")]
             probe: crate::automation::ChatProbe::default(),
         };
@@ -497,6 +510,7 @@ impl ChatView {
         if now.room != was.room {
             self.places.switch(was.room, now.room, total, &self.list);
             self.new_below.seen();
+            self.clear_selection_state();
             self.target_picker = None;
             self.pacer.reset();
             self.streaming_prose.reset();
@@ -753,7 +767,7 @@ impl ChatView {
         };
         let view = cx.entity().downgrade();
         let on_toggle_subagent: working::ToggleSubagent =
-            std::rc::Rc::new(move |sub_id: &str, _window, cx| {
+            Rc::new(move |sub_id: &str, _window, cx| {
                 drop(view.update(cx, |this, cx| {
                     if !this.open_subagents.remove(sub_id) {
                         this.open_subagents.insert(sub_id.to_owned());
@@ -944,11 +958,8 @@ impl Render for ChatView {
         } else {
             self.empty_body(&p, cx)
         };
-        let chat = div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .bg(p.surface)
+        let chat = self
+            .with_selection_handlers(div().size_full().flex().flex_col().bg(p.surface), cx)
             .on_action(cx.listener(
                 |this, _: &runtime_popover::ToggleRuntimePopover, window, cx| {
                     this.toggle_runtime_popover(window, cx);
@@ -985,6 +996,7 @@ impl Render for ChatView {
             ))
             .children(paused::banner(&self.store, &p, cx))
             .child(self.footer(&p, cx))
+            .children(self.quote_pill(&p, cx))
             .children(self.target_picker.clone())
             .children(self.runtime_popover.clone())
             .children(self.node_details.clone());

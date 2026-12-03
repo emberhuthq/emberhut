@@ -163,3 +163,35 @@ pub(crate) async fn history_needs_a_session() {
         ErrorBody::sign_in_required()
     );
 }
+
+#[tokio::test]
+async fn history_returns_exact_reply_quote_while_preserving_parent_metadata() {
+    let app = TestApp::new().await;
+    let session = app.sign_in().await;
+    say_many(&app, 2).await;
+    let reply_to = 1;
+    let send = app
+        .call(Call::post("/api/talk").token(&session).json(&json!({
+            "text": "Answering excerpt",
+            "replyTo": reply_to,
+            "replyQuote": "exact excerpt from 1",
+        })))
+        .await;
+    assert_eq!(send.status, 200);
+    app.settle().await;
+
+    let page: ChatPage = app
+        .call(Call::get("/api/history").token(&session).query("before=99"))
+        .await
+        .read_as();
+    let reply = page
+        .chat
+        .iter()
+        .find(|m| m.text == "Answering excerpt")
+        .unwrap();
+    let quote = reply.reply.as_ref().unwrap();
+    assert_eq!(quote.id.get(), reply_to);
+    assert!(quote.mine);
+    assert_eq!(quote.text, "exact excerpt from 1");
+    assert!(quote.quoted);
+}

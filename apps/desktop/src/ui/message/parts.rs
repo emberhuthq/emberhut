@@ -13,7 +13,8 @@ use gpui_kit::component::Icon;
 use gpui_kit::component::menu::ContextMenuExt as _;
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Div, ElementId, Entity, Role, SharedString, Window, div, px, relative,
+    AnyElement, App, Div, ElementId, Entity, MouseButton, Pixels, Point, Role, SharedString,
+    Stateful, Window, div, px, relative,
 };
 use jiff::ZonedDateTime;
 
@@ -27,7 +28,7 @@ use crate::store::Store;
 use crate::store::traces::TraceState;
 use crate::ui::a11y::Accessible as _;
 use crate::ui::chat::ChatView;
-use crate::ui::message_menu::{self, OnBranch, OnReply};
+use crate::ui::message_menu::{self, OnBranch, OnQuoteSelection, OnReply, SelectedExcerpt};
 use crate::ui::palette::Pal;
 use crate::ui::prose::{self, Place};
 use crate::ui::quote::{self, Surface};
@@ -60,7 +61,16 @@ pub(crate) struct RowState {
     pub(crate) on_open_thread: OnOpenThread,
     /// Branches this message into a task thread.
     pub(crate) on_branch: OnBranch,
+    /// Records the start of a left-button text selection inside this bubble.
+    pub(crate) on_selection_down: OnSelectionDown,
+    /// Reads the highlighted excerpt belonging to this message when opening its context menu.
+    pub(crate) selected_excerpt: SelectedExcerpt,
+    /// Quotes the highlighted excerpt inside this message.
+    pub(crate) on_quote_selection: OnQuoteSelection,
 }
+
+/// Records the start of a left-button pointer drag inside one message bubble.
+pub(crate) type OnSelectionDown = Rc<dyn Fn(Point<Pixels>, &mut App)>;
 
 /// What a click on a quote does: go to the message it quotes.
 pub(crate) type OnJump = Rc<dyn Fn(MessageId, &mut Window, &mut App)>;
@@ -225,47 +235,7 @@ fn parts(
     } else {
         (None, quote)
     };
-    let menu = message_menu::menu(
-        Rc::clone(row.parsed.text()),
-        message.mine,
-        store,
-        Rc::clone(&row.on_reply),
-        Rc::clone(&row.on_branch),
-    );
-    let bubble = div()
-        .id(ElementId::Name(format!("bubble-{}", message.id).into()))
-        // Seen by the tests (a no-op in a normal build).
-        .debug_selector(|| format!("bubble-{}", message.id))
-        .flex()
-        .flex_col()
-        .gap(px(6.))
-        .rounded(px(17.))
-        .text_size(px(14.));
-    let words = has_words.then(|| {
-        if message.mine {
-            bubble
-                .max_w(relative(0.72))
-                .px(px(13.))
-                .py(px(8.))
-                .bg(p.mine)
-                .text_color(p.on_mine)
-                .line_height(px(20.))
-                .children(inside)
-                .child(prose::mine(&row.parsed, &row.place, store, p))
-                .context_menu(menu)
-                .into_any_element()
-        } else {
-            bubble
-                .max_w(relative(0.82))
-                .px(px(14.))
-                .py(px(9.))
-                .bg(p.theirs)
-                .line_height(px(21.))
-                .child(prose::answer(&row.parsed, &row.place, store, p, cx))
-                .context_menu(menu)
-                .into_any_element()
-        }
-    });
+    let words = has_words.then(|| words_part(message, row, store, inside, p, cx));
     Parts {
         words,
         quote: quote.map(IntoElement::into_any_element),
@@ -286,6 +256,63 @@ fn parts(
         } else {
             gpui_kit::transparent_black()
         },
+    }
+}
+
+fn words_part(
+    message: &ChatMessage,
+    row: &RowState,
+    store: &Entity<Store>,
+    inside: Option<Stateful<Div>>,
+    p: &Pal,
+    cx: &Context<'_, ChatView>,
+) -> AnyElement {
+    let menu = message_menu::menu(
+        Rc::clone(row.parsed.text()),
+        message.mine,
+        store,
+        Rc::clone(&row.selected_excerpt),
+        Rc::clone(&row.on_quote_selection),
+        Rc::clone(&row.on_reply),
+        Rc::clone(&row.on_branch),
+    );
+    let on_selection_down = Rc::clone(&row.on_selection_down);
+    let bubble = div()
+        .id(ElementId::Name(format!("bubble-{}", message.id).into()))
+        // Seen by the tests (a no-op in a normal build).
+        .debug_selector(|| format!("bubble-{}", message.id))
+        .when(!message.event, |d| {
+            d.on_mouse_down(MouseButton::Left, move |event, _, cx| {
+                on_selection_down(event.position, cx);
+            })
+        })
+        .flex()
+        .flex_col()
+        .gap(px(6.))
+        .rounded(px(17.))
+        .text_size(px(14.));
+    if message.mine {
+        bubble
+            .max_w(relative(0.72))
+            .px(px(13.))
+            .py(px(8.))
+            .bg(p.mine)
+            .text_color(p.on_mine)
+            .line_height(px(20.))
+            .children(inside)
+            .child(prose::mine(&row.parsed, &row.place, store, p))
+            .context_menu(menu)
+            .into_any_element()
+    } else {
+        bubble
+            .max_w(relative(0.82))
+            .px(px(14.))
+            .py(px(9.))
+            .bg(p.theirs)
+            .line_height(px(21.))
+            .child(prose::answer(&row.parsed, &row.place, store, p, cx))
+            .context_menu(menu)
+            .into_any_element()
     }
 }
 

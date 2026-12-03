@@ -38,6 +38,8 @@ pub struct Snapshot {
     pub earlier: bool,
     /// The messages the page's replies quote, that still exist.
     pub quoted: Vec<Message>,
+    /// Selected excerpts quoted by replies in `chat`, by reply message id.
+    pub reply_quotes: BTreeMap<MessageId, String>,
     /// The files of the page's messages, of the quoted ones and of each room's last message, by
     /// message (a message without files has no entry).
     pub files: BTreeMap<MessageId, Vec<StoredFile>>,
@@ -50,6 +52,8 @@ pub struct HistoryPage {
     pub chat: Vec<Message>,
     /// The messages the page's replies quote, that still exist.
     pub quoted: Vec<Message>,
+    /// Selected excerpts quoted by replies in `chat`, by reply message id.
+    pub reply_quotes: BTreeMap<MessageId, String>,
     /// The files of the page's messages and of the quoted ones, by message.
     pub files: BTreeMap<MessageId, Vec<StoredFile>>,
 }
@@ -110,6 +114,12 @@ impl SnapshotStore {
         };
         let replies: Vec<MessageId> = chat.iter().filter_map(|m| m.reply_to).collect();
         let quoted = messages::get_many(&txn, &replies).await?;
+        let reply_ids: Vec<MessageId> = chat
+            .iter()
+            .filter(|m| m.reply_to.is_some())
+            .map(|m| m.id)
+            .collect();
+        let reply_quotes = messages::reply_quotes_of(&txn, &reply_ids).await?;
         let shown: Vec<MessageId> = chat
             .iter()
             .chain(&quoted)
@@ -125,6 +135,7 @@ impl SnapshotStore {
             chat,
             earlier,
             quoted,
+            reply_quotes,
             files,
         })
     }
@@ -140,12 +151,19 @@ impl SnapshotStore {
         let chat = messages::page(&txn, room, query).await?;
         let replies: Vec<MessageId> = chat.iter().filter_map(|m| m.reply_to).collect();
         let quoted = messages::get_many(&txn, &replies).await?;
+        let reply_ids: Vec<MessageId> = chat
+            .iter()
+            .filter(|m| m.reply_to.is_some())
+            .map(|m| m.id)
+            .collect();
+        let reply_quotes = messages::reply_quotes_of(&txn, &reply_ids).await?;
         let shown: Vec<MessageId> = chat.iter().chain(&quoted).map(|m| m.id).collect();
         let files = files::of_messages(&txn, &shown).await?;
         txn.commit().await?;
         Ok(HistoryPage {
             chat,
             quoted,
+            reply_quotes,
             files,
         })
     }

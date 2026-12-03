@@ -62,7 +62,13 @@ impl HistoryService {
     /// [`DbError`] when the store fails.
     pub async fn page(&self, room: RoomId, query: HistoryQuery) -> Result<ChatPage, DbError> {
         let page = self.snapshots.history(room, query).await?;
-        let mut chat = chat_lines(&page.chat, &page.quoted, &page.files, self.clock.now());
+        let mut chat = chat_lines(
+            &page.chat,
+            &page.quoted,
+            &page.reply_quotes,
+            &page.files,
+            self.clock.now(),
+        );
         if let Some(refs) = &self.refs {
             crate::services::refs::fill(refs, &mut chat).await?;
         }

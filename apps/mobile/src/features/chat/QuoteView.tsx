@@ -8,7 +8,8 @@ import { plainText } from "@/ui/markdownParse";
 export function QuoteView({ quote, onBubble = false }: { quote: ChatQuote; onBubble?: boolean }) {
   const { colors, spacing } = useTheme();
   const ink = onBubble ? colors.onBubbleMine : colors.textSecondary;
-  const words = plainText(quote.text).trim() || (quote.file ? quote.file.name : "");
+  const excerpt = quote.quoted ? quote.text.replace(/\s+/g, " ").trim() : "";
+  const words = excerpt ? `“${excerpt}”` : plainText(quote.text).trim() || (quote.file ? quote.file.name : "");
   return (
     <View style={[styles.quote, { gap: 1, paddingLeft: spacing.sm, borderLeftColor: onBubble ? colors.onBubbleMine : colors.accent }]}>
       <Text variant="caption" weight="600" style={{ color: ink }}>

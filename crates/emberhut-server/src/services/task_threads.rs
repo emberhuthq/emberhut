@@ -422,6 +422,7 @@ impl TaskThreadService {
         text: String,
         files: Vec<Attachment>,
         reply_to: Option<MessageId>,
+        reply_quote: Option<String>,
     ) -> Result<ThreadSteerReply, TaskThreadError> {
         let Some(room_row) = self.inner.rooms.get(room).await? else {
             return Err(TaskThreadError::NotFound);
@@ -438,11 +439,14 @@ impl TaskThreadService {
             Some(id) => self.inner.messages.get(id).await?,
             None => None,
         };
+        let reply_quote = quoted
+            .as_ref()
+            .and_then(|_| crate::services::talk::normalize_reply_quote(reply_quote));
         let file_ids: Vec<FileId> = files.iter().map(|f| f.file.id).collect();
         let stored_msg = self
             .inner
             .messages
-            .append_with_files(
+            .append_with_files_and_quote(
                 NewMessage {
                     room,
                     author: Author::User,
@@ -450,44 +454,24 @@ impl TaskThreadService {
                     reply_to: quoted.map(|q| q.id),
                 },
                 &file_ids,
+                reply_quote.as_deref(),
                 self.now(),
             )
             .await?;
+        let forwarded = match reply_quote.as_deref() {
+            Some(excerpt) => format!("(quoting: \u{201c}{excerpt}\u{201d})\n\n{text}"),
+            None => text.clone(),
+        };
         if let Some(session_id) = self.active_session_for_task(task_id).await? {
-            let chat_files: Vec<ChatFile> = files
-                .iter()
-                .map(|att| ChatFile {
-                    path: Some(att.path.to_string_lossy().into_owned()),
-                    ..chat_file(&att.file)
-                })
-                .collect();
-            let sent = self
-                .inner
-                .runners
-                .reply(&session_id, &text, &chat_files)
-                .await?;
-            let queued = sent
-                .get("queued")
-                .and_then(serde_json::Value::as_bool)
-                .unwrap_or(false);
-            let note_text = if text.trim().is_empty() {
-                "(see the attached)".to_owned()
-            } else {
-                text.trim().to_owned()
-            };
-            self.inner
-                .tasks
-                .note(task_id, Who::Person, &note_text, false)
-                .await?;
-            return Ok(ThreadSteerReply {
-                ok: true,
-                room: room_to_api(room),
-                task: task_to_api(task_id),
-                message: message_to_api(stored_msg.id),
-                to: MessageTo::Session,
-                session: Some(api::ids::SessionId::new(session_id.as_str())),
-                queued,
-            });
+            return self
+                .steer_active_session(
+                    (room, task_id, stored_msg.id),
+                    &session_id,
+                    &text,
+                    &forwarded,
+                    &files,
+                )
+                .await;
         }
         let msg_files: Vec<MessageFile> = files
             .iter()
@@ -496,7 +480,11 @@ impl TaskThreadService {
                 path: Some(att.path.to_string_lossy().into_owned()),
             })
             .collect();
-        let reply = self.inner.tasks.message(task_id, &text, &msg_files).await?;
+        let reply = self
+            .inner
+            .tasks
+            .message(task_id, &forwarded, &msg_files)
+            .await?;
         if reply.to == MessageTo::Worker
             && reply.queued == Some(false)
             && let Err(error) = self.inner.workers.resume_now(task_id).await
@@ -511,6 +499,51 @@ impl TaskThreadService {
             to: reply.to,
             session: reply.session,
             queued: reply.queued.unwrap_or(false),
+        })
+    }
+
+    async fn steer_active_session(
+        &self,
+        ids: (RoomId, TaskId, MessageId),
+        session_id: &SessionId,
+        text: &str,
+        forwarded: &str,
+        files: &[Attachment],
+    ) -> Result<ThreadSteerReply, TaskThreadError> {
+        let (room, task_id, message_id) = ids;
+        let chat_files: Vec<ChatFile> = files
+            .iter()
+            .map(|att| ChatFile {
+                path: Some(att.path.to_string_lossy().into_owned()),
+                ..chat_file(&att.file)
+            })
+            .collect();
+        let sent = self
+            .inner
+            .runners
+            .reply(session_id, forwarded, &chat_files)
+            .await?;
+        let queued = sent
+            .get("queued")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false);
+        let note_text = if text.trim().is_empty() {
+            "(see the attached)".to_owned()
+        } else {
+            text.trim().to_owned()
+        };
+        self.inner
+            .tasks
+            .note(task_id, Who::Person, &note_text, false)
+            .await?;
+        Ok(ThreadSteerReply {
+            ok: true,
+            room: room_to_api(room),
+            task: task_to_api(task_id),
+            message: message_to_api(message_id),
+            to: MessageTo::Session,
+            session: Some(api::ids::SessionId::new(session_id.as_str())),
+            queued,
         })
     }
 

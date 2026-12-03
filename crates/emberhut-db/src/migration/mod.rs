@@ -44,6 +44,7 @@ mod m20261130_000003_room_links_and_cards;
 mod m20261130_000004_multi_approver_and_verified_requesters;
 mod m20261130_000005_approval_exemptions;
 mod m20261201_000001_usage_provider;
+mod m20261203_000001_message_reply_quotes;
 
 /// Every migration of the server's database.
 #[derive(Debug)]
@@ -88,6 +89,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261130_000004_multi_approver_and_verified_requesters::Migration),
             Box::new(m20261130_000005_approval_exemptions::Migration),
             Box::new(m20261201_000001_usage_provider::Migration),
+            Box::new(m20261203_000001_message_reply_quotes::Migration),
         ]
     }
 }

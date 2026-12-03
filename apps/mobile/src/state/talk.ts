@@ -79,9 +79,18 @@ export function createTalkStore({ api, chat, onSent, lostMs = 45_000 }: TalkDeps
           if (now === sent && !delivered(sent, chat(room))) update(room, sent, { note: lostNote, failed: true });
         }, lostMs);
         try {
+          const replyQuote = sent.reply?.quoted ? sent.reply.text.trim() || undefined : undefined;
           const started = draft.isThread
-            ? !(await api.chat.steerThread(room, { text, files: sent.files, replyTo: sent.reply?.id })).queued
-            : (await api.chat.talk({ text, files: sent.files, room, replyTo: sent.reply?.id })).started;
+            ? !(
+                await api.chat.steerThread(room, {
+                  text,
+                  files: sent.files,
+                  replyTo: sent.reply?.id,
+                  ...(replyQuote ? { replyQuote } : {}),
+                })
+              ).queued
+            : (await api.chat.talk({ text, files: sent.files, room, replyTo: sent.reply?.id, ...(replyQuote ? { replyQuote } : {}) }))
+                .started;
           if (!started) update(room, sent, null);
         } catch (cause) {
           const reason = cause instanceof ApiError && !cause.unreachable ? cause.message : "can't reach Emberhut";

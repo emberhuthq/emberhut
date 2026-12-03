@@ -104,6 +104,29 @@ fn talk_needs_text_or_a_file() {
     fails::<TalkRequest>("talk_request.json", "room", &json!(0));
     fails::<TalkRequest>("talk_request.json", "replyTo", &json!(-1));
     fails::<TalkRequest>("talk_request.json", "text", &json!("x".repeat(100_001)));
+
+    let max_quote = "q".repeat(emberhut_api::talk::REPLY_QUOTE_MAX);
+    TalkRequest::text(RoomId::MAIN, "Ok")
+        .with_reply_to(MessageId::new(1))
+        .with_reply_quote(max_quote.clone())
+        .validate()
+        .unwrap();
+    let mut too_long = TalkRequest::text(RoomId::MAIN, "Too long").with_reply_to(MessageId::new(1));
+    too_long.reply_quote = Some("q".repeat(emberhut_api::talk::REPLY_QUOTE_MAX + 1));
+    assert!(too_long.validate().is_err());
+
+    let ok_steer = emberhut_api::task_thread::ThreadSteerRequest {
+        text: "Steer".to_owned(),
+        files: Vec::new(),
+        reply_to: Some(MessageId::new(1)),
+        reply_quote: Some(max_quote),
+    };
+    ok_steer.validate().unwrap();
+    let bad_steer = emberhut_api::task_thread::ThreadSteerRequest {
+        reply_quote: Some("q".repeat(emberhut_api::talk::REPLY_QUOTE_MAX + 1)),
+        ..ok_steer
+    };
+    assert!(bad_steer.validate().is_err());
 }
 
 #[test]
@@ -339,12 +362,14 @@ fn task_thread_requests_validate_text_and_bounds() {
         text: "   ".to_owned(),
         files: Vec::new(),
         reply_to: None,
+        reply_quote: None,
     };
     assert!(blank_steer.validate().is_err());
     let ok_steer = ThreadSteerRequest {
         text: "Please check logs".to_owned(),
         files: Vec::new(),
         reply_to: None,
+        reply_quote: None,
     };
     ok_steer.validate().unwrap();
 }

@@ -124,10 +124,14 @@ pub struct Quote {
     pub mine: bool,
     /// When it was said.
     pub at: Option<Timestamp>,
-    /// Its first 160 characters or so.
+    /// Its first 160 characters or so, or the exact quoted excerpt when `quoted` is true.
     pub text: String,
     /// Its first picture or video.
     pub file: Option<ChatFile>,
+    /// True when `text` is a user-selected excerpt rather than an auto-truncated preview of the
+    /// whole message. Omitted when false.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub quoted: bool,
 }
 
 /// One chat message.
@@ -395,5 +399,30 @@ mod tests {
             }
             .is_full()
         );
+    }
+
+    #[test]
+    fn quote_quoted_omits_false_and_preserves_true() {
+        let plain = Quote {
+            id: MessageId::new(1),
+            mine: false,
+            at: None,
+            text: "preview".to_owned(),
+            file: None,
+            quoted: false,
+        };
+        let plain_json = serde_json::to_value(&plain).unwrap();
+        assert!(plain_json.get("quoted").is_none());
+        let decoded_plain: Quote = serde_json::from_value(plain_json).unwrap();
+        assert!(!decoded_plain.quoted);
+
+        let excerpt = Quote {
+            quoted: true,
+            ..plain
+        };
+        let excerpt_json = serde_json::to_value(&excerpt).unwrap();
+        assert_eq!(excerpt_json.get("quoted"), Some(&serde_json::json!(true)));
+        let decoded_excerpt: Quote = serde_json::from_value(excerpt_json).unwrap();
+        assert!(decoded_excerpt.quoted);
     }
 }

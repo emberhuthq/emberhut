@@ -21,6 +21,7 @@ const QUOTE_LENGTH: usize = 160;
 pub(crate) fn chat_lines(
     page: &[Message],
     quoted: &[Message],
+    reply_quotes: &BTreeMap<MessageId, String>,
     files: &BTreeMap<MessageId, Vec<StoredFile>>,
     now: Timestamp,
 ) -> Vec<ChatMessage> {
@@ -40,7 +41,10 @@ pub(crate) fn chat_lines(
             reply: message
                 .reply_to
                 .and_then(|id| by_id.get(&id))
-                .map(|quoted| quote(quoted, files)),
+                .map(|parent| {
+                    let excerpt = reply_quotes.get(&message.id).map(String::as_str);
+                    quote(parent, excerpt, files)
+                }),
             refs: Vec::new(),
             trace: None,
             threads: Vec::new(),
@@ -49,18 +53,28 @@ pub(crate) fn chat_lines(
         .collect()
 }
 
-/// A reply's quote of `quoted`: who said it, when, its text
-/// on one line cut to about 160 characters, and its first picture or video.
-fn quote(quoted: &Message, files: &BTreeMap<MessageId, Vec<StoredFile>>) -> Quote {
+/// A reply's quote of `parent`: who said it, when, either the exact selected `excerpt` or
+/// `parent`'s text on one line cut to about 160 characters, and its first picture or video.
+fn quote(
+    parent: &Message,
+    excerpt: Option<&str>,
+    files: &BTreeMap<MessageId, Vec<StoredFile>>,
+) -> Quote {
+    let custom = excerpt.map(str::trim).filter(|s| !s.is_empty());
+    let (text, is_quoted) = match custom {
+        Some(excerpt) => (excerpt.to_owned(), true),
+        None => (preview(&one_line(&parent.text), QUOTE_LENGTH), false),
+    };
     Quote {
-        id: message_to_api(quoted.id),
-        mine: quoted.author == Author::User,
-        at: Some(timestamp_to_api(quoted.created_at)),
-        text: preview(&one_line(&quoted.text), QUOTE_LENGTH),
+        id: message_to_api(parent.id),
+        mine: parent.author == Author::User,
+        at: Some(timestamp_to_api(parent.created_at)),
+        text,
         file: files
-            .get(&quoted.id)
+            .get(&parent.id)
             .and_then(|files| files.iter().find(|file| file.kind != FileKind::File))
             .map(chat_file),
+        quoted: is_quoted,
     }
 }
 
@@ -112,7 +126,13 @@ mod tests {
             ],
         )]);
         let now = quoted.created_at + SignedDuration::from_mins(5);
-        let lines = chat_lines(&[quoted.clone(), reply], &[quoted], &files, now);
+        let lines = chat_lines(
+            &[quoted.clone(), reply],
+            &[quoted],
+            &BTreeMap::new(),
+            &files,
+            now,
+        );
         assert_eq!(lines[0].files.len(), 3);
         assert_eq!(lines[0].files[1].url, "/uploads/00000002-a%20b.png");
         assert_eq!(lines[0].files[1].path, None, "a chat line shows no path");
@@ -132,7 +152,7 @@ mod tests {
         let reply = message(2, Author::Assistant, "ok", Some(1));
         let files = BTreeMap::from([(quoted.id, vec![stored(1, "notes.pdf")])]);
         let now = quoted.created_at;
-        let lines = chat_lines(&[reply], &[quoted], &files, now);
+        let lines = chat_lines(&[reply], &[quoted], &BTreeMap::new(), &files, now);
         let quote = lines[0].reply.as_ref().unwrap();
         assert!(quote.mine);
         assert_eq!(quote.file, None);
@@ -141,5 +161,41 @@ mod tests {
     #[test]
     fn lines_are_one_line() {
         assert_eq!(one_line("one\n two\t three "), "one two three");
+    }
+
+    #[test]
+    fn a_reply_with_an_excerpt_keeps_the_exact_quote_and_parent_link() {
+        let parent = message(
+            10,
+            Author::Assistant,
+            "Opening sentence that starts at zero.\nSecond paragraph with exact clause to quote.",
+            None,
+        );
+        let reply = message(11, Author::User, "Can we revisit that clause?", Some(10));
+        let full_reply = message(12, Author::User, "Thanks", Some(10));
+        let files = BTreeMap::from([(parent.id, vec![stored(5, "diagram.png")])]);
+        let reply_quotes = BTreeMap::from([(reply.id, "  exact clause to quote  ".to_owned())]);
+        let lines = chat_lines(
+            &[parent.clone(), reply, full_reply],
+            std::slice::from_ref(&parent),
+            &reply_quotes,
+            &files,
+            parent.created_at,
+        );
+
+        let excerpt_quote = lines[1].reply.as_ref().unwrap();
+        assert_eq!(excerpt_quote.id.get(), 10);
+        assert!(!excerpt_quote.mine);
+        assert_eq!(excerpt_quote.text, "exact clause to quote");
+        assert!(excerpt_quote.quoted);
+        assert_eq!(
+            excerpt_quote.file.as_ref().map(|f| f.name.as_str()),
+            Some("diagram.png")
+        );
+
+        let normal_quote = lines[2].reply.as_ref().unwrap();
+        assert_eq!(normal_quote.id.get(), 10);
+        assert!(normal_quote.text.starts_with("Opening sentence"));
+        assert!(!normal_quote.quoted);
     }
 }

@@ -293,3 +293,91 @@ async fn a_room_s_conversation_since_a_time_has_its_events_too() {
         "said_since leaves the events out"
     );
 }
+
+#[tokio::test]
+async fn reply_quotes_round_trip_through_store_and_snapshots() {
+    use emberhut_core::message::HistoryQuery;
+
+    let (_dir, db) = database().await;
+    let messages = db.messages();
+    let parent = messages
+        .append(said("First paragraph.\nSecond exact sentence here."), at(0))
+        .await
+        .unwrap();
+
+    // Excerpt without `reply_to` is ignored.
+    let no_parent = messages
+        .append_with_files_and_quote(said("orphan"), &[], Some("Second exact sentence"), at(1))
+        .await
+        .unwrap();
+    assert_eq!(messages.reply_quote(no_parent.id).await.unwrap(), None);
+
+    // Blank excerpt is ignored even when `reply_to` is set.
+    let blank_quote = messages
+        .append_with_files_and_quote(
+            NewMessage {
+                reply_to: Some(parent.id),
+                ..said("plain reply")
+            },
+            &[],
+            Some("   \n "),
+            at(2),
+        )
+        .await
+        .unwrap();
+    assert_eq!(messages.reply_quote(blank_quote.id).await.unwrap(), None);
+
+    // Non-blank excerpt is trimmed and returned by point lookup, batch lookup, Snapshot, and History.
+    let excerpt_reply = messages
+        .append_with_files_and_quote(
+            NewMessage {
+                reply_to: Some(parent.id),
+                ..answer("Addressing that exact sentence.")
+            },
+            &[],
+            Some("  Second exact sentence here. "),
+            at(3),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        messages
+            .reply_quote(excerpt_reply.id)
+            .await
+            .unwrap()
+            .as_deref(),
+        Some("Second exact sentence here.")
+    );
+    let batch = messages
+        .reply_quotes(&[no_parent.id, blank_quote.id, excerpt_reply.id])
+        .await
+        .unwrap();
+    assert_eq!(batch.len(), 1);
+    assert_eq!(
+        batch.get(&excerpt_reply.id).map(String::as_str),
+        Some("Second exact sentence here.")
+    );
+
+    let snapshot = db.snapshots().read(RoomId::MAIN).await.unwrap();
+    assert_eq!(
+        snapshot
+            .reply_quotes
+            .get(&excerpt_reply.id)
+            .map(String::as_str),
+        Some("Second exact sentence here.")
+    );
+    assert!(!snapshot.reply_quotes.contains_key(&blank_quote.id));
+
+    let history = db
+        .snapshots()
+        .history(RoomId::MAIN, HistoryQuery::default())
+        .await
+        .unwrap();
+    assert_eq!(
+        history
+            .reply_quotes
+            .get(&excerpt_reply.id)
+            .map(String::as_str),
+        Some("Second exact sentence here.")
+    );
+}

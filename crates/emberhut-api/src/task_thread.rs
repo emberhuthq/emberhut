@@ -216,6 +216,13 @@ pub struct ThreadSteerRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "validate", garde(dive))]
     pub reply_to: Option<MessageId>,
+    /// Exact excerpt quoted from the replied-to message (trimmed; at most 1 000 characters).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(
+        feature = "validate",
+        garde(length(chars, max = crate::talk::REPLY_QUOTE_MAX))
+    )]
+    pub reply_quote: Option<String>,
 }
 
 /// `POST /api/rooms/{id}/steer`'s reply.

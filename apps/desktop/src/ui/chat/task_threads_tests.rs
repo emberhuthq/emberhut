@@ -249,6 +249,7 @@ fn branch_action_calls_backend_and_switches_to_thread_room(cx: &mut TestAppConte
             text: "Steer queued check".to_owned(),
             files: Vec::new(),
             reply_to: None,
+            reply_quote: None,
         },
     );
     assert!(steer_res.is_ok());

@@ -71,6 +71,7 @@ pub(super) async fn talk(
                 request.text,
                 files,
                 request.reply_to.map(message_from_api),
+                request.reply_quote,
             )
             .await?;
         return Ok(Json(TalkReply {
@@ -80,11 +81,12 @@ pub(super) async fn talk(
         }));
     }
     app.talk()
-        .talk_with_files(
+        .talk_with_files_and_quote(
             room,
             request.text,
             files,
             request.reply_to.map(message_from_api),
+            request.reply_quote,
         )
         .await?;
     Ok(Json(TalkReply {

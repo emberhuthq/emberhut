@@ -513,3 +513,25 @@ fn a_note_the_server_wont_take_is_its_refusal() {
         "{error:?}"
     );
 }
+
+#[test]
+fn talk_with_reply_quote_sends_excerpt_on_wire() {
+    let server = TestServer::start(|_| Reply::Json(200, fixture("talk_reply.json")));
+    let client = server.client(fresh("r1"));
+    let request = TalkRequest::text(RoomId::new(2), "Check this clause")
+        .with_reply_to(MessageId::new(39))
+        .with_reply_quote("  selected phrase ");
+    let reply = client.talk(&request).unwrap();
+    assert!(reply.started);
+    let sent = &server.requests_to("/api/talk")[0];
+    assert_eq!(
+        sent.json(),
+        json!({
+            "text": "Check this clause",
+            "files": [],
+            "replyTo": 39,
+            "replyQuote": "selected phrase",
+            "room": 2
+        })
+    );
+}

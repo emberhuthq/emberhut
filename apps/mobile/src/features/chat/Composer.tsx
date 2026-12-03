@@ -1,4 +1,4 @@
-import { useCallback, useState, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useState, type ComponentRef, type Dispatch, type RefObject, type SetStateAction } from "react";
 import * as Haptics from "expo-haptics";
 import { ActivityIndicator, Image, Linking, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import type { ChatFile, ChatQuote } from "@/api";
@@ -17,6 +17,7 @@ export interface ComposerProps {
   /** What's typed, held by the screen: a starter or a "talk about this" can write into it. */
   text: string;
   setText: Dispatch<SetStateAction<string>>;
+  inputRef?: RefObject<ComponentRef<typeof TextInput> | null>;
   placeholder: string;
   /** You're answering this message: quoted above the box until you send. */
   replying?: ChatQuote | null;
@@ -61,6 +62,7 @@ export interface TurnSend {
 export function Composer({
   text,
   setText,
+  inputRef,
   placeholder,
   replying,
   onUnquote,
@@ -146,6 +148,7 @@ export function Composer({
           disabled={disabled}
         />
         <TextInput
+          ref={inputRef}
           value={text}
           onChangeText={setText}
           placeholder={voice.listening ? "Listening… tap the mic to stop" : placeholder}

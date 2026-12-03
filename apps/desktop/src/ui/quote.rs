@@ -45,9 +45,16 @@ pub(crate) fn who_and_when(quote: &Quote, now: &ZonedDateTime) -> String {
 /// Its words as the user reads them, or what it showed when it was only a picture.
 #[must_use]
 pub(crate) fn words(quote: &Quote) -> String {
-    let text = copy::preview(&quote.text);
-    if !text.is_empty() {
-        return text;
+    if quote.quoted {
+        let excerpt = quote.text.split_whitespace().collect::<Vec<_>>().join(" ");
+        if !excerpt.is_empty() {
+            return format!("\u{201c}{excerpt}\u{201d}");
+        }
+    } else {
+        let text = copy::preview(&quote.text);
+        if !text.is_empty() {
+            return text;
+        }
     }
     match quote.file.as_ref().map(|file| &file.kind) {
         Some(FileKind::Video) => "Video".to_owned(),
@@ -245,5 +252,28 @@ mod tests {
     fn a_quoted_file_shows_its_kinds_icon() {
         assert_eq!(thumbnail_icon(&FileKind::Video), AssetIcon::Video);
         assert_eq!(thumbnail_icon(&FileKind::File), AssetIcon::File);
+    }
+
+    #[test]
+    fn words_wraps_selected_excerpts_without_stripping_symbols() {
+        let excerpt = quote(json!({
+            "id": 4,
+            "mine": false,
+            "at": null,
+            "text": "Price is\n$100 *net*  #tag",
+            "file": null,
+            "quoted": true
+        }));
+        assert_eq!(words(&excerpt), "\u{201c}Price is $100 *net* #tag\u{201d}");
+
+        let fallback = quote(json!({
+            "id": 5,
+            "mine": false,
+            "at": null,
+            "text": "   ",
+            "file": {"name": "img.png", "url": "/uploads/img.png", "kind": "image"},
+            "quoted": true
+        }));
+        assert_eq!(words(&fallback), "Photo");
     }
 }

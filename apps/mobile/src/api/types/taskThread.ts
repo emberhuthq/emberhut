@@ -72,6 +72,8 @@ export interface ThreadSteerRequest {
   text: string;
   files: ChatFile[];
   replyTo?: number;
+  /** Exact excerpt quoted from the replied-to message (trimmed; at most 1 000 characters). */
+  replyQuote?: string;
 }
 
 /** POST /api/rooms/{id}/steer reply. */

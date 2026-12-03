@@ -22,12 +22,20 @@ use crate::ui::a11y::Accessible as _;
 /// What Reply does for one message.
 pub(crate) type OnReply = Rc<dyn Fn(&mut Window, &mut App)>;
 
+/// Reads the currently highlighted excerpt for one message when its context menu opens.
+pub(crate) type SelectedExcerpt = Rc<dyn Fn(&mut Window, &mut App) -> Option<String>>;
+
+/// What Quote selection does for one message.
+pub(crate) type OnQuoteSelection = Rc<dyn Fn(String, &mut Window, &mut App)>;
+
 /// What Branch as task does for one message.
 pub(crate) type OnBranch = Rc<dyn Fn(&mut Window, &mut App)>;
 
 /// One item of the menu, as data (the view turns it into a menu item).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Item {
+    /// Quote an exact highlighted excerpt above the composer.
+    QuoteSelection(String),
     /// Quote it above the composer.
     Reply,
     /// Copy the whole message, ready to paste.
@@ -36,6 +44,18 @@ pub(crate) enum Item {
     CopyLink(String, String),
     /// Ask the assistant to say it again in simpler words: what is sent.
     ExplainSimply(String),
+}
+
+/// The menu's items for a message saying `text` (trimmed), prepending `Quote selection` when
+/// `selected` carries a non-empty excerpt highlighted inside this message.
+#[must_use]
+pub(crate) fn items_with_selection(text: &str, mine: bool, selected: Option<&str>) -> Vec<Item> {
+    let mut built = Vec::new();
+    if let Some(excerpt) = selected.map(str::trim).filter(|s| !s.is_empty()) {
+        built.push(Item::QuoteSelection(excerpt.to_owned()));
+    }
+    built.extend(items(text, mine));
+    built
 }
 
 /// The menu's items for a message saying `text` (trimmed); `mine` when it is the user's.
@@ -64,40 +84,53 @@ pub(crate) fn menu(
     text: Rc<str>,
     mine: bool,
     store: &Entity<Store>,
+    selected_excerpt: SelectedExcerpt,
+    on_quote_selection: OnQuoteSelection,
     on_reply: OnReply,
     on_branch: OnBranch,
 ) -> impl Fn(PopupMenu, &mut Window, &mut Context<'_, PopupMenu>) -> PopupMenu + 'static {
     let store = store.clone();
-    move |menu, _, _| {
-        let built = items(&text, mine).into_iter().fold(menu, |menu, item| {
-            let entry = match item {
-                Item::Reply => {
-                    let on_reply = Rc::clone(&on_reply);
-                    PopupMenuItem::new("Reply")
-                        .icon(Icon::new(AssetIcon::Reply))
-                        .on_click(move |_, window, cx| on_reply(window, cx))
-                }
-                Item::Copy(text) => PopupMenuItem::new("Copy")
-                    .icon(Icon::new(AssetIcon::Copy))
-                    .on_click(move |_, _, cx| {
-                        cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
-                    }),
-                Item::CopyLink(name, link) => PopupMenuItem::new(name)
-                    .icon(Icon::new(AssetIcon::Link))
-                    .on_click(move |_, _, cx| {
-                        cx.write_to_clipboard(ClipboardItem::new_string(link.clone()));
-                    }),
-                Item::ExplainSimply(asked) => {
-                    let store = store.clone();
-                    PopupMenuItem::new("Explain simply")
-                        .icon(Icon::new(AssetIcon::MessageSquareText))
+    move |menu, window, cx| {
+        let selected = selected_excerpt(window, cx);
+        let built = items_with_selection(&text, mine, selected.as_deref())
+            .into_iter()
+            .fold(menu, |menu, item| {
+                let entry = match item {
+                    Item::QuoteSelection(excerpt) => {
+                        let on_quote_selection = Rc::clone(&on_quote_selection);
+                        PopupMenuItem::new("Quote selection")
+                            .icon(Icon::new(AssetIcon::Quote))
+                            .on_click(move |_, window, cx| {
+                                on_quote_selection(excerpt.clone(), window, cx);
+                            })
+                    }
+                    Item::Reply => {
+                        let on_reply = Rc::clone(&on_reply);
+                        PopupMenuItem::new("Reply")
+                            .icon(Icon::new(AssetIcon::Reply))
+                            .on_click(move |_, window, cx| on_reply(window, cx))
+                    }
+                    Item::Copy(text) => PopupMenuItem::new("Copy")
+                        .icon(Icon::new(AssetIcon::Copy))
                         .on_click(move |_, _, cx| {
-                            store.update(cx, |store, cx| store.say(&asked, cx));
-                        })
-                }
-            };
-            menu.item(entry)
-        });
+                            cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+                        }),
+                    Item::CopyLink(name, link) => PopupMenuItem::new(name)
+                        .icon(Icon::new(AssetIcon::Link))
+                        .on_click(move |_, _, cx| {
+                            cx.write_to_clipboard(ClipboardItem::new_string(link.clone()));
+                        }),
+                    Item::ExplainSimply(asked) => {
+                        let store = store.clone();
+                        PopupMenuItem::new("Explain simply")
+                            .icon(Icon::new(AssetIcon::MessageSquareText))
+                            .on_click(move |_, _, cx| {
+                                store.update(cx, |store, cx| store.say(&asked, cx));
+                            })
+                    }
+                };
+                menu.item(entry)
+            });
         let on_branch = Rc::clone(&on_branch);
         built.separator().item(
             PopupMenuItem::new("Branch as task\u{2026}")
@@ -189,5 +222,23 @@ mod tests {
             .filter(|item| matches!(item, Item::CopyLink(..)))
             .count();
         assert_eq!(links, 3);
+    }
+
+    #[test]
+    fn quote_selection_appears_before_reply_only_when_non_empty() {
+        assert_eq!(
+            items_with_selection("hello world", false, None).first(),
+            Some(&Item::Reply)
+        );
+        assert_eq!(
+            items_with_selection("hello world", false, Some("   \n")).first(),
+            Some(&Item::Reply)
+        );
+        let with_selection = items_with_selection("hello world", false, Some("  world  "));
+        assert_eq!(
+            with_selection.first(),
+            Some(&Item::QuoteSelection("world".into()))
+        );
+        assert_eq!(with_selection.get(1), Some(&Item::Reply));
     }
 }

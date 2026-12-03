@@ -748,6 +748,7 @@ fn task_thread_branch_and_steer_round_trip() {
                 text: "Check timeout".to_owned(),
                 files: Vec::new(),
                 reply_to: None,
+                reply_quote: None,
             },
         )
         .unwrap();

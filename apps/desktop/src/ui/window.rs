@@ -825,6 +825,15 @@ impl MainWindow {
                 }
             },
         ))
+        .on_action(cx.listener(
+            |this, _: &super::chat::selection::QuoteSelection, window, cx| {
+                if this.store.read(cx).gate() == Gate::Open {
+                    this.chat.update(cx, |chat, cx| {
+                        chat.quote_active_selection(window, cx);
+                    });
+                }
+            },
+        ))
         .on_action(cx.listener(|this, action: &BranchAsTask, window, cx| {
             this.open_branch_sheet(action, window, cx);
         }))

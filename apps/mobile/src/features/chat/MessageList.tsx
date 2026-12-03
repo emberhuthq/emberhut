@@ -22,6 +22,7 @@ import { AssistantBubble, Stamp, UserBubble } from "./Bubbles";
 import { EventBatch } from "./EventBatch";
 import { StreamingBubble } from "./StreamingBubble";
 import { fromNewest, isAway, isNewSend, newestOffset } from "./pinning";
+import { canQuoteMessage } from "./quoteSelection";
 import { buildRows, type Row } from "./rows";
 import { Welcome } from "./Welcome";
 import { Working } from "./Working";
@@ -62,6 +63,8 @@ export interface MessageListProps {
   hasEarlier: boolean;
   onLoadEarlier: () => Promise<void>;
   onReply: (m: ChatMsg) => void;
+  /** "Quote text…": highlight a specific excerpt of a message into a reply. */
+  onQuoteText?: (m: ChatMsg) => void;
   onRetry: () => void;
   onLink: (url: string) => void;
   /** "Explain simply": the same answer again in simpler words. */
@@ -346,6 +349,9 @@ export function MessageList(props: MessageListProps) {
   const actions: SheetAction[] = menu
     ? [
         { label: "Reply", icon: "arrow-undo-outline", onPress: () => props.onReply(menu) },
+        ...(props.onQuoteText && canQuoteMessage(menu)
+          ? [{ label: "Quote text…", icon: "text-outline" as const, onPress: () => props.onQuoteText?.(menu) }]
+          : []),
         ...(props.onBranch
           ? [{ label: "Branch as task…", icon: "git-branch-outline" as const, onPress: () => props.onBranch?.(menu) }]
           : []),

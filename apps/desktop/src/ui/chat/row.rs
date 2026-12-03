@@ -73,7 +73,19 @@ impl ChatView {
         let id = message.id;
         let excerpt = message.text.clone();
         let view = cx.entity().downgrade();
-        let (reply_view, copy_view, all_view, trace_view, thread_view) = (
+        let (
+            reply_view,
+            copy_view,
+            all_view,
+            trace_view,
+            thread_view,
+            down_view,
+            selected_view,
+            quote_view,
+        ) = (
+            view.clone(),
+            view.clone(),
+            view.clone(),
             view.clone(),
             view.clone(),
             view.clone(),
@@ -126,6 +138,22 @@ impl ChatView {
                     }),
                     cx,
                 );
+            }),
+            on_selection_down: Rc::new(move |pos, cx| {
+                on_view(&down_view, cx, |this, cx| {
+                    this.begin_message_selection(id, pos, cx);
+                });
+            }),
+            selected_excerpt: Rc::new(move |window, cx| {
+                selected_view
+                    .update(cx, |this, cx| this.selected_excerpt_for(id, window, cx))
+                    .ok()
+                    .flatten()
+            }),
+            on_quote_selection: Rc::new(move |selected, window, cx| {
+                on_view(&quote_view, cx, |this, cx| {
+                    this.quote_message_excerpt(id, &selected, window, cx);
+                });
             }),
         }
     }

@@ -11,7 +11,7 @@ use sea_orm::{
     EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect,
 };
 
-use crate::entity::message;
+use crate::entity::{message, message_reply_quote};
 use crate::time::{instant, millis};
 use crate::{DbError, begin_write, files};
 
@@ -108,7 +108,27 @@ impl MessageStore {
         files: &[FileId],
         now: Timestamp,
     ) -> Result<Message, DbError> {
+        self.append_with_files_and_quote(new, files, None, now)
+            .await
+    }
+
+    /// Stores `new`, said at `now`, with `files` attached in this order and an optional
+    /// selected `reply_quote` excerpt (stored when `new.reply_to` is set and `reply_quote` is
+    /// non-blank), in one transaction.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError::Query`], also when its room, the message it replies to or one of the files
+    /// does not exist; then nothing is stored.
+    pub async fn append_with_files_and_quote(
+        &self,
+        new: NewMessage,
+        files: &[FileId],
+        reply_quote: Option<&str>,
+        now: Timestamp,
+    ) -> Result<Message, DbError> {
         let txn = begin_write(&self.conn).await?;
+        let has_reply = new.reply_to.is_some();
         let row = message::ActiveModel {
             room_id: Set(new.room.get()),
             author: Set(new.author.into()),
@@ -120,8 +140,40 @@ impl MessageStore {
         .insert(&txn)
         .await?;
         files::attach(&txn, MessageId::new(row.id), files).await?;
+        if has_reply && let Some(quote) = reply_quote.map(str::trim).filter(|q| !q.is_empty()) {
+            message_reply_quote::ActiveModel {
+                message_id: Set(row.id),
+                quote_text: Set(quote.to_owned()),
+            }
+            .insert(&txn)
+            .await?;
+        }
         txn.commit().await?;
         from_row(row)
+    }
+
+    /// The selected excerpt quoted by `id`, if one was stored.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError::Query`].
+    pub async fn reply_quote(&self, id: MessageId) -> Result<Option<String>, DbError> {
+        Ok(message_reply_quote::Entity::find_by_id(id.get())
+            .one(&self.conn)
+            .await?
+            .map(|row| row.quote_text))
+    }
+
+    /// The selected excerpts quoted by the reply messages `ids`, keyed by reply message id.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError::Query`].
+    pub async fn reply_quotes(
+        &self,
+        ids: &[MessageId],
+    ) -> Result<BTreeMap<MessageId, String>, DbError> {
+        reply_quotes_of(&self.conn, ids).await
     }
 
     /// Marks the turns answering the messages `ids` as `mark`; `None` settles them.
@@ -535,6 +587,28 @@ pub(crate) async fn has_before(
         .one(conn)
         .await?;
     Ok(older.is_some())
+}
+
+/// [`MessageStore::reply_quotes`] on `conn`.
+pub(crate) async fn reply_quotes_of(
+    conn: &impl ConnectionTrait,
+    ids: &[MessageId],
+) -> Result<BTreeMap<MessageId, String>, DbError> {
+    if ids.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let rows: Vec<(i64, String)> = message_reply_quote::Entity::find()
+        .select_only()
+        .column(message_reply_quote::Column::MessageId)
+        .column(message_reply_quote::Column::QuoteText)
+        .filter(message_reply_quote::Column::MessageId.is_in(ids.iter().map(|id| id.get())))
+        .into_tuple()
+        .all(conn)
+        .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, quote)| (MessageId::new(id), quote))
+        .collect())
 }
 
 pub(crate) fn from_row(row: message::Model) -> Result<Message, DbError> {

@@ -70,6 +70,7 @@ fn requests_write_clean_defaults() {
         text: "Check the session cookie flag".to_owned(),
         files: Vec::new(),
         reply_to: None,
+        reply_quote: None,
     };
     assert_eq!(
         serde_json::to_value(&steer).unwrap(),

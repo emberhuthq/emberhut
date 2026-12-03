@@ -1,6 +1,16 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState, type Dispatch, type SetStateAction } from "react";
-import { Platform, Pressable, StyleSheet, View } from "react-native";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentRef,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
+import { Platform, Pressable, StyleSheet, View, type TextInput } from "react-native";
 import { useBottomTabBarHeight } from "react-native-bottom-tabs";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
 import { taskKey, type AgentRow, type ChatFile, type ChatMsg, type ChatQuote, type EmberhutState, type ThreadMeta } from "@/api";
@@ -35,7 +45,8 @@ import { setDraft } from "./composerText";
 import { LivePlanDock } from "./LivePlanDock";
 import { MessageList } from "./MessageList";
 import { NodeDetailsSheet } from "./NodeDetailsSheet";
-import { quoteOf } from "./rows";
+import { QuoteSelectionSheet } from "./QuoteSelectionSheet";
+import { quoteExcerptOf, quoteOf } from "./rows";
 import { emberhutStatus } from "./status";
 import { TaskThreadBar } from "./TaskThreadBar";
 import { useSeen } from "./useSeen";
@@ -98,6 +109,8 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
   const [pickingTarget, setPickingTarget] = useState(false);
   const [nodeDetailsOpen, setNodeDetailsOpen] = useState(false);
   const [branchMsg, setBranchMsg] = useState<ChatMsg | null>(null);
+  const [quoteMsg, setQuoteMsg] = useState<ChatMsg | null>(null);
+  const composerInputRef = useRef<ComponentRef<typeof TextInput>>(null);
   const openRuntime = useCallback(() => setRuntimeOpen(true), []);
   const openTarget = useCallback(() => setPickingTarget(true), []);
   const openNodeDetails = useCallback(() => setNodeDetailsOpen(true), []);
@@ -224,6 +237,7 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
         hasEarlier={here && data?.earlier === true && !complete}
         onLoadEarlier={() => chatStore.getState().loadEarlier(room)}
         onReply={(m) => setQuoted({ room, quote: quoteOf(m) })}
+        onQuoteText={setQuoteMsg}
         onRetry={() => inBackground(talkStore.getState().retry(room), "ChatScreen: retry")}
         onLink={openLink}
         onExplain={explain}
@@ -291,6 +305,7 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
         <Composer
           text={text}
           setText={setText}
+          inputRef={composerInputRef}
           placeholder={prompt}
           replying={replying}
           onUnquote={() => setQuoted(null)}
@@ -324,6 +339,18 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
         onOpenRoom={openRoom}
       />
       <BranchSheet message={branchMsg} onClose={() => setBranchMsg(null)} onBranched={openRoom} />
+      <QuoteSelectionSheet
+        message={quoteMsg}
+        onClose={() => setQuoteMsg(null)}
+        onQuote={(msg, excerpt) => {
+          const next = quoteExcerptOf(msg, excerpt);
+          if (next) {
+            setQuoted({ room, quote: next });
+            setQuoteMsg(null);
+            requestAnimationFrame(() => composerInputRef.current?.focus());
+          }
+        }}
+      />
     </Screen>
   );
 }

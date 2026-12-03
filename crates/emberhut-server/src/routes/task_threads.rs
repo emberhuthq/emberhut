@@ -94,6 +94,7 @@ pub(super) async fn steer(
                 req.text,
                 files,
                 req.reply_to.map(message_from_api),
+                req.reply_quote,
             )
             .await?,
     ))

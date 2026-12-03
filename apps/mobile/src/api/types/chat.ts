@@ -35,6 +35,8 @@ export interface ChatQuote {
   at?: Instant | null;
   text: string;
   file?: ChatFile | null;
+  /** True when `text` is a user-selected excerpt rather than an auto-truncated preview of the whole message. */
+  quoted?: boolean;
 }
 
 export interface ChatMsg {
@@ -206,6 +208,8 @@ export interface TalkRequest {
   files: ChatFile[];
   room: number;
   replyTo?: number;
+  /** Exact excerpt quoted from the replied-to message (trimmed; at most 1 000 characters). */
+  replyQuote?: string;
 }
 
 /** The answer comes in the chat; a refusal arrives as an error. */

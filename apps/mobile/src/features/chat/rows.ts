@@ -1,4 +1,5 @@
 import type { ChatMsg, ChatQuote } from "@/api";
+import { normalizeQuoteExcerpt } from "./quoteSelection";
 
 // The chat as rows: each message on its own, every run of the server's event lines folded into one, a time over a row
 // when 15 minutes passed since the one before (as Messages does).
@@ -71,4 +72,19 @@ export function noticedLine(noticer: string, summary: string): string {
 /** A message as a reply quotes it: who, when, a short preview, its first picture or video. */
 export function quoteOf(m: ChatMsg): ChatQuote {
   return { id: m.id, mine: m.mine, at: m.at ?? null, text: m.text.slice(0, 160), file: m.files?.find((f) => f.kind !== "file") ?? null };
+}
+
+/** A message as a reply quotes a user-selected excerpt: who, when, the exact excerpt (`quoted: true`), and its first picture or video. */
+export function quoteExcerptOf(m: ChatMsg, excerpt: string): ChatQuote | null {
+  if (m.event) return null;
+  const text = normalizeQuoteExcerpt(excerpt);
+  if (text === null) return null;
+  return {
+    id: m.id,
+    mine: m.mine,
+    at: m.at ?? null,
+    text,
+    file: m.files?.find((f) => f.kind !== "file") ?? null,
+    quoted: true,
+  };
 }

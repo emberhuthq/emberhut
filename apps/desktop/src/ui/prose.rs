@@ -230,6 +230,7 @@ pub(crate) fn markdown_view(
     let store = store.clone();
     TextView::markdown(id, linked)
         .text_size(px(TEXT))
+        .selectable(true)
         .on_link_click(move |url, _, window, cx| follow_link(&store, url, window, cx))
 }
 

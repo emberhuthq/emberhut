@@ -76,3 +76,30 @@ fn a_device_sign_out_round_trips() {
     let request: RevokeRequest = assert_round_trip("auth_revoke_request.json");
     assert_eq!(request.auth_revoke, DeviceId::new(3));
 }
+
+#[test]
+fn talk_with_reply_quote_trims_and_omits_blanks() {
+    let blank = TalkRequest::text(RoomId::MAIN, "Hi")
+        .with_reply_to(MessageId::new(5))
+        .with_reply_quote("   \n\t ");
+    assert_eq!(blank.reply_quote, None);
+    assert!(to_value(&blank).get("replyQuote").is_none());
+
+    let quoted = TalkRequest::text(RoomId::MAIN, "Question")
+        .with_reply_to(MessageId::new(5))
+        .with_reply_quote("  exact clause  ");
+    assert_eq!(quoted.reply_quote.as_deref(), Some("exact clause"));
+    let json = to_value(&quoted);
+    assert_eq!(
+        json,
+        serde_json::json!({
+            "text": "Question",
+            "files": [],
+            "replyTo": 5,
+            "replyQuote": "exact clause",
+            "room": 1
+        })
+    );
+    let back: TalkRequest = serde_json::from_value(json).unwrap();
+    assert_eq!(back, quoted);
+}

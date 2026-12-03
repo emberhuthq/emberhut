@@ -360,7 +360,13 @@ impl StateService {
         now: jiff::Timestamp,
     ) -> Result<(emberhut_db::Snapshot, Vec<api::chat::ChatMessage>), StateError> {
         let snapshot = self.snapshots.read(room).await?;
-        let mut chat = chat_lines(&snapshot.chat, &snapshot.quoted, &snapshot.files, now);
+        let mut chat = chat_lines(
+            &snapshot.chat,
+            &snapshot.quoted,
+            &snapshot.reply_quotes,
+            &snapshot.files,
+            now,
+        );
         crate::services::refs::fill(&self.sections.refs, &mut chat).await?;
         crate::services::traces::fill(&self.sections.traces, &mut chat).await?;
         Ok((snapshot, chat))

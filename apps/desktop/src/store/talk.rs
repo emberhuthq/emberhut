@@ -203,6 +203,12 @@ impl Store {
         let attempt = self.sends;
         let in_thread = self.thread_meta().is_some();
         let reply_to = reply.as_ref().map(|quote| quote.id);
+        let reply_quote = reply_to.and_then(|_| {
+            reply
+                .as_ref()
+                .filter(|quote| quote.quoted)
+                .and_then(|quote| super::replying::normalize_quote_excerpt(&quote.text))
+        });
         let room = self.room;
         self.pending = Some(PendingMessage {
             text: text.clone(),
@@ -220,12 +226,16 @@ impl Store {
                     text,
                     files,
                     reply_to,
+                    reply_quote,
                 };
                 Stage::of_steer(&backend.steer_thread(room, &req))
             } else {
                 let mut req = TalkRequest::text(room, text).with_files(files);
                 if let Some(id) = reply_to {
                     req = req.with_reply_to(id);
+                    if let Some(excerpt) = reply_quote {
+                        req = req.with_reply_quote(excerpt);
+                    }
                 }
                 Stage::of(&backend.talk(&req))
             };

@@ -201,3 +201,96 @@ pub(crate) async fn seeing_a_room_that_is_not_a_positive_number_is_400() {
         assert_eq!(refused.status, 400, "{body}");
     }
 }
+
+#[tokio::test]
+pub(crate) async fn talk_with_reply_quote_persists_excerpt_prompts_assistant_and_validates() {
+    let app = TestApp::new().await;
+    let session = app.sign_in().await;
+    app.assistant.answers(
+        &[],
+        Some("Opening paragraph that does not match.\nTarget sentence we will highlight."),
+    );
+    app.call(
+        Call::post("/api/talk")
+            .token(&session)
+            .json(&json!({ "text": "Start", "room": 1 })),
+    )
+    .await;
+    app.settle().await;
+
+    let state_before: State = app
+        .call(Call::get("/api/state").token(&session))
+        .await
+        .read_as();
+    let parent_id = state_before.chat.last().unwrap().id;
+
+    // Over 1,000 characters is rejected with 400.
+    let too_long = app
+        .call(Call::post("/api/talk").token(&session).json(&json!({
+            "text": "Question",
+            "room": 1,
+            "replyTo": parent_id,
+            "replyQuote": "x".repeat(emberhut_api::talk::REPLY_QUOTE_MAX + 1),
+        })))
+        .await;
+    assert_eq!(too_long.status, 400);
+
+    // Reply quoting a non-existent message drops both replyTo and replyQuote.
+    let missing_parent = app
+        .call(Call::post("/api/talk").token(&session).json(&json!({
+            "text": "Orphan quote",
+            "room": 1,
+            "replyTo": 99_999,
+            "replyQuote": "selected clause",
+        })))
+        .await;
+    assert_eq!(missing_parent.status, 200);
+    app.settle().await;
+
+    // Reply quoting an exact excerpt from the assistant's message.
+    app.assistant.answers(&[], Some("Acknowledged excerpt."));
+    let quoted_call = app
+        .call(Call::post("/api/talk").token(&session).json(&json!({
+            "text": "Follow up on this part",
+            "room": 1,
+            "replyTo": parent_id,
+            "replyQuote": "  Target sentence we will highlight.  ",
+        })))
+        .await;
+    assert_eq!(quoted_call.status, 200);
+    app.settle().await;
+
+    let state_after: State = app
+        .call(Call::get("/api/state").token(&session))
+        .await
+        .read_as();
+    let orphan = state_after
+        .chat
+        .iter()
+        .find(|m| m.text == "Orphan quote")
+        .unwrap();
+    assert!(orphan.reply.is_none());
+
+    let follow_up = state_after
+        .chat
+        .iter()
+        .find(|m| m.text == "Follow up on this part")
+        .unwrap();
+    let quote = follow_up.reply.as_ref().unwrap();
+    assert_eq!(quote.id, parent_id);
+    assert!(!quote.mine);
+    assert_eq!(quote.text, "Target sentence we will highlight.");
+    assert!(quote.quoted);
+
+    let turns = app.assistant.turns();
+    let prompt_turn = turns
+        .iter()
+        .find(|t| t.said.text == "Follow up on this part")
+        .unwrap();
+    assert!(prompt_turn.prompt.contains("(quoting from your message,"));
+    assert!(
+        prompt_turn
+            .prompt
+            .contains(": \u{201c}Target sentence we will highlight.\u{201d})")
+    );
+}
