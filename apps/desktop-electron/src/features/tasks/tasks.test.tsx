@@ -1,18 +1,19 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ThemeProvider, ToastProvider } from "@/design-system/index.ts";
-import { PREVIEW_AREAS, PREVIEW_ISSUES, PREVIEW_TASK_PAGES } from "@/features/phase3Data.ts";
+import { PREVIEW_AREAS, PREVIEW_ISSUES, PREVIEW_TASK_PAGES, PREVIEW_TASK_VIEWS } from "@/features/phase3Data.ts";
 import { WorkspaceStoreProvider } from "@/state/WorkspaceContext.tsx";
 import { createWorkspaceStore } from "@/state/workspaceStore.ts";
 import { buildPreviewState } from "@/state/previewFixtures.ts";
 import { TaskDetailPage } from "./TaskDetailPage.tsx";
 import { TaskPlanChecklist } from "./TaskPlanChecklist.tsx";
 import { TasksPage } from "./TasksPage.tsx";
-import { buildProjectAreaHierarchy, computePlanBreakdown } from "./taskHierarchy.ts";
+import { buildProjectAreaHierarchy, computePlanBreakdown, filterWantsClosedTasks } from "./taskHierarchy.ts";
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
 });
 
 function renderWithProviders(ui: ReactNode, store = createWorkspaceStore({ demoMode: null })) {
@@ -118,5 +119,70 @@ describe("TasksPage & TaskDetailPage UI", () => {
     );
     expect(screen.getByTestId("task-plan-empty")).toBeInTheDocument();
     expect(screen.getByText(/No plan written yet/i)).toBeInTheDocument();
+  });
+});
+
+describe("TasksPage against a live hut", () => {
+  const openTask = {
+    ...PREVIEW_ISSUES.find((i) => i.id === 204)!,
+    id: 901,
+    key: "E-901",
+    title: "An open task",
+    status: "todo",
+    section: undefined,
+  };
+  const doneTask = {
+    ...PREVIEW_ISSUES.find((i) => i.id === 204)!,
+    id: 902,
+    key: "E-902",
+    title: "A done task",
+    status: "done",
+    section: undefined,
+  };
+
+  function liveHut() {
+    const asked: URLSearchParams[] = [];
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+      let body: unknown = {};
+      if (url.pathname === "/api/task-views") body = { views: PREVIEW_TASK_VIEWS };
+      if (url.pathname === "/api/tasks") {
+        asked.push(url.searchParams);
+        body = { tasks: url.searchParams.get("closed") === "1" ? [doneTask] : [openTask] };
+      }
+      return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const store = createWorkspaceStore({ demoMode: null });
+    store.setState({ connectionMode: "live", activeUrl: "http://100.64.0.5:8787" });
+    return { store, asked };
+  }
+
+  it("opens on the open tasks, and loads closed ones only when a view asks for them", async () => {
+    const { store, asked } = liveHut();
+    renderWithProviders(<TasksPage />, store);
+
+    expect(await screen.findByTestId("task-row-901")).toBeInTheDocument();
+    expect(screen.queryByTestId("task-row-902")).not.toBeInTheDocument();
+    expect(asked).toHaveLength(1);
+    expect(asked[0]?.get("closed")).toBeNull();
+    expect(asked[0]?.get("status")).toBe("todo,working,waiting");
+
+    fireEvent.click(screen.getByRole("button", { name: /^Done$/ }));
+    expect(await screen.findByTestId("task-row-902")).toBeInTheDocument();
+    expect(screen.queryByTestId("task-row-901")).not.toBeInTheDocument();
+    expect(asked.some((q) => q.get("closed") === "1")).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: /^All open$/ }));
+    expect(await screen.findByTestId("task-row-901")).toBeInTheDocument();
+    expect(screen.queryByTestId("task-row-902")).not.toBeInTheDocument();
+  });
+
+  it("a filter wants closed tasks only when its state asks for done or archived", () => {
+    expect(filterWantsClosedTasks({ text: "", facets: [] })).toBe(false);
+    expect(filterWantsClosedTasks({ text: "", facets: [{ facet: "state", values: ["running", "needs_you"] }] })).toBe(false);
+    expect(filterWantsClosedTasks({ text: "", facets: [{ facet: "owner", values: ["owner"] }] })).toBe(false);
+    expect(filterWantsClosedTasks({ text: "", facets: [{ facet: "state", values: ["done"] }] })).toBe(true);
+    expect(filterWantsClosedTasks({ text: "", facets: [{ facet: "state", values: ["archived"] }] })).toBe(true);
   });
 });

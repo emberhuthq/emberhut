@@ -15,6 +15,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { IPC_CHANNELS, type MenuAction, type MenuSyncState } from "../src/shared/ipc.ts";
+import { APP_CONTENT_SECURITY_POLICY, isAppRequestAllowed } from "../src/shared/netPolicy.ts";
 import { CredentialStore } from "./credentials.ts";
 import { fetchLoopbackProber, findServerBinary, HutSidecar, nodeProcessRunner, nodeSidecarFs, resolveHutPaths } from "./hutSidecar.ts";
 import { normalizeExternalUrl, registerIpcHandlers } from "./ipc.ts";
@@ -494,6 +495,14 @@ if (!gotSingleInstance) {
         return Boolean(isMain && isAppOriginUrl(requestingOrigin || webContents?.getURL() || "") && allowedPermissions.has(permission));
       });
 
+      // The CSP takes plain http and ws (a hut on a LAN or private mesh address has no certificate);
+      // this keeps that plain traffic from the app window to loopback, private and local hosts.
+      session.defaultSession.webRequest.onBeforeRequest((details, callback) => {
+        const isMainWebContents =
+          details.webContentsId != null && mainWindow && !mainWindow.isDestroyed() && details.webContentsId === mainWindow.webContents.id;
+        callback({ cancel: Boolean(isMainWebContents && !isAppRequestAllowed(details.url)) });
+      });
+
       session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
         const isMainWebContents =
           details.webContentsId != null && mainWindow && !mainWindow.isDestroyed() && details.webContentsId === mainWindow.webContents.id;
@@ -502,9 +511,7 @@ if (!gotSingleInstance) {
           callback({
             responseHeaders: {
               ...details.responseHeaders,
-              "Content-Security-Policy": [
-                "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: http: https:; media-src 'self' blob: http: https:; frame-src 'self' blob: http: https:; connect-src 'self' http: https: ws: wss:; object-src 'none'; base-uri 'self'",
-              ],
+              "Content-Security-Policy": [APP_CONTENT_SECURITY_POLICY],
             },
           });
           return;

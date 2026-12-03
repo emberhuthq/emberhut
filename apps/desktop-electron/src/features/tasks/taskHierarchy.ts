@@ -225,6 +225,11 @@ export function groupTasksBySection(issues: readonly Issue[]): TaskStateSection[
   return sections;
 }
 
+/** Whether a filter asks for finished tasks (done or archived), which the Tasks page loads only then. */
+export function filterWantsClosedTasks(filter: TaskFilter): boolean {
+  return filter.facets.some((pick) => pick.facet === "state" && pick.values.some((v) => v === "done" || v === "archived"));
+}
+
 export function applyLocalTaskFilter(issues: readonly Issue[], filter: TaskFilter, options?: { ultraOnly?: boolean }): Issue[] {
   const text = filter.text.trim().toLowerCase();
   const facetMap = new Map<string, string[]>();

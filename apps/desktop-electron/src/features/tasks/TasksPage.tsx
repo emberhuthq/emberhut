@@ -21,7 +21,7 @@ import {
   Wand2,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import type { AreaTree, FacetPick, Goal, Issue, Project, RunnerSession, TaskFilter, TaskState, TaskView } from "@/api/types.ts";
+import type { AreaTree, FacetPick, Goal, Issue, Project, RunnerSession, TaskFilter, TaskState, TaskStatus, TaskView } from "@/api/types.ts";
 import {
   Badge,
   Button,
@@ -52,6 +52,7 @@ import {
   applyLocalTaskFilter,
   buildProjectAreaHierarchy,
   deriveTaskState,
+  filterWantsClosedTasks,
   groupTasksBySection,
   type TaskHierarchyItem,
 } from "./taskHierarchy.ts";
@@ -62,6 +63,11 @@ const EMPTY_PROJECTS: readonly Project[] = [];
 const EMPTY_GOALS: readonly Goal[] = [];
 const EMPTY_VIEWS: readonly TaskView[] = [];
 const EMPTY_SESSIONS: readonly RunnerSession[] = [];
+
+/** The statuses of a task that isn't finished: the list the page opens on. */
+const OPEN_TASK_STATUSES: TaskStatus[] = ["todo", "working", "waiting"];
+/** The server's most per request. */
+const TASKS_PAGE_LIMIT = 200;
 
 type ViewLayout = "hierarchy" | "sections";
 type OwnerFilter = "all" | "owner" | "assistant";
@@ -126,6 +132,7 @@ export function TasksPage({ initialViewId }: TasksPageProps) {
   const isPreview = connectionMode === "preview";
 
   const [remoteIssues, setRemoteIssues] = useState<Issue[] | null>(null);
+  const [remoteClosedIssues, setRemoteClosedIssues] = useState<Issue[] | null>(null);
   const [localIssueOverrides, setLocalIssueOverrides] = useState<Record<number, Partial<Issue>>>({});
   const [createdPreviewIssues, setCreatedPreviewIssues] = useState<Issue[]>([]);
   const [savedViewsOverride, setSavedViewsOverride] = useState<TaskView[] | null>(null);
@@ -143,11 +150,14 @@ export function TasksPage({ initialViewId }: TasksPageProps) {
   const [createOpen, setCreateOpen] = useState(false);
   const [saveViewOpen, setSaveViewOpen] = useState(false);
 
-  // Hydrate saved views & full tasks list when connected live.
+  // Hydrate saved views & the open tasks when connected live; closed ones load only when the filter asks for them.
   useEffect(() => {
     if (!client) return undefined;
     const ctrl = new AbortController();
-    Promise.all([client.listTaskViews(ctrl.signal).catch(() => null), client.listTasks({ closed: true, limit: 250 }).catch(() => null)])
+    Promise.all([
+      client.listTaskViews(ctrl.signal).catch(() => null),
+      client.listTasks({ status: OPEN_TASK_STATUSES, limit: TASKS_PAGE_LIMIT }).catch(() => null),
+    ])
       .then(([views, tasks]) => {
         if (ctrl.signal.aborted) return;
         if (views) setSavedViewsOverride(views);
@@ -167,20 +177,6 @@ export function TasksPage({ initialViewId }: TasksPageProps) {
     if (isPreview) return PREVIEW_TASK_VIEWS;
     return PREVIEW_TASK_VIEWS.slice(0, 5).map((v) => ({ ...v, count: 0 }));
   }, [isPreview, savedViewsOverride, storeViews]);
-
-  const allIssues = useMemo(() => {
-    const base = remoteIssues ?? (isPreview && storeIssues.length <= 2 ? PREVIEW_ISSUES : storeIssues);
-    const merged = [...base, ...createdPreviewIssues];
-    const seen = new Set<number>();
-    const deduped: Issue[] = [];
-    for (const iss of merged) {
-      if (seen.has(iss.id)) continue;
-      seen.add(iss.id);
-      const ov = localIssueOverrides[iss.id];
-      deduped.push(ov ? { ...iss, ...ov } : iss);
-    }
-    return deduped;
-  }, [createdPreviewIssues, isPreview, localIssueOverrides, remoteIssues, storeIssues]);
 
   const allAreas = useMemo(() => (storeAreas.length > 0 ? storeAreas : isPreview ? PREVIEW_AREAS : []), [isPreview, storeAreas]);
 
@@ -210,6 +206,35 @@ export function TasksPage({ initialViewId }: TasksPageProps) {
       facets,
     };
   }, [activeView, areaFilter, customFacets, ownerFilter, projectFilter, searchText]);
+
+  const wantsClosed = filterWantsClosedTasks(effectiveFilter);
+
+  useEffect(() => {
+    if (!client || !wantsClosed) return undefined;
+    const ctrl = new AbortController();
+    client
+      .listTasks({ closed: true, limit: TASKS_PAGE_LIMIT })
+      .then((tasks) => {
+        if (!ctrl.signal.aborted) setRemoteClosedIssues(tasks);
+      })
+      .catch(() => undefined);
+    return () => ctrl.abort();
+  }, [client, wantsClosed]);
+
+  const allIssues = useMemo(() => {
+    const base = remoteIssues ?? (isPreview && storeIssues.length <= 2 ? PREVIEW_ISSUES : storeIssues);
+    // The closed list is fetched after the open one, so its copy of a task just finished wins.
+    const merged = [...(wantsClosed && remoteClosedIssues ? remoteClosedIssues : []), ...base, ...createdPreviewIssues];
+    const seen = new Set<number>();
+    const deduped: Issue[] = [];
+    for (const iss of merged) {
+      if (seen.has(iss.id)) continue;
+      seen.add(iss.id);
+      const ov = localIssueOverrides[iss.id];
+      deduped.push(ov ? { ...iss, ...ov } : iss);
+    }
+    return deduped;
+  }, [createdPreviewIssues, isPreview, localIssueOverrides, remoteClosedIssues, remoteIssues, storeIssues, wantsClosed]);
 
   const filteredIssues = useMemo(
     () => applyLocalTaskFilter(allIssues, effectiveFilter, { ultraOnly }),
