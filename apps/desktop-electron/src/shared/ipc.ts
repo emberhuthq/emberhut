@@ -147,11 +147,20 @@ export interface AccountLinkedMachine {
   linkedAt: number;
 }
 
+export type AccountSignInProvider = "apple" | "google" | "github" | "email";
+
 export interface AccountSignInFlow {
   kind: "starting" | "device_code" | "pkce_window";
+  provider?: AccountSignInProvider;
   userCode?: string;
   pageUrl?: string;
   expiresAt?: number;
+}
+
+export interface AccountDeleteResult {
+  state: AccountAuthState;
+  deletedRemotely: boolean;
+  openedManagementUrl: string | null;
 }
 
 export interface AccountAuthState {
@@ -264,6 +273,7 @@ export const IPC_CHANNELS = {
   ACCOUNT_CANCEL_SIGNIN: "emberhut:account:cancelSignIn",
   ACCOUNT_SWITCH: "emberhut:account:switch",
   ACCOUNT_SIGN_OUT: "emberhut:account:signOut",
+  ACCOUNT_DELETE: "emberhut:account:delete",
   ACCOUNT_LIST_MACHINES: "emberhut:account:listMachines",
   ACCOUNT_LINK_MACHINE: "emberhut:account:linkMachine",
   ACCOUNT_UNLINK_MACHINE: "emberhut:account:unlinkMachine",
@@ -343,10 +353,11 @@ export interface EmberhutBridge {
   account: {
     getStatus: () => Promise<AccountAuthState>;
     startDeviceGrant: (config?: AccountProviderConfig) => Promise<AccountAuthState>;
-    startPkce: (config?: AccountProviderConfig) => Promise<AccountAuthState>;
+    startPkce: (config?: AccountProviderConfig, provider?: AccountSignInProvider) => Promise<AccountAuthState>;
     cancelSignIn: () => Promise<AccountAuthState>;
     switchAccount: (key: string) => Promise<AccountAuthState>;
     signOut: (key?: string) => Promise<AccountAuthState>;
+    deleteAccount: (key?: string) => Promise<AccountDeleteResult>;
     listMachines: () => Promise<AccountLinkedMachine[]>;
     linkMachine: (signedLink: AccountSignedLink) => Promise<AccountLinkedMachine>;
     unlinkMachine: (machineId: string) => Promise<void>;

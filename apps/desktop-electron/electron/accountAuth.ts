@@ -4,10 +4,12 @@ import http from "node:http";
 import path from "node:path";
 import type {
   AccountAuthState,
+  AccountDeleteResult,
   AccountLinkedMachine,
   AccountProviderConfig,
   AccountSignedLink,
   AccountSignInFlow,
+  AccountSignInProvider,
   AccountSummary,
 } from "../src/shared/ipc.ts";
 import type { CipherBackend } from "./credentials.ts";
@@ -108,8 +110,25 @@ export function generatePkceFlow(
   return { verifier, challenge, state, callbackUrl };
 }
 
-/** Builds an OIDC authorization request URL with PKCE S256 parameters. */
-export function buildAuthorizeUrl(authorizationEndpoint: string, clientId: string, flow: PkceFlow): string {
+export const VALID_ACCOUNT_PROVIDERS = ["apple", "google", "github", "email"] as const;
+
+export function isAccountSignInProvider(value: unknown): value is AccountSignInProvider {
+  return typeof value === "string" && (VALID_ACCOUNT_PROVIDERS as readonly string[]).includes(value);
+}
+
+/** Builds a validated self-service account management / deletion URL for the configured OIDC issuer. */
+export function buildAccountDeletionUrl(issuer: string): string | null {
+  const validIssuer = validateWebOrigin(issuer);
+  return validIssuer ? `${validIssuer}/user` : null;
+}
+
+/** Builds an OIDC authorization request URL with PKCE S256 parameters and optional social/email provider hint. */
+export function buildAuthorizeUrl(
+  authorizationEndpoint: string,
+  clientId: string,
+  flow: PkceFlow,
+  provider?: AccountSignInProvider,
+): string {
   const url = new URL(authorizationEndpoint);
   url.searchParams.set("response_type", "code");
   url.searchParams.set("client_id", clientId);
@@ -118,6 +137,9 @@ export function buildAuthorizeUrl(authorizationEndpoint: string, clientId: strin
   url.searchParams.set("state", flow.state);
   url.searchParams.set("code_challenge", flow.challenge);
   url.searchParams.set("code_challenge_method", "S256");
+  if (provider) {
+    url.searchParams.set("provider", provider);
+  }
   return url.toString();
 }
 
@@ -865,13 +887,13 @@ export class AccountAuthManager {
     }
   }
 
-  async startPkceSignIn(overrideConfig?: AccountProviderConfig): Promise<AccountAuthState> {
+  async startPkceSignIn(overrideConfig?: AccountProviderConfig, provider?: AccountSignInProvider): Promise<AccountAuthState> {
     const config = this.resolveConfig(overrideConfig);
     this.attempt += 1;
     const attempt = this.attempt;
     this.stopActiveSignInArtifacts();
     this.error = null;
-    this.signIn = { kind: "starting" };
+    this.signIn = { kind: "starting", ...(provider ? { provider } : {}) };
     this.emit();
 
     try {
@@ -908,7 +930,7 @@ export class AccountAuthManager {
       }
 
       const flow = generatePkceFlow(callbackUrl);
-      const authorizeUrl = buildAuthorizeUrl(discovery.authorizationEndpoint, config.clientId, flow);
+      const authorizeUrl = buildAuthorizeUrl(discovery.authorizationEndpoint, config.clientId, flow, provider);
 
       if (attempt !== this.attempt) {
         server?.close();
@@ -916,7 +938,7 @@ export class AccountAuthManager {
       }
 
       this.activePkce = { attempt, config, flow, server };
-      this.signIn = { kind: "pkce_window", pageUrl: authorizeUrl };
+      this.signIn = { kind: "pkce_window", ...(provider ? { provider } : {}), pageUrl: authorizeUrl };
       this.emit();
 
       const opened = await this.openExternal(authorizeUrl);
@@ -1037,6 +1059,38 @@ export class AccountAuthManager {
     this.machines = null;
     this.error = null;
     return this.emit();
+  }
+
+  async deleteAccount(key?: string): Promise<AccountDeleteResult> {
+    const targetKey = key ?? this.activeKey ?? undefined;
+    const record = targetKey ? this.accounts.get(targetKey) : undefined;
+    if (!record) {
+      return { state: this.getState(), deletedRemotely: false, openedManagementUrl: null };
+    }
+
+    let deletedRemotely = false;
+    try {
+      const endpoint = `${record.config.issuer.replace(/\/+$/, "")}/v1/me`;
+      const res = await this.fetchImpl(endpoint, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${record.accessToken}` },
+      });
+      deletedRemotely = res.ok;
+    } catch {
+      deletedRemotely = false;
+    }
+
+    const state = this.signOut(record.key);
+    let openedManagementUrl: string | null = null;
+    if (!deletedRemotely) {
+      const managementUrl = buildAccountDeletionUrl(record.config.issuer);
+      if (managementUrl) {
+        const opened = await this.openExternal(managementUrl);
+        openedManagementUrl = opened ? managementUrl : null;
+      }
+    }
+
+    return { state, deletedRemotely, openedManagementUrl };
   }
 
   private async getFreshRecord(record: StoredAccountRecord): Promise<StoredAccountRecord> {

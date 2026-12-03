@@ -276,7 +276,9 @@ const browserFallbackBridge: EmberhutBridge = {
       });
       return Promise.resolve(next);
     },
-    startPkce: (config) => {
+    startPkce: (config, provider) => {
+      const base = (config?.issuer ?? "https://emberhut.com").replace(/\/+$/, "");
+      const pageUrl = provider ? `${base}/authorize?provider=${provider}` : `${base}/authorize`;
       const next = emitAccountState({
         ...previewAccountState,
         configured: Boolean(config ?? previewAccountState.defaultConfig),
@@ -284,7 +286,8 @@ const browserFallbackBridge: EmberhutBridge = {
         phase: "signing_in",
         signIn: {
           kind: "pkce_window",
-          pageUrl: `${(config?.issuer ?? "https://emberhut.com").replace(/\/+$/, "")}/authorize`,
+          ...(provider ? { provider } : {}),
+          pageUrl,
         },
         error: null,
       });
@@ -319,6 +322,15 @@ const browserFallbackBridge: EmberhutBridge = {
         machines: activeAccount ? previewAccountState.machines : null,
       });
       return Promise.resolve(next);
+    },
+    deleteAccount: (key) => {
+      const target = key ? previewAccountState.accounts.find((a) => a.key === key) : previewAccountState.activeAccount;
+      const issuer = (target?.issuer ?? previewAccountState.defaultConfig?.issuer ?? "https://emberhut.com").replace(/\/+$/, "");
+      return browserFallbackBridge.account.signOut(key).then((state) => ({
+        state,
+        deletedRemotely: false,
+        openedManagementUrl: `${issuer}/user`,
+      }));
     },
     listMachines: () => Promise.resolve([...(previewAccountState.machines ?? [])]),
     linkMachine: (signedLink) => {

@@ -22,9 +22,17 @@ import {
 import { buildXIntentUrl, formatCompactCount, formatXPostFacts, XReplyCard } from "@/features/chat/XReplyCard.tsx";
 import { clearHeicPreviewCache, decodeHeicBytesToBlobUrl, isHeicFile } from "@/features/fileViewer/heicClient.ts";
 import { LockScreen } from "@/features/lock/LockScreen.tsx";
+import { OnboardingFlow } from "@/features/onboarding/OnboardingFlow.tsx";
 import { SettingsPrivacyPane } from "@/features/settings/SettingsPrivacyUpdatesShortcutsPanes.tsx";
 import { getDesktopBridge } from "@/platform/bridge.ts";
-import type { AccountAuthState, EmberhutBridge, LockSnapshot, SnapshotWorkspaceData } from "@/shared/ipc.ts";
+import type {
+  AccountAuthState,
+  AccountProviderConfig,
+  AccountSignInProvider,
+  EmberhutBridge,
+  LockSnapshot,
+  SnapshotWorkspaceData,
+} from "@/shared/ipc.ts";
 import { clearAllOfflineCache, reconcileHydratedRoomMessages, sanitizeStateForCache } from "@/state/offlineCache.ts";
 import { WorkspaceStoreProvider } from "@/state/WorkspaceContext.tsx";
 import { createWorkspaceStore } from "@/state/workspaceStore.ts";
@@ -203,6 +211,7 @@ describe("AccountSignInPanel & Cloud Account helpers", () => {
         cancelSignIn: () => Promise.resolve({ ...currentState, phase: "signed_out", signIn: null }),
         switchAccount,
         signOut: () => Promise.resolve({ ...currentState, phase: "signed_out", activeAccount: null, accounts: [], machines: null }),
+        deleteAccount: () => Promise.resolve({ state: currentState, deletedRemotely: false, openedManagementUrl: null }),
         listMachines: () => Promise.resolve(currentState.machines ?? []),
         linkMachine: () => Promise.reject(new Error("unused")),
         unlinkMachine,
@@ -247,6 +256,161 @@ describe("AccountSignInPanel & Cloud Account helpers", () => {
     expect(screen.getByTestId("confirm-unlink-machine-hut-1")).toBeInTheDocument();
     fireEvent.click(screen.getByTestId("confirm-unlink-machine-hut-1"));
     await waitFor(() => expect(unlinkMachine).toHaveBeenCalledWith("hut-1"));
+  });
+
+  it("renders Apple/Google/GitHub/Email in OnboardingFlow with Skip-to-local, Hosted Hut sign-in jump, and Delete Account confirmation", async () => {
+    const startPkce = vi.fn<(cfg?: AccountProviderConfig, provider?: AccountSignInProvider) => Promise<AccountAuthState>>(() =>
+      Promise.resolve(currentBase()),
+    );
+    const deleteAccount = vi.fn(() => Promise.resolve({ state: currentBase(), deletedRemotely: true, openedManagementUrl: null }));
+
+    function currentBase(): AccountAuthState {
+      return {
+        configured: true,
+        defaultConfig: {
+          issuer: "https://auth.example.com",
+          clientId: "cli-1",
+          directoryUrl: "https://relay.example.com",
+          relayDomain: "relay.example.com",
+        },
+        phase: "signed_out",
+        activeAccount: null,
+        accounts: [],
+        signIn: null,
+        machines: null,
+        fetchingMachines: false,
+        error: null,
+      };
+    }
+
+    let state = currentBase();
+    const listeners = new Set<(s: AccountAuthState) => void>();
+
+    window.emberhut = makeBridgeMock({
+      account: {
+        ...getDesktopBridge().account,
+        getStatus: () => Promise.resolve(state),
+        startPkce: (cfg, provider) => {
+          startPkce(cfg, provider).catch(() => undefined);
+          state = {
+            ...state,
+            phase: "signing_in",
+            signIn: {
+              kind: "pkce_window",
+              ...(provider ? { provider } : {}),
+              pageUrl: `https://auth.example.com/authorize?provider=${provider}`,
+            },
+          };
+          for (const l of listeners) l(state);
+          return Promise.resolve(state);
+        },
+        cancelSignIn: () => {
+          state = currentBase();
+          for (const l of listeners) l(state);
+          return Promise.resolve(state);
+        },
+        deleteAccount: (key) => {
+          deleteAccount().catch(() => undefined);
+          state = {
+            ...currentBase(),
+            accounts: state.accounts.filter((a) => a.key !== key),
+          };
+          for (const l of listeners) l(state);
+          return Promise.resolve({ state, deletedRemotely: true, openedManagementUrl: null });
+        },
+        onChange: (cb) => {
+          listeners.add(cb);
+          return () => listeners.delete(cb);
+        },
+      },
+    });
+
+    const noopHut = {
+      available: true,
+      running: true,
+      url: "http://127.0.0.1:18990",
+      port: 18990,
+      binaryPath: null,
+      dataDir: "~/.local/share/emberhut/hut",
+      logPath: "~/.local/state/emberhut/hut.log",
+      keep: { whenClosed: false, atLogin: false },
+      error: null,
+    };
+
+    renderWithApp(
+      <OnboardingFlow
+        onStartHut={() => Promise.resolve(noopHut)}
+        onMintLocalPairCode={() => Promise.resolve("PAIR-1000")}
+        onSaveSession={() => Promise.resolve()}
+        onSyncServerTheme={vi.fn()}
+      />,
+    );
+
+    const appleBtn = await screen.findByTestId("cloud-signin-apple");
+    const googleBtn = screen.getByTestId("cloud-signin-google");
+    const githubBtn = screen.getByTestId("cloud-signin-github");
+    const emailBtn = screen.getByTestId("cloud-signin-email");
+
+    // Verify Apple HIG ordering: Apple first, then Google, GitHub, Email
+    const providerButtons = [appleBtn, googleBtn, githubBtn, emailBtn];
+    expect(providerButtons.map((b) => b.textContent?.trim())).toEqual([
+      "Continue with Apple",
+      "Continue with Google",
+      "Continue with GitHub",
+      "Continue with Email",
+    ]);
+
+    for (const [btn, expectedProvider] of [
+      [appleBtn, "apple"],
+      [googleBtn, "google"],
+      [githubBtn, "github"],
+      [emailBtn, "email"],
+    ] as const) {
+      fireEvent.click(await screen.findByTestId(`cloud-signin-${expectedProvider}`));
+      await waitFor(() => expect(startPkce).toHaveBeenLastCalledWith(undefined, expectedProvider));
+      expect(await screen.findByTestId("cloud-account-signing-in")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: /Cancel sign-in/i }));
+      await waitFor(() => expect(screen.getByTestId(`cloud-signin-${expectedProvider}`)).toBeInTheDocument());
+      expect(btn).toBeTruthy();
+    }
+
+    // Skip for now jumps straight into Local / Remote Hut setup with no cloud account required
+    fireEvent.click(screen.getByTestId("onboarding-skip-account"));
+    expect(screen.getByTestId("onboarding-step-1")).toBeInTheDocument();
+    expect(screen.getByText("On this Mac / PC")).toBeInTheDocument();
+    expect(screen.getByText("Connect Existing Server")).toBeInTheDocument();
+
+    // Selecting Hosted / Cloud Hut while signed out prompts sign-in and jumps back to Account step
+    fireEvent.click(screen.getByText("Hosted / Cloud Hut"));
+    expect(screen.getByTestId("onboarding-cloud-signin-prompt")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("onboarding-jump-to-account"));
+    expect(screen.getByTestId("onboarding-step-account")).toBeInTheDocument();
+    await screen.findByTestId("cloud-signin-apple");
+
+    // When signed in, Delete account opens confirmation dialog and wipes local credentials upon confirm
+    const acc = {
+      key: "https://auth.example.com::acct-del",
+      accountId: "acct-del",
+      email: "del@example.com",
+      issuer: "https://auth.example.com",
+      clientId: "cli-1",
+      directoryUrl: "https://relay.example.com",
+      relayDomain: "relay.example.com",
+      expiresAt: 9999999999,
+    };
+    state = { ...currentBase(), phase: "signed_in", activeAccount: acc, accounts: [acc], machines: [] };
+    for (const l of listeners) l(state);
+
+    fireEvent.click(await screen.findByTestId("cloud-delete-account-button"));
+    expect(screen.getByTestId("delete-account-dialog-content")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("cancel-delete-account-button"));
+    expect(deleteAccount).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId("cloud-delete-account-button"));
+    fireEvent.click(screen.getByTestId("confirm-delete-account-button"));
+    await waitFor(() => expect(deleteAccount).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.queryByTestId("cloud-delete-account-button")).toBeNull());
   });
 });
 

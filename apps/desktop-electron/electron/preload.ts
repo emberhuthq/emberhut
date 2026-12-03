@@ -80,10 +80,11 @@ const bridge: EmberhutBridge = {
   account: {
     getStatus: () => ipcRenderer.invoke(IPC_CHANNELS.ACCOUNT_STATUS),
     startDeviceGrant: (config) => ipcRenderer.invoke(IPC_CHANNELS.ACCOUNT_START_DEVICE, config),
-    startPkce: (config) => ipcRenderer.invoke(IPC_CHANNELS.ACCOUNT_START_PKCE, config),
+    startPkce: (config, provider) => ipcRenderer.invoke(IPC_CHANNELS.ACCOUNT_START_PKCE, config, provider),
     cancelSignIn: () => ipcRenderer.invoke(IPC_CHANNELS.ACCOUNT_CANCEL_SIGNIN),
     switchAccount: (key) => ipcRenderer.invoke(IPC_CHANNELS.ACCOUNT_SWITCH, key),
     signOut: (key) => ipcRenderer.invoke(IPC_CHANNELS.ACCOUNT_SIGN_OUT, key),
+    deleteAccount: (key) => ipcRenderer.invoke(IPC_CHANNELS.ACCOUNT_DELETE, key),
     listMachines: () => ipcRenderer.invoke(IPC_CHANNELS.ACCOUNT_LIST_MACHINES),
     linkMachine: (signedLink) => ipcRenderer.invoke(IPC_CHANNELS.ACCOUNT_LINK_MACHINE, signedLink),
     unlinkMachine: (machineId) => ipcRenderer.invoke(IPC_CHANNELS.ACCOUNT_UNLINK_MACHINE, machineId),

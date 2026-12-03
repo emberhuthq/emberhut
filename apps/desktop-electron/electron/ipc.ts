@@ -4,6 +4,7 @@ import path from "node:path";
 import {
   IPC_CHANNELS,
   type AccountAuthState,
+  type AccountDeleteResult,
   type AccountProviderConfig,
   type AccountSignedLink,
   type HutKeepLit,
@@ -18,7 +19,7 @@ import {
   type SnapshotWorkspaceData,
   type UpdaterStatus,
 } from "../src/shared/ipc.ts";
-import type { AccountAuthManager } from "./accountAuth.ts";
+import { isAccountSignInProvider, type AccountAuthManager } from "./accountAuth.ts";
 import type { CredentialStore } from "./credentials.ts";
 import { decodeHeicToPng } from "./heic.ts";
 import type { HutSidecar } from "./hutSidecar.ts";
@@ -484,10 +485,11 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     return deps.accountAuth.startDeviceGrant(cfg);
   });
 
-  ipcMain.handle(IPC_CHANNELS.ACCOUNT_START_PKCE, (_event, rawCfg?: unknown) => {
+  ipcMain.handle(IPC_CHANNELS.ACCOUNT_START_PKCE, (_event, rawCfg?: unknown, rawProvider?: unknown) => {
     if (!deps.accountAuth) throw new Error("Cloud account support is unavailable.");
     const cfg = rawCfg && typeof rawCfg === "object" ? (rawCfg as AccountProviderConfig) : undefined;
-    return deps.accountAuth.startPkceSignIn(cfg);
+    const provider = isAccountSignInProvider(rawProvider) ? rawProvider : undefined;
+    return deps.accountAuth.startPkceSignIn(cfg, provider);
   });
 
   ipcMain.handle(IPC_CHANNELS.ACCOUNT_CANCEL_SIGNIN, () => {
@@ -503,6 +505,13 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
   ipcMain.handle(IPC_CHANNELS.ACCOUNT_SIGN_OUT, (_event, key?: unknown) => {
     if (!deps.accountAuth) return emptyAccountState;
     return deps.accountAuth.signOut(typeof key === "string" && key.trim() ? key : undefined);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.ACCOUNT_DELETE, (_event, key?: unknown): Promise<AccountDeleteResult> => {
+    if (!deps.accountAuth) {
+      return Promise.resolve({ state: emptyAccountState, deletedRemotely: false, openedManagementUrl: null });
+    }
+    return deps.accountAuth.deleteAccount(typeof key === "string" && key.trim() ? key : undefined);
   });
 
   ipcMain.handle(IPC_CHANNELS.ACCOUNT_LIST_MACHINES, () => {

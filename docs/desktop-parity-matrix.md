@@ -21,8 +21,8 @@ This matrix inventories every screen, store slice, keyboard shortcut, menu item,
 | `working/*` | `Page::Environment`, `Page::Jobs`, `Page::Job` | `WorkingViews` | Phase 4 |
 | `scheduled/*` | `Page::Scheduled` cron jobs, check-ins, watches | `ScheduledView` | Phase 4 |
 | `chat/node_details.rs` | `Page::NodeDetails` distilled card & sideways links | `NodeDetailsPane` | Phase 4 |
-| `settings/*`, `settings_more.rs`, `look.rs`, `qr.rs`, `account/*` | `Page::Settings`, all 13 `SettingsPane` pages (including hosted OIDC/PKCE/device-grant cloud account vault & multi-account switcher) | `SettingsView`, `AccountSignInPanel`, `electron/accountAuth.ts` | Phase 4 -> Phase 6 (cloud OIDC parity) |
-| `setup/*`, `sign_in.rs`, `pairing.rs`, `gate.rs` | First-run Setup wizard, Sign-in / Pairing screen, Cloud Account picker, Connecting gate | `ConnectScreen`, `SetupWizard`, `AccountSignInPanel` | Phase 1 / Phase 4 / Phase 6 |
+| `settings/*`, `settings_more.rs`, `look.rs`, `qr.rs`, `account/*` | `Page::Settings`, all 13 `SettingsPane` pages (including hosted OIDC/PKCE Apple/Google/GitHub/Email + device-grant sign-in, multi-account switcher, and self-service Delete Account with local vault cleanup) | `SettingsView`, `AccountSignInPanel`, `electron/accountAuth.ts` | Phase 4 -> Phase 6 (cloud OIDC parity) |
+| `setup/*`, `sign_in.rs`, `pairing.rs`, `gate.rs` | First-run Setup wizard (optional Account step with Apple/Google/GitHub/Email + Skip to local setup, Hosted Hut sign-in prompt, local/remote pairing), Sign-in / Pairing screen, Connecting gate | `ConnectScreen`, `OnboardingFlow`, `AccountSignInPanel` | Phase 1 / Phase 4 / Phase 6 |
 | `browser/*` | `WindowKind::Browser` live remote browser + Take over / Give back (`Cmd/Ctrl+Esc`) | Single-window `BrowserRoute` | Phase 4 |
 | `calendar/*` | `WindowKind::Calendar` Day/Week/Month read-only events & deadlines | Single-window `CalendarRoute` | Phase 4 |
 | `diary/*` | `WindowKind::Diary` & `WindowKind::QuickNote` daily notes + quick capture modal | `DiaryRoute` & `QuickNoteDialog` | Phase 4 |
@@ -67,7 +67,7 @@ This matrix inventories every screen, store slice, keyboard shortcut, menu item,
 | `projects.rs`, `goals.rs`, `reports.rs`, `machines.rs`, `working/*`, `scheduled/*`, `nodes.rs` | Projects, goals, weekly reports, machines, environments, jobs, scheduled watches, node cards | Phase 4 |
 | `calendar/*`, `diary/*`, `party/*`, `dark.rs`, `browser/*`, `x_posts.rs` | Calendar layout, diary notes, party rooms, dark room, remote browser frames, X reply cards (Needs You, Task Detail, Chat) | Phase 4 & Phase 6 |
 | `settings/*`, `devices.rs`, `files/*`, `images.rs`, `stills.rs`, `updates.rs`, `gate.rs`, `fallback.rs`, `disk.rs`, `on_disk.rs`, `metrics.rs` | All settings feeds, device management, file/image/video/HEIC decoding, updater, owner-only (`0600`) cold-start disk cache & live reconciliation | Phase 4–6 |
-| `lock/*`, `account/*` | Biometric Touch ID / idle / cover app lock, OIDC PKCE + RFC 8628 device grant + `safeStorage` multi-account vault + directory switching | Phase 6 |
+| `lock/*`, `account/*` | Biometric Touch ID / idle / cover app lock, OIDC PKCE (Apple/Google/GitHub/Email) + RFC 8628 device grant + `safeStorage` multi-account vault + self-service account deletion + directory switching | Phase 6 |
 
 ## 4. Keyboard Shortcuts & Native Menu Parity
 

@@ -1,6 +1,13 @@
 import type { EmberhutApiClient } from "@/api/client.ts";
 import { getDesktopBridge } from "@/platform/bridge.ts";
-import type { AccountAuthState, AccountLinkedMachine, AccountProviderConfig, AccountSummary } from "@/shared/ipc.ts";
+import type {
+  AccountAuthState,
+  AccountDeleteResult,
+  AccountLinkedMachine,
+  AccountProviderConfig,
+  AccountSignInProvider,
+  AccountSummary,
+} from "@/shared/ipc.ts";
 
 /** Checks whether a hut base URL targets this computer (loopback only), matching GPUI's `NotThisComputer` guard. */
 export function isLoopbackServerUrl(rawUrl: string | null | undefined): boolean {
@@ -39,10 +46,12 @@ export function relayConnectHint(machine: AccountLinkedMachine): string {
 export const cloudAccountApi = {
   getStatus: (): Promise<AccountAuthState> => getDesktopBridge().account.getStatus(),
   startDeviceGrant: (config?: AccountProviderConfig): Promise<AccountAuthState> => getDesktopBridge().account.startDeviceGrant(config),
-  startPkce: (config?: AccountProviderConfig): Promise<AccountAuthState> => getDesktopBridge().account.startPkce(config),
+  startPkce: (config?: AccountProviderConfig, provider?: AccountSignInProvider): Promise<AccountAuthState> =>
+    getDesktopBridge().account.startPkce(config, provider),
   cancelSignIn: (): Promise<AccountAuthState> => getDesktopBridge().account.cancelSignIn(),
   switchAccount: (key: string): Promise<AccountAuthState> => getDesktopBridge().account.switchAccount(key),
   signOut: (key?: string): Promise<AccountAuthState> => getDesktopBridge().account.signOut(key),
+  deleteAccount: (key?: string): Promise<AccountDeleteResult> => getDesktopBridge().account.deleteAccount(key),
   listMachines: (): Promise<AccountLinkedMachine[]> => getDesktopBridge().account.listMachines(),
   unlinkMachine: (machineId: string): Promise<void> => getDesktopBridge().account.unlinkMachine(machineId),
   onChange: (listener: (state: AccountAuthState) => void): (() => void) => getDesktopBridge().account.onChange(listener),

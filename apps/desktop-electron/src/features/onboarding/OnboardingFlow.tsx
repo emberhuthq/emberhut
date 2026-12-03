@@ -1,5 +1,6 @@
-import { ArrowLeft, ArrowRight, Check, KeyRound, Laptop, Palette, Play, Server, Smartphone, Sparkles } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, KeyRound, Laptop, Palette, Play, Server, Smartphone, Sparkles, UserCheck } from "lucide-react";
 import { useEffect, useState } from "react";
+import { cloudAccountApi, relayConnectHint } from "@/api/account.ts";
 import { EmberhutApiClient } from "@/api/client.ts";
 import type { ProviderKind } from "@/api/types.ts";
 import type { ThemePage } from "@/design-system/theme/types.ts";
@@ -16,8 +17,9 @@ import {
   useTheme,
   useToast,
 } from "@/design-system/index.ts";
+import { AccountSignInPanel } from "@/features/account/AccountSignInPanel.tsx";
 import { QrMatrixSvg } from "@/features/settings/QrMatrixSvg.tsx";
-import type { HutStatusSnapshot, SessionTokens } from "@/shared/ipc.ts";
+import type { AccountAuthState, HutStatusSnapshot, SessionTokens } from "@/shared/ipc.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 
 export interface OnboardingFlowProps {
@@ -28,13 +30,14 @@ export interface OnboardingFlowProps {
 }
 
 const STEPS = [
-  { id: 1, title: "Hut", subtitle: "Start local server or pair remote" },
-  { id: 2, title: "Model", subtitle: "Verify assistant provider" },
-  { id: 3, title: "Reach", subtitle: "Connect another device" },
-  { id: 4, title: "Ready", subtitle: "Personalize and start chatting" },
+  { id: 0, badge: "Optional", title: "Account", subtitle: "Sign in or skip" },
+  { id: 1, badge: "Step 1", title: "Hut", subtitle: "Start local server or pair remote" },
+  { id: 2, badge: "Step 2", title: "Model", subtitle: "Verify assistant provider" },
+  { id: 3, badge: "Step 3", title: "Reach", subtitle: "Connect another device" },
+  { id: 4, badge: "Step 4", title: "Ready", subtitle: "Personalize and start chatting" },
 ] as const;
 
-/** Multi-step first-run onboarding wizard matching GPUI `ui/onboarding/` (`1. Hut -> 2. Model -> 3. Reach -> 4. Ready`). */
+/** Multi-step first-run onboarding wizard with optional Account step (`0. Account -> 1. Hut -> 2. Model -> 3. Reach -> 4. Ready`). */
 export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession, onSyncServerTheme }: OnboardingFlowProps) {
   const store = useWorkspaceStoreApi();
   const { pushToast } = useToast();
@@ -42,7 +45,8 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
   const hutStatus = useWorkspace((s) => s.hutStatus);
   const connectionMode = useWorkspace((s) => s.connectionMode);
 
-  const [step, setStep] = useState<number>(1);
+  const [step, setStep] = useState<number>(0);
+  const [accountAuth, setAccountAuth] = useState<AccountAuthState | null>(null);
   const [hutChoice, setHutChoice] = useState<"local" | "remote" | "cloud">("local");
   const [remoteUrl, setRemoteUrl] = useState("http://127.0.0.1:18990");
   const [pairCodeInput, setPairCodeInput] = useState("");
@@ -59,6 +63,26 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
   const [emberName, setEmberName] = useState("Ember");
 
   const activeEndpointUrl = store.getState().activeUrl ?? hutStatus?.url ?? remoteUrl.trim();
+  const accountSignedIn = Boolean(accountAuth?.phase === "signed_in" && accountAuth.activeAccount);
+
+  useEffect(() => {
+    let active = true;
+    let receivedLiveEvent = false;
+    const unsub = cloudAccountApi.onChange((next) => {
+      receivedLiveEvent = true;
+      if (active) setAccountAuth(next);
+    });
+    cloudAccountApi
+      .getStatus()
+      .then((initial) => {
+        if (active && !receivedLiveEvent) setAccountAuth(initial);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, []);
 
   const refreshPairingCode = async () => {
     const client = store.getState().getClient();
@@ -243,14 +267,16 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
 
   return (
     <div data-testid="onboarding-flow" className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-[var(--eh-bg)] px-6 py-8">
-      <div className="mx-auto flex w-full max-w-[680px] flex-col gap-6">
+      <div className="mx-auto flex w-full max-w-[740px] flex-col gap-6">
         {/* Top Hero */}
         <div className="flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <LivingEmberMark size={34} state="working" />
             <div>
               <h1 className="text-[20px] font-semibold tracking-tight text-[var(--eh-text)]">Welcome to Emberhut</h1>
-              <p className="text-[13px] text-[var(--eh-text-muted)]">Private assistant workspace on your hardware, in four steps.</p>
+              <p className="text-[13px] text-[var(--eh-text-muted)]">
+                Private assistant workspace on your hardware, with optional cloud account sync.
+              </p>
             </div>
           </div>
           <Button size="sm" variant="ghost" onClick={() => store.getState().navigate({ kind: "room", roomId: 1 })}>
@@ -259,10 +285,10 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
         </div>
 
         {/* Stepper */}
-        <div className="grid grid-cols-4 gap-2">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
           {STEPS.map((s) => {
             const active = s.id === step;
-            const done = s.id < step;
+            const done = s.id < step || (s.id === 0 && accountSignedIn);
             return (
               <button
                 key={s.id}
@@ -278,7 +304,7 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
                 )}
               >
                 <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wide text-[var(--eh-text-faint)]">
-                  <span>Step {s.id}</span>
+                  <span>{s.badge}</span>
                   {done && <Check className="h-3 w-3 text-[var(--eh-success)]" />}
                 </div>
                 <div className="text-[13px] font-semibold text-[var(--eh-text)]">{s.title}</div>
@@ -287,6 +313,25 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
             );
           })}
         </div>
+
+        {/* Step 0: Optional Account */}
+        {step === 0 && (
+          <div data-testid="onboarding-step-account" className="flex flex-col gap-3">
+            <AccountSignInPanel variant="onboarding" onAuthChange={setAccountAuth} onSkip={() => setStep(1)} />
+            {accountSignedIn && (
+              <div className="flex justify-end">
+                <Button
+                  variant="primary"
+                  data-testid="onboarding-continue-from-account"
+                  iconRight={<ArrowRight className="h-4 w-4" />}
+                  onClick={() => setStep(1)}
+                >
+                  Continue to Hut setup
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Step 1: Hut */}
         {step === 1 && (
@@ -300,7 +345,7 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
                 options={[
                   { value: "local", label: "On this Mac / PC" },
                   { value: "remote", label: "Connect Existing Server" },
-                  { value: "cloud", label: "Hosted Hut (Waitlist)" },
+                  { value: "cloud", label: "Hosted / Cloud Hut" },
                 ]}
               />
 
@@ -362,44 +407,94 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
                 </div>
               )}
 
-              {hutChoice === "cloud" && (
-                <div className="flex flex-col gap-3 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] p-4">
-                  <div className="text-[14px] font-semibold text-[var(--eh-text)]">Managed Hosted Hut</div>
-                  <p className="text-[12.5px] text-[var(--eh-text-muted)]">
-                    Always-on dedicated cloud Hut containers are rolling out progressively. Join the waitlist or use a local/self-hosted Hut
-                    today.
-                  </p>
-                  <div>
-                    <Button
-                      variant={cloudWaitlistJoined ? "secondary" : "primary"}
-                      disabled={cloudWaitlistJoined}
-                      onClick={() => {
-                        const client = store.getState().getClient();
-                        if (!client || connectionMode === "preview") {
-                          setCloudWaitlistJoined(true);
-                          pushToast({ title: "Joined hosted Hut waitlist", tone: "success" });
-                          return;
-                        }
-                        client
-                          .joinWaitlist("cloud")
-                          .then(() => {
+              {hutChoice === "cloud" &&
+                (!accountSignedIn ? (
+                  <div
+                    data-testid="onboarding-cloud-signin-prompt"
+                    className="flex flex-col gap-3 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] p-4"
+                  >
+                    <div className="flex items-center gap-2 text-[14px] font-semibold text-[var(--eh-text)]">
+                      <UserCheck className="h-4 w-4 text-[var(--eh-accent)]" />
+                      <span>Sign in to use a Hosted / Cloud Hut</span>
+                    </div>
+                    <p className="text-[12.5px] text-[var(--eh-text-muted)]">
+                      Hosted Huts link to your Emberhut cloud account so you can reach them from any device. Sign in to continue, or switch
+                      back to set up a local Hut with no account needed.
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button variant="primary" data-testid="onboarding-jump-to-account" onClick={() => setStep(0)}>
+                        Sign in to Emberhut
+                      </Button>
+                      <Button variant="secondary" onClick={() => setHutChoice("local")}>
+                        Use local Hut instead
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-3 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] p-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="text-[14px] font-semibold text-[var(--eh-text)]">Managed Hosted Hut</div>
+                      <Badge tone="success" dot>
+                        {accountAuth?.activeAccount?.email ?? accountAuth?.activeAccount?.accountId}
+                      </Badge>
+                    </div>
+                    {accountAuth?.machines && accountAuth.machines.length > 0 && (
+                      <div className="flex flex-col gap-1.5 rounded-[8px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] p-2.5">
+                        <div className="text-[11px] font-semibold uppercase tracking-wide text-[var(--eh-text-faint)]">
+                          Linked Huts on your account
+                        </div>
+                        {accountAuth.machines.map((machine) => (
+                          <div key={machine.id} className="flex items-center justify-between gap-2 text-[12.5px]">
+                            <span className="truncate font-medium text-[var(--eh-text)]">{machine.name}</span>
+                            <Button
+                              size="sm"
+                              variant="subtle"
+                              onClick={() => {
+                                setRemoteUrl(relayConnectHint(machine));
+                                setHutChoice("remote");
+                              }}
+                            >
+                              Use hut
+                            </Button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    <p className="text-[12.5px] text-[var(--eh-text-muted)]">
+                      Always-on dedicated cloud Hut containers are rolling out progressively. Join the waitlist or connect an existing
+                      linked Hut today.
+                    </p>
+                    <div>
+                      <Button
+                        variant={cloudWaitlistJoined ? "secondary" : "primary"}
+                        disabled={cloudWaitlistJoined}
+                        onClick={() => {
+                          const client = store.getState().getClient();
+                          if (!client || connectionMode === "preview") {
                             setCloudWaitlistJoined(true);
                             pushToast({ title: "Joined hosted Hut waitlist", tone: "success" });
-                          })
-                          .catch((err) => {
-                            pushToast({
-                              title: "Could not join waitlist",
-                              description: err instanceof Error ? err.message : "Request failed",
-                              tone: "danger",
+                            return;
+                          }
+                          client
+                            .joinWaitlist("cloud")
+                            .then(() => {
+                              setCloudWaitlistJoined(true);
+                              pushToast({ title: "Joined hosted Hut waitlist", tone: "success" });
+                            })
+                            .catch((err) => {
+                              pushToast({
+                                title: "Could not join waitlist",
+                                description: err instanceof Error ? err.message : "Request failed",
+                                tone: "danger",
+                              });
                             });
-                          });
-                      }}
-                    >
-                      {cloudWaitlistJoined ? "On waitlist" : "Join hosted Hut waitlist"}
-                    </Button>
+                        }}
+                      >
+                        {cloudWaitlistJoined ? "On waitlist" : "Join hosted Hut waitlist"}
+                      </Button>
+                    </div>
                   </div>
-                </div>
-              )}
+                ))}
             </CardBody>
           </Card>
         )}

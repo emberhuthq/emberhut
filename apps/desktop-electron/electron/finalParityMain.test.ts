@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   AccountAuthManager,
   AccountVault,
+  buildAccountDeletionUrl,
   buildAccountKey,
   buildAuthorizeUrl,
   generatePkceFlow,
@@ -226,6 +227,24 @@ describe("Cloud Account OIDC, PKCE, Device Grant, Vault & Directory", () => {
     const authUrl = buildAuthorizeUrl("https://auth.example.com/authorize", "cli-1", flow);
     expect(authUrl).toContain("code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
     expect(authUrl).toContain("code_challenge_method=S256");
+    expect(new URL(authUrl).searchParams.get("provider")).toBeNull();
+
+    expect(new URL(buildAuthorizeUrl("https://auth.example.com/authorize", "cli-1", flow, "apple")).searchParams.get("provider")).toBe(
+      "apple",
+    );
+    expect(new URL(buildAuthorizeUrl("https://auth.example.com/authorize", "cli-1", flow, "google")).searchParams.get("provider")).toBe(
+      "google",
+    );
+    expect(new URL(buildAuthorizeUrl("https://auth.example.com/authorize", "cli-1", flow, "github")).searchParams.get("provider")).toBe(
+      "github",
+    );
+    expect(new URL(buildAuthorizeUrl("https://auth.example.com/authorize", "cli-1", flow, "email")).searchParams.get("provider")).toBe(
+      "email",
+    );
+
+    expect(buildAccountDeletionUrl("https://auth.example.com/")).toBe("https://auth.example.com/user");
+    expect(buildAccountDeletionUrl("http://auth.example.com")).toBeNull();
+    expect(buildAccountDeletionUrl("https://user:pass@example.com")).toBeNull();
 
     expect(parsePkceCallback(flow, `https://emberhut.com/oauth/callback?code=abc123&state=${flow.state}`)).toEqual({
       ok: true,
@@ -401,6 +420,87 @@ describe("Cloud Account OIDC, PKCE, Device Grant, Vault & Directory", () => {
 
     await manager.switchAccount(buildAccountKey(cfg.issuer, "acct-1"));
     expect(manager.getState().activeAccount?.accountId).toBe("acct-1");
+
+    manager.dispose();
+  });
+
+  it("deletes account remotely when /v1/me succeeds or falls back to portal deletion while wiping local vault tokens", async () => {
+    const dir = makeTempDir();
+    const vaultPath = path.join(dir, "accounts-delete.vault.json");
+    const vault = new AccountVault(vaultPath, xorCipher);
+    const cfg = {
+      issuer: "https://auth.example.com",
+      clientId: "desktop-client",
+      directoryUrl: "https://relay.example.com",
+      relayDomain: "relay.example.com",
+    };
+
+    const acct1Key = buildAccountKey(cfg.issuer, "acct-del-1");
+    const acct2Key = buildAccountKey(cfg.issuer, "acct-del-2");
+    vault.saveAccount(
+      {
+        version: 1,
+        key: acct1Key,
+        config: cfg,
+        accountId: "acct-del-1",
+        email: "del1@example.com",
+        accessToken: "tok-del-1",
+        expiresAt: Math.floor(Date.now() / 1000) + 3600,
+      },
+      true,
+    );
+    vault.saveAccount(
+      {
+        version: 1,
+        key: acct2Key,
+        config: cfg,
+        accountId: "acct-del-2",
+        email: "del2@example.com",
+        accessToken: "tok-del-2",
+        expiresAt: Math.floor(Date.now() / 1000) + 3600,
+      },
+      false,
+    );
+
+    const openedUrls: string[] = [];
+    const fetchMock: typeof fetch = vi.fn((input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]): Promise<Response> => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url === `${cfg.issuer}/v1/me` && init?.method === "DELETE") {
+        const auth = (init.headers as Record<string, string> | undefined)?.Authorization;
+        if (auth === "Bearer tok-del-1") {
+          return Promise.resolve(new Response(null, { status: 204 }));
+        }
+        return Promise.resolve(new Response(null, { status: 404 }));
+      }
+      return Promise.resolve(new Response(null, { status: 404 }));
+    });
+
+    const manager = new AccountAuthManager({
+      vault,
+      fetchImpl: fetchMock,
+      defaultConfig: cfg,
+      openExternal: (url) => {
+        openedUrls.push(url);
+        return Promise.resolve(true);
+      },
+    });
+
+    // Direct deletion via DELETE /v1/me: removes local vault token cleanly without opening browser
+    const firstDelete = await manager.deleteAccount(acct1Key);
+    expect(firstDelete.deletedRemotely).toBe(true);
+    expect(firstDelete.openedManagementUrl).toBeNull();
+    expect(firstDelete.state.accounts).toHaveLength(1);
+    expect(firstDelete.state.activeAccount?.key).toBe(acct2Key);
+    expect(openedUrls).toHaveLength(0);
+
+    // Portal fallback when issuer returns 404 on DELETE /v1/me: wipes local vault and opens /user portal
+    const secondDelete = await manager.deleteAccount(acct2Key);
+    expect(secondDelete.deletedRemotely).toBe(false);
+    expect(secondDelete.openedManagementUrl).toBe("https://auth.example.com/user");
+    expect(secondDelete.state.phase).toBe("signed_out");
+    expect(secondDelete.state.accounts).toHaveLength(0);
+    expect(openedUrls).toEqual(["https://auth.example.com/user"]);
+    expect(vault.loadAll().accounts).toHaveLength(0);
 
     manager.dispose();
   });

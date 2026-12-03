@@ -72,7 +72,7 @@ describe("Settings, Onboarding, File Viewer & Deep Links", () => {
     expect(screen.getByText("Open Spotlight command palette")).toBeInTheDocument();
   });
 
-  it("advances OnboardingFlow across all 4 steps and finishes into Room 1", () => {
+  it("advances OnboardingFlow across optional Account step + Steps 1-4 and finishes into Room 1", () => {
     const { store } = renderInApp(
       <OnboardingFlow
         onStartHut={() => Promise.resolve({ ...NOOP_HUT, running: true })}
@@ -82,6 +82,8 @@ describe("Settings, Onboarding, File Viewer & Deep Links", () => {
       />,
     );
 
+    expect(screen.getByTestId("onboarding-step-account")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("onboarding-skip-account"));
     expect(screen.getByTestId("onboarding-step-1")).toBeInTheDocument();
     fireEvent.click(screen.getByText("Step 2"));
     expect(screen.getByTestId("onboarding-step-2")).toBeInTheDocument();
