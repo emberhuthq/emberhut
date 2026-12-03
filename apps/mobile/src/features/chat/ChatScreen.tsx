@@ -29,13 +29,15 @@ import { useTaskPlans } from "@/features/tasks/useTaskPlans";
 import type { TabScreenProps } from "@/navigation/types";
 import { api, chatStore, prefsStore, talkStore } from "@/services";
 import { offlineReason } from "@/state/connection";
-import { useChat, useConnection, useFallback, useLive, usePrefs, useTalk } from "@/state/hooks";
+import { useChat, useConnection, useFallback, useLive, usePrefs, useRoomNotificationsStore, useTalk } from "@/state/hooks";
 import { isRoomWorking, liveLine } from "@/state/live";
 import { useEmberhutState, useMessagePin, useRoomLive, useSetRoomTarget } from "@/state/queries";
 import { queryKeys } from "@/state/query";
+import { selectRoomNotificationPrefs } from "@/state/roomNotifications";
 import { delivered } from "@/state/talk";
 import { useTheme } from "@/theme";
 import { ErrorState, Icon, Loading, Screen, Text, useBarInsets, useSeeThrough } from "@/ui";
+import { isDefaultRoomNotificationPrefs, isRoomMuted } from "@/features/notifications/model";
 import { FallbackBanner, HandoffBanner, HutOfflineBanner, OfflineBanner, PausedBanner } from "./Banners";
 import { BranchSheet } from "./BranchSheet";
 import { ChatTitle } from "./ChatTitle";
@@ -122,6 +124,15 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
   const openRuntime = useCallback(() => setRuntimeOpen(true), []);
   const openTarget = useCallback(() => setPickingTarget(true), []);
   const openNodeDetails = useCallback(() => setNodeDetailsOpen(true), []);
+  const openRoomNotifications = useCallback(
+    () => navigation.navigate("RoomNotifications", { room, roomName: name }),
+    [name, navigation, room],
+  );
+  const roomNotifPrefs = useRoomNotificationsStore((s) =>
+    selectRoomNotificationPrefs(s, room, (here ? data?.roomNotifications : null) ?? current?.notifications),
+  );
+  const roomNotifMuted = isRoomMuted(roomNotifPrefs);
+  const roomNotifCustomized = !isDefaultRoomNotificationPrefs(roomNotifPrefs);
   const linksCount = here ? (data?.nodeLinks?.length ?? 0) : 0;
   const setTarget = useSetRoomTarget(room);
   const openRoom = useCallback(
@@ -139,6 +150,9 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
     agent,
     openNodeDetails,
     linksCount,
+    openRoomNotifications,
+    roomNotifMuted,
+    roomNotifCustomized,
     thread,
     thread ? () => openRoom(thread.parent) : undefined,
     thread ? () => navigation.navigate("Task", { id: thread.task, details: true }) : undefined,
@@ -444,6 +458,9 @@ function useChatHeader(
   agent: AgentRow | undefined,
   onNodeDetails: () => void,
   linksCount: number,
+  onRoomNotifications: () => void,
+  roomNotifMuted: boolean,
+  roomNotifCustomized: boolean,
   thread: ThreadMeta | null,
   onBackToParent?: () => void,
   onOpenThreadTask?: () => void,
@@ -508,6 +525,21 @@ function useChatHeader(
         )}
       </Pressable>
     );
+    const roomNotifications = (
+      <Pressable
+        onPress={onRoomNotifications}
+        accessibilityRole="button"
+        accessibilityLabel={roomNotifMuted ? "Room notifications, muted" : "Room notifications"}
+        hitSlop={ios ? 8 : undefined}
+        style={ios ? { marginRight: spacing.lg } : styles.action}
+      >
+        <Icon
+          name={roomNotifMuted ? "notifications-off-outline" : "notifications-outline"}
+          size={ios ? undefined : 24}
+          color={roomNotifMuted ? colors.textTertiary : roomNotifCustomized ? colors.accent : colors.text}
+        />
+      </Pressable>
+    );
     navigation.setOptions({
       // The title is a button with its chevron, centred as on iOS. Android's toolbar starts a custom title at its left,
       // where the title's own centred row (ChatTitle) left a short room name floating part way across the bar.
@@ -557,6 +589,12 @@ function useChatHeader(
                       ]
                     : []),
                   {
+                    id: "room-notifications",
+                    symbol: roomNotifMuted ? ("bell.slash" as const) : ("bell" as const),
+                    label: roomNotifMuted ? "Room notifications, muted" : "Room notifications",
+                    onPress: onRoomNotifications,
+                  },
+                  {
                     id: "node-details",
                     symbol: "rectangle.stack" as const,
                     label: "Node card and links",
@@ -580,6 +618,7 @@ function useChatHeader(
             headerRight: () => (
               <View style={styles.actions}>
                 {approvals}
+                {roomNotifications}
                 {nodeDetails}
                 {sessions}
               </View>
@@ -598,6 +637,9 @@ function useChatHeader(
     plans,
     onNodeDetails,
     linksCount,
+    onRoomNotifications,
+    roomNotifMuted,
+    roomNotifCustomized,
     thread,
     onBackToParent,
     onOpenThreadTask,

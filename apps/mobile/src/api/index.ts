@@ -11,6 +11,7 @@ import { healthDataEndpoints } from "./endpoints/healthData";
 import { machineEndpoints } from "./endpoints/machines";
 import { noteEndpoints } from "./endpoints/notes";
 import { partyEndpoints } from "./endpoints/parties";
+import { roomNotificationEndpoints } from "./endpoints/roomNotifications";
 import { sessionEndpoints } from "./endpoints/sessions";
 import { settingsEndpoints } from "./endpoints/settings";
 import { stateEndpoints } from "./endpoints/state";
@@ -42,6 +43,7 @@ export function createApi(http: EmberhutHttp) {
     agentProvider: agentProviderEndpoints(http),
     approvals: approvalEndpoints(http),
     notes: noteEndpoints(http),
+    roomNotifications: roomNotificationEndpoints(http),
   };
 }
 
@@ -115,6 +117,7 @@ export {
   LIVE_STREAM_V3,
   MESSAGE_EVENT,
   PLAN_EVENT,
+  ROOM_NOTIFICATIONS_EVENT,
   SNAPSHOT_EVENT,
   STEP_EVENT,
   SUBAGENT_EVENT,

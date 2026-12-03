@@ -107,7 +107,7 @@ export const nothingKnown: Now = {
 /** Where opening a setting goes: its group's screen, or a screen of its own. */
 export type Destination =
   | { group: GroupId; focus?: "ember-name" }
-  | { screen: "Credentials" | "Agents" | "EmberModel" | "TasksModel" | "AboutYou" | "Machines" | "Account" };
+  | { screen: "Credentials" | "Agents" | "EmberModel" | "TasksModel" | "AboutYou" | "Machines" | "Account" | "Notifications" };
 
 export interface Entry {
   /** Its id: the desktop's list uses the same. */
@@ -454,11 +454,11 @@ export const entries: readonly Entry[] = [
   },
   {
     id: "phone-push",
-    title: "Phone alerts",
-    line: "Whether your ember can reach this phone with the app closed",
+    title: "Notifications",
+    line: "Phone alerts and per-room mode, urgency, sound, preview, and icon",
     group: "devices",
-    synonyms: ["notifications", "push", "alerts", "apns"],
-    to: { group: "devices" },
+    synonyms: ["notifications", "push", "alerts", "apns", "room notifications", "mute", "sound", "preview", "room icon"],
+    to: { screen: "Notifications" },
     icon: "notifications-outline",
   },
   {

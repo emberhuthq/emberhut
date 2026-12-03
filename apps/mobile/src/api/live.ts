@@ -15,6 +15,7 @@ import type {
   LiveThink,
   LiveTurnEnd,
   PartyLiveEvent,
+  RoomNotificationsEvent,
   RoomStreamEvent,
   SessionLiveEvent,
 } from "./types";
@@ -100,9 +101,14 @@ export const TURN_END_EVENT = "turn_end";
 /** The room stream's event when an approval request changes; its data is an ApprovalsEvent. */
 export const APPROVALS_EVENT = "approvals";
 
+/** The room stream's event when per-room notification preferences change; its data is a RoomNotificationsEvent. */
+export const ROOM_NOTIFICATIONS_EVENT = "room_notifications";
+
 export interface RoomLiveOptions extends FollowOptions {
   /** An approval request changed (an `approvals` event): what shows approvals should be fetched again. */
   onApprovals?: (event: ApprovalsEvent) => void;
+  /** Any room's notification preferences changed (`room_notifications` event). */
+  onRoomNotifications?: (event: RoomNotificationsEvent) => void;
   /** A typed v2 live stream event (`snapshot`, `delta`, `think`, `step`, `chat_message`, `turn_end`). */
   onStreamEvent?: (event: RoomStreamEvent) => void;
 }
@@ -168,6 +174,19 @@ export function followRoomLive(
       if (message.event === APPROVALS_EVENT) {
         const event = parseJson<ApprovalsEvent>(http, message.data);
         if (typeof event === "object" && event !== null && typeof event.id === "number") options.onApprovals?.(event);
+        return;
+      }
+      if (message.event === ROOM_NOTIFICATIONS_EVENT) {
+        const event = parseJson<RoomNotificationsEvent>(http, message.data);
+        if (
+          typeof event === "object" &&
+          event !== null &&
+          typeof event.room === "number" &&
+          typeof event.notifications === "object" &&
+          event.notifications !== null
+        ) {
+          options.onRoomNotifications?.(event);
+        }
         return;
       }
       const streamEvent = decodeRoomStreamEvent(http, message.event, message.data);

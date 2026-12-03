@@ -38,6 +38,7 @@ import { createFallbackStore } from "@/state/fallback";
 import { createLiveStore } from "@/state/live";
 import { createPrefsStore } from "@/state/prefs";
 import { queryClient, queryKeys } from "@/state/query";
+import { createRoomNotificationsStore } from "@/state/roomNotifications";
 import { createSessionStore } from "@/state/session";
 import { createTalkStore } from "@/state/talk";
 import { createThemeStore } from "@/state/theme";
@@ -135,12 +136,14 @@ export const prefsStore = createPrefsStore(AsyncStorage);
 export const themeStore = createThemeStore(api, prefsStore);
 export const chatStore = createChatStore(api);
 export const liveStore = createLiveStore();
+export const roomNotificationsStore = createRoomNotificationsStore();
 
 /** What was fetched from one server says nothing about the other's: dropped, and fetched again from the one in use. */
 function serverChanged(): void {
   api.state.reset();
   chatStore.setState({ chats: {}, complete: {} });
   liveStore.setState({ byRoom: {}, following: {}, doingSeq: {}, thinkingHeading: {}, handedOffId: {}, lastEndedTurn: {} });
+  roomNotificationsStore.getState().reset();
   inBackground(queryClient.resetQueries(), "services: resetQueries");
 }
 
@@ -202,6 +205,7 @@ AppState.addEventListener("change", (state) => state === "active" && sendWaiting
 sessionStore.subscribe((now, before) => {
   if (before.status === "signedIn" && now.status === "signedOut") {
     liveStore.setState({ byRoom: {}, following: {}, doingSeq: {}, thinkingHeading: {}, handedOffId: {}, lastEndedTurn: {} });
+    roomNotificationsStore.getState().reset();
     queryClient.clear();
     diaryStore.getState().forgetServer();
   }

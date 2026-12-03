@@ -5,14 +5,17 @@ import { Pressable, SectionList, StyleSheet, View } from "react-native";
 import type { AgentRow, RoomRow } from "@/api";
 import { agentLine } from "@/features/approvals/model";
 import { useEmberTint } from "@/features/ember/useEmberTint";
+import { isRoomMuted } from "@/features/notifications/model";
+import { RoomIconBadge } from "@/features/notifications/RoomIconBadge";
 import { inBackground } from "@/log";
 import { openChat } from "@/navigation/openChat";
 import type { RootScreenProps } from "@/navigation/types";
 import { api, prefsStore } from "@/services";
 import { needsRows, needsSummary } from "@/features/needsYou/model";
-import { useActions, usePrefs } from "@/state/hooks";
+import { useActions, usePrefs, useRoomNotificationsStore } from "@/state/hooks";
 import { useEmberhutState } from "@/state/queries";
 import { queryKeys } from "@/state/query";
+import { selectRoomNotificationPrefs } from "@/state/roomNotifications";
 import { goalColors, minTap, useTheme } from "@/theme";
 import { ActionSheet, Face, Icon, Loading, Screen, Text, type SheetAction } from "@/ui";
 import {
@@ -61,6 +64,7 @@ export function RoomsScreen({ navigation }: RootScreenProps<"Rooms">) {
   });
 
   const gone = useActions((s) => s.gone);
+  const notifState = useRoomNotificationsStore((s) => s);
   const all = useMemo(() => state.data?.rooms ?? [], [state.data?.rooms]);
   const split = useMemo(() => splitAgentRooms(all, state.data?.agents), [all, state.data?.agents]);
   const agentOf = useMemo(() => new Map(split.agents.map((a) => [a.room.id, a.agent])), [split.agents]);
@@ -97,17 +101,22 @@ export function RoomsScreen({ navigation }: RootScreenProps<"Rooms">) {
       <SectionList
         sections={sections}
         keyExtractor={(r) => String(r.id)}
-        renderItem={({ item }) => (
-          <RoomLine
-            room={item}
-            agent={agentOf.get(item.id)}
-            color={roomColor(item, state.data?.goals, goalColors(scheme))}
-            needs={needs.get(item.id) ?? 0}
-            current={item.id === room}
-            onPress={() => open(item.id)}
-            onMenu={() => setMenu(item)}
-          />
-        )}
+        renderItem={({ item }) => {
+          const prefs = selectRoomNotificationPrefs(notifState, item.id, item.notifications);
+          return (
+            <RoomLine
+              room={item}
+              agent={agentOf.get(item.id)}
+              color={roomColor(item, state.data?.goals, goalColors(scheme))}
+              needs={needs.get(item.id) ?? 0}
+              current={item.id === room}
+              muted={isRoomMuted(prefs)}
+              customIcon={prefs.icon}
+              onPress={() => open(item.id)}
+              onMenu={() => setMenu(item)}
+            />
+          );
+        }}
         renderSectionHeader={({ section }) =>
           section.title === null ? null : section.folds ? (
             <FoldHeader title={section.title} open={pausedOpen} onPress={() => setPausedOpen((o) => !o)} />
@@ -125,7 +134,7 @@ export function RoomsScreen({ navigation }: RootScreenProps<"Rooms">) {
         }
         ListFooterComponent={
           <Text variant="footnote" tone="tertiary" style={{ padding: spacing.lg }}>
-            Long-press a room to pause or archive it.
+            Long-press a room for notifications, pause, or archive.
           </Text>
         }
         ListHeaderComponent={
@@ -138,19 +147,35 @@ export function RoomsScreen({ navigation }: RootScreenProps<"Rooms">) {
       <ActionSheet
         visible={menu !== null}
         title={menu?.name}
-        actions={menu ? roomActions(menu, (set) => change.mutate(set)) : []}
+        actions={
+          menu
+            ? roomActions(
+                menu,
+                () => navigation.replace("RoomNotifications", { room: menu.id, roomName: menu.name }),
+                (set) => change.mutate(set),
+              )
+            : []
+        }
         onClose={() => setMenu(null)}
       />
     </Screen>
   );
 }
 
-// What you can do with a project's room (its project's status): pause it a while, archive it, and back. Main has none.
-function roomActions(room: RoomRow, apply: (set: { id: number; status: string; pausedUntil?: string }) => void): SheetAction[] {
+// What you can do with a room: customize its notifications, and for project rooms pause or archive.
+function roomActions(
+  room: RoomRow,
+  openNotifications: () => void,
+  apply: (set: { id: number; status: string; pausedUntil?: string }) => void,
+): SheetAction[] {
+  const actions: SheetAction[] = [{ label: "Notifications", icon: "notifications-outline", onPress: openNotifications }];
   const id = room.project;
-  if (id === null || id === undefined) return [];
-  if (isArchived(room)) return [{ label: "Unarchive", icon: "archive-outline", onPress: () => apply({ id, status: "active" }) }];
+  if (id === null || id === undefined) return actions;
+  if (isArchived(room)) {
+    return [...actions, { label: "Unarchive", icon: "archive-outline", onPress: () => apply({ id, status: "active" }) }];
+  }
   return [
+    ...actions,
     ...(isPaused(room)
       ? [{ label: "Resume now", icon: "play-circle-outline" as const, onPress: () => apply({ id, status: "active" }) }]
       : []),
@@ -200,6 +225,8 @@ function RoomLine({
   needs,
   color,
   current,
+  muted,
+  customIcon,
   onPress,
   onMenu,
 }: {
@@ -210,6 +237,8 @@ function RoomLine({
   needs: number;
   color: string;
   current: boolean;
+  muted: boolean;
+  customIcon: RoomRow["notifications"] extends infer T ? (T extends { icon?: infer I } ? I : never) : never;
   onPress: () => void;
   onMenu: () => void;
 }) {
@@ -220,10 +249,10 @@ function RoomLine({
   const unread = room.unread > 0 && !quiet && !off;
   const line = room.busy ? (room.doing ?? "Working…") : agent ? agentLine(agent) : quiet ? null : roomPreview(room);
   const ago = agent ? null : shortAgo(room.lastAt);
-  const plain = agent === undefined && !isMain(room);
   const label = [
     room.name,
     agent ? `agent, ${agentLine(agent).toLowerCase()}` : null,
+    muted ? "muted" : null,
     room.busy ? "working" : null,
     unread ? `${room.unread} new` : null,
     needs > 0 && !quiet ? `${needs} need you` : null,
@@ -233,11 +262,11 @@ function RoomLine({
   return (
     <Pressable
       onPress={onPress}
-      onLongPress={plain ? onMenu : undefined}
+      onLongPress={onMenu}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ selected: current }}
-      accessibilityHint={plain ? "Long press to pause or archive" : undefined}
+      accessibilityHint="Long press for notifications, pause, or archive"
       style={({ pressed }) => [
         styles.row,
         {
@@ -252,7 +281,9 @@ function RoomLine({
       ]}
     >
       <View style={styles.mark}>
-        {agent ? (
+        {customIcon ? (
+          <RoomIconBadge icon={customIcon} roomName={room.name} size={28} muted={muted} />
+        ) : agent ? (
           <Icon name="person-circle-outline" size={28} color={off ? colors.textTertiary : colors.accent} />
         ) : isMain(room) ? (
           <Face size={28} tint={tint} />
@@ -265,6 +296,7 @@ function RoomLine({
           <Text weight={unread ? "600" : "400"} tone={off ? "tertiary" : "primary"} numberOfLines={1} style={styles.shrink}>
             {room.name}
           </Text>
+          {muted && <Icon name="notifications-off-outline" size={14} color={colors.textTertiary} />}
           {room.busy && <View style={[styles.small, { backgroundColor: colors.working }]} />}
           {unread && <View style={[styles.small, { backgroundColor: colors.accent }]} />}
           <View style={styles.fill} />

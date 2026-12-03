@@ -171,6 +171,7 @@ export function createExpoConfig(config: ConfigContext["config"], env: Record<st
       // The camera is optional on Android: the app installs on a device without one.
       "./plugins/withScannerCamera.js",
       "./plugins/withReleaseSigning.js",
+      ["./plugins/withRoomNotificationIcons.js", { enableExtension: env.EMBERHUT_IOS_NOTIFICATION_EXTENSION === "1" }],
     ],
   };
 }

@@ -14,6 +14,8 @@ import {
   type PinnedMessage,
   type PoliciesRequest,
   type RoomAccountChange,
+  type RoomNotificationPage,
+  type RoomNotificationPatch,
   type RoomTargetChange,
   type TasksModelChange,
   type EmberhutState,
@@ -27,11 +29,13 @@ import {
 import { isOlderServer } from "@/features/diary/store";
 import { renameEmber, type RenameOutcome } from "@/features/ember/name";
 import { inBackground } from "@/log";
-import { api, chatStore, connectionStore, diaryStore, liveStore, talkStore, themeStore } from "@/services";
+import { syncRoomNotificationChannels, syncRoomNotificationChannelsFromState } from "@/push/native";
+import { api, chatStore, connectionStore, diaryStore, liveStore, roomNotificationsStore, talkStore, themeStore } from "@/services";
 import { delivered } from "./talk";
 import { clearPolledRoomLive, reconcilePolledState } from "./live";
 import { usePrefs, useServerInUse, useSession } from "./hooks";
 import { queryKeys } from "./query";
+import { applyRoomNotificationsToState } from "./roomNotifications";
 
 const pollMs = 3_000;
 /** While failing: quiet retries a second apart. */
@@ -59,6 +63,8 @@ export function useEmberhutState(asked?: number) {
         chatStore.getState().hold(room, state.chat);
         chatStore.getState().syncPinned(room, new Set((state.pinned ?? []).map((entry) => entry.id)));
         themeStore.getState().noteState(state.theme);
+        roomNotificationsStore.getState().hydrateFromState(state);
+        inBackground(syncRoomNotificationChannelsFromState(state), "queries: syncAndroidChannels");
         return state;
       } catch (cause) {
         if (!signal.aborted)
@@ -234,6 +240,46 @@ export function useSetRoomAccount(room: number) {
       Promise.all([
         client.invalidateQueries({ queryKey: queryKeys.allStates }),
         client.invalidateQueries({ queryKey: queryKeys.roomAccount(room) }),
+      ]),
+  });
+}
+
+/** Per-room notification preferences (`GET /api/rooms/{id}/notifications`). */
+export function useRoomNotifications(room: number, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.roomNotifications(room),
+    queryFn: async ({ signal }) => {
+      const page = await api.roomNotifications.getRoomNotifications(room, signal);
+      roomNotificationsStore.getState().applyUpdate(page);
+      return page;
+    },
+    enabled,
+    retry: (failures, error) => !notThere(error) && failures < 2,
+  });
+}
+
+/** Updates `room`'s notification preferences (`PATCH /api/rooms/{id}/notifications`) and syncs caches immediately. */
+export function usePatchRoomNotifications(room: number) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (patch: RoomNotificationPatch) => api.roomNotifications.patchRoomNotifications(room, patch),
+    onSuccess: (page) => {
+      roomNotificationsStore.getState().applyUpdate(page);
+      client.setQueryData(queryKeys.roomNotifications(room), page);
+      client.setQueriesData<EmberhutState>({ queryKey: queryKeys.allStates }, (prev) => applyRoomNotificationsToState(prev, page));
+      const roomRow = client
+        .getQueriesData<EmberhutState>({ queryKey: queryKeys.allStates })
+        .flatMap(([, s]) => s?.rooms ?? [])
+        .find((r) => r.id === page.room);
+      inBackground(
+        syncRoomNotificationChannels([{ id: page.room, name: roomRow?.name ?? `Room ${page.room}`, notifications: page.notifications }]),
+        "queries: syncRoomNotificationChannel",
+      );
+    },
+    onSettled: () =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: queryKeys.roomNotifications(room) }),
+        client.invalidateQueries({ queryKey: queryKeys.allStates }),
       ]),
   });
 }
@@ -695,6 +741,26 @@ export function useRoomLive(room: number) {
           onApprovals: () => {
             inBackground(client.invalidateQueries({ queryKey: queryKeys.allStates }), "queries: invalidateQueries");
             inBackground(client.invalidateQueries({ queryKey: queryKeys.allApprovals }), "queries: invalidateQueries");
+          },
+          onRoomNotifications: (event) => {
+            roomNotificationsStore.getState().applyUpdate(event);
+            client.setQueryData<RoomNotificationPage>(queryKeys.roomNotifications(event.room), {
+              room: event.room,
+              notifications: event.notifications,
+              effectiveMode: event.effectiveMode,
+              updatedAt: event.updatedAt,
+            });
+            client.setQueriesData<EmberhutState>({ queryKey: queryKeys.allStates }, (prev) => applyRoomNotificationsToState(prev, event));
+            const roomRow = client
+              .getQueriesData<EmberhutState>({ queryKey: queryKeys.allStates })
+              .flatMap(([, s]) => s?.rooms ?? [])
+              .find((r) => r.id === event.room);
+            inBackground(
+              syncRoomNotificationChannels([
+                { id: event.room, name: roomRow?.name ?? `Room ${event.room}`, notifications: event.notifications },
+              ]),
+              "queries: syncRoomNotificationChannel",
+            );
           },
         },
       ),

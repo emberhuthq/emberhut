@@ -12,6 +12,7 @@ import {
   liveStore,
   prefsStore,
   pushStore,
+  roomNotificationsStore,
   sessionStore,
   talkStore,
   themeStore,
@@ -22,6 +23,7 @@ import type { ConnectionState } from "./connection";
 import type { FallbackState } from "./fallback";
 import type { LiveState } from "./live";
 import type { PrefsState } from "./prefs";
+import type { RoomNotificationsState } from "./roomNotifications";
 import type { SessionState } from "./session";
 import type { TalkState } from "./talk";
 import type { ThemeState } from "./theme";
@@ -37,6 +39,7 @@ export const useServerInUse = () => useFallback((s) => s.using);
 export const useActions = <T>(select: (s: ActionsState) => T): T => useStore(actionsStore, select);
 export const useHealth = <T>(select: (s: HealthState) => T): T => useStore(healthStore, select);
 export const usePush = <T>(select: (s: PushState) => T): T => useStore(pushStore, select);
+export const useRoomNotificationsStore = <T>(select: (s: RoomNotificationsState) => T): T => useStore(roomNotificationsStore, select);
 export const useTalk = <T>(select: (s: TalkState) => T): T => useStore(talkStore, select);
 export const useThemeStore = <T>(select: (s: ThemeState) => T): T => useStore(themeStore, select);
 export const useDiary = <T>(select: (s: DiaryState) => T): T => useStore(diaryStore, select);

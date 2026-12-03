@@ -80,4 +80,21 @@ describe("app.config", () => {
     expect(() => createExpoConfig({}, { EMBERHUT_BUILD: "abc" })).toThrow(/EMBERHUT_BUILD/);
     expect(() => createExpoConfig({}, { EMBERHUT_VERSION: "v0.1.0-alpha.6" })).toThrow(/EMBERHUT_VERSION/);
   });
+
+  it("gates the iOS NotificationService extension behind EMBERHUT_IOS_NOTIFICATION_EXTENSION=1", () => {
+    const dev = createExpoConfig({}, {});
+    const defaultPlugin = dev.plugins?.find((p) => Array.isArray(p) && p[0] === "./plugins/withRoomNotificationIcons.js") as [
+      string,
+      { enableExtension: boolean },
+    ];
+    expect(defaultPlugin[1]).toEqual({ enableExtension: false });
+    expect(dev.ios?.entitlements).not.toHaveProperty("com.apple.developer.usernotifications.communication");
+
+    const optIn = createExpoConfig({}, { EMBERHUT_IOS_NOTIFICATION_EXTENSION: "1" });
+    const enabledPlugin = optIn.plugins?.find((p) => Array.isArray(p) && p[0] === "./plugins/withRoomNotificationIcons.js") as [
+      string,
+      { enableExtension: boolean },
+    ];
+    expect(enabledPlugin[1]).toEqual({ enableExtension: true });
+  });
 });

@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import type { RootScreenProps } from "@/navigation/types";
+import { useRoomNotificationsStore } from "@/state/hooks";
 import { useTheme } from "@/theme";
 import { Icon, ListRow, Section, SectionHeading, Text, TextField } from "@/ui";
 import { groupName, groupShown, groups, groupStatus, pathOf, type Destination, type Now } from "./entries";
@@ -15,6 +16,7 @@ import { useSettingsNow } from "./useSettingsNow";
 export function SettingsScreen({ navigation }: RootScreenProps<"Settings">) {
   const { colors, spacing } = useTheme();
   const now = useSettingsNow();
+  const customRoomCount = useRoomNotificationsStore((s) => Object.keys(s.byRoom).length);
   const [query, setQuery] = useState("");
   const typed = query.trim() !== "";
   const found = typed ? search(query, now) : null;
@@ -22,8 +24,13 @@ export function SettingsScreen({ navigation }: RootScreenProps<"Settings">) {
   const open = (to: Destination) => {
     if ("group" in to) navigation.navigate("SettingsGroup", to.focus ? { group: to.group, focus: to.focus } : { group: to.group });
     else if (to.screen === "Account") navigation.navigate("Account");
+    else if (to.screen === "Notifications") navigation.navigate("Notifications");
     else navigation.navigate(to.screen);
   };
+  const notificationsLine =
+    customRoomCount === 0
+      ? "Per-room alerts, sounds, previews, and custom icons"
+      : `${customRoomCount} ${customRoomCount === 1 ? "room" : "rooms"} customized`;
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: spacing.lg, gap: spacing.lg }}>
@@ -38,6 +45,15 @@ export function SettingsScreen({ navigation }: RootScreenProps<"Settings">) {
             />
           </Section>
         ) : null}
+        <Section>
+          <ListRow
+            key="notifications"
+            icon="notifications-outline"
+            title="Notifications"
+            subtitle={notificationsLine}
+            onPress={() => navigation.navigate("Notifications")}
+          />
+        </Section>
         <View style={[styles.search, { gap: spacing.sm }]}>
           <TextField
             value={query}

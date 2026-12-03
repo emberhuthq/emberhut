@@ -4,8 +4,11 @@ import * as Device from "expo-device";
 import * as Notifications from "expo-notifications";
 import { AndroidImportance } from "expo-notifications";
 import { Linking, Platform } from "react-native";
+import type { EmberhutState, RoomRow } from "@/api";
 import { isSsoCallbackUrl } from "@/navigation/emberhutLink";
-import { channelId, tappedLink } from "./link";
+import { syncBaseAndroidChannels, syncRoomAndroidChannels, type AndroidChannelImportanceLevel, type AndroidChannelSpec } from "./channels";
+import { tappedLink } from "./link";
+import { parsePushMetadata, roomLinkFromMetadata } from "./metadata";
 import { apnsEnv, type PushPlatform } from "./registration";
 
 // expo-notifications behind PushPlatform. getDevicePushTokenAsync gives the native token, which is what the server sends
@@ -13,10 +16,54 @@ import { apnsEnv, type PushPlatform } from "./registration";
 
 // One of the server's alerts while the app is open still shows: the server already holds those for the room on screen.
 Notifications.setNotificationHandler({
-  handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false }),
+  handleNotification: async (notification) => {
+    const metadata = parsePushMetadata(notification.request.content.data, notification.request.trigger);
+    const quiet = metadata?.sound === "silent" || metadata?.priority === "passive";
+    return {
+      shouldShowBanner: true,
+      shouldShowList: true,
+      shouldPlaySound: !quiet,
+      shouldSetBadge: false,
+    };
+  },
 });
 
 const ios = Platform.OS === "ios";
+
+const IMPORTANCE_MAP: Record<AndroidChannelImportanceLevel, AndroidImportance> = {
+  low: AndroidImportance.LOW,
+  default: AndroidImportance.DEFAULT,
+  high: AndroidImportance.HIGH,
+  max: AndroidImportance.MAX,
+};
+
+async function applyAndroidChannel(spec: AndroidChannelSpec): Promise<void> {
+  await Notifications.setNotificationChannelAsync(spec.id, {
+    name: spec.name,
+    description: spec.description,
+    importance: IMPORTANCE_MAP[spec.importance],
+    sound: spec.sound,
+    enableVibrate: spec.enableVibrate,
+    bypassDnd: spec.bypassDnd,
+    ...(spec.lightColor ? { lightColor: spec.lightColor, enableLights: true } : {}),
+  });
+}
+
+async function removeAndroidChannel(channelId: string): Promise<void> {
+  await Notifications.deleteNotificationChannelAsync(channelId);
+}
+
+/** Syncs per-room Android notification channels from a list of room summaries (no-op on iOS). */
+export async function syncRoomNotificationChannels(rooms: readonly Pick<RoomRow, "id" | "name" | "notifications">[]): Promise<void> {
+  if (ios) return;
+  await syncRoomAndroidChannels(rooms, applyAndroidChannel, removeAndroidChannel);
+}
+
+/** Syncs per-room Android notification channels from a hydrated `/api/state` snapshot (no-op on iOS). */
+export async function syncRoomNotificationChannelsFromState(state: Pick<EmberhutState, "rooms">): Promise<void> {
+  if (ios || !Array.isArray(state.rooms)) return;
+  await syncRoomNotificationChannels(state.rooms);
+}
 
 /** The aps-environment of the profile this build was signed with, or null without one (or when it can't be read). */
 async function apsEnvironment(): Promise<string | null> {
@@ -30,11 +77,7 @@ async function apsEnvironment(): Promise<string | null> {
 export const expoPush: PushPlatform = {
   async prepare() {
     if (ios) return;
-    await Notifications.setNotificationChannelAsync(channelId, {
-      name: "Emberhut",
-      description: "Emberhut's messages and what needs you",
-      importance: AndroidImportance.HIGH,
-    });
+    await syncBaseAndroidChannels(applyAndroidChannel);
   },
   async permission() {
     const { status, canAskAgain } = await Notifications.getPermissionsAsync();
@@ -61,11 +104,11 @@ export const expoPush: PushPlatform = {
   },
 };
 
-/** The link a tapped notification carries, wherever its platform put the server's data (push/link.ts). */
+/** The link a tapped notification carries, wherever its platform put the server's data (push/link.ts & push/metadata.ts). */
 function responseLink(response: Notifications.NotificationResponse | null): string | null {
   if (!response) return null;
   const { content, trigger } = response.notification.request;
-  return tappedLink(content.data, trigger);
+  return tappedLink(content.data, trigger) ?? roomLinkFromMetadata(parsePushMetadata(content.data, trigger));
 }
 
 /** React Navigation's links, with the ones a tapped notification opens (cold start and while running). */

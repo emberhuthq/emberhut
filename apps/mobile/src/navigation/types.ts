@@ -62,6 +62,10 @@ export type RootStackParamList = {
   /** Your ember's model: the default for every room, and the rooms with their own. */
   EmberModel: undefined;
   TasksModel: undefined;
+  /** Phone push status and every room's notification settings. */
+  Notifications: undefined;
+  /** Per-room notification rules, mute duration presets, sound, preview privacy, and icon. */
+  RoomNotifications: { room: number; roomName?: string };
   /** Huts: each computer the assistant works on, online or asleep, its accounts' room and live capacity. */
   Machines: undefined;
   /** Your parties: AI personas talking to each other. */

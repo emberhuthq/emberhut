@@ -7,6 +7,7 @@ import type { BusySendMode, ChatMsg, Live, PinnedMessage, QueuedMessage } from "
 import type { ModelBadge } from "./emberModel";
 import type { NodeCard, NodeLink } from "./node";
 import type { RoomAccountBadge } from "./roomAccount";
+import type { RoomNotificationPrefs } from "./roomNotifications";
 import type { TargetBadge } from "./roomTarget";
 import type { Day, Instant, Reply } from "./common";
 import type { Author } from "../wire";
@@ -56,6 +57,8 @@ export interface RoomRow {
   parent?: number | null;
   task?: number | null;
   anchor?: number | null;
+  /** Per-room notification preferences when customised; absent when defaults apply or on older servers. */
+  notifications?: RoomNotificationPrefs | null;
 }
 
 /** A project. priority: 0 none, 1 urgent … 4 low; health comes from its hard deadlines. */
@@ -355,6 +358,8 @@ export interface EmberhutState {
   roomTarget?: TargetBadge | null;
   /** The open room's account and usage or provider status; none from an older server. */
   roomAccount?: RoomAccountBadge | null;
+  /** Custom notification preferences for the open room when customised; absent when defaults apply or on older servers. */
+  roomNotifications?: RoomNotificationPrefs | null;
   /** Every agent, the default agent ("main") first. Left out by a server without agents. */
   agents?: AgentRow[] | null;
   /** The approval requests waiting on an answer, yours or an approver's, newest first. Left out when there are none. */

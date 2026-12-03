@@ -15,6 +15,7 @@ export type * from "./node";
 export type * from "./notes";
 export type * from "./parties";
 export type * from "./roomAccount";
+export type * from "./roomNotifications";
 export type * from "./roomTarget";
 export type * from "./sessions";
 export type * from "./settings";

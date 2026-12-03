@@ -20,6 +20,8 @@ import { EmberModelScreen } from "@/features/ember/EmberModelScreen";
 import { TasksModelScreen } from "@/features/ember/TasksModelScreen";
 import { FileScreen } from "@/features/files/FileScreen";
 import { MachinesScreen } from "@/features/machines/MachinesScreen";
+import { NotificationsSettingsScreen } from "@/features/notifications/NotificationsSettingsScreen";
+import { RoomNotificationsScreen } from "@/features/notifications/RoomNotificationsScreen";
 import { NewPartyScreen } from "@/features/party/NewPartyScreen";
 import { PartiesScreen } from "@/features/party/PartiesScreen";
 import { PartyScreen } from "@/features/party/PartyScreen";
@@ -161,6 +163,14 @@ export function RootStack() {
           />
           <Stack.Screen name="EmberModel" component={EmberModelScreen} options={{ title: "Your ember's model" }} />
           <Stack.Screen name="TasksModel" component={TasksModelScreen} options={{ title: "Default tasks model" }} />
+          <Stack.Screen name="Notifications" component={NotificationsSettingsScreen} options={{ title: "Notifications" }} />
+          <Stack.Screen
+            name="RoomNotifications"
+            component={RoomNotificationsScreen}
+            options={({ route }) => ({
+              title: route.params.roomName ? `${route.params.roomName} notifications` : "Room notifications",
+            })}
+          />
           <Stack.Screen name="Machines" component={MachinesScreen} options={{ title: "Huts" }} />
           <Stack.Screen name="Parties" component={PartiesScreen} options={{ title: "Party" }} />
           <Stack.Screen name="Party" component={PartyScreen} options={({ route }) => ({ title: route.params.title ?? "Party" })} />
