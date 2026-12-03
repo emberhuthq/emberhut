@@ -1,10 +1,12 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { AlertCircle, ArrowDown, History, Quote, RotateCcw, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ChatMsg, Live, QueuedMessage } from "@/api/types.ts";
 import type { DesktopRoute } from "@/app/routes.ts";
 import { Button, EmptyState, IconButton, LivingEmberMark } from "@/design-system/index.ts";
 import type { ConnectionMode, FailedOutgoing, ReplyTarget } from "@/state/workspaceStore.ts";
+import { EventBatch } from "./EventBatch.tsx";
+import { buildRows, type Row } from "./eventRows.ts";
 import { LiveTurnView } from "./LiveTurnView.tsx";
 import { MessageBubble, isHtmlReportTarget } from "./MessageBubble.tsx";
 import { readDomMessageSelection, type DomMessageSelection } from "./quoteSelection.ts";
@@ -75,14 +77,15 @@ export function MessageList({
   const [selectionQuote, setSelectionQuote] = useState<DomMessageSelection | null>(null);
 
   const queuedIds = new Set(queued.map((q) => q.id));
+  const rows = useMemo(() => buildRows(messages), [messages]);
 
   const virtualizer = useVirtualizer({
-    count: messages.length,
+    count: rows.length,
     getScrollElement: () => scrollRef.current,
-    estimateSize: () => 116,
+    estimateSize: (idx) => (rows[idx]?.kind === "events" ? 32 : 116),
     initialRect: { width: 780, height: 640 },
     overscan: 6,
-    getItemKey: (idx) => messages[idx]?.id ?? idx,
+    getItemKey: (idx) => rows[idx]?.key ?? idx,
   });
 
   // Update active DOM text selection pill on pointer/keyboard release inside the message stream.
@@ -132,7 +135,7 @@ export function MessageList({
 
   // Stick to bottom on new arrivals, height changes, or container resize when already near bottom.
   const totalVirtualHeight = virtualizer.getTotalSize();
-  const tailSignature = `${roomId}:${messages.length}:${liveTurn?.text.length ?? 0}:${failedSends.length}:${totalVirtualHeight}`;
+  const tailSignature = `${roomId}:${rows.length}:${messages.length}:${liveTurn?.text.length ?? 0}:${failedSends.length}:${totalVirtualHeight}`;
   useEffect(() => {
     const el = scrollRef.current;
     if (!el || !atBottom) return;
@@ -159,7 +162,9 @@ export function MessageList({
   // Jump-to-message scroll + temporary ring highlight.
   useEffect(() => {
     if (!jumpRequest || jumpRequest.room !== roomId) return undefined;
-    const idx = messages.findIndex((m) => m.id === jumpRequest.messageId);
+    const idx = rows.findIndex((row) =>
+      row.kind === "message" ? row.msg.id === jumpRequest.messageId : row.ids.includes(jumpRequest.messageId),
+    );
     if (idx < 0) return undefined;
 
     virtualizer.scrollToIndex(idx, { align: "center" });
@@ -167,7 +172,7 @@ export function MessageList({
     onClearJumpRequest();
     const timer = setTimeout(() => setHighlightedId(null), 2400);
     return () => clearTimeout(timer);
-  }, [jumpRequest, roomId, messages, virtualizer, onClearJumpRequest]);
+  }, [jumpRequest, roomId, rows, virtualizer, onClearJumpRequest]);
 
   const handleScroll = () => {
     const el = scrollRef.current;
@@ -232,6 +237,20 @@ export function MessageList({
       onOpenExternal={onOpenExternal}
     />
   );
+
+  const renderRow = (row: Row) => {
+    if (row.kind === "events") {
+      return (
+        <EventBatch
+          text={row.text}
+          noticer={authorLabel}
+          ids={row.ids}
+          isHighlighted={highlightedId !== null && row.ids.includes(highlightedId)}
+        />
+      );
+    }
+    return renderBubble(row.msg);
+  };
   const pillTop = selectionQuote ? Math.max(56, selectionQuote.rect.top - 40) : 0;
   const pillLeft = selectionQuote
     ? Math.max(
@@ -291,8 +310,8 @@ export function MessageList({
           {virtualItems.length > 0 ? (
             <div style={{ height: `${virtualizer.getTotalSize()}px`, position: "relative", width: "100%" }}>
               {virtualItems.map((vRow) => {
-                const msg = messages[vRow.index];
-                if (!msg) return null;
+                const row = rows[vRow.index];
+                if (!row) return null;
                 return (
                   <div
                     key={vRow.key}
@@ -305,17 +324,17 @@ export function MessageList({
                       width: "100%",
                       transform: `translateY(${vRow.start}px)`,
                     }}
-                    className="pb-5"
+                    className={row.kind === "events" ? "pb-3.5" : "pb-5"}
                   >
-                    {renderBubble(msg)}
+                    {renderRow(row)}
                   </div>
                 );
               })}
             </div>
           ) : (
             <div className="flex flex-col gap-5">
-              {messages.slice(-40).map((msg) => (
-                <div key={msg.id}>{renderBubble(msg)}</div>
+              {rows.slice(-40).map((row) => (
+                <div key={row.key}>{renderRow(row)}</div>
               ))}
             </div>
           )}

@@ -6,6 +6,8 @@ import { Badge, ContextMenu, IconButton, LivingEmberMark, Markdown, cn, useToast
 import type { ReplyTarget } from "@/state/workspaceStore.ts";
 import { useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import { MessageAttachments } from "./MessageAttachments.tsx";
+import { EventBatch } from "./EventBatch.tsx";
+import { isRollup } from "./eventRows.ts";
 import { buildExtraMessageMenuEntries, formatForPasting } from "./messageExtraActions.ts";
 import { canQuoteMessage, readDomMessageSelection } from "./quoteSelection.ts";
 
@@ -52,14 +54,8 @@ export function MessageBubble({
   const { pushToast } = useToast();
   const [copied, setCopied] = useState(false);
 
-  if (message.event) {
-    return (
-      <div data-message-id={message.id} className="my-1.5 flex items-center justify-center px-4">
-        <span className="rounded-full border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]/60 px-3 py-0.5 text-[11.5px] text-[var(--eh-text-faint)]">
-          {message.text} · {message.time}
-        </span>
-      </div>
-    );
+  if (message.event && !isRollup(message)) {
+    return <EventBatch text={message.text} noticer={authorLabel} ids={[message.id]} isHighlighted={isHighlighted} />;
   }
 
   const handleLink = (href: string) => {
@@ -348,6 +344,21 @@ export function MessageBubble({
           <LivingEmberMark size={15} state="idle" />
           <span className="text-[12.5px] font-semibold tracking-[-0.01em] text-[var(--eh-text)]">{authorLabel}</span>
           <span className="text-[11px] tabular-nums text-[var(--eh-text-faint)]">{message.time}</span>
+          {message.rollup && (
+            <Badge
+              tone={
+                message.rollup.trigger === "done"
+                  ? "success"
+                  : message.rollup.trigger === "blocked" || message.rollup.trigger === "ask"
+                    ? "warn"
+                    : "accent"
+              }
+              variant="soft"
+              data-testid={`rollup-badge-${message.id}`}
+            >
+              {`Roll-up · ${message.rollup.key} · ${message.rollup.trigger}`}
+            </Badge>
+          )}
           {isPinned && (
             <Badge tone="accent" variant="soft" data-testid={`pinned-badge-${message.id}`}>
               <Pin className="mr-1 h-2.5 w-2.5" />
@@ -368,18 +379,19 @@ export function MessageBubble({
           {sharedRefs}
         </div>
 
-        <div className="flex items-center gap-2 pt-0.5">
-          {quickActionButtons}
+        <div data-testid={`message-footer-${message.id}`} className="flex items-center gap-1.5 pt-0.5">
           {message.trace && (
             <button
               type="button"
+              data-testid={`message-trace-${message.id}`}
               onClick={() => onOpenTrace(message.id)}
-              className="inline-flex items-center gap-1 rounded-[6px] px-1.5 py-0.5 text-[11px] text-[var(--eh-text-faint)] transition-colors duration-150 hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
+              className="-ml-1.5 inline-flex items-center gap-1 rounded-[6px] px-1.5 py-0.5 text-[11px] text-[var(--eh-text-faint)] transition-colors duration-150 hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
             >
               <Activity className="h-3 w-3" />
               <span>{message.trace.steps} steps</span>
             </button>
           )}
+          {quickActionButtons}
         </div>
       </div>
     </ContextMenu>

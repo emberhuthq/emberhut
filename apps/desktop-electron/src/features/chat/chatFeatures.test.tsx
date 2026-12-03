@@ -4,14 +4,17 @@ import { ToastProvider, ThemeProvider } from "@/design-system/index.ts";
 import { WorkspaceStoreProvider } from "@/state/WorkspaceContext.tsx";
 import { createWorkspaceStore } from "@/state/workspaceStore.ts";
 import { ChatRoomView } from "./ChatRoomView.tsx";
+import { EventBatch } from "./EventBatch.tsx";
 import { LivePlanDock } from "./LivePlanDock.tsx";
 import { LiveTurnView } from "./LiveTurnView.tsx";
+import { MessageBubble } from "./MessageBubble.tsx";
+import { MessageList } from "./MessageList.tsx";
 import { PinnedMessagesBar } from "./PinnedMessagesBar.tsx";
 import { TextPacer, chronicleHeaderLabel } from "./pacer.ts";
 import { normalizeQuoteExcerpt, readDomMessageSelection, REPLY_QUOTE_MAX } from "./quoteSelection.ts";
 import { QueuedMessagesTray } from "./QueuedMessagesTray.tsx";
 import { RuntimeCapsule } from "./RuntimeCapsule.tsx";
-import type { EmberhutState } from "@/api/types.ts";
+import type { ChatMsg, EmberhutState } from "@/api/types.ts";
 
 afterEach(() => {
   cleanup();
@@ -274,6 +277,189 @@ describe("Flagship Chat UI surfaces", () => {
     );
     expect(screen.getByTestId("runtime-micro-meters")).toBeInTheDocument();
     expect(screen.getByTestId("runtime-capsule-own")).toBeInTheDocument();
+
+    // When usage values are missing or zero on Claude, no empty/stray usage bars should render next to the model name.
+    store.setState({
+      state: {
+        ...baseState,
+        emberModel: { provider: "claude", model: "claude-opus-5-5", label: "Claude Opus 5.5", own: true, available: true },
+        roomAccount: {
+          provider: "claude",
+          mode: "auto",
+          own: false,
+          label: "Work Account",
+          available: true,
+          used5h: null,
+          used7d: null,
+          providerInfo: { kind: "claude", label: "Claude Max", status: "connected", supportsUsage: true },
+        },
+      },
+    });
+    rerender(
+      <ThemeProvider>
+        <ToastProvider>
+          <WorkspaceStoreProvider value={store}>
+            <RuntimeCapsule roomId={1} isMac={false} variant="inline" />
+          </WorkspaceStoreProvider>
+        </ToastProvider>
+      </ThemeProvider>,
+    );
+    expect(screen.getByText("Claude Opus 5.5")).toBeInTheDocument();
+    expect(screen.getByTestId("runtime-capsule-own")).toBeInTheDocument();
+    expect(screen.queryByTestId("runtime-micro-meters")).not.toBeInTheDocument();
+
+    store.setState({
+      state: {
+        ...baseState,
+        emberModel: { provider: "claude", model: "claude-opus-5-5", label: "Claude Opus 5.5", own: true, available: true },
+        roomAccount: {
+          provider: "claude",
+          mode: "auto",
+          own: false,
+          label: "Work Account",
+          available: true,
+          used5h: 0,
+          used7d: 0,
+          providerInfo: { kind: "claude", label: "Claude Max", status: "connected", supportsUsage: true },
+        },
+      },
+    });
+    rerender(
+      <ThemeProvider>
+        <ToastProvider>
+          <WorkspaceStoreProvider value={store}>
+            <RuntimeCapsule roomId={1} isMac={false} variant="inline" />
+          </WorkspaceStoreProvider>
+        </ToastProvider>
+      </ThemeProvider>,
+    );
+    expect(screen.queryByTestId("runtime-micro-meters")).not.toBeInTheDocument();
+  });
+});
+
+describe("EventBatch folding, rollup separation & MessageBubble footer", () => {
+  it("renders EventBatch collapsed by default without pill borders and expands on click", () => {
+    const rawEvent = [
+      "- [messages] WhatsApp digest from team channel",
+      "INTERNAL_PROMPT_HEADER: Do not quote verbatim.",
+      "- [checkin] Morning status pulse",
+    ].join("\n");
+
+    render(<EventBatch text={rawEvent} noticer="Embera" ids={[11, 12]} />);
+
+    const trigger = screen.getByRole("button", { name: "Embera noticed: 1 messages · 1 check-in" });
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(trigger.className).not.toContain("rounded-full");
+    expect(screen.getByText("Embera noticed · 1 messages · 1 check-in")).toBeInTheDocument();
+    expect(screen.queryByTestId("chat-event-batch-details")).not.toBeInTheDocument();
+    expect(screen.queryByText(/INTERNAL_PROMPT_HEADER/)).not.toBeInTheDocument();
+
+    fireEvent.click(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    const details = screen.getByTestId("chat-event-batch-details");
+    expect(details).toBeInTheDocument();
+    expect(details.className).toContain("max-w-[520px]");
+    expect(details.className).toContain("rounded-[12px]");
+    expect(screen.getByText("WhatsApp digest from team channel")).toBeInTheDocument();
+    expect(screen.getByText("Morning status pulse")).toBeInTheDocument();
+    expect(screen.queryByText(/INTERNAL_PROMPT_HEADER/)).not.toBeInTheDocument();
+
+    fireEvent.click(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByTestId("chat-event-batch-details")).not.toBeInTheDocument();
+  });
+
+  it("folds consecutive events in MessageList, keeps rollups standalone, and highlights jumped event batches", () => {
+    const messages: ChatMsg[] = [
+      { id: 1, mine: false, event: true, time: "09:00", at: "2026-12-03T09:00:00Z", text: "- [messages] First item\nRaw detail" },
+      { id: 2, mine: false, event: true, time: "09:01", at: "2026-12-03T09:01:00Z", text: "- [note] Second item" },
+      {
+        id: 3,
+        mine: false,
+        event: true,
+        time: "09:02",
+        at: "2026-12-03T09:02:00Z",
+        text: "Completed storage migration cleanly.",
+        rollup: { room: 42, task: 12, key: "E-12", title: "Migrate storage", trigger: "done" },
+        refs: [{ kind: "thread", label: "E-12", task: 12, title: "Migrate storage", room: 42, trigger: "done" }],
+      },
+    ];
+
+    const onClearJumpRequest = vi.fn();
+    renderWithProviders(
+      <MessageList
+        roomId={1}
+        roomName="Emberhut"
+        authorLabel="Embera"
+        messages={messages}
+        pinnedIds={new Set()}
+        queued={[]}
+        liveTurn={null}
+        failedSends={[]}
+        hasEarlier={false}
+        loadingEarlier={false}
+        jumpRequest={{ room: 1, messageId: 2, seq: 1 }}
+        onClearJumpRequest={onClearJumpRequest}
+        onLoadEarlier={vi.fn().mockResolvedValue(undefined)}
+        onReply={vi.fn()}
+        onJumpToMessage={vi.fn()}
+        onPinToggle={vi.fn().mockResolvedValue(undefined)}
+        onRetryFailed={vi.fn()}
+        onDismissFailed={vi.fn()}
+        onOpenReport={vi.fn()}
+        onOpenTrace={vi.fn()}
+        onNavigate={vi.fn()}
+        onOpenExternal={vi.fn()}
+        onConnectHut={vi.fn()}
+        isMac={false}
+      />,
+    );
+
+    const batch = screen.getByTestId("chat-event-batch");
+    expect(batch).toHaveAttribute("data-event-ids", "1,2");
+    expect(batch.className).toContain("ring-2");
+    expect(screen.getByText("Embera noticed · 1 messages · 1 note")).toBeInTheDocument();
+    expect(onClearJumpRequest).toHaveBeenCalledTimes(1);
+
+    expect(screen.getByTestId("rollup-badge-3")).toHaveTextContent("Roll-up · E-12 · done");
+    expect(screen.getByText("Completed storage migration cleanly.")).toBeInTheDocument();
+  });
+
+  it("places the N steps trace button before quick actions on the left of assistant message footers", () => {
+    const onOpenTrace = vi.fn();
+    renderWithProviders(
+      <MessageBubble
+        message={{
+          id: 501,
+          mine: false,
+          time: "09:15",
+          text: "Assistant reply ready.",
+          trace: { steps: 2, files: 1, added: 10, removed: 2, commands: 1 },
+        }}
+        authorLabel="Embera"
+        isPinned={false}
+        isQueued={false}
+        isHighlighted={false}
+        onReply={vi.fn()}
+        onJumpToMessage={vi.fn()}
+        onPinToggle={vi.fn().mockResolvedValue(undefined)}
+        onOpenReport={vi.fn()}
+        onOpenTrace={onOpenTrace}
+        onBranchAsTask={vi.fn()}
+        onNavigate={vi.fn()}
+        onOpenExternal={vi.fn()}
+      />,
+    );
+
+    const footer = screen.getByTestId("message-footer-501");
+    const traceBtn = screen.getByTestId("message-trace-501");
+    const replyBtn = screen.getByRole("button", { name: "Reply to message" });
+    expect(traceBtn).toHaveTextContent("2 steps");
+    expect(footer.firstElementChild).toBe(traceBtn);
+    expect(Boolean(traceBtn.compareDocumentPosition(replyBtn) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+
+    fireEvent.click(traceBtn);
+    expect(onOpenTrace).toHaveBeenCalledWith(501);
   });
 });
 

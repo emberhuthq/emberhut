@@ -50,7 +50,8 @@ export function ChatRoomView({ roomId, isMac, onOpenExternal }: ChatRoomViewProp
 
   const room = state?.rooms?.find((r) => r.id === roomId) ?? state?.rooms?.[0];
   const roomName = room?.name ?? (roomId === 1 ? "Emberhut" : `Room #${roomId}`);
-  const authorLabel = state?.emberName?.name ?? "Ember";
+  const roomAgent = state?.agents?.find((a) => a.id !== "main" && a.room === roomId);
+  const authorLabel = roomAgent?.name ?? state?.emberName?.name ?? "Ember";
   const isWorking = Boolean(liveTurn || (state?.room === roomId && state.busy));
   const pinnedIds = new Set(pinned.map((p) => p.id));
 

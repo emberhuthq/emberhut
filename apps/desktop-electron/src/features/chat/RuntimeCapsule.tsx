@@ -1,12 +1,20 @@
 import { AlertTriangle, Check, ChevronDown, Cpu, Laptop, RefreshCw, Server, WifiOff } from "lucide-react";
 import { useEffect } from "react";
-import type { RoomAccountBadge, TargetBadge } from "@/api/types.ts";
+import type { ModelBadge, RoomAccountBadge, TargetBadge } from "@/api/types.ts";
 import { Badge, Button, Popover, Tooltip, cn, useToast } from "@/design-system/index.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 
 export function supportsUsageMeters(badge: RoomAccountBadge | null | undefined): boolean {
   if (!badge) return false;
   return badge.provider === "claude" && (badge.providerInfo?.supportsUsage ?? true);
+}
+
+export function hasDisplayableUsage(account: RoomAccountBadge | null | undefined, model?: ModelBadge | null): boolean {
+  if (!account || !supportsUsageMeters(account)) return false;
+  if (model && model.provider !== "claude") return false;
+  const pct5h = typeof account.used5h === "number" && Number.isFinite(account.used5h) ? clampPct(account.used5h) : 0;
+  const pct7d = typeof account.used7d === "number" && Number.isFinite(account.used7d) ? clampPct(account.used7d) : 0;
+  return pct5h > 0 || pct7d > 0;
 }
 
 export function isOfflineHut(target: TargetBadge | null | undefined): boolean {
@@ -28,8 +36,8 @@ function usageColorClass(pct: number): string {
   return "bg-[var(--eh-accent)]";
 }
 
-function MicroUsageBars({ account }: { account: RoomAccountBadge }) {
-  if (!supportsUsageMeters(account)) return null;
+function MicroUsageBars({ account, model }: { account: RoomAccountBadge; model?: ModelBadge | null }) {
+  if (!hasDisplayableUsage(account, model)) return null;
   const pct5h = clampPct(account.used5h);
   const pct7d = clampPct(account.used7d);
   return (
@@ -80,7 +88,10 @@ export function RuntimeCapsule({ roomId, isMac, variant = "capsule", popoverSide
   const offlineHut = isOfflineHut(target);
   const unavailableModel = Boolean(model && !model.available);
   const limitedAccount = Boolean(
-    account && supportsUsageMeters(account) && (account.limitedUntil || (account.used5h ?? 0) > 90 || (account.used7d ?? 0) > 90),
+    account &&
+    supportsUsageMeters(account) &&
+    (!model || model.provider === "claude") &&
+    (account.limitedUntil || (account.used5h ?? 0) > 90 || (account.used7d ?? 0) > 90),
   );
 
   const modelsPage = runtime.models;
@@ -90,6 +101,7 @@ export function RuntimeCapsule({ roomId, isMac, variant = "capsule", popoverSide
 
   const isInline = variant === "inline";
   const showTargetInline = Boolean(offlineHut || target?.machine);
+  const targetLabel = target?.label?.trim() || "Server";
 
   const triggerContent = (
     <span className="flex items-center gap-1.5">
@@ -103,7 +115,7 @@ export function RuntimeCapsule({ roomId, isMac, variant = "capsule", popoverSide
         ))}
       {(!isInline || showTargetInline) && (
         <>
-          <span className="max-w-[110px] truncate text-[12px] text-[var(--eh-text-muted)]">{target?.label ?? "Server"}</span>
+          <span className="max-w-[110px] truncate text-[12px] text-[var(--eh-text-muted)]">{targetLabel}</span>
           <span className="text-[var(--eh-text-faint)]">·</span>
         </>
       )}
@@ -115,7 +127,7 @@ export function RuntimeCapsule({ roomId, isMac, variant = "capsule", popoverSide
       >
         {model?.label ?? "Default model"}
       </span>
-      {account && <MicroUsageBars account={account} />}
+      {account && <MicroUsageBars account={account} model={model} />}
       {hasOwn && (
         <span data-testid="runtime-capsule-own" title="Room override active" className="h-1.5 w-1.5 rounded-full bg-[var(--eh-accent)]" />
       )}
