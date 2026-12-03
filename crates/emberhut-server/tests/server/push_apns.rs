@@ -322,10 +322,13 @@ fn apple_gets_the_alert_on_the_phone_s_service() {
             "aps": {
                 "alert": { "title": "Emberhut · Garden", "body": "Water them" },
                 "sound": "default",
-                "thread-id": "emberhut-4",
+                "thread-id": "room-4",
+                "interruption-level": "active",
             },
             "link": "emberhut://chat?room=4",
             "room": 4,
+            "room_id": 4,
+            "room_name": "Garden",
         })
     );
     let device = ApnsDevice {

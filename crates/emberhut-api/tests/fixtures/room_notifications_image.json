@@ -1,0 +1,16 @@
+{
+  "room": 5,
+  "notifications": {
+    "mode": "muted",
+    "mutedUntil": 1800003600,
+    "priority": "passive",
+    "sound": "silent",
+    "preview": "hidden",
+    "icon": {
+      "kind": "image",
+      "path": "avatars/ops.png"
+    }
+  },
+  "effectiveMode": "muted",
+  "updatedAt": "2026-12-03T11:35:00.000Z"
+}

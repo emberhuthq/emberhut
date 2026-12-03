@@ -39,6 +39,7 @@ pub mod push;
 mod random;
 pub mod refs;
 pub mod room;
+pub mod room_notifications;
 pub mod room_target;
 pub mod runner;
 pub mod schedule;

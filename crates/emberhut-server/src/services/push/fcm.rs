@@ -15,7 +15,6 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use axum::body::Bytes;
 use axum::http::{Method, Request, StatusCode, header};
-use emberhut_api::push::ANDROID_CHANNEL;
 use emberhut_core::Clock;
 use emberhut_core::push::{Alert, fcm_token_gone};
 use futures_util::future::BoxFuture;
@@ -325,13 +324,39 @@ pub fn assertion(
 }
 
 /// FCM's message for one phone. The notification shows by itself while the app is closed;
-/// `data` carries what a tap opens (`link`), the room's id when there is one, and the room's
-/// group (`thread`). FCM's data values are strings only.
+/// `data` carries string-encoded tap link, room grouping (`thread`/`group`), priority, sound,
+/// channel id, room metadata, and optional `room_icon` JSON.
 #[must_use]
 pub fn message(token: &str, alert: &Alert) -> Value {
-    let mut data = json!({ "link": alert.link(), "thread": alert.thread() });
+    let channel_id = alert.sound().fcm_channel(alert.priority());
+    let mut data = json!({
+        "link": alert.link(),
+        "thread": alert.thread(),
+        "group": alert.thread(),
+        "priority": alert.priority().as_str(),
+        "sound": alert.sound().as_str(),
+        "channel_id": channel_id,
+    });
     if let Some(room) = alert.room() {
-        data["room"] = json!(room.to_string());
+        let room_id = room.to_string();
+        data["room"] = json!(room_id);
+        data["room_id"] = json!(room_id);
+    }
+    if let Some(name) = alert.room_name() {
+        data["room_name"] = json!(name);
+    }
+    if let Some(icon) = alert.icon() {
+        data["room_icon"] = json!(icon.to_json_value().to_string());
+    }
+    let mut android_notification = json!({
+        "channel_id": channel_id,
+        "notification_priority": alert.priority().fcm_notification_priority(),
+    });
+    if alert.room().is_some() {
+        android_notification["tag"] = json!(alert.thread());
+    }
+    if let Some(sound) = alert.sound().fcm_sound() {
+        android_notification["sound"] = json!(sound);
     }
     json!({
         "message": {
@@ -339,8 +364,8 @@ pub fn message(token: &str, alert: &Alert) -> Value {
             "notification": { "title": alert.title(), "body": alert.body() },
             "data": data,
             "android": {
-                "priority": "high",
-                "notification": { "channel_id": ANDROID_CHANNEL, "sound": "default" },
+                "priority": alert.priority().fcm_priority(),
+                "notification": android_notification,
             },
         },
     })

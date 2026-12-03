@@ -60,6 +60,9 @@ pub struct RoomRow {
     /// Anchor message id in `parent` when this room is an anchored task thread.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub anchor: Option<MessageId>,
+    /// Per-room notification preferences, when customised; absent when defaults apply or on older servers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notifications: Option<crate::room_notifications::RoomNotificationPrefs>,
 }
 
 impl RoomRow {
@@ -152,6 +155,7 @@ mod tests {
             parent: (id != 1).then_some(RoomId::MAIN),
             task: None,
             anchor: None,
+            notifications: None,
         }
     }
 

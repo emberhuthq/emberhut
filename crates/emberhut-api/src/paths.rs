@@ -81,6 +81,10 @@ pub const ROOM_TARGET: &str = "/api/rooms/{id}/target";
 /// ([`crate::room_account`]). `{id}` is the room.
 pub const ROOM_ACCOUNT: &str = "/api/rooms/{id}/account";
 
+/// `GET`: a room's notification preferences; `PATCH`: update them
+/// ([`crate::room_notifications`]). `{id}` is the room.
+pub const ROOM_NOTIFICATIONS: &str = "/api/rooms/{id}/notifications";
+
 /// `GET`: an answer's whole trace ([`crate::trace::MessageTrace`]). `{id}` is the message.
 pub const MESSAGE_TRACE: &str = "/api/messages/{id}/trace";
 
@@ -118,6 +122,12 @@ pub fn room_target(id: crate::ids::RoomId) -> String {
 #[must_use]
 pub fn room_account(id: crate::ids::RoomId) -> String {
     format!("/api/rooms/{id}/account")
+}
+
+/// The notification preferences route of room `id`.
+#[must_use]
+pub fn room_notifications(id: crate::ids::RoomId) -> String {
+    format!("/api/rooms/{id}/notifications")
 }
 
 /// The card route of room `id`.

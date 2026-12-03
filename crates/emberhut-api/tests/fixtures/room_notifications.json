@@ -1,0 +1,17 @@
+{
+  "room": 2,
+  "notifications": {
+    "mode": "important",
+    "priority": "time_sensitive",
+    "sound": "chime",
+    "preview": "room_only",
+    "customTitle": "Production Ops",
+    "icon": {
+      "kind": "badge",
+      "glyph": "🔥",
+      "color": "#E0501E"
+    }
+  },
+  "effectiveMode": "important",
+  "updatedAt": "2026-12-03T11:30:00.000Z"
+}

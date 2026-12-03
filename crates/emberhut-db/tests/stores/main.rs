@@ -20,6 +20,7 @@ mod parties;
 mod pinned_messages;
 mod push;
 mod room_links_cards;
+mod room_notifications;
 mod room_tree;
 mod rooms;
 mod secret_links;

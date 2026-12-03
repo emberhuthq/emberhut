@@ -99,6 +99,9 @@ pub struct State {
     /// The open room's account and usage or provider status, for its header; none from an older server.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub room_account: Option<crate::room_account::RoomAccountBadge>,
+    /// Custom notification preferences for the open room, when customised; absent when defaults apply or on older servers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub room_notifications: Option<crate::room_notifications::RoomNotificationPrefs>,
     /// What the app hides for now.
     #[serde(default)]
     pub ui: Option<DisplayUi>,

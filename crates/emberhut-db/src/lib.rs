@@ -60,6 +60,7 @@ mod push;
 mod recall;
 mod room_cards;
 mod room_links;
+mod room_notifications;
 mod rooms;
 mod runs;
 mod secret_links;
@@ -112,6 +113,7 @@ pub use push::PushStore;
 pub use recall::{IndexBatch, RecallStore, TranscriptOffset};
 pub use room_cards::{RoomCardStore, StoredRoomCard};
 pub use room_links::{RoomLinkStore, StoredRoomLink};
+pub use room_notifications::{RoomNotificationStore, StoredRoomNotificationPrefs};
 pub use rooms::{NewThreadRoom, RoomStore, RoomStoreError, ThreadStats};
 pub use runs::RunStore;
 pub use secret_links::SecretLinkStore;
@@ -467,6 +469,12 @@ impl Database {
     #[must_use]
     pub fn room_links(&self) -> RoomLinkStore {
         RoomLinkStore::new(self.conn.clone())
+    }
+
+    /// Per-room notification preferences (`room_notification_prefs`).
+    #[must_use]
+    pub fn room_notifications(&self) -> RoomNotificationStore {
+        RoomNotificationStore::new(self.conn.clone())
     }
 
     /// The owner's quick notes and the assistant's diary.

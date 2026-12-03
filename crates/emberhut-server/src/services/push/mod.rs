@@ -17,8 +17,11 @@ use std::sync::Arc;
 
 use emberhut_api::push::PushRegistration;
 use emberhut_core::push::{Alert, ApnsDevice, ApnsEnv, ApnsToken, FcmToken, PushTokenError};
+use emberhut_core::room_notifications::{NotificationImportance, RoomNotificationPrefs};
 use emberhut_core::{Clock, DeviceId, RoomId};
-use emberhut_db::{DbError, FamilyStore, PushStore, RoomStore, SettingStore};
+use emberhut_db::{
+    DbError, FamilyStore, PushStore, RoomNotificationStore, RoomStore, SettingStore,
+};
 use futures_util::future::BoxFuture;
 
 use crate::services::family::{FAMILY_ROOMS, NOT_AVAILABLE};
@@ -124,6 +127,8 @@ pub struct PushService {
     family: Option<FamilyStore>,
     /// Where the owner's name for their ember is kept: their replies' alerts carry it.
     names: Option<SettingStore>,
+    /// Per-room notification rules, preview policies, sounds, priorities, and custom icons.
+    room_notifications: Option<RoomNotificationStore>,
 }
 
 impl PushService {
@@ -146,6 +151,7 @@ impl PushService {
             senders,
             family: None,
             names: None,
+            room_notifications: None,
         }
     }
 
@@ -163,6 +169,26 @@ impl PushService {
     pub fn with_names(mut self, settings: SettingStore) -> Self {
         self.names = Some(settings);
         self
+    }
+
+    /// The same service, evaluating per-room notification preferences in `prefs`.
+    #[must_use]
+    pub fn with_room_notifications(mut self, prefs: RoomNotificationStore) -> Self {
+        self.room_notifications = Some(prefs);
+        self
+    }
+
+    async fn room_prefs(&self, room: RoomId) -> RoomNotificationPrefs {
+        let Some(store) = &self.room_notifications else {
+            return RoomNotificationPrefs::default();
+        };
+        match store.get_or_default(room).await {
+            Ok(prefs) => prefs,
+            Err(error) => {
+                tracing::warn!(%room, %error, "could not read room notification prefs; using defaults");
+                RoomNotificationPrefs::default()
+            }
+        }
     }
 
     /// The owner's name for their ember, when they gave one.
@@ -217,11 +243,18 @@ impl PushService {
     }
 
     /// Tells the phones about the assistant's `reply` in `room`, unless the room is on screen
-    /// (then it is being read already) or the reply has no text to show. Never fails: a push
-    /// that doesn't go out is logged, and the reply is in the chat either way.
+    /// (then it is being read already), suppressed by room notification preferences, or the reply
+    /// has no text to show. Never fails: a push that doesn't go out is logged, and the reply is
+    /// in the chat either way.
     pub async fn reply(&self, room: RoomId, reply: &str) -> PushReport {
         if self.presence.is_looked_at(room) {
             tracing::debug!(%room, "no push: the room is on screen");
+            return PushReport::default();
+        }
+        let prefs = self.room_prefs(room).await;
+        let now = self.clock.now();
+        if !prefs.allows(NotificationImportance::Normal, now) {
+            tracing::debug!(%room, "no push: suppressed by room notification preferences");
             return PushReport::default();
         }
         let name = match self.rooms.get(room).await {
@@ -231,10 +264,6 @@ impl PushService {
                 None
             }
         };
-        let alert = Alert::reply(room, name.as_deref(), reply);
-        if alert.body().is_empty() {
-            return PushReport::default();
-        }
         if let Some(family) = &self.family {
             match family.person_of(room).await {
                 Ok(Some(_)) if !FAMILY_ROOMS => {
@@ -242,7 +271,14 @@ impl PushService {
                     return PushReport::default();
                 }
                 // A family member's own rooms keep "Emberhut": the name is the owner's.
-                Ok(Some(person)) => return self.push_family(family, &person, &alert).await,
+                Ok(Some(person)) => {
+                    let Some(alert) =
+                        Alert::for_reply(&prefs, None, room, name.as_deref(), reply, now)
+                    else {
+                        return PushReport::default();
+                    };
+                    return self.push_family(family, &person, &alert).await;
+                }
                 Ok(None) => {}
                 Err(error) => {
                     // Not knowing whose room it is, nobody is told rather than the wrong person.
@@ -251,9 +287,48 @@ impl PushService {
                 }
             }
         }
-        let alert = match self.ember_name().await {
-            Some(from) => Alert::reply_from(Some(&from), room, name.as_deref(), reply),
-            None => alert,
+        let ember = self.ember_name().await;
+        let Some(alert) =
+            Alert::for_reply(&prefs, ember.as_deref(), room, name.as_deref(), reply, now)
+        else {
+            return PushReport::default();
+        };
+        self.push(&alert).await
+    }
+
+    /// Sends an urgent / needs-you / explicit alert for `room`, enforcing per-room mute and
+    /// preview preferences.
+    pub async fn alert(&self, room: RoomId, title: &str, detail: &str) -> PushReport {
+        self.notify_room(room, title, detail, NotificationImportance::Important)
+            .await
+    }
+
+    /// Sends a room notification with explicit `importance`, enforcing per-room mode, mute
+    /// expiration, preview redaction, and APNs/FCM payload enrichment.
+    pub async fn notify_room(
+        &self,
+        room: RoomId,
+        title: &str,
+        body: &str,
+        importance: NotificationImportance,
+    ) -> PushReport {
+        let prefs = self.room_prefs(room).await;
+        let now = self.clock.now();
+        if !prefs.allows(importance, now) {
+            tracing::debug!(%room, "no room alert: suppressed by room notification preferences");
+            return PushReport::default();
+        }
+        let name = match self.rooms.get(room).await {
+            Ok(found) => found.map(|room| room.name),
+            Err(error) => {
+                tracing::warn!(%room, %error, "no room name for the push");
+                None
+            }
+        };
+        let Some(alert) =
+            Alert::for_room_event(&prefs, importance, room, name.as_deref(), title, body, now)
+        else {
+            return PushReport::default();
         };
         self.push(&alert).await
     }

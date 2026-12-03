@@ -5,12 +5,13 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use emberhut_core::message::{HistoryQuery, Message, PinnedMessage};
 use emberhut_core::room::Room;
+use emberhut_core::room_notifications::RoomNotificationPrefs;
 use emberhut_core::upload::StoredFile;
 use emberhut_core::{MessageId, RoomId};
 use sea_orm::{DatabaseConnection, EntityTrait, TransactionTrait};
 
 use crate::entity::room;
-use crate::{DbError, files, messages, pinned_messages, rooms};
+use crate::{DbError, files, messages, pinned_messages, room_notifications, rooms};
 
 /// A room's line in the switcher, as stored.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -47,6 +48,8 @@ pub struct Snapshot {
     pub pinned: Vec<PinnedMessage>,
     /// The ids of pinned messages in the room.
     pub pinned_ids: BTreeSet<MessageId>,
+    /// Customized notification preferences for top-level rooms and the viewed room.
+    pub notifications: BTreeMap<RoomId, RoomNotificationPrefs>,
 }
 
 /// A page of a room's history, with what its messages show.
@@ -136,6 +139,12 @@ impl SnapshotStore {
             .map(|message| message.id)
             .collect();
         let files = files::of_messages(&txn, &shown).await?;
+        let mut notification_room_ids: Vec<RoomId> =
+            lines.iter().map(|line| line.room.id).collect();
+        if !notification_room_ids.contains(&room) {
+            notification_room_ids.push(room);
+        }
+        let notifications = room_notifications::many_in_txn(&txn, &notification_room_ids).await?;
         txn.commit().await?;
         Ok(Snapshot {
             rooms: lines,
@@ -148,6 +157,7 @@ impl SnapshotStore {
             files,
             pinned,
             pinned_ids,
+            notifications,
         })
     }
 

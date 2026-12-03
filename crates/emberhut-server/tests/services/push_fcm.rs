@@ -146,10 +146,25 @@ fn the_message_carries_what_a_tap_opens_as_strings() {
             "message": {
                 "token": "tok",
                 "notification": { "title": "Emberhut · Trips", "body": "Booked" },
-                "data": { "link": "emberhut://chat?room=3", "thread": "emberhut-3", "room": "3" },
+                "data": {
+                    "link": "emberhut://chat?room=3",
+                    "thread": "room-3",
+                    "group": "room-3",
+                    "priority": "normal",
+                    "sound": "default",
+                    "channel_id": "emberhut",
+                    "room": "3",
+                    "room_id": "3",
+                    "room_name": "Trips",
+                },
                 "android": {
                     "priority": "high",
-                    "notification": { "channel_id": "emberhut", "sound": "default" },
+                    "notification": {
+                        "channel_id": "emberhut",
+                        "sound": "default",
+                        "tag": "room-3",
+                        "notification_priority": "PRIORITY_DEFAULT",
+                    },
                 },
             },
         })

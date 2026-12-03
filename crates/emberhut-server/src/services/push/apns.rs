@@ -166,20 +166,36 @@ pub fn provider_token(
     Ok(format!("{signed}.{}", base64url(signature.as_ref())))
 }
 
-/// What Apple is sent for `alert`: the alert with the default sound, grouped by its thread,
-/// and what a tap opens (`link`, and `room` when there is one).
+/// What Apple is sent for `alert`: the alert with priority/interruption level, configured
+/// sound (omitted when silent), `mutable-content: 1` when an icon is present, thread grouping,
+/// room metadata, and what a tap opens.
 #[must_use]
 pub fn payload(alert: &Alert) -> Value {
+    let mut aps = json!({
+        "alert": { "title": alert.title(), "body": alert.body() },
+        "thread-id": alert.thread(),
+        "interruption-level": alert.priority().apns_interruption_level(),
+    });
+    if let Some(sound) = alert.sound().apns_sound() {
+        aps["sound"] = json!(sound);
+    }
+    if alert.icon().is_some() {
+        aps["mutable-content"] = json!(1);
+    }
     let mut payload = json!({
-        "aps": {
-            "alert": { "title": alert.title(), "body": alert.body() },
-            "sound": "default",
-            "thread-id": alert.thread(),
-        },
+        "aps": aps,
         "link": alert.link(),
     });
     if let Some(room) = alert.room() {
-        payload["room"] = json!(room.get());
+        let room_id = room.get();
+        payload["room"] = json!(room_id);
+        payload["room_id"] = json!(room_id);
+    }
+    if let Some(name) = alert.room_name() {
+        payload["room_name"] = json!(name);
+    }
+    if let Some(icon) = alert.icon() {
+        payload["room_icon"] = icon.to_json_value();
     }
     payload
 }
@@ -205,6 +221,11 @@ pub fn request(
     token: &str,
     payload: &Value,
 ) -> Result<Request<Bytes>, axum::http::Error> {
+    let priority = if payload["aps"]["interruption-level"].as_str() == Some("passive") {
+        "5"
+    } else {
+        "10"
+    };
     Request::builder()
         .method(Method::POST)
         .uri(format!("{}/3/device/{}", host(device.env), device.token))
@@ -212,7 +233,7 @@ pub fn request(
         .header(header::AUTHORIZATION, format!("bearer {token}"))
         .header("apns-topic", topic)
         .header("apns-push-type", "alert")
-        .header("apns-priority", "10")
+        .header("apns-priority", priority)
         .header(header::CONTENT_TYPE, "application/json")
         .body(Bytes::from(payload.to_string()))
 }

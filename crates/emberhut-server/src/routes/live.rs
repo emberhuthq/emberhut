@@ -15,6 +15,7 @@ use emberhut_api::live::{
     MESSAGE_EVENT, PING_INTERVAL_SECS, PLAN_EVENT, RoomQuery, RoomStreamEvent, SNAPSHOT_EVENT,
     STEP_EVENT, SUBAGENT_EVENT, THINK_EVENT, TURN_END_EVENT,
 };
+use emberhut_api::room_notifications::{ROOM_NOTIFICATIONS_EVENT, RoomNotificationsEvent};
 use emberhut_core::RoomId;
 use futures_util::Stream;
 use serde::Deserialize;
@@ -57,8 +58,9 @@ impl<S: Send + Sync> FromRequestParts<S> for LiveVersion {
 /// `LiveEvent` (a `Live` object while the assistant works, `null` when its turn ends) — or,
 /// with `?v=2`, sequenced named events (`snapshot`, `delta`, `think`, `step`, `chat_message`,
 /// `turn_end`); an `approvals` event (`ApprovalsEvent`) when an approval request changes; a
-/// `: ping` comment every 15 s on a quiet stream. Open until the client leaves or the server
-/// stops.
+/// `room_notifications` event (`RoomNotificationsEvent`) when room notification preferences
+/// change; and a `: ping` comment every 15 s on a quiet stream. Open until the client leaves or
+/// the server stops.
 #[utoipa::path(
     get,
     path = "/api/live",
@@ -70,7 +72,9 @@ impl<S: Send + Sync> FromRequestParts<S> for LiveVersion {
             status = 200,
             description = "A text/event-stream whose every unnamed event's data is a LiveEvent: \
                 a Live object while the assistant works, null when its turn has ended; an event \
-                named approvals carries an ApprovalsEvent when an approval request changes",
+                named approvals carries an ApprovalsEvent when an approval request changes; an \
+                event named room_notifications carries a RoomNotificationsEvent when per-room \
+                notification preferences change",
             content_type = "text/event-stream",
             body = LiveEvent
         ),
@@ -104,11 +108,18 @@ pub(super) async fn live(
             )),
             _ => Box::pin(events(app.live().subscribe(room), app.stopping().clone())),
         };
-    let events = futures_util::stream::select(
+    let live_and_approvals = futures_util::stream::select(
         live_stream,
         // Approvals are a signed-in device's to hear of, never report mode's pass.
         approval_events(
             viewer.map(|_| app.approvals().events().subscribe()),
+            app.stopping().clone(),
+        ),
+    );
+    let events = futures_util::stream::select(
+        live_and_approvals,
+        room_notification_events(
+            app.room_notifications().events().subscribe(),
             app.stopping().clone(),
         ),
     );
@@ -341,6 +352,33 @@ fn approval_events(
             return Some((Ok(event), (Some(receiver), stopping)));
         }
     })
+}
+
+/// Each per-room notification configuration update sent from now on, as a `room_notifications`
+/// SSE event, until the channel closes or `stopping` is cancelled.
+fn room_notification_events(
+    receiver: broadcast::Receiver<RoomNotificationsEvent>,
+    stopping: CancellationToken,
+) -> impl Stream<Item = Result<Event, Infallible>> {
+    futures_util::stream::unfold(
+        (receiver, stopping),
+        |(mut receiver, stopping)| async move {
+            loop {
+                tokio::select! {
+                    recv = receiver.recv() => match recv {
+                        Ok(event) => {
+                            let json = serde_json::to_string(&event).unwrap_or_else(|_| "null".to_owned());
+                            let sse = Event::default().event(ROOM_NOTIFICATIONS_EVENT).data(json);
+                            return Some((Ok(sse), (receiver, stopping)));
+                        }
+                        Err(broadcast::error::RecvError::Lagged(_)) => {}
+                        Err(broadcast::error::RecvError::Closed) => return None,
+                    },
+                    () = stopping.cancelled() => return None,
+                }
+            }
+        },
+    )
 }
 
 /// The `data:` line of `event`: its JSON on one line.

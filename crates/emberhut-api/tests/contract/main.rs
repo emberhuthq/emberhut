@@ -54,6 +54,8 @@ mod requests;
 #[cfg(test)]
 mod room_account;
 #[cfg(test)]
+mod room_notifications;
+#[cfg(test)]
 mod room_target;
 #[cfg(test)]
 mod runner;

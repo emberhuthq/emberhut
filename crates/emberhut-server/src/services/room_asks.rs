@@ -129,6 +129,7 @@ mod tests {
             parent: None,
             task: None,
             anchor: None,
+            notifications: None,
         }
     }
 

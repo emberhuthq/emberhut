@@ -41,7 +41,6 @@ use emberhut_api::time::Timestamp;
 use emberhut_api::trace::TraceSummary;
 use emberhut_core::agents::VerifiedIdentity;
 use emberhut_core::message::{Author, HistoryQuery, Message, NewMessage};
-use emberhut_core::push::Alert;
 use emberhut_core::upload::{FileKind, StoredFile};
 use emberhut_core::{Clock, FileId, MessageId, RoomId, Token};
 use emberhut_db::{
@@ -2127,8 +2126,7 @@ impl TalkService {
     /// Pushes `title` and `detail` to the phones as an alert from `room`, whatever the quiet
     /// hours (the assistant's `tell_owner`); whether any phone could be told.
     pub async fn alert(&self, room: RoomId, title: &str, detail: &str) -> bool {
-        let alert = Alert::new(title, detail, Some(room));
-        self.inner.push.push(&alert).await;
+        self.inner.push.alert(room, title, detail).await;
         self.inner.push.ready().await
     }
 }

@@ -7,7 +7,13 @@
 
 use std::fmt;
 
+use jiff::Timestamp;
+
 use crate::RoomId;
+use crate::room_notifications::{
+    HIDDEN_TITLE, NotificationImportance, NotificationPreview, NotificationPriority,
+    NotificationSound, REDACTED_BODY, RoomNotificationIcon, RoomNotificationPrefs,
+};
 
 /// The longest alert body, in UTF-16 units.
 pub const BODY_LIMIT: usize = 240;
@@ -147,12 +153,17 @@ pub struct ApnsDevice {
     pub env: ApnsEnv,
 }
 
-/// One alert, as every phone shows it: a title, a line of text, and the room a tap opens.
+/// One alert, as every phone shows it: a title, a line of text, the room a tap opens, and the
+/// per-room delivery metadata (room name, priority, sound, custom icon).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Alert {
     title: String,
     body: String,
     room: Option<RoomId>,
+    room_name: Option<String>,
+    priority: NotificationPriority,
+    sound: NotificationSound,
+    icon: Option<RoomNotificationIcon>,
 }
 
 impl Alert {
@@ -164,7 +175,39 @@ impl Alert {
             title: title.into(),
             body: cut_utf16(body, BODY_LIMIT).to_owned(),
             room,
+            room_name: None,
+            priority: NotificationPriority::Normal,
+            sound: NotificationSound::Default,
+            icon: None,
         }
+    }
+
+    /// Sets the display room name carried in push metadata.
+    #[must_use]
+    pub fn with_room_name(mut self, name: Option<String>) -> Self {
+        self.room_name = name;
+        self
+    }
+
+    /// Sets the delivery priority for APNs/FCM.
+    #[must_use]
+    pub const fn with_priority(mut self, priority: NotificationPriority) -> Self {
+        self.priority = priority;
+        self
+    }
+
+    /// Sets the alert sound for APNs/FCM.
+    #[must_use]
+    pub const fn with_sound(mut self, sound: NotificationSound) -> Self {
+        self.sound = sound;
+        self
+    }
+
+    /// Sets the custom room notification icon carried in push metadata.
+    #[must_use]
+    pub fn with_icon(mut self, icon: Option<RoomNotificationIcon>) -> Self {
+        self.icon = icon;
+        self
     }
 
     /// The alert for the assistant's reply in `room` (named `room_name`, unless it is Main):
@@ -203,12 +246,112 @@ impl Alert {
         room_name: Option<&str>,
         text: &str,
     ) -> Self {
-        let from = from.unwrap_or("Emberhut");
+        let from = from.unwrap_or(HIDDEN_TITLE);
         let title = match room_name {
             Some(name) if room != RoomId::MAIN => format!("{from} · {name}"),
             _ => from.to_owned(),
         };
-        Self::new(title, &plain(text), Some(room))
+        Self::new(title, &plain(text), Some(room)).with_room_name(room_name.map(str::to_owned))
+    }
+
+    /// Builds an alert for an assistant reply in `room` according to `prefs` at `now`, returning
+    /// `None` if suppressed by mute/mode rules or if the cleaned body is empty.
+    #[must_use]
+    pub fn for_reply(
+        prefs: &RoomNotificationPrefs,
+        from: Option<&str>,
+        room: RoomId,
+        room_name: Option<&str>,
+        text: &str,
+        now: Timestamp,
+    ) -> Option<Self> {
+        if !prefs.allows(NotificationImportance::Normal, now) {
+            return None;
+        }
+        let plain_body = plain(text);
+        if plain_body.is_empty() {
+            return None;
+        }
+        let display_room = prefs.custom_title.as_deref().or(room_name);
+        let (title, body, meta_room_name) = match prefs.preview {
+            NotificationPreview::Full => {
+                let title = if let Some(custom) = &prefs.custom_title {
+                    custom.clone()
+                } else {
+                    let from = from.unwrap_or(HIDDEN_TITLE);
+                    match room_name {
+                        Some(name) if room != RoomId::MAIN => format!("{from} · {name}"),
+                        _ => from.to_owned(),
+                    }
+                };
+                (title, plain_body, display_room.map(str::to_owned))
+            }
+            NotificationPreview::RoomOnly => (
+                display_room.unwrap_or(HIDDEN_TITLE).to_owned(),
+                REDACTED_BODY.to_owned(),
+                display_room.map(str::to_owned),
+            ),
+            NotificationPreview::Hidden => {
+                (HIDDEN_TITLE.to_owned(), REDACTED_BODY.to_owned(), None)
+            }
+        };
+        Some(
+            Self::new(title, &body, Some(room))
+                .with_room_name(meta_room_name)
+                .with_priority(prefs.priority)
+                .with_sound(prefs.sound)
+                .with_icon(prefs.icon.clone()),
+        )
+    }
+
+    /// Builds an alert for an explicit room alert or event according to `prefs` and
+    /// `importance` at `now`, returning `None` if suppressed or empty.
+    #[must_use]
+    pub fn for_room_event(
+        prefs: &RoomNotificationPrefs,
+        importance: NotificationImportance,
+        room: RoomId,
+        room_name: Option<&str>,
+        title: &str,
+        body: &str,
+        now: Timestamp,
+    ) -> Option<Self> {
+        if !prefs.allows(importance, now) {
+            return None;
+        }
+        if title.trim().is_empty() && body.trim().is_empty() {
+            return None;
+        }
+        let display_room = prefs.custom_title.as_deref().or(room_name);
+        let (alert_title, alert_body, meta_room_name) = match prefs.preview {
+            NotificationPreview::Full => {
+                let alert_title = match &prefs.custom_title {
+                    Some(custom) if title.trim().is_empty() => custom.clone(),
+                    Some(custom) => format!("{custom} · {title}"),
+                    None => title.to_owned(),
+                };
+                (
+                    alert_title,
+                    body.to_owned(),
+                    display_room.map(str::to_owned),
+                )
+            }
+            NotificationPreview::RoomOnly => (
+                display_room.unwrap_or(HIDDEN_TITLE).to_owned(),
+                REDACTED_BODY.to_owned(),
+                display_room.map(str::to_owned),
+            ),
+            NotificationPreview::Hidden => {
+                (HIDDEN_TITLE.to_owned(), REDACTED_BODY.to_owned(), None)
+            }
+        };
+        Some(
+            Self::new(alert_title, &alert_body, Some(room))
+                .with_room_name(meta_room_name)
+                .with_priority(prefs.priority)
+                .with_sound(prefs.sound)
+                .with_icon(prefs.icon.clone()),
+        )
     }
 
     /// The title.
@@ -229,6 +372,30 @@ impl Alert {
         self.room
     }
 
+    /// The display room name carried for notification grouping/extensions.
+    #[must_use]
+    pub fn room_name(&self) -> Option<&str> {
+        self.room_name.as_deref()
+    }
+
+    /// Delivery urgency.
+    #[must_use]
+    pub const fn priority(&self) -> NotificationPriority {
+        self.priority
+    }
+
+    /// Alert sound selection.
+    #[must_use]
+    pub const fn sound(&self) -> NotificationSound {
+        self.sound
+    }
+
+    /// Custom room notification icon, if set.
+    #[must_use]
+    pub const fn icon(&self) -> Option<&RoomNotificationIcon> {
+        self.icon.as_ref()
+    }
+
     /// What a tap opens: `emberhut://chat?room=<id>`, or `emberhut://chat`.
     #[must_use]
     pub fn link(&self) -> String {
@@ -238,11 +405,11 @@ impl Alert {
         }
     }
 
-    /// How a phone groups its alerts: one group per room.
+    /// How a phone groups its alerts: one group per room (`room-<id>`).
     #[must_use]
     pub fn thread(&self) -> String {
         match self.room {
-            Some(room) => format!("emberhut-{room}"),
+            Some(room) => format!("room-{room}"),
             None => "emberhut".to_owned(),
         }
     }
@@ -379,7 +546,7 @@ mod tests {
         let main = Alert::reply(RoomId::MAIN, Some("Main"), "hi");
         assert_eq!(main.title(), "Emberhut");
         assert_eq!(main.link(), "emberhut://chat?room=1");
-        assert_eq!(main.thread(), "emberhut-1");
+        assert_eq!(main.thread(), "room-1");
         let other = Alert::reply(RoomId::new(3), None, "hi");
         assert_eq!(other.title(), "Emberhut");
         let named = Alert::reply_from(Some("Juniper"), RoomId::new(3), Some("Atlas"), "hi");
@@ -433,5 +600,101 @@ mod tests {
         assert_eq!(format!("{apns:?}"), "ApnsToken(..)");
         let fcm = FcmToken::parse(&"x".repeat(40)).unwrap();
         assert_eq!(format!("{fcm:?}"), "FcmToken(..)");
+    }
+
+    #[test]
+    fn alert_composition_respects_mode_mute_preview_and_metadata() {
+        use crate::room_notifications::{NotificationMode, NotificationPreview};
+
+        let now = Timestamp::from_second(1_800_000_000).unwrap();
+        let room = RoomId::new(7);
+        let badge = RoomNotificationIcon::Badge {
+            glyph: "🔥".to_owned(),
+            color: "#FF6A50".to_owned(),
+        };
+
+        // Muted skips both reply and important event.
+        let muted = RoomNotificationPrefs {
+            mode: NotificationMode::Muted,
+            muted_until: Some(1_800_000_060),
+            ..RoomNotificationPrefs::default()
+        };
+        assert!(Alert::for_reply(&muted, None, room, Some("Ops"), "Deploy done", now).is_none());
+        assert!(
+            Alert::for_room_event(
+                &muted,
+                NotificationImportance::Important,
+                room,
+                Some("Ops"),
+                "Need approval",
+                "Check build",
+                now,
+            )
+            .is_none()
+        );
+        // Expired mute restores delivery.
+        let after = Timestamp::from_second(1_800_000_060).unwrap();
+        assert!(Alert::for_reply(&muted, None, room, Some("Ops"), "Deploy done", after).is_some());
+
+        // Important mode skips replies, delivers urgent events.
+        let important = RoomNotificationPrefs {
+            mode: NotificationMode::Important,
+            priority: NotificationPriority::TimeSensitive,
+            sound: NotificationSound::Chime,
+            preview: NotificationPreview::RoomOnly,
+            custom_title: Some("Production".to_owned()),
+            icon: Some(badge.clone()),
+            ..RoomNotificationPrefs::default()
+        };
+        assert!(
+            Alert::for_reply(&important, None, room, Some("Ops"), "Routine chat", now).is_none()
+        );
+        let urgent = Alert::for_room_event(
+            &important,
+            NotificationImportance::Important,
+            room,
+            Some("Ops"),
+            "Disk full",
+            "99% used on db",
+            now,
+        )
+        .unwrap();
+        assert_eq!(urgent.title(), "Production");
+        assert_eq!(urgent.body(), "New message");
+        assert_eq!(urgent.room_name(), Some("Production"));
+        assert_eq!(urgent.priority(), NotificationPriority::TimeSensitive);
+        assert_eq!(urgent.sound(), NotificationSound::Chime);
+        assert_eq!(urgent.icon(), Some(&badge));
+        assert_eq!(urgent.thread(), "room-7");
+
+        // Hidden preview strips both room name and content.
+        let hidden = RoomNotificationPrefs {
+            preview: NotificationPreview::Hidden,
+            custom_title: Some("Secret Project".to_owned()),
+            ..RoomNotificationPrefs::default()
+        };
+        let hidden_alert =
+            Alert::for_reply(&hidden, Some("Pip"), room, Some("Ops"), "Secret text", now).unwrap();
+        assert_eq!(hidden_alert.title(), "Emberhut");
+        assert_eq!(hidden_alert.body(), "New message");
+        assert_eq!(hidden_alert.room_name(), None);
+
+        // Full preview with custom title uses custom title.
+        let full_custom = RoomNotificationPrefs {
+            custom_title: Some("Deploy Room".to_owned()),
+            ..RoomNotificationPrefs::default()
+        };
+        let full_alert = Alert::for_reply(
+            &full_custom,
+            Some("Pip"),
+            room,
+            Some("Ops"),
+            "**Ready**",
+            now,
+        )
+        .unwrap();
+        assert_eq!(full_alert.title(), "Deploy Room");
+        assert_eq!(full_alert.body(), "Ready");
+        assert_eq!(full_alert.room_name(), Some("Deploy Room"));
     }
 }

@@ -153,6 +153,7 @@ struct Inner {
     tasks_models: crate::services::tasks_model::TasksModels,
     room_targets: crate::services::room_target::RoomTargetService,
     room_accounts: crate::services::room_account::RoomAccountService,
+    room_notifications: crate::services::room_notifications::RoomNotificationService,
     agent_tokens: AgentTokens,
     hut_tokens: HutTokens,
     history: HistoryService,
@@ -625,7 +626,13 @@ impl AppState {
             push,
         )
         .with_family(db.family())
-        .with_names(db.settings());
+        .with_names(db.settings())
+        .with_room_notifications(db.room_notifications());
+        let room_notifications = crate::services::room_notifications::RoomNotificationService::new(
+            db.room_notifications(),
+            db.rooms(),
+            Arc::clone(&clock),
+        );
         let builds = BuildService::new(db.builds());
         let (browser, kit) = browser_service(
             db,
@@ -1043,6 +1050,7 @@ impl AppState {
                 ember_models,
                 room_targets,
                 room_accounts,
+                room_notifications,
                 agent_tokens,
                 hut_tokens,
                 history,
@@ -1343,6 +1351,14 @@ impl AppState {
     #[must_use]
     pub fn room_accounts(&self) -> &crate::services::room_account::RoomAccountService {
         &self.inner.room_accounts
+    }
+
+    /// Per-room notification preferences and live SSE change events.
+    #[must_use]
+    pub fn room_notifications(
+        &self,
+    ) -> &crate::services::room_notifications::RoomNotificationService {
+        &self.inner.room_notifications
     }
 
     /// Pages of a room's chat.

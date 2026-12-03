@@ -13,6 +13,10 @@ use emberhut_api::node::{
 };
 use emberhut_api::releases::ReleaseFeed;
 use emberhut_api::room_account::{RoomAccountBadge, RoomAccountChange, RoomAccountPage};
+use emberhut_api::room_notifications::{
+    RoomNotificationIcon, RoomNotificationPage, RoomNotificationPatch, RoomNotificationPrefs,
+    RoomNotificationsEvent,
+};
 use emberhut_api::runner::pairing::{NewRunnerCode, PairRunner, RunnerCode, RunnersPage};
 use emberhut_api::settings::SettingsRequest;
 use emberhut_api::state::State;
@@ -82,6 +86,11 @@ fn document() -> Value {
     components = with::<RoomAccountBadge>(components);
     components = with::<RoomAccountPage>(components);
     components = with::<RoomAccountChange>(components);
+    components = with::<RoomNotificationIcon>(components);
+    components = with::<RoomNotificationPrefs>(components);
+    components = with::<RoomNotificationPatch>(components);
+    components = with::<RoomNotificationPage>(components);
+    components = with::<RoomNotificationsEvent>(components);
     components = with::<ProgramAskRequest>(components);
     components = with::<ProgramAskReply>(components);
     components = with::<TaskAnswers>(components);
@@ -103,6 +112,8 @@ fn properties<'a>(document: &'a Value, schema: &str) -> &'a serde_json::Map<Stri
 fn schemas_use_the_wire_names() {
     let document = document();
     assert!(properties(&document, "RoomRow").contains_key("lastMine"));
+    assert!(properties(&document, "RoomRow").contains_key("notifications"));
+    assert!(properties(&document, "State").contains_key("roomNotifications"));
     assert!(properties(&document, "ErrorBody").contains_key("signIn"));
     assert!(properties(&document, "Issue").contains_key("hardDeadline"));
     let reply = &document["components"]["schemas"]["ThemeSetReply"]["allOf"];
@@ -135,6 +146,12 @@ fn schemas_use_the_wire_names() {
     assert!(properties(&document, "RoomAccountBadge").contains_key("used5h"));
     assert!(properties(&document, "RoomAccountBadge").contains_key("used7d"));
     assert!(properties(&document, "RoomAccountPage").contains_key("defaultMode"));
+    assert!(properties(&document, "RoomNotificationPrefs").contains_key("mutedUntil"));
+    assert!(properties(&document, "RoomNotificationPrefs").contains_key("customTitle"));
+    assert!(properties(&document, "RoomNotificationPatch").contains_key("mutedUntil"));
+    assert!(properties(&document, "RoomNotificationPage").contains_key("effectiveMode"));
+    assert!(properties(&document, "RoomNotificationPage").contains_key("updatedAt"));
+    assert!(properties(&document, "RoomNotificationsEvent").contains_key("effectiveMode"));
     assert!(properties(&document, "ProviderAccountInfo").contains_key("supportsUsage"));
     assert!(properties(&document, "ProgramAskRequest").contains_key("decideBy"));
     assert!(properties(&document, "ProgramAskReply").contains_key("alerted"));

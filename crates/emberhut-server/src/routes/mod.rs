@@ -50,6 +50,7 @@ mod parties;
 mod pins;
 mod push;
 mod room_account;
+mod room_notifications;
 mod room_target;
 mod runner;
 mod runner_pairing;
@@ -162,6 +163,7 @@ fn api() -> OpenApiRouter<AppState> {
         .routes(routes!(ember_model::model, ember_model::set_model))
         .routes(routes!(room_target::target, room_target::set_target))
         .routes(routes!(room_account::account, room_account::set_account))
+        .routes(routes!(room_notifications::get, room_notifications::patch))
         .routes(routes!(nodes::card, nodes::set_card))
         .routes(routes!(nodes::links, nodes::set_link))
         .routes(routes!(nodes::drop_link))

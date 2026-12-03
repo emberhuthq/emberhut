@@ -10,6 +10,7 @@ use emberhut_api::rooms::RoomRow;
 use emberhut_api::state::State;
 use emberhut_api::tasks::ProjectStatus;
 use emberhut_core::message::{Author, preview};
+use emberhut_core::room_notifications::RoomNotificationPrefs;
 use emberhut_core::upload::StoredFile;
 use emberhut_core::{Clock, MessageId, RoomId};
 use emberhut_db::{
@@ -31,6 +32,7 @@ use crate::services::health_data::HealthDataService;
 use crate::services::live::LiveHub;
 use crate::services::plan::PlanService;
 use crate::services::push::PushService;
+use crate::services::room_notifications::prefs_to_api;
 use crate::services::runners::RunnerService;
 use crate::services::settings_build::BuildService;
 use crate::services::tasks::TaskService;
@@ -346,6 +348,11 @@ impl StateService {
             ui: Some(self.sections.display.ui().await?),
             account: Some(self.sections.accounts.state_account().await?),
             room_account: self.sections.room_accounts.badge(room).await?,
+            room_notifications: snapshot
+                .notifications
+                .get(&room)
+                .filter(|prefs| !prefs.is_default())
+                .map(prefs_to_api),
             auth: Some(self.auth_info().await?),
             push,
             builds: Some(self.sections.builds.latest().await?),
@@ -499,7 +506,7 @@ impl StateService {
         let mut rows: Vec<RoomRow> = snapshot
             .rooms
             .iter()
-            .map(|line| self.room_row(line, &snapshot.files))
+            .map(|line| self.room_row(line, &snapshot.files, &snapshot.notifications))
             .collect();
         let projects_of: BTreeMap<i64, ProjectId> = snapshot
             .rooms
@@ -521,7 +528,12 @@ impl StateService {
     }
 
     /// A room's line for the switcher.
-    fn room_row(&self, entry: &RoomLine, files: &BTreeMap<MessageId, Vec<StoredFile>>) -> RoomRow {
+    fn room_row(
+        &self,
+        entry: &RoomLine,
+        files: &BTreeMap<MessageId, Vec<StoredFile>>,
+        notifications: &BTreeMap<RoomId, RoomNotificationPrefs>,
+    ) -> RoomRow {
         let RoomLine { room, last, unread } = entry;
         let live = self.live.now(room.id);
         RoomRow {
@@ -555,6 +567,10 @@ impl StateService {
             parent: room.parent.map(room_to_api),
             task: room.task.map(crate::convert::task_to_api),
             anchor: room.anchor.map(crate::convert::message_to_api),
+            notifications: notifications
+                .get(&room.id)
+                .filter(|prefs| !prefs.is_default())
+                .map(prefs_to_api),
         }
     }
 
@@ -626,6 +642,7 @@ mod tests {
             parent: None,
             task: None,
             anchor: None,
+            notifications: None,
         }
     }
 

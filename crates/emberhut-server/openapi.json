@@ -584,7 +584,7 @@
         "tags": [
           "live"
         ],
-        "summary": "The room's live stream: the room as it is now, then each change, each event's data a\n`LiveEvent` (a `Live` object while the assistant works, `null` when its turn ends) — or,\nwith `?v=2`, sequenced named events (`snapshot`, `delta`, `think`, `step`, `chat_message`,\n`turn_end`); an `approvals` event (`ApprovalsEvent`) when an approval request changes; a\n`: ping` comment every 15 s on a quiet stream. Open until the client leaves or the server\nstops.",
+        "summary": "The room's live stream: the room as it is now, then each change, each event's data a\n`LiveEvent` (a `Live` object while the assistant works, `null` when its turn ends) — or,\nwith `?v=2`, sequenced named events (`snapshot`, `delta`, `think`, `step`, `chat_message`,\n`turn_end`); an `approvals` event (`ApprovalsEvent`) when an approval request changes; a\n`room_notifications` event (`RoomNotificationsEvent`) when room notification preferences\nchange; and a `: ping` comment every 15 s on a quiet stream. Open until the client leaves or\nthe server stops.",
         "operationId": "live",
         "parameters": [
           {
@@ -610,7 +610,7 @@
         ],
         "responses": {
           "200": {
-            "description": "A text/event-stream whose every unnamed event's data is a LiveEvent: a Live object while the assistant works, null when its turn has ended; an event named approvals carries an ApprovalsEvent when an approval request changes",
+            "description": "A text/event-stream whose every unnamed event's data is a LiveEvent: a Live object while the assistant works, null when its turn has ended; an event named approvals carries an ApprovalsEvent when an approval request changes; an event named room_notifications carries a RoomNotificationsEvent when per-room notification preferences change",
             "content": {
               "text/event-stream": {
                 "schema": {
@@ -1666,6 +1666,150 @@
           },
           "401": {
             "description": "No signed-in device: changing a room account requires a session in either auth mode",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such room",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/rooms/{id}/notifications": {
+      "get": {
+        "tags": [
+          "rooms"
+        ],
+        "summary": "Returns a room's notification preferences, effective mode, and last update timestamp.",
+        "operationId": "get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The room's id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The room's notification preferences",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomNotificationPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid room id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such room",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "rooms"
+        ],
+        "summary": "Partially updates a room's notification preferences (delivery mode, temporary mute window,\npriority, sound, preview policy, custom title, and room icon).",
+        "operationId": "patch",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The room's id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoomNotificationPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Updated notification preferences",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomNotificationPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid room id, invalid field value, unsafe icon path, or malformed body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No signed-in device: changing room notifications requires a session in either auth mode",
             "content": {
               "application/json": {
                 "schema": {
@@ -21155,6 +21299,46 @@
           }
         }
       },
+      "NotificationMode": {
+        "type": "string",
+        "description": "One of: all, important, muted. A newer server may send another word; clients keep it as it is.",
+        "examples": [
+          "all",
+          "important",
+          "muted"
+        ]
+      },
+      "NotificationPreview": {
+        "type": "string",
+        "description": "One of: full, room_only, hidden. A newer server may send another word; clients keep it as it is.",
+        "examples": [
+          "full",
+          "room_only",
+          "hidden"
+        ]
+      },
+      "NotificationPriority": {
+        "type": "string",
+        "description": "One of: passive, normal, time_sensitive. A newer server may send another word; clients keep it as it is.",
+        "examples": [
+          "passive",
+          "normal",
+          "time_sensitive"
+        ]
+      },
+      "NotificationSound": {
+        "type": "string",
+        "description": "One of: default, silent, chime, ember, pulse, glass, knock. A newer server may send another word; clients keep it as it is.",
+        "examples": [
+          "default",
+          "silent",
+          "chime",
+          "ember",
+          "pulse",
+          "glass",
+          "knock"
+        ]
+      },
       "OkReply": {
         "type": "object",
         "description": "`{ \"ok\": true }`: the request was done. Some routes add fields of their own; this type reads\nonly `ok`.",
@@ -23873,6 +24057,214 @@
           }
         }
       },
+      "RoomNotificationIcon": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "Coloured circular badge with a short glyph or emoji.",
+            "required": [
+              "glyph",
+              "color",
+              "kind"
+            ],
+            "properties": {
+              "glyph": {
+                "type": "string",
+                "description": "Short glyph or emoji (1 to 4 characters)."
+              },
+              "color": {
+                "type": "string",
+                "description": "Hex background colour (`#RRGGBB`)."
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "badge"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Safe relative attachment or avatar image path.",
+            "required": [
+              "path",
+              "kind"
+            ],
+            "properties": {
+              "path": {
+                "type": "string",
+                "description": "Relative path to an image asset (never traversal or absolute)."
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "image"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "Custom room notification icon: a coloured badge with a glyph or a safe relative image path."
+      },
+      "RoomNotificationPage": {
+        "type": "object",
+        "description": "`GET /api/rooms/{id}/notifications` and `PATCH /api/rooms/{id}/notifications` reply.",
+        "required": [
+          "room",
+          "notifications",
+          "effectiveMode"
+        ],
+        "properties": {
+          "room": {
+            "$ref": "#/components/schemas/RoomId",
+            "description": "The room id."
+          },
+          "notifications": {
+            "$ref": "#/components/schemas/RoomNotificationPrefs",
+            "description": "Stored or default preferences for the room."
+          },
+          "effectiveMode": {
+            "$ref": "#/components/schemas/NotificationMode",
+            "description": "Effective mode right now, treating expired `mutedUntil` windows as unmuted."
+          },
+          "updatedAt": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp",
+                "description": "When the room's preferences were last saved; `None` if never customized."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "RoomNotificationPatch": {
+        "type": "object",
+        "description": "`PATCH /api/rooms/{id}/notifications`: partial update of a room's notification preferences.",
+        "properties": {
+          "mode": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NotificationMode",
+                "description": "New delivery mode, when changing it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mutedUntil": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "New mute expiration (epoch seconds), `null` to clear, or omitted to keep."
+          },
+          "priority": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NotificationPriority",
+                "description": "New delivery urgency, when changing it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sound": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NotificationSound",
+                "description": "New alert sound, when changing it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "preview": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NotificationPreview",
+                "description": "New preview visibility, when changing it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "customTitle": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "New custom title, `null` to clear, or omitted to keep."
+          },
+          "icon": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RoomNotificationIcon",
+                "description": "New room icon, `null` to clear, or omitted to keep."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "RoomNotificationPrefs": {
+        "type": "object",
+        "description": "Per-room notification preferences.",
+        "properties": {
+          "mode": {
+            "$ref": "#/components/schemas/NotificationMode",
+            "description": "Delivery mode (`all`, `important`, `muted`)."
+          },
+          "mutedUntil": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Optional mute expiration timestamp in Unix epoch seconds."
+          },
+          "priority": {
+            "$ref": "#/components/schemas/NotificationPriority",
+            "description": "Delivery urgency (`passive`, `normal`, `time_sensitive`)."
+          },
+          "sound": {
+            "$ref": "#/components/schemas/NotificationSound",
+            "description": "Alert sound (`default`, `silent`, `chime`, `ember`, `pulse`, `glass`, `knock`)."
+          },
+          "preview": {
+            "$ref": "#/components/schemas/NotificationPreview",
+            "description": "Lock-screen/banner preview visibility (`full`, `room_only`, `hidden`)."
+          },
+          "customTitle": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional custom notification title overriding the room name."
+          },
+          "icon": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RoomNotificationIcon",
+                "description": "Optional custom room notification icon."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "RoomRow": {
         "type": "object",
         "description": "One room's line in the switcher: what waits there and the last thing said.\n\nThe server sends Main first, then the rooms by their last activity, then the quiet ones by\nname.",
@@ -24024,6 +24416,17 @@
               {
                 "$ref": "#/components/schemas/MessageId",
                 "description": "Anchor message id in `parent` when this room is an anchored task thread."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "notifications": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RoomNotificationPrefs",
+                "description": "Per-room notification preferences, when customised; absent when defaults apply or on older servers."
               },
               {
                 "type": "null"
@@ -25893,6 +26296,17 @@
               {
                 "$ref": "#/components/schemas/RoomAccountBadge",
                 "description": "The open room's account and usage or provider status, for its header; none from an older server."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "roomNotifications": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RoomNotificationPrefs",
+                "description": "Custom notification preferences for the open room, when customised; absent when defaults apply or on older servers."
               },
               {
                 "type": "null"
