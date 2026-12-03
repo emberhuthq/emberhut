@@ -1,4 +1,14 @@
 export { ActionSheet, type ActionSheetProps, type SheetAction } from "./ActionSheet";
+export {
+  ActivityGlyph,
+  ActivityLoader,
+  resolveActivityPalette,
+  type ActivityGlyphProps,
+  type ActivityLoaderProps,
+  type ActivityLoaderSize,
+  type ActivityLoaderTone,
+  type ActivityPalette,
+} from "./ActivityLoader";
 export { Button, type ButtonProps, type ButtonVariant } from "./Button";
 export { Card, type CardProps } from "./Card";
 export { Chip, type ChipProps, type ChipTone } from "./Chip";

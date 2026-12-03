@@ -362,7 +362,7 @@ export function MessageList(props: MessageListProps) {
               turnId={turnId}
               hasStreamText={hasStreamText}
             />
-            {hasStreamText ? <StreamingBubble text={liveText} turnId={turnId} onLink={onLink} showCursor={working} /> : null}
+            {hasStreamText ? <StreamingBubble text={liveText} turnId={turnId} onLink={onLink} /> : null}
           </View>
         );
       case "pending":

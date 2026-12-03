@@ -16,7 +16,7 @@ import type { RootScreenProps } from "@/navigation/types";
 import { api } from "@/services";
 import { useParties } from "@/state/queries";
 import { useTheme } from "@/theme";
-import { ErrorState, Icon, KeyboardAvoider, Loading, Screen, Text, type IconName } from "@/ui";
+import { ActivityLoader, ErrorState, Icon, KeyboardAvoider, Loading, Screen, Text, type IconName } from "@/ui";
 import { canStop, meter, modelName, personaColor, personaOf, resumeLabel, statusWord } from "./party";
 import { Initial, StatusDot } from "./PartyParts";
 import { useParty } from "./useParty";
@@ -199,7 +199,11 @@ function Speaking({ speaking, party }: { speaking: PartySpeaking; party: Party }
   return (
     <View accessibilityLabel={`${speaking.name} is speaking`}>
       <Turn name={speaking.name} color={color}>
-        {speaking.text === "" ? <ActivityIndicator size="small" color={color} /> : <Text>{speaking.text}</Text>}
+        {speaking.text === "" ? (
+          <ActivityLoader size="sm" label="Thinking…" tint={color} accessible={false} testID="party-activity-loader" />
+        ) : (
+          <Text>{speaking.text}</Text>
+        )}
       </Turn>
     </View>
   );

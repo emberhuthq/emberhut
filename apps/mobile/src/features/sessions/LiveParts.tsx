@@ -1,11 +1,25 @@
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import type { LiveAgent } from "@/api";
+import { useEmberTint } from "@/features/ember/useEmberTint";
 import { monoFont, useTheme } from "@/theme";
-import { Icon, Text } from "@/ui";
+import { ActivityGlyph, ActivityLoader, Icon, Text } from "@/ui";
 import { Elapsed } from "./Elapsed";
 import { FoldedTools, ToolLine } from "./Steps";
+import { elapsed as formatElapsedClock } from "./sessionList";
 import { isAgentCall, tokenCount, type ToolCall } from "./transcript";
+
+function useElapsedClock(since: string | null): string | null {
+  const start = since ? Date.parse(since) : NaN;
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (Number.isNaN(start)) return undefined;
+    const timer = setInterval(() => setNow(Date.now()), 1_000);
+    return () => clearInterval(timer);
+  }, [start]);
+  if (Number.isNaN(start)) return null;
+  return formatElapsedClock(start, now);
+}
 
 /** Pinned above the reply box while a turn runs: the word for what it's doing, the step it's on, how long, how many tokens. */
 export function LiveBar({
@@ -20,6 +34,7 @@ export function LiveBar({
   tokens: number | null;
 }) {
   const { colors, spacing } = useTheme();
+  const tint = useEmberTint();
   const [tick, setTick] = useState(0);
   useEffect(() => {
     const timer = setInterval(() => setTick((t) => t + 1), 3_500);
@@ -42,13 +57,10 @@ export function LiveBar({
         },
       ]}
     >
-      <ActivityIndicator size="small" color={colors.accent} />
       <View style={styles.fill}>
-        <Text variant="callout" weight="600" numberOfLines={1}>
-          {now}…
-        </Text>
+        <ActivityLoader size="md" label={`${now}…`} tint={tint} accessible={false} testID="live-bar-activity-loader" />
         {detail ? (
-          <Text variant="caption" tone="secondary" numberOfLines={1} style={styles.mono}>
+          <Text variant="caption" tone="secondary" numberOfLines={1} style={[styles.mono, { paddingLeft: 18 + spacing.sm }]}>
             {detail}
           </Text>
         ) : null}
@@ -65,17 +77,21 @@ export function LiveBar({
   );
 }
 
-/** Its thinking as it's written: the newest lines, under a quiet "Thinking" with its timer. */
+/** Its thinking as it's written: the newest lines, under a smooth kinetic "Thinking…" header with its timer. */
 export function ThinkingLive({ text, since }: { text: string; since: string | null }) {
   const { spacing } = useTheme();
+  const tint = useEmberTint();
+  const elapsedLabel = useElapsedClock(since);
   return (
-    <View style={{ gap: spacing.xs }} accessible accessibilityLabel="Thinking">
-      <View style={[styles.row, { gap: spacing.sm }]}>
-        <Text variant="caption" tone="secondary" weight="600">
-          Thinking
-        </Text>
-        <Elapsed since={since} tone="tertiary" />
-      </View>
+    <View style={{ gap: spacing.xs }} accessible accessibilityLabel={`Thinking${elapsedLabel ? `, ${elapsedLabel}` : ""}`}>
+      <ActivityLoader
+        size="sm"
+        label="Thinking…"
+        elapsed={elapsedLabel}
+        tint={tint}
+        accessible={false}
+        testID="thinking-live-activity-loader"
+      />
       {text.trim() !== "" && (
         <Text variant="caption" tone="secondary" numberOfLines={5} style={styles.italic}>
           {text.slice(-420)}
@@ -136,6 +152,7 @@ function AgentsRun({
   onAgent: (call: ToolCall, name: string) => void;
 }) {
   const { colors, radius, spacing } = useTheme();
+  const tint = useEmberTint();
   const info = (c: ToolCall) => agents.find((a) => a.id === c.call.id);
   const running = (c: ToolCall) => info(c)?.running ?? c.result === null;
   const busy = calls.filter(running).length;
@@ -171,7 +188,7 @@ function AgentsRun({
             style={[styles.row, { gap: spacing.sm, alignItems: "flex-start" }]}
           >
             {on ? (
-              <ActivityIndicator size="small" color={colors.accent} />
+              <ActivityGlyph size={16} tint={tint} />
             ) : (
               <Icon
                 name={c.result?.error ? "close-circle" : "checkmark-circle"}

@@ -158,6 +158,163 @@
   animation: eh-progress-indeterminate 1.4s var(--eh-ease) infinite;
 }
 
+/* Kinetic ActivityLoader animations (GPU-composited transforms/opacity + text luminance wave) */
+@keyframes eh-activity-halo {
+  0%,
+  100% {
+    opacity: 0.42;
+    transform: scale(0.84);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.14);
+  }
+}
+
+@keyframes eh-activity-orbit-cw {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes eh-activity-orbit-ccw {
+  0% {
+    transform: rotate(45deg);
+  }
+  100% {
+    transform: rotate(-315deg);
+  }
+}
+
+@keyframes eh-activity-breathe {
+  0%,
+  100% {
+    transform: scale(0.91);
+  }
+  50% {
+    transform: scale(1.05);
+  }
+}
+
+@keyframes eh-activity-facet-breathe {
+  0%,
+  100% {
+    opacity: 0.44;
+    transform: scale(0.84);
+  }
+  50% {
+    opacity: 0.74;
+    transform: scale(0.96);
+  }
+}
+
+@keyframes eh-activity-core {
+  0%,
+  100% {
+    opacity: 0.76;
+    transform: scale(0.86);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.12);
+  }
+}
+
+@keyframes eh-activity-shimmer {
+  0% {
+    background-position: 120% 0;
+  }
+  100% {
+    background-position: -120% 0;
+  }
+}
+
+.eh-activity-halo,
+.eh-activity-star-orbit,
+.eh-activity-star-breathe,
+.eh-activity-facet-orbit,
+.eh-activity-facet-breathe,
+.eh-activity-core,
+.eh-activity-facet-static {
+  transform-box: view-box;
+  transform-origin: 12px 12px;
+}
+
+.eh-activity-halo {
+  animation: eh-activity-halo 2.2s ease-in-out infinite;
+}
+
+.eh-activity-star-orbit {
+  animation: eh-activity-orbit-cw 14s linear infinite;
+}
+
+.eh-activity-star-breathe {
+  animation: eh-activity-breathe 2.2s ease-in-out infinite;
+}
+
+.eh-activity-facet-orbit {
+  animation: eh-activity-orbit-ccw 10s linear infinite;
+}
+
+.eh-activity-facet-breathe {
+  animation: eh-activity-facet-breathe 2.6s ease-in-out infinite;
+}
+
+.eh-activity-core {
+  animation: eh-activity-core 2.2s ease-in-out infinite;
+}
+
+.eh-activity-facet-static {
+  transform: rotate(45deg) scale(0.86);
+  opacity: 0.56;
+}
+
+.eh-activity-shimmer {
+  color: var(--eh-text-muted);
+  background-image: linear-gradient(
+    105deg,
+    var(--eh-text-muted) 0%,
+    var(--eh-text-muted) 35%,
+    color-mix(in srgb, var(--eh-text) 92%, var(--eh-accent)) 50%,
+    var(--eh-text-muted) 65%,
+    var(--eh-text-muted) 100%
+  );
+  background-size: 240% 100%;
+  background-position: 120% 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: eh-activity-shimmer 2.1s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+  will-change: background-position;
+}
+
+:root[data-scheme="light"] .eh-activity-shimmer,
+[data-scheme="light"] .eh-activity-shimmer {
+  background-image: linear-gradient(
+    105deg,
+    var(--eh-text-muted) 0%,
+    var(--eh-text-muted) 34%,
+    color-mix(in srgb, var(--eh-text-muted) 42%, var(--eh-surface)) 46%,
+    var(--eh-text) 52%,
+    var(--eh-text-muted) 66%,
+    var(--eh-text-muted) 100%
+  );
+}
+
+[data-scheme="dark"] .eh-activity-shimmer {
+  background-image: linear-gradient(
+    105deg,
+    var(--eh-text-muted) 0%,
+    var(--eh-text-muted) 35%,
+    color-mix(in srgb, var(--eh-text) 92%, var(--eh-accent)) 50%,
+    var(--eh-text-muted) 65%,
+    var(--eh-text-muted) 100%
+  );
+}
+
 /* Respect both OS reduced motion and in-app reduced-motion override */
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -166,6 +323,12 @@
     transition-duration: 0.01ms !important;
     animation: none !important;
   }
+
+  .eh-activity-shimmer {
+    background-image: none !important;
+    -webkit-text-fill-color: currentColor !important;
+    color: var(--eh-text-muted) !important;
+  }
 }
 
 :root[data-reduced-motion="true"] *,
@@ -173,6 +336,12 @@
 :root[data-reduced-motion="true"] *::after {
   transition-duration: 0.01ms !important;
   animation: none !important;
+}
+
+:root[data-reduced-motion="true"] .eh-activity-shimmer {
+  background-image: none !important;
+  -webkit-text-fill-color: currentColor !important;
+  color: var(--eh-text-muted) !important;
 }
 
 /* Chat framing styles (open canvas vs contained bubbles) and radius coupling */

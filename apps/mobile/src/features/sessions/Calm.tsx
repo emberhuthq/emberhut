@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
-import { AccessibilityInfo, Animated, Easing, Pressable, StyleSheet, View } from "react-native";
+import { AccessibilityInfo, Pressable, StyleSheet, View } from "react-native";
 import Svg, { Circle } from "react-native-svg";
 import { ASSISTANT, OWNER, type SessionStep } from "@/api";
 import { Attachments } from "@/features/chat/Attachments";
+import { useEmberTint } from "@/features/ember/useEmberTint";
 import { inBackground } from "@/log";
 import { monoFont, useTheme } from "@/theme";
-import { Collapsible, Icon, Text } from "@/ui";
+import { ActivityLoader, Collapsible, Icon, Text } from "@/ui";
 import { CodeBlock, DiffBlock } from "./Blocks";
 import { Elapsed } from "./Elapsed";
 import { callFailed, callLine, checklistNow, type Checklist, type EditCard, type Group } from "./fold";
@@ -328,25 +329,14 @@ function useReducedMotion(): boolean {
 }
 
 /**
- * The one live line at the end of a running turn: an ember glowing and what it's doing in plain words. How long and
+ * The one live line at the end of a running turn: kinetic ember loader and what it's doing in plain words. How long and
  * how many tokens show only on a long press.
  */
 export function LiveLine({ word, since, tokens }: { word: string; since: string | null; tokens: number | null }) {
-  const { colors, spacing } = useTheme();
+  const { spacing } = useTheme();
+  const tint = useEmberTint();
   const reduced = useReducedMotion();
-  const [glow] = useState(() => new Animated.Value(1));
   const [more, setMore] = useState(false);
-  useEffect(() => {
-    if (reduced) return;
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(glow, { toValue: 0.35, duration: 900, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
-        Animated.timing(glow, { toValue: 1, duration: 900, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
-      ]),
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [reduced, glow]);
   return (
     <Pressable
       onLongPress={() => setMore((m) => !m)}
@@ -354,12 +344,15 @@ export function LiveLine({ word, since, tokens }: { word: string; since: string 
       accessibilityLabel={`${word}. Long press for how long and how many tokens.`}
       style={[styles.row, { gap: spacing.sm + 2, minHeight: 28 }]}
     >
-      <View style={[styles.halo, { backgroundColor: colors.accentSoft }]}>
-        <Animated.View style={[styles.emberDot, styles.liveDot, { backgroundColor: colors.accent, opacity: glow }]} />
-      </View>
-      <Text variant="footnote" weight="500" numberOfLines={1} style={styles.shrink}>
-        {word}
-      </Text>
+      <ActivityLoader
+        size="sm"
+        label={word}
+        tint={tint}
+        reducedMotion={reduced}
+        accessible={false}
+        style={styles.shrink}
+        testID="calm-live-activity-loader"
+      />
       {more && (
         <View style={[styles.row, { gap: spacing.sm }]}>
           <Elapsed since={since} tone="tertiary" />
@@ -508,7 +501,5 @@ const styles = StyleSheet.create({
   struck: { textDecorationLine: "line-through" },
   mine: { alignSelf: "flex-end", maxWidth: "86%" },
   emberDot: { width: 8, height: 8, borderRadius: 4 },
-  liveDot: { width: 9, height: 9, borderRadius: 4.5 },
-  halo: { width: 17, height: 17, borderRadius: 8.5, alignItems: "center", justifyContent: "center" },
   bullet: { width: 7, height: 7, borderRadius: 3.5, marginLeft: 1, opacity: 0.7 },
 });

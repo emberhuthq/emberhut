@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ChatFile, ClaudeAccount, Effort, Issue, SessionStep, UsageRow } from "@/api/types.ts";
 import {
+  ActivityLoader,
   Badge,
   Button,
   Card,
@@ -91,15 +92,18 @@ function ToolStepCard({ step, onOpenFile }: { step: SessionStep; onOpenFile?: (f
               {step.todos.map((todo, idx) => (
                 <div key={todo.id ?? idx} className="flex items-center gap-2 text-[12.5px]">
                   {todo.status === "completed" ? (
-                    <Icon name="check-circle" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-success)]" />
+                    <>
+                      <Icon name="check-circle" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-success)]" />
+                      <span className="text-[var(--eh-text-muted)] line-through">{todo.content}</span>
+                    </>
                   ) : todo.status === "in_progress" ? (
-                    <Icon name="loader" className="h-3.5 w-3.5 shrink-0 animate-spin text-[var(--eh-accent)]" />
+                    <ActivityLoader size="sm" label={todo.activeForm ?? todo.content} data-testid="session-tool-todo-loader" />
                   ) : (
-                    <Icon name="circle" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-faint)]" />
+                    <>
+                      <Icon name="circle" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-faint)]" />
+                      <span>{todo.content}</span>
+                    </>
                   )}
-                  <span className={cn(todo.status === "completed" && "text-[var(--eh-text-muted)] line-through")}>
-                    {todo.status === "in_progress" && todo.activeForm ? todo.activeForm : todo.content}
-                  </span>
                 </div>
               ))}
             </div>
@@ -145,6 +149,7 @@ export function SessionDetailPage({ sessionId, agentId, isMac, onOpenExternal }:
   const [sending, setSending] = useState(false);
   const [moveOpen, setMoveOpen] = useState(false);
   const [thinkExpanded, setThinkExpanded] = useState(true);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -183,6 +188,22 @@ export function SessionDetailPage({ sessionId, agentId, isMac, onOpenExternal }:
 
   const head = liveState.head;
   const isRunning = Boolean(head?.running || head?.status?.toLowerCase() === "running");
+
+  useEffect(() => {
+    if (!isRunning && !liveState.thinkSince) return undefined;
+    const id = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [isRunning, liveState.thinkSince]);
+
+  const activeStep = useMemo(() => {
+    for (let i = liveState.steps.length - 1; i >= 0; i -= 1) {
+      const candidate = liveState.steps[i];
+      if (candidate?.doing?.trim()) return candidate.doing.trim();
+      if (candidate?.summary?.trim()) return candidate.summary.trim();
+    }
+    return null;
+  }, [liveState.steps]);
+  const activeLabel = head?.doing?.trim() || activeStep || "Working…";
 
   const handleInterrupt = async () => {
     setLiveState((prev) => ({
@@ -408,7 +429,7 @@ export function SessionDetailPage({ sessionId, agentId, isMac, onOpenExternal }:
                 {head.branch}
               </span>
             )}
-            {head?.since && isRunning && <span className="whitespace-nowrap">running {formatElapsedSince(head.since)}</span>}
+            {head?.since && isRunning && <span className="whitespace-nowrap">running {formatElapsedSince(head.since, nowMs)}</span>}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -571,15 +592,19 @@ export function SessionDetailPage({ sessionId, agentId, isMac, onOpenExternal }:
                 onClick={() => setThinkExpanded((p) => !p)}
                 className="flex w-full items-center justify-between px-3.5 py-2 text-left text-[12px] font-medium text-[var(--eh-text-muted)]"
               >
-                <span className="inline-flex items-center gap-1.5">
+                <span className="inline-flex min-w-0 items-center gap-1.5">
                   {thinkExpanded ? (
-                    <Icon name="chevron-down" className="h-3.5 w-3.5" />
+                    <Icon name="chevron-down" className="h-3.5 w-3.5 shrink-0" />
                   ) : (
-                    <Icon name="chevron-right" className="h-3.5 w-3.5" />
+                    <Icon name="chevron-right" className="h-3.5 w-3.5 shrink-0" />
                   )}
-                  Thinking…
+                  <ActivityLoader
+                    size="sm"
+                    label="Thinking…"
+                    elapsed={liveState.thinkSince ? formatElapsedSince(liveState.thinkSince, nowMs) : null}
+                    data-testid="session-thinking-loader"
+                  />
                 </span>
-                {liveState.thinkSince && <span>{formatElapsedSince(liveState.thinkSince)}</span>}
               </button>
               {thinkExpanded && (
                 <pre className="m-0 border-t border-[var(--eh-border-subtle)] px-3.5 py-2.5 whitespace-pre-wrap font-mono text-[12px] leading-relaxed text-[var(--eh-text-muted)]">
@@ -595,6 +620,17 @@ export function SessionDetailPage({ sessionId, agentId, isMac, onOpenExternal }:
                 <Markdown source={liveState.streamingText} onOpenLink={onOpenExternal} />
               </CardBody>
             </Card>
+          )}
+
+          {isRunning && !liveState.thinkingText && !liveState.streamingText && (
+            <div className="px-1 py-1">
+              <ActivityLoader
+                size="md"
+                label={activeLabel}
+                elapsed={head?.since ? formatElapsedSince(head.since, nowMs) : null}
+                data-testid="session-active-loader"
+              />
+            </div>
           )}
         </div>
       </div>

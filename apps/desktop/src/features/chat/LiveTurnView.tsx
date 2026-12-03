@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Live, LiveActivityGroup, LiveSubagent } from "@/api/types.ts";
 import { LIVE_STEP_KIND } from "@/api/wire.ts";
-import { Badge, LivingEmberMark, Markdown, cn, useTheme, Icon } from "@/design-system/index.ts";
+import { ActivityLoader, Badge, Markdown, cn, useTheme, Icon } from "@/design-system/index.ts";
 import { TextPacer, chronicleHeaderLabel, formatElapsedSince } from "./pacer.ts";
 
 export interface LiveTurnViewProps {
@@ -115,11 +115,13 @@ export function LiveTurnView({ live, onOpenLink, resolveTaskTitle }: LiveTurnVie
       {/* Whisper-quiet Chronicle Spine Header + Expandable Trail */}
       <div className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-2 rounded-[10px] px-1.5 py-1 transition-colors duration-150 hover:bg-[var(--eh-hover)]">
-          <div className="flex min-w-0 items-center gap-2">
-            <LivingEmberMark size={15} state="working" />
-            <span className="truncate text-[12.5px] font-medium text-[var(--eh-text-muted)]">{headerLabel}</span>
-            {elapsed && <span className="shrink-0 font-mono text-[11px] tabular-nums text-[var(--eh-text-faint)]">{elapsed}</span>}
-          </div>
+          <ActivityLoader
+            size="md"
+            label={headerLabel}
+            elapsed={elapsed}
+            className="min-w-0 flex-1"
+            data-testid="live-turn-activity-loader"
+          />
           {hasDetails && (
             <button
               type="button"

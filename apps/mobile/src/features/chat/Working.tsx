@@ -17,8 +17,7 @@ import type { LiveActivityGroup, LiveStep, LiveSubagent } from "@/api";
 import { useEmberTint } from "@/features/ember/useEmberTint";
 import { inBackground } from "@/log";
 import { useTheme } from "@/theme";
-import { Icon, Text } from "@/ui";
-import { Spark } from "./Spark";
+import { ActivityGlyph, ActivityLoader, Icon, Text } from "@/ui";
 import { chronicleHeaderLabel, resolveActivityGroups, stepMark, stepSpoken, stepsWord, visibleTrailSteps } from "./liveSteps";
 import { stepDetailSubline } from "./trace";
 
@@ -59,7 +58,6 @@ export interface WorkingProps {
  */
 export function Working({
   doing,
-  doingSeq = 1,
   steps = [],
   groups = [],
   subagents = [],
@@ -78,7 +76,6 @@ export function Working({
     pinnedAfterStream: boolean;
   }>({ turnId, open: false, pinnedAfterStream: false });
   const [nowMs, setNowMs] = useState(() => Date.now());
-  const shimmer = useSharedValue(1);
 
   useEffect(() => {
     if (!startedAt) return;
@@ -86,26 +83,8 @@ export function Working({
     return () => clearInterval(id);
   }, [startedAt]);
 
-  useEffect(() => {
-    if (reduced) {
-      cancelAnimation(shimmer);
-      shimmer.value = 1;
-      return;
-    }
-    shimmer.value = withRepeat(
-      withSequence(
-        withTiming(0.58, { duration: 1_150, easing: Easing.inOut(Easing.sin) }),
-        withTiming(1, { duration: 1_150, easing: Easing.inOut(Easing.sin) }),
-      ),
-      -1,
-      false,
-    );
-    return () => cancelAnimation(shimmer);
-  }, [reduced, shimmer]);
-
   const expanded = foldState.turnId === turnId && (!hasStreamText || foldState.pinnedAfterStream) && foldState.open;
 
-  const shimmerStyle = useAnimatedStyle(() => ({ opacity: shimmer.value }));
   const cleanSteps = useMemo(() => visibleTrailSteps(steps), [steps]);
   const activityGroups = useMemo(() => resolveActivityGroups(groups, steps), [groups, steps]);
   const stepById = useMemo(() => new Map(cleanSteps.map((s) => [s.id, s])), [cleanSteps]);
@@ -125,26 +104,16 @@ export function Working({
   return (
     <Animated.View layout={reduced ? undefined : LinearTransition.duration(160)} style={{ paddingVertical: spacing.xs, gap: 6 }}>
       <View style={[styles.row, { gap: spacing.sm }]}>
-        <View
-          style={[styles.row, styles.shrink, { gap: spacing.sm }]}
-          accessible
-          accessibilityLiveRegion="polite"
-          accessibilityLabel={`Emberhut is working: ${headerLabel}`}
-        >
-          <Spark color={tint} fallbackAccent={colors.accent} size={18} />
-          <Animated.View key={doingSeq} entering={reduced ? undefined : FadeIn.duration(160)} style={styles.shrink}>
-            <Animated.View style={shimmerStyle}>
-              <Text variant="callout" tone="secondary" numberOfLines={1}>
-                {headerLabel}
-              </Text>
-            </Animated.View>
-          </Animated.View>
-        </View>
-        {elapsed !== null && (
-          <Text variant="caption" tone="tertiary" style={styles.timer}>
-            {elapsed}
-          </Text>
-        )}
+        <ActivityLoader
+          size="md"
+          label={headerLabel}
+          elapsed={elapsed}
+          tint={tint}
+          reducedMotion={reduced}
+          accessibilityLabel={`Emberhut is working: ${headerLabel}${elapsed ? `, ${elapsed}` : ""}`}
+          style={[styles.shrink, styles.fill]}
+          testID="working-activity-loader"
+        />
         {canExpand && badgeText !== null && (
           <Pressable
             onPress={() => {
@@ -175,7 +144,7 @@ export function Working({
       {subagents.length > 0 ? (
         <View style={{ paddingLeft: 18 + spacing.sm, gap: 6 }}>
           {subagents.map((sub) => (
-            <SubagentRail key={sub.id} subagent={sub} nowMs={nowMs} reduced={reduced} />
+            <SubagentRail key={sub.id} subagent={sub} nowMs={nowMs} reduced={reduced} tint={tint} />
           ))}
         </View>
       ) : null}
@@ -297,32 +266,13 @@ function GroupRow({ group, stepById, reduced }: { group: LiveActivityGroup; step
   );
 }
 
-function SubagentRail({ subagent, nowMs, reduced }: { subagent: LiveSubagent; nowMs: number; reduced: boolean }) {
+function SubagentRail({ subagent, nowMs, reduced, tint }: { subagent: LiveSubagent; nowMs: number; reduced: boolean; tint: string }) {
   const { spacing, colors, radius } = useTheme();
   const [open, setOpen] = useState(false);
-  const pulse = useSharedValue(1);
   const running = subagent.status === "running";
   const failed = subagent.status === "failed";
   const elapsed = formatElapsed(subagent.startedAt, subagent.finishedAt ? Date.parse(subagent.finishedAt) : nowMs);
 
-  useEffect(() => {
-    if (reduced || !running) {
-      cancelAnimation(pulse);
-      pulse.value = 1;
-      return;
-    }
-    pulse.value = withRepeat(
-      withSequence(
-        withTiming(0.35, { duration: 680, easing: Easing.inOut(Easing.sin) }),
-        withTiming(1, { duration: 680, easing: Easing.inOut(Easing.sin) }),
-      ),
-      -1,
-      false,
-    );
-    return () => cancelAnimation(pulse);
-  }, [reduced, running, pulse]);
-
-  const dotStyle = useAnimatedStyle(() => ({ opacity: pulse.value }));
   const recent = subagent.recentSteps ?? [];
   const toolCount = subagent.toolCount ?? 0;
 
@@ -348,7 +298,7 @@ function SubagentRail({ subagent, nowMs, reduced }: { subagent: LiveSubagent; no
     >
       <View style={[styles.row, { gap: spacing.xs }]}>
         {running ? (
-          <Animated.View style={[styles.dot, { backgroundColor: colors.accent }, dotStyle]} />
+          <ActivityGlyph size={13} tint={tint} reducedMotion={reduced} />
         ) : failed ? (
           <Text variant="caption" tone="danger" weight="700">
             !
@@ -402,6 +352,7 @@ function SubagentRail({ subagent, nowMs, reduced }: { subagent: LiveSubagent; no
 const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center" },
   rowStart: { flexDirection: "row", alignItems: "flex-start" },
+  fill: { flex: 1 },
   shrink: { flexShrink: 1, minWidth: 0 },
   mark: { width: 12, alignItems: "center", justifyContent: "center" },
   dot: { width: 6, height: 6, borderRadius: 3 },

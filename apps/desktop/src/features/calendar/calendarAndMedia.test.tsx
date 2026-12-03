@@ -5,6 +5,8 @@ import { BrowserPage } from "@/features/browser/BrowserPage.tsx";
 import { DarkRoomPage } from "@/features/darkRoom/DarkRoomPage.tsx";
 import { DiaryPage } from "@/features/diary/DiaryPage.tsx";
 import { PartyPage } from "@/features/party/PartyPage.tsx";
+import { PartyRoomView } from "@/features/party/PartyRoomView.tsx";
+import { PREVIEW_PARTIES } from "@/features/phase4PreviewData.ts";
 import { QuickNoteModal } from "@/features/quickNote/QuickNoteModal.tsx";
 import { WorkspaceStoreProvider } from "@/state/WorkspaceContext.tsx";
 import { createWorkspaceStore } from "@/state/workspaceStore.ts";
@@ -57,21 +59,43 @@ describe("Calendar, Diary, QuickNote, Party, DarkRoom & Browser views", () => {
     expect(store.getState().quickNoteOpen).toBe(false);
   });
 
-  it("renders PartyPage conversation list and opens PartyRoomView transcript", () => {
+  it("renders PartyPage conversation list and opens PartyRoomView transcript with kinetic ActivityLoader", () => {
     renderWithWorkspace(<PartyPage />);
     expect(screen.getByTestId("party-page")).toBeInTheDocument();
     const rowButton = screen.getByTestId("party-row-1").querySelector("button");
     expect(rowButton).not.toBeNull();
     fireEvent.click(rowButton!);
     expect(screen.getByTestId("party-room-view")).toBeInTheDocument();
+
+    cleanup();
+    const baseParty = PREVIEW_PARTIES.parties[0]!;
+    renderWithWorkspace(
+      <PartyRoomView
+        initialParty={{
+          ...baseParty,
+          status: "running",
+          speaking: { who: "p1", name: "Systems Engineer", text: "" },
+        }}
+        onBack={() => undefined}
+        onPartyUpdated={() => undefined}
+      />,
+    );
+    const partyLoader = screen.getByTestId("party-activity-loader");
+    expect(partyLoader).toHaveTextContent("Thinking…");
   });
 
-  it("renders DarkRoomPage and toggles distraction-free Zen mode", () => {
+  it("renders DarkRoomPage, shows ActivityLoader while thinking, and toggles Zen mode", () => {
     renderWithWorkspace(<DarkRoomPage />);
     const root = screen.getByTestId("dark-room-page");
+    expect(root.getAttribute("data-scheme")).toBe("dark");
     expect(root.getAttribute("data-zen")).toBe("false");
     fireEvent.click(screen.getByRole("button", { name: /Enter Zen mode/i }));
     expect(root.getAttribute("data-zen")).toBe("true");
+
+    fireEvent.change(screen.getByPlaceholderText("Message off the record…"), { target: { value: "Verify local note" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send off-the-record message" }));
+    const loader = screen.getByTestId("dark-room-activity-loader");
+    expect(loader).toHaveTextContent("Thinking…");
   });
 
   it("renders BrowserPage URL bar and agent takeover/handback transition", () => {

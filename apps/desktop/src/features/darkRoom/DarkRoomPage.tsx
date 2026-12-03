@@ -1,6 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { DarkMessage, DarkRoom } from "@/api/types.ts";
-import { builtInTheme, tokensToCssVars, Button, Dialog, Markdown, Textarea, cn, useToast, Icon } from "@/design-system/index.ts";
+import {
+  ActivityLoader,
+  builtInTheme,
+  tokensToCssVars,
+  Button,
+  Dialog,
+  Markdown,
+  Textarea,
+  cn,
+  useToast,
+  Icon,
+} from "@/design-system/index.ts";
 import { PREVIEW_DARK_ROOM } from "@/features/phase4PreviewData.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 
@@ -151,7 +162,7 @@ export function DarkRoomPage() {
     : "flex min-h-0 flex-1 flex-col overflow-hidden bg-[var(--eh-bg)] text-[var(--eh-text)]";
 
   return (
-    <div style={darkVars} data-testid="dark-room-page" data-zen={zenMode ? "true" : "false"} className={containerClass}>
+    <div style={darkVars} data-scheme="dark" data-testid="dark-room-page" data-zen={zenMode ? "true" : "false"} className={containerClass}>
       {/* Header */}
       <div className="flex h-12 shrink-0 items-center justify-between border-b border-[var(--eh-border-subtle)] px-5">
         <div className="flex items-center gap-2">
@@ -237,7 +248,7 @@ export function DarkRoomPage() {
           {writing !== null && (
             <div className="text-[14px] leading-relaxed text-[var(--eh-text)]">
               {thinking || !writing ? (
-                <span className="text-[13px] text-[var(--eh-text-muted)]">Thinking…</span>
+                <ActivityLoader size="md" scheme="dark" label="Thinking…" data-testid="dark-room-activity-loader" />
               ) : (
                 <Markdown source={writing} />
               )}

@@ -88,6 +88,13 @@ describe("SessionsPage & SessionDetailPage UI", () => {
     expect(screen.getByTestId("session-tool-2")).toBeInTheDocument();
     expect(screen.getAllByText(/RouteOutlet\.tsx/).length).toBeGreaterThan(0);
 
+    const todoLoader = screen.getByTestId("session-tool-todo-loader");
+    expect(todoLoader).toHaveTextContent("Verifying SSE delta handoff");
+    expect(todoLoader.querySelector(".animate-spin")).toBeNull();
+
+    const activeLoader = screen.getByTestId("session-active-loader");
+    expect(activeLoader).toHaveTextContent("Checking diff rendering and tool execution cards");
+
     // Send a new message in preview session
     const input = screen.getByLabelText("Send message to session");
     fireEvent.change(input, { target: { value: "Run Playwright contrast check next" } });
@@ -100,5 +107,6 @@ describe("SessionsPage & SessionDetailPage UI", () => {
     // Interrupt running session
     fireEvent.click(screen.getByRole("button", { name: /Interrupt/i }));
     expect(screen.getByText("interrupted")).toBeInTheDocument();
+    expect(screen.queryByTestId("session-active-loader")).toBeNull();
   });
 });

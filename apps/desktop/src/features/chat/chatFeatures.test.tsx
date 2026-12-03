@@ -136,6 +136,9 @@ describe("Flagship Chat UI surfaces", () => {
     );
 
     expect(screen.getByText("Verifying SSE handoff")).toBeInTheDocument();
+    const loader = screen.getByTestId("live-turn-activity-loader");
+    expect(loader).toHaveAttribute("data-reduced-motion", "true");
+    expect(screen.getByText("Verifying SSE handoff")).toHaveAttribute("data-shimmer", "false");
     expect(screen.getByText("API Reviewer")).toBeInTheDocument();
     expect(screen.getByText("All invariants verified cleanly.")).toBeInTheDocument();
 
@@ -162,7 +165,12 @@ describe("Flagship Chat UI surfaces", () => {
       </ThemeProvider>,
     );
 
-    expect(screen.getByText("Running: vitest")).toBeInTheDocument();
+    const loader = screen.getByTestId("live-turn-activity-loader");
+    expect(loader).toHaveAttribute("data-reduced-motion", "false");
+    const statusLabel = screen.getByText("Running: vitest");
+    expect(statusLabel).toHaveClass("eh-activity-shimmer");
+    expect(loader.querySelector('[data-slot="elapsed"]')).not.toBeNull();
+
     const bubble = await waitFor(() => {
       const el = screen.getByTestId("streaming-bubble");
       expect(el).toHaveTextContent("Partial streamed reply while tools are running.");

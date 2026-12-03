@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Party, PartyColor, PartyMessage } from "@/api/types.ts";
-import { Badge, Button, Card, CardBody, SegmentedControl, Textarea, useToast, Icon } from "@/design-system/index.ts";
+import { ActivityLoader, Badge, Button, Card, CardBody, SegmentedControl, Textarea, cn, useToast, Icon } from "@/design-system/index.ts";
 import { PREVIEW_PARTY_MESSAGES } from "@/features/phase4PreviewData.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 
@@ -342,19 +342,41 @@ export function PartyRoomView({ initialParty, onBack, onPartyUpdated }: PartyRoo
             );
           })}
 
-          {party.speaking && (
-            <div className="flex items-start gap-2.5">
-              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[var(--eh-accent)] bg-[var(--eh-accent-soft)] text-[11.5px] font-bold text-[var(--eh-accent)]">
-                {party.speaking.name.slice(0, 1).toUpperCase()}
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="mb-0.5 text-[12px] font-semibold text-[var(--eh-text)]">{party.speaking.name}</div>
-                <div className="rounded-[12px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] px-3.5 py-2.5 text-[13.5px] text-[var(--eh-text-muted)]">
-                  {party.speaking.text || "Thinking…"}
+          {party.speaking &&
+            (() => {
+              const spIdx = party.personas.findIndex((p) => p.id === party.speaking?.who || p.name === party.speaking?.name);
+              const spPersona = spIdx >= 0 ? party.personas[spIdx] : undefined;
+              const spColor = personaAccentVar(spPersona?.color, Math.max(0, spIdx));
+              const hasSpeechText = Boolean(party.speaking.text);
+              return (
+                <div className="flex items-start gap-2.5">
+                  <div
+                    style={{ borderColor: spColor, color: spColor }}
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border bg-[var(--eh-surface-raised)] text-[11.5px] font-bold"
+                  >
+                    {party.speaking.name.slice(0, 1).toUpperCase()}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="mb-0.5 flex items-center gap-2 text-[12px]">
+                      <span className="font-semibold text-[var(--eh-text)]">{party.speaking.name}</span>
+                      {hasSpeechText && <ActivityLoader size="sm" label="Speaking…" data-testid="party-activity-loader" />}
+                    </div>
+                    <div
+                      className={cn(
+                        "rounded-[12px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] px-3.5 py-2.5 text-[13.5px] leading-relaxed",
+                        hasSpeechText ? "text-[var(--eh-text)]" : "text-[var(--eh-text-muted)]",
+                      )}
+                    >
+                      {hasSpeechText ? (
+                        party.speaking.text
+                      ) : (
+                        <ActivityLoader size="sm" label="Thinking…" data-testid="party-activity-loader" />
+                      )}
+                    </div>
+                  </div>
                 </div>
-              </div>
-            </div>
-          )}
+              );
+            })()}
 
           <div ref={endRef} />
         </div>

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import {
+  ActivityLoader,
   Badge,
   Button,
   Card,
@@ -208,24 +209,31 @@ export function DesignSystemGallery() {
               </div>
               <Badge tone="info">SVG + CSS</Badge>
             </CardHeader>
-            <CardBody className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              {(["ember", "amber", "coral", "blue"] as const).map((tintKey) => (
-                <Surface
-                  key={tintKey}
-                  elevation="raised"
-                  padding="sm"
-                  className="flex flex-col items-center justify-center gap-2.5 text-center"
-                >
-                  <div className="flex items-center gap-3 pt-1">
-                    <LivingEmberMark size={40} tint={tintKey} state="working" alt={`${tintKey} working`} />
-                    <LivingEmberMark size={28} tint={tintKey} state="offDuty" alt={`${tintKey} off duty`} />
-                  </div>
-                  <div className="flex flex-col">
-                    <span className="text-[12.5px] font-semibold capitalize">{tintKey}</span>
-                    <span className="text-[11px] text-[var(--eh-text-faint)]">Working / Off duty</span>
-                  </div>
-                </Surface>
-              ))}
+            <CardBody className="flex flex-col gap-4">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                {(["ember", "amber", "coral", "blue"] as const).map((tintKey) => (
+                  <Surface
+                    key={tintKey}
+                    elevation="raised"
+                    padding="sm"
+                    className="flex flex-col items-center justify-center gap-2.5 text-center"
+                  >
+                    <div className="flex items-center gap-3 pt-1">
+                      <LivingEmberMark size={40} tint={tintKey} state="working" alt={`${tintKey} working`} />
+                      <LivingEmberMark size={28} tint={tintKey} state="offDuty" alt={`${tintKey} off duty`} />
+                    </div>
+                    <div className="flex flex-col">
+                      <span className="text-[12.5px] font-semibold capitalize">{tintKey}</span>
+                      <span className="text-[11px] text-[var(--eh-text-faint)]">Working / Off duty</span>
+                    </div>
+                  </Surface>
+                ))}
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-4 border-t border-[var(--eh-border-subtle)] pt-3">
+                <ActivityLoader size="md" label="Thinking through layout tokens…" elapsed="12s" />
+                <ActivityLoader size="sm" label="Reading files…" elapsed="3s" />
+                <ActivityLoader size="sm" label="Reduced motion" elapsed="4s" reducedMotion />
+              </div>
             </CardBody>
           </Card>
 

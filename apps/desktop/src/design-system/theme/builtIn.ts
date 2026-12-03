@@ -405,3 +405,30 @@ export const GOAL_COLORS = {
   light: ["#B45A00", "#21803A", "#8E3FBF", "#1F72A8", "#C8203F", "#8A6A00", "#00837C"],
   dark: ["#FF9F0A", "#30D158", "#BF5AF2", "#64D2FF", "#FF375F", "#FFD60A", "#63E6E2"],
 } as const;
+
+/** Scheme-aware ember tint stops used by `ActivityLoader` across Light and Dark modes. */
+export interface ActivityPalette {
+  core: string;
+  highlight: string;
+  facet: string;
+  halo: string;
+}
+
+export const EMBER_ACTIVITY_PALETTES: Record<string, { dark: ActivityPalette; light: ActivityPalette }> = {
+  ember: {
+    dark: { core: "#F9733A", highlight: "#FFD4A3", facet: "#FB923C", halo: "rgba(255, 146, 72, 0.36)" },
+    light: { core: "#D94B1A", highlight: "#FFAD66", facet: "#EA6A2E", halo: "rgba(232, 93, 42, 0.24)" },
+  },
+  amber: {
+    dark: { core: "#F5A623", highlight: "#FFF0B3", facet: "#FBBF24", halo: "rgba(245, 166, 35, 0.34)" },
+    light: { core: "#C97510", highlight: "#FFD166", facet: "#E8922D", halo: "rgba(224, 138, 30, 0.22)" },
+  },
+  coral: {
+    dark: { core: "#F47267", highlight: "#FFD4CC", facet: "#FB8B80", halo: "rgba(244, 114, 103, 0.34)" },
+    light: { core: "#D64541", highlight: "#FFA69E", facet: "#EC645B", halo: "rgba(232, 85, 80, 0.24)" },
+  },
+  blue: {
+    dark: { core: "#60A5FA", highlight: "#DBEAFE", facet: "#93C5FD", halo: "rgba(96, 165, 250, 0.34)" },
+    light: { core: "#2563EB", highlight: "#93C5FD", facet: "#3B82F6", halo: "rgba(59, 130, 246, 0.22)" },
+  },
+};
