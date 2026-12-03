@@ -19,12 +19,15 @@ import { useTheme } from "@/theme";
 import { ActionSheet, Button, Icon, Loading, Text, type SheetAction } from "@/ui";
 import { copyText } from "@/ui/markdownParse";
 import { AssistantBubble, Stamp, UserBubble } from "./Bubbles";
+import { SCROLL_TO_BOTTOM_GAP } from "./composerSurface";
 import { EventBatch } from "./EventBatch";
 import { isMessagePinned } from "./pinnedMessages";
 import { StreamingBubble } from "./StreamingBubble";
 import { fromNewest, isAway, isNewSend, newestOffset } from "./pinning";
 import { canQuoteMessage } from "./quoteSelection";
 import { buildRows, type Row } from "./rows";
+import { canSwipeReplyMessage } from "./swipeReply";
+import { SwipeReplyRow } from "./SwipeReplyRow";
 import { Welcome } from "./Welcome";
 import { Working } from "./Working";
 
@@ -374,40 +377,43 @@ export function MessageList(props: MessageListProps) {
       case "message": {
         const m = item.msg;
         const animateEnter = !reduced && seenChat.room === room && seenChat.skipIds !== null && !seenChat.skipIds.has(m.id);
+        const bubble = m.mine ? (
+          <UserBubble
+            text={m.text}
+            files={m.files}
+            reply={m.reply}
+            threads={m.threads}
+            queued={props.queuedIds?.has(m.id) ?? false}
+            onOpenThread={props.onOpenThread}
+            onLink={onLink}
+            onMenu={() => setMenu(m)}
+            onQuote={jump}
+            pinned={isMessagePinned(m, pinnedIds)}
+            highlighted={highlightedId === m.id}
+          />
+        ) : (
+          <AssistantBubble
+            messageId={m.id}
+            text={m.text}
+            files={m.files}
+            trace={m.trace}
+            refs={m.refs}
+            rollup={m.rollup}
+            threads={m.threads}
+            onOpenThread={props.onOpenThread}
+            onLink={onLink}
+            onMenu={() => setMenu(m)}
+            taskStatus={taskStatus}
+            pinned={isMessagePinned(m, pinnedIds)}
+            highlighted={highlightedId === m.id}
+          />
+        );
         const content = (
           <View style={{ gap: spacing.xs }}>
             {item.stamp && <Stamp date={item.stamp} />}
-            {m.mine ? (
-              <UserBubble
-                text={m.text}
-                files={m.files}
-                reply={m.reply}
-                threads={m.threads}
-                queued={props.queuedIds?.has(m.id) ?? false}
-                onOpenThread={props.onOpenThread}
-                onLink={onLink}
-                onMenu={() => setMenu(m)}
-                onQuote={jump}
-                pinned={isMessagePinned(m, pinnedIds)}
-                highlighted={highlightedId === m.id}
-              />
-            ) : (
-              <AssistantBubble
-                messageId={m.id}
-                text={m.text}
-                files={m.files}
-                trace={m.trace}
-                refs={m.refs}
-                rollup={m.rollup}
-                threads={m.threads}
-                onOpenThread={props.onOpenThread}
-                onLink={onLink}
-                onMenu={() => setMenu(m)}
-                taskStatus={taskStatus}
-                pinned={isMessagePinned(m, pinnedIds)}
-                highlighted={highlightedId === m.id}
-              />
-            )}
+            <SwipeReplyRow enabled={canSwipeReplyMessage(m)} onReply={() => props.onReply(m)} reducedMotion={reduced}>
+              {bubble}
+            </SwipeReplyRow>
           </View>
         );
         return <Animated.View entering={animateEnter ? FadeInDown.duration(200) : undefined}>{content}</Animated.View>;
@@ -536,7 +542,7 @@ export function MessageList(props: MessageListProps) {
           style={[
             styles.pill,
             unseen ? styles.centre : [styles.round, { right: spacing.lg }],
-            { bottom: insets.bottom + 12, backgroundColor: colors.surface, borderColor: colors.border, gap: spacing.xs },
+            { bottom: insets.bottom + SCROLL_TO_BOTTOM_GAP, backgroundColor: colors.surface, borderColor: colors.border, gap: spacing.xs },
           ]}
         >
           <Icon name="arrow-down" size={unseen ? 16 : 20} color={colors.accent} />

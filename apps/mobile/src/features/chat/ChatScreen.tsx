@@ -10,7 +10,7 @@ import {
   type Dispatch,
   type SetStateAction,
 } from "react";
-import { Platform, Pressable, StyleSheet, View, type TextInput } from "react-native";
+import { Platform, Pressable, StyleSheet, View, type LayoutChangeEvent, type TextInput } from "react-native";
 import { useBottomTabBarHeight } from "react-native-bottom-tabs";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
 import { taskKey, type AgentRow, type ChatFile, type ChatMsg, type ChatQuote, type EmberhutState, type ThreadMeta } from "@/api";
@@ -41,6 +41,7 @@ import { BranchSheet } from "./BranchSheet";
 import { ChatTitle } from "./ChatTitle";
 import { headerItems } from "@/navigation/headerButtons";
 import { Composer } from "./Composer";
+import { computeChatBottomInset } from "./composerSurface";
 import { setDraft } from "./composerText";
 import { LivePlanDock } from "./LivePlanDock";
 import { MessageList } from "./MessageList";
@@ -220,8 +221,20 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
   const jumpToPinned = useCallback((id: number) => {
     setJumpTarget((cur) => ({ id, seq: (cur?.seq ?? 0) + 1 }));
   }, []);
+  const handleReply = useCallback(
+    (m: ChatMsg) => {
+      setQuoted({ room, quote: quoteOf(m) });
+      requestAnimationFrame(() => composerInputRef.current?.focus());
+    },
+    [room],
+  );
+  const onDockLayout = useCallback((e: LayoutChangeEvent) => {
+    const next = Math.ceil(e.nativeEvent.layout.height);
+    setDock((prev) => (prev === next ? prev : next));
+  }, []);
   const hasRuntimeBar = Boolean(model || target || roomAccount);
   const keyboardOffset = useMemo(() => ({ closed: 0, opened: tabBar }), [tabBar]);
+  const { bottomInset } = computeChatBottomInset({ barsBottom: bars.bottom, dockHeight: dock });
   const { effectiveRuntimeHeight, pinnedBarTop, topInset } = computeChatTopInset({
     barsTop: bars.top,
     hasRuntimeBar,
@@ -267,7 +280,7 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
         queuedIds={queuedIds}
         hasEarlier={here && data?.earlier === true && !complete}
         onLoadEarlier={() => chatStore.getState().loadEarlier(room)}
-        onReply={(m) => setQuoted({ room, quote: quoteOf(m) })}
+        onReply={handleReply}
         onQuoteText={setQuoteMsg}
         onRetry={() => inBackground(talkStore.getState().retry(room), "ChatScreen: retry")}
         onLink={openLink}
@@ -281,7 +294,7 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
         onStarter={setText}
         taskStatus={taskStatus}
         keyboardOffset={tabBar}
-        insets={{ top: topInset, bottom: bars.bottom + dock }}
+        insets={{ top: topInset, bottom: bottomInset }}
         waiting={waiting}
       />
       {hasRuntimeBar ? (
@@ -331,7 +344,7 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
         pointerEvents={waiting === undefined ? "auto" : "none"}
         accessibilityElementsHidden={waiting !== undefined}
         importantForAccessibility={waiting === undefined ? "auto" : "no-hide-descendants"}
-        onLayout={(e) => setDock(e.nativeEvent.layout.height)}
+        onLayout={onDockLayout}
       >
         <View style={styles.accessory}>
           {here && data?.on === false && <PausedBanner onResume={() => settings.mutate({ on: true })} resuming={settings.isPending} />}

@@ -6,6 +6,7 @@ import { inBackground } from "@/log";
 import { monoFont, useTheme } from "@/theme";
 import { ActionSheet, Glass, Icon, Text, type IconName } from "@/ui";
 import { appendSaid, busySendHint, sendAction, slashMatches, slopFor, type SlashShortcut } from "./composerText";
+import { composerFieldRadius, errorBannerSurfaceStyle, replyBarSurfaceStyle, uploadStripSurfaceStyle } from "./composerSurface";
 import { QuoteView } from "./QuoteView";
 import type { Upload } from "./uploads";
 import { useDictation } from "./useDictation";
@@ -129,11 +130,26 @@ export function Composer({
   return (
     <View style={[styles.dock, { gap: spacing.xs + 2 }]}>
       {replying && (
-        <View style={[styles.row, { gap: spacing.sm }]}>
-          <View style={styles.fill}>
+        <View
+          testID="composer-reply-bar"
+          style={[styles.replyCard, replyBarSurfaceStyle(colors, radius, spacing, StyleSheet.hairlineWidth), { gap: spacing.sm }]}
+        >
+          <View style={styles.quoteFill}>
             <QuoteView quote={replying} />
           </View>
-          <IconButton icon="close" label="Don't reply to it" onPress={() => onUnquote?.()} small />
+          <Pressable
+            onPress={() => onUnquote?.()}
+            accessibilityRole="button"
+            accessibilityLabel="Don't reply to it"
+            hitSlop={replyCloseSlop}
+            style={({ pressed }) => [
+              styles.replyClose,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+              pressed && styles.pressed,
+            ]}
+          >
+            <Icon name="close" size={16} color={colors.textSecondary} />
+          </Pressable>
         </View>
       )}
       {shortcuts.length > 0 && <Shortcuts items={shortcuts} onPick={(s) => setText(s.text)} />}
@@ -153,7 +169,7 @@ export function Composer({
           expo-glass-effect's wait for visibility doesn't always put it back. The white text then sits straight on the
           messages and pictures under it and can't be read. So the glass (and the field in it, whose text is the screen's)
           is made afresh once the box is shown, at full opacity. */}
-      <Glass key={hidden ? "hidden" : "shown"} style={[styles.field, { borderRadius: radius.lg + 4 }]}>
+      <Glass key={hidden ? "hidden" : "shown"} style={[styles.field, { borderRadius: composerFieldRadius(radius) }]}>
         <IconButton
           icon="add"
           label={onQuickNote ? "Attach a picture or file, or write a quick note" : "Attach a picture or file"}
@@ -323,6 +339,7 @@ function Shortcuts({ items, onPick }: { items: readonly SlashShortcut[]; onPick:
 
 /** Why dictation, a picker or the camera failed, above the box; a tap hides it, or opens Settings when that's the fix. */
 function ErrorLine({ text, onHide, settings }: { text: string; onHide: () => void; settings?: UploadError["settings"] }) {
+  const { colors, radius, spacing } = useTheme();
   const open = () => {
     onHide();
     inBackground(Linking.openSettings(), "Composer: openSettings");
@@ -332,6 +349,7 @@ function ErrorLine({ text, onHide, settings }: { text: string; onHide: () => voi
       onPress={settings ? open : onHide}
       accessibilityRole="button"
       accessibilityLabel={`${text} ${settings ? "Opens Settings." : "Tap to hide."}`}
+      style={({ pressed }) => [errorBannerSurfaceStyle(colors, radius, spacing, StyleSheet.hairlineWidth), pressed && styles.pressed]}
     >
       <Text variant="footnote" tone="danger">
         {text}
@@ -385,19 +403,7 @@ function SendButton({
   );
 }
 
-function IconButton({
-  icon,
-  label,
-  onPress,
-  disabled,
-  small,
-}: {
-  icon: IconName;
-  label: string;
-  onPress: () => void;
-  disabled?: boolean;
-  small?: boolean;
-}) {
+function IconButton({ icon, label, onPress, disabled }: { icon: IconName; label: string; onPress: () => void; disabled?: boolean }) {
   const { colors } = useTheme();
   return (
     <Pressable
@@ -405,10 +411,10 @@ function IconButton({
       disabled={disabled}
       accessibilityRole="button"
       accessibilityLabel={label}
-      style={({ pressed }) => [small ? undefined : styles.inline, pressed && styles.pressed]}
-      hitSlop={small ? smallSlop : inlineSlop}
+      style={({ pressed }) => [styles.inline, pressed && styles.pressed]}
+      hitSlop={inlineSlop}
     >
-      <Icon name={icon} size={small ? 18 : 24} color={disabled ? colors.textTertiary : colors.textSecondary} />
+      <Icon name={icon} size={24} color={disabled ? colors.textTertiary : colors.textSecondary} />
     </Pressable>
   );
 }
@@ -417,46 +423,59 @@ function IconButton({
 function UploadStrip({ uploads, onRemove }: { uploads: readonly Upload[]; onRemove: (id: string) => void }) {
   const { colors, radius, spacing } = useTheme();
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.sm }}>
-      {uploads.map((u) => (
-        <View key={u.id} style={[styles.thumb, { borderRadius: radius.sm, backgroundColor: colors.surfaceRaised }]}>
-          {u.kind === "image" || u.thumb ? (
-            <Image source={{ uri: u.thumb ?? u.uri }} style={StyleSheet.absoluteFill} />
-          ) : (
-            <View style={[styles.fill, styles.center, { padding: spacing.xs }]}>
-              <Icon name={u.kind === "video" ? "videocam-outline" : "document-outline"} size={20} color={colors.textSecondary} />
-              <Text variant="caption" numberOfLines={1} ellipsizeMode="middle">
-                {u.name}
-              </Text>
-            </View>
-          )}
-          {u.status !== "sent" && (
-            <View style={[StyleSheet.absoluteFill, styles.center, styles.veil]}>
-              {u.status === "failed" ? (
-                <Icon name="warning-outline" color={colors.warning} />
-              ) : u.status === "compressing" || (u.progress ?? 0) > 0 ? (
-                // How far it's come: a big video is made smaller first, then sent.
-                <Text variant="caption" weight="600" align="center" style={styles.onVeil}>
-                  {u.status === "compressing" ? "Shrinking\n" : ""}
-                  {Math.round((u.progress ?? 0) * 100)}%
-                </Text>
-              ) : (
-                <ActivityIndicator color="#FFFFFF" />
-              )}
-            </View>
-          )}
-          <Pressable
-            onPress={() => onRemove(u.id)}
-            accessibilityRole="button"
-            accessibilityLabel={`Remove ${u.name}${u.status === "failed" ? `, ${u.error ?? "it didn't upload"}` : u.status === "sent" ? "" : `, ${u.status === "compressing" ? "shrinking" : "sending"} ${Math.round((u.progress ?? 0) * 100)}%`}`}
-            hitSlop={removeSlop}
-            style={[styles.remove, { backgroundColor: colors.surface }]}
+    <View style={[styles.uploadTray, uploadStripSurfaceStyle(colors, radius, spacing, StyleSheet.hairlineWidth)]}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.sm }}>
+        {uploads.map((u) => (
+          <View
+            key={u.id}
+            style={[
+              styles.thumb,
+              {
+                borderRadius: radius.sm,
+                backgroundColor: colors.surface,
+                borderWidth: StyleSheet.hairlineWidth,
+                borderColor: colors.border,
+              },
+            ]}
           >
-            <Icon name="close" size={14} color={colors.text} />
-          </Pressable>
-        </View>
-      ))}
-    </ScrollView>
+            {u.kind === "image" || u.thumb ? (
+              <Image source={{ uri: u.thumb ?? u.uri }} style={StyleSheet.absoluteFill} />
+            ) : (
+              <View style={[styles.fill, styles.center, { padding: spacing.xs }]}>
+                <Icon name={u.kind === "video" ? "videocam-outline" : "document-outline"} size={20} color={colors.textSecondary} />
+                <Text variant="caption" numberOfLines={1} ellipsizeMode="middle">
+                  {u.name}
+                </Text>
+              </View>
+            )}
+            {u.status !== "sent" && (
+              <View style={[StyleSheet.absoluteFill, styles.center, styles.veil]}>
+                {u.status === "failed" ? (
+                  <Icon name="warning-outline" color={colors.warning} />
+                ) : u.status === "compressing" || (u.progress ?? 0) > 0 ? (
+                  // How far it's come: a big video is made smaller first, then sent.
+                  <Text variant="caption" weight="600" align="center" style={styles.onVeil}>
+                    {u.status === "compressing" ? "Shrinking\n" : ""}
+                    {Math.round((u.progress ?? 0) * 100)}%
+                  </Text>
+                ) : (
+                  <ActivityIndicator color="#FFFFFF" />
+                )}
+              </View>
+            )}
+            <Pressable
+              onPress={() => onRemove(u.id)}
+              accessibilityRole="button"
+              accessibilityLabel={`Remove ${u.name}${u.status === "failed" ? `, ${u.error ?? "it didn't upload"}` : u.status === "sent" ? "" : `, ${u.status === "compressing" ? "shrinking" : "sending"} ${Math.round((u.progress ?? 0) * 100)}%`}`}
+              hitSlop={removeSlop}
+              style={[styles.remove, { backgroundColor: colors.surface }]}
+            >
+              <Icon name="close" size={14} color={colors.text} />
+            </Pressable>
+          </View>
+        ))}
+      </ScrollView>
+    </View>
   );
 }
 
@@ -464,11 +483,31 @@ function UploadStrip({ uploads, onRemove }: { uploads: readonly Upload[]; onRemo
 // button's touch area reaches the app's minimum (minTap, 44 pt) through its hit slop, whatever it looks like.
 const inlineSize = 32;
 const inlineSlop = slopFor(inlineSize);
-const smallSlop = slopFor(18);
+const replyCloseSize = 26;
+const replyCloseSlop = slopFor(replyCloseSize);
 const removeSize = 20;
 const removeSlop = slopFor(removeSize);
 const styles = StyleSheet.create({
   dock: { paddingHorizontal: 10, paddingTop: 6, paddingBottom: 6 },
+  replyCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    elevation: 2,
+    shadowColor: "#000000",
+    shadowOpacity: 0.08,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+  },
+  quoteFill: { flex: 1, minWidth: 0 },
+  replyClose: {
+    width: replyCloseSize,
+    height: replyCloseSize,
+    borderRadius: replyCloseSize / 2,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  uploadTray: { overflow: "hidden" },
   row: { flexDirection: "row", alignItems: "center" },
   fill: { flex: 1 },
   center: { alignItems: "center", justifyContent: "center" },
