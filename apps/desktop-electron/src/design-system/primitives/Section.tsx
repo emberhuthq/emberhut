@@ -1,5 +1,5 @@
 import { ChevronRight } from "lucide-react";
-import type { HTMLAttributes, ReactNode } from "react";
+import { useState, type HTMLAttributes, type ReactNode } from "react";
 import { cn } from "../utils/cn.ts";
 
 export interface SectionHeaderProps {
@@ -43,26 +43,37 @@ export interface SectionProps extends HTMLAttributes<HTMLElement> {
   count?: number;
   collapsible?: boolean;
   expanded?: boolean;
+  defaultExpanded?: boolean;
   onToggle?: () => void;
   action?: ReactNode;
 }
 
-/** Vertical layout group combining `SectionHeader` and content spacing. */
+/** Vertical layout group combining `SectionHeader` and content spacing (controlled or uncontrolled collapse). */
 export function Section({
   title,
   count,
   collapsible = false,
-  expanded = true,
+  expanded: controlledExpanded,
+  defaultExpanded = true,
   onToggle,
   action,
   className,
   children,
   ...rest
 }: SectionProps) {
+  const [internalExpanded, setInternalExpanded] = useState(defaultExpanded);
+  const isControlled = controlledExpanded !== undefined;
+  const expanded = isControlled ? controlledExpanded : internalExpanded;
+
+  const handleToggle = () => {
+    if (!isControlled) setInternalExpanded((prev) => !prev);
+    onToggle?.();
+  };
+
   return (
     <section className={cn("flex flex-col gap-1", className)} {...rest}>
       {title && (
-        <SectionHeader title={title} count={count} collapsible={collapsible} expanded={expanded} onToggle={onToggle} action={action} />
+        <SectionHeader title={title} count={count} collapsible={collapsible} expanded={expanded} onToggle={handleToggle} action={action} />
       )}
       {(!collapsible || expanded) && <div className="flex flex-col gap-0.5">{children}</div>}
     </section>

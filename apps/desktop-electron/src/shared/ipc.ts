@@ -47,6 +47,12 @@ export interface PickedFile {
   size: number;
 }
 
+export interface PickedFileContent {
+  name: string;
+  mimeType: string;
+  bytes: Uint8Array;
+}
+
 export interface NotificationPayload {
   title: string;
   body?: string;
@@ -75,6 +81,7 @@ export const IPC_CHANNELS = {
   HUT_PAIR_CODE: "emberhut:hut:pairCode",
   HUT_STOP: "emberhut:hut:stop",
   FILES_PICK: "emberhut:files:pick",
+  FILES_READ_PICKED: "emberhut:files:readPicked",
   SHELL_OPEN_EXTERNAL: "emberhut:shell:openExternal",
   SHELL_NOTIFY: "emberhut:shell:notify",
   UPDATER_STATUS: "emberhut:updater:status",
@@ -106,6 +113,7 @@ export interface EmberhutBridge {
   };
   files: {
     pick: (options?: { multiple?: boolean }) => Promise<PickedFile[]>;
+    readPicked: (filePath: string) => Promise<PickedFileContent | null>;
   };
   shell: {
     openExternal: (url: string) => Promise<boolean>;

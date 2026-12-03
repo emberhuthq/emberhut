@@ -1,23 +1,125 @@
 import type { ThemeChange, ThemePage } from "@/design-system/theme/types.ts";
 import { decodeRoomStreamEvent, parseSse } from "./sse.ts";
 import type {
+  AccountUseResult,
+  Agent,
+  AgentChange,
+  AgentPage,
+  AgentProvider,
+  AgentsPage,
+  AnchorThread,
+  Approval,
+  ApprovalDecision,
+  ApprovalReply,
   ApprovalsEvent,
+  ApprovalsPage,
+  ApprovalsQuery,
+  Approver,
+  ApproverChange,
+  ApproversPage,
   AuthReply,
   AuthStatus,
+  BranchTaskReply,
+  BranchTaskRequest,
+  Branches,
+  BrowserInfo,
+  BrowserInput,
+  BrowserSession,
+  CalendarPage,
+  ChatFile,
+  ChatPage,
+  ChromeAction,
+  ChromeReply,
+  ConnectProbeResponse,
+  DarkRoom,
+  DropNodeLinkReply,
+  EmberModel,
+  EmberModelChange,
+  EmberName,
+  EmberNameReply,
   EmberhutState,
+  EnvironmentsPage,
+  ExternalThreadActivity,
+  FactsPage,
+  FolderListing,
+  FolderRoots,
   HealthResponse,
-  Live,
+  Issue,
+  JobAction,
+  JobsPage,
+  LinkStatementRequest,
+  MachinesPage,
+  MessageTrace,
+  NewPartyRequest,
+  NewSessionRequest,
+  NewSessionResult,
+  NewTaskView,
+  NodeCard,
+  NodeCardResponse,
+  NodeLinksResponse,
+  NoteSave,
+  NoteSaved,
+  NotesPage,
   PairRequest,
+  PairingCode,
+  ParsedFilter,
+  PartiesPage,
+  PartyPage,
+  PartyReply,
+  PinMessageReply,
+  PoliciesRequest,
+  ProviderRequest,
+  ProviderTest,
+  Reply,
+  RoomAccountChange,
+  RoomAccountPage,
   RoomStreamEvent,
+  RoomTargetChange,
+  RoomTargetPage,
+  RunnerMachine,
+  RunnerSession,
+  ScheduledPage,
+  SessionHead,
+  SessionMoved,
+  SessionSendResult,
+  SessionSettings,
+  SessionTranscript,
+  SetNodeCardRequest,
+  SetNodeLinkReply,
+  SetNodeLinkRequest,
+  SettingsChange,
+  SetupPage,
+  SignedLink,
+  SwitchAction,
+  SwitchPage,
   TalkRequest,
   TalkResult,
+  TaskMessageRequest,
+  TaskMessageResult,
+  TaskPage,
+  TaskQueryAnswer,
+  TaskQueryRequest,
+  TaskView,
+  TaskViewPatch,
+  TaskViews,
+  TasksModel,
+  TasksModelChange,
+  TasksPage,
+  TasksQuery,
+  ThreadSteerReply,
+  ThreadSteerRequest,
+  TrackSessionReply,
+  TrackSessionRequest,
+  TrustedRequestersPage,
+  Live,
 } from "./types.ts";
-import { LIVE_STREAM_V3, LOOKING_HEADER, SSE_EVENTS } from "./wire.ts";
+import { EXTERNAL_THREAD_ACTIVITY_PATH, LIVE_STREAM_V3, LOOKING_HEADER, SESSION_TASK_ROUTE, SSE_EVENTS, TASK_PATH } from "./wire.ts";
 
 export class ApiError extends Error {
   constructor(
     public readonly status: number,
     message: string,
+    public readonly body?: unknown,
   ) {
     super(message);
     this.name = "ApiError";
@@ -41,11 +143,23 @@ export interface FollowRoomLiveOptions {
   onApprovals?: (event: ApprovalsEvent) => void;
 }
 
-/** Typed HTTP and SSE v3 client aligned with `crates/emberhut-server/openapi.json`. */
+export type QueryParams = Record<string, string | number | boolean | undefined | null>;
+
+export function fileForSend(file: ChatFile): Required<ChatFile> {
+  return {
+    name: file.name,
+    url: file.url,
+    kind: file.kind,
+    path: file.path ?? "",
+  };
+}
+
+/** Complete typed HTTP + SSE v3 client aligned with `crates/emberhut-server/openapi.json`. */
 export class EmberhutApiClient {
   private readonly baseUrl: string;
-  private readonly accessToken: string | null;
+  private accessToken: string | null;
   private readonly fetchFn: typeof fetch;
+  private readonly stateCache = new Map<number, { etag: string; state: EmberhutState }>();
 
   constructor(config: ApiClientConfig) {
     this.baseUrl = config.baseUrl.replace(/\/+$/, "");
@@ -53,11 +167,29 @@ export class EmberhutApiClient {
     this.fetchFn = config.fetchImpl ?? globalThis.fetch.bind(globalThis);
   }
 
-  private url(path: string, query?: Record<string, string | number | undefined>): string {
-    const u = new URL(`${this.baseUrl}${path}`);
+  setAccessToken(token: string | null): void {
+    this.accessToken = token;
+  }
+
+  getBaseUrl(): string {
+    return this.baseUrl;
+  }
+
+  getAccessToken(): string | null {
+    return this.accessToken;
+  }
+
+  resolveUrl(path: string, query?: QueryParams): string {
+    if (/^https?:\/\//i.test(path)) {
+      return path;
+    }
+    const cleanPath = path.startsWith("/") ? path : `/${path}`;
+    const u = new URL(`${this.baseUrl}${cleanPath}`);
     if (query) {
       for (const [k, v] of Object.entries(query)) {
-        if (v !== undefined) u.searchParams.set(k, String(v));
+        if (v !== undefined && v !== null) {
+          u.searchParams.set(k, String(v));
+        }
       }
     }
     return u.toString();
@@ -71,78 +203,185 @@ export class EmberhutApiClient {
     return out;
   }
 
-  private async jsonRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
-    const res = await this.fetchFn(this.url(path), {
+  private async request(path: string, init: RequestInit & { query?: QueryParams; timeoutMs?: number } = {}): Promise<Response> {
+    const { query, timeoutMs = 20_000, signal: externalSignal, headers: extraHeaders, ...rest } = init;
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    externalSignal?.addEventListener("abort", abort, { once: true });
+    const timer = timeoutMs > 0 ? setTimeout(abort, timeoutMs) : undefined;
+    try {
+      return await this.fetchFn(this.resolveUrl(path, query), {
+        ...rest,
+        headers: this.headers(extraHeaders as Record<string, string> | undefined),
+        signal: controller.signal,
+      });
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+      externalSignal?.removeEventListener("abort", abort);
+    }
+  }
+
+  private async readError(res: Response): Promise<ApiError> {
+    let detail = `HTTP ${res.status}`;
+    let parsed: unknown;
+    try {
+      parsed = await res.json();
+      if (parsed && typeof parsed === "object" && "error" in parsed && typeof (parsed as { error?: unknown }).error === "string") {
+        const msg = (parsed as { error: string }).error;
+        if (msg) detail = msg;
+      }
+    } catch {
+      // Keep status line when body is not JSON
+    }
+    return new ApiError(res.status, detail, parsed);
+  }
+
+  private async jsonRequest<T>(path: string, init: RequestInit & { query?: QueryParams; timeoutMs?: number } = {}): Promise<T> {
+    const hasJsonBody = typeof init.body === "string";
+    const res = await this.request(path, {
       ...init,
-      headers: this.headers({
+      headers: {
         Accept: "application/json",
-        ...(init.body ? { "Content-Type": "application/json" } : {}),
+        ...(hasJsonBody ? { "Content-Type": "application/json" } : {}),
         ...(init.headers as Record<string, string> | undefined),
-      }),
+      },
     });
     if (!res.ok) {
-      let detail = `HTTP ${res.status}`;
-      try {
-        const body = (await res.json()) as { error?: string };
-        if (typeof body.error === "string" && body.error) detail = body.error;
-      } catch {
-        // Keep HTTP status fallback
-      }
-      throw new ApiError(res.status, detail);
+      throw await this.readError(res);
+    }
+    if (res.status === 204) {
+      return undefined as T;
     }
     return (await res.json()) as T;
   }
 
-  async health(): Promise<HealthResponse> {
-    return this.jsonRequest<HealthResponse>("/health");
+  private get<T>(path: string, query?: QueryParams, options?: { signal?: AbortSignal; timeoutMs?: number }): Promise<T> {
+    return this.jsonRequest<T>(path, { method: "GET", query, signal: options?.signal, timeoutMs: options?.timeoutMs });
   }
 
-  async authStatus(): Promise<AuthStatus> {
-    return this.jsonRequest<AuthStatus>("/api/auth/status");
-  }
-
-  async pair(req: PairRequest): Promise<AuthReply> {
-    return this.jsonRequest<AuthReply>("/api/auth/pair", {
+  private post<T>(path: string, body?: unknown, options?: { query?: QueryParams; signal?: AbortSignal; timeoutMs?: number }): Promise<T> {
+    return this.jsonRequest<T>(path, {
       method: "POST",
-      body: JSON.stringify(req),
+      query: options?.query,
+      signal: options?.signal,
+      timeoutMs: options?.timeoutMs,
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
     });
   }
+
+  private put<T>(path: string, body?: unknown, options?: { query?: QueryParams; signal?: AbortSignal; timeoutMs?: number }): Promise<T> {
+    return this.jsonRequest<T>(path, {
+      method: "PUT",
+      query: options?.query,
+      signal: options?.signal,
+      timeoutMs: options?.timeoutMs,
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    });
+  }
+
+  private patch<T>(path: string, body?: unknown, options?: { query?: QueryParams; signal?: AbortSignal; timeoutMs?: number }): Promise<T> {
+    return this.jsonRequest<T>(path, {
+      method: "PATCH",
+      query: options?.query,
+      signal: options?.signal,
+      timeoutMs: options?.timeoutMs,
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    });
+  }
+
+  private del<T>(path: string, query?: QueryParams, options?: { signal?: AbortSignal; timeoutMs?: number }): Promise<T> {
+    return this.jsonRequest<T>(path, { method: "DELETE", query, signal: options?.signal, timeoutMs: options?.timeoutMs });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Health, Auth, Pairing, Setup
+  // ---------------------------------------------------------------------------
+
+  health(signal?: AbortSignal): Promise<HealthResponse> {
+    return this.get<HealthResponse>("/health", undefined, { signal, timeoutMs: 5_000 });
+  }
+
+  connectProbe(nonce: string, kind = "local"): Promise<ConnectProbeResponse> {
+    return this.get<ConnectProbeResponse>("/api/connect/probe", { nonce, kind }, { timeoutMs: 8_000 });
+  }
+
+  linkStatement(req: LinkStatementRequest): Promise<SignedLink> {
+    return this.post<SignedLink>("/api/connect/link-statement", req);
+  }
+
+  authStatus(): Promise<AuthStatus> {
+    return this.get<AuthStatus>("/api/auth/status");
+  }
+
+  pair(req: PairRequest): Promise<AuthReply> {
+    return this.post<AuthReply>("/api/auth/pair", req);
+  }
+
+  refreshAuth(refreshToken: string): Promise<AuthReply> {
+    return this.post<AuthReply>("/api/auth/refresh", { refresh: refreshToken });
+  }
+
+  mintPairingCode(): Promise<PairingCode> {
+    return this.post<PairingCode>("/api/auth/pair/new", {});
+  }
+
+  getSetup(signal?: AbortSignal): Promise<SetupPage> {
+    return this.get<SetupPage>("/api/setup", undefined, { signal });
+  }
+
+  // ---------------------------------------------------------------------------
+  // State, Live SSE v3 & Theme
+  // ---------------------------------------------------------------------------
 
   async getState(options?: {
     room?: number;
     etag?: string;
     looking?: boolean;
+    signal?: AbortSignal;
   }): Promise<{ notModified: true; etag: string | null } | { notModified: false; etag: string | null; state: EmberhutState }> {
-    const headers: Record<string, string> = {};
-    if (options?.etag) headers["If-None-Match"] = options.etag;
-    if (options?.looking) headers[LOOKING_HEADER] = String(options.room ?? 1);
+    const reqHeaders: Record<string, string> = { Accept: "application/json" };
+    if (options?.etag) reqHeaders["If-None-Match"] = options.etag;
+    if (options?.looking) reqHeaders[LOOKING_HEADER] = String(options.room ?? 1);
 
-    const res = await this.fetchFn(this.url("/api/state", { room: options?.room }), {
-      headers: this.headers({ Accept: "application/json", ...headers }),
+    const res = await this.request("/api/state", {
+      method: "GET",
+      query: { room: options?.room },
+      headers: reqHeaders,
+      signal: options?.signal,
+      timeoutMs: 30_000,
     });
     const etag = res.headers.get("ETag");
     if (res.status === 304) return { notModified: true, etag };
-    if (!res.ok) throw new ApiError(res.status, `HTTP ${res.status}`);
+    if (!res.ok) throw await this.readError(res);
     const state = (await res.json()) as EmberhutState;
+    if (etag) {
+      this.stateCache.set(state.room ?? options?.room ?? 1, { etag, state });
+    }
     return { notModified: false, etag, state };
   }
 
-  async getTheme(): Promise<ThemePage> {
-    return this.jsonRequest<ThemePage>("/api/theme");
+  async getStateCached(room: number, looking: boolean, signal?: AbortSignal): Promise<EmberhutState> {
+    const cached = this.stateCache.get(room);
+    const res = await this.getState({ room, etag: cached?.etag, looking, signal });
+    if (res.notModified && cached) {
+      return cached.state;
+    }
+    if (!res.notModified) {
+      return res.state;
+    }
+    throw new ApiError(304, "State not modified without cache entry");
   }
 
-  async postTheme(change: ThemeChange): Promise<ThemePage> {
-    return this.jsonRequest<ThemePage>("/api/theme", {
-      method: "POST",
-      body: JSON.stringify(change),
-    });
+  resetStateCache(): void {
+    this.stateCache.clear();
   }
 
-  async postTalk(body: TalkRequest): Promise<TalkResult> {
-    return this.jsonRequest<TalkResult>("/api/talk", {
-      method: "POST",
-      body: JSON.stringify(body),
-    });
+  getTheme(): Promise<ThemePage> {
+    return this.get<ThemePage>("/api/theme");
+  }
+
+  postTheme(change: ThemeChange): Promise<ThemePage> {
+    return this.post<ThemePage>("/api/theme", change);
   }
 
   async followRoomLive(options: FollowRoomLiveOptions): Promise<void> {
@@ -164,11 +403,11 @@ export class EmberhutApiClient {
 
       try {
         resetIdle();
-        const res = await this.fetchFn(this.url("/api/live", { room, v: LIVE_STREAM_V3 }), {
+        const res = await this.fetchFn(this.resolveUrl("/api/live", { room, v: LIVE_STREAM_V3 }), {
           headers: this.headers({ Accept: "text/event-stream" }),
           signal: idleController.signal,
         });
-        if (!res.ok || !res.body) throw new ApiError(res.status, `HTTP ${res.status}`);
+        if (!res.ok || !res.body) throw await this.readError(res);
 
         for await (const msg of parseSse(res.body, { onChunk: resetIdle, signal: idleController.signal })) {
           if (!connected) {
@@ -180,7 +419,7 @@ export class EmberhutApiClient {
               const evt = JSON.parse(msg.data) as ApprovalsEvent;
               if (typeof evt.id === "number") options.onApprovals?.(evt);
             } catch {
-              // Ignore malformed approval notification
+              // Ignore malformed approval event
             }
             continue;
           }
@@ -219,4 +458,521 @@ export class EmberhutApiClient {
       });
     }
   }
+
+  // ---------------------------------------------------------------------------
+  // Chat, History, Quoting, Pinning, Queue, Nodes, Traces
+  // ---------------------------------------------------------------------------
+
+  history(room: number, page: { before: number } | { after: number }, signal?: AbortSignal): Promise<ChatPage> {
+    return this.get<ChatPage>("/api/history", { room, ...page }, { signal, timeoutMs: 30_000 });
+  }
+
+  postTalk(body: TalkRequest): Promise<TalkResult> {
+    return this.post<TalkResult>(
+      "/api/talk",
+      {
+        ...body,
+        files: body.files.map(fileForSend),
+      },
+      { timeoutMs: 30_000 },
+    );
+  }
+
+  steerThread(roomId: number, request: ThreadSteerRequest): Promise<ThreadSteerReply> {
+    return this.post<ThreadSteerReply>(
+      `/api/rooms/${roomId}/steer`,
+      { ...request, files: request.files.map(fileForSend) },
+      { timeoutMs: 30_000 },
+    );
+  }
+
+  branchMessage(messageId: number, request: BranchTaskRequest): Promise<BranchTaskReply> {
+    return this.post<BranchTaskReply>(`/api/messages/${messageId}/branch`, request, { timeoutMs: 30_000 });
+  }
+
+  pinMessage(messageId: number): Promise<PinMessageReply> {
+    return this.post<PinMessageReply>(`/api/messages/${messageId}/pin`, {});
+  }
+
+  unpinMessage(messageId: number): Promise<PinMessageReply> {
+    return this.del<PinMessageReply>(`/api/messages/${messageId}/pin`);
+  }
+
+  markSeen(room: number): Promise<Reply> {
+    return this.post<Reply>("/api/seen", { room });
+  }
+
+  messageTrace(messageId: number, signal?: AbortSignal): Promise<MessageTrace> {
+    return this.get<MessageTrace>(`/api/messages/${messageId}/trace`, undefined, { signal });
+  }
+
+  recordCall(action: "start" | "stop", room: number): Promise<Reply> {
+    return this.post<Reply>("/api/calls/record", { action, room }, { timeoutMs: 40_000 });
+  }
+
+  roomCard(room: number): Promise<NodeCardResponse> {
+    return this.get<NodeCardResponse>(`/api/rooms/${room}/card`);
+  }
+
+  setRoomCard(room: number, request: SetNodeCardRequest): Promise<NodeCard> {
+    return this.put<NodeCard>(`/api/rooms/${room}/card`, request);
+  }
+
+  roomLinks(room: number): Promise<NodeLinksResponse> {
+    return this.get<NodeLinksResponse>(`/api/rooms/${room}/links`);
+  }
+
+  setRoomLink(room: number, request: SetNodeLinkRequest): Promise<SetNodeLinkReply> {
+    return this.post<SetNodeLinkReply>(`/api/rooms/${room}/links`, request);
+  }
+
+  dropRoomLink(room: number, linkId: number): Promise<DropNodeLinkReply> {
+    return this.del<DropNodeLinkReply>(`/api/rooms/${room}/links/${linkId}`);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Files, Uploads, Voice Transcription, HTML Reports
+  // ---------------------------------------------------------------------------
+
+  async uploadFile(data: Blob | Uint8Array | ArrayBuffer, name: string, contentType = "application/octet-stream"): Promise<ChatFile> {
+    const body = data instanceof Uint8Array ? new Uint8Array(data).buffer : data;
+    const res = await this.request("/api/uploads", {
+      method: "POST",
+      query: { name },
+      headers: {
+        Accept: "application/json",
+        "Content-Type": contentType,
+      },
+      body: body as BodyInit,
+      timeoutMs: 600_000,
+    });
+    if (!res.ok) throw await this.readError(res);
+    const reply = (await res.json()) as { ok?: boolean; file?: ChatFile };
+    if (!reply.file) throw new ApiError(200, "Upload not stored");
+    return reply.file;
+  }
+
+  async transcribeAudio(data: Blob | Uint8Array | ArrayBuffer, name: string, words: string[] = []): Promise<string> {
+    const body = data instanceof Uint8Array ? new Uint8Array(data).buffer : data;
+    const res = await this.request("/api/transcribe", {
+      method: "POST",
+      query: { name, words: words.join(", ") },
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "audio/wav",
+      },
+      body: body as BodyInit,
+      timeoutMs: 60_000,
+    });
+    if (!res.ok) throw await this.readError(res);
+    const reply = (await res.json()) as { text?: string };
+    return reply.text ?? "";
+  }
+
+  async fetchBytes(path: string, signal?: AbortSignal): Promise<ArrayBuffer> {
+    const res = await this.request(path, { method: "GET", signal, timeoutMs: 60_000 });
+    if (!res.ok) throw await this.readError(res);
+    return res.arrayBuffer();
+  }
+
+  async fetchText(path: string, signal?: AbortSignal): Promise<string> {
+    const res = await this.request(path, { method: "GET", signal, timeoutMs: 60_000 });
+    if (!res.ok) throw await this.readError(res);
+    return res.text();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Runtime, Models, Accounts, Switches, Settings
+  // ---------------------------------------------------------------------------
+
+  applySettings(change: SettingsChange): Promise<Reply & EmberhutState> {
+    return this.post<Reply & EmberhutState>("/api/settings", change, { timeoutMs: 30_000 });
+  }
+
+  getEmberName(signal?: AbortSignal): Promise<EmberName> {
+    return this.get<EmberName>("/api/ember/name", undefined, { signal });
+  }
+
+  renameEmber(name: string | null): Promise<EmberNameReply> {
+    return this.post<EmberNameReply>("/api/ember/name", { name });
+  }
+
+  getEmberModel(signal?: AbortSignal): Promise<EmberModel> {
+    return this.get<EmberModel>("/api/ember/model", undefined, { signal });
+  }
+
+  chooseEmberModel(change: EmberModelChange): Promise<EmberModel> {
+    return this.post<EmberModel>("/api/ember/model", change);
+  }
+
+  getTasksModel(signal?: AbortSignal): Promise<TasksModel> {
+    return this.get<TasksModel>("/api/tasks-model", undefined, { signal });
+  }
+
+  chooseTasksModel(change: TasksModelChange): Promise<TasksModel> {
+    return this.post<TasksModel>("/api/tasks-model", change);
+  }
+
+  getRoomTarget(room: number, signal?: AbortSignal): Promise<RoomTargetPage> {
+    return this.get<RoomTargetPage>(`/api/rooms/${room}/target`, undefined, { signal });
+  }
+
+  setRoomTarget(room: number, change: RoomTargetChange): Promise<RoomTargetPage> {
+    return this.post<RoomTargetPage>(`/api/rooms/${room}/target`, change);
+  }
+
+  getRoomAccount(room: number, signal?: AbortSignal): Promise<RoomAccountPage> {
+    return this.get<RoomAccountPage>(`/api/rooms/${room}/account`, undefined, { signal });
+  }
+
+  setRoomAccount(room: number, change: RoomAccountChange): Promise<RoomAccountPage> {
+    return this.post<RoomAccountPage>(`/api/rooms/${room}/account`, change);
+  }
+
+  useAccount(account: string): Promise<AccountUseResult> {
+    return this.post<AccountUseResult>("/api/accounts/use", { account });
+  }
+
+  checkUsage(): Promise<Reply> {
+    return this.post<Reply>("/api/usage/check", {});
+  }
+
+  getFacts(signal?: AbortSignal): Promise<FactsPage> {
+    return this.get<FactsPage>("/api/facts", undefined, { signal });
+  }
+
+  getSwitches(signal?: AbortSignal): Promise<SwitchPage> {
+    return this.get<SwitchPage>("/api/switches", undefined, { signal });
+  }
+
+  setSwitch(action: SwitchAction): Promise<SwitchPage> {
+    return this.post<SwitchPage>("/api/switches", action, { timeoutMs: 30_000 });
+  }
+
+  getEnvironments(signal?: AbortSignal): Promise<EnvironmentsPage> {
+    return this.get<EnvironmentsPage>("/api/environments", undefined, { signal, timeoutMs: 30_000 });
+  }
+
+  checkEnvironment(id: string, kind: string): Promise<EnvironmentsPage> {
+    return this.post<EnvironmentsPage>("/api/environments/check", { id, kind }, { timeoutMs: 60_000 });
+  }
+
+  chromeAction(action: ChromeAction): Promise<ChromeReply> {
+    return this.post<ChromeReply>("/api/chrome", action);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Tasks & Saved Views (Phase 3 ready)
+  // ---------------------------------------------------------------------------
+
+  async listTasks(query: TasksQuery = {}): Promise<Issue[]> {
+    const page = await this.get<TasksPage>("/api/tasks", {
+      q: query.q ?? "",
+      limit: query.limit,
+      project: query.project,
+      closed: query.closed ? 1 : undefined,
+      archived: query.archived ? 1 : undefined,
+      area: query.area,
+      status: query.status?.join(","),
+      owner: query.owner,
+    });
+    return page.tasks;
+  }
+
+  getTask(id: number, signal?: AbortSignal): Promise<TaskPage> {
+    return this.get<TaskPage>(`/api/tasks/${id}`, undefined, { signal });
+  }
+
+  renameTask(id: number, title: string): Promise<Issue> {
+    return this.patch<Issue>(`${TASK_PATH}${id}`, { title });
+  }
+
+  messageTask(id: number, request: TaskMessageRequest): Promise<TaskMessageResult> {
+    return this.post<TaskMessageResult>(
+      `/api/tasks/${id}/message`,
+      { text: request.text, files: request.files.map(fileForSend) },
+      { timeoutMs: 30_000 },
+    );
+  }
+
+  queryTasks(request: TaskQueryRequest, signal?: AbortSignal): Promise<TaskQueryAnswer> {
+    return this.post<TaskQueryAnswer>("/api/tasks/query", request, { signal });
+  }
+
+  parseTaskFilter(text: string, quick: boolean, signal?: AbortSignal): Promise<ParsedFilter> {
+    return this.post<ParsedFilter>("/api/tasks/parse", { text, quick }, { signal, timeoutMs: quick ? 10_000 : 30_000 });
+  }
+
+  async listTaskViews(signal?: AbortSignal): Promise<TaskView[]> {
+    const page = await this.get<TaskViews>("/api/task-views", undefined, { signal });
+    return page.views;
+  }
+
+  saveTaskView(view: NewTaskView): Promise<TaskView> {
+    return this.post<TaskView>("/api/task-views", view);
+  }
+
+  updateTaskView(id: string, patch: TaskViewPatch): Promise<TaskView> {
+    return this.patch<TaskView>(`/api/task-views/${encodeURIComponent(id)}`, patch);
+  }
+
+  async deleteTaskView(id: string): Promise<void> {
+    await this.del<Reply>(`/api/task-views/${encodeURIComponent(id)}`);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Sessions & Approvals (Phase 3 ready)
+  // ---------------------------------------------------------------------------
+
+  async listSessions(filter: { task?: number; room?: number; direct?: boolean } = {}): Promise<RunnerSession[]> {
+    const page = await this.get<{ sessions: RunnerSession[] }>("/api/runner/sessions", {
+      task: filter.task,
+      room: filter.room,
+      direct: filter.direct ? 1 : undefined,
+    });
+    return page.sessions;
+  }
+
+  startSession(request: NewSessionRequest): Promise<NewSessionResult> {
+    return this.post<NewSessionResult>(
+      "/api/runner/sessions",
+      { ...request, files: request.files.map(fileForSend) },
+      { timeoutMs: 60_000 },
+    );
+  }
+
+  sessionTranscript(id: string, page: { after: number; limit?: number; agent?: string }): Promise<SessionTranscript> {
+    return this.get<SessionTranscript>(`/api/runner/sessions/${encodeURIComponent(id)}/transcript`, page, { timeoutMs: 30_000 });
+  }
+
+  sendToSession(id: string, text: string, files: ChatFile[] = []): Promise<SessionSendResult> {
+    return this.post<SessionSendResult>(
+      `/api/runner/sessions/${encodeURIComponent(id)}/send`,
+      { text, files: files.map(fileForSend) },
+      { timeoutMs: 30_000 },
+    );
+  }
+
+  interruptSession(id: string): Promise<Reply & { running?: boolean }> {
+    return this.post(`/api/runner/sessions/${encodeURIComponent(id)}/interrupt`, {});
+  }
+
+  stopSession(id: string): Promise<Reply & { running?: boolean }> {
+    return this.post(`/api/runner/sessions/${encodeURIComponent(id)}/stop`, {});
+  }
+
+  sessionSettings(id: string, settings: SessionSettings): Promise<Reply & { session: SessionHead }> {
+    return this.post(`/api/runner/sessions/${encodeURIComponent(id)}/settings`, settings);
+  }
+
+  moveSessionToTask(id: string, task: number): Promise<SessionMoved> {
+    return this.post<SessionMoved>(`/api/runner/sessions/${encodeURIComponent(id)}/${SESSION_TASK_ROUTE}`, { task });
+  }
+
+  trackSession(id: string, request: TrackSessionRequest): Promise<TrackSessionReply> {
+    return this.post<TrackSessionReply>(`/api/runner/sessions/${encodeURIComponent(id)}/track`, request, { timeoutMs: 30_000 });
+  }
+
+  listFolders<P extends string | undefined>(machine: RunnerMachine, path?: P): Promise<P extends string ? FolderListing : FolderRoots> {
+    return this.get("/api/runner/folders", { machine, path }, { timeoutMs: 30_000 });
+  }
+
+  listBranches(machine: RunnerMachine, cwd: string): Promise<Branches> {
+    return this.get<Branches>("/api/runner/branches", { machine, cwd }, { timeoutMs: 30_000 });
+  }
+
+  externalThreadActivity(machine: string, thread: string): Promise<ExternalThreadActivity> {
+    return this.get<ExternalThreadActivity>(EXTERNAL_THREAD_ACTIVITY_PATH, { machine, thread }, { timeoutMs: 30_000 });
+  }
+
+  async listApprovals(query: ApprovalsQuery = {}, signal?: AbortSignal): Promise<Approval[]> {
+    const page = await this.get<ApprovalsPage>("/api/approvals", { state: query.state, agent: query.agent }, { signal });
+    return page.approvals;
+  }
+
+  async getApproval(id: number, signal?: AbortSignal): Promise<Approval> {
+    const reply = await this.get<ApprovalReply>(`/api/approvals/${id}`, undefined, { signal });
+    return reply.approval;
+  }
+
+  async decideApproval(id: number, decision: ApprovalDecision, payloadHash: string, reason?: string): Promise<Approval> {
+    const reply = await this.post<ApprovalReply>(`/api/approvals/${id}/decision`, {
+      decision,
+      payloadHash,
+      ...(reason ? { reason } : {}),
+    });
+    return reply.approval;
+  }
+
+  async withdrawApproval(id: number, reason?: string): Promise<Approval> {
+    const reply = await this.post<ApprovalReply>(`/api/approvals/${id}/withdraw`, reason ? { reason } : {});
+    return reply.approval;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Phase 4 Domains (Machines, Jobs, Scheduled, Calendar, Notes, Party, Dark, Browser, Agents)
+  // ---------------------------------------------------------------------------
+
+  listMachines(signal?: AbortSignal, options: { history?: boolean } = {}): Promise<MachinesPage> {
+    return this.get<MachinesPage>("/api/machines", options.history === false ? { history: 0 } : undefined, { signal });
+  }
+
+  listJobs(signal?: AbortSignal): Promise<JobsPage> {
+    return this.get<JobsPage>("/api/jobs", undefined, { signal });
+  }
+
+  stopJob(action: JobAction): Promise<JobsPage> {
+    return this.post<JobsPage>("/api/jobs/stop", action);
+  }
+
+  listScheduled(signal?: AbortSignal): Promise<ScheduledPage> {
+    return this.get<ScheduledPage>("/api/scheduled", undefined, { signal });
+  }
+
+  getCalendar(from: string, to: string, signal?: AbortSignal): Promise<CalendarPage> {
+    return this.get<CalendarPage>("/api/calendar", { from, to }, { signal, timeoutMs: 30_000 });
+  }
+
+  listNotes(signal?: AbortSignal): Promise<NotesPage> {
+    return this.get<NotesPage>("/api/notes", undefined, { signal });
+  }
+
+  saveNote(note: NoteSave): Promise<NoteSaved> {
+    return this.post<NoteSaved>("/api/notes", note);
+  }
+
+  listParties(signal?: AbortSignal): Promise<PartiesPage> {
+    return this.get<PartiesPage>("/api/parties", undefined, { signal });
+  }
+
+  getParty(id: number, signal?: AbortSignal): Promise<PartyPage> {
+    return this.get<PartyPage>(`/api/parties/${id}`, undefined, { signal });
+  }
+
+  startParty(request: NewPartyRequest): Promise<PartyReply> {
+    return this.post<PartyReply>("/api/parties", request, { timeoutMs: 30_000 });
+  }
+
+  sayInParty(id: number, text: string, kind: "say" | "steer"): Promise<PartyReply> {
+    return this.post<PartyReply>(`/api/parties/${id}/say`, { text, kind });
+  }
+
+  pauseParty(id: number): Promise<PartyReply> {
+    return this.post<PartyReply>(`/api/parties/${id}/pause`, {});
+  }
+
+  resumeParty(id: number): Promise<PartyReply> {
+    return this.post<PartyReply>(`/api/parties/${id}/resume`, {});
+  }
+
+  stopParty(id: number): Promise<PartyReply> {
+    return this.post<PartyReply>(`/api/parties/${id}/stop`, {});
+  }
+
+  setPartyCaps(id: number, caps: { maxTurns?: number; maxTokens?: number }): Promise<PartyReply> {
+    return this.post<PartyReply>(`/api/parties/${id}/caps`, caps);
+  }
+
+  deleteParty(id: number): Promise<Reply> {
+    return this.post<Reply>(`/api/parties/${id}/delete`, {});
+  }
+
+  getDarkRoom(signal?: AbortSignal): Promise<DarkRoom> {
+    return this.get<DarkRoom>("/api/dark", undefined, { signal });
+  }
+
+  sendDarkMessage(text: string): Promise<Response> {
+    return this.request("/api/dark", {
+      method: "POST",
+      headers: { Accept: "text/event-stream", "Content-Type": "application/json" },
+      body: JSON.stringify({ text }),
+      timeoutMs: 120_000,
+    });
+  }
+
+  clearDarkRoom(): Promise<Reply> {
+    return this.del<Reply>("/api/dark");
+  }
+
+  browserSession(device: string): Promise<BrowserSession> {
+    return this.get<BrowserSession>("/api/browser/session", { device });
+  }
+
+  browserInput(input: BrowserInput): Promise<BrowserInfo> {
+    return this.post<BrowserInfo>("/api/browser/input", input);
+  }
+
+  async browserUpload(data: Blob | Uint8Array | ArrayBuffer, name: string): Promise<BrowserInfo> {
+    const body = data instanceof Uint8Array ? new Uint8Array(data).buffer : data;
+    const res = await this.request("/api/browser/upload", {
+      method: "POST",
+      query: { name },
+      headers: { Accept: "application/json", "Content-Type": "application/octet-stream" },
+      body: body as BodyInit,
+      timeoutMs: 120_000,
+    });
+    if (!res.ok) throw await this.readError(res);
+    return (await res.json()) as BrowserInfo;
+  }
+
+  async listAgents(signal?: AbortSignal): Promise<Agent[]> {
+    const page = await this.get<AgentsPage>("/api/agents", undefined, { signal });
+    return page.agents;
+  }
+
+  getAgent(id: string, signal?: AbortSignal): Promise<AgentPage> {
+    return this.get<AgentPage>(`/api/agents/${encodeURIComponent(id)}`, undefined, { signal });
+  }
+
+  updateAgent(id: string, change: AgentChange): Promise<AgentPage> {
+    return this.patch<AgentPage>(`/api/agents/${encodeURIComponent(id)}`, change);
+  }
+
+  replaceAgentPolicies(id: string, request: PoliciesRequest): Promise<AgentPage> {
+    return this.put<AgentPage>(`/api/agents/${encodeURIComponent(id)}/policies`, request);
+  }
+
+  async listApprovers(signal?: AbortSignal): Promise<Approver[]> {
+    const page = await this.get<ApproversPage>("/api/approvers", undefined, { signal });
+    return page.approvers;
+  }
+
+  createApprover(approver: Approver): Promise<Approver> {
+    return this.post<Approver>("/api/approvers", approver);
+  }
+
+  updateApprover(id: string, change: ApproverChange): Promise<Approver> {
+    return this.patch<Approver>(`/api/approvers/${encodeURIComponent(id)}`, change);
+  }
+
+  async deleteApprover(id: string): Promise<Approver[]> {
+    const page = await this.del<ApproversPage>(`/api/approvers/${encodeURIComponent(id)}`);
+    return page.approvers;
+  }
+
+  getTrustedRequesters(signal?: AbortSignal): Promise<TrustedRequestersPage> {
+    return this.get<TrustedRequestersPage>("/api/trusted-requesters", undefined, { signal });
+  }
+
+  replaceTrustedRequesters(request: TrustedRequestersPage): Promise<TrustedRequestersPage> {
+    return this.put<TrustedRequestersPage>("/api/trusted-requesters", request);
+  }
+
+  getAgentProvider(signal?: AbortSignal): Promise<AgentProvider> {
+    return this.get<AgentProvider>("/api/agent/provider", undefined, { signal });
+  }
+
+  saveAgentProvider(request: ProviderRequest): Promise<AgentProvider> {
+    return this.put<AgentProvider>("/api/agent/provider", request, { timeoutMs: 30_000 });
+  }
+
+  forgetAgentProvider(): Promise<AgentProvider> {
+    return this.del<AgentProvider>("/api/agent/provider");
+  }
+
+  testAgentProvider(request: ProviderRequest, timeoutMs = 30_000): Promise<ProviderTest> {
+    return this.post<ProviderTest>("/api/agent/provider/test", request, { timeoutMs });
+  }
 }
+
+export type { AnchorThread };

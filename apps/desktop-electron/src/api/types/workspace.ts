@@ -1,0 +1,803 @@
+import type { Author } from "../wire.ts";
+import type { BusySendMode, QueueTarget } from "./chat.ts";
+import type { Day, Instant, Reply } from "./common.ts";
+import type { AssistantAccount, UsageRow } from "./runtime.ts";
+import type { Issue, TaskArtifact, TaskLive, NeedKind } from "./tasks.ts";
+
+export interface RoomRow {
+  id: number;
+  name: string;
+  project?: number | null;
+  goal?: number | null;
+  unread: number;
+  needs: number;
+  ask?: string | null;
+  askId?: number | null;
+  busy: boolean;
+  doing?: string | null;
+  last?: string | null;
+  lastAt?: Instant | null;
+  lastMine?: boolean | null;
+  active: boolean;
+  status?: string | null;
+  pausedUntil?: Day | null;
+  parent?: number | null;
+  task?: number | null;
+  anchor?: number | null;
+}
+
+export interface WorkRow {
+  id: string;
+  kind: "task" | "thread";
+  task?: number | null;
+  machine?: string | null;
+  thread?: string | null;
+  title: string;
+  pid?: number | null;
+  area?: number | null;
+  who: string;
+  state: string;
+  progress?: string | null;
+  line?: string | null;
+  at?: Instant | null;
+  eta?: string | null;
+  ask?: string | null;
+  last?: string | null;
+  action?: string | null;
+  options?: string[] | null;
+  draft?: boolean | null;
+  need?: NeedKind | null;
+  live?: TaskLive | null;
+  thumb?: string | null;
+  reply?: TaskArtifact | null;
+  asked?: Instant | null;
+  checked?: Instant | null;
+  decideBy?: Day | null;
+  hardBy?: boolean | null;
+  paused?: boolean | null;
+}
+
+export interface Source {
+  id: string;
+  name: string;
+  detail: string;
+  at?: Instant | null;
+  error?: string | null;
+  state: "ok" | "stale" | "down";
+}
+
+export interface HealthNow {
+  date: Day;
+  steps?: number | null;
+  exerciseMin?: number | null;
+  moveMin?: number | null;
+  stepsTarget: number;
+  at?: Instant | null;
+  project?: number | null;
+  tasks: { id: number; target: number }[];
+}
+
+export interface Checkin {
+  at: Instant;
+  why: string;
+}
+
+export interface Watch {
+  id: number;
+  title?: string | null;
+  what: string;
+  every: number;
+  until: Instant;
+  nextAt: Instant;
+  note: string;
+  noteAt?: Instant | null;
+}
+
+export interface Handed {
+  id: string;
+  machine: string;
+  why: string;
+  at: Instant;
+  thread?: { status: string; title: string; project: string } | null;
+}
+
+export interface BackgroundJob {
+  id: string;
+  description: string;
+  type: string;
+  status: string;
+  startedAt: Instant;
+  endedAt?: Instant | null;
+  summary?: string | null;
+}
+
+export interface SettingsChange {
+  room?: number;
+  on?: boolean;
+  interrupt?: true;
+  cancelCheckin?: Instant;
+  stopWatch?: number;
+  stopTask?: string;
+  todoDone?: number;
+  done?: boolean;
+  todoPark?: number;
+  until?: Instant | null;
+  taskArchive?: number;
+  taskUnarchive?: number;
+  taskDecide?: number;
+  choice?: string;
+  ui?: { hideGoals?: boolean; hideProjects?: boolean };
+  authRevoke?: number;
+  xPosted?: number;
+  option?: number;
+  factSet?: { id?: string; category: string; title: string; text: string; project?: string | null };
+  personSet?: { id: string; important: boolean };
+  factDrop?: string;
+  factForget?: { id: string; pieces?: number[] };
+  factConfirm?: string;
+  factProfile?: { id: string; profile: "pin" | "hide" | null };
+  memoryNightly?: boolean;
+  trialDrop?: number;
+  trialKeep?: number;
+  taskStop?: number;
+  taskCreate?: string;
+  goal?: number;
+  project?: number;
+  projectSet?: {
+    id: number;
+    priority?: number;
+    deadline?: Day | null;
+    hard?: boolean;
+    status?: string;
+    pausedUntil?: Day;
+  };
+  taskSet?: {
+    id: number;
+    deadline?: Day | null;
+    hard?: boolean;
+    size?: string | null;
+    project?: number;
+    decideBy?: Day | null;
+    body?: string;
+    ultra?: boolean;
+    model?: string;
+  };
+  busySendMode?: BusySendMode;
+  queueCancel?: QueueTarget;
+  queueRunNow?: QueueTarget;
+}
+
+export interface BrowserTab {
+  id: number;
+  url: string;
+  title: string;
+  active: boolean;
+}
+
+export interface BrowserInfo {
+  connected: boolean;
+  url: string;
+  title: string;
+  driver?: string | null;
+  task?: number | null;
+  control: "agent" | "owner" | (string & {});
+  handoff?: string | null;
+  at?: Instant | null;
+  error?: string | null;
+  fileRequest?: { multiple: boolean; at: Instant } | null;
+  tabs?: BrowserTab[] | null;
+  chromeUI?: boolean | null;
+  device?: string | null;
+}
+
+export interface BrowserSession {
+  ok?: boolean;
+  url: string | null;
+  user: string;
+  password: string;
+  mode: "control" | "view";
+  screen?: { width: number; height: number } | null;
+}
+
+export type BrowserInput =
+  | { kind: "takeover"; device: string }
+  | { kind: "handback" }
+  | { kind: "back" | "forward" | "reload" | "newtab" }
+  | { kind: "go"; url: string }
+  | { kind: "tab"; id: number }
+  | { kind: "closetab"; id?: number }
+  | { kind: "chrome"; show: boolean };
+
+export interface ChromeProfile {
+  id: number;
+  name: string;
+  label: string;
+  email: string | null;
+  machine: string | null;
+  os: string | null;
+  version: string | null;
+  browser: string | null;
+  outdated: boolean;
+  connected: boolean;
+  seen: Instant | null;
+  created: Instant;
+  grant: { until: Instant | null; task: number | null; by: string } | null;
+  paused: { why: string; until: number } | null;
+  control: "agent" | "owner" | (string & {});
+  handoff: string | null;
+  task: number | null;
+  tasks: number[];
+}
+
+export interface ChromePairing {
+  code: string;
+  link: string;
+  label: string;
+  name: string;
+  device: number | null;
+  until: Instant;
+  paired: boolean;
+}
+
+export type ChromeAction =
+  | { kind: "add"; label: string }
+  | { kind: "repair"; id: number }
+  | { kind: "rename"; id: number; label: string }
+  | { kind: "drop"; id: number }
+  | { kind: "revoke"; id: number }
+  | { kind: "pause"; id: number; minutes: number }
+  | { kind: "takeover"; id: number };
+
+export interface ChromeReply {
+  ok: boolean;
+  chrome?: ChromeProfile[];
+  chromePairing?: ChromePairing[];
+  chromeLatest?: string | null;
+  pairing?: ChromePairing | null;
+}
+
+export type MachineState = "ok" | "warn" | "low" | "stale" | "offline" | "unknown";
+
+export interface MachineWarning {
+  level: "warn" | "low" | "critical";
+  text: string;
+}
+
+export interface MachineCpu {
+  cores: number;
+  load1: number;
+  load5: number;
+  load15: number;
+  usage: number | null;
+}
+
+export interface MachineMemory {
+  total: number;
+  available: number;
+  used: number;
+  swapTotal: number;
+  swapUsed: number;
+  pressure: "normal" | "warn" | "critical";
+}
+
+export interface GpuProcess {
+  pid: number;
+  name: string;
+  mem: number;
+  unit: string | null;
+  user: string | null;
+}
+
+export interface MachineGpu {
+  index: number;
+  name: string;
+  util: number | null;
+  memUsed: number;
+  memTotal: number;
+  temp: number | null;
+  power: number | null;
+  procs: GpuProcess[];
+  cores?: number | null;
+  shared?: boolean;
+}
+
+export interface MachineDisk {
+  path: string;
+  total: number;
+  free: number;
+}
+
+export interface MachineBattery {
+  percent: number | null;
+  plugged: boolean;
+  state: string;
+  minutesLeft: number | null;
+}
+
+export interface RunnerCap {
+  name: string;
+  used: number | null;
+  high: number | null;
+  max: number | null;
+  by: string | null;
+}
+
+export interface MachineRunner {
+  sessions: number;
+  queued: number;
+  open: number;
+  claude: number | null;
+  claudeRss: number | null;
+  rss: number;
+  cap: RunnerCap | null;
+}
+
+export interface MachineSession {
+  id: string;
+  title: string;
+  status: string;
+  running: boolean;
+  doing: string | null;
+  account: string | null;
+  accountName: string | null;
+  used5h: number | null;
+  used7d: number | null;
+  limitedUntil: Instant | null;
+}
+
+export interface MachinePoint {
+  at: Instant;
+  cpu: number | null;
+  load: number | null;
+  memAvail: number | null;
+  gpu: number | null;
+  vram: number | null;
+  diskFree: number | null;
+}
+
+export interface Machine {
+  id: string;
+  name: string;
+  host: string | null;
+  platform: string | null;
+  state: MachineState;
+  status: string;
+  seen: Instant | null;
+  age: number | null;
+  placeable: boolean;
+  skipWhy: string | null;
+  warnings: MachineWarning[];
+  cpu: MachineCpu | null;
+  memory: MachineMemory | null;
+  gpus: MachineGpu[];
+  disks: MachineDisk[];
+  battery: MachineBattery | null;
+  runner: MachineRunner | null;
+  sessions: MachineSession[];
+  history: MachinePoint[];
+}
+
+export interface MachinesPage {
+  at: Instant;
+  thresholds: {
+    minAvailableGb: number;
+    minFreeDiskGb: number;
+    maxLoadPerCore: number;
+    alertDiskGb: number;
+    warnDiskPct: number;
+    minCapRoomGb: number;
+    staleSeconds: number;
+    offlineSeconds: number;
+  };
+  machines: Machine[];
+}
+
+export interface JobActivity {
+  text: string;
+  at: Instant;
+}
+
+export interface Job {
+  id: string;
+  machine: string;
+  kind?: string;
+  name?: string | null;
+  pid?: number | null;
+  task?: number | null;
+  key?: string | null;
+  taskTitle?: string | null;
+  foundBy?: string | null;
+  state: string;
+  since?: Instant | null;
+  ended?: Instant | null;
+  exit?: string | null;
+  cpu?: number | null;
+  cpuTime?: number | null;
+  memory?: number | null;
+  last?: JobActivity | null;
+  file?: JobActivity | null;
+  active?: Instant | null;
+  cwd?: string | null;
+  command?: string | null;
+  ports: number[];
+  stop: boolean;
+  clear: boolean;
+}
+
+export interface JobsPage {
+  at: Instant;
+  jobs: Job[];
+  mac?: { online?: boolean; error?: string | null } | null;
+}
+
+export interface JobAction {
+  machine: string;
+  id: string;
+  action: "stop" | "clear" | (string & {});
+}
+
+export interface ScheduledTaskRef {
+  id: number;
+  key: string;
+  title: string;
+}
+
+export interface ScheduledItem {
+  id: string;
+  kind: string;
+  title: string;
+  nextAt?: Instant | null;
+  repeat?: string | null;
+  room: number;
+  note?: string | null;
+  noteAt?: Instant | null;
+  tasks: ScheduledTaskRef[];
+  watch?: number | null;
+  checkin?: Instant | null;
+}
+
+export interface ScheduledPage {
+  items: ScheduledItem[];
+}
+
+export interface CalendarEvent {
+  id: string;
+  title: string;
+  start: Instant;
+  end: Instant;
+  allDay: boolean;
+  calendar: string;
+  location?: string | null;
+  notes?: string | null;
+  people: number;
+  day: Day;
+  kind: string;
+}
+
+export interface CalendarItem {
+  kind: string;
+  day: Day;
+  task?: number | null;
+  key?: string | null;
+  project?: number | null;
+  title: string;
+  hard: boolean;
+  status?: Issue["status"] | null;
+  count?: number | null;
+  action?: string | null;
+  later?: boolean | null;
+}
+
+export interface CalendarPage {
+  from: Day;
+  to: Day;
+  events: CalendarEvent[];
+  items: CalendarItem[];
+  note?: string | null;
+  at: Instant;
+}
+
+export interface Note {
+  uid: string;
+  who: Author;
+  day: Day;
+  at: Instant;
+  text: string;
+  created: Instant;
+  updated: Instant;
+}
+
+export interface NotesPage {
+  notes: Note[];
+}
+
+export interface NoteSave {
+  uid: string;
+  text: string;
+  at?: Instant;
+}
+
+export interface NoteSaved {
+  ok: boolean;
+  note: Note | null;
+}
+
+export type PartyStatus = "running" | "paused" | "done" | "stopped";
+export type PartyColor = "blue" | "orange" | "green" | "purple" | "pink";
+
+export interface PartyPersona {
+  id: string;
+  name: string;
+  role: string;
+  model: string;
+  color?: PartyColor | "";
+}
+
+export interface PartyModel {
+  id: string;
+  name: string;
+  in: number;
+  out: number;
+  note: string;
+}
+
+export interface PartySpeaking {
+  who: string;
+  name: string;
+  text: string;
+}
+
+export interface Party {
+  id: number;
+  title: string;
+  topic: string;
+  status: PartyStatus;
+  why: string | null;
+  personas: PartyPersona[];
+  turns: number;
+  maxTurns: number;
+  tokens: number;
+  maxTokens: number;
+  cost: number;
+  created: Instant;
+  updated: Instant;
+  speaking: PartySpeaking | null;
+  last: string | null;
+}
+
+export interface PartyMessage {
+  id: number;
+  party: number;
+  who: string;
+  name: string;
+  kind: "turn" | "say" | "steer";
+  text: string;
+  model: string | null;
+  tokens: number;
+  cost: number;
+  cut: boolean;
+  at: Instant;
+}
+
+export interface PartiesPage {
+  parties: Party[];
+  presets: PartyPersona[];
+  recent: PartyPersona[];
+  models: PartyModel[];
+  defaults: { maxTurns: number; maxTokens: number; model: string };
+}
+
+export interface PartyPage {
+  party: Party;
+  messages: PartyMessage[];
+}
+
+export interface NewPartyRequest {
+  topic: string;
+  personas: { name: string; role: string; model: string }[];
+  maxTurns?: number;
+  maxTokens?: number;
+}
+
+export interface PartyReply extends Reply {
+  party: Party;
+}
+
+export interface DarkMessage {
+  id: number;
+  mine: boolean;
+  text: string;
+  at: Instant;
+}
+
+export interface DarkRoom {
+  model: string;
+  where?: string | null;
+  busy: boolean;
+  chat: DarkMessage[];
+}
+
+export interface DarkEvent {
+  thinking?: boolean | null;
+  delta?: string | null;
+  done?: DarkMessage | null;
+  error?: string | null;
+}
+
+export interface SetupItem {
+  id: string;
+  state: string;
+  detail?: string | null;
+}
+
+export interface SetupPage {
+  items: SetupItem[];
+}
+
+export interface AgentRow {
+  id: string;
+  name: string;
+  principal: string;
+  room: number;
+  enabled: boolean;
+  pendingApprovals: number;
+}
+
+export interface Agent extends AgentRow {
+  persona?: string | null;
+  project?: number | null;
+  spendCapCents?: number | null;
+  spendCurrency?: string | null;
+}
+
+export interface AgentsPage {
+  agents: Agent[];
+}
+
+export type ChannelKind = "slack" | "whatsapp" | "app";
+
+export interface Policy {
+  kind: string;
+  approver: string;
+  approvers?: string[];
+}
+
+export interface PoliciesRequest {
+  policies: Policy[];
+}
+
+export interface AgentPage {
+  agent: Agent;
+  policies: Policy[];
+}
+
+export interface AgentChange {
+  name?: string;
+  persona?: string | null;
+  principal?: string;
+  enabled?: boolean;
+  workerShell?: boolean;
+}
+
+export interface Approver {
+  id: string;
+  name: string;
+  slackWorkspace?: string | null;
+  slackUser?: string | null;
+  webhookUrl?: string | null;
+  webhookSecret?: string | null;
+  link: boolean;
+}
+
+export interface ApproverChange {
+  name?: string;
+  slackWorkspace?: string | null;
+  slackUser?: string | null;
+  webhookUrl?: string | null;
+  webhookSecret?: string | null;
+  link?: boolean;
+}
+
+export interface ApproversPage {
+  approvers: Approver[];
+}
+
+export interface TrustedRequester {
+  requester: string;
+  agent?: string | null;
+  channel_kind?: ChannelKind | null;
+  workspace?: string | null;
+  user?: string | null;
+}
+
+export interface TrustedRequestersPage {
+  requesters: TrustedRequester[];
+}
+
+export interface Fact {
+  id: string;
+  category: string;
+  title: string;
+  text: string;
+  source: string;
+  updated: Instant;
+  now?: string;
+  nowAt?: Instant;
+  important?: boolean;
+  chats?: string[];
+  project?: string;
+  origin?: string;
+  from?: string;
+  pending?: boolean;
+  profile?: "pin" | "hide";
+}
+
+export interface Lesson {
+  id: number;
+  text: string;
+  at: Instant;
+}
+
+export interface TrialRule {
+  id: number;
+  text: string;
+  at: Instant;
+  ends: Instant;
+  said: string;
+  lesson?: string;
+}
+
+export interface FactsPage {
+  facts: Fact[];
+  lessons?: Lesson[];
+  trials?: TrialRule[];
+}
+
+export interface SwitchPage {
+  at: Instant;
+  account: string | null;
+  live: boolean;
+  mcp: {
+    name: string;
+    state: "connected" | "failed" | "needs-auth" | "pending" | "disabled" | "off" | "unknown";
+    error: string | null;
+    source: string | null;
+    kind: string | null;
+    on: boolean;
+    fixed: boolean;
+    note: string | null;
+  }[];
+  skills: { name: string; description: string; source: string; on: boolean }[];
+  note: string | null;
+}
+
+export type SwitchAction = { kind: "mcp" | "skill"; name: string; on: boolean } | { kind: "reconnect"; name: string };
+
+export interface Environment {
+  id: string;
+  group: string;
+  name: string;
+  icon: string;
+  tint: string;
+  state: "ok" | "warn" | "down" | "off";
+  status: string;
+  detail: string;
+  at?: Instant;
+  legacy?: boolean;
+  facts: { label: string; value: string; state?: string }[];
+  lists: { title: string; items: { name: string; value?: string; note?: string; state?: string }[]; empty?: string }[];
+  error?: string;
+  hint?: string;
+  actions: { id: string; label: string }[];
+  lastError?: { error: string; at: Instant };
+}
+
+export interface EnvironmentsPage {
+  at: Instant;
+  summary: { ok: number; warn: number; down: number };
+  groups: { id: string; title: string; footer?: string; items: Environment[] }[];
+  note?: string;
+  link?: string;
+}
+
+export type AssistantUsageContext = { assistantAccount?: AssistantAccount; usage?: UsageRow[] };

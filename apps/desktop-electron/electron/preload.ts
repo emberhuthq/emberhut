@@ -29,6 +29,7 @@ const bridge: EmberhutBridge = {
   },
   files: {
     pick: (options) => ipcRenderer.invoke(IPC_CHANNELS.FILES_PICK, options),
+    readPicked: (filePath) => ipcRenderer.invoke(IPC_CHANNELS.FILES_READ_PICKED, filePath),
   },
   shell: {
     openExternal: (url) => ipcRenderer.invoke(IPC_CHANNELS.SHELL_OPEN_EXTERNAL, url),

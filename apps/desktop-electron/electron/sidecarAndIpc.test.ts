@@ -14,7 +14,7 @@ import {
   type ProcessRunner,
   type SidecarFs,
 } from "./hutSidecar.ts";
-import { isSafeExternalUrl } from "./ipc.ts";
+import { isSafeExternalUrl, PickedFileRegistry } from "./ipc.ts";
 
 describe("HutSidecar paths, discovery, and lifecycle", () => {
   it("resolves ADR 0030 paths across macOS, Windows, and Linux", () => {
@@ -189,5 +189,25 @@ describe("CredentialStore and external URL security", () => {
     expect(isSafeExternalUrl("file:///etc/passwd")).toBe(false);
     expect(isSafeExternalUrl("data:text/html,hello")).toBe(false);
     expect(isSafeExternalUrl("not a url")).toBe(false);
+  });
+
+  it("restricts IPC picked file reads strictly to granted dialog paths", () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "eh-pick-"));
+    const allowed = path.join(tmpDir, "notes.txt");
+    const ungranted = path.join(tmpDir, "secret.txt");
+    fs.writeFileSync(allowed, "hello world", "utf8");
+    fs.writeFileSync(ungranted, "nope", "utf8");
+
+    const registry = new PickedFileRegistry();
+    expect(() => registry.readGranted(allowed)).toThrow("not granted");
+    registry.grant([allowed]);
+    expect(() => registry.readGranted(ungranted)).toThrow("not granted");
+
+    const read = registry.readGranted(allowed);
+    expect(read.name).toBe("notes.txt");
+    expect(read.mimeType).toBe("text/plain");
+    expect(new TextDecoder().decode(read.bytes)).toBe("hello world");
+
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 });

@@ -56,6 +56,7 @@ const browserFallbackBridge: EmberhutBridge = {
   },
   files: {
     pick: () => Promise.resolve([]),
+    readPicked: () => Promise.resolve(null),
   },
   shell: {
     openExternal: (rawUrl) => {

@@ -1,11 +1,91 @@
 import { dialog, ipcMain, Notification, shell, type BrowserWindow } from "electron";
 import fs from "node:fs";
 import path from "node:path";
-import { IPC_CHANNELS, type NotificationPayload, type PickedFile, type SessionTokens, type UpdaterStatus } from "../src/shared/ipc.ts";
+import {
+  IPC_CHANNELS,
+  type NotificationPayload,
+  type PickedFile,
+  type PickedFileContent,
+  type SessionTokens,
+  type UpdaterStatus,
+} from "../src/shared/ipc.ts";
 import type { CredentialStore } from "./credentials.ts";
 import type { HutSidecar } from "./hutSidecar.ts";
 
 const ALLOWED_EXTERNAL_PROTOCOLS = new Set(["https:", "http:", "mailto:"]);
+const MAX_PICKED_FILE_BYTES = 50 * 1024 * 1024;
+
+export function inferMimeType(filePath: string): string {
+  const ext = path.extname(filePath).toLowerCase();
+  switch (ext) {
+    case ".png":
+      return "image/png";
+    case ".jpg":
+    case ".jpeg":
+      return "image/jpeg";
+    case ".gif":
+      return "image/gif";
+    case ".webp":
+      return "image/webp";
+    case ".svg":
+      return "image/svg+xml";
+    case ".pdf":
+      return "application/pdf";
+    case ".html":
+    case ".htm":
+      return "text/html";
+    case ".txt":
+    case ".md":
+    case ".log":
+      return "text/plain";
+    case ".json":
+      return "application/json";
+    case ".mp4":
+      return "video/mp4";
+    case ".webm":
+      return "video/webm";
+    case ".wav":
+      return "audio/wav";
+    default:
+      return "application/octet-stream";
+  }
+}
+
+/** Tracks user-selected file paths from native open dialogs and restricts IPC file reads strictly to granted paths. */
+export class PickedFileRegistry {
+  private readonly grantedPaths = new Set<string>();
+
+  grant(paths: readonly string[]): void {
+    for (const p of paths) {
+      if (p) this.grantedPaths.add(path.resolve(p));
+    }
+  }
+
+  isGranted(filePath: string): boolean {
+    if (!filePath.trim()) return false;
+    return this.grantedPaths.has(path.resolve(filePath));
+  }
+
+  readGranted(filePath: string): PickedFileContent {
+    const resolved = path.resolve(filePath);
+    if (!this.grantedPaths.has(resolved)) {
+      throw new Error("File path was not granted via native picker");
+    }
+    const stat = fs.statSync(resolved);
+    if (!stat.isFile()) {
+      throw new Error("Selected path is not a regular file");
+    }
+    if (stat.size > MAX_PICKED_FILE_BYTES) {
+      throw new Error("Selected file exceeds 50 MB limit");
+    }
+    const buf = fs.readFileSync(resolved);
+    return {
+      name: path.basename(resolved),
+      mimeType: inferMimeType(resolved),
+      bytes: new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength),
+    };
+  }
+}
 
 /** Rejects dangerous URI schemes (`javascript:`, `file:`, `data:`) before calling `shell.openExternal`. */
 export function isSafeExternalUrl(raw: string): boolean {
@@ -32,6 +112,7 @@ export interface IpcDependencies {
 
 /** Registers validated IPC handlers for the single BrowserWindow renderer. */
 export function registerIpcHandlers(deps: IpcDependencies): void {
+  const pickedRegistry = new PickedFileRegistry();
   const updaterState: UpdaterStatus = {
     channel: "alpha",
     currentVersion: deps.appVersion,
@@ -109,6 +190,7 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     const props: Array<"openFile" | "multiSelections"> = multi ? ["openFile", "multiSelections"] : ["openFile"];
     const result = win ? await dialog.showOpenDialog(win, { properties: props }) : await dialog.showOpenDialog({ properties: props });
     if (result.canceled) return [];
+    pickedRegistry.grant(result.filePaths);
     return result.filePaths.map((filePath) => {
       let size = 0;
       try {
@@ -118,6 +200,13 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
       }
       return { path: filePath, name: path.basename(filePath), size };
     });
+  });
+
+  ipcMain.handle(IPC_CHANNELS.FILES_READ_PICKED, (_event, rawPath: unknown): PickedFileContent | null => {
+    if (typeof rawPath !== "string" || !rawPath.trim()) {
+      throw new Error("filePath must be a non-empty string");
+    }
+    return pickedRegistry.readGranted(rawPath);
   });
 
   ipcMain.handle(IPC_CHANNELS.SHELL_OPEN_EXTERNAL, async (_event, rawUrl: unknown) => {

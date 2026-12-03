@@ -1,0 +1,372 @@
+import { useVirtualizer } from "@tanstack/react-virtual";
+import { AlertCircle, ArrowDown, History, Quote, RotateCcw, Sparkles, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { ChatMsg, Live, QueuedMessage } from "@/api/types.ts";
+import type { DesktopRoute } from "@/app/routes.ts";
+import { Button, EmptyState, IconButton } from "@/design-system/index.ts";
+import type { FailedOutgoing, ReplyTarget } from "@/state/workspaceStore.ts";
+import { LiveTurnView } from "./LiveTurnView.tsx";
+import { MessageBubble, isHtmlReportTarget } from "./MessageBubble.tsx";
+import { readDomMessageSelection, type DomMessageSelection } from "./quoteSelection.ts";
+
+export interface MessageListProps {
+  roomId: number;
+  roomName: string;
+  authorLabel: string;
+  messages: readonly ChatMsg[];
+  pinnedIds: ReadonlySet<number>;
+  queued: readonly QueuedMessage[];
+  liveTurn: Live | null;
+  failedSends: readonly FailedOutgoing[];
+  hasEarlier: boolean;
+  loadingEarlier: boolean;
+  jumpRequest: { room: number; messageId: number; seq: number } | null;
+  onClearJumpRequest: () => void;
+  onLoadEarlier: () => Promise<void>;
+  onReply: (target: ReplyTarget) => void;
+  onJumpToMessage: (messageId: number) => void;
+  onPinToggle: (messageId: number, currentlyPinned: boolean) => Promise<void>;
+  onRetryFailed: (localId: string) => void;
+  onDismissFailed: (localId: string) => void;
+  onOpenReport: (title: string, url: string) => void;
+  onOpenTrace: (messageId: number) => void;
+  onNavigate: (route: DesktopRoute) => void;
+  onOpenExternal: (url: string) => void;
+  onConnectHut: () => void;
+  isMac: boolean;
+}
+
+/** Virtualized message list supporting pagination, jump-to highlight, LiveTurnV3 tail, and floating Quote selection pill. */
+export function MessageList({
+  roomId,
+  roomName,
+  authorLabel,
+  messages,
+  pinnedIds,
+  queued,
+  liveTurn,
+  failedSends,
+  hasEarlier,
+  loadingEarlier,
+  jumpRequest,
+  onClearJumpRequest,
+  onLoadEarlier,
+  onReply,
+  onJumpToMessage,
+  onPinToggle,
+  onRetryFailed,
+  onDismissFailed,
+  onOpenReport,
+  onOpenTrace,
+  onNavigate,
+  onOpenExternal,
+  onConnectHut,
+  isMac,
+}: MessageListProps) {
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const [atBottom, setAtBottom] = useState(true);
+  const [highlightedId, setHighlightedId] = useState<number | null>(null);
+  const [selectionQuote, setSelectionQuote] = useState<DomMessageSelection | null>(null);
+
+  const queuedIds = new Set(queued.map((q) => q.id));
+
+  const virtualizer = useVirtualizer({
+    count: messages.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => 116,
+    initialRect: { width: 780, height: 640 },
+    overscan: 6,
+    getItemKey: (idx) => messages[idx]?.id ?? idx,
+  });
+
+  // Update active DOM text selection pill on pointer/keyboard release inside the message stream.
+  const refreshSelection = useCallback(() => {
+    const sel = readDomMessageSelection(scrollRef.current);
+    if (!sel) {
+      setSelectionQuote(null);
+      return;
+    }
+    const targetMsg = messages.find((m) => m.id === sel.messageId);
+    if (!targetMsg || targetMsg.event) {
+      setSelectionQuote(null);
+      return;
+    }
+    setSelectionQuote(sel);
+  }, [messages]);
+
+  useEffect(() => {
+    const onSelectionChange = () => refreshSelection();
+    document.addEventListener("selectionchange", onSelectionChange);
+    return () => document.removeEventListener("selectionchange", onSelectionChange);
+  }, [refreshSelection]);
+
+  // Support global Cmd/Ctrl+Shift+Q to quote the currently highlighted message text.
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "q") {
+        const active = readDomMessageSelection(scrollRef.current) ?? selectionQuote;
+        if (!active) return;
+        const target = messages.find((m) => m.id === active.messageId);
+        if (!target || target.event) return;
+        e.preventDefault();
+        onReply({
+          messageId: target.id,
+          mine: target.mine,
+          at: target.at,
+          previewText: active.excerpt,
+          quotedExcerpt: active.excerpt,
+        });
+        window.getSelection()?.removeAllRanges();
+        setSelectionQuote(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [messages, onReply, selectionQuote]);
+
+  // Stick to bottom on new arrivals or height changes when already near bottom.
+  const totalVirtualHeight = virtualizer.getTotalSize();
+  const tailSignature = `${roomId}:${messages.length}:${liveTurn?.text.length ?? 0}:${failedSends.length}:${totalVirtualHeight}`;
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || !atBottom) return;
+    requestAnimationFrame(() => {
+      if (scrollRef.current) {
+        scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+      }
+    });
+  }, [tailSignature, atBottom]);
+
+  // Jump-to-message scroll + temporary ring highlight.
+  useEffect(() => {
+    if (!jumpRequest || jumpRequest.room !== roomId) return undefined;
+    const idx = messages.findIndex((m) => m.id === jumpRequest.messageId);
+    if (idx < 0) return undefined;
+
+    virtualizer.scrollToIndex(idx, { align: "center" });
+    setHighlightedId(jumpRequest.messageId);
+    onClearJumpRequest();
+    const timer = setTimeout(() => setHighlightedId(null), 2400);
+    return () => clearTimeout(timer);
+  }, [jumpRequest, roomId, messages, virtualizer, onClearJumpRequest]);
+
+  const handleScroll = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    setAtBottom(distanceFromBottom < 140);
+    if (el.scrollTop < 48 && hasEarlier && !loadingEarlier) {
+      onLoadEarlier().catch(() => undefined);
+    }
+  };
+
+  const applySelectionQuote = () => {
+    if (!selectionQuote) return;
+    const target = messages.find((m) => m.id === selectionQuote.messageId);
+    if (!target) return;
+    onReply({
+      messageId: target.id,
+      mine: target.mine,
+      at: target.at,
+      previewText: selectionQuote.excerpt,
+      quotedExcerpt: selectionQuote.excerpt,
+    });
+    window.getSelection()?.removeAllRanges();
+    setSelectionQuote(null);
+  };
+
+  if (messages.length === 0 && !liveTurn && failedSends.length === 0) {
+    return (
+      <div className="flex flex-1 items-center justify-center bg-[var(--eh-surface)] px-6">
+        <EmptyState
+          icon={<Sparkles className="h-5 w-5 text-[var(--eh-accent)]" />}
+          title={`Start talking in ${roomName}`}
+          description="Send a message below, drag files directly onto the chat canvas, or connect a running local hut."
+          action={
+            <Button variant="secondary" size="sm" onClick={onConnectHut}>
+              Connect Hut
+            </Button>
+          }
+        />
+      </div>
+    );
+  }
+
+  const virtualItems = virtualizer.getVirtualItems();
+  const renderBubble = (msg: ChatMsg) => (
+    <MessageBubble
+      message={msg}
+      authorLabel={authorLabel}
+      isPinned={Boolean(msg.pinned) || pinnedIds.has(msg.id)}
+      isQueued={queuedIds.has(msg.id)}
+      isHighlighted={highlightedId === msg.id}
+      onReply={onReply}
+      onJumpToMessage={onJumpToMessage}
+      onPinToggle={onPinToggle}
+      onOpenReport={onOpenReport}
+      onOpenTrace={onOpenTrace}
+      onNavigate={onNavigate}
+      onOpenExternal={onOpenExternal}
+    />
+  );
+  const pillTop = selectionQuote ? Math.max(56, selectionQuote.rect.top - 40) : 0;
+  const pillLeft = selectionQuote
+    ? Math.max(
+        16,
+        Math.min(
+          selectionQuote.rect.left + selectionQuote.rect.width / 2 - 64,
+          (typeof window !== "undefined" ? window.innerWidth : 1200) - 160,
+        ),
+      )
+    : 0;
+
+  return (
+    <div className="relative flex min-h-0 flex-1 flex-col bg-[var(--eh-surface)]">
+      {/* Floating Native Selection Quote Pill */}
+      {selectionQuote && (
+        <button
+          type="button"
+          data-testid="selection-quote-pill"
+          style={{ top: `${pillTop}px`, left: `${pillLeft}px` }}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={applySelectionQuote}
+          className="fixed z-40 inline-flex items-center gap-1.5 rounded-full border border-[var(--eh-border)] bg-[var(--eh-surface-popover)] px-3 py-1 text-[12px] font-medium text-[var(--eh-text)] shadow-[var(--eh-shadow-md)] transition-transform hover:border-[var(--eh-accent)]"
+        >
+          <Quote className="h-3 w-3 text-[var(--eh-accent)]" aria-hidden="true" />
+          <span>Quote</span>
+          <kbd className="font-mono text-[10px] text-[var(--eh-text-faint)]">{isMac ? "⌘⇧Q" : "Ctrl+Shift+Q"}</kbd>
+        </button>
+      )}
+
+      <div
+        ref={scrollRef}
+        onScroll={handleScroll}
+        onMouseUp={refreshSelection}
+        onKeyUp={refreshSelection}
+        data-testid="chat-message-list"
+        className="flex-1 overflow-y-auto px-4 py-4"
+      >
+        <div className="mx-auto flex w-full max-w-[780px] flex-col">
+          {/* Earlier History Pagination Button */}
+          {hasEarlier && (
+            <div className="mb-3 flex justify-center">
+              <Button
+                size="sm"
+                variant="secondary"
+                loading={loadingEarlier}
+                iconLeft={<History className="h-3.5 w-3.5" />}
+                onClick={() => {
+                  onLoadEarlier().catch(() => undefined);
+                }}
+              >
+                {loadingEarlier ? "Loading earlier…" : "Load earlier messages"}
+              </Button>
+            </div>
+          )}
+
+          {/* Virtualized Messages (or zero-height initial fallback before layout measurement) */}
+          {virtualItems.length > 0 ? (
+            <div style={{ height: `${virtualizer.getTotalSize()}px`, position: "relative", width: "100%" }}>
+              {virtualItems.map((vRow) => {
+                const msg = messages[vRow.index];
+                if (!msg) return null;
+                return (
+                  <div
+                    key={vRow.key}
+                    data-index={vRow.index}
+                    ref={virtualizer.measureElement}
+                    style={{
+                      position: "absolute",
+                      top: 0,
+                      left: 0,
+                      width: "100%",
+                      transform: `translateY(${vRow.start}px)`,
+                    }}
+                    className="pb-2.5"
+                  >
+                    {renderBubble(msg)}
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="flex flex-col gap-2.5">
+              {messages.slice(-40).map((msg) => (
+                <div key={msg.id}>{renderBubble(msg)}</div>
+              ))}
+            </div>
+          )}
+
+          {/* Failed Outgoing Retry Cards */}
+          {failedSends.map((failed) => (
+            <div
+              key={failed.localId}
+              data-testid={`failed-send-${failed.localId}`}
+              className="mt-2 flex items-center justify-between gap-3 self-end rounded-[12px] border border-[var(--eh-danger)] bg-[var(--eh-danger-soft)] px-3.5 py-2 text-[12.5px] text-[var(--eh-text)]"
+            >
+              <div className="flex min-w-0 items-center gap-2">
+                <AlertCircle className="h-4 w-4 shrink-0 text-[var(--eh-danger)]" />
+                <div className="min-w-0">
+                  <div className="truncate font-medium">{failed.text}</div>
+                  <div className="text-[11px] text-[var(--eh-danger)]">{failed.error}</div>
+                </div>
+              </div>
+              <div className="flex shrink-0 items-center gap-1">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  iconLeft={<RotateCcw className="h-3 w-3" />}
+                  onClick={() => onRetryFailed(failed.localId)}
+                >
+                  Retry
+                </Button>
+                <IconButton
+                  size="sm"
+                  variant="ghost"
+                  aria-label="Dismiss failed message"
+                  icon={<X className="h-3.5 w-3.5" />}
+                  onClick={() => onDismissFailed(failed.localId)}
+                />
+              </div>
+            </div>
+          ))}
+
+          {/* Live Turn V3 Chronicle Spine + Streaming Reply */}
+          {liveTurn && (
+            <div className="mt-2">
+              <LiveTurnView
+                live={liveTurn}
+                onOpenLink={(href) => {
+                  if (isHtmlReportTarget(href)) {
+                    onOpenReport(href.split("/").pop()?.split("?")[0] ?? "HTML Report", href);
+                  } else {
+                    onOpenExternal(href);
+                  }
+                }}
+              />
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Scroll-to-latest pill when scrolled up */}
+      {!atBottom && (
+        <div className="pointer-events-none absolute right-6 bottom-3 z-20 flex justify-end">
+          <Button
+            size="sm"
+            variant="secondary"
+            iconLeft={<ArrowDown className="h-3.5 w-3.5" />}
+            onClick={() => {
+              const el = scrollRef.current;
+              if (el) el.scrollTop = el.scrollHeight;
+              setAtBottom(true);
+            }}
+            className="pointer-events-auto shadow-[var(--eh-shadow-md)]"
+          >
+            Latest
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}

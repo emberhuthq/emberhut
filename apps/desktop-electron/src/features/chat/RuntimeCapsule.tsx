@@ -1,0 +1,353 @@
+import { AlertTriangle, Check, ChevronDown, Cpu, Laptop, RefreshCw, Server, WifiOff } from "lucide-react";
+import { useEffect } from "react";
+import type { RoomAccountBadge, TargetBadge } from "@/api/types.ts";
+import { Badge, Button, Popover, Tooltip, cn, useToast } from "@/design-system/index.ts";
+import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
+
+export function supportsUsageMeters(badge: RoomAccountBadge | null | undefined): boolean {
+  if (!badge) return false;
+  return badge.provider === "claude" && (badge.providerInfo?.supportsUsage ?? true);
+}
+
+export function isOfflineHut(target: TargetBadge | null | undefined): boolean {
+  return Boolean(target?.machine && !target.online);
+}
+
+function errMsg(err: unknown): string {
+  return err instanceof Error ? err.message : "Request failed";
+}
+
+function clampPct(v: number | null | undefined): number {
+  if (typeof v !== "number" || Number.isNaN(v)) return 0;
+  return Math.max(0, Math.min(100, Math.round(v)));
+}
+
+function usageColorClass(pct: number): string {
+  if (pct >= 90) return "bg-[var(--eh-danger)]";
+  if (pct >= 75) return "bg-[var(--eh-warn)]";
+  return "bg-[var(--eh-accent)]";
+}
+
+function MicroUsageBars({ account }: { account: RoomAccountBadge }) {
+  if (!supportsUsageMeters(account)) return null;
+  const pct5h = clampPct(account.used5h);
+  const pct7d = clampPct(account.used7d);
+  return (
+    <span
+      data-testid="runtime-micro-meters"
+      className="flex flex-col gap-[2px] pl-0.5"
+      aria-label={`5h quota ${pct5h} percent, 7d quota ${pct7d} percent`}
+    >
+      <span className="block h-[2.5px] w-5 overflow-hidden rounded-full bg-[var(--eh-track)]">
+        <span style={{ width: `${pct5h}%` }} className={cn("block h-full rounded-full", usageColorClass(pct5h))} />
+      </span>
+      <span className="block h-[2.5px] w-5 overflow-hidden rounded-full bg-[var(--eh-track)]">
+        <span style={{ width: `${pct7d}%` }} className={cn("block h-full rounded-full", usageColorClass(pct7d))} />
+      </span>
+    </span>
+  );
+}
+
+export interface RuntimeCapsuleProps {
+  roomId: number;
+  isMac: boolean;
+}
+
+/** Unified 28px room runtime capsule (`[Target · Model · micro-bars ⌄]`, `Cmd/Ctrl+.`). */
+export function RuntimeCapsule({ roomId, isMac }: RuntimeCapsuleProps) {
+  const store = useWorkspaceStoreApi();
+  const { pushToast } = useToast();
+  const state = useWorkspace((s) => s.state);
+  const runtime = useWorkspace((s) => s.runtime);
+  const open = useWorkspace((s) => s.runtimePopoverOpen);
+
+  useEffect(() => {
+    if (open) {
+      store
+        .getState()
+        .loadRuntimeDetails(roomId)
+        .catch(() => undefined);
+    }
+  }, [open, roomId, store]);
+
+  const model = state?.emberModel ?? null;
+  const target = state?.roomTarget ?? null;
+  const account = state?.roomAccount ?? null;
+
+  const hasOwn = Boolean(model?.own || target?.own || account?.own);
+  const offlineHut = isOfflineHut(target);
+  const unavailableModel = Boolean(model && !model.available);
+  const limitedAccount = Boolean(
+    account && supportsUsageMeters(account) && (account.limitedUntil || (account.used5h ?? 0) > 90 || (account.used7d ?? 0) > 90),
+  );
+
+  const modelsPage = runtime.models;
+  const targetPage = runtime.target;
+  const accountPage = runtime.account;
+  const currentModelId = model?.model ?? modelsPage?.default.model ?? "claude-sonnet-4-5";
+
+  const triggerContent = (
+    <span className="flex items-center gap-1.5">
+      {offlineHut ? (
+        <WifiOff className="h-3.5 w-3.5 text-[var(--eh-warn)]" aria-hidden="true" />
+      ) : target?.machine ? (
+        <Laptop className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" aria-hidden="true" />
+      ) : (
+        <Server className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" aria-hidden="true" />
+      )}
+      <span className="max-w-[110px] truncate text-[12px] text-[var(--eh-text-muted)]">{target?.label ?? "Server"}</span>
+      <span className="text-[var(--eh-text-faint)]">·</span>
+      <span
+        className={cn(
+          "max-w-[140px] truncate text-[12px] font-medium",
+          unavailableModel ? "text-[var(--eh-warn)]" : "text-[var(--eh-text)]",
+        )}
+      >
+        {model?.label ?? "Default model"}
+      </span>
+      {account && <MicroUsageBars account={account} />}
+      {hasOwn && (
+        <span data-testid="runtime-capsule-own" title="Room override active" className="h-1.5 w-1.5 rounded-full bg-[var(--eh-accent)]" />
+      )}
+      {(offlineHut || unavailableModel || limitedAccount) && <AlertTriangle className="h-3 w-3 text-[var(--eh-warn)]" aria-hidden="true" />}
+      <ChevronDown className="h-3 w-3 text-[var(--eh-text-faint)]" aria-hidden="true" />
+    </span>
+  );
+
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(next) => store.getState().setRuntimePopoverOpen(next)}
+      align="end"
+      trigger={({ toggle, ...aria }) => (
+        <Tooltip content={`Room runtime settings (${isMac ? "⌘." : "Ctrl+."})`}>
+          <button
+            type="button"
+            data-testid="room-runtime-capsule"
+            onClick={toggle}
+            className={cn(
+              "inline-flex h-7 items-center rounded-[8px] border px-2.5 transition-colors",
+              limitedAccount
+                ? "border-[var(--eh-danger)] bg-[var(--eh-danger-soft)]"
+                : offlineHut || unavailableModel
+                  ? "border-[var(--eh-warn)] bg-[var(--eh-warn-soft)]"
+                  : "border-[var(--eh-border)] bg-[var(--eh-surface-raised)] hover:border-[var(--eh-outline)] hover:bg-[var(--eh-hover)]",
+            )}
+            {...aria}
+          >
+            {triggerContent}
+          </button>
+        </Tooltip>
+      )}
+    >
+      <div data-testid="runtime-popover" className="flex w-[348px] max-w-[90vw] flex-col gap-3 p-1">
+        {/* Section 1: Model */}
+        <div>
+          <div className="mb-1.5 flex items-center justify-between">
+            <span className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">Model</span>
+            {model?.own && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  store
+                    .getState()
+                    .chooseRoomModel(roomId, null)
+                    .catch((err: unknown) => pushToast({ title: "Could not reset model", description: errMsg(err), tone: "danger" }));
+                }}
+                className="h-6 px-2 text-[11px]"
+              >
+                Use default
+              </Button>
+            )}
+          </div>
+          <div className="flex flex-col gap-1">
+            {(modelsPage?.options ?? []).map((opt) => {
+              const selected = opt.model === currentModelId;
+              const unavailReason = targetPage?.unavailable?.find((u) => u.model === opt.model)?.why ?? opt.why;
+              return (
+                <button
+                  key={`${opt.provider}:${opt.model}`}
+                  type="button"
+                  disabled={!opt.available && !selected}
+                  onClick={() => {
+                    store
+                      .getState()
+                      .chooseRoomModel(roomId, { provider: opt.provider, model: opt.model, account: opt.accounts[0] ?? null })
+                      .catch((err: unknown) => pushToast({ title: "Could not switch model", description: errMsg(err), tone: "danger" }));
+                  }}
+                  className={cn(
+                    "flex items-center justify-between gap-2 rounded-[8px] px-2.5 py-1.5 text-left text-[12.5px] transition-colors",
+                    selected
+                      ? "bg-[var(--eh-selected)] font-medium text-[var(--eh-text)]"
+                      : "text-[var(--eh-text-muted)] hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)] disabled:opacity-50",
+                  )}
+                >
+                  <div className="flex min-w-0 flex-col">
+                    <span className="truncate">{opt.label}</span>
+                    {unavailReason && <span className="truncate text-[11px] text-[var(--eh-warn)]">{unavailReason}</span>}
+                  </div>
+                  {selected && <Check className="h-3.5 w-3.5 shrink-0 text-[var(--eh-accent)]" />}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Section 2: Account & Usage */}
+        {accountPage && (
+          <div className="border-t border-[var(--eh-border-subtle)] pt-2.5">
+            <div className="mb-1.5 flex items-center justify-between">
+              <span className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">Account &amp; Quota</span>
+              {supportsUsageMeters(accountPage.current) && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  iconLeft={<RefreshCw className="h-3 w-3" />}
+                  onClick={() => {
+                    store
+                      .getState()
+                      .refreshUsage()
+                      .catch(() => undefined);
+                  }}
+                  className="h-6 px-2 text-[11px]"
+                >
+                  Refresh
+                </Button>
+              )}
+            </div>
+
+            {supportsUsageMeters(accountPage.current) ? (
+              <div className="flex flex-col gap-1">
+                {accountPage.accounts.map((acct) => {
+                  const selected = accountPage.current.accountId === acct.id;
+                  const pct5 = clampPct(acct.used5h);
+                  const pct7 = clampPct(acct.used7d);
+                  return (
+                    <button
+                      key={acct.id}
+                      type="button"
+                      disabled={!acct.availableOnTarget}
+                      onClick={() => {
+                        store
+                          .getState()
+                          .setRoomAccount(roomId, acct.id)
+                          .catch((err: unknown) =>
+                            pushToast({ title: "Could not switch account", description: errMsg(err), tone: "danger" }),
+                          );
+                      }}
+                      className={cn(
+                        "flex flex-col gap-1 rounded-[8px] border px-2.5 py-1.5 text-left transition-colors",
+                        selected
+                          ? "border-[var(--eh-accent)] bg-[var(--eh-selected)]"
+                          : "border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] hover:bg-[var(--eh-hover)]",
+                      )}
+                    >
+                      <div className="flex items-center justify-between text-[12px]">
+                        <span className="font-medium text-[var(--eh-text)]">{acct.name}</span>
+                        <span className="font-mono text-[11px] tabular-nums text-[var(--eh-text-faint)]">
+                          5h {pct5}% · 7d {pct7}%
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <span className="block h-1 overflow-hidden rounded-full bg-[var(--eh-track)]">
+                          <span style={{ width: `${pct5}%` }} className={cn("block h-full rounded-full", usageColorClass(pct5))} />
+                        </span>
+                        <span className="block h-1 overflow-hidden rounded-full bg-[var(--eh-track)]">
+                          <span style={{ width: `${pct7}%` }} className={cn("block h-full rounded-full", usageColorClass(pct7))} />
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="flex items-center justify-between rounded-[8px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-2.5 py-2 text-[12px]">
+                <span className="text-[var(--eh-text)]">{accountPage.providerInfo?.label ?? accountPage.current.label}</span>
+                <Badge tone="neutral" variant="soft">
+                  {accountPage.providerInfo?.status ?? "connected"}
+                </Badge>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Section 3: Execution Target */}
+        {targetPage && (
+          <div className="border-t border-[var(--eh-border-subtle)] pt-2.5">
+            <div className="mb-1.5 flex items-center justify-between">
+              <span className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">Execution Target</span>
+              {offlineHut && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => {
+                    store
+                      .getState()
+                      .setRoomTarget(roomId, { serverOnce: true })
+                      .catch((err: unknown) => pushToast({ title: "Fallback request failed", description: errMsg(err), tone: "danger" }));
+                  }}
+                  className="h-6 px-2 text-[11px]"
+                >
+                  Answer from server this time
+                </Button>
+              )}
+            </div>
+            <div className="flex flex-col gap-1">
+              <button
+                type="button"
+                onClick={() => {
+                  store
+                    .getState()
+                    .setRoomTarget(roomId, { target: "auto" })
+                    .catch(() => undefined);
+                }}
+                className={cn(
+                  "flex items-center justify-between rounded-[8px] px-2.5 py-1.5 text-left text-[12px]",
+                  targetPage.target === "auto"
+                    ? "bg-[var(--eh-selected)] font-medium text-[var(--eh-text)]"
+                    : "text-[var(--eh-text-muted)] hover:bg-[var(--eh-hover)]",
+                )}
+              >
+                <span className="flex items-center gap-2">
+                  <Cpu className="h-3.5 w-3.5" /> Server (auto)
+                </span>
+                {targetPage.target === "auto" && <Check className="h-3.5 w-3.5 text-[var(--eh-accent)]" />}
+              </button>
+              {targetPage.huts.map((hut) => {
+                const pinned = typeof targetPage.target === "object" && targetPage.target.machine === hut.machine;
+                return (
+                  <button
+                    key={hut.machine}
+                    type="button"
+                    disabled={!hut.online && !pinned}
+                    onClick={() => {
+                      store
+                        .getState()
+                        .setRoomTarget(roomId, { target: { machine: hut.machine, cwd: "." } })
+                        .catch(() => undefined);
+                    }}
+                    className={cn(
+                      "flex items-center justify-between rounded-[8px] px-2.5 py-1.5 text-left text-[12px]",
+                      pinned
+                        ? "bg-[var(--eh-selected)] font-medium text-[var(--eh-text)]"
+                        : "text-[var(--eh-text-muted)] hover:bg-[var(--eh-hover)] disabled:opacity-50",
+                    )}
+                  >
+                    <span className="flex items-center gap-2">
+                      <Laptop className="h-3.5 w-3.5" />
+                      <span>{hut.label}</span>
+                    </span>
+                    <Badge tone={hut.online ? "success" : "warn"} dot>
+                      {hut.online ? "Online" : "Offline"}
+                    </Badge>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+    </Popover>
+  );
+}

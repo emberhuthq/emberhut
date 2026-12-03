@@ -1,0 +1,393 @@
+import type { Day, Instant } from "./common.ts";
+import type { RoomTarget } from "./runtime.ts";
+
+export interface ChatFile {
+  name: string;
+  url: string;
+  kind: "image" | "video" | "file";
+  path?: string;
+}
+
+export type LinkKind = "depends_on" | "informs" | "relates_to";
+export type LinkDirection = "outgoing" | "incoming" | "mutual";
+export type RollupTrigger = "done" | "blocked" | "ask" | "plan_step";
+
+export interface RollupMeta {
+  room: number;
+  task: number;
+  key: string;
+  title: string;
+  trigger: RollupTrigger;
+}
+
+export interface AnchorThread {
+  room: number;
+  task: number;
+  key: string;
+  title: string;
+  status: "todo" | "working" | "waiting" | "done" | "canceled";
+  live?: string | null;
+  planDone?: number | null;
+  planTotal?: number | null;
+  replies: number;
+  unread?: number;
+  lastAt?: Instant | null;
+}
+
+export interface ThreadMeta {
+  room: number;
+  parent: number;
+  parentName: string;
+  task: number;
+  anchor?: number | null;
+  anchorPreview?: string | null;
+  running?: boolean;
+}
+
+export interface MessageRef {
+  kind: "task" | "pr" | "ticket" | "card" | "report" | "file" | "thread";
+  label: string;
+  title?: string;
+  url?: string;
+  task?: number;
+  name?: string;
+  room?: number;
+  trigger?: RollupTrigger;
+}
+
+export interface ChatQuote {
+  id: number;
+  mine: boolean;
+  at?: Instant | null;
+  text: string;
+  file?: ChatFile | null;
+  /** True when `text` is a user-selected excerpt rather than an auto-truncated preview of the whole message. */
+  quoted?: boolean;
+}
+
+export interface TouchedFile {
+  path: string;
+  edited?: boolean;
+  added?: number;
+  removed?: number;
+}
+
+export interface StepDetail {
+  files?: TouchedFile[];
+  command?: string | null;
+  exit?: number | null;
+  output?: string | null;
+  diff?: string | null;
+  cut?: boolean;
+}
+
+export interface TraceSummary {
+  steps: number;
+  files: number;
+  added: number;
+  removed: number;
+  commands: number;
+}
+
+export interface ChatMsg {
+  id: number;
+  mine: boolean;
+  event?: boolean | null;
+  text: string;
+  time: string;
+  at?: Instant | null;
+  files?: ChatFile[] | null;
+  reply?: ChatQuote | null;
+  refs?: MessageRef[] | null;
+  trace?: TraceSummary | null;
+  threads?: AnchorThread[] | null;
+  rollup?: RollupMeta | null;
+  /** Whether this message is pinned in its room. */
+  pinned?: boolean | null;
+}
+
+/** A pinned message summary in a room, ordered newest-pinned first. */
+export interface PinnedMessage {
+  id: number;
+  mine: boolean;
+  at: Instant;
+  pinnedAt: Instant;
+  text: string;
+  file?: ChatFile | null;
+}
+
+/** POST/DELETE /api/messages/{id}/pin reply. */
+export interface PinMessageReply {
+  ok: boolean;
+  room: number;
+  pinned: PinnedMessage[];
+}
+
+export interface ChatPage {
+  chat: ChatMsg[];
+}
+
+export type LivePlanStatus = "pending" | "in_progress" | "done" | "skipped" | "failed" | (string & {});
+
+export interface LivePlanItem {
+  id: string;
+  title: string;
+  status: LivePlanStatus;
+  activeLabel?: string | null;
+}
+
+export type LiveGroupKind = "read" | "search" | "edit" | "run" | "subagent" | "mcp" | "web" | "system" | "tool" | (string & {});
+
+export interface LiveActivityGroup {
+  id: string;
+  kind: LiveGroupKind;
+  summary: string;
+  status: string;
+  count: number;
+  stepIds?: string[];
+  files?: TouchedFile[];
+}
+
+export type LiveSubagentStatus = "running" | "done" | "failed" | (string & {});
+
+export interface LiveSubagent {
+  id: string;
+  conversationId?: string | null;
+  role: string;
+  model?: string | null;
+  status: LiveSubagentStatus;
+  currentStep?: string | null;
+  toolCount?: number;
+  recentSteps?: string[];
+  startedAt?: string | null;
+  finishedAt?: string | null;
+}
+
+export interface LiveStep {
+  id: string;
+  kind: string;
+  label: string;
+  status: string;
+  detail?: StepDetail | null;
+}
+
+export interface MessageTrace {
+  message: number;
+  summary: TraceSummary;
+  steps: LiveStep[];
+  cut?: boolean;
+  session?: string | null;
+}
+
+export interface Live {
+  text: string;
+  doing: string | null;
+  steps?: LiveStep[];
+  thinking?: string | null;
+  thinkingHeading?: string | null;
+  plan?: LivePlanItem[];
+  groups?: LiveActivityGroup[];
+  subagents?: LiveSubagent[];
+  startedAt?: string | null;
+  turn?: number | null;
+}
+
+export interface LiveSnapshot {
+  seq: number;
+  live: Live | null;
+}
+
+export interface LiveDelta {
+  turn: number;
+  seq: number;
+  start?: boolean;
+  text: string;
+}
+
+export interface LiveThink {
+  turn: number;
+  seq: number;
+  start?: boolean;
+  text: string;
+  heading?: string | null;
+}
+
+export interface LiveStepEvent {
+  turn: number;
+  seq: number;
+  doing?: string | null;
+  steps?: LiveStep[];
+  groups?: LiveActivityGroup[];
+}
+
+export interface LivePlanEvent {
+  turn: number;
+  seq: number;
+  source?: string | null;
+  items: LivePlanItem[];
+}
+
+export interface LiveSubagentEvent {
+  turn: number;
+  seq: number;
+  subagents: LiveSubagent[];
+}
+
+export interface LiveMessageEvent {
+  turn?: number | null;
+  message: ChatMsg;
+}
+
+export type TurnEndReason = "replied" | "no_reply" | "stopped" | "failed" | "idle" | (string & {});
+
+export interface LiveTurnEnd {
+  turn: number;
+  seq: number;
+  reason: TurnEndReason;
+  messageId?: number | null;
+}
+
+export type RoomStreamEvent =
+  | { kind: "snapshot"; payload: LiveSnapshot }
+  | { kind: "delta"; payload: LiveDelta }
+  | { kind: "think"; payload: LiveThink }
+  | { kind: "step"; payload: LiveStepEvent }
+  | { kind: "plan"; payload: LivePlanEvent }
+  | { kind: "subagent"; payload: LiveSubagentEvent }
+  | { kind: "chat_message"; payload: LiveMessageEvent }
+  | { kind: "turn_end"; payload: LiveTurnEnd };
+
+/** What sending a message does while a room is already busy. */
+export type BusySendMode = "queue" | "interrupt";
+
+/** A user message queued behind the room's running turn. */
+export interface QueuedMessage {
+  id: number;
+  text: string;
+  at: Instant;
+}
+
+/** Target queued message in a room for `queueCancel` / `queueRunNow`. */
+export interface QueueTarget {
+  room: number;
+  message: number;
+}
+
+export interface TalkRequest {
+  text: string;
+  files: ChatFile[];
+  room: number;
+  replyTo?: number;
+  /** Exact excerpt quoted from the replied-to message (trimmed; at most 1000 characters). */
+  replyQuote?: string;
+  /** Optional per-message override for how sending in a busy room behaves. */
+  mode?: BusySendMode;
+}
+
+export interface TalkResult {
+  ok: boolean;
+  started: boolean;
+  id?: number;
+}
+
+export interface ThreadSteerRequest {
+  text: string;
+  files: ChatFile[];
+  replyTo?: number;
+  replyQuote?: string;
+}
+
+export interface ThreadSteerReply {
+  ok: boolean;
+  room: number;
+  task: number;
+  message: number;
+  to: "assistant" | "worker" | "session";
+  session?: string | null;
+  queued?: boolean;
+}
+
+export interface BranchTaskRequest {
+  title?: string;
+  brief?: string;
+  model?: string;
+  target?: RoomTarget;
+  start?: boolean;
+}
+
+export interface BranchTaskReply {
+  ok: boolean;
+  task: number;
+  key: string;
+  room: number;
+  parent: number;
+  anchor: number;
+  thread: AnchorThread;
+}
+
+export interface TrackSessionRequest {
+  room?: number;
+  title?: string;
+}
+
+export interface TrackSessionReply {
+  ok: boolean;
+  task: number;
+  key: string;
+  room: number;
+  parent: number;
+  anchor: number;
+  session: string;
+  thread: AnchorThread;
+}
+
+export interface NodeCard {
+  room: number;
+  summary: string;
+  updatedAt: Instant;
+}
+
+export interface NodeCardResponse {
+  room: number;
+  card?: NodeCard | null;
+}
+
+export interface SetNodeCardRequest {
+  summary: string;
+}
+
+export interface NodeLink {
+  id: number;
+  from: number;
+  to: number;
+  peer: number;
+  peerName: string;
+  peerTask?: number | null;
+  kind: LinkKind;
+  direction: LinkDirection;
+  note?: string | null;
+  createdAt: Instant;
+  updatedAt: Instant;
+}
+
+export interface NodeLinksResponse {
+  room: number;
+  links: NodeLink[];
+}
+
+export interface SetNodeLinkRequest {
+  to: number;
+  kind: LinkKind;
+  note?: string | null;
+}
+
+export interface SetNodeLinkReply {
+  ok: boolean;
+  link: NodeLink;
+}
+
+export interface DropNodeLinkReply {
+  ok: boolean;
+}
+
+export type TodoDue = Day | null;

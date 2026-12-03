@@ -1,0 +1,100 @@
+import type { ThemeChoice } from "@/design-system/theme/types.ts";
+import type { Approval } from "./approvals.ts";
+import type { BusySendMode, ChatMsg, Live, NodeCard, NodeLink, PinnedMessage, QueuedMessage, ThreadMeta } from "./chat.ts";
+import type { AuthInfo, Instant } from "./common.ts";
+import type {
+  Account,
+  AssistantAccount,
+  ClaudeAccount,
+  EmberName,
+  ModelBadge,
+  RoomAccountBadge,
+  TargetBadge,
+  UsageRow,
+} from "./runtime.ts";
+import type { AgentNow, ExternalThread, RunnerSession } from "./sessions.ts";
+import type { AreaTree, Goal, Issue, NeedsCount, Project, Report, TaskView, Todo } from "./tasks.ts";
+import type {
+  AgentRow,
+  BackgroundJob,
+  BrowserInfo,
+  Checkin,
+  ChromePairing,
+  ChromeProfile,
+  Handed,
+  HealthNow,
+  RoomRow,
+  Source,
+  Watch,
+  WorkRow,
+} from "./workspace.ts";
+import type { AnchorThread } from "./chat.ts";
+
+export interface EmberhutState {
+  on: boolean;
+  busy: boolean;
+  live?: Live | null;
+  push?: boolean;
+  unread: boolean;
+  pending: number;
+  checkins?: Checkin[];
+  tasks?: BackgroundJob[] | null;
+  browser?: BrowserInfo | null;
+  recording?: { id: string; title: string; at: Instant } | null;
+  health?: HealthNow | null;
+  auth?: AuthInfo | null;
+  followed?: Handed[] | null;
+  watches?: Watch[] | null;
+  did?: { time: string; at: Instant; text: string }[];
+  chat: ChatMsg[];
+  earlier: boolean;
+  account?: Account | null;
+  healthAt?: Instant | null;
+  goals?: Goal[] | null;
+  todos?: Todo[] | null;
+  issues?: Issue[] | null;
+  projects?: Project[] | null;
+  areas?: AreaTree[] | null;
+  today?: number[] | null;
+  report?: Report | null;
+  working?: WorkRow[] | null;
+  voice?: boolean | null;
+  awareness?: Source[] | null;
+  room: number;
+  rooms?: RoomRow[] | null;
+  sessions?: RunnerSession[] | null;
+  mySessions?: RunnerSession[] | null;
+  agentsNow?: AgentNow[] | null;
+  t3Running?: ExternalThread[] | null;
+  accounts?: ClaudeAccount[] | null;
+  usage?: UsageRow[] | null;
+  assistantAccount?: AssistantAccount | null;
+  chrome?: ChromeProfile[] | null;
+  chromePairing?: ChromePairing[] | null;
+  chromeLatest?: string | null;
+  ui?: {
+    hideGoals?: boolean | null;
+    hideProjects?: boolean | null;
+    taskPlans?: boolean | null;
+  } | null;
+  builds?: { ios?: number | null; mac?: number | null } | null;
+  theme?: ThemeChoice | null;
+  emberName?: EmberName | null;
+  emberModel?: ModelBadge | null;
+  roomTarget?: TargetBadge | null;
+  roomAccount?: RoomAccountBadge | null;
+  agents?: AgentRow[] | null;
+  approvals?: Approval[] | null;
+  needs?: NeedsCount | null;
+  taskViews?: TaskView[] | null;
+  thread?: ThreadMeta | null;
+  taskThreads?: AnchorThread[] | null;
+  nodeCard?: NodeCard | null;
+  nodeLinks?: NodeLink[] | null;
+  /** Pinned messages in the open room, newest-pinned first. */
+  pinned?: PinnedMessage[] | null;
+  /** The open room's queued user messages waiting behind the running turn, FIFO order. */
+  queued?: QueuedMessage[];
+  /** What sending a message does while a room is busy (`null`/`undefined` defaults to `"queue"`). */
+  busySendMode?: BusySendMode | null;
+}

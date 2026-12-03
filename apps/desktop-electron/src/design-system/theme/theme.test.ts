@@ -53,9 +53,15 @@ describe("Theme tokens and WCAG AA contrast", () => {
     expect(normalizeHex("#abc")).toBe("#AABBCC");
   });
 
-  it("contains zero hardcoded hex color literals in UI primitives, gallery, or app views", () => {
+  it("contains zero hardcoded hex color literals in UI primitives, gallery, shell, chat, or app views", () => {
     const root = path.resolve(import.meta.dirname, "../..");
-    const dirs = [path.join(root, "design-system/primitives"), path.join(root, "features/gallery"), path.join(root, "app")];
+    const dirs = [
+      path.join(root, "design-system/primitives"),
+      path.join(root, "features/gallery"),
+      path.join(root, "features/shell"),
+      path.join(root, "features/chat"),
+      path.join(root, "app"),
+    ];
     const hexRegex = /#[0-9a-fA-F]{3,8}\b/g;
 
     for (const dir of dirs) {

@@ -1,0 +1,503 @@
+import type {
+  ChatMsg,
+  EmberModel,
+  EmberhutState,
+  Live,
+  PinnedMessage,
+  QueuedMessage,
+  RoomAccountPage,
+  RoomRow,
+  RoomTargetPage,
+} from "@/api/types.ts";
+
+export const PREVIEW_REPORT_HTML = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Architecture Benchmark & Memory Profile</title>
+  <style>
+    :root { color-scheme: light dark; font-family: -apple-system, BlinkMacSystemFont, "Inter", sans-serif; }
+    body { margin: 0; padding: 24px 28px; background: #1e1915; color: #f5ede3; line-height: 1.55; }
+    .card { padding: 14px; border-radius: 10px; border: 1px solid #3b3027; background: #26201b; color: #f5ede3; }
+    p.muted { margin: 0 0 20px; color: #b7aa99; font-size: 13px; }
+    html[data-eh-scheme="light"] body { background: #fffdf9; color: #1d1712; }
+    html[data-eh-scheme="light"] .card { background: #f6f0e6; border-color: #dfd6c7; color: #1d1712; }
+    html[data-eh-scheme="light"] p.muted { color: #6a5f53; }
+    @media (prefers-color-scheme: light) {
+      html:not([data-eh-scheme="dark"]) body { background: #fffdf9; color: #1d1712; }
+      html:not([data-eh-scheme="dark"]) .card { background: #f6f0e6; border-color: #dfd6c7; color: #1d1712; }
+      html:not([data-eh-scheme="dark"]) p.muted { color: #6a5f53; }
+    }
+    h1 { font-size: 20px; margin: 0 0 6px; letter-spacing: -0.02em; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(115px, 1fr)); gap: 10px; margin-bottom: 18px; }
+    .kpi { font-size: 18px; font-weight: 700; margin-bottom: 3px; font-variant-numeric: tabular-nums; line-height: 1.2; }
+    .label { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.04em; opacity: 0.72; overflow-wrap: anywhere; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid rgba(150, 130, 110, 0.25); }
+  </style>
+</head>
+<body>
+  <h1>Electron + Rust Hut Runtime Profile</h1>
+  <p class="muted">Single BrowserWindow shell paired with local emberhut-server sidecar over loopback SSE v3.</p>
+  <div class="grid">
+    <div class="card"><div class="kpi">1</div><div class="label">BrowserWindow</div></div>
+    <div class="card"><div class="kpi">60 fps</div><div class="label">Text Stream Pacing</div></div>
+    <div class="card"><div class="kpi">&lt; 10 ms</div><div class="label">SSE Handoff Latency</div></div>
+  </div>
+  <table>
+    <thead><tr><th>Surface</th><th>Mechanism</th><th>Status</th></tr></thead>
+    <tbody>
+      <tr><td>Timeline</td><td>@tanstack/react-virtual dynamic row measurement</td><td>Verified</td></tr>
+      <tr><td>Text Selection</td><td>Native DOM Selection API + quote excerpt pill</td><td>Verified</td></tr>
+      <tr><td>Report View</td><td>Sandboxed iframe srcDoc inside resizable SplitPane</td><td>Verified</td></tr>
+    </tbody>
+  </table>
+</body>
+</html>`;
+
+export const PREVIEW_ROOMS: readonly RoomRow[] = [
+  { id: 1, name: "Emberhut", unread: 0, needs: 2, busy: false, active: true, goal: 1 },
+  { id: 2, name: "Desktop Shell", unread: 2, needs: 1, busy: false, doing: null, active: true, goal: 2, project: 10 },
+  { id: 3, name: "Design System", unread: 0, needs: 0, busy: false, active: true, goal: 4, project: 11 },
+  { id: 4, name: "Local Hut Runtime", unread: 0, needs: 0, busy: false, active: true, goal: 3, project: 12 },
+  { id: 5, name: "Release Pipeline", unread: 0, needs: 0, busy: false, active: true, goal: 5, project: 13 },
+];
+
+export const PREVIEW_MESSAGES_BY_ROOM: Record<number, readonly ChatMsg[]> = {
+  1: [
+    {
+      id: 101,
+      mine: true,
+      time: "09:38",
+      at: "2026-12-03T06:38:00Z",
+      text: "Compare our virtualized timeline, quoting, pinning, and queue flows before opening PR 2.",
+    },
+    {
+      id: 102,
+      mine: false,
+      time: "09:39",
+      at: "2026-12-03T06:39:00Z",
+      pinned: true,
+      text: `Flagship chat parity is wired on top of the Phase 1 design system:
+
+- **Virtualized history:** smoothly loads earlier pages via \`GET /api/history\` and supports jump-to-message highlights.
+- **Native DOM text-selection quoting:** highlight any sentence in prose, lists, tables, or code blocks to surface the floating **Quote** pill or press \`⌘⇧Q\`.
+- **Pinned messages & message queue:** optimistic pin/unpin bar, FIFO queued tray with **Run now** / **Cancel**, and **Queue vs Interrupt & send** toggle.
+
+| Capability | Server Contract | Desktop Target |
+| --- | --- | --- |
+| Live Stream | \`GET /api/live?v=3\` | Chronicle Spine + Plan Dock |
+| Quoted Replies | \`POST /api/talk\` (\`replyQuote\`) | Excerpt badge + jump link |
+| Busy Send Mode | \`POST /api/settings\` (\`busySendMode\`) | Queue tray + Interrupt toggle |`,
+      refs: [
+        {
+          kind: "report",
+          label: "runtime-profile.html",
+          title: "Electron + Rust Hut Runtime Profile",
+          url: "preview://runtime-profile.html",
+        },
+        {
+          kind: "task",
+          label: "E-204",
+          title: "Verify SSE v3 authoritative turn handoff",
+          task: 204,
+        },
+      ],
+      trace: { steps: 6, files: 4, added: 184, removed: 12, commands: 2 },
+    },
+    {
+      id: 103,
+      mine: true,
+      time: "09:41",
+      at: "2026-12-03T06:41:00Z",
+      reply: {
+        id: 102,
+        mine: false,
+        at: "2026-12-03T06:39:00Z",
+        text: "Native DOM text-selection quoting: highlight any sentence in prose, lists, tables, or code blocks to surface the floating Quote pill",
+        quoted: true,
+      },
+      text: "Confirmed — clicking the quoted excerpt scrolls back cleanly to message #102 and highlights it.",
+    },
+  ],
+  2: [
+    {
+      id: 201,
+      mine: true,
+      time: "09:20",
+      at: "2026-12-03T06:20:00Z",
+      text: "Check Spotlight keyboard navigation and SplitPane clamping across narrow window sizes.",
+    },
+    {
+      id: 202,
+      mine: false,
+      time: "09:22",
+      at: "2026-12-03T06:22:00Z",
+      text: "Sidebar SplitPane clamps between `190px` and `420px`, and the right-hand HTML Report pane clamps at `minPanel = 380px` while protecting `minChat = 360px`.",
+    },
+  ],
+  3: [
+    {
+      id: 301,
+      mine: false,
+      time: "Yesterday",
+      at: "2026-12-02T14:10:00Z",
+      text: "All components consume `--eh-*` CSS variables mapped directly from `/api/theme` (`Paper Dark`, `Paper Light`, and `Blue`).",
+    },
+  ],
+  4: [
+    {
+      id: 401,
+      mine: false,
+      time: "Yesterday",
+      at: "2026-12-02T11:05:00Z",
+      text: "Rust `emberhut-server` sidecar owns SQLite, Recall, MCP, and agent runs on loopback `18990..19010`.",
+    },
+  ],
+  5: [
+    {
+      id: 501,
+      mine: false,
+      time: "Yesterday",
+      at: "2026-12-02T10:00:00Z",
+      text: "CI validates `tsc`, ESLint `--max-warnings 0`, Prettier, Vitest, Vite renderer, and Electron bundles.",
+    },
+  ],
+};
+
+export const PREVIEW_PINNED_BY_ROOM: Record<number, readonly PinnedMessage[]> = {
+  1: [
+    {
+      id: 102,
+      mine: false,
+      at: "2026-12-03T06:39:00Z",
+      pinnedAt: "2026-12-03T06:40:00Z",
+      text: "Flagship chat parity is wired on top of the Phase 1 design system: Virtualized history, Native DOM text-selection quoting, Pinned messages & message queue.",
+    },
+  ],
+};
+
+export const PREVIEW_LIVE_TURN: Live = {
+  turn: 14,
+  doing: "Inspecting Chronicle Spine & SplitPane layout metrics",
+  thinkingHeading: "Verifying Chronicle Spine and plan dock alignment",
+  thinking:
+    "Checking header deduplication when a thinking heading matches generic working copy, verifying subagent cards stay compact at 2-column width, and confirming frame-paced streaming reveals smoothly.",
+  startedAt: new Date(Date.now() - 28_000).toISOString(),
+  text: "Auditing the live stream components now:\n\n- **Chronicle Spine**: header shows the active thinking heading with an elapsed clock.\n- **Plan Dock**: tracks structured step progress directly above the composer.",
+  steps: [
+    {
+      id: "step-1",
+      kind: "tool",
+      label: "Read src/design-system/primitives/SplitPane.tsx",
+      status: "done",
+      detail: { files: [{ path: "apps/desktop-electron/src/design-system/primitives/SplitPane.tsx", added: 12, removed: 0 }] },
+    },
+    {
+      id: "step-2",
+      kind: "tool",
+      label: "Run pnpm --filter @emberhut/desktop-electron test",
+      status: "running",
+      detail: { command: "pnpm --filter @emberhut/desktop-electron test", exit: 0 },
+    },
+  ],
+  groups: [
+    {
+      id: "grp-read",
+      kind: "read",
+      summary: "Inspected 3 design-system files",
+      status: "done",
+      count: 3,
+      files: [{ path: "SplitPane.tsx" }, { path: "Markdown.tsx" }, { path: "tokens.css" }],
+    },
+    {
+      id: "grp-run",
+      kind: "run",
+      summary: "Running Vitest & Playwright checks",
+      status: "running",
+      count: 2,
+    },
+  ],
+  subagents: [
+    {
+      id: "sub-1",
+      role: "API Contract Verifier",
+      model: "claude-sonnet-4-5",
+      status: "done",
+      currentStep: "Verified /api/messages/{id}/pin & BusySendMode schema",
+      toolCount: 4,
+      recentSteps: ["Checked openapi.json", "Verified PR #199 replyQuote", "Verified PR #200 pins"],
+      startedAt: new Date(Date.now() - 25_000).toISOString(),
+      finishedAt: new Date(Date.now() - 12_000).toISOString(),
+    },
+    {
+      id: "sub-2",
+      role: "Accessibility Contrast Auditor",
+      model: "claude-sonnet-4-5",
+      status: "running",
+      currentStep: "Checking focus rings & Paper Light bubble contrast",
+      toolCount: 2,
+      recentSteps: ["Scanned custom properties", "Testing keyboard nav"],
+      startedAt: new Date(Date.now() - 18_000).toISOString(),
+    },
+  ],
+  plan: [
+    { id: "p1", title: "Wire OpenAPI & SSE v3 client", status: "done" },
+    { id: "p2", title: "Render Chronicle Spine & Plan Dock", status: "in_progress", activeLabel: "Checking subagent cards & pacing" },
+    { id: "p3", title: "Verify quoting, pinning, and queue controls", status: "pending" },
+  ],
+};
+
+export const PREVIEW_QUEUED: readonly QueuedMessage[] = [
+  {
+    id: 901,
+    text: "Run a quick dark-mode contrast check on the queued tray and composer buttons.",
+    at: "2026-12-03T06:42:10Z",
+  },
+  {
+    id: 902,
+    text: "Open runtime-profile.html in the right-hand SplitPane afterward.",
+    at: "2026-12-03T06:42:28Z",
+  },
+];
+
+export const PREVIEW_MODELS: EmberModel = {
+  default: { provider: "claude", model: "claude-sonnet-4-5", account: "primary" },
+  label: "Claude Sonnet 4.5",
+  options: [
+    { provider: "claude", model: "claude-opus-4-5", label: "Claude Opus 4.5", accounts: ["primary"], available: true },
+    { provider: "claude", model: "claude-sonnet-4-5", label: "Claude Sonnet 4.5", accounts: ["primary"], available: true },
+    { provider: "gemini", model: "gemini-2.5-pro", label: "Gemini 2.5 Pro", accounts: ["acp"], available: true },
+  ],
+  rooms: PREVIEW_ROOMS.map((r) => ({
+    room: r.id,
+    name: r.name,
+    own: r.id === 2 ? { provider: "claude", model: "claude-opus-4-5" } : null,
+    current: { provider: "claude", model: r.id === 2 ? "claude-opus-4-5" : "claude-sonnet-4-5" },
+    label: r.id === 2 ? "Claude Opus 4.5" : "Claude Sonnet 4.5",
+  })),
+};
+
+export const PREVIEW_ROOM_TARGET: RoomTargetPage = {
+  room: 1,
+  target: "auto",
+  current: { label: "Server (auto)", online: true, own: false, machine: null, folder: null },
+  pinnable: true,
+  huts: [
+    { machine: "workstation-1", label: "Workstation", online: true, acp: true },
+    { machine: "build-box", label: "Build Runner", online: false },
+  ],
+  unavailable: [],
+};
+
+export const PREVIEW_ROOM_ACCOUNT: RoomAccountPage = {
+  room: 1,
+  provider: "claude",
+  own: null,
+  defaultMode: "auto",
+  defaultLabel: "Auto (Work)",
+  current: {
+    provider: "claude",
+    mode: "auto",
+    own: false,
+    accountId: "primary",
+    label: "Work Account",
+    available: true,
+    used5h: 34,
+    used7d: 48,
+    resets5h: new Date(Date.now() + 2 * 3600_000).toISOString(),
+    resets7d: new Date(Date.now() + 4 * 86_400_000).toISOString(),
+    providerInfo: {
+      kind: "claude",
+      label: "Claude Max",
+      plan: "Max",
+      status: "connected",
+      supportsUsage: true,
+    },
+  },
+  selectable: true,
+  providerInfo: {
+    kind: "claude",
+    label: "Claude Max",
+    plan: "Max",
+    status: "connected",
+    supportsUsage: true,
+  },
+  accounts: [
+    {
+      id: "primary",
+      name: "Work Account",
+      provider: "claude",
+      scope: "any",
+      loggedIn: true,
+      used5h: 34,
+      used7d: 48,
+      best: true,
+      availableOnTarget: true,
+      places: ["Server", "Workstation"],
+    },
+    {
+      id: "backup",
+      name: "Research Account",
+      provider: "claude",
+      scope: "any",
+      loggedIn: true,
+      used5h: 79,
+      used7d: 62,
+      best: false,
+      availableOnTarget: true,
+      places: ["Server"],
+    },
+  ],
+};
+
+export function buildPreviewState(roomId = 1, demoMode: string | null = null): EmberhutState {
+  const showLiveDemo = demoMode === "live" || demoMode === "queue";
+  const baseChat = [...(PREVIEW_MESSAGES_BY_ROOM[roomId] ?? [])];
+  const queuedMessages: ChatMsg[] =
+    demoMode === "queue" && roomId === 1
+      ? PREVIEW_QUEUED.map((q) => ({
+          id: q.id,
+          mine: true,
+          time: "Now",
+          at: q.at,
+          text: q.text,
+        }))
+      : [];
+  return {
+    on: true,
+    busy: showLiveDemo,
+    live: showLiveDemo ? PREVIEW_LIVE_TURN : null,
+    unread: false,
+    pending: 0,
+    room: roomId,
+    rooms: [...PREVIEW_ROOMS],
+    chat: [...baseChat, ...queuedMessages],
+    earlier: roomId === 1,
+    pinned: [...(PREVIEW_PINNED_BY_ROOM[roomId] ?? [])],
+    queued: demoMode === "queue" ? [...PREVIEW_QUEUED] : [],
+    busySendMode: "queue",
+    emberName: { name: "Ember", custom: false, at: null },
+    emberModel: {
+      provider: "claude",
+      model: roomId === 2 ? "claude-opus-4-5" : "claude-sonnet-4-5",
+      label: roomId === 2 ? "Claude Opus 4.5" : "Claude Sonnet 4.5",
+      own: roomId === 2,
+      available: true,
+    },
+    roomTarget: PREVIEW_ROOM_TARGET.current,
+    roomAccount: PREVIEW_ROOM_ACCOUNT.current,
+    voice: true,
+    needs: { total: 3, tasks: 2, sessions: 0, approvals: 1, later: 1 },
+    projects: [
+      {
+        id: 10,
+        name: "Desktop Shell",
+        goal: 2,
+        priority: 1,
+        kind: "deliverable",
+        hard: true,
+        status: "active",
+        open: 4,
+        doneWeek: 7,
+        health: "on_track",
+        hoursLeft: 6,
+      },
+      {
+        id: 11,
+        name: "Design System",
+        goal: 4,
+        priority: 2,
+        kind: "ongoing",
+        hard: false,
+        status: "active",
+        open: 2,
+        doneWeek: 5,
+        health: "on_track",
+        hoursLeft: 3,
+      },
+      {
+        id: 12,
+        name: "Local Hut Runtime",
+        goal: 3,
+        priority: 2,
+        kind: "ongoing",
+        hard: false,
+        status: "active",
+        open: 1,
+        doneWeek: 3,
+        health: "on_track",
+        hoursLeft: 2,
+      },
+    ],
+    goals: [
+      {
+        id: 1,
+        title: "Ship Electron Desktop",
+        why: "Cross-platform speed and native design system",
+        rank: 1,
+        short: "Electron",
+        week: { owner: 2, assistant: 9 },
+      },
+      {
+        id: 2,
+        title: "Design Craftsmanship",
+        why: "Accessible, crisp, distraction-free workspace",
+        rank: 2,
+        short: "Design",
+        week: { owner: 1, assistant: 5 },
+      },
+    ],
+    issues: [
+      {
+        id: 204,
+        key: "E-204",
+        title: "Verify SSE v3 authoritative turn handoff",
+        owner: "assistant",
+        status: "working",
+        project: "Desktop Shell",
+        priority: 1,
+        today: true,
+        updated: "2026-12-03T06:35:00Z",
+      },
+      {
+        id: 205,
+        key: "E-205",
+        title: "Review quoted-reply and message-queue UX polish",
+        owner: "owner",
+        status: "waiting",
+        project: "Design System",
+        priority: 1,
+        today: true,
+        action: "Confirm BusySendMode pill placement",
+        updated: "2026-12-03T06:30:00Z",
+      },
+    ],
+    sessions: [
+      {
+        id: "r-demo01",
+        machine: "workstation-1",
+        place: "Workstation",
+        title: "Port flagship chat & SSE v3",
+        project: "Desktop Shell",
+        status: "running",
+        updatedAt: "2026-12-03T06:38:00Z",
+        doing: "Testing quoting & message queue",
+        account: "primary",
+        accountName: "Work Account",
+        cwd: "~/Documents/emberhut",
+        branch: "feat/electron-desktop-phase2-chat",
+        ask: null,
+        last: "Passing 27/27 Phase 1 checks",
+        statusLine: "Running Vitest",
+        since: "2026-12-03T06:35:00Z",
+        direct: false,
+        model: "claude-sonnet-4-5",
+        effort: "high",
+        question: null,
+        tasks: [204],
+        room: 1,
+      },
+    ],
+  };
+}

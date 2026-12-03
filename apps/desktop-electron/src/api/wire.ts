@@ -1,9 +1,17 @@
-/** Wire constants matching `crates/emberhut-api` and `apps/mobile/src/api/wire.ts`. */
+/** Wire constants matching `crates/emberhut-api` and OpenAPI contract. */
 export const OWNER = "owner";
 export const ASSISTANT = "assistant";
 export const LOOKING_HEADER = "X-Emberhut-Looking";
 export const LINK_SCHEME = "emberhut://";
 export const LIVE_STREAM_V3 = 3;
+export const HISTORY_PAGE_SIZE = 60;
+export const REPLY_QUOTE_MAX = 1000;
+export const COMPOSER_TEXT_MAX = 10_000;
+export const CONTRACT_TASK_KEY_PREFIX = "T-";
+export const TASK_PATH = "/api/tasks/";
+export const SESSION_TASK_ROUTE = "task";
+export const EXTERNAL_THREAD_ACTIVITY_PATH = "/api/t3/activity";
+export const EXTERNAL_THREADS_GROUP = "t3";
 
 export const SSE_EVENTS = {
   SNAPSHOT: "snapshot",
@@ -16,3 +24,31 @@ export const SSE_EVENTS = {
   TURN_END: "turn_end",
   APPROVALS: "approvals",
 } as const;
+
+export const LIVE_STEP_KIND = {
+  thinking: "thinking",
+  tool: "tool",
+  subagent: "subagent",
+  system: "system",
+} as const;
+
+export const LIVE_STEP_STATUS = {
+  running: "running",
+  done: "done",
+  failed: "failed",
+} as const;
+
+export const STEP_STATE = {
+  todo: "todo",
+  doing: "doing",
+  done: "done",
+  blocked: "blocked",
+  skipped: "skipped",
+} as const;
+
+export type StepState = (typeof STEP_STATE)[keyof typeof STEP_STATE];
+export type Author = typeof OWNER | typeof ASSISTANT;
+
+export function taskKey(id: number | string): string {
+  return `${CONTRACT_TASK_KEY_PREFIX}${id}`;
+}

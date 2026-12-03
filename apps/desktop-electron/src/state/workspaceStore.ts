@@ -1,0 +1,1336 @@
+import { createStore, type StoreApi } from "zustand/vanilla";
+import { ApiError, EmberhutApiClient } from "@/api/client.ts";
+import { FailoverController, type FailoverSnapshot } from "@/api/failover.ts";
+import type {
+  BusySendMode,
+  ChatFile,
+  ChatMsg,
+  EmberModel,
+  EmberhutState,
+  Live,
+  MessageTrace,
+  PinnedMessage,
+  QueuedMessage,
+  RoomAccountPage,
+  RoomTargetChange,
+  RoomTargetPage,
+  TalkRequest,
+} from "@/api/types.ts";
+import { HISTORY_PAGE_SIZE } from "@/api/wire.ts";
+import type { ThemeChange, ThemePage } from "@/design-system/theme/types.ts";
+import type { HutStatusSnapshot, SessionTokens } from "@/shared/ipc.ts";
+import { parseDeepLink, routeKey, sameRoute, type DesktopRoute } from "@/app/routes.ts";
+import { createLiveStore, reconcilePolledState, type LiveState } from "./liveStore.ts";
+import {
+  PREVIEW_LIVE_TURN,
+  PREVIEW_MESSAGES_BY_ROOM,
+  PREVIEW_MODELS,
+  PREVIEW_PINNED_BY_ROOM,
+  PREVIEW_QUEUED,
+  PREVIEW_REPORT_HTML,
+  PREVIEW_ROOM_ACCOUNT,
+  PREVIEW_ROOM_TARGET,
+  buildPreviewState,
+} from "./previewFixtures.ts";
+
+export type ConnectionMode = "preview" | "live" | "fallback" | "reconnecting" | "offline";
+
+export interface ReplyTarget {
+  messageId: number;
+  mine: boolean;
+  previewText: string;
+  at?: string | null;
+  quotedExcerpt?: string | null;
+}
+
+export interface ComposerAttachment {
+  id: string;
+  name: string;
+  kind: "image" | "video" | "file";
+  uploading: boolean;
+  progress: number;
+  uploaded?: ChatFile;
+  error?: string | null;
+}
+
+export interface FailedOutgoing {
+  localId: string;
+  room: number;
+  text: string;
+  files: ChatFile[];
+  replyTo?: number;
+  replyQuote?: string;
+  mode?: BusySendMode;
+  error: string;
+  at: string;
+}
+
+export interface OpenReportState {
+  title: string;
+  url: string;
+  html: string | null;
+  loading: boolean;
+  error: string | null;
+  widthPx: number;
+  expanded: boolean;
+}
+
+export interface TraceDrawerState {
+  messageId: number;
+  trace: MessageTrace | null;
+  loading: boolean;
+  error: string | null;
+}
+
+export interface WorkspaceRuntimeData {
+  models: EmberModel | null;
+  target: RoomTargetPage | null;
+  account: RoomAccountPage | null;
+  loading: boolean;
+  error: string | null;
+}
+
+export interface WorkspaceState {
+  connectionMode: ConnectionMode;
+  sseConnected: boolean;
+  primaryUrl: string | null;
+  fallbackUrl: string | null;
+  activeUrl: string | null;
+  session: SessionTokens | null;
+  failover: FailoverSnapshot | null;
+  hutStatus: HutStatusSnapshot | null;
+  lastError: string | null;
+
+  state: EmberhutState | null;
+  activeRoom: number;
+  route: DesktopRoute;
+  history: DesktopRoute[];
+  sidebarOpen: boolean;
+  sidebarWidth: number;
+  spotlightOpen: boolean;
+  runtimePopoverOpen: boolean;
+
+  roomMessages: Record<number, ChatMsg[]>;
+  roomHasEarlier: Record<number, boolean>;
+  loadingEarlier: Record<number, boolean>;
+  pinnedByRoom: Record<number, PinnedMessage[]>;
+  queuedByRoom: Record<number, QueuedMessage[]>;
+  busySendMode: BusySendMode;
+
+  drafts: Record<number, string>;
+  replyTargets: Record<number, ReplyTarget | null>;
+  attachments: Record<number, ComposerAttachment[]>;
+  failedSends: Record<number, FailedOutgoing[]>;
+  sendingRooms: Record<number, boolean>;
+  jumpRequest: { room: number; messageId: number; seq: number } | null;
+
+  reportPane: OpenReportState | null;
+  traceDrawer: TraceDrawerState | null;
+  runtime: WorkspaceRuntimeData;
+
+  liveState: LiveState;
+  liveTurn: Live | null;
+
+  // Setup & actions
+  setHutStatus: (status: HutStatusSnapshot | null) => void;
+  setSidebarOpen: (open: boolean) => void;
+  toggleSidebar: () => void;
+  setSidebarWidth: (width: number) => void;
+  setSpotlightOpen: (open: boolean) => void;
+  setRuntimePopoverOpen: (open: boolean) => void;
+
+  navigate: (route: DesktopRoute) => void;
+  goBack: () => void;
+  handleDeepLink: (rawUrl: string) => boolean;
+  selectRoom: (roomId: number) => void;
+
+  enablePreviewDemo: (demoMode?: string | null) => void;
+  connect: (opts: {
+    primaryUrl: string;
+    accessToken?: string | null;
+    session?: SessionTokens | null;
+    fallbackUrl?: string | null;
+    fallbackToken?: string | null;
+    onThemePage?: (page: ThemePage) => void;
+  }) => Promise<void>;
+  disconnect: () => void;
+  tryPrimary: () => Promise<boolean>;
+  refreshRoomState: (room?: number) => Promise<void>;
+
+  loadEarlier: (roomId: number) => Promise<void>;
+  jumpToMessage: (roomId: number, messageId: number) => Promise<boolean>;
+  clearJumpRequest: () => void;
+
+  setDraft: (roomId: number, text: string) => void;
+  setReplyTarget: (roomId: number, target: ReplyTarget | null) => void;
+  addAttachment: (roomId: number, attachment: ComposerAttachment) => void;
+  updateAttachment: (roomId: number, id: string, patch: Partial<ComposerAttachment>) => void;
+  removeAttachment: (roomId: number, id: string) => void;
+  uploadAndAttach: (
+    roomId: number,
+    data: Blob | Uint8Array | ArrayBuffer,
+    name: string,
+    kind: ChatFile["kind"],
+    contentType?: string,
+  ) => Promise<void>;
+  transcribeAudio: (data: Blob | Uint8Array | ArrayBuffer, name: string) => Promise<string>;
+
+  sendMessage: (roomId: number, overrideMode?: BusySendMode) => Promise<boolean>;
+  retryFailedSend: (roomId: number, localId: string) => Promise<boolean>;
+  dismissFailedSend: (roomId: number, localId: string) => void;
+  interruptTurn: (roomId: number) => Promise<void>;
+
+  pinMessage: (roomId: number, messageId: number) => Promise<void>;
+  unpinMessage: (roomId: number, messageId: number) => Promise<void>;
+
+  setBusySendMode: (mode: BusySendMode) => Promise<void>;
+  cancelQueued: (roomId: number, messageId: number) => Promise<void>;
+  runQueuedNow: (roomId: number, messageId: number) => Promise<void>;
+
+  openReport: (title: string, url: string) => Promise<void>;
+  closeReport: () => void;
+  toggleReportExpanded: () => void;
+  setReportWidth: (widthPx: number) => void;
+
+  openTrace: (messageId: number) => Promise<void>;
+  closeTrace: () => void;
+
+  loadRuntimeDetails: (roomId: number) => Promise<void>;
+  chooseRoomModel: (
+    roomId: number | undefined,
+    choice: { provider: string; model: string; account?: string | null } | null,
+  ) => Promise<void>;
+  setRoomTarget: (roomId: number, change: RoomTargetChange) => Promise<void>;
+  setRoomAccount: (roomId: number, account: string | null) => Promise<void>;
+  refreshUsage: () => Promise<void>;
+
+  syncThemeToServer: (change: ThemeChange) => Promise<ThemePage | null>;
+  dispose: () => void;
+}
+
+function mergeMessagesById(older: readonly ChatMsg[], newer: readonly ChatMsg[]): ChatMsg[] {
+  const byId = new Map<number, ChatMsg>();
+  for (const m of older) byId.set(m.id, m);
+  for (const m of newer) byId.set(m.id, m);
+  return [...byId.values()].sort((a, b) => a.id - b.id);
+}
+
+function syncMessagePinFlags(messages: readonly ChatMsg[], pinned: readonly PinnedMessage[]): ChatMsg[] {
+  const pinnedIds = new Set(pinned.map((p) => p.id));
+  let changed = false;
+  const next = messages.map((m) => {
+    const isPinned = pinnedIds.has(m.id);
+    if (Boolean(m.pinned) === isPinned) return m;
+    changed = true;
+    return { ...m, pinned: isPinned };
+  });
+  return changed ? next : [...messages];
+}
+
+export interface CreateWorkspaceStoreOptions {
+  fetchImpl?: typeof fetch;
+  initialRoute?: DesktopRoute;
+  demoMode?: string | null;
+  onThemeSync?: (page: ThemePage) => void;
+}
+
+export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}): StoreApi<WorkspaceState> {
+  const liveStore = createLiveStore();
+  let client: EmberhutApiClient | null = null;
+  let failoverCtrl: FailoverController | null = null;
+  let sseAbort: AbortController | null = null;
+  let reportAbort: AbortController | null = null;
+  let pollTimer: ReturnType<typeof setInterval> | null = null;
+  let previewHistoryPage = 0;
+
+  const stopStreams = () => {
+    sseAbort?.abort();
+    sseAbort = null;
+    if (pollTimer !== null) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+    }
+  };
+
+  const initialRoomId = options.initialRoute?.kind === "room" ? options.initialRoute.roomId : 1;
+  const initialPreview = buildPreviewState(initialRoomId, options.demoMode ?? null);
+
+  const applyServerState = (store: StoreApi<WorkspaceState>, rawState: EmberhutState) => {
+    const liveState = store.getState().liveState;
+    const reconciled = reconcilePolledState(liveState, rawState.room, rawState);
+    const prev = store.getState();
+    const room = reconciled.room;
+    const existing = prev.roomMessages[room] ?? [];
+    const mergedChat = existing.length === 0 ? reconciled.chat : mergeMessagesById(existing, reconciled.chat);
+    const serverPinned = reconciled.pinned ?? [];
+    const syncedChat = syncMessagePinFlags(mergedChat, serverPinned);
+
+    // Clear optimistic failures/local echoes when real messages arrive cleanly.
+    const nextQueued = reconciled.queued ?? [];
+    const busyMode: BusySendMode = reconciled.busySendMode ?? prev.busySendMode ?? "queue";
+
+    if (!liveState.following[room]) {
+      liveState.set(room, reconciled.live ?? null);
+    }
+
+    store.setState({
+      state: reconciled,
+      busySendMode: busyMode,
+      roomMessages: { ...prev.roomMessages, [room]: syncedChat },
+      roomHasEarlier: {
+        ...prev.roomHasEarlier,
+        [room]: existing.length > reconciled.chat.length ? (prev.roomHasEarlier[room] ?? reconciled.earlier) : reconciled.earlier,
+      },
+      pinnedByRoom: { ...prev.pinnedByRoom, [room]: serverPinned },
+      queuedByRoom: { ...prev.queuedByRoom, [room]: nextQueued },
+      liveTurn: liveStore.getState().byRoom[prev.activeRoom] ?? null,
+    });
+  };
+
+  const startRoomStream = (store: StoreApi<WorkspaceState>, activeClient: EmberhutApiClient, room: number) => {
+    stopStreams();
+    const controller = new AbortController();
+    sseAbort = controller;
+
+    activeClient
+      .followRoomLive({
+        room,
+        signal: controller.signal,
+        onConnection: (following) => {
+          liveStore.getState().setFollowing(room, following);
+          store.setState((s) => ({
+            sseConnected: following,
+            connectionMode:
+              s.connectionMode === "preview"
+                ? "preview"
+                : following
+                  ? s.failover?.role === "fallback"
+                    ? "fallback"
+                    : "live"
+                  : "reconnecting",
+          }));
+        },
+        onLegacyLive: (live) => {
+          liveStore.getState().set(room, live);
+        },
+        onStreamEvent: (evt) => {
+          const ls = liveStore.getState();
+          switch (evt.kind) {
+            case "snapshot":
+              ls.applySnapshot(room, evt.payload);
+              break;
+            case "delta":
+              ls.applyDelta(room, evt.payload);
+              break;
+            case "think":
+              ls.applyThink(room, evt.payload);
+              break;
+            case "step":
+              ls.applyStep(room, evt.payload);
+              break;
+            case "plan":
+              ls.applyPlan(room, evt.payload);
+              break;
+            case "subagent":
+              ls.applySubagent(room, evt.payload);
+              break;
+            case "chat_message": {
+              const msg = evt.payload.message;
+              ls.handOff(room, evt.payload.turn, msg.id);
+              store.setState((prev) => {
+                const list = prev.roomMessages[room] ?? [];
+                const merged = mergeMessagesById(list, [msg]);
+                const nextQueued = (prev.queuedByRoom[room] ?? []).filter((q) => q.id !== msg.id);
+                return {
+                  roomMessages: { ...prev.roomMessages, [room]: merged },
+                  queuedByRoom: { ...prev.queuedByRoom, [room]: nextQueued },
+                  state:
+                    prev.state && prev.state.room === room
+                      ? { ...prev.state, chat: mergeMessagesById(prev.state.chat, [msg]), queued: nextQueued }
+                      : prev.state,
+                };
+              });
+              break;
+            }
+            case "turn_end":
+              ls.endTurn(room, evt.payload.turn);
+              store
+                .getState()
+                .refreshRoomState(room)
+                .catch(() => undefined);
+              break;
+          }
+        },
+        onApprovals: () => {
+          store
+            .getState()
+            .refreshRoomState(room)
+            .catch(() => undefined);
+        },
+      })
+      .catch(() => undefined);
+
+    pollTimer = setInterval(() => {
+      store
+        .getState()
+        .refreshRoomState(room)
+        .catch(() => undefined);
+    }, 10_000);
+  };
+
+  const initialReportPane: OpenReportState | null =
+    options.demoMode === "report"
+      ? {
+          title: "Electron + Rust Hut Runtime Profile",
+          url: "preview://runtime-profile.html",
+          html: PREVIEW_REPORT_HTML,
+          loading: false,
+          error: null,
+          widthPx: 480,
+          expanded: false,
+        }
+      : null;
+
+  const store = createStore<WorkspaceState>((set, get) => {
+    const initialPinned: Record<number, PinnedMessage[]> = {};
+    for (const [k, v] of Object.entries(PREVIEW_PINNED_BY_ROOM)) {
+      initialPinned[Number(k)] = [...v];
+    }
+    const initialMsgs: Record<number, ChatMsg[]> = {};
+    for (const [k, v] of Object.entries(PREVIEW_MESSAGES_BY_ROOM)) {
+      initialMsgs[Number(k)] = [...v];
+    }
+    initialMsgs[initialRoomId] = [...initialPreview.chat];
+
+    return {
+      connectionMode: "preview",
+      sseConnected: false,
+      primaryUrl: null,
+      fallbackUrl: null,
+      activeUrl: null,
+      session: null,
+      failover: null,
+      hutStatus: null,
+      lastError: null,
+
+      state: initialPreview,
+      activeRoom: initialRoomId,
+      route: options.initialRoute ?? { kind: "room", roomId: 1 },
+      history: [],
+      sidebarOpen: true,
+      sidebarWidth: 260,
+      spotlightOpen: options.demoMode === "spotlight",
+      runtimePopoverOpen: false,
+
+      roomMessages: initialMsgs,
+      roomHasEarlier: { 1: true },
+      loadingEarlier: {},
+      pinnedByRoom: initialPinned,
+      queuedByRoom: options.demoMode === "queue" ? { [initialRoomId]: [...PREVIEW_QUEUED] } : {},
+      busySendMode: "queue",
+
+      drafts: {},
+      replyTargets: {},
+      attachments: {},
+      failedSends: {},
+      sendingRooms: {},
+      jumpRequest: null,
+
+      reportPane: initialReportPane,
+      traceDrawer: null,
+      runtime: {
+        models: PREVIEW_MODELS,
+        target: PREVIEW_ROOM_TARGET,
+        account: PREVIEW_ROOM_ACCOUNT,
+        loading: false,
+        error: null,
+      },
+
+      liveState: liveStore.getState(),
+      liveTurn: options.demoMode === "live" || options.demoMode === "queue" ? PREVIEW_LIVE_TURN : null,
+
+      setHutStatus: (hutStatus) => set({ hutStatus }),
+      setSidebarOpen: (sidebarOpen) => set({ sidebarOpen }),
+      toggleSidebar: () => set((s) => ({ sidebarOpen: !s.sidebarOpen })),
+      setSidebarWidth: (sidebarWidth) => set({ sidebarWidth }),
+      setSpotlightOpen: (spotlightOpen) => set({ spotlightOpen }),
+      setRuntimePopoverOpen: (runtimePopoverOpen) => set({ runtimePopoverOpen }),
+
+      navigate: (nextRoute) => {
+        const cur = get().route;
+        if (sameRoute(cur, nextRoute)) return;
+        const nextHistory = [...get().history.filter((h) => routeKey(h) !== routeKey(nextRoute)), cur].slice(-25);
+        if (nextRoute.kind === "room") {
+          set({ route: nextRoute, history: nextHistory, activeRoom: nextRoute.roomId });
+          get().selectRoom(nextRoute.roomId);
+        } else {
+          set({ route: nextRoute, history: nextHistory });
+        }
+      },
+
+      goBack: () => {
+        const { history } = get();
+        if (history.length === 0) return;
+        const prev = history[history.length - 1]!;
+        const rest = history.slice(0, -1);
+        if (prev.kind === "room") {
+          set({ route: prev, history: rest, activeRoom: prev.roomId });
+          get().selectRoom(prev.roomId);
+        } else {
+          set({ route: prev, history: rest });
+        }
+      },
+
+      handleDeepLink: (rawUrl) => {
+        const parsed = parseDeepLink(rawUrl);
+        if (!parsed) return false;
+        get().navigate(parsed.route);
+        if (parsed.route.kind === "room" && parsed.draftText) {
+          get().setDraft(parsed.route.roomId, parsed.draftText);
+        }
+        return true;
+      },
+
+      selectRoom: (roomId) => {
+        const prev = get();
+        const switching = prev.activeRoom !== roomId || prev.route.kind !== "room";
+        set({
+          activeRoom: roomId,
+          route: { kind: "room", roomId },
+          liveTurn: liveStore.getState().byRoom[roomId] ?? null,
+        });
+
+        if (prev.connectionMode === "preview") {
+          set((s) => {
+            const current = s.state;
+            if (!current) return s;
+            const rooms = (current.rooms ?? []).map((r) => (r.id === roomId ? { ...r, unread: 0 } : r));
+            const messages = s.roomMessages[roomId] ?? [...(PREVIEW_MESSAGES_BY_ROOM[roomId] ?? [])];
+            const pinned = s.pinnedByRoom[roomId] ?? [...(PREVIEW_PINNED_BY_ROOM[roomId] ?? [])];
+            return {
+              roomMessages: { ...s.roomMessages, [roomId]: messages },
+              pinnedByRoom: { ...s.pinnedByRoom, [roomId]: pinned },
+              state: { ...current, room: roomId, rooms, chat: messages, pinned },
+            };
+          });
+          return;
+        }
+
+        if (client && switching) {
+          client.markSeen(roomId).catch(() => undefined);
+          get()
+            .refreshRoomState(roomId)
+            .catch(() => undefined);
+          startRoomStream(store, client, roomId);
+        }
+      },
+
+      enablePreviewDemo: (demoMode = null) => {
+        stopStreams();
+        failoverCtrl?.stop();
+        failoverCtrl = null;
+        client = null;
+        previewHistoryPage = 0;
+        const preview = buildPreviewState(1, demoMode);
+        if (demoMode === "live" || demoMode === "queue") {
+          liveStore.getState().set(1, PREVIEW_LIVE_TURN);
+        } else {
+          liveStore.getState().set(1, null);
+        }
+        const initialPinned: Record<number, PinnedMessage[]> = {};
+        for (const [k, v] of Object.entries(PREVIEW_PINNED_BY_ROOM)) {
+          initialPinned[Number(k)] = [...v];
+        }
+        const initialMsgs: Record<number, ChatMsg[]> = {};
+        for (const [k, v] of Object.entries(PREVIEW_MESSAGES_BY_ROOM)) {
+          initialMsgs[Number(k)] = [...v];
+        }
+        initialMsgs[1] = [...preview.chat];
+        set({
+          connectionMode: "preview",
+          sseConnected: false,
+          primaryUrl: null,
+          activeUrl: null,
+          session: null,
+          state: preview,
+          activeRoom: 1,
+          route: { kind: "room", roomId: 1 },
+          roomMessages: initialMsgs,
+          roomHasEarlier: { 1: true },
+          pinnedByRoom: initialPinned,
+          queuedByRoom: demoMode === "queue" ? { 1: [...PREVIEW_QUEUED] } : {},
+          liveTurn: demoMode === "live" || demoMode === "queue" ? PREVIEW_LIVE_TURN : null,
+          reportPane:
+            demoMode === "report"
+              ? {
+                  title: "Electron + Rust Hut Runtime Profile",
+                  url: "preview://runtime-profile.html",
+                  html: PREVIEW_REPORT_HTML,
+                  loading: false,
+                  error: null,
+                  widthPx: 480,
+                  expanded: false,
+                }
+              : null,
+        });
+      },
+
+      connect: async ({ primaryUrl, accessToken = null, session = null, fallbackUrl = null, fallbackToken = null, onThemePage }) => {
+        stopStreams();
+        failoverCtrl?.stop();
+
+        const ctrl = new FailoverController({
+          primary: { baseUrl: primaryUrl, accessToken },
+          fallback: fallbackUrl ? { baseUrl: fallbackUrl, accessToken: fallbackToken ?? accessToken } : null,
+          fetchImpl: options.fetchImpl,
+          onChange: (snapshot) => {
+            const active = ctrl.getActiveClient();
+            const changedClient = client !== active;
+            client = active;
+            set({
+              failover: snapshot,
+              activeUrl: snapshot.activeUrl,
+              connectionMode: snapshot.health === "offline" ? "offline" : snapshot.role === "fallback" ? "fallback" : "live",
+            });
+            if (changedClient) {
+              const room = get().activeRoom;
+              startRoomStream(store, active, room);
+              get()
+                .refreshRoomState(room)
+                .catch(() => undefined);
+            }
+          },
+        });
+        failoverCtrl = ctrl;
+        client = ctrl.getActiveClient();
+        set({
+          primaryUrl: ctrl.getPrimaryClient().getBaseUrl(),
+          fallbackUrl,
+          activeUrl: client.getBaseUrl(),
+          session: session ?? null,
+          connectionMode: "live",
+          lastError: null,
+          failover: ctrl.getSnapshot(),
+          roomMessages: {},
+          pinnedByRoom: {},
+          queuedByRoom: {},
+        });
+
+        const room = get().activeRoom;
+        const [stateResult, themeResult] = await Promise.allSettled([client.getStateCached(room, true), client.getTheme()]);
+        if (stateResult.status === "fulfilled") {
+          applyServerState(store, stateResult.value);
+        } else {
+          set({
+            lastError: stateResult.reason instanceof Error ? stateResult.reason.message : "Failed to connect",
+          });
+        }
+        if (themeResult.status === "fulfilled") {
+          (onThemePage ?? options.onThemeSync)?.(themeResult.value);
+        }
+
+        ctrl.start();
+        startRoomStream(store, client, room);
+        get()
+          .loadRuntimeDetails(room)
+          .catch(() => undefined);
+      },
+
+      disconnect: () => {
+        stopStreams();
+        failoverCtrl?.stop();
+        failoverCtrl = null;
+        client = null;
+        get().enablePreviewDemo(null);
+      },
+
+      tryPrimary: async () => {
+        if (!failoverCtrl) return false;
+        const res = await failoverCtrl.tryPrimary();
+        set({ failover: res.snapshot });
+        if (res.switched) {
+          client = failoverCtrl.getActiveClient();
+          const room = get().activeRoom;
+          startRoomStream(store, client, room);
+          await get().refreshRoomState(room);
+        }
+        return res.switched;
+      },
+
+      refreshRoomState: async (targetRoom) => {
+        if (!client) return;
+        const room = targetRoom ?? get().activeRoom;
+        try {
+          const fresh = await client.getStateCached(room, true);
+          applyServerState(store, fresh);
+          set({ lastError: null });
+        } catch (err) {
+          if (err instanceof ApiError && err.status === 304) return;
+          set({ lastError: err instanceof Error ? err.message : "State sync error" });
+        }
+      },
+
+      loadEarlier: async (roomId) => {
+        if (get().loadingEarlier[roomId]) return;
+        const current = get().roomMessages[roomId] ?? [];
+        const oldestId = current[0]?.id ?? 0;
+
+        if (!client || get().connectionMode === "preview") {
+          if (!get().roomHasEarlier[roomId]) return;
+          set((s) => ({ loadingEarlier: { ...s.loadingEarlier, [roomId]: true } }));
+          previewHistoryPage += 1;
+          const olderId = Math.max(1, (oldestId || 100) - 20);
+          const older: ChatMsg[] = [
+            {
+              id: olderId,
+              mine: true,
+              time: "09:10",
+              at: "2026-12-03T06:10:00Z",
+              text: `Loaded earlier preview page #${previewHistoryPage}: initial architecture notes pinned here.`,
+            },
+            {
+              id: olderId + 1,
+              mine: false,
+              time: "09:12",
+              at: "2026-12-03T06:12:00Z",
+              text: "Design tokens and accessibility contrast checks recorded before Phase 2.",
+            },
+          ];
+          set((s) => ({
+            roomMessages: { ...s.roomMessages, [roomId]: mergeMessagesById(older, s.roomMessages[roomId] ?? []) },
+            roomHasEarlier: { ...s.roomHasEarlier, [roomId]: previewHistoryPage < 2 },
+            loadingEarlier: { ...s.loadingEarlier, [roomId]: false },
+          }));
+          return;
+        }
+
+        if (oldestId <= 0) return;
+        set((s) => ({ loadingEarlier: { ...s.loadingEarlier, [roomId]: true } }));
+        try {
+          const page = await client.history(roomId, { before: oldestId });
+          set((s) => ({
+            roomMessages: { ...s.roomMessages, [roomId]: mergeMessagesById(page.chat, s.roomMessages[roomId] ?? []) },
+            roomHasEarlier: { ...s.roomHasEarlier, [roomId]: page.chat.length >= HISTORY_PAGE_SIZE },
+            loadingEarlier: { ...s.loadingEarlier, [roomId]: false },
+          }));
+        } catch {
+          set((s) => ({ loadingEarlier: { ...s.loadingEarlier, [roomId]: false } }));
+        }
+      },
+
+      jumpToMessage: async (roomId, messageId) => {
+        if (get().activeRoom !== roomId || get().route.kind !== "room") {
+          get().selectRoom(roomId);
+        }
+        let safety = 0;
+        while (!(get().roomMessages[roomId] ?? []).some((m) => m.id === messageId) && get().roomHasEarlier[roomId] && safety < 10) {
+          await get().loadEarlier(roomId);
+          safety += 1;
+        }
+        const found = (get().roomMessages[roomId] ?? []).some((m) => m.id === messageId);
+        if (!found) return false;
+        const seq = (get().jumpRequest?.seq ?? 0) + 1;
+        set({ jumpRequest: { room: roomId, messageId, seq } });
+        return true;
+      },
+
+      clearJumpRequest: () => set({ jumpRequest: null }),
+
+      setDraft: (roomId, text) =>
+        set((s) => ({
+          drafts: { ...s.drafts, [roomId]: text },
+        })),
+
+      setReplyTarget: (roomId, target) =>
+        set((s) => ({
+          replyTargets: { ...s.replyTargets, [roomId]: target },
+        })),
+
+      addAttachment: (roomId, attachment) =>
+        set((s) => ({
+          attachments: {
+            ...s.attachments,
+            [roomId]: [...(s.attachments[roomId] ?? []), attachment],
+          },
+        })),
+
+      updateAttachment: (roomId, id, patch) =>
+        set((s) => ({
+          attachments: {
+            ...s.attachments,
+            [roomId]: (s.attachments[roomId] ?? []).map((a) => (a.id === id ? { ...a, ...patch } : a)),
+          },
+        })),
+
+      removeAttachment: (roomId, id) =>
+        set((s) => ({
+          attachments: {
+            ...s.attachments,
+            [roomId]: (s.attachments[roomId] ?? []).filter((a) => a.id !== id),
+          },
+        })),
+
+      uploadAndAttach: async (roomId, data, name, kind, contentType) => {
+        const localId = `att-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+        get().addAttachment(roomId, { id: localId, name, kind, uploading: true, progress: 0.25 });
+        if (!client || get().connectionMode === "preview") {
+          get().updateAttachment(roomId, localId, {
+            uploading: false,
+            progress: 1,
+            uploaded: { name, kind, url: `/uploads/${encodeURIComponent(name)}`, path: `uploads/${name}` },
+          });
+          return;
+        }
+        try {
+          const uploaded = await client.uploadFile(data, name, contentType);
+          get().updateAttachment(roomId, localId, { uploading: false, progress: 1, uploaded });
+        } catch (err) {
+          get().updateAttachment(roomId, localId, {
+            uploading: false,
+            error: err instanceof Error ? err.message : "Upload failed",
+          });
+        }
+      },
+
+      transcribeAudio: async (data, name) => {
+        if (!client || get().connectionMode === "preview") {
+          return "Captured voice dictation note.";
+        }
+        return client.transcribeAudio(data, name);
+      },
+
+      sendMessage: async (roomId, overrideMode) => {
+        const s = get();
+        const text = (s.drafts[roomId] ?? "").trim();
+        const readyFiles = (s.attachments[roomId] ?? []).filter((a) => a.uploaded).map((a) => a.uploaded!);
+        if (!text && readyFiles.length === 0) return false;
+        if (s.sendingRooms[roomId]) return false;
+
+        const reply = s.replyTargets[roomId] ?? null;
+        const isWorkingNow = Boolean(liveStore.getState().byRoom[roomId] || (s.state?.room === roomId && s.state.busy));
+        const mode: BusySendMode | undefined = overrideMode ?? (isWorkingNow ? s.busySendMode : undefined);
+
+        const req: TalkRequest = {
+          room: roomId,
+          text,
+          files: readyFiles,
+          ...(reply ? { replyTo: reply.messageId } : {}),
+          ...(reply?.quotedExcerpt ? { replyQuote: reply.quotedExcerpt } : {}),
+          ...(mode ? { mode } : {}),
+        };
+
+        set((cur) => ({
+          sendingRooms: { ...cur.sendingRooms, [roomId]: true },
+          drafts: { ...cur.drafts, [roomId]: "" },
+          replyTargets: { ...cur.replyTargets, [roomId]: null },
+          attachments: { ...cur.attachments, [roomId]: [] },
+        }));
+
+        if (!client || s.connectionMode === "preview") {
+          const newId = Date.now();
+          const newMsg: ChatMsg = {
+            id: newId,
+            mine: true,
+            time: "Now",
+            at: new Date().toISOString(),
+            text,
+            files: readyFiles.length > 0 ? readyFiles : undefined,
+            reply: reply
+              ? {
+                  id: reply.messageId,
+                  mine: reply.mine,
+                  at: reply.at,
+                  text: reply.quotedExcerpt ?? reply.previewText,
+                  quoted: Boolean(reply.quotedExcerpt),
+                }
+              : undefined,
+          };
+          set((cur) => {
+            const existing = cur.roomMessages[roomId] ?? [];
+            const nextMsgs = mergeMessagesById(existing, [newMsg]);
+            const queueBehind = isWorkingNow && (mode ?? "queue") === "queue";
+            const nextQueued = queueBehind ? [...(cur.queuedByRoom[roomId] ?? []), { id: newId, text, at: new Date().toISOString() }] : [];
+            if (isWorkingNow && mode === "interrupt") {
+              liveStore.getState().set(roomId, null);
+            }
+            return {
+              sendingRooms: { ...cur.sendingRooms, [roomId]: false },
+              roomMessages: { ...cur.roomMessages, [roomId]: nextMsgs },
+              queuedByRoom: { ...cur.queuedByRoom, [roomId]: nextQueued },
+              state: cur.state ? { ...cur.state, chat: nextMsgs, queued: nextQueued, busy: queueBehind } : cur.state,
+            };
+          });
+          return true;
+        }
+
+        try {
+          if (s.state?.thread?.room === roomId && mode !== "interrupt") {
+            await client.steerThread(roomId, {
+              text: req.text,
+              files: req.files,
+              ...(req.replyTo !== undefined ? { replyTo: req.replyTo } : {}),
+              ...(req.replyQuote !== undefined ? { replyQuote: req.replyQuote } : {}),
+            });
+          } else {
+            await client.postTalk(req);
+          }
+          await get().refreshRoomState(roomId);
+          set((cur) => ({ sendingRooms: { ...cur.sendingRooms, [roomId]: false } }));
+          return true;
+        } catch (err) {
+          const errMsg = err instanceof Error ? err.message : "Failed to send message";
+          const failedItem: FailedOutgoing = {
+            localId: `fail-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            room: roomId,
+            text,
+            files: readyFiles,
+            replyTo: reply?.messageId,
+            replyQuote: reply?.quotedExcerpt ?? undefined,
+            mode,
+            error: errMsg,
+            at: new Date().toISOString(),
+          };
+          set((cur) => ({
+            sendingRooms: { ...cur.sendingRooms, [roomId]: false },
+            failedSends: { ...cur.failedSends, [roomId]: [...(cur.failedSends[roomId] ?? []), failedItem] },
+          }));
+          return false;
+        }
+      },
+
+      retryFailedSend: async (roomId, localId) => {
+        const failed = (get().failedSends[roomId] ?? []).find((f) => f.localId === localId);
+        if (!failed) return false;
+        get().dismissFailedSend(roomId, localId);
+        if (!client) {
+          get().setDraft(roomId, failed.text);
+          return get().sendMessage(roomId, failed.mode);
+        }
+        try {
+          await client.postTalk({
+            room: roomId,
+            text: failed.text,
+            files: failed.files,
+            replyTo: failed.replyTo,
+            replyQuote: failed.replyQuote,
+            mode: failed.mode,
+          });
+          await get().refreshRoomState(roomId);
+          return true;
+        } catch (err) {
+          const errMsg = err instanceof Error ? err.message : "Retry failed";
+          set((cur) => ({
+            failedSends: {
+              ...cur.failedSends,
+              [roomId]: [...(cur.failedSends[roomId] ?? []), { ...failed, error: errMsg }],
+            },
+          }));
+          return false;
+        }
+      },
+
+      dismissFailedSend: (roomId, localId) =>
+        set((s) => ({
+          failedSends: {
+            ...s.failedSends,
+            [roomId]: (s.failedSends[roomId] ?? []).filter((f) => f.localId !== localId),
+          },
+        })),
+
+      interruptTurn: async (roomId) => {
+        if (!client || get().connectionMode === "preview") {
+          liveStore.getState().set(roomId, null);
+          set((s) => ({
+            liveTurn: null,
+            state: s.state ? { ...s.state, busy: false, live: null } : s.state,
+          }));
+          return;
+        }
+        const reply = await client.applySettings({ room: roomId, interrupt: true });
+        applyServerState(store, reply);
+      },
+
+      pinMessage: async (roomId, messageId) => {
+        const s = get();
+        const prevPinned = s.pinnedByRoom[roomId] ?? [];
+        const prevMsgs = s.roomMessages[roomId] ?? [];
+        const msg = prevMsgs.find((m) => m.id === messageId);
+        if (!msg || msg.event) return;
+
+        const optimisticEntry: PinnedMessage = {
+          id: msg.id,
+          mine: msg.mine,
+          at: msg.at ?? new Date().toISOString(),
+          pinnedAt: new Date().toISOString(),
+          text: msg.text.replace(/\s+/g, " ").trim().slice(0, 160),
+          file: msg.files?.[0] ?? null,
+        };
+        const nextPinned = [optimisticEntry, ...prevPinned.filter((p) => p.id !== messageId)];
+        set((cur) => ({
+          pinnedByRoom: { ...cur.pinnedByRoom, [roomId]: nextPinned },
+          roomMessages: { ...cur.roomMessages, [roomId]: syncMessagePinFlags(cur.roomMessages[roomId] ?? [], nextPinned) },
+        }));
+
+        if (!client || s.connectionMode === "preview") return;
+        try {
+          const res = await client.pinMessage(messageId);
+          set((cur) => ({
+            pinnedByRoom: { ...cur.pinnedByRoom, [res.room]: res.pinned },
+            roomMessages: {
+              ...cur.roomMessages,
+              [res.room]: syncMessagePinFlags(cur.roomMessages[res.room] ?? [], res.pinned),
+            },
+          }));
+        } catch (err) {
+          set((cur) => ({
+            pinnedByRoom: { ...cur.pinnedByRoom, [roomId]: prevPinned },
+            roomMessages: { ...cur.roomMessages, [roomId]: syncMessagePinFlags(cur.roomMessages[roomId] ?? [], prevPinned) },
+          }));
+          throw err;
+        }
+      },
+
+      unpinMessage: async (roomId, messageId) => {
+        const s = get();
+        const prevPinned = s.pinnedByRoom[roomId] ?? [];
+        const nextPinned = prevPinned.filter((p) => p.id !== messageId);
+        set((cur) => ({
+          pinnedByRoom: { ...cur.pinnedByRoom, [roomId]: nextPinned },
+          roomMessages: { ...cur.roomMessages, [roomId]: syncMessagePinFlags(cur.roomMessages[roomId] ?? [], nextPinned) },
+        }));
+
+        if (!client || s.connectionMode === "preview") return;
+        try {
+          const res = await client.unpinMessage(messageId);
+          set((cur) => ({
+            pinnedByRoom: { ...cur.pinnedByRoom, [res.room]: res.pinned },
+            roomMessages: {
+              ...cur.roomMessages,
+              [res.room]: syncMessagePinFlags(cur.roomMessages[res.room] ?? [], res.pinned),
+            },
+          }));
+        } catch (err) {
+          set((cur) => ({
+            pinnedByRoom: { ...cur.pinnedByRoom, [roomId]: prevPinned },
+            roomMessages: { ...cur.roomMessages, [roomId]: syncMessagePinFlags(cur.roomMessages[roomId] ?? [], prevPinned) },
+          }));
+          throw err;
+        }
+      },
+
+      setBusySendMode: async (mode) => {
+        const prev = get().busySendMode;
+        set({ busySendMode: mode });
+        if (!client || get().connectionMode === "preview") {
+          set((s) => ({ state: s.state ? { ...s.state, busySendMode: mode } : s.state }));
+          return;
+        }
+        try {
+          const reply = await client.applySettings({ room: get().activeRoom, busySendMode: mode });
+          applyServerState(store, reply);
+        } catch (err) {
+          set({ busySendMode: prev });
+          throw err;
+        }
+      },
+
+      cancelQueued: async (roomId, messageId) => {
+        const prevQueued = get().queuedByRoom[roomId] ?? [];
+        const nextQueued = prevQueued.filter((q) => q.id !== messageId);
+        set((s) => ({
+          queuedByRoom: { ...s.queuedByRoom, [roomId]: nextQueued },
+        }));
+        if (!client || get().connectionMode === "preview") return;
+        try {
+          const reply = await client.applySettings({ queueCancel: { room: roomId, message: messageId } });
+          applyServerState(store, reply);
+        } catch (err) {
+          set((s) => ({ queuedByRoom: { ...s.queuedByRoom, [roomId]: prevQueued } }));
+          throw err;
+        }
+      },
+
+      runQueuedNow: async (roomId, messageId) => {
+        const prevQueued = get().queuedByRoom[roomId] ?? [];
+        const item = prevQueued.find((q) => q.id === messageId);
+        const nextQueued = prevQueued.filter((q) => q.id !== messageId);
+        set((s) => ({
+          queuedByRoom: { ...s.queuedByRoom, [roomId]: nextQueued },
+        }));
+        if (!client || get().connectionMode === "preview") {
+          if (item) {
+            liveStore.getState().set(roomId, {
+              ...PREVIEW_LIVE_TURN,
+              turn: (PREVIEW_LIVE_TURN.turn ?? 14) + 1,
+              doing: `Running "${item.text.slice(0, 48)}" now`,
+              text: `Switched immediately to your queued request: **${item.text}**`,
+            });
+          }
+          return;
+        }
+        try {
+          const reply = await client.applySettings({ queueRunNow: { room: roomId, message: messageId } });
+          applyServerState(store, reply);
+        } catch (err) {
+          set((s) => ({ queuedByRoom: { ...s.queuedByRoom, [roomId]: prevQueued } }));
+          throw err;
+        }
+      },
+
+      openReport: async (title, url) => {
+        reportAbort?.abort();
+        const prevPane = get().reportPane;
+        const widthPx = prevPane?.widthPx ?? 520;
+        const expanded = prevPane?.expanded ?? false;
+
+        if (url.startsWith("preview://")) {
+          set({
+            reportPane: {
+              title,
+              url,
+              html: PREVIEW_REPORT_HTML,
+              loading: false,
+              error: null,
+              widthPx,
+              expanded,
+            },
+          });
+          return;
+        }
+
+        const controller = new AbortController();
+        reportAbort = controller;
+        set({
+          reportPane: { title, url, html: null, loading: true, error: null, widthPx, expanded },
+        });
+        try {
+          const html = client
+            ? await client.fetchText(url, controller.signal)
+            : await (await fetch(url, { signal: controller.signal })).text();
+          if (controller.signal.aborted) return;
+          set((s) => (s.reportPane ? { reportPane: { ...s.reportPane, html, loading: false, error: null } } : s));
+        } catch (err) {
+          if (controller.signal.aborted) return;
+          set((s) =>
+            s.reportPane
+              ? {
+                  reportPane: {
+                    ...s.reportPane,
+                    loading: false,
+                    error: err instanceof Error ? err.message : "Failed to load report",
+                  },
+                }
+              : s,
+          );
+        }
+      },
+
+      closeReport: () => {
+        reportAbort?.abort();
+        reportAbort = null;
+        set({ reportPane: null });
+      },
+
+      toggleReportExpanded: () => set((s) => (s.reportPane ? { reportPane: { ...s.reportPane, expanded: !s.reportPane.expanded } } : s)),
+
+      setReportWidth: (widthPx) => set((s) => (s.reportPane ? { reportPane: { ...s.reportPane, widthPx } } : s)),
+
+      openTrace: async (messageId) => {
+        set({ traceDrawer: { messageId, trace: null, loading: true, error: null } });
+        if (!client || get().connectionMode === "preview") {
+          set({
+            traceDrawer: {
+              messageId,
+              loading: false,
+              error: null,
+              trace: {
+                message: messageId,
+                summary: { steps: 3, files: 2, added: 64, removed: 8, commands: 1 },
+                steps: [
+                  {
+                    id: "t1",
+                    kind: "tool",
+                    label: "Read src/api/client.ts",
+                    status: "done",
+                    detail: { files: [{ path: "src/api/client.ts", added: 42, removed: 4 }] },
+                  },
+                  {
+                    id: "t2",
+                    kind: "tool",
+                    label: "Run pnpm test",
+                    status: "done",
+                    detail: { command: "pnpm --filter @emberhut/desktop-electron test", exit: 0, output: "All tests passed." },
+                  },
+                ],
+              },
+            },
+          });
+          return;
+        }
+        try {
+          const trace = await client.messageTrace(messageId);
+          set({ traceDrawer: { messageId, trace, loading: false, error: null } });
+        } catch (err) {
+          set({
+            traceDrawer: {
+              messageId,
+              trace: null,
+              loading: false,
+              error: err instanceof Error ? err.message : "Failed to load trace",
+            },
+          });
+        }
+      },
+
+      closeTrace: () => set({ traceDrawer: null }),
+
+      loadRuntimeDetails: async (roomId) => {
+        if (!client || get().connectionMode === "preview") {
+          set({
+            runtime: {
+              models: PREVIEW_MODELS,
+              target: PREVIEW_ROOM_TARGET,
+              account: PREVIEW_ROOM_ACCOUNT,
+              loading: false,
+              error: null,
+            },
+          });
+          return;
+        }
+        set((s) => ({ runtime: { ...s.runtime, loading: true, error: null } }));
+        try {
+          const [models, target, account] = await Promise.all([
+            client.getEmberModel(),
+            client.getRoomTarget(roomId),
+            client.getRoomAccount(roomId),
+          ]);
+          set({ runtime: { models, target, account, loading: false, error: null } });
+        } catch (err) {
+          set((s) => ({
+            runtime: { ...s.runtime, loading: false, error: err instanceof Error ? err.message : "Failed to load runtime config" },
+          }));
+        }
+      },
+
+      chooseRoomModel: async (roomId, choice) => {
+        if (!client || get().connectionMode === "preview") {
+          const models = get().runtime.models ?? PREVIEW_MODELS;
+          const option = choice ? models.options.find((o) => o.model === choice.model) : models.options[1];
+          const updated: EmberModel = {
+            ...models,
+            rooms: models.rooms.map((r) =>
+              r.room === (roomId ?? 1) ? { ...r, own: choice, current: choice ?? models.default, label: option?.label ?? models.label } : r,
+            ),
+          };
+          set((s) => ({
+            runtime: { ...s.runtime, models: updated },
+            state: s.state
+              ? {
+                  ...s.state,
+                  emberModel: {
+                    provider: (choice ?? models.default).provider,
+                    model: (choice ?? models.default).model,
+                    label: option?.label ?? models.label,
+                    own: Boolean(choice),
+                    available: option?.available ?? true,
+                  },
+                }
+              : s.state,
+          }));
+          return;
+        }
+        const models = await client.chooseEmberModel({ room: roomId, choice });
+        set((s) => ({ runtime: { ...s.runtime, models } }));
+        await get().refreshRoomState(roomId);
+        await get().loadRuntimeDetails(roomId ?? get().activeRoom);
+      },
+
+      setRoomTarget: async (roomId, change) => {
+        if (!client || get().connectionMode === "preview") {
+          const prevTarget = get().runtime.target ?? PREVIEW_ROOM_TARGET;
+          const nextBadge =
+            change.target === "auto" || change.target === null
+              ? { label: "Server (auto)", online: true, own: false, machine: null, folder: null }
+              : change.target
+                ? {
+                    label: change.target.machine,
+                    machine: change.target.machine,
+                    folder: change.target.cwd,
+                    online: true,
+                    own: true,
+                  }
+                : prevTarget.current;
+          set((s) => ({
+            runtime: {
+              ...s.runtime,
+              target: { ...prevTarget, target: change.target ?? "auto", current: nextBadge },
+            },
+            state: s.state ? { ...s.state, roomTarget: nextBadge } : s.state,
+          }));
+          return;
+        }
+        const target = await client.setRoomTarget(roomId, change);
+        set((s) => ({ runtime: { ...s.runtime, target } }));
+        await get().refreshRoomState(roomId);
+      },
+
+      setRoomAccount: async (roomId, account) => {
+        if (!client || get().connectionMode === "preview") {
+          const prevAcct = get().runtime.account ?? PREVIEW_ROOM_ACCOUNT;
+          const picked = account ? prevAcct.accounts.find((a) => a.id === account) : prevAcct.accounts[0];
+          const nextCurrent = picked
+            ? {
+                ...prevAcct.current,
+                own: Boolean(account),
+                accountId: picked.id,
+                label: picked.name,
+                used5h: picked.used5h ?? prevAcct.current.used5h,
+                used7d: picked.used7d ?? prevAcct.current.used7d,
+              }
+            : prevAcct.current;
+          set((s) => ({
+            runtime: { ...s.runtime, account: { ...prevAcct, own: account, current: nextCurrent } },
+            state: s.state ? { ...s.state, roomAccount: nextCurrent } : s.state,
+          }));
+          return;
+        }
+        const updated = await client.setRoomAccount(roomId, { account });
+        set((s) => ({ runtime: { ...s.runtime, account: updated } }));
+        await get().refreshRoomState(roomId);
+      },
+
+      refreshUsage: async () => {
+        if (!client || get().connectionMode === "preview") return;
+        await client.checkUsage();
+        await get().loadRuntimeDetails(get().activeRoom);
+      },
+
+      syncThemeToServer: async (change) => {
+        if (!client || get().connectionMode === "preview") return null;
+        return client.postTheme(change);
+      },
+
+      dispose: () => {
+        stopStreams();
+        reportAbort?.abort();
+        reportAbort = null;
+        failoverCtrl?.stop();
+        failoverCtrl = null;
+      },
+    };
+  });
+
+  liveStore.subscribe((nextLiveState) => {
+    const room = store.getState().activeRoom;
+    store.setState({
+      liveState: nextLiveState,
+      liveTurn: nextLiveState.byRoom[room] ?? null,
+    });
+  });
+
+  if (options.demoMode === "live" || options.demoMode === "queue") {
+    liveStore.getState().set(initialRoomId, PREVIEW_LIVE_TURN);
+  }
+
+  return store;
+}
