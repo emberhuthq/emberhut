@@ -1,7 +1,6 @@
-import { BookmarkPlus } from "lucide-react";
 import { useState } from "react";
 import type { TaskFilter, TaskSort, TaskView } from "@/api/types.ts";
-import { Button, Dialog, DialogBody, Input, Switch, useToast } from "@/design-system/index.ts";
+import { Button, Dialog, DialogBody, Input, Switch, useToast, Icon } from "@/design-system/index.ts";
 import { fireAndForget, usePhase3Client } from "@/features/phase3Data.ts";
 
 export interface SaveViewDialogProps {
@@ -72,7 +71,7 @@ export function SaveViewDialog({ open, onOpenChange, filter, sort, onSaved }: Sa
             variant="primary"
             loading={saving}
             disabled={!name.trim() || saving}
-            iconLeft={<BookmarkPlus className="h-3.5 w-3.5" aria-hidden="true" />}
+            iconLeft={<Icon name="bookmark-plus" className="h-3.5 w-3.5" aria-hidden="true" />}
             onClick={() => fireAndForget(handleSave())}
           >
             Save view

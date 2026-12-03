@@ -1,4 +1,3 @@
-import { Bell, BellOff, BellRing, ImagePlus, RotateCcw, Send, Volume2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import type {
   KnownNotificationMode,
@@ -8,7 +7,7 @@ import type {
   RoomNotificationIcon,
   RoomNotificationPrefs,
 } from "@/api/types.ts";
-import { Badge, Button, Dialog, IconButton, Input, SegmentedControl, Select, cn, useToast } from "@/design-system/index.ts";
+import { Badge, Button, Dialog, IconButton, Input, SegmentedControl, Select, cn, useToast, Icon } from "@/design-system/index.ts";
 import { bytesToBase64DataUrl } from "@/features/fileViewer/fileViewerUtils.ts";
 import { getDesktopBridge } from "@/platform/bridge.ts";
 import {
@@ -379,7 +378,7 @@ export function RoomNotificationModal({ roomId, open, onOpenChange }: RoomNotifi
             variant="ghost"
             data-testid="room-notif-reset-btn"
             onClick={handleReset}
-            iconLeft={<RotateCcw className="h-3.5 w-3.5" />}
+            iconLeft={<Icon name="rotate-ccw" className="h-3.5 w-3.5" />}
           >
             Reset to defaults
           </Button>
@@ -415,7 +414,7 @@ export function RoomNotificationModal({ roomId, open, onOpenChange }: RoomNotifi
               variant="ghost"
               data-testid="room-notif-test-btn"
               onClick={handleTestNotification}
-              iconLeft={<Send className="h-3 w-3" />}
+              iconLeft={<Icon name="send" className="h-3 w-3" />}
             >
               Send test
             </Button>
@@ -445,17 +444,17 @@ export function RoomNotificationModal({ roomId, open, onOpenChange }: RoomNotifi
               </p>
               <div className="mt-1 flex flex-wrap items-center gap-1.5">
                 {effectiveMode === "muted" && (
-                  <Badge tone="warn" variant="soft" icon={<BellOff className="h-3 w-3" />}>
+                  <Badge tone="warn" variant="soft" icon={<Icon name="bell-off" className="h-3 w-3" />}>
                     Muted{muteRemainingLabel ? ` · ${muteRemainingLabel}` : ""}
                   </Badge>
                 )}
                 {effectiveMode === "important" && (
-                  <Badge tone="accent" variant="soft" icon={<BellRing className="h-3 w-3" />}>
+                  <Badge tone="accent" variant="soft" icon={<Icon name="bell-ring" className="h-3 w-3" />}>
                     Important only
                   </Badge>
                 )}
                 {effectiveMode === "all" && (
-                  <Badge tone="neutral" variant="soft" icon={<Bell className="h-3 w-3" />}>
+                  <Badge tone="neutral" variant="soft" icon={<Icon name="bell" className="h-3 w-3" />}>
                     All messages
                   </Badge>
                 )}
@@ -563,7 +562,7 @@ export function RoomNotificationModal({ roomId, open, onOpenChange }: RoomNotifi
               onClick={() => {
                 playNotificationSoundPreview(sound);
               }}
-              icon={<Volume2 className="h-4 w-4" />}
+              icon={<Icon name="volume" className="h-4 w-4" />}
             />
           </div>
 
@@ -725,7 +724,7 @@ export function RoomNotificationModal({ roomId, open, onOpenChange }: RoomNotifi
                   variant="secondary"
                   loading={uploadingImage}
                   onClick={() => fileInputRef.current?.click()}
-                  iconLeft={<ImagePlus className="h-3.5 w-3.5" />}
+                  iconLeft={<Icon name="image-plus" className="h-3.5 w-3.5" />}
                 >
                   Upload image…
                 </Button>

@@ -1,7 +1,6 @@
-import { Archive, CalendarOff, CheckCircle2, Circle, MessageSquare } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { SettingsChange, Todo } from "@/api/types.ts";
-import { Badge, Button, Card, CardBody, EmptyState, cn, useToast } from "@/design-system/index.ts";
+import { Badge, Button, Card, CardBody, EmptyState, cn, useToast, Icon } from "@/design-system/index.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import { ProgressRing } from "./ProgressRing.tsx";
 
@@ -140,7 +139,7 @@ export function GoalDetailPage({ goalId }: GoalDetailPageProps) {
                             }}
                             className="text-[var(--eh-text-muted)] transition-colors hover:text-[var(--eh-success)]"
                           >
-                            <Circle className="h-4 w-4" />
+                            <Icon name="circle" className="h-4 w-4" />
                           </button>
                         ) : (
                           <Badge tone="warn" variant="soft">
@@ -156,7 +155,7 @@ export function GoalDetailPage({ goalId }: GoalDetailPageProps) {
                           variant="ghost"
                           title="Next week"
                           aria-label={`Defer "${todo.text}" to next week`}
-                          iconLeft={<CalendarOff className="h-3 w-3" />}
+                          iconLeft={<Icon name="calendar-off" className="h-3 w-3" />}
                           onClick={() => {
                             dispatchTodoAction(
                               todo,
@@ -171,7 +170,7 @@ export function GoalDetailPage({ goalId }: GoalDetailPageProps) {
                           variant="ghost"
                           title="Archive"
                           aria-label={`Archive "${todo.text}"`}
-                          iconLeft={<Archive className="h-3 w-3" />}
+                          iconLeft={<Icon name="archive" className="h-3 w-3" />}
                           onClick={() => {
                             dispatchTodoAction(todo, { taskArchive: todo.id }, false, "Archived todo").catch(() => undefined);
                           }}
@@ -192,7 +191,7 @@ export function GoalDetailPage({ goalId }: GoalDetailPageProps) {
               {doneTodos.map((todo) => (
                 <div key={todo.id} className="flex items-center justify-between gap-2 px-2 py-1">
                   <div className="flex min-w-0 items-center gap-2">
-                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[var(--eh-success)]" />
+                    <Icon name="check-circle" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-success)]" />
                     <Badge tone={todo.who !== "assistant" ? "info" : "warn"} variant="soft">
                       {todo.who !== "assistant" ? "You" : "Ember"}
                     </Badge>
@@ -208,7 +207,7 @@ export function GoalDetailPage({ goalId }: GoalDetailPageProps) {
         <Button
           size="md"
           variant="primary"
-          iconLeft={<MessageSquare className="h-4 w-4" />}
+          iconLeft={<Icon name="message" className="h-4 w-4" />}
           onClick={() => {
             const room = store.getState().activeRoom;
             store.getState().setDraft(room, `About my goal "${goal.title}": `);

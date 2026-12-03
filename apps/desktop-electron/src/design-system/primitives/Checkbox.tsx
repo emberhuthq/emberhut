@@ -1,4 +1,4 @@
-import { Check, Minus } from "lucide-react";
+import { Icon } from "./Icon.tsx";
 import { useId } from "react";
 import { cn } from "../utils/cn.ts";
 
@@ -49,8 +49,8 @@ export function Checkbox({
             : "border-[var(--eh-outline)] bg-[var(--eh-surface)] hover:border-[var(--eh-text-muted)]",
         )}
       >
-        {isChecked && <Check className="h-3 w-3 stroke-[2.75]" aria-hidden="true" />}
-        {isIndeterminate && <Minus className="h-3 w-3 stroke-[2.75]" aria-hidden="true" />}
+        {isChecked && <Icon name="check" className="h-3 w-3 stroke-[2.75]" aria-hidden="true" />}
+        {isIndeterminate && <Icon name="minus" className="h-3 w-3 stroke-[2.75]" aria-hidden="true" />}
       </button>
       {(label || description) && (
         <div className="flex flex-col gap-0.5">

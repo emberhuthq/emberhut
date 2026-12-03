@@ -1,5 +1,4 @@
-import { ExternalLink, Maximize2, Minimize2, X } from "lucide-react";
-import { IconButton, Skeleton, SplitPane, useTheme, type ColorScheme } from "@/design-system/index.ts";
+import { IconButton, Skeleton, SplitPane, useTheme, type ColorScheme, Icon } from "@/design-system/index.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import type { ReactNode } from "react";
 
@@ -44,7 +43,7 @@ export function ReportSplitPane({ onOpenExternal, children }: ReportSplitPanePro
             variant="ghost"
             aria-label="Open report in browser"
             tooltip="Open in browser"
-            icon={<ExternalLink className="h-3.5 w-3.5" />}
+            icon={<Icon name="external-link" className="h-3.5 w-3.5" />}
             onClick={() => onOpenExternal(externalHttpUrl)}
           />
         )}
@@ -53,7 +52,7 @@ export function ReportSplitPane({ onOpenExternal, children }: ReportSplitPanePro
           variant="ghost"
           aria-label={report.expanded ? "Restore split report" : "Expand report"}
           tooltip={report.expanded ? "Restore split" : "Expand report (⌘⇧↵)"}
-          icon={report.expanded ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+          icon={report.expanded ? <Icon name="minimize" className="h-3.5 w-3.5" /> : <Icon name="maximize" className="h-3.5 w-3.5" />}
           onClick={() => store.getState().toggleReportExpanded()}
         />
         <IconButton
@@ -61,7 +60,7 @@ export function ReportSplitPane({ onOpenExternal, children }: ReportSplitPanePro
           variant="ghost"
           aria-label="Close report"
           tooltip="Close report (Esc)"
-          icon={<X className="h-3.5 w-3.5" />}
+          icon={<Icon name="x" className="h-3.5 w-3.5" />}
           onClick={() => store.getState().closeReport()}
         />
       </div>

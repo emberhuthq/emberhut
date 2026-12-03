@@ -1,22 +1,6 @@
-import {
-  Activity,
-  ChevronDown,
-  ChevronRight,
-  CircleUser,
-  CircleX,
-  ExternalLink,
-  Frame,
-  Network,
-  RefreshCw,
-  Search,
-  Settings,
-  Settings2,
-  Square,
-  SquareTerminal,
-} from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Job, JobsPage } from "@/api/types.ts";
-import { Badge, Button, Card, CardBody, Dialog, EmptyState, Input, SegmentedControl, cn, useToast } from "@/design-system/index.ts";
+import { Badge, Button, Card, CardBody, Dialog, EmptyState, Input, SegmentedControl, cn, useToast, Icon } from "@/design-system/index.ts";
 import { PREVIEW_JOBS } from "@/features/phase4PreviewData.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 
@@ -52,22 +36,22 @@ function jobTaskRef(job: Job): { id: number; title: string } | null {
 }
 
 function JobIcon({ kind, state }: { kind?: string; state: string }) {
-  if (state === "failed") return <CircleX className="h-4 w-4 shrink-0 text-[var(--eh-danger)]" />;
+  if (state === "failed") return <Icon name="circle-x" className="h-4 w-4 shrink-0 text-[var(--eh-danger)]" />;
   const live = state === "running" || state === "starting";
   const color = live ? "text-[var(--eh-info)]" : "text-[var(--eh-text-muted)]";
   switch (kind) {
     case "worker":
-      return <CircleUser className={cn("h-4 w-4 shrink-0", color)} />;
+      return <Icon name="circle-user" className={cn("h-4 w-4 shrink-0", color)} />;
     case "session":
-      return <SquareTerminal className={cn("h-4 w-4 shrink-0", color)} />;
+      return <Icon name="square-terminal" className={cn("h-4 w-4 shrink-0", color)} />;
     case "server":
-      return <Network className={cn("h-4 w-4 shrink-0", color)} />;
+      return <Icon name="network" className={cn("h-4 w-4 shrink-0", color)} />;
     case "service":
-      return <Settings2 className={cn("h-4 w-4 shrink-0", color)} />;
+      return <Icon name="settings-sliders" className={cn("h-4 w-4 shrink-0", color)} />;
     case "launchd":
-      return <Frame className={cn("h-4 w-4 shrink-0", color)} />;
+      return <Icon name="frame" className={cn("h-4 w-4 shrink-0", color)} />;
     default:
-      return <Settings className={cn("h-4 w-4 shrink-0", color)} />;
+      return <Icon name="settings" className={cn("h-4 w-4 shrink-0", color)} />;
   }
 }
 
@@ -234,7 +218,7 @@ export function WorkingPage() {
             size="sm"
             variant="ghost"
             aria-label={`Open ${job.title ?? job.id}`}
-            iconLeft={<ExternalLink className="h-3.5 w-3.5" />}
+            iconLeft={<Icon name="external-link" className="h-3.5 w-3.5" />}
             onClick={() => store.getState().navigate({ kind: "job", jobId: job.id })}
           >
             Open
@@ -243,7 +227,7 @@ export function WorkingPage() {
             <Button
               size="sm"
               variant="danger"
-              iconLeft={<Square className="h-3 w-3" />}
+              iconLeft={<Icon name="square" className="h-3 w-3" />}
               onClick={() => setConfirmJob({ job, action: "stop" })}
             >
               Stop
@@ -273,7 +257,7 @@ export function WorkingPage() {
           <Button
             size="sm"
             variant="secondary"
-            iconLeft={<RefreshCw className="h-3.5 w-3.5" />}
+            iconLeft={<Icon name="refresh" className="h-3.5 w-3.5" />}
             onClick={() => {
               loadJobs(true).catch(() => undefined);
             }}
@@ -330,14 +314,14 @@ export function WorkingPage() {
               onClear={() => setQuery("")}
               placeholder="Filter jobs, commands, huts…"
               inputSize="sm"
-              leading={<Search className="h-3.5 w-3.5" />}
+              leading={<Icon name="search" className="h-3.5 w-3.5" />}
             />
           </div>
         </div>
 
         {workJobs.length === 0 && serviceJobs.length === 0 ? (
           <EmptyState
-            icon={<Activity className="h-5 w-5 text-[var(--eh-accent)]" />}
+            icon={<Icon name="activity" className="h-5 w-5 text-[var(--eh-accent)]" />}
             title="No background jobs running"
             description={problem ?? "Active workers, coding sessions, and systemd units will appear here."}
           />
@@ -354,9 +338,9 @@ export function WorkingPage() {
                 >
                   <span>Services · {serviceJobs.length} (Always on: servers, feeds, listeners)</span>
                   {servicesOpen ? (
-                    <ChevronDown className="h-4 w-4 text-[var(--eh-text-faint)]" />
+                    <Icon name="chevron-down" className="h-4 w-4 text-[var(--eh-text-faint)]" />
                   ) : (
-                    <ChevronRight className="h-4 w-4 text-[var(--eh-text-faint)]" />
+                    <Icon name="chevron-right" className="h-4 w-4 text-[var(--eh-text-faint)]" />
                   )}
                 </button>
                 {servicesOpen && <div className="mt-2.5 flex flex-col gap-2">{serviceJobs.map(renderJobRow)}</div>}

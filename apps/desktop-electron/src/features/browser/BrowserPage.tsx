@@ -1,24 +1,6 @@
-import {
-  ArrowLeft,
-  ArrowRight,
-  ChevronDown,
-  ChevronUp,
-  ExternalLink,
-  Globe,
-  Hand,
-  Layers,
-  Lock,
-  MoreHorizontal,
-  MousePointerClick,
-  Paperclip,
-  RefreshCw,
-  TriangleAlert,
-  Undo2,
-  X,
-} from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { BrowserInfo, BrowserInput, BrowserSession } from "@/api/types.ts";
-import { Badge, Button, DropdownMenu, IconButton, Input, cn, useToast } from "@/design-system/index.ts";
+import { Badge, Button, DropdownMenu, IconButton, Input, cn, useToast, Icon } from "@/design-system/index.ts";
 import { PREVIEW_BROWSER } from "@/features/phase4PreviewData.ts";
 import { getDesktopBridge } from "@/platform/bridge.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
@@ -264,7 +246,7 @@ export function BrowserPage() {
             variant="ghost"
             aria-label="Back"
             disabled={!isMine}
-            icon={<ArrowLeft className="h-3.5 w-3.5" />}
+            icon={<Icon name="arrow-left" className="h-3.5 w-3.5" />}
             onClick={() => {
               sendInput({ kind: "back" }).catch(() => undefined);
             }}
@@ -274,7 +256,7 @@ export function BrowserPage() {
             variant="ghost"
             aria-label="Forward"
             disabled={!isMine}
-            icon={<ArrowRight className="h-3.5 w-3.5" />}
+            icon={<Icon name="arrow-right" className="h-3.5 w-3.5" />}
             onClick={() => {
               sendInput({ kind: "forward" }).catch(() => undefined);
             }}
@@ -284,7 +266,7 @@ export function BrowserPage() {
             variant="ghost"
             aria-label="Reload"
             disabled={!isMine}
-            icon={<RefreshCw className="h-3.5 w-3.5" />}
+            icon={<Icon name="refresh" className="h-3.5 w-3.5" />}
             onClick={() => {
               sendInput({ kind: "reload" }).catch(() => undefined);
             }}
@@ -307,9 +289,9 @@ export function BrowserPage() {
             readOnly={!isMine}
             leading={
               info.url.startsWith("https://") ? (
-                <Lock className="h-3.5 w-3.5 text-[var(--eh-success)]" />
+                <Icon name="lock" className="h-3.5 w-3.5 text-[var(--eh-success)]" />
               ) : (
-                <Globe className="h-3.5 w-3.5" />
+                <Icon name="globe" className="h-3.5 w-3.5" />
               )
             }
             onFocus={() => {
@@ -332,7 +314,7 @@ export function BrowserPage() {
                 size="sm"
                 variant="secondary"
                 disabled={!isMine}
-                iconLeft={<Layers className="h-3.5 w-3.5" />}
+                iconLeft={<Icon name="layers" className="h-3.5 w-3.5" />}
                 onClick={toggle}
                 {...aria}
               >
@@ -373,7 +355,7 @@ export function BrowserPage() {
                 size="sm"
                 variant="ghost"
                 aria-label="Browser options"
-                icon={<MoreHorizontal className="h-4 w-4" />}
+                icon={<Icon name="more-horizontal" className="h-4 w-4" />}
                 onClick={toggle}
                 {...aria}
               />
@@ -406,7 +388,7 @@ export function BrowserPage() {
               size="sm"
               variant="primary"
               data-testid="browser-handback-btn"
-              iconLeft={<Undo2 className="h-3.5 w-3.5" />}
+              iconLeft={<Icon name="undo" className="h-3.5 w-3.5" />}
               onClick={() => {
                 sendInput({ kind: "handback" }).catch(() => undefined);
               }}
@@ -418,7 +400,7 @@ export function BrowserPage() {
               size="sm"
               variant="primary"
               data-testid="browser-takeover-btn"
-              iconLeft={<Hand className="h-3.5 w-3.5" />}
+              iconLeft={<Icon name="hand" className="h-3.5 w-3.5" />}
               onClick={() => {
                 sendInput({ kind: "takeover", device: deviceId }).catch(() => undefined);
               }}
@@ -438,7 +420,7 @@ export function BrowserPage() {
           {isMine && info.handoff && <span className="text-[var(--eh-text)]">Ask: {info.handoff} · Give back when done</span>}
           {lastForwardedInput && isMine && (
             <Badge tone="neutral" variant="outline">
-              <MousePointerClick className="mr-1 h-3 w-3" />
+              <Icon name="pointer-click" className="mr-1 h-3 w-3" />
               {lastForwardedInput}
             </Badge>
           )}
@@ -446,7 +428,7 @@ export function BrowserPage() {
 
         {info.fileRequest && (
           <div className="flex items-center gap-2">
-            <Paperclip className="h-3.5 w-3.5 text-[var(--eh-accent)]" />
+            <Icon name="paperclip" className="h-3.5 w-3.5 text-[var(--eh-accent)]" />
             <span className="text-[var(--eh-text)]">The page wants a file</span>
             <input
               ref={fileInputRef}
@@ -466,7 +448,7 @@ export function BrowserPage() {
 
       {problem && (
         <div className="flex items-center gap-2 bg-[var(--eh-danger-soft)] px-4 py-1.5 text-[12px] text-[var(--eh-danger-text)]">
-          <TriangleAlert className="h-3.5 w-3.5" />
+          <Icon name="triangle-alert" className="h-3.5 w-3.5" />
           <span>{problem}</span>
         </div>
       )}
@@ -493,7 +475,7 @@ export function BrowserPage() {
           <div className="flex h-full w-full max-w-[960px] flex-col overflow-hidden rounded-[12px] border border-[var(--eh-border)] bg-[var(--eh-surface)] shadow-[var(--eh-shadow-md)]">
             <div className="flex items-center justify-between border-b border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] px-3.5 py-2 text-[12px]">
               <div className="flex items-center gap-2 truncate">
-                <Globe className="h-3.5 w-3.5 text-[var(--eh-accent)]" />
+                <Icon name="globe" className="h-3.5 w-3.5 text-[var(--eh-accent)]" />
                 <span className="truncate font-semibold text-[var(--eh-text)]">{info.title}</span>
                 <span className="truncate font-mono text-[11px] text-[var(--eh-text-faint)]">{info.url}</span>
               </div>
@@ -516,7 +498,8 @@ export function BrowserPage() {
                   >
                     <span className="max-w-[110px] truncate">{t.title}</span>
                     {tabs.length > 1 && isMine && (
-                      <X
+                      <Icon
+                        name="x"
                         className="h-3 w-3 opacity-70"
                         onClick={(ev) => {
                           ev.stopPropagation();
@@ -530,7 +513,7 @@ export function BrowserPage() {
             </div>
 
             <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
-              <Globe className="h-8 w-8 text-[var(--eh-accent)]" />
+              <Icon name="globe" className="h-8 w-8 text-[var(--eh-accent)]" />
               <div className="text-[15px] font-semibold text-[var(--eh-text)]">{info.title}</div>
               <p className="max-w-[460px] text-[12.5px] text-[var(--eh-text-muted)]">
                 {!info.connected && !isPreview
@@ -543,7 +526,7 @@ export function BrowserPage() {
                 <Button
                   size="sm"
                   variant="secondary"
-                  iconLeft={<ExternalLink className="h-3.5 w-3.5" />}
+                  iconLeft={<Icon name="external-link" className="h-3.5 w-3.5" />}
                   onClick={() => {
                     getDesktopBridge()
                       .shell.openExternal(session.url!)
@@ -583,7 +566,7 @@ export function BrowserPage() {
                 <Button
                   size="sm"
                   variant="ghost"
-                  iconLeft={<ChevronUp className="h-3.5 w-3.5" />}
+                  iconLeft={<Icon name="chevron-up" className="h-3.5 w-3.5" />}
                   onClick={() => setLastForwardedInput("Scroll up (-240px)")}
                 >
                   Scroll Up
@@ -591,7 +574,7 @@ export function BrowserPage() {
                 <Button
                   size="sm"
                   variant="ghost"
-                  iconLeft={<ChevronDown className="h-3.5 w-3.5" />}
+                  iconLeft={<Icon name="chevron-down" className="h-3.5 w-3.5" />}
                   onClick={() => setLastForwardedInput("Scroll down (+240px)")}
                 >
                   Scroll Down

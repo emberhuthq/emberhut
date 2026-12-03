@@ -1,8 +1,7 @@
-import { ArrowLeft, Bell, BellOff, BellRing, Info, Minus, PanelLeft, Search, Square, X } from "lucide-react";
 import { useState } from "react";
 import type { PinnedMessage } from "@/api/types.ts";
 import { routeTitle } from "@/app/routes.ts";
-import { Badge, IconButton, cn } from "@/design-system/index.ts";
+import { Badge, IconButton, cn, Icon } from "@/design-system/index.ts";
 import { PinnedMessagesBar } from "@/features/chat/PinnedMessagesBar.tsx";
 import { RoomIconBadge } from "@/features/notifications/RoomIconBadge.tsx";
 import { RoomNotificationModal } from "@/features/notifications/RoomNotificationModal.tsx";
@@ -87,7 +86,7 @@ export function WorkspaceHeader({ isMac, platform, onMinimize, onToggleMaximize,
               tooltip="Show sidebar"
               shortcut={sidebarShortcut}
               onClick={() => store.getState().toggleSidebar()}
-              icon={<PanelLeft className="h-4 w-4" />}
+              icon={<Icon name="panel-left" className="h-4 w-4" />}
             />
           </>
         )}
@@ -98,7 +97,7 @@ export function WorkspaceHeader({ isMac, platform, onMinimize, onToggleMaximize,
             variant="ghost"
             aria-label="Back"
             tooltip={`Back (${isMac ? "⌘[" : "Ctrl+["})`}
-            icon={<ArrowLeft className="h-3.5 w-3.5" />}
+            icon={<Icon name="arrow-left" className="h-3.5 w-3.5" />}
             onClick={() => store.getState().goBack()}
           />
         )}
@@ -148,7 +147,7 @@ export function WorkspaceHeader({ isMac, platform, onMinimize, onToggleMaximize,
           onClick={() => store.getState().setSpotlightOpen(true)}
           className="inline-flex h-7 items-center gap-1.5 rounded-[8px] border border-[var(--eh-border-subtle)] bg-[var(--eh-bg)]/80 px-2 text-[12px] text-[var(--eh-text-faint)] transition-colors duration-150 hover:border-[var(--eh-border)] hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text-muted)]"
         >
-          <Search className="h-3 w-3 shrink-0" aria-hidden="true" />
+          <Icon name="search" className="h-3 w-3 shrink-0" aria-hidden="true" />
           <span className="hidden sm:inline">Search…</span>
           <kbd className="hidden rounded border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-1 py-0.5 font-mono text-[10px] leading-none sm:inline">
             {isMac ? "⌘K" : "Ctrl+K"}
@@ -167,11 +166,15 @@ export function WorkspaceHeader({ isMac, platform, onMinimize, onToggleMaximize,
               icon={
                 <span className="relative inline-flex items-center justify-center">
                   {effNotifMode === "muted" ? (
-                    <BellOff className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />
+                    <Icon name="bell-off" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />
                   ) : effNotifMode === "important" ? (
-                    <BellRing className="h-3.5 w-3.5 text-[var(--eh-accent)]" />
+                    <Icon
+                      name="bell-ring"
+                      weight={hasCustomNotifPrefs ? "duotone" : "regular"}
+                      className="h-3.5 w-3.5 text-[var(--eh-accent)]"
+                    />
                   ) : (
-                    <Bell className="h-3.5 w-3.5" />
+                    <Icon name="bell" weight={hasCustomNotifPrefs ? "duotone" : "regular"} className="h-3.5 w-3.5" />
                   )}
                   {hasCustomNotifPrefs && effNotifMode !== "muted" && (
                     <span aria-hidden="true" className="absolute -top-0.5 -right-0.5 h-1.5 w-1.5 rounded-full bg-[var(--eh-accent)]" />
@@ -184,7 +187,7 @@ export function WorkspaceHeader({ isMac, platform, onMinimize, onToggleMaximize,
               variant="ghost"
               aria-label="Room node card & links"
               tooltip="Node card & links"
-              icon={<Info className="h-3.5 w-3.5" />}
+              icon={<Icon name="info" className="h-3.5 w-3.5" />}
               onClick={() => store.getState().navigate({ kind: "nodeDetails", roomId: activeRoom })}
             />
           </>
@@ -199,16 +202,22 @@ export function WorkspaceHeader({ isMac, platform, onMinimize, onToggleMaximize,
               variant="ghost"
               aria-label="Minimize window"
               onClick={onMinimize}
-              icon={<Minus className="h-3.5 w-3.5" />}
+              icon={<Icon name="minus" className="h-3.5 w-3.5" />}
             />
             <IconButton
               size="sm"
               variant="ghost"
               aria-label={platform?.isMaximized ? "Restore window" : "Maximize window"}
               onClick={onToggleMaximize}
-              icon={<Square className="h-3 w-3" />}
+              icon={<Icon name="square" className="h-3 w-3" />}
             />
-            <IconButton size="sm" variant="ghost" aria-label="Close window" onClick={onClose} icon={<X className="h-3.5 w-3.5" />} />
+            <IconButton
+              size="sm"
+              variant="ghost"
+              aria-label="Close window"
+              onClick={onClose}
+              icon={<Icon name="x" className="h-3.5 w-3.5" />}
+            />
           </div>
         )}
       </div>

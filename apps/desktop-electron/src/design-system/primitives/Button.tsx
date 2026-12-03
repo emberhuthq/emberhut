@@ -1,4 +1,4 @@
-import { Loader2 } from "lucide-react";
+import { Icon } from "./Icon.tsx";
 import type { ButtonHTMLAttributes, ReactNode, Ref } from "react";
 import { cn } from "../utils/cn.ts";
 
@@ -69,7 +69,7 @@ export function Button({
       )}
       {...rest}
     >
-      {loading ? <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden="true" /> : iconLeft}
+      {loading ? <Icon name="loader" className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden="true" /> : iconLeft}
       {children !== undefined && children !== null && <span className="truncate">{children}</span>}
       {!loading && iconRight}
       {shortcut && (

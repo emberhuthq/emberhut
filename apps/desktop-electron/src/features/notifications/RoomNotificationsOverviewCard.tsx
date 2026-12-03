@@ -1,6 +1,5 @@
-import { Bell, BellOff, BellRing, SlidersHorizontal } from "lucide-react";
 import { useState } from "react";
-import { Badge, Button, Card, CardBody, IconButton, useToast } from "@/design-system/index.ts";
+import { Badge, Button, Card, CardBody, IconButton, useToast, Icon } from "@/design-system/index.ts";
 import {
   DEFAULT_ROOM_NOTIFICATION_PREFS,
   effectiveNotificationMode,
@@ -57,7 +56,7 @@ export function RoomNotificationsOverviewCard() {
         <CardBody className="flex flex-col gap-3 py-3.5">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2 text-[13.5px] font-semibold text-[var(--eh-text)]">
-              <BellRing className="h-4 w-4 text-[var(--eh-accent)]" />
+              <Icon name="bell-ring" className="h-4 w-4 text-[var(--eh-accent)]" />
               <span>Per-Room Notification Rules</span>
             </div>
             <Badge tone={customizedCount > 0 ? "accent" : "neutral"} variant="soft">
@@ -102,11 +101,11 @@ export function RoomNotificationsOverviewCard() {
                         variant="soft"
                         icon={
                           isMuted ? (
-                            <BellOff className="h-3 w-3" />
+                            <Icon name="bell-off" className="h-3 w-3" />
                           ) : effMode === "important" ? (
-                            <BellRing className="h-3 w-3" />
+                            <Icon name="bell-ring" className="h-3 w-3" />
                           ) : (
-                            <Bell className="h-3 w-3" />
+                            <Icon name="bell" className="h-3 w-3" />
                           )
                         }
                       >
@@ -139,7 +138,7 @@ export function RoomNotificationsOverviewCard() {
                         onClick={() => {
                           handleToggleQuickMute(room.id, room.name, isMuted).catch(() => undefined);
                         }}
-                        icon={isMuted ? <Bell className="h-3.5 w-3.5" /> : <BellOff className="h-3.5 w-3.5" />}
+                        icon={isMuted ? <Icon name="bell" className="h-3.5 w-3.5" /> : <Icon name="bell-off" className="h-3.5 w-3.5" />}
                       />
 
                       <Button
@@ -147,7 +146,7 @@ export function RoomNotificationsOverviewCard() {
                         variant="secondary"
                         data-testid={`room-notif-edit-${room.id}`}
                         onClick={() => setEditingRoomId(room.id)}
-                        iconLeft={<SlidersHorizontal className="h-3 w-3" />}
+                        iconLeft={<Icon name="sliders" className="h-3 w-3" />}
                       >
                         Edit
                       </Button>

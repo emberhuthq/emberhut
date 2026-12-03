@@ -1,7 +1,6 @@
-import { Plus, Trash2, Users } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { PartiesPage, Party } from "@/api/types.ts";
-import { Badge, Button, Card, CardBody, EmptyState, useToast } from "@/design-system/index.ts";
+import { Badge, Button, Card, CardBody, EmptyState, useToast, Icon } from "@/design-system/index.ts";
 import { PREVIEW_PARTIES } from "@/features/phase4PreviewData.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import { NewPartyDialog } from "./NewPartyDialog.tsx";
@@ -130,14 +129,14 @@ export function PartyPage({ partyId }: PartyPageProps) {
               Multi-persona discussions with live turns, steering, and token/cost caps.
             </p>
           </div>
-          <Button size="sm" variant="primary" iconLeft={<Plus className="h-3.5 w-3.5" />} onClick={() => setNewOpen(true)}>
+          <Button size="sm" variant="primary" iconLeft={<Icon name="plus" className="h-3.5 w-3.5" />} onClick={() => setNewOpen(true)}>
             New party
           </Button>
         </div>
 
         {roster.parties.length === 0 ? (
           <EmptyState
-            icon={<Users className="h-5 w-5 text-[var(--eh-accent)]" />}
+            icon={<Icon name="users" className="h-5 w-5 text-[var(--eh-accent)]" />}
             title="AI personas talking to each other"
             description="Give two to five personas a topic and watch them debate tradeoffs while you jump in or steer."
             action={
@@ -169,7 +168,7 @@ export function PartyPage({ partyId }: PartyPageProps) {
                     size="sm"
                     variant="ghost"
                     aria-label={`Delete ${p.title}`}
-                    iconLeft={<Trash2 className="h-3.5 w-3.5" />}
+                    iconLeft={<Icon name="trash" className="h-3.5 w-3.5" />}
                     onClick={() => {
                       handleDelete(p.id).catch(() => undefined);
                     }}

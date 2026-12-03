@@ -1,7 +1,6 @@
-import { Bell } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { RoomNotificationIcon } from "@/api/types.ts";
-import { cn } from "@/design-system/index.ts";
+import { cn, Icon } from "@/design-system/index.ts";
 import { badgeContrastColor } from "@/state/roomNotifications.ts";
 import { useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import { getCachedRoomIconImageDataUrl, resolveRoomNotificationIconDataUrl } from "./roomIconRenderer.ts";
@@ -128,7 +127,7 @@ export function RoomIconBadge({ icon, roomName, size = "sm", previewDataUrl, cla
         className,
       )}
     >
-      {initial ? initial : <Bell className={DEFAULT_ICON_SIZES[size]} />}
+      {initial ? initial : <Icon name="bell" className={DEFAULT_ICON_SIZES[size]} />}
     </span>
   );
 }

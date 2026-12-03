@@ -1,11 +1,117 @@
 import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
+
+const VIRTUAL_PHOSPHOR_HELPER = "virtual:phosphor-path";
+const RESOLVED_PHOSPHOR_HELPER = "\0virtual:phosphor-path";
+const PHOSPHOR_DEF_RE = /@phosphor-icons[\\/]react[\\/]dist[\\/]defs[\\/][^\\/]+\.es\.js$/;
+const KEPT_WEIGHTS = ["regular", "duotone", "fill", "bold"] as const;
+
+interface ParsedPath {
+  d: string;
+  opacity?: string;
+}
+
+function parseWeightPaths(body: string): ParsedPath[] | null {
+  const elements = [...body.matchAll(/createElement\(\s*"([^"]+)"\s*,\s*\{([^}]*)\}\s*\)/g)];
+  if (elements.length === 0) return null;
+
+  const paths: ParsedPath[] = [];
+  for (const el of elements) {
+    const tag = el[1];
+    const props = el[2];
+    if (tag !== "path" || props === undefined) return null;
+
+    const dMatch = /\bd:\s*"([^"]+)"/.exec(props);
+    if (!dMatch?.[1]) return null;
+
+    const opacityMatch = /\bopacity:\s*"([^"]+)"/.exec(props);
+    const leftover = props.replace(/\b(?:d|opacity):\s*"[^"]*"\s*,?\s*/g, "").trim();
+    if (leftover !== "") return null;
+
+    paths.push(opacityMatch?.[1] ? { d: dMatch[1], opacity: opacityMatch[1] } : { d: dMatch[1] });
+  }
+  return paths;
+}
+
+function pathCall(p: ParsedPath): string {
+  return p.opacity ? `/* @__PURE__ */ P(${JSON.stringify(p.d)},${JSON.stringify(p.opacity)})` : `/* @__PURE__ */ P(${JSON.stringify(p.d)})`;
+}
+
+function formatWeightExpr(paths: ParsedPath[], sharedRegD?: string): string {
+  const calls = paths.map((p) => (sharedRegD && !p.opacity && p.d === sharedRegD ? "r" : pathCall(p)));
+  const first = calls[0];
+  if (calls.length === 1 && first !== undefined) return first;
+  return `/* @__PURE__ */ M(${calls.join(",")})`;
+}
+
+/** Strips unused thin/light weights and deduplicates shared regular/duotone paths in Phosphor icon definitions. */
+function phosphorCompactDefsPlugin(): Plugin {
+  return {
+    name: "emberhut-phosphor-compact-defs",
+    resolveId(id) {
+      if (id === VIRTUAL_PHOSPHOR_HELPER) return RESOLVED_PHOSPHOR_HELPER;
+      return null;
+    },
+    load(id) {
+      if (id !== RESOLVED_PHOSPHOR_HELPER) return null;
+      return [
+        'import { createElement, Fragment } from "react";',
+        'export const P = (d, opacity) => createElement("path", opacity ? { d, opacity } : { d });',
+        "export const M = (...els) => createElement(Fragment, null, ...els);",
+      ].join("\n");
+    },
+    transform(code, id) {
+      if (!PHOSPHOR_DEF_RE.test(id)) return null;
+
+      const weightMap = new Map<string, ParsedPath[]>();
+      const entryRe = /\[\s*"(bold|duotone|fill|light|regular|thin)"\s*,([\s\S]*?)\n\s*\]/g;
+      for (const match of code.matchAll(entryRe)) {
+        const weight = match[1];
+        const body = match[2];
+        if (!weight || body === undefined) continue;
+        if (!KEPT_WEIGHTS.includes(weight as (typeof KEPT_WEIGHTS)[number])) continue;
+        const parsed = parseWeightPaths(body);
+        if (!parsed) return null;
+        weightMap.set(weight, parsed);
+      }
+
+      if (weightMap.size !== KEPT_WEIGHTS.length) return null;
+
+      const regPaths = weightMap.get("regular");
+      const duoPaths = weightMap.get("duotone");
+      if (!regPaths || !duoPaths) return null;
+
+      const firstReg = regPaths[0];
+      const canHoistReg =
+        regPaths.length === 1 &&
+        firstReg !== undefined &&
+        firstReg.opacity === undefined &&
+        duoPaths.some((p) => p.opacity === undefined && p.d === firstReg.d);
+
+      const sharedRegD = canHoistReg ? firstReg.d : undefined;
+      const entries = KEPT_WEIGHTS.map((w) => {
+        const paths = weightMap.get(w)!;
+        const expr = w === "regular" && canHoistReg ? "r" : formatWeightExpr(paths, w === "duotone" ? sharedRegD : undefined);
+        return `[${JSON.stringify(w)},${expr}]`;
+      }).join(",");
+
+      const lines = [`import { P, M } from "${VIRTUAL_PHOSPHOR_HELPER}";`];
+      if (canHoistReg && firstReg !== undefined) {
+        lines.push(`const r = ${pathCall(firstReg)};`);
+      }
+      lines.push(`const def = /* @__PURE__ */ new Map([${entries}]);`);
+      lines.push("export default def;");
+
+      return { code: lines.join("\n"), map: null };
+    },
+  };
+}
 
 export default defineConfig({
   base: "./",
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), phosphorCompactDefsPlugin()],
   resolve: {
     alias: {
       "@": fileURLToPath(new URL("./src", import.meta.url)),
@@ -17,10 +123,18 @@ export default defineConfig({
     sourcemap: false,
     rollupOptions: {
       output: {
-        manualChunks: {
-          "vendor-react": ["react", "react-dom", "zustand"],
-          "vendor-markdown": ["marked"],
-          "vendor-icons": ["lucide-react"],
+        manualChunks(id) {
+          if (id.includes("node_modules/@phosphor-icons/") || id.includes("virtual:phosphor-path")) return "vendor-icons";
+          if (id.includes("node_modules/marked/")) return "vendor-markdown";
+          if (
+            id.includes("node_modules/react/") ||
+            id.includes("node_modules/react-dom/") ||
+            id.includes("node_modules/scheduler/") ||
+            id.includes("node_modules/zustand/")
+          ) {
+            return "vendor-react";
+          }
+          return undefined;
         },
       },
     },

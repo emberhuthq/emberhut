@@ -1,9 +1,8 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { AlertCircle, ArrowDown, History, Quote, RotateCcw, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ChatMsg, Live, QueuedMessage } from "@/api/types.ts";
 import { parseDeepLink, type DesktopRoute } from "@/app/routes.ts";
-import { Button, EmptyState, IconButton, LivingEmberMark } from "@/design-system/index.ts";
+import { Button, EmptyState, IconButton, LivingEmberMark, Icon } from "@/design-system/index.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import type { ConnectionMode, FailedOutgoing, ReplyTarget } from "@/state/workspaceStore.ts";
 import { EventBatch } from "./EventBatch.tsx";
@@ -278,7 +277,7 @@ export function MessageList({
           onClick={applySelectionQuote}
           className="fixed z-40 inline-flex items-center gap-1.5 rounded-full border border-[var(--eh-border)] bg-[var(--eh-surface-popover)] px-3 py-1 text-[12px] font-medium text-[var(--eh-text)] shadow-[var(--eh-shadow-md)] transition-transform hover:border-[var(--eh-accent)]"
         >
-          <Quote className="h-3 w-3 text-[var(--eh-accent)]" aria-hidden="true" />
+          <Icon name="quote" className="h-3 w-3 text-[var(--eh-accent)]" aria-hidden="true" />
           <span>Quote</span>
           <kbd className="font-mono text-[10px] text-[var(--eh-text-faint)]">{isMac ? "⌘⇧Q" : "Ctrl+Shift+Q"}</kbd>
         </button>
@@ -300,7 +299,7 @@ export function MessageList({
                 size="sm"
                 variant="secondary"
                 loading={loadingEarlier}
-                iconLeft={<History className="h-3.5 w-3.5" />}
+                iconLeft={<Icon name="history" className="h-3.5 w-3.5" />}
                 onClick={() => {
                   onLoadEarlier().catch(() => undefined);
                 }}
@@ -351,7 +350,7 @@ export function MessageList({
               className="mt-2 flex items-center justify-between gap-3 self-end rounded-[12px] border border-[var(--eh-danger)] bg-[var(--eh-danger-soft)] px-3.5 py-2 text-[12.5px] text-[var(--eh-text)]"
             >
               <div className="flex min-w-0 items-center gap-2">
-                <AlertCircle className="h-4 w-4 shrink-0 text-[var(--eh-danger)]" />
+                <Icon name="alert-circle" className="h-4 w-4 shrink-0 text-[var(--eh-danger)]" />
                 <div className="min-w-0">
                   <div className="truncate font-medium">{failed.text}</div>
                   <div className="text-[11px] text-[var(--eh-danger)]">{failed.error}</div>
@@ -361,7 +360,7 @@ export function MessageList({
                 <Button
                   size="sm"
                   variant="secondary"
-                  iconLeft={<RotateCcw className="h-3 w-3" />}
+                  iconLeft={<Icon name="rotate-ccw" className="h-3 w-3" />}
                   onClick={() => onRetryFailed(failed.localId)}
                 >
                   Retry
@@ -370,7 +369,7 @@ export function MessageList({
                   size="sm"
                   variant="ghost"
                   aria-label="Dismiss failed message"
-                  icon={<X className="h-3.5 w-3.5" />}
+                  icon={<Icon name="x" className="h-3.5 w-3.5" />}
                   onClick={() => onDismissFailed(failed.localId)}
                 />
               </div>
@@ -410,7 +409,7 @@ export function MessageList({
           <Button
             size="sm"
             variant="secondary"
-            iconLeft={<ArrowDown className="h-3.5 w-3.5" />}
+            iconLeft={<Icon name="arrow-down" className="h-3.5 w-3.5" />}
             onClick={() => {
               const el = scrollRef.current;
               if (el) el.scrollTop = el.scrollHeight;

@@ -1,4 +1,3 @@
-import { Check, Palette, RefreshCw, SlidersHorizontal, Sparkles, UserCheck } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { ClaudeAccount, EmberModel, ModelChoice, TasksModel, UsageRow } from "@/api/types.ts";
 import type {
@@ -29,6 +28,7 @@ import {
   readableOn,
   useTheme,
   useToast,
+  Icon,
 } from "@/design-system/index.ts";
 import { PREVIEW_ACCOUNTS, PREVIEW_USAGE } from "@/features/phase4PreviewData.ts";
 import { AccountSignInPanel } from "@/features/account/AccountSignInPanel.tsx";
@@ -294,7 +294,7 @@ export function SettingsEmberPane() {
       <Card>
         <CardBody className="flex flex-col gap-3.5 py-3.5">
           <div className="flex items-center gap-2 text-[13.5px] font-semibold text-[var(--eh-text)]">
-            <Sparkles className="h-4 w-4 text-[var(--eh-accent)]" />
+            <Icon name="sparkles" weight="duotone" className="h-4 w-4 text-[var(--eh-accent)]" />
             <span>Models &amp; Room Overrides</span>
           </div>
 
@@ -361,7 +361,7 @@ export function SettingsEmberPane() {
       <Card>
         <CardBody className="flex flex-col gap-3 py-3.5">
           <div className="flex items-center gap-2 text-[13.5px] font-semibold text-[var(--eh-text)]">
-            <SlidersHorizontal className="h-4 w-4 text-[var(--eh-text-muted)]" />
+            <Icon name="sliders" weight="duotone" className="h-4 w-4 text-[var(--eh-text-muted)]" />
             <span>Sidebar Sections</span>
           </div>
           <Switch
@@ -459,7 +459,7 @@ function PresetPreviewCard({ preset, active, scheme, onSelect }: PresetPreviewCa
         </div>
         {active && (
           <Badge tone="accent" variant="solid" className="shrink-0">
-            <Check className="h-3 w-3" /> Active
+            <Icon name="check" weight="bold" className="h-3 w-3" /> Active
           </Badge>
         )}
       </div>
@@ -750,7 +750,7 @@ export function SettingsAppearancePane({ onSyncServerTheme }: { onSyncServerThem
                 size="md"
                 variant="secondary"
                 disabled={!normalizedDraft}
-                iconLeft={<Palette className="h-3.5 w-3.5" />}
+                iconLeft={<Icon name="palette" className="h-3.5 w-3.5" />}
                 onClick={() => {
                   if (!normalizedDraft) return;
                   setCustomAccent(normalizedDraft);
@@ -938,7 +938,7 @@ export function SettingsAccountPane() {
           size="sm"
           variant="secondary"
           loading={refreshing}
-          iconLeft={<RefreshCw className="h-3.5 w-3.5" />}
+          iconLeft={<Icon name="refresh" className="h-3.5 w-3.5" />}
           onClick={() => {
             handleRefreshUsage().catch(() => undefined);
           }}
@@ -951,7 +951,7 @@ export function SettingsAccountPane() {
       <Card>
         <CardBody className="flex flex-wrap items-center justify-between gap-3 py-3">
           <div className="flex items-center gap-2.5">
-            <UserCheck className="h-4 w-4 text-[var(--eh-accent)]" />
+            <Icon name="user-check" weight="duotone" className="h-4 w-4 text-[var(--eh-accent)]" />
             <div className="text-[13px] text-[var(--eh-text)]">
               <span className="font-semibold">Assistant routing:</span>{" "}
               <span className="text-[var(--eh-text-muted)]">

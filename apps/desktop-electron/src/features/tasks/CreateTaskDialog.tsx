@@ -1,7 +1,6 @@
-import { Plus } from "lucide-react";
 import { useState } from "react";
 import type { Goal, Issue, Project } from "@/api/types.ts";
-import { Button, Dialog, DialogBody, Input, SegmentedControl, Select, Switch, Textarea, useToast } from "@/design-system/index.ts";
+import { Button, Dialog, DialogBody, Input, SegmentedControl, Select, Switch, Textarea, useToast, Icon } from "@/design-system/index.ts";
 import { fireAndForget, usePhase3Client } from "@/features/phase3Data.ts";
 import { useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 
@@ -124,7 +123,7 @@ export function CreateTaskDialog({ open, onOpenChange, projects, goals, onCreate
             variant="primary"
             loading={submitting}
             disabled={!title.trim() || submitting}
-            iconLeft={<Plus className="h-3.5 w-3.5" aria-hidden="true" />}
+            iconLeft={<Icon name="plus" className="h-3.5 w-3.5" aria-hidden="true" />}
             onClick={() => fireAndForget(handleCreate())}
           >
             Create task

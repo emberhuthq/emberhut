@@ -1,4 +1,4 @@
-import { ChevronRight } from "lucide-react";
+import { Icon } from "./Icon.tsx";
 import { useState, type HTMLAttributes, type ReactNode } from "react";
 import { cn } from "../utils/cn.ts";
 
@@ -23,7 +23,11 @@ export function SectionHeader({ title, count, collapsible = false, expanded = tr
           onClick={onToggle}
           className="flex min-w-0 items-center gap-1 rounded px-1 py-0.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--eh-text-faint)] transition-colors hover:text-[var(--eh-text-muted)]"
         >
-          <ChevronRight className={cn("h-3 w-3 shrink-0 transition-transform duration-150", expanded && "rotate-90")} aria-hidden="true" />
+          <Icon
+            name="chevron-right"
+            className={cn("h-3 w-3 shrink-0 transition-transform duration-150", expanded && "rotate-90")}
+            aria-hidden="true"
+          />
           <span className="truncate">{title}</span>
           {count !== undefined && <span className="tabular-nums opacity-80">{count}</span>}
         </button>

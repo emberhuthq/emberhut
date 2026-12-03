@@ -1,7 +1,6 @@
-import { Search, ShieldCheck } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { Approval, ApprovalDecision } from "@/api/types.ts";
-import { Badge, Chip, EmptyState, Input, Section, SplitPane, Tab, TabList, Tabs, cn, useToast } from "@/design-system/index.ts";
+import { Badge, Chip, EmptyState, Input, Section, SplitPane, Tab, TabList, Tabs, cn, useToast, Icon } from "@/design-system/index.ts";
 import { PREVIEW_APPROVALS, formatCurrency, formatRelativeTime, usePhase3Client } from "@/features/phase3Data.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import { ApprovalDetailPanel, actionKindTone, approvalStateTone } from "./ApprovalDetailPanel.tsx";
@@ -231,7 +230,7 @@ export function ApprovalsPage() {
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 onClear={() => setSearch("")}
-                leading={<Search className="h-3.5 w-3.5" aria-hidden="true" />}
+                leading={<Icon name="search" className="h-3.5 w-3.5" aria-hidden="true" />}
               />
               {agents.length > 1 && (
                 <div className="flex flex-wrap gap-1">
@@ -246,7 +245,7 @@ export function ApprovalsPage() {
             <div className="min-h-0 flex-1 overflow-y-auto p-3">
               {groupedByAgent.length === 0 ? (
                 <EmptyState
-                  icon={<ShieldCheck className="h-5 w-5" />}
+                  icon={<Icon name="shield-check" className="h-5 w-5" />}
                   title="Inbox clear"
                   description="No approval requests match the selected state or agent filter."
                 />
@@ -312,7 +311,7 @@ export function ApprovalsPage() {
               />
             ) : (
               <EmptyState
-                icon={<ShieldCheck className="h-5 w-5" />}
+                icon={<Icon name="shield-check" className="h-5 w-5" />}
                 title="Select an approval to inspect"
                 description="Choose any agent request on the left to review its exact text, checksums, and authorization controls."
               />

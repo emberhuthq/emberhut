@@ -1,5 +1,5 @@
-import { Palette } from "lucide-react";
 import {
+  Icon,
   IconButton,
   Popover,
   SegmentedControl,
@@ -68,7 +68,7 @@ export function ThemePopover() {
           aria-label="Theme & appearance"
           tooltip="Theme & appearance"
           onClick={toggle}
-          icon={<Palette className="h-3.5 w-3.5" />}
+          icon={<Icon name="palette" className="h-3.5 w-3.5" />}
           {...aria}
         />
       )}

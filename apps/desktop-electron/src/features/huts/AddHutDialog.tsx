@@ -1,7 +1,6 @@
-import { Check, CheckCircle2, Copy, RefreshCw, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { RunnerCode, RunnerRow } from "@/api/types.ts";
-import { Badge, Button, Dialog, Surface, useToast } from "@/design-system/index.ts";
+import { Badge, Button, Dialog, Surface, useToast, Icon } from "@/design-system/index.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 
 type AddHutStage =
@@ -38,7 +37,9 @@ function CopyableSnippet({ label, value }: { label: string; value: string }) {
         <Button
           size="sm"
           variant="ghost"
-          iconLeft={copied ? <Check className="h-3.5 w-3.5 text-[var(--eh-success)]" /> : <Copy className="h-3.5 w-3.5" />}
+          iconLeft={
+            copied ? <Icon name="check" className="h-3.5 w-3.5 text-[var(--eh-success)]" /> : <Icon name="copy" className="h-3.5 w-3.5" />
+          }
           onClick={copy}
         >
           {copied ? "Copied" : "Copy"}
@@ -160,7 +161,7 @@ export function AddHutDialog({ open, onOpenChange, onJoined }: AddHutDialogProps
       <div className="flex flex-col gap-3.5">
         {stage.kind === "making" && (
           <div className="flex items-center gap-2 text-[13px] text-[var(--eh-text-muted)]">
-            <RefreshCw className="h-4 w-4 animate-spin" />
+            <Icon name="refresh" className="h-4 w-4 animate-spin" />
             <span>Making a one-time pairing code…</span>
           </div>
         )}
@@ -169,7 +170,7 @@ export function AddHutDialog({ open, onOpenChange, onJoined }: AddHutDialogProps
           <>
             {!stage.code.reachable && (
               <div className="flex items-start gap-2 rounded-[9px] bg-[var(--eh-warn-soft)] px-3 py-2 text-[12px] text-[var(--eh-warn-text)]">
-                <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" />
+                <Icon name="triangle-alert" className="mt-0.5 h-4 w-4 shrink-0" />
                 <span>Right now only this computer can reach your hut. Put both machines on the same network or tailnet first.</span>
               </div>
             )}
@@ -191,14 +192,14 @@ export function AddHutDialog({ open, onOpenChange, onJoined }: AddHutDialogProps
 
         {stage.kind === "paired" && (
           <div className="flex items-center gap-2 text-[13px] text-[var(--eh-text)]">
-            <RefreshCw className="h-4 w-4 animate-spin text-[var(--eh-info)]" />
+            <Icon name="refresh" className="h-4 w-4 animate-spin text-[var(--eh-info)]" />
             <span>{stage.name} paired. Waiting for runner service to connect…</span>
           </div>
         )}
 
         {stage.kind === "joined" && (
           <div className="flex items-center gap-2 rounded-[9px] bg-[var(--eh-success-soft)] px-3 py-2.5 text-[13px] text-[var(--eh-success-text)]">
-            <CheckCircle2 className="h-4 w-4 shrink-0" />
+            <Icon name="check-circle" className="h-4 w-4 shrink-0" />
             <span>{stage.name} joined and is online as one of your huts.</span>
           </div>
         )}

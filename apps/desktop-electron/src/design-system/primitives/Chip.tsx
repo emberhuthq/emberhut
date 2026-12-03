@@ -1,4 +1,4 @@
-import { X } from "lucide-react";
+import { Icon } from "./Icon.tsx";
 import type { ReactNode } from "react";
 import { cn } from "../utils/cn.ts";
 
@@ -63,7 +63,7 @@ export function Chip({
           onClick={onRemove}
           className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[var(--eh-text-faint)] transition-colors hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
         >
-          <X className="h-3 w-3" aria-hidden="true" />
+          <Icon name="x" className="h-3 w-3" aria-hidden="true" />
         </button>
       )}
     </span>

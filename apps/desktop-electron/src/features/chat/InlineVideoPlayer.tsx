@@ -1,7 +1,6 @@
-import { Maximize2, Pause, Play, Volume2, VolumeX } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { ChatFile } from "@/api/types.ts";
-import { IconButton, cn } from "@/design-system/index.ts";
+import { IconButton, cn, Icon } from "@/design-system/index.ts";
 import { inferFileMimeType } from "@/features/fileViewer/fileViewerUtils.ts";
 import { useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 
@@ -214,7 +213,7 @@ export function InlineVideoPlayer({ file, onExpand, className }: InlineVideoPlay
           aria-label={playing ? "Pause video" : "Play video"}
           tooltip={playing ? "Pause" : "Play"}
           className="text-white hover:bg-white/15"
-          icon={playing ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+          icon={playing ? <Icon name="pause" className="h-3.5 w-3.5" /> : <Icon name="play" className="h-3.5 w-3.5" />}
           onClick={togglePlay}
         />
         <span className="shrink-0 font-mono text-[11px] tabular-nums text-white/90">{formatVideoClockLine(position, duration)}</span>
@@ -233,7 +232,7 @@ export function InlineVideoPlayer({ file, onExpand, className }: InlineVideoPlay
           aria-label={muted ? "Unmute video" : "Mute video"}
           tooltip={muted ? "Unmute" : "Mute"}
           className="text-white hover:bg-white/15"
-          icon={muted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+          icon={muted ? <Icon name="volume-x" className="h-3.5 w-3.5" /> : <Icon name="volume" className="h-3.5 w-3.5" />}
           onClick={toggleMute}
         />
         <IconButton
@@ -242,7 +241,7 @@ export function InlineVideoPlayer({ file, onExpand, className }: InlineVideoPlay
           aria-label="Expand video in viewer"
           tooltip="Expand"
           className="text-white hover:bg-white/15"
-          icon={<Maximize2 className="h-3.5 w-3.5" />}
+          icon={<Icon name="maximize" className="h-3.5 w-3.5" />}
           onClick={() => onExpand(file)}
         />
       </div>

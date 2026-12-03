@@ -1,4 +1,5 @@
 import type { ButtonHTMLAttributes, ReactNode, Ref } from "react";
+import { IconScope } from "./Icon.tsx";
 import { cn } from "../utils/cn.ts";
 
 export interface ListRowProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, "title"> {
@@ -43,7 +44,11 @@ export function ListRow({
       )}
       {...rest}
     >
-      {leading && <span className="flex shrink-0 items-center justify-center">{leading}</span>}
+      {leading && (
+        <span className="flex shrink-0 items-center justify-center">
+          <IconScope weight={selected ? "duotone" : "regular"}>{leading}</IconScope>
+        </span>
+      )}
       <span className="flex min-w-0 flex-1 flex-col">
         <span className={cn("truncate text-[13px] leading-[1.3]", selected ? "font-semibold" : "font-medium")}>{title}</span>
         {subtitle && <span className="truncate text-[11.5px] leading-[1.3] text-[var(--eh-text-faint)]">{subtitle}</span>}

@@ -1,24 +1,3 @@
-import {
-  ArrowLeft,
-  Bot,
-  Check,
-  CheckCircle2,
-  ChevronDown,
-  ChevronRight,
-  Circle,
-  Cpu,
-  FolderGit2,
-  GitBranch,
-  Link2,
-  Loader2,
-  Paperclip,
-  PauseOctagon,
-  Send,
-  Square,
-  Sparkles,
-  Terminal,
-  User,
-} from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ChatFile, ClaudeAccount, Effort, Issue, SessionStep, UsageRow } from "@/api/types.ts";
 import {
@@ -35,6 +14,7 @@ import {
   Textarea,
   cn,
   useToast,
+  Icon,
 } from "@/design-system/index.ts";
 import {
   PREVIEW_ISSUES,
@@ -80,11 +60,14 @@ function ToolStepCard({ step, onOpenFile }: { step: SessionStep; onOpenFile?: (f
       >
         <div className="flex min-w-0 items-center gap-2">
           {expanded ? (
-            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-faint)]" />
+            <Icon name="chevron-down" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-faint)]" />
           ) : (
-            <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-faint)]" />
+            <Icon name="chevron-right" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-faint)]" />
           )}
-          <Terminal className={cn("h-3.5 w-3.5 shrink-0", step.error ? "text-[var(--eh-danger)]" : "text-[var(--eh-accent)]")} />
+          <Icon
+            name="terminal"
+            className={cn("h-3.5 w-3.5 shrink-0", step.error ? "text-[var(--eh-danger)]" : "text-[var(--eh-accent)]")}
+          />
           <span className="font-mono text-[12px] font-semibold text-[var(--eh-text)]">{step.name ?? "Tool"}</span>
           {step.summary && <span className="truncate text-[12.5px] text-[var(--eh-text-muted)]">{step.summary}</span>}
         </div>
@@ -108,11 +91,11 @@ function ToolStepCard({ step, onOpenFile }: { step: SessionStep; onOpenFile?: (f
               {step.todos.map((todo, idx) => (
                 <div key={todo.id ?? idx} className="flex items-center gap-2 text-[12.5px]">
                   {todo.status === "completed" ? (
-                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[var(--eh-success)]" />
+                    <Icon name="check-circle" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-success)]" />
                   ) : todo.status === "in_progress" ? (
-                    <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[var(--eh-accent)]" />
+                    <Icon name="loader" className="h-3.5 w-3.5 shrink-0 animate-spin text-[var(--eh-accent)]" />
                   ) : (
-                    <Circle className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-faint)]" />
+                    <Icon name="circle" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-faint)]" />
                   )}
                   <span className={cn(todo.status === "completed" && "text-[var(--eh-text-muted)] line-through")}>
                     {todo.status === "in_progress" && todo.activeForm ? todo.activeForm : todo.content}
@@ -350,7 +333,7 @@ export function SessionDetailPage({ sessionId, agentId, isMac, onOpenExternal }:
             <Button
               size="sm"
               variant="ghost"
-              iconLeft={<ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />}
+              iconLeft={<Icon name="arrow-left" className="h-3.5 w-3.5" aria-hidden="true" />}
               onClick={() => store.getState().navigate({ kind: "sessions" })}
             >
               Sessions
@@ -371,7 +354,12 @@ export function SessionDetailPage({ sessionId, agentId, isMac, onOpenExternal }:
           </div>
 
           <div className="flex shrink-0 flex-wrap items-center gap-2">
-            <Button size="sm" variant="secondary" iconLeft={<Link2 className="h-3.5 w-3.5" />} onClick={() => setMoveOpen(true)}>
+            <Button
+              size="sm"
+              variant="secondary"
+              iconLeft={<Icon name="link-simple" className="h-3.5 w-3.5" />}
+              onClick={() => setMoveOpen(true)}
+            >
               {head?.tasks?.length ? "Move task" : "Track task"}
             </Button>
 
@@ -381,12 +369,17 @@ export function SessionDetailPage({ sessionId, agentId, isMac, onOpenExternal }:
                   size="sm"
                   variant="secondary"
                   shortcut={isMac ? "⌘." : "Ctrl+."}
-                  iconLeft={<PauseOctagon className="h-3.5 w-3.5" />}
+                  iconLeft={<Icon name="pause-octagon" className="h-3.5 w-3.5" />}
                   onClick={() => fireAndForget(handleInterrupt())}
                 >
                   Interrupt
                 </Button>
-                <Button size="sm" variant="danger" iconLeft={<Square className="h-3 w-3" />} onClick={() => fireAndForget(handleStop())}>
+                <Button
+                  size="sm"
+                  variant="danger"
+                  iconLeft={<Icon name="square" className="h-3 w-3" />}
+                  onClick={() => fireAndForget(handleStop())}
+                >
                   Stop
                 </Button>
               </>
@@ -399,19 +392,19 @@ export function SessionDetailPage({ sessionId, agentId, isMac, onOpenExternal }:
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-[var(--eh-text-muted)]">
             {head?.place && (
               <span className="inline-flex items-center gap-1">
-                <Cpu className="h-3 w-3 text-[var(--eh-text-faint)]" />
+                <Icon name="cpu" className="h-3 w-3 text-[var(--eh-text-faint)]" />
                 {head.place}
               </span>
             )}
             {head?.cwd && (
               <span className="inline-flex items-center gap-1 font-mono text-[11px]">
-                <FolderGit2 className="h-3 w-3 text-[var(--eh-text-faint)]" />
+                <Icon name="folder-git" className="h-3 w-3 text-[var(--eh-text-faint)]" />
                 {head.cwd}
               </span>
             )}
             {head?.branch && (
               <span className="inline-flex items-center gap-1 font-mono text-[11px]">
-                <GitBranch className="h-3 w-3 text-[var(--eh-text-faint)]" />
+                <Icon name="git-branch" className="h-3 w-3 text-[var(--eh-text-faint)]" />
                 {head.branch}
               </span>
             )}
@@ -475,7 +468,7 @@ export function SessionDetailPage({ sessionId, agentId, isMac, onOpenExternal }:
                       >
                         <div className="flex items-center justify-between gap-2 text-[12.5px] font-semibold text-[var(--eh-text)]">
                           <span>{acc.name}</span>
-                          {selected && <Check className="h-3.5 w-3.5 text-[var(--eh-accent)]" />}
+                          {selected && <Icon name="check" className="h-3.5 w-3.5 text-[var(--eh-accent)]" />}
                         </div>
                         {(acc.used5h !== null || acc.used7d !== null) && (
                           <div className="flex flex-col gap-1 pt-0.5">
@@ -501,7 +494,7 @@ export function SessionDetailPage({ sessionId, agentId, isMac, onOpenExternal }:
                 key={ag.id}
                 label={`${ag.description ?? ag.id} (${ag.tools ?? 0})`}
                 selected={agentId === ag.id}
-                leading={<Bot className="h-3 w-3" aria-hidden="true" />}
+                leading={<Icon name="bot" className="h-3 w-3" aria-hidden="true" />}
                 onClick={() => store.getState().navigate({ kind: "session", sessionId, agentId: ag.id })}
               />
             ))}
@@ -519,7 +512,7 @@ export function SessionDetailPage({ sessionId, agentId, isMac, onOpenExternal }:
                   <CardBody className="flex flex-col gap-2 px-4 py-3">
                     <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-[var(--eh-text-muted)]">
                       <span className="inline-flex items-center gap-1">
-                        <User className="h-3 w-3" aria-hidden="true" /> You
+                        <Icon name="user" className="h-3 w-3" aria-hidden="true" /> You
                       </span>
                       {step.at && <span>{formatRelativeTime(step.at)}</span>}
                     </div>
@@ -550,7 +543,7 @@ export function SessionDetailPage({ sessionId, agentId, isMac, onOpenExternal }:
                   <CardBody className="flex flex-col gap-1.5 px-4 py-3.5">
                     <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-[var(--eh-text-faint)]">
                       <span className="inline-flex items-center gap-1">
-                        <Sparkles className="h-3 w-3 text-[var(--eh-accent)]" aria-hidden="true" /> Assistant
+                        <Icon name="sparkles" className="h-3 w-3 text-[var(--eh-accent)]" aria-hidden="true" /> Assistant
                       </span>
                       {step.at && <span>{formatRelativeTime(step.at)}</span>}
                     </div>
@@ -579,7 +572,11 @@ export function SessionDetailPage({ sessionId, agentId, isMac, onOpenExternal }:
                 className="flex w-full items-center justify-between px-3.5 py-2 text-left text-[12px] font-medium text-[var(--eh-text-muted)]"
               >
                 <span className="inline-flex items-center gap-1.5">
-                  {thinkExpanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                  {thinkExpanded ? (
+                    <Icon name="chevron-down" className="h-3.5 w-3.5" />
+                  ) : (
+                    <Icon name="chevron-right" className="h-3.5 w-3.5" />
+                  )}
                   Thinking…
                 </span>
                 {liveState.thinkSince && <span>{formatElapsedSince(liveState.thinkSince)}</span>}
@@ -633,7 +630,7 @@ export function SessionDetailPage({ sessionId, agentId, isMac, onOpenExternal }:
               size="sm"
               variant="ghost"
               aria-label="Attach file to session"
-              iconLeft={<Paperclip className="h-4 w-4" aria-hidden="true" />}
+              iconLeft={<Icon name="paperclip" className="h-4 w-4" aria-hidden="true" />}
               onClick={() => fileInputRef.current?.click()}
             />
             <div className="min-w-0 flex-1">
@@ -653,7 +650,7 @@ export function SessionDetailPage({ sessionId, agentId, isMac, onOpenExternal }:
               variant="primary"
               loading={sending}
               disabled={sending || (!composerText.trim() && composerFiles.length === 0)}
-              iconLeft={<Send className="h-3.5 w-3.5" aria-hidden="true" />}
+              iconLeft={<Icon name="send" className="h-3.5 w-3.5" aria-hidden="true" />}
               onClick={() => fireAndForget(handleSend())}
             >
               Send

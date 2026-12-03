@@ -1,19 +1,3 @@
-import {
-  Activity,
-  Bell,
-  Check,
-  Download,
-  EyeOff,
-  Keyboard,
-  Lock,
-  Moon,
-  Pin,
-  Plus,
-  RefreshCw,
-  Search,
-  Sparkles,
-  Trash2,
-} from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Fact, FactsPage, ForgetPreview, LoopReport } from "@/api/types.ts";
 import {
@@ -29,6 +13,7 @@ import {
   Switch,
   Textarea,
   useToast,
+  Icon,
 } from "@/design-system/index.ts";
 import { bytesToBase64DataUrl } from "@/features/fileViewer/fileViewerUtils.ts";
 import { RoomNotificationsOverviewCard } from "@/features/notifications/RoomNotificationsOverviewCard.tsx";
@@ -223,14 +208,14 @@ export function SettingsAboutYouPane() {
             size="sm"
             variant="secondary"
             loading={exporting}
-            iconLeft={<Download className="h-3.5 w-3.5" />}
+            iconLeft={<Icon name="download" className="h-3.5 w-3.5" />}
             onClick={() => {
               handleExport().catch(() => undefined);
             }}
           >
             Export memory
           </Button>
-          <Button size="sm" variant="primary" iconLeft={<Plus className="h-3.5 w-3.5" />} onClick={() => setNewFactOpen(true)}>
+          <Button size="sm" variant="primary" iconLeft={<Icon name="plus" className="h-3.5 w-3.5" />} onClick={() => setNewFactOpen(true)}>
             Add fact
           </Button>
         </div>
@@ -323,7 +308,7 @@ export function SettingsAboutYouPane() {
       <div className="flex items-center gap-2">
         <div className="max-w-[320px] flex-1">
           <Input
-            leading={<Search className="h-3.5 w-3.5" />}
+            leading={<Icon name="search" className="h-3.5 w-3.5" />}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Filter facts & preferences..."
@@ -349,7 +334,7 @@ export function SettingsAboutYouPane() {
                     <Button
                       size="sm"
                       variant="primary"
-                      iconLeft={<Check className="h-3.5 w-3.5" />}
+                      iconLeft={<Icon name="check" className="h-3.5 w-3.5" />}
                       onClick={() => {
                         handleConfirm(fact.id).catch(() => undefined);
                       }}
@@ -360,7 +345,7 @@ export function SettingsAboutYouPane() {
                   <Button
                     size="sm"
                     variant={fact.profile === "pin" ? "secondary" : "ghost"}
-                    iconLeft={<Pin className="h-3.5 w-3.5" />}
+                    iconLeft={<Icon name="pin" className="h-3.5 w-3.5" />}
                     onClick={() => {
                       handleProfile(fact, "pin").catch(() => undefined);
                     }}
@@ -370,7 +355,7 @@ export function SettingsAboutYouPane() {
                   <Button
                     size="sm"
                     variant={fact.profile === "hide" ? "secondary" : "ghost"}
-                    iconLeft={<EyeOff className="h-3.5 w-3.5" />}
+                    iconLeft={<Icon name="eye-off" className="h-3.5 w-3.5" />}
                     onClick={() => {
                       handleProfile(fact, "hide").catch(() => undefined);
                     }}
@@ -380,7 +365,7 @@ export function SettingsAboutYouPane() {
                   <Button
                     size="sm"
                     variant="ghost"
-                    iconLeft={<Trash2 className="h-3.5 w-3.5" />}
+                    iconLeft={<Icon name="trash" className="h-3.5 w-3.5" />}
                     onClick={() => {
                       handleOpenForget(fact).catch(() => undefined);
                     }}
@@ -557,7 +542,7 @@ export function SettingsPrivacyPane() {
         <CardBody className="flex flex-col gap-3.5 py-3.5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2 text-[13.5px] font-semibold text-[var(--eh-text)]">
-              <Lock className="h-4 w-4 text-[var(--eh-accent)]" />
+              <Icon name="lock" className="h-4 w-4 text-[var(--eh-accent)]" />
               <span>App Lock &amp; Touch ID</span>
               <Badge tone={lockSnapshot?.biometricAvailable ? "success" : "neutral"}>
                 {lockSnapshot?.biometricAvailable
@@ -615,7 +600,7 @@ export function SettingsPrivacyPane() {
         <CardBody className="flex flex-col gap-3.5 py-3.5">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2 text-[13.5px] font-semibold text-[var(--eh-text)]">
-              <Bell className="h-4 w-4 text-[var(--eh-accent)]" />
+              <Icon name="bell" className="h-4 w-4 text-[var(--eh-accent)]" />
               <span>Desktop Notifications &amp; Quiet Hours</span>
             </div>
             <Button
@@ -670,7 +655,7 @@ export function SettingsPrivacyPane() {
       <Card>
         <CardBody className="flex flex-wrap items-center justify-between gap-3 py-3.5">
           <div className="flex items-center gap-2.5">
-            <Moon className="h-4 w-4 text-[var(--eh-text-muted)]" />
+            <Icon name="moon" className="h-4 w-4 text-[var(--eh-text-muted)]" />
             <div>
               <div className="text-[13.5px] font-semibold text-[var(--eh-text)]">Dark Room isolation</div>
               <div className="text-[12px] text-[var(--eh-text-muted)]">Clear scratch off-the-record Dark Room conversation history.</div>
@@ -700,7 +685,7 @@ export function SettingsPrivacyPane() {
       <Card>
         <CardBody className="flex flex-col gap-2 py-3.5">
           <div className="flex items-center gap-2 text-[13.5px] font-semibold text-[var(--eh-text)]">
-            <Lock className="h-4 w-4 text-[var(--eh-text-muted)]" />
+            <Icon name="lock" className="h-4 w-4 text-[var(--eh-text-muted)]" />
             <span>Inactive &amp; Archived Rooms ({inactiveRooms.length})</span>
           </div>
           {inactiveRooms.length === 0 ? (
@@ -751,7 +736,7 @@ export function SettingsSharingPane() {
       <Card>
         <CardBody className="flex flex-col gap-3 py-4">
           <div className="flex items-center gap-2">
-            <Sparkles className="h-4 w-4 text-[var(--eh-accent)]" />
+            <Icon name="sparkles" className="h-4 w-4 text-[var(--eh-accent)]" />
             <span className="text-[14px] font-semibold text-[var(--eh-text)]">Multi-Hut Shared Rooms (Early Preview)</span>
             <Badge tone="accent">Invite-only</Badge>
           </div>
@@ -869,12 +854,12 @@ export function SettingsAdvancedPane({ isMac }: { isMac: boolean }) {
         <CardBody className="flex flex-col gap-3 py-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-[13.5px] font-semibold text-[var(--eh-text)]">
-              <Keyboard className="h-4 w-4 text-[var(--eh-accent)]" />
+              <Icon name="keyboard" className="h-4 w-4 text-[var(--eh-accent)]" />
               <span>Keyboard Shortcuts ({filteredShortcuts.length})</span>
             </div>
             <div className="w-[230px]">
               <Input
-                leading={<Search className="h-3.5 w-3.5" />}
+                leading={<Icon name="search" className="h-3.5 w-3.5" />}
                 value={filter}
                 onChange={(e) => setFilter(e.target.value)}
                 placeholder="Search shortcuts..."
@@ -903,7 +888,7 @@ export function SettingsAdvancedPane({ isMac }: { isMac: boolean }) {
         <CardBody className="flex flex-col gap-3 py-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-[13.5px] font-semibold text-[var(--eh-text)]">
-              <Activity className="h-4 w-4 text-[var(--eh-info)]" />
+              <Icon name="activity" className="h-4 w-4 text-[var(--eh-info)]" />
               <span>Server Diagnostics &amp; Workplaces</span>
             </div>
             <div className="flex items-center gap-2">
@@ -911,7 +896,7 @@ export function SettingsAdvancedPane({ isMac }: { isMac: boolean }) {
                 size="sm"
                 variant="secondary"
                 loading={loadingLoop}
-                iconLeft={<RefreshCw className="h-3.5 w-3.5" />}
+                iconLeft={<Icon name="refresh" className="h-3.5 w-3.5" />}
                 onClick={() => {
                   runLoopCheck().catch(() => undefined);
                 }}
@@ -1044,7 +1029,7 @@ export function SettingsUpdatesPane() {
                   size="sm"
                   variant="secondary"
                   loading={Boolean(status.downloading)}
-                  iconLeft={<Download className="h-3.5 w-3.5" />}
+                  iconLeft={<Icon name="download" className="h-3.5 w-3.5" />}
                   onClick={() => {
                     handleDownload().catch(() => undefined);
                   }}
@@ -1056,7 +1041,7 @@ export function SettingsUpdatesPane() {
                 <Button
                   size="sm"
                   variant="primary"
-                  iconLeft={<RefreshCw className="h-3.5 w-3.5" />}
+                  iconLeft={<Icon name="refresh" className="h-3.5 w-3.5" />}
                   onClick={() => {
                     handleInstall().catch(() => undefined);
                   }}
@@ -1068,7 +1053,7 @@ export function SettingsUpdatesPane() {
                 size="sm"
                 variant={status?.availableVersion ? "ghost" : "primary"}
                 loading={checking || Boolean(status?.checking)}
-                iconLeft={<RefreshCw className="h-3.5 w-3.5" />}
+                iconLeft={<Icon name="refresh" className="h-3.5 w-3.5" />}
                 onClick={() => {
                   handleCheckNow().catch(() => undefined);
                 }}

@@ -1,7 +1,6 @@
-import { AlertTriangle, Check, ChevronDown, Cpu, Laptop, RefreshCw, Server, WifiOff } from "lucide-react";
 import { useEffect } from "react";
 import type { ModelBadge, RoomAccountBadge, TargetBadge } from "@/api/types.ts";
-import { Badge, Button, Popover, Tooltip, cn, useToast } from "@/design-system/index.ts";
+import { Badge, Button, Popover, Tooltip, cn, useToast, Icon } from "@/design-system/index.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 
 export function supportsUsageMeters(badge: RoomAccountBadge | null | undefined): boolean {
@@ -107,11 +106,11 @@ export function RuntimeCapsule({ roomId, isMac, variant = "capsule", popoverSide
     <span className="flex items-center gap-1.5">
       {showTargetInline &&
         (offlineHut ? (
-          <WifiOff className="h-3 w-3 text-[var(--eh-warn)]" aria-hidden="true" />
+          <Icon name="wifi-off" className="h-3 w-3 text-[var(--eh-warn)]" aria-hidden="true" />
         ) : target?.machine ? (
-          <Laptop className="h-3 w-3 text-[var(--eh-text-muted)]" aria-hidden="true" />
+          <Icon name="laptop" className="h-3 w-3 text-[var(--eh-text-muted)]" aria-hidden="true" />
         ) : (
-          <Server className="h-3 w-3 text-[var(--eh-text-muted)]" aria-hidden="true" />
+          <Icon name="server" className="h-3 w-3 text-[var(--eh-text-muted)]" aria-hidden="true" />
         ))}
       {(!isInline || showTargetInline) && (
         <>
@@ -131,8 +130,10 @@ export function RuntimeCapsule({ roomId, isMac, variant = "capsule", popoverSide
       {hasOwn && (
         <span data-testid="runtime-capsule-own" title="Room override active" className="h-1.5 w-1.5 rounded-full bg-[var(--eh-accent)]" />
       )}
-      {(offlineHut || unavailableModel || limitedAccount) && <AlertTriangle className="h-3 w-3 text-[var(--eh-warn)]" aria-hidden="true" />}
-      <ChevronDown className="h-3 w-3 text-[var(--eh-text-faint)]" aria-hidden="true" />
+      {(offlineHut || unavailableModel || limitedAccount) && (
+        <Icon name="alert-triangle" className="h-3 w-3 text-[var(--eh-warn)]" aria-hidden="true" />
+      )}
+      <Icon name="chevron-down" className="h-3 w-3 text-[var(--eh-text-faint)]" aria-hidden="true" />
     </span>
   );
 
@@ -222,7 +223,7 @@ export function RuntimeCapsule({ roomId, isMac, variant = "capsule", popoverSide
                     <span className="truncate">{opt.label}</span>
                     {unavailReason && <span className="truncate text-[11px] text-[var(--eh-warn)]">{unavailReason}</span>}
                   </div>
-                  {selected && <Check className="h-3.5 w-3.5 shrink-0 text-[var(--eh-accent)]" />}
+                  {selected && <Icon name="check" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-accent)]" />}
                 </button>
               );
             })}
@@ -238,7 +239,7 @@ export function RuntimeCapsule({ roomId, isMac, variant = "capsule", popoverSide
                 <Button
                   size="sm"
                   variant="ghost"
-                  iconLeft={<RefreshCw className="h-3 w-3" />}
+                  iconLeft={<Icon name="refresh" className="h-3 w-3" />}
                   onClick={() => {
                     store
                       .getState()
@@ -345,9 +346,9 @@ export function RuntimeCapsule({ roomId, isMac, variant = "capsule", popoverSide
                 )}
               >
                 <span className="flex items-center gap-2">
-                  <Cpu className="h-3.5 w-3.5" /> Server (auto)
+                  <Icon name="cpu" className="h-3.5 w-3.5" /> Server (auto)
                 </span>
-                {targetPage.target === "auto" && <Check className="h-3.5 w-3.5 text-[var(--eh-accent)]" />}
+                {targetPage.target === "auto" && <Icon name="check" className="h-3.5 w-3.5 text-[var(--eh-accent)]" />}
               </button>
               {(targetPage.huts ?? []).map((hut) => {
                 const pinned = typeof targetPage.target === "object" && targetPage.target.machine === hut.machine;
@@ -370,7 +371,7 @@ export function RuntimeCapsule({ roomId, isMac, variant = "capsule", popoverSide
                     )}
                   >
                     <span className="flex items-center gap-2">
-                      <Laptop className="h-3.5 w-3.5" />
+                      <Icon name="laptop" className="h-3.5 w-3.5" />
                       <span>{hut.label}</span>
                     </span>
                     <Badge tone={hut.online ? "success" : "warn"} dot>

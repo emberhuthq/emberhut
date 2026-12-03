@@ -1,7 +1,6 @@
-import { GitBranch } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { BranchTaskReply, ChatMsg } from "@/api/types.ts";
-import { Button, Dialog, Input, Switch, Textarea, useToast } from "@/design-system/index.ts";
+import { Button, Dialog, Input, Switch, Textarea, useToast, Icon } from "@/design-system/index.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import { deriveBranchTaskTitle } from "./messageExtraActions.ts";
 
@@ -93,7 +92,7 @@ export function BranchTaskDialog({ message, onClose, onBranched }: BranchTaskDia
       }}
       title={
         <span className="inline-flex items-center gap-2">
-          <GitBranch className="h-4 w-4 text-[var(--eh-accent)]" aria-hidden="true" />
+          <Icon name="git-branch" className="h-4 w-4 text-[var(--eh-accent)]" aria-hidden="true" />
           <span>Branch as task</span>
         </span>
       }

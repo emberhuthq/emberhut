@@ -1,7 +1,6 @@
-import { ArrowUp, Check, Copy, Lock, Maximize2, Minimize2, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { DarkMessage, DarkRoom } from "@/api/types.ts";
-import { builtInTheme, tokensToCssVars, Button, Dialog, Markdown, Textarea, cn, useToast } from "@/design-system/index.ts";
+import { builtInTheme, tokensToCssVars, Button, Dialog, Markdown, Textarea, cn, useToast, Icon } from "@/design-system/index.ts";
 import { PREVIEW_DARK_ROOM } from "@/features/phase4PreviewData.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 
@@ -156,7 +155,7 @@ export function DarkRoomPage() {
       {/* Header */}
       <div className="flex h-12 shrink-0 items-center justify-between border-b border-[var(--eh-border-subtle)] px-5">
         <div className="flex items-center gap-2">
-          <Lock className="h-4 w-4 text-[var(--eh-accent)]" />
+          <Icon name="lock" className="h-4 w-4 text-[var(--eh-accent)]" />
           <span className="text-[14px] font-bold">Dark</span>
           <span className="text-[12px] text-[var(--eh-text-muted)]">· Off the record · {room.model}</span>
         </div>
@@ -165,7 +164,7 @@ export function DarkRoomPage() {
             size="sm"
             variant="ghost"
             aria-label={zenMode ? "Exit Zen mode" : "Enter Zen mode"}
-            iconLeft={zenMode ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+            iconLeft={zenMode ? <Icon name="minimize" className="h-3.5 w-3.5" /> : <Icon name="maximize" className="h-3.5 w-3.5" />}
             onClick={() => setZenMode((v) => !v)}
           >
             {zenMode ? "Exit Zen" : "Zen mode"}
@@ -174,7 +173,7 @@ export function DarkRoomPage() {
             size="sm"
             variant="ghost"
             disabled={room.chat.length === 0 || room.busy}
-            iconLeft={<Trash2 className="h-3.5 w-3.5" />}
+            iconLeft={<Icon name="trash" className="h-3.5 w-3.5" />}
             onClick={() => setClearConfirmOpen(true)}
           >
             Clear history
@@ -188,7 +187,7 @@ export function DarkRoomPage() {
           {room.chat.length === 0 && writing === null ? (
             <div className="flex flex-col items-center gap-3 py-16 text-center">
               <div className="flex h-12 w-12 items-center justify-center rounded-full border border-[var(--eh-border)] bg-[var(--eh-surface-raised)]">
-                <Lock className="h-5 w-5 text-[var(--eh-accent)]" />
+                <Icon name="lock" className="h-5 w-5 text-[var(--eh-accent)]" />
               </div>
               <h2 className="text-[18px] font-bold text-[var(--eh-text)]">Off the record</h2>
               <p className="max-w-[460px] text-[13px] leading-relaxed text-[var(--eh-text-muted)]">
@@ -217,9 +216,9 @@ export function DarkRoomPage() {
                         className="opacity-0 transition-opacity group-hover:opacity-100"
                         iconLeft={
                           copiedId === msg.id ? (
-                            <Check className="h-3.5 w-3.5 text-[var(--eh-success)]" />
+                            <Icon name="check" className="h-3.5 w-3.5 text-[var(--eh-success)]" />
                           ) : (
-                            <Copy className="h-3.5 w-3.5" />
+                            <Icon name="copy" className="h-3.5 w-3.5" />
                           )
                         }
                         onClick={() => {
@@ -272,7 +271,7 @@ export function DarkRoomPage() {
             variant="primary"
             disabled={!draft.trim() || room.busy || writing !== null}
             aria-label="Send off-the-record message"
-            iconLeft={<ArrowUp className="h-4 w-4" />}
+            iconLeft={<Icon name="arrow-up" className="h-4 w-4" />}
             onClick={() => {
               send().catch(() => undefined);
             }}

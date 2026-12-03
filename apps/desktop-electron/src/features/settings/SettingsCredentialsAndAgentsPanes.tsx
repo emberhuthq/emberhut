@@ -1,7 +1,6 @@
-import { Bot, CheckCircle2, KeyRound, Plus, ShieldCheck, Trash2, Users } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import type { Agent, AgentProvider, Approver, Policy, ProviderKind, TrustedRequester } from "@/api/types.ts";
-import { Badge, Button, Card, CardBody, Dialog, Input, Select, Switch, Textarea, useToast } from "@/design-system/index.ts";
+import { Badge, Button, Card, CardBody, Dialog, Input, Select, Switch, Textarea, useToast, Icon } from "@/design-system/index.ts";
 import {
   PREVIEW_AGENTS,
   PREVIEW_AGENT_POLICIES,
@@ -245,7 +244,7 @@ export function SettingsCredentialsPane() {
                 size="sm"
                 variant="secondary"
                 loading={testing}
-                iconLeft={<CheckCircle2 className="h-3.5 w-3.5" />}
+                iconLeft={<Icon name="check-circle" className="h-3.5 w-3.5" />}
                 onClick={() => {
                   handleTest().catch(() => undefined);
                 }}
@@ -256,7 +255,7 @@ export function SettingsCredentialsPane() {
                 size="sm"
                 variant="primary"
                 loading={saving}
-                iconLeft={<KeyRound className="h-3.5 w-3.5" />}
+                iconLeft={<Icon name="key" className="h-3.5 w-3.5" />}
                 onClick={() => {
                   handleSave().catch(() => undefined);
                 }}
@@ -470,7 +469,7 @@ export function SettingsAgentsPane() {
             Configure autonomous agents, immutable core safety gates, custom policies, and trusted approvers.
           </p>
         </div>
-        <Button size="sm" variant="primary" iconLeft={<Plus className="h-3.5 w-3.5" />} onClick={() => setNewAgentOpen(true)}>
+        <Button size="sm" variant="primary" iconLeft={<Icon name="plus" className="h-3.5 w-3.5" />} onClick={() => setNewAgentOpen(true)}>
           New agent
         </Button>
       </div>
@@ -482,7 +481,7 @@ export function SettingsAgentsPane() {
             key={ag.id}
             size="sm"
             variant={selected?.id === ag.id ? "primary" : "secondary"}
-            iconLeft={<Bot className="h-3.5 w-3.5" />}
+            iconLeft={<Icon name="bot" className="h-3.5 w-3.5" />}
             onClick={() => setSelectedId(ag.id)}
           >
             {ag.name}
@@ -506,7 +505,7 @@ export function SettingsAgentsPane() {
                   <Button
                     size="sm"
                     variant="ghost"
-                    iconLeft={<Trash2 className="h-3.5 w-3.5" />}
+                    iconLeft={<Icon name="trash" className="h-3.5 w-3.5" />}
                     onClick={() => {
                       handleDeleteAgent(selected).catch(() => undefined);
                     }}
@@ -527,7 +526,7 @@ export function SettingsAgentsPane() {
             {/* 5 Core locked gates */}
             <div className="border-t border-[var(--eh-border-subtle)] pt-3">
               <div className="mb-2 flex items-center gap-1.5 text-[12px] font-semibold text-[var(--eh-text)]">
-                <ShieldCheck className="h-3.5 w-3.5 text-[var(--eh-success)]" />
+                <Icon name="shield-check" className="h-3.5 w-3.5 text-[var(--eh-success)]" />
                 <span>Core Safety Gates (locked)</span>
               </div>
               <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
@@ -575,7 +574,7 @@ export function SettingsAgentsPane() {
         <Card>
           <CardBody className="flex flex-col gap-3 py-3.5">
             <div className="flex items-center gap-2 text-[13.5px] font-semibold text-[var(--eh-text)]">
-              <Users className="h-4 w-4 text-[var(--eh-info)]" />
+              <Icon name="users" className="h-4 w-4 text-[var(--eh-info)]" />
               <span>External Approvers</span>
             </div>
             {approvers.map((app) => (
@@ -592,7 +591,7 @@ export function SettingsAgentsPane() {
                 <Button
                   size="sm"
                   variant="ghost"
-                  iconLeft={<Trash2 className="h-3.5 w-3.5" />}
+                  iconLeft={<Icon name="trash" className="h-3.5 w-3.5" />}
                   onClick={() => {
                     handleRemoveApprover(app.id).catch(() => undefined);
                   }}

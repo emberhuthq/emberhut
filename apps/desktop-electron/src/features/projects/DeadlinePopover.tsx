@@ -1,6 +1,5 @@
-import { Calendar } from "lucide-react";
 import { useState } from "react";
-import { Input, Popover, Switch, cn } from "@/design-system/index.ts";
+import { Input, Popover, Switch, cn, Icon } from "@/design-system/index.ts";
 
 function addDaysIso(days: number): string {
   const d = new Date();
@@ -56,7 +55,7 @@ export function DeadlinePopover({ deadline, hard, late, onUpdate }: DeadlinePopo
             late ? "text-[var(--eh-danger)]" : "text-[var(--eh-text)]",
           )}
         >
-          <Calendar className={cn("h-3.5 w-3.5", late ? "text-[var(--eh-danger)]" : "text-[var(--eh-text-muted)]")} />
+          <Icon name="calendar" className={cn("h-3.5 w-3.5", late ? "text-[var(--eh-danger)]" : "text-[var(--eh-text-muted)]")} />
           <span>{hasDeadline ? `${formatShortDay(deadline)}${hard ? " · hard" : ""}` : "No deadline"}</span>
         </button>
       )}

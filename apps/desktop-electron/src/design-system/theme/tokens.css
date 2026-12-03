@@ -190,3 +190,12 @@
   padding: 10px 16px;
   box-shadow: var(--eh-shadow-xs);
 }
+
+/* Phosphor duotone inner tint opacity refined per scheme */
+:root[data-scheme="light"] svg[data-icon-weight="duotone"] path[opacity="0.2"] {
+  opacity: 0.16;
+}
+
+:root[data-scheme="dark"] svg[data-icon-weight="duotone"] path[opacity="0.2"] {
+  opacity: 0.24;
+}

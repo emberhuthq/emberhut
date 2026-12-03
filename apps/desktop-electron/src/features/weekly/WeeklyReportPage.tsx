@@ -1,6 +1,5 @@
-import { AlertTriangle, Calendar, CheckCircle2, Compass, ArrowRight } from "lucide-react";
 import { useMemo } from "react";
-import { Badge, Button, Card, CardBody, CardHeader, CardTitle, EmptyState, cn } from "@/design-system/index.ts";
+import { Badge, Button, Card, CardBody, CardHeader, CardTitle, EmptyState, cn, Icon } from "@/design-system/index.ts";
 import { ProgressRing } from "@/features/goals/ProgressRing.tsx";
 import { formatShortDay } from "@/features/projects/DeadlinePopover.tsx";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
@@ -37,7 +36,7 @@ export function WeeklyReportPage() {
     return (
       <div className="flex flex-1 items-center justify-center p-8">
         <EmptyState
-          icon={<Compass className="h-5 w-5 text-[var(--eh-accent)]" />}
+          icon={<Icon name="compass" className="h-5 w-5 text-[var(--eh-accent)]" />}
           title="No weekly report yet"
           description="Complete tasks or sync with your hut to build weekly history."
         />
@@ -177,7 +176,7 @@ export function WeeklyReportPage() {
                               />
                               <span>{rp.name}</span>
                               {(rp.health === "late" || rp.health === "at_risk") && (
-                                <AlertTriangle className="h-3 w-3 text-[var(--eh-warn)]" />
+                                <Icon name="alert-triangle" className="h-3 w-3 text-[var(--eh-warn)]" />
                               )}
                             </span>
                             <span className="text-[11.5px] tabular-nums text-[var(--eh-text-muted)]">
@@ -199,7 +198,7 @@ export function WeeklyReportPage() {
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
-                <CheckCircle2 className="h-4 w-4 text-[var(--eh-success)]" />
+                <Icon name="check-circle" className="h-4 w-4 text-[var(--eh-success)]" />
                 <span>Finished this week</span>
               </CardTitle>
               <Badge tone="success">{report.done.length}</Badge>
@@ -234,7 +233,7 @@ export function WeeklyReportPage() {
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
-                <Calendar className="h-4 w-4 text-[var(--eh-accent)]" />
+                <Icon name="calendar" className="h-4 w-4 text-[var(--eh-accent)]" />
                 <span>Next-week plan by project &amp; deadline</span>
               </CardTitle>
             </CardHeader>
@@ -256,7 +255,7 @@ export function WeeklyReportPage() {
                         {proj.deadline ? ` · Due ${formatShortDay(proj.deadline)}${proj.hard ? " (hard)" : ""}` : ""}
                       </div>
                     </div>
-                    <ArrowRight className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-faint)]" />
+                    <Icon name="arrow-right" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-faint)]" />
                   </button>
                 ))
               )}

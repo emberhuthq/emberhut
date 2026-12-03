@@ -1,5 +1,4 @@
-import { CheckCircle2, FileText, Terminal, XCircle } from "lucide-react";
-import { Badge, Drawer } from "@/design-system/index.ts";
+import { Badge, Drawer, Icon } from "@/design-system/index.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 
 /** Slide-over drawer inspecting a message's tool steps, touched files, commands, and exits. */
@@ -30,9 +29,9 @@ export function TraceDrawer() {
               <div className="flex items-center justify-between gap-2">
                 <div className="flex min-w-0 items-center gap-2">
                   {step.status === "failed" ? (
-                    <XCircle className="h-4 w-4 shrink-0 text-[var(--eh-danger)]" />
+                    <Icon name="x-circle" className="h-4 w-4 shrink-0 text-[var(--eh-danger)]" />
                   ) : (
-                    <CheckCircle2 className="h-4 w-4 shrink-0 text-[var(--eh-success)]" />
+                    <Icon name="check-circle" className="h-4 w-4 shrink-0 text-[var(--eh-success)]" />
                   )}
                   <span className="truncate text-[13px] font-medium text-[var(--eh-text)]">{step.label}</span>
                 </div>
@@ -43,7 +42,7 @@ export function TraceDrawer() {
 
               {step.detail?.command && (
                 <div className="mt-2 flex items-center gap-1.5 rounded-[7px] bg-[var(--eh-bg)] px-2.5 py-1.5 font-mono text-[11.5px] text-[var(--eh-text)]">
-                  <Terminal className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-faint)]" />
+                  <Icon name="terminal" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-faint)]" />
                   <span className="truncate">{step.detail.command}</span>
                   {typeof step.detail.exit === "number" && (
                     <Badge tone={step.detail.exit === 0 ? "success" : "danger"} variant="soft" className="ml-auto">
@@ -57,7 +56,7 @@ export function TraceDrawer() {
                 <div className="mt-2 flex flex-col gap-1">
                   {step.detail.files.map((f) => (
                     <div key={f.path} className="flex items-center gap-1.5 text-[11.5px] text-[var(--eh-text-muted)]">
-                      <FileText className="h-3 w-3 shrink-0" />
+                      <Icon name="file-text" className="h-3 w-3 shrink-0" />
                       <span className="truncate font-mono">{f.path}</span>
                       {(f.added || f.removed) && (
                         <span className="ml-auto font-mono text-[11px] tabular-nums">

@@ -1,7 +1,19 @@
-import { Check, Copy, ExternalLink, Info, Play, PlugZap, RefreshCw, TriangleAlert } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Environment, EnvironmentsPage } from "@/api/types.ts";
-import { Badge, Button, Card, CardBody, CardHeader, CardTitle, Dialog, EmptyState, ListRow, cn, useToast } from "@/design-system/index.ts";
+import {
+  Badge,
+  Button,
+  Card,
+  CardBody,
+  CardHeader,
+  CardTitle,
+  Dialog,
+  EmptyState,
+  ListRow,
+  cn,
+  useToast,
+  Icon,
+} from "@/design-system/index.ts";
 import { PREVIEW_ENVIRONMENTS } from "@/features/phase4PreviewData.ts";
 import { getDesktopBridge } from "@/platform/bridge.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
@@ -125,7 +137,7 @@ export function EnvironmentDetailPage({ environmentId }: EnvironmentDetailPagePr
       <div className="flex-1 overflow-y-auto px-6 py-5">
         {!selected ? (
           <EmptyState
-            icon={<PlugZap className="h-5 w-5 text-[var(--eh-accent)]" />}
+            icon={<Icon name="plug-zap" className="h-5 w-5 text-[var(--eh-accent)]" />}
             title="Select an environment"
             description="Inspect connected tools, data sources, and runtime diagnostics."
           />
@@ -163,7 +175,9 @@ export function EnvironmentDetailPage({ environmentId }: EnvironmentDetailPagePr
                       size="sm"
                       variant={action.id === "unlink" ? "danger" : "secondary"}
                       loading={busyAction === action.id}
-                      iconLeft={action.id === "check" ? <RefreshCw className="h-3.5 w-3.5" /> : <Play className="h-3 w-3" />}
+                      iconLeft={
+                        action.id === "check" ? <Icon name="refresh" className="h-3.5 w-3.5" /> : <Icon name="play" className="h-3 w-3" />
+                      }
                       onClick={() => {
                         if (action.id === "unlink") setUnlinkTarget(selected);
                         else runEnvAction(selected, action.id).catch(() => undefined);
@@ -177,14 +191,14 @@ export function EnvironmentDetailPage({ environmentId }: EnvironmentDetailPagePr
 
             {selected.hint && (
               <div className="flex items-start gap-2 rounded-[9px] bg-[var(--eh-warn-soft)] px-3.5 py-2.5 text-[12.5px] text-[var(--eh-warn-text)]">
-                <Info className="mt-0.5 h-4 w-4 shrink-0" />
+                <Icon name="info" className="mt-0.5 h-4 w-4 shrink-0" />
                 <span>{selected.hint}</span>
               </div>
             )}
 
             {outcomeNote && (
               <div className="flex items-center gap-2 rounded-[9px] bg-[var(--eh-success-soft)] px-3.5 py-2 text-[12.5px] text-[var(--eh-success-text)]">
-                <Check className="h-4 w-4 shrink-0" />
+                <Icon name="check" className="h-4 w-4 shrink-0" />
                 <span>{outcomeNote}</span>
               </div>
             )}
@@ -196,7 +210,7 @@ export function EnvironmentDetailPage({ environmentId }: EnvironmentDetailPagePr
                   <Button
                     size="sm"
                     variant="secondary"
-                    iconLeft={<Copy className="h-3 w-3" />}
+                    iconLeft={<Icon name="copy" className="h-3 w-3" />}
                     onClick={() => {
                       navigator.clipboard?.writeText(outcomeLink).catch(() => undefined);
                       pushToast({ title: "Copied link", tone: "success" });
@@ -207,7 +221,7 @@ export function EnvironmentDetailPage({ environmentId }: EnvironmentDetailPagePr
                   <Button
                     size="sm"
                     variant="primary"
-                    iconLeft={<ExternalLink className="h-3 w-3" />}
+                    iconLeft={<Icon name="external-link" className="h-3 w-3" />}
                     onClick={() => {
                       getDesktopBridge()
                         .shell.openExternal(outcomeLink)
@@ -259,7 +273,7 @@ export function EnvironmentDetailPage({ environmentId }: EnvironmentDetailPagePr
             {(selected.error || selected.lastError) && (
               <Card className="border-[var(--eh-danger)]/35">
                 <CardBody className="flex items-start gap-2 text-[12.5px] text-[var(--eh-danger-text)]">
-                  <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" />
+                  <Icon name="triangle-alert" className="mt-0.5 h-4 w-4 shrink-0" />
                   <span>{selected.error ?? selected.lastError?.error}</span>
                 </CardBody>
               </Card>

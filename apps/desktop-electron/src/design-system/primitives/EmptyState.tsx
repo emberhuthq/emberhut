@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { IconScope } from "./Icon.tsx";
 import { cn } from "../utils/cn.ts";
 
 export interface EmptyStateProps {
@@ -16,7 +17,7 @@ export function EmptyState({ icon, title, description, action, secondaryAction, 
     <div className={cn("flex flex-col items-center justify-center px-6 py-10 text-center", className)}>
       {icon && (
         <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full border border-[var(--eh-border)] bg-[var(--eh-surface-raised)] text-[var(--eh-text-muted)]">
-          {icon}
+          <IconScope weight="duotone">{icon}</IconScope>
         </div>
       )}
       <h3 className="text-[15px] font-semibold tracking-[-0.01em] text-[var(--eh-text)]">{title}</h3>

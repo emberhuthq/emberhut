@@ -1,22 +1,6 @@
-import {
-  ArrowRight,
-  CheckSquare,
-  Command,
-  FolderKanban,
-  MessageSquare,
-  Moon,
-  Palette,
-  PanelLeft,
-  PlugZap,
-  Search,
-  Settings,
-  Sun,
-  Target,
-  Terminal,
-} from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { PHASE_ROUTE_META, type DesktopRoute, type RouteKind } from "@/app/routes.ts";
-import { Badge, Dialog, Input, cn, useTheme } from "@/design-system/index.ts";
+import { Badge, Dialog, Icon, IconScope, Input, cn, useTheme } from "@/design-system/index.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 
 interface SpotlightEntry {
@@ -75,7 +59,7 @@ export function SpotlightDialog({ isMac, devToolsEnabled = false }: SpotlightDia
         label: room.name,
         subtitle: room.doing ?? (room.unread > 0 ? `${room.unread} unread` : "Chat room"),
         badge: room.busy ? "Active" : undefined,
-        icon: <MessageSquare className="h-3.5 w-3.5 text-[var(--eh-accent)]" />,
+        icon: <Icon name="message" className="h-3.5 w-3.5 text-[var(--eh-accent)]" />,
         run: () => {
           store.getState().selectRoom(room.id);
           close();
@@ -90,7 +74,7 @@ export function SpotlightDialog({ isMac, devToolsEnabled = false }: SpotlightDia
         label: "Toggle sidebar",
         subtitle: "Collapse or reveal the navigation sidebar",
         badge: isMac ? "⌃⌘S" : "Ctrl+Shift+S",
-        icon: <PanelLeft className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />,
+        icon: <Icon name="panel-left" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />,
         run: () => {
           store.getState().toggleSidebar();
           close();
@@ -103,9 +87,9 @@ export function SpotlightDialog({ isMac, devToolsEnabled = false }: SpotlightDia
         subtitle: "Toggle light/dark appearance",
         icon:
           scheme === "dark" ? (
-            <Sun className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />
+            <Icon name="sun" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />
           ) : (
-            <Moon className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />
+            <Icon name="moon" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />
           ),
         run: () => {
           const next = scheme === "dark" ? "light" : "dark";
@@ -122,7 +106,7 @@ export function SpotlightDialog({ isMac, devToolsEnabled = false }: SpotlightDia
         section: "Commands",
         label: `Busy Send Mode: ${busySendMode === "interrupt" ? "Switch to Queue" : "Switch to Interrupt & send"}`,
         subtitle: "Control what Enter does while an answer is streaming",
-        icon: <Command className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />,
+        icon: <Icon name="command" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />,
         run: () => {
           store
             .getState()
@@ -136,7 +120,7 @@ export function SpotlightDialog({ isMac, devToolsEnabled = false }: SpotlightDia
         section: "Commands",
         label: "Connect or Switch Hut…",
         subtitle: "Open connection settings & local hut sidecar controls",
-        icon: <PlugZap className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />,
+        icon: <Icon name="plug-zap" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />,
         run: () => {
           store.getState().navigate({ kind: "connect" });
           close();
@@ -149,7 +133,7 @@ export function SpotlightDialog({ isMac, devToolsEnabled = false }: SpotlightDia
               section: "Commands" as const,
               label: "Open Design System Gallery",
               subtitle: "Inspect semantic tokens and interactive components",
-              icon: <Palette className="h-3.5 w-3.5 text-[var(--eh-accent)]" />,
+              icon: <Icon name="palette" className="h-3.5 w-3.5 text-[var(--eh-accent)]" />,
               run: () => {
                 store.getState().navigate({ kind: "gallery" });
                 close();
@@ -166,7 +150,7 @@ export function SpotlightDialog({ isMac, devToolsEnabled = false }: SpotlightDia
         label: `${issue.key} · ${issue.title}`,
         subtitle: issue.project ?? issue.status,
         badge: issue.status,
-        icon: <CheckSquare className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />,
+        icon: <Icon name="check-square" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />,
         run: () => {
           store.getState().navigate({ kind: "task", taskId: issue.id });
           close();
@@ -180,7 +164,7 @@ export function SpotlightDialog({ isMac, devToolsEnabled = false }: SpotlightDia
         section: "Projects & Goals",
         label: project.name,
         subtitle: `${project.open} open tasks · ${project.status}`,
-        icon: <FolderKanban className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />,
+        icon: <Icon name="folder-kanban" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />,
         run: () => {
           store.getState().navigate({ kind: "project", projectId: project.id });
           close();
@@ -194,7 +178,7 @@ export function SpotlightDialog({ isMac, devToolsEnabled = false }: SpotlightDia
         section: "Projects & Goals",
         label: goal.title,
         subtitle: goal.why,
-        icon: <Target className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />,
+        icon: <Icon name="target" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />,
         run: () => {
           store.getState().navigate({ kind: "goal", goalId: goal.id });
           close();
@@ -209,7 +193,7 @@ export function SpotlightDialog({ isMac, devToolsEnabled = false }: SpotlightDia
         label: sess.title,
         subtitle: `${sess.place} · ${sess.status}`,
         badge: sess.id,
-        icon: <Terminal className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />,
+        icon: <Icon name="terminal" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />,
         run: () => {
           store.getState().navigate({ kind: "session", sessionId: sess.id });
           close();
@@ -248,9 +232,9 @@ export function SpotlightDialog({ isMac, devToolsEnabled = false }: SpotlightDia
         subtitle: meta.summary,
         icon:
           view.kind === "settings" ? (
-            <Settings className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />
+            <Icon name="settings" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />
           ) : (
-            <ArrowRight className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />
+            <Icon name="arrow-right" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />
           ),
         run: () => {
           store.getState().navigate(view.route);
@@ -316,7 +300,7 @@ export function SpotlightDialog({ isMac, devToolsEnabled = false }: SpotlightDia
             }}
             placeholder="Search rooms, commands, tasks, projects, and views…"
             aria-label="Search rooms, commands, tasks, projects, and views"
-            leading={<Search className="h-4 w-4 text-[var(--eh-accent)]" />}
+            leading={<Icon name="search" weight="duotone" className="h-4 w-4 text-[var(--eh-accent)]" />}
             onClear={() => {
               setQuery("");
               setSelectedIdx(0);
@@ -358,7 +342,9 @@ export function SpotlightDialog({ isMac, devToolsEnabled = false }: SpotlightDia
                               : "text-[var(--eh-text-muted)] hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]",
                           )}
                         >
-                          <span className="shrink-0">{item.icon}</span>
+                          <span className="shrink-0">
+                            <IconScope weight={active ? "duotone" : "regular"}>{item.icon}</IconScope>
+                          </span>
                           <div className="flex min-w-0 flex-1 flex-col">
                             <span className="truncate text-[13px] font-medium text-[var(--eh-text)]">{item.label}</span>
                             {item.subtitle && <span className="truncate text-[11.5px] text-[var(--eh-text-faint)]">{item.subtitle}</span>}

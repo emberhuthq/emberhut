@@ -1,4 +1,3 @@
-import { Compass, Edit3, Plus, Target, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { Goal } from "@/api/types.ts";
 import {
@@ -13,6 +12,7 @@ import {
   Input,
   Textarea,
   useToast,
+  Icon,
 } from "@/design-system/index.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import { ProgressRing } from "./ProgressRing.tsx";
@@ -138,7 +138,7 @@ export function GoalsPage() {
               Ranked weekly targets, progress rings, live status lines, and aligned projects.
             </p>
           </div>
-          <Button size="sm" variant="primary" iconLeft={<Plus className="h-3.5 w-3.5" />} onClick={openCreate}>
+          <Button size="sm" variant="primary" iconLeft={<Icon name="plus" className="h-3.5 w-3.5" />} onClick={openCreate}>
             New Goal
           </Button>
         </div>
@@ -147,7 +147,7 @@ export function GoalsPage() {
         <Card className="border-[var(--eh-accent)]/30 bg-[var(--eh-accent-soft)]">
           <CardBody className="flex flex-wrap items-center justify-between gap-3 py-3.5">
             <div className="flex min-w-0 items-start gap-3">
-              <Compass className="mt-0.5 h-5 w-5 shrink-0 text-[var(--eh-accent)]" />
+              <Icon name="compass" className="mt-0.5 h-5 w-5 shrink-0 text-[var(--eh-accent)]" />
               <div className="min-w-0">
                 <div className="text-[10.5px] font-bold uppercase tracking-[0.06em] text-[var(--eh-accent)]">Ultimate Concern</div>
                 {concern ? (
@@ -178,7 +178,7 @@ export function GoalsPage() {
 
         {goals.length === 0 ? (
           <EmptyState
-            icon={<Target className="h-5 w-5 text-[var(--eh-accent)]" />}
+            icon={<Icon name="target" className="h-5 w-5 text-[var(--eh-accent)]" />}
             title="No ranked goals yet"
             description="Add a goal to track weekly momentum across projects."
             action={
@@ -231,14 +231,14 @@ export function GoalsPage() {
                         size="sm"
                         variant="ghost"
                         aria-label={`Edit ${goal.title}`}
-                        iconLeft={<Edit3 className="h-3.5 w-3.5" />}
+                        iconLeft={<Icon name="edit" className="h-3.5 w-3.5" />}
                         onClick={() => openEdit(goal)}
                       />
                       <Button
                         size="sm"
                         variant="ghost"
                         aria-label={`Drop ${goal.title}`}
-                        iconLeft={<Trash2 className="h-3.5 w-3.5" />}
+                        iconLeft={<Icon name="trash" className="h-3.5 w-3.5" />}
                         onClick={() => setDropCandidate(goal)}
                       />
                     </div>

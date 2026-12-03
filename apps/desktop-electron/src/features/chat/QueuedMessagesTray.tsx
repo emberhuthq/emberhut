@@ -1,6 +1,5 @@
-import { Clock, Play, X } from "lucide-react";
 import type { QueuedMessage } from "@/api/types.ts";
-import { IconButton, useToast } from "@/design-system/index.ts";
+import { IconButton, useToast, Icon } from "@/design-system/index.ts";
 
 export interface QueuedMessagesTrayProps {
   queued: readonly QueuedMessage[];
@@ -21,7 +20,7 @@ export function QueuedMessagesTray({ queued, onRunNow, onCancel }: QueuedMessage
         className="mx-auto flex w-full max-w-[760px] flex-col gap-1.5 rounded-[14px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]/65 px-3 py-2"
       >
         <div className="flex items-center gap-1.5 px-1 text-[11px] font-medium text-[var(--eh-text-faint)]">
-          <Clock className="h-3 w-3 text-[var(--eh-accent)]" aria-hidden="true" />
+          <Icon name="clock" className="h-3 w-3 text-[var(--eh-accent)]" aria-hidden="true" />
           <span className="tabular-nums">Queued · {queued.length}</span>
         </div>
 
@@ -48,7 +47,7 @@ export function QueuedMessagesTray({ queued, onRunNow, onCancel }: QueuedMessage
                   }}
                   className="inline-flex h-6 items-center gap-1 rounded-[6px] px-2 text-[11px] font-medium text-[var(--eh-text-muted)] transition-colors hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
                 >
-                  <Play className="h-2.5 w-2.5" aria-hidden="true" />
+                  <Icon name="play" className="h-2.5 w-2.5" aria-hidden="true" />
                   <span>Run now</span>
                 </button>
                 <IconButton
@@ -56,7 +55,7 @@ export function QueuedMessagesTray({ queued, onRunNow, onCancel }: QueuedMessage
                   variant="ghost"
                   aria-label={`Cancel queued message ${idx + 1}`}
                   tooltip="Cancel"
-                  icon={<X className="h-3 w-3" />}
+                  icon={<Icon name="x" className="h-3 w-3" />}
                   onClick={() => {
                     onCancel(item.id).catch((err) => {
                       pushToast({

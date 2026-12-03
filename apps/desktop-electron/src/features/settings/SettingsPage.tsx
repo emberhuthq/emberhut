@@ -1,23 +1,7 @@
-import {
-  Bot,
-  Download,
-  Globe,
-  HeartHandshake,
-  KeyRound,
-  Keyboard,
-  Laptop,
-  Palette,
-  Plug,
-  Search,
-  Share2,
-  Shield,
-  SlidersHorizontal,
-  UserCircle2,
-} from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { SettingsPane } from "@/app/routes.ts";
 import type { ThemePage } from "@/design-system/theme/types.ts";
-import { Input, cn } from "@/design-system/index.ts";
+import { Icon, IconScope, Input, cn } from "@/design-system/index.ts";
 import type { HutStatusSnapshot } from "@/shared/ipc.ts";
 import { useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import { SettingsConnectionsPane, SettingsChromePane } from "./SettingsConnectionsAndChromePanes.tsx";
@@ -46,91 +30,91 @@ const SETTINGS_NAV: readonly NavMeta[] = [
     group: "General",
     label: "Ember & Chat",
     keywords: "name busy queue interrupt models room sidebar goals projects",
-    icon: <SlidersHorizontal className="h-4 w-4" />,
+    icon: <Icon name="sliders" className="h-4 w-4" />,
   },
   {
     id: "appearance",
     group: "General",
     label: "Appearance & Theme",
     keywords: "paper blue dark light system ember tint custom accent contrast reduced motion",
-    icon: <Palette className="h-4 w-4" />,
+    icon: <Icon name="palette" className="h-4 w-4" />,
   },
   {
     id: "account",
     group: "Runtime",
     label: "Accounts & Quotas",
     keywords: "claude quotas usage 5h 7d billing pin account",
-    icon: <UserCircle2 className="h-4 w-4" />,
+    icon: <Icon name="user-circle" className="h-4 w-4" />,
   },
   {
     id: "devices",
     group: "Runtime",
     label: "Devices, Huts & Logs",
     keywords: "pairing qr code failover primary fallback sidecar keep lit hut logs",
-    icon: <Laptop className="h-4 w-4" />,
+    icon: <Icon name="laptop" className="h-4 w-4" />,
   },
   {
     id: "connections",
     group: "Runtime",
     label: "Connections & MCP",
     keywords: "environments data sources mcp tools skills reconnect",
-    icon: <Plug className="h-4 w-4" />,
+    icon: <Icon name="plug" className="h-4 w-4" />,
   },
   {
     id: "chrome",
     group: "Runtime",
     label: "Chrome Profiles",
     keywords: "extension browser tabs takeover handback",
-    icon: <Globe className="h-4 w-4" />,
+    icon: <Icon name="globe" className="h-4 w-4" />,
   },
   {
     id: "credentials",
     group: "Runtime",
     label: "Credentials",
     keywords: "api key anthropic openai deepseek openrouter ollama endpoint",
-    icon: <KeyRound className="h-4 w-4" />,
+    icon: <Icon name="key" className="h-4 w-4" />,
   },
   {
     id: "agents",
     group: "Safety & Memory",
     label: "Agents & Approvals",
     keywords: "policies locked approvers trusted requesters persona",
-    icon: <Bot className="h-4 w-4" />,
+    icon: <Icon name="bot" className="h-4 w-4" />,
   },
   {
     id: "aboutYou",
     group: "Safety & Memory",
     label: "About You & Memory",
     keywords: "facts lessons trial rules forget export zip nightly",
-    icon: <HeartHandshake className="h-4 w-4" />,
+    icon: <Icon name="heart-handshake" className="h-4 w-4" />,
   },
   {
     id: "privacy",
     group: "Safety & Memory",
     label: "Privacy & Notifications",
     keywords: "quiet hours alerts test dark room archived notifications rooms mute sound preview badge icon custom title",
-    icon: <Shield className="h-4 w-4" />,
+    icon: <Icon name="shield" className="h-4 w-4" />,
   },
   {
     id: "sharing",
     group: "Safety & Memory",
     label: "Sharing",
     keywords: "collaboration waitlist multi-hut",
-    icon: <Share2 className="h-4 w-4" />,
+    icon: <Icon name="share" className="h-4 w-4" />,
   },
   {
     id: "advanced",
     group: "System",
     label: "Shortcuts & Diagnostics",
     keywords: "keyboard shortcuts hotkeys loop lag workplace",
-    icon: <Keyboard className="h-4 w-4" />,
+    icon: <Icon name="keyboard" className="h-4 w-4" />,
   },
   {
     id: "updates",
     group: "System",
     label: "Updates",
     keywords: "alpha beta stable version check release channel",
-    icon: <Download className="h-4 w-4" />,
+    icon: <Icon name="download" className="h-4 w-4" />,
   },
 ];
 
@@ -170,7 +154,7 @@ export function SettingsPage({ initialPane, isMac, onStartHut, onStopHut, onMint
       {/* Left Navigation Rail */}
       <aside className="flex w-[240px] shrink-0 flex-col gap-3 overflow-y-auto border-r border-[var(--eh-border-subtle)] bg-[var(--eh-sidebar-bg)] p-3">
         <Input
-          leading={<Search className="h-3.5 w-3.5" />}
+          leading={<Icon name="search" className="h-3.5 w-3.5" />}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Search settings..."
@@ -198,7 +182,9 @@ export function SettingsPage({ initialPane, isMac, onStartHut, onStopHut, onMint
                         : "text-[var(--eh-text-muted)] hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]",
                     )}
                   >
-                    <span className={active ? "text-[var(--eh-accent)]" : "text-[var(--eh-text-muted)]"}>{item.icon}</span>
+                    <span className={active ? "text-[var(--eh-accent)]" : "text-[var(--eh-text-muted)]"}>
+                      <IconScope weight={active ? "duotone" : "regular"}>{item.icon}</IconScope>
+                    </span>
                     <span className="truncate">{item.label}</span>
                   </button>
                 );

@@ -1,5 +1,4 @@
-import { ArrowLeft, Minus, Moon, Square, Sun, X } from "lucide-react";
-import { IconButton, LivingEmberMark, useTheme } from "@/design-system/index.ts";
+import { IconButton, LivingEmberMark, useTheme, Icon } from "@/design-system/index.ts";
 import { cn } from "@/design-system/utils/cn.ts";
 import type { PlatformInfo } from "@/shared/ipc.ts";
 
@@ -37,7 +36,7 @@ export function TitleBar({ route, onRouteChange, onThemeChange, platform, onMini
           aria-label="Return to workspace"
           tooltip="Return to workspace"
           onClick={() => onRouteChange("workspace")}
-          icon={<ArrowLeft className="h-3.5 w-3.5" />}
+          icon={<Icon name="arrow-left" className="h-3.5 w-3.5" />}
         />
         <div className="flex items-center gap-2">
           <LivingEmberMark size={16} state="idle" />
@@ -58,7 +57,7 @@ export function TitleBar({ route, onRouteChange, onThemeChange, platform, onMini
             setAppearance(next);
             onThemeChange?.(next);
           }}
-          icon={scheme === "dark" ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+          icon={scheme === "dark" ? <Icon name="sun" className="h-3.5 w-3.5" /> : <Icon name="moon" className="h-3.5 w-3.5" />}
         />
 
         {isLinuxElectron && (
@@ -68,16 +67,22 @@ export function TitleBar({ route, onRouteChange, onThemeChange, platform, onMini
               variant="ghost"
               aria-label="Minimize window"
               onClick={onMinimize}
-              icon={<Minus className="h-3.5 w-3.5" />}
+              icon={<Icon name="minus" className="h-3.5 w-3.5" />}
             />
             <IconButton
               size="sm"
               variant="ghost"
               aria-label={platform.isMaximized ? "Restore window" : "Maximize window"}
               onClick={onToggleMaximize}
-              icon={<Square className="h-3 w-3" />}
+              icon={<Icon name="square" className="h-3 w-3" />}
             />
-            <IconButton size="sm" variant="ghost" aria-label="Close window" onClick={onClose} icon={<X className="h-3.5 w-3.5" />} />
+            <IconButton
+              size="sm"
+              variant="ghost"
+              aria-label="Close window"
+              onClick={onClose}
+              icon={<Icon name="x" className="h-3.5 w-3.5" />}
+            />
           </div>
         )}
       </div>

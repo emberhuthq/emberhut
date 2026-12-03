@@ -1,6 +1,5 @@
-import { AlarmClock, ChevronDown, ChevronRight } from "lucide-react";
 import { useState } from "react";
-import { cn } from "@/design-system/index.ts";
+import { cn, Icon } from "@/design-system/index.ts";
 import { eventLines, eventSummary, noticedLine } from "./eventRows.ts";
 
 export interface EventBatchProps {
@@ -42,9 +41,9 @@ export function EventBatch({ text, noticer, ids, isHighlighted = false }: EventB
         <span className="truncate">{label}</span>
         {canExpand &&
           (open ? (
-            <ChevronDown className="h-3 w-3 shrink-0 opacity-75" aria-hidden="true" />
+            <Icon name="chevron-down" className="h-3 w-3 shrink-0 opacity-75" aria-hidden="true" />
           ) : (
-            <ChevronRight className="h-3 w-3 shrink-0 opacity-75" aria-hidden="true" />
+            <Icon name="chevron-right" className="h-3 w-3 shrink-0 opacity-75" aria-hidden="true" />
           ))}
       </button>
 
@@ -57,7 +56,7 @@ export function EventBatch({ text, noticer, ids, isHighlighted = false }: EventB
             {lines.map((line, index) => (
               <li key={`${line.kind}-${index}`} className="flex items-start gap-2 text-[12.5px] leading-[1.45] text-[var(--eh-text-muted)]">
                 {line.kind === "checkin" ? (
-                  <AlarmClock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--eh-text-faint)]" aria-hidden="true" />
+                  <Icon name="alarm" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--eh-text-faint)]" aria-hidden="true" />
                 ) : (
                   <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--eh-text-faint)]" aria-hidden="true" />
                 )}

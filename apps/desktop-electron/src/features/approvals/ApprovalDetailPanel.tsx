@@ -1,21 +1,6 @@
-import {
-  AlertCircle,
-  ArrowUpRight,
-  BadgeCheck,
-  Check,
-  CheckCircle2,
-  Clock,
-  Copy,
-  CreditCard,
-  FileText,
-  Lock,
-  ShieldAlert,
-  Undo2,
-  XCircle,
-} from "lucide-react";
 import { useEffect, useState } from "react";
 import type { ActionKind, Approval, ApprovalDecision } from "@/api/types.ts";
-import { Badge, Button, Card, CardBody, Input, cn } from "@/design-system/index.ts";
+import { Badge, Button, Card, CardBody, Input, cn, Icon } from "@/design-system/index.ts";
 import { copyToClipboard, fireAndForget, formatBytes, formatCurrency, formatRelativeTime, shortSha } from "@/features/phase3Data.ts";
 
 export interface ApprovalDetailPanelProps {
@@ -145,7 +130,7 @@ export function ApprovalDetailPanel({
               : "border-[var(--eh-border)] bg-[var(--eh-surface-raised)] text-[var(--eh-text)]",
           )}
         >
-          <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <Icon name="alert-circle" className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span>{notice.text}</span>
         </div>
       )}
@@ -160,7 +145,7 @@ export function ApprovalDetailPanel({
                 {approval.state}
               </Badge>
               {waitsOnYou && (
-                <Badge tone="danger" icon={<ShieldAlert className="h-2.5 w-2.5" aria-hidden="true" />}>
+                <Badge tone="danger" icon={<Icon name="shield-alert" className="h-2.5 w-2.5" aria-hidden="true" />}>
                   Only you
                 </Badge>
               )}
@@ -172,7 +157,7 @@ export function ApprovalDetailPanel({
                 size="sm"
                 variant="ghost"
                 onClick={() => onOpenTask(approval.task!)}
-                iconRight={<ArrowUpRight className="h-3 w-3" aria-hidden="true" />}
+                iconRight={<Icon name="arrow-up-right" className="h-3 w-3" aria-hidden="true" />}
               >
                 Task #{approval.task}
               </Button>
@@ -186,7 +171,7 @@ export function ApprovalDetailPanel({
               data-testid="approval-amount-banner"
               className="flex items-center gap-2.5 rounded-[10px] border border-[var(--eh-danger)]/40 bg-[var(--eh-danger-soft)]/45 px-3.5 py-2.5"
             >
-              <CreditCard className="h-4.5 w-4.5 shrink-0 text-[var(--eh-danger)]" aria-hidden="true" />
+              <Icon name="credit-card" className="h-4.5 w-4.5 shrink-0 text-[var(--eh-danger)]" aria-hidden="true" />
               <div className="flex items-baseline gap-2">
                 <span className="text-[12px] font-medium uppercase tracking-[0.04em] text-[var(--eh-danger-text)]">
                   Payment authorization
@@ -212,7 +197,7 @@ export function ApprovalDetailPanel({
             <div className="flex flex-col gap-0.5">
               <dt className="text-[11px] font-medium uppercase tracking-[0.04em] text-[var(--eh-text-faint)]">Requested / Expiry</dt>
               <dd className="inline-flex items-center gap-1.5 text-[var(--eh-text-muted)]">
-                <Clock className="h-3 w-3 shrink-0 text-[var(--eh-text-faint)]" aria-hidden="true" />
+                <Icon name="clock" className="h-3 w-3 shrink-0 text-[var(--eh-text-faint)]" aria-hidden="true" />
                 <span>
                   {formatRelativeTime(approval.createdAt)}
                   {approval.expiresAt ? ` · expires ${formatRelativeTime(approval.expiresAt)}` : ""}
@@ -232,7 +217,13 @@ export function ApprovalDetailPanel({
               size="sm"
               variant="ghost"
               onClick={handleCopyText}
-              iconLeft={copiedPayload ? <Check className="h-3 w-3 text-[var(--eh-success)]" /> : <Copy className="h-3 w-3" />}
+              iconLeft={
+                copiedPayload ? (
+                  <Icon name="check" className="h-3 w-3 text-[var(--eh-success)]" />
+                ) : (
+                  <Icon name="copy" className="h-3 w-3" />
+                )
+              }
             >
               {copiedPayload ? "Copied" : "Copy verbatim"}
             </Button>
@@ -262,7 +253,7 @@ export function ApprovalDetailPanel({
                 className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-[12.5px]"
               >
                 <div className="flex min-w-0 items-center gap-2">
-                  <FileText className="h-4 w-4 shrink-0 text-[var(--eh-accent)]" aria-hidden="true" />
+                  <Icon name="file-text" className="h-4 w-4 shrink-0 text-[var(--eh-accent)]" aria-hidden="true" />
                   <span className="truncate font-medium text-[var(--eh-text)]">{file.name}</span>
                   <Badge tone="neutral">{formatBytes(file.size)}</Badge>
                 </div>
@@ -278,7 +269,7 @@ export function ApprovalDetailPanel({
       {/* Cryptographic Hash Verification Footer */}
       <div className="flex items-center justify-between gap-3 rounded-[10px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]/40 px-3.5 py-2 text-[12px]">
         <div className="flex min-w-0 flex-1 items-center gap-2 text-[var(--eh-text-muted)]">
-          <Lock className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-faint)]" aria-hidden="true" />
+          <Icon name="lock" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-faint)]" aria-hidden="true" />
           <span className="shrink-0">Bound digest:</span>
           <code className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-[var(--eh-text)]">{approval.payloadHash}</code>
         </div>
@@ -287,7 +278,9 @@ export function ApprovalDetailPanel({
           variant="ghost"
           className="shrink-0"
           onClick={handleCopyHash}
-          iconLeft={copiedHash ? <Check className="h-3 w-3 text-[var(--eh-success)]" /> : <Copy className="h-3 w-3" />}
+          iconLeft={
+            copiedHash ? <Icon name="check" className="h-3 w-3 text-[var(--eh-success)]" /> : <Icon name="copy" className="h-3 w-3" />
+          }
         >
           {copiedHash ? "Copied" : "Copy hash"}
         </Button>
@@ -298,7 +291,7 @@ export function ApprovalDetailPanel({
         <Card>
           <CardBody className="flex flex-wrap items-center justify-between gap-2 p-3.5 text-[12.5px]">
             <div className="flex items-center gap-2">
-              <BadgeCheck className="h-4 w-4 text-[var(--eh-success)]" aria-hidden="true" />
+              <Icon name="badge-check" className="h-4 w-4 text-[var(--eh-success)]" aria-hidden="true" />
               <span className="font-medium text-[var(--eh-text)]">
                 Marked <strong className="uppercase">{approval.state}</strong>
                 {approval.decidedBy ? ` by ${approval.decidedBy}` : ""}
@@ -359,7 +352,7 @@ export function ApprovalDetailPanel({
                       size="sm"
                       variant="ghost"
                       disabled={submitting}
-                      iconLeft={<Undo2 className="h-3.5 w-3.5" aria-hidden="true" />}
+                      iconLeft={<Icon name="undo" className="h-3.5 w-3.5" aria-hidden="true" />}
                       onClick={() => setConfirmWithdraw(true)}
                     >
                       Withdraw
@@ -374,7 +367,7 @@ export function ApprovalDetailPanel({
                     variant="secondary"
                     shortcut="R"
                     disabled={submitting}
-                    iconLeft={<XCircle className="h-3.5 w-3.5 text-[var(--eh-danger)]" aria-hidden="true" />}
+                    iconLeft={<Icon name="x-circle" className="h-3.5 w-3.5 text-[var(--eh-danger)]" aria-hidden="true" />}
                     onClick={() => fireAndForget(onDecide("reject", reason.trim() || undefined))}
                   >
                     Reject
@@ -385,7 +378,7 @@ export function ApprovalDetailPanel({
                     shortcut="A"
                     loading={submitting}
                     disabled={submitting}
-                    iconLeft={<CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />}
+                    iconLeft={<Icon name="check-circle" className="h-3.5 w-3.5" aria-hidden="true" />}
                     onClick={() => fireAndForget(onDecide("approve", reason.trim() || undefined))}
                   >
                     Approve payload

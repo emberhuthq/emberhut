@@ -1,7 +1,6 @@
-import { ArrowUpRight, Check, CheckCircle2, Clock, Copy, FileText, RotateCcw, Send, Sparkles } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { Decision, NeedKind, TaskArtifact } from "@/api/types.ts";
-import { Badge, Button, Card, CardBody, Chip, Textarea, cn } from "@/design-system/index.ts";
+import { Badge, Button, Card, CardBody, Chip, Textarea, cn, Icon } from "@/design-system/index.ts";
 import { XReplyCard } from "@/features/chat/XReplyCard.tsx";
 import { copyToClipboard, fireAndForget, formatDayLabel, formatRelativeTime, goalDotVar, todayIsoDay } from "@/features/phase3Data.ts";
 import { getDesktopBridge } from "@/platform/bridge.ts";
@@ -118,7 +117,7 @@ export function DecisionCard({
                 </span>
               )}
               {dayLabel && (
-                <Badge tone={dueTone} icon={<Clock className="h-3 w-3" aria-hidden="true" />}>
+                <Badge tone={dueTone} icon={<Icon name="clock" className="h-3 w-3" aria-hidden="true" />}>
                   {hardBy ? `${dayLabel} · Hard` : dayLabel}
                 </Badge>
               )}
@@ -132,7 +131,8 @@ export function DecisionCard({
                 className="group/title flex items-center gap-1 text-left text-[14px] font-semibold leading-snug tracking-[-0.01em] text-[var(--eh-text)] transition-colors hover:text-[var(--eh-accent)] focus-visible:outline-none focus-visible:underline"
               >
                 <span className="line-clamp-2">{title}</span>
-                <ArrowUpRight
+                <Icon
+                  name="arrow-up-right"
                   className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-faint)] opacity-0 transition-opacity group-hover/title:opacity-100"
                   aria-hidden="true"
                 />
@@ -184,12 +184,12 @@ export function DecisionCard({
                     <div className="flex flex-col gap-2">
                       <div className="flex flex-wrap items-center justify-between gap-1.5">
                         <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold uppercase tracking-[0.04em] text-[var(--eh-text-muted)]">
-                          {isSelected && <CheckCircle2 className="h-3.5 w-3.5 text-[var(--eh-accent)]" aria-hidden="true" />}
+                          {isSelected && <Icon name="check-circle" className="h-3.5 w-3.5 text-[var(--eh-accent)]" aria-hidden="true" />}
                           <span>{choice.label}</span>
                         </span>
                         <div className="flex flex-wrap items-center gap-1">
                           {isRecommended && (
-                            <Badge tone="accent" icon={<Sparkles className="h-2.5 w-2.5" aria-hidden="true" />}>
+                            <Badge tone="accent" icon={<Icon name="sparkles" className="h-2.5 w-2.5" aria-hidden="true" />}>
                               Recommended
                             </Badge>
                           )}
@@ -230,7 +230,7 @@ export function DecisionCard({
                             <Chip
                               key={media.id}
                               label={media.name}
-                              leading={<FileText className="h-3 w-3" aria-hidden="true" />}
+                              leading={<Icon name="file-text" className="h-3 w-3" aria-hidden="true" />}
                               onClick={() => {
                                 if (!media.url) return;
                                 const isExternalWeb = /^https?:\/\//i.test(media.url) && !media.url.includes("/uploads/");
@@ -278,7 +278,7 @@ export function DecisionCard({
                       variant={isRecommended ? "primary" : "secondary"}
                       disabled={submitting}
                       onClick={() => fireAndForget(onSubmitChoice(option))}
-                      iconLeft={isRecommended ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : undefined}
+                      iconLeft={isRecommended ? <Icon name="check" className="h-3.5 w-3.5" aria-hidden="true" /> : undefined}
                     >
                       {option}
                     </Button>
@@ -335,7 +335,7 @@ export function DecisionCard({
                     size="sm"
                     variant="ghost"
                     onClick={() => setDraftText(decision.draft ?? "")}
-                    iconLeft={<RotateCcw className="h-3 w-3" aria-hidden="true" />}
+                    iconLeft={<Icon name="rotate-ccw" className="h-3 w-3" aria-hidden="true" />}
                   >
                     Reset
                   </Button>
@@ -344,7 +344,13 @@ export function DecisionCard({
                   size="sm"
                   variant="ghost"
                   onClick={handleCopyDraft}
-                  iconLeft={copiedDraft ? <Check className="h-3 w-3 text-[var(--eh-success)]" /> : <Copy className="h-3 w-3" />}
+                  iconLeft={
+                    copiedDraft ? (
+                      <Icon name="check" className="h-3 w-3 text-[var(--eh-success)]" />
+                    ) : (
+                      <Icon name="copy" className="h-3 w-3" />
+                    )
+                  }
                 >
                   {copiedDraft ? "Copied" : "Copy"}
                 </Button>
@@ -364,7 +370,7 @@ export function DecisionCard({
                 variant="primary"
                 loading={submitting}
                 disabled={submitting || !draftText.trim()}
-                iconLeft={<Send className="h-3.5 w-3.5" aria-hidden="true" />}
+                iconLeft={<Icon name="send" className="h-3.5 w-3.5" aria-hidden="true" />}
                 onClick={() => fireAndForget(onSubmitChoice(draftText.trim()))}
               >
                 Send edited draft

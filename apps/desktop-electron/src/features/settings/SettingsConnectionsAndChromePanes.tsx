@@ -1,7 +1,6 @@
-import { ExternalLink, Globe, Pause, Play, Plug, Plus, RefreshCw, ShieldOff, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import type { ChromePairing, ChromeProfile, EnvironmentsPage, SwitchPage } from "@/api/types.ts";
-import { Badge, Button, Card, CardBody, Input, Switch, useToast } from "@/design-system/index.ts";
+import { Badge, Button, Card, CardBody, Input, Switch, useToast, Icon } from "@/design-system/index.ts";
 import { PREVIEW_CHROME, PREVIEW_ENVIRONMENTS, PREVIEW_SWITCHES } from "@/features/phase4PreviewData.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 
@@ -92,7 +91,7 @@ export function SettingsConnectionsPane() {
         <Button
           size="sm"
           variant="secondary"
-          iconLeft={<ExternalLink className="h-3.5 w-3.5" />}
+          iconLeft={<Icon name="external-link" className="h-3.5 w-3.5" />}
           onClick={() => store.getState().navigate({ kind: "environment" })}
         >
           Full Environments view
@@ -151,7 +150,7 @@ export function SettingsConnectionsPane() {
       <Card>
         <CardBody className="flex flex-col gap-2.5 py-3.5">
           <div className="flex items-center gap-2 text-[13.5px] font-semibold text-[var(--eh-text)]">
-            <Plug className="h-4 w-4 text-[var(--eh-accent)]" />
+            <Icon name="plug" className="h-4 w-4 text-[var(--eh-accent)]" />
             <span>MCP Servers ({switches.mcp.length})</span>
           </div>
           <div className="flex flex-col divide-y divide-[var(--eh-border-subtle)]">
@@ -183,7 +182,7 @@ export function SettingsConnectionsPane() {
                     <Button
                       size="sm"
                       variant="ghost"
-                      iconLeft={<RefreshCw className="h-3.5 w-3.5" />}
+                      iconLeft={<Icon name="refresh" className="h-3.5 w-3.5" />}
                       onClick={() => {
                         handleReconnect(srv.name).catch(() => undefined);
                       }}
@@ -337,7 +336,7 @@ export function SettingsChromePane() {
             size="md"
             variant="primary"
             disabled={!newLabel.trim()}
-            iconLeft={<Plus className="h-3.5 w-3.5" />}
+            iconLeft={<Icon name="plus" className="h-3.5 w-3.5" />}
             onClick={() => {
               const label = newLabel.trim();
               setNewLabel("");
@@ -382,7 +381,7 @@ export function SettingsChromePane() {
               <CardBody className="flex flex-col gap-3 py-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <Globe className="h-4 w-4 text-[var(--eh-accent)]" />
+                    <Icon name="globe" className="h-4 w-4 text-[var(--eh-accent)]" />
                     <span className="text-[14px] font-semibold text-[var(--eh-text)]">{prof.label}</span>
                     <Badge tone={prof.connected ? "success" : "neutral"} dot>
                       {prof.connected ? "Connected" : "Offline"}
@@ -430,7 +429,7 @@ export function SettingsChromePane() {
                     <Button
                       size="sm"
                       variant="secondary"
-                      iconLeft={isPaused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
+                      iconLeft={isPaused ? <Icon name="play" className="h-3.5 w-3.5" /> : <Icon name="pause" className="h-3.5 w-3.5" />}
                       onClick={() => {
                         runAction({ kind: "pause", id: prof.id, minutes: isPaused ? 0 : 30 }).catch(() => undefined);
                       }}
@@ -449,7 +448,9 @@ export function SettingsChromePane() {
                     <Button
                       size="sm"
                       variant="ghost"
-                      iconLeft={prof.connected ? <ShieldOff className="h-3.5 w-3.5" /> : <Trash2 className="h-3.5 w-3.5" />}
+                      iconLeft={
+                        prof.connected ? <Icon name="shield-off" className="h-3.5 w-3.5" /> : <Icon name="trash" className="h-3.5 w-3.5" />
+                      }
                       onClick={() => {
                         runAction({ kind: "unpair", id: prof.id }).catch(() => undefined);
                       }}

@@ -1,6 +1,5 @@
-import { ArrowDownToLine, RefreshCw, Sparkles, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Button } from "@/design-system/index.ts";
+import { Button, Icon } from "@/design-system/index.ts";
 import { getDesktopBridge } from "@/platform/bridge.ts";
 import type { UpdaterStatus } from "@/shared/ipc.ts";
 
@@ -39,7 +38,7 @@ export function UpdateBanner({ onOpenUpdatesPane }: { onOpenUpdatesPane: () => v
       className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--eh-accent)]/25 bg-[var(--eh-accent-soft)]/50 px-4 py-1.5 text-[12px] text-[var(--eh-text)]"
     >
       <div className="flex min-w-0 items-center gap-2">
-        <Sparkles className="h-3.5 w-3.5 shrink-0 text-[var(--eh-accent)]" aria-hidden="true" />
+        <Icon name="sparkles" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-accent)]" aria-hidden="true" />
         <span className="truncate font-medium">
           Emberhut {status.availableVersion}
           {status.staged
@@ -62,7 +61,7 @@ export function UpdateBanner({ onOpenUpdatesPane }: { onOpenUpdatesPane: () => v
           <Button
             size="sm"
             variant="primary"
-            iconLeft={<RefreshCw className="h-3 w-3" aria-hidden="true" />}
+            iconLeft={<Icon name="refresh" className="h-3 w-3" aria-hidden="true" />}
             onClick={() => {
               getDesktopBridge()
                 .updater.install()
@@ -76,7 +75,7 @@ export function UpdateBanner({ onOpenUpdatesPane }: { onOpenUpdatesPane: () => v
             size="sm"
             variant="secondary"
             loading={Boolean(status.downloading)}
-            iconLeft={<ArrowDownToLine className="h-3 w-3" aria-hidden="true" />}
+            iconLeft={<Icon name="arrow-down-to-line" className="h-3 w-3" aria-hidden="true" />}
             onClick={() => {
               getDesktopBridge()
                 .updater.download()
@@ -92,7 +91,7 @@ export function UpdateBanner({ onOpenUpdatesPane }: { onOpenUpdatesPane: () => v
           onClick={() => setDismissedVersion(status.availableVersion)}
           className="rounded p-1 text-[var(--eh-text-muted)] hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
         >
-          <X className="h-3.5 w-3.5" aria-hidden="true" />
+          <Icon name="x" className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
       </div>
     </div>

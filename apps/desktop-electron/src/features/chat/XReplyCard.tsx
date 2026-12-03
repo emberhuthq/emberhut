@@ -1,7 +1,6 @@
-import { AlertTriangle, Check, CheckCircle2, Copy, Reply } from "lucide-react";
 import { useState } from "react";
 import type { TaskArtifact, XReply, XReplyOption } from "@/api/types.ts";
-import { Button, cn, useToast } from "@/design-system/index.ts";
+import { Button, cn, useToast, Icon } from "@/design-system/index.ts";
 import { copyToClipboard, fireAndForget } from "@/features/phase3Data.ts";
 
 /** Checks that an external X link is strictly an `http:` or `https:` web URL. */
@@ -154,7 +153,7 @@ export function XReplyCard({ artifact, compact = false, onOpenExternal, onMarkPo
       {/* Pre-post verification callout */}
       {!posted && post.check && (
         <div className="flex items-start gap-1.5 rounded-[8px] bg-[var(--eh-warn-soft)] px-2.5 py-2 text-[12px] font-medium text-[var(--eh-warn-text)]">
-          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <Icon name="alert-triangle" className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span>{post.check}</span>
         </div>
       )}
@@ -181,7 +180,7 @@ export function XReplyCard({ artifact, compact = false, onOpenExternal, onMarkPo
 
               {used ? (
                 <div className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-[var(--eh-success-text)]">
-                  <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  <Icon name="check-circle" className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Posted</span>
                 </div>
               ) : (
@@ -190,7 +189,7 @@ export function XReplyCard({ artifact, compact = false, onOpenExternal, onMarkPo
                     <Button
                       size="sm"
                       variant="primary"
-                      iconLeft={<Reply className="h-3.5 w-3.5" aria-hidden="true" />}
+                      iconLeft={<Icon name="reply" className="h-3.5 w-3.5" aria-hidden="true" />}
                       onClick={(e) => {
                         e.stopPropagation();
                         handleReplyOnX(option);
@@ -203,9 +202,9 @@ export function XReplyCard({ artifact, compact = false, onOpenExternal, onMarkPo
                       variant="ghost"
                       iconLeft={
                         copiedIdx === idx ? (
-                          <Check className="h-3.5 w-3.5 text-[var(--eh-success)]" aria-hidden="true" />
+                          <Icon name="check" className="h-3.5 w-3.5 text-[var(--eh-success)]" aria-hidden="true" />
                         ) : (
-                          <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                          <Icon name="copy" className="h-3.5 w-3.5" aria-hidden="true" />
                         )
                       }
                       onClick={(e) => {

@@ -1,4 +1,4 @@
-import { GitBranch, Link, MessageSquareText } from "lucide-react";
+import { Icon } from "@/design-system/index.ts";
 import { createElement } from "react";
 import type { ChatMsg } from "@/api/types.ts";
 import type { MenuEntry } from "@/design-system/index.ts";
@@ -205,7 +205,7 @@ export function buildExtraMessageMenuEntries({
       entries.push({
         id: `copy-link-${idx}`,
         label: link.label,
-        icon: createElement(Link, { className: "h-3.5 w-3.5" }),
+        icon: createElement(Icon, { name: "link", className: "h-3.5 w-3.5" }),
         onSelect: () => onCopyLink(link.url),
       });
     }
@@ -216,7 +216,7 @@ export function buildExtraMessageMenuEntries({
         entries.push({
           id: "explain-simply",
           label: "Explain simply",
-          icon: createElement(MessageSquareText, { className: "h-3.5 w-3.5" }),
+          icon: createElement(Icon, { name: "message-text", className: "h-3.5 w-3.5" }),
           onSelect: () => onExplainSimply(prompt),
         });
       }
@@ -232,7 +232,7 @@ export function buildExtraMessageMenuEntries({
       {
         id: "branch-as-task",
         label: "Branch as task…",
-        icon: createElement(GitBranch, { className: "h-3.5 w-3.5" }),
+        icon: createElement(Icon, { name: "git-branch", className: "h-3.5 w-3.5" }),
         onSelect: () => onBranchAsTask(message),
       },
     );

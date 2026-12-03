@@ -1,4 +1,3 @@
-import { Bell, CheckSquare, Edit3, MessageSquare, Search, Sparkles, User, Users } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { Fact, Issue } from "@/api/types.ts";
 import {
@@ -14,6 +13,7 @@ import {
   Switch,
   Textarea,
   useToast,
+  Icon,
 } from "@/design-system/index.ts";
 import { PREVIEW_FACTS } from "@/features/phase4PreviewData.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
@@ -211,7 +211,7 @@ export function PeoplePage({ initialPersonId }: PeoplePageProps) {
             onClear={() => setSearch("")}
             placeholder="Search people or context…"
             inputSize="sm"
-            leading={<Search className="h-3.5 w-3.5" />}
+            leading={<Icon name="search" className="h-3.5 w-3.5" />}
           />
         </div>
 
@@ -232,7 +232,7 @@ export function PeoplePage({ initialPersonId }: PeoplePageProps) {
                     {initials(person.title)}
                   </div>
                 }
-                trailing={person.important ? <Bell className="h-3.5 w-3.5 text-[var(--eh-warn)]" /> : undefined}
+                trailing={person.important ? <Icon name="bell" className="h-3.5 w-3.5 text-[var(--eh-warn)]" /> : undefined}
                 onClick={() => setSelectedId(person.id)}
               />
             ))
@@ -244,7 +244,7 @@ export function PeoplePage({ initialPersonId }: PeoplePageProps) {
       <div className="flex-1 overflow-y-auto px-6 py-5">
         {!selected ? (
           <EmptyState
-            icon={<Users className="h-5 w-5 text-[var(--eh-accent)]" />}
+            icon={<Icon name="users" className="h-5 w-5 text-[var(--eh-accent)]" />}
             title="Select a person"
             description="Choose someone from the directory to view their 'Now' card, linked chats, and remembered facts."
           />
@@ -260,7 +260,7 @@ export function PeoplePage({ initialPersonId }: PeoplePageProps) {
                     <h2 className="text-[20px] font-bold tracking-[-0.02em] text-[var(--eh-text)]">{selected.title}</h2>
                     {selected.important && (
                       <Badge tone="warn" variant="soft">
-                        <Bell className="mr-1 h-3 w-3" />
+                        <Icon name="bell" className="mr-1 h-3 w-3" />
                         Wakes Ember
                       </Badge>
                     )}
@@ -276,7 +276,7 @@ export function PeoplePage({ initialPersonId }: PeoplePageProps) {
                 <Button
                   size="sm"
                   variant="secondary"
-                  iconLeft={<Edit3 className="h-3.5 w-3.5" />}
+                  iconLeft={<Icon name="edit" className="h-3.5 w-3.5" />}
                   onClick={() => setEditingNote((v) => !v)}
                 >
                   {editingNote ? "Cancel" : "Edit note"}
@@ -288,7 +288,7 @@ export function PeoplePage({ initialPersonId }: PeoplePageProps) {
             {(selected.now || editingNote) && (
               <Card className="border-[var(--eh-info)]/30 bg-[var(--eh-info-soft)]">
                 <CardBody className="flex items-start gap-3 py-3">
-                  <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-[var(--eh-info-text)]" />
+                  <Icon name="sparkles" className="mt-0.5 h-4 w-4 shrink-0 text-[var(--eh-info-text)]" />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-[0.05em] text-[var(--eh-info-text)]">
                       <span>Now</span>
@@ -327,7 +327,7 @@ export function PeoplePage({ initialPersonId }: PeoplePageProps) {
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
-                  <User className="h-4 w-4 text-[var(--eh-text-muted)]" />
+                  <Icon name="user" className="h-4 w-4 text-[var(--eh-text-muted)]" />
                   <span>Notes &amp; Context</span>
                 </CardTitle>
               </CardHeader>
@@ -363,7 +363,7 @@ export function PeoplePage({ initialPersonId }: PeoplePageProps) {
               <Card>
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2">
-                    <MessageSquare className="h-4 w-4 text-[var(--eh-text-muted)]" />
+                    <Icon name="message" className="h-4 w-4 text-[var(--eh-text-muted)]" />
                     <span>Linked chats</span>
                   </CardTitle>
                 </CardHeader>
@@ -373,7 +373,7 @@ export function PeoplePage({ initialPersonId }: PeoplePageProps) {
                       key={chatName}
                       size="sm"
                       variant="secondary"
-                      iconLeft={<MessageSquare className="h-3.5 w-3.5" />}
+                      iconLeft={<Icon name="message" className="h-3.5 w-3.5" />}
                       onClick={() => jumpToChat(chatName)}
                     >
                       {chatName}
@@ -387,7 +387,7 @@ export function PeoplePage({ initialPersonId }: PeoplePageProps) {
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
-                  <CheckSquare className="h-4 w-4 text-[var(--eh-text-muted)]" />
+                  <Icon name="check-square" className="h-4 w-4 text-[var(--eh-text-muted)]" />
                   <span>Tasks that name them</span>
                 </CardTitle>
               </CardHeader>

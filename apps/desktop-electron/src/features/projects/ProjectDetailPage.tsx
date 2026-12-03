@@ -1,19 +1,3 @@
-import {
-  Archive,
-  CheckCircle2,
-  ChevronDown,
-  ChevronRight,
-  Clock,
-  FolderPlus,
-  Hand,
-  LayoutGrid,
-  List,
-  MessageSquare,
-  MoreHorizontal,
-  Pause,
-  Play,
-  RotateCcw,
-} from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { AreaNode, AreaState, AreaTree, Issue, Project, SettingsChange } from "@/api/types.ts";
 import {
@@ -30,6 +14,7 @@ import {
   Select,
   cn,
   useToast,
+  Icon,
 } from "@/design-system/index.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import { ProgressRing } from "@/features/goals/ProgressRing.tsx";
@@ -280,7 +265,12 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
                 />
               )}
 
-              <Button size="sm" variant="secondary" iconLeft={<FolderPlus className="h-3.5 w-3.5" />} onClick={() => setAddAreaOpen(true)}>
+              <Button
+                size="sm"
+                variant="secondary"
+                iconLeft={<Icon name="folder-plus" className="h-3.5 w-3.5" />}
+                onClick={() => setAddAreaOpen(true)}
+              >
                 New Area
               </Button>
 
@@ -288,7 +278,13 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
                 align="end"
                 aria-label="Project actions"
                 trigger={({ toggle, ...aria }) => (
-                  <Button size="sm" variant="ghost" onClick={toggle} iconLeft={<MoreHorizontal className="h-4 w-4" />} {...aria}>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={toggle}
+                    iconLeft={<Icon name="more-horizontal" className="h-4 w-4" />}
+                    {...aria}
+                  >
                     More
                   </Button>
                 )}
@@ -296,7 +292,7 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
                   {
                     id: "talk",
                     label: `Talk about ${project.name}`,
-                    icon: <MessageSquare className="h-3.5 w-3.5" />,
+                    icon: <Icon name="message" className="h-3.5 w-3.5" />,
                     onSelect: () => {
                       if (roomForProject) {
                         store.getState().selectRoom(roomForProject.id);
@@ -312,13 +308,13 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
                         {
                           id: "pause",
                           label: "Pause until…",
-                          icon: <Pause className="h-3.5 w-3.5" />,
+                          icon: <Icon name="pause" className="h-3.5 w-3.5" />,
                           onSelect: () => setPauseOpen(true),
                         },
                         {
                           id: "archive",
                           label: "Archive project",
-                          icon: <Archive className="h-3.5 w-3.5" />,
+                          icon: <Icon name="archive" className="h-3.5 w-3.5" />,
                           onSelect: () => {
                             updateProject({ id: projectId, status: "archived" }).catch(() => undefined);
                           },
@@ -329,7 +325,7 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
                           {
                             id: "resume",
                             label: "Resume now",
-                            icon: <Play className="h-3.5 w-3.5" />,
+                            icon: <Icon name="play" className="h-3.5 w-3.5" />,
                             onSelect: () => {
                               updateProject({ id: projectId, status: "active" }).catch(() => undefined);
                             },
@@ -337,13 +333,13 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
                           {
                             id: "pause-other",
                             label: "Pause until another day…",
-                            icon: <Pause className="h-3.5 w-3.5" />,
+                            icon: <Icon name="pause" className="h-3.5 w-3.5" />,
                             onSelect: () => setPauseOpen(true),
                           },
                           {
                             id: "archive",
                             label: "Archive project",
-                            icon: <Archive className="h-3.5 w-3.5" />,
+                            icon: <Icon name="archive" className="h-3.5 w-3.5" />,
                             onSelect: () => {
                               updateProject({ id: projectId, status: "archived" }).catch(() => undefined);
                             },
@@ -353,7 +349,7 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
                           {
                             id: "unarchive",
                             label: "Unarchive project",
-                            icon: <RotateCcw className="h-3.5 w-3.5" />,
+                            icon: <Icon name="rotate-ccw" className="h-3.5 w-3.5" />,
                             onSelect: () => {
                               updateProject({ id: projectId, status: "active" }).catch(() => undefined);
                             },
@@ -411,8 +407,8 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
               value={layout}
               onChange={setLayout}
               options={[
-                { value: "list", label: "List", icon: <List className="h-3.5 w-3.5" /> },
-                { value: "board", label: "Board", icon: <LayoutGrid className="h-3.5 w-3.5" /> },
+                { value: "list", label: "List", icon: <Icon name="list" className="h-3.5 w-3.5" /> },
+                { value: "board", label: "Board", icon: <Icon name="layout-grid" className="h-3.5 w-3.5" /> },
               ]}
             />
           </div>
@@ -423,7 +419,7 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
           <Card>
             <CardBody className="flex flex-col gap-1.5 py-2.5">
               <div className="flex items-center gap-1.5 text-[12px] font-semibold text-[var(--eh-accent)]">
-                <Hand className="h-3.5 w-3.5" />
+                <Icon name="hand" className="h-3.5 w-3.5" />
                 <span>Needs you · {projectNeeds.length}</span>
               </div>
               {projectNeeds.map((row) => (
@@ -519,9 +515,9 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
                           >
                             <span className="flex items-center gap-1.5">
                               {col.key === "done" ? (
-                                <CheckCircle2 className="h-3.5 w-3.5 text-[var(--eh-success)]" />
+                                <Icon name="check-circle" className="h-3.5 w-3.5 text-[var(--eh-success)]" />
                               ) : col.key === "scheduled" ? (
-                                <Clock className="h-3.5 w-3.5 text-[var(--eh-info)]" />
+                                <Icon name="clock" className="h-3.5 w-3.5 text-[var(--eh-info)]" />
                               ) : (
                                 <AreaStageIcon state={col.key} />
                               )}
@@ -557,7 +553,11 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
                                           onClick={() => setExpandedSteps((prev) => ({ ...prev, [card.id]: !prev[card.id] }))}
                                           className="flex items-center gap-1 text-[11px] text-[var(--eh-text-muted)] hover:text-[var(--eh-text)]"
                                         >
-                                          {stepsOpen ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+                                          {stepsOpen ? (
+                                            <Icon name="chevron-down" className="h-3 w-3" />
+                                          ) : (
+                                            <Icon name="chevron-right" className="h-3 w-3" />
+                                          )}
                                           <span>
                                             {card.kids.filter((k) => k.state === "done").length}/{card.kids.length} steps
                                           </span>
@@ -603,7 +603,11 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
               className="flex w-full items-center justify-between text-[12px] font-medium text-[var(--eh-text-muted)]"
             >
               <span>Paused and done areas · {quietAreas.length}</span>
-              {quietAreasOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+              {quietAreasOpen ? (
+                <Icon name="chevron-down" className="h-3.5 w-3.5" />
+              ) : (
+                <Icon name="chevron-right" className="h-3.5 w-3.5" />
+              )}
             </button>
             {quietAreasOpen && (
               <div className="mt-2 flex flex-col gap-1">

@@ -1,32 +1,18 @@
-import {
-  Activity,
-  BellOff,
-  Bot,
-  Calendar,
-  CalendarClock,
-  CheckSquare,
-  ChevronDown,
-  Compass,
-  FolderKanban,
-  Globe,
-  Inbox,
-  MoonStar,
-  NotebookPen,
-  PanelLeft,
-  PlugZap,
-  RefreshCw,
-  Search,
-  Server,
-  Settings,
-  ShieldCheck,
-  StickyNote,
-  Target,
-  Terminal,
-  Users,
-} from "lucide-react";
 import { useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { PHASE_ROUTE_META, routeKey, type DesktopRoute } from "@/app/routes.ts";
-import { Badge, Button, DropdownMenu, IconButton, Input, ListRow, LivingEmberMark, Section, Tooltip, cn } from "@/design-system/index.ts";
+import {
+  Badge,
+  Button,
+  DropdownMenu,
+  IconButton,
+  Input,
+  ListRow,
+  LivingEmberMark,
+  Section,
+  Tooltip,
+  cn,
+  Icon,
+} from "@/design-system/index.ts";
 import { RoomIconBadge } from "@/features/notifications/RoomIconBadge.tsx";
 import { effectiveNotificationMode } from "@/state/roomNotifications.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
@@ -133,27 +119,27 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
               {
                 id: "spotlight",
                 label: "Search Workspace…",
-                icon: <Search className="h-3.5 w-3.5" />,
+                icon: <Icon name="search" className="h-3.5 w-3.5" />,
                 shortcut: `${modKey}K`,
                 onSelect: () => store.getState().setSpotlightOpen(true),
               },
               {
                 id: "quick-note",
                 label: "Quick Note",
-                icon: <StickyNote className="h-3.5 w-3.5" />,
+                icon: <Icon name="sticky-note" className="h-3.5 w-3.5" />,
                 shortcut: isMac ? "⇧⌘N" : "Ctrl+Shift+N",
                 onSelect: () => store.getState().setQuickNoteOpen(true),
               },
               {
                 id: "machines",
                 label: "Huts & Machines",
-                icon: <Server className="h-3.5 w-3.5" />,
+                icon: <Icon name="server" className="h-3.5 w-3.5" />,
                 onSelect: () => navigateTo({ kind: "machines" }),
               },
               {
                 id: "settings",
                 label: "Settings…",
-                icon: <Settings className="h-3.5 w-3.5" />,
+                icon: <Icon name="settings" className="h-3.5 w-3.5" />,
                 shortcut: `${modKey},`,
                 onSelect: () => navigateTo({ kind: "settings" }),
               },
@@ -168,7 +154,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
               >
                 <LivingEmberMark size={16} state={emberBusy ? "working" : "idle"} />
                 <span className="truncate text-[13px] font-semibold tracking-[-0.015em] text-[var(--eh-text)]">{emberName}</span>
-                <ChevronDown className="h-3 w-3 shrink-0 text-[var(--eh-text-faint)]" aria-hidden="true" />
+                <Icon name="chevron-down" className="h-3 w-3 shrink-0 text-[var(--eh-text-faint)]" aria-hidden="true" />
               </button>
             )}
           />
@@ -182,7 +168,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
             tooltip="Hide sidebar"
             shortcut={sidebarShortcut}
             onClick={() => store.getState().toggleSidebar()}
-            icon={<PanelLeft className="h-4 w-4" />}
+            icon={<Icon name="panel-left" className="h-4 w-4" />}
           />
         </div>
       </div>
@@ -206,7 +192,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
             selected={route.kind === "room" && activeRoom === mainRoomId}
             trailing={
               <div className="flex items-center gap-1.5">
-                {mainMuted && <BellOff className="h-3 w-3 shrink-0 text-[var(--eh-text-faint)]" aria-label="Muted" />}
+                {mainMuted && <Icon name="bell-off" className="h-3 w-3 shrink-0 text-[var(--eh-text-faint)]" aria-label="Muted" />}
                 <span className="font-mono text-[10.5px] text-[var(--eh-text-faint)]">{modKey}0</span>
               </div>
             }
@@ -217,7 +203,13 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
             data-testid="sidebar-nav-needs"
             title="Needs you"
             selected={activeRouteKey === "needs"}
-            leading={<Inbox className="h-3.5 w-3.5 text-[var(--eh-accent)]" />}
+            leading={
+              <Icon
+                name="inbox"
+                weight={activeRouteKey === "needs" || needsTotal > 0 ? "duotone" : "regular"}
+                className="h-3.5 w-3.5 text-[var(--eh-accent)]"
+              />
+            }
             trailing={
               needsTotal > 0 ? (
                 <Badge tone="accent" variant="solid">
@@ -232,7 +224,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
             data-testid="sidebar-nav-tasks"
             title="Tasks"
             selected={route.kind === "tasks" || route.kind === "task"}
-            leading={<CheckSquare className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
+            leading={<Icon name="check-square" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
             trailing={
               state?.issues && state.issues.length > 0 ? (
                 <span className="text-[11px] tabular-nums text-[var(--eh-text-faint)]">
@@ -247,7 +239,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
             data-testid="sidebar-nav-sessions"
             title="Sessions"
             selected={route.kind === "sessions" || route.kind === "session"}
-            leading={<Terminal className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
+            leading={<Icon name="terminal" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
             trailing={
               state?.sessions && state.sessions.length > 0 ? (
                 <span className="text-[11px] tabular-nums text-[var(--eh-text-faint)]">{state.sessions.length}</span>
@@ -260,7 +252,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
             data-testid="sidebar-nav-approvals"
             title="Approvals"
             selected={route.kind === "approvals" || route.kind === "approval"}
-            leading={<ShieldCheck className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
+            leading={<Icon name="shield-check" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
             trailing={
               pendingApprovals > 0 ? (
                 <Badge tone="warn" variant="soft">
@@ -281,7 +273,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
                 onChange={(e) => setRoomFilter(e.target.value)}
                 placeholder="Filter rooms…"
                 aria-label="Filter rooms"
-                leading={<Search className="h-3 w-3" />}
+                leading={<Icon name="search" className="h-3 w-3" />}
                 onClear={() => setRoomFilter("")}
                 inputSize="sm"
                 className="text-[12px]"
@@ -312,7 +304,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
                 }
                 trailing={
                   <div className="flex items-center gap-1.5">
-                    {isMuted && <BellOff className="h-3 w-3 shrink-0 text-[var(--eh-text-faint)]" aria-label="Muted" />}
+                    {isMuted && <Icon name="bell-off" className="h-3 w-3 shrink-0 text-[var(--eh-text-faint)]" aria-label="Muted" />}
                     {room.needs > 0 && (
                       <Badge tone="accent" variant="soft">
                         {room.needs}
@@ -373,7 +365,8 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
                     ) : roomPrefs?.icon ? (
                       <RoomIconBadge icon={roomPrefs.icon} roomName={room.name} size="xs" />
                     ) : (
-                      <Bot
+                      <Icon
+                        name="bot"
                         className={cn("h-3.5 w-3.5 shrink-0", isOff ? "text-[var(--eh-text-faint)]" : "text-[var(--eh-accent)]")}
                         aria-hidden="true"
                       />
@@ -381,7 +374,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
                   }
                   trailing={
                     <div className="flex items-center gap-1.5">
-                      {isMuted && <BellOff className="h-3 w-3 shrink-0 text-[var(--eh-text-faint)]" aria-label="Muted" />}
+                      {isMuted && <Icon name="bell-off" className="h-3 w-3 shrink-0 text-[var(--eh-text-faint)]" aria-label="Muted" />}
                       {room.unread > 0 && !isQuiet && (
                         <Badge tone="accent" variant="soft" data-testid={`sidebar-agent-unread-${room.id}`}>
                           {room.unread}
@@ -424,7 +417,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
                 compact
                 title={p.name}
                 selected={route.kind === "project" && route.projectId === p.id}
-                leading={<FolderKanban className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
+                leading={<Icon name="folder-kanban" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
                 trailing={<span className="text-[11px] tabular-nums text-[var(--eh-text-faint)]">{p.open}</span>}
                 onClick={() => navigateTo({ kind: "project", projectId: p.id })}
               />
@@ -454,7 +447,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
                 compact
                 title={g.short ?? g.title}
                 selected={route.kind === "goal" && route.goalId === g.id}
-                leading={<Target className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
+                leading={<Icon name="target" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
                 onClick={() => navigateTo({ kind: "goal", goalId: g.id })}
               />
             ))}
@@ -468,7 +461,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
             data-testid="sidebar-nav-agents"
             title="Agents"
             selected={route.kind === "settings" && route.pane === "agents"}
-            leading={<Bot className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
+            leading={<Icon name="bot" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
             onClick={() => navigateTo({ kind: "settings", pane: "agents" })}
           />
           <ListRow
@@ -476,49 +469,49 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
             data-testid="sidebar-nav-machines"
             title={PHASE_ROUTE_META.machines.label}
             selected={route.kind === "machines"}
-            leading={<Server className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
+            leading={<Icon name="server" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
             onClick={() => navigateTo({ kind: "machines" })}
           />
           <ListRow
             compact
             title={PHASE_ROUTE_META.jobs.label}
             selected={route.kind === "jobs" || route.kind === "job"}
-            leading={<Activity className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
+            leading={<Icon name="activity" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
             onClick={() => navigateTo({ kind: "jobs" })}
           />
           <ListRow
             compact
             title={PHASE_ROUTE_META.scheduled.label}
             selected={route.kind === "scheduled"}
-            leading={<CalendarClock className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
+            leading={<Icon name="calendar-clock" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
             onClick={() => navigateTo({ kind: "scheduled" })}
           />
           <ListRow
             compact
             title={PHASE_ROUTE_META.people.label}
             selected={route.kind === "people" || route.kind === "person"}
-            leading={<Users className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
+            leading={<Icon name="users" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
             onClick={() => navigateTo({ kind: "people" })}
           />
           <ListRow
             compact
             title={PHASE_ROUTE_META.environment.label}
             selected={route.kind === "environment"}
-            leading={<PlugZap className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
+            leading={<Icon name="plug-zap" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
             onClick={() => navigateTo({ kind: "environment" })}
           />
           <ListRow
             compact
             title={PHASE_ROUTE_META.report.label}
             selected={route.kind === "report"}
-            leading={<Compass className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
+            leading={<Icon name="compass" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
             onClick={() => navigateTo({ kind: "report" })}
           />
           <ListRow
             compact
             title={PHASE_ROUTE_META.calendar.label}
             selected={route.kind === "calendar"}
-            leading={<Calendar className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
+            leading={<Icon name="calendar" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
             onClick={() => navigateTo({ kind: "calendar" })}
           />
           <ListRow
@@ -526,35 +519,35 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
             data-testid="sidebar-nav-diary"
             title={PHASE_ROUTE_META.diary.label}
             selected={route.kind === "diary"}
-            leading={<NotebookPen className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
+            leading={<Icon name="notebook-pen" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
             onClick={() => navigateTo({ kind: "diary" })}
           />
           <ListRow
             compact
             title={PHASE_ROUTE_META.note.label}
             selected={route.kind === "note"}
-            leading={<StickyNote className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
+            leading={<Icon name="sticky-note" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
             onClick={() => navigateTo({ kind: "note" })}
           />
           <ListRow
             compact
             title={PHASE_ROUTE_META.party.label}
             selected={route.kind === "party"}
-            leading={<Users className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
+            leading={<Icon name="users" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
             onClick={() => navigateTo({ kind: "party" })}
           />
           <ListRow
             compact
             title={PHASE_ROUTE_META.dark.label}
             selected={route.kind === "dark"}
-            leading={<MoonStar className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
+            leading={<Icon name="moon-star" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
             onClick={() => navigateTo({ kind: "dark" })}
           />
           <ListRow
             compact
             title={PHASE_ROUTE_META.browser.label}
             selected={route.kind === "browser"}
-            leading={<Globe className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
+            leading={<Icon name="globe" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
             onClick={() => navigateTo({ kind: "browser" })}
           />
           <ListRow
@@ -562,7 +555,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
             data-testid="sidebar-nav-settings"
             title={PHASE_ROUTE_META.settings.label}
             selected={route.kind === "settings"}
-            leading={<Settings className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
+            leading={<Icon name="settings" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
             trailing={<span className="font-mono text-[10.5px] text-[var(--eh-text-faint)]">{modKey},</span>}
             onClick={() => navigateTo({ kind: "settings" })}
           />
@@ -592,7 +585,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
                 size="sm"
                 variant="secondary"
                 loading={retryingPrimary}
-                iconLeft={<RefreshCw className="h-3 w-3" />}
+                iconLeft={<Icon name="refresh" className="h-3 w-3" />}
                 onClick={() => {
                   setRetryingPrimary(true);
                   store
@@ -614,7 +607,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
               onClick={() => navigateTo({ kind: "settings" })}
               className="flex items-center gap-2 rounded-[7px] px-1.5 py-1 text-[12px] font-medium text-[var(--eh-text-muted)] transition-colors duration-150 hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
             >
-              <Settings className="h-3.5 w-3.5" aria-hidden="true" />
+              <Icon name="settings" weight={route.kind === "settings" ? "duotone" : "regular"} className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Settings</span>
             </button>
             <Tooltip content={healthyTooltip}>

@@ -1,4 +1,4 @@
-import { AlertCircle, CheckCircle2, Info, TriangleAlert, X } from "lucide-react";
+import { Icon } from "./Icon.tsx";
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
 import { cn } from "../utils/cn.ts";
 
@@ -25,10 +25,10 @@ interface ToastContextValue {
 const ToastContext = createContext<ToastContextValue | null>(null);
 
 const TONE_ICON = {
-  info: <Info className="h-4 w-4 text-[var(--eh-info)]" aria-hidden="true" />,
-  success: <CheckCircle2 className="h-4 w-4 text-[var(--eh-success)]" aria-hidden="true" />,
-  warn: <TriangleAlert className="h-4 w-4 text-[var(--eh-warn)]" aria-hidden="true" />,
-  danger: <AlertCircle className="h-4 w-4 text-[var(--eh-danger)]" aria-hidden="true" />,
+  info: <Icon name="info" weight="duotone" className="h-4 w-4 text-[var(--eh-info)]" aria-hidden="true" />,
+  success: <Icon name="check-circle" weight="duotone" className="h-4 w-4 text-[var(--eh-success)]" aria-hidden="true" />,
+  warn: <Icon name="triangle-alert" weight="duotone" className="h-4 w-4 text-[var(--eh-warn)]" aria-hidden="true" />,
+  danger: <Icon name="alert-circle" weight="duotone" className="h-4 w-4 text-[var(--eh-danger)]" aria-hidden="true" />,
 } as const;
 
 /** Provides non-blocking transient status notifications with hover pause and dismiss controls. */
@@ -115,7 +115,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               onClick={() => dismissToast(item.id)}
               className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-[var(--eh-text-faint)] hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
             >
-              <X className="h-3.5 w-3.5" aria-hidden="true" />
+              <Icon name="x" className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
           </div>
         ))}

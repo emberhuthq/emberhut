@@ -1,4 +1,3 @@
-import { CheckCircle2, KeyRound, Play, RefreshCw, Server, Square } from "lucide-react";
 import { useState } from "react";
 import { EmberhutApiClient } from "@/api/client.ts";
 import {
@@ -14,6 +13,7 @@ import {
   LivingEmberMark,
   Surface,
   useToast,
+  Icon,
 } from "@/design-system/index.ts";
 import type { HutStatusSnapshot, SessionTokens } from "@/shared/ipc.ts";
 import { AccountSignInPanel } from "@/features/account/AccountSignInPanel.tsx";
@@ -180,7 +180,7 @@ export function ConnectScreen({
           <CardBody className="flex flex-col gap-3">
             <Surface elevation="raised" padding="sm" className="flex items-center justify-between gap-3">
               <div className="flex min-w-0 items-center gap-2.5">
-                <Server className="h-4 w-4 shrink-0 text-[var(--eh-text-muted)]" aria-hidden="true" />
+                <Icon name="server" className="h-4 w-4 shrink-0 text-[var(--eh-text-muted)]" aria-hidden="true" />
                 <div className="min-w-0">
                   <div className="truncate font-mono text-[12px] font-medium text-[var(--eh-text)]">
                     {hutStatus?.url ?? "127.0.0.1:18990"}
@@ -201,7 +201,7 @@ export function ConnectScreen({
                       onClick={() => {
                         handleMintCode().catch(() => undefined);
                       }}
-                      iconLeft={<KeyRound className="h-3.5 w-3.5" />}
+                      iconLeft={<Icon name="key" className="h-3.5 w-3.5" />}
                     >
                       Mint Code
                     </Button>
@@ -212,7 +212,7 @@ export function ConnectScreen({
                       onClick={() => {
                         handleHutStop().catch(() => undefined);
                       }}
-                      iconLeft={<Square className="h-3 w-3" />}
+                      iconLeft={<Icon name="square" className="h-3 w-3" />}
                     >
                       Stop
                     </Button>
@@ -226,7 +226,7 @@ export function ConnectScreen({
                     onClick={() => {
                       handleHutStart().catch(() => undefined);
                     }}
-                    iconLeft={<Play className="h-3.5 w-3.5" />}
+                    iconLeft={<Icon name="play" className="h-3.5 w-3.5" />}
                   >
                     Start Hut
                   </Button>
@@ -249,7 +249,7 @@ export function ConnectScreen({
                 onClick={() => {
                   handleProbe().catch(() => undefined);
                 }}
-                iconLeft={<RefreshCw className="h-3.5 w-3.5" />}
+                iconLeft={<Icon name="refresh" className="h-3.5 w-3.5" />}
               >
                 Probe
               </Button>
@@ -280,7 +280,7 @@ export function ConnectScreen({
 
             {statusMessage && (
               <div className="flex items-center gap-2 rounded-[8px] bg-[var(--eh-success-soft)] px-3 py-2 text-[12.5px] text-[var(--eh-success-text)]">
-                <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <Icon name="check-circle" className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>{statusMessage}</span>
               </div>
             )}

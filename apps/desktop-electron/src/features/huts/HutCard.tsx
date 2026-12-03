@@ -1,7 +1,6 @@
-import { BatteryCharging, ChevronDown, ChevronRight, Cpu, HardDrive, Laptop, Monitor, Server, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import type { ClaudeAccount, Machine } from "@/api/types.ts";
-import { Badge, Card, CardBody, CardHeader, ProgressBar, cn } from "@/design-system/index.ts";
+import { Badge, Card, CardBody, CardHeader, ProgressBar, cn, Icon } from "@/design-system/index.ts";
 import { HutSparkline } from "./HutSparkline.tsx";
 
 function formatBytesGb(bytes: number): string {
@@ -93,11 +92,11 @@ export function HutCard({ machine, accounts, defaultDetailsOpen = false }: HutCa
         <div className="flex min-w-0 items-center gap-3">
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] text-[var(--eh-text-muted)]">
             {kind.icon === "laptop" ? (
-              <Laptop className="h-5 w-5" />
+              <Icon name="laptop" className="h-5 w-5" />
             ) : kind.icon === "server" ? (
-              <Server className="h-5 w-5" />
+              <Icon name="server" className="h-5 w-5" />
             ) : (
-              <Monitor className="h-5 w-5" />
+              <Icon name="monitor" className="h-5 w-5" />
             )}
           </div>
           <div className="min-w-0">
@@ -133,7 +132,7 @@ export function HutCard({ machine, accounts, defaultDetailsOpen = false }: HutCa
           <div className="flex flex-col gap-1.5">
             {!machine.placeable && (
               <div className="flex items-center gap-2 rounded-[8px] bg-[var(--eh-danger-soft)] px-3 py-1.5 text-[12px] text-[var(--eh-danger-text)]">
-                <TriangleAlert className="h-3.5 w-3.5 shrink-0" />
+                <Icon name="triangle-alert" className="h-3.5 w-3.5 shrink-0" />
                 <span>Not taking new sessions: {machine.skipWhy ?? "unreachable"}</span>
               </div>
             )}
@@ -147,7 +146,7 @@ export function HutCard({ machine, accounts, defaultDetailsOpen = false }: HutCa
                     : "bg-[var(--eh-danger-soft)] text-[var(--eh-danger-text)]",
                 )}
               >
-                <TriangleAlert className="h-3.5 w-3.5 shrink-0" />
+                <Icon name="triangle-alert" className="h-3.5 w-3.5 shrink-0" />
                 <span>{w.text}</span>
               </div>
             ))}
@@ -261,12 +260,12 @@ export function HutCard({ machine, accounts, defaultDetailsOpen = false }: HutCa
             className="flex w-full items-center justify-between rounded-[8px] px-2 py-1.5 text-left text-[12px] font-medium text-[var(--eh-text-muted)] hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
           >
             <span className="flex items-center gap-1.5">
-              {detailsOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+              {detailsOpen ? <Icon name="chevron-down" className="h-3.5 w-3.5" /> : <Icon name="chevron-right" className="h-3.5 w-3.5" />}
               <span>Details · GPUs, battery, sessions &amp; 24h history</span>
             </span>
             {machine.battery && (
               <span className="inline-flex items-center gap-1 text-[11.5px] tabular-nums">
-                <BatteryCharging className="h-3.5 w-3.5" />
+                <Icon name="battery-charging" className="h-3.5 w-3.5" />
                 {machine.battery.percent ?? 0}% {machine.battery.plugged ? "plugged in" : machine.battery.state}
               </span>
             )}
@@ -302,7 +301,7 @@ export function HutCard({ machine, accounts, defaultDetailsOpen = false }: HutCa
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2 text-[12.5px] font-semibold text-[var(--eh-text)]">
-                        <Cpu className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />
+                        <Icon name="cpu" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />
                         <span>{displayName}</span>
                         {gpu.shared && <Badge tone="neutral">Unified</Badge>}
                       </div>
@@ -344,7 +343,7 @@ export function HutCard({ machine, accounts, defaultDetailsOpen = false }: HutCa
                     className="flex items-center justify-between rounded-[8px] border border-[var(--eh-border-subtle)] px-3 py-2 text-[12px]"
                   >
                     <span className="flex items-center gap-1.5 font-mono text-[var(--eh-text)]">
-                      <HardDrive className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />
+                      <Icon name="hard-drive" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />
                       {disk.path}
                     </span>
                     <span className="tabular-nums text-[var(--eh-text-muted)]">

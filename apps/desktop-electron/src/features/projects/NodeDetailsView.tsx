@@ -1,7 +1,6 @@
-import { ArrowLeftRight, ArrowRight, Layers, Plus, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { LinkKind, NodeCard, NodeLink } from "@/api/types.ts";
-import { Badge, Button, Card, CardBody, CardHeader, CardTitle, Chip, Input, Textarea, cn, useToast } from "@/design-system/index.ts";
+import { Badge, Button, Card, CardBody, CardHeader, CardTitle, Chip, Input, Textarea, cn, useToast, Icon } from "@/design-system/index.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 
 const CARD_MAX_CHARS = 1500;
@@ -180,7 +179,7 @@ export function NodeDetailsView({ roomId }: NodeDetailsViewProps) {
       <div className="mx-auto flex w-full max-w-[780px] flex-col gap-5">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <Layers className="h-5 w-5 text-[var(--eh-accent)]" />
+            <Icon name="layers" className="h-5 w-5 text-[var(--eh-accent)]" />
             <div>
               <h1 className="text-[19px] font-bold tracking-[-0.02em] text-[var(--eh-text)]">{roomName} · Node card &amp; links</h1>
               <p className="text-[12.5px] text-[var(--eh-text-muted)]">
@@ -258,14 +257,14 @@ export function NodeDetailsView({ roomId }: NodeDetailsViewProps) {
                         <div className="truncate text-[13px] font-medium text-[var(--eh-text)]">{link.peerName}</div>
                         {link.note && <div className="truncate text-[11.5px] text-[var(--eh-text-muted)]">{link.note}</div>}
                       </div>
-                      <ArrowRight className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-faint)]" />
+                      <Icon name="arrow-right" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-faint)]" />
                     </button>
                     <Button
                       size="sm"
                       variant="ghost"
                       disabled={busyLink}
                       aria-label={`Remove link to ${link.peerName}`}
-                      iconLeft={<Trash2 className="h-3.5 w-3.5" />}
+                      iconLeft={<Icon name="trash" className="h-3.5 w-3.5" />}
                       onClick={() => {
                         dropLink(link.id).catch(() => undefined);
                       }}
@@ -294,7 +293,7 @@ export function NodeDetailsView({ roomId }: NodeDetailsViewProps) {
                     <Chip
                       key={k.id}
                       label={k.label}
-                      leading={<ArrowLeftRight className="h-3 w-3" />}
+                      leading={<Icon name="arrow-left-right" className="h-3 w-3" />}
                       selected={linkKind === k.id}
                       onClick={() => setLinkKind(k.id)}
                     />
@@ -316,7 +315,7 @@ export function NodeDetailsView({ roomId }: NodeDetailsViewProps) {
                     size="md"
                     variant="secondary"
                     disabled={busyLink || !effectiveTarget}
-                    iconLeft={<Plus className="h-3.5 w-3.5" />}
+                    iconLeft={<Icon name="plus" className="h-3.5 w-3.5" />}
                     onClick={() => {
                       addLink().catch(() => undefined);
                     }}

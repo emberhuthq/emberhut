@@ -1,16 +1,3 @@
-import {
-  AlertTriangle,
-  Bell,
-  Calendar as CalendarIcon,
-  ChevronLeft,
-  ChevronRight,
-  Flag,
-  Hand,
-  Info,
-  Plus,
-  RefreshCw,
-  Sun,
-} from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CalendarEvent, CalendarItem, CalendarPage as CalendarPageData, ScheduledItem } from "@/api/types.ts";
 import {
@@ -27,6 +14,7 @@ import {
   Textarea,
   cn,
   useToast,
+  Icon,
 } from "@/design-system/index.ts";
 import { PREVIEW_CALENDAR, PREVIEW_SCHEDULED } from "@/features/phase4PreviewData.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
@@ -61,9 +49,9 @@ function itemBadgeTone(item: CalendarItem): "danger" | "warn" | "accent" | "info
 }
 
 function itemIcon(item: CalendarItem) {
-  if (item.kind === "decide") return <Hand className="h-3 w-3 shrink-0" />;
-  if (item.kind === "deadline") return <Flag className="h-3 w-3 shrink-0" />;
-  return <Sun className="h-3 w-3 shrink-0" />;
+  if (item.kind === "decide") return <Icon name="hand" className="h-3 w-3 shrink-0" />;
+  if (item.kind === "deadline") return <Icon name="flag" className="h-3 w-3 shrink-0" />;
+  return <Icon name="sun" className="h-3 w-3 shrink-0" />;
 }
 
 /** Day/Week/Month calendar across all accounts with local timezone placement, conflict indicators, reminders, and Add Event/Reminder modal. */
@@ -258,14 +246,14 @@ export function CalendarPage() {
               size="sm"
               variant="ghost"
               aria-label="Previous range"
-              iconLeft={<ChevronLeft className="h-4 w-4" />}
+              iconLeft={<Icon name="chevron-left" className="h-4 w-4" />}
               onClick={() => stepRange(-1)}
             />
             <Button
               size="sm"
               variant="ghost"
               aria-label="Next range"
-              iconLeft={<ChevronRight className="h-4 w-4" />}
+              iconLeft={<Icon name="chevron-right" className="h-4 w-4" />}
               onClick={() => stepRange(1)}
             />
           </div>
@@ -298,14 +286,25 @@ export function CalendarPage() {
             ]}
           />
 
-          <Button size="sm" variant="secondary" iconLeft={<Bell className="h-3.5 w-3.5" />} onClick={() => setRemindersOpen((v) => !v)}>
+          <Button
+            size="sm"
+            variant="secondary"
+            iconLeft={<Icon name="bell" className="h-3.5 w-3.5" />}
+            onClick={() => setRemindersOpen((v) => !v)}
+          >
             Reminders ({reminders.length})
           </Button>
 
           <Popover
             align="end"
             trigger={({ toggle, "aria-expanded": expanded }) => (
-              <Button size="sm" variant="ghost" aria-expanded={expanded} iconLeft={<Info className="h-3.5 w-3.5" />} onClick={toggle}>
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-expanded={expanded}
+                iconLeft={<Icon name="info" className="h-3.5 w-3.5" />}
+                onClick={toggle}
+              >
                 Legend
               </Button>
             )}
@@ -340,7 +339,7 @@ export function CalendarPage() {
           <Button
             size="sm"
             variant="primary"
-            iconLeft={<Plus className="h-3.5 w-3.5" />}
+            iconLeft={<Icon name="plus" className="h-3.5 w-3.5" />}
             onClick={() => {
               setAddTab("event");
               setNewDay(formatIsoDay(anchor));
@@ -354,7 +353,7 @@ export function CalendarPage() {
 
       {page?.note && (
         <div className="flex items-center gap-2 border-b border-[var(--eh-border-subtle)] bg-[var(--eh-warn-soft)] px-5 py-1.5 text-[12px] text-[var(--eh-warn-text)]">
-          <RefreshCw className="h-3.5 w-3.5" />
+          <Icon name="refresh" className="h-3.5 w-3.5" />
           <span>{page.note}</span>
         </div>
       )}
@@ -469,7 +468,7 @@ export function CalendarPage() {
                             {isToday && <Badge tone="danger">Today</Badge>}
                             {conflicts > 0 && (
                               <Badge tone="warn" variant="soft" data-testid={`conflict-badge-${iso}`}>
-                                <AlertTriangle className="h-3 w-3 shrink-0" />
+                                <Icon name="alert-triangle" className="h-3 w-3 shrink-0" />
                                 <span>Overlap</span>
                               </Badge>
                             )}
@@ -575,7 +574,7 @@ export function CalendarPage() {
                                 <div className="min-w-0 flex-1 px-1.5 py-1">
                                   <div className="flex items-center gap-1">
                                     <span className="truncate text-[11.5px] font-semibold text-[var(--eh-text)]">{p.event.title}</span>
-                                    {p.hasConflict && <AlertTriangle className="h-3 w-3 shrink-0 text-[var(--eh-warn)]" />}
+                                    {p.hasConflict && <Icon name="alert-triangle" className="h-3 w-3 shrink-0 text-[var(--eh-warn)]" />}
                                   </div>
                                   {p.heightPx >= 34 && (
                                     <div className={cn("truncate text-[10.5px] tabular-nums", tone.text)}>
@@ -604,7 +603,7 @@ export function CalendarPage() {
               <Button
                 size="sm"
                 variant="ghost"
-                iconLeft={<Plus className="h-3.5 w-3.5" />}
+                iconLeft={<Icon name="plus" className="h-3.5 w-3.5" />}
                 onClick={() => {
                   setAddTab("reminder");
                   setNewDay(formatIsoDay(anchor));
@@ -719,8 +718,8 @@ export function CalendarPage() {
             value={addTab}
             onChange={setAddTab}
             options={[
-              { value: "event", label: "Event", icon: <CalendarIcon className="h-3.5 w-3.5" /> },
-              { value: "reminder", label: "Reminder", icon: <Bell className="h-3.5 w-3.5" /> },
+              { value: "event", label: "Event", icon: <Icon name="calendar" className="h-3.5 w-3.5" /> },
+              { value: "reminder", label: "Reminder", icon: <Icon name="bell" className="h-3.5 w-3.5" /> },
             ]}
           />
           <Input

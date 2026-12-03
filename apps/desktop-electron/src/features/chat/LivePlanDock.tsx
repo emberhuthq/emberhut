@@ -1,7 +1,6 @@
-import { Check, ChevronDown, ChevronRight, Circle, ListChecks, Minus, X } from "lucide-react";
 import { useState } from "react";
 import type { LivePlanItem } from "@/api/types.ts";
-import { Badge, ProgressBar, cn } from "@/design-system/index.ts";
+import { Badge, ProgressBar, cn, Icon } from "@/design-system/index.ts";
 
 export interface LivePlanDockProps {
   items: readonly LivePlanItem[];
@@ -10,15 +9,15 @@ export interface LivePlanDockProps {
 function stepStatusIcon(status: LivePlanItem["status"]) {
   switch (status) {
     case "done":
-      return <Check className="h-3.5 w-3.5 text-[var(--eh-success)]" aria-hidden="true" />;
+      return <Icon name="check" className="h-3.5 w-3.5 text-[var(--eh-success)]" aria-hidden="true" />;
     case "in_progress":
       return <span className="inline-block h-2.5 w-2.5 animate-pulse rounded-full bg-[var(--eh-accent)]" aria-hidden="true" />;
     case "failed":
-      return <X className="h-3.5 w-3.5 text-[var(--eh-danger)]" aria-hidden="true" />;
+      return <Icon name="x" className="h-3.5 w-3.5 text-[var(--eh-danger)]" aria-hidden="true" />;
     case "skipped":
-      return <Minus className="h-3.5 w-3.5 text-[var(--eh-text-faint)]" aria-hidden="true" />;
+      return <Icon name="minus" className="h-3.5 w-3.5 text-[var(--eh-text-faint)]" aria-hidden="true" />;
     default:
-      return <Circle className="h-3 w-3 text-[var(--eh-text-faint)]" aria-hidden="true" />;
+      return <Icon name="circle" className="h-3 w-3 text-[var(--eh-text-faint)]" aria-hidden="true" />;
   }
 }
 
@@ -47,7 +46,7 @@ export function LivePlanDock({ items }: LivePlanDockProps) {
           aria-label={`Turn plan: ${doneCount} of ${totalCount} done, ${open ? "collapse" : "expand"}`}
           className="flex w-full items-center gap-2 text-left"
         >
-          <ListChecks className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-muted)]" aria-hidden="true" />
+          <Icon name="list-checks" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-muted)]" aria-hidden="true" />
           <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-[var(--eh-text)]">{headline}</span>
           <div className="hidden w-20 sm:block">
             <ProgressBar value={ratio} size="sm" tone={doneCount === totalCount ? "success" : "accent"} />
@@ -56,9 +55,9 @@ export function LivePlanDock({ items }: LivePlanDockProps) {
             {doneCount}/{totalCount}
           </Badge>
           {open ? (
-            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-faint)]" aria-hidden="true" />
+            <Icon name="chevron-down" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-faint)]" aria-hidden="true" />
           ) : (
-            <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-faint)]" aria-hidden="true" />
+            <Icon name="chevron-right" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-faint)]" aria-hidden="true" />
           )}
         </button>
 

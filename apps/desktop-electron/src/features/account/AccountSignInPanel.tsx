@@ -1,8 +1,7 @@
-import { Check, Cloud, Copy, ExternalLink, KeyRound, LogOut, Mail, Plus, RefreshCw, Server, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { cloudAccountApi, formatMachineLastSeen, isLoopbackServerUrl, linkLocalHutToAccount, relayConnectHint } from "@/api/account.ts";
 import type { EmberhutApiClient } from "@/api/client.ts";
-import { Badge, Button, Card, CardBody, Dialog, Input, Select, cn, useTheme, useToast } from "@/design-system/index.ts";
+import { Badge, Button, Card, CardBody, Dialog, Input, Select, cn, useTheme, useToast, Icon } from "@/design-system/index.ts";
 import { getDesktopBridge } from "@/platform/bridge.ts";
 import type { AccountAuthState, AccountProviderConfig, AccountSignInProvider } from "@/shared/ipc.ts";
 
@@ -225,7 +224,7 @@ export function AccountSignInPanel({
       <CardBody className="flex flex-col gap-3.5 py-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Cloud className="h-4 w-4 text-[var(--eh-accent)]" aria-hidden="true" />
+            <Icon name="cloud" className="h-4 w-4 text-[var(--eh-accent)]" aria-hidden="true" />
             <div>
               <div className="text-[13.5px] font-semibold text-[var(--eh-text)]">
                 {isOnboarding ? "Sign in or create an Emberhut account" : "Cloud Account & Hut Directory"}
@@ -316,7 +315,13 @@ export function AccountSignInPanel({
                     <Button
                       size="sm"
                       variant="ghost"
-                      iconLeft={copiedCode ? <Check className="h-3.5 w-3.5 text-[var(--eh-success)]" /> : <Copy className="h-3.5 w-3.5" />}
+                      iconLeft={
+                        copiedCode ? (
+                          <Icon name="check" className="h-3.5 w-3.5 text-[var(--eh-success)]" />
+                        ) : (
+                          <Icon name="copy" className="h-3.5 w-3.5" />
+                        )
+                      }
                       onClick={() => copyDeviceCode(auth.signIn?.userCode ?? "")}
                     >
                       {copiedCode ? "Copied" : "Copy code"}
@@ -326,7 +331,7 @@ export function AccountSignInPanel({
                     <Button
                       size="sm"
                       variant="primary"
-                      iconLeft={<ExternalLink className="h-3.5 w-3.5" />}
+                      iconLeft={<Icon name="external-link" className="h-3.5 w-3.5" />}
                       onClick={() => {
                         bridge.shell.openExternal(auth.signIn?.pageUrl ?? "").catch(() => undefined);
                       }}
@@ -349,7 +354,7 @@ export function AccountSignInPanel({
                   <Button
                     size="sm"
                     variant="secondary"
-                    iconLeft={<ExternalLink className="h-3.5 w-3.5" />}
+                    iconLeft={<Icon name="external-link" className="h-3.5 w-3.5" />}
                     onClick={() => {
                       bridge.shell.openExternal(auth.signIn?.pageUrl ?? "").catch(() => undefined);
                     }}
@@ -421,7 +426,7 @@ export function AccountSignInPanel({
                 size="md"
                 variant="primary"
                 data-testid="cloud-signin-email"
-                iconLeft={<Mail className="h-3.5 w-3.5" />}
+                iconLeft={<Icon name="mail" className="h-3.5 w-3.5" />}
                 onClick={() => {
                   startPkceSignIn("email").catch(() => undefined);
                 }}
@@ -435,7 +440,7 @@ export function AccountSignInPanel({
                 size="sm"
                 variant="ghost"
                 data-testid="cloud-signin-device"
-                iconLeft={<KeyRound className="h-3.5 w-3.5" />}
+                iconLeft={<Icon name="key" className="h-3.5 w-3.5" />}
                 onClick={() => {
                   startDeviceSignIn().catch(() => undefined);
                 }}
@@ -494,13 +499,18 @@ export function AccountSignInPanel({
               )}
 
               <div className="flex flex-wrap items-center gap-1.5">
-                <Button size="sm" variant="ghost" iconLeft={<Plus className="h-3.5 w-3.5" />} onClick={() => setAddingAnother((v) => !v)}>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  iconLeft={<Icon name="plus" className="h-3.5 w-3.5" />}
+                  onClick={() => setAddingAnother((v) => !v)}
+                >
                   Add account
                 </Button>
                 <Button
                   size="sm"
                   variant="ghost"
-                  iconLeft={<RefreshCw className="h-3.5 w-3.5" />}
+                  iconLeft={<Icon name="refresh" className="h-3.5 w-3.5" />}
                   loading={auth.fetchingMachines}
                   onClick={() => {
                     cloudAccountApi.listMachines().catch(() => undefined);
@@ -511,7 +521,7 @@ export function AccountSignInPanel({
                 <Button
                   size="sm"
                   variant="ghost"
-                  iconLeft={<LogOut className="h-3.5 w-3.5" />}
+                  iconLeft={<Icon name="log-out" className="h-3.5 w-3.5" />}
                   onClick={() => {
                     cloudAccountApi.signOut(active.key).catch(() => undefined);
                   }}
@@ -559,7 +569,7 @@ export function AccountSignInPanel({
                               machine.connected ? "bg-[var(--eh-success)]" : "bg-[var(--eh-text-faint)]"
                             }`}
                           />
-                          <Server className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-muted)]" aria-hidden="true" />
+                          <Icon name="server" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-muted)]" aria-hidden="true" />
                           <div className="min-w-0">
                             <div className="truncate text-[13px] font-medium text-[var(--eh-text)]">{machine.name}</div>
                             <div className="truncate text-[11.5px] text-[var(--eh-text-muted)]">
@@ -579,7 +589,7 @@ export function AccountSignInPanel({
                               size="sm"
                               variant="ghost"
                               data-testid={`unlink-machine-${machine.id}`}
-                              iconLeft={<Trash2 className="h-3 w-3" />}
+                              iconLeft={<Icon name="trash" className="h-3 w-3" />}
                               onClick={() => setUnlinkAskId(machine.id)}
                             >
                               Unlink
@@ -632,7 +642,7 @@ export function AccountSignInPanel({
                 size="sm"
                 variant="danger"
                 data-testid="cloud-delete-account-button"
-                iconLeft={<Trash2 className="h-3.5 w-3.5" />}
+                iconLeft={<Icon name="trash" className="h-3.5 w-3.5" />}
                 onClick={() => setDeleteDialogOpen(true)}
               >
                 Delete account

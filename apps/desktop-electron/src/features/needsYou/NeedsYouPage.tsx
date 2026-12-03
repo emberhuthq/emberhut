@@ -1,7 +1,6 @@
-import { CheckCircle2, ChevronRight, FolderKanban, Inbox, LayoutGrid, ListFilter, Rows3, Search, ShieldAlert } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { Approval, Decision, Issue, NeedKind, Project, WorkRow } from "@/api/types.ts";
-import { Badge, Chip, EmptyState, Input, Section, SegmentedControl, cn, useToast } from "@/design-system/index.ts";
+import { Badge, Chip, EmptyState, Input, Section, SegmentedControl, cn, useToast, Icon } from "@/design-system/index.ts";
 import {
   PREVIEW_APPROVALS,
   PREVIEW_DECISIONS_BY_TASK,
@@ -265,7 +264,7 @@ export function NeedsYouPage({ onOpenExternal }: NeedsYouPageProps) {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               onClear={() => setSearch("")}
-              leading={<Search className="h-3.5 w-3.5" aria-hidden="true" />}
+              leading={<Icon name="search" className="h-3.5 w-3.5" aria-hidden="true" />}
             />
           </div>
 
@@ -275,8 +274,8 @@ export function NeedsYouPage({ onOpenExternal }: NeedsYouPageProps) {
             value={grouping}
             onChange={setGrouping}
             options={[
-              { value: "urgency", label: "Urgency", icon: <ListFilter className="h-3 w-3" aria-hidden="true" /> },
-              { value: "project", label: "Project", icon: <FolderKanban className="h-3 w-3" aria-hidden="true" /> },
+              { value: "urgency", label: "Urgency", icon: <Icon name="list-filter" className="h-3 w-3" aria-hidden="true" /> },
+              { value: "project", label: "Project", icon: <Icon name="folder-kanban" className="h-3 w-3" aria-hidden="true" /> },
             ]}
           />
 
@@ -286,8 +285,8 @@ export function NeedsYouPage({ onOpenExternal }: NeedsYouPageProps) {
             value={layout}
             onChange={setLayout}
             options={[
-              { value: "board", label: "Board", icon: <LayoutGrid className="h-3 w-3" aria-hidden="true" /> },
-              { value: "list", label: "List", icon: <Rows3 className="h-3 w-3" aria-hidden="true" /> },
+              { value: "board", label: "Board", icon: <Icon name="layout-grid" className="h-3 w-3" aria-hidden="true" /> },
+              { value: "list", label: "List", icon: <Icon name="rows" className="h-3 w-3" aria-hidden="true" /> },
             ]}
           />
         </div>
@@ -333,7 +332,7 @@ export function NeedsYouPage({ onOpenExternal }: NeedsYouPageProps) {
                       : "bg-[var(--eh-surface)] text-[var(--eh-text-muted)]",
                   )}
                 >
-                  <ShieldAlert className="h-4.5 w-4.5" aria-hidden="true" />
+                  <Icon name="shield-alert" className="h-4.5 w-4.5" aria-hidden="true" />
                 </div>
                 <div className="flex min-w-0 flex-col">
                   <div className="flex items-center gap-2 text-[13.5px] font-semibold text-[var(--eh-text)]">
@@ -351,7 +350,7 @@ export function NeedsYouPage({ onOpenExternal }: NeedsYouPageProps) {
               </div>
               <div className="flex shrink-0 items-center gap-1.5 text-[12.5px] font-medium text-[var(--eh-accent)]">
                 <span>Review</span>
-                <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                <Icon name="chevron-right" className="h-4 w-4" aria-hidden="true" />
               </div>
             </button>
           )}
@@ -360,7 +359,9 @@ export function NeedsYouPage({ onOpenExternal }: NeedsYouPageProps) {
           {groups.length === 0 ? (
             laterRows.length === 0 ? (
               <EmptyState
-                icon={approvalsSummary.yours > 0 ? <Inbox className="h-5 w-5" /> : <CheckCircle2 className="h-5 w-5" />}
+                icon={
+                  approvalsSummary.yours > 0 ? <Icon name="inbox" className="h-5 w-5" /> : <Icon name="check-circle" className="h-5 w-5" />
+                }
                 title={search || kindFilter !== "all" ? "No asks match your filter" : "Nothing waiting on you"}
                 description={
                   search || kindFilter !== "all"

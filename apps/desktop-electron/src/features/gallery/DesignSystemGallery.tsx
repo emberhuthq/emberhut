@@ -1,22 +1,3 @@
-import {
-  Bell,
-  Bot,
-  Check,
-  Command,
-  Copy,
-  Flame,
-  FolderGit2,
-  Inbox,
-  Layers,
-  MessageSquare,
-  MoreHorizontal,
-  Plus,
-  Search,
-  Settings,
-  SlidersHorizontal,
-  Sparkles,
-  Trash2,
-} from "lucide-react";
 import { useState } from "react";
 import {
   Badge,
@@ -61,6 +42,7 @@ import {
   type Appearance,
   type EmberTintId,
   type MenuEntry,
+  Icon,
 } from "@/design-system/index.ts";
 
 const SAMPLE_MARKDOWN = `### Turn summary & API verification
@@ -119,14 +101,14 @@ export function DesignSystemGallery() {
     {
       id: "reply",
       label: "Quote reply",
-      icon: <MessageSquare className="h-3.5 w-3.5" />,
+      icon: <Icon name="message" className="h-3.5 w-3.5" />,
       shortcut: "R",
       onSelect: () => pushToast({ title: "Quoted selection", tone: "info" }),
     },
     {
       id: "copy",
       label: "Copy message",
-      icon: <Copy className="h-3.5 w-3.5" />,
+      icon: <Icon name="copy" className="h-3.5 w-3.5" />,
       shortcut: "⌘C",
       onSelect: () => pushToast({ title: "Copied to clipboard", tone: "success" }),
     },
@@ -134,7 +116,7 @@ export function DesignSystemGallery() {
     {
       id: "delete",
       label: "Archive room",
-      icon: <Trash2 className="h-3.5 w-3.5" />,
+      icon: <Icon name="trash" className="h-3.5 w-3.5" />,
       danger: true,
       onSelect: () => pushToast({ title: "Archive preview triggered", tone: "warn" }),
     },
@@ -314,19 +296,19 @@ export function DesignSystemGallery() {
           </CardHeader>
           <CardBody className="flex flex-col gap-4">
             <div className="flex flex-wrap items-center gap-2.5">
-              <Button variant="primary" iconLeft={<Sparkles className="h-3.5 w-3.5" />} shortcut="⌘↩">
+              <Button variant="primary" iconLeft={<Icon name="sparkles" className="h-3.5 w-3.5" />} shortcut="⌘↩">
                 Primary Action
               </Button>
-              <Button variant="secondary" iconLeft={<FolderGit2 className="h-3.5 w-3.5" />} shortcut="⌘K">
+              <Button variant="secondary" iconLeft={<Icon name="folder-git" className="h-3.5 w-3.5" />} shortcut="⌘K">
                 Secondary
               </Button>
-              <Button variant="subtle" iconLeft={<Flame className="h-3.5 w-3.5" />}>
+              <Button variant="subtle" iconLeft={<Icon name="flame" className="h-3.5 w-3.5" />}>
                 Subtle Accent
               </Button>
-              <Button variant="ghost" iconLeft={<SlidersHorizontal className="h-3.5 w-3.5" />}>
+              <Button variant="ghost" iconLeft={<Icon name="sliders" className="h-3.5 w-3.5" />}>
                 Ghost
               </Button>
-              <Button variant="danger" iconLeft={<Trash2 className="h-3.5 w-3.5" />}>
+              <Button variant="danger" iconLeft={<Icon name="trash" className="h-3.5 w-3.5" />}>
                 Destructive
               </Button>
               <Button variant="secondary" loading>
@@ -353,22 +335,28 @@ export function DesignSystemGallery() {
                 tooltip="Command palette"
                 shortcut="⌘K"
                 variant="secondary"
-                icon={<Search className="h-4 w-4" />}
+                icon={<Icon name="search" className="h-4 w-4" />}
               />
               <IconButton
                 aria-label="New chat"
                 tooltip="New session"
                 shortcut="⇧⌘N"
                 variant="primary"
-                icon={<Plus className="h-4 w-4" />}
+                icon={<Icon name="plus" className="h-4 w-4" />}
               />
-              <IconButton aria-label="Notifications" tooltip="Alerts" variant="ghost" active icon={<Bell className="h-4 w-4" />} />
+              <IconButton
+                aria-label="Notifications"
+                tooltip="Alerts"
+                variant="ghost"
+                active
+                icon={<Icon name="bell" className="h-4 w-4" />}
+              />
               <IconButton
                 aria-label="Settings"
                 tooltip="Preferences"
                 shortcut="⌘,"
                 variant="subtle"
-                icon={<Settings className="h-4 w-4" />}
+                icon={<Icon name="settings" className="h-4 w-4" />}
               />
             </div>
           </CardBody>
@@ -389,7 +377,7 @@ export function DesignSystemGallery() {
                 value={searchValue}
                 onChange={(e) => setSearchValue(e.target.value)}
                 onClear={() => setSearchValue("")}
-                leading={<Search className="h-3.5 w-3.5" />}
+                leading={<Icon name="search" className="h-3.5 w-3.5" />}
                 hint="Supports keyboard clear and ARIA validation hints."
               />
               <Input
@@ -481,7 +469,7 @@ export function DesignSystemGallery() {
                 <Badge tone="accent" variant="solid">
                   Solid Accent
                 </Badge>
-                <Badge tone="success" variant="solid" icon={<Check className="h-3 w-3" />}>
+                <Badge tone="success" variant="solid" icon={<Icon name="check" className="h-3 w-3" />}>
                   Passed
                 </Badge>
                 <Badge tone="info" variant="outline">
@@ -544,14 +532,14 @@ export function DesignSystemGallery() {
                     <IconButton
                       size="sm"
                       aria-label="Add room"
-                      icon={<Plus className="h-3.5 w-3.5" />}
+                      icon={<Icon name="plus" className="h-3.5 w-3.5" />}
                       onClick={() => pushToast({ title: "New room action", tone: "info" })}
                     />
                   }
                 >
                   <ListRow
                     title="Needs you"
-                    leading={<Inbox className="h-4 w-4 text-[var(--eh-accent)]" />}
+                    leading={<Icon name="inbox" className="h-4 w-4 text-[var(--eh-accent)]" />}
                     trailing={
                       <Badge tone="accent" variant="solid">
                         3
@@ -571,14 +559,14 @@ export function DesignSystemGallery() {
                   <ListRow
                     title="Desktop Architecture"
                     subtitle="Electron + Design System"
-                    leading={<Layers className="h-4 w-4 text-[var(--eh-info)]" />}
+                    leading={<Icon name="layers" className="h-4 w-4 text-[var(--eh-info)]" />}
                     trailing={<span className="text-[11px] text-[var(--eh-text-faint)]">⌘1</span>}
                     selected={selectedRow === "room-arch"}
                     onClick={() => setSelectedRow("room-arch")}
                   />
                   <ListRow
                     title="Research Agent"
-                    leading={<Bot className="h-4 w-4 text-[var(--eh-text-muted)]" />}
+                    leading={<Icon name="bot" className="h-4 w-4 text-[var(--eh-text-muted)]" />}
                     selected={selectedRow === "room-agent"}
                     onClick={() => setSelectedRow("room-agent")}
                   />
@@ -625,7 +613,7 @@ export function DesignSystemGallery() {
                   items={menuEntries}
                   aria-label="Gallery dropdown menu"
                   trigger={({ toggle, ...aria }) => (
-                    <Button variant="ghost" iconRight={<MoreHorizontal className="h-4 w-4" />} onClick={toggle} {...aria}>
+                    <Button variant="ghost" iconRight={<Icon name="more-horizontal" className="h-4 w-4" />} onClick={toggle} {...aria}>
                       Menu
                     </Button>
                   )}
@@ -719,7 +707,7 @@ export function DesignSystemGallery() {
               >
                 <EmptyState
                   className="h-full py-6"
-                  icon={<Command className="h-5 w-5" />}
+                  icon={<Icon name="command" className="h-5 w-5" />}
                   title="Ready for your next turn"
                   description="Start typing below or jump anywhere in your workspace with Cmd+K."
                   action={
@@ -763,6 +751,43 @@ export function DesignSystemGallery() {
               Inspect Modal
             </Button>
           </CardFooter>
+        </Card>
+
+        {/* 9. Phosphor Icon Weights */}
+        <Card>
+          <CardHeader>
+            <div>
+              <CardTitle>Phosphor Icon System</CardTitle>
+              <CardDescription>
+                Unified optical hierarchy across regular strokes, duotone landmarks, solid fills, and bold accents.
+              </CardDescription>
+            </div>
+            <Badge tone="accent" variant="soft">
+              4 Weights
+            </Badge>
+          </CardHeader>
+          <CardBody className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {(["regular", "duotone", "fill", "bold"] as const).map((weight) => (
+              <div
+                key={weight}
+                className="flex items-center gap-3 rounded-[9px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] px-3 py-2.5"
+              >
+                <Icon name="sparkles" weight={weight} className="h-5 w-5 text-[var(--eh-accent)]" />
+                <div className="flex flex-col">
+                  <span className="text-[12.5px] font-semibold capitalize text-[var(--eh-text)]">{weight}</span>
+                  <span className="text-[11px] text-[var(--eh-text-faint)]">
+                    {weight === "regular"
+                      ? "Secondary chrome"
+                      : weight === "duotone"
+                        ? "Selected & empty"
+                        : weight === "fill"
+                          ? "Active indicators"
+                          : "Primary triggers"}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </CardBody>
         </Card>
       </main>
 

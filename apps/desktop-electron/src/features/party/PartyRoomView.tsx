@@ -1,7 +1,6 @@
-import { ArrowUp, ChevronLeft, MessageSquareText, Pause, Play, Square, WandSparkles } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { Party, PartyColor, PartyMessage } from "@/api/types.ts";
-import { Badge, Button, Card, CardBody, SegmentedControl, Textarea, useToast } from "@/design-system/index.ts";
+import { Badge, Button, Card, CardBody, SegmentedControl, Textarea, useToast, Icon } from "@/design-system/index.ts";
 import { PREVIEW_PARTY_MESSAGES } from "@/features/phase4PreviewData.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 
@@ -200,7 +199,7 @@ export function PartyRoomView({ initialParty, onBack, onPartyUpdated }: PartyRoo
       {/* Header */}
       <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--eh-border-subtle)] px-4 py-2.5">
         <div className="flex min-w-0 items-center gap-2">
-          <Button size="sm" variant="ghost" iconLeft={<ChevronLeft className="h-4 w-4" />} onClick={onBack}>
+          <Button size="sm" variant="ghost" iconLeft={<Icon name="chevron-left" className="h-4 w-4" />} onClick={onBack}>
             Parties
           </Button>
           <h2 className="truncate text-[14px] font-bold text-[var(--eh-text)]">{party.title}</h2>
@@ -212,7 +211,7 @@ export function PartyRoomView({ initialParty, onBack, onPartyUpdated }: PartyRoo
               <Button
                 size="sm"
                 variant="secondary"
-                iconLeft={<Pause className="h-3.5 w-3.5" />}
+                iconLeft={<Icon name="pause" className="h-3.5 w-3.5" />}
                 onClick={() => {
                   sendControl("pause").catch(() => undefined);
                 }}
@@ -222,7 +221,7 @@ export function PartyRoomView({ initialParty, onBack, onPartyUpdated }: PartyRoo
               <Button
                 size="sm"
                 variant="danger"
-                iconLeft={<Square className="h-3 w-3" />}
+                iconLeft={<Icon name="square" className="h-3 w-3" />}
                 onClick={() => {
                   sendControl("stop").catch(() => undefined);
                 }}
@@ -236,7 +235,7 @@ export function PartyRoomView({ initialParty, onBack, onPartyUpdated }: PartyRoo
               <Button
                 size="sm"
                 variant="primary"
-                iconLeft={<Play className="h-3.5 w-3.5" />}
+                iconLeft={<Icon name="play" className="h-3.5 w-3.5" />}
                 onClick={() => {
                   sendControl("resume").catch(() => undefined);
                 }}
@@ -246,7 +245,7 @@ export function PartyRoomView({ initialParty, onBack, onPartyUpdated }: PartyRoo
               <Button
                 size="sm"
                 variant="danger"
-                iconLeft={<Square className="h-3 w-3" />}
+                iconLeft={<Icon name="square" className="h-3 w-3" />}
                 onClick={() => {
                   sendControl("stop").catch(() => undefined);
                 }}
@@ -259,7 +258,7 @@ export function PartyRoomView({ initialParty, onBack, onPartyUpdated }: PartyRoo
             <Button
               size="sm"
               variant="primary"
-              iconLeft={<Play className="h-3.5 w-3.5" />}
+              iconLeft={<Icon name="play" className="h-3.5 w-3.5" />}
               onClick={() => {
                 sendControl("resume").catch(() => undefined);
               }}
@@ -301,7 +300,7 @@ export function PartyRoomView({ initialParty, onBack, onPartyUpdated }: PartyRoo
               return (
                 <div key={msg.id} className="flex justify-center">
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--eh-accent-soft)] px-3 py-1 text-[12px] font-medium text-[var(--eh-accent)]">
-                    <WandSparkles className="h-3.5 w-3.5" />
+                    <Icon name="wand-sparkles" className="h-3.5 w-3.5" />
                     <span>Steered: {msg.text}</span>
                   </span>
                 </div>
@@ -417,8 +416,8 @@ export function PartyRoomView({ initialParty, onBack, onPartyUpdated }: PartyRoo
               value={inputMode}
               onChange={setInputMode}
               options={[
-                { value: "say", label: "Say", icon: <MessageSquareText className="h-3.5 w-3.5" /> },
-                { value: "steer", label: "Steer", icon: <WandSparkles className="h-3.5 w-3.5" /> },
+                { value: "say", label: "Say", icon: <Icon name="message-text" className="h-3.5 w-3.5" /> },
+                { value: "steer", label: "Steer", icon: <Icon name="wand-sparkles" className="h-3.5 w-3.5" /> },
               ]}
             />
             <Textarea
@@ -437,7 +436,7 @@ export function PartyRoomView({ initialParty, onBack, onPartyUpdated }: PartyRoo
               loading={sending}
               disabled={!draft.trim()}
               aria-label="Send to party"
-              iconLeft={<ArrowUp className="h-4 w-4" />}
+              iconLeft={<Icon name="arrow-up" className="h-4 w-4" />}
               onClick={() => {
                 handleSend().catch(() => undefined);
               }}

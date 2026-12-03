@@ -1,23 +1,6 @@
-import {
-  Check,
-  Code2,
-  Columns2,
-  Copy,
-  Download,
-  ExternalLink,
-  FileText,
-  FolderOpen,
-  Maximize2,
-  Minimize2,
-  RotateCcw,
-  ShieldAlert,
-  X,
-  ZoomIn,
-  ZoomOut,
-} from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { ChatFile } from "@/api/types.ts";
-import { Badge, Button, IconButton, Markdown, SplitPane, cn, useTheme, useToast } from "@/design-system/index.ts";
+import { Badge, Button, IconButton, Markdown, SplitPane, cn, useTheme, useToast, Icon } from "@/design-system/index.ts";
 import { PREVIEW_FILE_TEXT_CONTENT, PREVIEW_SAMPLE_FILES } from "@/features/phase4PreviewData.ts";
 import { PREVIEW_REPORT_HTML } from "@/state/previewFixtures.ts";
 import { getDesktopBridge } from "@/platform/bridge.ts";
@@ -332,7 +315,7 @@ export function FileViewerHost({ children }: { children: ReactNode }) {
     if (isProgram && kind !== "code") {
       return (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
-          <ShieldAlert className="h-9 w-9 text-[var(--eh-warn)]" />
+          <Icon name="shield-alert" className="h-9 w-9 text-[var(--eh-warn)]" />
           <div className="text-[15px] font-semibold text-[var(--eh-text)]">Executable file protected</div>
           <p className="max-w-[420px] text-[13px] text-[var(--eh-text-muted)]">
             This file runs as a program and is never launched directly. You can save it or reveal it safely in your file manager.
@@ -464,7 +447,7 @@ export function FileViewerHost({ children }: { children: ReactNode }) {
 
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
-        <FileText className="h-9 w-9 text-[var(--eh-text-muted)]" />
+        <Icon name="file-text" className="h-9 w-9 text-[var(--eh-text-muted)]" />
         <div className="text-[15px] font-semibold text-[var(--eh-text)]">{file.name}</div>
         <p className="max-w-[400px] text-[13px] text-[var(--eh-text-muted)]">
           This document previews natively when saved to Downloads or opened in its default OS application.
@@ -488,7 +471,7 @@ export function FileViewerHost({ children }: { children: ReactNode }) {
       {/* Header Toolbar */}
       <div className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] px-4">
         <div className="flex min-w-0 items-center gap-2">
-          <FileText className="h-4 w-4 shrink-0 text-[var(--eh-accent)]" />
+          <Icon name="file-text" className="h-4 w-4 shrink-0 text-[var(--eh-accent)]" />
           <span className="truncate text-[13.5px] font-semibold">{file.name}</span>
           <Badge tone="neutral">{kind}</Badge>
           {isProgram && <Badge tone="warn">Program guard</Badge>}
@@ -496,7 +479,12 @@ export function FileViewerHost({ children }: { children: ReactNode }) {
 
         <div className="flex shrink-0 items-center gap-1">
           {kind === "markdown" && (
-            <Button size="sm" variant="ghost" iconLeft={<Code2 className="h-3.5 w-3.5" />} onClick={() => setRawMarkdown((v) => !v)}>
+            <Button
+              size="sm"
+              variant="ghost"
+              iconLeft={<Icon name="code" className="h-3.5 w-3.5" />}
+              onClick={() => setRawMarkdown((v) => !v)}
+            >
               {rawMarkdown ? "Rendered" : "Source"}
             </Button>
           )}
@@ -508,7 +496,7 @@ export function FileViewerHost({ children }: { children: ReactNode }) {
                 variant="ghost"
                 aria-label="Zoom out"
                 tooltip="Zoom out (⌘-)"
-                icon={<ZoomOut className="h-3.5 w-3.5" />}
+                icon={<Icon name="zoom-out" className="h-3.5 w-3.5" />}
                 onClick={() => setZoom((z) => clampZoom(z * 0.8))}
               />
               <Button
@@ -527,7 +515,7 @@ export function FileViewerHost({ children }: { children: ReactNode }) {
                 variant="ghost"
                 aria-label="Zoom in"
                 tooltip="Zoom in (⌘+)"
-                icon={<ZoomIn className="h-3.5 w-3.5" />}
+                icon={<Icon name="zoom-in" className="h-3.5 w-3.5" />}
                 onClick={() => setZoom((z) => clampZoom(z * 1.25))}
               />
             </>
@@ -538,13 +526,15 @@ export function FileViewerHost({ children }: { children: ReactNode }) {
             variant="ghost"
             aria-label="Copy file content"
             tooltip="Copy"
-            icon={copied ? <Check className="h-3.5 w-3.5 text-[var(--eh-success)]" /> : <Copy className="h-3.5 w-3.5" />}
+            icon={
+              copied ? <Icon name="check" className="h-3.5 w-3.5 text-[var(--eh-success)]" /> : <Icon name="copy" className="h-3.5 w-3.5" />
+            }
             onClick={copyContents}
           />
           <Button
             size="sm"
             variant="secondary"
-            iconLeft={<Download className="h-3.5 w-3.5" />}
+            iconLeft={<Icon name="download" className="h-3.5 w-3.5" />}
             onClick={() => {
               handleSave("downloads").catch(() => undefined);
             }}
@@ -557,7 +547,7 @@ export function FileViewerHost({ children }: { children: ReactNode }) {
               variant="ghost"
               aria-label="Reveal in folder"
               tooltip="Reveal in folder"
-              icon={<FolderOpen className="h-3.5 w-3.5" />}
+              icon={<Icon name="folder-open" className="h-3.5 w-3.5" />}
               onClick={() => {
                 getDesktopBridge()
                   .files.revealPath(file.path!)
@@ -571,7 +561,7 @@ export function FileViewerHost({ children }: { children: ReactNode }) {
               variant="ghost"
               aria-label="Open externally"
               tooltip="Open in default app"
-              icon={<ExternalLink className="h-3.5 w-3.5" />}
+              icon={<Icon name="external-link" className="h-3.5 w-3.5" />}
               onClick={() => {
                 getDesktopBridge()
                   .shell.openExternal(file.url)
@@ -584,7 +574,13 @@ export function FileViewerHost({ children }: { children: ReactNode }) {
             variant="ghost"
             aria-label={fileViewer.mode === "modal" ? "Dock to split pane" : "Pop out to modal"}
             tooltip={fileViewer.mode === "modal" ? "Split pane" : "Modal view"}
-            icon={fileViewer.mode === "modal" ? <Columns2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+            icon={
+              fileViewer.mode === "modal" ? (
+                <Icon name="columns" className="h-3.5 w-3.5" />
+              ) : (
+                <Icon name="maximize" className="h-3.5 w-3.5" />
+              )
+            }
             onClick={() => store.getState().setFileViewerMode(fileViewer.mode === "modal" ? "split" : "modal")}
           />
           <IconButton
@@ -592,7 +588,7 @@ export function FileViewerHost({ children }: { children: ReactNode }) {
             variant="ghost"
             aria-label="Close file viewer"
             tooltip="Close (Esc)"
-            icon={<X className="h-4 w-4" />}
+            icon={<Icon name="x" className="h-4 w-4" />}
             onClick={() => store.getState().closeFileViewer()}
           />
         </div>
@@ -629,6 +625,3 @@ export function FileViewerHost({ children }: { children: ReactNode }) {
     </>
   );
 }
-
-/** Suppress unused icon import if not needed; keep RotateCcw for zoom reset if used later. */
-export { Minimize2, RotateCcw };

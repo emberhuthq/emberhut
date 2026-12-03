@@ -1,7 +1,6 @@
-import { ArrowUp, Check, ListEnd, Loader2, Mic, Plus, Quote, Reply, Square, X, Zap } from "lucide-react";
 import { useEffect, useRef, useState, type ClipboardEvent } from "react";
 import type { BusySendMode, ChatFile } from "@/api/types.ts";
-import { Button, Chip, IconButton, Textarea, Tooltip, cn, useToast } from "@/design-system/index.ts";
+import { Button, Chip, IconButton, Textarea, Tooltip, cn, useToast, Icon } from "@/design-system/index.ts";
 import { getDesktopBridge } from "@/platform/bridge.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import type { ComposerAttachment } from "@/state/workspaceStore.ts";
@@ -257,9 +256,9 @@ export function Composer({ roomId, roomName, isMac = false, isWorking, voiceSupp
               <div data-testid="composer-reply-chip" className="flex items-start justify-between gap-2">
                 <div className="flex min-w-0 flex-1 items-start gap-2 border-l-2 border-[var(--eh-accent)] pl-2.5">
                   {reply.quotedExcerpt ? (
-                    <Quote className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--eh-accent)]" aria-hidden="true" />
+                    <Icon name="quote" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--eh-accent)]" aria-hidden="true" />
                   ) : (
-                    <Reply className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--eh-accent)]" aria-hidden="true" />
+                    <Icon name="reply" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--eh-accent)]" aria-hidden="true" />
                   )}
                   <div className="min-w-0 flex-1">
                     <div className="text-[11px] font-medium text-[var(--eh-accent)]">
@@ -276,7 +275,7 @@ export function Composer({ roomId, roomName, isMac = false, isWorking, voiceSupp
                   size="sm"
                   variant="ghost"
                   aria-label="Clear reply quote"
-                  icon={<X className="h-3.5 w-3.5" />}
+                  icon={<Icon name="x" className="h-3.5 w-3.5" />}
                   onClick={() => store.getState().setReplyTarget(roomId, null)}
                 />
               </div>
@@ -306,7 +305,7 @@ export function Composer({ roomId, roomName, isMac = false, isWorking, voiceSupp
               size="sm"
               variant="ghost"
               aria-label="Cancel dictation"
-              icon={<X className="h-4 w-4" />}
+              icon={<Icon name="x" className="h-4 w-4" />}
               onClick={cancelDictation}
             />
             <div className="flex items-center gap-2 text-[13px] font-medium text-[var(--eh-danger)]">
@@ -316,7 +315,7 @@ export function Composer({ roomId, roomName, isMac = false, isWorking, voiceSupp
                 {Math.floor(recordSecs / 60)}:{String(recordSecs % 60).padStart(2, "0")}
               </span>
             </div>
-            <Button size="sm" variant="primary" iconLeft={<Check className="h-3.5 w-3.5" />} onClick={finishDictation}>
+            <Button size="sm" variant="primary" iconLeft={<Icon name="check" className="h-3.5 w-3.5" />} onClick={finishDictation}>
               Transcribe
             </Button>
           </div>
@@ -352,7 +351,7 @@ export function Composer({ roomId, roomName, isMac = false, isWorking, voiceSupp
                     }}
                     className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--eh-text-muted)] transition-colors duration-150 hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
                   >
-                    <Plus className="h-4 w-4" aria-hidden="true" />
+                    <Icon name="plus" className="h-4 w-4" aria-hidden="true" />
                   </button>
                 </Tooltip>
 
@@ -367,9 +366,9 @@ export function Composer({ roomId, roomName, isMac = false, isWorking, voiceSupp
                     className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--eh-text-muted)] transition-colors duration-150 hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)] disabled:opacity-45"
                   >
                     {transcribing ? (
-                      <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                      <Icon name="loader" className="h-4 w-4 animate-spin" aria-hidden="true" />
                     ) : (
-                      <Mic className="h-4 w-4" aria-hidden="true" />
+                      <Icon name="mic" className="h-4 w-4" aria-hidden="true" />
                     )}
                   </button>
                 </Tooltip>
@@ -403,7 +402,12 @@ export function Composer({ roomId, roomName, isMac = false, isWorking, voiceSupp
                             : "text-[var(--eh-text-faint)]",
                         )}
                       >
-                        <ListEnd className="h-3 w-3" aria-hidden="true" />
+                        <Icon
+                          name="list-end"
+                          weight={busySendMode === "queue" ? "duotone" : "regular"}
+                          className="h-3 w-3"
+                          aria-hidden="true"
+                        />
                       </span>
                       <span
                         className={cn(
@@ -411,7 +415,12 @@ export function Composer({ roomId, roomName, isMac = false, isWorking, voiceSupp
                           busySendMode === "interrupt" ? "bg-[var(--eh-warn-soft)] text-[var(--eh-warn)]" : "text-[var(--eh-text-faint)]",
                         )}
                       >
-                        <Zap className="h-3 w-3" aria-hidden="true" />
+                        <Icon
+                          name="zap"
+                          weight={busySendMode === "interrupt" ? "fill" : "regular"}
+                          className="h-3 w-3"
+                          aria-hidden="true"
+                        />
                       </span>
                     </button>
                   </Tooltip>
@@ -426,7 +435,7 @@ export function Composer({ roomId, roomName, isMac = false, isWorking, voiceSupp
                       onClick={toggleBusyMode}
                       className="inline-flex h-7 w-7 items-center justify-center rounded-full text-[var(--eh-warn)] transition-colors duration-150 hover:bg-[var(--eh-warn-soft)]"
                     >
-                      <Zap className="h-3.5 w-3.5" aria-hidden="true" />
+                      <Icon name="zap" className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
                   </Tooltip>
                 )}
@@ -445,7 +454,7 @@ export function Composer({ roomId, roomName, isMac = false, isWorking, voiceSupp
                           : "bg-[var(--eh-text)] text-[var(--eh-surface)] shadow-[var(--eh-shadow-xs)] hover:opacity-90",
                       )}
                     >
-                      <Square className="h-3 w-3 fill-current" aria-hidden="true" />
+                      <Icon name="square" weight="fill" className="h-3 w-3" aria-hidden="true" />
                     </button>
                   </Tooltip>
                 )}
@@ -471,11 +480,11 @@ export function Composer({ roomId, roomName, isMac = false, isWorking, voiceSupp
                       )}
                     >
                       {sending ? (
-                        <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                        <Icon name="loader" className="h-4 w-4 animate-spin" aria-hidden="true" />
                       ) : isWorking && busySendMode === "interrupt" ? (
-                        <Zap className="h-3.5 w-3.5" aria-hidden="true" />
+                        <Icon name="zap" weight="fill" className="h-3.5 w-3.5" aria-hidden="true" />
                       ) : (
-                        <ArrowUp className="h-4 w-4 stroke-[2.25]" aria-hidden="true" />
+                        <Icon name="arrow-up" weight="bold" className="h-4 w-4" aria-hidden="true" />
                       )}
                     </button>
                   </Tooltip>

@@ -1,7 +1,6 @@
-import { AlertOctagon, CheckCircle2, ChevronDown, ChevronRight, Circle, Clock, ExternalLink, Loader2, MinusCircle } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { Plan, PlanStep, PlanSummary } from "@/api/types.ts";
-import { Badge, Button, cn } from "@/design-system/index.ts";
+import { Badge, Button, cn, Icon } from "@/design-system/index.ts";
 import { formatElapsedSince, formatRelativeTime } from "@/features/phase3Data.ts";
 import { computePlanBreakdown } from "./taskHierarchy.ts";
 
@@ -14,15 +13,15 @@ export interface TaskPlanChecklistProps {
 function StepIcon({ state }: { state: string }) {
   switch (state) {
     case "done":
-      return <CheckCircle2 className="h-4 w-4 shrink-0 text-[var(--eh-success)]" aria-hidden="true" />;
+      return <Icon name="check-circle" className="h-4 w-4 shrink-0 text-[var(--eh-success)]" aria-hidden="true" />;
     case "doing":
-      return <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[var(--eh-accent)]" aria-hidden="true" />;
+      return <Icon name="loader" className="h-4 w-4 shrink-0 animate-spin text-[var(--eh-accent)]" aria-hidden="true" />;
     case "blocked":
-      return <AlertOctagon className="h-4 w-4 shrink-0 text-[var(--eh-danger)]" aria-hidden="true" />;
+      return <Icon name="alert-octagon" className="h-4 w-4 shrink-0 text-[var(--eh-danger)]" aria-hidden="true" />;
     case "skipped":
-      return <MinusCircle className="h-4 w-4 shrink-0 text-[var(--eh-text-faint)]" aria-hidden="true" />;
+      return <Icon name="minus-circle" className="h-4 w-4 shrink-0 text-[var(--eh-text-faint)]" aria-hidden="true" />;
     default:
-      return <Circle className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-faint)]" aria-hidden="true" />;
+      return <Icon name="circle" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-faint)]" aria-hidden="true" />;
   }
 }
 
@@ -85,7 +84,7 @@ function StepRow({
 
           <div className="flex shrink-0 items-center gap-1.5">
             {isDoing && step.started && (
-              <Badge tone="accent" icon={<Clock className="h-2.5 w-2.5" aria-hidden="true" />}>
+              <Badge tone="accent" icon={<Icon name="clock" className="h-2.5 w-2.5" aria-hidden="true" />}>
                 {formatElapsedSince(step.started)}
               </Badge>
             )}
@@ -96,7 +95,7 @@ function StepRow({
                 className="inline-flex items-center gap-1 rounded-[6px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] px-2 py-0.5 text-[11px] font-medium text-[var(--eh-accent)] transition-colors hover:bg-[var(--eh-hover)]"
               >
                 <span>Output</span>
-                <ExternalLink className="h-2.5 w-2.5" aria-hidden="true" />
+                <Icon name="external-link" className="h-2.5 w-2.5" aria-hidden="true" />
               </button>
             )}
           </div>
@@ -177,7 +176,7 @@ export function TaskPlanChecklist({ plan, summary, onOpenExternal }: TaskPlanChe
 
         <div className="flex items-center gap-2">
           {effectiveSummary?.eta && (
-            <Badge tone="neutral" icon={<Clock className="h-3 w-3" aria-hidden="true" />}>
+            <Badge tone="neutral" icon={<Icon name="clock" className="h-3 w-3" aria-hidden="true" />}>
               ETA: {effectiveSummary.eta}
             </Badge>
           )}
@@ -225,7 +224,7 @@ export function TaskPlanChecklist({ plan, summary, onOpenExternal }: TaskPlanChe
               variant="ghost"
               className="self-start"
               onClick={() => setShowEarlier(true)}
-              iconLeft={<ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />}
+              iconLeft={<Icon name="chevron-right" className="h-3.5 w-3.5" aria-hidden="true" />}
             >
               Show {earlierHidden.length} earlier {earlierHidden.length === 1 ? "step" : "steps"}
             </Button>
@@ -246,7 +245,7 @@ export function TaskPlanChecklist({ plan, summary, onOpenExternal }: TaskPlanChe
               variant="ghost"
               className="self-start"
               onClick={() => setShowLater(true)}
-              iconLeft={<ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />}
+              iconLeft={<Icon name="chevron-down" className="h-3.5 w-3.5" aria-hidden="true" />}
             >
               Show {laterHidden.length} later {laterHidden.length === 1 ? "step" : "steps"}
             </Button>

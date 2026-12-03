@@ -1,7 +1,18 @@
-import { ChevronUp, Folder, FolderGit2, GitBranch, Play } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { Branches, Effort, FolderEntry } from "@/api/types.ts";
-import { Badge, Button, Dialog, DialogBody, Input, SegmentedControl, Select, Switch, Textarea, useToast } from "@/design-system/index.ts";
+import {
+  Badge,
+  Button,
+  Dialog,
+  DialogBody,
+  Input,
+  SegmentedControl,
+  Select,
+  Switch,
+  Textarea,
+  useToast,
+  Icon,
+} from "@/design-system/index.ts";
 import { PREVIEW_BRANCHES, PREVIEW_FOLDERS, PREVIEW_FOLDER_LISTING, fireAndForget, usePhase3Client } from "@/features/phase3Data.ts";
 import { useWorkspace } from "@/state/WorkspaceContext.tsx";
 
@@ -172,7 +183,7 @@ export function NewSessionDialog({ open, onOpenChange, machines, models, onStart
             variant="primary"
             loading={starting}
             disabled={!prompt.trim() || !cwd.trim() || starting}
-            iconLeft={<Play className="h-3.5 w-3.5" aria-hidden="true" />}
+            iconLeft={<Icon name="play" className="h-3.5 w-3.5" aria-hidden="true" />}
             onClick={() => fireAndForget(handleStart())}
           >
             Start session
@@ -213,14 +224,14 @@ export function NewSessionDialog({ open, onOpenChange, machines, models, onStart
             <span className="text-[12px] font-medium text-[var(--eh-text)]">Working directory</span>
             <div className="flex items-center gap-1.5">
               {isGitRepo && (
-                <Badge tone="info" icon={<FolderGit2 className="h-3 w-3" aria-hidden="true" />}>
+                <Badge tone="info" icon={<Icon name="folder-git" className="h-3 w-3" aria-hidden="true" />}>
                   Git repo
                 </Badge>
               )}
               <Button
                 size="sm"
                 variant="ghost"
-                iconLeft={<ChevronUp className="h-3 w-3" aria-hidden="true" />}
+                iconLeft={<Icon name="chevron-up" className="h-3 w-3" aria-hidden="true" />}
                 onClick={() => browseFolder(parentPath)}
               >
                 Up
@@ -240,9 +251,9 @@ export function NewSessionDialog({ open, onOpenChange, machines, models, onStart
                   className="inline-flex items-center gap-1.5 rounded-[7px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] px-2.5 py-1 text-[12px] text-[var(--eh-text)] transition-colors hover:border-[var(--eh-accent)]/40 hover:bg-[var(--eh-hover)]"
                 >
                   {entry.git ? (
-                    <FolderGit2 className="h-3.5 w-3.5 text-[var(--eh-accent)]" aria-hidden="true" />
+                    <Icon name="folder-git" className="h-3.5 w-3.5 text-[var(--eh-accent)]" aria-hidden="true" />
                   ) : (
-                    <Folder className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" aria-hidden="true" />
+                    <Icon name="folder" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" aria-hidden="true" />
                   )}
                   <span>{entry.name}</span>
                 </button>
@@ -261,7 +272,7 @@ export function NewSessionDialog({ open, onOpenChange, machines, models, onStart
               options={branches.branches.map((b) => ({
                 value: b,
                 label: b === branches.current ? `${b} (current)` : b,
-                icon: <GitBranch className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" aria-hidden="true" />,
+                icon: <Icon name="git-branch" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" aria-hidden="true" />,
               }))}
             />
             <div className="pb-1">

@@ -1,25 +1,3 @@
-import {
-  AlertTriangle,
-  Archive,
-  Bookmark,
-  Check,
-  CheckCircle2,
-  Circle,
-  Clock,
-  FolderGit2,
-  FolderTree,
-  Layers,
-  Loader2,
-  PauseCircle,
-  Pin,
-  PinOff,
-  Plus,
-  Search,
-  Sparkles,
-  Terminal,
-  Trash2,
-  Wand2,
-} from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { AreaTree, FacetPick, Goal, Issue, Project, RunnerSession, TaskFilter, TaskState, TaskStatus, TaskView } from "@/api/types.ts";
 import {
@@ -34,6 +12,7 @@ import {
   Select,
   cn,
   useToast,
+  Icon,
 } from "@/design-system/index.ts";
 import {
   PREVIEW_AREAS,
@@ -79,17 +58,17 @@ export interface TasksPageProps {
 function StatusGlyph({ state }: { state: TaskState }) {
   switch (state) {
     case "done":
-      return <CheckCircle2 className="h-4 w-4 shrink-0 text-[var(--eh-success)]" aria-hidden="true" />;
+      return <Icon name="check-circle" className="h-4 w-4 shrink-0 text-[var(--eh-success)]" aria-hidden="true" />;
     case "running":
-      return <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[var(--eh-accent)]" aria-hidden="true" />;
+      return <Icon name="loader" className="h-4 w-4 shrink-0 animate-spin text-[var(--eh-accent)]" aria-hidden="true" />;
     case "blocked":
-      return <AlertTriangle className="h-4 w-4 shrink-0 text-[var(--eh-danger)]" aria-hidden="true" />;
+      return <Icon name="alert-triangle" className="h-4 w-4 shrink-0 text-[var(--eh-danger)]" aria-hidden="true" />;
     case "needs_you":
-      return <PauseCircle className="h-4 w-4 shrink-0 text-[var(--eh-accent)]" aria-hidden="true" />;
+      return <Icon name="pause-circle" className="h-4 w-4 shrink-0 text-[var(--eh-accent)]" aria-hidden="true" />;
     case "archived":
-      return <Archive className="h-4 w-4 shrink-0 text-[var(--eh-text-faint)]" aria-hidden="true" />;
+      return <Icon name="archive" className="h-4 w-4 shrink-0 text-[var(--eh-text-faint)]" aria-hidden="true" />;
     default:
-      return <Circle className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-faint)]" aria-hidden="true" />;
+      return <Icon name="circle" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-faint)]" aria-hidden="true" />;
   }
 }
 
@@ -434,13 +413,13 @@ export function TasksPage({ initialViewId }: TasksPageProps) {
           {/* Right badges + quick hover actions */}
           <div className="flex shrink-0 items-center gap-1.5">
             {issue.ultra && (
-              <Badge tone="accent" icon={<Sparkles className="h-2.5 w-2.5" aria-hidden="true" />}>
+              <Badge tone="accent" icon={<Icon name="sparkles" className="h-2.5 w-2.5" aria-hidden="true" />}>
                 Ultra
               </Badge>
             )}
             {planLabel && <Badge tone="info">{planLabel} plan</Badge>}
             {dueLabel && (
-              <Badge tone={issue.hardDeadline ? "warn" : "neutral"} icon={<Clock className="h-2.5 w-2.5" aria-hidden="true" />}>
+              <Badge tone={issue.hardDeadline ? "warn" : "neutral"} icon={<Icon name="clock" className="h-2.5 w-2.5" aria-hidden="true" />}>
                 {dueLabel}
               </Badge>
             )}
@@ -453,7 +432,7 @@ export function TasksPage({ initialViewId }: TasksPageProps) {
                 variant="ghost"
                 aria-label={issue.status === "done" ? "Reopen task" : "Mark done"}
                 tooltip={issue.status === "done" ? "Reopen" : "Done"}
-                icon={<Check className="h-3.5 w-3.5" />}
+                icon={<Icon name="check" className="h-3.5 w-3.5" />}
                 onClick={() => fireAndForget(handleToggleDone(issue))}
               />
               <IconButton
@@ -461,7 +440,7 @@ export function TasksPage({ initialViewId }: TasksPageProps) {
                 variant="ghost"
                 aria-label="Park until later"
                 tooltip="Not now"
-                icon={<PauseCircle className="h-3.5 w-3.5" />}
+                icon={<Icon name="pause-circle" className="h-3.5 w-3.5" />}
                 onClick={() => fireAndForget(handleParkTask(issue))}
               />
               <IconButton
@@ -469,7 +448,7 @@ export function TasksPage({ initialViewId }: TasksPageProps) {
                 variant="ghost"
                 aria-label="Archive task"
                 tooltip="Archive"
-                icon={<Archive className="h-3.5 w-3.5" />}
+                icon={<Icon name="archive" className="h-3.5 w-3.5" />}
                 onClick={() => fireAndForget(handleArchiveTask(issue))}
               />
             </div>
@@ -524,15 +503,15 @@ export function TasksPage({ initialViewId }: TasksPageProps) {
             value={layout}
             onChange={setLayout}
             options={[
-              { value: "hierarchy", label: "Hierarchy", icon: <FolderTree className="h-3 w-3" aria-hidden="true" /> },
-              { value: "sections", label: "Sections", icon: <Layers className="h-3 w-3" aria-hidden="true" /> },
+              { value: "hierarchy", label: "Hierarchy", icon: <Icon name="folder-tree" className="h-3 w-3" aria-hidden="true" /> },
+              { value: "sections", label: "Sections", icon: <Icon name="layers" className="h-3 w-3" aria-hidden="true" /> },
             ]}
           />
 
           <Button
             size="sm"
             variant="secondary"
-            iconLeft={<Bookmark className="h-3.5 w-3.5" aria-hidden="true" />}
+            iconLeft={<Icon name="bookmark" className="h-3.5 w-3.5" aria-hidden="true" />}
             onClick={() => setSaveViewOpen(true)}
           >
             Save view
@@ -541,7 +520,7 @@ export function TasksPage({ initialViewId }: TasksPageProps) {
           <Button
             size="sm"
             variant="primary"
-            iconLeft={<Plus className="h-3.5 w-3.5" aria-hidden="true" />}
+            iconLeft={<Icon name="plus" className="h-3.5 w-3.5" aria-hidden="true" />}
             onClick={() => setCreateOpen(true)}
           >
             New task
@@ -559,7 +538,7 @@ export function TasksPage({ initialViewId }: TasksPageProps) {
                 label={
                   <span className="inline-flex items-center gap-1.5">
                     <span>{view.name}</span>
-                    {view.pinned && <Pin className="h-2.5 w-2.5 opacity-60" aria-hidden="true" />}
+                    {view.pinned && <Icon name="pin" className="h-2.5 w-2.5 opacity-60" aria-hidden="true" />}
                   </span>
                 }
                 selected={isSelected}
@@ -571,14 +550,14 @@ export function TasksPage({ initialViewId }: TasksPageProps) {
                     size="sm"
                     variant="ghost"
                     aria-label={view.pinned ? `Unpin ${view.name}` : `Pin ${view.name}`}
-                    icon={view.pinned ? <PinOff className="h-3 w-3" /> : <Pin className="h-3 w-3" />}
+                    icon={view.pinned ? <Icon name="pin-off" className="h-3 w-3" /> : <Icon name="pin" className="h-3 w-3" />}
                     onClick={() => fireAndForget(handleTogglePinView(view))}
                   />
                   <IconButton
                     size="sm"
                     variant="ghost"
                     aria-label={`Delete view ${view.name}`}
-                    icon={<Trash2 className="h-3 w-3 text-[var(--eh-danger)]" />}
+                    icon={<Icon name="trash" className="h-3 w-3 text-[var(--eh-danger)]" />}
                     onClick={() => fireAndForget(handleDeleteView(view))}
                   />
                 </div>
@@ -598,7 +577,7 @@ export function TasksPage({ initialViewId }: TasksPageProps) {
             value={searchText}
             onChange={(e) => setSearchText(e.target.value)}
             onClear={() => setSearchText("")}
-            leading={<Search className="h-3.5 w-3.5" aria-hidden="true" />}
+            leading={<Icon name="search" className="h-3.5 w-3.5" aria-hidden="true" />}
             onKeyDown={(e) => {
               if (e.key === "Enter" && searchText.includes(":")) {
                 fireAndForget(handleSmartParse());
@@ -612,7 +591,7 @@ export function TasksPage({ initialViewId }: TasksPageProps) {
           variant="ghost"
           loading={parsingFilter}
           disabled={!searchText.trim() || parsingFilter}
-          iconLeft={<Wand2 className="h-3.5 w-3.5" aria-hidden="true" />}
+          iconLeft={<Icon name="wand" className="h-3.5 w-3.5" aria-hidden="true" />}
           onClick={() => fireAndForget(handleSmartParse())}
         >
           Smart filter
@@ -646,7 +625,7 @@ export function TasksPage({ initialViewId }: TasksPageProps) {
         <Chip
           label="Ultra only"
           selected={ultraOnly}
-          leading={<Sparkles className="h-3 w-3" aria-hidden="true" />}
+          leading={<Icon name="sparkles" className="h-3 w-3" aria-hidden="true" />}
           onClick={() => setUltraOnly((prev) => !prev)}
         />
 
@@ -678,7 +657,7 @@ export function TasksPage({ initialViewId }: TasksPageProps) {
         <div className="mx-auto flex max-w-[1120px] flex-col gap-5">
           {filteredIssues.length === 0 ? (
             <EmptyState
-              icon={<FolderTree className="h-5 w-5" />}
+              icon={<Icon name="folder-tree" className="h-5 w-5" />}
               title="No tasks match this view"
               description="Try switching saved views, clearing active filters, or creating a new task."
               action={
@@ -723,7 +702,7 @@ export function TasksPage({ initialViewId }: TasksPageProps) {
                         </div>
                         <div className="flex flex-wrap items-center gap-1">
                           {area.counts.openFindings > 0 && (
-                            <Badge tone="warn" icon={<AlertTriangle className="h-2.5 w-2.5" aria-hidden="true" />}>
+                            <Badge tone="warn" icon={<Icon name="alert-triangle" className="h-2.5 w-2.5" aria-hidden="true" />}>
                               {area.counts.openFindings} findings
                             </Badge>
                           )}
@@ -769,12 +748,12 @@ export function TasksPage({ initialViewId }: TasksPageProps) {
                       className="flex items-center justify-between gap-3 rounded-[8px] px-3 py-2 text-left transition-colors hover:bg-[var(--eh-hover)] focus-visible:outline-2 focus-visible:outline-[var(--eh-accent)]"
                     >
                       <div className="flex min-w-0 items-center gap-2.5">
-                        <Terminal className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-faint)]" aria-hidden="true" />
+                        <Icon name="terminal" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-faint)]" aria-hidden="true" />
                         <span className="truncate text-[13px] font-medium text-[var(--eh-text)]">{sess.title}</span>
                       </div>
                       <div className="flex shrink-0 items-center gap-1.5">
                         {sess.branch && (
-                          <Badge tone="neutral" icon={<FolderGit2 className="h-2.5 w-2.5" aria-hidden="true" />}>
+                          <Badge tone="neutral" icon={<Icon name="folder-git" className="h-2.5 w-2.5" aria-hidden="true" />}>
                             {sess.branch}
                           </Badge>
                         )}

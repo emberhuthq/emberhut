@@ -1,7 +1,6 @@
-import { Upload } from "lucide-react";
 import { useState, type DragEvent } from "react";
 import type { ChatFile, ChatMsg, PinnedMessage, QueuedMessage } from "@/api/types.ts";
-import { useToast } from "@/design-system/index.ts";
+import { useToast, Icon } from "@/design-system/index.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import type { FailedOutgoing } from "@/state/workspaceStore.ts";
 import { Composer } from "./Composer.tsx";
@@ -85,7 +84,7 @@ export function ChatRoomView({ roomId, isMac, onOpenExternal }: ChatRoomViewProp
       >
         {dragOver && (
           <div className="pointer-events-none absolute inset-3 z-40 flex flex-col items-center justify-center gap-2 rounded-[16px] border-2 border-dashed border-[var(--eh-accent)] bg-[var(--eh-surface-popover)]/95 text-[var(--eh-text)]">
-            <Upload className="h-6 w-6 text-[var(--eh-accent)]" />
+            <Icon name="upload" className="h-6 w-6 text-[var(--eh-accent)]" />
             <span className="text-[14px] font-semibold">Drop files to attach to {roomName}</span>
           </div>
         )}

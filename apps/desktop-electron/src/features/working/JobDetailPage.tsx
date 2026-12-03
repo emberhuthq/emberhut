@@ -1,7 +1,6 @@
-import { Square, Terminal } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { Job } from "@/api/types.ts";
-import { Badge, Button, Card, CardBody, CardHeader, CardTitle, Dialog, EmptyState, useToast } from "@/design-system/index.ts";
+import { Badge, Button, Card, CardBody, CardHeader, CardTitle, Dialog, EmptyState, useToast, Icon } from "@/design-system/index.ts";
 import { PREVIEW_JOBS } from "@/features/phase4PreviewData.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 
@@ -52,7 +51,7 @@ export function JobDetailPage({ jobId }: JobDetailPageProps) {
     return (
       <div className="flex flex-1 items-center justify-center p-8">
         <EmptyState
-          icon={<Terminal className="h-5 w-5 text-[var(--eh-accent)]" />}
+          icon={<Icon name="terminal" className="h-5 w-5 text-[var(--eh-accent)]" />}
           title="Not running anymore"
           description="This job ended or is no longer present."
           action={
@@ -119,7 +118,12 @@ export function JobDetailPage({ jobId }: JobDetailPageProps) {
           {!gone && (job.stop || job.clear) && (
             <div className="flex items-center gap-2">
               {job.stop && (
-                <Button size="sm" variant="danger" iconLeft={<Square className="h-3 w-3" />} onClick={() => setConfirmAction("stop")}>
+                <Button
+                  size="sm"
+                  variant="danger"
+                  iconLeft={<Icon name="square" className="h-3 w-3" />}
+                  onClick={() => setConfirmAction("stop")}
+                >
                   Stop
                 </Button>
               )}

@@ -1,4 +1,4 @@
-import { Check, Copy } from "lucide-react";
+import { Icon } from "./Icon.tsx";
 import { useEffect, useState } from "react";
 import { cn } from "../utils/cn.ts";
 
@@ -44,12 +44,12 @@ export function CodeBlock({ code, language, className }: CodeBlockProps) {
         >
           {copied ? (
             <>
-              <Check className="h-3 w-3 text-[var(--eh-success)]" aria-hidden="true" />
+              <Icon name="check" className="h-3 w-3 text-[var(--eh-success)]" aria-hidden="true" />
               <span className="text-[var(--eh-success)]">Copied</span>
             </>
           ) : (
             <>
-              <Copy className="h-3 w-3" aria-hidden="true" />
+              <Icon name="copy" className="h-3 w-3" aria-hidden="true" />
               <span>Copy</span>
             </>
           )}

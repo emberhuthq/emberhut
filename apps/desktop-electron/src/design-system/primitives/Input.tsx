@@ -1,4 +1,4 @@
-import { X } from "lucide-react";
+import { Icon } from "./Icon.tsx";
 import { useId, type InputHTMLAttributes, type ReactNode, type Ref } from "react";
 import { cn } from "../utils/cn.ts";
 
@@ -76,7 +76,7 @@ export function Input({
             onClick={onClear}
             className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-[var(--eh-text-faint)] transition-colors hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
           >
-            <X className="h-3.5 w-3.5" aria-hidden="true" />
+            <Icon name="x" className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
         )}
         {trailing && <span className="flex shrink-0 items-center text-[var(--eh-text-faint)]">{trailing}</span>}

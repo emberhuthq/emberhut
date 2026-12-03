@@ -1,7 +1,6 @@
-import { ArrowLeft, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { Approval, ApprovalDecision } from "@/api/types.ts";
-import { Badge, Button, EmptyState, useToast } from "@/design-system/index.ts";
+import { Badge, Button, EmptyState, useToast, Icon } from "@/design-system/index.ts";
 import { PREVIEW_APPROVALS, usePhase3Client } from "@/features/phase3Data.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import { ApprovalDetailPanel } from "./ApprovalDetailPanel.tsx";
@@ -125,7 +124,7 @@ export function ApprovalDetailPage({ approvalId }: ApprovalDetailPageProps) {
           <Button
             size="sm"
             variant="ghost"
-            iconLeft={<ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />}
+            iconLeft={<Icon name="arrow-left" className="h-3.5 w-3.5" aria-hidden="true" />}
             onClick={() => store.getState().navigate({ kind: "approvals" })}
           >
             Approvals
@@ -156,7 +155,7 @@ export function ApprovalDetailPage({ approvalId }: ApprovalDetailPageProps) {
                   <Button
                     size="sm"
                     variant="secondary"
-                    iconLeft={<RefreshCw className="h-3.5 w-3.5" />}
+                    iconLeft={<Icon name="refresh" className="h-3.5 w-3.5" />}
                     onClick={() => setReloadTick((t) => t + 1)}
                   >
                     Retry

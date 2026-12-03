@@ -1,20 +1,6 @@
-import {
-  CheckCircle2,
-  ChevronDown,
-  ChevronRight,
-  Circle,
-  CircleDashed,
-  CircleDot,
-  CircleHelp,
-  CircleX,
-  Clock,
-  FileSearch,
-  Hand,
-  Redo2,
-} from "lucide-react";
 import { useMemo, useState } from "react";
 import type { AreaFinding, AreaNode, AreaState, AreaTree } from "@/api/types.ts";
-import { Badge, Select, cn } from "@/design-system/index.ts";
+import { Badge, Select, cn, Icon } from "@/design-system/index.ts";
 import { formatShortDay } from "./DeadlinePopover.tsx";
 
 export type AreaFilterStage = "all" | "needs_you" | "working" | "not_started" | "done";
@@ -29,11 +15,11 @@ export interface AreaTreeViewProps {
 }
 
 export function AreaStageIcon({ state, scheduled = false }: { state: AreaState; scheduled?: boolean }) {
-  if (state === "done") return <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[var(--eh-success)]" />;
-  if (state === "needs_you") return <Hand className="h-3.5 w-3.5 shrink-0 text-[var(--eh-accent)]" />;
-  if (scheduled) return <Clock className="h-3.5 w-3.5 shrink-0 text-[var(--eh-info)]" />;
-  if (state === "working") return <CircleDot className="h-3.5 w-3.5 shrink-0 text-[var(--eh-info)]" />;
-  return <Circle className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-faint)]" />;
+  if (state === "done") return <Icon name="check-circle" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-success)]" />;
+  if (state === "needs_you") return <Icon name="hand" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-accent)]" />;
+  if (scheduled) return <Icon name="clock" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-info)]" />;
+  if (state === "working") return <Icon name="circle-dot" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-info)]" />;
+  return <Icon name="circle" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-faint)]" />;
 }
 
 const FINDING_ORDER = ["not_landed", "partly", "unchecked", "landed", "superseded"] as const;
@@ -49,15 +35,15 @@ const FINDING_META: Record<(typeof FINDING_ORDER)[number], { label: string; mean
 function FindingIcon({ landed }: { landed: string }) {
   switch (landed) {
     case "not_landed":
-      return <CircleX className="h-3.5 w-3.5 shrink-0 text-[var(--eh-danger)]" />;
+      return <Icon name="circle-x" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-danger)]" />;
     case "partly":
-      return <CircleDashed className="h-3.5 w-3.5 shrink-0 text-[var(--eh-warn)]" />;
+      return <Icon name="circle-dashed" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-warn)]" />;
     case "unchecked":
-      return <CircleHelp className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-muted)]" />;
+      return <Icon name="circle-help" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-muted)]" />;
     case "landed":
-      return <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[var(--eh-success)]" />;
+      return <Icon name="check-circle" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-success)]" />;
     default:
-      return <Redo2 className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-muted)]" />;
+      return <Icon name="redo" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-muted)]" />;
   }
 }
 
@@ -212,7 +198,7 @@ export function AreaTreeView({ area, stageFilter, ownerFilter, scheduledIds, onO
             className="flex w-full items-center justify-between gap-2 text-left text-[12px] font-medium text-[var(--eh-text)]"
           >
             <span className="flex items-center gap-2">
-              <FileSearch className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />
+              <Icon name="file-search" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />
               <span>Findings</span>
               <span className="flex items-center gap-2 text-[11px] tabular-nums text-[var(--eh-text-muted)]">
                 {area.findings.notLanded > 0 && <span>{area.findings.notLanded} not landed</span>}
@@ -222,9 +208,9 @@ export function AreaTreeView({ area, stageFilter, ownerFilter, scheduledIds, onO
               </span>
             </span>
             {findingsOpen ? (
-              <ChevronDown className="h-3.5 w-3.5 text-[var(--eh-text-faint)]" />
+              <Icon name="chevron-down" className="h-3.5 w-3.5 text-[var(--eh-text-faint)]" />
             ) : (
-              <ChevronRight className="h-3.5 w-3.5 text-[var(--eh-text-faint)]" />
+              <Icon name="chevron-right" className="h-3.5 w-3.5 text-[var(--eh-text-faint)]" />
             )}
           </button>
 
@@ -301,7 +287,7 @@ export function AreaTreeView({ area, stageFilter, ownerFilter, scheduledIds, onO
             onClick={() => setDoneOpen((v) => !v)}
             className="flex items-center gap-1.5 px-1 text-[11.5px] font-medium text-[var(--eh-text-faint)] hover:text-[var(--eh-text)]"
           >
-            {doneOpen ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+            {doneOpen ? <Icon name="chevron-down" className="h-3 w-3" /> : <Icon name="chevron-right" className="h-3 w-3" />}
             <span>{doneNodes.length} done</span>
           </button>
           {doneOpen && (

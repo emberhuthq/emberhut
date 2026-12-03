@@ -1,8 +1,7 @@
-import { Bot, ChevronDown, ChevronRight, FileText, Globe, Search, Sparkles, Terminal, Wrench } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Live, LiveActivityGroup, LiveSubagent } from "@/api/types.ts";
 import { LIVE_STEP_KIND } from "@/api/wire.ts";
-import { Badge, LivingEmberMark, Markdown, cn, useTheme } from "@/design-system/index.ts";
+import { Badge, LivingEmberMark, Markdown, cn, useTheme, Icon } from "@/design-system/index.ts";
 import { TextPacer, chronicleHeaderLabel, formatElapsedSince } from "./pacer.ts";
 
 export interface LiveTurnViewProps {
@@ -15,17 +14,17 @@ function groupIcon(kind: LiveActivityGroup["kind"]) {
   switch (kind) {
     case "read":
     case "edit":
-      return <FileText className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" aria-hidden="true" />;
+      return <Icon name="file-text" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" aria-hidden="true" />;
     case "search":
-      return <Search className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" aria-hidden="true" />;
+      return <Icon name="search" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" aria-hidden="true" />;
     case "run":
-      return <Terminal className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" aria-hidden="true" />;
+      return <Icon name="terminal" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" aria-hidden="true" />;
     case "web":
-      return <Globe className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" aria-hidden="true" />;
+      return <Icon name="globe" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" aria-hidden="true" />;
     case "subagent":
-      return <Bot className="h-3.5 w-3.5 text-[var(--eh-accent)]" aria-hidden="true" />;
+      return <Icon name="bot" className="h-3.5 w-3.5 text-[var(--eh-accent)]" aria-hidden="true" />;
     default:
-      return <Wrench className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" aria-hidden="true" />;
+      return <Icon name="wrench" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" aria-hidden="true" />;
   }
 }
 
@@ -45,9 +44,9 @@ function SubagentCard({ agent, expanded, onToggle }: { agent: LiveSubagent; expa
           <span className="text-[11px] tabular-nums text-[var(--eh-text-faint)]">{agent.toolCount} tools</span>
         )}
         {expanded ? (
-          <ChevronDown className="h-3.5 w-3.5 text-[var(--eh-text-faint)]" />
+          <Icon name="chevron-down" className="h-3.5 w-3.5 text-[var(--eh-text-faint)]" />
         ) : (
-          <ChevronRight className="h-3.5 w-3.5 text-[var(--eh-text-faint)]" />
+          <Icon name="chevron-right" className="h-3.5 w-3.5 text-[var(--eh-text-faint)]" />
         )}
       </button>
 
@@ -129,7 +128,7 @@ export function LiveTurnView({ live, onOpenLink, resolveTaskTitle }: LiveTurnVie
               className="inline-flex shrink-0 items-center gap-1 rounded-[7px] px-2 py-0.5 text-[11px] font-medium text-[var(--eh-text-faint)] transition-colors duration-150 hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
             >
               <span>{groups.length > 0 ? `${groups.length} groups` : `${visibleSteps.length} steps`}</span>
-              {trailOpen ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+              {trailOpen ? <Icon name="chevron-down" className="h-3 w-3" /> : <Icon name="chevron-right" className="h-3 w-3" />}
             </button>
           )}
         </div>
@@ -157,7 +156,7 @@ export function LiveTurnView({ live, onOpenLink, resolveTaskTitle }: LiveTurnVie
             {live.thinking?.trim() && (
               <div className="rounded-[9px] bg-[var(--eh-surface-raised)]/60 px-3 py-2">
                 <div className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--eh-text-faint)]">
-                  <Sparkles className="h-3 w-3 text-[var(--eh-info)]" />
+                  <Icon name="sparkles" className="h-3 w-3 text-[var(--eh-info)]" />
                   <span>{live.thinkingHeading ?? "Reasoning"}</span>
                 </div>
                 <p className="whitespace-pre-wrap text-[12px] leading-[1.5] text-[var(--eh-text-muted)]">{live.thinking}</p>

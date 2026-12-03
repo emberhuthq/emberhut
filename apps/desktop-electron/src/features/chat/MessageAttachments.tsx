@@ -1,7 +1,6 @@
-import { FileText } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { ChatFile, TaskArtifact } from "@/api/types.ts";
-import { cn, useToast } from "@/design-system/index.ts";
+import { cn, useToast, Icon } from "@/design-system/index.ts";
 import { inferFileMimeType } from "@/features/fileViewer/fileViewerUtils.ts";
 import { decodeHeicBytesToBlobUrl, isHeicFile } from "@/features/fileViewer/heicClient.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
@@ -18,7 +17,7 @@ function FileAttachmentChip({ file, mine, onClick }: { file: ChatFile; mine: boo
         mine ? "border-white/25 bg-black/15 text-current" : "border-[var(--eh-border)] bg-[var(--eh-surface-raised)] text-[var(--eh-text)]",
       )}
     >
-      <FileText className="h-3.5 w-3.5 shrink-0" />
+      <Icon name="file-text" className="h-3.5 w-3.5 shrink-0" />
       <span className="max-w-[200px] truncate">{file.name}</span>
     </button>
   );

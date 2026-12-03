@@ -1,6 +1,5 @@
-import { ArrowUpRight, Pin, PinOff } from "lucide-react";
 import type { PinnedMessage } from "@/api/types.ts";
-import { Badge, Button, Popover, useToast } from "@/design-system/index.ts";
+import { Badge, Button, Popover, useToast, Icon } from "@/design-system/index.ts";
 
 export interface PinnedMessagesBarProps {
   roomId: number;
@@ -39,7 +38,7 @@ export function PinnedMessagesBar({ pinned, variant = "pill", onJumpToMessage, o
               <Button
                 size="sm"
                 variant="ghost"
-                iconLeft={<ArrowUpRight className="h-3 w-3" />}
+                iconLeft={<Icon name="arrow-up-right" className="h-3 w-3" />}
                 onClick={() => {
                   close();
                   onJumpToMessage(entry.id);
@@ -50,7 +49,7 @@ export function PinnedMessagesBar({ pinned, variant = "pill", onJumpToMessage, o
               <Button
                 size="sm"
                 variant="ghost"
-                iconLeft={<PinOff className="h-3 w-3" />}
+                iconLeft={<Icon name="pin-off" className="h-3 w-3" />}
                 onClick={() => {
                   onUnpinMessage(entry.id).catch((err) => {
                     pushToast({
@@ -83,7 +82,7 @@ export function PinnedMessagesBar({ pinned, variant = "pill", onJumpToMessage, o
               className="inline-flex h-6 items-center gap-1 rounded-full border border-[var(--eh-border-subtle)] bg-[var(--eh-bg)]/80 px-2 text-[11.5px] font-medium text-[var(--eh-text-muted)] transition-colors duration-150 hover:border-[var(--eh-border)] hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
               {...aria}
             >
-              <Pin className="h-3 w-3 shrink-0 text-[var(--eh-accent)]" aria-hidden="true" />
+              <Icon name="pin" weight="fill" className="h-3 w-3 shrink-0 text-[var(--eh-accent)]" aria-hidden="true" />
               <span className="tabular-nums">{pinned.length} pinned</span>
             </button>
           )}
@@ -109,7 +108,7 @@ export function PinnedMessagesBar({ pinned, variant = "pill", onJumpToMessage, o
             className="flex min-w-0 flex-1 items-center gap-2 rounded-[7px] px-1.5 py-0.5 text-left transition-colors hover:bg-[var(--eh-hover)]"
             {...aria}
           >
-            <Pin className="h-3.5 w-3.5 shrink-0 text-[var(--eh-accent)]" aria-hidden="true" />
+            <Icon name="pin" weight="fill" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-accent)]" aria-hidden="true" />
             <span className="text-[11.5px] font-semibold text-[var(--eh-text)]">Pinned</span>
             <span className="truncate text-[12px] text-[var(--eh-text-muted)]">{latest.text}</span>
             <Badge tone="accent" variant="soft">

@@ -1,7 +1,6 @@
-import { CheckSquare, PlusCircle, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { Issue } from "@/api/types.ts";
-import { Badge, Button, Dialog, DialogBody, Input, SegmentedControl, cn, useToast } from "@/design-system/index.ts";
+import { Badge, Button, Dialog, DialogBody, Input, SegmentedControl, cn, useToast, Icon } from "@/design-system/index.ts";
 import { fireAndForget, usePhase3Client } from "@/features/phase3Data.ts";
 import { useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 
@@ -96,8 +95,12 @@ export function MoveToTaskDialog({ open, onOpenChange, sessionId, sessionTitle, 
           value={mode}
           onChange={setMode}
           options={[
-            { value: "existing", label: "Move to existing task", icon: <CheckSquare className="h-3 w-3" aria-hidden="true" /> },
-            { value: "new", label: "Track as new task", icon: <PlusCircle className="h-3 w-3" aria-hidden="true" /> },
+            {
+              value: "existing",
+              label: "Move to existing task",
+              icon: <Icon name="check-square" className="h-3 w-3" aria-hidden="true" />,
+            },
+            { value: "new", label: "Track as new task", icon: <Icon name="plus-circle" className="h-3 w-3" aria-hidden="true" /> },
           ]}
         />
 
@@ -110,7 +113,7 @@ export function MoveToTaskDialog({ open, onOpenChange, sessionId, sessionTitle, 
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               onClear={() => setSearch("")}
-              leading={<Search className="h-3.5 w-3.5" aria-hidden="true" />}
+              leading={<Icon name="search" className="h-3.5 w-3.5" aria-hidden="true" />}
             />
             <div className="flex max-h-64 flex-col divide-y divide-[var(--eh-border-subtle)] overflow-y-auto rounded-[10px] border border-[var(--eh-border)]">
               {filteredTasks.length === 0 ? (

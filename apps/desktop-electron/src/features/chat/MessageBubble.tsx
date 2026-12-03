@@ -1,8 +1,7 @@
-import { Activity, ArrowUpRight, Check, Copy, FileCode2, GitBranch, Pin, PinOff, Quote, Reply } from "lucide-react";
 import { useCallback, useState } from "react";
 import type { ChatFile, ChatMsg, MessageRef } from "@/api/types.ts";
 import { parseDeepLink, type DesktopRoute } from "@/app/routes.ts";
-import { Badge, ContextMenu, IconButton, LivingEmberMark, Markdown, cn, useToast, type MenuEntry } from "@/design-system/index.ts";
+import { Badge, ContextMenu, IconButton, LivingEmberMark, Markdown, cn, useToast, type MenuEntry, Icon } from "@/design-system/index.ts";
 import type { ReplyTarget } from "@/state/workspaceStore.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import { MessageAttachments } from "./MessageAttachments.tsx";
@@ -130,7 +129,7 @@ export function MessageBubble({
       entries.push({
         id: "quote-selection",
         label: "Quote selection",
-        icon: <Quote className="h-3.5 w-3.5" />,
+        icon: <Icon name="quote" className="h-3.5 w-3.5" />,
         shortcut: "⌘⇧Q",
         onSelect: () => {
           onReply({
@@ -148,13 +147,13 @@ export function MessageBubble({
       {
         id: "reply",
         label: "Reply",
-        icon: <Reply className="h-3.5 w-3.5" />,
+        icon: <Icon name="reply" className="h-3.5 w-3.5" />,
         onSelect: replyWhole,
       },
       {
         id: "pin",
         label: isPinned ? "Unpin message" : "Pin message",
-        icon: isPinned ? <PinOff className="h-3.5 w-3.5" /> : <Pin className="h-3.5 w-3.5" />,
+        icon: isPinned ? <Icon name="pin-off" className="h-3.5 w-3.5" /> : <Icon name="pin" className="h-3.5 w-3.5" />,
         onSelect: () => {
           onPinToggle(message.id, isPinned).catch((err) => {
             pushToast({
@@ -168,7 +167,7 @@ export function MessageBubble({
       {
         id: "copy",
         label: "Copy message text",
-        icon: <Copy className="h-3.5 w-3.5" />,
+        icon: <Icon name="copy" className="h-3.5 w-3.5" />,
         onSelect: copyFullText,
       },
     );
@@ -176,7 +175,7 @@ export function MessageBubble({
       entries.push({
         id: "trace",
         label: "Inspect turn trace",
-        icon: <Activity className="h-3.5 w-3.5" />,
+        icon: <Icon name="activity" className="h-3.5 w-3.5" />,
         onSelect: () => onOpenTrace(message.id),
       });
     }
@@ -204,13 +203,13 @@ export function MessageBubble({
       className="flex flex-col gap-0.5 rounded-[8px] border-l-2 border-[var(--eh-accent)]/75 bg-[var(--eh-surface-raised)]/70 px-2.5 py-1.5 text-left text-[var(--eh-text-muted)] transition-opacity hover:opacity-85"
     >
       <div className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--eh-accent)]">
-        {message.reply.quoted && <Quote className="h-3 w-3 shrink-0" aria-hidden="true" />}
+        {message.reply.quoted && <Icon name="quote" className="h-3 w-3 shrink-0" aria-hidden="true" />}
         <span>
           {message.reply.quoted
             ? `Quoted ${message.reply.mine ? "you" : authorLabel}`
             : `Replying to ${message.reply.mine ? "you" : authorLabel}`}
         </span>
-        <ArrowUpRight className="ml-auto h-3 w-3 shrink-0 opacity-70" />
+        <Icon name="arrow-up-right" className="ml-auto h-3 w-3 shrink-0 opacity-70" />
       </div>
       <p className={cn("line-clamp-3 text-[12px] leading-[1.45] text-[var(--eh-text-muted)]", message.reply.quoted && "italic")}>
         {message.reply.text}
@@ -237,9 +236,9 @@ export function MessageBubble({
           onClick={() => handleRefClick(ref)}
           className="inline-flex items-center gap-1.5 rounded-[8px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]/70 px-2.5 py-1 text-[12px] font-medium text-[var(--eh-accent)] transition-colors duration-150 hover:border-[var(--eh-border)] hover:bg-[var(--eh-hover)]"
         >
-          <FileCode2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <Icon name="file-code" className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span>{ref.title ?? ref.label}</span>
-          <ArrowUpRight className="h-3 w-3 shrink-0 opacity-75" />
+          <Icon name="arrow-up-right" className="h-3 w-3 shrink-0 opacity-75" />
         </button>
       ))}
     </div>
@@ -252,7 +251,7 @@ export function MessageBubble({
         variant="ghost"
         aria-label="Reply to message"
         tooltip="Reply"
-        icon={<Reply className="h-3.5 w-3.5" />}
+        icon={<Icon name="reply" className="h-3.5 w-3.5" />}
         onClick={replyWhole}
       />
       <IconButton
@@ -260,7 +259,7 @@ export function MessageBubble({
         variant="ghost"
         aria-label={isPinned ? "Unpin message" : "Pin message"}
         tooltip={isPinned ? "Unpin" : "Pin"}
-        icon={isPinned ? <PinOff className="h-3.5 w-3.5" /> : <Pin className="h-3.5 w-3.5" />}
+        icon={isPinned ? <Icon name="pin-off" className="h-3.5 w-3.5" /> : <Icon name="pin" className="h-3.5 w-3.5" />}
         onClick={() => {
           onPinToggle(message.id, isPinned).catch((err) => {
             pushToast({
@@ -276,7 +275,9 @@ export function MessageBubble({
         variant="ghost"
         aria-label="Copy message"
         tooltip={copied ? "Copied" : "Copy"}
-        icon={copied ? <Check className="h-3.5 w-3.5 text-[var(--eh-success)]" /> : <Copy className="h-3.5 w-3.5" />}
+        icon={
+          copied ? <Icon name="check" className="h-3.5 w-3.5 text-[var(--eh-success)]" /> : <Icon name="copy" className="h-3.5 w-3.5" />
+        }
         onClick={copyFullText}
       />
       {onBranchAsTask && (
@@ -285,7 +286,7 @@ export function MessageBubble({
           variant="ghost"
           aria-label="Branch as task"
           tooltip="Branch as task"
-          icon={<GitBranch className="h-3.5 w-3.5" />}
+          icon={<Icon name="git-branch" className="h-3.5 w-3.5" />}
           onClick={() => onBranchAsTask(message)}
         />
       )}
@@ -323,7 +324,7 @@ export function MessageBubble({
           <div className="flex flex-wrap items-center justify-end gap-2 px-1 text-[11px] tabular-nums text-[var(--eh-text-faint)]">
             {isPinned && (
               <Badge tone="accent" variant="soft" data-testid={`pinned-badge-${message.id}`}>
-                <Pin className="mr-1 h-2.5 w-2.5" />
+                <Icon name="pin" weight="fill" className="mr-1 h-2.5 w-2.5" />
                 Pinned
               </Badge>
             )}
@@ -371,7 +372,7 @@ export function MessageBubble({
           )}
           {isPinned && (
             <Badge tone="accent" variant="soft" data-testid={`pinned-badge-${message.id}`}>
-              <Pin className="mr-1 h-2.5 w-2.5" />
+              <Icon name="pin" weight="fill" className="mr-1 h-2.5 w-2.5" />
               Pinned
             </Badge>
           )}
@@ -397,7 +398,7 @@ export function MessageBubble({
               onClick={() => onOpenTrace(message.id)}
               className="-ml-1.5 inline-flex items-center gap-1 rounded-[6px] px-1.5 py-0.5 text-[11px] text-[var(--eh-text-faint)] transition-colors duration-150 hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
             >
-              <Activity className="h-3 w-3" />
+              <Icon name="activity" className="h-3 w-3" />
               <span>{message.trace.steps} steps</span>
             </button>
           )}

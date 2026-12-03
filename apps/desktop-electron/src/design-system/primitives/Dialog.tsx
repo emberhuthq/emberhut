@@ -1,4 +1,4 @@
-import { X } from "lucide-react";
+import { Icon } from "./Icon.tsx";
 import { useEffect, useId, useRef, type HTMLAttributes, type ReactNode } from "react";
 import { cn } from "../utils/cn.ts";
 
@@ -110,7 +110,7 @@ export function Dialog({ open, onOpenChange, title, description, size = "md", ch
               onClick={() => onOpenChange(false)}
               className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[7px] text-[var(--eh-text-faint)] transition-colors hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
             >
-              <X className="h-4 w-4" aria-hidden="true" />
+              <Icon name="x" className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
         )}

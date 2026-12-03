@@ -1,7 +1,6 @@
-import { AlarmClock, CalendarClock, Clock, Cog, Eye, Moon, RefreshCw, Repeat, Square, Users, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ScheduledItem, ScheduledPage } from "@/api/types.ts";
-import { Button, Card, CardBody, EmptyState, Select, cn, useToast } from "@/design-system/index.ts";
+import { Button, Card, CardBody, EmptyState, Select, cn, useToast, Icon } from "@/design-system/index.ts";
 import { PREVIEW_SCHEDULED } from "@/features/phase4PreviewData.ts";
 import { loadQuietHours, type QuietHoursConfig } from "@/state/quietHours.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
@@ -72,17 +71,17 @@ function formatTimeCell(iso: string | null | undefined): { primary: string; rela
 function KindIcon({ kind }: { kind: string }) {
   switch (kind) {
     case "watch":
-      return <Eye className="h-4 w-4 shrink-0 text-[var(--eh-accent)]" />;
+      return <Icon name="eye" className="h-4 w-4 shrink-0 text-[var(--eh-accent)]" />;
     case "checkin":
-      return <AlarmClock className="h-4 w-4 shrink-0 text-[var(--eh-info)]" />;
+      return <Icon name="alarm" className="h-4 w-4 shrink-0 text-[var(--eh-info)]" />;
     case "routine":
-      return <Repeat className="h-4 w-4 shrink-0 text-[var(--eh-success)]" />;
+      return <Icon name="repeat" className="h-4 w-4 shrink-0 text-[var(--eh-success)]" />;
     case "prep":
-      return <Users className="h-4 w-4 shrink-0 text-[var(--eh-warn)]" />;
+      return <Icon name="users" className="h-4 w-4 shrink-0 text-[var(--eh-warn)]" />;
     case "unit":
-      return <Cog className="h-4 w-4 shrink-0 text-[var(--eh-text-muted)]" />;
+      return <Icon name="cog" className="h-4 w-4 shrink-0 text-[var(--eh-text-muted)]" />;
     default:
-      return <Clock className="h-4 w-4 shrink-0 text-[var(--eh-text-muted)]" />;
+      return <Icon name="clock" className="h-4 w-4 shrink-0 text-[var(--eh-text-muted)]" />;
   }
 }
 
@@ -223,7 +222,7 @@ export function ScheduledPage() {
           <Button
             size="sm"
             variant="secondary"
-            iconLeft={<RefreshCw className="h-3.5 w-3.5" />}
+            iconLeft={<Icon name="refresh" className="h-3.5 w-3.5" />}
             onClick={() => {
               loadScheduled().catch(() => undefined);
             }}
@@ -236,7 +235,7 @@ export function ScheduledPage() {
         <Card className="border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]">
           <CardBody className="flex flex-wrap items-center justify-between gap-3 py-3">
             <div className="flex items-center gap-3">
-              <Moon className="h-4 w-4 shrink-0 text-[var(--eh-info)]" />
+              <Icon name="moon" className="h-4 w-4 shrink-0 text-[var(--eh-info)]" />
               <div className="text-[12.5px] text-[var(--eh-text)]">
                 <span className="font-semibold">Quiet hours &amp; routines:</span>{" "}
                 <span className="text-[var(--eh-text-muted)]">
@@ -310,7 +309,7 @@ export function ScheduledPage() {
 
         {filtered.length === 0 ? (
           <EmptyState
-            icon={<CalendarClock className="h-5 w-5 text-[var(--eh-accent)]" />}
+            icon={<Icon name="calendar-clock" className="h-5 w-5 text-[var(--eh-accent)]" />}
             title={hasFilters ? "Nothing here for this filter" : "Nothing scheduled"}
             description={
               hasFilters
@@ -388,7 +387,7 @@ export function ScheduledPage() {
                                   size="sm"
                                   variant="danger"
                                   loading={busyId === item.id}
-                                  iconLeft={<Square className="h-3 w-3" />}
+                                  iconLeft={<Icon name="square" className="h-3 w-3" />}
                                   onClick={() => {
                                     stopWatch(item).catch(() => undefined);
                                   }}
@@ -401,7 +400,7 @@ export function ScheduledPage() {
                                   size="sm"
                                   variant="secondary"
                                   loading={busyId === item.id}
-                                  iconLeft={<X className="h-3.5 w-3.5" />}
+                                  iconLeft={<Icon name="x" className="h-3.5 w-3.5" />}
                                   onClick={() => {
                                     cancelCheckin(item).catch(() => undefined);
                                   }}

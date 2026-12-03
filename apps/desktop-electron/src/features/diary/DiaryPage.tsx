@@ -1,8 +1,7 @@
-import { CloudOff, Edit3, Plus, Search, Sparkles, SquarePen, Trash2, TriangleAlert } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Note } from "@/api/types.ts";
 import { ApiError } from "@/api/client.ts";
-import { Badge, Button, Card, CardBody, Dialog, EmptyState, Input, Textarea, useToast } from "@/design-system/index.ts";
+import { Badge, Button, Card, CardBody, Dialog, EmptyState, Input, Textarea, useToast, Icon } from "@/design-system/index.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import {
   MAX_NOTE_LEN,
@@ -222,7 +221,7 @@ export function DiaryPage() {
                 onClear={() => setSearch("")}
                 placeholder="Search notes…"
                 inputSize="sm"
-                leading={<Search className="h-3.5 w-3.5" />}
+                leading={<Icon name="search" className="h-3.5 w-3.5" />}
               />
             </div>
             <div className="w-[148px]">
@@ -238,7 +237,7 @@ export function DiaryPage() {
             <Button
               size="sm"
               variant="primary"
-              iconLeft={<Plus className="h-3.5 w-3.5" />}
+              iconLeft={<Icon name="plus" className="h-3.5 w-3.5" />}
               onClick={() => {
                 setEditorText(book.draft);
                 setEditorTarget({ mode: "new" });
@@ -251,14 +250,14 @@ export function DiaryPage() {
 
         {problem && (
           <div className="flex items-center gap-2 rounded-[9px] bg-[var(--eh-danger-soft)] px-3 py-2 text-[12.5px] text-[var(--eh-danger-text)]">
-            <TriangleAlert className="h-4 w-4 shrink-0" />
+            <Icon name="triangle-alert" className="h-4 w-4 shrink-0" />
             <span>{problem}</span>
           </div>
         )}
 
         {groupedDays.length === 0 ? (
           <EmptyState
-            icon={<SquarePen className="h-5 w-5 text-[var(--eh-accent)]" />}
+            icon={<Icon name="square-pen" className="h-5 w-5 text-[var(--eh-accent)]" />}
             title="No notes yet"
             description="Jot down quick thoughts anytime; they sync automatically with your diary."
             action={
@@ -296,7 +295,7 @@ export function DiaryPage() {
                     return (
                       <Card key={note.uid} className="border-[var(--eh-accent)]/25 bg-[var(--eh-accent-soft)]">
                         <CardBody className="flex items-start gap-2.5 py-3">
-                          <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-[var(--eh-accent)]" />
+                          <Icon name="sparkles" className="mt-0.5 h-4 w-4 shrink-0 text-[var(--eh-accent)]" />
                           <div className="min-w-0 flex-1">
                             <div className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--eh-accent)]">
                               Ember on the day
@@ -322,13 +321,13 @@ export function DiaryPage() {
                           <div className="mt-1 flex items-center gap-2 text-[11px]">
                             {unsent && (
                               <Badge tone="warn">
-                                <CloudOff className="mr-1 h-3 w-3" />
+                                <Icon name="cloud-off" className="mr-1 h-3 w-3" />
                                 Not sent yet
                               </Badge>
                             )}
                             {refused && (
                               <Badge tone="danger">
-                                <TriangleAlert className="mr-1 h-3 w-3" />
+                                <Icon name="triangle-alert" className="mr-1 h-3 w-3" />
                                 {refused.why}
                               </Badge>
                             )}
@@ -340,7 +339,7 @@ export function DiaryPage() {
                           size="sm"
                           variant="ghost"
                           aria-label="Edit note"
-                          iconLeft={<Edit3 className="h-3.5 w-3.5" />}
+                          iconLeft={<Icon name="edit" className="h-3.5 w-3.5" />}
                           onClick={() => {
                             setEditorText(note.text);
                             setEditorTarget({ mode: "edit", note });
@@ -350,7 +349,7 @@ export function DiaryPage() {
                           size="sm"
                           variant="ghost"
                           aria-label="Delete note"
-                          iconLeft={<Trash2 className="h-3.5 w-3.5" />}
+                          iconLeft={<Icon name="trash" className="h-3.5 w-3.5" />}
                           onClick={() => {
                             deleteNote(note).catch(() => undefined);
                           }}

@@ -1,4 +1,4 @@
-import { Check, ChevronDown } from "lucide-react";
+import { Icon } from "./Icon.tsx";
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { cn } from "../utils/cn.ts";
 
@@ -155,7 +155,8 @@ export function Select<T extends string>({
             {selectedOption ? selectedOption.label : placeholder}
           </span>
         </span>
-        <ChevronDown
+        <Icon
+          name="chevron-down"
           className={cn("h-4 w-4 shrink-0 text-[var(--eh-text-faint)] transition-transform", open && "rotate-180")}
           aria-hidden="true"
         />
@@ -198,7 +199,7 @@ export function Select<T extends string>({
                     )}
                   </span>
                 </span>
-                {isSelected && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
+                {isSelected && <Icon name="check" className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
               </li>
             );
           })}

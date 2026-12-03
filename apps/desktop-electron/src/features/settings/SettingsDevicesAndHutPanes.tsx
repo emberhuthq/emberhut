@@ -1,7 +1,6 @@
-import { Copy, Laptop, LogOut, Play, Plus, RefreshCw, Server, Smartphone, Square, Terminal } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { AuthDevice, PairingCode } from "@/api/types.ts";
-import { Badge, Button, Card, CardBody, EmptyState, Switch, useToast } from "@/design-system/index.ts";
+import { Badge, Button, Card, CardBody, EmptyState, Switch, useToast, Icon } from "@/design-system/index.ts";
 import { PREVIEW_AUTH_DEVICES } from "@/features/phase4PreviewData.ts";
 import { getDesktopBridge } from "@/platform/bridge.ts";
 import type { HutStatusSnapshot } from "@/shared/ipc.ts";
@@ -123,7 +122,7 @@ export function SettingsDevicesPane({ onStartHut, onStopHut, onMintLocalPairCode
           <Button
             size="sm"
             variant="secondary"
-            iconLeft={<Server className="h-3.5 w-3.5" />}
+            iconLeft={<Icon name="server" className="h-3.5 w-3.5" />}
             onClick={() => store.getState().navigate({ kind: "machines" })}
           >
             Huts &amp; Machines
@@ -145,7 +144,7 @@ export function SettingsDevicesPane({ onStartHut, onStopHut, onMintLocalPairCode
               size="sm"
               variant="primary"
               loading={mintingPair}
-              iconLeft={<Plus className="h-3.5 w-3.5" />}
+              iconLeft={<Icon name="plus" className="h-3.5 w-3.5" />}
               onClick={() => {
                 handleMintPairCode().catch(() => undefined);
               }}
@@ -165,7 +164,7 @@ export function SettingsDevicesPane({ onStartHut, onStopHut, onMintLocalPairCode
                   <Button
                     size="sm"
                     variant="ghost"
-                    iconLeft={<Copy className="h-3.5 w-3.5" />}
+                    iconLeft={<Icon name="copy" className="h-3.5 w-3.5" />}
                     onClick={() => copyText(pairing.code, "pairing code")}
                   >
                     Copy code
@@ -196,9 +195,9 @@ export function SettingsDevicesPane({ onStartHut, onStopHut, onMintLocalPairCode
                   <div key={dev.id} className="flex items-center justify-between gap-3 py-2.5 first:pt-1 last:pb-1">
                     <div className="flex min-w-0 items-center gap-2.5">
                       {isMobile ? (
-                        <Smartphone className="h-4 w-4 shrink-0 text-[var(--eh-accent)]" />
+                        <Icon name="smartphone" className="h-4 w-4 shrink-0 text-[var(--eh-accent)]" />
                       ) : (
-                        <Laptop className="h-4 w-4 shrink-0 text-[var(--eh-info)]" />
+                        <Icon name="laptop" className="h-4 w-4 shrink-0 text-[var(--eh-info)]" />
                       )}
                       <div className="min-w-0">
                         <div className="truncate text-[13px] font-medium text-[var(--eh-text)]">{dev.name ?? `Device #${dev.id}`}</div>
@@ -210,7 +209,7 @@ export function SettingsDevicesPane({ onStartHut, onStopHut, onMintLocalPairCode
                     <Button
                       size="sm"
                       variant="ghost"
-                      iconLeft={<LogOut className="h-3.5 w-3.5" />}
+                      iconLeft={<Icon name="log-out" className="h-3.5 w-3.5" />}
                       onClick={() => {
                         handleRevokeDevice(dev.id).catch(() => undefined);
                       }}
@@ -273,7 +272,7 @@ export function SettingsDevicesPane({ onStartHut, onStopHut, onMintLocalPairCode
         <CardBody className="flex flex-col gap-3.5 py-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Terminal className="h-4 w-4 text-[var(--eh-accent)]" />
+              <Icon name="terminal" className="h-4 w-4 text-[var(--eh-accent)]" />
               <div>
                 <div className="flex items-center gap-2 text-[13.5px] font-semibold text-[var(--eh-text)]">
                   <span>Local Hut Sidecar</span>
@@ -293,7 +292,7 @@ export function SettingsDevicesPane({ onStartHut, onStopHut, onMintLocalPairCode
                   size="sm"
                   variant="danger"
                   loading={hutBusy}
-                  iconLeft={<Square className="h-3 w-3" />}
+                  iconLeft={<Icon name="square" className="h-3 w-3" />}
                   onClick={() => {
                     setHutBusy(true);
                     onStopHut()
@@ -309,7 +308,7 @@ export function SettingsDevicesPane({ onStartHut, onStopHut, onMintLocalPairCode
                   size="sm"
                   variant="secondary"
                   loading={hutBusy}
-                  iconLeft={<Play className="h-3.5 w-3.5" />}
+                  iconLeft={<Icon name="play" className="h-3.5 w-3.5" />}
                   onClick={() => {
                     setHutBusy(true);
                     onStartHut()
@@ -347,14 +346,19 @@ export function SettingsDevicesPane({ onStartHut, onStopHut, onMintLocalPairCode
             <div className="flex items-center justify-between gap-2">
               <span className="text-[12px] font-medium text-[var(--eh-text-muted)]">Recent Sidecar Logs</span>
               <div className="flex items-center gap-1.5">
-                <Button size="sm" variant="ghost" iconLeft={<Copy className="h-3.5 w-3.5" />} onClick={() => copyText(logs, "hut logs")}>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  iconLeft={<Icon name="copy" className="h-3.5 w-3.5" />}
+                  onClick={() => copyText(logs, "hut logs")}
+                >
                   Copy
                 </Button>
                 <Button
                   size="sm"
                   variant="ghost"
                   loading={loadingLogs}
-                  iconLeft={<RefreshCw className="h-3.5 w-3.5" />}
+                  iconLeft={<Icon name="refresh" className="h-3.5 w-3.5" />}
                   onClick={() => {
                     refreshLogs().catch(() => undefined);
                   }}

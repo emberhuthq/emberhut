@@ -1,22 +1,3 @@
-import {
-  Archive,
-  ArrowLeft,
-  ArrowUpRight,
-  Check,
-  CheckCircle2,
-  Edit3,
-  ExternalLink,
-  FileCode2,
-  MessageSquare,
-  Paperclip,
-  PauseCircle,
-  Play,
-  Send,
-  Sparkles,
-  Square,
-  Terminal,
-  X,
-} from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ChatFile, Issue, Project, RunnerSession, TaskPage } from "@/api/types.ts";
 import {
@@ -36,6 +17,7 @@ import {
   Textarea,
   cn,
   useToast,
+  Icon,
 } from "@/design-system/index.ts";
 import { XReplyCard } from "@/features/chat/XReplyCard.tsx";
 import { DecisionCard } from "@/features/needsYou/DecisionCard.tsx";
@@ -402,7 +384,7 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
             <Button
               size="sm"
               variant="ghost"
-              iconLeft={<ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />}
+              iconLeft={<Icon name="arrow-left" className="h-3.5 w-3.5" aria-hidden="true" />}
               onClick={() => store.getState().navigate({ kind: "tasks" })}
             >
               Tasks
@@ -429,7 +411,7 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
               <Button
                 size="sm"
                 variant="secondary"
-                iconLeft={<MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />}
+                iconLeft={<Icon name="message" className="h-3.5 w-3.5" aria-hidden="true" />}
                 onClick={() => store.getState().selectRoom(task.threadRoom!)}
               >
                 Open thread
@@ -451,7 +433,7 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
                 <Button
                   size="sm"
                   variant="danger"
-                  iconLeft={<Square className="h-3 w-3" aria-hidden="true" />}
+                  iconLeft={<Icon name="square" className="h-3 w-3" aria-hidden="true" />}
                   onClick={() => setConfirmStop(true)}
                 >
                   Stop worker
@@ -462,7 +444,9 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
               size="sm"
               variant={task.status === "done" ? "secondary" : "primary"}
               shortcut={`${modLabel}D`}
-              iconLeft={task.status === "done" ? <Play className="h-3.5 w-3.5" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
+              iconLeft={
+                task.status === "done" ? <Icon name="play" className="h-3.5 w-3.5" /> : <Icon name="check-circle" className="h-3.5 w-3.5" />
+              }
               onClick={() => fireAndForget(handleToggleDone())}
             >
               {task.status === "done" ? "Reopen" : "Done"}
@@ -472,13 +456,18 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
               size="sm"
               variant="secondary"
               shortcut={`${modLabel}L`}
-              iconLeft={<PauseCircle className="h-3.5 w-3.5" />}
+              iconLeft={<Icon name="pause-circle" className="h-3.5 w-3.5" />}
               onClick={() => fireAndForget(handlePark())}
             >
               Not now
             </Button>
 
-            <Button size="sm" variant="ghost" iconLeft={<Archive className="h-3.5 w-3.5" />} onClick={() => fireAndForget(handleArchive())}>
+            <Button
+              size="sm"
+              variant="ghost"
+              iconLeft={<Icon name="archive" className="h-3.5 w-3.5" />}
+              onClick={() => fireAndForget(handleArchive())}
+            >
               Archive
             </Button>
           </div>
@@ -501,11 +490,11 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
                 size="sm"
                 variant="primary"
                 onClick={() => fireAndForget(handleSaveRename())}
-                iconLeft={<Check className="h-3.5 w-3.5" />}
+                iconLeft={<Icon name="check" className="h-3.5 w-3.5" />}
               >
                 Save
               </Button>
-              <Button size="sm" variant="ghost" onClick={() => setRenaming(false)} iconLeft={<X className="h-3.5 w-3.5" />} />
+              <Button size="sm" variant="ghost" onClick={() => setRenaming(false)} iconLeft={<Icon name="x" className="h-3.5 w-3.5" />} />
             </div>
           ) : (
             <button
@@ -517,7 +506,8 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
               className="group/title inline-flex items-center gap-2 text-left text-[18px] font-semibold leading-snug tracking-[-0.02em] text-[var(--eh-text)] hover:text-[var(--eh-accent)] focus-visible:outline-none focus-visible:underline"
             >
               <span>{task.title}</span>
-              <Edit3
+              <Icon
+                name="edit"
                 className="h-3.5 w-3.5 text-[var(--eh-text-faint)] opacity-0 transition-opacity group-hover/title:opacity-100"
                 aria-hidden="true"
               />
@@ -611,7 +601,7 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
               <CardBody className="flex flex-col gap-3 p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <Sparkles className="h-4 w-4 text-[var(--eh-accent)]" aria-hidden="true" />
+                    <Icon name="sparkles" className="h-4 w-4 text-[var(--eh-accent)]" aria-hidden="true" />
                     <span className="text-[13px] font-semibold text-[var(--eh-text)]">Ultra Parallel Run</span>
                     <Badge tone="info" dot>
                       {task.ultraRun.running} running · {task.ultraRun.done}/{task.ultraRun.total} complete
@@ -658,7 +648,7 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
                 <Button
                   size="sm"
                   variant="ghost"
-                  iconLeft={<Edit3 className="h-3 w-3" aria-hidden="true" />}
+                  iconLeft={<Icon name="edit" className="h-3 w-3" aria-hidden="true" />}
                   onClick={() => {
                     setBodyDraft(task.body ?? "");
                     setEditingBody(true);
@@ -751,7 +741,7 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
                               size="sm"
                               variant="ghost"
                               onClick={() => store.getState().navigate({ kind: "task", taskId: finding.fixedBy! })}
-                              iconRight={<ArrowUpRight className="h-3 w-3" aria-hidden="true" />}
+                              iconRight={<Icon name="arrow-up-right" className="h-3 w-3" aria-hidden="true" />}
                             >
                               #{finding.fixedBy}
                             </Button>
@@ -775,7 +765,7 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
                   <Card key={art.id} interactive>
                     <CardBody className="flex items-start justify-between gap-3 p-3.5">
                       <div className="flex min-w-0 items-start gap-2.5">
-                        <FileCode2 className="mt-0.5 h-4 w-4 shrink-0 text-[var(--eh-accent)]" aria-hidden="true" />
+                        <Icon name="file-code" className="mt-0.5 h-4 w-4 shrink-0 text-[var(--eh-accent)]" aria-hidden="true" />
                         <div className="min-w-0">
                           <div className="truncate text-[13px] font-semibold text-[var(--eh-text)]">{art.name}</div>
                           {art.caption && <p className="mt-0.5 text-[12px] text-[var(--eh-text-muted)]">{art.caption}</p>}
@@ -794,7 +784,7 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
                               store.getState().openFileViewer({ name: art.name, url: art.url, kind: "file", path: art.url }, "modal");
                             }
                           }}
-                          iconRight={<ExternalLink className="h-3 w-3" aria-hidden="true" />}
+                          iconRight={<Icon name="external-link" className="h-3 w-3" aria-hidden="true" />}
                         >
                           Open
                         </Button>
@@ -826,7 +816,7 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
                     className="flex items-center justify-between gap-3 rounded-[10px] border border-[var(--eh-border)] bg-[var(--eh-surface)] px-3.5 py-2.5 text-left transition-colors hover:bg-[var(--eh-hover)]"
                   >
                     <div className="flex min-w-0 items-center gap-2.5">
-                      <Terminal className="h-4 w-4 shrink-0 text-[var(--eh-accent)]" aria-hidden="true" />
+                      <Icon name="terminal" className="h-4 w-4 shrink-0 text-[var(--eh-accent)]" aria-hidden="true" />
                       <div className="min-w-0">
                         <div className="truncate text-[13px] font-semibold text-[var(--eh-text)]">{sess.title}</div>
                         <div className="truncate text-[11.5px] text-[var(--eh-text-muted)]">
@@ -890,7 +880,7 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
               size="sm"
               variant="ghost"
               aria-label="Attach file"
-              iconLeft={<Paperclip className="h-4 w-4" aria-hidden="true" />}
+              iconLeft={<Icon name="paperclip" className="h-4 w-4" aria-hidden="true" />}
               onClick={() => fileInputRef.current?.click()}
             />
             <div className="min-w-0 flex-1">
@@ -910,7 +900,7 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
               variant="primary"
               loading={sendingReply}
               disabled={sendingReply || (!replyText.trim() && replyFiles.length === 0)}
-              iconLeft={<Send className="h-3.5 w-3.5" aria-hidden="true" />}
+              iconLeft={<Icon name="send" className="h-3.5 w-3.5" aria-hidden="true" />}
               onClick={() => fireAndForget(handleSendReply())}
             >
               Send

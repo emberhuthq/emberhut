@@ -1,4 +1,4 @@
-import { X } from "lucide-react";
+import { Icon } from "./Icon.tsx";
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { cn } from "../utils/cn.ts";
 
@@ -71,7 +71,7 @@ export function Drawer({ open, onOpenChange, side = "right", title, subtitle, wi
             onClick={() => onOpenChange(false)}
             className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[7px] text-[var(--eh-text-faint)] transition-colors hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
           >
-            <X className="h-4 w-4" aria-hidden="true" />
+            <Icon name="x" className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
         <div className="flex-1 overflow-y-auto px-5 py-4">{children}</div>

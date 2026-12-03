@@ -1,21 +1,6 @@
-import {
-  Activity,
-  Bot,
-  ChevronDown,
-  ChevronRight,
-  Cpu,
-  FolderGit2,
-  GitBranch,
-  Link2,
-  Loader2,
-  Plus,
-  Search,
-  Sparkles,
-  Terminal,
-} from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { AgentNow, ExternalThread, ExternalThreadActivity, Issue, RunnerSession } from "@/api/types.ts";
-import { Badge, Button, Card, CardBody, EmptyState, Input, Section, SegmentedControl, Select, cn } from "@/design-system/index.ts";
+import { Badge, Button, Card, CardBody, EmptyState, Input, Section, SegmentedControl, Select, cn, Icon } from "@/design-system/index.ts";
 import {
   PREVIEW_AGENTS_NOW,
   PREVIEW_EXTERNAL_ACTIVITY,
@@ -74,9 +59,9 @@ function SessionCard({
         >
           <div className="flex flex-wrap items-center gap-2">
             {isRunning ? (
-              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[var(--eh-info)]" aria-hidden="true" />
+              <Icon name="loader" className="h-3.5 w-3.5 shrink-0 animate-spin text-[var(--eh-info)]" aria-hidden="true" />
             ) : (
-              <Terminal className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-faint)]" aria-hidden="true" />
+              <Icon name="terminal" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-faint)]" aria-hidden="true" />
             )}
             <span className="truncate text-[13.5px] font-semibold text-[var(--eh-text)]">{session.title}</span>
             <Badge tone={sessionTone(session.status)} dot={isRunning}>
@@ -89,19 +74,19 @@ function SessionCard({
 
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-[var(--eh-text-muted)]">
             <span className="inline-flex items-center gap-1">
-              <Cpu className="h-3 w-3 text-[var(--eh-text-faint)]" aria-hidden="true" />
+              <Icon name="cpu" className="h-3 w-3 text-[var(--eh-text-faint)]" aria-hidden="true" />
               {session.place || session.machine}
             </span>
             {session.accountName && <span>{session.accountName}</span>}
             {session.cwd && (
               <span className="inline-flex items-center gap-1 font-mono text-[11px]">
-                <FolderGit2 className="h-3 w-3 text-[var(--eh-text-faint)]" aria-hidden="true" />
+                <Icon name="folder-git" className="h-3 w-3 text-[var(--eh-text-faint)]" aria-hidden="true" />
                 {session.cwd}
               </span>
             )}
             {session.branch && (
               <span className="inline-flex items-center gap-1 font-mono text-[11px]">
-                <GitBranch className="h-3 w-3 text-[var(--eh-text-faint)]" aria-hidden="true" />
+                <Icon name="git-branch" className="h-3 w-3 text-[var(--eh-text-faint)]" aria-hidden="true" />
                 {session.branch}
               </span>
             )}
@@ -121,7 +106,7 @@ function SessionCard({
           {session.tasks.map((taskId) => {
             const linked = taskById.get(taskId);
             return (
-              <Badge key={taskId} tone="accent" icon={<Link2 className="h-2.5 w-2.5" aria-hidden="true" />}>
+              <Badge key={taskId} tone="accent" icon={<Icon name="link-simple" className="h-2.5 w-2.5" aria-hidden="true" />}>
                 {linked ? linked.key : `#${taskId}`}
               </Badge>
             );
@@ -274,7 +259,7 @@ export function SessionsPage({ isMac }: SessionsPageProps) {
           size="sm"
           variant="primary"
           shortcut={isMac ? "⇧⌘N" : "Ctrl+Shift+N"}
-          iconLeft={<Plus className="h-3.5 w-3.5" aria-hidden="true" />}
+          iconLeft={<Icon name="plus" className="h-3.5 w-3.5" aria-hidden="true" />}
           onClick={() => setNewDialogOpen(true)}
         >
           New session
@@ -291,7 +276,7 @@ export function SessionsPage({ isMac }: SessionsPageProps) {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             onClear={() => setSearch("")}
-            leading={<Search className="h-3.5 w-3.5" aria-hidden="true" />}
+            leading={<Icon name="search" className="h-3.5 w-3.5" aria-hidden="true" />}
           />
         </div>
 
@@ -349,7 +334,7 @@ export function SessionsPage({ isMac }: SessionsPageProps) {
                     className="flex items-start justify-between gap-3 rounded-[11px] border border-[var(--eh-info)]/35 bg-[var(--eh-info-soft)]/35 px-3.5 py-2.5 text-left transition-colors hover:bg-[var(--eh-hover)]"
                   >
                     <div className="flex min-w-0 items-start gap-2.5">
-                      <Bot className="mt-0.5 h-4 w-4 shrink-0 text-[var(--eh-info)]" aria-hidden="true" />
+                      <Icon name="bot" className="mt-0.5 h-4 w-4 shrink-0 text-[var(--eh-info)]" aria-hidden="true" />
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
                           <span className="truncate text-[13px] font-semibold text-[var(--eh-text)]">{agent.name ?? "Agent"}</span>
@@ -364,7 +349,7 @@ export function SessionsPage({ isMac }: SessionsPageProps) {
                         </div>
                       </div>
                     </div>
-                    <Sparkles className="h-3.5 w-3.5 shrink-0 text-[var(--eh-info)]" aria-hidden="true" />
+                    <Icon name="sparkles" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-info)]" aria-hidden="true" />
                   </button>
                 ))}
               </div>
@@ -373,7 +358,7 @@ export function SessionsPage({ isMac }: SessionsPageProps) {
 
           {filteredSessions.length === 0 ? (
             <EmptyState
-              icon={<Terminal className="h-5 w-5" />}
+              icon={<Icon name="terminal" className="h-5 w-5" />}
               title="No sessions match these filters"
               description="Clear search or launch a new coding session on an online runner."
               action={
@@ -435,11 +420,11 @@ export function SessionsPage({ isMac }: SessionsPageProps) {
                         >
                           <div className="flex min-w-0 items-center gap-2">
                             {open ? (
-                              <ChevronDown className="h-4 w-4 shrink-0 text-[var(--eh-text-faint)]" />
+                              <Icon name="chevron-down" className="h-4 w-4 shrink-0 text-[var(--eh-text-faint)]" />
                             ) : (
-                              <ChevronRight className="h-4 w-4 shrink-0 text-[var(--eh-text-faint)]" />
+                              <Icon name="chevron-right" className="h-4 w-4 shrink-0 text-[var(--eh-text-faint)]" />
                             )}
-                            <Activity className="h-3.5 w-3.5 shrink-0 text-[var(--eh-info)]" aria-hidden="true" />
+                            <Icon name="activity" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-info)]" aria-hidden="true" />
                             <span className="truncate text-[13px] font-semibold text-[var(--eh-text)]">{thread.title}</span>
                             <Badge tone="neutral">{thread.machine}</Badge>
                           </div>

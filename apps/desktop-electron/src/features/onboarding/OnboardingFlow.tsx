@@ -1,4 +1,3 @@
-import { ArrowLeft, ArrowRight, Check, KeyRound, Laptop, Palette, Play, Server, Smartphone, Sparkles, UserCheck } from "lucide-react";
 import { useEffect, useState } from "react";
 import { cloudAccountApi, relayConnectHint } from "@/api/account.ts";
 import { EmberhutApiClient } from "@/api/client.ts";
@@ -16,6 +15,7 @@ import {
   cn,
   useTheme,
   useToast,
+  Icon,
 } from "@/design-system/index.ts";
 import { AccountSignInPanel } from "@/features/account/AccountSignInPanel.tsx";
 import { QrMatrixSvg } from "@/features/settings/QrMatrixSvg.tsx";
@@ -305,7 +305,7 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
               >
                 <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wide text-[var(--eh-text-faint)]">
                   <span>{s.badge}</span>
-                  {done && <Check className="h-3 w-3 text-[var(--eh-success)]" />}
+                  {done && <Icon name="check" className="h-3 w-3 text-[var(--eh-success)]" />}
                 </div>
                 <div className="text-[13px] font-semibold text-[var(--eh-text)]">{s.title}</div>
                 <div className="truncate text-[11px] text-[var(--eh-text-muted)]">{s.subtitle}</div>
@@ -323,7 +323,7 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
                 <Button
                   variant="primary"
                   data-testid="onboarding-continue-from-account"
-                  iconRight={<ArrowRight className="h-4 w-4" />}
+                  iconRight={<Icon name="arrow-right" className="h-4 w-4" />}
                   onClick={() => setStep(1)}
                 >
                   Continue to Hut setup
@@ -352,7 +352,7 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
               {hutChoice === "local" && (
                 <div className="flex flex-col gap-3 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] p-4">
                   <div className="flex items-center gap-2 text-[14px] font-semibold text-[var(--eh-text)]">
-                    <Laptop className="h-4 w-4 text-[var(--eh-accent)]" />
+                    <Icon name="laptop" className="h-4 w-4 text-[var(--eh-accent)]" />
                     <span>Local Hut Sidecar</span>
                     <Badge tone={hutStatus?.running ? "success" : "neutral"}>{hutStatus?.running ? "Running" : "Managed locally"}</Badge>
                   </div>
@@ -363,7 +363,7 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
                     <Button
                       variant="primary"
                       loading={connectingHut}
-                      iconLeft={<Play className="h-4 w-4" />}
+                      iconLeft={<Icon name="play" className="h-4 w-4" />}
                       onClick={() => {
                         handleStartLocalHut().catch(() => undefined);
                       }}
@@ -396,7 +396,7 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
                       variant="primary"
                       loading={connectingHut}
                       disabled={!remoteUrl.trim() || !pairCodeInput.trim()}
-                      iconLeft={<Server className="h-4 w-4" />}
+                      iconLeft={<Icon name="server" className="h-4 w-4" />}
                       onClick={() => {
                         handlePairRemote().catch(() => undefined);
                       }}
@@ -414,7 +414,7 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
                     className="flex flex-col gap-3 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] p-4"
                   >
                     <div className="flex items-center gap-2 text-[14px] font-semibold text-[var(--eh-text)]">
-                      <UserCheck className="h-4 w-4 text-[var(--eh-accent)]" />
+                      <Icon name="user-check" className="h-4 w-4 text-[var(--eh-accent)]" />
                       <span>Sign in to use a Hosted / Cloud Hut</span>
                     </div>
                     <p className="text-[12.5px] text-[var(--eh-text-muted)]">
@@ -505,7 +505,7 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
             <CardBody className="flex flex-col gap-4 py-5">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-[14px] font-semibold text-[var(--eh-text)]">
-                  <KeyRound className="h-4 w-4 text-[var(--eh-accent)]" />
+                  <Icon name="key" className="h-4 w-4 text-[var(--eh-accent)]" />
                   <span>Choose AI Model Provider</span>
                 </div>
                 {modelVerified && <Badge tone="success">Verified</Badge>}
@@ -549,7 +549,7 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
                   <Button
                     variant="primary"
                     loading={testingModel}
-                    iconRight={<ArrowRight className="h-4 w-4" />}
+                    iconRight={<Icon name="arrow-right" className="h-4 w-4" />}
                     onClick={() => {
                       handleTestAndSaveProvider().catch(() => undefined);
                     }}
@@ -567,7 +567,7 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
           <Card data-testid="onboarding-step-3">
             <CardBody className="flex flex-col gap-4 py-5">
               <div className="flex items-center gap-2 text-[14px] font-semibold text-[var(--eh-text)]">
-                <Smartphone className="h-4 w-4 text-[var(--eh-accent)]" />
+                <Icon name="smartphone" className="h-4 w-4 text-[var(--eh-accent)]" />
                 <span>Reach Your Hut Anywhere</span>
               </div>
               <p className="text-[12.5px] text-[var(--eh-text-muted)]">
@@ -596,10 +596,10 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
               </div>
 
               <div className="flex items-center justify-between pt-1">
-                <Button variant="ghost" iconLeft={<ArrowLeft className="h-4 w-4" />} onClick={() => setStep(2)}>
+                <Button variant="ghost" iconLeft={<Icon name="arrow-left" className="h-4 w-4" />} onClick={() => setStep(2)}>
                   Back
                 </Button>
-                <Button variant="primary" iconRight={<ArrowRight className="h-4 w-4" />} onClick={() => setStep(4)}>
+                <Button variant="primary" iconRight={<Icon name="arrow-right" className="h-4 w-4" />} onClick={() => setStep(4)}>
                   Continue
                 </Button>
               </div>
@@ -612,7 +612,7 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
           <Card data-testid="onboarding-step-4">
             <CardBody className="flex flex-col gap-4 py-5">
               <div className="flex items-center gap-2 text-[14px] font-semibold text-[var(--eh-text)]">
-                <Sparkles className="h-4 w-4 text-[var(--eh-accent)]" />
+                <Icon name="sparkles" className="h-4 w-4 text-[var(--eh-accent)]" />
                 <span>Personalize &amp; Say Hello</span>
               </div>
 
@@ -620,7 +620,7 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
 
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2 text-[13px] font-medium text-[var(--eh-text)]">
-                  <Palette className="h-4 w-4 text-[var(--eh-text-muted)]" />
+                  <Icon name="palette" className="h-4 w-4 text-[var(--eh-text-muted)]" />
                   <span>Theme &amp; Preset</span>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -662,12 +662,12 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
               </div>
 
               <div className="flex items-center justify-between border-t border-[var(--eh-border-subtle)] pt-3">
-                <Button variant="ghost" iconLeft={<ArrowLeft className="h-4 w-4" />} onClick={() => setStep(3)}>
+                <Button variant="ghost" iconLeft={<Icon name="arrow-left" className="h-4 w-4" />} onClick={() => setStep(3)}>
                   Back
                 </Button>
                 <Button
                   variant="primary"
-                  iconLeft={<Check className="h-4 w-4" />}
+                  iconLeft={<Icon name="check" className="h-4 w-4" />}
                   onClick={() => {
                     handleFinish().catch(() => undefined);
                   }}

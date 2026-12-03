@@ -1,7 +1,6 @@
-import { Activity, Plus, RefreshCw, Server } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { MachinesPage } from "@/api/types.ts";
-import { Button, EmptyState } from "@/design-system/index.ts";
+import { Button, EmptyState, Icon } from "@/design-system/index.ts";
 import { PREVIEW_MACHINES } from "@/features/phase4PreviewData.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import { AddHutDialog } from "./AddHutDialog.tsx";
@@ -62,14 +61,14 @@ export function HutsPage() {
             <Button
               size="sm"
               variant="secondary"
-              iconLeft={<RefreshCw className="h-3.5 w-3.5" />}
+              iconLeft={<Icon name="refresh" className="h-3.5 w-3.5" />}
               onClick={() => {
                 loadMachines().catch(() => undefined);
               }}
             >
               Refresh
             </Button>
-            <Button size="sm" variant="primary" iconLeft={<Plus className="h-3.5 w-3.5" />} onClick={() => setAddOpen(true)}>
+            <Button size="sm" variant="primary" iconLeft={<Icon name="plus" className="h-3.5 w-3.5" />} onClick={() => setAddOpen(true)}>
               Add a hut
             </Button>
           </div>
@@ -77,12 +76,12 @@ export function HutsPage() {
 
         {!page && !problem ? (
           <div className="flex items-center gap-2 text-[13px] text-[var(--eh-text-muted)]">
-            <RefreshCw className="h-4 w-4 animate-spin" />
+            <Icon name="refresh" className="h-4 w-4 animate-spin" />
             <span>Looking at your huts…</span>
           </div>
         ) : machines.length === 0 ? (
           <EmptyState
-            icon={<Server className="h-5 w-5 text-[var(--eh-accent)]" />}
+            icon={<Icon name="server" className="h-5 w-5 text-[var(--eh-accent)]" />}
             title="No huts have reported yet"
             description={problem ?? "Add your workstation or a remote Linux/macOS host to run sessions anywhere."}
             action={
@@ -110,7 +109,7 @@ export function HutsPage() {
           className="flex items-center justify-between rounded-[10px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] px-4 py-3 text-left transition-colors hover:bg-[var(--eh-hover)]"
         >
           <span className="flex items-center gap-2 text-[13px] font-medium text-[var(--eh-text)]">
-            <Activity className="h-4 w-4 text-[var(--eh-accent)]" />
+            <Icon name="activity" className="h-4 w-4 text-[var(--eh-accent)]" />
             <span>Background jobs &amp; detached units</span>
           </span>
           <span className="text-[12px] text-[var(--eh-text-muted)]">Open Working Jobs →</span>

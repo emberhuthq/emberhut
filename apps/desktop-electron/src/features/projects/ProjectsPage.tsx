@@ -1,4 +1,3 @@
-import { Archive, Clock, FolderKanban, FolderPlus, LayoutGrid, List, Pause, Play, Plus, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { AreaTree, Project, SettingsChange } from "@/api/types.ts";
 import {
@@ -17,6 +16,7 @@ import {
   Switch,
   cn,
   useToast,
+  Icon,
 } from "@/design-system/index.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import { ProgressRing } from "@/features/goals/ProgressRing.tsx";
@@ -181,7 +181,7 @@ export function ProjectsPage() {
             </p>
           </div>
           <div className="flex items-center gap-2">
-            <Button size="sm" variant="primary" iconLeft={<Plus className="h-3.5 w-3.5" />} onClick={() => setCreateOpen(true)}>
+            <Button size="sm" variant="primary" iconLeft={<Icon name="plus" className="h-3.5 w-3.5" />} onClick={() => setCreateOpen(true)}>
               New Project
             </Button>
           </div>
@@ -208,7 +208,7 @@ export function ProjectsPage() {
                 onClear={() => setQuery("")}
                 placeholder="Filter projects…"
                 inputSize="sm"
-                leading={<Search className="h-3.5 w-3.5" />}
+                leading={<Icon name="search" className="h-3.5 w-3.5" />}
               />
             </div>
           </div>
@@ -219,8 +219,8 @@ export function ProjectsPage() {
             value={layout}
             onChange={setLayout}
             options={[
-              { value: "grid", label: "Cards", icon: <LayoutGrid className="h-3.5 w-3.5" /> },
-              { value: "list", label: "List", icon: <List className="h-3.5 w-3.5" /> },
+              { value: "grid", label: "Cards", icon: <Icon name="layout-grid" className="h-3.5 w-3.5" /> },
+              { value: "list", label: "List", icon: <Icon name="list" className="h-3.5 w-3.5" /> },
             ]}
           />
         </div>
@@ -229,7 +229,7 @@ export function ProjectsPage() {
           <Card>
             <CardBody>
               <EmptyState
-                icon={<FolderKanban className="h-5 w-5 text-[var(--eh-accent)]" />}
+                icon={<Icon name="folder-kanban" className="h-5 w-5 text-[var(--eh-accent)]" />}
                 title="No matching projects"
                 description="Create a new project or adjust your status filter."
                 action={
@@ -288,7 +288,7 @@ export function ProjectsPage() {
                           </span>
                         )}
                         <span className="inline-flex items-center gap-1 tabular-nums">
-                          <Clock className="h-3 w-3" />
+                          <Icon name="clock" className="h-3 w-3" />
                           {project.hoursLeft}h left
                         </span>
                         {project.deadline && (
@@ -309,7 +309,7 @@ export function ProjectsPage() {
                           size="sm"
                           variant="ghost"
                           aria-label={`Pause ${project.name}`}
-                          iconLeft={<Pause className="h-3 w-3" />}
+                          iconLeft={<Icon name="pause" className="h-3 w-3" />}
                           onClick={() => setPauseTarget(project)}
                         >
                           Pause
@@ -318,7 +318,7 @@ export function ProjectsPage() {
                         <Button
                           size="sm"
                           variant="ghost"
-                          iconLeft={<Play className="h-3 w-3" />}
+                          iconLeft={<Icon name="play" className="h-3 w-3" />}
                           onClick={() => {
                             applyProjectChange({ id: project.id, status: "active" }).catch(() => undefined);
                           }}
@@ -331,7 +331,7 @@ export function ProjectsPage() {
                           size="sm"
                           variant="ghost"
                           aria-label={`Archive ${project.name}`}
-                          iconLeft={<Archive className="h-3 w-3" />}
+                          iconLeft={<Icon name="archive" className="h-3 w-3" />}
                           onClick={() => {
                             applyProjectChange({ id: project.id, status: "archived" }).catch(() => undefined);
                           }}
@@ -416,7 +416,7 @@ export function ProjectsPage() {
               size="sm"
               variant="primary"
               disabled={!newName.trim()}
-              iconLeft={<FolderPlus className="h-3.5 w-3.5" />}
+              iconLeft={<Icon name="folder-plus" className="h-3.5 w-3.5" />}
               onClick={() => {
                 handleCreateProject().catch(() => undefined);
               }}

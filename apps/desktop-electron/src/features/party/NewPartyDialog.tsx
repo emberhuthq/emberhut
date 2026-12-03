@@ -1,7 +1,6 @@
-import { CircleMinus, Plus, Users } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { PartiesPage, PartyModel, PartyPersona } from "@/api/types.ts";
-import { Button, Chip, Dialog, DropdownMenu, Input, Select, Textarea } from "@/design-system/index.ts";
+import { Button, Chip, Dialog, DropdownMenu, Input, Select, Textarea, Icon } from "@/design-system/index.ts";
 
 const TOKEN_CAPS = [
   { value: 50_000, label: "50k" },
@@ -189,7 +188,13 @@ export function NewPartyDialog({ open, onOpenChange, roster, onCreate }: NewPart
                   align="end"
                   aria-label="Add a persona"
                   trigger={({ toggle, ...aria }) => (
-                    <Button size="sm" variant="secondary" iconLeft={<Plus className="h-3.5 w-3.5" />} onClick={toggle} {...aria}>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      iconLeft={<Icon name="plus" className="h-3.5 w-3.5" />}
+                      onClick={toggle}
+                      {...aria}
+                    >
                       Add persona
                     </Button>
                   )}
@@ -207,7 +212,7 @@ export function NewPartyDialog({ open, onOpenChange, roster, onCreate }: NewPart
                     {
                       id: "new-persona",
                       label: "New persona…",
-                      icon: <Users className="h-3.5 w-3.5" />,
+                      icon: <Icon name="users" className="h-3.5 w-3.5" />,
                       onSelect: () => openPersonaEditor("new"),
                     },
                   ]}
@@ -235,7 +240,7 @@ export function NewPartyDialog({ open, onOpenChange, roster, onCreate }: NewPart
                         size="sm"
                         variant="ghost"
                         aria-label={`Remove ${p.name}`}
-                        iconLeft={<CircleMinus className="h-3.5 w-3.5" />}
+                        iconLeft={<Icon name="circle-minus" className="h-3.5 w-3.5" />}
                         onClick={() => setCast((prev) => prev.filter((_, i) => i !== idx))}
                       />
                     )}
