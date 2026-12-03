@@ -2,7 +2,7 @@
 //! `issues`, each change with its one history line.
 
 use emberhut_core::task::plan::{AddStep, Edit, NewStep, PlanRefusal, StepRef, StepState};
-use emberhut_core::task::{TaskId, TaskRefusal, Who};
+use emberhut_core::task::{Owner, Status, TaskChange, TaskId, TaskRefusal, Who};
 use emberhut_db::{NewTask, TaskStoreError};
 
 use crate::common::{at, database, reopen};
@@ -388,4 +388,216 @@ async fn a_task_made_for_a_session_says_so_and_a_moved_sessions_open_run_follows
         !runs.move_to(run.id, made.id).await.unwrap(),
         "an ended run stays where it ended"
     );
+}
+
+async fn assistant_task(
+    tasks: &emberhut_db::TaskStore,
+    title: &str,
+) -> Result<emberhut_core::task::Task, TaskStoreError> {
+    tasks
+        .create(
+            NewTask {
+                title: title.to_owned(),
+                owner: Some(Owner::Assistant),
+                ..NewTask::default()
+            },
+            Who::Assistant,
+            at(0),
+        )
+        .await
+}
+
+#[tokio::test]
+async fn task_done_and_canceled_reconcile_plan_steps_without_adding_history() {
+    let (_dir, db) = database().await;
+    let tasks = db.tasks();
+
+    // Done reconciles leaf Doing and rolls up parents without writing extra history.
+    let done_task = assistant_task(&tasks, "Finish build").await.unwrap();
+    tasks
+        .set_plan(
+            done_task.id,
+            &[
+                NewStep {
+                    steps: vec![
+                        step("Compile", Some(StepState::Done)),
+                        step("Link", Some(StepState::Doing)),
+                    ],
+                    ..step("Build", Some(StepState::Doing))
+                },
+                step("Ship", Some(StepState::Doing)),
+            ],
+            None,
+            Who::Worker,
+            at(1),
+        )
+        .await
+        .unwrap();
+    let updated = tasks
+        .update(
+            done_task.id,
+            TaskChange::status(Status::Done),
+            Who::Worker,
+            Some("All finished"),
+            at(5),
+        )
+        .await
+        .unwrap();
+    assert_eq!(updated.last.as_deref(), Some("All finished"));
+    let plan = tasks.plan(done_task.id).await.unwrap().unwrap();
+    assert_eq!(
+        plan.steps.iter().map(|s| s.state).collect::<Vec<_>>(),
+        [
+            StepState::Done,
+            StepState::Done,
+            StepState::Done,
+            StepState::Done
+        ]
+    );
+    assert_eq!(
+        tasks
+            .history(done_task.id)
+            .await
+            .unwrap()
+            .last()
+            .unwrap()
+            .text,
+        "All finished"
+    );
+
+    // Canceled clears Doing to Skipped.
+    let canceled_task = assistant_task(&tasks, "Cancel build").await.unwrap();
+    tasks
+        .set_plan(
+            canceled_task.id,
+            &[step("Work", Some(StepState::Doing))],
+            None,
+            Who::Worker,
+            at(1),
+        )
+        .await
+        .unwrap();
+    tasks
+        .update(
+            canceled_task.id,
+            TaskChange::status(Status::Canceled),
+            Who::Person,
+            None,
+            at(6),
+        )
+        .await
+        .unwrap();
+    let canceled_plan = tasks.plan(canceled_task.id).await.unwrap().unwrap();
+    assert_eq!(canceled_plan.steps[0].state, StepState::Skipped);
+}
+
+#[tokio::test]
+async fn task_todo_and_queue_next_demote_doing_steps() {
+    let (_dir, db) = database().await;
+    let tasks = db.tasks();
+
+    let todo_task = assistant_task(&tasks, "Stop worker").await.unwrap();
+    tasks
+        .set_plan(
+            todo_task.id,
+            &[step("Run", Some(StepState::Doing))],
+            None,
+            Who::Worker,
+            at(1),
+        )
+        .await
+        .unwrap();
+    tasks
+        .update(
+            todo_task.id,
+            TaskChange::status(Status::Todo),
+            Who::Person,
+            None,
+            at(7),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        tasks.plan(todo_task.id).await.unwrap().unwrap().steps[0].state,
+        StepState::Todo
+    );
+
+    let queued_task = assistant_task(&tasks, "Resume later").await.unwrap();
+    tasks
+        .set_plan(
+            queued_task.id,
+            &[step("Wait", Some(StepState::Doing))],
+            None,
+            Who::Worker,
+            at(1),
+        )
+        .await
+        .unwrap();
+    tasks
+        .queue_next(queued_task.id, "Follow up", true, at(8))
+        .await
+        .unwrap();
+    assert_eq!(
+        tasks.plan(queued_task.id).await.unwrap().unwrap().steps[0].state,
+        StepState::Todo
+    );
+}
+
+#[tokio::test]
+async fn task_ask_rolls_up_completed_parents_when_moving_to_waiting() {
+    let (dir, db) = database().await;
+    let tasks = db.tasks();
+    let task = assistant_task(&tasks, "Ask owner").await.unwrap();
+    let written = tasks
+        .set_plan(
+            task.id,
+            &[
+                NewStep {
+                    steps: vec![
+                        step("A", Some(StepState::Done)),
+                        step("B", Some(StepState::Done)),
+                    ],
+                    ..step("Prep", Some(StepState::Doing))
+                },
+                step("Decide", Some(StepState::Doing)),
+            ],
+            None,
+            Who::Worker,
+            at(1),
+        )
+        .await
+        .unwrap();
+    assert_eq!(written.steps[0].state, StepState::Done);
+
+    // Inject a stale parent state ('doing', finished = NULL) directly in SQLite to simulate
+    // legacy un-rolled-up rows before TaskStore::ask transitions the task to Waiting.
+    let url = emberhut_db::DatabaseUrl::from_path(&dir.path().join("emberhut.db")).unwrap();
+    let conn = sea_orm::Database::connect(url.as_str()).await.unwrap();
+    sea_orm::ConnectionTrait::execute_unprepared(
+        &conn,
+        &format!(
+            "UPDATE plan_steps SET state = 'doing', finished = NULL WHERE issue = {} AND step = 1",
+            task.id.get()
+        ),
+    )
+    .await
+    .unwrap();
+    conn.close().await.unwrap();
+
+    tasks
+        .ask(
+            task.id,
+            "{}".to_owned(),
+            "Approve".to_owned(),
+            None,
+            "Ready to proceed?",
+            Who::Worker,
+            at(3),
+        )
+        .await
+        .unwrap();
+    let plan = tasks.plan(task.id).await.unwrap().unwrap();
+    assert_eq!(plan.steps[0].state, StepState::Done);
+    assert_eq!(plan.steps[0].finished, Some(at(1)));
+    assert_eq!(plan.steps[3].state, StepState::Doing);
 }

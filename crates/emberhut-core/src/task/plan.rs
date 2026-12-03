@@ -12,9 +12,11 @@
 //! writes, and the checklist an agent reads back ([`checklist`]). The database keeps the steps
 //! and applies these in one transaction.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use jiff::Timestamp;
+
+use super::Status;
 
 /// A step's id: stable for the life of its plan, unique within its task.
 pub type StepId = u32;
@@ -299,6 +301,166 @@ fn put(
     Ok(true)
 }
 
+/// Reconciles every parent step's state and timestamps from its sub-steps at `now`:
+///
+/// - When every sub-step is finished (`Done` or `Skipped`), the parent becomes `Done` if any
+///   sub-step is `Done` else `Skipped`, with `finished` set to the latest sub-step `finished`
+///   timestamp (or `now`).
+/// - When a finished parent has an unfinished sub-step, it reopens to `Doing` if any sub-step
+///   is `Doing`, else `Blocked` if any is `Blocked`, else `Todo`, clearing `finished` and dating
+///   `started` if moving to `Doing`.
+/// - When a `Todo` parent has a `Doing` sub-step, it moves to `Doing` with `started` taken from
+///   the earliest `Doing` sub-step's `started` (or `now`).
+///
+/// Returns whether any parent step changed.
+pub fn reconcile_parents(steps: &mut [Step], now: Timestamp) -> bool {
+    let mut changed = false;
+    for i in 0..steps.len() {
+        if steps[i].parent.is_some() {
+            continue;
+        }
+        let parent_id = steps[i].id;
+        let mut has_subs = false;
+        let mut all_finished = true;
+        let mut any_done = false;
+        let mut any_doing = false;
+        let mut any_blocked = false;
+        let mut latest_finished: Option<Timestamp> = None;
+        let mut doing_started: Option<Timestamp> = None;
+
+        for sub in steps.iter().filter(|s| s.parent == Some(parent_id)) {
+            has_subs = true;
+            if !sub.state.is_finished() {
+                all_finished = false;
+            }
+            match sub.state {
+                StepState::Done => any_done = true,
+                StepState::Doing => {
+                    any_doing = true;
+                    if let Some(started) = sub.started {
+                        doing_started = Some(match doing_started {
+                            Some(prev) => prev.min(started),
+                            None => started,
+                        });
+                    }
+                }
+                StepState::Blocked => any_blocked = true,
+                StepState::Todo | StepState::Skipped => {}
+            }
+            if let Some(finished) = sub.finished {
+                latest_finished = Some(match latest_finished {
+                    Some(prev) => prev.max(finished),
+                    None => finished,
+                });
+            }
+        }
+        if !has_subs {
+            continue;
+        }
+
+        let parent = &mut steps[i];
+        if all_finished {
+            let target = if any_done {
+                StepState::Done
+            } else {
+                StepState::Skipped
+            };
+            let finished = latest_finished.unwrap_or(now);
+            if parent.state != target {
+                parent.state = target;
+                parent.finished = Some(finished);
+                parent.updated = now;
+                changed = true;
+            } else if parent.finished.is_none() {
+                parent.finished = Some(finished);
+                parent.updated = now;
+                changed = true;
+            }
+        } else if parent.state.is_finished() {
+            let target = if any_doing {
+                StepState::Doing
+            } else if any_blocked {
+                StepState::Blocked
+            } else {
+                StepState::Todo
+            };
+            parent.state = target;
+            parent.finished = None;
+            if target == StepState::Doing && parent.started.is_none() {
+                parent.started = Some(doing_started.unwrap_or(now));
+            }
+            parent.updated = now;
+            changed = true;
+        } else if parent.state == StepState::Todo && any_doing {
+            parent.state = StepState::Doing;
+            if parent.started.is_none() {
+                parent.started = Some(doing_started.unwrap_or(now));
+            }
+            parent.finished = None;
+            parent.updated = now;
+            changed = true;
+        }
+    }
+    changed
+}
+
+/// Reconciles plan steps when a task moves to `status` at `now`:
+///
+/// - [`Status::Done`]: rolls up parents, marks any remaining `Doing` steps `Done` (leaf steps
+///   first, then rolling up parents, then any remaining parent `Doing`), leaving zero `Doing`
+///   steps.
+/// - [`Status::Canceled`]: rolls up parents, marks any remaining `Doing` steps `Skipped` (leaf
+///   steps first, then rolling up parents, then any remaining parent `Doing`), leaving zero
+///   `Doing` steps.
+/// - [`Status::Todo`]: rolls up parents, then demotes any remaining `Doing` steps to `Todo`,
+///   leaving zero `Doing` steps.
+/// - [`Status::Waiting`] / [`Status::Working`]: rolls up parents so completed groups are marked
+///   finished immediately.
+///
+/// Returns whether any step changed.
+pub fn reconcile_for_status(steps: &mut [Step], status: Status, now: Timestamp) -> bool {
+    let parents_with_subs: BTreeSet<StepId> = steps.iter().filter_map(|s| s.parent).collect();
+    let is_leaf = |step: &Step| step.parent.is_some() || !parents_with_subs.contains(&step.id);
+    let mut changed = reconcile_parents(steps, now);
+    match status {
+        Status::Done => {
+            for step in steps.iter_mut() {
+                if is_leaf(step) && step.state == StepState::Doing {
+                    changed |= move_to(step, StepState::Done, now);
+                }
+            }
+            changed |= reconcile_parents(steps, now);
+            for step in steps.iter_mut() {
+                if step.state == StepState::Doing {
+                    changed |= move_to(step, StepState::Done, now);
+                }
+            }
+        }
+        Status::Canceled => {
+            for step in steps.iter_mut() {
+                if is_leaf(step) && step.state == StepState::Doing {
+                    changed |= move_to(step, StepState::Skipped, now);
+                }
+            }
+            changed |= reconcile_parents(steps, now);
+            for step in steps.iter_mut() {
+                if step.state == StepState::Doing {
+                    changed |= move_to(step, StepState::Skipped, now);
+                }
+            }
+        }
+        Status::Todo => {
+            for step in steps.iter_mut() {
+                if step.state == StepState::Doing {
+                    changed |= move_to(step, StepState::Todo, now);
+                }
+            }
+        }
+        Status::Waiting | Status::Working => {}
+    }
+    changed
+}
+
 /// Replaces the plan `old` with `new`, as an agent writes the whole plan at `now`. A step whose
 /// title matches one of the old plan's (spaces and case aside, each old step matched once, in
 /// order) keeps its id, state, note, link and times unless `new` gives them; a new step gets
@@ -337,6 +499,7 @@ pub fn set(
             place(&mut steps, &mut pool, &mut next, sub, Some(id), now)?;
         }
     }
+    reconcile_parents(&mut steps, now);
     let line = set_line(&steps);
     Ok(Outcome {
         steps,
@@ -567,6 +730,7 @@ pub fn edit(
     } else {
         return Err(PlanRefusal::Nothing);
     };
+    reconcile_parents(&mut steps, now);
     Ok(Outcome {
         steps,
         last_id: next,
@@ -1043,11 +1207,12 @@ mod tests {
                 ..new("Run the tests")
             },
             with("Sign it", StepState::Blocked),
+            new("Ship it"),
         ]);
         steps[3].note = Some("needs the key".to_owned());
         assert_eq!(
             checklist(&steps, Some("about an hour")),
-            "[x] 1 Build the server\n[ ] 2 Run the tests\n  [>] 3 Unit\n[!] 4 Sign it — needs the key\n\n1 of 3 done; now: 3 Unit; blocked: needs the key; estimate: about an hour"
+            "[x] 1 Build the server\n[>] 2 Run the tests\n  [>] 3 Unit\n[!] 4 Sign it — needs the key\n[ ] 5 Ship it\n\n1 of 4 done; now: 3 Unit; blocked: needs the key; estimate: about an hour"
         );
         assert!(checklist(&[], None).starts_with("No plan yet"));
     }
@@ -1058,5 +1223,309 @@ mod tests {
             assert_eq!(StepState::parse(state.as_str()), Some(state));
         }
         assert_eq!(StepState::parse("later"), None);
+    }
+
+    #[test]
+    fn parent_rolls_up_when_all_sub_steps_finish_or_skip() {
+        let initial = set(
+            &[],
+            0,
+            &[NewStep {
+                steps: vec![
+                    with("Compile", StepState::Done),
+                    with("Link", StepState::Doing),
+                ],
+                ..with("Build", StepState::Doing)
+            }],
+            at(0),
+        )
+        .unwrap();
+        assert_eq!(initial.steps[0].state, StepState::Doing);
+
+        let done_all = edit(
+            &initial.steps,
+            initial.last_id,
+            &Edit {
+                step: Some(by_id(3)),
+                state: Some(StepState::Done),
+                ..Edit::default()
+            },
+            at(20),
+        )
+        .unwrap();
+        assert_eq!(done_all.line, "Ticked: Link");
+        assert_eq!(done_all.steps[0].state, StepState::Done);
+        assert_eq!(done_all.steps[0].started, Some(at(0)));
+        assert_eq!(done_all.steps[0].finished, Some(at(20)));
+
+        // Mixed done + skipped -> Done with latest sub-step finished timestamp.
+        let mixed = set(
+            &[],
+            0,
+            &[NewStep {
+                steps: vec![
+                    with("Compile", StepState::Done),
+                    with("Link", StepState::Doing),
+                ],
+                ..with("Build", StepState::Doing)
+            }],
+            at(10),
+        )
+        .unwrap();
+        let mixed = edit(
+            &mixed.steps,
+            mixed.last_id,
+            &Edit {
+                step: Some(by_id(3)),
+                state: Some(StepState::Skipped),
+                ..Edit::default()
+            },
+            at(35),
+        )
+        .unwrap();
+        assert_eq!(mixed.steps[0].state, StepState::Done);
+        assert_eq!(mixed.steps[0].finished, Some(at(35)));
+
+        // All skipped -> Skipped with latest sub-step finished timestamp.
+        let skipped = set(
+            &[],
+            0,
+            &[NewStep {
+                steps: vec![
+                    with("Optional check", StepState::Skipped),
+                    with("Extra check", StepState::Skipped),
+                ],
+                ..with("Checks", StepState::Doing)
+            }],
+            at(50),
+        )
+        .unwrap();
+        assert_eq!(skipped.steps[0].state, StepState::Skipped);
+        assert_eq!(skipped.steps[0].finished, Some(at(50)));
+    }
+
+    #[test]
+    fn todo_parent_starts_and_reopens_to_todo_when_sub_steps_change() {
+        let initial = set(
+            &[],
+            0,
+            &[NewStep {
+                steps: vec![new("Compile"), new("Link")],
+                ..new("Build")
+            }],
+            at(0),
+        )
+        .unwrap();
+        assert_eq!(initial.steps[0].state, StepState::Todo);
+
+        // Sub-step moves to Doing -> Todo parent moves to Doing with sub-step's started.
+        let started = edit(
+            &initial.steps,
+            initial.last_id,
+            &Edit {
+                step: Some(by_id(2)),
+                state: Some(StepState::Doing),
+                ..Edit::default()
+            },
+            at(10),
+        )
+        .unwrap();
+        assert_eq!(started.steps[0].state, StepState::Doing);
+        assert_eq!(started.steps[0].started, Some(at(10)));
+
+        let s2 = edit(
+            &started.steps,
+            started.last_id,
+            &Edit {
+                step: Some(by_id(2)),
+                state: Some(StepState::Done),
+                ..Edit::default()
+            },
+            at(15),
+        )
+        .unwrap();
+        let finished = edit(
+            &s2.steps,
+            s2.last_id,
+            &Edit {
+                step: Some(by_id(3)),
+                state: Some(StepState::Done),
+                ..Edit::default()
+            },
+            at(20),
+        )
+        .unwrap();
+        assert_eq!(finished.steps[0].state, StepState::Done);
+        assert_eq!(finished.steps[0].finished, Some(at(20)));
+
+        // Reopen sub-step to Todo -> parent reopens to Todo and clears finished.
+        let reopened_todo = edit(
+            &finished.steps,
+            finished.last_id,
+            &Edit {
+                step: Some(by_id(2)),
+                state: Some(StepState::Todo),
+                ..Edit::default()
+            },
+            at(30),
+        )
+        .unwrap();
+        assert_eq!(reopened_todo.steps[0].state, StepState::Todo);
+        assert_eq!(reopened_todo.steps[0].finished, None);
+
+        // Adding an unfinished sub-step under a Done parent reopens it to Todo.
+        let added_under_done = edit(
+            &finished.steps,
+            finished.last_id,
+            &Edit {
+                add: Some(AddStep {
+                    title: "Verify".to_owned(),
+                    parent: Some(by_id(1)),
+                    ..AddStep::default()
+                }),
+                ..Edit::default()
+            },
+            at(60),
+        )
+        .unwrap();
+        assert_eq!(added_under_done.steps[0].state, StepState::Todo);
+        assert_eq!(added_under_done.steps[0].finished, None);
+    }
+
+    #[test]
+    fn skipped_parent_reopens_to_blocked_or_doing_when_sub_steps_reopen() {
+        let skipped_parent = set(
+            &[],
+            0,
+            &[NewStep {
+                steps: vec![with("A", StepState::Skipped), with("B", StepState::Skipped)],
+                ..new("Group")
+            }],
+            at(40),
+        )
+        .unwrap();
+        assert_eq!(skipped_parent.steps[0].state, StepState::Skipped);
+        let blocked = edit(
+            &skipped_parent.steps,
+            skipped_parent.last_id,
+            &Edit {
+                step: Some(by_id(2)),
+                state: Some(StepState::Blocked),
+                note: Some("waiting".to_owned()),
+                ..Edit::default()
+            },
+            at(45),
+        )
+        .unwrap();
+        assert_eq!(blocked.steps[0].state, StepState::Blocked);
+        assert_eq!(blocked.steps[0].finished, None);
+
+        // When a finished parent has both a Blocked and a Doing sub-step, Doing wins.
+        let done_parent = set(
+            &[],
+            0,
+            &[NewStep {
+                steps: vec![with("A", StepState::Done), with("B", StepState::Done)],
+                ..new("Group")
+            }],
+            at(40),
+        )
+        .unwrap();
+        assert_eq!(done_parent.steps[0].state, StepState::Done);
+        let doing_wins = set(
+            &done_parent.steps,
+            done_parent.last_id,
+            &[NewStep {
+                steps: vec![with("A", StepState::Blocked), with("B", StepState::Doing)],
+                ..new("Group")
+            }],
+            at(50),
+        )
+        .unwrap();
+        assert_eq!(doing_wins.steps[0].state, StepState::Doing);
+        assert_eq!(doing_wins.steps[0].finished, None);
+        assert_eq!(doing_wins.steps[0].started, Some(at(50)));
+    }
+
+    fn raw_step(
+        id: StepId,
+        parent: Option<StepId>,
+        title: &str,
+        state: StepState,
+        sec: i64,
+    ) -> Step {
+        Step {
+            id,
+            parent,
+            title: title.to_owned(),
+            state,
+            note: None,
+            link: None,
+            started: (state != StepState::Todo).then(|| at(sec)),
+            finished: state.is_finished().then(|| at(sec)),
+            created: at(0),
+            updated: at(sec),
+        }
+    }
+
+    #[test]
+    fn reconcile_for_status_done_clears_doing_steps_and_rolls_up_parents() {
+        let mut steps = vec![
+            raw_step(1, None, "Group A", StepState::Doing, 0),
+            raw_step(2, Some(1), "Sub 1", StepState::Done, 5),
+            raw_step(3, Some(1), "Sub 2", StepState::Doing, 6),
+            raw_step(4, None, "Group B", StepState::Doing, 0),
+            raw_step(5, Some(4), "Sub 3", StepState::Todo, 0),
+            raw_step(6, None, "Standalone", StepState::Doing, 1),
+        ];
+        assert!(reconcile_for_status(&mut steps, Status::Done, at(10)));
+        assert!(steps.iter().all(|s| s.state != StepState::Doing));
+        assert_eq!(steps[0].state, StepState::Done);
+        assert_eq!(steps[2].state, StepState::Done);
+        assert_eq!(steps[3].state, StepState::Done);
+        assert_eq!(steps[4].state, StepState::Todo);
+        assert_eq!(steps[5].state, StepState::Done);
+    }
+
+    #[test]
+    fn reconcile_for_status_canceled_todo_and_waiting_handle_doing_and_parents() {
+        let mut canceled_steps = vec![
+            raw_step(1, None, "Finished group", StepState::Doing, 0),
+            raw_step(2, Some(1), "Done sub", StepState::Done, 4),
+            raw_step(3, None, "Active", StepState::Doing, 2),
+        ];
+        assert!(reconcile_for_status(
+            &mut canceled_steps,
+            Status::Canceled,
+            at(12)
+        ));
+        assert!(canceled_steps.iter().all(|s| s.state != StepState::Doing));
+        assert_eq!(canceled_steps[0].state, StepState::Done);
+        assert_eq!(canceled_steps[0].finished, Some(at(4)));
+        assert_eq!(canceled_steps[2].state, StepState::Skipped);
+
+        let mut todo_steps = vec![
+            raw_step(1, None, "Finished group", StepState::Doing, 0),
+            raw_step(2, Some(1), "Done sub", StepState::Done, 4),
+            raw_step(3, None, "Active", StepState::Doing, 2),
+        ];
+        assert!(reconcile_for_status(&mut todo_steps, Status::Todo, at(15)));
+        assert_eq!(todo_steps[0].state, StepState::Done);
+        assert_eq!(todo_steps[2].state, StepState::Todo);
+        assert!(todo_steps.iter().all(|s| s.state != StepState::Doing));
+
+        let mut waiting_steps = vec![
+            raw_step(1, None, "Completed group", StepState::Doing, 0),
+            raw_step(2, Some(1), "Sub", StepState::Done, 8),
+            raw_step(3, None, "Still open", StepState::Doing, 2),
+        ];
+        assert!(reconcile_for_status(
+            &mut waiting_steps,
+            Status::Waiting,
+            at(20)
+        ));
+        assert_eq!(waiting_steps[0].state, StepState::Done);
+        assert_eq!(waiting_steps[0].finished, Some(at(8)));
+        assert_eq!(waiting_steps[2].state, StepState::Doing);
     }
 }

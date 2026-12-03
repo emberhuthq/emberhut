@@ -696,6 +696,7 @@ impl TaskStore {
             .filter(issue::Column::Id.eq(id.get()))
             .exec(&txn)
             .await?;
+        plan::reconcile_for_status(&txn, id, Status::Waiting, now).await?;
         let task = find(&txn, id).await?.ok_or(TaskRefusal::NoTask(id))?;
         txn.commit().await?;
         Ok((task, AskId::new(ask)))
@@ -792,6 +793,9 @@ impl TaskStore {
         }
         active.updated = Set(millis(now));
         active.update(&txn).await?;
+        if reopen {
+            plan::reconcile_for_status(&txn, id, Status::Todo, now).await?;
+        }
         txn.commit().await?;
         Ok(())
     }
@@ -1384,6 +1388,17 @@ fn update<'a, C: ConnectionTrait>(
             }
         }
         active.update(txn).await?;
+        let reconcile_status = moved.or_else(|| {
+            change.status.filter(|s| {
+                matches!(
+                    s,
+                    Status::Done | Status::Canceled | Status::Waiting | Status::Todo
+                )
+            })
+        });
+        if let Some(status) = reconcile_status {
+            plan::reconcile_for_status(txn, id, status, now).await?;
+        }
         if let Some(status) = moved {
             note(txn, id, by, said.unwrap_or(status.note()), now).await?;
             if status == Status::Waiting {

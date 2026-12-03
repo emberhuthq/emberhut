@@ -236,6 +236,7 @@ pub(crate) async fn an_agent_writes_the_plan_ticks_it_and_the_apps_read_it() {
         json!({ "task": id.get(), "step": 3, "state": "done" }),
     )
     .await;
+    assert!(text(&ticked).contains("[x] 1 Build the Mac app"));
     assert!(text(&ticked).contains("[x] 3 Strip the symbols"));
     let added = as_room(
         &app,
@@ -330,7 +331,7 @@ pub(crate) async fn an_agent_writes_the_plan_ticks_it_and_the_apps_read_it() {
     .await;
     assert!(
         text(&again).starts_with(&format!(
-            "Plan of {} \"the Mac app\":\n[>] 1 build the mac app\n  [x] 2 Compile\n[ ] 7 Ship it",
+            "Plan of {} \"the Mac app\":\n[x] 1 build the mac app\n  [x] 2 Compile\n[ ] 7 Ship it",
             id.key()
         )),
         "{}",
@@ -1185,4 +1186,234 @@ pub(crate) async fn a_key_in_a_steps_link_is_masked_as_in_its_title_and_note() {
         !text(&read).contains(&github) && !text(&read).contains(&openai),
         "{read:?}"
     );
+}
+
+#[tokio::test]
+pub(crate) async fn task_done_and_archive_clear_doing_steps_and_roll_up_parents() {
+    let app = app(true).await;
+
+    // 1. task_done rolls up parents and marks leftover doing steps done.
+    let done_id = task(&app, "ship the release").await;
+    let set_done = as_worker(
+        &app,
+        done_id,
+        "plan_set",
+        json!({ "steps": [
+            { "title": "Build", "state": "doing", "steps": [
+                { "title": "Compile", "state": "done" },
+                { "title": "Link", "state": "doing" },
+            ] },
+            { "title": "Ship", "state": "doing" },
+        ] }),
+    )
+    .await;
+    assert_ne!(set_done.is_error, Some(true), "{set_done:?}");
+    let done_call = as_worker(
+        &app,
+        done_id,
+        "task_done",
+        json!({ "summary": "Release shipped." }),
+    )
+    .await;
+    assert_ne!(done_call.is_error, Some(true), "{done_call:?}");
+
+    let done_page = page(&app, done_id).await;
+    let done_plan = done_page.plan.unwrap();
+    assert!(
+        done_plan.steps.iter().all(|s| s.state == StepState::Done),
+        "{:?}",
+        done_plan.steps
+    );
+    assert_eq!((done_plan.summary.done, done_plan.summary.total), (3, 3));
+    assert_eq!(done_plan.summary.current, None);
+    let done_issue = state(&app)
+        .await
+        .issues
+        .into_iter()
+        .find(|i| i.id.get() == done_id.get())
+        .unwrap();
+    assert_eq!(done_issue.plan.as_ref(), Some(&done_plan.summary));
+
+    // 2. archive (canceled) preserves completed parents as done and skips leftover doing steps.
+    let cancel_id = task(&app, "drop legacy build").await;
+    let set_cancel = as_worker(
+        &app,
+        cancel_id,
+        "plan_set",
+        json!({ "steps": [
+            { "title": "Prep", "state": "doing", "steps": [
+                { "title": "Read", "state": "done" },
+            ] },
+            { "title": "Deploy", "state": "doing" },
+        ] }),
+    )
+    .await;
+    assert_ne!(set_cancel.is_error, Some(true), "{set_cancel:?}");
+    app.state.tasks().archive(cancel_id).await.unwrap();
+
+    let cancel_plan = page(&app, cancel_id).await.plan.unwrap();
+    assert!(
+        cancel_plan
+            .steps
+            .iter()
+            .all(|s| s.state != StepState::Doing),
+        "{:?}",
+        cancel_plan.steps
+    );
+    assert_eq!(cancel_plan.steps[0].state, StepState::Done);
+    assert_eq!(cancel_plan.steps[2].state, StepState::Skipped);
+    assert_eq!(cancel_plan.summary.current, None);
+}
+
+#[tokio::test]
+pub(crate) async fn task_ask_and_task_stop_reconcile_steps_and_gate_summary_state() {
+    let app = app(true).await;
+
+    // 1. task_ask rolls up completed parents and never reports current.state == Doing while waiting.
+    let ask_id = task(&app, "deploy package").await;
+    let set_ask = as_worker(
+        &app,
+        ask_id,
+        "plan_set",
+        json!({ "steps": [
+            { "title": "Prep", "state": "doing", "steps": [
+                { "title": "Verify", "state": "done" },
+            ] },
+            { "title": "Publish", "state": "doing" },
+        ] }),
+    )
+    .await;
+    assert_ne!(set_ask.is_error, Some(true), "{set_ask:?}");
+    // Force a legacy un-rolled-up parent row before task_ask runs.
+    execute(
+        &app,
+        &format!(
+            "UPDATE plan_steps SET state = 'doing', finished = NULL WHERE issue = {} AND step = 1",
+            ask_id.get()
+        ),
+    )
+    .await;
+    let asked = as_worker(
+        &app,
+        ask_id,
+        "task_ask",
+        json!({
+            "action": "Confirm package target",
+            "question": "Publish to production?",
+            "options": ["Yes", "No"],
+        }),
+    )
+    .await;
+    assert_ne!(asked.is_error, Some(true), "{asked:?}");
+
+    let ask_page = page(&app, ask_id).await;
+    assert_eq!(
+        ask_page.task.live.as_ref().map(|l| l.state.as_str()),
+        Some("waiting")
+    );
+    let ask_plan = ask_page.plan.unwrap();
+    assert_eq!(ask_plan.steps[0].state, StepState::Done);
+    assert_eq!(
+        ask_plan.summary.current.as_ref().map(|c| &c.state),
+        Some(&StepState::Todo),
+        "non-running task must never report current.state == doing"
+    );
+    let ask_issue = state(&app)
+        .await
+        .issues
+        .into_iter()
+        .find(|i| i.id.get() == ask_id.get())
+        .unwrap();
+    assert_eq!(ask_issue.plan.as_ref(), Some(&ask_plan.summary));
+
+    // 2. stop_worker (task_stop) demotes active doing steps to todo.
+    let stop_id = task(&app, "build release").await;
+    app.state
+        .tasks()
+        .worker_started(stop_id, "w-stop", "Build release.")
+        .await
+        .unwrap();
+    let set_stop = as_worker(
+        &app,
+        stop_id,
+        "plan_set",
+        json!({ "steps": [{ "title": "Compile", "state": "doing" }] }),
+    )
+    .await;
+    assert_ne!(set_stop.is_error, Some(true), "{set_stop:?}");
+    app.state.tasks().stop_worker(stop_id).await.unwrap();
+
+    let stop_plan = page(&app, stop_id).await.plan.unwrap();
+    assert_eq!(stop_plan.steps[0].state, StepState::Todo);
+    assert_eq!(
+        stop_plan.summary.current.as_ref().map(|c| &c.state),
+        Some(&StepState::Todo)
+    );
+}
+
+#[tokio::test]
+pub(crate) async fn runner_turn_end_gates_plan_summary_active_state_on_live_running() {
+    let app = app(true).await;
+    let id = task(&app, "run pipeline").await;
+    start_turn(&app, id, "r-9a7e").await;
+    let set = as_room(
+        &app,
+        Some("r-9a7e"),
+        "plan_set",
+        json!({ "steps": [
+            { "title": "Compile", "state": "doing" },
+            { "title": "Test" },
+        ] }),
+    )
+    .await;
+    assert_ne!(set.is_error, Some(true), "{set:?}");
+
+    let running_page = page(&app, id).await;
+    assert_eq!(
+        running_page.task.live.as_ref().map(|l| l.state.as_str()),
+        Some("running")
+    );
+    let running_plan = running_page.plan.unwrap();
+    assert_eq!(
+        running_plan.summary.current.as_ref().map(|c| &c.state),
+        Some(&StepState::Doing)
+    );
+    let running_issue = state(&app)
+        .await
+        .issues
+        .into_iter()
+        .find(|i| i.id.get() == id.get())
+        .unwrap();
+    assert_eq!(running_issue.plan.as_ref(), Some(&running_plan.summary));
+
+    report(
+        &app,
+        &session_event(
+            id,
+            "r-9a7e",
+            "turn_finished",
+            "idle",
+            json!({ "turn": { "id": "r-9a7e:1", "outcome": "completed", "last": "Paused." } }),
+        ),
+    )
+    .await;
+
+    let idle_page = page(&app, id).await;
+    assert_ne!(
+        idle_page.task.live.as_ref().map(|l| l.state.as_str()),
+        Some("running")
+    );
+    let idle_plan = idle_page.plan.unwrap();
+    assert_eq!(
+        idle_plan.summary.current.as_ref().map(|c| &c.state),
+        Some(&StepState::Todo),
+        "idle task summary must not report doing"
+    );
+    let idle_issue = state(&app)
+        .await
+        .issues
+        .into_iter()
+        .find(|i| i.id.get() == id.get())
+        .unwrap();
+    assert_eq!(idle_issue.plan.as_ref(), Some(&idle_plan.summary));
 }

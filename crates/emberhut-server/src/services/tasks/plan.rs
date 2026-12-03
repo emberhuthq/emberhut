@@ -5,11 +5,12 @@
 //! state's fingerprint changes and an open task list or page fetches it again. A turn of work
 //! that ends while the task's plan is empty is noted ([`TaskService::turn_ended`]).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use emberhut_api as api;
 use emberhut_core::guard::key_mask;
 use emberhut_core::runner::PLAN_ASK_START;
+use emberhut_core::task::live::LiveState;
 use emberhut_core::task::plan::{self, Edit, NewStep, Step};
 use emberhut_core::task::{TaskId, TaskRefusal, Who};
 use emberhut_db::StoredPlan;
@@ -68,6 +69,7 @@ impl TaskService {
     pub(super) async fn plan_summaries(
         &self,
         ids: &[TaskId],
+        running: &BTreeSet<TaskId>,
     ) -> Result<BTreeMap<TaskId, api::task_plan::PlanSummary>, TaskError> {
         if !self.task_plans {
             return Ok(BTreeMap::new());
@@ -77,7 +79,7 @@ impl TaskService {
             .plans(ids)
             .await?
             .iter()
-            .map(|(id, stored)| (*id, summary(stored)))
+            .map(|(id, stored)| (*id, summary(stored, running.contains(id))))
             .collect())
     }
 
@@ -91,7 +93,32 @@ impl TaskService {
         if !self.task_plans {
             return Ok(None);
         }
-        Ok(self.tasks.plan(id).await?.as_ref().map(whole))
+        let Some(task) = self.tasks.get(id).await? else {
+            return Ok(None);
+        };
+        let family = self.tasks.family().await?;
+        let lives = self.lives(&[task], &family).await?;
+        let running = lives
+            .get(&id)
+            .is_some_and(|(live, _)| live.state == LiveState::Running);
+        self.plan_of_live(id, running).await
+    }
+
+    /// The task `id`'s whole plan with its live `running` state already known.
+    pub(super) async fn plan_of_live(
+        &self,
+        id: TaskId,
+        running: bool,
+    ) -> Result<Option<api::task_plan::Plan>, TaskError> {
+        if !self.task_plans {
+            return Ok(None);
+        }
+        Ok(self
+            .tasks
+            .plan(id)
+            .await?
+            .as_ref()
+            .map(|stored| whole(stored, running)))
     }
 
     /// The task `id`'s plan, as stored.
@@ -120,7 +147,7 @@ impl TaskService {
         eta: Option<Option<String>>,
         who: Who,
     ) -> Result<StoredPlan, TaskError> {
-        let prev = self.tasks.plan(id).await?.map(|p| summary(&p));
+        let prev = self.tasks.plan(id).await?.map(|p| summary(&p, true));
         for step in &mut steps {
             mask_new(step);
         }
@@ -146,7 +173,7 @@ impl TaskService {
         eta: Option<Option<String>>,
         who: Who,
     ) -> Result<StoredPlan, TaskError> {
-        let prev = self.tasks.plan(id).await?.map(|p| summary(&p));
+        let prev = self.tasks.plan(id).await?.map(|p| summary(&p, true));
         if let Some(add) = &mut edit.add {
             add.title = masked(&add.title);
         }
@@ -167,7 +194,7 @@ impl TaskService {
         prev: Option<&api::task_plan::PlanSummary>,
         saved: &StoredPlan,
     ) {
-        let next = summary(saved);
+        let next = summary(saved, true);
         let prev_blocker = prev.and_then(|p| p.blocker.as_deref());
         if let Some(blocker) = &next.blocker
             && prev_blocker != Some(blocker.as_str())
@@ -196,8 +223,12 @@ impl TaskService {
     ///
     /// [`TaskError::Db`].
     pub async fn turn_ended(&self, id: TaskId) -> Result<(), TaskError> {
-        if self.task_plans && self.tasks.turn_unplanned(id, self.now()).await? {
-            tracing::info!(task = %id.key(), "a turn of work ended with no plan");
+        if self.task_plans {
+            let now = self.now();
+            self.tasks.reconcile_plan_parents(id, now).await?;
+            if self.tasks.turn_unplanned(id, now).await? {
+                tracing::info!(task = %id.key(), "a turn of work ended with no plan");
+            }
         }
         Ok(())
     }
@@ -219,15 +250,22 @@ fn mask_new(step: &mut NewStep) {
 }
 
 /// A plan at a glance as the contract writes it.
-pub(crate) fn summary(stored: &StoredPlan) -> api::task_plan::PlanSummary {
+pub(crate) fn summary(stored: &StoredPlan, running: bool) -> api::task_plan::PlanSummary {
     let glance = plan::summary(&stored.steps);
     api::task_plan::PlanSummary {
         done: glance.done,
         total: glance.total,
-        current: glance.current.map(|step| api::task_plan::CurrentStep {
-            id: step.id,
-            title: step.title.clone(),
-            state: api::task_plan::StepState::from(step.state.as_str()),
+        current: glance.current.map(|step| {
+            let state = if !running && step.state == plan::StepState::Doing {
+                api::task_plan::StepState::Todo
+            } else {
+                api::task_plan::StepState::from(step.state.as_str())
+            };
+            api::task_plan::CurrentStep {
+                id: step.id,
+                title: step.title.clone(),
+                state,
+            }
         }),
         blocker: glance.blocker,
         eta: stored.eta.clone(),
@@ -237,10 +275,10 @@ pub(crate) fn summary(stored: &StoredPlan) -> api::task_plan::PlanSummary {
 }
 
 /// A whole plan as the contract writes it.
-pub(crate) fn whole(stored: &StoredPlan) -> api::task_plan::Plan {
+pub(crate) fn whole(stored: &StoredPlan, running: bool) -> api::task_plan::Plan {
     api::task_plan::Plan {
         steps: stored.steps.iter().map(step).collect(),
-        summary: summary(stored),
+        summary: summary(stored, running),
     }
 }
 

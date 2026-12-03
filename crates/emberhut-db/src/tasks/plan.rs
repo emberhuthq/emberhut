@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 use emberhut_core::task::plan::{
     self, Edit, NewStep, Outcome, PlanRefusal, Step, StepId, StepState, UNPLANNED_TURN_LINE,
 };
-use emberhut_core::task::{TaskId, TaskRefusal, Who};
+use emberhut_core::task::{Status, TaskId, TaskRefusal, Who};
 use jiff::Timestamp;
 use sea_orm::sea_query::Expr;
 use sea_orm::{
@@ -170,6 +170,128 @@ impl TaskStore {
         txn.commit().await?;
         Ok(first)
     }
+
+    /// Reconciles the plan of `id` for its transition to `status` at `now` (rolling up parent
+    /// steps and clearing any `doing` steps that cannot remain on `status`). Returns whether any
+    /// step changed.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError`].
+    pub async fn reconcile_plan(
+        &self,
+        id: TaskId,
+        status: Status,
+        now: Timestamp,
+    ) -> Result<bool, DbError> {
+        let txn = begin_write(&self.conn).await?;
+        let changed = reconcile_for_status(&txn, id, status, now).await?;
+        if changed {
+            txn.commit().await?;
+        }
+        Ok(changed)
+    }
+
+    /// Reconciles parent steps of the plan of `id` from their sub-steps at `now`. Returns
+    /// whether any parent step changed.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError`].
+    pub async fn reconcile_plan_parents(
+        &self,
+        id: TaskId,
+        now: Timestamp,
+    ) -> Result<bool, DbError> {
+        let txn = begin_write(&self.conn).await?;
+        let changed = reconcile_parents(&txn, id, now).await?;
+        if changed {
+            txn.commit().await?;
+        }
+        Ok(changed)
+    }
+}
+
+/// Reconciles the plan of `id` inside `conn` when the task transitions to `status`.
+pub(super) async fn reconcile_for_status(
+    conn: &impl ConnectionTrait,
+    id: TaskId,
+    status: Status,
+    now: Timestamp,
+) -> Result<bool, DbError> {
+    reconcile_with(conn, id, now, |steps| {
+        plan::reconcile_for_status(steps, status, now)
+    })
+    .await
+}
+
+/// Reconciles parent steps of the plan of `id` inside `conn`.
+pub(super) async fn reconcile_parents(
+    conn: &impl ConnectionTrait,
+    id: TaskId,
+    now: Timestamp,
+) -> Result<bool, DbError> {
+    reconcile_with(conn, id, now, |steps| plan::reconcile_parents(steps, now)).await
+}
+
+async fn reconcile_with(
+    conn: &impl ConnectionTrait,
+    id: TaskId,
+    now: Timestamp,
+    reconcile: impl FnOnce(&mut [Step]) -> bool,
+) -> Result<bool, DbError> {
+    let Some(mut stored) = plans(conn, &[id]).await?.remove(&id) else {
+        return Ok(false);
+    };
+    if stored.steps.is_empty() {
+        return Ok(false);
+    }
+    let before = stored.steps.clone();
+    if !reconcile(&mut stored.steps) {
+        return Ok(false);
+    }
+    write_reconciled(conn, id, &before, &stored.steps, now).await?;
+    Ok(true)
+}
+
+/// Persists only the steps modified by reconciliation without adding a history event.
+async fn write_reconciled(
+    conn: &impl ConnectionTrait,
+    id: TaskId,
+    before: &[Step],
+    after: &[Step],
+    now: Timestamp,
+) -> Result<(), DbError> {
+    for (old, new) in before.iter().zip(after.iter()) {
+        if old == new {
+            continue;
+        }
+        plan_step::Entity::update_many()
+            .col_expr(
+                plan_step::Column::State,
+                Expr::value(new.state.as_str().to_owned()),
+            )
+            .col_expr(
+                plan_step::Column::Started,
+                Expr::value(new.started.map(millis)),
+            )
+            .col_expr(
+                plan_step::Column::Finished,
+                Expr::value(new.finished.map(millis)),
+            )
+            .col_expr(plan_step::Column::Updated, Expr::value(millis(new.updated)))
+            .filter(plan_step::Column::Issue.eq(id.get()))
+            .filter(plan_step::Column::Step.eq(to_column(new.id)))
+            .exec(conn)
+            .await?;
+    }
+    issue::Entity::update_many()
+        .col_expr(issue::Column::PlanUpdated, Expr::value(millis(now)))
+        .col_expr(issue::Column::Updated, Expr::value(millis(now)))
+        .filter(issue::Column::Id.eq(id.get()))
+        .exec(conn)
+        .await?;
+    Ok(())
 }
 
 /// `eta` checked ([`plan::eta`]).

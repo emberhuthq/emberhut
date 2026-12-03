@@ -119,6 +119,7 @@ impl TaskService {
                 if let Some(run) = self.runs.open_thread(machine, session).await? {
                     self.runs.close(run.id, status, last, now).await?;
                 }
+                self.tasks.reconcile_plan_parents(task, now).await?;
             }
             SessionTurn::Unknown => {}
         }

@@ -663,7 +663,12 @@ impl TaskService {
         let mut lives = self.lives(tasks, family).await?;
         let asked = self.asked_for(tasks, family).await?;
         let sends = self.send_results().await?;
-        let mut plans = self.plan_summaries(&ids).await?;
+        let running: BTreeSet<TaskId> = lives
+            .iter()
+            .filter(|(_, (live, _))| live.state == live::LiveState::Running)
+            .map(|(id, _)| *id)
+            .collect();
+        let mut plans = self.plan_summaries(&ids, &running).await?;
         let thread_rooms = self.rooms.of_tasks(&ids).await?;
         // Configured agents' tasks, by the room they were made in.
         let agent_rooms: BTreeMap<RoomId, String> = self
@@ -1392,6 +1397,10 @@ impl TaskService {
         }
         let runs = self.page_runs(id).await?;
         let thread = self.thread_meta_of(id, &task).await?;
+        let running = task
+            .live
+            .as_ref()
+            .is_some_and(|l| matches!(l.state, api::task_live::LiveState::Running));
         Ok(Some(api::task_page::TaskPage {
             task,
             history,
@@ -1401,7 +1410,7 @@ impl TaskService {
             runs: Some(runs),
             sessions: Vec::new(),
             ultra_run: None,
-            plan: self.plan_of(id).await?,
+            plan: self.plan_of_live(id, running).await?,
             thread,
         }))
     }
@@ -1750,6 +1759,10 @@ impl TaskService {
                 None,
             )
             .await?;
+        } else {
+            self.tasks
+                .reconcile_plan(id, task.status, self.now())
+                .await?;
         }
         self.tasks.set_worker(id, None, None).await?;
         Ok(())

@@ -48,6 +48,7 @@ mod m20261203_000001_message_reply_quotes;
 mod m20261203_000002_pinned_messages;
 mod m20261203_000003_room_notification_prefs;
 mod m20261203_000004_room_context_usage;
+mod m20261204_000001_plan_step_hygiene;
 
 /// Every migration of the server's database.
 #[derive(Debug)]
@@ -96,6 +97,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261203_000002_pinned_messages::Migration),
             Box::new(m20261203_000003_room_notification_prefs::Migration),
             Box::new(m20261203_000004_room_context_usage::Migration),
+            Box::new(m20261204_000001_plan_step_hygiene::Migration),
         ]
     }
 }
@@ -281,5 +283,161 @@ mod tests {
             Migrator::migrations().len()
         );
         Migrator::up(&conn, None).await.unwrap();
+    }
+
+    struct BeforePlanStepHygiene;
+
+    #[async_trait]
+    impl MigratorTrait for BeforePlanStepHygiene {
+        fn migrations() -> Vec<Box<dyn MigrationTrait>> {
+            Migrator::migrations()
+                .into_iter()
+                .take_while(|migration| migration.name() != "m20261204_000001_plan_step_hygiene")
+                .collect()
+        }
+    }
+
+    async fn step_snapshot(
+        conn: &sea_orm::DatabaseConnection,
+        issue_id: i64,
+    ) -> Vec<(i32, String, Option<i64>)> {
+        use sea_orm::{ColumnTrait as _, EntityTrait as _, QueryFilter as _, QueryOrder as _};
+
+        crate::entity::plan_step::Entity::find()
+            .filter(crate::entity::plan_step::Column::Issue.eq(issue_id))
+            .order_by_asc(crate::entity::plan_step::Column::Position)
+            .all(conn)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|row| (row.step, row.state, row.finished))
+            .collect()
+    }
+
+    async fn seed_hygiene_fixtures(conn: &sea_orm::DatabaseConnection) {
+        let seed = [
+            "INSERT INTO issues (id, title, owner, status, priority, created, updated) VALUES (1, 'Open work', 'assistant', 'working', 3, 10, 100);",
+            "INSERT INTO plan_steps (issue, step, parent, position, title, state, started, finished, created, updated) VALUES
+                (1, 1, NULL, 0, 'Done group', 'doing', 10, NULL, 10, 10),
+                (1, 2, 1, 1, 'D1', 'done', 10, 20, 10, 20),
+                (1, 3, 1, 2, 'D2', 'done', 20, 40, 10, 40),
+                (1, 4, NULL, 3, 'Mixed group', 'doing', 10, NULL, 10, 10),
+                (1, 5, 4, 4, 'M1', 'done', 10, 30, 10, 30),
+                (1, 6, 4, 5, 'M2', 'skipped', 30, 55, 10, 55),
+                (1, 7, NULL, 6, 'Skipped group', 'doing', 10, NULL, 10, 10),
+                (1, 8, 7, 7, 'S1', 'skipped', 10, 25, 10, 25),
+                (1, 9, 7, 8, 'S2', 'skipped', 25, 45, 10, 45),
+                (1, 10, NULL, 9, 'Incomplete group', 'doing', 10, NULL, 10, 10),
+                (1, 11, 10, 10, 'I1', 'done', 10, 15, 10, 15),
+                (1, 12, 10, 11, 'I2', 'todo', NULL, NULL, 10, 10),
+                (1, 13, NULL, 12, 'Active leaf', 'doing', 50, NULL, 10, 50);",
+            "INSERT INTO issues (id, title, owner, status, priority, created, updated, done_at) VALUES (2, 'Done work', 'assistant', 'done', 3, 10, 500, 500);",
+            "INSERT INTO plan_steps (issue, step, parent, position, title, state, started, finished, created, updated) VALUES
+                (2, 1, NULL, 0, 'Done parent with doing child', 'doing', 10, NULL, 10, 10),
+                (2, 2, 1, 1, 'Sub done', 'done', 10, 200, 10, 200),
+                (2, 3, 1, 2, 'Sub doing', 'doing', 200, NULL, 10, 200),
+                (2, 4, NULL, 3, 'Skipped parent', 'doing', 10, NULL, 10, 10),
+                (2, 5, 4, 4, 'Sub skip 1', 'skipped', 10, 100, 10, 100),
+                (2, 6, 4, 5, 'Sub skip 2', 'skipped', 100, 150, 10, 150),
+                (2, 7, NULL, 6, 'Parent with todo child', 'doing', 10, NULL, 10, 10),
+                (2, 8, 7, 7, 'Sub done 2', 'done', 10, 120, 10, 120),
+                (2, 9, 7, 8, 'Sub todo', 'todo', NULL, NULL, 10, 10),
+                (2, 10, NULL, 9, 'Leaf doing', 'doing', 250, NULL, 10, 250),
+                (2, 11, NULL, 10, 'Leaf todo', 'todo', NULL, NULL, 10, 10);",
+            "INSERT INTO issues (id, title, owner, status, priority, created, updated) VALUES (3, 'Canceled work', 'assistant', 'canceled', 3, 10, 600);",
+            "INSERT INTO plan_steps (issue, step, parent, position, title, state, started, finished, created, updated) VALUES
+                (3, 1, NULL, 0, 'All done parent', 'doing', 10, NULL, 10, 10),
+                (3, 2, 1, 1, 'D1', 'done', 10, 80, 10, 80),
+                (3, 3, 1, 2, 'D2', 'done', 80, 90, 10, 90),
+                (3, 4, NULL, 3, 'Done+doing parent', 'doing', 10, NULL, 10, 10),
+                (3, 5, 4, 4, 'DD1', 'done', 10, 110, 10, 110),
+                (3, 6, 4, 5, 'DD2', 'doing', 110, NULL, 10, 110),
+                (3, 7, NULL, 6, 'Skip+doing parent', 'doing', 10, NULL, 10, 10),
+                (3, 8, 7, 7, 'SD1', 'skipped', 10, 130, 10, 130),
+                (3, 9, 7, 8, 'SD2', 'doing', 130, NULL, 10, 130),
+                (3, 10, NULL, 9, 'Todo+doing parent', 'doing', 10, NULL, 10, 10),
+                (3, 11, 10, 10, 'TD1', 'todo', NULL, NULL, 10, 10),
+                (3, 12, 10, 11, 'TD2', 'doing', 140, NULL, 10, 140),
+                (3, 13, NULL, 12, 'Leaf doing', 'doing', 150, NULL, 10, 150);",
+        ];
+        for sql in seed {
+            conn.execute_unprepared(sql).await.unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn the_upgrade_reconciles_stale_doing_steps_and_rolls_up_parents_idempotently() {
+        let conn = sea_orm::Database::connect("sqlite::memory:").await.unwrap();
+        BeforePlanStepHygiene::up(&conn, None).await.unwrap();
+        seed_hygiene_fixtures(&conn).await;
+
+        Migrator::up(&conn, None).await.unwrap();
+
+        let open_first = step_snapshot(&conn, 1).await;
+        assert_eq!(
+            open_first,
+            vec![
+                (1, "done".to_owned(), Some(40)),
+                (2, "done".to_owned(), Some(20)),
+                (3, "done".to_owned(), Some(40)),
+                (4, "done".to_owned(), Some(55)),
+                (5, "done".to_owned(), Some(30)),
+                (6, "skipped".to_owned(), Some(55)),
+                (7, "skipped".to_owned(), Some(45)),
+                (8, "skipped".to_owned(), Some(25)),
+                (9, "skipped".to_owned(), Some(45)),
+                (10, "doing".to_owned(), None),
+                (11, "done".to_owned(), Some(15)),
+                (12, "todo".to_owned(), None),
+                (13, "doing".to_owned(), None),
+            ]
+        );
+
+        let done_first = step_snapshot(&conn, 2).await;
+        assert_eq!(
+            done_first,
+            vec![
+                (1, "done".to_owned(), Some(500)),
+                (2, "done".to_owned(), Some(200)),
+                (3, "done".to_owned(), Some(500)),
+                (4, "skipped".to_owned(), Some(150)),
+                (5, "skipped".to_owned(), Some(100)),
+                (6, "skipped".to_owned(), Some(150)),
+                (7, "done".to_owned(), Some(500)),
+                (8, "done".to_owned(), Some(120)),
+                (9, "todo".to_owned(), None),
+                (10, "done".to_owned(), Some(500)),
+                (11, "todo".to_owned(), None),
+            ]
+        );
+
+        let canceled_first = step_snapshot(&conn, 3).await;
+        assert_eq!(
+            canceled_first,
+            vec![
+                (1, "done".to_owned(), Some(90)),
+                (2, "done".to_owned(), Some(80)),
+                (3, "done".to_owned(), Some(90)),
+                (4, "done".to_owned(), Some(600)),
+                (5, "done".to_owned(), Some(110)),
+                (6, "skipped".to_owned(), Some(600)),
+                (7, "skipped".to_owned(), Some(600)),
+                (8, "skipped".to_owned(), Some(130)),
+                (9, "skipped".to_owned(), Some(600)),
+                (10, "skipped".to_owned(), Some(600)),
+                (11, "todo".to_owned(), None),
+                (12, "skipped".to_owned(), Some(600)),
+                (13, "skipped".to_owned(), Some(600)),
+            ]
+        );
+
+        // Re-running the hygiene migration is idempotent.
+        m20261204_000001_plan_step_hygiene::Migration
+            .up(&SchemaManager::new(&conn))
+            .await
+            .unwrap();
+        assert_eq!(step_snapshot(&conn, 1).await, open_first);
+        assert_eq!(step_snapshot(&conn, 2).await, done_first);
+        assert_eq!(step_snapshot(&conn, 3).await, canceled_first);
     }
 }

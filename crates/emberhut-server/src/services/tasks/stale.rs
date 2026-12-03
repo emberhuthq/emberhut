@@ -278,6 +278,9 @@ impl StaleRuns {
         {
             return Ok(false);
         }
+        if let Some(id) = run.task {
+            self.tasks.reconcile_plan_parents(id, end.at).await?;
+        }
         if run.kind == RunKind::Worker
             && let Some(id) = run.task
             && self
