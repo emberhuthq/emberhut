@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ThemeProvider, ToastProvider, useTheme, type Appearance, type ColorScheme } from "@/design-system/index.ts";
 import { DesignSystemGallery } from "@/features/gallery/DesignSystemGallery.tsx";
+import { PREVIEW_SAMPLE_FILES } from "@/features/phase4PreviewData.ts";
 import { getDesktopBridge } from "@/platform/bridge.ts";
 import type { PlatformInfo, SessionTokens } from "@/shared/ipc.ts";
 import { WorkspaceStoreProvider, useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import { createWorkspaceStore } from "@/state/workspaceStore.ts";
 import { ConnectScreen } from "./ConnectScreen.tsx";
-import type { DesktopRoute } from "./routes.ts";
+import { parseDeepLink, type DesktopRoute } from "./routes.ts";
 import { TitleBar, type AppRoute } from "./TitleBar.tsx";
 import { WorkspaceShell } from "./WorkspaceShell.tsx";
 
@@ -17,10 +18,14 @@ interface StartupParams {
   preset?: string;
   reducedMotion: boolean | null;
   demoMode: string | null;
+  routeOverride?: DesktopRoute;
+  openFileViewer: boolean;
 }
 
 function readStartupParams(): StartupParams {
-  if (typeof window === "undefined") return { view: "workspace", roomId: 1, reducedMotion: null, demoMode: null };
+  if (typeof window === "undefined") {
+    return { view: "workspace", roomId: 1, reducedMotion: null, demoMode: null, openFileViewer: false };
+  }
   const params = new URLSearchParams(window.location.search);
   const rawView = params.get("view");
   const view: AppRoute = rawView === "gallery" || rawView === "connect" || rawView === "workspace" ? rawView : "workspace";
@@ -37,7 +42,18 @@ function readStartupParams(): StartupParams {
   const reducedMotion = rawMotion === "1" || rawMotion === "true" ? true : rawMotion === "0" || rawMotion === "false" ? false : null;
   const demoMode = params.get("demo");
 
-  return { view, roomId, appearance, preset, reducedMotion, demoMode };
+  const rawRoute = params.get("route")?.trim() ?? "";
+  const idParam = params.get("id")?.trim() ?? "";
+  const paneParam = params.get("pane")?.trim() ?? "";
+  const openFileViewer = rawRoute === "fileviewer" || demoMode === "fileviewer";
+  let routeOverride: DesktopRoute | undefined;
+  if (rawRoute && rawRoute !== "fileviewer") {
+    const host = rawRoute === "room" ? "chat" : rawRoute;
+    const suffix = idParam ? `/${encodeURIComponent(idParam)}` : paneParam ? `/${encodeURIComponent(paneParam)}` : "";
+    routeOverride = parseDeepLink(`emberhut://${encodeURIComponent(host)}${suffix}`)?.route;
+  }
+
+  return { view, roomId, appearance, preset, reducedMotion, demoMode, routeOverride, openFileViewer };
 }
 
 function topRouteFromDesktopRoute(route: DesktopRoute): AppRoute {
@@ -53,6 +69,7 @@ function AppInner({ startup }: { startup: StartupParams }) {
 
   const route = useWorkspace((s) => s.route);
   const sidebarOpen = useWorkspace((s) => s.sidebarOpen);
+  const emberName = useWorkspace((s) => s.state?.emberName?.name ?? null);
   const connectionMode = useWorkspace((s) => s.connectionMode);
   const hutStatus = useWorkspace((s) => s.hutStatus);
 
@@ -73,11 +90,86 @@ function AppInner({ startup }: { startup: StartupParams }) {
       .status()
       .then((status) => store.getState().setHutStatus(status))
       .catch(() => undefined);
+    bridge.deepLink
+      .getPending()
+      .then((pending) => {
+        if (pending) store.getState().handleDeepLink(pending);
+      })
+      .catch(() => undefined);
+
+    if (startup.openFileViewer && PREVIEW_SAMPLE_FILES[0]) {
+      store.getState().openFileViewer(PREVIEW_SAMPLE_FILES[0], "modal");
+    }
+
     const unsubMax = bridge.window.onMaximizedChange((isMaximized) => {
       setPlatform((prev) => ({ ...prev, isMaximized }));
     });
-    return () => unsubMax();
-  }, [bridge, store]);
+    const unsubDeepLink = bridge.deepLink.onOpen((url) => {
+      store.getState().handleDeepLink(url);
+    });
+    const unsubMenu = bridge.menu.onAction((action) => {
+      const st = store.getState();
+      switch (action.kind) {
+        case "about":
+          st.navigate({ kind: "settings", pane: "updates" });
+          break;
+        case "checkUpdates":
+          st.navigate({ kind: "settings", pane: "updates" });
+          bridge.updater.checkNow().catch(() => undefined);
+          break;
+        case "settings":
+          st.navigate({ kind: "settings" });
+          break;
+        case "quickNote":
+          st.setQuickNoteOpen(true);
+          break;
+        case "diary":
+          st.navigate({ kind: "diary" });
+          break;
+        case "calendar":
+          st.navigate({ kind: "calendar" });
+          break;
+        case "party":
+          st.navigate({ kind: "party" });
+          break;
+        case "toggleSidebar":
+          st.toggleSidebar();
+          break;
+        case "room0":
+          st.selectRoom(1);
+          break;
+        case "needs":
+          st.navigate({ kind: "needs" });
+          break;
+        case "tasks":
+          st.navigate({ kind: "tasks" });
+          break;
+        case "machines":
+          st.navigate({ kind: "machines" });
+          break;
+        case "sessions":
+          st.navigate({ kind: "sessions" });
+          break;
+        case "back":
+          st.goBack();
+          break;
+        case "spotlight":
+          st.setSpotlightOpen(true);
+          break;
+        default:
+          break;
+      }
+    });
+    return () => {
+      unsubMax();
+      unsubDeepLink();
+      unsubMenu();
+    };
+  }, [bridge, startup.openFileViewer, store]);
+
+  useEffect(() => {
+    bridge.menu.syncState({ sidebarOpen, emberName }).catch(() => undefined);
+  }, [bridge, emberName, sidebarOpen]);
 
   const isMac = platform.platform === "darwin";
 
@@ -131,6 +223,35 @@ function AppInner({ startup }: { startup: StartupParams }) {
         return;
       }
 
+      // Phase 4 Quick Capture & Workspace shortcuts
+      if (mod && e.shiftKey && !e.altKey) {
+        if (lower === "y") {
+          e.preventDefault();
+          store.getState().setQuickNoteOpen(!store.getState().quickNoteOpen);
+          return;
+        }
+        if (lower === "d") {
+          e.preventDefault();
+          store.getState().navigate({ kind: "diary" });
+          return;
+        }
+        if (lower === "n") {
+          e.preventDefault();
+          store.getState().navigate({ kind: "note" });
+          return;
+        }
+        if (lower === "p") {
+          e.preventDefault();
+          store.getState().navigate({ kind: "party" });
+          return;
+        }
+        if (lower === "c") {
+          e.preventDefault();
+          store.getState().navigate({ kind: "calendar" });
+          return;
+        }
+      }
+
       // Room quick-switch: Cmd/Ctrl+0 (Emberhut Main) or Cmd/Ctrl+1..9 (listed rooms)
       if (mod && !e.shiftKey && !e.altKey && /^[0-9]$/.test(e.key)) {
         e.preventDefault();
@@ -145,10 +266,14 @@ function AppInner({ startup }: { startup: StartupParams }) {
         return;
       }
 
-      // Layered Escape: Spotlight -> Runtime Popover -> Trace Drawer -> Expanded Report -> Report Panel
+      // Layered Escape: Quick Note -> File Viewer -> Spotlight -> Runtime Popover -> Trace Drawer -> Expanded Report -> Report Panel
       if (e.key === "Escape") {
         const st = store.getState();
-        if (st.spotlightOpen) {
+        if (st.quickNoteOpen) {
+          st.setQuickNoteOpen(false);
+        } else if (st.fileViewer) {
+          st.closeFileViewer();
+        } else if (st.spotlightOpen) {
           st.setSpotlightOpen(false);
         } else if (st.runtimePopoverOpen) {
           st.setRuntimePopoverOpen(false);
@@ -233,6 +358,7 @@ function AppInner({ startup }: { startup: StartupParams }) {
           onStopHut={handleStopHut}
           onMintLocalPairCode={handleMintCode}
           onSaveSession={handleSaveSession}
+          onStartOnboarding={() => store.getState().navigate({ kind: "onboarding" })}
           onConnected={(url, nextSession) => {
             store
               .getState()
@@ -275,11 +401,12 @@ export function App() {
   const startup = useMemo(() => readStartupParams(), []);
   const bridge = useMemo(() => getDesktopBridge(), []);
   const initialRoute: DesktopRoute =
-    startup.view === "gallery"
+    startup.routeOverride ??
+    (startup.view === "gallery"
       ? { kind: "gallery" }
       : startup.view === "connect"
         ? { kind: "connect" }
-        : { kind: "room", roomId: startup.roomId };
+        : { kind: "room", roomId: startup.roomId });
 
   const store = useMemo(
     () => createWorkspaceStore({ initialRoute, demoMode: startup.demoMode }),

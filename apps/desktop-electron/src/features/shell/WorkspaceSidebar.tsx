@@ -293,7 +293,21 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
 
         {/* Projects & Goals when present */}
         {!state?.ui?.hideProjects && projects.length > 0 && (
-          <Section title="Projects" count={projects.length} collapsible defaultExpanded={false}>
+          <Section
+            title="Projects"
+            count={projects.length}
+            collapsible
+            defaultExpanded={false}
+            action={
+              <button
+                type="button"
+                onClick={() => navigateTo({ kind: "projects" })}
+                className="text-[10.5px] font-medium text-[var(--eh-accent)] hover:underline"
+              >
+                All
+              </button>
+            }
+          >
             {projects.map((p) => (
               <ListRow
                 key={p.id}
@@ -309,7 +323,21 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
         )}
 
         {!state?.ui?.hideGoals && goals.length > 0 && (
-          <Section title="Goals" count={goals.length} collapsible defaultExpanded={false}>
+          <Section
+            title="Goals"
+            count={goals.length}
+            collapsible
+            defaultExpanded={false}
+            action={
+              <button
+                type="button"
+                onClick={() => navigateTo({ kind: "goals" })}
+                className="text-[10.5px] font-medium text-[var(--eh-accent)] hover:underline"
+              >
+                All
+              </button>
+            }
+          >
             {goals.map((g) => (
               <ListRow
                 key={g.id}
@@ -345,6 +373,20 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
             selected={route.kind === "scheduled"}
             leading={<CalendarClock className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
             onClick={() => navigateTo({ kind: "scheduled" })}
+          />
+          <ListRow
+            compact
+            title={PHASE_ROUTE_META.people.label}
+            selected={route.kind === "people" || route.kind === "person"}
+            leading={<Users className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
+            onClick={() => navigateTo({ kind: "people" })}
+          />
+          <ListRow
+            compact
+            title={PHASE_ROUTE_META.environment.label}
+            selected={route.kind === "environment"}
+            leading={<PlugZap className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
+            onClick={() => navigateTo({ kind: "environment" })}
           />
           <ListRow
             compact

@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
-import { IPC_CHANNELS, type EmberhutBridge } from "../src/shared/ipc.ts";
+import { IPC_CHANNELS, type EmberhutBridge, type MenuAction } from "../src/shared/ipc.ts";
 
 const bridge: EmberhutBridge = {
   platform: {
@@ -26,10 +26,14 @@ const bridge: EmberhutBridge = {
     start: () => ipcRenderer.invoke(IPC_CHANNELS.HUT_START),
     pairCode: () => ipcRenderer.invoke(IPC_CHANNELS.HUT_PAIR_CODE),
     stop: () => ipcRenderer.invoke(IPC_CHANNELS.HUT_STOP),
+    readLogs: (maxLines) => ipcRenderer.invoke(IPC_CHANNELS.HUT_READ_LOGS, maxLines),
+    setKeepLit: (keep) => ipcRenderer.invoke(IPC_CHANNELS.HUT_SET_KEEP_LIT, keep),
   },
   files: {
     pick: (options) => ipcRenderer.invoke(IPC_CHANNELS.FILES_PICK, options),
     readPicked: (filePath) => ipcRenderer.invoke(IPC_CHANNELS.FILES_READ_PICKED, filePath),
+    saveFile: (request) => ipcRenderer.invoke(IPC_CHANNELS.FILES_SAVE, request),
+    revealPath: (targetPath) => ipcRenderer.invoke(IPC_CHANNELS.FILES_REVEAL, targetPath),
   },
   shell: {
     openExternal: (url) => ipcRenderer.invoke(IPC_CHANNELS.SHELL_OPEN_EXTERNAL, url),
@@ -38,6 +42,23 @@ const bridge: EmberhutBridge = {
   updater: {
     getStatus: () => ipcRenderer.invoke(IPC_CHANNELS.UPDATER_STATUS),
     checkNow: () => ipcRenderer.invoke(IPC_CHANNELS.UPDATER_CHECK),
+    setChannel: (channel) => ipcRenderer.invoke(IPC_CHANNELS.UPDATER_SET_CHANNEL, channel),
+  },
+  deepLink: {
+    getPending: () => ipcRenderer.invoke(IPC_CHANNELS.DEEPLINK_GET_PENDING),
+    onOpen: (listener) => {
+      const handler = (_event: IpcRendererEvent, url: string) => listener(url);
+      ipcRenderer.on(IPC_CHANNELS.DEEPLINK_ON_OPEN, handler);
+      return () => ipcRenderer.removeListener(IPC_CHANNELS.DEEPLINK_ON_OPEN, handler);
+    },
+  },
+  menu: {
+    onAction: (listener) => {
+      const handler = (_event: IpcRendererEvent, action: MenuAction) => listener(action);
+      ipcRenderer.on(IPC_CHANNELS.MENU_ON_ACTION, handler);
+      return () => ipcRenderer.removeListener(IPC_CHANNELS.MENU_ON_ACTION, handler);
+    },
+    syncState: (state) => ipcRenderer.invoke(IPC_CHANNELS.MENU_SYNC_STATE, state),
   },
 };
 

@@ -66,6 +66,45 @@ export interface UpdaterStatus {
   error: string | null;
 }
 
+export interface SaveFileRequest {
+  name: string;
+  dataUrl?: string;
+  text?: string;
+  mimeType?: string;
+  mode?: "downloads" | "dialog";
+}
+
+export interface SaveFileResult {
+  saved: boolean;
+  path?: string | null;
+}
+
+export type MenuAction =
+  | { kind: "about" }
+  | { kind: "checkUpdates" }
+  | { kind: "settings" }
+  | { kind: "newWindow" }
+  | { kind: "quickNote" }
+  | { kind: "diary" }
+  | { kind: "calendar" }
+  | { kind: "party" }
+  | { kind: "toggleSidebar" }
+  | { kind: "room0" }
+  | { kind: "needs" }
+  | { kind: "tasks" }
+  | { kind: "machines" }
+  | { kind: "sessions" }
+  | { kind: "back" }
+  | { kind: "spotlight" }
+  | { kind: "taskMainAction" }
+  | { kind: "taskNotNow" }
+  | { kind: "taskArchive" };
+
+export interface MenuSyncState {
+  sidebarOpen: boolean;
+  emberName?: string | null;
+}
+
 export const IPC_CHANNELS = {
   PLATFORM_INFO: "emberhut:platform:info",
   WINDOW_MINIMIZE: "emberhut:window:minimize",
@@ -80,12 +119,21 @@ export const IPC_CHANNELS = {
   HUT_START: "emberhut:hut:start",
   HUT_PAIR_CODE: "emberhut:hut:pairCode",
   HUT_STOP: "emberhut:hut:stop",
+  HUT_READ_LOGS: "emberhut:hut:readLogs",
+  HUT_SET_KEEP_LIT: "emberhut:hut:setKeepLit",
   FILES_PICK: "emberhut:files:pick",
   FILES_READ_PICKED: "emberhut:files:readPicked",
+  FILES_SAVE: "emberhut:files:save",
+  FILES_REVEAL: "emberhut:files:reveal",
   SHELL_OPEN_EXTERNAL: "emberhut:shell:openExternal",
   SHELL_NOTIFY: "emberhut:shell:notify",
   UPDATER_STATUS: "emberhut:updater:status",
   UPDATER_CHECK: "emberhut:updater:check",
+  UPDATER_SET_CHANNEL: "emberhut:updater:setChannel",
+  DEEPLINK_ON_OPEN: "emberhut:deeplink:onOpen",
+  DEEPLINK_GET_PENDING: "emberhut:deeplink:getPending",
+  MENU_ON_ACTION: "emberhut:menu:onAction",
+  MENU_SYNC_STATE: "emberhut:menu:syncState",
 } as const;
 
 /** Narrow typed IPC bridge exposed to the renderer via `contextBridge`. */
@@ -110,10 +158,14 @@ export interface EmberhutBridge {
     start: () => Promise<HutStatusSnapshot>;
     pairCode: () => Promise<HutPairResult>;
     stop: () => Promise<HutStatusSnapshot>;
+    readLogs: (maxLines?: number) => Promise<string>;
+    setKeepLit: (keep: HutKeepLit) => Promise<HutStatusSnapshot>;
   };
   files: {
     pick: (options?: { multiple?: boolean }) => Promise<PickedFile[]>;
     readPicked: (filePath: string) => Promise<PickedFileContent | null>;
+    saveFile: (request: SaveFileRequest) => Promise<SaveFileResult>;
+    revealPath: (targetPath: string) => Promise<boolean>;
   };
   shell: {
     openExternal: (url: string) => Promise<boolean>;
@@ -122,5 +174,14 @@ export interface EmberhutBridge {
   updater: {
     getStatus: () => Promise<UpdaterStatus>;
     checkNow: () => Promise<UpdaterStatus>;
+    setChannel: (channel: UpdaterStatus["channel"]) => Promise<UpdaterStatus>;
+  };
+  deepLink: {
+    getPending: () => Promise<string | null>;
+    onOpen: (listener: (url: string) => void) => () => void;
+  };
+  menu: {
+    onAction: (listener: (action: MenuAction) => void) => () => void;
+    syncState: (state: MenuSyncState) => Promise<void>;
   };
 }

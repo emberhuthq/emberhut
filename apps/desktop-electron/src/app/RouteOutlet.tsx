@@ -2,6 +2,7 @@ import type { DesktopRoute } from "@/app/routes.ts";
 import { ChatRoomView } from "@/features/chat/ChatRoomView.tsx";
 import { DesignSystemGallery } from "@/features/gallery/DesignSystemGallery.tsx";
 import { renderPhase3Route } from "@/features/phase3Routes.tsx";
+import { renderPhase4Route } from "@/features/phase4Routes.tsx";
 import { PhasePlaceholderView } from "@/features/shell/PhasePlaceholderView.tsx";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import { ConnectScreen } from "./ConnectScreen.tsx";
@@ -51,6 +52,7 @@ export function RouteOutlet({
           onStopHut={onStopHut}
           onMintLocalPairCode={onMintLocalPairCode}
           onSaveSession={onSaveSession}
+          onStartOnboarding={() => store.getState().navigate({ kind: "onboarding" })}
           onConnected={(url, nextSession) => {
             store
               .getState()
@@ -80,23 +82,17 @@ export function RouteOutlet({
     case "approval":
       return renderPhase3Route(route, { isMac, onOpenExternal });
 
-    case "project":
-    case "goal":
-    case "person":
-    case "report":
-    case "machines":
-    case "environment":
-    case "jobs":
-    case "job":
-    case "scheduled":
-    case "nodeDetails":
-    case "settings":
-    case "calendar":
-    case "diary":
-    case "note":
-    case "party":
-    case "dark":
-    case "browser":
-      return <PhasePlaceholderView route={route} />;
+    default:
+      return (
+        renderPhase4Route(route, {
+          isMac,
+          onStartHut,
+          onStopHut,
+          onMintLocalPairCode,
+          onSaveSession,
+          onOpenExternal,
+          onSyncServerTheme,
+        }) ?? <PhasePlaceholderView route={route} />
+      );
   }
 }

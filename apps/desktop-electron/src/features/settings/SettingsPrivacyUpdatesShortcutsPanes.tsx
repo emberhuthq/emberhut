@@ -1,0 +1,842 @@
+import {
+  Activity,
+  Bell,
+  Check,
+  Download,
+  EyeOff,
+  Keyboard,
+  Lock,
+  Moon,
+  Pin,
+  Plus,
+  RefreshCw,
+  Search,
+  Sparkles,
+  Trash2,
+} from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { Fact, FactsPage, ForgetPreview, LoopReport } from "@/api/types.ts";
+import { Badge, Button, Card, CardBody, Dialog, Input, SegmentedControl, Switch, Textarea, useToast } from "@/design-system/index.ts";
+import { PREVIEW_FACTS } from "@/features/phase4PreviewData.ts";
+import { getDesktopBridge } from "@/platform/bridge.ts";
+import type { UpdaterStatus } from "@/shared/ipc.ts";
+import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
+
+const QUIET_HOURS_KEY = "emberhut:quietHours";
+
+interface QuietHoursPref {
+  enabled: boolean;
+  start: string;
+  end: string;
+}
+
+function loadQuietHours(): QuietHoursPref {
+  try {
+    const raw = typeof localStorage !== "undefined" ? localStorage.getItem(QUIET_HOURS_KEY) : null;
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<QuietHoursPref>;
+      return {
+        enabled: parsed.enabled ?? true,
+        start: typeof parsed.start === "string" ? parsed.start : "22:30",
+        end: typeof parsed.end === "string" ? parsed.end : "07:30",
+      };
+    }
+  } catch {
+    // Ignore malformed quiet-hours JSON
+  }
+  return { enabled: true, start: "22:30", end: "07:30" };
+}
+
+/** Settings pane: About You facts/memory search, pending confirmation, trials, pin/hide, forget preview, nightly toggle, and ZIP export. */
+export function SettingsAboutYouPane() {
+  const store = useWorkspaceStoreApi();
+  const bridge = useMemo(() => getDesktopBridge(), []);
+  const { pushToast } = useToast();
+  const connectionMode = useWorkspace((s) => s.connectionMode);
+
+  const [factsPage, setFactsPage] = useState<FactsPage>(() => PREVIEW_FACTS);
+  const [query, setQuery] = useState("");
+  const [nightlyEnabled, setNightlyEnabled] = useState(true);
+  const [newFactOpen, setNewFactOpen] = useState(false);
+  const [newCategory, setNewCategory] = useState("preferences");
+  const [newTitle, setNewTitle] = useState("");
+  const [newText, setNewText] = useState("");
+  const [forgetPreview, setForgetPreview] = useState<ForgetPreview | null>(null);
+  const [exporting, setExporting] = useState(false);
+
+  const loadFacts = useCallback(async () => {
+    const client = store.getState().getClient();
+    if (!client || connectionMode === "preview") return;
+    const res = await client.getFacts();
+    setFactsPage(res);
+  }, [connectionMode, store]);
+
+  useEffect(() => {
+    loadFacts().catch(() => undefined);
+  }, [loadFacts]);
+
+  const filteredFacts = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return factsPage.facts.filter(
+      (f) =>
+        f.category !== "person" &&
+        (!q || f.title.toLowerCase().includes(q) || f.text.toLowerCase().includes(q) || f.category.toLowerCase().includes(q)),
+    );
+  }, [factsPage.facts, query]);
+
+  const handleConfirm = async (id: string) => {
+    const client = store.getState().getClient();
+    if (!client || connectionMode === "preview") {
+      setFactsPage((prev) => ({ ...prev, facts: prev.facts.map((f) => (f.id === id ? { ...f, pending: false } : f)) }));
+      return;
+    }
+    await client.applySettings({ factConfirm: id });
+    await loadFacts();
+  };
+
+  const handleProfile = async (fact: Fact, next: "pin" | "hide" | null) => {
+    const target = fact.profile === next ? null : next;
+    const client = store.getState().getClient();
+    if (!client || connectionMode === "preview") {
+      setFactsPage((prev) => ({
+        ...prev,
+        facts: prev.facts.map((f) => (f.id === fact.id ? { ...f, profile: target ?? undefined } : f)),
+      }));
+      return;
+    }
+    await client.applySettings({ factProfile: { id: fact.id, profile: target } });
+    await loadFacts();
+  };
+
+  const handleOpenForget = async (fact: Fact) => {
+    const client = store.getState().getClient();
+    if (!client || connectionMode === "preview") {
+      setForgetPreview({
+        fact,
+        pieces: [{ id: 1, source: fact.source, title: fact.title, text: fact.text, place: "Memory Graph" }],
+      });
+      return;
+    }
+    const preview = await client.getFactForgetPreview(fact.id);
+    setForgetPreview(preview);
+  };
+
+  const handleForgetConfirm = async () => {
+    if (!forgetPreview) return;
+    const id = forgetPreview.fact.id;
+    const pieces = forgetPreview.pieces.map((p) => p.id);
+    const client = store.getState().getClient();
+    if (!client || connectionMode === "preview") {
+      setFactsPage((prev) => ({ ...prev, facts: prev.facts.filter((f) => f.id !== id) }));
+      setForgetPreview(null);
+      pushToast({ title: "Forgot memory item", tone: "info" });
+      return;
+    }
+    await client.applySettings({ factForget: { id, pieces } });
+    setForgetPreview(null);
+    await loadFacts();
+  };
+
+  const handleSaveNewFact = async () => {
+    if (!newTitle.trim() || !newText.trim()) return;
+    const client = store.getState().getClient();
+    if (!client || connectionMode === "preview") {
+      const created: Fact = {
+        id: `fact-${Date.now()}`,
+        category: newCategory.trim() || "preferences",
+        title: newTitle.trim(),
+        text: newText.trim(),
+        source: "Manual entry",
+        updated: new Date().toISOString(),
+      };
+      setFactsPage((prev) => ({ ...prev, facts: [created, ...prev.facts] }));
+      setNewFactOpen(false);
+      setNewTitle("");
+      setNewText("");
+      return;
+    }
+    await client.applySettings({
+      factSet: { category: newCategory.trim() || "preferences", title: newTitle.trim(), text: newText.trim() },
+    });
+    setNewFactOpen(false);
+    setNewTitle("");
+    setNewText("");
+    await loadFacts();
+  };
+
+  const handleExport = async () => {
+    setExporting(true);
+    try {
+      const client = store.getState().getClient();
+      if (!client || connectionMode === "preview") {
+        await bridge.files.saveFile({
+          name: "emberhut-memory-export.json",
+          text: JSON.stringify(factsPage, null, 2),
+          mimeType: "application/json",
+          mode: "dialog",
+        });
+        pushToast({ title: "Saved preview memory export", tone: "success" });
+        return;
+      }
+      const bytes = await client.exportMemory();
+      const b64 = btoa(String.fromCharCode(...new Uint8Array(bytes)));
+      await bridge.files.saveFile({
+        name: "emberhut-memory-export.zip",
+        dataUrl: `data:application/zip;base64,${b64}`,
+        mimeType: "application/zip",
+        mode: "dialog",
+      });
+      pushToast({ title: "Exported memory archive", tone: "success" });
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-5" data-testid="settings-pane-aboutYou">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="text-[16px] font-semibold text-[var(--eh-text)]">About You &amp; Memory</h2>
+          <p className="text-[12.5px] text-[var(--eh-text-muted)]">Facts, working trials, pinned profile items, and full memory export.</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button
+            size="sm"
+            variant="secondary"
+            loading={exporting}
+            iconLeft={<Download className="h-3.5 w-3.5" />}
+            onClick={() => {
+              handleExport().catch(() => undefined);
+            }}
+          >
+            Export memory
+          </Button>
+          <Button size="sm" variant="primary" iconLeft={<Plus className="h-3.5 w-3.5" />} onClick={() => setNewFactOpen(true)}>
+            Add fact
+          </Button>
+        </div>
+      </div>
+
+      <Card>
+        <CardBody className="flex flex-col gap-3 py-3.5">
+          <Switch
+            checked={nightlyEnabled}
+            onCheckedChange={(checked) => {
+              setNightlyEnabled(checked);
+              const client = store.getState().getClient();
+              if (client && connectionMode !== "preview") {
+                client.applySettings({ memoryNightly: checked }).catch(() => undefined);
+              }
+            }}
+            label="Nightly memory distillation"
+            description="Synthesize concise preference notes from recent completed conversations each night."
+          />
+        </CardBody>
+      </Card>
+
+      {/* Trial rules */}
+      {factsPage.trials && factsPage.trials.length > 0 && (
+        <Card>
+          <CardBody className="flex flex-col gap-2.5 py-3.5">
+            <div className="text-[13.5px] font-semibold text-[var(--eh-text)]">Trial Rules ({factsPage.trials.length})</div>
+            {factsPage.trials.map((trial) => (
+              <div
+                key={trial.id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded border border-[var(--eh-border-subtle)] p-2.5"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="text-[13px] font-medium text-[var(--eh-text)]">{trial.text}</div>
+                  <div className="text-[11.5px] text-[var(--eh-text-muted)]">From: {trial.said}</div>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => {
+                      const client = store.getState().getClient();
+                      if (client && connectionMode !== "preview") {
+                        client
+                          .applySettings({ trialKeep: trial.id })
+                          .then(() => loadFacts())
+                          .catch(() => undefined);
+                      } else {
+                        setFactsPage((prev) => ({ ...prev, trials: (prev.trials ?? []).filter((t) => t.id !== trial.id) }));
+                      }
+                    }}
+                  >
+                    Keep permanently
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      const client = store.getState().getClient();
+                      if (client && connectionMode !== "preview") {
+                        client
+                          .applySettings({ trialDrop: trial.id })
+                          .then(() => loadFacts())
+                          .catch(() => undefined);
+                      } else {
+                        setFactsPage((prev) => ({ ...prev, trials: (prev.trials ?? []).filter((t) => t.id !== trial.id) }));
+                      }
+                    }}
+                  >
+                    Drop
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </CardBody>
+        </Card>
+      )}
+
+      {/* Searchable facts */}
+      <div className="flex items-center gap-2">
+        <div className="max-w-[320px] flex-1">
+          <Input
+            leading={<Search className="h-3.5 w-3.5" />}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Filter facts & preferences..."
+          />
+        </div>
+        <span className="text-[12px] text-[var(--eh-text-muted)]">{filteredFacts.length} facts</span>
+      </div>
+
+      <div className="flex flex-col gap-2.5">
+        {filteredFacts.map((fact) => (
+          <Card key={fact.id}>
+            <CardBody className="flex flex-col gap-2 py-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-[13.5px] font-semibold text-[var(--eh-text)]">{fact.title}</span>
+                  <Badge tone="neutral">{fact.category}</Badge>
+                  {fact.pending && <Badge tone="warn">Pending review</Badge>}
+                  {fact.profile === "pin" && <Badge tone="accent">Pinned</Badge>}
+                  {fact.profile === "hide" && <Badge tone="neutral">Hidden</Badge>}
+                </div>
+                <div className="flex items-center gap-1">
+                  {fact.pending && (
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      iconLeft={<Check className="h-3.5 w-3.5" />}
+                      onClick={() => {
+                        handleConfirm(fact.id).catch(() => undefined);
+                      }}
+                    >
+                      Confirm
+                    </Button>
+                  )}
+                  <Button
+                    size="sm"
+                    variant={fact.profile === "pin" ? "secondary" : "ghost"}
+                    iconLeft={<Pin className="h-3.5 w-3.5" />}
+                    onClick={() => {
+                      handleProfile(fact, "pin").catch(() => undefined);
+                    }}
+                  >
+                    {fact.profile === "pin" ? "Unpin" : "Pin"}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant={fact.profile === "hide" ? "secondary" : "ghost"}
+                    iconLeft={<EyeOff className="h-3.5 w-3.5" />}
+                    onClick={() => {
+                      handleProfile(fact, "hide").catch(() => undefined);
+                    }}
+                  >
+                    {fact.profile === "hide" ? "Unhide" : "Hide"}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    iconLeft={<Trash2 className="h-3.5 w-3.5" />}
+                    onClick={() => {
+                      handleOpenForget(fact).catch(() => undefined);
+                    }}
+                  >
+                    Forget
+                  </Button>
+                </div>
+              </div>
+              <p className="text-[12.5px] text-[var(--eh-text-muted)]">{fact.text}</p>
+            </CardBody>
+          </Card>
+        ))}
+      </div>
+
+      {/* Add fact dialog */}
+      <Dialog
+        open={newFactOpen}
+        onOpenChange={setNewFactOpen}
+        title="Add Memory Fact"
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setNewFactOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              disabled={!newTitle.trim() || !newText.trim()}
+              onClick={() => {
+                handleSaveNewFact().catch(() => undefined);
+              }}
+            >
+              Save fact
+            </Button>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-3">
+          <Input
+            label="Category"
+            value={newCategory}
+            onChange={(e) => setNewCategory(e.target.value)}
+            placeholder="preferences / work / life"
+          />
+          <Input label="Title" value={newTitle} onChange={(e) => setNewTitle(e.target.value)} placeholder="Short label" />
+          <Textarea label="Detail" value={newText} onChange={(e) => setNewText(e.target.value)} placeholder="What should Ember remember?" />
+        </div>
+      </Dialog>
+
+      {/* Forget confirmation dialog */}
+      <Dialog
+        open={Boolean(forgetPreview)}
+        onOpenChange={(open) => {
+          if (!open) setForgetPreview(null);
+        }}
+        title="Forget Fact & Linked Evidence"
+        description={forgetPreview ? `Remove "${forgetPreview.fact.title}" and ${forgetPreview.pieces.length} linked memory piece(s)?` : ""}
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setForgetPreview(null)}>
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              onClick={() => {
+                handleForgetConfirm().catch(() => undefined);
+              }}
+            >
+              Forget permanently
+            </Button>
+          </>
+        }
+      >
+        <div className="text-[12.5px] text-[var(--eh-text-muted)]">{forgetPreview?.fact.text}</div>
+      </Dialog>
+    </div>
+  );
+}
+
+/** Settings pane: Privacy controls, Quiet Hours, Notification test, archived rooms, and Dark Room clear. */
+export function SettingsPrivacyPane() {
+  const store = useWorkspaceStoreApi();
+  const bridge = useMemo(() => getDesktopBridge(), []);
+  const { pushToast } = useToast();
+  const state = useWorkspace((s) => s.state);
+  const connectionMode = useWorkspace((s) => s.connectionMode);
+
+  const [quiet, setQuiet] = useState<QuietHoursPref>(() => loadQuietHours());
+
+  const updateQuiet = (next: QuietHoursPref) => {
+    setQuiet(next);
+    try {
+      if (typeof localStorage !== "undefined") localStorage.setItem(QUIET_HOURS_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage failures
+    }
+  };
+
+  const inactiveRooms = useMemo(() => (state?.rooms ?? []).filter((r) => !r.active), [state?.rooms]);
+
+  return (
+    <div className="flex flex-col gap-5" data-testid="settings-pane-privacy">
+      <div>
+        <h2 className="text-[16px] font-semibold text-[var(--eh-text)]">Privacy &amp; Notifications</h2>
+        <p className="text-[12.5px] text-[var(--eh-text-muted)]">
+          Quiet hours schedule, desktop notification tests, and off-the-record isolation.
+        </p>
+      </div>
+
+      {/* Quiet hours & Notification test */}
+      <Card>
+        <CardBody className="flex flex-col gap-3.5 py-3.5">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-[13.5px] font-semibold text-[var(--eh-text)]">
+              <Bell className="h-4 w-4 text-[var(--eh-accent)]" />
+              <span>Desktop Notifications &amp; Quiet Hours</span>
+            </div>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => {
+                bridge.shell.notify({ title: "Emberhut", body: "Desktop notifications are active." }).catch(() => undefined);
+                pushToast({ title: "Dispatched sample desktop notification", tone: "info" });
+              }}
+            >
+              Send test notification
+            </Button>
+          </div>
+
+          <Switch
+            checked={quiet.enabled}
+            onCheckedChange={(enabled) => updateQuiet({ ...quiet, enabled })}
+            label="Enable quiet hours"
+            description="Suppress non-urgent check-ins and routine sounds overnight."
+          />
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Input
+              label="Quiet start (24h)"
+              value={quiet.start}
+              disabled={!quiet.enabled}
+              onChange={(e) => updateQuiet({ ...quiet, start: e.target.value })}
+            />
+            <Input
+              label="Quiet end (24h)"
+              value={quiet.end}
+              disabled={!quiet.enabled}
+              onChange={(e) => updateQuiet({ ...quiet, end: e.target.value })}
+            />
+          </div>
+        </CardBody>
+      </Card>
+
+      {/* Dark room */}
+      <Card>
+        <CardBody className="flex flex-wrap items-center justify-between gap-3 py-3.5">
+          <div className="flex items-center gap-2.5">
+            <Moon className="h-4 w-4 text-[var(--eh-text-muted)]" />
+            <div>
+              <div className="text-[13.5px] font-semibold text-[var(--eh-text)]">Dark Room isolation</div>
+              <div className="text-[12px] text-[var(--eh-text-muted)]">Clear scratch off-the-record Dark Room conversation history.</div>
+            </div>
+          </div>
+          <Button
+            size="sm"
+            variant="danger"
+            onClick={() => {
+              const client = store.getState().getClient();
+              if (client && connectionMode !== "preview") {
+                client
+                  .clearDarkRoom()
+                  .then(() => pushToast({ title: "Cleared Dark Room history", tone: "info" }))
+                  .catch(() => undefined);
+              } else {
+                pushToast({ title: "Cleared Dark Room history (preview)", tone: "info" });
+              }
+            }}
+          >
+            Clear Dark Room
+          </Button>
+        </CardBody>
+      </Card>
+
+      {/* Inactive/paused rooms */}
+      <Card>
+        <CardBody className="flex flex-col gap-2 py-3.5">
+          <div className="flex items-center gap-2 text-[13.5px] font-semibold text-[var(--eh-text)]">
+            <Lock className="h-4 w-4 text-[var(--eh-text-muted)]" />
+            <span>Inactive &amp; Archived Rooms ({inactiveRooms.length})</span>
+          </div>
+          {inactiveRooms.length === 0 ? (
+            <div className="text-[12.5px] text-[var(--eh-text-muted)]">All rooms are currently active.</div>
+          ) : (
+            inactiveRooms.map((r) => (
+              <div key={r.id} className="flex items-center justify-between text-[12.5px]">
+                <span className="text-[var(--eh-text)]">{r.name}</span>
+                <Badge tone="neutral">{r.status ?? "inactive"}</Badge>
+              </div>
+            ))
+          )}
+        </CardBody>
+      </Card>
+    </div>
+  );
+}
+
+/** Settings pane: Sharing preview & waitlist opt-in. */
+export function SettingsSharingPane() {
+  const store = useWorkspaceStoreApi();
+  const { pushToast } = useToast();
+  const connectionMode = useWorkspace((s) => s.connectionMode);
+  const [joined, setJoined] = useState(false);
+
+  return (
+    <div className="flex flex-col gap-5" data-testid="settings-pane-sharing">
+      <div>
+        <h2 className="text-[16px] font-semibold text-[var(--eh-text)]">Sharing &amp; Collaboration</h2>
+        <p className="text-[12.5px] text-[var(--eh-text-muted)]">End-to-end encrypted room and project sharing for companion Huts.</p>
+      </div>
+
+      <Card>
+        <CardBody className="flex flex-col gap-3 py-4">
+          <div className="flex items-center gap-2">
+            <Sparkles className="h-4 w-4 text-[var(--eh-accent)]" />
+            <span className="text-[14px] font-semibold text-[var(--eh-text)]">Multi-Hut Shared Rooms (Early Preview)</span>
+            <Badge tone="accent">Invite-only</Badge>
+          </div>
+          <p className="text-[12.5px] text-[var(--eh-text-muted)]">
+            Collaborate selectively on specific project rooms while keeping personal notes, memory facts, and credentials local to your own
+            Hut.
+          </p>
+          <div>
+            <Button
+              size="sm"
+              variant={joined ? "secondary" : "primary"}
+              disabled={joined}
+              onClick={() => {
+                const client = store.getState().getClient();
+                if (client && connectionMode !== "preview") {
+                  client.joinWaitlist("sharing").catch(() => undefined);
+                }
+                setJoined(true);
+                pushToast({ title: "Added to sharing early access list", tone: "success" });
+              }}
+            >
+              {joined ? "On early access list" : "Request early access"}
+            </Button>
+          </div>
+        </CardBody>
+      </Card>
+    </div>
+  );
+}
+
+interface ShortcutItem {
+  combo: string;
+  action: string;
+  category: string;
+}
+
+/** Settings pane: Searchable OS-aware Keyboard Shortcuts reference, Diagnostics loop report, and Connect switcher. */
+export function SettingsAdvancedPane({ isMac }: { isMac: boolean }) {
+  const store = useWorkspaceStoreApi();
+  const connectionMode = useWorkspace((s) => s.connectionMode);
+
+  const [filter, setFilter] = useState("");
+  const [loop, setLoop] = useState<LoopReport | null>(null);
+  const [loadingLoop, setLoadingLoop] = useState(false);
+
+  const mod = isMac ? "⌘" : "Ctrl";
+  const shortcuts: readonly ShortcutItem[] = useMemo(
+    () => [
+      { category: "Navigation", combo: `${mod}K`, action: "Open Spotlight command palette" },
+      { category: "Navigation", combo: isMac ? "⌃⌘S" : "Ctrl+Shift+S", action: "Toggle sidebar" },
+      { category: "Navigation", combo: `${mod}[`, action: "Go back in navigation history" },
+      { category: "Navigation", combo: `${mod},`, action: "Open Settings" },
+      { category: "Navigation", combo: `${mod}0 .. ${mod}9`, action: "Quick-switch chat rooms" },
+      { category: "Quick Capture", combo: `${mod}+Shift+Y`, action: "Open Quick Note overlay" },
+      { category: "Quick Capture", combo: `${mod}+Shift+D`, action: "Open Daily Notes / Diary" },
+      { category: "Quick Capture", combo: `${mod}+Shift+N`, action: "Open full Quick Note view" },
+      { category: "Views", combo: `${mod}+Shift+C`, action: "Open Calendar & Deadlines" },
+      { category: "Views", combo: `${mod}+Shift+P`, action: "Open Multi-Agent Party" },
+      { category: "Chat & Panels", combo: `${mod}.`, action: "Toggle Runtime (Model/Machine/Account) popover" },
+      { category: "Chat & Panels", combo: `${mod}+Shift+Enter`, action: "Expand or restore HTML Report pane" },
+      { category: "Chat & Panels", combo: "Esc", action: "Dismiss overlay, File Viewer, Quick Note, or Report" },
+    ],
+    [isMac, mod],
+  );
+
+  const filteredShortcuts = useMemo(() => {
+    const q = filter.trim().toLowerCase();
+    return q
+      ? shortcuts.filter(
+          (s) => s.action.toLowerCase().includes(q) || s.combo.toLowerCase().includes(q) || s.category.toLowerCase().includes(q),
+        )
+      : shortcuts;
+  }, [filter, shortcuts]);
+
+  const runLoopCheck = async () => {
+    const client = store.getState().getClient();
+    if (!client || connectionMode === "preview") {
+      setLoop({ lag: 3, slow: [{ name: "render:room-list", ms: 4 }] });
+      return;
+    }
+    setLoadingLoop(true);
+    try {
+      const report = await client.getLoopReport();
+      setLoop(report);
+    } finally {
+      setLoadingLoop(false);
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-5" data-testid="settings-pane-advanced">
+      <div>
+        <h2 className="text-[16px] font-semibold text-[var(--eh-text)]">Keyboard Shortcuts &amp; Diagnostics</h2>
+        <p className="text-[12.5px] text-[var(--eh-text-muted)]">
+          Complete desktop keymap plus server event-loop and connection diagnostics.
+        </p>
+      </div>
+
+      {/* Shortcuts */}
+      <Card>
+        <CardBody className="flex flex-col gap-3 py-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-[13.5px] font-semibold text-[var(--eh-text)]">
+              <Keyboard className="h-4 w-4 text-[var(--eh-accent)]" />
+              <span>Keyboard Shortcuts ({filteredShortcuts.length})</span>
+            </div>
+            <div className="w-[230px]">
+              <Input
+                leading={<Search className="h-3.5 w-3.5" />}
+                value={filter}
+                onChange={(e) => setFilter(e.target.value)}
+                placeholder="Search shortcuts..."
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-col divide-y divide-[var(--eh-border-subtle)]">
+            {filteredShortcuts.map((item) => (
+              <div key={`${item.combo}-${item.action}`} className="flex items-center justify-between gap-3 py-2 first:pt-1 last:pb-1">
+                <div className="flex items-center gap-2">
+                  <Badge tone="neutral">{item.category}</Badge>
+                  <span className="text-[12.5px] text-[var(--eh-text)]">{item.action}</span>
+                </div>
+                <kbd className="rounded border border-[var(--eh-border)] bg-[var(--eh-surface-raised)] px-2 py-0.5 font-mono text-[11.5px] text-[var(--eh-text)]">
+                  {item.combo}
+                </kbd>
+              </div>
+            ))}
+          </div>
+        </CardBody>
+      </Card>
+
+      {/* Diagnostics + Switch server */}
+      <Card>
+        <CardBody className="flex flex-col gap-3 py-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-[13.5px] font-semibold text-[var(--eh-text)]">
+              <Activity className="h-4 w-4 text-[var(--eh-info)]" />
+              <span>Server Diagnostics &amp; Workplaces</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button
+                size="sm"
+                variant="secondary"
+                loading={loadingLoop}
+                iconLeft={<RefreshCw className="h-3.5 w-3.5" />}
+                onClick={() => {
+                  runLoopCheck().catch(() => undefined);
+                }}
+              >
+                Measure loop lag
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => store.getState().navigate({ kind: "connect" })}>
+                Switch Hut / Workplace
+              </Button>
+            </div>
+          </div>
+
+          {loop && (
+            <div className="rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] p-3 text-[12px]">
+              <div className="font-medium text-[var(--eh-text)]">Event-loop lag: {loop.lag} ms</div>
+              {loop.slow.length > 0 && (
+                <div className="mt-1 text-[var(--eh-text-muted)]">
+                  Slow ticks: {loop.slow.map((s) => `${s.name} (${s.ms} ms)`).join(", ")}
+                </div>
+              )}
+            </div>
+          )}
+        </CardBody>
+      </Card>
+    </div>
+  );
+}
+
+/** Settings pane: Desktop release channel & auto-update check. */
+export function SettingsUpdatesPane() {
+  const bridge = useMemo(() => getDesktopBridge(), []);
+  const { pushToast } = useToast();
+  const [status, setStatus] = useState<UpdaterStatus | null>(null);
+  const [checking, setChecking] = useState(false);
+
+  useEffect(() => {
+    bridge.updater
+      .getStatus()
+      .then(setStatus)
+      .catch(() => undefined);
+  }, [bridge]);
+
+  const handleChannelChange = async (channel: UpdaterStatus["channel"]) => {
+    const next = await bridge.updater.setChannel(channel);
+    setStatus(next);
+    pushToast({ title: `Release channel switched to ${channel}`, tone: "info" });
+  };
+
+  const handleCheckNow = async () => {
+    setChecking(true);
+    try {
+      const next = await bridge.updater.checkNow();
+      setStatus(next);
+      pushToast({
+        title: next.availableVersion ? `Update ${next.availableVersion} available` : "You are on the latest version",
+        tone: next.availableVersion ? "info" : "success",
+      });
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-5" data-testid="settings-pane-updates">
+      <div>
+        <h2 className="text-[16px] font-semibold text-[var(--eh-text)]">Updates &amp; Release Channel</h2>
+        <p className="text-[12.5px] text-[var(--eh-text-muted)]">Choose between Alpha, Beta, and Stable desktop updates.</p>
+      </div>
+
+      <Card>
+        <CardBody className="flex flex-col gap-4 py-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="text-[13.5px] font-semibold text-[var(--eh-text)]">
+                Current version: <span className="font-mono">{status?.currentVersion ?? "0.1.0"}</span>
+              </div>
+              <div className="text-[12px] text-[var(--eh-text-muted)]">
+                {status?.availableVersion ? `Available: ${status.availableVersion}` : "No pending updates downloaded."}
+              </div>
+            </div>
+
+            <Button
+              size="sm"
+              variant="primary"
+              loading={checking || Boolean(status?.checking)}
+              iconLeft={<RefreshCw className="h-3.5 w-3.5" />}
+              onClick={() => {
+                handleCheckNow().catch(() => undefined);
+              }}
+            >
+              Check for updates
+            </Button>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--eh-border-subtle)] pt-3">
+            <div>
+              <div className="text-[13px] font-medium text-[var(--eh-text)]">Release channel</div>
+              <div className="text-[12px] text-[var(--eh-text-muted)]">Alpha includes newest parity improvements immediately.</div>
+            </div>
+            <SegmentedControl
+              aria-label="Release channel"
+              value={status?.channel ?? "alpha"}
+              onChange={(val) => {
+                handleChannelChange(val).catch(() => undefined);
+              }}
+              options={[
+                { value: "alpha", label: "Alpha" },
+                { value: "beta", label: "Beta" },
+                { value: "stable", label: "Stable" },
+              ]}
+            />
+          </div>
+
+          {status?.error && <div className="text-[12px] text-[var(--eh-danger-text)]">{status.error}</div>}
+        </CardBody>
+      </Card>
+    </div>
+  );
+}

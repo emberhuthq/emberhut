@@ -71,4 +71,5 @@ export interface ThemeChange {
   appearance?: Appearance;
   accent?: string | null;
   emberTint?: EmberTintId;
+  preview?: boolean;
 }

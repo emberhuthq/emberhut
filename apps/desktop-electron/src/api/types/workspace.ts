@@ -245,7 +245,10 @@ export type ChromeAction =
   | { kind: "rename"; id: number; label: string }
   | { kind: "drop"; id: number }
   | { kind: "revoke"; id: number }
-  | { kind: "pause"; id: number; minutes: number }
+  | { kind: "unpair"; id: number }
+  | { kind: "cancel"; code: string }
+  | { kind: "handback"; id: number }
+  | { kind: "pause"; id: number; minutes?: number | null }
   | { kind: "takeover"; id: number };
 
 export interface ChromeReply {
@@ -394,16 +397,28 @@ export interface MachinesPage {
 
 export interface JobActivity {
   text: string;
-  at: Instant;
+  at?: Instant | null;
+  from?: string;
+}
+
+export interface JobTask {
+  id: number;
+  title: string;
+  status: string;
 }
 
 export interface Job {
   id: string;
-  machine: string;
+  machine?: string;
+  place?: string;
   kind?: string;
   name?: string | null;
+  title?: string;
+  what?: string;
   pid?: number | null;
-  task?: number | null;
+  task?: number | JobTask | null;
+  tasks?: number[];
+  linked?: string | null;
   key?: string | null;
   taskTitle?: string | null;
   foundBy?: string | null;
@@ -427,11 +442,11 @@ export interface Job {
 export interface JobsPage {
   at: Instant;
   jobs: Job[];
-  mac?: { online?: boolean; error?: string | null } | null;
+  mac?: { ok?: boolean; online?: boolean; error?: string | null } | null;
 }
 
 export interface JobAction {
-  machine: string;
+  machine?: string;
   id: string;
   action: "stop" | "clear" | (string & {});
 }
@@ -605,9 +620,78 @@ export interface PartyReply extends Reply {
 
 export interface DarkMessage {
   id: number;
-  mine: boolean;
+  mine?: boolean;
+  role?: "user" | "assistant";
   text: string;
   at: Instant;
+}
+
+export type PartyEvent =
+  | { type: "snapshot"; party: Party | null; messages: PartyMessage[] }
+  | { type: "party"; party: Party | null }
+  | { type: "message"; message: PartyMessage }
+  | { type: "speaking"; speaking: PartySpeaking | null };
+
+export interface RunnerRow {
+  name: string;
+  place?: string | null;
+  platform?: string | null;
+  version?: string | null;
+  connected?: boolean;
+  lastSeen?: Instant | null;
+}
+
+export interface RunnersPage {
+  runners: RunnerRow[];
+}
+
+export interface RunnerCode {
+  code: string;
+  expiresAt: Instant;
+  server: string;
+  reachable: boolean;
+  install: {
+    command: string;
+    shell: string;
+    powershell: string;
+  };
+}
+
+export interface ForgetPiece {
+  id: number;
+  source: string;
+  title: string;
+  text: string;
+  place: string;
+  at?: Instant | null;
+}
+
+export interface ForgetPreview {
+  fact: Fact;
+  pieces: ForgetPiece[];
+}
+
+export interface LoopReport {
+  lag: number;
+  slow: { name: string; ms: number; at?: Instant }[];
+}
+
+export interface WaitlistEntry {
+  id: string;
+  joined: boolean;
+  joinedAt?: Instant | null;
+}
+
+export interface NewAgentRequest {
+  id: string;
+  name: string;
+  persona?: string | null;
+  principal: string;
+  room?: number;
+  project?: number | null;
+  spendCapCents?: number | null;
+  enabled?: boolean;
+  workerShell?: boolean;
 }
 
 export interface DarkRoom {
@@ -648,6 +732,7 @@ export interface Agent extends AgentRow {
   project?: number | null;
   spendCapCents?: number | null;
   spendCurrency?: string | null;
+  workerShell?: boolean;
 }
 
 export interface AgentsPage {

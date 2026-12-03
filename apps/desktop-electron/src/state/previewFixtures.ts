@@ -9,6 +9,22 @@ import type {
   RoomRow,
   RoomTargetPage,
 } from "@/api/types.ts";
+import {
+  PREVIEW_ACCOUNTS,
+  PREVIEW_AGENTS,
+  PREVIEW_AREAS,
+  PREVIEW_AUTH_DEVICES,
+  PREVIEW_BROWSER,
+  PREVIEW_CHROME,
+  PREVIEW_CHROME_PAIRING,
+  PREVIEW_EXTRA_PROJECTS,
+  PREVIEW_NODE_CARD,
+  PREVIEW_NODE_LINKS,
+  PREVIEW_REPORT,
+  PREVIEW_SCHEDULED,
+  PREVIEW_TODOS,
+  PREVIEW_USAGE,
+} from "@/features/phase4PreviewData.ts";
 
 export const PREVIEW_REPORT_HTML = `<!doctype html>
 <html lang="en">
@@ -389,47 +405,44 @@ export function buildPreviewState(roomId = 1, demoMode: string | null = null): E
     roomAccount: PREVIEW_ROOM_ACCOUNT.current,
     voice: true,
     needs: { total: 3, tasks: 2, sessions: 0, approvals: 1, later: 1 },
-    projects: [
-      {
-        id: 10,
-        name: "Desktop Shell",
-        goal: 2,
-        priority: 1,
-        kind: "deliverable",
-        hard: true,
-        status: "active",
-        open: 4,
-        doneWeek: 7,
-        health: "on_track",
-        hoursLeft: 6,
-      },
-      {
-        id: 11,
-        name: "Design System",
-        goal: 4,
-        priority: 2,
-        kind: "ongoing",
-        hard: false,
-        status: "active",
-        open: 2,
-        doneWeek: 5,
-        health: "on_track",
-        hoursLeft: 3,
-      },
-      {
-        id: 12,
-        name: "Local Hut Runtime",
-        goal: 3,
-        priority: 2,
-        kind: "ongoing",
-        hard: false,
-        status: "active",
-        open: 1,
-        doneWeek: 3,
-        health: "on_track",
-        hoursLeft: 2,
-      },
-    ],
+    projects: [...PREVIEW_EXTRA_PROJECTS],
+    areas: [...PREVIEW_AREAS],
+    todos: [...PREVIEW_TODOS],
+    report: PREVIEW_REPORT,
+    accounts: [...PREVIEW_ACCOUNTS],
+    usage: [...PREVIEW_USAGE],
+    auth: { mode: "report", bound: true, devices: [...PREVIEW_AUTH_DEVICES] },
+    chrome: [...PREVIEW_CHROME],
+    chromePairing: [...PREVIEW_CHROME_PAIRING],
+    agents: PREVIEW_AGENTS.map((a) => ({
+      id: a.id,
+      name: a.name,
+      principal: a.principal,
+      room: a.room,
+      enabled: a.enabled,
+      pendingApprovals: a.pendingApprovals,
+    })),
+    nodeCard: PREVIEW_NODE_CARD,
+    nodeLinks: [...PREVIEW_NODE_LINKS],
+    browser: PREVIEW_BROWSER,
+    watches: PREVIEW_SCHEDULED.items
+      .filter((s) => s.watch)
+      .map((s) => ({
+        id: s.watch!,
+        title: s.title,
+        what: s.title,
+        every: 900,
+        until: s.nextAt ?? new Date().toISOString(),
+        nextAt: s.nextAt ?? new Date().toISOString(),
+        note: s.note ?? "",
+        noteAt: s.noteAt,
+      })),
+    checkins: PREVIEW_SCHEDULED.items
+      .filter((s) => s.checkin)
+      .map((s) => ({
+        at: s.checkin!,
+        why: s.title,
+      })),
     goals: [
       {
         id: 1,

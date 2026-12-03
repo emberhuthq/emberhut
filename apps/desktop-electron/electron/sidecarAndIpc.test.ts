@@ -148,6 +148,49 @@ describe("HutSidecar paths, discovery, and lifecycle", () => {
     sidecar.letGoOnQuit();
     expect(terminatedPids).toEqual([4242]);
   });
+
+  it("reads log tail lines and preserves process when Keep Lit is enabled", async () => {
+    const files = new Map<string, string>();
+    const paths = resolveHutPaths("linux", "/home/example", {});
+    files.set(paths.machineKeyPath, "key");
+    files.set(paths.logPath, ["line-1", "line-2", "line-3", "line-4"].join("\n"));
+    files.set(paths.statePath, JSON.stringify({ pid: 9001, keep: { whenClosed: false, atLogin: false } }));
+
+    const terminated: number[] = [];
+    const sidecar = new HutSidecar({
+      platform: "linux",
+      paths,
+      binaryPath: "/usr/local/bin/emberhut-server",
+      runner: {
+        spawnDetachedLog: () => ({ pid: 9001, hasExited: () => false, kill: () => undefined }),
+        runSync: () => ({ ok: true, stdout: "", stderr: "" }),
+        terminatePid: (pid) => terminated.push(pid),
+        isPidAlive: () => true,
+      },
+      prober: {
+        checkHealth: () => Promise.resolve(true),
+        probeMachineId: () => Promise.resolve("machine-abc"),
+      },
+      fs: {
+        exists: (t) => files.has(t),
+        isExecutableFile: () => true,
+        ensureDirPrivate: () => undefined,
+        ensureFilePrivate: () => undefined,
+        readText: (t) => files.get(t) ?? null,
+        writeTextPrivate: (t, c) => {
+          files.set(t, c);
+        },
+      },
+    });
+
+    expect(sidecar.readLogs(2)).toBe("line-3\nline-4");
+
+    const updated = await sidecar.setKeepLit({ whenClosed: true, atLogin: false });
+    expect(updated.keep).toEqual({ whenClosed: true, atLogin: false });
+
+    sidecar.letGoOnQuit();
+    expect(terminated).toEqual([]);
+  });
 });
 
 describe("CredentialStore and external URL security", () => {

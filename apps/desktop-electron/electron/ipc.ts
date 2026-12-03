@@ -1,11 +1,15 @@
-import { dialog, ipcMain, Notification, shell, type BrowserWindow } from "electron";
+import { app, dialog, ipcMain, Notification, shell, type BrowserWindow } from "electron";
 import fs from "node:fs";
 import path from "node:path";
 import {
   IPC_CHANNELS,
+  type HutKeepLit,
+  type MenuSyncState,
   type NotificationPayload,
   type PickedFile,
   type PickedFileContent,
+  type SaveFileRequest,
+  type SaveFileResult,
   type SessionTokens,
   type UpdaterStatus,
 } from "../src/shared/ipc.ts";
@@ -108,6 +112,8 @@ export interface IpcDependencies {
   credentials: CredentialStore;
   hut: HutSidecar;
   onSyncWindowTheme: (scheme: "light" | "dark", backgroundHex: string) => void;
+  consumePendingDeepLink?: () => string | null;
+  onSyncMenuState?: (state: MenuSyncState) => void;
 }
 
 /** Registers validated IPC handlers for the single BrowserWindow renderer. */
@@ -183,6 +189,55 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
   ipcMain.handle(IPC_CHANNELS.HUT_START, () => deps.hut.start());
   ipcMain.handle(IPC_CHANNELS.HUT_PAIR_CODE, () => deps.hut.pairCode());
   ipcMain.handle(IPC_CHANNELS.HUT_STOP, () => deps.hut.stop());
+  ipcMain.handle(IPC_CHANNELS.HUT_READ_LOGS, (_event, maxLines?: unknown) => {
+    const count = typeof maxLines === "number" && Number.isFinite(maxLines) ? Math.max(10, Math.min(2000, Math.floor(maxLines))) : 200;
+    return deps.hut.readLogs(count);
+  });
+  ipcMain.handle(IPC_CHANNELS.HUT_SET_KEEP_LIT, (_event, payload: unknown) => {
+    const candidate = payload as Partial<HutKeepLit> | null;
+    if (!candidate || typeof candidate.whenClosed !== "boolean" || typeof candidate.atLogin !== "boolean") {
+      throw new Error("Invalid keep-lit payload");
+    }
+    return deps.hut.setKeepLit({ whenClosed: candidate.whenClosed, atLogin: candidate.atLogin });
+  });
+
+  const savedPaths = new Set<string>();
+
+  function safeFilename(raw: string): string {
+    const base = path.basename(raw.trim() || "download");
+    const sanitized = Array.from(base, (ch) => {
+      const code = ch.charCodeAt(0);
+      return code < 32 || '<>:"/\\|?*'.includes(ch) ? "_" : ch;
+    }).join("");
+    return sanitized || "download";
+  }
+
+  function nextAvailablePath(dir: string, filename: string): string {
+    const ext = path.extname(filename);
+    const stem = ext ? filename.slice(0, -ext.length) : filename;
+    let candidate = path.join(dir, filename);
+    if (!fs.existsSync(candidate)) return candidate;
+    for (let i = 1; i <= 9999; i += 1) {
+      candidate = path.join(dir, `${stem} (${i})${ext}`);
+      if (!fs.existsSync(candidate)) return candidate;
+    }
+    return path.join(dir, `${stem}-${Date.now()}${ext}`);
+  }
+
+  function bufferFromSaveRequest(req: SaveFileRequest): Buffer {
+    if (typeof req.dataUrl === "string" && req.dataUrl.startsWith("data:")) {
+      const comma = req.dataUrl.indexOf(",");
+      if (comma > 0) {
+        const meta = req.dataUrl.slice(0, comma);
+        const payload = req.dataUrl.slice(comma + 1);
+        if (meta.includes(";base64")) {
+          return Buffer.from(payload, "base64");
+        }
+        return Buffer.from(decodeURIComponent(payload), "utf8");
+      }
+    }
+    return Buffer.from(req.text ?? "", "utf8");
+  }
 
   ipcMain.handle(IPC_CHANNELS.FILES_PICK, async (_event, options?: unknown): Promise<PickedFile[]> => {
     const win = deps.getWindow();
@@ -209,6 +264,43 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     return pickedRegistry.readGranted(rawPath);
   });
 
+  ipcMain.handle(IPC_CHANNELS.FILES_SAVE, async (_event, rawReq: unknown): Promise<SaveFileResult> => {
+    const req = rawReq as Partial<SaveFileRequest> | null;
+    if (!req || typeof req.name !== "string") {
+      throw new Error("Invalid file save payload");
+    }
+    const cleanName = safeFilename(req.name);
+    const downloadsDir = app.getPath("downloads");
+    const win = deps.getWindow();
+    let targetPath: string;
+    if (req.mode === "dialog") {
+      const saveOpts = { defaultPath: path.join(downloadsDir, cleanName) };
+      const picked = win ? await dialog.showSaveDialog(win, saveOpts) : await dialog.showSaveDialog(saveOpts);
+      if (picked.canceled || !picked.filePath) {
+        return { saved: false, path: null };
+      }
+      targetPath = path.resolve(picked.filePath);
+    } else {
+      fs.mkdirSync(downloadsDir, { recursive: true });
+      targetPath = nextAvailablePath(downloadsDir, cleanName);
+    }
+    const bytes = bufferFromSaveRequest({ name: cleanName, dataUrl: req.dataUrl, text: req.text, mimeType: req.mimeType, mode: req.mode });
+    fs.writeFileSync(targetPath, bytes);
+    savedPaths.add(targetPath);
+    shell.showItemInFolder(targetPath);
+    return { saved: true, path: targetPath };
+  });
+
+  ipcMain.handle(IPC_CHANNELS.FILES_REVEAL, (_event, rawPath: unknown): boolean => {
+    if (typeof rawPath !== "string" || !rawPath.trim()) return false;
+    const resolved = path.resolve(rawPath);
+    const downloadsDir = path.resolve(app.getPath("downloads"));
+    const allowed = pickedRegistry.isGranted(resolved) || savedPaths.has(resolved) || resolved.startsWith(`${downloadsDir}${path.sep}`);
+    if (!allowed || !fs.existsSync(resolved)) return false;
+    shell.showItemInFolder(resolved);
+    return true;
+  });
+
   ipcMain.handle(IPC_CHANNELS.SHELL_OPEN_EXTERNAL, async (_event, rawUrl: unknown) => {
     if (typeof rawUrl !== "string") return false;
     const safe = normalizeExternalUrl(rawUrl);
@@ -232,5 +324,24 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
   ipcMain.handle(IPC_CHANNELS.UPDATER_CHECK, () => {
     // Phase 5 hooks static release feed checks per ADR 0039.
     return { ...updaterState, checking: false };
+  });
+
+  ipcMain.handle(IPC_CHANNELS.UPDATER_SET_CHANNEL, (_event, channel: unknown) => {
+    if (channel !== "alpha" && channel !== "beta" && channel !== "stable") {
+      throw new Error("Invalid release channel");
+    }
+    updaterState.channel = channel;
+    return { ...updaterState };
+  });
+
+  ipcMain.handle(IPC_CHANNELS.DEEPLINK_GET_PENDING, () => deps.consumePendingDeepLink?.() ?? null);
+
+  ipcMain.handle(IPC_CHANNELS.MENU_SYNC_STATE, (_event, rawState: unknown) => {
+    const candidate = rawState as Partial<MenuSyncState> | null;
+    if (!candidate || typeof candidate.sidebarOpen !== "boolean") return;
+    deps.onSyncMenuState?.({
+      sidebarOpen: candidate.sidebarOpen,
+      emberName: typeof candidate.emberName === "string" ? candidate.emberName : null,
+    });
   });
 }

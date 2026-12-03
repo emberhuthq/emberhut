@@ -1,12 +1,50 @@
-import { app, BrowserWindow, Menu, nativeTheme, safeStorage, session, shell, type BrowserWindowConstructorOptions } from "electron";
+import {
+  app,
+  BrowserWindow,
+  Menu,
+  nativeTheme,
+  safeStorage,
+  session,
+  shell,
+  type BrowserWindowConstructorOptions,
+  type MenuItemConstructorOptions,
+} from "electron";
 import path from "node:path";
-import { IPC_CHANNELS } from "../src/shared/ipc.ts";
+import { IPC_CHANNELS, type MenuAction, type MenuSyncState } from "../src/shared/ipc.ts";
 import { CredentialStore } from "./credentials.ts";
 import { fetchLoopbackProber, findServerBinary, HutSidecar, nodeProcessRunner, nodeSidecarFs, resolveHutPaths } from "./hutSidecar.ts";
 import { normalizeExternalUrl, registerIpcHandlers } from "./ipc.ts";
 
 let mainWindow: BrowserWindow | null = null;
 let currentBgColor = nativeTheme.shouldUseDarkColors ? "#15110E" : "#F6F0E6";
+let pendingDeepLink: string | null = null;
+let menuState: MenuSyncState = { sidebarOpen: true, emberName: null };
+
+function extractDeepLinkFromArgv(argv: readonly string[]): string | null {
+  for (const arg of argv) {
+    if (typeof arg === "string" && arg.toLowerCase().startsWith("emberhut://")) {
+      return arg;
+    }
+  }
+  return null;
+}
+
+function dispatchDeepLink(url: string): void {
+  if (!url.toLowerCase().startsWith("emberhut://")) return;
+  if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isLoadingMainFrame()) {
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.focus();
+    mainWindow.webContents.send(IPC_CHANNELS.DEEPLINK_ON_OPEN, url);
+    return;
+  }
+  pendingDeepLink = url;
+}
+
+function sendMenuAction(action: MenuAction): void {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send(IPC_CHANNELS.MENU_ON_ACTION, action);
+  }
+}
 
 const hutPaths = resolveHutPaths(process.platform, app.getPath("home"), process.env);
 const serverBinary = findServerBinary({
@@ -80,11 +118,23 @@ function installMacMenu(): void {
     Menu.setApplicationMenu(null);
     return;
   }
-  const menu = Menu.buildFromTemplate([
+  const emberLabel = menuState.emberName?.trim() || "Your ember";
+  const sidebarLabel = menuState.sidebarOpen ? "Hide Sidebar" : "Show Sidebar";
+  const template: MenuItemConstructorOptions[] = [
     {
       label: "Emberhut",
       submenu: [
         { role: "about" },
+        {
+          label: "Check for Updates…",
+          click: () => sendMenuAction({ kind: "checkUpdates" }),
+        },
+        { type: "separator" },
+        {
+          label: "Settings…",
+          accelerator: "CommandOrControl+,",
+          click: () => sendMenuAction({ kind: "settings" }),
+        },
         { type: "separator" },
         { role: "services" },
         { type: "separator" },
@@ -96,6 +146,38 @@ function installMacMenu(): void {
       ],
     },
     {
+      label: "File",
+      submenu: [
+        {
+          label: "New Window",
+          accelerator: "CommandOrControl+N",
+          click: () => sendMenuAction({ kind: "newWindow" }),
+        },
+        {
+          label: "Quick Note",
+          accelerator: "CommandOrControl+Shift+N",
+          click: () => sendMenuAction({ kind: "quickNote" }),
+        },
+        {
+          label: "Diary",
+          accelerator: "CommandOrControl+Shift+D",
+          click: () => sendMenuAction({ kind: "diary" }),
+        },
+        {
+          label: "Calendar",
+          accelerator: "CommandOrControl+Shift+Y",
+          click: () => sendMenuAction({ kind: "calendar" }),
+        },
+        {
+          label: "Party",
+          accelerator: "CommandOrControl+Shift+P",
+          click: () => sendMenuAction({ kind: "party" }),
+        },
+        { type: "separator" },
+        { role: "close" },
+      ],
+    },
+    {
       label: "Edit",
       submenu: [
         { role: "undo" },
@@ -104,16 +186,57 @@ function installMacMenu(): void {
         { role: "cut" },
         { role: "copy" },
         { role: "paste" },
+        { role: "delete" },
         { role: "selectAll" },
       ],
     },
     {
       label: "View",
-      submenu: [{ role: "reload" }, { role: "toggleDevTools" }, { type: "separator" }, { role: "togglefullscreen" }],
+      submenu: [
+        {
+          label: sidebarLabel,
+          accelerator: "Control+Command+S",
+          click: () => sendMenuAction({ kind: "toggleSidebar" }),
+        },
+        { type: "separator" },
+        {
+          label: emberLabel,
+          accelerator: "CommandOrControl+0",
+          click: () => sendMenuAction({ kind: "room0" }),
+        },
+        { label: "Needs you", click: () => sendMenuAction({ kind: "needs" }) },
+        { label: "Tasks", click: () => sendMenuAction({ kind: "tasks" }) },
+        { label: "Huts", click: () => sendMenuAction({ kind: "machines" }) },
+        { type: "separator" },
+        { label: "Back", accelerator: "CommandOrControl+[", click: () => sendMenuAction({ kind: "back" }) },
+        { label: "Search…", accelerator: "CommandOrControl+K", click: () => sendMenuAction({ kind: "spotlight" }) },
+        { type: "separator" },
+        { role: "reload" },
+        { role: "toggleDevTools" },
+        { type: "separator" },
+        { role: "togglefullscreen" },
+      ],
+    },
+    {
+      label: "Task",
+      submenu: [
+        { label: "Main Action", accelerator: "CommandOrControl+D", click: () => sendMenuAction({ kind: "taskMainAction" }) },
+        { label: "Not Now", accelerator: "CommandOrControl+L", click: () => sendMenuAction({ kind: "taskNotNow" }) },
+        { label: "Archive", accelerator: "Control+Command+A", click: () => sendMenuAction({ kind: "taskArchive" }) },
+        { type: "separator" },
+        { label: "Back", click: () => sendMenuAction({ kind: "back" }) },
+      ],
     },
     {
       label: "Window",
-      submenu: [{ role: "minimize" }, { role: "zoom" }, { type: "separator" }, { role: "front" }],
+      submenu: [
+        { role: "minimize" },
+        { role: "zoom" },
+        { type: "separator" },
+        { role: "front" },
+        { type: "separator" },
+        { label: "Your Sessions", accelerator: "CommandOrControl+Shift+T", click: () => sendMenuAction({ kind: "sessions" }) },
+      ],
     },
     {
       label: "Help",
@@ -124,10 +247,16 @@ function installMacMenu(): void {
             shell.openExternal("https://emberhut.com").catch(() => undefined);
           },
         },
+        {
+          label: "Use your ember from the terminal",
+          click: () => {
+            shell.openExternal("https://github.com/emberhuthq/emberhut/blob/main/docs/cli.md").catch(() => undefined);
+          },
+        },
       ],
     },
-  ]);
-  Menu.setApplicationMenu(menu);
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
 function createMainWindow(): BrowserWindow {
@@ -177,19 +306,35 @@ function createMainWindow(): BrowserWindow {
   return win;
 }
 
+const initialLink = extractDeepLinkFromArgv(process.argv);
+if (initialLink) pendingDeepLink = initialLink;
+
 const gotSingleInstance = app.requestSingleInstanceLock();
 if (!gotSingleInstance) {
   app.quit();
 } else {
-  app.on("second-instance", () => {
-    if (!mainWindow) return;
-    if (mainWindow.isMinimized()) mainWindow.restore();
-    mainWindow.focus();
+  app.on("open-url", (event, url) => {
+    event.preventDefault();
+    dispatchDeepLink(url);
+  });
+
+  app.on("second-instance", (_event, argv) => {
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.focus();
+    }
+    const deep = extractDeepLinkFromArgv(argv);
+    if (deep) dispatchDeepLink(deep);
   });
 
   app
     .whenReady()
     .then(() => {
+      try {
+        app.setAsDefaultProtocolClient("emberhut");
+      } catch {
+        // Ignore if not packaged
+      }
       installMacMenu();
 
       session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
@@ -212,6 +357,15 @@ if (!gotSingleInstance) {
         appVersion: app.getVersion(),
         credentials,
         hut: hutSidecar,
+        consumePendingDeepLink: () => {
+          const link = pendingDeepLink;
+          pendingDeepLink = null;
+          return link;
+        },
+        onSyncMenuState: (next) => {
+          menuState = next;
+          installMacMenu();
+        },
         onSyncWindowTheme: (scheme, backgroundHex) => {
           currentBgColor = backgroundHex;
           nativeTheme.themeSource = scheme;

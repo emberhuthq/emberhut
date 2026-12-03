@@ -17,6 +17,7 @@ import type {
   Approver,
   ApproverChange,
   ApproversPage,
+  AssistantAccount,
   AuthReply,
   AuthStatus,
   BranchTaskReply,
@@ -30,7 +31,9 @@ import type {
   ChatPage,
   ChromeAction,
   ChromeReply,
+  ClaudeAccount,
   ConnectProbeResponse,
+  DarkEvent,
   DarkRoom,
   DropNodeLinkReply,
   EmberModel,
@@ -43,13 +46,17 @@ import type {
   FactsPage,
   FolderListing,
   FolderRoots,
+  ForgetPreview,
   HealthResponse,
   Issue,
   JobAction,
   JobsPage,
   LinkStatementRequest,
+  Live,
+  LoopReport,
   MachinesPage,
   MessageTrace,
+  NewAgentRequest,
   NewPartyRequest,
   NewSessionRequest,
   NewSessionResult,
@@ -64,6 +71,7 @@ import type {
   PairingCode,
   ParsedFilter,
   PartiesPage,
+  PartyEvent,
   PartyPage,
   PartyReply,
   PinMessageReply,
@@ -76,7 +84,9 @@ import type {
   RoomStreamEvent,
   RoomTargetChange,
   RoomTargetPage,
+  RunnerCode,
   RunnerMachine,
+  RunnersPage,
   RunnerSession,
   ScheduledPage,
   SessionHead,
@@ -111,7 +121,7 @@ import type {
   TrackSessionReply,
   TrackSessionRequest,
   TrustedRequestersPage,
-  Live,
+  WaitlistEntry,
 } from "./types.ts";
 import { EXTERNAL_THREAD_ACTIVITY_PATH, LIVE_STREAM_V3, LOOKING_HEADER, SESSION_TASK_ROUTE, SSE_EVENTS, TASK_PATH } from "./wire.ts";
 
@@ -817,12 +827,150 @@ export class EmberhutApiClient {
     return this.get<MachinesPage>("/api/machines", options.history === false ? { history: 0 } : undefined, { signal });
   }
 
-  listJobs(signal?: AbortSignal): Promise<JobsPage> {
-    return this.get<JobsPage>("/api/jobs", undefined, { signal });
+  listJobs(signal?: AbortSignal, options: { fresh?: boolean } = {}): Promise<JobsPage> {
+    return this.get<JobsPage>("/api/jobs", options.fresh ? { fresh: 1 } : undefined, { signal });
   }
 
-  stopJob(action: JobAction): Promise<JobsPage> {
-    return this.post<JobsPage>("/api/jobs/stop", action);
+  stopJob(action: JobAction | { id: string }): Promise<JobsPage | Reply> {
+    return this.post<JobsPage | Reply>("/api/jobs/stop", { id: action.id }, { timeoutMs: 30_000 });
+  }
+
+  clearJob(id: string): Promise<JobsPage | Reply> {
+    return this.post<JobsPage | Reply>("/api/jobs/clear", { id }, { timeoutMs: 30_000 });
+  }
+
+  listRunners(signal?: AbortSignal): Promise<RunnersPage> {
+    return this.get<RunnersPage>("/api/runners", undefined, { signal });
+  }
+
+  createRunnerCode(server?: string | null): Promise<RunnerCode> {
+    return this.post<RunnerCode>("/api/runners/codes", server ? { server } : {});
+  }
+
+  deleteRunner(name: string): Promise<Reply> {
+    return this.del<Reply>(`/api/runners/${encodeURIComponent(name)}`);
+  }
+
+  getAccounts(signal?: AbortSignal): Promise<{ accounts: ClaudeAccount[]; assistantAccount: AssistantAccount }> {
+    return this.get("/api/accounts", undefined, { signal });
+  }
+
+  getFactForgetPreview(id: string, signal?: AbortSignal): Promise<ForgetPreview> {
+    return this.get<ForgetPreview>("/api/facts/forget", { id }, { signal });
+  }
+
+  async exportMemory(signal?: AbortSignal): Promise<ArrayBuffer> {
+    return this.fetchBytes("/api/memory/export", signal);
+  }
+
+  joinWaitlist(list: string): Promise<WaitlistEntry> {
+    return this.put<WaitlistEntry>(`/api/waitlist/${encodeURIComponent(list)}`, undefined);
+  }
+
+  getLoopReport(signal?: AbortSignal): Promise<LoopReport> {
+    return this.get<LoopReport>("/api/loop", undefined, { signal });
+  }
+
+  createAgent(request: NewAgentRequest): Promise<AgentPage> {
+    return this.post<AgentPage>("/api/agents", request);
+  }
+
+  deleteAgent(id: string): Promise<AgentsPage> {
+    return this.del<AgentsPage>(`/api/agents/${encodeURIComponent(id)}`);
+  }
+
+  async followPartyLive(options: {
+    partyId: number;
+    signal: AbortSignal;
+    onConnection?: (connected: boolean) => void;
+    onEvent?: (event: PartyEvent) => void;
+    onError?: (status: number | null, message: string) => void;
+  }): Promise<void> {
+    const delays = [2_000, 4_000, 8_000, 16_000, 30_000];
+    let failures = 0;
+
+    while (!options.signal.aborted) {
+      let connected = false;
+      try {
+        const res = await this.fetchFn(this.resolveUrl(`/api/parties/${options.partyId}/live`), {
+          headers: this.headers({ Accept: "text/event-stream" }),
+          signal: options.signal,
+        });
+        if (!res.ok || !res.body) {
+          const err = await this.readError(res);
+          if (err.status >= 400 && err.status < 500 && err.status !== 408 && err.status !== 429) {
+            options.onError?.(err.status, err.message);
+            return;
+          }
+          throw err;
+        }
+        for await (const msg of parseSse(res.body, { signal: options.signal })) {
+          if (!connected) {
+            connected = true;
+            failures = 0;
+            options.onConnection?.(true);
+          }
+          try {
+            const parsed = JSON.parse(msg.data) as PartyEvent;
+            options.onEvent?.(parsed);
+          } catch {
+            // Ignore malformed party frame
+          }
+        }
+      } catch (err) {
+        if (options.signal.aborted) return;
+        const msg = err instanceof Error ? err.message : "Reconnecting…";
+        options.onError?.(err instanceof ApiError ? err.status : null, msg);
+        failures += 1;
+      } finally {
+        if (connected) options.onConnection?.(false);
+      }
+
+      if (options.signal.aborted) return;
+      const waitMs = delays[Math.min(failures, delays.length - 1)] ?? 30_000;
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(done, waitMs);
+        options.signal.addEventListener("abort", done, { once: true });
+        function done() {
+          clearTimeout(timer);
+          options.signal.removeEventListener("abort", done);
+          resolve();
+        }
+      });
+    }
+  }
+
+  async streamDarkMessage(text: string, options: { signal?: AbortSignal; onEvent: (evt: DarkEvent) => void }): Promise<void> {
+    const res = await this.request("/api/dark", {
+      method: "POST",
+      headers: { Accept: "text/event-stream", "Content-Type": "application/json" },
+      body: JSON.stringify({ text }),
+      signal: options.signal,
+      timeoutMs: 120_000,
+    });
+    if (!res.ok || !res.body) {
+      throw await this.readError(res);
+    }
+    for await (const msg of parseSse(res.body, { signal: options.signal })) {
+      try {
+        const evt = JSON.parse(msg.data) as DarkEvent;
+        options.onEvent(evt);
+      } catch {
+        // Ignore malformed dark frame
+      }
+    }
+  }
+
+  async fetchBrowserFrame(signal?: AbortSignal): Promise<Blob | null> {
+    const res = await this.request("/api/browser/frame.jpg", {
+      method: "GET",
+      headers: { "Cache-Control": "no-store" },
+      signal,
+      timeoutMs: 10_000,
+    });
+    if (res.status === 404) return null;
+    if (!res.ok) throw await this.readError(res);
+    return res.blob();
   }
 
   listScheduled(signal?: AbortSignal): Promise<ScheduledPage> {

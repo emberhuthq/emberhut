@@ -1,0 +1,790 @@
+import { Check, Palette, RefreshCw, SlidersHorizontal, Sparkles, UserCheck } from "lucide-react";
+import { useEffect, useState } from "react";
+import type { ClaudeAccount, EmberModel, ModelChoice, TasksModel, UsageRow } from "@/api/types.ts";
+import type { Appearance, EmberTintId, ThemePage } from "@/design-system/theme/types.ts";
+import {
+  Badge,
+  Button,
+  Card,
+  CardBody,
+  Input,
+  LivingEmberMark,
+  ProgressBar,
+  SegmentedControl,
+  Select,
+  Switch,
+  cn,
+  contrastRatio,
+  normalizeHex,
+  readableOn,
+  useTheme,
+  useToast,
+} from "@/design-system/index.ts";
+import { PREVIEW_ACCOUNTS, PREVIEW_USAGE } from "@/features/phase4PreviewData.ts";
+import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
+
+const PREVIEW_EMBER_MODELS: EmberModel = {
+  default: { provider: "claude", model: "claude-sonnet-4-5" },
+  label: "Claude Sonnet 4.5",
+  options: [
+    { provider: "claude", model: "claude-sonnet-4-5", label: "Claude Sonnet 4.5", accounts: ["work"], available: true },
+    { provider: "claude", model: "claude-opus-4-5", label: "Claude Opus 4.5", accounts: ["work", "backup"], available: true },
+    { provider: "gemini", model: "gemini-2.5-pro", label: "Gemini 2.5 Pro", accounts: [], available: true },
+  ],
+  rooms: [
+    { room: 1, name: "Emberhut Main", own: null, current: { provider: "claude", model: "claude-sonnet-4-5" }, label: "Claude Sonnet 4.5" },
+    {
+      room: 2,
+      name: "Desktop Shell",
+      own: { provider: "claude", model: "claude-opus-4-5" },
+      current: { provider: "claude", model: "claude-opus-4-5" },
+      label: "Claude Opus 4.5",
+    },
+  ],
+};
+
+function encodeModelKey(choice: ModelChoice | null | undefined): string {
+  if (!choice) return "__default__";
+  return `${choice.provider}::${choice.model}${choice.account ? `::${choice.account}` : ""}`;
+}
+
+function decodeModelKey(key: string): ModelChoice | null {
+  if (!key || key === "__default__") return null;
+  const [provider, model, account] = key.split("::");
+  if (!provider || !model) return null;
+  return { provider, model, ...(account ? { account } : {}) };
+}
+
+function formatResetRelative(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const ms = Date.parse(iso) - Date.now();
+  if (!Number.isFinite(ms) || ms <= 0) return "resetting soon";
+  const mins = Math.round(ms / 60_000);
+  if (mins < 60) return `resets in ${mins}m`;
+  const hrs = Math.floor(mins / 60);
+  return hrs < 24 ? `resets in ${hrs}h ${mins % 60}m` : `resets in ${Math.floor(hrs / 24)}d`;
+}
+
+/** Settings pane: Ember identity, BusySendMode Queue/Interrupt, models, and sidebar visibility. */
+export function SettingsEmberPane() {
+  const store = useWorkspaceStoreApi();
+  const { pushToast } = useToast();
+  const state = useWorkspace((s) => s.state);
+  const connectionMode = useWorkspace((s) => s.connectionMode);
+  const busySendMode = useWorkspace((s) => s.busySendMode);
+
+  const [emberName, setEmberName] = useState(state?.emberName?.name ?? "Ember");
+  const [savingName, setSavingName] = useState(false);
+  const [emberModels, setEmberModels] = useState<EmberModel | null>(connectionMode === "preview" ? PREVIEW_EMBER_MODELS : null);
+  const [tasksModel, setTasksModel] = useState<TasksModel | null>(
+    connectionMode === "preview"
+      ? { default: PREVIEW_EMBER_MODELS.default, label: "Claude Sonnet 4.5", options: PREVIEW_EMBER_MODELS.options }
+      : null,
+  );
+  const [busyToggle, setBusyToggle] = useState(false);
+
+  useEffect(() => {
+    setEmberName(state?.emberName?.name ?? "Ember");
+  }, [state?.emberName?.name]);
+
+  useEffect(() => {
+    const client = store.getState().getClient();
+    if (!client || connectionMode === "preview") return undefined;
+    const ctrl = new AbortController();
+    Promise.all([client.getEmberName(ctrl.signal), client.getEmberModel(ctrl.signal), client.getTasksModel(ctrl.signal)])
+      .then(([nameRes, emRes, tmRes]) => {
+        setEmberName(nameRes.name);
+        setEmberModels(emRes);
+        setTasksModel(tmRes);
+      })
+      .catch(() => undefined);
+    return () => ctrl.abort();
+  }, [connectionMode, store]);
+
+  const handleSaveName = async () => {
+    const trimmed = emberName.trim();
+    const client = store.getState().getClient();
+    if (!client || connectionMode === "preview") {
+      pushToast({ title: trimmed ? `Renamed assistant to ${trimmed}` : "Reset assistant name (preview)", tone: "success" });
+      return;
+    }
+    setSavingName(true);
+    try {
+      const reply = await client.renameEmber(trimmed || null);
+      setEmberName(reply.name);
+      await store.getState().refreshRoomState();
+      pushToast({ title: `Updated name to ${reply.name}`, tone: "success" });
+    } catch (err) {
+      pushToast({ title: err instanceof Error ? err.message : "Could not rename assistant", tone: "danger" });
+    } finally {
+      setSavingName(false);
+    }
+  };
+
+  const handleToggleOnDuty = async (on: boolean) => {
+    const client = store.getState().getClient();
+    if (!client || connectionMode === "preview") {
+      pushToast({ title: on ? "Ember back on duty (preview)" : "Ember paused (preview)", tone: "info" });
+      return;
+    }
+    setBusyToggle(true);
+    try {
+      await client.applySettings({ on });
+      await store.getState().refreshRoomState();
+    } catch (err) {
+      pushToast({ title: err instanceof Error ? err.message : "Failed to update status", tone: "danger" });
+    } finally {
+      setBusyToggle(false);
+    }
+  };
+
+  const handleChangeDefaultModel = async (encoded: string) => {
+    const choice = decodeModelKey(encoded);
+    const client = store.getState().getClient();
+    if (!client || connectionMode === "preview") {
+      setEmberModels((prev) =>
+        prev
+          ? {
+              ...prev,
+              default: choice ?? prev.default,
+              label: prev.options.find((o) => encodeModelKey(o) === encoded)?.label ?? prev.label,
+            }
+          : prev,
+      );
+      pushToast({ title: "Updated default Ember model (preview)", tone: "success" });
+      return;
+    }
+    const next = await client.chooseEmberModel({ choice });
+    setEmberModels(next);
+    pushToast({ title: `Default model set to ${next.label}`, tone: "success" });
+  };
+
+  const handleChangeRoomModel = async (room: number, encoded: string) => {
+    const choice = decodeModelKey(encoded);
+    const client = store.getState().getClient();
+    if (!client || connectionMode === "preview") {
+      setEmberModels((prev) =>
+        prev
+          ? {
+              ...prev,
+              rooms: prev.rooms.map((r) => (r.room === room ? { ...r, own: choice, current: choice ?? prev.default } : r)),
+            }
+          : prev,
+      );
+      return;
+    }
+    const next = await client.chooseEmberModel({ room, choice });
+    setEmberModels(next);
+  };
+
+  const handleChangeTasksModel = async (encoded: string) => {
+    const choice = decodeModelKey(encoded);
+    const client = store.getState().getClient();
+    if (!client || connectionMode === "preview") {
+      setTasksModel((prev) =>
+        prev ? { ...prev, default: choice, label: prev.options.find((o) => encodeModelKey(o) === encoded)?.label ?? "Follow Ember" } : prev,
+      );
+      return;
+    }
+    const next = await client.chooseTasksModel({ choice });
+    setTasksModel(next);
+  };
+
+  const hideGoals = Boolean(state?.ui?.hideGoals);
+  const hideProjects = Boolean(state?.ui?.hideProjects);
+
+  const toggleSidebarVisibility = async (patch: { hideGoals?: boolean; hideProjects?: boolean }) => {
+    const client = store.getState().getClient();
+    if (!client || connectionMode === "preview") {
+      pushToast({ title: "Updated sidebar visibility (preview)", tone: "info" });
+      return;
+    }
+    await client.applySettings({ ui: { hideGoals: patch.hideGoals ?? hideGoals, hideProjects: patch.hideProjects ?? hideProjects } });
+    await store.getState().refreshRoomState();
+  };
+
+  return (
+    <div className="flex flex-col gap-5" data-testid="settings-pane-ember">
+      <div>
+        <h2 className="text-[16px] font-semibold text-[var(--eh-text)]">Ember &amp; Chat Behavior</h2>
+        <p className="text-[12.5px] text-[var(--eh-text-muted)]">
+          Assistant identity, busy turn handling, model defaults, and sidebar structure.
+        </p>
+      </div>
+
+      {/* Assistant Identity */}
+      <Card>
+        <CardBody className="flex flex-col gap-3.5 py-3.5">
+          <div className="flex flex-wrap items-end gap-2.5">
+            <div className="min-w-[220px] flex-1">
+              <Input
+                label="Assistant name"
+                value={emberName}
+                onChange={(e) => setEmberName(e.target.value)}
+                placeholder="Ember"
+                hint="Shown in notifications, room headers, and agent introductions."
+              />
+            </div>
+            <Button
+              size="md"
+              variant="secondary"
+              loading={savingName}
+              onClick={() => {
+                handleSaveName().catch(() => undefined);
+              }}
+            >
+              Save name
+            </Button>
+          </div>
+
+          <div className="border-t border-[var(--eh-border-subtle)] pt-3">
+            <Switch
+              checked={state?.on ?? true}
+              disabled={busyToggle}
+              onCheckedChange={(checked) => {
+                handleToggleOnDuty(checked).catch(() => undefined);
+              }}
+              label="Ember on duty"
+              description="Pause scheduled check-ins and proactive wakes without shutting down the Hut server."
+            />
+          </div>
+        </CardBody>
+      </Card>
+
+      {/* Sending While Busy */}
+      <Card>
+        <CardBody className="flex flex-col gap-2.5 py-3.5">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <div className="text-[13.5px] font-semibold text-[var(--eh-text)]">Sending while working</div>
+              <p className="text-[12px] text-[var(--eh-text-muted)]">
+                Choose whether pressing Enter while Ember is mid-turn queues behind the turn or interrupts immediately.
+              </p>
+            </div>
+            <SegmentedControl
+              aria-label="Sending while working mode"
+              value={busySendMode}
+              onChange={(val) => {
+                store
+                  .getState()
+                  .setBusySendMode(val)
+                  .catch(() => undefined);
+              }}
+              options={[
+                { value: "queue", label: "Queue after turn" },
+                { value: "interrupt", label: "Interrupt now" },
+              ]}
+            />
+          </div>
+        </CardBody>
+      </Card>
+
+      {/* Models */}
+      <Card>
+        <CardBody className="flex flex-col gap-3.5 py-3.5">
+          <div className="flex items-center gap-2 text-[13.5px] font-semibold text-[var(--eh-text)]">
+            <Sparkles className="h-4 w-4 text-[var(--eh-accent)]" />
+            <span>Models &amp; Room Overrides</span>
+          </div>
+
+          {emberModels && (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <Select
+                label="Default Ember model"
+                value={encodeModelKey(emberModels.default)}
+                onChange={(v) => {
+                  handleChangeDefaultModel(v).catch(() => undefined);
+                }}
+                options={emberModels.options.map((o) => ({
+                  value: encodeModelKey(o),
+                  label: o.label,
+                  description: o.available ? undefined : (o.why ?? "Unavailable"),
+                }))}
+              />
+
+              {tasksModel && (
+                <Select
+                  label="Background & task workers"
+                  value={encodeModelKey(tasksModel.default)}
+                  onChange={(v) => {
+                    handleChangeTasksModel(v).catch(() => undefined);
+                  }}
+                  options={[
+                    { value: "__default__", label: "Follow Ember default" },
+                    ...tasksModel.options.map((o) => ({
+                      value: encodeModelKey(o),
+                      label: o.label,
+                    })),
+                  ]}
+                />
+              )}
+            </div>
+          )}
+
+          {emberModels && emberModels.rooms.length > 0 && (
+            <div className="flex flex-col gap-2 border-t border-[var(--eh-border-subtle)] pt-3">
+              <div className="text-[12px] font-medium text-[var(--eh-text-muted)]">Per-room overrides</div>
+              {emberModels.rooms.map((rm) => (
+                <div key={rm.room} className="flex items-center justify-between gap-3">
+                  <span className="truncate text-[12.5px] text-[var(--eh-text)]">{rm.name}</span>
+                  <div className="w-[210px] shrink-0">
+                    <Select
+                      value={encodeModelKey(rm.own)}
+                      onChange={(v) => {
+                        handleChangeRoomModel(rm.room, v).catch(() => undefined);
+                      }}
+                      options={[
+                        { value: "__default__", label: `Use default (${emberModels.label})` },
+                        ...emberModels.options.map((o) => ({ value: encodeModelKey(o), label: o.label })),
+                      ]}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardBody>
+      </Card>
+
+      {/* Sidebar visibility */}
+      <Card>
+        <CardBody className="flex flex-col gap-3 py-3.5">
+          <div className="flex items-center gap-2 text-[13.5px] font-semibold text-[var(--eh-text)]">
+            <SlidersHorizontal className="h-4 w-4 text-[var(--eh-text-muted)]" />
+            <span>Sidebar Sections</span>
+          </div>
+          <Switch
+            checked={!hideProjects}
+            onCheckedChange={(checked) => {
+              toggleSidebarVisibility({ hideProjects: !checked }).catch(() => undefined);
+            }}
+            label="Show Projects in sidebar"
+            description="Pin active projects for quick navigation from the left rail."
+          />
+          <Switch
+            checked={!hideGoals}
+            onCheckedChange={(checked) => {
+              toggleSidebarVisibility({ hideGoals: !checked }).catch(() => undefined);
+            }}
+            label="Show Goals in sidebar"
+            description="Display ranked goals and weekly trajectory links under Workspace."
+          />
+        </CardBody>
+      </Card>
+    </div>
+  );
+}
+
+/** Settings pane: Appearance presets, Light/Dark/System mode, Ember tint, Custom accent contrast calculator, and Reduced Motion. */
+export function SettingsAppearancePane({ onSyncServerTheme }: { onSyncServerTheme: (page: ThemePage) => void }) {
+  const store = useWorkspaceStoreApi();
+  const { pushToast } = useToast();
+  const { page, choice, tokens, presets, tints, reducedMotion, setPreset, setAppearance, setEmberTint, setCustomAccent, setReducedMotion } =
+    useTheme();
+
+  const [hexDraft, setHexDraft] = useState(choice.accent ? choice.accent.replace(/^#/, "") : "");
+  const [saving, setSaving] = useState(false);
+
+  const normalizedDraft = hexDraft.trim() ? normalizeHex(`#${hexDraft.trim().replace(/^#/, "")}`) : null;
+  const draftContrastBg = normalizedDraft ? contrastRatio(normalizedDraft, tokens.background) : null;
+  const draftContrastSurface = normalizedDraft ? contrastRatio(normalizedDraft, tokens.surface) : null;
+
+  const persistTheme = async (patch: { preset?: string; appearance?: Appearance; accent?: string | null; emberTint?: EmberTintId }) => {
+    setSaving(true);
+    try {
+      const serverPage = await store.getState().syncThemeToServer(patch);
+      if (serverPage) onSyncServerTheme(serverPage);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-5" data-testid="settings-pane-appearance">
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <h2 className="text-[16px] font-semibold text-[var(--eh-text)]">Appearance &amp; Theme</h2>
+          <p className="text-[12.5px] text-[var(--eh-text-muted)]">
+            Synced across desktop, web, and `/api/theme` with WCAG AA contrast checks.
+          </p>
+        </div>
+        {saving && <Badge tone="neutral">Syncing…</Badge>}
+      </div>
+
+      {/* Mode */}
+      <Card>
+        <CardBody className="flex flex-wrap items-center justify-between gap-3 py-3.5">
+          <div>
+            <div className="text-[13.5px] font-semibold text-[var(--eh-text)]">Color appearance</div>
+            <div className="text-[12px] text-[var(--eh-text-muted)]">Match OS appearance or lock to light/dark.</div>
+          </div>
+          <SegmentedControl
+            aria-label="Color appearance"
+            value={choice.appearance}
+            onChange={(val) => {
+              setAppearance(val);
+              persistTheme({ appearance: val }).catch(() => undefined);
+            }}
+            options={[
+              { value: "system", label: "System" },
+              { value: "light", label: "Light" },
+              { value: "dark", label: "Dark" },
+            ]}
+          />
+        </CardBody>
+      </Card>
+
+      {/* Preset cards */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        {presets.map((preset) => {
+          const active = choice.preset === preset.id;
+          return (
+            <button
+              key={preset.id}
+              type="button"
+              onClick={() => {
+                setPreset(preset.id);
+                persistTheme({ preset: preset.id }).catch(() => undefined);
+              }}
+              className={cn(
+                "flex flex-col gap-2.5 rounded-[var(--eh-radius-lg)] border p-3.5 text-left transition-colors",
+                active
+                  ? "border-[var(--eh-accent)] bg-[var(--eh-accent-soft)]/30"
+                  : "border-[var(--eh-border)] bg-[var(--eh-surface)] hover:bg-[var(--eh-hover)]",
+              )}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[13.5px] font-semibold text-[var(--eh-text)]">{preset.name}</span>
+                {active && (
+                  <Badge tone="accent" variant="solid">
+                    <Check className="h-3 w-3" /> Active
+                  </Badge>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                <span
+                  aria-hidden="true"
+                  className="h-5 w-8 rounded border border-[var(--eh-border-subtle)]"
+                  style={{ backgroundColor: preset.light.background }}
+                  title="Light ground"
+                />
+                <span
+                  aria-hidden="true"
+                  className="h-5 w-8 rounded border border-[var(--eh-border-subtle)]"
+                  style={{ backgroundColor: preset.light.accent }}
+                  title="Light accent"
+                />
+                <span
+                  aria-hidden="true"
+                  className="h-5 w-8 rounded border border-[var(--eh-border-subtle)]"
+                  style={{ backgroundColor: preset.dark.background }}
+                  title="Dark ground"
+                />
+                <span
+                  aria-hidden="true"
+                  className="h-5 w-8 rounded border border-[var(--eh-border-subtle)]"
+                  style={{ backgroundColor: preset.dark.accent }}
+                  title="Dark accent"
+                />
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Ember tint + Custom Accent */}
+      <Card>
+        <CardBody className="flex flex-col gap-4 py-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="text-[13.5px] font-semibold text-[var(--eh-text)]">Living Ember mark tint</div>
+              <div className="text-[12px] text-[var(--eh-text-muted)]">Subtle personality tint across header and active indicators.</div>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {tints.map((t) => {
+                const selected = (choice.emberTint ?? "ember") === t.id;
+                return (
+                  <Button
+                    key={t.id}
+                    size="sm"
+                    variant={selected ? "primary" : "secondary"}
+                    onClick={() => {
+                      setEmberTint(t.id);
+                      persistTheme({ emberTint: t.id }).catch(() => undefined);
+                    }}
+                  >
+                    {t.name}
+                  </Button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="border-t border-[var(--eh-border-subtle)] pt-3">
+            <div className="flex flex-wrap items-end gap-2.5">
+              <div className="min-w-[200px] flex-1">
+                <Input
+                  label="Custom accent hex"
+                  monospace
+                  value={hexDraft}
+                  onChange={(e) => setHexDraft(e.target.value)}
+                  placeholder="e.g. D97757"
+                  hint="Overrides preset accent; automatically lifted/darkened if contrast is below 4.5:1."
+                />
+              </div>
+              <Button
+                size="md"
+                variant="secondary"
+                disabled={!normalizedDraft}
+                iconLeft={<Palette className="h-3.5 w-3.5" />}
+                onClick={() => {
+                  if (!normalizedDraft) return;
+                  setCustomAccent(normalizedDraft);
+                  persistTheme({ accent: normalizedDraft }).catch(() => undefined);
+                  pushToast({ title: "Applied custom accent", tone: "success" });
+                }}
+              >
+                Apply
+              </Button>
+              <Button
+                size="md"
+                variant="ghost"
+                disabled={!choice.accent && !hexDraft}
+                onClick={() => {
+                  setHexDraft("");
+                  setCustomAccent(null);
+                  persistTheme({ accent: null }).catch(() => undefined);
+                }}
+              >
+                Reset
+              </Button>
+            </div>
+
+            {normalizedDraft && draftContrastBg !== null && draftContrastSurface !== null && (
+              <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[12px]">
+                <span
+                  className="inline-flex items-center rounded px-2 py-0.5 text-[11.5px] font-medium"
+                  style={{ backgroundColor: normalizedDraft, color: readableOn(normalizedDraft) }}
+                >
+                  Sample button
+                </span>
+                <Badge tone={draftContrastBg >= 4.5 ? "success" : "warn"}>vs Ground {draftContrastBg.toFixed(2)}:1</Badge>
+                <Badge tone={draftContrastSurface >= 4.5 ? "success" : "warn"}>vs Surface {draftContrastSurface.toFixed(2)}:1</Badge>
+              </div>
+            )}
+          </div>
+
+          <div className="border-t border-[var(--eh-border-subtle)] pt-3">
+            <Switch
+              checked={reducedMotion}
+              onCheckedChange={(checked) => setReducedMotion(checked)}
+              label="Reduced motion"
+              description="Minimize spring and shimmer transitions throughout the desktop app."
+            />
+          </div>
+        </CardBody>
+      </Card>
+
+      {/* Live Preview */}
+      <Card className="border-[var(--eh-border)] bg-[var(--eh-surface-raised)]">
+        <CardBody className="flex items-center justify-between gap-3 py-3">
+          <div className="flex items-center gap-3">
+            <LivingEmberMark size={26} state="idle" />
+            <div>
+              <div className="text-[13px] font-semibold text-[var(--eh-text)]">Live Theme Preview</div>
+              <div className="text-[12px] text-[var(--eh-text-muted)]">
+                Contrast AA: {page.contrast.aa ? "Verified" : "Auto-adjusted"} · Surface contrast{" "}
+                {page.contrast.dark.accentOnSurface.toFixed(1)}:1
+              </div>
+            </div>
+          </div>
+          <Button size="sm" variant="primary">
+            Primary Action
+          </Button>
+        </CardBody>
+      </Card>
+    </div>
+  );
+}
+
+/** Settings pane: Accounts, active credential routing, and 5h/7d Claude quota bars. */
+export function SettingsAccountPane() {
+  const store = useWorkspaceStoreApi();
+  const { pushToast } = useToast();
+  const state = useWorkspace((s) => s.state);
+  const connectionMode = useWorkspace((s) => s.connectionMode);
+
+  const [accounts, setAccounts] = useState<ClaudeAccount[]>(() => [...(state?.accounts ?? PREVIEW_ACCOUNTS)]);
+  const [usage, setUsage] = useState<UsageRow[]>(() => [...(state?.usage ?? PREVIEW_USAGE)]);
+  const [onAccount, setOnAccount] = useState<string | null>(state?.assistantAccount?.on ?? "work");
+  const [pinAccount, setPinAccount] = useState<string | null>(state?.assistantAccount?.pin ?? null);
+  const [refreshing, setRefreshing] = useState(false);
+
+  useEffect(() => {
+    const client = store.getState().getClient();
+    if (!client || connectionMode === "preview") {
+      setAccounts([...(state?.accounts ?? PREVIEW_ACCOUNTS)]);
+      setUsage([...(state?.usage ?? PREVIEW_USAGE)]);
+      return undefined;
+    }
+    const ctrl = new AbortController();
+    client
+      .getAccounts(ctrl.signal)
+      .then((res) => {
+        setAccounts(res.accounts);
+        setOnAccount(res.assistantAccount.on ?? null);
+        setPinAccount(res.assistantAccount.pin ?? null);
+      })
+      .catch(() => undefined);
+    return () => ctrl.abort();
+  }, [connectionMode, state?.accounts, state?.usage, store]);
+
+  const handleRefreshUsage = async () => {
+    const client = store.getState().getClient();
+    if (!client || connectionMode === "preview") {
+      pushToast({ title: "Quota counters refreshed (preview)", tone: "info" });
+      return;
+    }
+    setRefreshing(true);
+    try {
+      await client.checkUsage();
+      await store.getState().refreshRoomState();
+      pushToast({ title: "Updated provider quotas", tone: "success" });
+    } catch (err) {
+      pushToast({ title: err instanceof Error ? err.message : "Could not check quotas", tone: "danger" });
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const handleUseAccount = async (id: string) => {
+    const client = store.getState().getClient();
+    if (!client || connectionMode === "preview") {
+      setOnAccount(id === "auto" ? "work" : id);
+      setPinAccount(id === "auto" ? null : id);
+      pushToast({ title: id === "auto" ? "Switched to automatic account routing" : `Pinned account ${id}`, tone: "success" });
+      return;
+    }
+    const res = await client.useAccount(id);
+    setOnAccount(res.on ?? null);
+    setPinAccount(res.pin ?? null);
+    if (res.usage) setUsage(res.usage);
+    await store.getState().refreshRoomState();
+  };
+
+  return (
+    <div className="flex flex-col gap-5" data-testid="settings-pane-account">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="text-[16px] font-semibold text-[var(--eh-text)]">Accounts &amp; Quotas</h2>
+          <p className="text-[12.5px] text-[var(--eh-text-muted)]">
+            Automatic failover between signed-in accounts plus live 5-hour and 7-day utilization windows.
+          </p>
+        </div>
+        <Button
+          size="sm"
+          variant="secondary"
+          loading={refreshing}
+          iconLeft={<RefreshCw className="h-3.5 w-3.5" />}
+          onClick={() => {
+            handleRefreshUsage().catch(() => undefined);
+          }}
+        >
+          Refresh usage
+        </Button>
+      </div>
+
+      {/* Routing status */}
+      <Card>
+        <CardBody className="flex flex-wrap items-center justify-between gap-3 py-3">
+          <div className="flex items-center gap-2.5">
+            <UserCheck className="h-4 w-4 text-[var(--eh-accent)]" />
+            <div className="text-[13px] text-[var(--eh-text)]">
+              <span className="font-semibold">Assistant routing:</span>{" "}
+              <span className="text-[var(--eh-text-muted)]">
+                {pinAccount ? `Pinned to ${pinAccount}` : `Auto (${onAccount ?? "best available"})`}
+              </span>
+            </div>
+          </div>
+          {pinAccount && (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                handleUseAccount("auto").catch(() => undefined);
+              }}
+            >
+              Return to Auto
+            </Button>
+          )}
+        </CardBody>
+      </Card>
+
+      {/* Usage rows */}
+      <div className="flex flex-col gap-3">
+        {(usage.length > 0 ? usage : accounts).map((item) => {
+          const isCurrent = onAccount === item.id;
+          const pct5 = typeof item.used5h === "number" ? Math.round(item.used5h) : null;
+          const pct7 = typeof item.used7d === "number" ? Math.round(item.used7d) : null;
+          return (
+            <Card key={item.id}>
+              <CardBody className="flex flex-col gap-3 py-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[14px] font-semibold text-[var(--eh-text)]">{item.name}</span>
+                    {item.scope && <Badge tone="neutral">{item.scope}</Badge>}
+                    {isCurrent && (
+                      <Badge tone="accent" dot>
+                        Active
+                      </Badge>
+                    )}
+                    {item.limitedUntil && <Badge tone="danger">Limited</Badge>}
+                  </div>
+                  <Button
+                    size="sm"
+                    variant={pinAccount === item.id ? "primary" : "secondary"}
+                    onClick={() => {
+                      handleUseAccount(pinAccount === item.id ? "auto" : item.id).catch(() => undefined);
+                    }}
+                  >
+                    {pinAccount === item.id ? "Pinned" : "Pin account"}
+                  </Button>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="flex flex-col gap-1">
+                    <div className="flex items-center justify-between text-[12px]">
+                      <span className="text-[var(--eh-text-muted)]">5-hour window</span>
+                      <span className="tabular-nums font-medium text-[var(--eh-text)]">
+                        {pct5 !== null ? `${pct5}%` : "n/a"}{" "}
+                        {item.resets5h && <span className="text-[var(--eh-text-faint)]">({formatResetRelative(item.resets5h)})</span>}
+                      </span>
+                    </div>
+                    <ProgressBar
+                      value={pct5 ?? 0}
+                      tone={pct5 !== null && pct5 > 85 ? "danger" : pct5 !== null && pct5 > 65 ? "warn" : "accent"}
+                    />
+                  </div>
+
+                  <div className="flex flex-col gap-1">
+                    <div className="flex items-center justify-between text-[12px]">
+                      <span className="text-[var(--eh-text-muted)]">7-day window</span>
+                      <span className="tabular-nums font-medium text-[var(--eh-text)]">
+                        {pct7 !== null ? `${pct7}%` : "n/a"}{" "}
+                        {item.resets7d && <span className="text-[var(--eh-text-faint)]">({formatResetRelative(item.resets7d)})</span>}
+                      </span>
+                    </div>
+                    <ProgressBar
+                      value={pct7 ?? 0}
+                      tone={pct7 !== null && pct7 > 85 ? "danger" : pct7 !== null && pct7 > 65 ? "warn" : "info"}
+                    />
+                  </div>
+                </div>
+              </CardBody>
+            </Card>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

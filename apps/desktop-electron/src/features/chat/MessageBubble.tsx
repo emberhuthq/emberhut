@@ -4,6 +4,7 @@ import type { ChatFile, ChatMsg, MessageRef } from "@/api/types.ts";
 import type { DesktopRoute } from "@/app/routes.ts";
 import { Badge, ContextMenu, IconButton, Markdown, cn, useToast, type MenuEntry } from "@/design-system/index.ts";
 import type { ReplyTarget } from "@/state/workspaceStore.ts";
+import { useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import { canQuoteMessage, readDomMessageSelection } from "./quoteSelection.ts";
 
 export function isHtmlReportTarget(href: string): boolean {
@@ -41,6 +42,7 @@ export function MessageBubble({
   onNavigate,
   onOpenExternal,
 }: MessageBubbleProps) {
+  const store = useWorkspaceStoreApi();
   const { pushToast } = useToast();
   const [copied, setCopied] = useState(false);
 
@@ -87,7 +89,7 @@ export function MessageBubble({
       onOpenReport(file.name, file.url);
       return;
     }
-    onOpenExternal(file.url);
+    store.getState().openFileViewer(file, "modal");
   };
 
   const copyFullText = () => {

@@ -1,5 +1,7 @@
 import { SplitPane } from "@/design-system/index.ts";
 import type { ThemePage } from "@/design-system/theme/types.ts";
+import { FileViewerHost } from "@/features/fileViewer/FileViewerModal.tsx";
+import { QuickNoteModal } from "@/features/quickNote/QuickNoteModal.tsx";
 import { SpotlightDialog } from "@/features/shell/SpotlightDialog.tsx";
 import { WorkspaceHeader } from "@/features/shell/WorkspaceHeader.tsx";
 import { WorkspaceSidebar } from "@/features/shell/WorkspaceSidebar.tsx";
@@ -49,19 +51,22 @@ export function WorkspaceShell({
         contentClassName="bg-[var(--eh-surface)]"
       >
         <WorkspaceHeader isMac={isMac} />
-        <RouteOutlet
-          route={route}
-          isMac={isMac}
-          onStartHut={onStartHut}
-          onStopHut={onStopHut}
-          onMintLocalPairCode={onMintLocalPairCode}
-          onSaveSession={onSaveSession}
-          onOpenExternal={onOpenExternal}
-          onSyncServerTheme={onSyncServerTheme}
-        />
+        <FileViewerHost>
+          <RouteOutlet
+            route={route}
+            isMac={isMac}
+            onStartHut={onStartHut}
+            onStopHut={onStopHut}
+            onMintLocalPairCode={onMintLocalPairCode}
+            onSaveSession={onSaveSession}
+            onOpenExternal={onOpenExternal}
+            onSyncServerTheme={onSyncServerTheme}
+          />
+        </FileViewerHost>
       </SplitPane>
 
       <SpotlightDialog isMac={isMac} />
+      <QuickNoteModal />
     </>
   );
 }

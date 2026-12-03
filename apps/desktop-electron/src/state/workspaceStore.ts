@@ -32,6 +32,7 @@ import {
   PREVIEW_ROOM_TARGET,
   buildPreviewState,
 } from "./previewFixtures.ts";
+import { PREVIEW_SAMPLE_FILES } from "@/features/phase4PreviewData.ts";
 
 export type ConnectionMode = "preview" | "live" | "fallback" | "reconnecting" | "offline";
 
@@ -82,6 +83,11 @@ export interface TraceDrawerState {
   error: string | null;
 }
 
+export interface OpenFileViewerState {
+  file: ChatFile;
+  mode: "modal" | "split";
+}
+
 export interface WorkspaceRuntimeData {
   models: EmberModel | null;
   target: RoomTargetPage | null;
@@ -126,12 +132,19 @@ export interface WorkspaceState {
 
   reportPane: OpenReportState | null;
   traceDrawer: TraceDrawerState | null;
+  fileViewer: OpenFileViewerState | null;
+  quickNoteOpen: boolean;
   runtime: WorkspaceRuntimeData;
 
   liveState: LiveState;
   liveTurn: Live | null;
 
   // Setup & actions
+  getClient: () => EmberhutApiClient | null;
+  openFileViewer: (file: ChatFile, mode?: "modal" | "split") => void;
+  closeFileViewer: () => void;
+  setFileViewerMode: (mode: "modal" | "split") => void;
+  setQuickNoteOpen: (open: boolean) => void;
   setHutStatus: (status: HutStatusSnapshot | null) => void;
   setSidebarOpen: (open: boolean) => void;
   toggleSidebar: () => void;
@@ -438,6 +451,8 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
 
       reportPane: initialReportPane,
       traceDrawer: null,
+      fileViewer: options.demoMode === "fileviewer" ? { file: PREVIEW_SAMPLE_FILES[0]!, mode: "modal" } : null,
+      quickNoteOpen: options.demoMode === "quicknote",
       runtime: {
         models: PREVIEW_MODELS,
         target: PREVIEW_ROOM_TARGET,
@@ -448,6 +463,12 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
 
       liveState: liveStore.getState(),
       liveTurn: options.demoMode === "live" || options.demoMode === "queue" ? PREVIEW_LIVE_TURN : null,
+
+      getClient: () => client,
+      openFileViewer: (file, mode = "modal") => set({ fileViewer: { file, mode } }),
+      closeFileViewer: () => set({ fileViewer: null }),
+      setFileViewerMode: (mode) => set((s) => (s.fileViewer ? { fileViewer: { ...s.fileViewer, mode } } : s)),
+      setQuickNoteOpen: (quickNoteOpen) => set({ quickNoteOpen }),
 
       setHutStatus: (hutStatus) => set({ hutStatus }),
       setSidebarOpen: (sidebarOpen) => set({ sidebarOpen }),

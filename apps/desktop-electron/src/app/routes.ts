@@ -25,8 +25,11 @@ export type DesktopRoute =
   | { kind: "session"; sessionId: string; agentId?: string }
   | { kind: "approvals" }
   | { kind: "approval"; approvalId: number }
+  | { kind: "projects" }
   | { kind: "project"; projectId: number }
+  | { kind: "goals" }
   | { kind: "goal"; goalId: number }
+  | { kind: "people" }
   | { kind: "person"; personId: string }
   | { kind: "report" }
   | { kind: "machines" }
@@ -42,6 +45,7 @@ export type DesktopRoute =
   | { kind: "party"; partyId?: number }
   | { kind: "dark" }
   | { kind: "browser" }
+  | { kind: "onboarding" }
   | { kind: "connect" }
   | { kind: "gallery" };
 
@@ -90,8 +94,16 @@ export const PHASE_ROUTE_META: Record<RouteKind, RouteMeta> = {
     phase: 3,
     summary: "Cryptographic payload inspection with Approve/Reject controls.",
   },
+  projects: {
+    kind: "projects",
+    label: "Projects",
+    phase: 4,
+    summary: "Active, paused, and archived projects with areas, priorities, and deadlines.",
+  },
   project: { kind: "project", label: "Project", phase: 4, summary: "Project goals, area trees, milestones, and active tasks." },
+  goals: { kind: "goals", label: "Goals", phase: 4, summary: "Ultimate concern and ranked goals with weekly progress rings." },
   goal: { kind: "goal", label: "Goal", phase: 4, summary: "Goal progress, todos, and aligned projects." },
+  people: { kind: "people", label: "People", phase: 4, summary: "Searchable directory of people, 'now' cards, linked chats, and facts." },
   person: { kind: "person", label: "People", phase: 4, summary: "Shared context, recent rooms, and remembered facts." },
   report: { kind: "report", label: "Weekly Report", phase: 4, summary: "Eight-week throughput trend, goal rollups, and finished work." },
   machines: {
@@ -126,6 +138,12 @@ export const PHASE_ROUTE_META: Record<RouteKind, RouteMeta> = {
     label: "Live Browser",
     phase: 4,
     summary: "Remote browser viewport with live frames and Take Over controls.",
+  },
+  onboarding: {
+    kind: "onboarding",
+    label: "Setup Wizard",
+    phase: 4,
+    summary: "Guided setup for local Hut sidecar, remote pairing, model provider, and mobile reach.",
   },
 };
 
@@ -192,12 +210,37 @@ export interface ParsedDeepLink {
   draftText?: string;
 }
 
-/** Parses `emberhut://...` deep links matching `docs/desktop-parity-matrix.md`. */
+const SETTINGS_PANES: ReadonlySet<SettingsPane> = new Set<SettingsPane>([
+  "ember",
+  "appearance",
+  "devices",
+  "connections",
+  "sharing",
+  "privacy",
+  "advanced",
+  "account",
+  "chrome",
+  "aboutYou",
+  "credentials",
+  "agents",
+  "updates",
+]);
+
+function parsePositiveInt(raw: string | undefined): number | null {
+  if (!raw) return null;
+  const cleaned = raw.trim().replace(/^T-/i, "");
+  if (!/^\d+$/.test(cleaned)) return null;
+  const n = Number.parseInt(cleaned, 10);
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
+}
+
+/** Parses `emberhut://...` deep links matching `docs/desktop-parity-matrix.md` across all 20+ desktop routes. */
 export function parseDeepLink(rawUrl: string): ParsedDeepLink | null {
-  if (!rawUrl.startsWith(LINK_SCHEME)) return null;
+  if (!rawUrl || !rawUrl.toLowerCase().startsWith(LINK_SCHEME)) return null;
+  const withoutHash = rawUrl.split("#")[0] ?? rawUrl;
   let parsed: URL;
   try {
-    parsed = new URL(rawUrl);
+    parsed = new URL(withoutHash);
   } catch {
     return null;
   }
@@ -208,34 +251,41 @@ export function parseDeepLink(rawUrl: string): ParsedDeepLink | null {
     .map((s) => s.trim())
     .filter(Boolean);
 
+  if (segments.length > 2) return null;
+
   switch (host) {
     case "chat": {
-      const rawRoom = parsed.searchParams.get("room");
+      const rawText = parsed.searchParams.get("text");
+      const rawRoom = parsed.searchParams.get("room") ?? segments[0];
       const parsedRoom = rawRoom ? Number.parseInt(rawRoom, 10) : 1;
       const roomId = Number.isFinite(parsedRoom) && parsedRoom > 0 ? parsedRoom : 1;
-      const rawText = parsed.searchParams.get("text");
       const draftText = rawText ? rawText.slice(0, COMPOSER_TEXT_MAX) : undefined;
-      return { route: { kind: "room", roomId }, draftText };
+      return { route: { kind: "room", roomId }, ...(draftText ? { draftText } : {}) };
     }
     case "task": {
-      const id = Number.parseInt(segments[0] ?? "", 10);
-      return Number.isFinite(id) && id > 0 ? { route: { kind: "task", taskId: id } } : { route: { kind: "tasks" } };
+      const id = parsePositiveInt(segments[0]);
+      return id ? { route: { kind: "task", taskId: id } } : { route: { kind: "tasks" } };
     }
     case "needs":
       return { route: { kind: "needs" } };
     case "tasks":
-      return { route: { kind: "tasks" } };
+      return { route: { kind: "tasks" }, ...(segments[0] ? { route: { kind: "tasks", viewId: decodeURIComponent(segments[0]) } } : {}) };
     case "machines":
+    case "huts":
       return { route: { kind: "machines" } };
-    case "settings":
-      return { route: { kind: "settings" } };
+    case "settings": {
+      const candidate = segments[0] as SettingsPane | undefined;
+      return candidate && SETTINGS_PANES.has(candidate)
+        ? { route: { kind: "settings", pane: candidate } }
+        : { route: { kind: "settings" } };
+    }
     case "scheduled":
       return { route: { kind: "scheduled" } };
     case "approvals":
       return { route: { kind: "approvals" } };
     case "approval": {
-      const id = Number.parseInt(segments[0] ?? "", 10);
-      return Number.isFinite(id) && id > 0 ? { route: { kind: "approval", approvalId: id } } : { route: { kind: "approvals" } };
+      const id = parsePositiveInt(segments[0]);
+      return id ? { route: { kind: "approval", approvalId: id } } : { route: { kind: "approvals" } };
     }
     case "browser":
       return { route: { kind: "browser" } };
@@ -254,9 +304,54 @@ export function parseDeepLink(rawUrl: string): ParsedDeepLink | null {
     case "note":
       return { route: { kind: "note" } };
     case "party": {
-      const id = Number.parseInt(segments[0] ?? "", 10);
-      return Number.isFinite(id) && id > 0 ? { route: { kind: "party", partyId: id } } : { route: { kind: "party" } };
+      const id = parsePositiveInt(segments[0]);
+      return id ? { route: { kind: "party", partyId: id } } : { route: { kind: "party" } };
     }
+    case "projects":
+      return { route: { kind: "projects" } };
+    case "project": {
+      const id = parsePositiveInt(segments[0]);
+      return id ? { route: { kind: "project", projectId: id } } : { route: { kind: "projects" } };
+    }
+    case "goals":
+      return { route: { kind: "goals" } };
+    case "goal": {
+      const id = parsePositiveInt(segments[0]);
+      return id ? { route: { kind: "goal", goalId: id } } : { route: { kind: "goals" } };
+    }
+    case "people":
+      return { route: { kind: "people" } };
+    case "person": {
+      const id = segments[0];
+      return id ? { route: { kind: "person", personId: decodeURIComponent(id) } } : { route: { kind: "people" } };
+    }
+    case "report":
+    case "weekly":
+      return { route: { kind: "report" } };
+    case "jobs":
+    case "working":
+      return { route: { kind: "jobs" } };
+    case "job": {
+      const id = segments[0];
+      return id ? { route: { kind: "job", jobId: decodeURIComponent(id) } } : { route: { kind: "jobs" } };
+    }
+    case "environments":
+    case "environment": {
+      const id = segments[0];
+      return id ? { route: { kind: "environment", environmentId: decodeURIComponent(id) } } : { route: { kind: "environment" } };
+    }
+    case "node":
+    case "nodedetails": {
+      const id = parsePositiveInt(segments[0]) ?? 1;
+      return { route: { kind: "nodeDetails", roomId: id } };
+    }
+    case "onboarding":
+    case "setup":
+      return { route: { kind: "onboarding" } };
+    case "connect":
+      return { route: { kind: "connect" } };
+    case "gallery":
+      return { route: { kind: "gallery" } };
     default:
       return null;
   }

@@ -1,4 +1,5 @@
 import { ArrowLeft, Info } from "lucide-react";
+import { routeTitle } from "@/app/routes.ts";
 import { Badge, IconButton } from "@/design-system/index.ts";
 import { RuntimeCapsule } from "@/features/chat/RuntimeCapsule.tsx";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
@@ -24,8 +25,10 @@ export function WorkspaceHeader({ isMac }: WorkspaceHeaderProps) {
   const liveTurn = useWorkspace((s) => s.liveTurn);
   const connectionMode = useWorkspace((s) => s.connectionMode);
 
+  const isRoom = route.kind === "room";
   const room = state?.rooms?.find((r) => r.id === activeRoom) ?? state?.rooms?.[0];
   const isWorking = Boolean(liveTurn || (state?.room === activeRoom && state.busy));
+  const titleText = isRoom ? (room?.name ?? `Room #${activeRoom}`) : routeTitle(route, state);
 
   return (
     <div className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-4">
@@ -40,18 +43,26 @@ export function WorkspaceHeader({ isMac }: WorkspaceHeaderProps) {
             onClick={() => store.getState().goBack()}
           />
         )}
-        <span aria-hidden="true" style={{ backgroundColor: goalDotColor(room?.goal) }} className="h-2.5 w-2.5 shrink-0 rounded-full" />
-        <h2 className="truncate text-[14px] font-semibold tracking-[-0.01em] text-[var(--eh-text)]">
-          {room?.name ?? `Room #${activeRoom}`}
-        </h2>
+        <span
+          aria-hidden="true"
+          style={{ backgroundColor: isRoom ? goalDotColor(room?.goal) : "var(--eh-accent)" }}
+          className="h-2.5 w-2.5 shrink-0 rounded-full"
+        />
+        <h2 className="truncate text-[14px] font-semibold tracking-[-0.01em] text-[var(--eh-text)]">{titleText}</h2>
 
-        <Badge tone={isWorking ? "info" : connectionMode === "preview" ? "neutral" : "success"} dot>
-          {isWorking ? "Working" : connectionMode === "preview" ? "Preview" : "SSE v3 Live"}
-        </Badge>
+        {isRoom ? (
+          <Badge tone={isWorking ? "info" : connectionMode === "preview" ? "neutral" : "success"} dot>
+            {isWorking ? "Working" : connectionMode === "preview" ? "Preview" : "SSE v3 Live"}
+          </Badge>
+        ) : (
+          <Badge tone={connectionMode === "preview" ? "neutral" : "success"} dot>
+            {connectionMode === "preview" ? "Preview" : "Live"}
+          </Badge>
+        )}
       </div>
 
       <div className="flex items-center gap-1.5">
-        {route.kind === "room" && <RuntimeCapsule roomId={activeRoom} isMac={isMac} />}
+        {isRoom && <RuntimeCapsule roomId={activeRoom} isMac={isMac} />}
         <IconButton
           size="sm"
           variant="ghost"

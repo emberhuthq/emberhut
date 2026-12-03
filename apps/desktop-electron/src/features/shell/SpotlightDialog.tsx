@@ -217,8 +217,12 @@ export function SpotlightDialog({ isMac }: SpotlightDialogProps) {
       { kind: "tasks", route: { kind: "tasks" } },
       { kind: "sessions", route: { kind: "sessions" } },
       { kind: "approvals", route: { kind: "approvals" } },
+      { kind: "projects", route: { kind: "projects" } },
+      { kind: "goals", route: { kind: "goals" } },
+      { kind: "people", route: { kind: "people" } },
       { kind: "machines", route: { kind: "machines" } },
       { kind: "jobs", route: { kind: "jobs" } },
+      { kind: "environment", route: { kind: "environment" } },
       { kind: "scheduled", route: { kind: "scheduled" } },
       { kind: "report", route: { kind: "report" } },
       { kind: "calendar", route: { kind: "calendar" } },
@@ -227,6 +231,7 @@ export function SpotlightDialog({ isMac }: SpotlightDialogProps) {
       { kind: "party", route: { kind: "party" } },
       { kind: "dark", route: { kind: "dark" } },
       { kind: "browser", route: { kind: "browser" } },
+      { kind: "onboarding", route: { kind: "onboarding" } },
       { kind: "settings", route: { kind: "settings" } },
     ];
     for (const view of simpleViews) {

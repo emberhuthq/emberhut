@@ -515,6 +515,28 @@ export class HutSidecar {
     });
   }
 
+  /** Returns up to `maxLines` lines from the tail of the local hut log file. */
+  readLogs(maxLines = 200): string {
+    const raw = this.options.fs.readText(this.options.paths.logPath);
+    if (!raw) return "";
+    const lines = raw.split(/\r?\n/);
+    if (lines.length <= maxLines) return raw;
+    return lines.slice(-maxLines).join("\n");
+  }
+
+  /** Updates Keep Lit preferences (`whenClosed` / `atLogin`) in `hut.json` and returns refreshed status. */
+  async setKeepLit(keep: HutKeepLit): Promise<HutStatusSnapshot> {
+    return this.serialize(async () => {
+      this.writeState({
+        keep: {
+          whenClosed: Boolean(keep.whenClosed),
+          atLogin: Boolean(keep.atLogin),
+        },
+      });
+      return this.status();
+    });
+  }
+
   /** Sends non-blocking SIGTERM to an app-owned sidecar on quit per ADR 0030 and ADR 0036. */
   letGoOnQuit(): void {
     const state = this.readState();

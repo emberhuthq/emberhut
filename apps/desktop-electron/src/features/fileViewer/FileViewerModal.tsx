@@ -1,0 +1,525 @@
+import {
+  Check,
+  Code2,
+  Columns2,
+  Copy,
+  Download,
+  ExternalLink,
+  FileText,
+  FolderOpen,
+  Maximize2,
+  Minimize2,
+  RotateCcw,
+  ShieldAlert,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import type { ChatFile } from "@/api/types.ts";
+import { Badge, Button, IconButton, Markdown, SplitPane, cn, useTheme, useToast } from "@/design-system/index.ts";
+import { PREVIEW_FILE_TEXT_CONTENT, PREVIEW_SAMPLE_FILES } from "@/features/phase4PreviewData.ts";
+import { PREVIEW_REPORT_HTML } from "@/state/previewFixtures.ts";
+import { getDesktopBridge } from "@/platform/bridge.ts";
+import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
+import { classifyFileKind, runsAsProgram } from "./fileSafety.ts";
+import { clampZoom, tokenizeCodeLine, truncateForViewer, type SyntaxTokenKind } from "./fileViewerUtils.ts";
+
+const SYNTAX_CLASSES: Record<SyntaxTokenKind, string> = {
+  plain: "text-[var(--eh-text)]",
+  keyword: "font-semibold text-[var(--eh-accent)]",
+  string: "text-[var(--eh-success-text)]",
+  comment: "italic text-[var(--eh-text-faint)]",
+  number: "text-[var(--eh-warn-text)]",
+  type: "text-[var(--eh-info-text)]",
+};
+
+function buildSamplePdfDataUrl(): string {
+  const minimalPdf = `%PDF-1.1
+1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
+2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj
+3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 420 260] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >> endobj
+4 0 obj << /Length 64 >> stream
+BT /F1 14 Tf 36 180 Td (Emberhut Embedded PDF Preview) Tj ET
+endstream endobj
+5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj
+xref
+0 6
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000241 00000 n 
+0000000355 00000 n 
+trailer << /Size 6 /Root 1 0 R >>
+startxref
+425
+%%EOF`;
+  return `data:application/pdf;charset=utf-8,${encodeURIComponent(minimalPdf)}`;
+}
+
+/** Modal + Split-Pane native File Viewer supporting images (zoom/pan), PDFs, HTML reports, Markdown, syntax-highlighted code, and OS actions. */
+export function FileViewerHost({ children }: { children: ReactNode }) {
+  const store = useWorkspaceStoreApi();
+  const { pushToast } = useToast();
+  const { scheme } = useTheme();
+  const fileViewer = useWorkspace((s) => s.fileViewer);
+  const connectionMode = useWorkspace((s) => s.connectionMode);
+
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [draggingPan, setDraggingPan] = useState<{ startX: number; startY: number; origX: number; origY: number } | null>(null);
+  const [textContent, setTextContent] = useState<string | null>(null);
+  const [blobUrl, setBlobUrl] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [rawMarkdown, setRawMarkdown] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [splitWidth, setSplitWidth] = useState(500);
+
+  const file = fileViewer?.file ?? null;
+  const kind = file ? classifyFileKind(file.name, file.url, file.kind) : null;
+  const isProgram = file ? runsAsProgram(file.name, file.path) : false;
+
+  useEffect(() => {
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+    setRawMarkdown(false);
+    setTextContent(null);
+    setBlobUrl(null);
+    if (!file || !kind) return undefined;
+
+    if (kind === "html" && file.url.startsWith("preview://")) {
+      setTextContent(PREVIEW_REPORT_HTML);
+      return undefined;
+    }
+
+    if (file.url.startsWith("preview://file/")) {
+      if (kind === "pdf") {
+        setBlobUrl(buildSamplePdfDataUrl());
+      } else {
+        setTextContent(PREVIEW_FILE_TEXT_CONTENT[file.url] ?? `// Preview content for ${file.name}\n`);
+      }
+      return undefined;
+    }
+
+    if (file.url.startsWith("data:") || file.url.startsWith("blob:")) {
+      setBlobUrl(file.url);
+      return undefined;
+    }
+
+    const client = store.getState().getClient();
+    if (!client || connectionMode === "preview") {
+      if (kind === "code" || kind === "markdown") {
+        setTextContent(`# ${file.name}\n\nPreview content loaded for ${file.url}.`);
+      } else if (kind === "pdf") {
+        setBlobUrl(buildSamplePdfDataUrl());
+      } else {
+        setBlobUrl(file.url);
+      }
+      return undefined;
+    }
+
+    const controller = new AbortController();
+    setLoading(true);
+    if (kind === "code" || kind === "markdown" || kind === "html") {
+      client
+        .fetchText(file.url, controller.signal)
+        .then((txt) => setTextContent(txt))
+        .catch(() => setTextContent(null))
+        .finally(() => setLoading(false));
+    } else if (kind === "pdf" || kind === "image" || kind === "video") {
+      client
+        .fetchBytes(file.url, controller.signal)
+        .then((buf) => {
+          const mime = kind === "pdf" ? "application/pdf" : kind === "video" ? "video/mp4" : "application/octet-stream";
+          const url = URL.createObjectURL(new Blob([buf], { type: mime }));
+          setBlobUrl(url);
+        })
+        .catch(() => setBlobUrl(client.resolveUrl(file.url)))
+        .finally(() => setLoading(false));
+    } else {
+      setLoading(false);
+    }
+
+    return () => {
+      controller.abort();
+    };
+  }, [file, kind, connectionMode, store]);
+
+  useEffect(() => {
+    return () => {
+      if (blobUrl && blobUrl.startsWith("blob:")) URL.revokeObjectURL(blobUrl);
+    };
+  }, [blobUrl]);
+
+  const handleSave = async (mode: "downloads" | "dialog") => {
+    if (!file) return;
+    const res = await getDesktopBridge().files.saveFile({
+      name: file.name,
+      dataUrl: blobUrl?.startsWith("data:") ? blobUrl : undefined,
+      text: textContent ?? undefined,
+      mode,
+    });
+    if (res.saved) {
+      pushToast({ title: `Saved ${file.name}`, description: res.path ?? undefined, tone: "success" });
+    }
+  };
+
+  // Keyboard shortcuts when FileViewer is open: Cmd/Ctrl+=, -, 0, S
+  useEffect(() => {
+    if (!file) return undefined;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const mod = e.metaKey || e.ctrlKey;
+      if (!mod) return;
+      if (e.key === "=" || e.key === "+") {
+        e.preventDefault();
+        setZoom((z) => clampZoom(z * 1.25));
+      } else if (e.key === "-") {
+        e.preventDefault();
+        setZoom((z) => clampZoom(z * 0.8));
+      } else if (e.key === "0") {
+        e.preventDefault();
+        setZoom(1);
+        setPan({ x: 0, y: 0 });
+      } else if (e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        handleSave("downloads").catch(() => undefined);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- binds while viewer file is active
+  }, [file, blobUrl, textContent]);
+
+  const truncatedText = useMemo(() => (textContent !== null ? truncateForViewer(textContent) : null), [textContent]);
+
+  if (!fileViewer || !file || !kind) {
+    return <>{children}</>;
+  }
+
+  const showZoomControls = kind === "image" || kind === "pdf" || kind === "code" || kind === "markdown";
+
+  const copyContents = () => {
+    const val = textContent ?? file.url;
+    navigator.clipboard?.writeText(val).catch(() => undefined);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  };
+
+  const renderPreviewSwitchBar = () => {
+    if (connectionMode !== "preview") return null;
+    return (
+      <div className="flex flex-wrap items-center gap-1.5 border-b border-[var(--eh-border-subtle)] bg-[var(--eh-bg)] px-3 py-1.5 text-[11px]">
+        <span className="text-[var(--eh-text-faint)]">Preview samples:</span>
+        {PREVIEW_SAMPLE_FILES.map((sample: ChatFile) => (
+          <button
+            key={sample.name}
+            type="button"
+            onClick={() => store.getState().openFileViewer(sample, fileViewer.mode)}
+            className={cn(
+              "rounded px-1.5 py-0.5 transition-colors",
+              sample.name === file.name
+                ? "bg-[var(--eh-accent-soft)] font-semibold text-[var(--eh-accent)]"
+                : "text-[var(--eh-text-muted)] hover:bg-[var(--eh-hover)]",
+            )}
+          >
+            {sample.name}
+          </button>
+        ))}
+      </div>
+    );
+  };
+
+  const renderBody = () => {
+    if (loading) {
+      return <div className="flex flex-1 items-center justify-center p-8 text-[13px] text-[var(--eh-text-muted)]">Loading file…</div>;
+    }
+
+    if (isProgram && kind !== "code") {
+      return (
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
+          <ShieldAlert className="h-9 w-9 text-[var(--eh-warn)]" />
+          <div className="text-[15px] font-semibold text-[var(--eh-text)]">Executable file protected</div>
+          <p className="max-w-[420px] text-[13px] text-[var(--eh-text-muted)]">
+            This file runs as a program and is never launched directly. You can save it or reveal it safely in your file manager.
+          </p>
+        </div>
+      );
+    }
+
+    if (kind === "image") {
+      const src = blobUrl ?? file.url;
+      return (
+        <div
+          data-testid="viewer-image-stage"
+          onDoubleClick={() => {
+            setZoom((z) => (z > 1.2 ? 1 : 2.5));
+            setPan({ x: 0, y: 0 });
+          }}
+          onPointerDown={(e) => {
+            if (zoom <= 1) return;
+            setDraggingPan({ startX: e.clientX, startY: e.clientY, origX: pan.x, origY: pan.y });
+          }}
+          onPointerMove={(e) => {
+            if (!draggingPan) return;
+            setPan({ x: draggingPan.origX + (e.clientX - draggingPan.startX), y: draggingPan.origY + (e.clientY - draggingPan.startY) });
+          }}
+          onPointerUp={() => setDraggingPan(null)}
+          className={cn(
+            "flex flex-1 items-center justify-center overflow-hidden bg-[var(--eh-bg)] p-4 select-none",
+            zoom > 1 ? "cursor-grab active:cursor-grabbing" : "cursor-zoom-in",
+          )}
+        >
+          <img
+            src={src}
+            alt={file.name}
+            draggable={false}
+            style={{
+              transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+              transition: draggingPan ? "none" : "transform 150ms ease-out",
+            }}
+            className="max-h-full max-w-full rounded-[8px] object-contain shadow-[var(--eh-shadow-md)]"
+          />
+        </div>
+      );
+    }
+
+    if (kind === "pdf") {
+      const pdfSrc = blobUrl ?? file.url;
+      return (
+        <div data-testid="viewer-pdf-stage" className="flex flex-1 flex-col overflow-hidden bg-[var(--eh-bg)]">
+          <iframe
+            title={file.name}
+            src={pdfSrc}
+            style={{ transform: zoom !== 1 ? `scale(${zoom})` : undefined, transformOrigin: "top center" }}
+            className="h-full w-full flex-1 border-0 bg-[var(--eh-surface)]"
+          />
+        </div>
+      );
+    }
+
+    if (kind === "html") {
+      const html = textContent ?? PREVIEW_REPORT_HTML;
+      const styled = `<style>:root{color-scheme:${scheme};}</style>${html}`;
+      return (
+        <div data-testid="viewer-html-stage" className="flex flex-1 overflow-hidden bg-[var(--eh-surface)]">
+          <iframe title={file.name} sandbox="allow-scripts" srcDoc={styled} className="h-full w-full border-0" />
+        </div>
+      );
+    }
+
+    if (kind === "markdown" && truncatedText && !rawMarkdown) {
+      return (
+        <div data-testid="viewer-markdown-stage" className="flex-1 overflow-y-auto bg-[var(--eh-surface)] p-6">
+          <div style={{ fontSize: `${Math.round(14 * zoom)}px` }} className="mx-auto max-w-[740px]">
+            <Markdown source={truncatedText.text} />
+            {truncatedText.truncated && (
+              <p className="mt-4 text-[12px] text-[var(--eh-text-faint)]">
+                The rest of this file exceeds 1 MiB. Save it locally to inspect the full file.
+              </p>
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    if ((kind === "code" || kind === "markdown") && truncatedText) {
+      const lines = truncatedText.text.split("\n");
+      return (
+        <div data-testid="viewer-code-stage" className="flex-1 overflow-auto bg-[var(--eh-code-bg)] p-4 font-mono">
+          <div style={{ fontSize: `${Math.round(12.5 * zoom)}px` }} className="min-w-max leading-[1.6]">
+            {lines.map((line, idx) => (
+              <div key={idx} className="flex gap-4 px-2 hover:bg-[var(--eh-hover)]">
+                <span className="w-9 shrink-0 select-none text-right tabular-nums text-[var(--eh-text-faint)]">{idx + 1}</span>
+                <span className="whitespace-pre">
+                  {tokenizeCodeLine(line).map((tok, tIdx) => (
+                    <span key={tIdx} className={SYNTAX_CLASSES[tok.kind]}>
+                      {tok.text}
+                    </span>
+                  ))}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      );
+    }
+
+    if (kind === "video") {
+      return (
+        <div className="flex flex-1 items-center justify-center bg-[var(--eh-bg)] p-4">
+          <video controls playsInline src={blobUrl ?? file.url} className="max-h-full max-w-full rounded-[10px]" />
+        </div>
+      );
+    }
+
+    return (
+      <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
+        <FileText className="h-9 w-9 text-[var(--eh-text-muted)]" />
+        <div className="text-[15px] font-semibold text-[var(--eh-text)]">{file.name}</div>
+        <p className="max-w-[400px] text-[13px] text-[var(--eh-text-muted)]">
+          This document previews natively when saved to Downloads or opened in its default OS application.
+        </p>
+      </div>
+    );
+  };
+
+  const panel = (
+    <div
+      data-testid="file-viewer-panel"
+      role={fileViewer.mode === "modal" ? "dialog" : undefined}
+      aria-label={`File viewer: ${file.name}`}
+      className={cn(
+        "flex flex-col overflow-hidden bg-[var(--eh-surface)] text-[var(--eh-text)]",
+        fileViewer.mode === "modal"
+          ? "h-[85vh] w-[min(92vw,1120px)] rounded-[14px] border border-[var(--eh-border)] shadow-[var(--eh-shadow-lg)]"
+          : "h-full w-full",
+      )}
+    >
+      {/* Header Toolbar */}
+      <div className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] px-4">
+        <div className="flex min-w-0 items-center gap-2">
+          <FileText className="h-4 w-4 shrink-0 text-[var(--eh-accent)]" />
+          <span className="truncate text-[13.5px] font-semibold">{file.name}</span>
+          <Badge tone="neutral">{kind}</Badge>
+          {isProgram && <Badge tone="warn">Program guard</Badge>}
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1">
+          {kind === "markdown" && (
+            <Button size="sm" variant="ghost" iconLeft={<Code2 className="h-3.5 w-3.5" />} onClick={() => setRawMarkdown((v) => !v)}>
+              {rawMarkdown ? "Rendered" : "Source"}
+            </Button>
+          )}
+
+          {showZoomControls && (
+            <>
+              <IconButton
+                size="sm"
+                variant="ghost"
+                aria-label="Zoom out"
+                tooltip="Zoom out (⌘-)"
+                icon={<ZoomOut className="h-3.5 w-3.5" />}
+                onClick={() => setZoom((z) => clampZoom(z * 0.8))}
+              />
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-label="Reset zoom"
+                onClick={() => {
+                  setZoom(1);
+                  setPan({ x: 0, y: 0 });
+                }}
+              >
+                {Math.round(zoom * 100)}%
+              </Button>
+              <IconButton
+                size="sm"
+                variant="ghost"
+                aria-label="Zoom in"
+                tooltip="Zoom in (⌘+)"
+                icon={<ZoomIn className="h-3.5 w-3.5" />}
+                onClick={() => setZoom((z) => clampZoom(z * 1.25))}
+              />
+            </>
+          )}
+
+          <IconButton
+            size="sm"
+            variant="ghost"
+            aria-label="Copy file content"
+            tooltip="Copy"
+            icon={copied ? <Check className="h-3.5 w-3.5 text-[var(--eh-success)]" /> : <Copy className="h-3.5 w-3.5" />}
+            onClick={copyContents}
+          />
+          <Button
+            size="sm"
+            variant="secondary"
+            iconLeft={<Download className="h-3.5 w-3.5" />}
+            onClick={() => {
+              handleSave("downloads").catch(() => undefined);
+            }}
+          >
+            Save
+          </Button>
+          {file.path && (
+            <IconButton
+              size="sm"
+              variant="ghost"
+              aria-label="Reveal in folder"
+              tooltip="Reveal in folder"
+              icon={<FolderOpen className="h-3.5 w-3.5" />}
+              onClick={() => {
+                getDesktopBridge()
+                  .files.revealPath(file.path!)
+                  .catch(() => undefined);
+              }}
+            />
+          )}
+          {/^https?:\/\//i.test(file.url) && !isProgram && (
+            <IconButton
+              size="sm"
+              variant="ghost"
+              aria-label="Open externally"
+              tooltip="Open in default app"
+              icon={<ExternalLink className="h-3.5 w-3.5" />}
+              onClick={() => {
+                getDesktopBridge()
+                  .shell.openExternal(file.url)
+                  .catch(() => undefined);
+              }}
+            />
+          )}
+          <IconButton
+            size="sm"
+            variant="ghost"
+            aria-label={fileViewer.mode === "modal" ? "Dock to split pane" : "Pop out to modal"}
+            tooltip={fileViewer.mode === "modal" ? "Split pane" : "Modal view"}
+            icon={fileViewer.mode === "modal" ? <Columns2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+            onClick={() => store.getState().setFileViewerMode(fileViewer.mode === "modal" ? "split" : "modal")}
+          />
+          <IconButton
+            size="sm"
+            variant="ghost"
+            aria-label="Close file viewer"
+            tooltip="Close (Esc)"
+            icon={<X className="h-4 w-4" />}
+            onClick={() => store.getState().closeFileViewer()}
+          />
+        </div>
+      </div>
+
+      {renderPreviewSwitchBar()}
+      {renderBody()}
+    </div>
+  );
+
+  if (fileViewer.mode === "split") {
+    return (
+      <SplitPane
+        side="right"
+        widthPx={splitWidth}
+        onWidthChange={setSplitWidth}
+        minPx={360}
+        maxPx={820}
+        defaultPx={500}
+        minOtherPx={360}
+        paneLabel="Resize file viewer pane"
+        pane={panel}
+        className="min-w-0 flex-1"
+      >
+        {children}
+      </SplitPane>
+    );
+  }
+
+  return (
+    <>
+      {children}
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--eh-overlay)] p-4 backdrop-blur-[2px]">{panel}</div>
+    </>
+  );
+}
+
+/** Suppress unused icon import if not needed; keep RotateCcw for zoom reset if used later. */
+export { Minimize2, RotateCcw };

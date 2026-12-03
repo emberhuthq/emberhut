@@ -27,6 +27,7 @@ export interface ConnectScreenProps {
   onSaveSession: (session: SessionTokens) => Promise<void>;
   onConnected: (serverUrl: string, session: SessionTokens | null) => void;
   onNavigateRoute: (route: AppRoute) => void;
+  onStartOnboarding?: () => void;
 }
 
 function extractPairCode(input: string): string {
@@ -50,6 +51,7 @@ export function ConnectScreen({
   onSaveSession,
   onConnected,
   onNavigateRoute,
+  onStartOnboarding,
 }: ConnectScreenProps) {
   const { pushToast } = useToast();
   const [serverUrl, setServerUrl] = useState(initialServerUrl);
@@ -288,13 +290,20 @@ export function ConnectScreen({
               </div>
             )}
           </CardBody>
-          <CardFooter className="justify-between">
+          <CardFooter className="flex-wrap justify-between gap-2">
             <Button size="sm" variant="ghost" onClick={() => onNavigateRoute("gallery")}>
               Design System Gallery
             </Button>
-            <Button size="sm" variant="subtle" onClick={() => onNavigateRoute("workspace")}>
-              Open Workspace Preview
-            </Button>
+            <div className="flex items-center gap-2">
+              {onStartOnboarding && (
+                <Button size="sm" variant="secondary" onClick={onStartOnboarding}>
+                  Setup Wizard
+                </Button>
+              )}
+              <Button size="sm" variant="subtle" onClick={() => onNavigateRoute("workspace")}>
+                Open Workspace Preview
+              </Button>
+            </div>
           </CardFooter>
         </Card>
       </div>

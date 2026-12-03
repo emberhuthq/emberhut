@@ -1,4 +1,4 @@
-import type { EmberhutBridge, HutStatusSnapshot, SessionTokens } from "@/shared/ipc.ts";
+import type { EmberhutBridge, HutKeepLit, HutStatusSnapshot, SaveFileRequest, SessionTokens, UpdaterStatus } from "@/shared/ipc.ts";
 
 declare global {
   interface Window {
@@ -7,6 +7,8 @@ declare global {
 }
 
 const memorySessions = new Map<string, SessionTokens>();
+let previewKeepLit: HutKeepLit = { whenClosed: false, atLogin: false };
+let previewChannel: UpdaterStatus["channel"] = "alpha";
 
 const browserFallbackBridge: EmberhutBridge = {
   platform: {
@@ -47,16 +49,40 @@ const browserFallbackBridge: EmberhutBridge = {
         binaryPath: null,
         dataDir: "~/.local/share/emberhut/hut",
         logPath: "~/.local/state/emberhut/hut.log",
-        keep: { whenClosed: false, atLogin: false },
+        keep: { ...previewKeepLit },
         error: null,
       }),
     start: () => browserFallbackBridge.hut.status(),
     pairCode: () => Promise.reject(new Error("Local hut pairing requires the Electron runtime")),
     stop: () => browserFallbackBridge.hut.status(),
+    readLogs: () =>
+      Promise.resolve(
+        [
+          "[2026-12-03T06:00:00Z] INFO emberhut_server: listening on 127.0.0.1:18990",
+          "[2026-12-03T06:01:12Z] INFO runner_hub: workstation-1 online (keep-alive 10s)",
+          "[2026-12-03T06:14:05Z] INFO live_v3: client subscribed to room 1",
+        ].join("\n"),
+      ),
+    setKeepLit: (keep) => {
+      previewKeepLit = { ...keep };
+      return browserFallbackBridge.hut.status();
+    },
   },
   files: {
     pick: () => Promise.resolve([]),
     readPicked: () => Promise.resolve(null),
+    saveFile: (req: SaveFileRequest) => {
+      if (typeof document !== "undefined") {
+        const href = req.dataUrl ?? `data:${req.mimeType ?? "text/plain"};charset=utf-8,${encodeURIComponent(req.text ?? "")}`;
+        const a = document.createElement("a");
+        a.href = href;
+        a.download = req.name;
+        a.rel = "noopener noreferrer";
+        a.click();
+      }
+      return Promise.resolve({ saved: true, path: req.name });
+    },
+    revealPath: () => Promise.resolve(false),
   },
   shell: {
     openExternal: (rawUrl) => {
@@ -76,13 +102,25 @@ const browserFallbackBridge: EmberhutBridge = {
   updater: {
     getStatus: () =>
       Promise.resolve({
-        channel: "alpha",
+        channel: previewChannel,
         currentVersion: "0.1.0",
         availableVersion: null,
         checking: false,
         error: null,
       }),
     checkNow: () => browserFallbackBridge.updater.getStatus(),
+    setChannel: (channel) => {
+      previewChannel = channel;
+      return browserFallbackBridge.updater.getStatus();
+    },
+  },
+  deepLink: {
+    getPending: () => Promise.resolve(null),
+    onOpen: () => () => undefined,
+  },
+  menu: {
+    onAction: () => () => undefined,
+    syncState: () => Promise.resolve(),
   },
 };
 
