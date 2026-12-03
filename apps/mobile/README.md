@@ -154,11 +154,12 @@ Off unless the build turns it on (ADR 0007, section 5). It finds your machines; 
   for features the app doesn't use (web3 wallets through `@coinbase/wallet-sdk` and `@base-org/account`, Stripe, password
   strength), with `crypto-js` (deprecated upstream, still Clerk's) and `core-js`. `@clerk/react` imports `react-dom`, so
   the app depends on it: keep `react-dom` at exactly the version of `react` (both pinned) when either moves.
-- **On**: More, Account. Sign in with a code Clerk emails (the app's own screens, `@clerk/expo`; Clerk's client token in
-  secure storage through its expo-secure-store cache). The account's machines come from `GET /v1/machines`
+- **On**: More, Account. Sign in or create an account with a code Clerk emails (the app's own screens via `@clerk/expo`'s `useSignIn` and `useSignUp`; Clerk's client token in
+  secure storage through its expo-secure-store cache). A Sign in / Create account toggle lets users pick either flow directly, and entering an unknown email in Sign in automatically falls back to creating the account (`form_identifier_not_found`), while entering an existing email in Create account falls back to signing in (`form_identifier_exists`). The account's machines come from `GET /v1/machines`
   ([docs/directory.md](../../docs/directory.md)) with `getToken({ template: "emberhut-directory" })`, with whether each is
   connected or when it was last seen, polled every 30 s while on screen; Unlink is `DELETE /v1/machines/{id}`. A 401
   signs the phone out of the account (never out of a machine); 429 and 503 only say to try again later.
+- **Deleting an account**: below Sign out, the Danger zone section offers **Delete account** with a two-step confirmation dialog. Confirming unlinks connected huts from the directory on a best-effort basis (`DELETE /v1/machines/{id}`), deletes the Clerk account (`user.delete()`), clears cached account queries and local account state, and signs out (local data on self-hosted huts stays on the user's machines). If Clerk requires a more recent sign-in for deletion, the app asks the user to sign out and sign back in first.
 - **Tapping a machine** starts the normal pairing with that machine pinned: the answer's key must give its id. A phone
   paired with another server signs out of it first; the sign-in screen then says which machine it's pairing with.
 - **Passkeys** (`@clerk/expo-passkeys`, given the `buffer` package it loads without declaring it by a `packageExtensions`
@@ -237,8 +238,7 @@ Not run by CI (no Xcode or Android SDK there); record the result in the pull req
 
 - Pairing by QR code, on a device (the Simulator has no camera): the camera is asked for only when Scan is tapped; a QR
   code from Pair another device or the server pairs, a QR code that isn't a pairing link is said so, and a link whose
-  machine answers with another key is refused. With the account on: sign in by emailed code, the machines listed, Unlink,
-  sign out, and a tapped machine pinned on the sign-in screen.
+  machine answers with another key is refused. With the account on: create an account or sign in by emailed code (including automatic sign-up fallback for new emails and automatic sign-in fallback for existing ones), list machines, Unlink, sign out, delete an account via the two-step confirmation back to the signed-out screen, and pin a tapped machine on the sign-in screen.
 - iOS, a Release build on iOS 26 (Simulator or device), on a Mac:
   - pairing over `http://` to a private (192.168/16) and a CGNAT (100.64/10) address works;
   - an `http://` address by name is refused by the sign-in screen;

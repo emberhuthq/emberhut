@@ -1,25 +1,27 @@
 import { useAuth, useUser } from "@clerk/expo";
 import { useIsFocused, useNavigation } from "@react-navigation/native";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo } from "react";
-import { Alert } from "react-native";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Alert, View } from "react-native";
 import { DirectoryError, type DirectoryMachine } from "@/account/directory";
 import { relative } from "@/format/time";
-import { inBackground } from "@/log";
+import { inBackground, logError } from "@/log";
 import { accountDirectory, sessionStore } from "@/services";
 import { useSession } from "@/state/hooks";
 import { queryKeys } from "@/state/query";
 import { needsSignIn } from "@/state/session";
-import { Button, ErrorState, ListRow, Loading, Screen, Section } from "@/ui";
+import { useTheme } from "@/theme";
+import { Button, ErrorState, ListRow, Loading, Screen, Section, Text } from "@/ui";
 import { AccountSignIn } from "./AccountSignIn";
+import { deleteAccount, deleteConfirmationSteps } from "./deleteAccount";
 
 /** How often the list is asked for again while it is on screen: whether each machine is connected changes. */
 const refreshMs = 30_000;
 
 /**
- * The emberhut.com account (ADR 0007, section 5): sign in, see the account's machines and whether each is connected, unlink
- * one, sign out. Only in builds with the account on. Tapping a machine starts the normal pairing with it pinned: the
- * account finds the machine, and the machine still decides who gets in.
+ * The emberhut.com account (ADR 0007, section 5): sign in or create an account, see the account's machines and whether
+ * each is connected, unlink one, sign out, or delete the account. Only in builds with the account on. Tapping a machine
+ * starts the normal pairing with it pinned: the account finds the machine, and the machine still decides who gets in.
  */
 export function AccountScreen() {
   const { isLoaded, isSignedIn } = useAuth();
@@ -28,19 +30,24 @@ export function AccountScreen() {
 }
 
 function AccountMachines() {
+  const { spacing } = useTheme();
   const { getToken, signOut } = useAuth();
   const { user } = useUser();
   const client = useQueryClient();
   const navigation = useNavigation();
   const focused = useIsFocused();
   const paired = useSession((s) => s.machineId);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const deletingRef = useRef(false);
   const directory = useMemo(() => accountDirectory(() => getToken({ template: "emberhut-directory" })), [getToken]);
   const machines = useQuery({
     queryKey: queryKeys.accountMachines,
     queryFn: () => directory!.machines(),
     enabled: directory !== null,
     // After a 429 or 503, nothing is asked again until its Retry-After has passed.
-    refetchInterval: (query) => (focused ? Math.max(refreshMs, waitLeft(query.state.error, query.state.errorUpdatedAt)) : false),
+    refetchInterval: (query) =>
+      focused && !deleting ? Math.max(refreshMs, waitLeft(query.state.error, query.state.errorUpdatedAt)) : false,
     // Asking again at once only helps when nothing answered; a refusal or a busy directory says so, and its retry waits.
     retry: (failures, error) => error instanceof DirectoryError && error.kind === "unreachable" && failures < 2,
   });
@@ -61,8 +68,8 @@ function AccountMachines() {
   // (429, 503) is only "try again later".
   const signedOutError = [machines.error, unlink.error].some((e) => e instanceof DirectoryError && e.kind === "signIn");
   useEffect(() => {
-    if (signedOutError) leave();
-  }, [signedOutError, leave]);
+    if (signedOutError && !deleting) leave();
+  }, [signedOutError, deleting, leave]);
 
   const confirmSignOut = () =>
     Alert.alert("Sign out of your account?", "This phone stops listing your huts. It stays paired with its server.", [
@@ -109,6 +116,56 @@ function AccountMachines() {
   };
 
   const email = user?.primaryEmailAddress?.emailAddress;
+
+  const runDelete = async () => {
+    if (deletingRef.current) return;
+    deletingRef.current = true;
+    setDeleting(true);
+    setDeleteError(null);
+    const outcome = await deleteAccount({
+      user,
+      directory,
+      knownMachines: machines.data,
+      signOut,
+      clearQueries: () => client.removeQueries({ queryKey: queryKeys.accountMachines }),
+      clearLocalState: () => {
+        if (sessionStore.getState().pin !== null) sessionStore.getState().pinMachine(null);
+      },
+      onUnlinkError: (id, cause) => logError(`AccountScreen: unlink ${id} before delete`, cause),
+    });
+    if (outcome.ok) {
+      deletingRef.current = false;
+      Alert.alert("Account deleted", "Your emberhut.com account has been deleted.");
+      return;
+    }
+    if (outcome.unlinkedIds.length > 0) {
+      inBackground(client.invalidateQueries({ queryKey: queryKeys.accountMachines }), "AccountScreen: refresh after failed delete");
+    }
+    setDeleteError(outcome.message);
+    setDeleting(false);
+    deletingRef.current = false;
+  };
+
+  const confirmDelete = () => {
+    const steps = deleteConfirmationSteps({ email, directoryUnreachable: machines.isError });
+    Alert.alert(steps.first.title, steps.first.message, [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: steps.first.confirmLabel,
+        style: "destructive",
+        onPress: () =>
+          Alert.alert(steps.second.title, steps.second.message, [
+            { text: "Cancel", style: "cancel" },
+            {
+              text: steps.second.confirmLabel,
+              style: "destructive",
+              onPress: () => inBackground(runDelete(), "AccountScreen: delete account"),
+            },
+          ]),
+      },
+    ]);
+  };
+
   return (
     <>
       <Section title="Your huts" footer="Tap one to pair this phone with it: it still takes a code or QR code from that hut.">
@@ -148,7 +205,29 @@ function AccountMachines() {
       <Section title="Account">
         <ListRow key="email" icon="person-circle-outline" title={email ?? "Signed in"} subtitle="Your emberhut.com account" />
       </Section>
-      <Button label="Sign out of your account" variant="destructive" icon="log-out-outline" onPress={confirmSignOut} />
+      <Button label="Sign out of your account" variant="destructive" icon="log-out-outline" onPress={confirmSignOut} disabled={deleting} />
+      <Section
+        title="Danger zone"
+        tone="danger"
+        footer="Deleting your emberhut.com account unlinks all connected huts from the directory and permanently deletes the account. Local data on your self-hosted huts stays on your machines."
+      >
+        <View key="delete-account" style={{ padding: spacing.lg, gap: spacing.md }}>
+          <Button
+            label="Delete account"
+            variant="destructive"
+            icon="trash-outline"
+            onPress={confirmDelete}
+            loading={deleting}
+            disabled={deleting}
+            block
+          />
+          {deleteError ? (
+            <Text variant="callout" tone="danger" accessibilityLiveRegion="polite">
+              {deleteError}
+            </Text>
+          ) : null}
+        </View>
+      </Section>
     </>
   );
 }
