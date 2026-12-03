@@ -1,6 +1,7 @@
 import type { DesktopRoute } from "@/app/routes.ts";
 import { ChatRoomView } from "@/features/chat/ChatRoomView.tsx";
 import { DesignSystemGallery } from "@/features/gallery/DesignSystemGallery.tsx";
+import { renderPhase3Route } from "@/features/phase3Routes.tsx";
 import { PhasePlaceholderView } from "@/features/shell/PhasePlaceholderView.tsx";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import { ConnectScreen } from "./ConnectScreen.tsx";
@@ -77,6 +78,8 @@ export function RouteOutlet({
     case "session":
     case "approvals":
     case "approval":
+      return renderPhase3Route(route, { isMac, onOpenExternal });
+
     case "project":
     case "goal":
     case "person":

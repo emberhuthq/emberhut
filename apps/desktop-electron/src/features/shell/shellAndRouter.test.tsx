@@ -78,7 +78,7 @@ describe("SpotlightDialog & WorkspaceShell navigation", () => {
 
     fireEvent.click(screen.getByText("Needs you"));
     expect(store.getState().route).toEqual({ kind: "needs" });
-    expect(screen.getByText("Phase 3 Route")).toBeInTheDocument();
+    expect(screen.getByTestId("needs-you-page")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
     expect(store.getState().route).toEqual({ kind: "room", roomId: 1 });
