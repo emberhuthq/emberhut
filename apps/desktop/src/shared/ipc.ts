@@ -96,17 +96,35 @@ export interface UpdaterStatus {
   error: string | null;
 }
 
+export interface SaveFileFilter {
+  name: string;
+  extensions: string[];
+}
+
 export interface SaveFileRequest {
   name: string;
   dataUrl?: string;
   text?: string;
   mimeType?: string;
   mode?: "downloads" | "dialog";
+  filters?: SaveFileFilter[];
 }
 
 export interface SaveFileResult {
   saved: boolean;
   path?: string | null;
+}
+
+export interface ExportHtmlToPdfRequest {
+  html: string;
+  defaultName: string;
+}
+
+export interface ExportHtmlToPdfResult {
+  saved: boolean;
+  path?: string;
+  canceled?: boolean;
+  error?: string;
 }
 
 export interface LockPrefs {
@@ -264,6 +282,7 @@ export const IPC_CHANNELS = {
   FILES_PICK: "emberhut:files:pick",
   FILES_READ_PICKED: "emberhut:files:readPicked",
   FILES_SAVE: "emberhut:files:save",
+  FILES_EXPORT_HTML_TO_PDF: "emberhut:files:exportHtmlToPdf",
   FILES_REVEAL: "emberhut:files:reveal",
   FILES_DECODE_HEIC: "emberhut:files:decodeHeic",
   SHELL_OPEN_EXTERNAL: "emberhut:shell:openExternal",
@@ -336,6 +355,7 @@ export interface EmberhutBridge {
     pick: (options?: { multiple?: boolean }) => Promise<PickedFile[]>;
     readPicked: (filePath: string) => Promise<PickedFileContent | null>;
     saveFile: (request: SaveFileRequest) => Promise<SaveFileResult>;
+    exportHtmlToPdf: (request: ExportHtmlToPdfRequest) => Promise<ExportHtmlToPdfResult>;
     revealPath: (targetPath: string) => Promise<boolean>;
     decodeHeic: (bytes: Uint8Array) => Promise<HeicDecodeResult>;
   };

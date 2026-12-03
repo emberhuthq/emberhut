@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { ChatFile } from "@/api/types.ts";
 import { Badge, Button, IconButton, Markdown, SplitPane, cn, useTheme, useToast, Icon } from "@/design-system/index.ts";
+import { HtmlExportMenu } from "@/features/chat/HtmlExportMenu.tsx";
 import { PREVIEW_FILE_TEXT_CONTENT, PREVIEW_SAMPLE_FILES } from "@/features/phase4PreviewData.ts";
 import { PREVIEW_REPORT_HTML } from "@/state/previewFixtures.ts";
 import { getDesktopBridge } from "@/platform/bridge.ts";
@@ -24,6 +25,25 @@ const SYNTAX_CLASSES: Record<SyntaxTokenKind, string> = {
   number: "text-[var(--eh-warn-text)]",
   type: "text-[var(--eh-info-text)]",
 };
+
+function decodeDataTextUrl(url: string): string | null {
+  if (!url.startsWith("data:")) return null;
+  const comma = url.indexOf(",");
+  if (comma < 0) return null;
+  const meta = url.slice(0, comma).toLowerCase();
+  const payload = url.slice(comma + 1);
+  try {
+    if (meta.includes(";base64")) {
+      const bin = atob(payload);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+      return new TextDecoder("utf-8").decode(bytes);
+    }
+    return decodeURIComponent(payload);
+  } catch {
+    return null;
+  }
+}
 
 function buildSamplePdfDataUrl(): string {
   const minimalPdf = `%PDF-1.1
@@ -276,8 +296,15 @@ export function FileViewerHost({ children }: { children: ReactNode }) {
 
   const showZoomControls = kind === "image" || kind === "pdf" || kind === "code" || kind === "markdown";
 
+  const resolvedHtml =
+    kind === "html"
+      ? (textContent ??
+        (file.url.startsWith("data:text/html") ? decodeDataTextUrl(file.url) : null) ??
+        (connectionMode === "preview" ? PREVIEW_REPORT_HTML : null))
+      : null;
+
   const copyContents = () => {
-    const val = textContent ?? file.url;
+    const val = resolvedHtml ?? textContent ?? file.url;
     navigator.clipboard?.writeText(val).catch(() => undefined);
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
@@ -376,15 +403,14 @@ export function FileViewerHost({ children }: { children: ReactNode }) {
     }
 
     if (kind === "html") {
-      const html = textContent ?? (connectionMode === "preview" ? PREVIEW_REPORT_HTML : null);
-      if (!html) {
+      if (!resolvedHtml) {
         return (
           <div className="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center text-[13px] text-[var(--eh-text-muted)]">
             {loadError ?? "HTML report could not be loaded."}
           </div>
         );
       }
-      const styled = `<style>:root{color-scheme:${scheme};}</style>${html}`;
+      const styled = `<style>:root{color-scheme:${scheme};}</style>${resolvedHtml}`;
       return (
         <div data-testid="viewer-html-stage" className="flex flex-1 overflow-hidden bg-[var(--eh-surface)]">
           <iframe title={file.name} sandbox="allow-scripts" srcDoc={styled} className="h-full w-full border-0" />
@@ -531,16 +557,25 @@ export function FileViewerHost({ children }: { children: ReactNode }) {
             }
             onClick={copyContents}
           />
-          <Button
-            size="sm"
-            variant="secondary"
-            iconLeft={<Icon name="download" className="h-3.5 w-3.5" />}
-            onClick={() => {
-              handleSave("downloads").catch(() => undefined);
-            }}
-          >
-            Save
-          </Button>
+          {kind === "html" ? (
+            <HtmlExportMenu
+              html={resolvedHtml}
+              title={file.name}
+              disabled={loading || Boolean(loadError) || !resolvedHtml}
+              variant="secondary"
+            />
+          ) : (
+            <Button
+              size="sm"
+              variant="secondary"
+              iconLeft={<Icon name="download" className="h-3.5 w-3.5" />}
+              onClick={() => {
+                handleSave("downloads").catch(() => undefined);
+              }}
+            >
+              Save
+            </Button>
+          )}
           {file.path && (
             <IconButton
               size="sm"

@@ -184,6 +184,11 @@ const browserFallbackBridge: EmberhutBridge = {
       }
       return Promise.resolve({ saved: true, path: req.name });
     },
+    exportHtmlToPdf: () =>
+      Promise.resolve({
+        saved: false,
+        error: "PDF export requires the desktop runtime. Export as HTML and print to PDF from your browser.",
+      }),
     revealPath: () => Promise.resolve(false),
     decodeHeic: () => Promise.resolve({ ok: false, reason: "HEIC decoding requires the desktop runtime." }),
   },

@@ -1,4 +1,4 @@
-import { app, dialog, ipcMain, Notification, shell, systemPreferences, type BrowserWindow } from "electron";
+import { app, dialog, ipcMain, Notification, shell, systemPreferences, type BrowserWindow, type SaveDialogOptions } from "electron";
 import fs from "node:fs";
 import path from "node:path";
 import {
@@ -7,11 +7,14 @@ import {
   type AccountDeleteResult,
   type AccountProviderConfig,
   type AccountSignedLink,
+  type ExportHtmlToPdfRequest,
+  type ExportHtmlToPdfResult,
   type HutKeepLit,
   type MenuSyncState,
   type NotificationPayload,
   type PickedFile,
   type PickedFileContent,
+  type SaveFileFilter,
   type SaveFileRequest,
   type SaveFileResult,
   type SessionTokens,
@@ -25,6 +28,7 @@ import { decodeHeicToPng } from "./heic.ts";
 import type { HutSidecar } from "./hutSidecar.ts";
 import type { AppLockController } from "./lock.ts";
 import { buildElectronNotificationOptions } from "./notificationIcon.ts";
+import { exportHtmlToPdf } from "./pdfExport.ts";
 import type { SnapshotCacheStore } from "./snapshotCache.ts";
 import type { UpdaterManager } from "./updater.ts";
 
@@ -317,7 +321,21 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     const win = deps.getWindow();
     let targetPath: string;
     if (req.mode === "dialog") {
-      const saveOpts = { defaultPath: path.join(downloadsDir, cleanName) };
+      const filters = Array.isArray(req.filters)
+        ? req.filters.filter(
+            (f): f is SaveFileFilter =>
+              Boolean(f) &&
+              typeof f.name === "string" &&
+              f.name.trim().length > 0 &&
+              Array.isArray(f.extensions) &&
+              f.extensions.length > 0 &&
+              f.extensions.every((ext) => typeof ext === "string" && ext.trim().length > 0),
+          )
+        : undefined;
+      const saveOpts: SaveDialogOptions = {
+        defaultPath: path.join(downloadsDir, cleanName),
+        ...(filters && filters.length > 0 ? { filters } : {}),
+      };
       const picked = win ? await dialog.showSaveDialog(win, saveOpts) : await dialog.showSaveDialog(saveOpts);
       if (picked.canceled || !picked.filePath) {
         return { saved: false, path: null };
@@ -332,6 +350,18 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     savedPaths.add(targetPath);
     shell.showItemInFolder(targetPath);
     return { saved: true, path: targetPath };
+  });
+
+  ipcMain.handle(IPC_CHANNELS.FILES_EXPORT_HTML_TO_PDF, async (_event, rawReq: unknown): Promise<ExportHtmlToPdfResult> => {
+    const candidate = rawReq as Partial<ExportHtmlToPdfRequest> | null;
+    if (!candidate || typeof candidate.html !== "string" || typeof candidate.defaultName !== "string") {
+      throw new Error("Invalid HTML PDF export payload");
+    }
+    const result = await exportHtmlToPdf({ html: candidate.html, defaultName: candidate.defaultName }, { parentWindow: deps.getWindow() });
+    if (result.saved && result.path) {
+      savedPaths.add(result.path);
+    }
+    return result;
   });
 
   ipcMain.handle(IPC_CHANNELS.FILES_REVEAL, (_event, rawPath: unknown): boolean => {

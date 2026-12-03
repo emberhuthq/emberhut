@@ -1,6 +1,7 @@
 import { IconButton, Skeleton, SplitPane, useTheme, type ColorScheme, Icon } from "@/design-system/index.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import type { ReactNode } from "react";
+import { HtmlExportMenu } from "./HtmlExportMenu.tsx";
 
 function applySchemeToHtmlDoc(rawHtml: string, scheme: ColorScheme): string {
   const withAttr = /<html\b([^>]*)>/i.test(rawHtml)
@@ -37,6 +38,7 @@ export function ReportSplitPane({ onOpenExternal, children }: ReportSplitPanePro
         <div className="truncate text-[12.5px] font-semibold text-[var(--eh-text)]">{report.title}</div>
       </div>
       <div className="flex shrink-0 items-center gap-1">
+        <HtmlExportMenu html={report.html} title={report.title} disabled={report.loading || Boolean(report.error) || !report.html} />
         {externalHttpUrl && (
           <IconButton
             size="sm"

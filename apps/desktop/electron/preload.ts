@@ -45,6 +45,7 @@ const bridge: EmberhutBridge = {
     pick: (options) => ipcRenderer.invoke(IPC_CHANNELS.FILES_PICK, options),
     readPicked: (filePath) => ipcRenderer.invoke(IPC_CHANNELS.FILES_READ_PICKED, filePath),
     saveFile: (request) => ipcRenderer.invoke(IPC_CHANNELS.FILES_SAVE, request),
+    exportHtmlToPdf: (request) => ipcRenderer.invoke(IPC_CHANNELS.FILES_EXPORT_HTML_TO_PDF, request),
     revealPath: (targetPath) => ipcRenderer.invoke(IPC_CHANNELS.FILES_REVEAL, targetPath),
     decodeHeic: (bytes) => ipcRenderer.invoke(IPC_CHANNELS.FILES_DECODE_HEIC, bytes),
   },

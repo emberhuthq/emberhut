@@ -14,8 +14,8 @@ const BUDGETS = {
   entryJsGzipBytes: 225_000,
   entryCssRawBytes: 85_000,
   entryCssGzipBytes: 20_000,
-  totalRendererRawBytes: 1_550_000,
-  totalRendererGzipBytes: 450_000,
+  totalRendererRawBytes: 1_600_000,
+  totalRendererGzipBytes: 465_000,
   mainRawBytes: 125_000,
   preloadRawBytes: 16_000,
 };
