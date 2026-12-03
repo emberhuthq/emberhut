@@ -91,10 +91,108 @@ export interface SaveFileResult {
   path?: string | null;
 }
 
+export interface LockPrefs {
+  enabled: boolean;
+  lockOnHide: boolean;
+  idleTimeoutMs: number;
+}
+
+export interface LockSnapshot extends LockPrefs {
+  locked: boolean;
+  hidden: boolean;
+  covered: boolean;
+  couldntAsk: boolean;
+  unlocking: boolean;
+  biometricAvailable: boolean;
+  platformSupportsTouchId: boolean;
+}
+
+export interface AccountProviderConfig {
+  issuer: string;
+  clientId: string;
+  directoryUrl: string;
+  relayDomain: string;
+  associatedDomain?: string | null;
+}
+
+export interface AccountSummary {
+  key: string;
+  accountId: string;
+  email?: string | null;
+  name?: string | null;
+  issuer: string;
+  clientId: string;
+  directoryUrl: string;
+  relayDomain: string;
+  expiresAt: number;
+  unkeptReason?: string | null;
+}
+
+export interface AccountSignedLink {
+  publicKey: string;
+  name: string;
+  account: string;
+  relayDomain: string;
+  time: number;
+  signature: string;
+}
+
+export interface AccountLinkedMachine {
+  id: string;
+  publicKey: string;
+  name: string;
+  relayUrl: string;
+  connected: boolean;
+  lastSeen: number | null;
+  linkedAt: number;
+}
+
+export interface AccountSignInFlow {
+  kind: "starting" | "device_code" | "pkce_window";
+  userCode?: string;
+  pageUrl?: string;
+  expiresAt?: number;
+}
+
+export interface AccountAuthState {
+  configured: boolean;
+  defaultConfig: AccountProviderConfig | null;
+  phase: "reading" | "signed_out" | "signing_in" | "signed_in";
+  activeAccount: AccountSummary | null;
+  accounts: AccountSummary[];
+  signIn: AccountSignInFlow | null;
+  machines: AccountLinkedMachine[] | null;
+  fetchingMachines: boolean;
+  error: string | null;
+}
+
+export interface HeicDecodeResult {
+  ok: boolean;
+  mimeType?: "image/png";
+  bytes?: Uint8Array;
+  reason?: string;
+}
+
+export interface SnapshotRoomData {
+  serverUrl: string;
+  roomId: number;
+  savedAt: string;
+  messages: unknown[];
+  pinned?: unknown[];
+}
+
+export interface SnapshotWorkspaceData {
+  serverUrl: string;
+  activeRoom: number;
+  savedAt: string;
+  state: unknown;
+}
+
 export type MenuAction =
   | { kind: "about" }
   | { kind: "checkUpdates" }
   | { kind: "settings" }
+  | { kind: "lockApp" }
   | { kind: "newWindow" }
   | { kind: "quickNote" }
   | { kind: "diary" }
@@ -140,6 +238,7 @@ export const IPC_CHANNELS = {
   FILES_READ_PICKED: "emberhut:files:readPicked",
   FILES_SAVE: "emberhut:files:save",
   FILES_REVEAL: "emberhut:files:reveal",
+  FILES_DECODE_HEIC: "emberhut:files:decodeHeic",
   SHELL_OPEN_EXTERNAL: "emberhut:shell:openExternal",
   SHELL_NOTIFY: "emberhut:shell:notify",
   SHELL_SET_BADGE: "emberhut:shell:setBadge",
@@ -154,6 +253,27 @@ export const IPC_CHANNELS = {
   DEEPLINK_GET_PENDING: "emberhut:deeplink:getPending",
   MENU_ON_ACTION: "emberhut:menu:onAction",
   MENU_SYNC_STATE: "emberhut:menu:syncState",
+  LOCK_STATUS: "emberhut:lock:status",
+  LOCK_UPDATE_PREFS: "emberhut:lock:updatePrefs",
+  LOCK_NOW: "emberhut:lock:now",
+  LOCK_UNLOCK: "emberhut:lock:unlock",
+  LOCK_ON_CHANGE: "emberhut:lock:onChange",
+  ACCOUNT_STATUS: "emberhut:account:status",
+  ACCOUNT_START_DEVICE: "emberhut:account:startDevice",
+  ACCOUNT_START_PKCE: "emberhut:account:startPkce",
+  ACCOUNT_CANCEL_SIGNIN: "emberhut:account:cancelSignIn",
+  ACCOUNT_SWITCH: "emberhut:account:switch",
+  ACCOUNT_SIGN_OUT: "emberhut:account:signOut",
+  ACCOUNT_LIST_MACHINES: "emberhut:account:listMachines",
+  ACCOUNT_LINK_MACHINE: "emberhut:account:linkMachine",
+  ACCOUNT_UNLINK_MACHINE: "emberhut:account:unlinkMachine",
+  ACCOUNT_ON_CHANGE: "emberhut:account:onChange",
+  CACHE_READ_WORKSPACE: "emberhut:cache:readWorkspace",
+  CACHE_WRITE_WORKSPACE: "emberhut:cache:writeWorkspace",
+  CACHE_READ_ROOM: "emberhut:cache:readRoom",
+  CACHE_WRITE_ROOM: "emberhut:cache:writeRoom",
+  CACHE_CLEAR_SERVER: "emberhut:cache:clearServer",
+  CACHE_CLEAR_ALL: "emberhut:cache:clearAll",
 } as const;
 
 /** Narrow typed IPC bridge exposed to the renderer via `contextBridge`. */
@@ -189,6 +309,7 @@ export interface EmberhutBridge {
     readPicked: (filePath: string) => Promise<PickedFileContent | null>;
     saveFile: (request: SaveFileRequest) => Promise<SaveFileResult>;
     revealPath: (targetPath: string) => Promise<boolean>;
+    decodeHeic: (bytes: Uint8Array) => Promise<HeicDecodeResult>;
   };
   shell: {
     openExternal: (url: string) => Promise<boolean>;
@@ -211,5 +332,32 @@ export interface EmberhutBridge {
   menu: {
     onAction: (listener: (action: MenuAction) => void) => () => void;
     syncState: (state: MenuSyncState) => Promise<void>;
+  };
+  lock: {
+    getStatus: () => Promise<LockSnapshot>;
+    updatePrefs: (patch: Partial<LockPrefs>) => Promise<LockSnapshot>;
+    lockNow: () => Promise<LockSnapshot>;
+    unlock: () => Promise<LockSnapshot>;
+    onChange: (listener: (snapshot: LockSnapshot) => void) => () => void;
+  };
+  account: {
+    getStatus: () => Promise<AccountAuthState>;
+    startDeviceGrant: (config?: AccountProviderConfig) => Promise<AccountAuthState>;
+    startPkce: (config?: AccountProviderConfig) => Promise<AccountAuthState>;
+    cancelSignIn: () => Promise<AccountAuthState>;
+    switchAccount: (key: string) => Promise<AccountAuthState>;
+    signOut: (key?: string) => Promise<AccountAuthState>;
+    listMachines: () => Promise<AccountLinkedMachine[]>;
+    linkMachine: (signedLink: AccountSignedLink) => Promise<AccountLinkedMachine>;
+    unlinkMachine: (machineId: string) => Promise<void>;
+    onChange: (listener: (state: AccountAuthState) => void) => () => void;
+  };
+  cache: {
+    readWorkspace: (serverUrl: string) => Promise<SnapshotWorkspaceData | null>;
+    writeWorkspace: (snapshot: SnapshotWorkspaceData) => Promise<void>;
+    readRoom: (serverUrl: string, roomId: number) => Promise<SnapshotRoomData | null>;
+    writeRoom: (snapshot: SnapshotRoomData) => Promise<void>;
+    clearServer: (serverUrl: string) => Promise<void>;
+    clearAll: () => Promise<void>;
   };
 }

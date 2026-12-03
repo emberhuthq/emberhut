@@ -101,6 +101,8 @@ export function inferFileMimeType(name: string): string {
   if (clean.endsWith(".png")) return "image/png";
   if (clean.endsWith(".jpg") || clean.endsWith(".jpeg")) return "image/jpeg";
   if (clean.endsWith(".webp")) return "image/webp";
+  if (clean.endsWith(".heic")) return "image/heic";
+  if (clean.endsWith(".heif")) return "image/heif";
   if (clean.endsWith(".gif")) return "image/gif";
   if (clean.endsWith(".svg")) return "image/svg+xml";
   if (clean.endsWith(".mp4")) return "video/mp4";

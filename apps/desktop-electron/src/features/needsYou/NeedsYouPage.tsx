@@ -59,6 +59,7 @@ export function NeedsYouPage({ onOpenExternal }: NeedsYouPageProps) {
   const [search, setSearch] = useState("");
   const [goneTaskIds, setGoneTaskIds] = useState<Set<number>>(() => new Set());
   const [submittingIds, setSubmittingIds] = useState<Set<number>>(() => new Set());
+  const [postedXByArtifact, setPostedXByArtifact] = useState<Record<number, number>>({});
 
   const isPreview = connectionMode === "preview";
   const allProjects = storeProjects;
@@ -175,11 +176,33 @@ export function NeedsYouPage({ onOpenExternal }: NeedsYouPageProps) {
     }
   };
 
+  const handleMarkXPosted = async (artifactId: number, optionIndex: number) => {
+    if (client) {
+      await client.applySettings({ xPosted: artifactId, option: optionIndex });
+      await store.getState().refreshRoomState();
+      return;
+    }
+    setPostedXByArtifact((prev) => ({ ...prev, [artifactId]: optionIndex }));
+  };
+
   const renderCard = (row: WorkRow) => {
     const taskId = row.task ?? 0;
     const iss = taskId > 0 ? issueById.get(taskId) : undefined;
     const projName = row.pid ? projectById.get(row.pid)?.name : iss?.project;
     const decision = buildFallbackDecision(row, iss, isPreview ? PREVIEW_DECISIONS_BY_TASK[taskId] : undefined);
+    const artifacts = iss?.artifacts?.map((art) => {
+      const localChoice = postedXByArtifact[art.id];
+      if (typeof localChoice === "number" && art.x && !art.x.posted) {
+        return {
+          ...art,
+          x: {
+            ...art.x,
+            posted: { option: localChoice, text: art.x.replies[localChoice]?.text ?? "", at: new Date().toISOString() },
+          },
+        };
+      }
+      return art;
+    });
     return (
       <DecisionCard
         key={row.id}
@@ -193,7 +216,7 @@ export function NeedsYouPage({ onOpenExternal }: NeedsYouPageProps) {
         hardBy={row.hardBy}
         asked={row.asked ?? row.at}
         decision={decision}
-        artifacts={iss?.artifacts}
+        artifacts={artifacts}
         submitting={submittingIds.has(taskId)}
         onOpenTask={() => {
           if (taskId > 0) store.getState().navigate({ kind: "task", taskId });
@@ -201,6 +224,7 @@ export function NeedsYouPage({ onOpenExternal }: NeedsYouPageProps) {
         onOpenExternal={onOpenExternal}
         onOpenFile={(file) => store.getState().openFileViewer({ name: file.name, url: file.url, kind: "file", path: file.url }, "modal")}
         onSubmitChoice={(choice) => handleSubmitDecision(taskId, row.title, choice)}
+        onMarkXPosted={handleMarkXPosted}
         compact={layout === "board"}
       />
     );

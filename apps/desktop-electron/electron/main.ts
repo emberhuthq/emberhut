@@ -4,9 +4,11 @@ import {
   Menu,
   nativeImage,
   nativeTheme,
+  powerMonitor,
   safeStorage,
   session,
   shell,
+  systemPreferences,
   Tray,
   type BrowserWindowConstructorOptions,
   type MenuItemConstructorOptions,
@@ -16,9 +18,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { IPC_CHANNELS, type MenuAction, type MenuSyncState } from "../src/shared/ipc.ts";
 import { APP_CONTENT_SECURITY_POLICY, isAppRequestAllowed } from "../src/shared/netPolicy.ts";
+import { AccountAuthManager, AccountVault, resolveAccountConfigFromEnv } from "./accountAuth.ts";
 import { CredentialStore } from "./credentials.ts";
 import { fetchLoopbackProber, findServerBinary, HutSidecar, nodeProcessRunner, nodeSidecarFs, resolveHutPaths } from "./hutSidecar.ts";
 import { normalizeExternalUrl, registerIpcHandlers } from "./ipc.ts";
+import { AppLockController, createElectronLockBackend } from "./lock.ts";
+import { SnapshotCacheStore } from "./snapshotCache.ts";
 import { parseReleaseTag, UpdaterManager } from "./updater.ts";
 
 let mainWindow: BrowserWindow | null = null;
@@ -29,6 +34,8 @@ let rendererDeepLinkReady = false;
 let isQuitting = false;
 let closeToTray = false;
 let menuState: MenuSyncState = { sidebarOpen: true, emberName: null };
+let appLock: AppLockController | null = null;
+let accountAuth: AccountAuthManager | null = null;
 
 function windowPrefsPath(): string {
   return path.join(app.getPath("userData"), "window-prefs.json");
@@ -82,6 +89,11 @@ function extractDeepLinkFromArgv(argv: readonly string[]): string | null {
 
 function dispatchDeepLink(url: string): void {
   if (!url.toLowerCase().startsWith("emberhut://")) return;
+  if (url.toLowerCase().startsWith("emberhut://oauth/callback") && accountAuth) {
+    accountAuth.handleOAuthCallback(url).catch(() => undefined);
+    showOrCreateMainWindow();
+    return;
+  }
   if (rendererDeepLinkReady && mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isLoadingMainFrame()) {
     showOrCreateMainWindow();
     mainWindow.webContents.send(IPC_CHANNELS.DEEPLINK_ON_OPEN, url);
@@ -218,6 +230,13 @@ function installAppMenu(): void {
           accelerator: "CommandOrControl+,",
           click: () => sendMenuAction({ kind: "settings" }),
         },
+        {
+          label: "Lock Emberhut",
+          accelerator: "CommandOrControl+Shift+L",
+          click: () => {
+            appLock?.lockNow();
+          },
+        },
         { type: "separator" },
         { role: "services" },
         { type: "separator" },
@@ -267,6 +286,18 @@ function installAppMenu(): void {
           click: () => sendMenuAction({ kind: "party" }),
         },
         { type: "separator" },
+        ...(process.platform !== "darwin"
+          ? [
+              {
+                label: "Lock Emberhut",
+                accelerator: "CommandOrControl+Shift+L",
+                click: () => {
+                  appLock?.lockNow();
+                },
+              },
+              { type: "separator" as const },
+            ]
+          : []),
         ...(process.platform === "darwin" ? [{ role: "close" as const }] : [{ role: "quit" as const }]),
       ],
     },
@@ -362,6 +393,12 @@ function ensureTray(): void {
         },
         { label: "Quick Note", click: () => sendMenuAction({ kind: "quickNote" }) },
         { label: "Needs You", click: () => sendMenuAction({ kind: "needs" }) },
+        {
+          label: "Lock Emberhut",
+          click: () => {
+            appLock?.lockNow();
+          },
+        },
         { type: "separator" },
         {
           label: "Quit Emberhut",
@@ -415,6 +452,22 @@ function createMainWindow(): BrowserWindow {
 
   win.on("closed", () => {
     if (mainWindow === win) mainWindow = null;
+  });
+
+  win.on("hide", () => {
+    appLock?.onWindowHidden();
+  });
+  win.on("minimize", () => {
+    appLock?.onWindowHidden();
+  });
+  win.on("show", () => {
+    appLock?.onWindowShown();
+  });
+  win.on("restore", () => {
+    appLock?.onWindowShown();
+  });
+  win.on("focus", () => {
+    appLock?.onWindowShown();
   });
 
   // Restrict external navigation inside the single BrowserWindow.
@@ -595,12 +648,65 @@ if (!gotSingleInstance) {
         },
       });
 
+      const lockController = new AppLockController({
+        prefsPath: path.join(app.getPath("userData"), "lock-prefs.json"),
+        backend: createElectronLockBackend(process.platform, systemPreferences),
+        openAtLaunch: Boolean(process.env.EMBERHUT_OPEN_UNLOCKED),
+        onChange: (snapshot) => {
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send(IPC_CHANNELS.LOCK_ON_CHANGE, snapshot);
+          }
+        },
+      });
+      appLock = lockController;
+
+      powerMonitor.on("lock-screen", () => {
+        lockController.onSystemSleepOrScreenLock();
+      });
+      powerMonitor.on("suspend", () => {
+        lockController.onSystemSleepOrScreenLock();
+      });
+      setInterval(() => {
+        try {
+          lockController.checkSystemIdle(powerMonitor.getSystemIdleTime());
+        } catch {
+          // Ignore idle check error on unsupported environment
+        }
+      }, 15_000).unref();
+
+      const cipherBackend = {
+        isAvailable: () => safeStorage.isEncryptionAvailable(),
+        encrypt: (text: string) => safeStorage.encryptString(text),
+        decrypt: (buf: Buffer) => safeStorage.decryptString(buf),
+      };
+      const accountManager = new AccountAuthManager({
+        vault: new AccountVault(path.join(app.getPath("userData"), "accounts.vault.json"), cipherBackend),
+        defaultConfig: resolveAccountConfigFromEnv(process.env),
+        openExternal: async (targetUrl) => {
+          const safe = normalizeExternalUrl(targetUrl);
+          if (!safe) return false;
+          await shell.openExternal(safe);
+          return true;
+        },
+        onChange: (snapshot) => {
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send(IPC_CHANNELS.ACCOUNT_ON_CHANGE, snapshot);
+          }
+        },
+      });
+      accountAuth = accountManager;
+
+      const snapshotCache = new SnapshotCacheStore(path.join(app.getPath("userData"), "offline-cache"));
+
       registerIpcHandlers({
         getWindow: () => mainWindow,
         appVersion,
         credentials,
         hut: hutSidecar,
         updater,
+        lock: lockController,
+        accountAuth: accountManager,
+        snapshotCache,
         consumePendingDeepLink: () => {
           rendererDeepLinkReady = true;
           const link = pendingDeepLink;
@@ -675,6 +781,7 @@ if (!gotSingleInstance) {
 
   app.on("before-quit", () => {
     isQuitting = true;
+    accountAuth?.dispose();
     hutSidecar.letGoOnQuit();
   });
 }

@@ -1,6 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
 import { EmberhutApiClient } from "@/api/client.ts";
 import { ThemeProvider, ToastProvider, useTheme, type Appearance, type ColorScheme } from "@/design-system/index.ts";
+import { AppLockOverlay } from "@/features/lock/LockScreen.tsx";
 import { PREVIEW_SAMPLE_FILES } from "@/features/phase4PreviewData.ts";
 import { getDesktopBridge } from "@/platform/bridge.ts";
 import type { PlatformInfo, SessionTokens } from "@/shared/ipc.ts";
@@ -218,6 +219,9 @@ function AppInner({ startup }: { startup: StartupParams }) {
           break;
         case "settings":
           st.navigate({ kind: "settings" });
+          break;
+        case "lockApp":
+          bridge.lock.lockNow().catch(() => undefined);
           break;
         case "newWindow":
           st.selectRoom(1);
@@ -555,6 +559,8 @@ function AppInner({ startup }: { startup: StartupParams }) {
           {startup.demoMode}
         </span>
       )}
+
+      <AppLockOverlay />
     </div>
   );
 }

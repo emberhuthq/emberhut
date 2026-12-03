@@ -1,10 +1,12 @@
-import { Activity, ArrowUpRight, Check, Copy, FileCode2, FileText, Pin, PinOff, Quote, Reply } from "lucide-react";
+import { Activity, ArrowUpRight, Check, Copy, FileCode2, GitBranch, Pin, PinOff, Quote, Reply } from "lucide-react";
 import { useState } from "react";
 import type { ChatFile, ChatMsg, MessageRef } from "@/api/types.ts";
 import { parseDeepLink, type DesktopRoute } from "@/app/routes.ts";
 import { Badge, ContextMenu, IconButton, LivingEmberMark, Markdown, cn, useToast, type MenuEntry } from "@/design-system/index.ts";
 import type { ReplyTarget } from "@/state/workspaceStore.ts";
 import { useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
+import { MessageAttachments } from "./MessageAttachments.tsx";
+import { buildExtraMessageMenuEntries, formatForPasting } from "./messageExtraActions.ts";
 import { canQuoteMessage, readDomMessageSelection } from "./quoteSelection.ts";
 
 export function isHtmlReportTarget(href: string): boolean {
@@ -23,6 +25,8 @@ export interface MessageBubbleProps {
   onPinToggle: (messageId: number, currentlyPinned: boolean) => Promise<void>;
   onOpenReport: (title: string, url: string) => void;
   onOpenTrace: (messageId: number) => void;
+  onBranchAsTask?: (message: ChatMsg) => void;
+  onExplainSimply?: (prompt: string) => void;
   onNavigate: (route: DesktopRoute) => void;
   onOpenExternal: (url: string) => void;
 }
@@ -39,6 +43,8 @@ export function MessageBubble({
   onPinToggle,
   onOpenReport,
   onOpenTrace,
+  onBranchAsTask,
+  onExplainSimply,
   onNavigate,
   onOpenExternal,
 }: MessageBubbleProps) {
@@ -103,7 +109,7 @@ export function MessageBubble({
 
   const copyFullText = () => {
     if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-      navigator.clipboard.writeText(message.text).catch(() => undefined);
+      navigator.clipboard.writeText(formatForPasting(message.text)).catch(() => undefined);
     }
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
@@ -176,6 +182,19 @@ export function MessageBubble({
         onSelect: () => onOpenTrace(message.id),
       });
     }
+    entries.push(
+      ...buildExtraMessageMenuEntries({
+        message,
+        onCopyLink: (url) => {
+          if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+            navigator.clipboard.writeText(url).catch(() => undefined);
+          }
+          pushToast({ title: "Link copied", tone: "info" });
+        },
+        onExplainSimply,
+        onBranchAsTask,
+      }),
+    );
     return entries;
   };
 
@@ -201,20 +220,14 @@ export function MessageBubble({
     </button>
   );
 
-  const sharedAttachments = message.files && message.files.length > 0 && (
-    <div className="flex flex-wrap gap-1.5 pt-0.5">
-      {message.files.map((file, idx) => (
-        <button
-          key={`${file.url}-${idx}`}
-          type="button"
-          onClick={() => handleFileClick(file)}
-          className="inline-flex items-center gap-1.5 rounded-[8px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]/70 px-2.5 py-1 text-[12px] font-medium text-[var(--eh-text)] transition-colors duration-150 hover:border-[var(--eh-border)] hover:bg-[var(--eh-hover)]"
-        >
-          <FileText className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-muted)]" />
-          <span className="max-w-[220px] truncate">{file.name}</span>
-        </button>
-      ))}
-    </div>
+  const sharedAttachments = (
+    <MessageAttachments
+      files={message.files}
+      xReplies={message.xReplies}
+      mine={message.mine}
+      onOpenFile={handleFileClick}
+      onOpenExternal={onOpenExternal}
+    />
   );
 
   const sharedRefs = message.refs && message.refs.length > 0 && (
@@ -268,6 +281,16 @@ export function MessageBubble({
         icon={copied ? <Check className="h-3.5 w-3.5 text-[var(--eh-success)]" /> : <Copy className="h-3.5 w-3.5" />}
         onClick={copyFullText}
       />
+      {onBranchAsTask && (
+        <IconButton
+          size="sm"
+          variant="ghost"
+          aria-label="Branch as task"
+          tooltip="Branch as task"
+          icon={<GitBranch className="h-3.5 w-3.5" />}
+          onClick={() => onBranchAsTask(message)}
+        />
+      )}
     </div>
   );
 

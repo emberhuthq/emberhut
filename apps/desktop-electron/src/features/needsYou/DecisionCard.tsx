@@ -2,7 +2,9 @@ import { ArrowUpRight, Check, CheckCircle2, Clock, Copy, FileText, RotateCcw, Se
 import { useEffect, useState } from "react";
 import type { Decision, NeedKind, TaskArtifact } from "@/api/types.ts";
 import { Badge, Button, Card, CardBody, Chip, Textarea, cn } from "@/design-system/index.ts";
+import { XReplyCard } from "@/features/chat/XReplyCard.tsx";
 import { copyToClipboard, fireAndForget, formatDayLabel, formatRelativeTime, goalDotVar, todayIsoDay } from "@/features/phase3Data.ts";
+import { getDesktopBridge } from "@/platform/bridge.ts";
 import { dayDiffFromToday } from "./needsGrouping.ts";
 
 export interface DecisionCardProps {
@@ -19,6 +21,7 @@ export interface DecisionCardProps {
   artifacts?: readonly TaskArtifact[] | null;
   submitting?: boolean;
   onSubmitChoice: (choice: string) => Promise<void> | void;
+  onMarkXPosted?: (artifactId: number, optionIndex: number) => Promise<void> | void;
   onOpenTask?: () => void;
   onOpenExternal?: (url: string) => void;
   onOpenFile?: (file: { name: string; url: string }) => void;
@@ -52,6 +55,7 @@ export function DecisionCard({
   artifacts,
   submitting = false,
   onSubmitChoice,
+  onMarkXPosted,
   onOpenTask,
   onOpenExternal,
   onOpenFile,
@@ -298,6 +302,25 @@ export function DecisionCard({
             </div>
           )
         )}
+
+        {/* Interactive X Post Reply Cards */}
+        {artifacts
+          ?.filter((art) => Boolean(art.x))
+          .map((art) => (
+            <XReplyCard
+              key={`x-card-${art.id}`}
+              artifact={art}
+              compact={compact}
+              onOpenExternal={(url) => {
+                if (onOpenExternal) onOpenExternal(url);
+                else
+                  getDesktopBridge()
+                    .shell.openExternal(url)
+                    .catch(() => undefined);
+              }}
+              onMarkPosted={onMarkXPosted}
+            />
+          ))}
 
         {/* Editable Draft Reply Panel */}
         {typeof decision.draft === "string" && (

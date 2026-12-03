@@ -23,6 +23,8 @@ await build({
   external: ["electron"],
   charset: "utf8",
   legalComments: "none",
+  minify: true,
+  keepNames: true,
   logLevel: "warning",
 });
 
@@ -38,6 +40,8 @@ await build({
   external: ["electron"],
   charset: "utf8",
   legalComments: "none",
+  minify: true,
+  keepNames: true,
   logLevel: "warning",
 });
 

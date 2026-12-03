@@ -20,6 +20,15 @@ import { HISTORY_PAGE_SIZE } from "@/api/wire.ts";
 import type { ThemeChange, ThemePage } from "@/design-system/theme/types.ts";
 import type { HutStatusSnapshot, SessionTokens } from "@/shared/ipc.ts";
 import { parseDeepLink, routeKey, sameRoute, type DesktopRoute } from "@/app/routes.ts";
+import { clearHeicPreviewCache } from "@/features/fileViewer/heicClient.ts";
+import { getDesktopBridge } from "@/platform/bridge.ts";
+import {
+  clearServerOfflineCache,
+  hydrateWorkspaceFromCache,
+  persistRoomSnapshot,
+  persistWorkspaceSnapshot,
+  reconcileHydratedRoomMessages,
+} from "./offlineCache.ts";
 import { isWithinQuietHours } from "./quietHours.ts";
 import { createLiveStore, reconcilePolledState, type LiveState } from "./liveStore.ts";
 import {
@@ -190,6 +199,7 @@ export interface WorkspaceState {
   transcribeAudio: (data: Blob | Uint8Array | ArrayBuffer, name: string, words?: string[]) => Promise<string>;
 
   sendMessage: (roomId: number, overrideMode?: BusySendMode) => Promise<boolean>;
+  sendPrompt: (roomId: number, text: string) => Promise<boolean>;
   retryFailedSend: (roomId: number, localId: string) => Promise<boolean>;
   dismissFailedSend: (roomId: number, localId: string) => void;
   interruptTurn: (roomId: number) => Promise<void>;
@@ -260,6 +270,8 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
   const seenNeedTaskIds = new Set<number>();
   const seenApprovalIds = new Set<number>();
   let hasBaselineState = false;
+  let connectGeneration = 0;
+  let liveStateArrived = false;
 
   const notifyOs = (title: string, body: string | undefined, deepLink?: string) => {
     if (isWithinQuietHours()) return;
@@ -285,12 +297,13 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
   const initialPreview = buildPreviewState(initialRoomId, options.demoMode ?? null);
 
   const applyServerState = (store: StoreApi<WorkspaceState>, rawState: EmberhutState) => {
+    liveStateArrived = true;
     const liveState = store.getState().liveState;
     const reconciled = reconcilePolledState(liveState, rawState.room, rawState);
     const prev = store.getState();
     const room = reconciled.room;
     const existing = prev.roomMessages[room] ?? [];
-    const mergedChat = existing.length === 0 ? reconciled.chat : mergeMessagesById(existing, reconciled.chat);
+    const mergedChat = existing.length === 0 ? reconciled.chat : reconcileHydratedRoomMessages(existing, reconciled.chat);
     const serverPinned = reconciled.pinned ?? [];
     const syncedChat = syncMessagePinFlags(mergedChat, serverPinned);
 
@@ -337,6 +350,11 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
       queuedByRoom: { ...prev.queuedByRoom, [room]: nextQueued },
       liveTurn: liveStore.getState().byRoom[prev.activeRoom] ?? null,
     });
+
+    if (prev.connectionMode !== "preview" && prev.primaryUrl) {
+      persistWorkspaceSnapshot(prev.primaryUrl, room, reconciled);
+      persistRoomSnapshot(prev.primaryUrl, room, syncedChat, serverPinned);
+    }
   };
 
   const startRoomStream = (store: StoreApi<WorkspaceState>, activeClient: EmberhutApiClient, room: number) => {
@@ -402,6 +420,9 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
                 const list = prev.roomMessages[room] ?? [];
                 const merged = mergeMessagesById(list, [msg]);
                 const nextQueued = (prev.queuedByRoom[room] ?? []).filter((q) => q.id !== msg.id);
+                if (prev.connectionMode !== "preview" && prev.primaryUrl) {
+                  persistRoomSnapshot(prev.primaryUrl, room, merged, prev.pinnedByRoom[room]);
+                }
                 return {
                   roomMessages: { ...prev.roomMessages, [room]: merged },
                   queuedByRoom: { ...prev.queuedByRoom, [room]: nextQueued },
@@ -586,6 +607,25 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
         }
 
         if (client && switching) {
+          const primaryForCache = get().primaryUrl;
+          if (primaryForCache && !get().roomMessages[roomId]?.length) {
+            getDesktopBridge()
+              .cache.readRoom(primaryForCache, roomId)
+              .then((cachedRoom) => {
+                if (!cachedRoom || !Array.isArray(cachedRoom.messages)) return;
+                const cur = get();
+                if (cur.primaryUrl !== primaryForCache || (cur.roomMessages[roomId]?.length ?? 0) > 0) return;
+                const msgs = cachedRoom.messages as ChatMsg[];
+                if (msgs.length === 0) return;
+                set((s) => ({
+                  roomMessages: { ...s.roomMessages, [roomId]: msgs },
+                  ...(Array.isArray(cachedRoom.pinned)
+                    ? { pinnedByRoom: { ...s.pinnedByRoom, [roomId]: cachedRoom.pinned as PinnedMessage[] } }
+                    : {}),
+                }));
+              })
+              .catch(() => undefined);
+          }
           client.markSeen(roomId).catch(() => undefined);
           get()
             .refreshRoomState(roomId)
@@ -647,6 +687,15 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
       connect: async ({ primaryUrl, accessToken = null, session = null, fallbackUrl = null, fallbackToken = null, onThemePage }) => {
         stopStreams();
         failoverCtrl?.stop();
+        const prevPrimary = get().primaryUrl;
+        const normalizedNext = primaryUrl.trim().replace(/\/+$/, "");
+        if (prevPrimary && prevPrimary.trim().replace(/\/+$/, "") !== normalizedNext) {
+          clearServerOfflineCache(prevPrimary).catch(() => undefined);
+          clearHeicPreviewCache();
+        }
+        connectGeneration += 1;
+        const myConnectGen = connectGeneration;
+        liveStateArrived = false;
 
         const ctrl = new FailoverController({
           primary: { baseUrl: primaryUrl, accessToken },
@@ -705,10 +754,33 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
         });
 
         const room = get().activeRoom;
+        const normalizedCacheUrl = ctrl.getPrimaryClient().getBaseUrl();
+        hydrateWorkspaceFromCache(normalizedCacheUrl, room)
+          .then((hydrated) => {
+            if (myConnectGen !== connectGeneration || liveStateArrived) return;
+            if (!hydrated.workspace && !hydrated.room) return;
+            set((prev) => {
+              if (myConnectGen !== connectGeneration || liveStateArrived) return prev;
+              const hydratedState = hydrated.workspace?.state ?? prev.state;
+              const hydratedMessages = hydrated.room?.messages ?? hydratedState?.chat ?? prev.roomMessages[room] ?? [];
+              const hydratedPinned = hydrated.room?.pinned ?? hydratedState?.pinned ?? prev.pinnedByRoom[room] ?? [];
+              return {
+                ...(hydratedState ? { state: hydratedState } : {}),
+                ...(hydratedMessages.length > 0 ? { roomMessages: { ...prev.roomMessages, [room]: hydratedMessages } } : {}),
+                ...(hydratedPinned.length > 0 ? { pinnedByRoom: { ...prev.pinnedByRoom, [room]: hydratedPinned } } : {}),
+              };
+            });
+          })
+          .catch(() => undefined);
+
         const [stateResult, themeResult] = await Promise.allSettled([client.getStateCached(room, true), client.getTheme()]);
         if (stateResult.status === "fulfilled") {
           applyServerState(store, stateResult.value);
         } else {
+          if (stateResult.reason instanceof ApiError && stateResult.reason.status === 401) {
+            clearServerOfflineCache(normalizedCacheUrl).catch(() => undefined);
+            clearHeicPreviewCache();
+          }
           set({
             lastError: stateResult.reason instanceof Error ? stateResult.reason.message : "Failed to connect",
           });
@@ -725,6 +797,13 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
       },
 
       disconnect: () => {
+        connectGeneration += 1;
+        liveStateArrived = false;
+        const prevPrimary = get().primaryUrl;
+        if (prevPrimary) {
+          clearServerOfflineCache(prevPrimary).catch(() => undefined);
+        }
+        clearHeicPreviewCache();
         stopStreams();
         failoverCtrl?.stop();
         failoverCtrl = null;
@@ -754,6 +833,11 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
           set({ lastError: null });
         } catch (err) {
           if (err instanceof ApiError && err.status === 304) return;
+          if (err instanceof ApiError && err.status === 401) {
+            const activePrimary = get().primaryUrl;
+            if (activePrimary) clearServerOfflineCache(activePrimary).catch(() => undefined);
+            clearHeicPreviewCache();
+          }
           set({ lastError: err instanceof Error ? err.message : "State sync error" });
         }
       },
@@ -984,6 +1068,38 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
           }));
           return false;
         }
+      },
+
+      sendPrompt: async (roomId, rawText) => {
+        const text = rawText.trim();
+        if (!text) return false;
+        const s = get();
+        if (!client || s.connectionMode === "preview") {
+          const newId = Date.now();
+          const newMsg: ChatMsg = {
+            id: newId,
+            mine: true,
+            time: "Now",
+            at: new Date().toISOString(),
+            text,
+          };
+          set((cur) => {
+            const existing = cur.roomMessages[roomId] ?? [];
+            const nextMsgs = mergeMessagesById(existing, [newMsg]);
+            return {
+              roomMessages: { ...cur.roomMessages, [roomId]: nextMsgs },
+              state: cur.state && cur.state.room === roomId ? { ...cur.state, chat: nextMsgs } : cur.state,
+            };
+          });
+          return true;
+        }
+        if (s.state?.thread?.room === roomId) {
+          await client.steerThread(roomId, { text, files: [] });
+        } else {
+          await client.postTalk({ room: roomId, text, files: [] });
+        }
+        await get().refreshRoomState(roomId);
+        return true;
       },
 
       retryFailedSend: async (roomId, localId) => {

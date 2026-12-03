@@ -1,6 +1,6 @@
 # Desktop Parity Matrix (Electron Cutover)
 
-This matrix inventories every screen, store slice, keyboard shortcut, menu item, deep link, and native capability migrated into `apps/desktop-electron` across Phases 1–5 (legacy GPUI desktop retired in Phase 5).
+This matrix inventories every screen, store slice, keyboard shortcut, menu item, deep link, and native capability migrated into `apps/desktop-electron` across Phases 1–6 (verified 100% parity with legacy GPUI desktop).
 
 ## 1. Primary Views & Secondary Windows
 
@@ -21,15 +21,15 @@ This matrix inventories every screen, store slice, keyboard shortcut, menu item,
 | `working/*` | `Page::Environment`, `Page::Jobs`, `Page::Job` | `WorkingViews` | Phase 4 |
 | `scheduled/*` | `Page::Scheduled` cron jobs, check-ins, watches | `ScheduledView` | Phase 4 |
 | `chat/node_details.rs` | `Page::NodeDetails` distilled card & sideways links | `NodeDetailsPane` | Phase 4 |
-| `settings/*`, `settings_more.rs`, `look.rs`, `qr.rs` | `Page::Settings`, all 13 `SettingsPane` pages (Ember, Appearance, Devices, Connections, Sharing, Privacy, Advanced, Account, ChromeProfiles, AboutYou, Credentials, Agents, Updates) | `SettingsView` + panes | Phase 4 |
-| `setup/*`, `sign_in.rs`, `pairing.rs`, `gate.rs` | First-run Setup wizard, Sign-in / Pairing screen, Connecting gate | `ConnectScreen` (Phase 1) + full `SetupWizard` (Phase 4) | Phase 1 / Phase 4 |
+| `settings/*`, `settings_more.rs`, `look.rs`, `qr.rs`, `account/*` | `Page::Settings`, all 13 `SettingsPane` pages (including hosted OIDC/PKCE/device-grant cloud account vault & multi-account switcher) | `SettingsView`, `AccountSignInPanel`, `electron/accountAuth.ts` | Phase 4 -> Phase 6 (cloud OIDC parity) |
+| `setup/*`, `sign_in.rs`, `pairing.rs`, `gate.rs` | First-run Setup wizard, Sign-in / Pairing screen, Cloud Account picker, Connecting gate | `ConnectScreen`, `SetupWizard`, `AccountSignInPanel` | Phase 1 / Phase 4 / Phase 6 |
 | `browser/*` | `WindowKind::Browser` live remote browser + Take over / Give back (`Cmd/Ctrl+Esc`) | Single-window `BrowserRoute` | Phase 4 |
 | `calendar/*` | `WindowKind::Calendar` Day/Week/Month read-only events & deadlines | Single-window `CalendarRoute` | Phase 4 |
 | `diary/*` | `WindowKind::Diary` & `WindowKind::QuickNote` daily notes + quick capture modal | `DiaryRoute` & `QuickNoteDialog` | Phase 4 |
 | `party/*` | `WindowKind::Party` multi-persona group chat | `PartyRoute` | Phase 4 |
 | `dark/*` | `WindowKind::Dark` off-the-record room | `DarkRoomRoute` | Phase 4 |
-| `viewer/*`, `inline_video/*` | Image zoom (`Cmd+`/`-`/`0`), multi-page PDF viewer, video player, download to disk | `FileViewerModal` | Phase 4 |
-| `pause.rs`, `branch_task.rs`, `move_to_task.rs`, `x_reply.rs`, `update_dialog.rs`, `update_bar.rs`, `lock.rs`, `toast.rs`, `fallback_bar.rs` | Modal sheets, update bar/dialog, lock screen cover, toast stack, fallback banner | Design System `Dialog` / `Toast` / banners | Phase 1–4 |
+| `viewer/*`, `inline_video/*`, `heic.rs` | Image zoom (`Cmd+`/`-`/`0`), HEIC/HEIF conversion, multi-page PDF viewer, inline chat video player, download to disk | `FileViewerModal`, `InlineVideoPlayer`, `electron/heic.ts`, `heicClient.ts` | Phase 4 -> Phase 6 |
+| `pause.rs`, `branch_task.rs`, `move_to_task.rs`, `x_reply.rs`, `update_dialog.rs`, `update_bar.rs`, `lock.rs`, `toast.rs`, `fallback_bar.rs` | Modal sheets, Branch as task modal, X reply cards, update bar/dialog, Touch ID app lock cover, toast stack, fallback banner | `BranchTaskDialog`, `XReplyCard`, `LockScreen`, `electron/lock.ts`, Design System `Dialog` / `Toast` | Phase 1–6 |
 
 ## 2. Flagship Chat Capabilities
 
@@ -49,7 +49,7 @@ This matrix inventories every screen, store slice, keyboard shortcut, menu item,
   - File picker (`+` menu), clipboard image/file paste, drag-and-drop overlay across the chat pane.
   - Microphone voice dictation (`WAV` capture -> server transcription -> append to composer).
   - Unified room header Runtime Capsule (`Model`, `Account & Usage`, `Target` picker, offline hut fallback action) and Task Thread header bar + parent/child rollups.
-  - Message context menu (`Reply`, `Copy`, `Copy Link`, `Explain simply`, `Pin`, `Branch as task...`, `Move to task...`), full step trace drawer (`GET /api/messages/{id}/trace`), and artifact/ref chips.
+  - Message context menu (`Quote selection`, `Reply`, `Copy`, `Copy Link`, `Explain simply`, `Pin`, `Branch as task…`), full step trace drawer (`GET /api/messages/{id}/trace`), inline video player (`InlineVideoPlayer.tsx`), HEIC photo previews (`electron/heic.ts` + `heicClient.ts`), interactive X reply cards (`XReplyCard.tsx`), and artifact/ref chips.
 
 ## 3. Store & Data Architecture Mapping (`src/state/` & `src/api/`)
 
@@ -65,8 +65,9 @@ This matrix inventories every screen, store slice, keyboard shortcut, menu item,
 | `sessions/*`, `traces.rs` | Runner sessions, external threads, live session stream, traces | Phase 3 |
 | `approvals/*` | Pending approvals, policy context, approve/deny mutations | Phase 3 |
 | `projects.rs`, `goals.rs`, `reports.rs`, `machines.rs`, `working/*`, `scheduled/*`, `nodes.rs` | Projects, goals, weekly reports, machines, environments, jobs, scheduled watches, node cards | Phase 4 |
-| `calendar/*`, `diary/*`, `party/*`, `dark.rs`, `browser/*`, `x_posts.rs` | Calendar layout, diary notes, party rooms, dark room, remote browser frames, X reply cards | Phase 4 |
-| `settings/*`, `devices.rs`, `files/*`, `images.rs`, `stills.rs`, `updates.rs`, `gate.rs`, `fallback.rs`, `disk.rs`, `on_disk.rs`, `metrics.rs` | All settings feeds, device management, file/image/video caching, updater, offline disk cache | Phase 4 & Phase 5 |
+| `calendar/*`, `diary/*`, `party/*`, `dark.rs`, `browser/*`, `x_posts.rs` | Calendar layout, diary notes, party rooms, dark room, remote browser frames, X reply cards (Needs You, Task Detail, Chat) | Phase 4 & Phase 6 |
+| `settings/*`, `devices.rs`, `files/*`, `images.rs`, `stills.rs`, `updates.rs`, `gate.rs`, `fallback.rs`, `disk.rs`, `on_disk.rs`, `metrics.rs` | All settings feeds, device management, file/image/video/HEIC decoding, updater, owner-only (`0600`) cold-start disk cache & live reconciliation | Phase 4–6 |
+| `lock/*`, `account/*` | Biometric Touch ID / idle / cover app lock, OIDC PKCE + RFC 8628 device grant + `safeStorage` multi-account vault + directory switching | Phase 6 |
 
 ## 4. Keyboard Shortcuts & Native Menu Parity
 
@@ -78,6 +79,7 @@ This matrix inventories every screen, store slice, keyboard shortcut, menu item,
 | `Cmd+,` | `Ctrl+,` | Open Settings | Phase 2 / Phase 4 |
 | `Cmd+[` | `Ctrl+[` | Go back in side column | Phase 2 |
 | `Cmd+Shift+Enter` | `Ctrl+Shift+Enter` | Expand / restore HTML report panel | Phase 2 |
+| `Cmd+Shift+L` | `Ctrl+Shift+L` | Lock Emberhut immediately (privacy cover + Touch ID / unlock) | Phase 6 |
 | `Cmd+.` | `Ctrl+.` | Toggle Runtime Capsule popover (or Stop Turn in Sessions) | Phase 2 / Phase 3 |
 | `Esc` | `Esc` | Layered dismiss: popover/modal -> expanded report -> report panel -> side column | Phase 1–2 |
 | `Cmd+D` / `Cmd+L` / `Ctrl+Cmd+A` | `Ctrl+D` / `Ctrl+L` / `Ctrl+Alt+A` | Task primary action / Not now / Archive | Phase 3 |
@@ -89,7 +91,7 @@ This matrix inventories every screen, store slice, keyboard shortcut, menu item,
 | `Up` / `Down` (sidebar focus) | `Up` / `Down` (sidebar focus) | Step through sidebar items | Phase 2 |
 
 Native macOS menu bar items (`apps/desktop-electron/electron/main.ts`):
-- **Emberhut**: About, Check for Updates…, Settings…, Services, Hide, Hide Others, Show All, Quit.
+- **Emberhut**: About, Check for Updates…, Settings…, Lock Emberhut (`Cmd+Shift+L`), Services, Hide, Hide Others, Show All, Quit.
 - **File**: New Window (`Cmd+N` focuses/resets workspace in single-window architecture or opens route), Quick Note, Diary, Calendar, Party, Close.
 - **Edit**: Undo, Redo, Cut, Copy, Paste, Delete, Select All.
 - **View**: Hide/Show Sidebar (`Ctrl+Cmd+S`), active Ember room (`Cmd+0`), Needs you, Tasks, Huts, Back, Search… (`Cmd+K`), Full Screen.
@@ -105,6 +107,9 @@ Native macOS menu bar items (`apps/desktop-electron/electron/main.ts`):
   - `emberhut://browser`, `emberhut://calendar`, `emberhut://sessions`, `emberhut://dark`, `emberhut://diary`, `emberhut://party`, `emberhut://party/N`, `emberhut://note`
 - **Native capabilities:**
   - Local `emberhut-server` sidecar lifecycle (spawn, port scan `18990..19010`, `/api/connect/probe` verification, `pair --json`, `hut.json`, `SIGTERM` drain, launchd/systemd Keep Lit management).
-  - Encrypted token vault via Electron `safeStorage` (owner-only `0600` backing file).
+  - Encrypted device & cloud account vaults via Electron `safeStorage` (owner-only `0600` backing files, multi-account OIDC PKCE & device-grant sign-in, directory lookup).
+  - App Lock with macOS `systemPreferences.promptTouchID`, idle/hide/sleep locking, and full-window privacy cover (`electron/lock.ts`, `LockScreen.tsx`).
+  - Owner-only (`0600`) atomic on-disk cold-start snapshot cache (`electron/snapshotCache.ts`, `src/state/offlineCache.ts`) with instant startup hydration, live `/api/state` reconciliation, and cache clearing on sign-out / hut switch.
+  - Native HEIC/HEIF to PNG image conversion (`sips` on macOS with cross-platform fallback in `electron/heic.ts`) for chat thumbnails and `FileViewerModal`.
   - Frameless native window chrome (`hiddenInset` + `trafficLightPosition` on macOS, `titleBarOverlay` + Aero Snap on Windows, native frame on Linux), background color sync to eliminate resize flash.
   - Native file open dialog (`dialog.showOpenDialog`), OS notifications (`Notification`), external URL allowlist (`https:`, `http:`, `mailto:`), dictation audio capture (Web Audio / MediaRecorder -> WAV upload), and static release feed auto-updater.

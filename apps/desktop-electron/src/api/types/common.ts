@@ -73,11 +73,25 @@ export interface PairingCode {
 }
 
 export interface LinkStatementRequest {
-  machineId: string;
-  publicKey: string;
+  account: string;
+  relayDomain: string;
 }
 
 export interface SignedLink {
+  publicKey: string;
+  name: string;
+  account: string;
+  relayDomain: string;
+  time: number;
   signature: string;
-  statement?: string;
+}
+
+export interface LinkedMachine {
+  id: string;
+  publicKey: string;
+  name: string;
+  relayUrl: string;
+  connected: boolean;
+  lastSeen: number | null;
+  linkedAt: number;
 }

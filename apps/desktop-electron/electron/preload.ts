@@ -1,5 +1,18 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
-import { IPC_CHANNELS, type EmberhutBridge, type MenuAction, type UpdaterStatus } from "../src/shared/ipc.ts";
+import {
+  IPC_CHANNELS,
+  type AccountAuthState,
+  type EmberhutBridge,
+  type LockSnapshot,
+  type MenuAction,
+  type UpdaterStatus,
+} from "../src/shared/ipc.ts";
+
+const on = <T>(channel: string, listener: (value: T) => void): (() => void) => {
+  const handler = (_e: IpcRendererEvent, value: T) => listener(value);
+  ipcRenderer.on(channel, handler);
+  return () => ipcRenderer.removeListener(channel, handler);
+};
 
 const bridge: EmberhutBridge = {
   platform: {
@@ -10,17 +23,9 @@ const bridge: EmberhutBridge = {
     toggleMaximize: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_TOGGLE_MAXIMIZE),
     close: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_CLOSE),
     syncTheme: (scheme, backgroundHex) => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_SYNC_THEME, scheme, backgroundHex),
-    onMaximizedChange: (listener) => {
-      const handler = (_event: IpcRendererEvent, maximized: boolean) => listener(maximized);
-      ipcRenderer.on(IPC_CHANNELS.WINDOW_ON_MAXIMIZED, handler);
-      return () => ipcRenderer.removeListener(IPC_CHANNELS.WINDOW_ON_MAXIMIZED, handler);
-    },
+    onMaximizedChange: (listener) => on<boolean>(IPC_CHANNELS.WINDOW_ON_MAXIMIZED, listener),
     setCloseToTray: (enabled) => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_SET_CLOSE_TO_TRAY, enabled),
-    onCloseToTray: (listener) => {
-      const handler = () => listener();
-      ipcRenderer.on(IPC_CHANNELS.WINDOW_ON_CLOSE_TO_TRAY, handler);
-      return () => ipcRenderer.removeListener(IPC_CHANNELS.WINDOW_ON_CLOSE_TO_TRAY, handler);
-    },
+    onCloseToTray: (listener) => on<void>(IPC_CHANNELS.WINDOW_ON_CLOSE_TO_TRAY, () => listener()),
   },
   credentials: {
     getSession: (serverUrl) => ipcRenderer.invoke(IPC_CHANNELS.CREDENTIALS_GET, serverUrl),
@@ -41,6 +46,7 @@ const bridge: EmberhutBridge = {
     readPicked: (filePath) => ipcRenderer.invoke(IPC_CHANNELS.FILES_READ_PICKED, filePath),
     saveFile: (request) => ipcRenderer.invoke(IPC_CHANNELS.FILES_SAVE, request),
     revealPath: (targetPath) => ipcRenderer.invoke(IPC_CHANNELS.FILES_REVEAL, targetPath),
+    decodeHeic: (bytes) => ipcRenderer.invoke(IPC_CHANNELS.FILES_DECODE_HEIC, bytes),
   },
   shell: {
     openExternal: (url) => ipcRenderer.invoke(IPC_CHANNELS.SHELL_OPEN_EXTERNAL, url),
@@ -54,27 +60,42 @@ const bridge: EmberhutBridge = {
     setChannel: (channel) => ipcRenderer.invoke(IPC_CHANNELS.UPDATER_SET_CHANNEL, channel),
     download: () => ipcRenderer.invoke(IPC_CHANNELS.UPDATER_DOWNLOAD),
     install: () => ipcRenderer.invoke(IPC_CHANNELS.UPDATER_INSTALL),
-    onStatus: (listener) => {
-      const handler = (_event: IpcRendererEvent, status: UpdaterStatus) => listener(status);
-      ipcRenderer.on(IPC_CHANNELS.UPDATER_ON_STATUS, handler);
-      return () => ipcRenderer.removeListener(IPC_CHANNELS.UPDATER_ON_STATUS, handler);
-    },
+    onStatus: (listener) => on<UpdaterStatus>(IPC_CHANNELS.UPDATER_ON_STATUS, listener),
   },
   deepLink: {
     getPending: () => ipcRenderer.invoke(IPC_CHANNELS.DEEPLINK_GET_PENDING),
-    onOpen: (listener) => {
-      const handler = (_event: IpcRendererEvent, url: string) => listener(url);
-      ipcRenderer.on(IPC_CHANNELS.DEEPLINK_ON_OPEN, handler);
-      return () => ipcRenderer.removeListener(IPC_CHANNELS.DEEPLINK_ON_OPEN, handler);
-    },
+    onOpen: (listener) => on<string>(IPC_CHANNELS.DEEPLINK_ON_OPEN, listener),
   },
   menu: {
-    onAction: (listener) => {
-      const handler = (_event: IpcRendererEvent, action: MenuAction) => listener(action);
-      ipcRenderer.on(IPC_CHANNELS.MENU_ON_ACTION, handler);
-      return () => ipcRenderer.removeListener(IPC_CHANNELS.MENU_ON_ACTION, handler);
-    },
+    onAction: (listener) => on<MenuAction>(IPC_CHANNELS.MENU_ON_ACTION, listener),
     syncState: (state) => ipcRenderer.invoke(IPC_CHANNELS.MENU_SYNC_STATE, state),
+  },
+  lock: {
+    getStatus: () => ipcRenderer.invoke(IPC_CHANNELS.LOCK_STATUS),
+    updatePrefs: (patch) => ipcRenderer.invoke(IPC_CHANNELS.LOCK_UPDATE_PREFS, patch),
+    lockNow: () => ipcRenderer.invoke(IPC_CHANNELS.LOCK_NOW),
+    unlock: () => ipcRenderer.invoke(IPC_CHANNELS.LOCK_UNLOCK),
+    onChange: (listener) => on<LockSnapshot>(IPC_CHANNELS.LOCK_ON_CHANGE, listener),
+  },
+  account: {
+    getStatus: () => ipcRenderer.invoke(IPC_CHANNELS.ACCOUNT_STATUS),
+    startDeviceGrant: (config) => ipcRenderer.invoke(IPC_CHANNELS.ACCOUNT_START_DEVICE, config),
+    startPkce: (config) => ipcRenderer.invoke(IPC_CHANNELS.ACCOUNT_START_PKCE, config),
+    cancelSignIn: () => ipcRenderer.invoke(IPC_CHANNELS.ACCOUNT_CANCEL_SIGNIN),
+    switchAccount: (key) => ipcRenderer.invoke(IPC_CHANNELS.ACCOUNT_SWITCH, key),
+    signOut: (key) => ipcRenderer.invoke(IPC_CHANNELS.ACCOUNT_SIGN_OUT, key),
+    listMachines: () => ipcRenderer.invoke(IPC_CHANNELS.ACCOUNT_LIST_MACHINES),
+    linkMachine: (signedLink) => ipcRenderer.invoke(IPC_CHANNELS.ACCOUNT_LINK_MACHINE, signedLink),
+    unlinkMachine: (machineId) => ipcRenderer.invoke(IPC_CHANNELS.ACCOUNT_UNLINK_MACHINE, machineId),
+    onChange: (listener) => on<AccountAuthState>(IPC_CHANNELS.ACCOUNT_ON_CHANGE, listener),
+  },
+  cache: {
+    readWorkspace: (serverUrl) => ipcRenderer.invoke(IPC_CHANNELS.CACHE_READ_WORKSPACE, serverUrl),
+    writeWorkspace: (snapshot) => ipcRenderer.invoke(IPC_CHANNELS.CACHE_WRITE_WORKSPACE, snapshot),
+    readRoom: (serverUrl, roomId) => ipcRenderer.invoke(IPC_CHANNELS.CACHE_READ_ROOM, serverUrl, roomId),
+    writeRoom: (snapshot) => ipcRenderer.invoke(IPC_CHANNELS.CACHE_WRITE_ROOM, snapshot),
+    clearServer: (serverUrl) => ipcRenderer.invoke(IPC_CHANNELS.CACHE_CLEAR_SERVER, serverUrl),
+    clearAll: () => ipcRenderer.invoke(IPC_CHANNELS.CACHE_CLEAR_ALL),
   },
 };
 

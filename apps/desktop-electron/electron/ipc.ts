@@ -3,6 +3,9 @@ import fs from "node:fs";
 import path from "node:path";
 import {
   IPC_CHANNELS,
+  type AccountAuthState,
+  type AccountProviderConfig,
+  type AccountSignedLink,
   type HutKeepLit,
   type MenuSyncState,
   type NotificationPayload,
@@ -11,10 +14,16 @@ import {
   type SaveFileRequest,
   type SaveFileResult,
   type SessionTokens,
+  type SnapshotRoomData,
+  type SnapshotWorkspaceData,
   type UpdaterStatus,
 } from "../src/shared/ipc.ts";
+import type { AccountAuthManager } from "./accountAuth.ts";
 import type { CredentialStore } from "./credentials.ts";
+import { decodeHeicToPng } from "./heic.ts";
 import type { HutSidecar } from "./hutSidecar.ts";
+import type { AppLockController } from "./lock.ts";
+import type { SnapshotCacheStore } from "./snapshotCache.ts";
 import type { UpdaterManager } from "./updater.ts";
 
 const ALLOWED_EXTERNAL_PROTOCOLS = new Set(["https:", "http:", "mailto:"]);
@@ -32,6 +41,10 @@ export function inferMimeType(filePath: string): string {
       return "image/gif";
     case ".webp":
       return "image/webp";
+    case ".heic":
+      return "image/heic";
+    case ".heif":
+      return "image/heif";
     case ".svg":
       return "image/svg+xml";
     case ".pdf":
@@ -113,6 +126,9 @@ export interface IpcDependencies {
   credentials: CredentialStore;
   hut: HutSidecar;
   updater?: UpdaterManager;
+  lock?: AppLockController;
+  accountAuth?: AccountAuthManager;
+  snapshotCache?: SnapshotCacheStore;
   onSyncWindowTheme: (scheme: "light" | "dark", backgroundHex: string) => void;
   onSetCloseToTray?: (enabled: boolean) => void;
   onNotificationClick?: (deepLink?: string) => void;
@@ -203,6 +219,7 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
       throw new Error("serverUrl must be a non-empty string");
     }
     deps.credentials.clearSession(serverUrl);
+    deps.snapshotCache?.clearServer(serverUrl);
   });
 
   ipcMain.handle(IPC_CHANNELS.CREDENTIALS_LIST_SERVERS, () => {
@@ -325,6 +342,16 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     return true;
   });
 
+  ipcMain.handle(IPC_CHANNELS.FILES_DECODE_HEIC, async (_event, rawBytes: unknown) => {
+    if (rawBytes instanceof Uint8Array) {
+      return decodeHeicToPng(rawBytes);
+    }
+    if (rawBytes instanceof ArrayBuffer) {
+      return decodeHeicToPng(new Uint8Array(rawBytes));
+    }
+    return { ok: false, reason: "Invalid HEIC payload." };
+  });
+
   ipcMain.handle(IPC_CHANNELS.SHELL_OPEN_EXTERNAL, async (_event, rawUrl: unknown) => {
     if (typeof rawUrl !== "string") return false;
     const safe = normalizeExternalUrl(rawUrl);
@@ -396,5 +423,153 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
       sidebarOpen: candidate.sidebarOpen,
       emberName: typeof candidate.emberName === "string" ? candidate.emberName : null,
     });
+  });
+
+  ipcMain.handle(IPC_CHANNELS.LOCK_STATUS, () => {
+    return deps.lock
+      ? deps.lock.getSnapshot()
+      : {
+          enabled: false,
+          lockOnHide: true,
+          idleTimeoutMs: 300_000,
+          locked: false,
+          hidden: false,
+          covered: false,
+          couldntAsk: false,
+          unlocking: false,
+          biometricAvailable: false,
+          platformSupportsTouchId: process.platform === "darwin",
+        };
+  });
+
+  ipcMain.handle(IPC_CHANNELS.LOCK_UPDATE_PREFS, (_event, rawPatch: unknown) => {
+    if (!deps.lock || !rawPatch || typeof rawPatch !== "object") {
+      return deps.lock?.getSnapshot() ?? null;
+    }
+    const patch = rawPatch as Partial<{ enabled: boolean; lockOnHide: boolean; idleTimeoutMs: number }>;
+    return deps.lock.updatePrefs({
+      ...(typeof patch.enabled === "boolean" ? { enabled: patch.enabled } : {}),
+      ...(typeof patch.lockOnHide === "boolean" ? { lockOnHide: patch.lockOnHide } : {}),
+      ...(typeof patch.idleTimeoutMs === "number" ? { idleTimeoutMs: patch.idleTimeoutMs } : {}),
+    });
+  });
+
+  ipcMain.handle(IPC_CHANNELS.LOCK_NOW, () => {
+    return deps.lock ? deps.lock.lockNow() : null;
+  });
+
+  ipcMain.handle(IPC_CHANNELS.LOCK_UNLOCK, () => {
+    return deps.lock ? deps.lock.unlock() : Promise.resolve(null);
+  });
+
+  const emptyAccountState: AccountAuthState = {
+    configured: false,
+    defaultConfig: null,
+    phase: "signed_out",
+    activeAccount: null,
+    accounts: [],
+    signIn: null,
+    machines: null,
+    fetchingMachines: false,
+    error: null,
+  };
+
+  ipcMain.handle(IPC_CHANNELS.ACCOUNT_STATUS, () => {
+    return deps.accountAuth ? deps.accountAuth.getState() : emptyAccountState;
+  });
+
+  ipcMain.handle(IPC_CHANNELS.ACCOUNT_START_DEVICE, (_event, rawCfg?: unknown) => {
+    if (!deps.accountAuth) throw new Error("Cloud account support is unavailable.");
+    const cfg = rawCfg && typeof rawCfg === "object" ? (rawCfg as AccountProviderConfig) : undefined;
+    return deps.accountAuth.startDeviceGrant(cfg);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.ACCOUNT_START_PKCE, (_event, rawCfg?: unknown) => {
+    if (!deps.accountAuth) throw new Error("Cloud account support is unavailable.");
+    const cfg = rawCfg && typeof rawCfg === "object" ? (rawCfg as AccountProviderConfig) : undefined;
+    return deps.accountAuth.startPkceSignIn(cfg);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.ACCOUNT_CANCEL_SIGNIN, () => {
+    return deps.accountAuth ? deps.accountAuth.cancelSignIn() : emptyAccountState;
+  });
+
+  ipcMain.handle(IPC_CHANNELS.ACCOUNT_SWITCH, (_event, key: unknown) => {
+    if (!deps.accountAuth) throw new Error("Cloud account support is unavailable.");
+    if (typeof key !== "string" || !key.trim()) throw new Error("Account key must be non-empty");
+    return deps.accountAuth.switchAccount(key);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.ACCOUNT_SIGN_OUT, (_event, key?: unknown) => {
+    if (!deps.accountAuth) return emptyAccountState;
+    return deps.accountAuth.signOut(typeof key === "string" && key.trim() ? key : undefined);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.ACCOUNT_LIST_MACHINES, () => {
+    if (!deps.accountAuth) return [];
+    return deps.accountAuth.listMachines();
+  });
+
+  ipcMain.handle(IPC_CHANNELS.ACCOUNT_LINK_MACHINE, (_event, rawLink: unknown) => {
+    if (!deps.accountAuth) throw new Error("Cloud account support is unavailable.");
+    const link = rawLink as Partial<AccountSignedLink> | null;
+    if (!link || typeof link.publicKey !== "string" || typeof link.signature !== "string" || typeof link.account !== "string") {
+      throw new Error("Invalid signed link payload");
+    }
+    return deps.accountAuth.linkMachine(link as AccountSignedLink);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.ACCOUNT_UNLINK_MACHINE, (_event, machineId: unknown) => {
+    if (!deps.accountAuth) throw new Error("Cloud account support is unavailable.");
+    if (typeof machineId !== "string" || !machineId.trim()) throw new Error("machineId must be non-empty");
+    return deps.accountAuth.unlinkMachine(machineId);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.CACHE_READ_WORKSPACE, (_event, serverUrl: unknown) => {
+    if (!deps.snapshotCache || typeof serverUrl !== "string" || !serverUrl.trim()) return null;
+    return deps.snapshotCache.readWorkspace(serverUrl);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.CACHE_WRITE_WORKSPACE, (_event, rawSnapshot: unknown) => {
+    if (!deps.snapshotCache || !rawSnapshot || typeof rawSnapshot !== "object") return;
+    const candidate = rawSnapshot as Partial<SnapshotWorkspaceData>;
+    if (
+      typeof candidate.serverUrl !== "string" ||
+      !candidate.serverUrl.trim() ||
+      typeof candidate.activeRoom !== "number" ||
+      !candidate.state
+    ) {
+      throw new Error("Invalid workspace snapshot payload");
+    }
+    deps.snapshotCache.writeWorkspace(candidate as SnapshotWorkspaceData);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.CACHE_READ_ROOM, (_event, serverUrl: unknown, roomId: unknown) => {
+    if (!deps.snapshotCache || typeof serverUrl !== "string" || !serverUrl.trim()) return null;
+    if (typeof roomId !== "number" || !Number.isFinite(roomId) || roomId <= 0) return null;
+    return deps.snapshotCache.readRoom(serverUrl, roomId);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.CACHE_WRITE_ROOM, (_event, rawSnapshot: unknown) => {
+    if (!deps.snapshotCache || !rawSnapshot || typeof rawSnapshot !== "object") return;
+    const candidate = rawSnapshot as Partial<SnapshotRoomData>;
+    if (
+      typeof candidate.serverUrl !== "string" ||
+      !candidate.serverUrl.trim() ||
+      typeof candidate.roomId !== "number" ||
+      !Array.isArray(candidate.messages)
+    ) {
+      throw new Error("Invalid room snapshot payload");
+    }
+    deps.snapshotCache.writeRoom(candidate as SnapshotRoomData);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.CACHE_CLEAR_SERVER, (_event, serverUrl: unknown) => {
+    if (!deps.snapshotCache || typeof serverUrl !== "string" || !serverUrl.trim()) return;
+    deps.snapshotCache.clearServer(serverUrl);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.CACHE_CLEAR_ALL, () => {
+    deps.snapshotCache?.clearAll();
   });
 }

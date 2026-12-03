@@ -1,0 +1,70 @@
+import type { EmberhutApiClient } from "@/api/client.ts";
+import { getDesktopBridge } from "@/platform/bridge.ts";
+import type { AccountAuthState, AccountLinkedMachine, AccountProviderConfig, AccountSummary } from "@/shared/ipc.ts";
+
+/** Checks whether a hut base URL targets this computer (loopback only), matching GPUI's `NotThisComputer` guard. */
+export function isLoopbackServerUrl(rawUrl: string | null | undefined): boolean {
+  if (!rawUrl) return false;
+  try {
+    const parsed = new URL(rawUrl);
+    const host = parsed.hostname.toLowerCase();
+    return host === "127.0.0.1" || host === "localhost" || host === "[::1]" || host === "::1";
+  } catch {
+    return false;
+  }
+}
+
+/** Formats a linked machine's last-seen millisecond timestamp into human-readable relative copy. */
+export function formatMachineLastSeen(lastSeenMs: number | null, nowMs: number = Date.now()): string {
+  if (!lastSeenMs || !Number.isFinite(lastSeenMs)) return "Never connected";
+  const diffSec = Math.max(0, Math.floor((nowMs - lastSeenMs) / 1000));
+  if (diffSec < 60) return "just now";
+  const mins = Math.floor(diffSec / 60);
+  if (mins < 60) return `${mins}m ago`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  return `${days}d ago`;
+}
+
+/** Derives an HTTPS connection candidate for a linked machine when selectable in Connect flow. */
+export function relayConnectHint(machine: AccountLinkedMachine): string {
+  if (machine.relayUrl.startsWith("wss://")) {
+    return `https://${machine.relayUrl.slice(6).replace(/\/v1\/sealed\/.*$/, "")}`;
+  }
+  return machine.relayUrl;
+}
+
+/** Renderer client facade over the Electron main-process cloud account vault & OIDC manager. */
+export const cloudAccountApi = {
+  getStatus: (): Promise<AccountAuthState> => getDesktopBridge().account.getStatus(),
+  startDeviceGrant: (config?: AccountProviderConfig): Promise<AccountAuthState> => getDesktopBridge().account.startDeviceGrant(config),
+  startPkce: (config?: AccountProviderConfig): Promise<AccountAuthState> => getDesktopBridge().account.startPkce(config),
+  cancelSignIn: (): Promise<AccountAuthState> => getDesktopBridge().account.cancelSignIn(),
+  switchAccount: (key: string): Promise<AccountAuthState> => getDesktopBridge().account.switchAccount(key),
+  signOut: (key?: string): Promise<AccountAuthState> => getDesktopBridge().account.signOut(key),
+  listMachines: (): Promise<AccountLinkedMachine[]> => getDesktopBridge().account.listMachines(),
+  unlinkMachine: (machineId: string): Promise<void> => getDesktopBridge().account.unlinkMachine(machineId),
+  onChange: (listener: (state: AccountAuthState) => void): (() => void) => getDesktopBridge().account.onChange(listener),
+};
+
+/**
+ * Signs a link statement on the local hut server and registers the machine with the active cloud account directory.
+ */
+export async function linkLocalHutToAccount(
+  client: EmberhutApiClient | null,
+  activeServerUrl: string | null | undefined,
+  account: AccountSummary,
+): Promise<AccountLinkedMachine> {
+  if (!client || !activeServerUrl) {
+    throw new Error("Connect to a local hut first before linking it to your account.");
+  }
+  if (!isLoopbackServerUrl(activeServerUrl)) {
+    throw new Error(`Adding a computer works with the server on this computer only; this app talks to ${activeServerUrl}.`);
+  }
+  const signedLink = await client.linkStatement({
+    account: account.accountId,
+    relayDomain: account.relayDomain,
+  });
+  return getDesktopBridge().account.linkMachine(signedLink);
+}

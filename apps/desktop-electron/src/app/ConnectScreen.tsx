@@ -16,6 +16,7 @@ import {
   useToast,
 } from "@/design-system/index.ts";
 import type { HutStatusSnapshot, SessionTokens } from "@/shared/ipc.ts";
+import { AccountSignInPanel } from "@/features/account/AccountSignInPanel.tsx";
 import type { AppRoute } from "./TitleBar.tsx";
 
 export interface ConnectScreenProps {
@@ -303,6 +304,15 @@ export function ConnectScreen({
             </div>
           </CardFooter>
         </Card>
+
+        <AccountSignInPanel
+          variant="connect"
+          activeServerUrl={serverUrl}
+          onSelectServerUrl={(url) => {
+            setServerUrl(url);
+            setStatusMessage(`Selected hut ${url}. Click Probe or sign in with a pairing code.`);
+          }}
+        />
       </div>
     </div>
   );

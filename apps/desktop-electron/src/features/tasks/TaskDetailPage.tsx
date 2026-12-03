@@ -37,6 +37,7 @@ import {
   cn,
   useToast,
 } from "@/design-system/index.ts";
+import { XReplyCard } from "@/features/chat/XReplyCard.tsx";
 import { DecisionCard } from "@/features/needsYou/DecisionCard.tsx";
 import {
   PREVIEW_ISSUES,
@@ -326,6 +327,33 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
     }
   };
 
+  const handleMarkXPosted = async (artifactId: number, optionIndex: number) => {
+    if (client) {
+      await client.applySettings({ xPosted: artifactId, option: optionIndex });
+      const fresh = await client.getTask(task.id).catch(() => null);
+      if (fresh) setFetchedPage(fresh);
+      await store.getState().refreshRoomState();
+      return;
+    }
+    patchLocalTask({
+      artifacts: (task.artifacts ?? []).map((art) =>
+        art.id === artifactId && art.x
+          ? {
+              ...art,
+              x: {
+                ...art.x,
+                posted: {
+                  option: optionIndex,
+                  text: art.x.replies[optionIndex]?.text ?? "",
+                  at: new Date().toISOString(),
+                },
+              },
+            }
+          : art,
+      ),
+    });
+  };
+
   const handleSendReply = async () => {
     const text = replyText.trim();
     if (!text && replyFiles.length === 0) return;
@@ -519,6 +547,7 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
                 store.getState().openFileViewer({ name: file.name, url: file.url, kind: "file", path: file.url }, "modal")
               }
               onSubmitChoice={handleSubmitDecision}
+              onMarkXPosted={handleMarkXPosted}
             />
           )}
 
@@ -774,6 +803,14 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
                   </Card>
                 ))}
               </div>
+              {!(task.decision && task.status === "waiting") &&
+                task.artifacts
+                  .filter((art) => Boolean(art.x))
+                  .map((art) => (
+                    <div key={`task-x-${art.id}`} className="mt-3">
+                      <XReplyCard artifact={art} compact={false} onOpenExternal={onOpenExternal} onMarkPosted={handleMarkXPosted} />
+                    </div>
+                  ))}
             </Section>
           )}
 

@@ -1,4 +1,17 @@
-import type { EmberhutBridge, HutKeepLit, HutStatusSnapshot, SaveFileRequest, SessionTokens, UpdaterStatus } from "@/shared/ipc.ts";
+import type {
+  AccountAuthState,
+  AccountLinkedMachine,
+  EmberhutBridge,
+  HutKeepLit,
+  HutStatusSnapshot,
+  LockPrefs,
+  LockSnapshot,
+  SaveFileRequest,
+  SessionTokens,
+  SnapshotRoomData,
+  SnapshotWorkspaceData,
+  UpdaterStatus,
+} from "@/shared/ipc.ts";
 
 declare global {
   interface Window {
@@ -6,9 +19,89 @@ declare global {
   }
 }
 
+const LOCK_PREFS_STORAGE_KEY = "emberhut.lockPrefs.v1";
+
 const memorySessions = new Map<string, SessionTokens>();
+const workspaceSnapshots = new Map<string, SnapshotWorkspaceData>();
+const roomSnapshots = new Map<string, SnapshotRoomData>();
+const lockListeners = new Set<(snapshot: LockSnapshot) => void>();
+const accountListeners = new Set<(state: AccountAuthState) => void>();
+
 let previewKeepLit: HutKeepLit = { whenClosed: false, atLogin: false };
 let previewChannel: UpdaterStatus["channel"] = "alpha";
+
+function loadFallbackLockPrefs(): LockPrefs {
+  const defaults: LockPrefs = { enabled: false, lockOnHide: true, idleTimeoutMs: 300_000 };
+  try {
+    if (typeof localStorage === "undefined") return defaults;
+    const raw = localStorage.getItem(LOCK_PREFS_STORAGE_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw) as Partial<LockPrefs>;
+    return {
+      enabled: typeof parsed.enabled === "boolean" ? parsed.enabled : defaults.enabled,
+      lockOnHide: typeof parsed.lockOnHide === "boolean" ? parsed.lockOnHide : defaults.lockOnHide,
+      idleTimeoutMs:
+        typeof parsed.idleTimeoutMs === "number" && parsed.idleTimeoutMs >= 10_000 ? parsed.idleTimeoutMs : defaults.idleTimeoutMs,
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+function saveFallbackLockPrefs(prefs: LockPrefs): void {
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(LOCK_PREFS_STORAGE_KEY, JSON.stringify(prefs));
+    }
+  } catch {
+    // Non-fatal browser storage error
+  }
+}
+
+function makeLockSnapshot(locked: boolean): LockSnapshot {
+  const prefs = loadFallbackLockPrefs();
+  const isMac = typeof navigator !== "undefined" && /Mac/i.test(navigator.platform);
+  return {
+    ...prefs,
+    locked,
+    hidden: false,
+    covered: locked,
+    couldntAsk: false,
+    unlocking: false,
+    biometricAvailable: false,
+    platformSupportsTouchId: isMac,
+  };
+}
+
+let previewLockSnapshot: LockSnapshot = makeLockSnapshot(false);
+
+function setPreviewLock(next: LockSnapshot): LockSnapshot {
+  previewLockSnapshot = next;
+  for (const listener of lockListeners) listener(next);
+  return next;
+}
+
+let previewAccountState: AccountAuthState = {
+  configured: false,
+  defaultConfig: null,
+  phase: "signed_out",
+  activeAccount: null,
+  accounts: [],
+  signIn: null,
+  machines: null,
+  fetchingMachines: false,
+  error: null,
+};
+
+function emitAccountState(next: AccountAuthState): AccountAuthState {
+  previewAccountState = next;
+  for (const listener of accountListeners) listener(next);
+  return next;
+}
+
+function cacheServerKey(serverUrl: string): string {
+  return serverUrl.trim().replace(/\/+$/, "");
+}
 
 const browserFallbackBridge: EmberhutBridge = {
   platform: {
@@ -32,13 +125,18 @@ const browserFallbackBridge: EmberhutBridge = {
     onCloseToTray: () => () => undefined,
   },
   credentials: {
-    getSession: (serverUrl) => Promise.resolve(memorySessions.get(serverUrl.replace(/\/+$/, "")) ?? null),
+    getSession: (serverUrl) => Promise.resolve(memorySessions.get(cacheServerKey(serverUrl)) ?? null),
     setSession: (session) => {
-      memorySessions.set(session.serverUrl.replace(/\/+$/, ""), session);
+      memorySessions.set(cacheServerKey(session.serverUrl), session);
       return Promise.resolve();
     },
     clearSession: (serverUrl) => {
-      memorySessions.delete(serverUrl.replace(/\/+$/, ""));
+      const key = cacheServerKey(serverUrl);
+      memorySessions.delete(key);
+      workspaceSnapshots.delete(key);
+      for (const roomKey of Array.from(roomSnapshots.keys())) {
+        if (roomKey.startsWith(`${key}::`)) roomSnapshots.delete(roomKey);
+      }
       return Promise.resolve();
     },
     listServers: () => Promise.resolve(Array.from(memorySessions.keys())),
@@ -87,6 +185,7 @@ const browserFallbackBridge: EmberhutBridge = {
       return Promise.resolve({ saved: true, path: req.name });
     },
     revealPath: () => Promise.resolve(false),
+    decodeHeic: () => Promise.resolve({ ok: false, reason: "HEIC decoding requires the desktop runtime." }),
   },
   shell: {
     openExternal: (rawUrl) => {
@@ -140,6 +239,138 @@ const browserFallbackBridge: EmberhutBridge = {
   menu: {
     onAction: () => () => undefined,
     syncState: () => Promise.resolve(),
+  },
+  lock: {
+    getStatus: () => Promise.resolve({ ...previewLockSnapshot, ...loadFallbackLockPrefs() }),
+    updatePrefs: (patch) => {
+      const nextPrefs: LockPrefs = {
+        ...loadFallbackLockPrefs(),
+        ...patch,
+      };
+      saveFallbackLockPrefs(nextPrefs);
+      return Promise.resolve(setPreviewLock({ ...previewLockSnapshot, ...nextPrefs }));
+    },
+    lockNow: () => Promise.resolve(setPreviewLock({ ...previewLockSnapshot, locked: true, covered: true, couldntAsk: false })),
+    unlock: () =>
+      Promise.resolve(setPreviewLock({ ...previewLockSnapshot, locked: false, covered: false, couldntAsk: false, unlocking: false })),
+    onChange: (listener) => {
+      lockListeners.add(listener);
+      return () => lockListeners.delete(listener);
+    },
+  },
+  account: {
+    getStatus: () => Promise.resolve({ ...previewAccountState }),
+    startDeviceGrant: (config) => {
+      const next = emitAccountState({
+        ...previewAccountState,
+        configured: Boolean(config ?? previewAccountState.defaultConfig),
+        defaultConfig: config ?? previewAccountState.defaultConfig,
+        phase: "signing_in",
+        signIn: {
+          kind: "device_code",
+          userCode: "PREV-7842",
+          pageUrl: `${(config?.issuer ?? "https://emberhut.com").replace(/\/+$/, "")}/activate`,
+          expiresAt: Date.now() + 600_000,
+        },
+        error: null,
+      });
+      return Promise.resolve(next);
+    },
+    startPkce: (config) => {
+      const next = emitAccountState({
+        ...previewAccountState,
+        configured: Boolean(config ?? previewAccountState.defaultConfig),
+        defaultConfig: config ?? previewAccountState.defaultConfig,
+        phase: "signing_in",
+        signIn: {
+          kind: "pkce_window",
+          pageUrl: `${(config?.issuer ?? "https://emberhut.com").replace(/\/+$/, "")}/authorize`,
+        },
+        error: null,
+      });
+      return Promise.resolve(next);
+    },
+    cancelSignIn: () => {
+      const next = emitAccountState({
+        ...previewAccountState,
+        phase: previewAccountState.activeAccount ? "signed_in" : "signed_out",
+        signIn: null,
+      });
+      return Promise.resolve(next);
+    },
+    switchAccount: (key) => {
+      const target = previewAccountState.accounts.find((a) => a.key === key) ?? previewAccountState.activeAccount;
+      const next = emitAccountState({
+        ...previewAccountState,
+        activeAccount: target ?? null,
+        phase: target ? "signed_in" : "signed_out",
+      });
+      return Promise.resolve(next);
+    },
+    signOut: (key) => {
+      const remaining = key ? previewAccountState.accounts.filter((a) => a.key !== key) : [];
+      const activeAccount =
+        key && previewAccountState.activeAccount?.key !== key ? previewAccountState.activeAccount : (remaining[0] ?? null);
+      const next = emitAccountState({
+        ...previewAccountState,
+        accounts: remaining,
+        activeAccount,
+        phase: activeAccount ? "signed_in" : "signed_out",
+        machines: activeAccount ? previewAccountState.machines : null,
+      });
+      return Promise.resolve(next);
+    },
+    listMachines: () => Promise.resolve([...(previewAccountState.machines ?? [])]),
+    linkMachine: (signedLink) => {
+      const machine: AccountLinkedMachine = {
+        id: signedLink.publicKey.slice(0, 12),
+        publicKey: signedLink.publicKey,
+        name: signedLink.name,
+        relayUrl: `wss://${signedLink.relayDomain}/v1/sealed/${signedLink.publicKey.slice(0, 12)}`,
+        connected: true,
+        lastSeen: Date.now(),
+        linkedAt: signedLink.time,
+      };
+      const existing = previewAccountState.machines ?? [];
+      emitAccountState({ ...previewAccountState, machines: [...existing, machine] });
+      return Promise.resolve(machine);
+    },
+    unlinkMachine: (machineId) => {
+      emitAccountState({
+        ...previewAccountState,
+        machines: (previewAccountState.machines ?? []).filter((m) => m.id !== machineId),
+      });
+      return Promise.resolve();
+    },
+    onChange: (listener) => {
+      accountListeners.add(listener);
+      return () => accountListeners.delete(listener);
+    },
+  },
+  cache: {
+    readWorkspace: (serverUrl) => Promise.resolve(workspaceSnapshots.get(cacheServerKey(serverUrl)) ?? null),
+    writeWorkspace: (snapshot) => {
+      workspaceSnapshots.set(cacheServerKey(snapshot.serverUrl), snapshot);
+      return Promise.resolve();
+    },
+    readRoom: (serverUrl, roomId) => Promise.resolve(roomSnapshots.get(`${cacheServerKey(serverUrl)}::${roomId}`) ?? null),
+    writeRoom: (snapshot) => {
+      roomSnapshots.set(`${cacheServerKey(snapshot.serverUrl)}::${snapshot.roomId}`, snapshot);
+      return Promise.resolve();
+    },
+    clearServer: (serverUrl) => {
+      const key = cacheServerKey(serverUrl);
+      workspaceSnapshots.delete(key);
+      for (const roomKey of Array.from(roomSnapshots.keys())) {
+        if (roomKey.startsWith(`${key}::`)) roomSnapshots.delete(roomKey);
+      }
+      return Promise.resolve();
+    },
+    clearAll: () => {
+      workspaceSnapshots.clear();
+      roomSnapshots.clear();
+      return Promise.resolve();
+    },
   },
 };
 

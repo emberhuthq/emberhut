@@ -1,0 +1,215 @@
+import { FileText } from "lucide-react";
+import { useEffect, useState } from "react";
+import type { ChatFile, TaskArtifact } from "@/api/types.ts";
+import { cn, useToast } from "@/design-system/index.ts";
+import { inferFileMimeType } from "@/features/fileViewer/fileViewerUtils.ts";
+import { decodeHeicBytesToBlobUrl, isHeicFile } from "@/features/fileViewer/heicClient.ts";
+import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
+import { InlineVideoPlayer } from "./InlineVideoPlayer.tsx";
+import { XReplyCard } from "./XReplyCard.tsx";
+
+function FileAttachmentChip({ file, mine, onClick }: { file: ChatFile; mine: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn(
+        "inline-flex items-center gap-1.5 rounded-[8px] border px-2 py-1 text-[11.5px] font-medium transition-opacity hover:opacity-85",
+        mine ? "border-white/25 bg-black/15 text-current" : "border-[var(--eh-border)] bg-[var(--eh-surface-raised)] text-[var(--eh-text)]",
+      )}
+    >
+      <FileText className="h-3.5 w-3.5 shrink-0" />
+      <span className="max-w-[200px] truncate">{file.name}</span>
+    </button>
+  );
+}
+
+function ChatImageAttachment({ file, mine, onOpenFile }: { file: ChatFile; mine: boolean; onOpenFile: (file: ChatFile) => void }) {
+  const store = useWorkspaceStoreApi();
+  const isHeic = isHeicFile(file.name || file.url);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(() => {
+    if (isHeic) return null;
+    if (
+      file.url.startsWith("data:") ||
+      file.url.startsWith("blob:") ||
+      (/^https?:\/\//i.test(file.url) && !file.url.includes("/uploads/"))
+    ) {
+      return file.url;
+    }
+    return null;
+  });
+  const [fallbackToChip, setFallbackToChip] = useState(false);
+
+  useEffect(() => {
+    const directNonHeic =
+      !isHeic &&
+      (file.url.startsWith("data:") || file.url.startsWith("blob:") || (/^https?:\/\//i.test(file.url) && !file.url.includes("/uploads/")));
+    if (directNonHeic) {
+      setPreviewUrl(file.url);
+      setFallbackToChip(false);
+      return undefined;
+    }
+
+    if (file.url.startsWith("preview://")) {
+      setFallbackToChip(true);
+      return undefined;
+    }
+
+    const client = store.getState().getClient();
+    if (!client || !file.url) {
+      setFallbackToChip(true);
+      return undefined;
+    }
+
+    const controller = new AbortController();
+    let createdBlob: string | null = null;
+    client
+      .fetchBytes(file.url, controller.signal)
+      .then(async (buf) => {
+        if (controller.signal.aborted) return;
+        if (isHeic) {
+          const decoded = await decodeHeicBytesToBlobUrl(file.url, buf);
+          if (controller.signal.aborted) return;
+          if (decoded.ok) {
+            setPreviewUrl(decoded.url);
+            setFallbackToChip(false);
+          } else {
+            setFallbackToChip(true);
+          }
+          return;
+        }
+        const mime = inferFileMimeType(file.name || file.url);
+        createdBlob = URL.createObjectURL(new Blob([buf], { type: mime }));
+        setPreviewUrl(createdBlob);
+        setFallbackToChip(false);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setFallbackToChip(true);
+      });
+
+    return () => {
+      controller.abort();
+      if (createdBlob) URL.revokeObjectURL(createdBlob);
+    };
+  }, [file.name, file.url, isHeic, store]);
+
+  if (fallbackToChip || !previewUrl) {
+    return <FileAttachmentChip file={file} mine={mine} onClick={() => onOpenFile(file)} />;
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={() => onOpenFile(file)}
+      className="group/img relative block max-w-[300px] overflow-hidden rounded-[10px] border border-[var(--eh-border-subtle)] bg-black/5 text-left"
+    >
+      <img
+        src={previewUrl}
+        alt={file.name}
+        onError={() => setFallbackToChip(true)}
+        className="max-h-[240px] max-w-full rounded-[10px] object-cover transition-transform duration-150 group-hover/img:scale-[1.01]"
+      />
+    </button>
+  );
+}
+
+export interface MessageAttachmentsProps {
+  files?: readonly ChatFile[] | null;
+  xReplies?: readonly TaskArtifact[] | null;
+  mine: boolean;
+  onOpenFile: (file: ChatFile) => void;
+  onOpenExternal: (url: string) => void;
+}
+
+/** Renders inline video players, decoded/HEIC image thumbnails, file chips, and X Reply cards inside a message bubble. */
+export function MessageAttachments({ files, xReplies, mine, onOpenFile, onOpenExternal }: MessageAttachmentsProps) {
+  const store = useWorkspaceStoreApi();
+  const { pushToast } = useToast();
+  const connectionMode = useWorkspace((s) => s.connectionMode);
+  const [localPostedByArtifact, setLocalPostedByArtifact] = useState<Record<number, number>>({});
+
+  const hasFiles = Boolean(files && files.length > 0);
+  const hasXReplies = Boolean(xReplies && xReplies.length > 0);
+  if (!hasFiles && !hasXReplies) return null;
+
+  const handleMarkXPosted = async (artifactId: number, optionIndex: number) => {
+    const client = store.getState().getClient();
+    if (!client || connectionMode === "preview") {
+      setLocalPostedByArtifact((prev) => ({ ...prev, [artifactId]: optionIndex }));
+      return;
+    }
+    try {
+      await client.applySettings({ xPosted: artifactId, option: optionIndex });
+      setLocalPostedByArtifact((prev) => ({ ...prev, [artifactId]: optionIndex }));
+      await store.getState().refreshRoomState();
+    } catch (err) {
+      pushToast({
+        title: "Not marked posted",
+        description: err instanceof Error ? err.message : "Could not mark reply as posted.",
+        tone: "danger",
+      });
+      throw err;
+    }
+  };
+
+  const videos = (files ?? []).filter((f) => f.kind === "video");
+  const images = (files ?? []).filter((f) => f.kind === "image");
+  const otherFiles = (files ?? []).filter((f) => f.kind !== "video" && f.kind !== "image");
+
+  return (
+    <div className="flex flex-col gap-2 pt-0.5">
+      {videos.map((file, idx) => (
+        <InlineVideoPlayer key={`vid-${file.url}-${idx}`} file={file} onExpand={onOpenFile} />
+      ))}
+
+      {images.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {images.map((file, idx) => (
+            <ChatImageAttachment key={`img-${file.url}-${idx}`} file={file} mine={mine} onOpenFile={onOpenFile} />
+          ))}
+        </div>
+      )}
+
+      {otherFiles.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {otherFiles.map((file, idx) => (
+            <FileAttachmentChip key={`file-${file.url}-${idx}`} file={file} mine={mine} onClick={() => onOpenFile(file)} />
+          ))}
+        </div>
+      )}
+
+      {hasXReplies && (
+        <div className="flex flex-col gap-2">
+          {xReplies!
+            .filter((art) => Boolean(art.x))
+            .map((art) => {
+              const localChoice = localPostedByArtifact[art.id];
+              const effectiveArtifact: TaskArtifact =
+                typeof localChoice === "number" && art.x && !art.x.posted
+                  ? {
+                      ...art,
+                      x: {
+                        ...art.x,
+                        posted: {
+                          option: localChoice,
+                          text: art.x.replies[localChoice]?.text ?? "",
+                          at: new Date().toISOString(),
+                        },
+                      },
+                    }
+                  : art;
+              return (
+                <XReplyCard
+                  key={`msg-x-${art.id}`}
+                  artifact={effectiveArtifact}
+                  compact={false}
+                  onOpenExternal={onOpenExternal}
+                  onMarkPosted={handleMarkXPosted}
+                />
+              );
+            })}
+        </div>
+      )}
+    </div>
+  );
+}

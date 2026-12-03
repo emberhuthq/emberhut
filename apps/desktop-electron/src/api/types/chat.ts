@@ -1,5 +1,6 @@
 import type { Day, Instant } from "./common.ts";
 import type { RoomTarget } from "./runtime.ts";
+import type { TaskArtifact } from "./tasks.ts";
 
 export interface ChatFile {
   name: string;
@@ -104,6 +105,8 @@ export interface ChatMsg {
   rollup?: RollupMeta | null;
   /** Whether this message is pinned in its room. */
   pinned?: boolean | null;
+  /** Interactive X reply option cards attached to this message. */
+  xReplies?: TaskArtifact[] | null;
 }
 
 /** A pinned message summary in a room, ordered newest-pinned first. */

@@ -25,6 +25,7 @@ import {
   Input,
   ProgressBar,
   SegmentedControl,
+  Select,
   Switch,
   Textarea,
   useToast,
@@ -32,7 +33,7 @@ import {
 import { bytesToBase64DataUrl } from "@/features/fileViewer/fileViewerUtils.ts";
 import { PREVIEW_FACTS } from "@/features/phase4PreviewData.ts";
 import { getDesktopBridge } from "@/platform/bridge.ts";
-import type { UpdaterStatus } from "@/shared/ipc.ts";
+import type { LockSnapshot, UpdaterStatus } from "@/shared/ipc.ts";
 import { loadQuietHours, saveQuietHours, type QuietHoursConfig } from "@/state/quietHours.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 
@@ -468,6 +469,37 @@ export function SettingsPrivacyPane() {
   const [quiet, setQuiet] = useState<QuietHoursConfig>(() => loadQuietHours());
   const [closeToTray, setCloseToTray] = useState<boolean>(() => loadBoolPref(CLOSE_TO_TRAY_KEY, false));
   const [unarchivingRoomId, setUnarchivingRoomId] = useState<number | null>(null);
+  const [lockSnapshot, setLockSnapshot] = useState<LockSnapshot | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    bridge.lock
+      .getStatus()
+      .then((snap) => {
+        if (active) setLockSnapshot(snap);
+      })
+      .catch(() => undefined);
+    const unsub = bridge.lock.onChange((next) => {
+      if (active) setLockSnapshot(next);
+    });
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, [bridge]);
+
+  const updateLockPrefs = (patch: Partial<{ enabled: boolean; lockOnHide: boolean; idleTimeoutMs: number }>) => {
+    bridge.lock
+      .updatePrefs(patch)
+      .then((next) => setLockSnapshot(next))
+      .catch((err) => {
+        pushToast({
+          title: "Could not update app lock settings",
+          description: err instanceof Error ? err.message : "Error",
+          tone: "danger",
+        });
+      });
+  };
 
   const updateQuiet = (next: QuietHoursConfig) => {
     const saved = saveQuietHours(next);
@@ -518,6 +550,64 @@ export function SettingsPrivacyPane() {
           Quiet hours schedule, desktop notification tests, and off-the-record isolation.
         </p>
       </div>
+
+      {/* App Lock & Touch ID */}
+      <Card data-testid="settings-app-lock-card">
+        <CardBody className="flex flex-col gap-3.5 py-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-[13.5px] font-semibold text-[var(--eh-text)]">
+              <Lock className="h-4 w-4 text-[var(--eh-accent)]" />
+              <span>App Lock &amp; Touch ID</span>
+              <Badge tone={lockSnapshot?.biometricAvailable ? "success" : "neutral"}>
+                {lockSnapshot?.biometricAvailable
+                  ? "Touch ID ready"
+                  : lockSnapshot?.platformSupportsTouchId
+                    ? "Device password / cover"
+                    : "Privacy cover"}
+              </Badge>
+            </div>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => {
+                bridge.lock.lockNow().catch(() => undefined);
+              }}
+            >
+              Lock now
+            </Button>
+          </div>
+
+          <Switch
+            checked={lockSnapshot?.enabled ?? false}
+            onCheckedChange={(enabled) => updateLockPrefs({ enabled })}
+            label="Require unlock at launch and after inactivity"
+            description="Covers workspace contents at launch, when sleeping, or after the idle timeout."
+          />
+
+          <Switch
+            checked={lockSnapshot?.lockOnHide ?? true}
+            disabled={!lockSnapshot?.enabled}
+            onCheckedChange={(lockOnHide) => updateLockPrefs({ lockOnHide })}
+            label="Obscure workspace while hidden or minimized"
+            description="Blanks window contents from task switchers whenever all windows are hidden."
+          />
+
+          <div className="max-w-[260px]">
+            <Select
+              label="Auto-lock idle timeout"
+              disabled={!lockSnapshot?.enabled}
+              value={String(lockSnapshot?.idleTimeoutMs ?? 300_000)}
+              onChange={(val) => updateLockPrefs({ idleTimeoutMs: Number(val) })}
+              options={[
+                { value: "60000", label: "1 minute" },
+                { value: "300000", label: "5 minutes" },
+                { value: "900000", label: "15 minutes" },
+                { value: "1800000", label: "30 minutes" },
+              ]}
+            />
+          </div>
+        </CardBody>
+      </Card>
 
       {/* Quiet hours & Notification test */}
       <Card>
@@ -731,6 +821,7 @@ export function SettingsAdvancedPane({ isMac }: { isMac: boolean }) {
       { category: "Views", combo: `${mod}+Shift+P`, action: "Open Multi-Agent Party" },
       { category: "Chat & Panels", combo: `${mod}.`, action: "Toggle Runtime (Model/Machine/Account) popover" },
       { category: "Chat & Panels", combo: `${mod}+Shift+Enter`, action: "Expand or restore HTML Report pane" },
+      { category: "Chat & Panels", combo: `${mod}+Shift+L`, action: "Lock Emberhut" },
       { category: "Chat & Panels", combo: "Esc", action: "Dismiss overlay, File Viewer, Quick Note, or Report" },
     ],
     [isMac, mod],

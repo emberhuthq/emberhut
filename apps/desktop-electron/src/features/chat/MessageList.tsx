@@ -30,6 +30,8 @@ export interface MessageListProps {
   onDismissFailed: (localId: string) => void;
   onOpenReport: (title: string, url: string) => void;
   onOpenTrace: (messageId: number) => void;
+  onBranchAsTask?: (message: ChatMsg) => void;
+  onExplainSimply?: (prompt: string) => void;
   onNavigate: (route: DesktopRoute) => void;
   onOpenExternal: (url: string) => void;
   onConnectHut: () => void;
@@ -59,6 +61,8 @@ export function MessageList({
   onDismissFailed,
   onOpenReport,
   onOpenTrace,
+  onBranchAsTask,
+  onExplainSimply,
   onNavigate,
   onOpenExternal,
   onConnectHut,
@@ -222,6 +226,8 @@ export function MessageList({
       onPinToggle={onPinToggle}
       onOpenReport={onOpenReport}
       onOpenTrace={onOpenTrace}
+      onBranchAsTask={onBranchAsTask}
+      onExplainSimply={onExplainSimply}
       onNavigate={onNavigate}
       onOpenExternal={onOpenExternal}
     />

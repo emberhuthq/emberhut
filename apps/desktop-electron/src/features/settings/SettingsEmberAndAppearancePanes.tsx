@@ -21,6 +21,7 @@ import {
   useToast,
 } from "@/design-system/index.ts";
 import { PREVIEW_ACCOUNTS, PREVIEW_USAGE } from "@/features/phase4PreviewData.ts";
+import { AccountSignInPanel } from "@/features/account/AccountSignInPanel.tsx";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 
 const PREVIEW_EMBER_MODELS: EmberModel = {
@@ -613,6 +614,7 @@ export function SettingsAccountPane() {
   const { pushToast } = useToast();
   const state = useWorkspace((s) => s.state);
   const connectionMode = useWorkspace((s) => s.connectionMode);
+  const activeUrl = useWorkspace((s) => s.activeUrl);
   const isPreview = connectionMode === "preview";
 
   const [accounts, setAccounts] = useState<ClaudeAccount[]>(() => [...(state?.accounts ?? (isPreview ? PREVIEW_ACCOUNTS : []))]);
@@ -680,6 +682,8 @@ export function SettingsAccountPane() {
 
   return (
     <div className="flex flex-col gap-5" data-testid="settings-pane-account">
+      <AccountSignInPanel variant="settings" activeServerUrl={activeUrl} getClient={() => store.getState().getClient()} />
+
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-[16px] font-semibold text-[var(--eh-text)]">Accounts &amp; Quotas</h2>

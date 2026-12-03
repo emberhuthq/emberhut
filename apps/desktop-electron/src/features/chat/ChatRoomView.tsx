@@ -5,6 +5,7 @@ import { useToast } from "@/design-system/index.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import type { FailedOutgoing } from "@/state/workspaceStore.ts";
 import { Composer } from "./Composer.tsx";
+import { BranchTaskDialog } from "./BranchTaskDialog.tsx";
 import { LivePlanDock } from "./LivePlanDock.tsx";
 import { MessageList } from "./MessageList.tsx";
 import { QueuedMessagesTray } from "./QueuedMessagesTray.tsx";
@@ -45,6 +46,7 @@ export function ChatRoomView({ roomId, isMac, onOpenExternal }: ChatRoomViewProp
   const jumpRequest = useWorkspace((s) => s.jumpRequest);
 
   const [dragOver, setDragOver] = useState(false);
+  const [branchingMessage, setBranchingMessage] = useState<ChatMsg | null>(null);
 
   const room = state?.rooms?.find((r) => r.id === roomId) ?? state?.rooms?.[0];
   const roomName = room?.name ?? (roomId === 1 ? "Emberhut" : `Room #${roomId}`);
@@ -136,6 +138,19 @@ export function ChatRoomView({ roomId, isMac, onOpenExternal }: ChatRoomViewProp
               .openTrace(messageId)
               .catch(() => undefined);
           }}
+          onBranchAsTask={(msg) => setBranchingMessage(msg)}
+          onExplainSimply={(prompt) => {
+            store
+              .getState()
+              .sendPrompt(roomId, prompt)
+              .catch((err) => {
+                pushToast({
+                  title: "Could not send explanation request",
+                  description: err instanceof Error ? err.message : "Error",
+                  tone: "danger",
+                });
+              });
+          }}
           onNavigate={(target) => store.getState().navigate(target)}
           onOpenExternal={onOpenExternal}
           onConnectHut={() => store.getState().navigate({ kind: "connect" })}
@@ -154,6 +169,8 @@ export function ChatRoomView({ roomId, isMac, onOpenExternal }: ChatRoomViewProp
         <Composer roomId={roomId} roomName={roomName} isMac={isMac} isWorking={isWorking} voiceSupported={state?.voice !== false} />
 
         <TraceDrawer />
+
+        <BranchTaskDialog message={branchingMessage} onClose={() => setBranchingMessage(null)} />
       </div>
     </ReportSplitPane>
   );

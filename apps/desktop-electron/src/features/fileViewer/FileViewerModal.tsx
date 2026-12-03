@@ -23,6 +23,7 @@ import { PREVIEW_REPORT_HTML } from "@/state/previewFixtures.ts";
 import { getDesktopBridge } from "@/platform/bridge.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import { classifyFileKind, runsAsProgram } from "./fileSafety.ts";
+import { decodeHeicBytesToBlobUrl, isHeicFile } from "./heicClient.ts";
 import {
   bytesToBase64DataUrl,
   clampZoom,
@@ -115,6 +116,38 @@ export function FileViewerHost({ children }: { children: ReactNode }) {
     }
 
     if (file.url.startsWith("data:") || file.url.startsWith("blob:")) {
+      const dataMime = file.url.startsWith("data:") ? file.url.slice(5).split(";")[0]?.toLowerCase() : undefined;
+      if (kind === "image" && isHeicFile(file.name, dataMime) && file.url.startsWith("data:")) {
+        const comma = file.url.indexOf(",");
+        const base64Part = comma > 0 && file.url.slice(0, comma).includes(";base64") ? file.url.slice(comma + 1) : "";
+        if (base64Part) {
+          let cancelled = false;
+          setLoading(true);
+          const rawStr = atob(base64Part);
+          const bytes = new Uint8Array(rawStr.length);
+          for (let i = 0; i < rawStr.length; i += 1) bytes[i] = rawStr.charCodeAt(i);
+          setBinaryPayload({ bytes: bytes.buffer, mimeType: dataMime || "image/heic" });
+          decodeHeicBytesToBlobUrl(file.url, bytes)
+            .then((decoded) => {
+              if (cancelled) return;
+              if (decoded.ok) {
+                setBlobUrl(decoded.url);
+                setLoadError(null);
+              } else {
+                setLoadError(decoded.reason);
+              }
+            })
+            .catch(() => {
+              if (!cancelled) setLoadError("Could not decode HEIC image.");
+            })
+            .finally(() => {
+              if (!cancelled) setLoading(false);
+            });
+          return () => {
+            cancelled = true;
+          };
+        }
+      }
       setBlobUrl(file.url);
       return undefined;
     }
@@ -152,9 +185,21 @@ export function FileViewerHost({ children }: { children: ReactNode }) {
     } else if (kind === "pdf" || kind === "image" || kind === "video" || file.url) {
       client
         .fetchBytes(file.url, controller.signal)
-        .then((buf) => {
+        .then(async (buf) => {
+          if (controller.signal.aborted) return;
           const mime = inferFileMimeType(file.name || file.url);
           setBinaryPayload({ bytes: buf, mimeType: mime });
+          if (kind === "image" && isHeicFile(file.name || file.url, mime)) {
+            const decoded = await decodeHeicBytesToBlobUrl(file.url, buf);
+            if (controller.signal.aborted) return;
+            if (decoded.ok) {
+              setBlobUrl(decoded.url);
+              setLoadError(null);
+            } else {
+              setLoadError(decoded.reason);
+            }
+            return;
+          }
           if (kind === "pdf" || kind === "image" || kind === "video") {
             const url = URL.createObjectURL(new Blob([buf], { type: mime }));
             setBlobUrl(url);
@@ -176,10 +221,11 @@ export function FileViewerHost({ children }: { children: ReactNode }) {
   }, [file, kind, connectionMode, store]);
 
   useEffect(() => {
+    const isHeic = Boolean(file && isHeicFile(file.name || file.url));
     return () => {
-      if (blobUrl && blobUrl.startsWith("blob:")) URL.revokeObjectURL(blobUrl);
+      if (!isHeic && blobUrl && blobUrl.startsWith("blob:")) URL.revokeObjectURL(blobUrl);
     };
-  }, [blobUrl]);
+  }, [blobUrl, file]);
 
   const handleSave = async (mode: "downloads" | "dialog") => {
     if (!file) return;
