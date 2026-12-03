@@ -130,10 +130,22 @@ fn a_command_runs_the_runner_in_the_foreground() {
 #[test]
 fn the_path_keeps_the_shells_absolute_folders_then_the_systems() {
     assert_eq!(
-        service_path(Some("/a/bin:rel:/usr/bin::/a/bin"), &["/usr/bin", "/bin"]),
-        "/a/bin:/usr/bin:/bin"
+        service_path(
+            Some("/a/bin:rel:/usr/bin::/a/bin"),
+            Some(Path::new("/home/user")),
+            &["/usr/bin", "/bin"]
+        ),
+        "/a/bin:/usr/bin:/home/user/.local/bin:/bin"
     );
-    assert_eq!(service_path(None, &["/usr/bin"]), "/usr/bin");
+    assert_eq!(
+        service_path(
+            Some("/home/user/.local/bin:/usr/bin"),
+            Some(Path::new("/home/user/")),
+            &["/usr/bin", "/bin"]
+        ),
+        "/home/user/.local/bin:/usr/bin:/bin"
+    );
+    assert_eq!(service_path(None, None, &["/usr/bin"]), "/usr/bin");
 }
 
 // Unix paths in a Unix service file: on Windows they'd be written with its separators.
@@ -315,10 +327,15 @@ fn systemd_install_writes_the_unit_and_starts_it() {
     let unit = std::fs::read_to_string(&file).unwrap();
     assert!(unit.starts_with("# Written by emberhut-runner"));
     assert!(unit.contains(r#"ExecStart="/opt/emberhut runner/current/emberhut-runner" run"#));
-    assert!(
-        unit.contains("Environment=\"PATH=/home/user/.cargo/bin:/usr/bin:/usr/local/bin:/bin\""),
-        "{unit}"
-    );
+    let expected_path = if cfg!(unix) {
+        format!(
+            "Environment=\"PATH=/home/user/.cargo/bin:/usr/bin:{}/.local/bin:/usr/local/bin:/bin\"",
+            dir.path().display()
+        )
+    } else {
+        "Environment=\"PATH=/home/user/.cargo/bin:/usr/bin:/usr/local/bin:/bin\"".to_owned()
+    };
+    assert!(unit.contains(&expected_path), "{unit}");
     assert!(config.home.is_dir());
     assert_eq!(
         host.calls(),
@@ -463,12 +480,11 @@ fn launchd_install_writes_the_agent_and_bootstraps_it() {
         .join("Library/LaunchAgents/com.emberhut.runner.plist");
     let plist = std::fs::read_to_string(&file).unwrap();
     assert!(plist.contains("<string>/opt/emberhut runner/current/emberhut-runner</string>"));
-    assert!(
-        plist.contains(
-            "/home/user/.cargo/bin:/usr/bin:/opt/homebrew/bin:/usr/local/bin:/bin:/usr/sbin:/sbin"
-        ),
-        "{plist}"
+    let expected_path = format!(
+        "/home/user/.cargo/bin:/usr/bin:{}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/bin:/usr/sbin:/sbin",
+        dir.path().display()
     );
+    assert!(plist.contains(&expected_path), "{plist}");
     assert_eq!(
         host.calls(),
         [
@@ -578,4 +594,46 @@ async fn a_stop_is_seen_once_asked() {
 fn only_windows_runs_a_windows_service() {
     let e = run_as_service(|_stop| Ok::<(), String>(())).unwrap_err();
     assert!(matches!(e, ServiceError::Unsupported(_)), "{e}");
+}
+
+#[cfg(unix)]
+#[test]
+fn systemd_install_includes_user_local_bin_when_omitted_from_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = config(dir.path());
+    let mut host = Fake::new(dir.path());
+    host.env
+        .insert("PATH".to_owned(), "/usr/bin:/bin".to_owned());
+    systemd::install(&host, &config, &command(), false).unwrap();
+
+    let file = dir
+        .path()
+        .join(".config/systemd/user/emberhut-runner.service");
+    let unit = std::fs::read_to_string(&file).unwrap();
+    let expected = format!(
+        "Environment=\"PATH=/usr/bin:/bin:{}/.local/bin:/usr/local/bin\"",
+        dir.path().display()
+    );
+    assert!(unit.contains(&expected), "{unit}");
+}
+
+#[cfg(unix)]
+#[test]
+fn launchd_install_includes_user_local_bin_when_omitted_from_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = config(dir.path());
+    let mut host = Fake::new(dir.path());
+    host.env
+        .insert("PATH".to_owned(), "/usr/bin:/bin".to_owned());
+    launchd::install(&host, &config, &command(), false).unwrap();
+
+    let file = dir
+        .path()
+        .join("Library/LaunchAgents/com.emberhut.runner.plist");
+    let plist = std::fs::read_to_string(&file).unwrap();
+    let expected = format!(
+        "<key>PATH</key><string>/usr/bin:/bin:{}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/sbin:/sbin</string>",
+        dir.path().display()
+    );
+    assert!(plist.contains(&expected), "{plist}");
 }

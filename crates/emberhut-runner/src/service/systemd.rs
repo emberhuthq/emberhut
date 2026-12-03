@@ -109,7 +109,11 @@ pub(super) fn install(
 ) -> Result<String, ServiceError> {
     prepare(config, command)?;
     let file = unit_file(host)?;
-    let path = service_path(host.env("PATH").as_deref(), SYSTEM_PATH);
+    let path = service_path(
+        host.env("PATH").as_deref(),
+        user_home(host).ok().as_deref(),
+        SYSTEM_PATH,
+    );
     write_own(&file, &systemd_unit(command, &config.home, &path), force)?;
     must(host, "systemctl", &["--user", "daemon-reload"])?;
     must(host, "systemctl", &["--user", "enable", UNIT])?;

@@ -14,15 +14,24 @@ The macOS desktop app carries it too, at `Emberhut.app/Contents/MacOS/emberhut-r
 
 ## Install
 
-You need [Claude Code](https://docs.claude.com/en/docs/claude-code/overview) on the machine (`claude` on the `PATH`,
-or set `agentCommand`). Then one command. Get a pairing code first: in the app, **Machines → Add a hut** (it fills
-in the command for you), or on the server's machine `emberhut-server pair-runner`.
+You need [Claude Code](https://docs.claude.com/en/docs/claude-code/overview) (`claude`) on the machine, and optionally an ACP agent CLI such as [Antigravity CLI](https://antigravity.google) (`agy`). The runner finds both automatically on `PATH` and in common user install folders (`~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin` on macOS and Linux; `%USERPROFILE%\.local\bin`, `%LOCALAPPDATA%\agy\bin` on Windows), and its systemd and launchd services always include `~/.local/bin` on `PATH`.
+
+Get a pairing code first: in the app, **Machines → Add a hut** (it fills in the command for you), or on the server's machine `emberhut-server pair-runner`.
 
 **macOS and Linux**
 
 ```sh
 curl -fsSL https://github.com/emberhuthq/emberhut/releases/download/v<version>/install-runner.sh | sh -s -- --server https://your-server.example.com --pair ABCD-1234
 ```
+
+Pass `--install-agents` (or `--install-agents all|claude|acp`) to install missing agent CLIs alongside the runner, or run the standalone agent installer:
+
+```sh
+sh crates/emberhut-runner/install/install-agents.sh --check          # inspect available vs missing agents
+sh crates/emberhut-runner/install/install-agents.sh --agents all     # install missing claude and agy into ~/.local/bin
+```
+
+Use `--acp-install-cmd CMD` (with `--acp-binary NAME` if not `agy`) to install another ACP-compatible CLI.
 
 **Windows** (PowerShell, as an administrator: it installs a Windows service)
 
@@ -31,8 +40,10 @@ $env:EMBERHUT_SERVER="https://your-server.example.com"; $env:EMBERHUT_PAIR_CODE=
 irm https://github.com/emberhuthq/emberhut/releases/download/v<version>/install-runner.ps1 | iex
 ```
 
+Set `$env:EMBERHUT_INSTALL_AGENTS="all"` (or pass `-InstallAgents all|claude|acp` when running the downloaded script) to install missing agent CLIs, or run `install-agents.ps1` directly (`.\install-agents.ps1 -Check` or `-Agents all`).
+
 The installer downloads the release's binary for your platform, checks its SHA-256 against the release's
-`SHA256SUMS`, and runs `emberhut-runner install --server URL --pair CODE`, which pairs the runner with your server and
+`SHA256SUMS`, checks or optionally installs missing agent CLIs, and runs `emberhut-runner install --server URL --pair CODE`, which pairs the runner with your server and
 installs it as a service: a launchd agent on macOS, a systemd user unit on Linux, a Windows service. Running the
 installer again upgrades in place. On a Linux machine you aren't logged in to, keep the user unit running with
 `loginctl enable-linger`.
@@ -50,7 +61,7 @@ runner dials out to the server instead), `--force` (replace a service file the r
 After installing:
 
 ```sh
-emberhut-runner status             # does it answer, and is it paired
+emberhut-runner status             # does it answer, is it paired, and which engines are available
 emberhut-runner accounts           # its accounts, their use and logins
 emberhut-runner accounts login default
 emberhut-runner service status     # what the service manager says (its log is runner.log in the runner's home)
@@ -158,8 +169,8 @@ writes `name` and `server`; the rest is optional.
 | `jobLabels`      |                             | macOS: a regular expression over launchd labels the Background jobs page lists.                                                                                                                            |
 | `maxFileBytes`   | 200 MB                      | The largest file taken in or sent out.                                                                                                                                                                     |
 | `machineEvery`   | `20000`                     | How often a machine sample goes to the server, in ms.                                                                                                                                                      |
-| `agentCommand`   | `claude`                    | Claude Code's command (a path, or a name on the `PATH`).                                                                                                                                                   |
-| `acp`            | `agy` when on the `PATH`    | The ACP agent: `false` for none, or `{ "command": "agy", "args": ["acp", "--dangerously-skip-permissions"], "models": [] }` (`models`: its models besides Gemini's).                                     |
+| `agentCommand`   | `claude`                                    | Claude Code's command (a path, or a name on `PATH` or common install folders).                                                                                                                             |
+| `acp`            | `agy` when on `PATH` or in install folders  | The ACP agent: `false` for none, or `{ "command": "agy", "args": ["acp", "--dangerously-skip-permissions"], "models": [] }` (`models`: its models besides Gemini's).                                     |
 
 The environment overrides a few, for service managers and tests: `EMBERHUT_RUNNER_NAME`, `EMBERHUT_SERVER`,
 `EMBERHUT_RUNNER_PORT`, `EMBERHUT_RUNNER_TOKEN_FILE`, `EMBERHUT_RUNNER_ACCOUNTS`, `EMBERHUT_RUNNER_AGENT`,
@@ -245,4 +256,4 @@ dry run, and so does a weekly schedule; `gh workflow run runner-release.yml` sta
 | `src/files.rs`                             | Files in and out, and their rules.                                             |
 | `src/service/`, `src/pair.rs`              | The service on each platform, and pairing.                                     |
 | `src/config.rs`, `src/wire.rs`             | The settings, and the protocol's words.                                        |
-| `install/`                                 | The one-line installers.                                                       |
+| `install/`                                 | The runner and coding-agent one-line installers.                               |

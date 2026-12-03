@@ -3,6 +3,7 @@
 //! the service alone, the accounts, and a look at whether it answers.
 
 use std::io::Write as _;
+use std::path::Path;
 use std::sync::Arc;
 
 use clap::{Args, Parser, Subcommand};
@@ -389,6 +390,59 @@ async fn accounts_command(c: &Config, action: Option<AccountsCommand>) -> Result
     Ok(())
 }
 
+#[cfg(not(windows))]
+const CLAUDE_INSTALL_CMD: &str = "curl -fsSL https://claude.ai/install.sh | bash";
+#[cfg(windows)]
+const CLAUDE_INSTALL_CMD: &str = "irm https://claude.ai/install.ps1 | iex";
+
+#[cfg(not(windows))]
+const ACP_INSTALL_CMD: &str = "curl -fsSL https://antigravity.google/cli/install.sh | bash";
+#[cfg(windows)]
+const ACP_INSTALL_CMD: &str = "irm https://antigravity.google/cli/install.ps1 | iex";
+
+fn engine_status_lines(c: &Config, env: &dyn Fn(&str) -> Option<String>) -> Vec<String> {
+    let mut missing = false;
+    let claude_line = if let Some(path) =
+        crate::config::resolve_existing_command(&c.agent_command, &c.user, env)
+    {
+        format!("  claude  available ({})", path.display())
+    } else {
+        missing = true;
+        if c.agent_command == Path::new("claude") {
+            format!("  claude  missing (install: {CLAUDE_INSTALL_CMD})")
+        } else {
+            format!(
+                "  claude  missing ({}; install: {CLAUDE_INSTALL_CMD})",
+                c.agent_command.display()
+            )
+        }
+    };
+    let acp_line = if c.acp_disabled {
+        "  acp     disabled".to_owned()
+    } else if let Some(acp) = &c.acp {
+        if let Some(path) = crate::config::resolve_existing_command(&acp.command, &c.user, env) {
+            format!("  acp     available ({})", path.display())
+        } else {
+            missing = true;
+            format!(
+                "  acp     missing ({}; install: {ACP_INSTALL_CMD})",
+                acp.command.display()
+            )
+        }
+    } else {
+        missing = true;
+        format!("  acp     missing (install: {ACP_INSTALL_CMD})")
+    };
+    let mut lines = vec!["Engines:".to_owned(), claude_line, acp_line];
+    if missing {
+        lines.push(
+            "After installing a missing agent, restart the runner service: emberhut-runner service restart"
+                .to_owned(),
+        );
+    }
+    lines
+}
+
 async fn status_command(c: &Config) -> Result<(), CliError> {
     let ip = c
         .listen
@@ -415,6 +469,9 @@ async fn status_command(c: &Config) -> Result<(), CliError> {
         _ => {
             out(&format!("The runner at {base} doesn't answer."));
             out(&service::status().unwrap_or_else(|e| e.to_string()));
+            for line in engine_status_lines(c, &env) {
+                out(&line);
+            }
             return Err(CliError("not running".to_owned()));
         }
     }
@@ -426,6 +483,9 @@ async fn status_command(c: &Config) -> Result<(), CliError> {
         ));
     } else {
         out("Not paired yet: emberhut-runner install --server URL --pair CODE");
+    }
+    for line in engine_status_lines(c, &env) {
+        out(&line);
     }
     Ok(())
 }
@@ -625,5 +685,72 @@ mod tests {
         ] {
             assert!(Cli::try_parse_from(args).is_ok(), "{args:?}");
         }
+    }
+
+    #[test]
+    fn status_engine_lines_report_available_missing_and_disabled() {
+        let dir = tempfile::tempdir().unwrap();
+        let user = dir.path().join("user");
+        let home = dir.path().join("runner");
+        let local_bin = user.join(".local").join("bin");
+        std::fs::create_dir_all(&local_bin).unwrap();
+        std::fs::create_dir_all(&home).unwrap();
+
+        let env_map = |extra: Option<(&str, &str)>| {
+            let mut m: std::collections::BTreeMap<String, String> =
+                std::collections::BTreeMap::from([
+                    ("HOME".to_owned(), user.to_str().unwrap().to_owned()),
+                    (
+                        "EMBERHUT_RUNNER_HOME".to_owned(),
+                        home.to_str().unwrap().to_owned(),
+                    ),
+                    ("PATH".to_owned(), String::new()),
+                ]);
+            if let Some((k, v)) = extra {
+                m.insert(k.to_owned(), v.to_owned());
+            }
+            move |k: &str| m.get(k).cloned()
+        };
+
+        let missing_env = env_map(None);
+        let c = Config::load(&missing_env, "box").unwrap();
+        let lines = engine_status_lines(&c, &missing_env);
+        assert_eq!(lines[0], "Engines:");
+        assert!(lines[1].contains("claude  missing") && lines[1].contains(CLAUDE_INSTALL_CMD));
+        assert!(lines[2].contains("acp     missing") && lines[2].contains(ACP_INSTALL_CMD));
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.contains("emberhut-runner service restart"))
+        );
+
+        let claude = local_bin.join("claude");
+        let agy = local_bin.join("agy");
+        std::fs::write(&claude, b"").unwrap();
+        std::fs::write(&agy, b"").unwrap();
+        let c = Config::load(&missing_env, "box").unwrap();
+        let lines = engine_status_lines(&c, &missing_env);
+        assert_eq!(lines.len(), 3, "{lines:?}");
+        assert!(
+            lines[1].contains("claude  available")
+                && lines[1].contains(&claude.display().to_string())
+        );
+        assert!(
+            lines[2].contains("acp     available") && lines[2].contains(&agy.display().to_string())
+        );
+
+        let off_env = env_map(Some(("EMBERHUT_RUNNER_ACP", "off")));
+        let c = Config::load(&off_env, "box").unwrap();
+        let lines = engine_status_lines(&c, &off_env);
+        assert_eq!(lines.len(), 3, "{lines:?}");
+        assert!(lines[1].contains("claude  available"));
+        assert_eq!(lines[2], "  acp     disabled");
+
+        std::fs::remove_file(&agy).unwrap();
+        let c = Config::load(&missing_env, "box").unwrap();
+        let lines = engine_status_lines(&c, &missing_env);
+        assert_eq!(lines.len(), 4, "{lines:?}");
+        assert!(lines[1].contains("claude  available"));
+        assert!(lines[2].contains("acp     missing") && lines[2].contains(ACP_INSTALL_CMD));
     }
 }

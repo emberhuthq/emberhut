@@ -109,10 +109,12 @@ pub struct Config {
     pub share_mcp: bool,
     /// macOS: launchd labels whose jobs the Background jobs page lists.
     pub job_labels: Option<Regex>,
-    /// The agent's command (`claude` on the `PATH` when not set).
+    /// The agent's command (`claude` resolved on `PATH` or common install folders when not set).
     pub agent_command: PathBuf,
     /// The ACP agent sessions on an ACP model run on (`agy acp`); none: only Claude Code.
     pub acp: Option<AcpSetup>,
+    /// Whether ACP was explicitly turned off (`acp: false` or `EMBERHUT_RUNNER_ACP=off`).
+    pub acp_disabled: bool,
 }
 
 /// How the runner starts its ACP agent.
@@ -130,12 +132,114 @@ pub struct AcpSetup {
 /// permission prompts off (every session runs with full access in its folder).
 pub const DEFAULT_ACP_ARGS: [&str; 2] = ["acp", "--dangerously-skip-permissions"];
 
-/// Where `name` is on the `PATH`, if it is.
-fn on_path(name: &str, env: &dyn Fn(&str) -> Option<String>) -> Option<PathBuf> {
-    let path = env("PATH")?;
-    std::env::split_paths(&path)
-        .map(|dir| dir.join(name))
-        .find(|p| p.is_file())
+/// Common user-level binary folders checked as a fallback when an agent CLI is not on `PATH`:
+/// `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin` on Unix (or `%LOCALAPPDATA%\agy\bin`
+/// on Windows).
+#[must_use]
+pub fn fallback_bin_dirs(user: &Path, env: &dyn Fn(&str) -> Option<String>) -> Vec<PathBuf> {
+    let mut dirs = vec![user.join(".local").join("bin")];
+    #[cfg(not(windows))]
+    {
+        let _ = env;
+        dirs.push(PathBuf::from("/opt/homebrew/bin"));
+        dirs.push(PathBuf::from("/usr/local/bin"));
+    }
+    #[cfg(windows)]
+    {
+        dirs.push(
+            env("LOCALAPPDATA")
+                .filter(|d| !d.is_empty())
+                .map_or_else(|| user.join("AppData").join("Local"), PathBuf::from)
+                .join("agy")
+                .join("bin"),
+        );
+    }
+    dirs
+}
+
+/// Checks whether `name` exists as a regular file inside `dir`.
+fn find_in_dir(dir: &Path, name: &str) -> Option<PathBuf> {
+    #[cfg(windows)]
+    if Path::new(name).extension().is_none() {
+        for ext in [".exe", ".cmd", ""] {
+            let p = dir.join(format!("{name}{ext}"));
+            if p.is_file() {
+                return Some(p);
+            }
+        }
+        return None;
+    }
+    let p = dir.join(name);
+    p.is_file().then_some(p)
+}
+
+/// Searches `PATH` first, then `fallbacks` in order, for `name`.
+fn find_binary_in(
+    name: &str,
+    env: &dyn Fn(&str) -> Option<String>,
+    fallbacks: &[PathBuf],
+) -> Option<PathBuf> {
+    if let Some(path) = env("PATH")
+        && let Some(found) = std::env::split_paths(&path)
+            .filter(|dir| !dir.as_os_str().is_empty())
+            .find_map(|dir| find_in_dir(&dir, name))
+    {
+        return Some(found);
+    }
+    fallbacks.iter().find_map(|dir| find_in_dir(dir, name))
+}
+
+/// Locates `name` on `PATH` or in [`fallback_bin_dirs`].
+#[must_use]
+pub fn find_binary(
+    name: &str,
+    user: &Path,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Option<PathBuf> {
+    find_binary_in(name, env, &fallback_bin_dirs(user, env))
+}
+
+/// Whether `raw` is a bare program name with no directory separator.
+fn is_bare_command(raw: &str) -> bool {
+    !raw.is_empty() && !raw.contains('/') && !raw.contains('\\')
+}
+
+/// Resolves a configured or default command string (`claude`, `agy`, or a path).
+fn resolve_command(raw: &str, user: &Path, env: &dyn Fn(&str) -> Option<String>) -> PathBuf {
+    if is_bare_command(raw) {
+        find_binary(raw, user, env).unwrap_or_else(|| PathBuf::from(raw))
+    } else {
+        untilde(raw, user)
+    }
+}
+
+/// Resolves `command` if the binary exists on disk (on `PATH`, in [`fallback_bin_dirs`] for bare
+/// names, or at the explicit path).
+#[must_use]
+pub fn resolve_existing_command(
+    command: &Path,
+    user: &Path,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Option<PathBuf> {
+    if command.components().count() == 1
+        && let Some(name) = command.to_str()
+        && is_bare_command(name)
+    {
+        return find_binary(name, user, env);
+    }
+    if command.is_file() {
+        return Some(command.to_path_buf());
+    }
+    #[cfg(windows)]
+    if command.extension().is_none()
+        && let (Some(parent), Some(name)) = (
+            command.parent(),
+            command.file_name().and_then(|n| n.to_str()),
+        )
+    {
+        return find_in_dir(parent, name);
+    }
+    None
 }
 
 /// A setting that is wrong, with the key it came from.
@@ -373,9 +477,17 @@ impl Config {
         if machine_every < 1000 {
             return Err(invalid("machineEvery", "1000 ms at least"));
         }
-        let acp = acp_setup(env("EMBERHUT_RUNNER_ACP"), f.acp, &user, env);
+        let (acp, acp_disabled) = acp_setup(env("EMBERHUT_RUNNER_ACP"), f.acp, &user, env);
+        let agent_command = env("EMBERHUT_RUNNER_AGENT")
+            .or(f.agent_command)
+            .filter(|c| !c.is_empty())
+            .map_or_else(
+                || resolve_command("claude", &user, env),
+                |c| resolve_command(&c, &user, env),
+            );
         Ok(Self {
             acp,
+            acp_disabled,
             name,
             server,
             token_file: path(env("EMBERHUT_RUNNER_TOKEN_FILE").or(f.token_file), "token"),
@@ -407,9 +519,7 @@ impl Config {
                 .as_deref()
                 .map(|r| regex("jobLabels", r))
                 .transpose()?,
-            agent_command: env("EMBERHUT_RUNNER_AGENT")
-                .or(f.agent_command)
-                .map_or_else(|| PathBuf::from("claude"), |c| untilde(&c, &user)),
+            agent_command,
             home,
             user,
         })
@@ -453,22 +563,23 @@ impl Config {
     }
 }
 
-/// The ACP agent: `EMBERHUT_RUNNER_ACP` (its command, or `off`), else the settings' `acp`
-/// (`false`, or its `command`, `args` and `models`), else `agy` when it is on the `PATH`.
+/// The ACP agent and whether ACP was explicitly turned off: `EMBERHUT_RUNNER_ACP` (its command,
+/// or `off`), else the settings' `acp` (`false`, or its `command`, `args` and `models`), else
+/// `agy` when found on `PATH` or common user install folders.
 fn acp_setup(
     from_env: Option<String>,
     file: Option<AcpFile>,
     user: &Path,
     env: &dyn Fn(&str) -> Option<String>,
-) -> Option<AcpSetup> {
+) -> (Option<AcpSetup>, bool) {
     let default_args = || DEFAULT_ACP_ARGS.iter().map(|a| (*a).to_owned()).collect();
     let (command, args, models) = match (from_env.filter(|c| !c.is_empty()), file) {
-        (Some(off), _) if off == "off" || off == "false" => return None,
+        (Some(off), _) if off == "off" || off == "false" => return (None, true),
         (Some(command), Some(AcpFile::Set { args, models, .. })) => {
-            (Some(untilde(&command, user)), args, models)
+            (Some(resolve_command(&command, user, env)), args, models)
         }
-        (Some(command), _) => (Some(untilde(&command, user)), None, None),
-        (None, Some(AcpFile::On(false))) => return None,
+        (Some(command), _) => (Some(resolve_command(&command, user, env)), None, None),
+        (None, Some(AcpFile::On(false))) => return (None, true),
         (
             None,
             Some(AcpFile::Set {
@@ -477,18 +588,25 @@ fn acp_setup(
                 models,
             }),
         ) => (
-            command.filter(|c| !c.is_empty()).map(|c| untilde(&c, user)),
+            command
+                .filter(|c| !c.is_empty())
+                .map(|c| resolve_command(&c, user, env)),
             args,
             models,
         ),
         (None, Some(AcpFile::On(true)) | None) => (None, None, None),
     };
-    let command = command.or_else(|| on_path("agy", env))?;
-    Some(AcpSetup {
-        command,
-        args: args.unwrap_or_else(default_args),
-        models: models.unwrap_or_default(),
-    })
+    let Some(command) = command.or_else(|| find_binary("agy", user, env)) else {
+        return (None, false);
+    };
+    (
+        Some(AcpSetup {
+            command,
+            args: args.unwrap_or_else(default_args),
+            models: models.unwrap_or_default(),
+        }),
+        false,
+    )
 }
 
 /// Writes a file only its owner may read (mode 600 on Unix), replacing it whole.
@@ -548,7 +666,7 @@ fn read_file(home: &Path) -> Result<Stored, ConfigError> {
 mod tests {
     use super::*;
 
-    fn env_of(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
+    fn env_of(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> + use<> {
         let map: BTreeMap<String, String> = pairs
             .iter()
             .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
@@ -635,5 +753,136 @@ mod tests {
         )
         .unwrap_err();
         assert!(e.to_string().starts_with("server:"), "{e}");
+    }
+
+    #[test]
+    fn fallback_bin_dirs_include_common_install_locations() {
+        let user = Path::new("/home/user");
+        let dirs = fallback_bin_dirs(user, &env_of(&[]));
+        assert_eq!(dirs[0], user.join(".local").join("bin"));
+        if cfg!(not(windows)) {
+            assert_eq!(
+                dirs,
+                vec![
+                    user.join(".local").join("bin"),
+                    PathBuf::from("/opt/homebrew/bin"),
+                    PathBuf::from("/usr/local/bin"),
+                ]
+            );
+        } else {
+            assert_eq!(
+                dirs,
+                vec![
+                    user.join(".local").join("bin"),
+                    user.join("AppData").join("Local").join("agy").join("bin"),
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn find_binary_prefers_path_and_falls_back_in_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let path_dir = dir.path().join("path");
+        let fb1 = dir.path().join("fb1");
+        let fb2 = dir.path().join("fb2");
+        std::fs::create_dir_all(&path_dir).unwrap();
+        std::fs::create_dir_all(&fb1).unwrap();
+        std::fs::create_dir_all(&fb2).unwrap();
+
+        let in_fb2 = fb2.join("agent");
+        std::fs::write(&in_fb2, b"").unwrap();
+        let empty_env = env_of(&[("PATH", "")]);
+        let fallbacks = [fb1.clone(), fb2];
+        assert_eq!(
+            find_binary_in("agent", &empty_env, &fallbacks),
+            Some(in_fb2)
+        );
+
+        let in_fb1 = fb1.join("agent");
+        std::fs::write(&in_fb1, b"").unwrap();
+        assert_eq!(
+            find_binary_in("agent", &empty_env, &fallbacks),
+            Some(in_fb1)
+        );
+
+        let in_path = path_dir.join("agent");
+        std::fs::write(&in_path, b"").unwrap();
+        let with_path = env_of(&[("PATH", path_dir.to_str().unwrap())]);
+        assert_eq!(
+            find_binary_in("agent", &with_path, &fallbacks),
+            Some(in_path)
+        );
+
+        assert_eq!(find_binary_in("missing", &with_path, &fallbacks), None);
+    }
+
+    #[test]
+    fn config_load_detects_claude_and_acp_in_user_local_bin_without_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let user = dir.path().join("user");
+        let home = dir.path().join("runner");
+        let local_bin = user.join(".local").join("bin");
+        std::fs::create_dir_all(&local_bin).unwrap();
+        let claude = local_bin.join("claude");
+        let agy = local_bin.join("agy");
+        std::fs::write(&claude, b"").unwrap();
+        std::fs::write(&agy, b"").unwrap();
+
+        let env = env_of(&[
+            ("HOME", user.to_str().unwrap()),
+            ("EMBERHUT_RUNNER_HOME", home.to_str().unwrap()),
+            ("PATH", ""),
+        ]);
+        let c = Config::load(&env, "box").unwrap();
+        assert_eq!(c.agent_command, claude);
+        assert!(!c.acp_disabled);
+        assert_eq!(c.acp.as_ref().map(|a| a.command.clone()), Some(agy));
+    }
+
+    #[test]
+    fn config_load_respects_explicit_paths_and_disabled_acp() {
+        let dir = tempfile::tempdir().unwrap();
+        let user = dir.path().join("user");
+        let home = dir.path().join("runner");
+        let local_bin = user.join(".local").join("bin");
+        std::fs::create_dir_all(&local_bin).unwrap();
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::write(local_bin.join("agy"), b"").unwrap();
+
+        let base_env = env_of(&[
+            ("HOME", user.to_str().unwrap()),
+            ("EMBERHUT_RUNNER_HOME", home.to_str().unwrap()),
+            ("PATH", ""),
+        ]);
+
+        std::fs::write(home.join(CONFIG_FILE), r#"{"acp": false}"#).unwrap();
+        let c = Config::load(&base_env, "box").unwrap();
+        assert!(c.acp.is_none());
+        assert!(c.acp_disabled);
+
+        std::fs::write(home.join(CONFIG_FILE), "{}").unwrap();
+        let off_env = env_of(&[
+            ("HOME", user.to_str().unwrap()),
+            ("EMBERHUT_RUNNER_HOME", home.to_str().unwrap()),
+            ("EMBERHUT_RUNNER_ACP", "off"),
+            ("PATH", ""),
+        ]);
+        let c = Config::load(&off_env, "box").unwrap();
+        assert!(c.acp.is_none());
+        assert!(c.acp_disabled);
+
+        std::fs::write(
+            home.join(CONFIG_FILE),
+            r#"{"agentCommand": "~/bin/my-claude", "acp": {"command": "~/bin/my-acp"}}"#,
+        )
+        .unwrap();
+        let c = Config::load(&base_env, "box").unwrap();
+        assert_eq!(c.agent_command, user.join("bin").join("my-claude"));
+        assert_eq!(
+            c.acp.as_ref().map(|a| a.command.clone()),
+            Some(user.join("bin").join("my-acp"))
+        );
+        assert!(!c.acp_disabled);
     }
 }

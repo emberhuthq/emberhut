@@ -228,15 +228,21 @@ fn unsupported() -> ServiceError {
     ServiceError::Unsupported(std::env::consts::OS)
 }
 
-/// The `PATH` a service runs with: the installing shell's absolute entries, then the system's
-/// usual folders, each once. Sessions then find the same tools (git, compilers, package managers)
-/// as the shell the service was installed from.
-fn service_path(installing: Option<&str>, system: &[&str]) -> String {
+/// The `PATH` a service runs with: the installing shell's absolute entries, the user's
+/// `~/.local/bin` (if not already listed), then the system's usual folders, each once. Sessions
+/// then find user-installed tools (`claude`, `agy`) and system tools (git, compilers, package
+/// managers) even when the installing shell did not have `~/.local/bin` on `PATH`.
+fn service_path(installing: Option<&str>, home: Option<&Path>, system: &[&str]) -> String {
+    let local_bin = home
+        .and_then(|h| h.to_str())
+        .filter(|h| h.starts_with('/'))
+        .map(|h| format!("{}/.local/bin", h.trim_end_matches('/')));
     let mut out: Vec<&str> = Vec::new();
     for dir in installing
         .unwrap_or_default()
         .split(':')
         .filter(|d| d.starts_with('/'))
+        .chain(local_bin.as_deref())
         .chain(system.iter().copied())
     {
         if !out.contains(&dir) {

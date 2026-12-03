@@ -80,8 +80,8 @@ How a runner is set up:
   runner never goes through the relay.
 
 The runner program is [`emberhut-runner`](../crates/emberhut-runner/README.md): one binary per
-platform that drives Claude Code through its command line and runs as a service on its machine.
-Its README has the install steps and its commands. To pair one with your hut, make a one-time
+platform that drives Claude Code (and optionally an ACP agent such as `agy`) through its command line and runs as a service on its machine.
+Its README has the install steps (including `--install-agents` and the `install-agents` helper scripts) and its commands. To pair one with your hut, make a one-time
 code on the hut's computer with `emberhut-server pair-runner` and give it to the runner's installer. The decisions are in
 [ADR 0017](adr/0017-runners-machines-and-accounts.md) (the hut's side, also in
 [api.md](api.md#runners)) and [ADR 0033](adr/0033-the-runner-in-rust.md) (the runner's).
