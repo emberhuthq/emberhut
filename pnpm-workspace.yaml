@@ -1,11 +1,14 @@
 packages:
+  - apps/desktop-electron
   - apps/extension
   - apps/mobile
   - apps/web
   - packages/*
 
 # esbuild (from vitest) has a postinstall that only checks its binary; nothing needs it run.
+# electron's postinstall downloads the ~110 MB desktop runtime binary; CI checks typecheck/lint/test/build without it.
 allowBuilds:
+  electron: false
   esbuild: false
   # From Clerk's SDK (@clerk/clerk-js): browser-tabs-lock's postinstall loads a file the package doesn't ship, and
   # core-js's prints a notice. Neither builds anything.
@@ -23,3 +26,8 @@ packageExtensions:
   "@clerk/expo-passkeys@2":
     dependencies:
       buffer: ^6.0.3
+
+minimumReleaseAgeExclude:
+  - "@testing-library/user-event@14.6.14"
+  - electron@45.6.0
+  - lucide-react@1.86.0

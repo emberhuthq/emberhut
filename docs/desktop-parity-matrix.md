@@ -1,0 +1,110 @@
+# Desktop Parity Matrix (`apps/desktop` GPUI -> `apps/desktop-electron`)
+
+This matrix inventories every screen, store slice, keyboard shortcut, menu item, deep link, and native capability in `apps/desktop/src/` so `apps/desktop-electron` reaches complete functional parity before GPUI retirement in Phase 5.
+
+## 1. Primary Views & Secondary Windows
+
+| GPUI Source (`apps/desktop/src/ui/`) | Surface / Route | Electron Target | Phase |
+| --- | --- | --- | --- |
+| `window.rs`, `sidebar.rs`, `sidebar_ember.rs`, `sidebar_places.rs`, `sidebar_agents.rs`, `sidebar_views.rs` | Main window shell, resizable sidebar (`190..420px`, default `260px`), ember status row, pinned views, rooms, projects, goals, agents, More fold | `WorkspaceShell` + `SplitPane` + sidebar modules | Phase 1 (shell preview) -> Phase 2 (full) |
+| `chat/*`, `message.rs`, `message_menu.rs`, `quote.rs`, `prose.rs`, `refs.rs` | Flagship Chat room (`Page::Room`) | Workspace Chat view | Phase 1 (preview) -> Phase 2 (full) |
+| `report.rs`, `report/*` | Resizable HTML Report panel (`MIN_PANEL=380`, `MIN_CHAT=360`, `46%` default, expandable full pane) | Sandboxed `<iframe>` report pane inside `SplitPane` | Phase 2 |
+| `spotlight.rs` | `Cmd/Ctrl+K` quick jump across rooms, tasks, projects, goals, people, sessions, settings | `SpotlightDialog` | Phase 2 |
+| `needs/*` | `Page::Needs` board grouped by urgency / decide-by day + inline decision cards | `NeedsView` | Phase 3 |
+| `tasks/*` | `Page::Tasks` list, filter bar, saved views, swipe/quick actions, New Task sheet | `TasksView` | Phase 3 |
+| `task_page/*` | `Page::Task(TaskId)` ticket details, interactive plan checklist, runs, files, reply/actions | `TaskDetailView` | Phase 3 |
+| `sessions/*`, `track_session.rs` | `Page::Sessions`, `Page::Session(SessionKey)`, New Session sheet, Track as Task sheet | `SessionsView` & `SessionDetailView` | Phase 3 |
+| `approvals/*` | `Page::Approvals`, `Page::Approval(ApprovalId)` inbox and payload inspection | `ApprovalsView` & `ApprovalDetailView` | Phase 3 |
+| `places/project.rs`, `places/goal.rs`, `places/person.rs` | `Page::Project`, `Page::Goal`, `Page::Person` detail pages | `Places` views | Phase 4 |
+| `places/report.rs` | `Page::Report` weekly summary report | `WeeklyReportView` | Phase 4 |
+| `machines/*`, `add_hut.rs` | `Page::Machines` huts & runners status + Add Hut sheet | `MachinesView` | Phase 4 |
+| `working/*` | `Page::Environment`, `Page::Jobs`, `Page::Job` | `WorkingViews` | Phase 4 |
+| `scheduled/*` | `Page::Scheduled` cron jobs, check-ins, watches | `ScheduledView` | Phase 4 |
+| `chat/node_details.rs` | `Page::NodeDetails` distilled card & sideways links | `NodeDetailsPane` | Phase 4 |
+| `settings/*`, `settings_more.rs`, `look.rs`, `qr.rs` | `Page::Settings`, all 13 `SettingsPane` pages (Ember, Appearance, Devices, Connections, Sharing, Privacy, Advanced, Account, ChromeProfiles, AboutYou, Credentials, Agents, Updates) | `SettingsView` + panes | Phase 4 |
+| `setup/*`, `sign_in.rs`, `pairing.rs`, `gate.rs` | First-run Setup wizard, Sign-in / Pairing screen, Connecting gate | `ConnectScreen` (Phase 1) + full `SetupWizard` (Phase 4) | Phase 1 / Phase 4 |
+| `browser/*` | `WindowKind::Browser` live remote browser + Take over / Give back (`Cmd/Ctrl+Esc`) | Single-window `BrowserRoute` | Phase 4 |
+| `calendar/*` | `WindowKind::Calendar` Day/Week/Month read-only events & deadlines | Single-window `CalendarRoute` | Phase 4 |
+| `diary/*` | `WindowKind::Diary` & `WindowKind::QuickNote` daily notes + quick capture modal | `DiaryRoute` & `QuickNoteDialog` | Phase 4 |
+| `party/*` | `WindowKind::Party` multi-persona group chat | `PartyRoute` | Phase 4 |
+| `dark/*` | `WindowKind::Dark` off-the-record room | `DarkRoomRoute` | Phase 4 |
+| `viewer/*`, `inline_video/*` | Image zoom (`Cmd+`/`-`/`0`), multi-page PDF viewer, video player, download to disk | `FileViewerModal` | Phase 4 |
+| `pause.rs`, `branch_task.rs`, `move_to_task.rs`, `x_reply.rs`, `update_dialog.rs`, `update_bar.rs`, `lock.rs`, `toast.rs`, `fallback_bar.rs` | Modal sheets, update bar/dialog, lock screen cover, toast stack, fallback banner | Design System `Dialog` / `Toast` / banners | Phase 1–4 |
+
+## 2. Flagship Chat Capabilities
+
+- **Streaming & LiveTurnV3 (`store/live.rs`, `ui/chat/streaming.rs`, `working.rs`, `plan_dock.rs`, `pacer.rs`):**
+  - `GET /api/live?room=<id>&v=3` SSE stream handling `snapshot`, `delta`, `think`, `step`, `plan`, `subagent`, `chat_message`, `turn_end`, `approvals`, and legacy v1 frames.
+  - Authoritative turn handoff: `chat_message` for the active turn clears streaming state atomically and records `lastEndedTurn`, preventing duplicate bubbles and stripping stale `/api/state` `live`/`busy` values.
+  - Chronicle Spine (thinking summary tail + grouped activity cards + tool/subagent steps), expandable subagent cards, bottom-docked live plan checklist, elapsed timer, and frame-paced text reveal.
+- **Pinned Messages (`feat/pinned-messages`):**
+  - Pin/unpin messages per room from message actions, pinned message banner/drawer above chat timeline, and jump-to-message scroll highlight.
+- **Text-Selection Quoting (`feat/quote-text-selection`):**
+  - Native DOM selection inside message markdown/code blocks surfaces an anchored `"Quote"` action pill that pre-fills a quoted excerpt reply above the composer, alongside full-message reply quoting (`ui/quote.rs`) and jump-to-original.
+- **Message Queue & Queue/Interrupt Setting (`feat/message-queue-and-interrupt-setting`):**
+  - Sending while a turn is active either queues the message visibly in a queued-bubble / pending strip or interrupts/steers (`POST /api/rooms/{id}/steer`) depending on the user's configurable Queue vs Interrupt mode setting, with edit/cancel/send-now controls for queued items.
+- **Composer, Attachments & Runtime Controls (`composer.rs`, `attachments.rs`, `drop.rs`, `paste.rs`, `dictation.rs`, `runtime_capsule.rs`, `runtime_popover.rs`, `target_picker.rs`, `thread_bar.rs`):**
+  - Auto-growing 1–6 line textarea (`Enter` sends, `Shift+Enter` / `Alt+Enter` inserts newline, `Cmd+Enter` sends).
+  - Per-room draft persistence across room switches.
+  - File picker (`+` menu), clipboard image/file paste, drag-and-drop overlay across the chat pane.
+  - Microphone voice dictation (`WAV` capture -> server transcription -> append to composer).
+  - Unified room header Runtime Capsule (`Model`, `Account & Usage`, `Target` picker, offline hut fallback action) and Task Thread header bar + parent/child rollups.
+  - Message context menu (`Reply`, `Copy`, `Copy Link`, `Explain simply`, `Pin`, `Branch as task...`, `Move to task...`), full step trace drawer (`GET /api/messages/{id}/trace`), and artifact/ref chips.
+
+## 3. Store & Data Architecture Mapping (`apps/desktop/src/store/` -> `src/state/` & `src/api/`)
+
+| GPUI Store Slice | Responsibility | Target Phase |
+| --- | --- | --- |
+| `live.rs`, `poll.rs`, `reconnect.rs` | SSE v3 stream, ETag polling, failover/reconnect | Phase 1 (SSE + client), Phase 2 (full poll/reconnect) |
+| `theme.rs`, `view_file.rs` | Theme sync, sidebar width, rooms fold, agents placement | Phase 1 (theme + sidebar width), Phase 2 (persisted layout) |
+| `credentials.rs`, `sign_in.rs`, `huts_add.rs` | Device session vault (`safeStorage`), pairing, hut onboarding | Phase 1 (vault + connect), Phase 4 (full multi-step setup) |
+| `chats.rs`, `composer.rs`, `sending.rs`, `in_flight.rs`, `attachments.rs`, `pasted.rs`, `replying.rs`, `reading.rs`, `read_marks.rs`, `retention.rs` | Room history pagination, drafts, optimistic/queued sends, attachments, replies, unread read marks | Phase 2 |
+| `rooms.rs`, `room_actions.rs`, `room_line.rs`, `presence.rs`, `catch_up.rs` | Room switcher order, pause/archive, unread badges, active window presence | Phase 2 |
+| `needs.rs`, `needs_view.rs`, `need_card.rs`, `asks.rs`, `ask_text.rs`, `answers.rs`, `decision.rs`, `put_away.rs` | Needs you board, inline asks, decision drafts & submission | Phase 3 |
+| `tasks.rs`, `task_threads.rs`, `lookup.rs` | Open/done tasks, saved views, filters, task threads | Phase 3 |
+| `sessions/*`, `traces.rs` | Runner sessions, external threads, live session stream, traces | Phase 3 |
+| `approvals/*` | Pending approvals, policy context, approve/deny mutations | Phase 3 |
+| `projects.rs`, `goals.rs`, `reports.rs`, `machines.rs`, `working/*`, `scheduled/*`, `nodes.rs` | Projects, goals, weekly reports, machines, environments, jobs, scheduled watches, node cards | Phase 4 |
+| `calendar/*`, `diary/*`, `party/*`, `dark.rs`, `browser/*`, `x_posts.rs` | Calendar layout, diary notes, party rooms, dark room, remote browser frames, X reply cards | Phase 4 |
+| `settings/*`, `devices.rs`, `files/*`, `images.rs`, `stills.rs`, `updates.rs`, `gate.rs`, `fallback.rs`, `disk.rs`, `on_disk.rs`, `metrics.rs` | All settings feeds, device management, file/image/video caching, updater, offline disk cache | Phase 4 & Phase 5 |
+
+## 4. Keyboard Shortcuts & Native Menu Parity
+
+| Shortcut (macOS) | Shortcut (Windows / Linux) | Action | Phase |
+| --- | --- | --- | --- |
+| `Cmd+0` .. `Cmd+9` | `Ctrl+0` .. `Ctrl+9` | Switch to Main (`0`) or listed rooms `1..9` | Phase 2 |
+| `Ctrl+Cmd+S` | `Ctrl+Shift+S` | Toggle sidebar | Phase 1 |
+| `Cmd+K` | `Ctrl+K` | Open Spotlight command/jump dialog | Phase 2 |
+| `Cmd+,` | `Ctrl+,` | Open Settings | Phase 2 / Phase 4 |
+| `Cmd+[` | `Ctrl+[` | Go back in side column | Phase 2 |
+| `Cmd+Shift+Enter` | `Ctrl+Shift+Enter` | Expand / restore HTML report panel | Phase 2 |
+| `Cmd+.` | `Ctrl+.` | Toggle Runtime Capsule popover (or Stop Turn in Sessions) | Phase 2 / Phase 3 |
+| `Esc` | `Esc` | Layered dismiss: popover/modal -> expanded report -> report panel -> side column | Phase 1–2 |
+| `Cmd+D` / `Cmd+L` / `Ctrl+Cmd+A` | `Ctrl+D` / `Ctrl+L` / `Ctrl+Alt+A` | Task primary action / Not now / Archive | Phase 3 |
+| `Shift+Cmd+N` / `Shift+Cmd+T` | `Ctrl+Shift+N` / `Ctrl+Shift+T` | New Session / Open Sessions view | Phase 3 |
+| `Cmd+Shift+Y` / `Cmd+Shift+P` | `Ctrl+Shift+Y` / `Ctrl+Shift+P` | Open Calendar / Open Party | Phase 4 |
+| `Cmd+T` / `Cmd+Left` / `Cmd+Right` | `Ctrl+T` / `Ctrl+Left` / `Ctrl+Right` | Calendar Today / Previous / Next | Phase 4 |
+| `Cmd+S` / `Cmd+=` / `Cmd+-` / `Cmd+0` | `Ctrl+S` / `Ctrl+=` / `Ctrl+-` / `Ctrl+0` | File viewer Save / Zoom In / Zoom Out / Fit | Phase 4 |
+| `Cmd+Esc` | `Ctrl+Esc` | Browser Give back | Phase 4 |
+| `Up` / `Down` (sidebar focus) | `Up` / `Down` (sidebar focus) | Step through sidebar items | Phase 2 |
+
+Native macOS menu bar items (`apps/desktop/src/menus.rs`):
+- **Emberhut**: About, Check for Updates…, Settings…, Services, Hide, Hide Others, Show All, Quit.
+- **File**: New Window (`Cmd+N` focuses/resets workspace in single-window architecture or opens route), Quick Note, Diary, Calendar, Party, Close.
+- **Edit**: Undo, Redo, Cut, Copy, Paste, Delete, Select All.
+- **View**: Hide/Show Sidebar (`Ctrl+Cmd+S`), active Ember room (`Cmd+0`), Needs you, Tasks, Huts, Back, Search… (`Cmd+K`), Full Screen.
+- **Task**: Main Action, Not Now, Archive, Back.
+- **Window**: Minimize, Zoom, Bring All to Front, Your Sessions.
+- **Help**: Emberhut Help (`https://emberhut.com`), Use your ember from the terminal (`docs/cli.md`).
+
+## 5. Deep Links (`emberhut://`) & Native Capabilities
+
+- **Deep links (`apps/desktop/src/links/mod.rs`):**
+  - `emberhut://chat`, `emberhut://chat?room=N`, `emberhut://chat?text=...` (pre-fills composer up to `10_000` chars)
+  - `emberhut://task/N`, `emberhut://needs`, `emberhut://tasks`, `emberhut://machines`, `emberhut://settings`, `emberhut://scheduled`, `emberhut://approvals`, `emberhut://approval/N`
+  - `emberhut://browser`, `emberhut://calendar`, `emberhut://sessions`, `emberhut://dark`, `emberhut://diary`, `emberhut://party`, `emberhut://party/N`, `emberhut://note`
+- **Native capabilities:**
+  - Local `emberhut-server` sidecar lifecycle (spawn, port scan `18990..19010`, `/api/connect/probe` verification, `pair --json`, `hut.json`, `SIGTERM` drain, launchd/systemd Keep Lit management in Phase 4).
+  - Encrypted token vault via Electron `safeStorage` (owner-only `0600` backing file).
+  - Frameless native window chrome (`hiddenInset` + `trafficLightPosition` on macOS, `titleBarOverlay` + Aero Snap on Windows, native frame on Linux), background color sync to eliminate resize flash.
+  - Native file open dialog (`dialog.showOpenDialog`), OS notifications (`Notification`), external URL allowlist (`https:`, `http:`, `mailto:`), dictation audio capture (Web Audio / MediaRecorder -> WAV upload), and static release feed auto-updater (Phase 5).

@@ -1,0 +1,127 @@
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { cn } from "../utils/cn.ts";
+
+export type MenuEntry =
+  | {
+      kind?: "item";
+      id: string;
+      label: string;
+      icon?: ReactNode;
+      shortcut?: string;
+      danger?: boolean;
+      disabled?: boolean;
+      onSelect: () => void;
+    }
+  | { kind: "separator"; id: string }
+  | { kind: "label"; id: string; label: string };
+
+export interface MenuListProps {
+  items: readonly MenuEntry[];
+  onClose: () => void;
+  className?: string;
+  "aria-label"?: string;
+}
+
+/** Shared keyboard-navigable menu list used by both `DropdownMenu` and `ContextMenu`. */
+export function MenuList({ items, onClose, className, "aria-label": ariaLabel }: MenuListProps) {
+  const actionableIndices = items
+    .map((entry, idx) => (entry.kind === "separator" || entry.kind === "label" || entry.disabled ? -1 : idx))
+    .filter((idx) => idx >= 0);
+
+  const [focusedIdx, setFocusedIdx] = useState<number>(() => actionableIndices[0] ?? -1);
+  const itemRefs = useRef<Record<number, HTMLButtonElement | null>>({});
+
+  useEffect(() => {
+    if (focusedIdx >= 0) {
+      itemRefs.current[focusedIdx]?.focus();
+    }
+  }, [focusedIdx]);
+
+  const moveFocus = (delta: number) => {
+    if (actionableIndices.length === 0) return;
+    const pos = Math.max(0, actionableIndices.indexOf(focusedIdx));
+    const next = actionableIndices[(pos + delta + actionableIndices.length) % actionableIndices.length]!;
+    setFocusedIdx(next);
+  };
+
+  const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      moveFocus(1);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      moveFocus(-1);
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      if (actionableIndices[0] !== undefined) setFocusedIdx(actionableIndices[0]);
+    } else if (e.key === "End") {
+      e.preventDefault();
+      const last = actionableIndices[actionableIndices.length - 1];
+      if (last !== undefined) setFocusedIdx(last);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      onClose();
+    }
+  };
+
+  return (
+    <div
+      role="menu"
+      aria-label={ariaLabel}
+      onKeyDown={handleKeyDown}
+      className={cn(
+        "min-w-[196px] rounded-[10px] border border-[var(--eh-border)] bg-[var(--eh-surface-popover)] p-1 text-[var(--eh-text)] shadow-[var(--eh-shadow-lg)]",
+        className,
+      )}
+    >
+      {items.map((entry, idx) => {
+        if (entry.kind === "separator") {
+          return <div key={entry.id} role="separator" className="my-1 h-px bg-[var(--eh-border-subtle)]" />;
+        }
+        if (entry.kind === "label") {
+          return (
+            <div key={entry.id} className="px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">
+              {entry.label}
+            </div>
+          );
+        }
+        return (
+          <button
+            key={entry.id}
+            ref={(el) => {
+              itemRefs.current[idx] = el;
+            }}
+            type="button"
+            role="menuitem"
+            disabled={entry.disabled}
+            onMouseEnter={() => {
+              if (!entry.disabled) setFocusedIdx(idx);
+            }}
+            onClick={() => {
+              if (entry.disabled) return;
+              entry.onSelect();
+              onClose();
+            }}
+            className={cn(
+              "flex w-full items-center justify-between gap-3 rounded-[7px] px-2.5 py-1.5 text-left text-[13px] transition-colors",
+              "focus:outline-none",
+              focusedIdx === idx && "bg-[var(--eh-hover)]",
+              entry.danger ? "text-[var(--eh-danger)]" : "text-[var(--eh-text)]",
+              entry.disabled && "pointer-events-none opacity-45",
+            )}
+          >
+            <span className="flex min-w-0 items-center gap-2">
+              {entry.icon && <span className="shrink-0 opacity-85">{entry.icon}</span>}
+              <span className="truncate">{entry.label}</span>
+            </span>
+            {entry.shortcut && (
+              <kbd className="shrink-0 rounded border border-[var(--eh-border)] bg-[var(--eh-surface-raised)] px-1 py-0.5 text-[10.5px] leading-none text-[var(--eh-text-faint)]">
+                {entry.shortcut}
+              </kbd>
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
+}

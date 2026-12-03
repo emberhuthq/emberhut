@@ -1,0 +1,193 @@
+// @vitest-environment node
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { CredentialStore, normalizeServerKey } from "./credentials.ts";
+import {
+  databaseUrlFromPath,
+  findServerBinary,
+  HutSidecar,
+  parsePairOutput,
+  resolveHutPaths,
+  type LoopbackProber,
+  type ProcessRunner,
+  type SidecarFs,
+} from "./hutSidecar.ts";
+import { isSafeExternalUrl } from "./ipc.ts";
+
+describe("HutSidecar paths, discovery, and lifecycle", () => {
+  it("resolves ADR 0030 paths across macOS, Windows, and Linux", () => {
+    const mac = resolveHutPaths("darwin", "/home/example", {});
+    expect(mac.dataDir).toBe("/home/example/Library/Application Support/Emberhut/Hut");
+    expect(mac.logPath).toBe("/home/example/Library/Logs/Emberhut/hut.log");
+
+    const win = resolveHutPaths("win32", "C:\\Users\\example", { LOCALAPPDATA: "C:\\Users\\example\\AppData\\Local" });
+    expect(win.dataDir).toContain("Emberhut");
+    expect(win.dataDir).toContain("Hut");
+
+    const linux = resolveHutPaths("linux", "/home/example", {
+      XDG_DATA_HOME: "/home/example/custom-data",
+      XDG_STATE_HOME: "/home/example/custom-state",
+    });
+    expect(linux.dataDir).toBe("/home/example/custom-data/emberhut/hut");
+    expect(linux.logPath).toBe("/home/example/custom-state/emberhut/hut.log");
+  });
+
+  it("percent-encodes spaces and special characters in sqlite URLs", () => {
+    expect(databaseUrlFromPath("/home/example/Application Support/Emberhut/emberhut.db")).toBe(
+      "sqlite:///home/example/Application%20Support/Emberhut/emberhut.db",
+    );
+    expect(databaseUrlFromPath("/home/example/a?b#c/emberhut.db")).toBe("sqlite:///home/example/a%3Fb%23c/emberhut.db");
+  });
+
+  it("searches macOS bundle, beside exe, then EMBERHUT_SERVER_BIN", () => {
+    const execs = new Set(["/opt/bin/emberhut-server"]);
+    const found = findServerBinary({
+      platform: "linux",
+      exePath: "/app/emberhut-desktop",
+      env: { EMBERHUT_SERVER_BIN: "/opt/bin/emberhut-server" },
+      isExecutableFile: (p) => execs.has(p),
+    });
+    expect(found).toBe("/opt/bin/emberhut-server");
+
+    const macFound = findServerBinary({
+      platform: "darwin",
+      exePath: "/Applications/Emberhut.app/Contents/MacOS/Emberhut",
+      env: {},
+      isExecutableFile: (p) => p === "/Applications/Emberhut.app/Contents/MacOS/emberhut-server",
+    });
+    expect(macFound).toBe("/Applications/Emberhut.app/Contents/MacOS/emberhut-server");
+  });
+
+  it("parses pair --json output and legacy text pairing codes", () => {
+    expect(parsePairOutput('{"code":"WXYZ-2345","expiresAt":"2026-12-03T10:00:00Z"}')).toEqual({
+      code: "WXYZ-2345",
+      expiresAt: "2026-12-03T10:00:00Z",
+    });
+    expect(parsePairOutput("Pairing code: ABCD-EFGH\n")).toEqual({ code: "ABCD-EFGH" });
+    expect(parsePairOutput("no code here")).toBeNull();
+  });
+
+  it("skips ports used by strangers, spawns on next free port, pairs, and drains cleanly on quit", async () => {
+    const files = new Map<string, string>();
+    const fakeFs: SidecarFs = {
+      exists: (target) => files.has(target),
+      isExecutableFile: (target) => target === "/usr/local/bin/emberhut-server",
+      ensureDirPrivate: () => undefined,
+      ensureFilePrivate: (target) => {
+        if (!files.has(target)) files.set(target, "");
+      },
+      readText: (target) => files.get(target) ?? null,
+      writeTextPrivate: (target, content) => {
+        files.set(target, content);
+      },
+    };
+
+    let alive = false;
+    const spawnedCalls: string[][] = [];
+    const terminatedPids: number[] = [];
+
+    const runner: ProcessRunner = {
+      spawnDetachedLog: (_prog, args) => {
+        spawnedCalls.push(args);
+        alive = true;
+        return {
+          pid: 4242,
+          hasExited: () => !alive,
+          kill: () => {
+            alive = false;
+          },
+        };
+      },
+      runSync: (_prog, args) => {
+        if (args[0] === "pair") {
+          return { ok: true, stdout: '{"code":"MINT-9876"}\n', stderr: "" };
+        }
+        return { ok: true, stdout: "machine-abc\n", stderr: "" };
+      },
+      terminatePid: (pid) => {
+        terminatedPids.push(pid);
+        alive = false;
+      },
+      isPidAlive: () => alive,
+    };
+
+    const prober: LoopbackProber = {
+      checkHealth: (port) => {
+        if (port === 18990) return Promise.resolve(true); // Occupied by another server
+        if (port === 18991 && alive) return Promise.resolve(true);
+        return Promise.resolve(false);
+      },
+      probeMachineId: (port) => Promise.resolve(port === 18990 ? "stranger-machine" : "machine-abc"),
+    };
+
+    const paths = resolveHutPaths("linux", "/home/example", {});
+    files.set(paths.machineKeyPath, "key");
+
+    const sidecar = new HutSidecar({
+      platform: "linux",
+      paths,
+      binaryPath: "/usr/local/bin/emberhut-server",
+      runner,
+      prober,
+      fs: fakeFs,
+      pollIntervalMs: 5,
+      startTimeoutMs: 500,
+      stopTimeoutMs: 500,
+    });
+
+    const started = await sidecar.start();
+    expect(started.running).toBe(true);
+    expect(started.port).toBe(18991);
+    expect(spawnedCalls[0]).toContain("127.0.0.1:18991");
+
+    const paired = await sidecar.pairCode();
+    expect(paired.code).toBe("MINT-9876");
+
+    sidecar.letGoOnQuit();
+    expect(terminatedPids).toEqual([4242]);
+  });
+});
+
+describe("CredentialStore and external URL security", () => {
+  it("encrypts, reads, normalizes keys, and clears sessions via safeStorage backend", () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "eh-vault-"));
+    const vaultPath = path.join(tmpDir, "vault.json");
+    const store = new CredentialStore(vaultPath, {
+      isAvailable: () => true,
+      encrypt: (plain) => Buffer.from(`enc:${plain}`, "utf8"),
+      decrypt: (buf) => buf.toString("utf8").replace(/^enc:/, ""),
+    });
+
+    expect(normalizeServerKey("http://127.0.0.1:18990///")).toBe("http://127.0.0.1:18990");
+
+    store.setSession({
+      serverUrl: "http://127.0.0.1:18990/",
+      accessToken: "secret-access-token",
+      refreshToken: "secret-refresh-token",
+      deviceId: 7,
+    });
+
+    const loaded = store.getSession("http://127.0.0.1:18990");
+    expect(loaded?.accessToken).toBe("secret-access-token");
+    expect(loaded?.deviceId).toBe(7);
+
+    const diskContent = fs.readFileSync(vaultPath, "utf8");
+    expect(diskContent).not.toContain("secret-access-token");
+
+    store.clearSession("http://127.0.0.1:18990");
+    expect(store.getSession("http://127.0.0.1:18990")).toBeNull();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it("allows only https, http, and mailto URLs for shell.openExternal", () => {
+    expect(isSafeExternalUrl("https://emberhut.com/docs")).toBe(true);
+    expect(isSafeExternalUrl("http://127.0.0.1:18990")).toBe(true);
+    expect(isSafeExternalUrl("mailto:support@example.com")).toBe(true);
+    expect(isSafeExternalUrl("javascript:alert(1)")).toBe(false);
+    expect(isSafeExternalUrl("file:///etc/passwd")).toBe(false);
+    expect(isSafeExternalUrl("data:text/html,hello")).toBe(false);
+    expect(isSafeExternalUrl("not a url")).toBe(false);
+  });
+});

@@ -96,7 +96,7 @@ jobs:
             printf 'changed:\n%s\n' "$changed"
             # Paths outside the Mac build: the desktop embeds site/shared's logos and the Mac helper
             # reads apps/extension/manifest.json, so those two stay in.
-            mac_free='^(apps/mobile/|apps/web/|apps/extension/|site/|docs/|research/|website/|packages/|deploy/|patches/|crates/emberhut-relay/|\.github/dependabot\.yml$|\.gitleaks[^/]*\.toml$|(README|CONTRIBUTING|CODE_OF_CONDUCT|SECURITY)\.md$|LICENSE-|package\.json$|pnpm-(lock|workspace)\.yaml$|\.nvmrc$)'
+            mac_free='^(apps/desktop-electron/|apps/mobile/|apps/web/|apps/extension/|site/|docs/|research/|website/|packages/|deploy/|patches/|crates/emberhut-relay/|\.github/dependabot\.yml$|\.gitleaks[^/]*\.toml$|(README|CONTRIBUTING|CODE_OF_CONDUCT|SECURITY)\.md$|LICENSE-|package\.json$|pnpm-(lock|workspace)\.yaml$|\.nvmrc$)'
             mac_inside='^(site/shared/|apps/extension/manifest\.json$)'
             if [ -n "$changed" ] && ! grep -vE "$mac_free" <<<"$changed" | grep -q . && ! grep -qE "$mac_inside" <<<"$changed"; then
               echo "Nothing the Mac builds changed: no macOS legs."; out 'os=["linux","windows"]'
@@ -112,10 +112,10 @@ jobs:
           printf 'changed:\n%s\n' "$changed"
           has() { grep -qE "$1" <<<"$changed"; }
           # Paths nothing in the Rust build reads (site/shared's logos and the extension's manifest are read).
-          rust_free='^(apps/mobile/|apps/web/|apps/extension/|site/|docs/|research/|website/|packages/|deploy/|patches/|\.github/|\.gitleaks[^/]*\.toml$|\.gitignore$|[^/]+\.md$|LICENSE-|package\.json$|pnpm-(lock|workspace)\.yaml$|\.nvmrc$)'
+          rust_free='^(apps/desktop-electron/|apps/mobile/|apps/web/|apps/extension/|site/|docs/|research/|website/|packages/|deploy/|patches/|\.github/|\.gitleaks[^/]*\.toml$|\.gitignore$|[^/]+\.md$|LICENSE-|package\.json$|pnpm-(lock|workspace)\.yaml$|\.nvmrc$)'
           rust=false js=false extension=false deny=false machete=false
           if grep -vE "$rust_free" <<<"$changed" | grep -q . || has '^(site/shared/|apps/extension/manifest\.json$)'; then rust=true; fi
-          has '^(apps/(mobile|web|extension)/|website/|packages/|patches/|package\.json$|pnpm-(lock|workspace)\.yaml$|\.nvmrc$)' && js=true
+          has '^(apps/(desktop-electron|mobile|web|extension)/|website/|packages/|patches/|package\.json$|pnpm-(lock|workspace)\.yaml$|\.nvmrc$)' && js=true
           has '^(apps/extension/|package\.json$|pnpm-lock\.yaml$)' && extension=true
           has '(^|/)Cargo\.(toml|lock)$|^deny\.toml$' && deny=true
           has '(^|/)Cargo\.toml$' && machete=true

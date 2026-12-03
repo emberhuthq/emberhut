@@ -1,0 +1,133 @@
+import type {
+  LiveDelta,
+  LiveMessageEvent,
+  LivePlanEvent,
+  LiveSnapshot,
+  LiveStepEvent,
+  LiveSubagentEvent,
+  LiveThink,
+  LiveTurnEnd,
+  RoomStreamEvent,
+} from "./types.ts";
+import { SSE_EVENTS } from "./wire.ts";
+
+export interface SseMessage {
+  event: string;
+  data: string;
+  id?: string;
+}
+
+export interface ParseSseOptions {
+  onChunk?: () => void;
+  signal?: AbortSignal;
+}
+
+/** Parses a `text/event-stream` response body following WHATWG SSE line rules (LF, CRLF, CR, comments, multi-line data). */
+export async function* parseSse(body: ReadableStream<Uint8Array>, options: ParseSseOptions = {}): AsyncGenerator<SseMessage> {
+  const reader = body.getReader();
+  const stop = () => {
+    void reader.cancel().catch(() => undefined);
+  };
+  if (options.signal?.aborted) stop();
+  options.signal?.addEventListener("abort", stop);
+
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let event = "";
+  let data: string[] = [];
+  let id: string | undefined;
+
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (!done) options.onChunk?.();
+      buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
+
+      for (;;) {
+        const end = buffer.search(/\r\n|\r|\n/);
+        if (end < 0 || (end === buffer.length - 1 && buffer[end] === "\r" && !done)) break;
+        const line = buffer.slice(0, end);
+        buffer = buffer.slice(end + (buffer.startsWith("\r\n", end) ? 2 : 1));
+
+        if (line === "") {
+          if (data.length > 0) {
+            yield {
+              event: event || "message",
+              data: data.join("\n"),
+              ...(id === undefined ? {} : { id }),
+            };
+          }
+          event = "";
+          data = [];
+          continue;
+        }
+        if (line.startsWith(":")) continue;
+
+        const colon = line.indexOf(":");
+        const field = colon < 0 ? line : line.slice(0, colon);
+        const raw = colon < 0 ? "" : line.slice(colon + 1);
+        const val = raw.startsWith(" ") ? raw.slice(1) : raw;
+
+        if (field === "data") data.push(val);
+        else if (field === "event") event = val;
+        else if (field === "id") id = val;
+      }
+
+      if (done) return;
+    }
+  } finally {
+    options.signal?.removeEventListener("abort", stop);
+    reader.releaseLock();
+  }
+}
+
+function safeJsonParse(raw: string): unknown {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Decodes one named SSE event from `/api/live?v=3` into a typed `RoomStreamEvent`. */
+export function decodeRoomStreamEvent(event: string, data: string): RoomStreamEvent | undefined {
+  const parsed = safeJsonParse(data);
+  if (!parsed || typeof parsed !== "object") return undefined;
+
+  switch (event) {
+    case SSE_EVENTS.SNAPSHOT: {
+      const p = parsed as Partial<LiveSnapshot>;
+      return typeof p.seq === "number" && "live" in p ? { kind: "snapshot", payload: p as LiveSnapshot } : undefined;
+    }
+    case SSE_EVENTS.DELTA: {
+      const p = parsed as Partial<LiveDelta>;
+      return typeof p.turn === "number" && typeof p.text === "string" ? { kind: "delta", payload: p as LiveDelta } : undefined;
+    }
+    case SSE_EVENTS.THINK: {
+      const p = parsed as Partial<LiveThink>;
+      return typeof p.turn === "number" && typeof p.text === "string" ? { kind: "think", payload: p as LiveThink } : undefined;
+    }
+    case SSE_EVENTS.STEP: {
+      const p = parsed as Partial<LiveStepEvent>;
+      return typeof p.turn === "number" ? { kind: "step", payload: p as LiveStepEvent } : undefined;
+    }
+    case SSE_EVENTS.PLAN: {
+      const p = parsed as Partial<LivePlanEvent>;
+      return typeof p.turn === "number" && Array.isArray(p.items) ? { kind: "plan", payload: p as LivePlanEvent } : undefined;
+    }
+    case SSE_EVENTS.SUBAGENT: {
+      const p = parsed as Partial<LiveSubagentEvent>;
+      return typeof p.turn === "number" && Array.isArray(p.subagents) ? { kind: "subagent", payload: p as LiveSubagentEvent } : undefined;
+    }
+    case SSE_EVENTS.CHAT_MESSAGE: {
+      const p = parsed as Partial<LiveMessageEvent>;
+      return p.message && typeof p.message === "object" ? { kind: "chat_message", payload: p as LiveMessageEvent } : undefined;
+    }
+    case SSE_EVENTS.TURN_END: {
+      const p = parsed as Partial<LiveTurnEnd>;
+      return typeof p.turn === "number" ? { kind: "turn_end", payload: p as LiveTurnEnd } : undefined;
+    }
+    default:
+      return undefined;
+  }
+}
