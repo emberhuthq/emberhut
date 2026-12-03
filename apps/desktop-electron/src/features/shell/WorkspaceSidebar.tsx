@@ -1,5 +1,6 @@
 import {
   Activity,
+  BellOff,
   Calendar,
   CalendarClock,
   CheckSquare,
@@ -25,6 +26,8 @@ import {
 import { useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { PHASE_ROUTE_META, routeKey, type DesktopRoute } from "@/app/routes.ts";
 import { Badge, Button, DropdownMenu, IconButton, Input, ListRow, LivingEmberMark, Section, Tooltip, cn } from "@/design-system/index.ts";
+import { RoomIconBadge } from "@/features/notifications/RoomIconBadge.tsx";
+import { effectiveNotificationMode } from "@/state/roomNotifications.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 
 function goalDotColor(goal: number | null | undefined): string {
@@ -47,6 +50,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
   const hutStatus = useWorkspace((s) => s.hutStatus);
   const connectionMode = useWorkspace((s) => s.connectionMode);
   const failover = useWorkspace((s) => s.failover);
+  const roomNotificationsByRoom = useWorkspace((s) => s.roomNotificationsByRoom);
 
   const [roomFilter, setRoomFilter] = useState("");
   const [retryingPrimary, setRetryingPrimary] = useState(false);
@@ -96,6 +100,9 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
   const degradedLabel = connectionMode === "fallback" ? "Fallback" : connectionMode === "reconnecting" ? "Reconnecting…" : "Offline";
   const degradedTone = connectionMode === "offline" ? ("danger" as const) : ("warn" as const);
   const healthyTooltip = hutStatus?.running ? "Local hut active" : isLive ? "Synced" : "Demo workspace";
+
+  const mainPrefs = mainRoom ? (roomNotificationsByRoom[mainRoom.id] ?? mainRoom.notifications ?? null) : null;
+  const mainMuted = effectiveNotificationMode(mainPrefs) === "muted";
 
   return (
     <div
@@ -177,10 +184,21 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
             data-testid="sidebar-nav-home"
             title={mainRoom?.name ?? emberName}
             subtitle={emberDoing}
-            leading={<LivingEmberMark size={14} state={emberBusy ? "working" : "idle"} />}
+            leading={
+              !emberBusy && mainPrefs?.icon ? (
+                <RoomIconBadge icon={mainPrefs.icon} roomName={mainRoom?.name ?? emberName} size="xs" />
+              ) : (
+                <LivingEmberMark size={14} state={emberBusy ? "working" : "idle"} />
+              )
+            }
             unread={Boolean(mainRoom?.unread)}
             selected={route.kind === "room" && activeRoom === 1}
-            trailing={<span className="font-mono text-[10.5px] text-[var(--eh-text-faint)]">{modKey}0</span>}
+            trailing={
+              <div className="flex items-center gap-1.5">
+                {mainMuted && <BellOff className="h-3 w-3 shrink-0 text-[var(--eh-text-faint)]" aria-label="Muted" />}
+                <span className="font-mono text-[10.5px] text-[var(--eh-text-faint)]">{modKey}0</span>
+              </div>
+            }
             onClick={() => store.getState().selectRoom(1)}
           />
           <ListRow
@@ -259,39 +277,46 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
               />
             </div>
           )}
-          {filteredRooms.map((room, index) => (
-            <ListRow
-              key={room.id}
-              compact
-              title={room.name}
-              subtitle={room.doing ?? undefined}
-              selected={route.kind === "room" && room.id === activeRoom}
-              unread={room.unread > 0}
-              leading={
-                room.busy ? (
-                  <LivingEmberMark size={13} state="working" />
-                ) : (
-                  <span aria-hidden="true" style={{ backgroundColor: goalDotColor(room.goal) }} className="h-2 w-2 rounded-full" />
-                )
-              }
-              trailing={
-                <div className="flex items-center gap-1.5">
-                  {room.needs > 0 && (
-                    <Badge tone="accent" variant="soft">
-                      {room.needs}
-                    </Badge>
-                  )}
-                  {index < 9 && (
-                    <span className="font-mono text-[10.5px] text-[var(--eh-text-faint)]">
-                      {modKey}
-                      {index + 1}
-                    </span>
-                  )}
-                </div>
-              }
-              onClick={() => store.getState().selectRoom(room.id)}
-            />
-          ))}
+          {filteredRooms.map((room, index) => {
+            const roomPrefs = roomNotificationsByRoom[room.id] ?? room.notifications ?? null;
+            const isMuted = effectiveNotificationMode(roomPrefs) === "muted";
+            return (
+              <ListRow
+                key={room.id}
+                compact
+                title={room.name}
+                subtitle={room.doing ?? undefined}
+                selected={route.kind === "room" && room.id === activeRoom}
+                unread={room.unread > 0}
+                leading={
+                  room.busy ? (
+                    <LivingEmberMark size={13} state="working" />
+                  ) : roomPrefs?.icon ? (
+                    <RoomIconBadge icon={roomPrefs.icon} roomName={room.name} size="xs" />
+                  ) : (
+                    <span aria-hidden="true" style={{ backgroundColor: goalDotColor(room.goal) }} className="h-2 w-2 rounded-full" />
+                  )
+                }
+                trailing={
+                  <div className="flex items-center gap-1.5">
+                    {isMuted && <BellOff className="h-3 w-3 shrink-0 text-[var(--eh-text-faint)]" aria-label="Muted" />}
+                    {room.needs > 0 && (
+                      <Badge tone="accent" variant="soft">
+                        {room.needs}
+                      </Badge>
+                    )}
+                    {index < 9 && (
+                      <span className="font-mono text-[10.5px] text-[var(--eh-text-faint)]">
+                        {modKey}
+                        {index + 1}
+                      </span>
+                    )}
+                  </div>
+                }
+                onClick={() => store.getState().selectRoom(room.id)}
+              />
+            );
+          })}
         </Section>
 
         {/* Projects & Goals when present */}

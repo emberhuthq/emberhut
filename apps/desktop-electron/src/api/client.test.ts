@@ -207,3 +207,137 @@ describe("FailoverController", () => {
     ctrl.stop();
   });
 });
+
+describe("EmberhutApiClient per-room notifications & SSE live sync", () => {
+  it("fetches and patches /api/rooms/{id}/notifications preserving null clears and omitting undefined keys", async () => {
+    const calls: Array<{ url: string; method: string; body: unknown; auth: string | null }> = [];
+    const samplePage = {
+      room: 2,
+      notifications: {
+        mode: "important",
+        priority: "time_sensitive",
+        sound: "chime",
+        preview: "room_only",
+        customTitle: "Production Ops",
+        icon: { kind: "badge", glyph: "🔥", color: "#E0501E" },
+      },
+      effectiveMode: "important",
+      updatedAt: "2026-12-03T11:30:00.000Z",
+    };
+
+    const client = new EmberhutApiClient({
+      baseUrl: "http://127.0.0.1:18990",
+      accessToken: "tok-room",
+      fetchImpl: (input, init) => {
+        const headers = new Headers(init?.headers);
+        const method = init?.method ?? "GET";
+        const body = typeof init?.body === "string" ? (JSON.parse(init.body) as unknown) : undefined;
+        calls.push({ url: urlString(input), method, body, auth: headers.get("Authorization") });
+        if (method === "GET") {
+          return Promise.resolve(jsonResponse(200, samplePage));
+        }
+        return Promise.resolve(
+          jsonResponse(200, {
+            room: 2,
+            notifications: {
+              mode: "muted",
+              mutedUntil: 1800003600,
+              priority: "normal",
+              sound: "default",
+              preview: "full",
+              icon: { kind: "badge", glyph: "🔥", color: "#E0501E" },
+            },
+            effectiveMode: "muted",
+            updatedAt: "2026-12-03T11:35:00.000Z",
+          }),
+        );
+      },
+    });
+
+    const fetched = await client.getRoomNotifications(2);
+    expect(fetched.effectiveMode).toBe("important");
+    expect(fetched.notifications.customTitle).toBe("Production Ops");
+
+    const patched = await client.patchRoomNotifications(2, {
+      mode: "muted",
+      mutedUntil: 1800003600,
+      customTitle: null,
+      icon: { kind: "badge", glyph: "🔥", color: "#E0501E" },
+    });
+    expect(patched.effectiveMode).toBe("muted");
+    expect(patched.notifications.mutedUntil).toBe(1800003600);
+
+    expect(calls[0]).toEqual({
+      url: "http://127.0.0.1:18990/api/rooms/2/notifications",
+      method: "GET",
+      body: undefined,
+      auth: "Bearer tok-room",
+    });
+    expect(calls[1]).toEqual({
+      url: "http://127.0.0.1:18990/api/rooms/2/notifications",
+      method: "PATCH",
+      body: {
+        mode: "muted",
+        mutedUntil: 1800003600,
+        customTitle: null,
+        icon: { kind: "badge", glyph: "🔥", color: "#E0501E" },
+      },
+      auth: "Bearer tok-room",
+    });
+  });
+
+  it("delivers room_notifications SSE frames to onRoomNotifications and ignores malformed frames", async () => {
+    const controller = new AbortController();
+    const events: unknown[] = [];
+    const encoder = new TextEncoder();
+
+    const validPayload = JSON.stringify({
+      room: 5,
+      notifications: {
+        mode: "muted",
+        mutedUntil: 1800003600,
+        priority: "passive",
+        sound: "silent",
+        preview: "hidden",
+        icon: { kind: "image", path: "avatars/ops.png" },
+      },
+      effectiveMode: "muted",
+      updatedAt: "2026-12-03T11:35:00.000Z",
+    });
+
+    const stream = new ReadableStream<Uint8Array>({
+      start(ctrl) {
+        ctrl.enqueue(encoder.encode(`event: room_notifications\ndata: {bad-json\n\n`));
+        ctrl.enqueue(encoder.encode(`event: room_notifications\ndata: ${validPayload}\n\n`));
+        ctrl.close();
+      },
+    });
+
+    const client = new EmberhutApiClient({
+      baseUrl: "http://127.0.0.1:18990",
+      fetchImpl: () => Promise.resolve(new Response(stream, { status: 200, headers: { "Content-Type": "text/event-stream" } })),
+    });
+
+    await client.followRoomLive({
+      room: 5,
+      signal: controller.signal,
+      retryMs: 5,
+      onRoomNotifications: (evt) => {
+        events.push(evt);
+        controller.abort();
+      },
+    });
+
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      room: 5,
+      effectiveMode: "muted",
+      notifications: {
+        mode: "muted",
+        sound: "silent",
+        preview: "hidden",
+        icon: { kind: "image", path: "avatars/ops.png" },
+      },
+    });
+  });
+});

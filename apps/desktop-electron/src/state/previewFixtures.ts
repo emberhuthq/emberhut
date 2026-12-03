@@ -73,10 +73,43 @@ export const PREVIEW_REPORT_HTML = `<!doctype html>
 
 export const PREVIEW_ROOMS: readonly RoomRow[] = [
   { id: 1, name: "Emberhut", unread: 0, needs: 2, busy: false, active: true, goal: 1 },
-  { id: 2, name: "Desktop Shell", unread: 2, needs: 1, busy: false, doing: null, active: true, goal: 2, project: 10 },
+  {
+    id: 2,
+    name: "Desktop Shell",
+    unread: 2,
+    needs: 1,
+    busy: false,
+    doing: null,
+    active: true,
+    goal: 2,
+    project: 10,
+    notifications: {
+      mode: "important",
+      priority: "time_sensitive",
+      sound: "chime",
+      preview: "full",
+      icon: { kind: "badge", glyph: "🚀", color: "#2563EB" },
+    },
+  },
   { id: 3, name: "Design System", unread: 0, needs: 0, busy: false, active: true, goal: 4, project: 11 },
   { id: 4, name: "Local Hut Runtime", unread: 0, needs: 0, busy: false, active: true, goal: 3, project: 12 },
-  { id: 5, name: "Release Pipeline", unread: 0, needs: 0, busy: false, active: true, goal: 5, project: 13 },
+  {
+    id: 5,
+    name: "Release Pipeline",
+    unread: 0,
+    needs: 0,
+    busy: false,
+    active: true,
+    goal: 5,
+    project: 13,
+    notifications: {
+      mode: "muted",
+      priority: "passive",
+      sound: "silent",
+      preview: "room_only",
+      icon: { kind: "badge", glyph: "📦", color: "#059669" },
+    },
+  },
 ];
 
 export const PREVIEW_MESSAGES_BY_ROOM: Record<number, readonly ChatMsg[]> = {
@@ -403,6 +436,7 @@ export function buildPreviewState(roomId = 1, demoMode: string | null = null): E
     },
     roomTarget: PREVIEW_ROOM_TARGET.current,
     roomAccount: PREVIEW_ROOM_ACCOUNT.current,
+    roomNotifications: PREVIEW_ROOMS.find((r) => r.id === roomId)?.notifications ?? null,
     voice: true,
     needs: { total: 3, tasks: 2, sessions: 0, approvals: 1, later: 1 },
     projects: [...PREVIEW_EXTRA_PROJECTS],

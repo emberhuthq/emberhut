@@ -1,5 +1,5 @@
 import type { ThemeChange, ThemePage } from "@/design-system/theme/types.ts";
-import { decodeRoomStreamEvent, parseSse } from "./sse.ts";
+import { decodeRoomNotificationsEvent, decodeRoomStreamEvent, parseSse } from "./sse.ts";
 import type {
   AccountUseResult,
   Agent,
@@ -81,6 +81,9 @@ import type {
   Reply,
   RoomAccountChange,
   RoomAccountPage,
+  RoomNotificationPage,
+  RoomNotificationPatch,
+  RoomNotificationsEvent,
   RoomStreamEvent,
   RoomTargetChange,
   RoomTargetPage,
@@ -151,6 +154,7 @@ export interface FollowRoomLiveOptions {
   onStreamEvent?: (event: RoomStreamEvent) => void;
   onLegacyLive?: (live: Live | null) => void;
   onApprovals?: (event: ApprovalsEvent) => void;
+  onRoomNotifications?: (event: RoomNotificationsEvent) => void;
 }
 
 export type QueryParams = Record<string, string | number | boolean | undefined | null>;
@@ -433,6 +437,11 @@ export class EmberhutApiClient {
             }
             continue;
           }
+          if (msg.event === SSE_EVENTS.ROOM_NOTIFICATIONS) {
+            const evt = decodeRoomNotificationsEvent(msg.data);
+            if (evt) options.onRoomNotifications?.(evt);
+            continue;
+          }
           const decoded = decodeRoomStreamEvent(msg.event, msg.data);
           if (decoded) {
             options.onStreamEvent?.(decoded);
@@ -646,6 +655,14 @@ export class EmberhutApiClient {
 
   setRoomTarget(room: number, change: RoomTargetChange): Promise<RoomTargetPage> {
     return this.post<RoomTargetPage>(`/api/rooms/${room}/target`, change);
+  }
+
+  getRoomNotifications(room: number, signal?: AbortSignal): Promise<RoomNotificationPage> {
+    return this.get<RoomNotificationPage>(`/api/rooms/${room}/notifications`, undefined, { signal });
+  }
+
+  patchRoomNotifications(room: number, patch: RoomNotificationPatch): Promise<RoomNotificationPage> {
+    return this.patch<RoomNotificationPage>(`/api/rooms/${room}/notifications`, patch);
   }
 
   getRoomAccount(room: number, signal?: AbortSignal): Promise<RoomAccountPage> {

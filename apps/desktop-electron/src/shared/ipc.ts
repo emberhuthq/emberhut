@@ -54,10 +54,28 @@ export interface PickedFileContent {
   bytes: Uint8Array;
 }
 
+export interface NotificationIconBadgePayload {
+  kind: "badge";
+  glyph: string;
+  color: string;
+}
+
+export interface NotificationIconImagePayload {
+  kind: "image";
+  path: string;
+}
+
+export type NotificationIconPayload = NotificationIconBadgePayload | NotificationIconImagePayload;
+
 export interface NotificationPayload {
   title: string;
   body?: string;
   deepLink?: string;
+  silent?: boolean;
+  urgency?: "low" | "normal" | "critical";
+  sound?: string;
+  icon?: NotificationIconPayload | null;
+  iconDataUrl?: string | null;
 }
 
 export interface UpdaterStatus {

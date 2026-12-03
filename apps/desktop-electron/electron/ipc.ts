@@ -24,6 +24,7 @@ import type { CredentialStore } from "./credentials.ts";
 import { decodeHeicToPng } from "./heic.ts";
 import type { HutSidecar } from "./hutSidecar.ts";
 import type { AppLockController } from "./lock.ts";
+import { buildElectronNotificationOptions } from "./notificationIcon.ts";
 import type { SnapshotCacheStore } from "./snapshotCache.ts";
 import type { UpdaterManager } from "./updater.ts";
 
@@ -367,10 +368,7 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     if (!Notification.isSupported()) return;
     const deepLink =
       typeof candidate.deepLink === "string" && candidate.deepLink.toLowerCase().startsWith("emberhut://") ? candidate.deepLink : undefined;
-    const notification = new Notification({
-      title: candidate.title.slice(0, 120),
-      body: typeof candidate.body === "string" ? candidate.body.slice(0, 280) : undefined,
-    });
+    const notification = new Notification(buildElectronNotificationOptions(candidate));
     notification.on("click", () => {
       deps.onNotificationClick?.(deepLink);
     });

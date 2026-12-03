@@ -1,9 +1,13 @@
-import { ArrowLeft, Info, Minus, PanelLeft, Search, Square, X } from "lucide-react";
+import { ArrowLeft, Bell, BellOff, BellRing, Info, Minus, PanelLeft, Search, Square, X } from "lucide-react";
+import { useState } from "react";
 import type { PinnedMessage } from "@/api/types.ts";
 import { routeTitle } from "@/app/routes.ts";
 import { Badge, IconButton, cn } from "@/design-system/index.ts";
 import { PinnedMessagesBar } from "@/features/chat/PinnedMessagesBar.tsx";
+import { RoomIconBadge } from "@/features/notifications/RoomIconBadge.tsx";
+import { RoomNotificationModal } from "@/features/notifications/RoomNotificationModal.tsx";
 import type { PlatformInfo } from "@/shared/ipc.ts";
+import { effectiveNotificationMode, formatMuteRemaining, isDefaultRoomNotificationPrefs } from "@/state/roomNotifications.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import { ThemePopover } from "./ThemePopover.tsx";
 
@@ -34,9 +38,21 @@ export function WorkspaceHeader({ isMac, platform, onMinimize, onToggleMaximize,
   const pinned = useWorkspace((s) => s.pinnedByRoom[activeRoom] ?? EMPTY_PINNED);
   const liveTurn = useWorkspace((s) => s.liveTurn);
   const connectionMode = useWorkspace((s) => s.connectionMode);
+  const roomNotificationsByRoom = useWorkspace((s) => s.roomNotificationsByRoom);
+  const [notifModalOpen, setNotifModalOpen] = useState(false);
 
   const isRoom = route.kind === "room";
   const room = state?.rooms?.find((r) => r.id === activeRoom) ?? state?.rooms?.[0];
+  const roomNotifPrefs = isRoom ? (roomNotificationsByRoom[activeRoom] ?? room?.notifications ?? state?.roomNotifications ?? null) : null;
+  const effNotifMode = effectiveNotificationMode(roomNotifPrefs);
+  const muteRemaining = formatMuteRemaining(roomNotifPrefs);
+  const hasCustomNotifPrefs = Boolean(roomNotifPrefs && !isDefaultRoomNotificationPrefs(roomNotifPrefs));
+  const notifTooltip =
+    effNotifMode === "muted"
+      ? `Notifications: Muted${muteRemaining ? ` (${muteRemaining})` : ""}`
+      : effNotifMode === "important"
+        ? "Notifications: Important only"
+        : "Notifications: All messages";
   const isWorking = Boolean(liveTurn || (state?.room === activeRoom && state.busy));
   const titleText = isRoom ? (room?.name ?? `Room #${activeRoom}`) : routeTitle(route, state);
 
@@ -87,7 +103,9 @@ export function WorkspaceHeader({ isMac, platform, onMinimize, onToggleMaximize,
           />
         )}
 
-        {isRoom && room?.goal ? (
+        {isRoom && roomNotifPrefs?.icon ? (
+          <RoomIconBadge icon={roomNotifPrefs.icon} roomName={titleText} size="xs" />
+        ) : isRoom && room?.goal ? (
           <span aria-hidden="true" style={{ backgroundColor: goalDotColor(room.goal) }} className="h-2 w-2 shrink-0 rounded-full" />
         ) : null}
 
@@ -138,14 +156,38 @@ export function WorkspaceHeader({ isMac, platform, onMinimize, onToggleMaximize,
         </button>
 
         {isRoom && (
-          <IconButton
-            size="sm"
-            variant="ghost"
-            aria-label="Room node card & links"
-            tooltip="Node card & links"
-            icon={<Info className="h-3.5 w-3.5" />}
-            onClick={() => store.getState().navigate({ kind: "nodeDetails", roomId: activeRoom })}
-          />
+          <>
+            <IconButton
+              size="sm"
+              variant="ghost"
+              data-testid="room-notifications-trigger"
+              aria-label="Room notification settings"
+              tooltip={notifTooltip}
+              onClick={() => setNotifModalOpen(true)}
+              icon={
+                <span className="relative inline-flex items-center justify-center">
+                  {effNotifMode === "muted" ? (
+                    <BellOff className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />
+                  ) : effNotifMode === "important" ? (
+                    <BellRing className="h-3.5 w-3.5 text-[var(--eh-accent)]" />
+                  ) : (
+                    <Bell className="h-3.5 w-3.5" />
+                  )}
+                  {hasCustomNotifPrefs && effNotifMode !== "muted" && (
+                    <span aria-hidden="true" className="absolute -top-0.5 -right-0.5 h-1.5 w-1.5 rounded-full bg-[var(--eh-accent)]" />
+                  )}
+                </span>
+              }
+            />
+            <IconButton
+              size="sm"
+              variant="ghost"
+              aria-label="Room node card & links"
+              tooltip="Node card & links"
+              icon={<Info className="h-3.5 w-3.5" />}
+              onClick={() => store.getState().navigate({ kind: "nodeDetails", roomId: activeRoom })}
+            />
+          </>
         )}
 
         <ThemePopover />
@@ -170,6 +212,8 @@ export function WorkspaceHeader({ isMac, platform, onMinimize, onToggleMaximize,
           </div>
         )}
       </div>
+
+      {isRoom && <RoomNotificationModal roomId={activeRoom} open={notifModalOpen} onOpenChange={setNotifModalOpen} />}
     </header>
   );
 }

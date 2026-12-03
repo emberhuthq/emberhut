@@ -2,6 +2,7 @@ import type { Author } from "../wire.ts";
 import type { BusySendMode, QueueTarget } from "./chat.ts";
 import type { Day, Instant, Reply } from "./common.ts";
 import type { AssistantAccount, UsageRow } from "./runtime.ts";
+import type { RoomNotificationPrefs } from "./roomNotifications.ts";
 import type { Issue, TaskArtifact, TaskLive, NeedKind } from "./tasks.ts";
 
 export interface RoomRow {
@@ -24,6 +25,7 @@ export interface RoomRow {
   parent?: number | null;
   task?: number | null;
   anchor?: number | null;
+  notifications?: RoomNotificationPrefs | null;
 }
 
 export interface WorkRow {

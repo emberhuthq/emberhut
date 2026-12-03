@@ -31,6 +31,7 @@ import {
   useToast,
 } from "@/design-system/index.ts";
 import { bytesToBase64DataUrl } from "@/features/fileViewer/fileViewerUtils.ts";
+import { RoomNotificationsOverviewCard } from "@/features/notifications/RoomNotificationsOverviewCard.tsx";
 import { PREVIEW_FACTS } from "@/features/phase4PreviewData.ts";
 import { getDesktopBridge } from "@/platform/bridge.ts";
 import type { LockSnapshot, UpdaterStatus } from "@/shared/ipc.ts";
@@ -661,6 +662,9 @@ export function SettingsPrivacyPane() {
           </div>
         </CardBody>
       </Card>
+
+      {/* Per-room notification preferences overview */}
+      <RoomNotificationsOverviewCard />
 
       {/* Dark room */}
       <Card>

@@ -7,6 +7,7 @@ import type {
   LiveSubagentEvent,
   LiveThink,
   LiveTurnEnd,
+  RoomNotificationsEvent,
   RoomStreamEvent,
 } from "./types.ts";
 import { SSE_EVENTS } from "./wire.ts";
@@ -130,4 +131,21 @@ export function decodeRoomStreamEvent(event: string, data: string): RoomStreamEv
     default:
       return undefined;
   }
+}
+
+/** Decodes a `room_notifications` SSE event payload from `/api/live`. */
+export function decodeRoomNotificationsEvent(data: string): RoomNotificationsEvent | undefined {
+  const parsed = safeJsonParse(data);
+  if (!parsed || typeof parsed !== "object") return undefined;
+  const p = parsed as Partial<RoomNotificationsEvent>;
+  if (
+    typeof p.room !== "number" ||
+    !p.notifications ||
+    typeof p.notifications !== "object" ||
+    typeof p.effectiveMode !== "string" ||
+    typeof p.updatedAt !== "string"
+  ) {
+    return undefined;
+  }
+  return p as RoomNotificationsEvent;
 }

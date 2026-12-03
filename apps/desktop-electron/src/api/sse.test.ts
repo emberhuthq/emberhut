@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decodeRoomStreamEvent, parseSse } from "./sse.ts";
+import { decodeRoomNotificationsEvent, decodeRoomStreamEvent, parseSse } from "./sse.ts";
 
 function streamFromChunks(chunks: string[]): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
@@ -50,5 +50,46 @@ describe("SSE parser and v3 event decoder", () => {
 
     expect(decodeRoomStreamEvent("delta", "{invalid")).toBeUndefined();
     expect(decodeRoomStreamEvent("unknown", "{}")).toBeUndefined();
+  });
+
+  it("decodes room_notifications SSE payloads for badge and image icons and rejects invalid frames", () => {
+    const badgeEvt = decodeRoomNotificationsEvent(
+      JSON.stringify({
+        room: 2,
+        notifications: {
+          mode: "important",
+          priority: "time_sensitive",
+          sound: "chime",
+          preview: "room_only",
+          customTitle: "Production Ops",
+          icon: { kind: "badge", glyph: "🔥", color: "#E0501E" },
+        },
+        effectiveMode: "important",
+        updatedAt: "2026-12-03T11:30:00.000Z",
+      }),
+    );
+    expect(badgeEvt?.room).toBe(2);
+    expect(badgeEvt?.notifications.icon).toEqual({ kind: "badge", glyph: "🔥", color: "#E0501E" });
+
+    const imageEvt = decodeRoomNotificationsEvent(
+      JSON.stringify({
+        room: 5,
+        notifications: {
+          mode: "muted",
+          mutedUntil: 1800003600,
+          priority: "passive",
+          sound: "silent",
+          preview: "hidden",
+          icon: { kind: "image", path: "avatars/ops.png" },
+        },
+        effectiveMode: "muted",
+        updatedAt: "2026-12-03T11:35:00.000Z",
+      }),
+    );
+    expect(imageEvt?.notifications.icon).toEqual({ kind: "image", path: "avatars/ops.png" });
+
+    expect(decodeRoomNotificationsEvent("{bad")).toBeUndefined();
+    expect(decodeRoomNotificationsEvent(JSON.stringify({ room: "2" }))).toBeUndefined();
+    expect(decodeRoomNotificationsEvent(JSON.stringify({ room: 2, notifications: {} }))).toBeUndefined();
   });
 });

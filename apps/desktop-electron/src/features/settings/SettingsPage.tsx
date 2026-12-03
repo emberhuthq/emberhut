@@ -108,7 +108,7 @@ const SETTINGS_NAV: readonly NavMeta[] = [
     id: "privacy",
     group: "Safety & Memory",
     label: "Privacy & Notifications",
-    keywords: "quiet hours alerts test dark room archived",
+    keywords: "quiet hours alerts test dark room archived notifications rooms mute sound preview badge icon custom title",
     icon: <Shield className="h-4 w-4" />,
   },
   {

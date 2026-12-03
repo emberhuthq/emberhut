@@ -12,6 +12,10 @@ import type {
   PinnedMessage,
   QueuedMessage,
   RoomAccountPage,
+  RoomNotificationPage,
+  RoomNotificationPatch,
+  RoomNotificationPrefs,
+  RoomNotificationsEvent,
   RoomTargetChange,
   RoomTargetPage,
   TalkRequest,
@@ -21,6 +25,7 @@ import type { ThemeChange, ThemePage } from "@/design-system/theme/types.ts";
 import type { HutStatusSnapshot, SessionTokens } from "@/shared/ipc.ts";
 import { parseDeepLink, routeKey, sameRoute, type DesktopRoute } from "@/app/routes.ts";
 import { clearHeicPreviewCache } from "@/features/fileViewer/heicClient.ts";
+import { clearRoomIconCaches, resolveRoomNotificationIconDataUrl } from "@/features/notifications/roomIconRenderer.ts";
 import { getDesktopBridge } from "@/platform/bridge.ts";
 import {
   clearServerOfflineCache,
@@ -30,6 +35,13 @@ import {
   reconcileHydratedRoomMessages,
 } from "./offlineCache.ts";
 import { isWithinQuietHours } from "./quietHours.ts";
+import {
+  applyRoomNotificationPatchLocal,
+  effectiveNotificationMode,
+  evaluateRoomNotification,
+  isDefaultRoomNotificationPrefs,
+  normalizeRoomNotificationPrefs,
+} from "./roomNotifications.ts";
 import { createLiveStore, reconcilePolledState, type LiveState } from "./liveStore.ts";
 import {
   PREVIEW_LIVE_TURN,
@@ -132,6 +144,8 @@ export interface WorkspaceState {
   pinnedByRoom: Record<number, PinnedMessage[]>;
   queuedByRoom: Record<number, QueuedMessage[]>;
   busySendMode: BusySendMode;
+  roomNotificationsByRoom: Record<number, RoomNotificationPrefs>;
+  roomNotificationsLoading: Record<number, boolean>;
 
   drafts: Record<number, string>;
   replyTargets: Record<number, ReplyTarget | null>;
@@ -228,6 +242,10 @@ export interface WorkspaceState {
   setRoomAccount: (roomId: number, account: string | null) => Promise<void>;
   refreshUsage: () => Promise<void>;
 
+  loadRoomNotifications: (roomId: number) => Promise<RoomNotificationPage>;
+  updateRoomNotifications: (roomId: number, patch: RoomNotificationPatch) => Promise<RoomNotificationPage>;
+  applyRoomNotificationsEvent: (event: RoomNotificationsEvent) => void;
+
   syncThemeToServer: (change: ThemeChange) => Promise<ThemePage | null>;
   dispose: () => void;
 }
@@ -258,6 +276,49 @@ export interface CreateWorkspaceStoreOptions {
   onThemeSync?: (page: ThemePage) => void;
 }
 
+function extractRoomNotificationsMap(state: EmberhutState | null | undefined): Record<number, RoomNotificationPrefs> {
+  const map: Record<number, RoomNotificationPrefs> = {};
+  if (!state) return map;
+  for (const r of state.rooms ?? []) {
+    if (r.notifications) {
+      map[r.id] = normalizeRoomNotificationPrefs(r.notifications);
+    } else if (r.id === state.room && state.roomNotifications) {
+      map[r.id] = normalizeRoomNotificationPrefs(state.roomNotifications);
+    } else {
+      map[r.id] = normalizeRoomNotificationPrefs(null);
+    }
+  }
+  if (state.roomNotifications && !(state.room in map)) {
+    map[state.room] = normalizeRoomNotificationPrefs(state.roomNotifications);
+  }
+  return map;
+}
+
+function applyRoomNotificationPrefsToState(
+  prev: WorkspaceState,
+  roomId: number,
+  prefs: RoomNotificationPrefs,
+): Pick<WorkspaceState, "roomNotificationsByRoom" | "state"> {
+  const normalized = normalizeRoomNotificationPrefs(prefs);
+  const wirePrefs = isDefaultRoomNotificationPrefs(normalized) ? null : normalized;
+  const nextByRoom = { ...prev.roomNotificationsByRoom, [roomId]: normalized };
+  if (!prev.state) {
+    return { roomNotificationsByRoom: nextByRoom, state: prev.state };
+  }
+  const nextRooms = prev.state.rooms
+    ? prev.state.rooms.map((r) => (r.id === roomId ? { ...r, notifications: wirePrefs } : r))
+    : prev.state.rooms;
+  const nextRoomNotifications = prev.state.room === roomId ? wirePrefs : prev.state.roomNotifications;
+  return {
+    roomNotificationsByRoom: nextByRoom,
+    state: {
+      ...prev.state,
+      ...(nextRooms !== undefined ? { rooms: nextRooms } : {}),
+      ...(prev.state.room === roomId ? { roomNotifications: nextRoomNotifications } : {}),
+    },
+  };
+}
+
 export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}): StoreApi<WorkspaceState> {
   const liveStore = createLiveStore();
   let client: EmberhutApiClient | null = null;
@@ -273,15 +334,65 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
   let connectGeneration = 0;
   let liveStateArrived = false;
 
-  const notifyOs = (title: string, body: string | undefined, deepLink?: string) => {
-    if (isWithinQuietHours()) return;
+  const notifyRoomOs = (opts: {
+    roomId: number;
+    importance: "normal" | "important";
+    body: string;
+    eventTitle?: string;
+    deepLink?: string;
+    prefsOverride?: RoomNotificationPrefs | null;
+    ignoreQuietHours?: boolean;
+  }): void => {
     if (typeof window === "undefined") return;
-    try {
-      const api = window.emberhut;
-      api?.shell?.notify({ title, body, deepLink }).catch(() => undefined);
-    } catch {
-      // Ignore notification errors outside desktop shell
+    const cur = store.getState();
+    const roomRow = cur.state?.rooms?.find((r) => r.id === opts.roomId);
+    const prefs =
+      opts.prefsOverride ??
+      cur.roomNotificationsByRoom[opts.roomId] ??
+      roomRow?.notifications ??
+      (cur.state?.room === opts.roomId ? cur.state.roomNotifications : null);
+
+    const evaluated = evaluateRoomNotification({
+      prefs,
+      importance: opts.importance,
+      roomId: opts.roomId,
+      roomName: roomRow?.name ?? (opts.roomId === 1 ? "Emberhut" : `Room #${opts.roomId}`),
+      senderLabel: cur.state?.emberName?.name ?? "Emberhut",
+      eventTitle: opts.eventTitle,
+      body: opts.body,
+      deepLink: opts.deepLink,
+      quietHoursActive: opts.ignoreQuietHours ? false : isWithinQuietHours(),
+    });
+    if (!evaluated) return;
+
+    const dispatch = (iconDataUrl: string | null) => {
+      try {
+        const api = window.emberhut;
+        api?.shell
+          ?.notify({
+            title: evaluated.title,
+            body: evaluated.body,
+            deepLink: evaluated.deepLink,
+            silent: evaluated.silent,
+            urgency: evaluated.urgency,
+            sound: evaluated.sound,
+            icon: evaluated.icon,
+            iconDataUrl,
+          })
+          .catch(() => undefined);
+      } catch {
+        // Ignore notification errors outside desktop shell
+      }
+    };
+
+    if (!evaluated.icon) {
+      dispatch(null);
+      return;
     }
+
+    resolveRoomNotificationIconDataUrl(evaluated.icon, client)
+      .then((dataUrl) => dispatch(dataUrl))
+      .catch(() => dispatch(null));
   };
 
   const stopStreams = () => {
@@ -313,12 +424,26 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
       for (const row of nextNeedRows) {
         const tid = row.task ?? 0;
         if (tid > 0 && !seenNeedTaskIds.has(tid)) {
-          notifyOs("Needs your input", row.title, `emberhut://task/${tid}`);
+          const targetRoomId = reconciled.rooms?.find((r) => row.pid != null && r.project === row.pid)?.id ?? 1;
+          notifyRoomOs({
+            roomId: targetRoomId,
+            importance: "important",
+            eventTitle: "Needs your input",
+            body: row.title,
+            deepLink: `emberhut://task/${tid}`,
+          });
         }
       }
       for (const appr of nextApprovals) {
         if (!seenApprovalIds.has(appr.id)) {
-          notifyOs("Approval requested", appr.summary || appr.target || appr.kind, `emberhut://approval/${appr.id}`);
+          const targetRoomId = reconciled.agents?.find((a) => a.id === appr.agent)?.room ?? 1;
+          notifyRoomOs({
+            roomId: targetRoomId,
+            importance: "important",
+            eventTitle: "Approval requested",
+            body: appr.summary || appr.target || appr.kind,
+            deepLink: `emberhut://approval/${appr.id}`,
+          });
         }
       }
     }
@@ -338,6 +463,8 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
       liveState.set(room, reconciled.live ?? null);
     }
 
+    const nextRoomNotifications = extractRoomNotificationsMap(reconciled);
+
     store.setState({
       state: reconciled,
       busySendMode: busyMode,
@@ -348,6 +475,7 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
       },
       pinnedByRoom: { ...prev.pinnedByRoom, [room]: serverPinned },
       queuedByRoom: { ...prev.queuedByRoom, [room]: nextQueued },
+      roomNotificationsByRoom: { ...prev.roomNotificationsByRoom, ...nextRoomNotifications },
       liveTurn: liveStore.getState().byRoom[prev.activeRoom] ?? null,
     });
 
@@ -412,9 +540,13 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
               const isOtherRoom = cur.route.kind !== "room" || cur.activeRoom !== room;
               if (!msg.mine && cur.connectionMode !== "preview" && (isInactiveWindow || isOtherRoom) && !notifiedMsgIds.has(msg.id)) {
                 notifiedMsgIds.add(msg.id);
-                const roomName = cur.state?.rooms?.find((r) => r.id === room)?.name ?? "Emberhut";
                 const excerpt = msg.text.replace(/\s+/g, " ").trim().slice(0, 200);
-                notifyOs(roomName, excerpt || "New message", `emberhut://room/${room}`);
+                notifyRoomOs({
+                  roomId: room,
+                  importance: "normal",
+                  body: excerpt || "New message",
+                  deepLink: `emberhut://room/${room}`,
+                });
               }
               store.setState((prev) => {
                 const list = prev.roomMessages[room] ?? [];
@@ -448,6 +580,10 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
             .getState()
             .refreshRoomState(room)
             .catch(() => undefined);
+        },
+        onRoomNotifications: (evt) => {
+          activeClient.resetStateCache();
+          store.getState().applyRoomNotificationsEvent(evt);
         },
       })
       .catch(() => undefined);
@@ -510,6 +646,8 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
       pinnedByRoom: initialPinned,
       queuedByRoom: options.demoMode === "queue" ? { [initialRoomId]: [...PREVIEW_QUEUED] } : {},
       busySendMode: "queue",
+      roomNotificationsByRoom: extractRoomNotificationsMap(initialPreview),
+      roomNotificationsLoading: {},
 
       drafts: {},
       replyTargets: {},
@@ -668,6 +806,8 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
           roomHasEarlier: { 1: true },
           pinnedByRoom: initialPinned,
           queuedByRoom: demoMode === "queue" ? { 1: [...PREVIEW_QUEUED] } : {},
+          roomNotificationsByRoom: extractRoomNotificationsMap(preview),
+          roomNotificationsLoading: {},
           liveTurn: demoMode === "live" || demoMode === "queue" ? PREVIEW_LIVE_TURN : null,
           reportPane:
             demoMode === "report"
@@ -692,6 +832,7 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
         if (prevPrimary && prevPrimary.trim().replace(/\/+$/, "") !== normalizedNext) {
           clearServerOfflineCache(prevPrimary).catch(() => undefined);
           clearHeicPreviewCache();
+          clearRoomIconCaches();
         }
         connectGeneration += 1;
         const myConnectGen = connectGeneration;
@@ -738,6 +879,8 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
           roomHasEarlier: {},
           pinnedByRoom: {},
           queuedByRoom: {},
+          roomNotificationsByRoom: {},
+          roomNotificationsLoading: {},
           attachments: {},
           failedSends: {},
           replyTargets: {},
@@ -765,7 +908,7 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
               const hydratedMessages = hydrated.room?.messages ?? hydratedState?.chat ?? prev.roomMessages[room] ?? [];
               const hydratedPinned = hydrated.room?.pinned ?? hydratedState?.pinned ?? prev.pinnedByRoom[room] ?? [];
               return {
-                ...(hydratedState ? { state: hydratedState } : {}),
+                ...(hydratedState ? { state: hydratedState, roomNotificationsByRoom: extractRoomNotificationsMap(hydratedState) } : {}),
                 ...(hydratedMessages.length > 0 ? { roomMessages: { ...prev.roomMessages, [room]: hydratedMessages } } : {}),
                 ...(hydratedPinned.length > 0 ? { pinnedByRoom: { ...prev.pinnedByRoom, [room]: hydratedPinned } } : {}),
               };
@@ -804,6 +947,7 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
           clearServerOfflineCache(prevPrimary).catch(() => undefined);
         }
         clearHeicPreviewCache();
+        clearRoomIconCaches();
         stopStreams();
         failoverCtrl?.stop();
         failoverCtrl = null;
@@ -1507,6 +1651,54 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
         if (!client || get().connectionMode === "preview") return;
         await client.checkUsage();
         await get().loadRuntimeDetails(get().activeRoom);
+      },
+
+      loadRoomNotifications: async (roomId) => {
+        const cur = get();
+        const existing = cur.roomNotificationsByRoom[roomId] ?? cur.state?.rooms?.find((r) => r.id === roomId)?.notifications ?? null;
+        if (!client || cur.connectionMode === "preview") {
+          const normalized = normalizeRoomNotificationPrefs(existing);
+          return {
+            room: roomId,
+            notifications: normalized,
+            effectiveMode: effectiveNotificationMode(normalized),
+            updatedAt: null,
+          };
+        }
+        set((s) => ({ roomNotificationsLoading: { ...s.roomNotificationsLoading, [roomId]: true } }));
+        try {
+          const page = await client.getRoomNotifications(roomId);
+          set((s) => applyRoomNotificationPrefsToState(s, roomId, page.notifications));
+          return page;
+        } finally {
+          set((s) => ({ roomNotificationsLoading: { ...s.roomNotificationsLoading, [roomId]: false } }));
+        }
+      },
+
+      updateRoomNotifications: async (roomId, patch) => {
+        const cur = get();
+        const existing = cur.roomNotificationsByRoom[roomId] ?? cur.state?.rooms?.find((r) => r.id === roomId)?.notifications ?? null;
+        if (!client || cur.connectionMode === "preview") {
+          const page = applyRoomNotificationPatchLocal(roomId, existing, patch);
+          set((s) => applyRoomNotificationPrefsToState(s, roomId, page.notifications));
+          return page;
+        }
+        const page = await client.patchRoomNotifications(roomId, patch);
+        client.resetStateCache();
+        set((s) => applyRoomNotificationPrefsToState(s, roomId, page.notifications));
+        const next = get();
+        if (next.primaryUrl && next.state) {
+          persistWorkspaceSnapshot(next.primaryUrl, next.state.room, next.state);
+        }
+        return page;
+      },
+
+      applyRoomNotificationsEvent: (event) => {
+        set((s) => applyRoomNotificationPrefsToState(s, event.room, event.notifications));
+        const next = get();
+        if (next.connectionMode !== "preview" && next.primaryUrl && next.state) {
+          persistWorkspaceSnapshot(next.primaryUrl, next.state.room, next.state);
+        }
       },
 
       syncThemeToServer: async (change) => {
