@@ -51,10 +51,12 @@ function MicroUsageBars({ account }: { account: RoomAccountBadge }) {
 export interface RuntimeCapsuleProps {
   roomId: number;
   isMac: boolean;
+  variant?: "capsule" | "inline";
+  popoverSide?: "top" | "bottom";
 }
 
-/** Unified 28px room runtime capsule (`[Target · Model · micro-bars ⌄]`, `Cmd/Ctrl+.`). */
-export function RuntimeCapsule({ roomId, isMac }: RuntimeCapsuleProps) {
+/** Room runtime selector (`Target · Model · micro-bars ⌄`, `Cmd/Ctrl+.`) rendered inline inside the composer or as a header capsule. */
+export function RuntimeCapsule({ roomId, isMac, variant = "capsule", popoverSide = "bottom" }: RuntimeCapsuleProps) {
   const store = useWorkspaceStoreApi();
   const { pushToast } = useToast();
   const state = useWorkspace((s) => s.state);
@@ -84,23 +86,31 @@ export function RuntimeCapsule({ roomId, isMac }: RuntimeCapsuleProps) {
   const modelsPage = runtime.models;
   const targetPage = runtime.target;
   const accountPage = runtime.account;
-  const currentModelId = model?.model ?? modelsPage?.default.model ?? "claude-sonnet-4-5";
+  const currentModelId = model?.model ?? modelsPage?.default?.model ?? "claude-sonnet-4-5";
+
+  const isInline = variant === "inline";
+  const showTargetInline = Boolean(offlineHut || target?.machine);
 
   const triggerContent = (
     <span className="flex items-center gap-1.5">
-      {offlineHut ? (
-        <WifiOff className="h-3.5 w-3.5 text-[var(--eh-warn)]" aria-hidden="true" />
-      ) : target?.machine ? (
-        <Laptop className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" aria-hidden="true" />
-      ) : (
-        <Server className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" aria-hidden="true" />
+      {showTargetInline &&
+        (offlineHut ? (
+          <WifiOff className="h-3 w-3 text-[var(--eh-warn)]" aria-hidden="true" />
+        ) : target?.machine ? (
+          <Laptop className="h-3 w-3 text-[var(--eh-text-muted)]" aria-hidden="true" />
+        ) : (
+          <Server className="h-3 w-3 text-[var(--eh-text-muted)]" aria-hidden="true" />
+        ))}
+      {(!isInline || showTargetInline) && (
+        <>
+          <span className="max-w-[110px] truncate text-[12px] text-[var(--eh-text-muted)]">{target?.label ?? "Server"}</span>
+          <span className="text-[var(--eh-text-faint)]">·</span>
+        </>
       )}
-      <span className="max-w-[110px] truncate text-[12px] text-[var(--eh-text-muted)]">{target?.label ?? "Server"}</span>
-      <span className="text-[var(--eh-text-faint)]">·</span>
       <span
         className={cn(
-          "max-w-[140px] truncate text-[12px] font-medium",
-          unavailableModel ? "text-[var(--eh-warn)]" : "text-[var(--eh-text)]",
+          "max-w-[160px] truncate text-[12px] font-medium",
+          unavailableModel ? "text-[var(--eh-warn)]" : isInline ? "text-[var(--eh-text-muted)]" : "text-[var(--eh-text)]",
         )}
       >
         {model?.label ?? "Default model"}
@@ -118,20 +128,33 @@ export function RuntimeCapsule({ roomId, isMac }: RuntimeCapsuleProps) {
     <Popover
       open={open}
       onOpenChange={(next) => store.getState().setRuntimePopoverOpen(next)}
-      align="end"
+      side={popoverSide}
+      align={isInline ? "start" : "end"}
       trigger={({ toggle, ...aria }) => (
-        <Tooltip content={`Room runtime settings (${isMac ? "⌘." : "Ctrl+."})`}>
+        <Tooltip content={`Model & runtime (${isMac ? "⌘." : "Ctrl+."})`}>
           <button
             type="button"
             data-testid="room-runtime-capsule"
             onClick={toggle}
             className={cn(
-              "inline-flex h-7 items-center rounded-[8px] border px-2.5 transition-colors",
-              limitedAccount
-                ? "border-[var(--eh-danger)] bg-[var(--eh-danger-soft)]"
-                : offlineHut || unavailableModel
-                  ? "border-[var(--eh-warn)] bg-[var(--eh-warn-soft)]"
-                  : "border-[var(--eh-border)] bg-[var(--eh-surface-raised)] hover:border-[var(--eh-outline)] hover:bg-[var(--eh-hover)]",
+              "inline-flex h-7 items-center rounded-[8px] transition-colors duration-150",
+              isInline
+                ? cn(
+                    "px-2",
+                    limitedAccount
+                      ? "bg-[var(--eh-danger-soft)]"
+                      : offlineHut || unavailableModel
+                        ? "bg-[var(--eh-warn-soft)]"
+                        : "hover:bg-[var(--eh-hover)]",
+                  )
+                : cn(
+                    "border px-2.5",
+                    limitedAccount
+                      ? "border-[var(--eh-danger)] bg-[var(--eh-danger-soft)]"
+                      : offlineHut || unavailableModel
+                        ? "border-[var(--eh-warn)] bg-[var(--eh-warn-soft)]"
+                        : "border-[var(--eh-border)] bg-[var(--eh-surface-raised)] hover:border-[var(--eh-outline)] hover:bg-[var(--eh-hover)]",
+                  ),
             )}
             {...aria}
           >
@@ -195,7 +218,7 @@ export function RuntimeCapsule({ roomId, isMac }: RuntimeCapsuleProps) {
         </div>
 
         {/* Section 2: Account & Usage */}
-        {accountPage && (
+        {accountPage?.current && (
           <div className="border-t border-[var(--eh-border-subtle)] pt-2.5">
             <div className="mb-1.5 flex items-center justify-between">
               <span className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">Account &amp; Quota</span>
@@ -219,7 +242,7 @@ export function RuntimeCapsule({ roomId, isMac }: RuntimeCapsuleProps) {
 
             {supportsUsageMeters(accountPage.current) ? (
               <div className="flex flex-col gap-1">
-                {accountPage.accounts.map((acct) => {
+                {(accountPage.accounts ?? []).map((acct) => {
                   const selected = accountPage.current.accountId === acct.id;
                   const pct5 = clampPct(acct.used5h);
                   const pct7 = clampPct(acct.used7d);
@@ -314,7 +337,7 @@ export function RuntimeCapsule({ roomId, isMac }: RuntimeCapsuleProps) {
                 </span>
                 {targetPage.target === "auto" && <Check className="h-3.5 w-3.5 text-[var(--eh-accent)]" />}
               </button>
-              {targetPage.huts.map((hut) => {
+              {(targetPage.huts ?? []).map((hut) => {
                 const pinned = typeof targetPage.target === "object" && targetPage.target.machine === hut.machine;
                 return (
                   <button

@@ -188,11 +188,15 @@ describe("Flagship Chat UI surfaces", () => {
 
     expect(screen.getByTestId("queued-messages-tray")).toBeInTheDocument();
     expect(screen.getByTestId("stop-turn-button")).toBeInTheDocument();
-    expect(screen.getByTestId("send-message-button")).toHaveTextContent("Queue");
+    expect(screen.queryByTestId("send-message-button")).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByTestId("composer-input"), { target: { value: "Check status next" } });
+    expect(screen.getByTestId("send-message-button")).toHaveAttribute("aria-label", "Queue");
+    expect(screen.getByTestId("stop-turn-button")).toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId("busy-send-mode-toggle"));
     await waitFor(() => {
-      expect(screen.getByTestId("send-message-button")).toHaveTextContent("Interrupt & send");
+      expect(screen.getByTestId("send-message-button")).toHaveAttribute("aria-label", "Interrupt & send");
     });
 
     const cancelButtons = screen.getAllByRole("button", { name: /Cancel queued message/i });
@@ -240,7 +244,7 @@ describe("Flagship Chat UI surfaces", () => {
         },
       },
     });
-    const { rerender } = renderWithProviders(<RuntimeCapsule roomId={1} isMac={false} />, store);
+    const { rerender } = renderWithProviders(<RuntimeCapsule roomId={1} isMac={false} variant="inline" />, store);
     expect(screen.queryByTestId("runtime-micro-meters")).not.toBeInTheDocument();
 
     store.setState({
@@ -263,7 +267,7 @@ describe("Flagship Chat UI surfaces", () => {
       <ThemeProvider>
         <ToastProvider>
           <WorkspaceStoreProvider value={store}>
-            <RuntimeCapsule roomId={1} isMac={false} />
+            <RuntimeCapsule roomId={1} isMac={false} variant="inline" />
           </WorkspaceStoreProvider>
         </ToastProvider>
       </ThemeProvider>,

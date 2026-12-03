@@ -327,8 +327,13 @@ async function run() {
     await page.waitForTimeout(500);
 
     const bodyTextInitial = await page.evaluate(() => document.body.innerText);
+    const connMode = await page.getByTestId("workspace-shell").getAttribute("data-connection-mode");
+    assert(connMode === "live", `Expected live connection mode on workspace shell, got ${String(connMode)}.`);
     assert(!bodyTextInitial.includes("PAIR-2048"), "Live mode leaked PAIR-2048 onboarding fixture.");
-    assert(bodyTextInitial.includes("SSE v3 Live") || bodyTextInitial.includes("Live"), "Expected Live / SSE v3 badge.");
+    assert(!bodyTextInitial.includes("SSE v3 Live"), "Consumer header leaked SSE v3 Live badge.");
+    assert(!bodyTextInitial.includes("Shell Preview"), "Consumer chrome leaked Shell Preview label.");
+    assert(!bodyTextInitial.includes("Server Link"), "Consumer chrome leaked Server Link label.");
+    assert(!bodyTextInitial.includes("Design System"), "Consumer chrome leaked Design System entry.");
     await snap(page, "01-live-chat.png");
 
     // 1. Send message and verify SQLite persistence + reload persistence

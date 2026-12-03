@@ -19,6 +19,7 @@ const browserFallbackBridge: EmberhutBridge = {
         isElectron: false,
         appVersion: "0.1.0",
         isMaximized: false,
+        devToolsEnabled: Boolean(import.meta.env.DEV),
       }),
   },
   window: {

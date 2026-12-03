@@ -72,9 +72,9 @@ function AppInner({ startup }: { startup: StartupParams }) {
   const store = useWorkspaceStoreApi();
 
   const route = useWorkspace((s) => s.route);
-  const sidebarOpen = useWorkspace((s) => s.sidebarOpen);
   const state = useWorkspace((s) => s.state);
   const emberName = state?.emberName?.name ?? null;
+  const sidebarOpen = useWorkspace((s) => s.sidebarOpen);
   const connectionMode = useWorkspace((s) => s.connectionMode);
   const hutStatus = useWorkspace((s) => s.hutStatus);
 
@@ -84,7 +84,11 @@ function AppInner({ startup }: { startup: StartupParams }) {
     isElectron: false,
     appVersion: "0.1.0",
     isMaximized: false,
+    devToolsEnabled: false,
   });
+  const [platformResolved, setPlatformResolved] = useState(false);
+
+  const devToolsEnabled = Boolean(platform.devToolsEnabled || (import.meta.env.DEV && !platform.isElectron));
 
   useEffect(() => {
     let active = true;
@@ -178,9 +182,12 @@ function AppInner({ startup }: { startup: StartupParams }) {
       .then((info) => {
         if (!active) return;
         setPlatform(info);
+        setPlatformResolved(true);
         bootstrapSession(info).catch(() => undefined);
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (active) setPlatformResolved(true);
+      });
 
     bridge.deepLink
       .getPending()
@@ -284,6 +291,13 @@ function AppInner({ startup }: { startup: StartupParams }) {
   useEffect(() => {
     bridge.menu.syncState({ sidebarOpen, emberName }).catch(() => undefined);
   }, [bridge, emberName, sidebarOpen]);
+
+  // Never expose Design System Gallery outside explicit dev-tools / Vite dev sessions.
+  useEffect(() => {
+    if (platformResolved && !devToolsEnabled && route.kind === "gallery") {
+      store.getState().navigate({ kind: "room", roomId: store.getState().activeRoom });
+    }
+  }, [devToolsEnabled, platformResolved, route.kind, store]);
 
   const isMac = platform.platform === "darwin";
 
@@ -450,39 +464,34 @@ function AppInner({ startup }: { startup: StartupParams }) {
     bridge.shell.openExternal(href).catch(() => undefined);
   };
 
+  const isStandaloneRoute = route.kind === "connect" || (route.kind === "gallery" && devToolsEnabled);
+
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-[var(--eh-bg)] text-[var(--eh-text)]">
-      <TitleBar
-        route={topRoute}
-        onRouteChange={handleTopRouteChange}
-        sidebarOpen={sidebarOpen}
-        onToggleSidebar={() => store.getState().toggleSidebar()}
-        onOpenSpotlight={() => {
-          if (topRoute !== "workspace") {
-            store.getState().navigate({ kind: "room", roomId: store.getState().activeRoom });
-          }
-          store.getState().setSpotlightOpen(true);
-        }}
-        onThemeChange={(appearance) => {
-          store
-            .getState()
-            .syncThemeToServer({ appearance })
-            .catch(() => undefined);
-        }}
-        platform={platform}
-        connectionMode={connectionMode}
-        onMinimize={() => {
-          bridge.window.minimize().catch(() => undefined);
-        }}
-        onToggleMaximize={() => {
-          bridge.window.toggleMaximize().catch(() => undefined);
-        }}
-        onClose={() => {
-          bridge.window.close().catch(() => undefined);
-        }}
-      />
+      {isStandaloneRoute && (
+        <TitleBar
+          route={topRoute}
+          onRouteChange={handleTopRouteChange}
+          onThemeChange={(appearance) => {
+            store
+              .getState()
+              .syncThemeToServer({ appearance })
+              .catch(() => undefined);
+          }}
+          platform={platform}
+          onMinimize={() => {
+            bridge.window.minimize().catch(() => undefined);
+          }}
+          onToggleMaximize={() => {
+            bridge.window.toggleMaximize().catch(() => undefined);
+          }}
+          onClose={() => {
+            bridge.window.close().catch(() => undefined);
+          }}
+        />
+      )}
 
-      {(route.kind === "gallery" || route.kind === "connect") && (
+      {isStandaloneRoute && (
         <Suspense
           fallback={
             <div className="flex flex-1 items-center justify-center bg-[var(--eh-surface)] p-8 text-[13px] text-[var(--eh-text-muted)]">
@@ -490,7 +499,7 @@ function AppInner({ startup }: { startup: StartupParams }) {
             </div>
           }
         >
-          {route.kind === "gallery" && <LazyDesignSystemGallery />}
+          {route.kind === "gallery" && devToolsEnabled && <LazyDesignSystemGallery />}
           {route.kind === "connect" && (
             <LazyConnectScreen
               initialServerUrl={hutStatus?.url ?? "http://127.0.0.1:18990"}
@@ -518,9 +527,20 @@ function AppInner({ startup }: { startup: StartupParams }) {
         </Suspense>
       )}
 
-      {route.kind !== "gallery" && route.kind !== "connect" && (
+      {!isStandaloneRoute && (
         <WorkspaceShell
           isMac={isMac}
+          platform={platform}
+          devToolsEnabled={devToolsEnabled}
+          onMinimize={() => {
+            bridge.window.minimize().catch(() => undefined);
+          }}
+          onToggleMaximize={() => {
+            bridge.window.toggleMaximize().catch(() => undefined);
+          }}
+          onClose={() => {
+            bridge.window.close().catch(() => undefined);
+          }}
           onStartHut={handleStartHut}
           onStopHut={handleStopHut}
           onMintLocalPairCode={handleMintCode}

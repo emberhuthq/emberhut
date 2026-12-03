@@ -146,7 +146,7 @@ function renderBlocks(tokens: readonly Token[], keyPrefix: string, onOpenLink?: 
       case "paragraph": {
         const t = token as Tokens.Paragraph;
         return (
-          <p key={key} className="my-1.5 leading-[1.6] first:mt-0 last:mb-0">
+          <p key={key} className="my-2 leading-[1.68] first:mt-0 last:mb-0">
             {renderInline(t.tokens, key, onOpenLink, inverted)}
           </p>
         );
@@ -155,13 +155,13 @@ function renderBlocks(tokens: readonly Token[], keyPrefix: string, onOpenLink?: 
         const t = token as Tokens.Text;
         if (t.tokens && t.tokens.length > 0) {
           return (
-            <p key={key} className="my-1.5 leading-[1.6] first:mt-0 last:mb-0">
+            <p key={key} className="my-2 leading-[1.68] first:mt-0 last:mb-0">
               {renderInline(t.tokens, key, onOpenLink, inverted)}
             </p>
           );
         }
         return (
-          <p key={key} className="my-1.5 leading-[1.6] first:mt-0 last:mb-0">
+          <p key={key} className="my-2 leading-[1.68] first:mt-0 last:mb-0">
             {t.text}
           </p>
         );
@@ -176,8 +176,8 @@ function renderBlocks(tokens: readonly Token[], keyPrefix: string, onOpenLink?: 
           <blockquote
             key={key}
             className={cn(
-              "my-2 border-l-2 pl-3 text-[13.5px] italic",
-              inverted ? "border-current/50 opacity-90" : "border-[var(--eh-accent)]/60 text-[var(--eh-text-muted)]",
+              "my-2.5 border-l-2 pl-3.5 text-[14px] italic",
+              inverted ? "border-current/50 opacity-90" : "border-[var(--eh-border)] text-[var(--eh-text-muted)]",
             )}
           >
             {renderBlocks(t.tokens, key, onOpenLink, inverted)}
@@ -191,10 +191,10 @@ function renderBlocks(tokens: readonly Token[], keyPrefix: string, onOpenLink?: 
           <ListTag
             key={key}
             start={t.ordered && typeof t.start === "number" ? t.start : undefined}
-            className={cn("my-1.5 flex flex-col gap-1 pl-5", t.ordered ? "list-decimal" : "list-disc")}
+            className={cn("my-2 flex flex-col gap-1.5 pl-5", t.ordered ? "list-decimal" : "list-disc")}
           >
             {t.items.map((item, itemIdx) => (
-              <li key={`${key}-li-${itemIdx}`} className={cn("leading-[1.55]", item.task && "list-none -ml-5 flex items-start gap-2")}>
+              <li key={`${key}-li-${itemIdx}`} className={cn("leading-[1.62]", item.task && "list-none -ml-5 flex items-start gap-2")}>
                 {item.task && (
                   <input
                     type="checkbox"
@@ -213,15 +213,15 @@ function renderBlocks(tokens: readonly Token[], keyPrefix: string, onOpenLink?: 
       case "table": {
         const t = token as Tokens.Table;
         return (
-          <div key={key} className="my-2 overflow-x-auto rounded-[9px] border border-[var(--eh-border)]">
+          <div key={key} className="my-2.5 overflow-x-auto rounded-[10px] border border-[var(--eh-border-subtle)]">
             <table className="w-full border-collapse text-left text-[13px]">
-              <thead className="bg-[var(--eh-surface-raised)] text-[12px] font-semibold text-[var(--eh-text)]">
+              <thead className="bg-[var(--eh-surface-raised)]/60 text-[12px] font-semibold text-[var(--eh-text)]">
                 <tr>
                   {t.header.map((cell, cIdx) => (
                     <th
                       key={`${key}-th-${cIdx}`}
                       style={{ textAlign: cell.align ?? undefined }}
-                      className="border-b border-[var(--eh-border)] px-3 py-2"
+                      className="border-b border-[var(--eh-border-subtle)] px-3 py-2"
                     >
                       {renderInline(cell.tokens, `${key}-th-${cIdx}`, onOpenLink, inverted)}
                     </th>
@@ -268,7 +268,7 @@ export function Markdown({ source, onOpenLink, inverted = false, className }: Ma
   const tokens = useMemo(() => marked.lexer(source, { gfm: true, breaks: true }), [source]);
 
   return (
-    <div className={cn("select-text break-words text-[13.5px] leading-[1.6]", className)}>
+    <div className={cn("select-text break-words text-[14.5px] leading-[1.68]", className)}>
       {renderBlocks(tokens, "md", onOpenLink, inverted)}
     </div>
   );

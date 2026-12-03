@@ -291,8 +291,8 @@ export function ConnectScreen({
             )}
           </CardBody>
           <CardFooter className="flex-wrap justify-between gap-2">
-            <Button size="sm" variant="ghost" onClick={() => onNavigateRoute("gallery")}>
-              Design System Gallery
+            <Button size="sm" variant="ghost" onClick={() => onNavigateRoute("workspace")}>
+              Return to Workspace
             </Button>
             <div className="flex items-center gap-2">
               {onStartOnboarding && (
@@ -300,9 +300,6 @@ export function ConnectScreen({
                   Setup Wizard
                 </Button>
               )}
-              <Button size="sm" variant="subtle" onClick={() => onNavigateRoute("workspace")}>
-                Open Workspace Preview
-              </Button>
             </div>
           </CardFooter>
         </Card>

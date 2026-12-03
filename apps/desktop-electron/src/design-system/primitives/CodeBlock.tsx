@@ -31,16 +31,16 @@ export function CodeBlock({ code, language, className }: CodeBlockProps) {
   };
 
   return (
-    <div className={cn("my-2 overflow-hidden rounded-[10px] border border-[var(--eh-border)] bg-[var(--eh-code-bg)]", className)}>
-      <div className="flex items-center justify-between border-b border-[var(--eh-border-subtle)] bg-[var(--eh-code-header)] px-3 py-1.5">
-        <span className="font-mono text-[11px] font-medium uppercase tracking-[0.04em] text-[var(--eh-text-faint)]">
+    <div className={cn("my-2.5 overflow-hidden rounded-[12px] border border-[var(--eh-border-subtle)] bg-[var(--eh-code-bg)]", className)}>
+      <div className="flex h-8 items-center justify-between border-b border-[var(--eh-border-subtle)] bg-[var(--eh-code-header)] px-3">
+        <span className="font-mono text-[11px] font-medium lowercase tracking-[0.02em] text-[var(--eh-text-faint)]">
           {language?.trim() || "text"}
         </span>
         <button
           type="button"
           onClick={handleCopy}
           aria-label={copied ? "Copied code" : "Copy code"}
-          className="inline-flex items-center gap-1 rounded-[6px] px-2 py-0.5 text-[11.5px] font-medium text-[var(--eh-text-muted)] transition-colors hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
+          className="inline-flex items-center gap-1 rounded-[6px] px-2 py-0.5 text-[11px] font-medium text-[var(--eh-text-muted)] transition-colors duration-150 hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
         >
           {copied ? (
             <>

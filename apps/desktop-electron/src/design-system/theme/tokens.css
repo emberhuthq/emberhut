@@ -54,8 +54,8 @@
   }
 
   ::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
+    width: 6px;
+    height: 6px;
   }
 
   ::-webkit-scrollbar-track {
@@ -65,8 +65,9 @@
   ::-webkit-scrollbar-thumb {
     background-color: var(--eh-scrollbar-thumb);
     border-radius: 999px;
-    border: 2px solid transparent;
+    border: 1.5px solid transparent;
     background-clip: content-box;
+    transition: background-color 150ms ease;
   }
 
   ::-webkit-scrollbar-thumb:hover {

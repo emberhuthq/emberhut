@@ -150,6 +150,7 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
       isElectron: true,
       appVersion: deps.appVersion,
       isMaximized: win?.isMaximized() ?? false,
+      devToolsEnabled: process.env.EMBERHUT_DEV_TOOLS === "1",
     };
   });
 

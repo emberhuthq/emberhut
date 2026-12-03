@@ -83,4 +83,60 @@ describe("SpotlightDialog & WorkspaceShell navigation", () => {
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
     expect(store.getState().route).toEqual({ kind: "room", roomId: 1 });
   });
+
+  it("gates Design System Gallery in Spotlight behind devToolsEnabled and strips dev badges from consumer workspace chrome", () => {
+    const storeHidden = createWorkspaceStore({ demoMode: "spotlight" });
+    render(
+      <ThemeProvider>
+        <ToastProvider>
+          <WorkspaceStoreProvider value={storeHidden}>
+            <SpotlightDialog isMac={false} />
+          </WorkspaceStoreProvider>
+        </ToastProvider>
+      </ThemeProvider>,
+    );
+    expect(screen.queryByText("Open Design System Gallery")).not.toBeInTheDocument();
+    cleanup();
+
+    const storeShown = createWorkspaceStore({ demoMode: "spotlight" });
+    render(
+      <ThemeProvider>
+        <ToastProvider>
+          <WorkspaceStoreProvider value={storeShown}>
+            <SpotlightDialog isMac={false} devToolsEnabled />
+          </WorkspaceStoreProvider>
+        </ToastProvider>
+      </ThemeProvider>,
+    );
+    expect(screen.getByText("Open Design System Gallery")).toBeInTheDocument();
+    cleanup();
+
+    const storeLive = createWorkspaceStore({ demoMode: null });
+    storeLive.setState({ connectionMode: "live", activeUrl: "http://127.0.0.1:44141" });
+    render(
+      <ThemeProvider>
+        <ToastProvider>
+          <WorkspaceStoreProvider value={storeLive}>
+            <WorkspaceShell
+              isMac={false}
+              onStartHut={() => Promise.reject(new Error("unused"))}
+              onStopHut={() => Promise.reject(new Error("unused"))}
+              onMintLocalPairCode={() => Promise.reject(new Error("unused"))}
+              onSaveSession={() => Promise.resolve()}
+              onOpenExternal={vi.fn()}
+              onSyncServerTheme={vi.fn()}
+            />
+          </WorkspaceStoreProvider>
+        </ToastProvider>
+      </ThemeProvider>,
+    );
+    const shell = screen.getByTestId("workspace-shell");
+    expect(shell).toHaveAttribute("data-connection-mode", "live");
+    expect(screen.queryByText("SSE v3 Live")).not.toBeInTheDocument();
+    expect(screen.queryByText("Shell Preview")).not.toBeInTheDocument();
+    expect(screen.queryByText("Server Link")).not.toBeInTheDocument();
+    expect(screen.queryByText("http://127.0.0.1:44141")).not.toBeInTheDocument();
+    expect(screen.queryByText("Design System Gallery")).not.toBeInTheDocument();
+    expect(screen.queryByText("Offline")).not.toBeInTheDocument();
+  });
 });

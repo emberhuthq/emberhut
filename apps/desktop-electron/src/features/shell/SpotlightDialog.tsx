@@ -40,10 +40,11 @@ function fuzzyMatch(query: string, haystacks: readonly (string | undefined | nul
 
 export interface SpotlightDialogProps {
   isMac: boolean;
+  devToolsEnabled?: boolean;
 }
 
 /** `Cmd/Ctrl+K` quick-jump spotlight palette across rooms, commands, tasks, projects, sessions, and views. */
-export function SpotlightDialog({ isMac }: SpotlightDialogProps) {
+export function SpotlightDialog({ isMac, devToolsEnabled = false }: SpotlightDialogProps) {
   const store = useWorkspaceStoreApi();
   const open = useWorkspace((s) => s.spotlightOpen);
   const state = useWorkspace((s) => s.state);
@@ -73,7 +74,7 @@ export function SpotlightDialog({ isMac }: SpotlightDialogProps) {
         section: "Rooms",
         label: room.name,
         subtitle: room.doing ?? (room.unread > 0 ? `${room.unread} unread` : "Chat room"),
-        badge: room.busy ? "Live" : undefined,
+        badge: room.busy ? "Active" : undefined,
         icon: <MessageSquare className="h-3.5 w-3.5 text-[var(--eh-accent)]" />,
         run: () => {
           store.getState().selectRoom(room.id);
@@ -141,17 +142,21 @@ export function SpotlightDialog({ isMac }: SpotlightDialogProps) {
           close();
         },
       },
-      {
-        id: "cmd-gallery",
-        section: "Commands",
-        label: "Open Design System Gallery",
-        subtitle: "Inspect semantic tokens and interactive components",
-        icon: <Palette className="h-3.5 w-3.5 text-[var(--eh-accent)]" />,
-        run: () => {
-          store.getState().navigate({ kind: "gallery" });
-          close();
-        },
-      },
+      ...(devToolsEnabled
+        ? [
+            {
+              id: "cmd-gallery",
+              section: "Commands" as const,
+              label: "Open Design System Gallery",
+              subtitle: "Inspect semantic tokens and interactive components",
+              icon: <Palette className="h-3.5 w-3.5 text-[var(--eh-accent)]" />,
+              run: () => {
+                store.getState().navigate({ kind: "gallery" });
+                close();
+              },
+            },
+          ]
+        : []),
     );
 
     for (const issue of state?.issues ?? []) {
@@ -255,7 +260,7 @@ export function SpotlightDialog({ isMac }: SpotlightDialogProps) {
     }
 
     return items;
-  }, [state, isMac, scheme, busySendMode, setAppearance, store, close]);
+  }, [state, isMac, scheme, busySendMode, setAppearance, store, close, devToolsEnabled]);
 
   const filtered = useMemo(() => {
     const trimmed = query.trim();

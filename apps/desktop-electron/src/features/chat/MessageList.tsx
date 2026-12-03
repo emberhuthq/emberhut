@@ -1,10 +1,10 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { AlertCircle, ArrowDown, History, Quote, RotateCcw, Sparkles, X } from "lucide-react";
+import { AlertCircle, ArrowDown, History, Quote, RotateCcw, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ChatMsg, Live, QueuedMessage } from "@/api/types.ts";
 import type { DesktopRoute } from "@/app/routes.ts";
-import { Button, EmptyState, IconButton } from "@/design-system/index.ts";
-import type { FailedOutgoing, ReplyTarget } from "@/state/workspaceStore.ts";
+import { Button, EmptyState, IconButton, LivingEmberMark } from "@/design-system/index.ts";
+import type { ConnectionMode, FailedOutgoing, ReplyTarget } from "@/state/workspaceStore.ts";
 import { LiveTurnView } from "./LiveTurnView.tsx";
 import { MessageBubble, isHtmlReportTarget } from "./MessageBubble.tsx";
 import { readDomMessageSelection, type DomMessageSelection } from "./quoteSelection.ts";
@@ -33,6 +33,7 @@ export interface MessageListProps {
   onNavigate: (route: DesktopRoute) => void;
   onOpenExternal: (url: string) => void;
   onConnectHut: () => void;
+  connectionMode?: ConnectionMode;
   isMac: boolean;
 }
 
@@ -61,6 +62,7 @@ export function MessageList({
   onNavigate,
   onOpenExternal,
   onConnectHut,
+  connectionMode = "preview",
   isMac,
 }: MessageListProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -124,7 +126,7 @@ export function MessageList({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [messages, onReply, selectionQuote]);
 
-  // Stick to bottom on new arrivals or height changes when already near bottom.
+  // Stick to bottom on new arrivals, height changes, or container resize when already near bottom.
   const totalVirtualHeight = virtualizer.getTotalSize();
   const tailSignature = `${roomId}:${messages.length}:${liveTurn?.text.length ?? 0}:${failedSends.length}:${totalVirtualHeight}`;
   useEffect(() => {
@@ -136,6 +138,19 @@ export function MessageList({
       }
     });
   }, [tailSignature, atBottom]);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || !atBottom || typeof ResizeObserver === "undefined") return undefined;
+    const ro = new ResizeObserver(() => {
+      if (scrollRef.current) {
+        scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+      }
+    });
+    ro.observe(el);
+    if (el.firstElementChild) ro.observe(el.firstElementChild);
+    return () => ro.disconnect();
+  }, [atBottom]);
 
   // Jump-to-message scroll + temporary ring highlight.
   useEffect(() => {
@@ -179,13 +194,15 @@ export function MessageList({
     return (
       <div className="flex flex-1 items-center justify-center bg-[var(--eh-surface)] px-6">
         <EmptyState
-          icon={<Sparkles className="h-5 w-5 text-[var(--eh-accent)]" />}
-          title={`Start talking in ${roomName}`}
-          description="Send a message below, drag files directly onto the chat canvas, or connect a running local hut."
+          icon={<LivingEmberMark size={28} state="idle" />}
+          title={roomName}
+          description={`Start a conversation below, drop files to attach, or press ${isMac ? "⌘K" : "Ctrl+K"} to search.`}
           action={
-            <Button variant="secondary" size="sm" onClick={onConnectHut}>
-              Connect Hut
-            </Button>
+            connectionMode === "offline" ? (
+              <Button variant="secondary" size="sm" onClick={onConnectHut}>
+                Connect to a Hut
+              </Button>
+            ) : undefined
           }
         />
       </div>
@@ -244,9 +261,9 @@ export function MessageList({
         onMouseUp={refreshSelection}
         onKeyUp={refreshSelection}
         data-testid="chat-message-list"
-        className="flex-1 overflow-y-auto px-4 py-4"
+        className="flex-1 overflow-y-auto px-5 pt-5 pb-6"
       >
-        <div className="mx-auto flex w-full max-w-[780px] flex-col">
+        <div className="mx-auto flex w-full max-w-[760px] flex-col">
           {/* Earlier History Pagination Button */}
           {hasEarlier && (
             <div className="mb-3 flex justify-center">
@@ -282,7 +299,7 @@ export function MessageList({
                       width: "100%",
                       transform: `translateY(${vRow.start}px)`,
                     }}
-                    className="pb-2.5"
+                    className="pb-5"
                   >
                     {renderBubble(msg)}
                   </div>
@@ -290,7 +307,7 @@ export function MessageList({
               })}
             </div>
           ) : (
-            <div className="flex flex-col gap-2.5">
+            <div className="flex flex-col gap-5">
               {messages.slice(-40).map((msg) => (
                 <div key={msg.id}>{renderBubble(msg)}</div>
               ))}

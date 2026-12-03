@@ -6,6 +6,7 @@ export interface PlatformInfo {
   isElectron: boolean;
   appVersion: string;
   isMaximized: boolean;
+  devToolsEnabled?: boolean;
 }
 
 export interface HutKeepLit {

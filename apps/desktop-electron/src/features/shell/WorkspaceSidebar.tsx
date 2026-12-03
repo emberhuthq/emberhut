@@ -1,24 +1,22 @@
 import {
   Activity,
-  Bot,
   Calendar,
   CalendarClock,
   CheckSquare,
+  ChevronDown,
   Compass,
   FolderKanban,
   Globe,
   Inbox,
   MoonStar,
-  MoreHorizontal,
   NotebookPen,
-  Palette,
+  PanelLeft,
   PlugZap,
   RefreshCw,
   Search,
   Server,
   Settings,
   ShieldCheck,
-  Sparkles,
   StickyNote,
   Target,
   Terminal,
@@ -39,7 +37,7 @@ export interface WorkspaceSidebarProps {
   isMac: boolean;
 }
 
-/** Primary application navigation rail: Ember home, triage queues, filterable rooms, More views, and hut status. */
+/** Calm application navigation rail: 40px identity bar, triage queues, rooms, More views, and quiet footer. */
 export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
   const store = useWorkspaceStoreApi();
   const state = useWorkspace((s) => s.state);
@@ -48,15 +46,14 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
   const liveTurn = useWorkspace((s) => s.liveTurn);
   const hutStatus = useWorkspace((s) => s.hutStatus);
   const connectionMode = useWorkspace((s) => s.connectionMode);
-  const activeUrl = useWorkspace((s) => s.activeUrl);
   const failover = useWorkspace((s) => s.failover);
-  const sseConnected = useWorkspace((s) => s.sseConnected);
 
   const [roomFilter, setRoomFilter] = useState("");
   const [retryingPrimary, setRetryingPrimary] = useState(false);
   const navContainerRef = useRef<HTMLDivElement | null>(null);
 
-  const isLive = connectionMode !== "preview";
+  const isLive = connectionMode === "live";
+  const isDegraded = connectionMode === "offline" || connectionMode === "reconnecting" || connectionMode === "fallback";
   const rooms = useMemo(() => state?.rooms ?? [], [state?.rooms]);
   const mainRoom = rooms.find((r) => r.id === 1);
   const listedRooms = useMemo(() => rooms.filter((r) => r.id !== 1), [rooms]);
@@ -74,8 +71,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
 
   const emberName = state?.emberName?.name ?? "Ember";
   const emberBusy = Boolean(liveTurn || mainRoom?.busy);
-  const emberSubtitle =
-    liveTurn?.doing ?? mainRoom?.doing ?? (isLive ? (sseConnected ? "Connected · Ready" : "Connecting…") : "Preview · Paper Theme");
+  const emberDoing = liveTurn?.doing ?? mainRoom?.doing ?? undefined;
 
   const handleNavKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
@@ -95,26 +91,11 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
   };
 
   const modKey = isMac ? "⌘" : "Ctrl+";
+  const sidebarShortcut = isMac ? "⌃⌘S" : "Ctrl+Shift+S";
 
-  const statusTone =
-    connectionMode === "offline"
-      ? "danger"
-      : connectionMode === "fallback" || connectionMode === "reconnecting"
-        ? "warn"
-        : isLive || hutStatus?.running
-          ? "success"
-          : "neutral";
-
-  const statusLabel =
-    connectionMode === "fallback"
-      ? "Fallback"
-      : connectionMode === "reconnecting"
-        ? "Reconnecting"
-        : connectionMode === "offline"
-          ? "Offline"
-          : isLive || hutStatus?.running
-            ? "Live"
-            : "Preview";
+  const degradedLabel = connectionMode === "fallback" ? "Fallback" : connectionMode === "reconnecting" ? "Reconnecting…" : "Offline";
+  const degradedTone = connectionMode === "offline" ? ("danger" as const) : ("warn" as const);
+  const healthyTooltip = hutStatus?.running ? "Local hut active" : isLive ? "Synced" : "Demo workspace";
 
   return (
     <div
@@ -123,35 +104,33 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
       data-testid="workspace-sidebar"
       className="flex h-full flex-col bg-[var(--eh-sidebar-bg)] text-[var(--eh-text)]"
     >
-      {/* Top Ember Identity Row (Room 1) */}
-      <div className="px-2.5 pt-2.5 pb-1.5">
-        <div className="flex items-center gap-1">
-          <ListRow
-            className="flex-1"
-            title={emberName}
-            subtitle={emberSubtitle}
-            leading={<LivingEmberMark size={20} state={emberBusy ? "working" : "idle"} />}
-            unread={Boolean(mainRoom?.unread)}
-            selected={route.kind === "room" && activeRoom === 1}
-            trailing={<span className="font-mono text-[10.5px] text-[var(--eh-text-faint)]">{modKey}0</span>}
-            onClick={() => store.getState().selectRoom(1)}
-          />
+      {/* Unified 40px Top Bar matching WorkspaceHeader plane */}
+      <div className="eh-drag-region flex h-10 shrink-0 select-none items-center justify-between gap-1.5 border-b border-[var(--eh-border-subtle)] px-2.5">
+        <div className="eh-no-drag flex min-w-0 flex-1 items-center gap-1">
+          {isMac && <div className="w-[72px] shrink-0" aria-hidden="true" />}
           <DropdownMenu
-            align="end"
+            align="start"
             aria-label="Workspace actions"
             items={[
               {
                 id: "spotlight",
-                label: "Command Palette…",
+                label: "Search Workspace…",
                 icon: <Search className="h-3.5 w-3.5" />,
                 shortcut: `${modKey}K`,
                 onSelect: () => store.getState().setSpotlightOpen(true),
               },
               {
-                id: "connect",
-                label: isLive ? "Connection & Hut…" : "Connect to Hut…",
-                icon: <PlugZap className="h-3.5 w-3.5" />,
-                onSelect: () => navigateTo({ kind: "connect" }),
+                id: "quick-note",
+                label: "Quick Note",
+                icon: <StickyNote className="h-3.5 w-3.5" />,
+                shortcut: isMac ? "⇧⌘N" : "Ctrl+Shift+N",
+                onSelect: () => store.getState().setQuickNoteOpen(true),
+              },
+              {
+                id: "machines",
+                label: "Huts & Machines",
+                icon: <Server className="h-3.5 w-3.5" />,
+                onSelect: () => navigateTo({ kind: "machines" }),
               },
               {
                 id: "settings",
@@ -160,30 +139,50 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
                 shortcut: `${modKey},`,
                 onSelect: () => navigateTo({ kind: "settings" }),
               },
-              {
-                id: "gallery",
-                label: "Design System Gallery",
-                icon: <Palette className="h-3.5 w-3.5" />,
-                onSelect: () => navigateTo({ kind: "gallery" }),
-              },
             ]}
             trigger={({ toggle, ...aria }) => (
-              <IconButton
-                size="sm"
-                variant="ghost"
+              <button
+                type="button"
                 aria-label="Workspace menu"
                 onClick={toggle}
-                icon={<MoreHorizontal className="h-3.5 w-3.5" />}
+                className="flex min-w-0 items-center gap-1.5 rounded-[7px] px-1.5 py-1 text-left transition-colors duration-150 hover:bg-[var(--eh-hover)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--eh-accent)]"
                 {...aria}
-              />
+              >
+                <LivingEmberMark size={16} state={emberBusy ? "working" : "idle"} />
+                <span className="truncate text-[13px] font-semibold tracking-[-0.015em] text-[var(--eh-text)]">{emberName}</span>
+                <ChevronDown className="h-3 w-3 shrink-0 text-[var(--eh-text-faint)]" aria-hidden="true" />
+              </button>
             )}
+          />
+        </div>
+
+        <div className="eh-no-drag shrink-0">
+          <IconButton
+            size="sm"
+            variant="ghost"
+            aria-label="Hide sidebar"
+            tooltip="Hide sidebar"
+            shortcut={sidebarShortcut}
+            onClick={() => store.getState().toggleSidebar()}
+            icon={<PanelLeft className="h-4 w-4" />}
           />
         </div>
       </div>
 
       {/* Scrollable Navigation Sections */}
-      <div className="flex flex-1 flex-col gap-3.5 overflow-y-auto px-2.5 py-1.5">
+      <div className="flex flex-1 flex-col gap-3.5 overflow-y-auto px-2.5 py-2.5">
         <div className="flex flex-col gap-0.5">
+          <ListRow
+            compact
+            data-testid="sidebar-nav-home"
+            title={mainRoom?.name ?? emberName}
+            subtitle={emberDoing}
+            leading={<LivingEmberMark size={14} state={emberBusy ? "working" : "idle"} />}
+            unread={Boolean(mainRoom?.unread)}
+            selected={route.kind === "room" && activeRoom === 1}
+            trailing={<span className="font-mono text-[10.5px] text-[var(--eh-text-faint)]">{modKey}0</span>}
+            onClick={() => store.getState().selectRoom(1)}
+          />
           <ListRow
             compact
             data-testid="sidebar-nav-needs"
@@ -452,61 +451,68 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
             trailing={<span className="font-mono text-[10.5px] text-[var(--eh-text-faint)]">{modKey},</span>}
             onClick={() => navigateTo({ kind: "settings" })}
           />
-          <ListRow
-            compact
-            title="Design System"
-            selected={route.kind === "gallery"}
-            leading={<Sparkles className="h-3.5 w-3.5 text-[var(--eh-accent)]" />}
-            onClick={() => navigateTo({ kind: "gallery" })}
-          />
         </Section>
       </div>
 
-      {/* Footer Hut & Failover Status Strip */}
-      <div className="border-t border-[var(--eh-border-subtle)] p-2.5">
-        <div className="flex flex-col gap-2 rounded-[10px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-2.5 py-2">
-          <div className="flex items-center justify-between gap-2">
+      {/* Calm Consumer Footer: quiet Settings + subtle dot when healthy; calm status pill only when degraded */}
+      <div className="shrink-0 border-t border-[var(--eh-border-subtle)] px-2.5 py-2">
+        {isDegraded ? (
+          <div className="flex flex-col gap-1.5 rounded-[10px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-2.5 py-2">
+            <div className="flex items-center justify-between gap-2">
+              <Tooltip content={failover?.lastError ?? degradedLabel}>
+                <Badge tone={degradedTone} dot>
+                  {degradedLabel}
+                </Badge>
+              </Tooltip>
+              <button
+                type="button"
+                onClick={() => navigateTo({ kind: "connect" })}
+                className="text-[11.5px] font-medium text-[var(--eh-accent)] hover:underline"
+              >
+                Switch hut
+              </button>
+            </div>
+            {connectionMode === "fallback" && (
+              <Button
+                size="sm"
+                variant="secondary"
+                loading={retryingPrimary}
+                iconLeft={<RefreshCw className="h-3 w-3" />}
+                onClick={() => {
+                  setRetryingPrimary(true);
+                  store
+                    .getState()
+                    .tryPrimary()
+                    .catch(() => undefined)
+                    .finally(() => setRetryingPrimary(false));
+                }}
+                className="h-6 text-[11px]"
+              >
+                Retry primary
+              </Button>
+            )}
+          </div>
+        ) : (
+          <div className="flex h-7 items-center justify-between gap-2">
             <button
               type="button"
-              onClick={() => navigateTo({ kind: "connect" })}
-              className="flex min-w-0 flex-1 items-center gap-2 text-left transition-opacity hover:opacity-85"
+              onClick={() => navigateTo({ kind: "settings" })}
+              className="flex items-center gap-2 rounded-[7px] px-1.5 py-1 text-[12px] font-medium text-[var(--eh-text-muted)] transition-colors duration-150 hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
             >
-              <Bot className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-muted)]" aria-hidden="true" />
-              <div className="flex min-w-0 flex-col">
-                <span className="truncate text-[12px] font-medium text-[var(--eh-text)]">
-                  {hutStatus?.running ? "Local Hut" : isLive ? "Server Link" : "Shell Preview"}
-                </span>
-                <span className="truncate font-mono text-[10.5px] text-[var(--eh-text-faint)]">
-                  {activeUrl ?? (hutStatus?.url || "127.0.0.1:18990")}
-                </span>
-              </div>
+              <Settings className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Settings</span>
             </button>
-            <Tooltip content={failover?.lastError ?? `Server state: ${statusLabel}`}>
-              <Badge tone={statusTone} dot>
-                {statusLabel}
-              </Badge>
+            <Tooltip content={healthyTooltip}>
+              <span
+                aria-label={healthyTooltip}
+                className={cn(
+                  "mr-1 h-1.5 w-1.5 rounded-full transition-colors",
+                  isLive ? "bg-[var(--eh-success)]/80" : "bg-[var(--eh-text-faint)]/45",
+                )}
+              />
             </Tooltip>
           </div>
-          {connectionMode === "fallback" && (
-            <Button
-              size="sm"
-              variant="secondary"
-              loading={retryingPrimary}
-              iconLeft={<RefreshCw className="h-3 w-3" />}
-              onClick={() => {
-                setRetryingPrimary(true);
-                store
-                  .getState()
-                  .tryPrimary()
-                  .catch(() => undefined)
-                  .finally(() => setRetryingPrimary(false));
-              }}
-              className={cn("h-6 text-[11px]")}
-            >
-              Try primary server
-            </Button>
-          )}
-        </div>
+        )}
       </div>
     </div>
   );

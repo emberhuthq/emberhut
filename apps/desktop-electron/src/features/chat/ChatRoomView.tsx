@@ -7,7 +7,6 @@ import type { FailedOutgoing } from "@/state/workspaceStore.ts";
 import { Composer } from "./Composer.tsx";
 import { LivePlanDock } from "./LivePlanDock.tsx";
 import { MessageList } from "./MessageList.tsx";
-import { PinnedMessagesBar } from "./PinnedMessagesBar.tsx";
 import { QueuedMessagesTray } from "./QueuedMessagesTray.tsx";
 import { ReportSplitPane } from "./ReportSplitPane.tsx";
 import { TraceDrawer } from "./TraceDrawer.tsx";
@@ -35,6 +34,7 @@ export function ChatRoomView({ roomId, isMac, onOpenExternal }: ChatRoomViewProp
   const { pushToast } = useToast();
 
   const state = useWorkspace((s) => s.state);
+  const connectionMode = useWorkspace((s) => s.connectionMode);
   const messages = useWorkspace((s) => s.roomMessages[roomId] ?? EMPTY_MESSAGES);
   const pinned = useWorkspace((s) => s.pinnedByRoom[roomId] ?? EMPTY_PINNED);
   const queued = useWorkspace((s) => s.queuedByRoom[roomId] ?? EMPTY_QUEUED);
@@ -86,18 +86,6 @@ export function ChatRoomView({ roomId, isMac, onOpenExternal }: ChatRoomViewProp
             <span className="text-[14px] font-semibold">Drop files to attach to {roomName}</span>
           </div>
         )}
-
-        <PinnedMessagesBar
-          roomId={roomId}
-          pinned={pinned}
-          onJumpToMessage={(messageId) => {
-            store
-              .getState()
-              .jumpToMessage(roomId, messageId)
-              .catch(() => undefined);
-          }}
-          onUnpinMessage={(messageId) => store.getState().unpinMessage(roomId, messageId)}
-        />
 
         <MessageList
           roomId={roomId}
@@ -151,6 +139,7 @@ export function ChatRoomView({ roomId, isMac, onOpenExternal }: ChatRoomViewProp
           onNavigate={(target) => store.getState().navigate(target)}
           onOpenExternal={onOpenExternal}
           onConnectHut={() => store.getState().navigate({ kind: "connect" })}
+          connectionMode={connectionMode}
           isMac={isMac}
         />
 
@@ -162,7 +151,7 @@ export function ChatRoomView({ roomId, isMac, onOpenExternal }: ChatRoomViewProp
           onCancel={(id) => store.getState().cancelQueued(roomId, id)}
         />
 
-        <Composer roomId={roomId} roomName={roomName} isWorking={isWorking} voiceSupported={state?.voice !== false} />
+        <Composer roomId={roomId} roomName={roomName} isMac={isMac} isWorking={isWorking} voiceSupported={state?.voice !== false} />
 
         <TraceDrawer />
       </div>

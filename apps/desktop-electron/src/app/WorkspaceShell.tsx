@@ -6,12 +6,17 @@ import { SpotlightDialog } from "@/features/shell/SpotlightDialog.tsx";
 import { WorkspaceHeader } from "@/features/shell/WorkspaceHeader.tsx";
 import { UpdateBanner } from "@/features/shell/UpdateBanner.tsx";
 import { WorkspaceSidebar } from "@/features/shell/WorkspaceSidebar.tsx";
-import type { HutStatusSnapshot, SessionTokens } from "@/shared/ipc.ts";
+import type { HutStatusSnapshot, PlatformInfo, SessionTokens } from "@/shared/ipc.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import { RouteOutlet } from "./RouteOutlet.tsx";
 
 export interface WorkspaceShellProps {
   isMac: boolean;
+  platform?: PlatformInfo;
+  devToolsEnabled?: boolean;
+  onMinimize?: () => void;
+  onToggleMaximize?: () => void;
+  onClose?: () => void;
   onStartHut: () => Promise<HutStatusSnapshot>;
   onStopHut: () => Promise<HutStatusSnapshot>;
   onMintLocalPairCode: () => Promise<string>;
@@ -20,9 +25,14 @@ export interface WorkspaceShellProps {
   onSyncServerTheme: (page: ThemePage) => void;
 }
 
-/** Primary desktop workspace container combining collapsible left sidebar, header, central router outlet, and Spotlight. */
+/** Primary desktop workspace container combining collapsible left sidebar, unified 40px header, central router outlet, and Spotlight. */
 export function WorkspaceShell({
   isMac,
+  platform,
+  devToolsEnabled = false,
+  onMinimize,
+  onToggleMaximize,
+  onClose,
   onStartHut,
   onStopHut,
   onMintLocalPairCode,
@@ -34,9 +44,14 @@ export function WorkspaceShell({
   const route = useWorkspace((s) => s.route);
   const sidebarOpen = useWorkspace((s) => s.sidebarOpen);
   const sidebarWidth = useWorkspace((s) => s.sidebarWidth);
+  const connectionMode = useWorkspace((s) => s.connectionMode);
 
   return (
-    <>
+    <div
+      data-testid="workspace-shell"
+      data-connection-mode={connectionMode}
+      className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[var(--eh-surface)]"
+    >
       <SplitPane
         side="left"
         widthPx={sidebarWidth}
@@ -51,7 +66,7 @@ export function WorkspaceShell({
         className="flex-1 bg-[var(--eh-surface)]"
         contentClassName="bg-[var(--eh-surface)]"
       >
-        <WorkspaceHeader isMac={isMac} />
+        <WorkspaceHeader isMac={isMac} platform={platform} onMinimize={onMinimize} onToggleMaximize={onToggleMaximize} onClose={onClose} />
         <UpdateBanner onOpenUpdatesPane={() => store.getState().navigate({ kind: "settings", pane: "updates" })} />
         <FileViewerHost>
           <RouteOutlet
@@ -67,8 +82,8 @@ export function WorkspaceShell({
         </FileViewerHost>
       </SplitPane>
 
-      <SpotlightDialog isMac={isMac} />
+      <SpotlightDialog isMac={isMac} devToolsEnabled={devToolsEnabled} />
       <QuickNoteModal />
-    </>
+    </div>
   );
 }

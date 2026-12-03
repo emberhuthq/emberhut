@@ -35,60 +35,62 @@ export function LivePlanDock({ items }: LivePlanDockProps) {
   const ratio = totalCount > 0 ? Math.round((doneCount / totalCount) * 100) : 0;
 
   return (
-    <div
-      data-testid="live-plan-dock"
-      className="mx-auto mt-2 mb-1.5 w-full max-w-[780px] rounded-[12px] border border-[var(--eh-border)] bg-[var(--eh-surface-raised)] px-3 py-2 shadow-[var(--eh-shadow-sm)]"
-    >
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-expanded={open}
-        aria-label={`Turn plan: ${doneCount} of ${totalCount} done, ${open ? "collapse" : "expand"}`}
-        className="flex w-full items-center gap-2 text-left"
+    <div className="shrink-0 px-5 pt-1 pb-1">
+      <div
+        data-testid="live-plan-dock"
+        className="mx-auto w-full max-w-[760px] rounded-[14px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]/65 px-3.5 py-2"
       >
-        <ListChecks className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-muted)]" aria-hidden="true" />
-        <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-[var(--eh-text)]">{headline}</span>
-        <div className="hidden w-20 sm:block">
-          <ProgressBar value={ratio} size="sm" tone={doneCount === totalCount ? "success" : "accent"} />
-        </div>
-        <Badge tone={doneCount === totalCount ? "success" : "neutral"} variant="soft">
-          {doneCount}/{totalCount}
-        </Badge>
-        {open ? (
-          <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-faint)]" aria-hidden="true" />
-        ) : (
-          <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-faint)]" aria-hidden="true" />
-        )}
-      </button>
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          aria-expanded={open}
+          aria-label={`Turn plan: ${doneCount} of ${totalCount} done, ${open ? "collapse" : "expand"}`}
+          className="flex w-full items-center gap-2 text-left"
+        >
+          <ListChecks className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-muted)]" aria-hidden="true" />
+          <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-[var(--eh-text)]">{headline}</span>
+          <div className="hidden w-20 sm:block">
+            <ProgressBar value={ratio} size="sm" tone={doneCount === totalCount ? "success" : "accent"} />
+          </div>
+          <Badge tone={doneCount === totalCount ? "success" : "neutral"} variant="soft">
+            {doneCount}/{totalCount}
+          </Badge>
+          {open ? (
+            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-faint)]" aria-hidden="true" />
+          ) : (
+            <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-faint)]" aria-hidden="true" />
+          )}
+        </button>
 
-      {open && (
-        <ul className="mt-2 flex flex-col gap-1 border-t border-[var(--eh-border-subtle)] pt-2">
-          {items.map((item) => (
-            <li
-              key={item.id}
-              className={cn(
-                "flex items-start gap-2 rounded-[7px] px-1.5 py-1 text-[12px]",
-                item.status === "in_progress" && "bg-[var(--eh-accent-soft)]",
-              )}
-            >
-              <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center">{stepStatusIcon(item.status)}</span>
-              <span
+        {open && (
+          <ul className="mt-2 flex flex-col gap-1 border-t border-[var(--eh-border-subtle)] pt-2">
+            {items.map((item) => (
+              <li
+                key={item.id}
                 className={cn(
-                  "flex-1",
-                  item.status === "done" || item.status === "skipped"
-                    ? "text-[var(--eh-text-faint)] line-through"
-                    : "text-[var(--eh-text)]",
+                  "flex items-start gap-2 rounded-[8px] px-2 py-1 text-[12px]",
+                  item.status === "in_progress" && "bg-[var(--eh-accent-soft)]",
                 )}
               >
-                {item.title}
-                {item.status === "in_progress" && item.activeLabel && item.activeLabel !== item.title && (
-                  <span className="ml-1.5 text-[11px] text-[var(--eh-text-muted)]">— {item.activeLabel}</span>
-                )}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
+                <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center">{stepStatusIcon(item.status)}</span>
+                <span
+                  className={cn(
+                    "flex-1",
+                    item.status === "done" || item.status === "skipped"
+                      ? "text-[var(--eh-text-faint)] line-through"
+                      : "text-[var(--eh-text)]",
+                  )}
+                >
+                  {item.title}
+                  {item.status === "in_progress" && item.activeLabel && item.activeLabel !== item.title && (
+                    <span className="ml-1.5 text-[11px] text-[var(--eh-text-muted)]">— {item.activeLabel}</span>
+                  )}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
     </div>
   );
 }

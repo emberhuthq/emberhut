@@ -33,7 +33,7 @@ function SubagentCard({ agent, expanded, onToggle }: { agent: LiveSubagent; expa
   return (
     <div
       data-testid={`subagent-card-${agent.id}`}
-      className="rounded-[10px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] p-2.5"
+      className="rounded-[12px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]/65 p-2.5 transition-colors duration-150"
     >
       <button type="button" onClick={onToggle} aria-expanded={expanded} className="flex w-full items-center gap-2 text-left">
         <Badge tone={tone} dot>
@@ -111,13 +111,13 @@ export function LiveTurnView({ live, onOpenLink }: LiveTurnViewProps) {
   const hasDetails = Boolean(live.thinking?.trim()) || groups.length > 0 || visibleSteps.length > 0;
 
   return (
-    <div data-testid="live-turn-spine" className="flex w-full flex-col gap-2">
-      {/* Chronicle Spine Header + Expandable Trail */}
-      <div className="flex flex-col gap-2 rounded-[12px] border border-[var(--eh-border)] bg-[var(--eh-surface-raised)] px-3.5 py-2.5 shadow-[var(--eh-shadow-sm)]">
-        <div className="flex items-center justify-between gap-2">
+    <div data-testid="live-turn-spine" className="flex w-full flex-col gap-2.5 py-1">
+      {/* Whisper-quiet Chronicle Spine Header + Expandable Trail */}
+      <div className="flex flex-col gap-2">
+        <div className="flex items-center justify-between gap-2 rounded-[10px] px-1.5 py-1 transition-colors duration-150 hover:bg-[var(--eh-hover)]">
           <div className="flex min-w-0 items-center gap-2">
-            <LivingEmberMark size={18} state="working" />
-            <span className="truncate text-[12.5px] font-medium text-[var(--eh-text)]">{headerLabel}</span>
+            <LivingEmberMark size={15} state="working" />
+            <span className="truncate text-[12.5px] font-medium text-[var(--eh-text-muted)]">{headerLabel}</span>
             {elapsed && <span className="shrink-0 font-mono text-[11px] tabular-nums text-[var(--eh-text-faint)]">{elapsed}</span>}
           </div>
           {hasDetails && (
@@ -125,7 +125,7 @@ export function LiveTurnView({ live, onOpenLink }: LiveTurnViewProps) {
               type="button"
               onClick={() => setTrailOpen((v) => !v)}
               aria-expanded={trailOpen}
-              className="inline-flex shrink-0 items-center gap-1 rounded-[7px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--eh-text-muted)] transition-colors hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
+              className="inline-flex shrink-0 items-center gap-1 rounded-[7px] px-2 py-0.5 text-[11px] font-medium text-[var(--eh-text-faint)] transition-colors duration-150 hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
             >
               <span>{groups.length > 0 ? `${groups.length} groups` : `${visibleSteps.length} steps`}</span>
               {trailOpen ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
@@ -151,10 +151,10 @@ export function LiveTurnView({ live, onOpenLink }: LiveTurnViewProps) {
         {trailOpen && hasDetails && (
           <div
             data-testid="chronicle-spine-drawer"
-            className="flex flex-col gap-2 border-t border-[var(--eh-border-subtle)] pt-2 text-[12px]"
+            className="ml-2 flex flex-col gap-1.5 border-l-2 border-[var(--eh-border-subtle)] pl-3 text-[12px]"
           >
             {live.thinking?.trim() && (
-              <div className="rounded-[8px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-2.5 py-2">
+              <div className="rounded-[9px] bg-[var(--eh-surface-raised)]/60 px-3 py-2">
                 <div className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--eh-text-faint)]">
                   <Sparkles className="h-3 w-3 text-[var(--eh-info)]" />
                   <span>{live.thinkingHeading ?? "Reasoning"}</span>
@@ -165,7 +165,10 @@ export function LiveTurnView({ live, onOpenLink }: LiveTurnViewProps) {
 
             {groups.length > 0
               ? groups.map((g) => (
-                  <div key={g.id} className="flex items-start justify-between gap-2 rounded-[8px] bg-[var(--eh-surface)] px-2.5 py-1.5">
+                  <div
+                    key={g.id}
+                    className="flex items-start justify-between gap-2 rounded-[8px] px-2.5 py-1.5 transition-colors hover:bg-[var(--eh-hover)]"
+                  >
                     <div className="flex min-w-0 items-center gap-2">
                       {groupIcon(g.kind)}
                       <span className="truncate text-[var(--eh-text)]">{g.summary}</span>
@@ -176,7 +179,10 @@ export function LiveTurnView({ live, onOpenLink }: LiveTurnViewProps) {
                   </div>
                 ))
               : visibleSteps.map((step) => (
-                  <div key={step.id} className="flex items-start justify-between gap-2 rounded-[8px] bg-[var(--eh-surface)] px-2.5 py-1.5">
+                  <div
+                    key={step.id}
+                    className="flex items-start justify-between gap-2 rounded-[8px] px-2.5 py-1.5 transition-colors hover:bg-[var(--eh-hover)]"
+                  >
                     <span
                       className={cn(
                         "min-w-0 flex-1 truncate",
@@ -192,15 +198,12 @@ export function LiveTurnView({ live, onOpenLink }: LiveTurnViewProps) {
         )}
       </div>
 
-      {/* Streaming Assistant Bubble */}
+      {/* Streaming Assistant Editorial Canvas Reply */}
       {revealedText.length > 0 && (
-        <div
-          data-testid="streaming-bubble"
-          className="max-w-[84%] self-start rounded-[14px] border border-[var(--eh-bubble-theirs-edge)] bg-[var(--eh-bubble-theirs)] px-4 py-2.5 text-[13.5px] text-[var(--eh-text)] shadow-[var(--eh-shadow-sm)]"
-        >
+        <div data-testid="streaming-bubble" className="w-full py-0.5 text-[14.5px] text-[var(--eh-text)]">
           <Markdown source={revealedText} onOpenLink={onOpenLink} />
           {!reducedMotion && (
-            <div className="pt-1">
+            <div className="pt-1.5">
               <span aria-hidden="true" className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--eh-accent)]" />
             </div>
           )}
