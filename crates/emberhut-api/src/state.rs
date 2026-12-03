@@ -253,6 +253,14 @@ pub struct State {
     /// What sending a message does while a room is busy (`None` on older servers defaults to `Queue`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub busy_send_mode: Option<BusySendMode>,
+    /// Latest conversation context window usage for the open room; absent before any turn reports
+    /// usage or on older servers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub room_context: Option<crate::room_context::RoomContextUsage>,
+    /// Whether apps show the optional conversation context indicator (`None` on older servers
+    /// defaults to `true`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show_context_indicator: Option<bool>,
 }
 
 impl State {

@@ -1060,7 +1060,7 @@ How you work:
                 crate::services::claude::show(act, &parsed);
             }
             match parsed {
-                Said::Init { session_id } if !session_id.is_empty() => {
+                Said::Init { session_id, .. } if !session_id.is_empty() => {
                     let unit = {
                         let mut held = self.live();
                         held.running.get_mut(&id.get()).map(|r| {

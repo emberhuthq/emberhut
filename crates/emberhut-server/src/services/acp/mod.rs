@@ -29,10 +29,11 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::hash::{Hash as _, Hasher as _};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use emberhut_api::live::{LiveStepKind, StepDetail};
+use emberhut_core::room_context::fallback_context_window;
 use emberhut_core::upload::FileKind;
 use emberhut_core::{Clock, RoomId};
 use emberhut_db::{DbError, SettingKey, SettingStore};
@@ -47,6 +48,7 @@ use crate::services::live_steps::detail::{ToolOutcome, extract_acp_call};
 use crate::services::live_steps::plan::{parse_acp_plan, parse_tool_plan};
 use crate::services::live_steps::{Activity, bare_name, subagent_meta, tool_kind, tool_label};
 use crate::services::private::PrivatePaths;
+use crate::services::room_context::{ContextInput, RoomContextService};
 use crate::services::talk::{LiveSink, Turn};
 
 /// A room's session closes after this long without a turn.
@@ -160,6 +162,7 @@ pub struct AcpAssistant {
     settings: SettingStore,
     clock: Arc<dyn Clock>,
     transcripts_dir: Option<PathBuf>,
+    room_context: OnceLock<RoomContextService>,
     state: Mutex<Rooms>,
 }
 
@@ -169,6 +172,15 @@ impl fmt::Debug for AcpAssistant {
             .field("config", &self.config)
             .finish_non_exhaustive()
     }
+}
+
+/// Last `usage_update` measurement recorded in an ACP turn so cumulative prompt totals never
+/// overwrite live context window occupancy.
+#[derive(Clone, Copy)]
+struct RecordedAcpUsage {
+    used: u64,
+    max: u64,
+    estimated: bool,
 }
 
 /// What a turn's reading came to.
@@ -188,9 +200,27 @@ struct Reading {
     watcher: Option<SubagentWatcher>,
     /// Whether the current stretch is already inside a thinking block.
     in_thinking: bool,
+    /// Latest `usage_update` measurement recorded during this turn, if any.
+    last_usage: Option<RecordedAcpUsage>,
+    model: Option<String>,
 }
 
 impl Reading {
+    fn new(activity: Activity, watcher: Option<SubagentWatcher>, model: Option<String>) -> Self {
+        Self {
+            pieces: vec![String::new()],
+            acted: false,
+            activity,
+            calls: HashMap::new(),
+            plan_calls: HashSet::new(),
+            started_subagents: HashSet::new(),
+            watcher,
+            in_thinking: false,
+            last_usage: None,
+            model,
+        }
+    }
+
     /// The reply: the last piece with words in it.
     fn reply(&self) -> Option<String> {
         self.pieces
@@ -218,8 +248,14 @@ impl AcpAssistant {
             settings,
             clock,
             transcripts_dir: default_transcripts_dir(),
+            room_context: OnceLock::new(),
             state: Mutex::default(),
         }
+    }
+
+    /// Binds [`RoomContextService`] to persist and broadcast real per-room context usage.
+    pub fn use_room_context(&self, context: RoomContextService) {
+        drop(self.room_context.set(context));
     }
 
     /// Overrides the directory scanned for local ACP subagent transcripts.
@@ -352,13 +388,24 @@ impl AcpAssistant {
             let meta = protocol::system_prompt(prompt);
             let kept = self.settings.get(&kept_key(room)).await?;
             let mut id = None;
+            let mut current_model = None;
+            let mut replaced_kept = false;
             if let Some(kept) = kept {
                 let params = json!({
                     "sessionId": kept, "cwd": cwd, "mcpServers": servers, "_meta": meta,
                 });
                 match rpc.call(&mut pipes, "session/resume", params).await {
-                    Ok(_) => id = Some(kept),
+                    Ok(resumed) => {
+                        current_model = resumed
+                            .pointer("/models/currentModelId")
+                            .and_then(Value::as_str)
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                            .map(str::to_owned);
+                        id = Some(kept);
+                    }
                     Err(AcpError::Refused { message, .. }) => {
+                        replaced_kept = true;
                         tracing::info!(%room, %message, "the kept ACP session wasn't resumed: a new one");
                     }
                     Err(error) => return Err(error),
@@ -369,6 +416,12 @@ impl AcpAssistant {
             } else {
                 let params = json!({ "cwd": cwd, "mcpServers": servers, "_meta": meta });
                 let made = rpc.call(&mut pipes, "session/new", params).await?;
+                current_model = made
+                    .pointer("/models/currentModelId")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned);
                 let id = made
                     .get("sessionId")
                     .and_then(Value::as_str)
@@ -378,13 +431,19 @@ impl AcpAssistant {
                     })?
                     .to_owned();
                 self.settings.set(&kept_key(room), &id).await?;
+                if replaced_kept
+                    && let Some(ctx) = self.room_context.get()
+                    && let Err(error) = ctx.clear(room).await
+                {
+                    tracing::warn!(%room, %error, "failed clearing stale ACP room context");
+                }
                 id
             };
-            Ok::<_, AcpError>(id)
+            Ok::<_, AcpError>((id, current_model))
         })
         .await;
-        let id = match started {
-            Ok(Ok(id)) => id,
+        let (id, current_model) = match started {
+            Ok(Ok(found)) => found,
             Ok(Err(error)) => {
                 pipes.close().await;
                 return Err(error);
@@ -400,7 +459,7 @@ impl AcpAssistant {
             rpc,
             id,
             made_with,
-            model: None,
+            model: current_model,
             used_at: self.clock.now(),
         })
     }
@@ -428,16 +487,9 @@ impl AcpAssistant {
             session.id.clone(),
             &stop_watcher,
         );
-        let mut reading = Reading {
-            pieces: vec![String::new()],
-            acted: false,
-            activity: Activity::new(live.clone()).suppress_no_reply(!turn.from_owner),
-            calls: HashMap::new(),
-            plan_calls: HashSet::new(),
-            started_subagents: HashSet::new(),
-            watcher: Some(watcher),
-            in_thinking: false,
-        };
+        let activity = Activity::new(live.clone()).suppress_no_reply(!turn.from_owner);
+        let model = session.model.clone().or_else(|| self.config.model.clone());
+        let mut reading = Reading::new(activity, Some(watcher), model);
         let mut cancelled_at: Option<tokio::time::Instant> = None;
         loop {
             let heard = if let Some(at) = cancelled_at {
@@ -489,28 +541,47 @@ impl AcpAssistant {
             match Rpc::read(&session.pipes, &said) {
                 Incoming::Response { id, result } if id == request => {
                     stop_watcher.cancel();
-                    return match result {
-                        Ok(done) => {
-                            let stop = done.get("stopReason").and_then(Value::as_str);
-                            if stop == Some("cancelled") || cancelled_at.is_some() {
-                                Ok(None)
-                            } else {
-                                reading.activity.finish();
-                                Ok(Some(reading))
-                            }
-                        }
-                        Err(message) => Err(Failed {
-                            error: AcpError::Refused {
-                                method: "session/prompt",
-                                message,
-                            },
-                            acted: reading.acted,
-                        }),
-                    };
+                    return self
+                        .finish_prompt_response(turn.room, result, cancelled_at.is_some(), reading)
+                        .await;
                 }
-                Incoming::Update(update) => on_update(&update, &mut reading),
+                Incoming::Update(update) => {
+                    if update.get("sessionUpdate").and_then(Value::as_str) == Some("usage_update") {
+                        self.on_usage_update(turn.room, &update, &mut reading).await;
+                    } else {
+                        on_update(&update, &mut reading);
+                    }
+                }
                 Incoming::Response { .. } | Incoming::Other => {}
             }
+        }
+    }
+
+    async fn finish_prompt_response(
+        &self,
+        room: RoomId,
+        result: Result<Value, String>,
+        cancelled: bool,
+        mut reading: Reading,
+    ) -> Result<Option<Reading>, Failed> {
+        match result {
+            Ok(done) => {
+                self.on_prompt_usage(room, &done, &reading).await;
+                let stop = done.get("stopReason").and_then(Value::as_str);
+                if stop == Some("cancelled") || cancelled {
+                    Ok(None)
+                } else {
+                    reading.activity.finish();
+                    Ok(Some(reading))
+                }
+            }
+            Err(message) => Err(Failed {
+                error: AcpError::Refused {
+                    method: "session/prompt",
+                    message,
+                },
+                acted: reading.acted,
+            }),
         }
     }
 
@@ -561,6 +632,207 @@ impl AcpAssistant {
             session.pipes.close().await;
         }
     }
+
+    async fn on_usage_update(&self, room: RoomId, update: &Value, reading: &mut Reading) {
+        let Some((used, size, update_model)) = parse_acp_usage_update(update) else {
+            return;
+        };
+        if let Some(model) = update_model {
+            reading.model = Some(model);
+        }
+        let (max_tokens, estimated) = match size {
+            Some(s) => (s, false),
+            None => (fallback_context_window(reading.model.as_deref()), true),
+        };
+        reading.last_usage = Some(RecordedAcpUsage {
+            used,
+            max: max_tokens,
+            estimated,
+        });
+        let Some(service) = self.room_context.get() else {
+            return;
+        };
+        if let Err(error) = service
+            .record_usage(
+                room,
+                ContextInput {
+                    used_tokens: used,
+                    max_tokens,
+                    input_tokens: None,
+                    cache_read_tokens: None,
+                    cache_write_tokens: None,
+                    model: reading.model.clone(),
+                    estimated,
+                },
+            )
+            .await
+        {
+            tracing::warn!(%room, %error, "failed persisting ACP usage_update context");
+        }
+    }
+
+    async fn on_prompt_usage(&self, room: RoomId, done: &Value, reading: &Reading) {
+        let Some(service) = self.room_context.get() else {
+            return;
+        };
+        let Some(pu) = parse_acp_prompt_usage(done) else {
+            return;
+        };
+        if let Some(prev) = reading.last_usage {
+            let (max_tokens, estimated) = if prev.estimated
+                && let Some(size) = pu.size
+            {
+                (size, false)
+            } else {
+                (prev.max, prev.estimated)
+            };
+            let breakdown_sum = pu
+                .input
+                .unwrap_or(0)
+                .saturating_add(pu.cache_read.unwrap_or(0))
+                .saturating_add(pu.cache_write.unwrap_or(0));
+            let has_valid_breakdown =
+                (pu.input.is_some() || pu.cache_read.is_some() || pu.cache_write.is_some())
+                    && breakdown_sum <= prev.used;
+            let upgraded_window = prev.estimated && !estimated;
+            if !has_valid_breakdown && !upgraded_window {
+                return;
+            }
+            let (input_tokens, cache_read_tokens, cache_write_tokens) = if has_valid_breakdown {
+                (pu.input, pu.cache_read, pu.cache_write)
+            } else {
+                (None, None, None)
+            };
+            if let Err(error) = service
+                .record_usage(
+                    room,
+                    ContextInput {
+                        used_tokens: prev.used,
+                        max_tokens,
+                        input_tokens,
+                        cache_read_tokens,
+                        cache_write_tokens,
+                        model: reading.model.clone(),
+                        estimated,
+                    },
+                )
+                .await
+            {
+                tracing::warn!(%room, %error, "failed updating ACP prompt usage breakdown");
+            }
+            return;
+        }
+        let used_tokens =
+            if pu.input.is_some() || pu.cache_read.is_some() || pu.cache_write.is_some() {
+                pu.input
+                    .unwrap_or(0)
+                    .saturating_add(pu.cache_read.unwrap_or(0))
+                    .saturating_add(pu.cache_write.unwrap_or(0))
+            } else if let Some(total) = pu.total {
+                total.saturating_sub(pu.output.saturating_add(pu.thought))
+            } else {
+                0
+            };
+        if used_tokens == 0 {
+            return;
+        }
+        let (max_tokens, estimated) = match pu.size {
+            Some(size) => (size, false),
+            None => (fallback_context_window(reading.model.as_deref()), true),
+        };
+        if let Err(error) = service
+            .record_usage(
+                room,
+                ContextInput {
+                    used_tokens,
+                    max_tokens,
+                    input_tokens: pu.input,
+                    cache_read_tokens: pu.cache_read,
+                    cache_write_tokens: pu.cache_write,
+                    model: reading.model.clone(),
+                    estimated,
+                },
+            )
+            .await
+        {
+            tracing::warn!(%room, %error, "failed persisting ACP prompt fallback usage");
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct AcpPromptUsage {
+    input: Option<u64>,
+    cache_read: Option<u64>,
+    cache_write: Option<u64>,
+    output: u64,
+    thought: u64,
+    total: Option<u64>,
+    size: Option<u64>,
+}
+
+fn parse_acp_usage_update(update: &Value) -> Option<(u64, Option<u64>, Option<String>)> {
+    if update.get("sessionUpdate").and_then(Value::as_str) != Some("usage_update") {
+        return None;
+    }
+    let used = update
+        .get("used")
+        .or_else(|| update.get("usedTokens"))
+        .and_then(Value::as_u64)?;
+    let size = update
+        .get("size")
+        .or_else(|| update.get("maxTokens"))
+        .or_else(|| update.get("contextWindow"))
+        .and_then(Value::as_u64)
+        .filter(|&s| s > 0);
+    let model = update
+        .get("model")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    Some((used, size, model))
+}
+
+fn parse_acp_prompt_usage(done: &Value) -> Option<AcpPromptUsage> {
+    let usage = done.get("usage")?.as_object()?;
+    let pick = |keys: &[&str]| {
+        keys.iter()
+            .find_map(|k| usage.get(*k).and_then(Value::as_u64))
+    };
+    let input = pick(&["inputTokens", "input_tokens"]);
+    let cache_read = pick(&[
+        "cachedReadTokens",
+        "cacheReadInputTokens",
+        "cache_read_input_tokens",
+    ]);
+    let cache_write = pick(&[
+        "cachedWriteTokens",
+        "cacheCreationInputTokens",
+        "cache_creation_input_tokens",
+    ]);
+    let output = pick(&["outputTokens", "output_tokens"]).unwrap_or(0);
+    let thought = pick(&["thoughtTokens", "thought_tokens"]).unwrap_or(0);
+    let total = pick(&["totalTokens", "total_tokens"]);
+    let size = pick(&["size", "contextWindow", "context_window", "maxTokens"])
+        .or_else(|| {
+            done.get("contextWindow")
+                .or_else(|| done.get("size"))
+                .and_then(Value::as_u64)
+        })
+        .filter(|&s| s > 0);
+    if input.is_none() && cache_read.is_none() && cache_write.is_none() && total.is_none() {
+        return None;
+    }
+    Some(AcpPromptUsage {
+        input,
+        cache_read,
+        cache_write,
+        output,
+        thought,
+        total,
+        size,
+    })
 }
 
 /// Marks a room in a turn while it lives.
@@ -903,16 +1175,7 @@ mod tests {
     ) {
         let hub = LiveHub::default();
         let room = RoomId::MAIN;
-        let mut reading = Reading {
-            pieces: vec![String::new()],
-            acted: false,
-            activity: Activity::new(LiveSink::new(hub.clone(), room)),
-            calls: HashMap::new(),
-            plan_calls: HashSet::new(),
-            started_subagents: HashSet::new(),
-            watcher: None,
-            in_thinking: false,
-        };
+        let mut reading = Reading::new(Activity::new(LiveSink::new(hub.clone(), room)), None, None);
         let lines = updates
             .iter()
             .map(|update| {
@@ -1110,6 +1373,52 @@ mod tests {
         assert_eq!(
             live.subagents[0].status,
             emberhut_api::live::LiveSubagentStatus::Running
+        );
+    }
+
+    #[test]
+    fn parses_acp_usage_update_and_prompt_usage() {
+        assert_eq!(
+            parse_acp_usage_update(&json!({
+                "sessionUpdate": "usage_update",
+                "used": 14_388,
+                "size": 1_000_000,
+                "model": "gemini-pro-orchestrator-neon"
+            })),
+            Some((
+                14_388,
+                Some(1_000_000),
+                Some("gemini-pro-orchestrator-neon".to_owned())
+            ))
+        );
+        assert_eq!(
+            parse_acp_usage_update(&json!({
+                "sessionUpdate": "usage_update",
+                "used": 9000
+            })),
+            Some((9000, None, None))
+        );
+        assert_eq!(
+            parse_acp_prompt_usage(&json!({
+                "stopReason": "end_turn",
+                "usage": {
+                    "inputTokens": 4000,
+                    "cachedReadTokens": 1000,
+                    "cachedWriteTokens": 500,
+                    "outputTokens": 200,
+                    "thoughtTokens": 100,
+                    "totalTokens": 5800
+                }
+            })),
+            Some(AcpPromptUsage {
+                input: Some(4000),
+                cache_read: Some(1000),
+                cache_write: Some(500),
+                output: 200,
+                thought: 100,
+                total: Some(5800),
+                size: None,
+            })
         );
     }
 }

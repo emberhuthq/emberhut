@@ -3,6 +3,8 @@
 //! message, the `initialize` and `interrupt` control requests, the answer to a control request
 //! it does not serve).
 
+use std::collections::BTreeMap;
+
 use jiff::Timestamp;
 use serde_json::{Value, json};
 
@@ -41,18 +43,46 @@ impl ToolOutcomeRecord {
     }
 }
 
+/// Token occupancy read from a Claude Code `assistant` step or `result` usage payload.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClaudeStepUsage {
+    /// Fresh non-cached input tokens.
+    pub input_tokens: u64,
+    /// Input tokens served from prompt cache.
+    pub cache_read_tokens: u64,
+    /// Input tokens written to prompt cache.
+    pub cache_write_tokens: u64,
+    /// Model name reported on the message, when present.
+    pub model: Option<String>,
+}
+
+impl ClaudeStepUsage {
+    /// Total occupied conversation context window tokens (`input + cache_read + cache_write`).
+    #[must_use]
+    pub const fn occupied_tokens(&self) -> u64 {
+        self.input_tokens
+            .saturating_add(self.cache_read_tokens)
+            .saturating_add(self.cache_write_tokens)
+    }
+}
+
 /// What one line of the CLI's output says, as far as a turn cares.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Said {
-    /// The session started: its id, for resuming it later.
+    /// The session started: its id (for resuming it later) and optional model.
     Init {
         /// The session's id.
         session_id: String,
+        /// The active model reported on init, if present.
+        model: Option<String>,
     },
     /// The conversation is being compacted (summarised to make room).
     Compacting,
     /// The conversation was compacted.
-    Compacted,
+    Compacted {
+        /// Token count after compaction (`compactMetadata.postTokens`), when reported.
+        post_tokens: Option<u64>,
+    },
     /// The model is thinking (the CLI counts its thinking as it streams).
     Thinking,
     /// A text block started streaming (`--include-partial-messages`).
@@ -81,6 +111,8 @@ pub enum Said {
         parent_tool_use_id: Option<String>,
         /// The service refused it for the account's usage.
         rate_limited: bool,
+        /// Per-step context window usage (`message.usage`), when present.
+        usage: Option<ClaudeStepUsage>,
     },
     /// Tool calls ended: their results came back.
     ToolResults {
@@ -117,6 +149,12 @@ pub enum Said {
         is_error: bool,
         /// The answer's text (on success), or the errors (otherwise).
         text: String,
+        /// Context windows reported per model in `modelUsage.*.contextWindow`.
+        model_windows: BTreeMap<String, u64>,
+        /// Cumulative turn usage fallback when per-step assistant usage is absent.
+        usage: Option<ClaudeStepUsage>,
+        /// Number of API steps reported by `num_turns`.
+        num_turns: Option<u64>,
     },
     /// A background task (a background agent or command) started: its id.
     TaskStarted {
@@ -153,8 +191,11 @@ impl Said {
         match (text("type"), text("subtype")) {
             ("system", "init") => Self::Init {
                 session_id: text("session_id").to_owned(),
+                model: clean_str(message.get("model")),
             },
-            ("system", "compact_boundary") => Self::Compacted,
+            ("system", "compact_boundary") => Self::Compacted {
+                post_tokens: parse_compact_post_tokens(&message),
+            },
             ("system", "status") if text("status") == "compacting" => Self::Compacting,
             ("system", "thinking_tokens") => Self::Thinking,
             ("stream_event", _) if !truthy(message.get("parent_tool_use_id")) => {
@@ -218,6 +259,14 @@ impl Said {
                     subtype: subtype.to_owned(),
                     is_error,
                     text,
+                    model_windows: parse_model_windows(&message),
+                    usage: message
+                        .get("usage")
+                        .and_then(|u| parse_usage(u, clean_str(message.get("model")))),
+                    num_turns: message
+                        .get("num_turns")
+                        .or_else(|| message.get("numTurns"))
+                        .and_then(Value::as_u64),
                 }
             }
             _ => Self::Other,
@@ -354,6 +403,11 @@ fn assistant(message: &serde_json::Map<String, Value>) -> Said {
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
         .map(str::to_owned);
+    let inner = message.get("message");
+    let step_model = inner.and_then(|m| clean_str(m.get("model")));
+    let usage = inner
+        .and_then(|m| m.get("usage"))
+        .and_then(|u| parse_usage(u, step_model));
     Said::Assistant {
         text: words.join(" ").trim().to_owned(),
         tool,
@@ -368,7 +422,69 @@ fn assistant(message: &serde_json::Map<String, Value>) -> Said {
         nested: parent_tool_use_id.is_some(),
         parent_tool_use_id,
         rate_limited: message.get("error").and_then(Value::as_str) == Some("rate_limit"),
+        usage,
     }
+}
+
+fn clean_str(value: Option<&Value>) -> Option<String> {
+    value
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+}
+
+fn parse_usage(value: &Value, model: Option<String>) -> Option<ClaudeStepUsage> {
+    let map = value.as_object()?;
+    let has_any = [
+        "input_tokens",
+        "cache_read_input_tokens",
+        "cache_creation_input_tokens",
+    ]
+    .iter()
+    .any(|k| map.contains_key(*k));
+    if !has_any {
+        return None;
+    }
+    let n = |k: &str| map.get(k).and_then(Value::as_u64).unwrap_or(0);
+    Some(ClaudeStepUsage {
+        input_tokens: n("input_tokens"),
+        cache_read_tokens: n("cache_read_input_tokens"),
+        cache_write_tokens: n("cache_creation_input_tokens"),
+        model,
+    })
+}
+
+fn parse_compact_post_tokens(message: &serde_json::Map<String, Value>) -> Option<u64> {
+    let meta = message
+        .get("compactMetadata")
+        .or_else(|| message.get("compact_metadata"))?;
+    meta.get("postTokens")
+        .or_else(|| meta.get("post_tokens"))
+        .and_then(Value::as_u64)
+}
+
+fn parse_model_windows(message: &serde_json::Map<String, Value>) -> BTreeMap<String, u64> {
+    let mut windows = BTreeMap::new();
+    let Some(map) = message
+        .get("modelUsage")
+        .or_else(|| message.get("model_usage"))
+        .and_then(Value::as_object)
+    else {
+        return windows;
+    };
+    for (name, entry) in map {
+        let Some(window) = entry
+            .get("contextWindow")
+            .or_else(|| entry.get("context_window"))
+            .and_then(Value::as_u64)
+            .filter(|&w| w > 0)
+        else {
+            continue;
+        };
+        windows.insert(name.clone(), window);
+    }
+    windows
 }
 
 /// A message's content blocks.
@@ -524,7 +640,8 @@ mod tests {
         assert_eq!(
             Said::read(r#"{"type":"system","subtype":"init","session_id":"s-1"}"#),
             Said::Init {
-                session_id: "s-1".to_owned()
+                session_id: "s-1".to_owned(),
+                model: None,
             }
         );
         let said = Said::read(
@@ -546,6 +663,7 @@ mod tests {
                 nested: false,
                 parent_tool_use_id: None,
                 rate_limited: false,
+                usage: None,
             }
         );
         assert_eq!(
@@ -568,6 +686,9 @@ mod tests {
                 subtype: "error_during_execution".to_owned(),
                 is_error: true,
                 text: "boom".to_owned(),
+                model_windows: BTreeMap::new(),
+                usage: None,
+                num_turns: None,
             }
         );
         assert_eq!(Said::read("not json"), Said::Other);
@@ -653,8 +774,73 @@ mod tests {
         );
         assert_eq!(
             Said::read(r#"{"type":"system","subtype":"compact_boundary"}"#),
-            Said::Compacted
+            Said::Compacted { post_tokens: None }
         );
+        assert_eq!(
+            Said::read(
+                r#"{"type":"system","subtype":"compact_boundary","compactMetadata":{"trigger":"auto","preTokens":967433,"postTokens":14112}}"#
+            ),
+            Said::Compacted {
+                post_tokens: Some(14_112)
+            }
+        );
+    }
+
+    #[test]
+    fn context_usage_model_windows_and_subagent_messages_are_parsed() {
+        let init = Said::read(
+            r#"{"type":"system","subtype":"init","session_id":"s-9","model":"claude-opus-5-5[1m]"}"#,
+        );
+        assert_eq!(
+            init,
+            Said::Init {
+                session_id: "s-9".to_owned(),
+                model: Some("claude-opus-5-5[1m]".to_owned()),
+            }
+        );
+
+        let top = Said::read(
+            r#"{"type":"assistant","parent_tool_use_id":null,"message":{"model":"claude-opus-5-5","usage":{"input_tokens":2,"cache_creation_input_tokens":33373,"cache_read_input_tokens":11768,"output_tokens":87},"content":[{"type":"text","text":"Hi"}]}}"#,
+        );
+        let Said::Assistant { nested, usage, .. } = top else {
+            panic!("expected Assistant");
+        };
+        assert!(!nested);
+        let usage = usage.expect("top-level usage");
+        assert_eq!(usage.occupied_tokens(), 45_143);
+        assert_eq!(usage.input_tokens, 2);
+        assert_eq!(usage.cache_write_tokens, 33_373);
+        assert_eq!(usage.cache_read_tokens, 11_768);
+        assert_eq!(usage.model.as_deref(), Some("claude-opus-5-5"));
+
+        let helper = Said::read(
+            r#"{"type":"assistant","parent_tool_use_id":"toolu_123","message":{"model":"claude-haiku-4-5","usage":{"input_tokens":5,"cache_read_input_tokens":5000},"content":[{"type":"text","text":"Helper"}]}}"#,
+        );
+        assert!(matches!(
+            helper,
+            Said::Assistant {
+                nested: true,
+                usage: Some(_),
+                ..
+            }
+        ));
+
+        let res = Said::read(
+            r#"{"type":"result","subtype":"success","is_error":false,"result":"Done","num_turns":2,"usage":{"input_tokens":10,"cache_read_input_tokens":90000,"cache_creation_input_tokens":1000},"modelUsage":{"claude-opus-5-5[1m]":{"contextWindow":1000000},"claude-haiku-4-5":{"contextWindow":200000}}}"#,
+        );
+        let Said::Result {
+            model_windows,
+            usage,
+            num_turns,
+            ..
+        } = res
+        else {
+            panic!("expected Result");
+        };
+        assert_eq!(num_turns, Some(2));
+        assert_eq!(model_windows.get("claude-opus-5-5[1m]"), Some(&1_000_000));
+        assert_eq!(model_windows.get("claude-haiku-4-5"), Some(&200_000));
+        assert_eq!(usage.expect("result usage").occupied_tokens(), 91_010);
     }
 
     #[test]

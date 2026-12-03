@@ -77,7 +77,10 @@ impl LiveHub {
             drop(
                 entry
                     .broadcast
-                    .send(RoomStreamEvent::Snapshot(LiveSnapshot { seq, live })),
+                    .send(RoomStreamEvent::Snapshot(Box::new(LiveSnapshot {
+                        seq,
+                        live,
+                    }))),
             );
         } else if !entry.ended {
             entry.ended = true;
@@ -116,10 +119,10 @@ impl LiveHub {
             drop(
                 entry
                     .broadcast
-                    .send(RoomStreamEvent::Snapshot(LiveSnapshot {
+                    .send(RoomStreamEvent::Snapshot(Box::new(LiveSnapshot {
                         seq,
                         live: Some(live),
-                    })),
+                    }))),
             );
         }
     }
@@ -144,10 +147,10 @@ impl LiveHub {
         drop(
             entry
                 .broadcast
-                .send(RoomStreamEvent::Snapshot(LiveSnapshot {
+                .send(RoomStreamEvent::Snapshot(Box::new(LiveSnapshot {
                     seq,
                     live: Some(live),
-                })),
+                }))),
         );
         turn
     }
@@ -416,6 +419,31 @@ impl LiveHub {
         }
     }
 
+    /// Updates `live.context` on an active turn without starting a turn or emitting a v2 snapshot.
+    ///
+    /// Live SSE clients receive dedicated `event: room_context` frames; updating the watch value
+    /// keeps `GET /api/state`'s `live.context` and v1 `/api/live` in sync while a turn is running.
+    pub fn set_context_if_working(
+        &self,
+        room: RoomId,
+        context: Option<emberhut_api::room_context::RoomContextUsage>,
+    ) {
+        let rooms = self.channels();
+        let Some(entry) = rooms.get(&room) else {
+            return;
+        };
+        entry.watch.send_if_modified(|current| {
+            let Some(live) = current.as_mut() else {
+                return false;
+            };
+            if live.context == context {
+                return false;
+            }
+            live.context = context;
+            true
+        });
+    }
+
     /// Marks the active turn as finished, clearing `now(room)` and broadcasting `turn_end`.
     /// When `turn_id` is given and no longer matches the room's active turn, nothing is cleared.
     pub fn end_turn(
@@ -587,5 +615,45 @@ mod tests {
             RoomStreamEvent::TurnEnd(e) if e.turn == turn && e.reason == TurnEndReason::NoReply
         ));
         assert_eq!(hub.now(room), None);
+    }
+
+    #[tokio::test]
+    async fn set_context_if_working_respects_idle_and_avoids_duplicate_v2_snapshot() {
+        let hub = LiveHub::default();
+        let room = RoomId::MAIN;
+        let ctx = emberhut_api::room_context::RoomContextUsage {
+            used_tokens: 1_200,
+            max_tokens: 200_000,
+            percent: 1,
+            input_tokens: Some(1_200),
+            cache_read_tokens: None,
+            cache_write_tokens: None,
+            model: Some("claude-opus-5-5".to_owned()),
+            estimated: false,
+            compacted_at: None,
+            updated_at: ApiTimestamp::from("2026-12-03T12:00:00.000Z".to_owned()),
+        };
+
+        // Never flips an idle room into working.
+        hub.set_context_if_working(room, Some(ctx.clone()));
+        assert_eq!(hub.now(room), None);
+
+        let turn = hub.begin_turn(
+            room,
+            ApiTimestamp::from("2026-12-03T12:00:00.000Z".to_owned()),
+            Some("Thinking".to_owned()),
+        );
+        let (snap, mut rx) = hub.subscribe_v2(room);
+        assert_eq!(snap.live.as_ref().and_then(|l| l.context.as_ref()), None);
+
+        hub.set_context_if_working(room, Some(ctx.clone()));
+        assert_eq!(hub.now(room).unwrap().context, Some(ctx));
+        assert!(rx.try_recv().is_err());
+
+        hub.end_turn(room, Some(turn), TurnEndReason::NoReply, None);
+        assert!(matches!(
+            rx.recv().await.unwrap(),
+            RoomStreamEvent::TurnEnd(e) if e.turn == turn
+        ));
     }
 }

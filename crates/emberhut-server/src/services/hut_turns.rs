@@ -139,6 +139,7 @@ pub struct HutAssistant {
     assistant: OnceLock<Weak<dyn Assistant>>,
     nodes: OnceLock<crate::services::nodes::NodeService>,
     room_accounts: OnceLock<crate::services::room_account::RoomAccountService>,
+    room_context: OnceLock<crate::services::room_context::RoomContextService>,
     active: Mutex<HashMap<RoomId, ActiveSession>>,
     recovering: tokio::sync::Mutex<()>,
 }
@@ -160,6 +161,7 @@ impl HutAssistant {
             assistant: OnceLock::new(),
             nodes: OnceLock::new(),
             room_accounts: OnceLock::new(),
+            room_context: OnceLock::new(),
             active: Mutex::default(),
             recovering: tokio::sync::Mutex::new(()),
         }
@@ -181,6 +183,34 @@ impl HutAssistant {
     /// hut turns forward room account overrides and global pins.
     pub fn use_room_accounts(&self, accounts: crate::services::room_account::RoomAccountService) {
         drop(self.room_accounts.set(accounts));
+    }
+
+    /// Binds [`RoomContextService`](crate::services::room_context::RoomContextService) so
+    /// runner-reported conversation context snapshots persist and broadcast live.
+    pub fn use_room_context(&self, context: crate::services::room_context::RoomContextService) {
+        drop(self.room_context.set(context));
+    }
+
+    async fn record_remote_context(
+        &self,
+        room: RoomId,
+        usage: emberhut_api::room_context::RoomContextUsage,
+    ) {
+        let Some(service) = self.room_context.get() else {
+            return;
+        };
+        if let Err(error) = service.record_remote(room, usage).await {
+            tracing::warn!(%room, %error, "failed persisting hut room context usage");
+        }
+    }
+
+    async fn clear_room_context(&self, room: RoomId) {
+        let Some(service) = self.room_context.get() else {
+            return;
+        };
+        if let Err(error) = service.clear(room).await {
+            tracing::warn!(%room, %error, "failed clearing stale hut room context");
+        }
     }
 
     fn active(&self) -> MutexGuard<'_, HashMap<RoomId, ActiveSession>> {
@@ -229,6 +259,13 @@ impl HutAssistant {
             .api
             .call(machine, Verb::Get, &format!("/sessions/{session_id}"), None)
             .await?;
+        if let Some(ctx_val) = state.get("context")
+            && let Ok(ctx) = serde_json::from_value::<emberhut_api::room_context::RoomContextUsage>(
+                ctx_val.clone(),
+            )
+        {
+            self.record_remote_context(room, ctx).await;
+        }
         let Some(turn_obj) = state
             .get("turns")
             .and_then(Value::as_array)
@@ -539,6 +576,7 @@ impl HutAssistant {
         {
             Ok(tid) => Ok((id.to_owned(), tid, account)),
             Err(RunnerError::Refused(_)) => {
+                self.clear_room_context(room).await;
                 let (sid, tid) = self
                     .open_and_send(
                         room,
@@ -818,6 +856,7 @@ impl HutAssistant {
                 return Ok(None);
             };
             buf.extend_from_slice(&bytes);
+            let mut context_updates = Vec::new();
             drain_sse_buf(
                 &mut buf,
                 turn_id,
@@ -825,7 +864,11 @@ impl HutAssistant {
                 &mut delta_text,
                 &mut last_text,
                 &mut end_outcome,
+                &mut context_updates,
             );
+            for ctx in context_updates {
+                self.record_remote_context(turn.room, ctx).await;
+            }
             if end_outcome.is_some() {
                 break;
             }
@@ -847,15 +890,20 @@ impl HutAssistant {
 
         let answer = self
             .finish_live_answer(
-                machine, session_id, turn_id, last_text, delta_text, &outcome,
+                turn.room, machine, session_id, turn_id, last_text, delta_text, &outcome,
             )
             .await?;
         activity.finish();
         Ok(Some(answer))
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "reconciles live SSE tail with GET /sessions/{id} final state and context"
+    )]
     async fn finish_live_answer(
         &self,
+        room: RoomId,
         machine: &str,
         session_id: &str,
         turn_id: &str,
@@ -868,7 +916,15 @@ impl HutAssistant {
             .api
             .call(machine, Verb::Get, &format!("/sessions/{session_id}"), None)
             .await
-            && let Some(last) = state
+        {
+            if let Some(ctx_val) = state.get("context")
+                && let Ok(ctx) = serde_json::from_value::<
+                    emberhut_api::room_context::RoomContextUsage,
+                >(ctx_val.clone())
+            {
+                self.record_remote_context(room, ctx).await;
+            }
+            if let Some(last) = state
                 .get("turns")
                 .and_then(Value::as_array)
                 .and_then(|turns| {
@@ -878,9 +934,10 @@ impl HutAssistant {
                 })
                 .and_then(|t| t.get("last"))
                 .and_then(Value::as_str)
-            && !last.is_empty()
-        {
-            answer = last.to_owned();
+                && !last.is_empty()
+            {
+                answer = last.to_owned();
+            }
         }
         if answer.trim().is_empty() && !delta_text.trim().is_empty() {
             answer = delta_text;
@@ -1044,14 +1101,11 @@ impl HutAssistant {
         else {
             self.parts.live.set(req.room, None);
             return self
-                .recover_worker_turn(&req.machine, session_id, turn_id)
+                .recover_worker_turn(req.room, &req.machine, session_id, turn_id)
                 .await;
         };
 
-        let mut buf: Vec<u8> = Vec::new();
-        let mut delta_text = String::new();
-        let mut last_text = String::new();
-        let mut end_outcome: Option<String> = None;
+        let mut live = LiveFollowState::default();
         let mut interrupted = false;
 
         loop {
@@ -1075,24 +1129,23 @@ impl HutAssistant {
             let Ok(bytes) = item else {
                 self.parts.live.set(req.room, None);
                 return self
-                    .recover_worker_turn(&req.machine, session_id, turn_id)
+                    .recover_worker_turn(req.room, &req.machine, session_id, turn_id)
                     .await;
             };
-            buf.extend_from_slice(&bytes);
-            drain_sse_buf(
-                &mut buf,
-                turn_id,
-                &mut activity,
-                &mut delta_text,
-                &mut last_text,
-                &mut end_outcome,
-            );
-            if end_outcome.is_some() {
+            if self
+                .process_live_chunk(req.room, &mut live, turn_id, &mut activity, &bytes)
+                .await
+            {
                 break;
             }
         }
 
-        if interrupted || matches!(end_outcome.as_deref(), Some("interrupted" | "cancelled")) {
+        if interrupted
+            || matches!(
+                live.end_outcome.as_deref(),
+                Some("interrupted" | "cancelled")
+            )
+        {
             activity.finish();
             self.parts.live.set(req.room, None);
             return Ok(HutWorkerResult {
@@ -1103,20 +1156,21 @@ impl HutAssistant {
             });
         }
 
-        let Some(outcome) = end_outcome else {
+        let Some(outcome) = live.end_outcome else {
             self.parts.live.set(req.room, None);
             return self
-                .recover_worker_turn(&req.machine, session_id, turn_id)
+                .recover_worker_turn(req.room, &req.machine, session_id, turn_id)
                 .await;
         };
 
         let answer = self
             .finish_live_answer(
+                req.room,
                 &req.machine,
                 session_id,
                 turn_id,
-                last_text,
-                delta_text,
+                live.last_text,
+                live.delta_text,
                 &outcome,
             )
             .await
@@ -1131,8 +1185,34 @@ impl HutAssistant {
         })
     }
 
+    async fn process_live_chunk(
+        &self,
+        room: RoomId,
+        state: &mut LiveFollowState,
+        turn_id: &str,
+        activity: &mut Activity,
+        bytes: &[u8],
+    ) -> bool {
+        state.buf.extend_from_slice(bytes);
+        let mut context_updates = Vec::new();
+        drain_sse_buf(
+            &mut state.buf,
+            turn_id,
+            activity,
+            &mut state.delta_text,
+            &mut state.last_text,
+            &mut state.end_outcome,
+            &mut context_updates,
+        );
+        for ctx in context_updates {
+            self.record_remote_context(room, ctx).await;
+        }
+        state.end_outcome.is_some()
+    }
+
     async fn recover_worker_turn(
         &self,
+        room: RoomId,
         machine: &str,
         session_id: &str,
         turn_id: &str,
@@ -1143,6 +1223,13 @@ impl HutAssistant {
             .call(machine, Verb::Get, &format!("/sessions/{session_id}"), None)
             .await
             .map_err(|e| e.to_string())?;
+        if let Some(ctx_val) = state.get("context")
+            && let Ok(ctx) = serde_json::from_value::<emberhut_api::room_context::RoomContextUsage>(
+                ctx_val.clone(),
+            )
+        {
+            self.record_remote_context(room, ctx).await;
+        }
         let Some(turn_obj) = state
             .get("turns")
             .and_then(Value::as_array)
@@ -1197,6 +1284,10 @@ impl Assistant for HutAssistant {
 
     fn use_nodes(&self, nodes: crate::services::nodes::NodeService) {
         Self::use_nodes(self, nodes);
+    }
+
+    fn use_room_context(&self, context: crate::services::room_context::RoomContextService) {
+        Self::use_room_context(self, context);
     }
 
     fn close_idle(&self) {
@@ -1256,6 +1347,14 @@ impl Assistant for HutAssistant {
     }
 }
 
+#[derive(Default)]
+struct LiveFollowState {
+    buf: Vec<u8>,
+    delta_text: String,
+    last_text: String,
+    end_outcome: Option<String>,
+}
+
 fn drain_sse_buf(
     buf: &mut Vec<u8>,
     turn_id: &str,
@@ -1263,6 +1362,7 @@ fn drain_sse_buf(
     delta_text: &mut String,
     last_text: &mut String,
     end_outcome: &mut Option<String>,
+    context_updates: &mut Vec<emberhut_api::room_context::RoomContextUsage>,
 ) {
     while let Some(pos) = buf.iter().position(|b| *b == b'\n') {
         let line_bytes: Vec<u8> = buf.drain(..=pos).collect();
@@ -1280,6 +1380,7 @@ fn drain_sse_buf(
             delta_text,
             last_text,
             end_outcome,
+            context_updates,
         );
         if end_outcome.is_some() {
             break;
@@ -1298,11 +1399,26 @@ fn apply_live_event(
     delta_text: &mut String,
     last_text: &mut String,
     end_outcome: &mut Option<String>,
+    context_updates: &mut Vec<emberhut_api::room_context::RoomContextUsage>,
 ) {
     match event.get("type").and_then(Value::as_str) {
         Some("step") => {
             if let Some(step) = event.get("step") {
                 apply_step_json(step, turn_id, activity, last_text, end_outcome);
+            }
+        }
+        Some("context") => {
+            if let Some(ev_turn) = event.get("turn").and_then(Value::as_str)
+                && ev_turn != turn_id
+            {
+                return;
+            }
+            if let Some(ctx_val) = event.get("context")
+                && let Ok(ctx) = serde_json::from_value::<
+                    emberhut_api::room_context::RoomContextUsage,
+                >(ctx_val.clone())
+            {
+                context_updates.push(ctx);
             }
         }
         Some("delta") => {
@@ -1821,5 +1937,58 @@ mod tests {
                 .unwrap()
                 .is_some()
         );
+    }
+
+    #[tokio::test]
+    async fn runner_context_events_and_session_head_propagate_to_room_context_service() {
+        let dir = tempfile::tempdir().unwrap();
+        let url = emberhut_db::DatabaseUrl::from_path(&dir.path().join("emberhut.db")).unwrap();
+        let db = Database::connect(&url).await.unwrap();
+        let now = Timestamp::from_second(1_770_000_000).unwrap();
+        let clock = Arc::new(MutableClock(Mutex::new(now)));
+        let runner = Arc::new(FakeHutRunner::new(false));
+        let (huts, _targets, room, live) = setup_huts(&db, runner, clock.clone()).await;
+        let ctx_service = crate::services::room_context::RoomContextService::new(
+            db.room_context(),
+            db.settings(),
+            live,
+            clock,
+        );
+        huts.use_room_context(ctx_service.clone());
+        let mut rx = ctx_service.events().subscribe();
+
+        let mut buf = Vec::from(
+            concat!(
+                "data: {\"type\":\"context\",\"turn\":\"sess-demo-1:1\",\"context\":{\"usedTokens\":24000,\"maxTokens\":1000000,\"percent\":2,\"model\":\"gemini-pro-orchestrator-neon\",\"estimated\":false,\"updatedAt\":\"2026-02-01T00:00:00Z\"}}\n\n",
+                "data: {\"type\":\"step\",\"step\":{\"turn\":\"sess-demo-1:1\",\"kind\":\"end\",\"outcome\":\"completed\"}}\n\n",
+            )
+            .as_bytes(),
+        );
+        let mut activity = Activity::new(LiveSink::new(huts.parts.live.clone(), room));
+        let mut delta = String::new();
+        let mut last = String::new();
+        let mut outcome = None;
+        let mut updates = Vec::new();
+        drain_sse_buf(
+            &mut buf,
+            "sess-demo-1:1",
+            &mut activity,
+            &mut delta,
+            &mut last,
+            &mut outcome,
+            &mut updates,
+        );
+        assert_eq!(outcome.as_deref(), Some("completed"));
+        assert_eq!(updates.len(), 1);
+        huts.record_remote_context(room, updates.pop().unwrap())
+            .await;
+
+        let saved = ctx_service.get(room).await.unwrap().expect("saved context");
+        assert_eq!(saved.used_tokens, 24_000);
+        assert_eq!(saved.max_tokens, 1_000_000);
+        assert_eq!(saved.percent, 2);
+        let ev = rx.recv().await.unwrap();
+        assert_eq!(ev.room, room_to_api(room));
+        assert_eq!(ev.context.as_ref().map(|c| c.used_tokens), Some(24_000));
     }
 }

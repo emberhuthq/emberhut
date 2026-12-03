@@ -85,6 +85,7 @@ mod pins;
 mod probe;
 mod push_apns;
 mod room_accounts;
+mod room_context;
 mod room_notifications;
 mod room_target_and_trace;
 mod runner_links;

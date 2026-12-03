@@ -59,6 +59,7 @@ mod pulls;
 mod push;
 mod recall;
 mod room_cards;
+mod room_context;
 mod room_links;
 mod room_notifications;
 mod rooms;
@@ -112,6 +113,7 @@ pub use pulls::{PullStore, RemoteFile};
 pub use push::PushStore;
 pub use recall::{IndexBatch, RecallStore, TranscriptOffset};
 pub use room_cards::{RoomCardStore, StoredRoomCard};
+pub use room_context::RoomContextStore;
 pub use room_links::{RoomLinkStore, StoredRoomLink};
 pub use room_notifications::{RoomNotificationStore, StoredRoomNotificationPrefs};
 pub use rooms::{NewThreadRoom, RoomStore, RoomStoreError, ThreadStats};
@@ -463,6 +465,12 @@ impl Database {
     #[must_use]
     pub fn room_cards(&self) -> RoomCardStore {
         RoomCardStore::new(self.conn.clone())
+    }
+
+    /// Per-room conversation context window usage (`room_context_usage`).
+    #[must_use]
+    pub fn room_context(&self) -> RoomContextStore {
+        RoomContextStore::new(self.conn.clone())
     }
 
     /// Sideways links (`room_links`).

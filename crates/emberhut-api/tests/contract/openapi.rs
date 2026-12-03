@@ -13,6 +13,7 @@ use emberhut_api::node::{
 };
 use emberhut_api::releases::ReleaseFeed;
 use emberhut_api::room_account::{RoomAccountBadge, RoomAccountChange, RoomAccountPage};
+use emberhut_api::room_context::{RoomContextEvent, RoomContextUsage};
 use emberhut_api::room_notifications::{
     RoomNotificationIcon, RoomNotificationPage, RoomNotificationPatch, RoomNotificationPrefs,
     RoomNotificationsEvent,
@@ -86,6 +87,8 @@ fn document() -> Value {
     components = with::<RoomAccountBadge>(components);
     components = with::<RoomAccountPage>(components);
     components = with::<RoomAccountChange>(components);
+    components = with::<RoomContextUsage>(components);
+    components = with::<RoomContextEvent>(components);
     components = with::<RoomNotificationIcon>(components);
     components = with::<RoomNotificationPrefs>(components);
     components = with::<RoomNotificationPatch>(components);
@@ -114,6 +117,28 @@ fn schemas_use_the_wire_names() {
     assert!(properties(&document, "RoomRow").contains_key("lastMine"));
     assert!(properties(&document, "RoomRow").contains_key("notifications"));
     assert!(properties(&document, "State").contains_key("roomNotifications"));
+    assert!(properties(&document, "State").contains_key("roomContext"));
+    assert!(properties(&document, "State").contains_key("showContextIndicator"));
+    assert!(properties(&document, "SettingsRequest").contains_key("showContextIndicator"));
+    for key in [
+        "usedTokens",
+        "maxTokens",
+        "percent",
+        "inputTokens",
+        "cacheReadTokens",
+        "cacheWriteTokens",
+        "model",
+        "estimated",
+        "compactedAt",
+        "updatedAt",
+    ] {
+        assert!(
+            properties(&document, "RoomContextUsage").contains_key(key),
+            "{key}"
+        );
+    }
+    assert!(properties(&document, "RoomContextEvent").contains_key("room"));
+    assert!(properties(&document, "RoomContextEvent").contains_key("context"));
     assert!(properties(&document, "ErrorBody").contains_key("signIn"));
     assert!(properties(&document, "Issue").contains_key("hardDeadline"));
     let reply = &document["components"]["schemas"]["ThemeSetReply"]["allOf"];
@@ -188,6 +213,7 @@ fn defaulted_fields_are_not_required() {
 fn a_live_event_is_live_or_null() {
     let document = document();
     assert!(properties(&document, "Live").contains_key("doing"));
+    assert!(properties(&document, "Live").contains_key("context"));
     assert!(properties(&document, "Live").contains_key("thinkingHeading"));
     assert!(properties(&document, "Live").contains_key("plan"));
     assert!(properties(&document, "Live").contains_key("groups"));

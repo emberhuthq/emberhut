@@ -565,8 +565,8 @@ impl Driver {
                 }
             }
         }
-        let (id, answer) = if let Some(made) = made {
-            made
+        let (id, answer, resumed) = if let Some(made) = made {
+            (made.0, made.1, true)
         } else {
             let answer = self
                 .call(lines, "session/new", Value::Object(base))
@@ -577,7 +577,7 @@ impl Driver {
                 .and_then(Value::as_str)
                 .ok_or("the agent gave no session id")?
                 .to_owned();
-            (id, answer)
+            (id, answer, false)
         };
         self.id = id;
         let available: Vec<String> = answer
@@ -604,9 +604,10 @@ impl Driver {
                 .and_then(Value::as_str)
                 .map(str::to_owned)
         });
+        self.translator.set_model(model.clone());
         self.emit(json!({
             "type": "system", "subtype": "init", "engine": "acp", "session_id": self.id,
-            "model": model, "models": available,
+            "model": model, "models": available, "resumed": resumed,
         }));
         Ok(())
     }
@@ -773,6 +774,7 @@ pub struct Translator {
     /// The MCP servers' names, to read their tools' names (`mcp_emberhut_task` is
     /// `mcp__emberhut__task`).
     servers: Vec<String>,
+    model: Option<String>,
     text: String,
     thinking: String,
     last_text: String,
@@ -830,6 +832,11 @@ impl Translator {
             servers,
             ..Self::default()
         }
+    }
+
+    /// Records the active model identifier for translated context usage events.
+    pub fn set_model(&mut self, model: Option<String>) {
+        self.model = model.map(|m| m.trim().to_owned()).filter(|m| !m.is_empty());
     }
 
     /// A new turn begins: nothing of the last one carries over but the tool calls' names.
@@ -1187,9 +1194,40 @@ impl Translator {
                 self.result_of(id, u, &mut out);
             }
             Some("plan") => self.emit_todos(&Self::plan_todos(u), &mut out),
+            Some("usage_update") => self.push_usage_update(u, &mut out),
             _ => {}
         }
         out
+    }
+
+    fn push_usage_update(&self, u: &Value, out: &mut Vec<Value>) {
+        let Some(used) = u
+            .get("used")
+            .or_else(|| u.get("usedTokens"))
+            .and_then(Value::as_u64)
+        else {
+            return;
+        };
+        let size = u
+            .get("size")
+            .or_else(|| u.get("maxTokens"))
+            .or_else(|| u.get("contextWindow"))
+            .and_then(Value::as_u64)
+            .filter(|&s| s > 0);
+        let model = u
+            .get("model")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .or_else(|| self.model.clone());
+        out.push(json!({
+            "type": "system",
+            "subtype": "context_usage",
+            "used": used,
+            "size": size,
+            "model": model,
+        }));
     }
 
     /// The prompt's answer: what is left of the turn's words and thinking, its usage, and its
@@ -1224,19 +1262,37 @@ impl Translator {
         } else {
             format!("The agent refused the turn: {stop}")
         };
+        let mut usage_obj = Map::new();
+        usage_obj.insert("input_tokens".to_owned(), json!(n("inputTokens")));
+        usage_obj.insert(
+            "cache_read_input_tokens".to_owned(),
+            json!(n("cachedReadTokens")),
+        );
+        usage_obj.insert(
+            "cache_creation_input_tokens".to_owned(),
+            json!(n("cachedWriteTokens")),
+        );
+        usage_obj.insert("output_tokens".to_owned(), json!(output));
+        if let Some(total) = usage.get("totalTokens").and_then(Value::as_u64) {
+            usage_obj.insert("total_tokens".to_owned(), json!(total));
+        }
+        if let Some(window) = usage
+            .get("size")
+            .or_else(|| usage.get("contextWindow"))
+            .and_then(Value::as_u64)
+            .filter(|&w| w > 0)
+        {
+            usage_obj.insert("context_window".to_owned(), json!(window));
+        }
         out.push(json!({
             "type": "result",
             "subtype": if fine { "success" } else { "error_during_execution" },
             "is_error": !fine,
             "result": result,
             "stop_reason": stop,
+            "model": self.model,
             "errors": if fine { json!([]) } else { json!([format!("Turn ended: {stop}")]) },
-            "usage": {
-                "input_tokens": n("inputTokens"),
-                "cache_read_input_tokens": n("cachedReadTokens"),
-                "cache_creation_input_tokens": n("cachedWriteTokens"),
-                "output_tokens": output,
-            },
+            "usage": Value::Object(usage_obj),
         }));
         out
     }
@@ -1471,5 +1527,45 @@ mod tests {
             permission_answer(&options, acp_tool_allowed_dont_ask("Bash")),
             json!({ "outcome": { "outcome": "selected", "optionId": "r" } })
         );
+    }
+
+    #[test]
+    fn usage_update_and_prompt_usage_translate_context_messages() {
+        let mut t = Translator::new(vec!["emberhut".to_owned()]);
+        t.set_model(Some("gemini-pro-orchestrator-neon".to_owned()));
+        t.begin();
+        let with_size = t.update(&json!({
+            "sessionUpdate": "usage_update",
+            "used": 14_388,
+            "size": 1_000_000,
+        }));
+        assert_eq!(with_size.len(), 1);
+        assert_eq!(with_size[0]["type"], "system");
+        assert_eq!(with_size[0]["subtype"], "context_usage");
+        assert_eq!(with_size[0]["used"], 14_388);
+        assert_eq!(with_size[0]["size"], 1_000_000);
+        assert_eq!(with_size[0]["model"], "gemini-pro-orchestrator-neon");
+
+        let without_size = t.update(&json!({
+            "sessionUpdate": "usage_update",
+            "used": 16_000,
+        }));
+        assert_eq!(without_size.len(), 1);
+        assert_eq!(without_size[0]["used"], 16_000);
+        assert!(without_size[0]["size"].is_null());
+
+        let end = t.end(&Ok(json!({
+            "stopReason": "end_turn",
+            "usage": {
+                "inputTokens": 1200,
+                "cachedReadTokens": 800,
+                "cachedWriteTokens": 100,
+                "outputTokens": 50,
+                "totalTokens": 2150
+            }
+        })));
+        let res = end.last().unwrap();
+        assert_eq!(res["model"], "gemini-pro-orchestrator-neon");
+        assert_eq!(res["usage"]["total_tokens"], 2150);
     }
 }

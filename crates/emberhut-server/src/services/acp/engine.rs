@@ -31,6 +31,7 @@ pub struct EngineSwitch {
     models: EmberModels,
     huts: OnceLock<(Arc<HutAssistant>, RoomTargetService)>,
     room_accounts: OnceLock<crate::services::room_account::RoomAccountService>,
+    room_context: OnceLock<crate::services::room_context::RoomContextService>,
 }
 
 impl EngineSwitch {
@@ -47,6 +48,7 @@ impl EngineSwitch {
             models,
             huts: OnceLock::new(),
             room_accounts: OnceLock::new(),
+            room_context: OnceLock::new(),
         }
     }
 
@@ -301,6 +303,9 @@ impl Assistant for EngineSwitch {
     }
 
     fn use_huts(&self, huts: Arc<HutAssistant>, targets: RoomTargetService) {
+        if let Some(ctx) = self.room_context.get() {
+            huts.use_room_context(ctx.clone());
+        }
         drop(self.huts.set((huts, targets)));
     }
 
@@ -310,5 +315,16 @@ impl Assistant for EngineSwitch {
 
     fn use_nodes(&self, nodes: crate::services::nodes::NodeService) {
         self.cli.use_nodes(nodes);
+    }
+
+    fn use_room_context(&self, context: crate::services::room_context::RoomContextService) {
+        drop(self.room_context.set(context.clone()));
+        self.cli.use_room_context(context.clone());
+        if let Some(acp) = &self.acp {
+            acp.use_room_context(context.clone());
+        }
+        if let Some((huts, _)) = self.huts.get() {
+            huts.use_room_context(context);
+        }
     }
 }

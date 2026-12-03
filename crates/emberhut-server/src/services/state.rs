@@ -93,6 +93,8 @@ pub struct Sections {
     pub room_targets: crate::services::room_target::RoomTargetService,
     /// The open room's account and usage or provider status (`State.roomAccount`).
     pub room_accounts: crate::services::room_account::RoomAccountService,
+    /// `roomContext` and `showContextIndicator`: per-room context usage and toggle.
+    pub room_context: crate::services::room_context::RoomContextService,
     /// `builds`: the newest build of the app per platform.
     pub builds: BuildService,
     /// `threads`, `followed` and `t3Running`: the coding-thread app's threads.
@@ -321,6 +323,8 @@ impl StateService {
         let (approvals, needs, task_views) =
             self.needs_and_views(now, &working, &plan.issues).await?;
         let (node_card, node_links, queued, busy_send_mode) = self.load_room_extras(room).await?;
+        let room_context = self.sections.room_context.get(room).await?;
+        let show_context_indicator = self.sections.room_context.show_indicator().await?;
         let live_busy =
             live.is_some() || !queued.is_empty() || thread.as_ref().is_some_and(|t| t.running);
         let push = self.push_ready().await;
@@ -397,6 +401,8 @@ impl StateService {
             pinned: snapshot_pins(&snapshot),
             queued,
             busy_send_mode: Some(busy_send_mode),
+            room_context,
+            show_context_indicator: Some(show_context_indicator),
         })
     }
 

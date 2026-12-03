@@ -128,6 +128,7 @@ struct Live {
     mcp_token: Option<String>,
     permission: Option<String>,
     secret_calls: HashSet<String>,
+    context: super::context::ContextTracker,
 }
 
 impl Live {
@@ -162,6 +163,7 @@ impl Live {
             mcp_token: None,
             permission: None,
             secret_calls: HashSet::new(),
+            context: super::context::ContextTracker::default(),
         }
     }
 
@@ -201,6 +203,7 @@ impl Live {
         self.think_at = None;
         self.tok = Tok::default();
         self.secret_calls.clear();
+        self.context.begin_turn();
     }
 }
 
@@ -567,6 +570,9 @@ impl Sessions {
         );
         h.insert("agents".to_owned(), Value::Array(agents));
         h.insert("queued".to_owned(), json!(queued));
+        if let Some(ctx) = l.and_then(|l| l.context.snapshot()) {
+            h.insert("context".to_owned(), ctx);
+        }
         Value::Object(h)
     }
 
@@ -1058,6 +1064,9 @@ impl Sessions {
             .get("parent_tool_use_id")
             .and_then(Value::as_str)
             .map(str::to_owned);
+        if let Some(ctx) = self.track_init_and_usage(l, m, parent.is_none()).await {
+            self.send_context(l, &ctx);
+        }
         match (kind, subtype) {
             ("system", "init") if m.get("engine").and_then(Value::as_str) == Some("acp") => {
                 self.acp_started(l, m).await;
@@ -1079,6 +1088,8 @@ impl Sessions {
                 l.crashes = 0;
             }
             ("system", "compact_boundary") => {
+                let ctx = l.context.on_compacted(m, &now());
+                self.send_context(l, &ctx);
                 let turn = l.turn.clone();
                 self.note(
                     l,
@@ -1141,6 +1152,15 @@ impl Sessions {
         };
         let id = text(m.get("session_id"));
         let mut meta = meta_of(&s);
+        let had_acp = meta
+            .get(ACP_SESSION)
+            .and_then(Value::as_str)
+            .is_some_and(|v| !v.is_empty());
+        if m.get("resumed").and_then(Value::as_bool) == Some(false) && had_acp {
+            l.context.clear();
+        }
+        l.context
+            .note_init(m.get("model").and_then(Value::as_str).map(str::to_owned));
         if !id.is_empty() && meta.get(ACP_SESSION).and_then(Value::as_str) != Some(id.as_str()) {
             meta.insert(ACP_SESSION.to_owned(), json!(id));
         }
@@ -1321,6 +1341,11 @@ impl Sessions {
             .get("parent_tool_use_id")
             .and_then(Value::as_str)
             .map(str::to_owned);
+        if parent.is_none()
+            && let Some(ctx) = l.context.on_assistant(m, &now())
+        {
+            self.send_context(l, &ctx);
+        }
         let content = m
             .pointer("/message/content")
             .and_then(Value::as_array)
@@ -1464,6 +1489,7 @@ impl Sessions {
         )
         .await;
         l.set_turn(Some(id));
+        l.context.begin_turn();
         self.tell(
             l,
             ev::TURN_STARTED,
@@ -1501,6 +1527,9 @@ impl Sessions {
                 + n("output_tokens"),
             m.get("total_cost_usd").and_then(Value::as_f64),
         ));
+        if let Some(ctx) = l.context.on_result(m, &now()) {
+            self.send_context(l, &ctx);
+        }
         let is_error = m.get("is_error") == Some(&Value::Bool(true));
         // An error result saying so, never an answer that talks about limits.
         let limit_text = is_error && accounts::says_limit(&answer);
@@ -1805,6 +1834,7 @@ impl Sessions {
             };
             self.rehome(l).await;
             l.set_turn(Some(t.id.clone()));
+            l.context.begin_turn();
             t.started = Some(now());
             self.save_turn(t.clone()).await;
             if l.agent.is_none()
@@ -1911,6 +1941,51 @@ impl Sessions {
             i.ended = Some(Instant::now());
         }
         self.push_head(l).await;
+    }
+
+    /// Updates session context tracking on assistant messages, Claude inits, and ACP updates.
+    async fn track_init_and_usage(
+        &self,
+        l: &mut Live,
+        m: &Value,
+        top_level: bool,
+    ) -> Option<Value> {
+        let kind = m.get("type").and_then(Value::as_str).unwrap_or_default();
+        let subtype = m.get("subtype").and_then(Value::as_str).unwrap_or_default();
+        if top_level && let Some(ctx) = l.context.on_assistant(m, &now()) {
+            return Some(ctx);
+        }
+        match (kind, subtype) {
+            ("system", "init") if m.get("engine").and_then(Value::as_str) != Some("acp") => {
+                let claude = m
+                    .get("session_id")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
+                if let (Some(new_id), Some(existing)) =
+                    (claude.as_deref(), self.session(&l.id).await)
+                    && existing.materialized > 0
+                    && existing.claude.as_deref() != Some(new_id)
+                {
+                    l.context.clear();
+                }
+                l.context
+                    .note_init(m.get("model").and_then(Value::as_str).map(str::to_owned));
+                None
+            }
+            ("system", "context_usage") => l.context.on_context_usage(m, &now()),
+            _ => None,
+        }
+    }
+
+    /// Sends the latest conversation context window snapshot to live watchers.
+    fn send_context(&self, l: &Live, ctx: &Value) {
+        if !self.watchers.has(&l.id) {
+            return;
+        }
+        self.watchers.send(
+            &l.id,
+            &json!({ "type": live::CONTEXT, "turn": l.turn, "context": ctx }),
+        );
     }
 
     /// The turn's output tokens so far, to live watchers at most every 400 ms (and at once when

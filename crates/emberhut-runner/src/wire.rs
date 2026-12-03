@@ -74,6 +74,8 @@ pub mod live {
     pub const THINK: &str = "think";
     /// The running turn's output tokens so far.
     pub const TOKENS: &str = "tokens";
+    /// Latest conversation context window snapshot for the session.
+    pub const CONTEXT: &str = "context";
 }
 
 /// The efforts a session can run at.

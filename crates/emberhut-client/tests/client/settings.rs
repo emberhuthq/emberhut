@@ -26,6 +26,9 @@ fn a_change_posts_its_own_keys() {
         .settings(SettingsAction::BusySendMode(BusySendMode::Interrupt))
         .unwrap();
     client
+        .settings(SettingsAction::ShowContextIndicator(false))
+        .unwrap();
+    client
         .settings(SettingsAction::QueueCancel {
             room: RoomId::new(2),
             message: MessageId::new(15),
@@ -48,15 +51,16 @@ fn a_change_posts_its_own_keys() {
     assert_eq!(sent[0].method, "POST");
     assert_eq!(sent[0].json(), json!({ "on": false }));
     assert_eq!(sent[1].json(), json!({ "busySendMode": "interrupt" }));
+    assert_eq!(sent[2].json(), json!({ "showContextIndicator": false }));
     assert_eq!(
-        sent[2].json(),
+        sent[3].json(),
         json!({ "queueCancel": { "room": 2, "message": 15 } })
     );
     assert_eq!(
-        sent[3].json(),
+        sent[4].json(),
         json!({ "queueRunNow": { "room": 2, "message": 16 } })
     );
-    assert_eq!(sent[4].json(), json!({ "trialDrop": 9 }));
+    assert_eq!(sent[5].json(), json!({ "trialDrop": 9 }));
 }
 
 #[test]

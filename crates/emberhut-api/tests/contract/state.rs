@@ -55,6 +55,16 @@ fn reads_the_state_fixture() {
         state.busy_send_mode,
         Some(emberhut_api::talk::BusySendMode::Queue)
     );
+    assert_eq!(state.show_context_indicator, Some(true));
+    let ctx = state.room_context.as_ref().expect("roomContext in fixture");
+    assert_eq!(ctx.used_tokens, 45_143);
+    assert_eq!(ctx.max_tokens, 200_000);
+    assert_eq!(ctx.percent, 23);
+    assert_eq!(ctx.input_tokens, Some(2));
+    assert_eq!(ctx.cache_read_tokens, Some(11_768));
+    assert_eq!(ctx.cache_write_tokens, Some(33_373));
+    assert_eq!(ctx.model.as_deref(), Some("claude-opus-5-5"));
+    assert!(!ctx.estimated);
     assert_eq!(state.queued.len(), 1);
     assert_eq!(state.queued[0].id, MessageId::new(44));
 }
@@ -220,6 +230,8 @@ fn reads_an_older_server() {
             && state.account.is_none()
             && state.auth.is_none()
             && state.busy_send_mode.is_none()
+            && state.room_context.is_none()
+            && state.show_context_indicator.is_none()
             && state.queued.is_empty()
     );
 }

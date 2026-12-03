@@ -330,6 +330,10 @@ pub trait Assistant: fmt::Debug + Send + Sync {
 
     /// Binds [`NodeService`](crate::services::nodes::NodeService) for start/compaction context.
     fn use_nodes(&self, _nodes: crate::services::nodes::NodeService) {}
+
+    /// Binds [`RoomContextService`](crate::services::room_context::RoomContextService) so
+    /// engines persist and broadcast real per-room context window usage.
+    fn use_room_context(&self, _context: crate::services::room_context::RoomContextService) {}
 }
 
 /// The assistant until the agent runtime lands: it answers nothing.

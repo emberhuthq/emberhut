@@ -1,0 +1,15 @@
+{
+  "room": 2,
+  "context": {
+    "usedTokens": 45143,
+    "maxTokens": 200000,
+    "percent": 23,
+    "inputTokens": 2,
+    "cacheReadTokens": 11768,
+    "cacheWriteTokens": 33373,
+    "model": "claude-opus-5-5",
+    "estimated": false,
+    "compactedAt": "2026-11-24T21:40:00.000Z",
+    "updatedAt": "2026-11-24T21:50:00.000Z"
+  }
+}

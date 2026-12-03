@@ -584,7 +584,7 @@
         "tags": [
           "live"
         ],
-        "summary": "The room's live stream: the room as it is now, then each change, each event's data a\n`LiveEvent` (a `Live` object while the assistant works, `null` when its turn ends) — or,\nwith `?v=2`, sequenced named events (`snapshot`, `delta`, `think`, `step`, `chat_message`,\n`turn_end`); an `approvals` event (`ApprovalsEvent`) when an approval request changes; a\n`room_notifications` event (`RoomNotificationsEvent`) when room notification preferences\nchange; and a `: ping` comment every 15 s on a quiet stream. Open until the client leaves or\nthe server stops.",
+        "summary": "The room's live stream: the room as it is now, then each change, each event's data a\n`LiveEvent` (a `Live` object while the assistant works, `null` when its turn ends) — or,\nwith `?v=2`, sequenced named events (`snapshot`, `delta`, `think`, `step`, `chat_message`,\n`turn_end`); an `approvals` event (`ApprovalsEvent`) when an approval request changes; a\n`room_notifications` event (`RoomNotificationsEvent`) when room notification preferences\nchange; a `room_context` event (`RoomContextEvent`) when this room's context usage updates or\nresets; and a `: ping` comment every 15 s on a quiet stream. Open until the client leaves or\nthe server stops.",
         "operationId": "live",
         "parameters": [
           {
@@ -610,7 +610,7 @@
         ],
         "responses": {
           "200": {
-            "description": "A text/event-stream whose every unnamed event's data is a LiveEvent: a Live object while the assistant works, null when its turn has ended; an event named approvals carries an ApprovalsEvent when an approval request changes; an event named room_notifications carries a RoomNotificationsEvent when per-room notification preferences change",
+            "description": "A text/event-stream whose every unnamed event's data is a LiveEvent: a Live object while the assistant works, null when its turn has ended; an event named approvals carries an ApprovalsEvent when an approval request changes; an event named room_notifications carries a RoomNotificationsEvent when per-room notification preferences change; an event named room_context carries a RoomContextEvent when this room's conversation context usage updates or resets",
             "content": {
               "text/event-stream": {
                 "schema": {
@@ -19158,6 +19158,17 @@
             "format": "int64",
             "description": "Monotonic server turn id for correlating deltas and committed messages.",
             "minimum": 0
+          },
+          "context": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RoomContextUsage",
+                "description": "Latest conversation context window usage while this turn is running, if available."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -19362,6 +19373,17 @@
                 "format": "int64",
                 "description": "Monotonic server turn id for correlating deltas and committed messages.",
                 "minimum": 0
+              },
+              "context": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/RoomContextUsage",
+                    "description": "Latest conversation context window usage while this turn is running, if available."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             }
           }
@@ -24071,6 +24093,113 @@
           }
         }
       },
+      "RoomContextEvent": {
+        "type": "object",
+        "description": "SSE payload for `event: room_context` on `GET /api/live`.",
+        "required": [
+          "room"
+        ],
+        "properties": {
+          "room": {
+            "$ref": "#/components/schemas/RoomId",
+            "description": "Room whose context usage changed."
+          },
+          "context": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RoomContextUsage",
+                "description": "Latest context usage snapshot, or `None` (`null` on wire) when cleared for a fresh\nsession."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "RoomContextUsage": {
+        "type": "object",
+        "description": "Latest known conversation context window usage for a room.",
+        "required": [
+          "usedTokens",
+          "maxTokens",
+          "percent",
+          "updatedAt"
+        ],
+        "properties": {
+          "usedTokens": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Occupied conversation context tokens for the latest turn or step.",
+            "minimum": 0
+          },
+          "maxTokens": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Effective model context window size in tokens.",
+            "minimum": 0
+          },
+          "percent": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Rounded percentage of context window occupied (`0..=100`).",
+            "minimum": 0
+          },
+          "inputTokens": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Non-cached input tokens from the latest step, when reported by the engine.",
+            "minimum": 0
+          },
+          "cacheReadTokens": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Cache-read input tokens from the latest step, when reported by the engine.",
+            "minimum": 0
+          },
+          "cacheWriteTokens": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Cache-creation/write input tokens from the latest step, when reported by the engine.",
+            "minimum": 0
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Model identifier associated with the latest context reading, if known."
+          },
+          "estimated": {
+            "type": "boolean",
+            "description": "`true` when `maxTokens` or token counts relied on a fallback estimate rather than an\nexplicit engine-reported window or count."
+          },
+          "compactedAt": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp",
+                "description": "Timestamp when the session was last compacted, if compaction occurred in this session."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "updatedAt": {
+            "$ref": "#/components/schemas/Timestamp",
+            "description": "Timestamp when this context snapshot was last updated."
+          }
+        }
+      },
       "RoomId": {
         "type": "integer",
         "format": "int64",
@@ -25931,6 +26060,13 @@
               }
             ]
           },
+          "showContextIndicator": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Show or hide the optional room conversation context indicator."
+          },
           "queueCancel": {
             "oneOf": [
               {
@@ -26771,6 +26907,24 @@
                 "type": "null"
               }
             ]
+          },
+          "roomContext": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RoomContextUsage",
+                "description": "Latest conversation context window usage for the open room; absent before any turn reports\nusage or on older servers."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "showContextIndicator": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether apps show the optional conversation context indicator (`None` on older servers\ndefaults to `true`)."
           }
         }
       },

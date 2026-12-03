@@ -15,6 +15,7 @@ use emberhut_api::live::{
     MESSAGE_EVENT, PING_INTERVAL_SECS, PLAN_EVENT, RoomQuery, RoomStreamEvent, SNAPSHOT_EVENT,
     STEP_EVENT, SUBAGENT_EVENT, THINK_EVENT, TURN_END_EVENT,
 };
+use emberhut_api::room_context::{ROOM_CONTEXT_EVENT, RoomContextEvent};
 use emberhut_api::room_notifications::{ROOM_NOTIFICATIONS_EVENT, RoomNotificationsEvent};
 use emberhut_core::RoomId;
 use futures_util::Stream;
@@ -23,6 +24,7 @@ use tokio::sync::{broadcast, mpsc, watch};
 use tokio_util::sync::CancellationToken;
 
 use crate::app::AppState;
+use crate::convert::room_to_api;
 use crate::error::ApiError;
 use crate::extract::{RoomParam, Viewer};
 use crate::services::live::LiveHub;
@@ -59,7 +61,8 @@ impl<S: Send + Sync> FromRequestParts<S> for LiveVersion {
 /// with `?v=2`, sequenced named events (`snapshot`, `delta`, `think`, `step`, `chat_message`,
 /// `turn_end`); an `approvals` event (`ApprovalsEvent`) when an approval request changes; a
 /// `room_notifications` event (`RoomNotificationsEvent`) when room notification preferences
-/// change; and a `: ping` comment every 15 s on a quiet stream. Open until the client leaves or
+/// change; a `room_context` event (`RoomContextEvent`) when this room's context usage updates or
+/// resets; and a `: ping` comment every 15 s on a quiet stream. Open until the client leaves or
 /// the server stops.
 #[utoipa::path(
     get,
@@ -74,7 +77,8 @@ impl<S: Send + Sync> FromRequestParts<S> for LiveVersion {
                 a Live object while the assistant works, null when its turn has ended; an event \
                 named approvals carries an ApprovalsEvent when an approval request changes; an \
                 event named room_notifications carries a RoomNotificationsEvent when per-room \
-                notification preferences change",
+                notification preferences change; an event named room_context carries a \
+                RoomContextEvent when this room's conversation context usage updates or resets",
             content_type = "text/event-stream",
             body = LiveEvent
         ),
@@ -116,10 +120,18 @@ pub(super) async fn live(
             app.stopping().clone(),
         ),
     );
-    let events = futures_util::stream::select(
+    let live_and_notifs = futures_util::stream::select(
         live_and_approvals,
         room_notification_events(
             app.room_notifications().events().subscribe(),
+            app.stopping().clone(),
+        ),
+    );
+    let events = futures_util::stream::select(
+        live_and_notifs,
+        room_context_events(
+            app.room_context().events().subscribe(),
+            room_to_api(room),
             app.stopping().clone(),
         ),
     );
@@ -158,7 +170,7 @@ async fn relay_sequenced(
 ) {
     let (initial, mut bcast) = hub.subscribe_v2(room);
     if tx
-        .send(stream_event(&RoomStreamEvent::Snapshot(initial)))
+        .send(stream_event(&RoomStreamEvent::Snapshot(Box::new(initial))))
         .await
         .is_err()
     {
@@ -274,7 +286,7 @@ async fn handle_sequenced_recv(
             *deadline = None;
             let (snap, fresh) = hub.subscribe_v2(room);
             *bcast = fresh;
-            tx.send(stream_event(&RoomStreamEvent::Snapshot(snap)))
+            tx.send(stream_event(&RoomStreamEvent::Snapshot(Box::new(snap))))
                 .await
                 .is_ok()
         }
@@ -372,6 +384,34 @@ fn room_notification_events(
                             return Some((Ok(sse), (receiver, stopping)));
                         }
                         Err(broadcast::error::RecvError::Lagged(_)) => {}
+                        Err(broadcast::error::RecvError::Closed) => return None,
+                    },
+                    () = stopping.cancelled() => return None,
+                }
+            }
+        },
+    )
+}
+
+/// Each context usage update or reset belonging to `api_room`, as a `room_context` SSE event,
+/// until the channel closes or `stopping` is cancelled.
+fn room_context_events(
+    receiver: broadcast::Receiver<RoomContextEvent>,
+    api_room: emberhut_api::ids::RoomId,
+    stopping: CancellationToken,
+) -> impl Stream<Item = Result<Event, Infallible>> {
+    futures_util::stream::unfold(
+        (receiver, api_room, stopping),
+        |(mut receiver, api_room, stopping)| async move {
+            loop {
+                tokio::select! {
+                    recv = receiver.recv() => match recv {
+                        Ok(event) if event.room == api_room => {
+                            let json = serde_json::to_string(&event).unwrap_or_else(|_| "null".to_owned());
+                            let sse = Event::default().event(ROOM_CONTEXT_EVENT).data(json);
+                            return Some((Ok(sse), (receiver, api_room, stopping)));
+                        }
+                        Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
                         Err(broadcast::error::RecvError::Closed) => return None,
                     },
                     () = stopping.cancelled() => return None,

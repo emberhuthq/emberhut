@@ -7,6 +7,7 @@ use emberhut_api::live::{
     DELTA_EVENT, LiveEvent, MESSAGE_EVENT, PLAN_EVENT, RoomStreamEvent, SNAPSHOT_EVENT, STEP_EVENT,
     SUBAGENT_EVENT, THINK_EVENT, TURN_END_EVENT,
 };
+use emberhut_api::room_context::{ROOM_CONTEXT_EVENT, RoomContextEvent};
 use serde::de::DeserializeOwned;
 
 use crate::Error;
@@ -28,10 +29,12 @@ pub enum LiveEnd {
 #[non_exhaustive]
 pub enum RoomEvent {
     /// The assistant's line in the room: an event without a name (or named `message`).
-    Live(LiveEvent),
+    Live(Box<LiveEvent>),
     /// An approval request changed ([`APPROVALS_EVENT`]): what shows approvals fetches them
     /// again. Sent to a signed-in device's stream only.
     Approvals(ApprovalsEvent),
+    /// The room's conversation context window usage updated or reset ([`ROOM_CONTEXT_EVENT`]).
+    RoomContext(RoomContextEvent),
     /// A sequenced v2 room stream event (`snapshot`, `delta`, `think`, `step`, `chat_message`,
     /// `turn_end`).
     Stream(RoomStreamEvent),
@@ -48,7 +51,7 @@ pub(crate) fn follow(
 ) -> Result<LiveEnd, Error> {
     follow_room(stream, stop, |event| {
         if let RoomEvent::Live(live) = event {
-            on_event(live);
+            on_event(*live);
         }
     })
 }
@@ -114,10 +117,11 @@ fn decoded<T: DeserializeOwned>(data: &str) -> Option<T> {
 /// doesn't read.
 fn room_event(event: &SseEvent) -> Option<RoomEvent> {
     match event.event.as_deref() {
-        None | Some("message") => decoded(&event.data).map(RoomEvent::Live),
+        None | Some("message") => decoded(&event.data).map(|l| RoomEvent::Live(Box::new(l))),
         Some(APPROVALS_EVENT) => decoded(&event.data).map(RoomEvent::Approvals),
+        Some(ROOM_CONTEXT_EVENT) => decoded(&event.data).map(RoomEvent::RoomContext),
         Some(SNAPSHOT_EVENT) => {
-            decoded(&event.data).map(|s| RoomEvent::Stream(RoomStreamEvent::Snapshot(s)))
+            decoded(&event.data).map(|s| RoomEvent::Stream(RoomStreamEvent::Snapshot(Box::new(s))))
         }
         Some(DELTA_EVENT) => {
             decoded(&event.data).map(|d| RoomEvent::Stream(RoomStreamEvent::Delta(d)))
@@ -208,7 +212,7 @@ mod tests {
             events,
             [
                 RoomEvent::Approvals(changed),
-                RoomEvent::Live(LiveEvent::Idle)
+                RoomEvent::Live(Box::new(LiveEvent::Idle))
             ],
             "a name this client doesn't know is skipped"
         );
@@ -290,5 +294,29 @@ event: turn_end\ndata: {\"turn\":3,\"seq\":7,\"reason\":\"replied\",\"messageId\
         assert!(
             matches!(&events[7], RoomEvent::Stream(RoomStreamEvent::TurnEnd(e)) if e.message_id.map(emberhut_api::ids::MessageId::get) == Some(9))
         );
+    }
+
+    #[test]
+    fn room_context_sse_events_decode_update_and_reset() {
+        let stream = "\
+event: room_context\ndata: {\"room\":2,\"context\":{\"usedTokens\":12000,\"maxTokens\":200000,\"percent\":6,\"estimated\":false,\"updatedAt\":\"2026-12-03T12:00:00.000Z\"}}\n\n\
+event: room_context\ndata: {\"room\":2,\"context\":null}\n\n";
+        let mut events = Vec::new();
+        follow_room(stream.as_bytes(), || false, |e| events.push(e)).unwrap();
+        assert_eq!(events.len(), 2);
+        assert!(matches!(
+            &events[0],
+            RoomEvent::RoomContext(RoomContextEvent { room, context: Some(ctx) })
+                if *room == emberhut_api::ids::RoomId::new(2) && ctx.used_tokens == 12_000 && ctx.percent == 6
+        ));
+        assert!(matches!(
+            &events[1],
+            RoomEvent::RoomContext(RoomContextEvent { room, context: None })
+                if *room == emberhut_api::ids::RoomId::new(2)
+        ));
+
+        let mut live_only = Vec::new();
+        follow(stream.as_bytes(), || false, |e| live_only.push(e)).unwrap();
+        assert_eq!(live_only, []);
     }
 }

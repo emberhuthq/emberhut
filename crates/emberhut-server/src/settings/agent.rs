@@ -161,6 +161,34 @@ impl Action for BusySendMode {
     }
 }
 
+/// `{ showContextIndicator: bool }`: show or hide the optional room context usage indicator.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct ShowContextIndicator;
+
+impl Action for ShowContextIndicator {
+    fn key(&self) -> &'static str {
+        "showContextIndicator"
+    }
+
+    fn needs_device(&self) -> bool {
+        true
+    }
+
+    async fn apply(&self, ctx: &ActionContext, body: &Body) -> Result<(), ActionError> {
+        let Some(raw) = body.get("showContextIndicator") else {
+            return Ok(());
+        };
+        let show = raw
+            .as_bool()
+            .ok_or_else(|| ActionError::Refused("Invalid showContextIndicator value".to_owned()))?;
+        ctx.app
+            .room_context()
+            .set_show_indicator(show)
+            .await
+            .map_err(ActionError::failed)
+    }
+}
+
 /// `{ queueCancel: { room, message } }`: remove a waiting message from a room's queue.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct QueueCancel;

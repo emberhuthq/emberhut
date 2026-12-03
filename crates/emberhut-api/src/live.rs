@@ -85,6 +85,9 @@ pub struct Live {
     /// Monotonic server turn id for correlating deltas and committed messages.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turn: Option<u64>,
+    /// Latest conversation context window usage while this turn is running, if available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<crate::room_context::RoomContextUsage>,
 }
 
 /// One step of a turn, as the assistant's activity trail shows it.
@@ -573,7 +576,7 @@ pub struct LiveTurnEnd {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RoomStreamEvent {
     /// Full live snapshot (`event: snapshot`).
-    Snapshot(LiveSnapshot),
+    Snapshot(Box<LiveSnapshot>),
     /// Incremental reply text delta (`event: delta`).
     Delta(LiveDelta),
     /// Incremental thinking summary delta (`event: think`).

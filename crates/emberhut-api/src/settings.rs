@@ -127,6 +127,8 @@ pub enum SettingsAction {
     AuthRevoke(DeviceId),
     /// Set what sending a message does while a room is busy: `{ busySendMode }`.
     BusySendMode(BusySendMode),
+    /// Show (`true`) or hide (`false`) the optional room context indicator: `{ showContextIndicator }`.
+    ShowContextIndicator(bool),
     /// Remove a waiting message from a room's queue: `{ queueCancel: { room, message } }`.
     QueueCancel {
         /// The room holding the queued message.
@@ -501,6 +503,10 @@ pub struct SettingsRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "validate", garde(skip))]
     pub busy_send_mode: Option<BusySendMode>,
+    /// Show or hide the optional room conversation context indicator.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "validate", garde(skip))]
+    pub show_context_indicator: Option<bool>,
     /// Cancel a waiting message from a room's queue.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "validate", garde(dive))]
@@ -658,6 +664,10 @@ impl From<SettingsAction> for SettingsRequest {
                 busy_send_mode: Some(mode),
                 ..none
             },
+            SettingsAction::ShowContextIndicator(show) => Self {
+                show_context_indicator: Some(show),
+                ..none
+            },
             SettingsAction::QueueCancel { room, message } => Self {
                 queue_cancel: Some(QueueTarget { room, message }),
                 ..none
@@ -710,6 +720,14 @@ mod tests {
         assert_eq!(
             wire(SettingsAction::BusySendMode(BusySendMode::Interrupt)),
             r#"{"busySendMode":"interrupt"}"#
+        );
+        assert_eq!(
+            wire(SettingsAction::ShowContextIndicator(false)),
+            r#"{"showContextIndicator":false}"#
+        );
+        assert_eq!(
+            wire(SettingsAction::ShowContextIndicator(true)),
+            r#"{"showContextIndicator":true}"#
         );
         assert_eq!(
             wire(SettingsAction::QueueCancel {

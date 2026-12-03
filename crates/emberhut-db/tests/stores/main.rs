@@ -19,6 +19,7 @@ mod pairing;
 mod parties;
 mod pinned_messages;
 mod push;
+mod room_context;
 mod room_links_cards;
 mod room_notifications;
 mod room_tree;

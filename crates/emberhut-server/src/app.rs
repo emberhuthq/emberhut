@@ -154,6 +154,7 @@ struct Inner {
     room_targets: crate::services::room_target::RoomTargetService,
     room_accounts: crate::services::room_account::RoomAccountService,
     room_notifications: crate::services::room_notifications::RoomNotificationService,
+    room_context: crate::services::room_context::RoomContextService,
     agent_tokens: AgentTokens,
     hut_tokens: HutTokens,
     history: HistoryService,
@@ -593,6 +594,12 @@ impl AppState {
             .with_refs(db.message_refs())
             .with_traces(db.message_traces());
         let live = LiveHub::default();
+        let room_context = crate::services::room_context::RoomContextService::new(
+            db.room_context(),
+            db.settings(),
+            live.clone(),
+            Arc::clone(&clock),
+        );
         let display = DisplayService::new(db.settings(), db.log(), Arc::clone(&clock))
             .with_task_plans(task_plans);
         let theme = ThemeService::new(db.settings(), db.log(), Arc::clone(&clock));
@@ -837,10 +844,12 @@ impl AppState {
         huts.use_assistant(assistant_weak);
         huts.use_nodes(node_service.clone());
         huts.use_room_accounts(room_accounts.clone());
+        huts.use_room_context(room_context.clone());
         talk.assistant()
             .use_huts(Arc::clone(&huts), room_targets.clone());
         talk.assistant().use_nodes(node_service.clone());
         talk.assistant().use_room_accounts(room_accounts.clone());
+        talk.assistant().use_room_context(room_context.clone());
         talk.use_targets(room_targets.clone());
         wake.use_targets(room_targets.clone());
         let guard = Guard::new(GuardParts {
@@ -936,6 +945,7 @@ impl AppState {
                 ember_models: ember_models.clone(),
                 room_targets: room_targets.clone(),
                 room_accounts: room_accounts.clone(),
+                room_context: room_context.clone(),
                 builds: builds.clone(),
                 threads: threads.clone(),
                 tasks: tasks.clone(),
@@ -1051,6 +1061,7 @@ impl AppState {
                 room_targets,
                 room_accounts,
                 room_notifications,
+                room_context,
                 agent_tokens,
                 hut_tokens,
                 history,
@@ -1359,6 +1370,12 @@ impl AppState {
         &self,
     ) -> &crate::services::room_notifications::RoomNotificationService {
         &self.inner.room_notifications
+    }
+
+    /// Per-room conversation context window usage, visibility preference, and SSE updates.
+    #[must_use]
+    pub fn room_context(&self) -> &crate::services::room_context::RoomContextService {
+        &self.inner.room_context
     }
 
     /// Pages of a room's chat.

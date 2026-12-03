@@ -47,6 +47,7 @@ mod m20261201_000001_usage_provider;
 mod m20261203_000001_message_reply_quotes;
 mod m20261203_000002_pinned_messages;
 mod m20261203_000003_room_notification_prefs;
+mod m20261203_000004_room_context_usage;
 
 /// Every migration of the server's database.
 #[derive(Debug)]
@@ -94,6 +95,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261203_000001_message_reply_quotes::Migration),
             Box::new(m20261203_000002_pinned_messages::Migration),
             Box::new(m20261203_000003_room_notification_prefs::Migration),
+            Box::new(m20261203_000004_room_context_usage::Migration),
         ]
     }
 }

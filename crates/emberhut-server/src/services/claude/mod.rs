@@ -70,7 +70,7 @@ use serde::{Deserialize, Serialize};
 
 pub use agent_room::{AgentRooms, FIXED_CORE};
 pub use cli::{CliPipes, CliSpawner, Launch, ProcessSpawner, STOP_GRACE, SpawnError};
-pub use stream::{MCP_TOKEN_VAR, Said, ToolOutcomeRecord, ToolUse};
+pub use stream::{ClaudeStepUsage, MCP_TOKEN_VAR, Said, ToolOutcomeRecord, ToolUse};
 
 use crate::services::agent_provider::{AgentLogin, Heard, ProviderEnv, ProviderStore};
 use crate::services::live_steps::plan::parse_tool_plan;
@@ -255,6 +255,8 @@ struct Session {
     /// Whether this session compacted during an earlier turn so the next turn refreshes card +
     /// tree/linked context.
     compacted: bool,
+    /// Last explicit `modelUsage.*.contextWindow` observed for `(model, window)`.
+    context_window: Option<(Option<String>, u64)>,
 }
 
 impl Session {
@@ -308,6 +310,8 @@ pub struct ClaudeAssistant {
     usage: Option<emberhut_db::UsageStore>,
     /// Room account override service, once set.
     room_accounts: OnceLock<crate::services::room_account::RoomAccountService>,
+    /// Per-room conversation context window tracker, once set.
+    room_context: OnceLock<crate::services::room_context::RoomContextService>,
 }
 
 impl fmt::Debug for ClaudeAssistant {
@@ -327,6 +331,16 @@ struct Ran {
     /// The session runs on another endpoint than Anthropic's: its errors aren't a Claude
     /// account's limits.
     elsewhere: bool,
+}
+
+#[derive(Default)]
+struct TurnProgress {
+    interrupted: bool,
+    stepped: bool,
+    last_words: String,
+    limit: Option<LimitHit>,
+    saw_step_usage: bool,
+    last_step_model: Option<String>,
 }
 
 /// How a turn's reading ended.
@@ -381,7 +395,14 @@ impl ClaudeAssistant {
             nodes: OnceLock::new(),
             usage: None,
             room_accounts: OnceLock::new(),
+            room_context: OnceLock::new(),
         }
+    }
+
+    /// Binds [`RoomContextService`](crate::services::room_context::RoomContextService) to
+    /// persist and broadcast real per-room context window usage.
+    pub fn use_room_context(&self, context: crate::services::room_context::RoomContextService) {
+        drop(self.room_context.set(context));
     }
 
     /// Binds [`NodeService`](crate::services::nodes::NodeService) for node cards, sideways links,
@@ -842,6 +863,7 @@ impl ClaudeAssistant {
                         return Ok(Some(text));
                     };
                     afresh = true;
+                    self.clear_room_context(room).await;
                     tracing::warn!(
                         %room,
                         session = gone,
@@ -979,6 +1001,7 @@ impl ClaudeAssistant {
             heard: 0,
             profile: about.clone(),
             compacted: false,
+            context_window: None,
         };
         let id = session.request_id("init");
         if !session.pipes.send(stream::initialize(
@@ -1259,15 +1282,12 @@ Rooms: you are in {}{}.",
         }
         let room = turn.room;
         let mut activity = Activity::new(status.clone()).suppress_no_reply(!turn.from_owner);
-        let mut interrupted = false;
-        let mut stepped = false;
-        let mut last_words = String::new();
-        let mut limit: Option<LimitHit> = None;
+        let mut progress = TurnProgress::default();
         loop {
             let next = tokio::select! {
                 biased;
-                () = stopped(turn), if !interrupted => {
-                    interrupted = true;
+                () = stopped(turn), if !progress.interrupted => {
+                    progress.interrupted = true;
                     let id = session.request_id("interrupt");
                     if !session.pipes.send(stream::interrupt(&id)) {
                         tracing::debug!(%room, "the session ended before it could be stopped");
@@ -1284,38 +1304,30 @@ Rooms: you are in {}{}.",
             let said = Said::read(&next);
             show(&mut activity, &said);
             match said {
-                Said::Init { session_id } => {
-                    if !session_id.is_empty() && kept.id.as_deref() != Some(&session_id) {
-                        kept.id = Some(session_id);
-                        kept.account.clone_from(&session.account);
-                        kept.agent.clone_from(&session.agent);
-                        self.settings.set(&kept_key(room), kept).await?;
-                    }
+                Said::Init { session_id, model } => {
+                    self.handle_init(room, session, kept, session_id, model)
+                        .await?;
                 }
-                Said::Compacted => {
-                    session.compacted = true;
-                    tracing::info!(%room, "the agent's conversation was compacted");
+                Said::Compacted { post_tokens } => {
+                    progress.saw_step_usage = false;
+                    self.handle_compacted(
+                        room,
+                        session,
+                        post_tokens,
+                        progress.last_step_model.as_deref(),
+                    )
+                    .await;
                 }
-                Said::Assistant {
-                    text,
-                    tool,
-                    rate_limited,
-                    ..
-                } => {
-                    if rate_limited {
-                        limit.get_or_insert_with(LimitHit::usage);
-                    }
-                    if !text.is_empty() {
-                        last_words.clone_from(&text);
-                    }
-                    stepped |= tool.is_some();
+                Said::Assistant { .. } => {
+                    self.handle_assistant_said(room, session, &mut progress, said)
+                        .await;
                 }
                 Said::RateLimit {
                     rejected: true,
                     kind,
                     resets_at,
                 } => {
-                    limit = Some(LimitHit::rejected(kind.as_deref(), resets_at));
+                    progress.limit = Some(LimitHit::rejected(kind.as_deref(), resets_at));
                 }
                 Said::ControlRequest { id, subtype } => {
                     if !session.pipes.send(stream::unsupported(&id, &subtype)) {
@@ -1326,29 +1338,268 @@ Rooms: you are in {}{}.",
                     subtype,
                     is_error,
                     text,
+                    model_windows,
+                    usage,
+                    num_turns,
                 } => {
+                    self.apply_result_context(
+                        room,
+                        session,
+                        progress.saw_step_usage,
+                        progress.last_step_model.as_deref(),
+                        &model_windows,
+                        usage.as_ref(),
+                        num_turns,
+                    )
+                    .await;
                     let text = if text.is_empty() && subtype == "success" {
-                        std::mem::take(&mut last_words)
+                        std::mem::take(&mut progress.last_words)
                     } else {
                         text
                     };
-                    let ran = Ran {
-                        interrupted,
-                        stepped,
-                        limit,
-                        elsewhere: session
-                            .provider
-                            .as_ref()
-                            .is_some_and(ProviderEnv::elsewhere),
-                    };
                     activity.finish();
-                    return self.ending(room, ran, is_error, text);
+                    return self.finish_turn(room, session, progress, is_error, text);
                 }
                 said @ (Said::TaskStarted { .. }
                 | Said::BackgroundTasks { .. }
                 | Said::TaskEnded { .. }) => self.background(room, said).await,
                 _ => {}
             }
+        }
+    }
+
+    async fn handle_assistant_said(
+        &self,
+        room: RoomId,
+        session: &Session,
+        progress: &mut TurnProgress,
+        said: Said,
+    ) {
+        let Said::Assistant {
+            text,
+            tool,
+            nested,
+            rate_limited,
+            usage,
+            ..
+        } = said
+        else {
+            return;
+        };
+        if rate_limited {
+            progress.limit.get_or_insert_with(LimitHit::usage);
+        }
+        if !text.is_empty() {
+            progress.last_words = text;
+        }
+        progress.stepped |= tool.is_some();
+        if !nested
+            && let Some(step_usage) = usage
+            && step_usage.occupied_tokens() > 0
+        {
+            progress.saw_step_usage = true;
+            progress.last_step_model = self.record_step_usage(room, &step_usage, session).await;
+        }
+    }
+
+    fn finish_turn(
+        &self,
+        room: RoomId,
+        session: &Session,
+        progress: TurnProgress,
+        is_error: bool,
+        text: String,
+    ) -> Result<Ending, ClaudeError> {
+        let ran = Ran {
+            interrupted: progress.interrupted,
+            stepped: progress.stepped,
+            limit: progress.limit,
+            elsewhere: session
+                .provider
+                .as_ref()
+                .is_some_and(ProviderEnv::elsewhere),
+        };
+        self.ending(room, ran, is_error, text)
+    }
+
+    async fn handle_init(
+        &self,
+        room: RoomId,
+        session: &mut Session,
+        kept: &mut KeptSession,
+        session_id: String,
+        model: Option<String>,
+    ) -> Result<(), DbError> {
+        if !session_id.is_empty() && kept.id.as_deref() != Some(&session_id) {
+            if kept.id.is_some() {
+                session.context_window = None;
+                self.clear_room_context(room).await;
+            }
+            kept.id = Some(session_id);
+            kept.account.clone_from(&session.account);
+            kept.agent.clone_from(&session.agent);
+            self.settings.set(&kept_key(room), kept).await?;
+        }
+        if session.model.is_none()
+            && let Some(model) = model.filter(|m| !m.is_empty())
+        {
+            session.model = Some(model);
+        }
+        Ok(())
+    }
+
+    async fn handle_compacted(
+        &self,
+        room: RoomId,
+        session: &mut Session,
+        post_tokens: Option<u64>,
+        last_step_model: Option<&str>,
+    ) {
+        session.compacted = true;
+        let model = last_step_model
+            .map(str::to_owned)
+            .or_else(|| session.model.clone())
+            .or_else(|| self.config.model.clone());
+        let known_window = session.context_window.as_ref().map(|(_, w)| *w);
+        self.record_compacted(room, post_tokens, model, known_window)
+            .await;
+        tracing::info!(%room, "the agent's conversation was compacted");
+    }
+
+    async fn record_step_usage(
+        &self,
+        room: RoomId,
+        step_usage: &ClaudeStepUsage,
+        session: &Session,
+    ) -> Option<String> {
+        let model = step_usage
+            .model
+            .clone()
+            .or_else(|| session.model.clone())
+            .or_else(|| self.config.model.clone());
+        let Some(service) = self.room_context.get() else {
+            return model;
+        };
+        let (max_tokens, estimated) = match &session.context_window {
+            Some((cached_model, win)) if *cached_model == model || model.is_none() => (*win, false),
+            _ => (
+                emberhut_core::room_context::fallback_context_window(model.as_deref()),
+                true,
+            ),
+        };
+        if let Err(error) = service
+            .record_usage(
+                room,
+                crate::services::room_context::ContextInput {
+                    used_tokens: step_usage.occupied_tokens(),
+                    max_tokens,
+                    input_tokens: Some(step_usage.input_tokens),
+                    cache_read_tokens: Some(step_usage.cache_read_tokens),
+                    cache_write_tokens: Some(step_usage.cache_write_tokens),
+                    model: model.clone(),
+                    estimated,
+                },
+            )
+            .await
+        {
+            tracing::warn!(%room, %error, "failed persisting Claude step context usage");
+        }
+        model
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "combines per-turn step flags with result usage payload"
+    )]
+    async fn apply_result_context(
+        &self,
+        room: RoomId,
+        session: &mut Session,
+        saw_step_usage: bool,
+        last_step_model: Option<&str>,
+        model_windows: &BTreeMap<String, u64>,
+        usage: Option<&ClaudeStepUsage>,
+        num_turns: Option<u64>,
+    ) {
+        let preferred_model = last_step_model
+            .or(session.model.as_deref())
+            .or(self.config.model.as_deref());
+        let resolved = select_model_window(model_windows, preferred_model);
+        if let Some((ref model, win)) = resolved {
+            session.context_window = Some((Some(model.clone()), win));
+        }
+        let Some(service) = self.room_context.get() else {
+            return;
+        };
+        if saw_step_usage {
+            if let Some((model, win)) = resolved
+                && let Err(error) = service.refine_window(room, win, Some(model)).await
+            {
+                tracing::warn!(%room, %error, "failed refining Claude context window");
+            }
+            return;
+        }
+        let Some(res_usage) = usage else {
+            return;
+        };
+        if res_usage.occupied_tokens() == 0 || num_turns.unwrap_or(1) > 1 {
+            return;
+        }
+        let model = res_usage
+            .model
+            .clone()
+            .or_else(|| resolved.as_ref().map(|(m, _)| m.clone()))
+            .or_else(|| preferred_model.map(str::to_owned));
+        let (max_tokens, estimated) = match resolved {
+            Some((_, win)) => (win, false),
+            None => (
+                emberhut_core::room_context::fallback_context_window(model.as_deref()),
+                true,
+            ),
+        };
+        if let Err(error) = service
+            .record_usage(
+                room,
+                crate::services::room_context::ContextInput {
+                    used_tokens: res_usage.occupied_tokens(),
+                    max_tokens,
+                    input_tokens: Some(res_usage.input_tokens),
+                    cache_read_tokens: Some(res_usage.cache_read_tokens),
+                    cache_write_tokens: Some(res_usage.cache_write_tokens),
+                    model,
+                    estimated,
+                },
+            )
+            .await
+        {
+            tracing::warn!(%room, %error, "failed persisting Claude result fallback usage");
+        }
+    }
+
+    async fn record_compacted(
+        &self,
+        room: RoomId,
+        post_tokens: Option<u64>,
+        model: Option<String>,
+        known_window: Option<u64>,
+    ) {
+        let Some(service) = self.room_context.get() else {
+            return;
+        };
+        if let Err(error) = service
+            .record_compacted(room, post_tokens, model, known_window)
+            .await
+        {
+            tracing::warn!(%room, %error, "failed persisting Claude compaction context reset");
+        }
+    }
+
+    async fn clear_room_context(&self, room: RoomId) {
+        let Some(service) = self.room_context.get() else {
+            return;
+        };
+        if let Err(error) = service.clear(room).await {
+            tracing::warn!(%room, %error, "failed clearing Claude room context");
         }
     }
 
@@ -1634,6 +1885,10 @@ impl Assistant for ClaudeAssistant {
         Self::use_nodes(self, nodes);
     }
 
+    fn use_room_context(&self, context: crate::services::room_context::RoomContextService) {
+        Self::use_room_context(self, context);
+    }
+
     /// As the saved provider and the CLI's turns say ([`ProviderStore::thinks_with`]); with
     /// nowhere to read them, yes: only the CLI can tell.
     fn can_think(&self) -> BoxFuture<'_, bool> {
@@ -1667,6 +1922,41 @@ impl Drop for InTurn<'_> {
 /// Whether a turn's `read` ended because its session's CLI was gone (exited or killed).
 fn died(read: &Result<Ending, ClaudeError>) -> bool {
     matches!(read, Err(ClaudeError::SessionEnded | ClaudeError::Stopped))
+}
+
+fn select_model_window(
+    windows: &BTreeMap<String, u64>,
+    preferred: Option<&str>,
+) -> Option<(String, u64)> {
+    if windows.is_empty() {
+        return None;
+    }
+    if let Some(pref) = preferred.map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(&win) = windows.get(pref) {
+            return Some((pref.to_owned(), win));
+        }
+        let pref_lower = pref.to_ascii_lowercase();
+        if let Some((key, &win)) = windows
+            .iter()
+            .find(|(key, _)| key.to_ascii_lowercase() == pref_lower)
+        {
+            return Some((key.clone(), win));
+        }
+        if let Some((key, &win)) = windows.iter().find(|(key, _)| {
+            let key_lower = key.to_ascii_lowercase();
+            key_lower.starts_with(&pref_lower) || pref_lower.starts_with(&key_lower)
+        }) {
+            return Some((key.clone(), win));
+        }
+    }
+    if windows.len() == 1 {
+        return windows.iter().next().map(|(key, &win)| (key.clone(), win));
+    }
+    windows
+        .iter()
+        .find(|(key, _)| !key.to_ascii_lowercase().contains("haiku"))
+        .or_else(|| windows.iter().next())
+        .map(|(key, &win)| (key.clone(), win))
 }
 
 /// Whether a result's error `text` is the CLI's own words for a `--resume` whose conversation it
@@ -1711,7 +2001,7 @@ async fn stopped(turn: &Turn) {
 pub(crate) fn show(activity: &mut Activity, said: &Said) {
     match said {
         Said::Compacting => activity.compacting(),
-        Said::Compacted => activity.compacted(),
+        Said::Compacted { .. } => activity.compacted(),
         Said::Thinking => activity.thinking(None),
         Said::TextStart => activity.text_start(),
         Said::TextDelta(delta) => activity.text_delta(delta),

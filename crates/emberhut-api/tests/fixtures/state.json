@@ -25,6 +25,18 @@
   "on": true,
   "busy": true,
   "busySendMode": "queue",
+  "showContextIndicator": true,
+  "roomContext": {
+    "usedTokens": 45143,
+    "maxTokens": 200000,
+    "percent": 23,
+    "inputTokens": 2,
+    "cacheReadTokens": 11768,
+    "cacheWriteTokens": 33373,
+    "model": "claude-opus-5-5",
+    "estimated": false,
+    "updatedAt": "2026-11-24T21:50:00.000Z"
+  },
   "queued": [
     { "id": 44, "text": "Also check the release notes", "at": "2026-11-24T21:51:00.000Z" }
   ],
