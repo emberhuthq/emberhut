@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ClipboardEvent } from "react";
 import type { BusySendMode, ChatFile } from "@/api/types.ts";
 import { Button, Chip, IconButton, Textarea, Tooltip, cn, useToast, Icon } from "@/design-system/index.ts";
+import { isHeicFile } from "@/features/fileViewer/heicClient.ts";
 import { getDesktopBridge } from "@/platform/bridge.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import type { ComposerAttachment } from "@/state/workspaceStore.ts";
@@ -17,11 +18,120 @@ export interface ComposerProps {
   onPickFilesRequest?: () => Promise<void>;
 }
 
-function classifyKind(name: string, mime?: string): ChatFile["kind"] {
+export function classifyAttachmentKind(name: string, mime?: string): ChatFile["kind"] {
   const lower = name.toLowerCase();
-  if (mime?.startsWith("image/") || /\.(png|jpe?g|gif|webp|svg)$/.test(lower)) return "image";
+  if (mime?.startsWith("image/") || /\.(png|jpe?g|gif|webp|svg|heic|heif|avif|bmp)$/.test(lower)) return "image";
   if (mime?.startsWith("video/") || /\.(mp4|mov|webm|mkv)$/.test(lower)) return "video";
   return "file";
+}
+
+function nonImageAttachmentIcon(att: ComposerAttachment) {
+  let name: "loader" | "alert-circle" | "play" | "image-plus" | "file-code" | "file-text" = "file-text";
+  let weight: "regular" | "duotone" = "duotone";
+  let extraClass = "text-[var(--eh-text-muted)]";
+
+  if (att.uploading) {
+    name = "loader";
+    weight = "regular";
+    extraClass = "animate-spin";
+  } else if (att.error) {
+    name = "alert-circle";
+    weight = "regular";
+    extraClass = "text-[var(--eh-danger)]";
+  } else if (att.kind === "video") {
+    name = "play";
+  } else if (att.kind === "image") {
+    name = "image-plus";
+  } else if (/\.(ts|tsx|js|jsx|mjs|cjs|rs|py|cs|go|json|html|css|sh|yml|yaml|toml)$/i.test(att.name)) {
+    name = "file-code";
+  }
+
+  return <Icon name={name} weight={weight} className={cn("h-3.5 w-3.5", extraClass)} aria-hidden="true" />;
+}
+
+function ComposerAttachmentItem({ attachment, onRemove }: { attachment: ComposerAttachment; onRemove: () => void }) {
+  const isHeic = isHeicFile(attachment.name, attachment.mimeType);
+  const thumbSrc = attachment.kind === "image" ? attachment.previewUrl || (!isHeic ? attachment.uploaded?.url : null) || null : null;
+  const [imgError, setImgError] = useState(false);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [thumbSrc]);
+
+  const tooltipText = attachment.error
+    ? `${attachment.name} — ${attachment.error}`
+    : attachment.uploading
+      ? `${attachment.name} (uploading…)`
+      : attachment.name;
+
+  if (attachment.kind === "image" && thumbSrc && !imgError) {
+    return (
+      <Tooltip content={tooltipText}>
+        <div data-testid="composer-attachment-image" className="relative h-[68px] w-[68px] shrink-0">
+          <div
+            className={cn(
+              "relative h-full w-full overflow-hidden rounded-[10px] border bg-[var(--eh-surface-raised)] shadow-[var(--eh-shadow-xs)] transition-colors duration-150",
+              attachment.error ? "border-[var(--eh-danger)]" : "border-[var(--eh-border)]",
+            )}
+          >
+            <img
+              src={thumbSrc}
+              alt={attachment.name}
+              draggable={false}
+              onError={() => setImgError(true)}
+              className={cn("h-full w-full object-cover transition-opacity duration-150", attachment.uploading && "opacity-70")}
+            />
+            {attachment.uploading && (
+              <div
+                data-testid="attachment-uploading-overlay"
+                className="absolute inset-0 flex items-center justify-center bg-[var(--eh-overlay)]"
+              >
+                <Icon name="loader" className="h-4 w-4 animate-spin text-white" aria-hidden="true" />
+                <span className="sr-only">Uploading {attachment.name}</span>
+              </div>
+            )}
+            {!attachment.uploading && attachment.error && (
+              <div
+                data-testid="attachment-error-badge"
+                className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-0.5 bg-[var(--eh-danger)] px-1 py-0.5 text-[10px] font-semibold leading-none text-[var(--eh-on-status)]"
+              >
+                <Icon name="alert-circle" className="h-2.5 w-2.5" aria-hidden="true" />
+                <span>Failed</span>
+              </div>
+            )}
+          </div>
+          <button
+            type="button"
+            aria-label={`Remove ${attachment.name}`}
+            onClick={onRemove}
+            className="absolute -top-1.5 -right-1.5 z-20 inline-flex h-5 w-5 items-center justify-center rounded-full border border-[var(--eh-border)] bg-[var(--eh-surface-popover)] text-[var(--eh-text-muted)] shadow-[var(--eh-shadow-sm)] transition-colors duration-150 hover:border-[var(--eh-outline)] hover:bg-[var(--eh-surface-raised)] hover:text-[var(--eh-text)]"
+          >
+            <Icon name="x" weight="bold" className="h-2.5 w-2.5" aria-hidden="true" />
+          </button>
+        </div>
+      </Tooltip>
+    );
+  }
+
+  return (
+    <Tooltip content={tooltipText}>
+      <span data-testid="composer-attachment-file" className="inline-flex max-w-[240px]">
+        <Chip
+          leading={nonImageAttachmentIcon(attachment)}
+          label={
+            attachment.uploading ? `${attachment.name} (uploading…)` : attachment.error ? `${attachment.name} (failed)` : attachment.name
+          }
+          selected={attachment.uploading}
+          onRemove={onRemove}
+          removeLabel={`Remove ${attachment.name}`}
+          className={cn(
+            "max-w-full",
+            attachment.error && "border-[var(--eh-danger)] bg-[var(--eh-danger-soft)] text-[var(--eh-danger-text)]",
+          )}
+        />
+      </span>
+    </Tooltip>
+  );
 }
 
 /** Elevated 2-zone card composer supporting integrated quote/attachment strip, auto-grow textarea, inline runtime selector, dictation, and Queue/Interrupt toggle. */
@@ -59,14 +169,22 @@ export function Composer({ roomId, roomName, isMac = false, isWorking, voiceSupp
   const handleAttachButton = async () => {
     const picked = await bridge.files.pick({ multiple: true }).catch(() => []);
     if (picked.length > 0) {
-      for (const p of picked) {
-        const content = await bridge.files.readPicked(p.path).catch(() => null);
-        if (content) {
-          await store
-            .getState()
-            .uploadAndAttach(roomId, content.bytes, content.name, classifyKind(content.name, content.mimeType), content.mimeType);
-        }
-      }
+      const contents = await Promise.all(picked.map((p) => bridge.files.readPicked(p.path).catch(() => null)));
+      await Promise.all(
+        contents
+          .filter((c): c is NonNullable<typeof c> => Boolean(c))
+          .map((content) =>
+            store
+              .getState()
+              .uploadAndAttach(
+                roomId,
+                content.bytes,
+                content.name,
+                classifyAttachmentKind(content.name, content.mimeType),
+                content.mimeType,
+              ),
+          ),
+      );
       return;
     }
     fileInputRef.current?.click();
@@ -74,19 +192,23 @@ export function Composer({ roomId, roomName, isMac = false, isWorking, voiceSupp
 
   const handleWebFileInput = async (files: FileList | null) => {
     if (!files) return;
-    for (const file of Array.from(files)) {
-      await store.getState().uploadAndAttach(roomId, file, file.name, classifyKind(file.name, file.type), file.type || undefined);
-    }
+    await Promise.all(
+      Array.from(files).map((file) =>
+        store.getState().uploadAndAttach(roomId, file, file.name, classifyAttachmentKind(file.name, file.type), file.type || undefined),
+      ),
+    );
   };
 
   const handlePaste = async (e: ClipboardEvent<HTMLDivElement>) => {
     const files = e.clipboardData?.files;
     if (!files || files.length === 0) return;
     e.preventDefault();
-    for (const file of Array.from(files)) {
-      const name = file.name || `pasted-${Date.now()}.png`;
-      await store.getState().uploadAndAttach(roomId, file, name, classifyKind(name, file.type), file.type || "image/png");
-    }
+    await Promise.all(
+      Array.from(files).map((file) => {
+        const name = file.name || `pasted-${Date.now()}.png`;
+        return store.getState().uploadAndAttach(roomId, file, name, classifyAttachmentKind(name, file.type), file.type || "image/png");
+      }),
+    );
   };
 
   const startDictation = async () => {
@@ -282,15 +404,12 @@ export function Composer({ roomId, roomName, isMac = false, isWorking, voiceSupp
             )}
 
             {attachments.length > 0 && (
-              <div className="flex flex-wrap gap-1.5">
+              <div data-testid="composer-attachments-strip" className="flex flex-wrap items-center gap-2 pt-1 pr-1">
                 {attachments.map((att) => (
-                  <Chip
+                  <ComposerAttachmentItem
                     key={att.id}
-                    label={att.uploading ? `${att.name} (uploading…)` : att.error ? `${att.name} (failed)` : att.name}
-                    selected={att.uploading}
+                    attachment={att}
                     onRemove={() => store.getState().removeAttachment(roomId, att.id)}
-                    removeLabel={`Remove ${att.name}`}
-                    className={att.error ? "border-[var(--eh-danger)] text-[var(--eh-danger)]" : undefined}
                   />
                 ))}
               </div>

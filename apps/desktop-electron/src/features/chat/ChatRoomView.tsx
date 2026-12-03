@@ -1,9 +1,9 @@
 import { useState, type DragEvent } from "react";
-import type { ChatFile, ChatMsg, PinnedMessage, QueuedMessage } from "@/api/types.ts";
+import type { ChatMsg, PinnedMessage, QueuedMessage } from "@/api/types.ts";
 import { useToast, Icon } from "@/design-system/index.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import type { FailedOutgoing } from "@/state/workspaceStore.ts";
-import { Composer } from "./Composer.tsx";
+import { Composer, classifyAttachmentKind } from "./Composer.tsx";
 import { BranchTaskDialog } from "./BranchTaskDialog.tsx";
 import { LivePlanDock } from "./LivePlanDock.tsx";
 import { MessageList } from "./MessageList.tsx";
@@ -15,12 +15,6 @@ const EMPTY_MESSAGES: readonly ChatMsg[] = [];
 const EMPTY_PINNED: readonly PinnedMessage[] = [];
 const EMPTY_QUEUED: readonly QueuedMessage[] = [];
 const EMPTY_FAILED: readonly FailedOutgoing[] = [];
-
-function inferDroppedKind(file: File): ChatFile["kind"] {
-  if (file.type.startsWith("image/")) return "image";
-  if (file.type.startsWith("video/")) return "video";
-  return "file";
-}
 
 export interface ChatRoomViewProps {
   roomId: number;
@@ -69,7 +63,7 @@ export function ChatRoomView({ roomId, isMac, onOpenExternal }: ChatRoomViewProp
     for (const file of Array.from(files)) {
       store
         .getState()
-        .uploadAndAttach(roomId, file, file.name, inferDroppedKind(file), file.type || undefined)
+        .uploadAndAttach(roomId, file, file.name, classifyAttachmentKind(file.name, file.type), file.type || undefined)
         .catch(() => undefined);
     }
   };

@@ -25,7 +25,8 @@ import { HISTORY_PAGE_SIZE } from "@/api/wire.ts";
 import type { ThemeChange, ThemePage } from "@/design-system/theme/types.ts";
 import type { HutStatusSnapshot, SessionTokens } from "@/shared/ipc.ts";
 import { parseDeepLink, routeKey, sameRoute, type DesktopRoute } from "@/app/routes.ts";
-import { clearHeicPreviewCache } from "@/features/fileViewer/heicClient.ts";
+import { inferFileMimeType } from "@/features/fileViewer/fileViewerUtils.ts";
+import { clearHeicPreviewCache, decodeHeicBytesToBlobUrl, isHeicFile } from "@/features/fileViewer/heicClient.ts";
 import { clearRoomIconCaches, resolveRoomNotificationIconDataUrl } from "@/features/notifications/roomIconRenderer.ts";
 import { getDesktopBridge } from "@/platform/bridge.ts";
 import {
@@ -72,6 +73,8 @@ export interface ComposerAttachment {
   id: string;
   name: string;
   kind: "image" | "video" | "file";
+  mimeType?: string;
+  previewUrl?: string | null;
   uploading: boolean;
   progress: number;
   uploaded?: ChatFile;
@@ -269,6 +272,70 @@ function syncMessagePinFlags(messages: readonly ChatMsg[], pinned: readonly Pinn
     return { ...m, pinned: isPinned };
   });
   return changed ? next : [...messages];
+}
+
+function resolveAttachmentMimeType(data: Blob | Uint8Array | ArrayBuffer, name: string, contentType?: string): string | undefined {
+  const explicit = contentType?.trim();
+  if (explicit && explicit !== "application/octet-stream") return explicit;
+  const blobType = data instanceof Blob ? data.type.trim() : "";
+  if (blobType && blobType !== "application/octet-stream") return blobType;
+  const inferred = inferFileMimeType(name);
+  if (inferred !== "application/octet-stream") return inferred;
+  return explicit || blobType || undefined;
+}
+
+function createLocalImagePreviewUrl(data: Blob | Uint8Array | ArrayBuffer, mimeType?: string): string | null {
+  if (typeof URL === "undefined" || typeof URL.createObjectURL !== "function") return null;
+  try {
+    const blob =
+      data instanceof Blob
+        ? data.type || !mimeType
+          ? data
+          : new Blob([data], { type: mimeType })
+        : data instanceof Uint8Array
+          ? new Blob([new Uint8Array(data)], mimeType ? { type: mimeType } : undefined)
+          : new Blob([data], mimeType ? { type: mimeType } : undefined);
+    return URL.createObjectURL(blob);
+  } catch {
+    return null;
+  }
+}
+
+function revokePreviewUrl(url?: string | null): void {
+  if (url && url.startsWith("blob:") && typeof URL !== "undefined" && typeof URL.revokeObjectURL === "function") {
+    URL.revokeObjectURL(url);
+  }
+}
+
+function revokeAttachmentList(list?: readonly ComposerAttachment[]): void {
+  if (!list) return;
+  for (const att of list) {
+    revokePreviewUrl(att.previewUrl);
+  }
+}
+
+function revokeAllAttachments(byRoom: Record<number, ComposerAttachment[]>): void {
+  for (const list of Object.values(byRoom)) {
+    revokeAttachmentList(list);
+  }
+}
+
+async function readBlobArrayBuffer(blob: Blob): Promise<ArrayBuffer> {
+  if (typeof blob.arrayBuffer === "function") {
+    return blob.arrayBuffer();
+  }
+  return new Promise<ArrayBuffer>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (reader.result instanceof ArrayBuffer) {
+        resolve(reader.result);
+      } else {
+        reject(new Error("Expected ArrayBuffer from FileReader"));
+      }
+    };
+    reader.onerror = () => reject(reader.error ?? new Error("Failed to read Blob bytes"));
+    reader.readAsArrayBuffer(blob);
+  });
 }
 
 export interface CreateWorkspaceStoreOptions {
@@ -796,6 +863,7 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
         failoverCtrl = null;
         client = null;
         previewHistoryPage = 0;
+        revokeAllAttachments(get().attachments);
         const preview = buildPreviewState(1, demoMode);
         if (demoMode === "live" || demoMode === "queue") {
           liveStore.getState().set(1, PREVIEW_LIVE_TURN);
@@ -824,6 +892,7 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
           roomHasEarlier: { 1: true },
           pinnedByRoom: initialPinned,
           queuedByRoom: demoMode === "queue" ? { 1: [...PREVIEW_QUEUED] } : {},
+          attachments: {},
           roomNotificationsByRoom: extractRoomNotificationsMap(preview),
           roomNotificationsLoading: {},
           liveTurn: demoMode === "live" || demoMode === "queue" ? PREVIEW_LIVE_TURN : null,
@@ -922,6 +991,7 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
         seenNeedTaskIds.clear();
         seenApprovalIds.clear();
         notifiedMsgIds.clear();
+        revokeAllAttachments(get().attachments);
         set({
           primaryUrl: ctrl.getPrimaryClient().getBaseUrl(),
           fallbackUrl,
@@ -1135,26 +1205,68 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
           },
         })),
 
-      updateAttachment: (roomId, id, patch) =>
+      updateAttachment: (roomId, id, patch) => {
+        if ("previewUrl" in patch) {
+          const existing = (get().attachments[roomId] ?? []).find((a) => a.id === id);
+          if (existing?.previewUrl && existing.previewUrl !== patch.previewUrl) {
+            revokePreviewUrl(existing.previewUrl);
+          }
+        }
         set((s) => ({
           attachments: {
             ...s.attachments,
             [roomId]: (s.attachments[roomId] ?? []).map((a) => (a.id === id ? { ...a, ...patch } : a)),
           },
-        })),
+        }));
+      },
 
-      removeAttachment: (roomId, id) =>
+      removeAttachment: (roomId, id) => {
+        const removed = (get().attachments[roomId] ?? []).filter((a) => a.id === id);
+        revokeAttachmentList(removed);
         set((s) => ({
           attachments: {
             ...s.attachments,
             [roomId]: (s.attachments[roomId] ?? []).filter((a) => a.id !== id),
           },
-        })),
+        }));
+      },
 
       uploadAndAttach: async (roomId, data, name, kind, contentType) => {
         const localId = `att-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-        get().addAttachment(roomId, { id: localId, name, kind, uploading: true, progress: 0.25 });
-        if (!client || get().connectionMode === "preview") {
+        const mimeType = resolveAttachmentMimeType(data, name, contentType);
+        const isHeic = kind === "image" && isHeicFile(name, mimeType);
+        const previewUrl = kind === "image" && !isHeic ? createLocalImagePreviewUrl(data, mimeType) : null;
+
+        get().addAttachment(roomId, {
+          id: localId,
+          name,
+          kind,
+          mimeType,
+          previewUrl,
+          uploading: true,
+          progress: 0.25,
+        });
+
+        const decodeHeicPreview = async () => {
+          if (!isHeic) return;
+          try {
+            const rawBytes = data instanceof Blob ? await readBlobArrayBuffer(data) : data;
+            const decoded = await decodeHeicBytesToBlobUrl(`composer:${localId}`, rawBytes);
+            if (!decoded.ok) return;
+            const stillAttached = (get().attachments[roomId] ?? []).some((a) => a.id === localId);
+            if (stillAttached) {
+              get().updateAttachment(roomId, localId, { previewUrl: decoded.url });
+            } else {
+              revokePreviewUrl(decoded.url);
+            }
+          } catch {
+            // Fall back to standard file chip if HEIC decoding fails.
+          }
+        };
+
+        const activeClient = client;
+        if (!activeClient || get().connectionMode === "preview") {
+          await decodeHeicPreview();
           get().updateAttachment(roomId, localId, {
             uploading: false,
             progress: 1,
@@ -1162,15 +1274,20 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
           });
           return;
         }
-        try {
-          const uploaded = await client.uploadFile(data, name, contentType);
-          get().updateAttachment(roomId, localId, { uploading: false, progress: 1, uploaded });
-        } catch (err) {
-          get().updateAttachment(roomId, localId, {
-            uploading: false,
-            error: err instanceof Error ? err.message : "Upload failed",
-          });
-        }
+
+        const uploadTask = async () => {
+          try {
+            const uploaded = await activeClient.uploadFile(data, name, mimeType ?? contentType);
+            get().updateAttachment(roomId, localId, { uploading: false, progress: 1, uploaded });
+          } catch (err) {
+            get().updateAttachment(roomId, localId, {
+              uploading: false,
+              error: err instanceof Error ? err.message : "Upload failed",
+            });
+          }
+        };
+
+        await Promise.all([decodeHeicPreview(), uploadTask()]);
       },
 
       transcribeAudio: async (data, name, words = []) => {
@@ -1183,7 +1300,8 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
       sendMessage: async (roomId, overrideMode) => {
         const s = get();
         const text = (s.drafts[roomId] ?? "").trim();
-        const readyFiles = (s.attachments[roomId] ?? []).filter((a) => a.uploaded).map((a) => a.uploaded!);
+        const roomAttachments = s.attachments[roomId] ?? [];
+        const readyFiles = roomAttachments.filter((a) => a.uploaded).map((a) => a.uploaded!);
         if (!text && readyFiles.length === 0) return false;
         if (s.sendingRooms[roomId]) return false;
 
@@ -1206,6 +1324,7 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
           replyTargets: { ...cur.replyTargets, [roomId]: null },
           attachments: { ...cur.attachments, [roomId]: [] },
         }));
+        revokeAttachmentList(roomAttachments);
 
         if (!client || s.connectionMode === "preview") {
           const newId = Date.now();
@@ -1782,6 +1901,8 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
         reportAbort = null;
         failoverCtrl?.stop();
         failoverCtrl = null;
+        revokeAllAttachments(get().attachments);
+        set({ attachments: {} });
       },
     };
   });
