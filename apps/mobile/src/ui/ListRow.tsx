@@ -1,13 +1,14 @@
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { minTap, useTheme } from "@/theme";
-import { Icon, type IconName } from "./Icon";
+import { Icon, type IconName, type IconWeight } from "./Icon";
 import { Text } from "./Text";
 
 export interface ListRowProps {
   title: string;
   subtitle?: string;
   icon?: IconName;
+  iconWeight?: IconWeight;
   /** On the right: a count, a state, a switch. */
   trailing?: ReactNode;
   onPress?: () => void;
@@ -16,7 +17,16 @@ export interface ListRowProps {
   destructive?: boolean;
 }
 
-export function ListRow({ title, subtitle, icon, trailing, onPress, opens = onPress !== undefined, destructive = false }: ListRowProps) {
+export function ListRow({
+  title,
+  subtitle,
+  icon,
+  iconWeight,
+  trailing,
+  onPress,
+  opens = onPress !== undefined,
+  destructive = false,
+}: ListRowProps) {
   const { colors, spacing } = useTheme();
   return (
     <Pressable
@@ -33,7 +43,7 @@ export function ListRow({ title, subtitle, icon, trailing, onPress, opens = onPr
         },
       ]}
     >
-      {icon && <Icon name={icon} color={destructive ? colors.danger : colors.textSecondary} />}
+      {icon && <Icon name={icon} weight={iconWeight} color={destructive ? colors.danger : colors.textSecondary} />}
       <View style={styles.text}>
         <Text tone={destructive ? "danger" : "primary"} numberOfLines={2}>
           {title}

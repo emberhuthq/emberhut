@@ -144,7 +144,7 @@ export function BrowserScreen({ navigation }: RootScreenProps<"Browser">) {
               },
             ]}
           >
-            <Icon name="alert-circle" color={colors.danger} />
+            <Icon name="alert-circle" color={colors.danger} weight="duotone" />
             <Text variant="callout" tone="danger" style={styles.fill}>
               {input.error.message}
             </Text>
@@ -156,7 +156,7 @@ export function BrowserScreen({ navigation }: RootScreenProps<"Browser">) {
               <View
                 style={[styles.row, { gap: spacing.sm, padding: spacing.md, borderRadius: radius.lg, backgroundColor: colors.surface }]}
               >
-                <Icon name="hand-left" color={colors.needsYou} />
+                <Icon name="hand-left" color={colors.needsYou} weight="duotone" />
                 <Text variant="callout" weight="500" tone="needsYou" style={styles.fill}>
                   {`Emberhut asked you: ${info.handoff}. Give back when you're done.`}
                 </Text>

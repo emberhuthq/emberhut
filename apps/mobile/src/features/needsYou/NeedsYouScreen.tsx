@@ -127,6 +127,7 @@ function ApprovalsRow({ approvals, onPress }: { approvals: readonly Approval[]; 
       <ListRow
         key="approvals"
         icon="shield-checkmark-outline"
+        iconWeight={summary.yours > 0 ? "duotone" : "regular"}
         title={summary.title}
         subtitle={summary.subtitle ?? undefined}
         trailing={summary.yours > 0 ? <Chip label={String(summary.yours)} tone="needsYou" strong /> : undefined}

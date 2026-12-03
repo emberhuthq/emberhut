@@ -17,7 +17,7 @@ export function EmptyState({ title, message, icon, action }: EmptyStateProps) {
   const { colors, spacing } = useTheme();
   return (
     <View style={[styles.center, { gap: spacing.md, padding: spacing.xl }]}>
-      {icon && <Icon name={icon} size={40} color={colors.textTertiary} />}
+      {icon && <Icon name={icon} size={40} color={colors.textTertiary} weight="duotone" />}
       <Text variant="headline" align="center">
         {title}
       </Text>

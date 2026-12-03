@@ -479,7 +479,7 @@ function useChatHeader(
         hitSlop={ios ? 8 : undefined}
         style={ios ? { marginRight: spacing.lg } : styles.action}
       >
-        <Icon name="terminal-outline" size={ios ? undefined : 24} color={colors.text} />
+        <Icon name="terminal-outline" size={ios ? undefined : 24} color={colors.text} weight={running > 0 ? "duotone" : "regular"} />
         {running > 0 && (
           <View style={[ios ? styles.badge : styles.actionBadge, { backgroundColor: colors.done, borderColor: colors.surface }]}>
             <Text variant="caption" weight="700" style={[!ios && styles.badgeText, { color: colors.background }]}>
@@ -497,7 +497,12 @@ function useChatHeader(
         hitSlop={ios ? 8 : undefined}
         style={ios ? { marginRight: spacing.lg } : styles.action}
       >
-        <Icon name="shield-checkmark-outline" size={ios ? undefined : 24} color={colors.text} />
+        <Icon
+          name="shield-checkmark-outline"
+          size={ios ? undefined : 24}
+          color={colors.text}
+          weight={waiting > 0 ? "duotone" : "regular"}
+        />
         {waiting > 0 && (
           <View style={[ios ? styles.badge : styles.actionBadge, { backgroundColor: colors.needsYou, borderColor: colors.surface }]}>
             <Text variant="caption" weight="700" style={[!ios && styles.badgeText, { color: colors.onAccent }]}>
@@ -515,7 +520,7 @@ function useChatHeader(
         hitSlop={ios ? 8 : undefined}
         style={ios ? { marginRight: spacing.lg } : styles.action}
       >
-        <Icon name="layers-outline" size={ios ? undefined : 24} color={colors.text} />
+        <Icon name="layers-outline" size={ios ? undefined : 24} color={colors.text} weight={linksCount > 0 ? "duotone" : "regular"} />
         {linksCount > 0 && (
           <View style={[ios ? styles.badge : styles.actionBadge, { backgroundColor: colors.accent, borderColor: colors.surface }]}>
             <Text variant="caption" weight="700" style={[!ios && styles.badgeText, { color: colors.onAccent }]}>
@@ -537,6 +542,7 @@ function useChatHeader(
           name={roomNotifMuted ? "notifications-off-outline" : "notifications-outline"}
           size={ios ? undefined : 24}
           color={roomNotifMuted ? colors.textTertiary : roomNotifCustomized ? colors.accent : colors.text}
+          weight={!roomNotifMuted && roomNotifCustomized ? "duotone" : "regular"}
         />
       </Pressable>
     );

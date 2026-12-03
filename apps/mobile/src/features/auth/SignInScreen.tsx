@@ -118,7 +118,7 @@ function PairingScreen({ role, onPaired }: { role: PairRole; onPaired?: () => vo
       <SafeAreaView style={[styles.fill, { backgroundColor: colors.background }]} edges={["top", "bottom"]}>
         <ScrollView contentContainerStyle={{ padding: spacing.xl, gap: spacing.lg, flexGrow: 1, justifyContent: "center" }}>
           <View style={{ alignItems: "center", gap: spacing.sm }}>
-            <Icon name="key" size={44} color={colors.accent} />
+            <Icon name="key" size={44} color={colors.accent} weight="duotone" />
             <Text variant="title" align="center" accessibilityRole="header">
               Welcome to Emberhut
             </Text>
@@ -194,7 +194,7 @@ function PairingScreen({ role, onPaired }: { role: PairRole; onPaired?: () => vo
           keyboardShouldPersistTaps="handled"
         >
           <View style={{ alignItems: "center", gap: spacing.sm }}>
-            <Icon name={signIn ? "key" : "swap-horizontal"} size={44} color={colors.accent} />
+            <Icon name={signIn ? "key" : "swap-horizontal"} size={44} color={colors.accent} weight="duotone" />
             <Text variant="title" align="center" accessibilityRole="header">
               {headings[role].title}
             </Text>
@@ -325,7 +325,7 @@ function Pinned({ name }: { name: string }) {
   return (
     <Card accent={colors.accent}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
-        <Icon name="desktop-outline" size={22} color={colors.accent} />
+        <Icon name="desktop-outline" size={22} color={colors.accent} weight="duotone" />
         <Text variant="headline" style={{ flex: 1 }}>
           Pairing with {name}
         </Text>
@@ -358,7 +358,7 @@ function OffNetwork() {
   return (
     <Card accent={colors.warning}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
-        <Icon name="shield-outline" size={22} color={colors.warning} />
+        <Icon name="shield-outline" size={22} color={colors.warning} weight="duotone" />
         <Text variant="headline" style={{ flex: 1 }}>
           Not on the server’s network
         </Text>

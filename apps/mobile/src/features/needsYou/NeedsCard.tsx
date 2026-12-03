@@ -62,7 +62,7 @@ export function NeedsCard({
         accessibilityHint="Opens the task; a long press puts it off"
         style={({ pressed }) => [styles.body, { gap: spacing.md, padding: spacing.lg, opacity: pressed ? 0.8 : 1 }]}
       >
-        <Icon name="hand-left" size={22} color={colors.needsYou} />
+        <Icon name="hand-left" size={22} color={colors.needsYou} weight="duotone" />
         <View style={{ flex: 1, gap: spacing.xs }}>
           <View style={[styles.line, { gap: spacing.sm }]}>
             <Text variant="footnote" tone="secondary" numberOfLines={1} style={{ flex: 1 }}>

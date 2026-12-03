@@ -53,7 +53,12 @@ export function Segmented<T extends string>({ options, value, onChange, accessib
             }}
           >
             {option.icon ? (
-              <Icon name={option.icon} size={18} color={selected ? colors.text : colors.textSecondary} />
+              <Icon
+                name={option.icon}
+                size={18}
+                color={selected ? colors.text : colors.textSecondary}
+                weight={selected ? "duotone" : "regular"}
+              />
             ) : (
               <Text variant="callout" weight={selected ? "600" : "400"} tone={selected ? "primary" : "secondary"}>
                 {option.label}

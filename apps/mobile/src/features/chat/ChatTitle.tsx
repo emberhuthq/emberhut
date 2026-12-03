@@ -37,7 +37,14 @@ export function ChatTitle({
       style={({ pressed }) => [styles.title, pressed && styles.pressed]}
     >
       <View style={[styles.row, { gap: spacing.xs }]}>
-        {agent && <Icon name="person-circle-outline" size={16} color={agent.enabled ? colors.accent : colors.textTertiary} />}
+        {agent && (
+          <Icon
+            name="person-circle-outline"
+            size={16}
+            color={agent.enabled ? colors.accent : colors.textTertiary}
+            weight={agent.enabled ? "duotone" : "regular"}
+          />
+        )}
         <Text variant="headline" numberOfLines={1} maxFontSizeMultiplier={barTextScale} style={styles.shrink}>
           {name}
         </Text>

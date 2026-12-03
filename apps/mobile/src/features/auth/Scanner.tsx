@@ -54,7 +54,7 @@ function ScannerBody({ onLink, onClose }: { onLink: (link: PairingLink) => void;
           <CameraView style={styles.fill} facing="back" barcodeScannerSettings={{ barcodeTypes: ["qr"] }} onBarcodeScanned={scanned} />
         ) : (
           <View style={[styles.fill, styles.centre, { padding: spacing.xl, gap: spacing.md }]}>
-            <Icon name="qr-code-outline" size={44} color={colors.accent} />
+            <Icon name="qr-code-outline" size={44} color={colors.accent} weight="duotone" />
             <Text align="center">Emberhut uses the camera only to read the pairing QR code. Nothing is recorded.</Text>
             {permission === null || permission.canAskAgain ? (
               <Button label="Allow the camera" onPress={() => inBackground(ask(), "Scanner: ask for the camera")} />

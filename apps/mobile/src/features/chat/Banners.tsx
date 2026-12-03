@@ -29,7 +29,7 @@ function Banner({
         { gap: spacing.md, padding: spacing.md, borderRadius: radius.lg, backgroundColor: colors.surface, borderColor: colors.border },
       ]}
     >
-      <Icon name={icon} color={color} />
+      <Icon name={icon} color={color} weight="duotone" />
       <View style={styles.fill}>
         <Text variant="callout" weight="600">
           {title}
@@ -94,7 +94,7 @@ export function HutOfflineBanner({
       ]}
     >
       <View style={[styles.rowHeader, { gap: spacing.md }]}>
-        <Icon name="hardware-chip-outline" color={colors.warning} />
+        <Icon name="hardware-chip-outline" color={colors.warning} weight="duotone" />
         <View style={styles.fill}>
           <Text variant="callout" weight="600">
             {waiting ? `Waiting for ${target.label} to come back online` : `${target.label} is offline`}
@@ -154,7 +154,7 @@ export function HandoffBanner({ line, onOpen }: { line: string; onOpen: () => vo
         },
       ]}
     >
-      <Icon name="hand-left" color={colors.needsYou} />
+      <Icon name="hand-left" color={colors.needsYou} weight="duotone" />
       <Text variant="callout" weight="600" numberOfLines={2} style={styles.fill}>
         {line}
       </Text>

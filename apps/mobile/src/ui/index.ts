@@ -7,7 +7,7 @@ export { Face } from "./Face";
 export { FoldRow } from "./FoldRow";
 export { SolidHeader, TranslucentBars, useBarInsets, useSeeThrough } from "./barInsets";
 export { Glass, reduceTransparencyStore, useReduceTransparency, type GlassProps } from "./Glass";
-export { Icon, type IconName, type IconProps } from "./Icon";
+export { Icon, type IconName, type IconProps, type IconWeight } from "./Icon";
 export { KeyboardAvoider, type KeyboardAvoiderProps } from "./KeyboardAvoider";
 export { ListRow, type ListRowProps } from "./ListRow";
 export { Markdown, type MarkdownProps } from "./Markdown";

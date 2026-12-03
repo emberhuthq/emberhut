@@ -76,7 +76,7 @@ export function PickChip({
         })}
       >
         {check && selected ? <Icon name="checkmark" size={14} color={fg} /> : null}
-        {icon ? <Icon name={icon} size={14} color={selected ? fg : colors.textSecondary} /> : null}
+        {icon ? <Icon name={icon} size={14} color={selected ? fg : colors.textSecondary} weight={selected ? "fill" : "regular"} /> : null}
         {name ? (
           <Text variant="footnote" style={{ color: quiet }} numberOfLines={1}>
             {name}

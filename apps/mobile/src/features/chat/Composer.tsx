@@ -397,7 +397,12 @@ function SendButton({
       {action === "wait" ? (
         <ActivityIndicator color={colors.textSecondary} />
       ) : (
-        <Icon name={stop ? "stop" : "arrow-up"} size={18} color={off ? colors.textTertiary : stop ? colors.onStatus : colors.onPrimary} />
+        <Icon
+          name={stop ? "stop" : "arrow-up"}
+          size={18}
+          color={off ? colors.textTertiary : stop ? colors.onStatus : colors.onPrimary}
+          weight={stop ? "fill" : "bold"}
+        />
       )}
     </Pressable>
   );
@@ -451,7 +456,7 @@ function UploadStrip({ uploads, onRemove }: { uploads: readonly Upload[]; onRemo
             {u.status !== "sent" && (
               <View style={[StyleSheet.absoluteFill, styles.center, styles.veil]}>
                 {u.status === "failed" ? (
-                  <Icon name="warning-outline" color={colors.warning} />
+                  <Icon name="warning-outline" color={colors.warning} weight="duotone" />
                 ) : u.status === "compressing" || (u.progress ?? 0) > 0 ? (
                   // How far it's come: a big video is made smaller first, then sent.
                   <Text variant="caption" weight="600" align="center" style={styles.onVeil}>

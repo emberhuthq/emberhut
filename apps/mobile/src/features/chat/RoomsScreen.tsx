@@ -284,7 +284,12 @@ function RoomLine({
         {customIcon ? (
           <RoomIconBadge icon={customIcon} roomName={room.name} size={28} muted={muted} />
         ) : agent ? (
-          <Icon name="person-circle-outline" size={28} color={off ? colors.textTertiary : colors.accent} />
+          <Icon
+            name="person-circle-outline"
+            size={28}
+            color={off ? colors.textTertiary : colors.accent}
+            weight={off ? "regular" : "duotone"}
+          />
         ) : isMain(room) ? (
           <Face size={28} tint={tint} />
         ) : (

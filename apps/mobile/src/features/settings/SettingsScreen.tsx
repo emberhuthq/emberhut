@@ -39,6 +39,7 @@ export function SettingsScreen({ navigation }: RootScreenProps<"Settings">) {
             <ListRow
               key="account"
               icon="person-circle-outline"
+              iconWeight="duotone"
               title="Account"
               subtitle="Your emberhut.com account · optional"
               onPress={() => navigation.navigate("Account")}
@@ -49,6 +50,7 @@ export function SettingsScreen({ navigation }: RootScreenProps<"Settings">) {
           <ListRow
             key="notifications"
             icon="notifications-outline"
+            iconWeight="duotone"
             title="Notifications"
             subtitle={notificationsLine}
             onPress={() => navigation.navigate("Notifications")}
@@ -144,7 +146,7 @@ function ResultRow({ row, onPress }: { row: Row; onPress: () => void }) {
         { gap: spacing.md, padding: spacing.md, backgroundColor: pressed ? colors.surfaceRaised : colors.surface },
       ]}
     >
-      <Icon name={row.icon} color={colors.textSecondary} />
+      <Icon name={row.icon} color={colors.textSecondary} weight="duotone" />
       <View style={styles.text}>
         <Text numberOfLines={2}>{marked(row, colors.accent)}</Text>
         <Text variant="footnote" tone="secondary" numberOfLines={2}>

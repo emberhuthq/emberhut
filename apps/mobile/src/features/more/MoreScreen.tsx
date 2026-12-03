@@ -39,11 +39,19 @@ export function MoreScreen({ navigation }: TabScreenProps<"More">) {
   return (
     <Screen scroll>
       <Section>
-        <ListRow key="today" icon="today-outline" title="Today" subtitle={todayLine} onPress={() => navigation.navigate("Today")} />
+        <ListRow
+          key="today"
+          icon="today-outline"
+          iconWeight="duotone"
+          title="Today"
+          subtitle={todayLine}
+          onPress={() => navigation.navigate("Today")}
+        />
         {plans ? (
           <ListRow
             key="sessions"
             icon="terminal-outline"
+            iconWeight="duotone"
             title="Sessions"
             subtitle="Your own sessions and every one running, with filters"
             onPress={() => navigation.navigate("SessionList")}
@@ -52,6 +60,7 @@ export function MoreScreen({ navigation }: TabScreenProps<"More">) {
         <ListRow
           key="diary"
           icon="book-outline"
+          iconWeight="duotone"
           title="Diary"
           subtitle="Your quick notes by day, and a few lines from your ember each evening"
           onPress={() => navigation.navigate("Diary")}
@@ -59,6 +68,7 @@ export function MoreScreen({ navigation }: TabScreenProps<"More">) {
         <ListRow
           key="about"
           icon="person-outline"
+          iconWeight="duotone"
           title={aboutYouTitle}
           subtitle="Facts, and lessons from your corrections"
           onPress={() => navigation.navigate("AboutYou")}
@@ -68,6 +78,7 @@ export function MoreScreen({ navigation }: TabScreenProps<"More">) {
         <ListRow
           key="browser"
           icon="globe-outline"
+          iconWeight="duotone"
           title="Emberhut's browser"
           subtitle={browserLine}
           onPress={() => navigation.navigate("Browser")}
@@ -75,6 +86,7 @@ export function MoreScreen({ navigation }: TabScreenProps<"More">) {
         <ListRow
           key="rooms"
           icon="albums-outline"
+          iconWeight="duotone"
           title="Rooms"
           subtitle="Main and a room per project"
           onPress={() => navigation.navigate("Rooms")}
@@ -82,6 +94,7 @@ export function MoreScreen({ navigation }: TabScreenProps<"More">) {
         <ListRow
           key="machines"
           icon="hardware-chip-outline"
+          iconWeight="duotone"
           title="Huts"
           subtitle="Your computers: online or asleep, accounts' room, what runs there"
           onPress={() => navigation.navigate("Machines")}
@@ -89,6 +102,7 @@ export function MoreScreen({ navigation }: TabScreenProps<"More">) {
         <ListRow
           key="party"
           icon="people-outline"
+          iconWeight="duotone"
           title="Party"
           subtitle="AI personas talking to each other about your topic"
           onPress={() => navigation.navigate("Parties")}
@@ -98,6 +112,7 @@ export function MoreScreen({ navigation }: TabScreenProps<"More">) {
         <ListRow
           key="settings"
           icon="settings-outline"
+          iconWeight="duotone"
           title="Settings"
           subtitle="Search them, or pick a group: your ember, devices, connections…"
           onPress={() => navigation.navigate("Settings")}
@@ -106,6 +121,7 @@ export function MoreScreen({ navigation }: TabScreenProps<"More">) {
           <ListRow
             key="account"
             icon="person-circle-outline"
+            iconWeight="duotone"
             title="Account"
             subtitle={
               accountAuth.isSignedIn

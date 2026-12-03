@@ -87,7 +87,7 @@ export function TasksScreen({ navigation }: TabScreenProps<"Tasks">) {
           accessibilityLabel="New task"
           style={{ paddingHorizontal: spacing.lg }}
         >
-          <Icon name="add" size={26} color={colors.accent} />
+          <Icon name="add" size={26} color={colors.accent} weight="bold" />
         </Pressable>
       ),
     });

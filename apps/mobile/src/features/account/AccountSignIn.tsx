@@ -169,7 +169,7 @@ export function AccountSignIn({ reason, onSkipToPair }: AccountSignInProps = {})
       {reason === "setupEnvironment" && sent === null ? (
         <Card accent={colors.accent}>
           <View style={[styles.bannerHeader, { gap: spacing.sm }]}>
-            <Icon name="cloud-outline" size={20} color={colors.accent} />
+            <Icon name="cloud-outline" size={20} color={colors.accent} weight="duotone" />
             <Text variant="headline" style={styles.bannerTitle}>
               {ENVIRONMENT_SETUP_SIGN_IN_TITLE}
             </Text>
