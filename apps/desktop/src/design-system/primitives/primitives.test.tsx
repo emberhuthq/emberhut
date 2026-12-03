@@ -1,10 +1,11 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import {
   Button,
   Checkbox,
+  ContextMenu,
   Dialog,
   DropdownMenu,
   LivingEmberMark,
@@ -19,6 +20,7 @@ import {
   Tabs,
   ThemeProvider,
   ToastProvider,
+  Tooltip,
   useToast,
 } from "../index.ts";
 
@@ -270,5 +272,171 @@ const port = 18990;
 
     rerender(withProviders(<LivingEmberMark size={32} tint="blue" state="offDuty" alt="Ember" />));
     expect(img).toHaveAttribute("data-ember-state", "offDuty");
+  });
+
+  it("portals DropdownMenu outside overflow-hidden containers, selects cleanly on pointerdown+click, and restores focus on Escape", async () => {
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+    const onAncestorKeyDown = vi.fn();
+
+    render(
+      withProviders(
+        <div data-testid="clipped-container" className="overflow-hidden" onKeyDown={onAncestorKeyDown}>
+          <DropdownMenu
+            aria-label="Portal menu"
+            items={[
+              { id: "first", label: "First Action", shortcut: "⌘1", onSelect },
+              { id: "second", label: "Second Action", shortcut: "⌘2", onSelect: vi.fn() },
+            ]}
+            trigger={({ toggle, ...aria }) => (
+              <Button onClick={toggle} {...aria}>
+                Open Menu
+              </Button>
+            )}
+          />
+        </div>,
+      ),
+    );
+
+    const clipped = screen.getByTestId("clipped-container");
+    const trigger = screen.getByRole("button", { name: "Open Menu" });
+    await user.click(trigger);
+
+    const menu = screen.getByRole("menu", { name: "Portal menu" });
+    expect(document.body.contains(menu)).toBe(true);
+    expect(clipped.contains(menu)).toBe(false);
+
+    // Arrow key navigation inside portaled menu must not bubble into ancestor keyboard handlers.
+    await user.keyboard("{ArrowDown}");
+    expect(onAncestorKeyDown).not.toHaveBeenCalled();
+
+    // Pointer down inside the portaled menu must NOT dismiss before click/onSelect runs.
+    const firstItem = screen.getByRole("menuitem", { name: /First Action/i });
+    fireEvent.pointerDown(firstItem);
+    expect(screen.getByRole("menu", { name: "Portal menu" })).toBeInTheDocument();
+    fireEvent.click(firstItem);
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("menu", { name: "Portal menu" })).not.toBeInTheDocument();
+
+    // Outside pointerdown closes the portaled menu.
+    await user.click(trigger);
+    expect(screen.getByRole("menu", { name: "Portal menu" })).toBeInTheDocument();
+    fireEvent.pointerDown(document.body);
+    expect(screen.queryByRole("menu", { name: "Portal menu" })).not.toBeInTheDocument();
+
+    // Escape closes and restores focus to trigger.
+    await user.click(trigger);
+    expect(screen.getByRole("menu", { name: "Portal menu" })).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("menu", { name: "Portal menu" })).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it("portals Popover, Select, Tooltip, and ContextMenu into document.body with outside-click dismissal", async () => {
+    const user = userEvent.setup();
+    const onSelectChange = vi.fn();
+    const onContextAction = vi.fn();
+    const onPopoverInner = vi.fn();
+
+    render(
+      withProviders(
+        <div data-testid="clipped-pane" className="overflow-hidden">
+          <Popover
+            trigger={({ toggle, ...aria }) => (
+              <Button onClick={toggle} {...aria}>
+                Popover Trigger
+              </Button>
+            )}
+          >
+            <button type="button" onClick={onPopoverInner}>
+              Inner Action
+            </button>
+          </Popover>
+
+          <Select
+            label="Portal Select"
+            value="a"
+            onChange={onSelectChange}
+            options={[
+              { value: "a", label: "Alpha" },
+              { value: "b", label: "Beta" },
+            ]}
+          />
+
+          <Tooltip content="Helpful tip" shortcut="⌘T" delayMs={20}>
+            <button type="button">Hover Target</button>
+          </Tooltip>
+
+          <ContextMenu aria-label="Row actions" items={[{ id: "copy", label: "Copy Row", onSelect: onContextAction }]}>
+            <div data-testid="ctx-area">Right-click target</div>
+          </ContextMenu>
+        </div>,
+      ),
+    );
+
+    const clipped = screen.getByTestId("clipped-pane");
+
+    // Popover portals outside clipped pane, allows internal clicks, and dismisses on outside pointerdown.
+    await user.click(screen.getByRole("button", { name: "Popover Trigger" }));
+    const popDialog = screen.getByRole("dialog");
+    expect(clipped.contains(popDialog)).toBe(false);
+    const innerBtn = screen.getByRole("button", { name: "Inner Action" });
+    fireEvent.pointerDown(innerBtn);
+    fireEvent.click(innerBtn);
+    expect(onPopoverInner).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    fireEvent.pointerDown(document.body);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    // Select portals listbox, matches non-zero trigger width, and selects on click.
+    const combo = screen.getByRole("combobox", { name: "Portal Select" });
+    vi.spyOn(combo, "getBoundingClientRect").mockReturnValue({
+      left: 48,
+      top: 100,
+      right: 268,
+      bottom: 136,
+      width: 220,
+      height: 36,
+      x: 48,
+      y: 100,
+      toJSON: () => ({}),
+    });
+    await user.click(combo);
+    const listbox = screen.getByRole("listbox");
+    expect(clipped.contains(listbox)).toBe(false);
+    expect(listbox.style.width).toBe("220px");
+    expect(listbox.style.left).toBe("48px");
+    const betaOpt = screen.getByRole("option", { name: "Beta" });
+    fireEvent.pointerDown(betaOpt);
+    fireEvent.click(betaOpt);
+    expect(onSelectChange).toHaveBeenCalledWith("b");
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+
+    // Tooltip portals into document.body on mouseEnter/focus and hides on mouseLeave.
+    vi.useFakeTimers();
+    try {
+      const hoverTarget = screen.getByRole("button", { name: "Hover Target" });
+      fireEvent.mouseEnter(hoverTarget.parentElement!);
+      act(() => {
+        vi.advanceTimersByTime(30);
+      });
+      const tooltip = screen.getByRole("tooltip");
+      expect(clipped.contains(tooltip)).toBe(false);
+      expect(tooltip).toHaveTextContent("Helpful tip");
+      fireEvent.mouseLeave(hoverTarget.parentElement!);
+      expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+
+    // ContextMenu portals to document.body and triggers item onSelect cleanly.
+    fireEvent.contextMenu(screen.getByTestId("ctx-area"), { clientX: 1200, clientY: 750 });
+    const ctxMenu = screen.getByRole("menu", { name: "Row actions" });
+    expect(clipped.contains(ctxMenu)).toBe(false);
+    const copyItem = screen.getByRole("menuitem", { name: "Copy Row" });
+    fireEvent.pointerDown(copyItem);
+    fireEvent.click(copyItem);
+    expect(onContextAction).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("menu", { name: "Row actions" })).not.toBeInTheDocument();
   });
 });

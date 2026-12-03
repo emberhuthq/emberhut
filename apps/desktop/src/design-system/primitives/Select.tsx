@@ -1,6 +1,7 @@
 import { Icon } from "./Icon.tsx";
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { cn } from "../utils/cn.ts";
+import { floatingStyle, renderPortal, useFloatingDismiss, useFloatingPosition } from "./useFloatingPosition.ts";
 
 export interface SelectOption<T extends string> {
   value: T;
@@ -20,7 +21,7 @@ export interface SelectProps<T extends string> {
   className?: string;
 }
 
-/** Accessible custom select menu with full keyboard arrow navigation and listbox semantics. */
+/** Accessible custom select menu with portaled listbox, full keyboard arrow navigation, and viewport clamping. */
 export function Select<T extends string>({
   options,
   value,
@@ -30,36 +31,30 @@ export function Select<T extends string>({
   disabled = false,
   className,
 }: SelectProps<T>) {
-  const [open, setOpen] = useState(false);
-  const [activeIndex, setActiveIndex] = useState<number>(() =>
+  const selectedIdx = () =>
     Math.max(
       0,
       options.findIndex((o) => o.value === value),
-    ),
-  );
+    );
+  const [open, setOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState<number>(selectedIdx);
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const panelRef = useRef<HTMLUListElement | null>(null);
   const triggerId = useId();
   const listboxId = useId();
+  const position = useFloatingPosition({
+    open,
+    anchorRef: triggerRef,
+    panelRef,
+    side: "bottom",
+    align: "start",
+    matchAnchorWidth: true,
+  });
+
+  useFloatingDismiss({ open, rootRef, panelRef, onDismiss: () => setOpen(false) });
 
   const selectedOption = options.find((o) => o.value === value);
-
-  useEffect(() => {
-    if (!open) return undefined;
-    const onPointerDown = (e: PointerEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    };
-    const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
-    };
-    window.addEventListener("pointerdown", onPointerDown);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("pointerdown", onPointerDown);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
 
   const moveActive = (delta: number) => {
     const enabled = options.map((opt, i) => ({ opt, i })).filter((x) => !x.opt.disabled);
@@ -68,19 +63,13 @@ export function Select<T extends string>({
       0,
       enabled.findIndex((x) => x.i === activeIndex),
     );
-    const next = enabled[(pos + delta + enabled.length) % enabled.length]!;
-    setActiveIndex(next.i);
+    setActiveIndex(enabled[(pos + delta + enabled.length) % enabled.length]!.i);
   };
 
   const handleKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
     if (!open && (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Enter" || e.key === " ")) {
       e.preventDefault();
-      setActiveIndex(
-        Math.max(
-          0,
-          options.findIndex((o) => o.value === value),
-        ),
-      );
+      setActiveIndex(selectedIdx());
       setOpen(true);
       return;
     }
@@ -117,6 +106,53 @@ export function Select<T extends string>({
     }
   };
 
+  const listboxNode = open ? (
+    <ul
+      id={listboxId}
+      ref={panelRef}
+      role="listbox"
+      data-floating-side={position?.side ?? "bottom"}
+      style={floatingStyle(position, { matchWidth: true })}
+      className="eh-no-drag fixed z-[70] max-h-60 overflow-auto rounded-[10px] border border-[var(--eh-border)] bg-[var(--eh-surface-popover)] p-1 shadow-[var(--eh-shadow-md)]"
+    >
+      {options.map((option, idx) => {
+        const isSelected = option.value === value;
+        const isActive = idx === activeIndex;
+        return (
+          <li
+            key={option.value}
+            role="option"
+            aria-selected={isSelected}
+            aria-disabled={option.disabled || undefined}
+            onMouseEnter={() => setActiveIndex(idx)}
+            onClick={() => {
+              if (option.disabled) return;
+              onChange(option.value);
+              setOpen(false);
+            }}
+            className={cn(
+              "flex cursor-pointer items-center justify-between gap-2 rounded-[7px] px-2.5 py-1.5 text-[13px] transition-colors",
+              isActive && "bg-[var(--eh-hover)]",
+              isSelected && "font-medium text-[var(--eh-accent)]",
+              option.disabled && "pointer-events-none opacity-45",
+            )}
+          >
+            <span className="flex min-w-0 items-center gap-2">
+              {option.icon}
+              <span className="flex min-w-0 flex-col">
+                <span className="truncate">{option.label}</span>
+                {option.description && (
+                  <span className="truncate text-[11.5px] font-normal text-[var(--eh-text-muted)]">{option.description}</span>
+                )}
+              </span>
+            </span>
+            {isSelected && <Icon name="check" className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
+          </li>
+        );
+      })}
+    </ul>
+  ) : null;
+
   return (
     <div ref={rootRef} className={cn("relative flex w-full flex-col gap-1.5", className)}>
       {label && (
@@ -126,6 +162,7 @@ export function Select<T extends string>({
       )}
       <button
         id={triggerId}
+        ref={triggerRef}
         type="button"
         disabled={disabled}
         role="combobox"
@@ -133,12 +170,7 @@ export function Select<T extends string>({
         aria-controls={listboxId}
         aria-haspopup="listbox"
         onClick={() => {
-          setActiveIndex(
-            Math.max(
-              0,
-              options.findIndex((o) => o.value === value),
-            ),
-          );
+          setActiveIndex(selectedIdx());
           setOpen((prev) => !prev);
         }}
         onKeyDown={handleKeyDown}
@@ -162,49 +194,7 @@ export function Select<T extends string>({
         />
       </button>
 
-      {open && (
-        <ul
-          id={listboxId}
-          role="listbox"
-          className="absolute top-full left-0 z-50 mt-1.5 max-h-60 w-full overflow-auto rounded-[10px] border border-[var(--eh-border)] bg-[var(--eh-surface-popover)] p-1 shadow-[var(--eh-shadow-md)]"
-        >
-          {options.map((option, idx) => {
-            const isSelected = option.value === value;
-            const isActive = idx === activeIndex;
-            return (
-              <li
-                key={option.value}
-                role="option"
-                aria-selected={isSelected}
-                aria-disabled={option.disabled || undefined}
-                onMouseEnter={() => setActiveIndex(idx)}
-                onClick={() => {
-                  if (option.disabled) return;
-                  onChange(option.value);
-                  setOpen(false);
-                }}
-                className={cn(
-                  "flex cursor-pointer items-center justify-between gap-2 rounded-[7px] px-2.5 py-1.5 text-[13px] transition-colors",
-                  isActive && "bg-[var(--eh-hover)]",
-                  isSelected && "font-medium text-[var(--eh-accent)]",
-                  option.disabled && "pointer-events-none opacity-45",
-                )}
-              >
-                <span className="flex min-w-0 items-center gap-2">
-                  {option.icon}
-                  <span className="flex min-w-0 flex-col">
-                    <span className="truncate">{option.label}</span>
-                    {option.description && (
-                      <span className="truncate text-[11.5px] font-normal text-[var(--eh-text-muted)]">{option.description}</span>
-                    )}
-                  </span>
-                </span>
-                {isSelected && <Icon name="check" className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
-              </li>
-            );
-          })}
-        </ul>
-      )}
+      {renderPortal(listboxNode)}
     </div>
   );
 }

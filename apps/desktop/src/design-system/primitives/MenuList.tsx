@@ -17,7 +17,7 @@ export type MenuEntry =
 
 export interface MenuListProps {
   items: readonly MenuEntry[];
-  onClose: () => void;
+  onClose: (reason?: "escape" | "select") => void;
   className?: string;
   "aria-label"?: string;
 }
@@ -33,7 +33,7 @@ export function MenuList({ items, onClose, className, "aria-label": ariaLabel }:
 
   useEffect(() => {
     if (focusedIdx >= 0) {
-      itemRefs.current[focusedIdx]?.focus();
+      itemRefs.current[focusedIdx]?.focus({ preventScroll: true });
     }
   }, [focusedIdx]);
 
@@ -45,22 +45,20 @@ export function MenuList({ items, onClose, className, "aria-label": ariaLabel }:
   };
 
   const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.key === "ArrowDown") {
-      e.preventDefault();
-      moveFocus(1);
-    } else if (e.key === "ArrowUp") {
-      e.preventDefault();
-      moveFocus(-1);
-    } else if (e.key === "Home") {
-      e.preventDefault();
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp" && e.key !== "Home" && e.key !== "End" && e.key !== "Escape") {
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.key === "ArrowDown") moveFocus(1);
+    else if (e.key === "ArrowUp") moveFocus(-1);
+    else if (e.key === "Home") {
       if (actionableIndices[0] !== undefined) setFocusedIdx(actionableIndices[0]);
     } else if (e.key === "End") {
-      e.preventDefault();
       const last = actionableIndices[actionableIndices.length - 1];
       if (last !== undefined) setFocusedIdx(last);
-    } else if (e.key === "Escape") {
-      e.preventDefault();
-      onClose();
+    } else {
+      onClose("escape");
     }
   };
 
@@ -100,7 +98,7 @@ export function MenuList({ items, onClose, className, "aria-label": ariaLabel }:
             onClick={() => {
               if (entry.disabled) return;
               entry.onSelect();
-              onClose();
+              onClose("select");
             }}
             className={cn(
               "flex w-full items-center justify-between gap-3 rounded-[7px] px-2.5 py-1.5 text-left text-[13px] transition-colors",

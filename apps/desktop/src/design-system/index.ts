@@ -17,6 +17,7 @@ export * from "./primitives/Dialog.tsx";
 export * from "./primitives/Drawer.tsx";
 export * from "./primitives/DropdownMenu.tsx";
 export * from "./primitives/EmptyState.tsx";
+export * from "./primitives/floatingPosition.ts";
 export * from "./primitives/Icon.tsx";
 export * from "./primitives/IconButton.tsx";
 export * from "./primitives/Input.tsx";

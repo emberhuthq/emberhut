@@ -266,4 +266,44 @@ describe("WorkspaceSidebar external agent separation", () => {
     fireEvent.click(screen.getByTestId("sidebar-nav-agents"));
     expect(store.getState().route).toEqual({ kind: "settings", pane: "agents" });
   });
+
+  it("portals the WorkspaceSidebar workspace menu into document.body with shortcuts and keyboard isolation", () => {
+    const store = createWorkspaceStore({ demoMode: null });
+
+    render(
+      <ThemeProvider>
+        <ToastProvider>
+          <WorkspaceStoreProvider value={store}>
+            <WorkspaceSidebar isMac={true} />
+          </WorkspaceStoreProvider>
+        </ToastProvider>
+      </ThemeProvider>,
+    );
+
+    const sidebar = screen.getByTestId("workspace-sidebar");
+    const menuTrigger = screen.getByRole("button", { name: "Workspace menu" });
+    fireEvent.click(menuTrigger);
+
+    const menu = screen.getByRole("menu", { name: "Workspace actions" });
+    expect(document.body.contains(menu)).toBe(true);
+    expect(sidebar.contains(menu)).toBe(false);
+
+    expect(within(menu).getByText("Search Workspace…")).toBeInTheDocument();
+    expect(within(menu).getByText("⌘K")).toBeInTheDocument();
+    expect(within(menu).getByText("Quick Note")).toBeInTheDocument();
+    expect(within(menu).getByText("⇧⌘N")).toBeInTheDocument();
+    expect(within(menu).getByText("Huts & Machines")).toBeInTheDocument();
+    expect(within(menu).getByText("Settings…")).toBeInTheDocument();
+    expect(within(menu).getByText("⌘,")).toBeInTheDocument();
+
+    // ArrowDown must stay inside the portaled menu and never leak to WorkspaceSidebar's nav key handler.
+    fireEvent.keyDown(menu, { key: "ArrowDown" });
+    expect(menu.contains(document.activeElement)).toBe(true);
+
+    const settingsItem = within(menu).getByRole("menuitem", { name: /Settings…/i });
+    fireEvent.pointerDown(settingsItem);
+    fireEvent.click(settingsItem);
+    expect(store.getState().route).toEqual({ kind: "settings" });
+    expect(screen.queryByRole("menu", { name: "Workspace actions" })).not.toBeInTheDocument();
+  });
 });
