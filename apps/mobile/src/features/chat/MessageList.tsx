@@ -366,7 +366,7 @@ export function MessageList(props: MessageListProps) {
           </View>
         );
       case "pending":
-        return pending ? <PendingRow pending={pending} onRetry={props.onRetry} onLink={onLink} /> : null;
+        return pending ? <PendingRow pending={pending} onRetry={props.onRetry} onLink={onLink} onQuote={jump} /> : null;
       case "events":
         return (
           <View>
@@ -382,6 +382,7 @@ export function MessageList(props: MessageListProps) {
             text={m.text}
             files={m.files}
             reply={m.reply}
+            quotes={m.quotes}
             threads={m.threads}
             queued={props.queuedIds?.has(m.id) ?? false}
             onOpenThread={props.onOpenThread}
@@ -396,6 +397,8 @@ export function MessageList(props: MessageListProps) {
             messageId={m.id}
             text={m.text}
             files={m.files}
+            reply={m.reply}
+            quotes={m.quotes}
             trace={m.trace}
             refs={m.refs}
             rollup={m.rollup}
@@ -403,6 +406,7 @@ export function MessageList(props: MessageListProps) {
             onOpenThread={props.onOpenThread}
             onLink={onLink}
             onMenu={() => setMenu(m)}
+            onQuote={jump}
             taskStatus={taskStatus}
             pinned={isMessagePinned(m, pinnedIds)}
             highlighted={highlightedId === m.id}
@@ -559,12 +563,29 @@ export function MessageList(props: MessageListProps) {
 }
 
 // Your message on its way, with the line under it: why it wasn't sent (a tap sends it again), or what happens next.
-function PendingRow({ pending, onRetry, onLink }: { pending: Pending; onRetry: () => void; onLink: (url: string) => void }) {
+function PendingRow({
+  pending,
+  onRetry,
+  onLink,
+  onQuote,
+}: {
+  pending: Pending;
+  onRetry: () => void;
+  onLink: (url: string) => void;
+  onQuote?: (id: number) => void;
+}) {
   const { spacing } = useTheme();
   return (
     <View style={{ gap: spacing.xs }}>
-      {(pending.text !== "" || pending.files.length > 0) && (
-        <UserBubble text={pending.text} files={pending.files} reply={pending.reply} onLink={onLink} />
+      {(pending.text !== "" || pending.files.length > 0 || pending.quotes.length > 0) && (
+        <UserBubble
+          text={pending.text}
+          files={pending.files}
+          reply={pending.reply}
+          quotes={pending.quotes}
+          onLink={onLink}
+          onQuote={onQuote}
+        />
       )}
       {pending.failed ? (
         <Pressable

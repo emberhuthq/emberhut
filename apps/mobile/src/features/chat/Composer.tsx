@@ -23,6 +23,10 @@ export interface ComposerProps {
   /** You're answering this message: quoted above the box until you send. */
   replying?: ChatQuote | null;
   onUnquote?: () => void;
+  /** Stacked quotes/replies queued above the box until sent. */
+  quotes?: readonly ChatQuote[];
+  onRemoveQuote?: (index: number) => void;
+  onClearQuotes?: () => void;
   /** The server can turn speech into text. */
   dictation?: boolean;
   /** Emberhut is answering: with nothing typed, the button stops it. */
@@ -69,6 +73,9 @@ export function Composer({
   placeholder,
   replying,
   onUnquote,
+  quotes,
+  onRemoveQuote,
+  onClearQuotes,
   dictation = false,
   working = false,
   busySendMode = "queue",
@@ -97,6 +104,7 @@ export function Composer({
   const choosing = turn !== null && action === "send" && shortcuts.length === 0;
   const stopOnly = turn !== null && (action === "stop" || (action === "send" && shortcuts.length > 0));
   const workingHint = action === "send" && !turn ? busySendHint(working, busySendMode) : undefined;
+  const activeQuotes: readonly ChatQuote[] = quotes !== undefined ? quotes : replying ? [replying] : [];
 
   const send = (how: "send" | "queue" | "now" = "send") => {
     if (action === "stop") {
@@ -127,29 +135,67 @@ export function Composer({
     else clear();
   };
 
+  const quoteRows = activeQuotes.map((quote, index) => (
+    <View
+      key={`${quote.id}-${index}`}
+      style={[
+        styles.replyRow,
+        { gap: spacing.sm },
+        index > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, paddingTop: spacing.xs },
+      ]}
+    >
+      <View style={styles.quoteFill}>
+        <QuoteView quote={quote} />
+      </View>
+      <Pressable
+        onPress={() => (onRemoveQuote ? onRemoveQuote(index) : onUnquote?.())}
+        accessibilityRole="button"
+        accessibilityLabel={activeQuotes.length > 1 ? `Remove quote ${index + 1}` : "Don't reply to it"}
+        hitSlop={replyCloseSlop}
+        style={({ pressed }) => [
+          styles.replyClose,
+          { backgroundColor: colors.surface, borderColor: colors.border },
+          pressed && styles.pressed,
+        ]}
+      >
+        <Icon name="close" size={16} color={colors.textSecondary} />
+      </Pressable>
+    </View>
+  ));
+
   return (
     <View style={[styles.dock, { gap: spacing.xs + 2 }]}>
-      {replying && (
+      {activeQuotes.length > 0 && (
         <View
           testID="composer-reply-bar"
-          style={[styles.replyCard, replyBarSurfaceStyle(colors, radius, spacing, StyleSheet.hairlineWidth), { gap: spacing.sm }]}
+          style={[styles.replyBar, replyBarSurfaceStyle(colors, radius, spacing, StyleSheet.hairlineWidth), { gap: spacing.xs }]}
         >
-          <View style={styles.quoteFill}>
-            <QuoteView quote={replying} />
-          </View>
-          <Pressable
-            onPress={() => onUnquote?.()}
-            accessibilityRole="button"
-            accessibilityLabel="Don't reply to it"
-            hitSlop={replyCloseSlop}
-            style={({ pressed }) => [
-              styles.replyClose,
-              { backgroundColor: colors.surface, borderColor: colors.border },
-              pressed && styles.pressed,
-            ]}
-          >
-            <Icon name="close" size={16} color={colors.textSecondary} />
-          </Pressable>
+          {activeQuotes.length > 1 && (
+            <View style={styles.replyHeader}>
+              <Text variant="caption" tone="secondary" weight="600">
+                {activeQuotes.length} quotes
+              </Text>
+              <Pressable
+                onPress={() => (onClearQuotes ? onClearQuotes() : onUnquote?.())}
+                accessibilityRole="button"
+                accessibilityLabel="Clear all quotes"
+                testID="composer-clear-all-quotes"
+                hitSlop={6}
+                style={({ pressed }) => pressed && styles.pressed}
+              >
+                <Text variant="caption" tone="accent" weight="600">
+                  Clear all
+                </Text>
+              </Pressable>
+            </View>
+          )}
+          {activeQuotes.length > 3 ? (
+            <ScrollView style={styles.replyScroll} contentContainerStyle={{ gap: spacing.xs }} nestedScrollEnabled>
+              {quoteRows}
+            </ScrollView>
+          ) : (
+            <View style={{ gap: spacing.xs }}>{quoteRows}</View>
+          )}
         </View>
       )}
       {shortcuts.length > 0 && <Shortcuts items={shortcuts} onPick={(s) => setText(s.text)} />}
@@ -494,15 +540,16 @@ const removeSize = 20;
 const removeSlop = slopFor(removeSize);
 const styles = StyleSheet.create({
   dock: { paddingHorizontal: 10, paddingTop: 6, paddingBottom: 6 },
-  replyCard: {
-    flexDirection: "row",
-    alignItems: "center",
+  replyBar: {
     elevation: 2,
     shadowColor: "#000000",
     shadowOpacity: 0.08,
     shadowRadius: 6,
     shadowOffset: { width: 0, height: 2 },
   },
+  replyHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  replyScroll: { maxHeight: 168 },
+  replyRow: { flexDirection: "row", alignItems: "center" },
   quoteFill: { flex: 1, minWidth: 0 },
   replyClose: {
     width: replyCloseSize,

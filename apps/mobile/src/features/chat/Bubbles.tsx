@@ -9,6 +9,7 @@ import { AnchorThreadLine } from "./AnchorThreadLine";
 import { Attachments } from "./Attachments";
 import { assistantSurfaceStyle, bubbleRadii } from "./chatSurface";
 import { QuoteView } from "./QuoteView";
+import { messageQuotesOf } from "./quoteSelection";
 import { RefChips } from "./RefChips";
 import { TraceRow } from "./TraceRow";
 
@@ -16,6 +17,7 @@ export interface BubbleProps {
   text: string;
   files?: readonly ChatFile[] | null;
   reply?: ChatQuote | null;
+  quotes?: readonly ChatQuote[] | null;
   threads?: readonly AnchorThread[] | null;
   queued?: boolean;
   onOpenThread?: (room: number) => void;
@@ -51,6 +53,7 @@ export const UserBubble = memo(function UserBubble({
   text,
   files,
   reply,
+  quotes,
   threads,
   queued = false,
   onOpenThread,
@@ -63,13 +66,15 @@ export const UserBubble = memo(function UserBubble({
   const { colors, radius, spacing } = useTheme();
   const { outer, tail } = bubbleRadii(radius);
   const words = text.trim() !== "";
+  const quoteItems = useMemo(() => messageQuotesOf({ reply, quotes }), [reply, quotes]);
+  const hasQuotes = quoteItems.length > 0;
   const rich = useMemo(() => parseBlocks(text).some((block) => block.kind !== "para"), [text]);
-  const attachmentOnly = !words && !reply && files && files.length > 0;
+  const attachmentOnly = !words && !hasQuotes && files && files.length > 0;
   return (
     <View
       style={[
         styles.mine,
-        rich && styles.mineWide,
+        (rich || quoteItems.length > 1) && styles.mineWide,
         highlighted && { backgroundColor: colors.accentSoft, borderRadius: outer, padding: 4 },
         { gap: spacing.xs },
       ]}
@@ -84,7 +89,7 @@ export const UserBubble = memo(function UserBubble({
         ) : (
           <Attachments files={files} align="right" />
         ))}
-      {words || reply ? (
+      {words || hasQuotes ? (
         <Pressable
           onLongPress={onMenu}
           delayLongPress={350}
@@ -98,10 +103,19 @@ export const UserBubble = memo(function UserBubble({
             paddingVertical: spacing.sm + 1,
           }}
         >
-          {reply && (
-            <Pressable onPress={onQuote ? () => onQuote(reply.id) : undefined} accessibilityHint="Shows the message it replies to">
-              <QuoteView quote={reply} onBubble />
-            </Pressable>
+          {hasQuotes && (
+            <View style={{ gap: spacing.xs }}>
+              {quoteItems.map((quote, index) => (
+                <Pressable
+                  key={`${quote.id}-${index}`}
+                  onPress={onQuote ? () => onQuote(quote.id) : undefined}
+                  accessibilityRole={onQuote ? "button" : undefined}
+                  accessibilityHint="Shows the message it replies to"
+                >
+                  <QuoteView quote={quote} onBubble />
+                </Pressable>
+              ))}
+            </View>
           )}
           {words && <Markdown text={text} color={colors.onBubbleMine} breaks taskRefs onLink={onLink} image={inlineImage} />}
         </Pressable>
@@ -142,6 +156,8 @@ export const AssistantBubble = memo(function AssistantBubble({
   messageId,
   text,
   files,
+  reply,
+  quotes,
   trace,
   refs,
   rollup,
@@ -149,6 +165,7 @@ export const AssistantBubble = memo(function AssistantBubble({
   onOpenThread,
   onLink,
   onMenu,
+  onQuote,
   taskStatus,
   pinned,
   highlighted,
@@ -156,10 +173,11 @@ export const AssistantBubble = memo(function AssistantBubble({
   const theme = useTheme();
   const { colors, radius, spacing } = theme;
   const words = text.trim() !== "";
+  const quoteItems = useMemo(() => messageQuotesOf({ reply, quotes }), [reply, quotes]);
   const rich = useMemo(() => parseBlocks(text).some((block) => block.kind !== "para"), [text]);
   const hasTrace = messageId !== undefined && trace !== null && trace !== undefined && trace.steps > 0;
   const badgeColor = rollup ? rollupToneColor(rollup.trigger, colors) : colors.accent;
-  const attachmentOnly = !words && files && files.length > 0;
+  const attachmentOnly = !words && quoteItems.length === 0 && files && files.length > 0;
   const surface = assistantSurfaceStyle(theme, rich || hasTrace);
   const { outer } = bubbleRadii(radius);
   return (
@@ -187,6 +205,20 @@ export const AssistantBubble = memo(function AssistantBubble({
         ) : (
           <Attachments files={files} />
         ))}
+      {quoteItems.length > 0 && (
+        <View style={{ gap: spacing.xs }}>
+          {quoteItems.map((quote, index) => (
+            <Pressable
+              key={`${quote.id}-${index}`}
+              onPress={onQuote ? () => onQuote(quote.id) : undefined}
+              accessibilityRole={onQuote ? "button" : undefined}
+              accessibilityHint="Shows the message it replies to"
+            >
+              <QuoteView quote={quote} />
+            </Pressable>
+          ))}
+        </View>
+      )}
       {words && (
         <Pressable
           testID="assistant-bubble"

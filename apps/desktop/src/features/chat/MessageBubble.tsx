@@ -9,6 +9,7 @@ import { EventBatch } from "./EventBatch.tsx";
 import { isRollup } from "./eventRows.ts";
 import { buildExtraMessageMenuEntries, formatForPasting } from "./messageExtraActions.ts";
 import { canQuoteMessage, readDomMessageSelection } from "./quoteSelection.ts";
+import { messageQuotesOf } from "./quoteTargets.ts";
 
 export function isHtmlReportTarget(href: string): boolean {
   const clean = href.split("?")[0]?.split("#")[0]?.toLowerCase() ?? "";
@@ -195,26 +196,28 @@ export function MessageBubble({
     return entries;
   };
 
-  const sharedQuoteBlock = message.reply && (
-    <button
-      type="button"
-      onClick={() => onJumpToMessage(message.reply!.id)}
-      data-testid={`reply-quote-${message.id}`}
-      className="flex flex-col gap-0.5 rounded-[8px] border-l-2 border-[var(--eh-accent)]/75 bg-[var(--eh-surface-raised)]/70 px-2.5 py-1.5 text-left text-[var(--eh-text-muted)] transition-opacity hover:opacity-85"
-    >
-      <div className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--eh-accent)]">
-        {message.reply.quoted && <Icon name="quote" className="h-3 w-3 shrink-0" aria-hidden="true" />}
-        <span>
-          {message.reply.quoted
-            ? `Quoted ${message.reply.mine ? "you" : authorLabel}`
-            : `Replying to ${message.reply.mine ? "you" : authorLabel}`}
-        </span>
-        <Icon name="arrow-up-right" className="ml-auto h-3 w-3 shrink-0 opacity-70" />
-      </div>
-      <p className={cn("line-clamp-3 text-[12px] leading-[1.45] text-[var(--eh-text-muted)]", message.reply.quoted && "italic")}>
-        {message.reply.text}
-      </p>
-    </button>
+  const quoteItems = messageQuotesOf(message);
+  const sharedQuoteBlock = quoteItems.length > 0 && (
+    <div data-testid={`reply-quotes-${message.id}`} className="flex flex-col gap-1.5">
+      {quoteItems.map((quote, index) => (
+        <button
+          key={`${quote.id}-${index}`}
+          type="button"
+          onClick={() => onJumpToMessage(quote.id)}
+          data-testid={index === 0 ? `reply-quote-${message.id}` : `reply-quote-${message.id}-${index}`}
+          className="flex flex-col gap-0.5 rounded-[8px] border-l-2 border-[var(--eh-accent)]/75 bg-[var(--eh-surface-raised)]/70 px-2.5 py-1.5 text-left text-[var(--eh-text-muted)] transition-opacity hover:opacity-85"
+        >
+          <div className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--eh-accent)]">
+            {quote.quoted && <Icon name="quote" className="h-3 w-3 shrink-0" aria-hidden="true" />}
+            <span>{quote.quoted ? `Quoted ${quote.mine ? "you" : authorLabel}` : `Replying to ${quote.mine ? "you" : authorLabel}`}</span>
+            <Icon name="arrow-up-right" className="ml-auto h-3 w-3 shrink-0 opacity-70" />
+          </div>
+          <p className={cn("line-clamp-3 text-[12px] leading-[1.45] text-[var(--eh-text-muted)]", quote.quoted && "italic")}>
+            {quote.text}
+          </p>
+        </button>
+      ))}
+    </div>
   );
 
   const sharedAttachments = (

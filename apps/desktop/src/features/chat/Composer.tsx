@@ -4,11 +4,12 @@ import { Button, Chip, IconButton, Textarea, Tooltip, cn, useToast, Icon } from 
 import { isHeicFile } from "@/features/fileViewer/heicClient.ts";
 import { getDesktopBridge } from "@/platform/bridge.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
-import type { ComposerAttachment } from "@/state/workspaceStore.ts";
+import type { ComposerAttachment, ReplyTarget } from "@/state/workspaceStore.ts";
 import { ContextIndicator } from "./ContextIndicator.tsx";
 import { RuntimeCapsule } from "./RuntimeCapsule.tsx";
 
 const EMPTY_ATTACHMENTS: readonly ComposerAttachment[] = [];
+const EMPTY_REPLIES: readonly ReplyTarget[] = [];
 
 export interface ComposerProps {
   roomId: number;
@@ -142,7 +143,7 @@ export function Composer({ roomId, roomName, isMac = false, isWorking, voiceSupp
   const { pushToast } = useToast();
 
   const draft = useWorkspace((s) => s.drafts[roomId] ?? "");
-  const reply = useWorkspace((s) => s.replyTargets[roomId] ?? null);
+  const replies = useWorkspace((s) => s.replyTargets[roomId] ?? EMPTY_REPLIES);
   const attachments = useWorkspace((s) => s.attachments[roomId] ?? EMPTY_ATTACHMENTS);
   const sending = useWorkspace((s) => Boolean(s.sendingRooms[roomId]));
   const busySendMode = useWorkspace((s) => s.busySendMode);
@@ -348,7 +349,7 @@ export function Composer({ roomId, roomName, isMac = false, isWorking, voiceSupp
   const hasReadyUpload = attachments.some((a) => Boolean(a.uploaded));
   const uploadingAny = attachments.some((a) => a.uploading);
   const canSubmit = (draft.trim().length > 0 || hasReadyUpload) && !sending && !uploadingAny;
-  const hasTopStrip = Boolean(reply || attachments.length > 0);
+  const hasTopStrip = replies.length > 0 || attachments.length > 0;
   const submitLabel = !isWorking ? "Send" : busySendMode === "interrupt" ? "Interrupt & send" : "Queue";
 
   return (
@@ -375,32 +376,58 @@ export function Composer({ roomId, roomName, isMac = false, isWorking, voiceSupp
         {/* Integrated Top Strip (only shown when reply quote or attachments are active) */}
         {hasTopStrip && (
           <div className="flex flex-col gap-2 rounded-t-[19px] border-b border-[var(--eh-border-subtle)] bg-[var(--eh-composer-strip-bg)] px-3.5 py-2">
-            {reply && (
-              <div data-testid="composer-reply-chip" className="flex items-start justify-between gap-2">
-                <div className="flex min-w-0 flex-1 items-start gap-2 border-l-2 border-[var(--eh-accent)] pl-2.5">
-                  {reply.quotedExcerpt ? (
-                    <Icon name="quote" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--eh-accent)]" aria-hidden="true" />
-                  ) : (
-                    <Icon name="reply" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--eh-accent)]" aria-hidden="true" />
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <div className="text-[11px] font-medium text-[var(--eh-accent)]">
-                      {reply.quotedExcerpt
-                        ? `Quoting ${reply.mine ? "you" : `#${reply.messageId}`}`
-                        : `Replying to ${reply.mine ? "you" : `#${reply.messageId}`}`}
-                    </div>
-                    <div className={cn("truncate text-[12px] text-[var(--eh-text-muted)]", reply.quotedExcerpt && "italic")}>
-                      {reply.quotedExcerpt ?? reply.previewText}
-                    </div>
+            {replies.length > 0 && (
+              <div data-testid="composer-reply-strip" className="flex flex-col gap-1.5">
+                {replies.length > 1 && (
+                  <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-[var(--eh-text-muted)]">
+                    <span>{replies.length} quotes</span>
+                    <button
+                      type="button"
+                      data-testid="composer-clear-all-quotes"
+                      onClick={() => store.getState().clearReplyTargets(roomId)}
+                      className="text-[11px] font-medium text-[var(--eh-accent)] transition-opacity hover:opacity-80"
+                    >
+                      Clear all
+                    </button>
                   </div>
+                )}
+                <div
+                  data-testid="composer-reply-list"
+                  className={cn("flex flex-col gap-1.5", replies.length > 3 && "max-h-[156px] overflow-y-auto pr-0.5")}
+                >
+                  {replies.map((reply, index) => (
+                    <div
+                      key={`${reply.messageId}-${index}`}
+                      data-testid="composer-reply-chip"
+                      className="flex items-start justify-between gap-2 rounded-[8px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)]/70 px-2.5 py-1.5"
+                    >
+                      <div className="flex min-w-0 flex-1 items-start gap-2 border-l-2 border-[var(--eh-accent)] pl-2">
+                        {reply.quotedExcerpt ? (
+                          <Icon name="quote" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--eh-accent)]" aria-hidden="true" />
+                        ) : (
+                          <Icon name="reply" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--eh-accent)]" aria-hidden="true" />
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <div className="text-[11px] font-medium text-[var(--eh-accent)]">
+                            {reply.quotedExcerpt
+                              ? `Quoting ${reply.mine ? "you" : `#${reply.messageId}`}`
+                              : `Replying to ${reply.mine ? "you" : `#${reply.messageId}`}`}
+                          </div>
+                          <div className={cn("truncate text-[12px] text-[var(--eh-text-muted)]", reply.quotedExcerpt && "italic")}>
+                            {reply.quotedExcerpt ?? reply.previewText}
+                          </div>
+                        </div>
+                      </div>
+                      <IconButton
+                        size="sm"
+                        variant="ghost"
+                        aria-label={replies.length > 1 ? `Remove quote ${index + 1}` : "Clear reply quote"}
+                        icon={<Icon name="x" className="h-3.5 w-3.5" />}
+                        onClick={() => store.getState().removeReplyTarget(roomId, index)}
+                      />
+                    </div>
+                  ))}
                 </div>
-                <IconButton
-                  size="sm"
-                  variant="ghost"
-                  aria-label="Clear reply quote"
-                  icon={<Icon name="x" className="h-3.5 w-3.5" />}
-                  onClick={() => store.getState().setReplyTarget(roomId, null)}
-                />
               </div>
             )}
 

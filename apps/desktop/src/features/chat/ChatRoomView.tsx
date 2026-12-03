@@ -97,7 +97,7 @@ export function ChatRoomView({ roomId, isMac, onOpenExternal }: ChatRoomViewProp
           jumpRequest={jumpRequest}
           onClearJumpRequest={() => store.getState().clearJumpRequest()}
           onLoadEarlier={() => store.getState().loadEarlier(roomId)}
-          onReply={(target) => store.getState().setReplyTarget(roomId, target)}
+          onReply={(target) => store.getState().addReplyTarget(roomId, target)}
           onJumpToMessage={(messageId) => {
             store
               .getState()

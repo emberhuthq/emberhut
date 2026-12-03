@@ -1,12 +1,14 @@
 import { createStore } from "zustand/vanilla";
 import type { ChatFile, ChatMsg, ChatQuote, EmberhutApi } from "@/api";
 import { ApiError } from "@/api";
+import { MAX_REPLY_QUOTES, quotesToWire } from "@/features/chat/quoteSelection";
 
 /** Your message on its way, until the room's chat has it, with the line under it. */
 export interface Pending {
   text: string;
   files: ChatFile[];
   reply: ChatQuote | null;
+  quotes: ChatQuote[];
   /** The newest message held when you sent it: only a newer one of yours can be its copy. */
   after: number;
   /** Under the bubble: null while Emberhut takes it, else what happened. */
@@ -21,6 +23,7 @@ export interface Draft {
   text: string;
   files: ChatFile[];
   reply?: ChatQuote | null;
+  quotes?: readonly ChatQuote[];
   /** True when sending from a task thread room's composer (routes through steerThread). */
   isThread?: boolean;
 }
@@ -63,10 +66,15 @@ export function createTalkStore({ api, chat, onSent, lostMs = 45_000 }: TalkDeps
       async send(room, draft) {
         const text = draft.text.trim();
         if (text === "" && draft.files.length === 0) return;
+        const quotes = (draft.quotes && draft.quotes.length > 0 ? [...draft.quotes] : draft.reply ? [draft.reply] : []).slice(
+          0,
+          MAX_REPLY_QUOTES,
+        );
         const sent: Pending = {
           text,
           files: draft.files,
-          reply: draft.reply ?? null,
+          reply: quotes[0] ?? null,
+          quotes,
           after: chat(room).at(-1)?.id ?? 0,
           note: null,
           failed: false,
@@ -79,18 +87,16 @@ export function createTalkStore({ api, chat, onSent, lostMs = 45_000 }: TalkDeps
           if (now === sent && !delivered(sent, chat(room))) update(room, sent, { note: lostNote, failed: true });
         }, lostMs);
         try {
-          const replyQuote = sent.reply?.quoted ? sent.reply.text.trim() || undefined : undefined;
+          const quoteWire = quotesToWire(sent.quotes);
           const started = draft.isThread
             ? !(
                 await api.chat.steerThread(room, {
                   text,
                   files: sent.files,
-                  replyTo: sent.reply?.id,
-                  ...(replyQuote ? { replyQuote } : {}),
+                  ...quoteWire,
                 })
               ).queued
-            : (await api.chat.talk({ text, files: sent.files, room, replyTo: sent.reply?.id, ...(replyQuote ? { replyQuote } : {}) }))
-                .started;
+            : (await api.chat.talk({ text, files: sent.files, room, ...quoteWire })).started;
           if (!started) update(room, sent, null);
         } catch (cause) {
           const reason = cause instanceof ApiError && !cause.unreachable ? cause.message : "can't reach Emberhut";
@@ -101,7 +107,15 @@ export function createTalkStore({ api, chat, onSent, lostMs = 45_000 }: TalkDeps
 
       async retry(room) {
         const last = get().pending[room];
-        if (last?.failed) await get().send(room, { text: last.text, files: last.files, reply: last.reply, isThread: last.isThread });
+        if (last?.failed) {
+          await get().send(room, {
+            text: last.text,
+            files: last.files,
+            reply: last.reply,
+            quotes: last.quotes,
+            isThread: last.isThread,
+          });
+        }
       },
 
       forget(room) {

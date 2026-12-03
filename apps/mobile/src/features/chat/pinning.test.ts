@@ -6,6 +6,7 @@ const pending = (extra: Partial<Pending> = {}): Pending => ({
   text: "hi",
   files: [],
   reply: null,
+  quotes: [],
   after: 4,
   note: null,
   failed: false,

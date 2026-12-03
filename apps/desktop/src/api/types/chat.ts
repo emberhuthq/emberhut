@@ -66,6 +66,12 @@ export interface ChatQuote {
   quoted?: boolean;
 }
 
+export interface QuoteInput {
+  messageId: number;
+  /** Optional exact excerpt from the referenced message (trimmed; at most 1000 characters). */
+  excerpt?: string;
+}
+
 export interface TouchedFile {
   path: string;
   edited?: boolean;
@@ -99,6 +105,7 @@ export interface ChatMsg {
   at?: Instant | null;
   files?: ChatFile[] | null;
   reply?: ChatQuote | null;
+  quotes?: ChatQuote[] | null;
   refs?: MessageRef[] | null;
   trace?: TraceSummary | null;
   threads?: AnchorThread[] | null;
@@ -304,6 +311,8 @@ export interface TalkRequest {
   replyTo?: number;
   /** Exact excerpt quoted from the replied-to message (trimmed; at most 1000 characters). */
   replyQuote?: string;
+  /** Ordered quotes attached to this message (max 8). */
+  quotes?: QuoteInput[];
   /** Optional per-message override for how sending in a busy room behaves. */
   mode?: BusySendMode;
 }
@@ -319,6 +328,7 @@ export interface ThreadSteerRequest {
   files: ChatFile[];
   replyTo?: number;
   replyQuote?: string;
+  quotes?: QuoteInput[];
 }
 
 export interface ThreadSteerReply {

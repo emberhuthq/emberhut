@@ -55,10 +55,13 @@ import { PinnedMessagesBar } from "./PinnedMessagesBar";
 import { PinnedMessagesSheet } from "./PinnedMessagesSheet";
 import { QueuedTray } from "./QueuedTray";
 import { QuoteSelectionSheet } from "./QuoteSelectionSheet";
+import { appendChatQuote, removeChatQuote } from "./quoteSelection";
 import { quoteExcerptOf, quoteOf } from "./rows";
 import { emberhutStatus } from "./status";
 import { TaskThreadBar } from "./TaskThreadBar";
 import { useSeen } from "./useSeen";
+
+const EMPTY_QUOTES: readonly ChatQuote[] = [];
 
 /** Main or a project's room: its conversation, Emberhut's step while it works, and the message box. */
 export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
@@ -178,9 +181,32 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
   useEffect(() => {
     if (draft !== undefined) navigation.setParams({ draft: undefined });
   }, [draft, navigation]);
-  // The quote belongs to the room you picked it in: another room starts without one.
-  const [quoted, setQuoted] = useState<{ room: number; quote: ChatQuote } | null>(null);
-  const replying = quoted?.room === room ? quoted.quote : null;
+  // Quotes belong to the room you picked them in: another room starts with none.
+  const [quotedByRoom, setQuotedByRoom] = useState<Record<number, ChatQuote[]>>({});
+  const activeQuotes = quotedByRoom[room] ?? EMPTY_QUOTES;
+  const removeQuote = useCallback(
+    (index: number) =>
+      setQuotedByRoom((all) => {
+        const nextList = removeChatQuote(all[room] ?? [], index);
+        if (nextList.length === 0) {
+          const next = { ...all };
+          delete next[room];
+          return next;
+        }
+        return { ...all, [room]: nextList };
+      }),
+    [room],
+  );
+  const clearQuotes = useCallback(
+    () =>
+      setQuotedByRoom((all) => {
+        if (!(room in all)) return all;
+        const next = { ...all };
+        delete next[room];
+        return next;
+      }),
+    [room],
+  );
   const openLink = useOpenLink();
   const device = useBrowserDevice();
   const handoff = handoffLine(data?.browser, device);
@@ -193,10 +219,15 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
 
   const send = useCallback(
     (words: string, files: ChatFile[]) => {
-      inBackground(talkStore.getState().send(room, { text: words, files, reply: replying, isThread: thread !== null }), "ChatScreen: send");
-      setQuoted(null);
+      inBackground(
+        talkStore
+          .getState()
+          .send(room, { text: words, files, reply: activeQuotes[0] ?? null, quotes: activeQuotes, isThread: thread !== null }),
+        "ChatScreen: send",
+      );
+      clearQuotes();
     },
-    [room, replying, thread],
+    [room, activeQuotes, clearQuotes, thread],
   );
   const explain = useCallback(
     (m: ChatMsg) => {
@@ -245,7 +276,8 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
   }, []);
   const handleReply = useCallback(
     (m: ChatMsg) => {
-      setQuoted({ room, quote: quoteOf(m) });
+      const next = quoteOf(m);
+      setQuotedByRoom((all) => ({ ...all, [room]: appendChatQuote(all[room] ?? [], next) }));
       requestAnimationFrame(() => composerInputRef.current?.focus());
     },
     [room],
@@ -406,8 +438,9 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
           setText={setText}
           inputRef={composerInputRef}
           placeholder={prompt}
-          replying={replying}
-          onUnquote={() => setQuoted(null)}
+          quotes={activeQuotes}
+          onRemoveQuote={removeQuote}
+          onClearQuotes={clearQuotes}
           dictation={data?.voice === true}
           working={working}
           busySendMode={busySendMode}
@@ -454,7 +487,7 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
         onQuote={(msg, excerpt) => {
           const next = quoteExcerptOf(msg, excerpt);
           if (next) {
-            setQuoted({ room, quote: next });
+            setQuotedByRoom((all) => ({ ...all, [room]: appendChatQuote(all[room] ?? [], next) }));
             setQuoteMsg(null);
             requestAnimationFrame(() => composerInputRef.current?.focus());
           }

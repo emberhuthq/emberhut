@@ -1,4 +1,4 @@
-import type { ChatFile } from "./chat";
+import type { ChatFile, QuoteInput } from "./chat";
 import type { Instant } from "./common";
 import type { RoomTarget } from "./roomTarget";
 import type { TaskStatus } from "./tasks";
@@ -74,6 +74,8 @@ export interface ThreadSteerRequest {
   replyTo?: number;
   /** Exact excerpt quoted from the replied-to message (trimmed; at most 1 000 characters). */
   replyQuote?: string;
+  /** Ordered quotes attached to this message (max 8). */
+  quotes?: QuoteInput[];
 }
 
 /** POST /api/rooms/{id}/steer reply. */

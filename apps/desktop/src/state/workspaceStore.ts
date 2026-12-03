@@ -12,6 +12,7 @@ import type {
   MessageTrace,
   PinnedMessage,
   QueuedMessage,
+  QuoteInput,
   RoomAccountPage,
   RoomContextEvent,
   RoomContextUsage,
@@ -40,6 +41,13 @@ import {
 } from "./offlineCache.ts";
 import { isWithinQuietHours } from "./quietHours.ts";
 import {
+  appendReplyTarget,
+  removeReplyTargetAt,
+  replyTargetsToChatQuotes,
+  replyTargetsToQuoteInputs,
+  type ReplyTarget,
+} from "@/features/chat/quoteTargets.ts";
+import {
   applyRoomNotificationPatchLocal,
   effectiveNotificationMode,
   evaluateRoomNotification,
@@ -63,13 +71,7 @@ import { PREVIEW_SAMPLE_FILES } from "@/features/phase4PreviewData.ts";
 /** `signed_out`: the hut refused this device's refresh token; nothing is polled until it is paired again. */
 export type ConnectionMode = "preview" | "live" | "fallback" | "reconnecting" | "offline" | "signed_out";
 
-export interface ReplyTarget {
-  messageId: number;
-  mine: boolean;
-  previewText: string;
-  at?: string | null;
-  quotedExcerpt?: string | null;
-}
+export type { ReplyTarget };
 
 export interface ComposerAttachment {
   id: string;
@@ -90,6 +92,8 @@ export interface FailedOutgoing {
   files: ChatFile[];
   replyTo?: number;
   replyQuote?: string;
+  quotes?: QuoteInput[];
+  replyTargets?: ReplyTarget[];
   mode?: BusySendMode;
   error: string;
   at: string;
@@ -157,7 +161,7 @@ export interface WorkspaceState {
   roomNotificationsLoading: Record<number, boolean>;
 
   drafts: Record<number, string>;
-  replyTargets: Record<number, ReplyTarget | null>;
+  replyTargets: Record<number, ReplyTarget[]>;
   attachments: Record<number, ComposerAttachment[]>;
   failedSends: Record<number, FailedOutgoing[]>;
   sendingRooms: Record<number, boolean>;
@@ -208,7 +212,9 @@ export interface WorkspaceState {
   clearJumpRequest: () => void;
 
   setDraft: (roomId: number, text: string) => void;
-  setReplyTarget: (roomId: number, target: ReplyTarget | null) => void;
+  addReplyTarget: (roomId: number, target: ReplyTarget) => void;
+  removeReplyTarget: (roomId: number, index: number) => void;
+  clearReplyTargets: (roomId: number) => void;
   addAttachment: (roomId: number, attachment: ComposerAttachment) => void;
   updateAttachment: (roomId: number, id: string, patch: Partial<ComposerAttachment>) => void;
   removeAttachment: (roomId: number, id: string) => void;
@@ -1217,9 +1223,25 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
           drafts: { ...s.drafts, [roomId]: text },
         })),
 
-      setReplyTarget: (roomId, target) =>
+      addReplyTarget: (roomId, target) =>
         set((s) => ({
-          replyTargets: { ...s.replyTargets, [roomId]: target },
+          replyTargets: {
+            ...s.replyTargets,
+            [roomId]: appendReplyTarget(s.replyTargets[roomId] ?? [], target),
+          },
+        })),
+
+      removeReplyTarget: (roomId, index) =>
+        set((s) => ({
+          replyTargets: {
+            ...s.replyTargets,
+            [roomId]: removeReplyTargetAt(s.replyTargets[roomId] ?? [], index),
+          },
+        })),
+
+      clearReplyTargets: (roomId) =>
+        set((s) => ({
+          replyTargets: { ...s.replyTargets, [roomId]: [] },
         })),
 
       addAttachment: (roomId, attachment) =>
@@ -1330,7 +1352,9 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
         if (!text && readyFiles.length === 0) return false;
         if (s.sendingRooms[roomId]) return false;
 
-        const reply = s.replyTargets[roomId] ?? null;
+        const targets = s.replyTargets[roomId] ?? [];
+        const wireQuotes = replyTargetsToQuoteInputs(targets);
+        const firstQuote = wireQuotes[0];
         const isWorkingNow = Boolean(liveStore.getState().byRoom[roomId] || (s.state?.room === roomId && s.state.busy));
         const mode: BusySendMode | undefined = overrideMode ?? (isWorkingNow ? s.busySendMode : undefined);
 
@@ -1338,21 +1362,23 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
           room: roomId,
           text,
           files: readyFiles,
-          ...(reply ? { replyTo: reply.messageId } : {}),
-          ...(reply?.quotedExcerpt ? { replyQuote: reply.quotedExcerpt } : {}),
+          ...(firstQuote ? { replyTo: firstQuote.messageId } : {}),
+          ...(firstQuote?.excerpt ? { replyQuote: firstQuote.excerpt } : {}),
+          ...(wireQuotes.length > 0 ? { quotes: wireQuotes } : {}),
           ...(mode ? { mode } : {}),
         };
 
         set((cur) => ({
           sendingRooms: { ...cur.sendingRooms, [roomId]: true },
           drafts: { ...cur.drafts, [roomId]: "" },
-          replyTargets: { ...cur.replyTargets, [roomId]: null },
+          replyTargets: { ...cur.replyTargets, [roomId]: [] },
           attachments: { ...cur.attachments, [roomId]: [] },
         }));
         revokeAttachmentList(roomAttachments);
 
         if (!client || s.connectionMode === "preview") {
           const newId = Date.now();
+          const chatQuotes = replyTargetsToChatQuotes(targets);
           const newMsg: ChatMsg = {
             id: newId,
             mine: true,
@@ -1360,15 +1386,8 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
             at: new Date().toISOString(),
             text,
             files: readyFiles.length > 0 ? readyFiles : undefined,
-            reply: reply
-              ? {
-                  id: reply.messageId,
-                  mine: reply.mine,
-                  at: reply.at,
-                  text: reply.quotedExcerpt ?? reply.previewText,
-                  quoted: Boolean(reply.quotedExcerpt),
-                }
-              : undefined,
+            reply: chatQuotes[0],
+            quotes: chatQuotes.length > 0 ? chatQuotes : undefined,
           };
           set((cur) => {
             const existing = cur.roomMessages[roomId] ?? [];
@@ -1395,6 +1414,7 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
               files: req.files,
               ...(req.replyTo !== undefined ? { replyTo: req.replyTo } : {}),
               ...(req.replyQuote !== undefined ? { replyQuote: req.replyQuote } : {}),
+              ...(req.quotes !== undefined ? { quotes: req.quotes } : {}),
             });
           } else {
             await client.postTalk(req);
@@ -1409,8 +1429,10 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
             room: roomId,
             text,
             files: readyFiles,
-            replyTo: reply?.messageId,
-            replyQuote: reply?.quotedExcerpt ?? undefined,
+            replyTo: firstQuote?.messageId,
+            replyQuote: firstQuote?.excerpt,
+            quotes: wireQuotes.length > 0 ? wireQuotes : undefined,
+            replyTargets: targets.length > 0 ? [...targets] : undefined,
             mode,
             error: errMsg,
             at: new Date().toISOString(),
@@ -1461,17 +1483,35 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
         get().dismissFailedSend(roomId, localId);
         if (!client) {
           get().setDraft(roomId, failed.text);
+          if (failed.replyTargets && failed.replyTargets.length > 0) {
+            for (const target of failed.replyTargets) {
+              get().addReplyTarget(roomId, target);
+            }
+          }
           return get().sendMessage(roomId, failed.mode);
         }
         try {
-          await client.postTalk({
-            room: roomId,
-            text: failed.text,
-            files: failed.files,
-            replyTo: failed.replyTo,
-            replyQuote: failed.replyQuote,
-            mode: failed.mode,
-          });
+          const legacyQuote = failed.replyQuote ?? failed.quotes?.[0]?.excerpt;
+          const legacyReplyTo = failed.replyTo ?? failed.quotes?.[0]?.messageId;
+          if (get().state?.thread?.room === roomId && failed.mode !== "interrupt") {
+            await client.steerThread(roomId, {
+              text: failed.text,
+              files: failed.files,
+              ...(legacyReplyTo !== undefined ? { replyTo: legacyReplyTo } : {}),
+              ...(legacyQuote !== undefined ? { replyQuote: legacyQuote } : {}),
+              ...(failed.quotes && failed.quotes.length > 0 ? { quotes: failed.quotes } : {}),
+            });
+          } else {
+            await client.postTalk({
+              room: roomId,
+              text: failed.text,
+              files: failed.files,
+              ...(legacyReplyTo !== undefined ? { replyTo: legacyReplyTo } : {}),
+              ...(legacyQuote !== undefined ? { replyQuote: legacyQuote } : {}),
+              ...(failed.quotes && failed.quotes.length > 0 ? { quotes: failed.quotes } : {}),
+              ...(failed.mode !== undefined ? { mode: failed.mode } : {}),
+            });
+          }
           await get().refreshRoomState(roomId);
           return true;
         } catch (err) {

@@ -62,6 +62,54 @@ describe("EmberhutApiClient Phase 2 endpoints", () => {
     expect(fileForSend({ name: "a", url: "/u", kind: "image" })).toEqual({ name: "a", url: "/u", kind: "image", path: "" });
   });
 
+  it("serializes multi-quote arrays alongside legacy reply fields in postTalk and steerThread", async () => {
+    const calls: Array<{ url: string; body: unknown }> = [];
+    const client = new EmberhutApiClient({
+      baseUrl: "http://127.0.0.1:18990/",
+      accessToken: "tok-123",
+      fetchImpl: (input, init) => {
+        calls.push({ url: urlString(input), body: parseJsonBody(init?.body) });
+        return Promise.resolve(jsonResponse(200, { ok: true, started: true, room: 7, task: 3, message: 99, to: "assistant" }));
+      },
+    });
+
+    const quotes = [{ messageId: 10, excerpt: "first excerpt" }, { messageId: 10, excerpt: "second excerpt" }, { messageId: 12 }];
+
+    await client.postTalk({
+      room: 1,
+      text: "Check all three",
+      files: [],
+      replyTo: 10,
+      replyQuote: "first excerpt",
+      quotes,
+    });
+
+    await client.steerThread(7, {
+      text: "Steer with quotes",
+      files: [],
+      replyTo: 10,
+      replyQuote: "first excerpt",
+      quotes,
+    });
+
+    expect(calls[0]?.body).toEqual({
+      room: 1,
+      text: "Check all three",
+      files: [],
+      replyTo: 10,
+      replyQuote: "first excerpt",
+      quotes,
+    });
+    expect(calls[1]?.url).toBe("http://127.0.0.1:18990/api/rooms/7/steer");
+    expect(calls[1]?.body).toEqual({
+      text: "Steer with quotes",
+      files: [],
+      replyTo: 10,
+      replyQuote: "first excerpt",
+      quotes,
+    });
+  });
+
   it("pins and unpins messages and parses pinned list", async () => {
     const entry = {
       id: 42,

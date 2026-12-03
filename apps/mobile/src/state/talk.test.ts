@@ -21,7 +21,13 @@ describe("talk store", () => {
     server.on("POST", "/api/talk", () => json(200, { ok: true, started: true }));
     const file = { name: "a.png", url: "/uploads/a.png", kind: "image" as const, path: "/srv/uploads/a.png" };
     await store.getState().send(3, { text: "  look at this ", files: [file], reply: { id: 5, mine: true, text: "earlier" } });
-    expect(server.to("/api/talk")[0]?.body).toEqual({ text: "look at this", files: [file], room: 3, replyTo: 5 });
+    expect(server.to("/api/talk")[0]?.body).toEqual({
+      text: "look at this",
+      files: [file],
+      room: 3,
+      replyTo: 5,
+      quotes: [{ messageId: 5 }],
+    });
     expect(store.getState().pending[3]).toMatchObject({ text: "look at this", after: 5, note: null, failed: false });
     expect(sent).toEqual([3]);
   });
@@ -40,6 +46,7 @@ describe("talk store", () => {
       room: 4,
       replyTo: 5,
       replyQuote: "exact highlighted phrase",
+      quotes: [{ messageId: 5, excerpt: "exact highlighted phrase" }],
     });
 
     server.on("POST", "/api/talk", () => json(200, { ok: true, started: true }));
@@ -50,6 +57,7 @@ describe("talk store", () => {
       room: 4,
       replyTo: 5,
       replyQuote: "exact highlighted phrase",
+      quotes: [{ messageId: 5, excerpt: "exact highlighted phrase" }],
     });
 
     server.on("POST", "/api/rooms/9/steer", () => json(200, { ok: true, room: 9, task: 12, message: 105, to: "worker", queued: false }));
@@ -64,6 +72,63 @@ describe("talk store", () => {
       files: [],
       replyTo: 5,
       replyQuote: "highlighted line",
+      quotes: [{ messageId: 5, excerpt: "highlighted line" }],
+    });
+  });
+
+  it("sends multi-quote arrays, populates pending quotes & legacy reply, and preserves all quotes on retry", async () => {
+    const { server, store } = setup([msg(5, "first message"), msg(8, "second message", false)]);
+    const quotes = [
+      { id: 5, mine: true, text: "clause one", quoted: true },
+      { id: 5, mine: true, text: "clause two", quoted: true },
+      { id: 8, mine: false, text: "second message" },
+    ];
+    server.on("POST", "/api/talk", () => json(500, { error: "offline" }));
+    await store.getState().send(3, {
+      text: "replying to all three",
+      files: [],
+      quotes,
+    });
+
+    const expectedWire = {
+      replyTo: 5,
+      replyQuote: "clause one",
+      quotes: [{ messageId: 5, excerpt: "clause one" }, { messageId: 5, excerpt: "clause two" }, { messageId: 8 }],
+    };
+    expect(server.to("/api/talk")[0]?.body).toEqual({
+      text: "replying to all three",
+      files: [],
+      room: 3,
+      ...expectedWire,
+    });
+    expect(store.getState().pending[3]).toMatchObject({
+      reply: quotes[0],
+      quotes,
+      failed: true,
+    });
+
+    server.on("POST", "/api/talk", () => json(200, { ok: true, started: true }));
+    await store.getState().retry(3);
+    expect(server.to("/api/talk")[1]?.body).toEqual({
+      text: "replying to all three",
+      files: [],
+      room: 3,
+      ...expectedWire,
+    });
+
+    server.on("POST", "/api/rooms/11/steer", () => json(500, { error: "busy" }));
+    await store.getState().send(11, {
+      text: "steer multi",
+      files: [],
+      quotes,
+      isThread: true,
+    });
+    server.on("POST", "/api/rooms/11/steer", () => json(200, { ok: true, room: 11, task: 4, message: 200, to: "worker", queued: false }));
+    await store.getState().retry(11);
+    expect(server.to("/api/rooms/11/steer")[1]?.body).toEqual({
+      text: "steer multi",
+      files: [],
+      ...expectedWire,
     });
   });
 
@@ -113,7 +178,12 @@ describe("talk store", () => {
     server.on("POST", "/api/rooms/9/steer", () => json(200, { ok: true, room: 9, task: 12, message: 101, to: "worker", queued: false }));
     await store.getState().send(9, { text: "steer it", files: [], reply: { id: 5, mine: true, text: "earlier" }, isThread: true });
     expect(server.to("/api/talk")).toHaveLength(0);
-    expect(server.to("/api/rooms/9/steer")[0]?.body).toEqual({ text: "steer it", files: [], replyTo: 5 });
+    expect(server.to("/api/rooms/9/steer")[0]?.body).toEqual({
+      text: "steer it",
+      files: [],
+      replyTo: 5,
+      quotes: [{ messageId: 5 }],
+    });
     expect(store.getState().pending[9]).toMatchObject({ text: "steer it", after: 5, failed: false, isThread: true });
     expect(sent).toEqual([9]);
 
@@ -135,7 +205,7 @@ describe("talk store", () => {
 
 describe("delivered", () => {
   it("is your own newer message with the same words", () => {
-    const pending = { text: "ok", files: [], reply: null, after: 5, note: null, failed: false };
+    const pending = { text: "ok", files: [], reply: null, quotes: [], after: 5, note: null, failed: false };
     expect(delivered(pending, [msg(4, "ok")])).toBe(false);
     expect(delivered(pending, [msg(6, "ok", false)])).toBe(false);
     expect(delivered(pending, [msg(6, "ok")])).toBe(true);
