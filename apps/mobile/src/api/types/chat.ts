@@ -120,6 +120,27 @@ export interface LiveSubagent {
   finishedAt?: string | null;
 }
 
+/** Current conversation context window occupancy tracked for a room. */
+export interface RoomContextUsage {
+  usedTokens: number;
+  maxTokens: number;
+  /** Occupancy percentage (`0..=100`). */
+  percent: number;
+  inputTokens?: number | null;
+  cacheReadTokens?: number | null;
+  cacheWriteTokens?: number | null;
+  model?: string | null;
+  estimated: boolean;
+  compactedAt?: Instant | null;
+  updatedAt: Instant;
+}
+
+/** Named `room_context` SSE payload updating or resetting a room's context window occupancy. */
+export interface RoomContextEvent {
+  room: number;
+  context?: RoomContextUsage | null;
+}
+
 /** One /api/live value while Emberhut works: its current step, steps trail, and optional streaming text. */
 export interface Live {
   text: string;
@@ -140,6 +161,8 @@ export interface Live {
   startedAt?: string | null;
   /** Monotonic server turn id for correlating deltas and committed messages. */
   turn?: number | null;
+  /** Latest conversation context window occupancy for this room. */
+  context?: RoomContextUsage | null;
 }
 
 export interface LiveSnapshot {

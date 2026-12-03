@@ -53,6 +53,13 @@ describe("the ember by its name", () => {
     expect(entry && lineOf(entry, nothingKnown)).toBe("Queue behind the current reply");
     expect(entry && lineOf(entry, { ...nothingKnown, busySendMode: "interrupt" })).toBe("Interrupt and send right away");
   });
+
+  it("describes context usage indicator visibility", () => {
+    const entry = entries.find((e) => e.id === "context-indicator");
+    expect(entry?.title).toBe("Context usage indicator");
+    expect(entry && lineOf(entry, nothingKnown)).toBe("Shown in chat rooms");
+    expect(entry && lineOf(entry, { ...nothingKnown, showContextIndicator: false })).toBe("Hidden in chat rooms");
+  });
 });
 
 describe("Your ember's model", () => {
@@ -92,6 +99,8 @@ describe("search", () => {
       ["rename", "ember-name"],
       ["call it", "ember-name"],
       ["nickname", "ember-name"],
+      ["context window", "context-indicator"],
+      ["compaction", "context-indicator"],
     ] as const) {
       expect(first(query), query).toBe(id);
     }

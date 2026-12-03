@@ -3,7 +3,7 @@ import type { Approval } from "./approvals";
 import type { AreaTree } from "./areas";
 import type { AuthInfo } from "./auth";
 import type { BrowserInfo, ChromePairing, ChromeProfile } from "./browser";
-import type { BusySendMode, ChatMsg, Live, PinnedMessage, QueuedMessage } from "./chat";
+import type { BusySendMode, ChatMsg, Live, PinnedMessage, QueuedMessage, RoomContextUsage } from "./chat";
 import type { ModelBadge } from "./emberModel";
 import type { NodeCard, NodeLink } from "./node";
 import type { RoomAccountBadge } from "./roomAccount";
@@ -382,4 +382,8 @@ export interface EmberhutState {
   queued?: QueuedMessage[];
   /** What sending a message does while a room is busy ("queue" by default on older servers). */
   busySendMode?: BusySendMode | null;
+  /** Latest conversation context window occupancy for the open room; absent when not yet reported or on older servers. */
+  roomContext?: RoomContextUsage | null;
+  /** Whether to show the conversation context window indicator in rooms (`true` by default on older servers). */
+  showContextIndicator?: boolean | null;
 }

@@ -14,6 +14,7 @@ import {
   type PinnedMessage,
   type PoliciesRequest,
   type RoomAccountChange,
+  type RoomContextUsage,
   type RoomNotificationPage,
   type RoomNotificationPatch,
   type RoomTargetChange,
@@ -589,6 +590,21 @@ export function useApplySettings() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (change: SettingsChange) => api.settings.apply(change),
+    onMutate: async (change) => {
+      if (change.showContextIndicator === undefined) return undefined;
+      await client.cancelQueries({ queryKey: queryKeys.allStates });
+      const previousStates = client.getQueriesData<EmberhutState>({ queryKey: queryKeys.allStates });
+      client.setQueriesData<EmberhutState>({ queryKey: queryKeys.allStates }, (prev) =>
+        prev ? { ...prev, showContextIndicator: change.showContextIndicator } : prev,
+      );
+      return { previousStates };
+    },
+    onError: (_err, _change, context) => {
+      if (!context?.previousStates) return;
+      for (const [key, value] of context.previousStates) {
+        if (value !== undefined) client.setQueryData(key, value);
+      }
+    },
     onSettled: () => client.invalidateQueries({ queryKey: queryKeys.allStates }),
   });
 }
@@ -666,6 +682,12 @@ export function useRoomLive(room: number) {
     const clearCachedLive = () => {
       client.setQueryData<EmberhutState>(queryKeys.state(room), (prev) => clearPolledRoomLive(room, prev));
     };
+    const updateCachedContext = (targetRoom: number, nextContext: RoomContextUsage | null) => {
+      client.setQueryData<EmberhutState>(queryKeys.state(targetRoom), (prev) => (prev ? { ...prev, roomContext: nextContext } : prev));
+      client.setQueriesData<EmberhutState>({ queryKey: queryKeys.allStates }, (prev) =>
+        prev && (prev.room === targetRoom || (prev.room == null && targetRoom === room)) ? { ...prev, roomContext: nextContext } : prev,
+      );
+    };
     inBackground(
       followRoomLive(
         api.http,
@@ -689,6 +711,9 @@ export function useRoomLive(room: number) {
                 const turnChanged =
                   before?.turn !== undefined && event.payload.live?.turn !== undefined && before.turn !== event.payload.live.turn;
                 state.applySnapshot(room, event.payload);
+                if (event.payload.live?.context !== undefined) {
+                  updateCachedContext(room, event.payload.live.context ?? null);
+                }
                 if (event.payload.live === null) {
                   clearCachedLive();
                   if (before !== null) {
@@ -761,6 +786,9 @@ export function useRoomLive(room: number) {
               ]),
               "queries: syncRoomNotificationChannel",
             );
+          },
+          onRoomContext: (event) => {
+            updateCachedContext(event.room, event.context ?? null);
           },
         },
       ),

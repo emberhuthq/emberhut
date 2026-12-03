@@ -76,4 +76,36 @@ describe("GET /api/state", () => {
       { queueRunNow: { room: 1, message: 45 } },
     ]);
   });
+
+  it("hydrates roomContext and showContextIndicator and updates toggle via settings", async () => {
+    const { server, api } = fakeApi();
+    const roomContext = {
+      usedTokens: 42_500,
+      maxTokens: 200_000,
+      percent: 21,
+      inputTokens: 2_500,
+      cacheReadTokens: 38_000,
+      cacheWriteTokens: 2_000,
+      model: "claude-sonnet-4-6",
+      estimated: false,
+      compactedAt: "2026-12-03T10:15:00.000Z",
+      updatedAt: "2026-12-03T11:00:00.000Z",
+    };
+    server.on("GET", "/api/state", () =>
+      json(200, {
+        ...state(1, "Ready"),
+        showContextIndicator: false,
+        roomContext,
+      }),
+    );
+    server.on("POST", "/api/settings", () => json(200, { ok: true, ...state(1, "Ready"), showContextIndicator: true, roomContext }));
+
+    const fetched = await api.state.get({ room: 1, looking: true });
+    expect(fetched.showContextIndicator).toBe(false);
+    expect(fetched.roomContext).toEqual(roomContext);
+
+    const updated = await api.settings.apply({ showContextIndicator: true });
+    expect(updated.showContextIndicator).toBe(true);
+    expect(server.to("/api/settings")[0]?.body).toEqual({ showContextIndicator: true });
+  });
 });

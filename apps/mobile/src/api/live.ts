@@ -15,6 +15,8 @@ import type {
   LiveThink,
   LiveTurnEnd,
   PartyLiveEvent,
+  RoomContextEvent,
+  RoomContextUsage,
   RoomNotificationsEvent,
   RoomStreamEvent,
   SessionLiveEvent,
@@ -104,13 +106,33 @@ export const APPROVALS_EVENT = "approvals";
 /** The room stream's event when per-room notification preferences change; its data is a RoomNotificationsEvent. */
 export const ROOM_NOTIFICATIONS_EVENT = "room_notifications";
 
+/** The room stream's event when a room's context window usage updates or resets. */
+export const ROOM_CONTEXT_EVENT = "room_context";
+
 export interface RoomLiveOptions extends FollowOptions {
   /** An approval request changed (an `approvals` event): what shows approvals should be fetched again. */
   onApprovals?: (event: ApprovalsEvent) => void;
   /** Any room's notification preferences changed (`room_notifications` event). */
   onRoomNotifications?: (event: RoomNotificationsEvent) => void;
+  /** A room's context window usage updated or reset (`room_context` event). */
+  onRoomContext?: (event: RoomContextEvent) => void;
   /** A typed v2 live stream event (`snapshot`, `delta`, `think`, `step`, `chat_message`, `turn_end`). */
   onStreamEvent?: (event: RoomStreamEvent) => void;
+}
+
+function isRoomContextUsage(value: unknown): value is RoomContextUsage {
+  if (typeof value !== "object" || value === null) return false;
+  const candidate = value as Partial<RoomContextUsage>;
+  return (
+    typeof candidate.usedTokens === "number" &&
+    Number.isFinite(candidate.usedTokens) &&
+    typeof candidate.maxTokens === "number" &&
+    Number.isFinite(candidate.maxTokens) &&
+    typeof candidate.percent === "number" &&
+    Number.isFinite(candidate.percent) &&
+    typeof candidate.estimated === "boolean" &&
+    typeof candidate.updatedAt === "string"
+  );
 }
 
 /** Decodes one named v2 SSE event payload into a typed [`RoomStreamEvent`]. */
@@ -186,6 +208,16 @@ export function followRoomLive(
           event.notifications !== null
         ) {
           options.onRoomNotifications?.(event);
+        }
+        return;
+      }
+      if (message.event === ROOM_CONTEXT_EVENT) {
+        const event = parseJson<RoomContextEvent>(http, message.data);
+        if (typeof event !== "object" || event === null || typeof event.room !== "number") return;
+        if (event.context === undefined || event.context === null) {
+          options.onRoomContext?.({ room: event.room, context: null });
+        } else if (isRoomContextUsage(event.context)) {
+          options.onRoomContext?.({ room: event.room, context: event.context });
         }
         return;
       }

@@ -151,6 +151,33 @@ describe("live", () => {
     expect(store.getState().byRoom[4]).toBeNull();
     expect(store.getState().lastEndedTurn[4]).toBe(11);
   });
+
+  it("preserves and compares live context snapshots", () => {
+    const store = createLiveStore();
+    const ctx1 = {
+      usedTokens: 12_000,
+      maxTokens: 200_000,
+      percent: 6,
+      estimated: false,
+      updatedAt: "2026-12-03T12:00:00.000Z",
+    };
+    const ctx2 = {
+      usedTokens: 30_000,
+      maxTokens: 200_000,
+      percent: 15,
+      estimated: false,
+      updatedAt: "2026-12-03T12:01:00.000Z",
+    };
+    store.getState().applySnapshot(5, { seq: 1, live: { text: "Hi", doing: "Thinking", turn: 1, context: ctx1 } });
+    const afterFirst = store.getState();
+    store.getState().applySnapshot(5, { seq: 2, live: { text: "Hi", doing: "Thinking", turn: 1 } });
+    expect(store.getState().byRoom[5]?.context).toEqual(ctx1);
+    expect(store.getState()).toBe(afterFirst);
+
+    store.getState().applySnapshot(5, { seq: 3, live: { text: "Hi", doing: "Thinking", turn: 1, context: ctx2 } });
+    expect(store.getState()).not.toBe(afterFirst);
+    expect(store.getState().byRoom[5]?.context).toEqual(ctx2);
+  });
 });
 
 /** A storage kept in memory, as the device's is across launches. */

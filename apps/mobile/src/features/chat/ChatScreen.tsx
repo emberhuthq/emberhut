@@ -31,7 +31,7 @@ import { api, chatStore, prefsStore, talkStore } from "@/services";
 import { offlineReason } from "@/state/connection";
 import { useChat, useConnection, useFallback, useLive, usePrefs, useRoomNotificationsStore, useTalk } from "@/state/hooks";
 import { isRoomWorking, liveLine } from "@/state/live";
-import { useEmberhutState, useMessagePin, useRoomLive, useSetRoomTarget } from "@/state/queries";
+import { useApplySettings, useEmberhutState, useMessagePin, useRoomLive, useSetRoomTarget } from "@/state/queries";
 import { queryKeys } from "@/state/query";
 import { selectRoomNotificationPrefs } from "@/state/roomNotifications";
 import { delivered } from "@/state/talk";
@@ -43,6 +43,8 @@ import { BranchSheet } from "./BranchSheet";
 import { ChatTitle } from "./ChatTitle";
 import { headerItems } from "@/navigation/headerButtons";
 import { Composer } from "./Composer";
+import { ContextDetailSheet } from "./ContextDetailSheet";
+import { hasDisplayableContext } from "./contextFormat";
 import { computeChatBottomInset } from "./composerSurface";
 import { setDraft } from "./composerText";
 import { LivePlanDock } from "./LivePlanDock";
@@ -113,16 +115,20 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
   const model = here ? data?.emberModel : null;
   const target = here ? data?.roomTarget : null;
   const roomAccount = here ? data?.roomAccount : null;
+  const roomContext = here ? (data?.roomContext ?? live?.context ?? null) : null;
+  const showContextIndicator = data?.showContextIndicator ?? true;
   const status = useMemo(() => emberhutStatus(data, working, offline !== null, model), [data, working, offline, model]);
   // The room's unified runtime strip (target, model, account/usage) & node details.
   const [runtimeOpen, setRuntimeOpen] = useState(false);
   const [pickingTarget, setPickingTarget] = useState(false);
+  const [contextSheetOpen, setContextSheetOpen] = useState(false);
   const [nodeDetailsOpen, setNodeDetailsOpen] = useState(false);
   const [branchMsg, setBranchMsg] = useState<ChatMsg | null>(null);
   const [quoteMsg, setQuoteMsg] = useState<ChatMsg | null>(null);
   const composerInputRef = useRef<ComponentRef<typeof TextInput>>(null);
   const openRuntime = useCallback(() => setRuntimeOpen(true), []);
   const openTarget = useCallback(() => setPickingTarget(true), []);
+  const openContextSheet = useCallback(() => setContextSheetOpen(true), []);
   const openNodeDetails = useCallback(() => setNodeDetailsOpen(true), []);
   const openRoomNotifications = useCallback(
     () => navigation.navigate("RoomNotifications", { room, roomName: name }),
@@ -183,6 +189,7 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
     mutationFn: (change: Parameters<typeof api.settings.apply>[0]) => api.settings.apply(change),
     onSettled: () => client.invalidateQueries({ queryKey: queryKeys.state(room) }),
   });
+  const applySettings = useApplySettings();
 
   const send = useCallback(
     (words: string, files: ChatFile[]) => {
@@ -229,6 +236,7 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
   if (room !== pinnedRoom) {
     setPinnedRoom(room);
     setPinnedSheetOpen(false);
+    setContextSheetOpen(false);
     setPinnedBarHeight(36);
     setJumpTarget(null);
   }
@@ -246,7 +254,8 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
     const next = Math.ceil(e.nativeEvent.layout.height);
     setDock((prev) => (prev === next ? prev : next));
   }, []);
-  const hasRuntimeBar = Boolean(model || target || roomAccount);
+  const showContextPill = showContextIndicator && hasDisplayableContext(roomContext);
+  const hasRuntimeBar = Boolean(model || target || roomAccount || showContextPill);
   const keyboardOffset = useMemo(() => ({ closed: 0, opened: tabBar }), [tabBar]);
   const { bottomInset } = computeChatBottomInset({ barsBottom: bars.bottom, dockHeight: dock });
   const { effectiveRuntimeHeight, pinnedBarTop, topInset } = computeChatTopInset({
@@ -313,7 +322,16 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
       />
       {hasRuntimeBar ? (
         <View style={{ position: "absolute", left: 0, right: 0, top: bars.top }}>
-          <RuntimeBar model={model} target={target} account={roomAccount} onPress={openRuntime} onHeightChange={setRuntimeBarHeight} />
+          <RuntimeBar
+            model={model}
+            target={target}
+            account={roomAccount}
+            contextUsage={roomContext}
+            showContextIndicator={showContextIndicator}
+            onPress={openRuntime}
+            onPressContext={openContextSheet}
+            onHeightChange={setRuntimeBarHeight}
+          />
         </View>
       ) : null}
       {thread ? (
@@ -412,6 +430,15 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
         }}
       />
       <TargetSheet visible={pickingTarget} room={room} roomName={name} onClose={() => setPickingTarget(false)} />
+      <ContextDetailSheet
+        visible={contextSheetOpen}
+        usage={roomContext}
+        onClose={() => setContextSheetOpen(false)}
+        onHide={() => {
+          applySettings.mutate({ showContextIndicator: false });
+          setContextSheetOpen(false);
+        }}
+      />
       <NodeDetailsSheet
         visible={nodeDetailsOpen}
         room={room}

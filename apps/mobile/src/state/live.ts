@@ -11,6 +11,7 @@ import type {
   LiveSubagent,
   LiveSubagentEvent,
   LiveThink,
+  RoomContextUsage,
 } from "@/api";
 
 export interface LiveState {
@@ -105,6 +106,7 @@ export function createLiveStore() {
                   plan: raw.plan && raw.plan.length > 0 ? raw.plan : (prev.plan ?? []),
                   groups: raw.groups && raw.groups.length > 0 ? raw.groups : (prev.groups ?? []),
                   subagents: raw.subagents && raw.subagents.length > 0 ? raw.subagents : (prev.subagents ?? []),
+                  context: raw.context !== undefined ? raw.context : (prev.context ?? null),
                 }
               : raw;
         if (sameLive(prev, next)) return s;
@@ -275,6 +277,23 @@ function sameSubagents(a: readonly LiveSubagent[] | undefined, b: readonly LiveS
   );
 }
 
+function sameContext(a: RoomContextUsage | null | undefined, b: RoomContextUsage | null | undefined): boolean {
+  if ((a ?? null) === (b ?? null)) return true;
+  if (!a || !b) return false;
+  return (
+    a.usedTokens === b.usedTokens &&
+    a.maxTokens === b.maxTokens &&
+    a.percent === b.percent &&
+    (a.inputTokens ?? null) === (b.inputTokens ?? null) &&
+    (a.cacheReadTokens ?? null) === (b.cacheReadTokens ?? null) &&
+    (a.cacheWriteTokens ?? null) === (b.cacheWriteTokens ?? null) &&
+    (a.model ?? null) === (b.model ?? null) &&
+    a.estimated === b.estimated &&
+    (a.compactedAt ?? null) === (b.compactedAt ?? null) &&
+    a.updatedAt === b.updatedAt
+  );
+}
+
 export function sameLive(a: Live | null, b: Live | null): boolean {
   if (a === b) return true;
   if (a === null || b === null) return false;
@@ -285,6 +304,7 @@ export function sameLive(a: Live | null, b: Live | null): boolean {
     (a.thinkingHeading ?? null) === (b.thinkingHeading ?? null) &&
     (a.startedAt ?? null) === (b.startedAt ?? null) &&
     (a.turn ?? null) === (b.turn ?? null) &&
+    sameContext(a.context, b.context) &&
     sameSteps(a.steps, b.steps) &&
     samePlan(a.plan, b.plan) &&
     sameGroups(a.groups, b.groups) &&

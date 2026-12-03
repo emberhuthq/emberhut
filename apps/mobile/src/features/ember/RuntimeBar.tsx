@@ -1,7 +1,9 @@
 import * as Haptics from "expo-haptics";
 import { useEffect } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
-import type { ModelBadge, RoomAccountBadge, TargetBadge } from "@/api";
+import type { ModelBadge, RoomAccountBadge, RoomContextUsage, TargetBadge } from "@/api";
+import { ContextPill } from "@/features/chat/ContextRing";
+import { hasDisplayableContext } from "@/features/chat/contextFormat";
 import { inBackground } from "@/log";
 import { useTheme } from "@/theme";
 import { Icon, Text } from "@/ui";
@@ -15,86 +17,116 @@ function paletteMeterColor(level: "success" | "warning" | "danger", colors: Retu
 
 /**
  * Compact hairline sub-header strip under the room navigation bar:
- * shows `[Target · Model]` on the left and stacked Claude 5h/7d micro-meters on the right
- * (with zero usage bars on Gemini ACP or non-usage providers). Tapping opens the unified RuntimeSheet.
+ * shows `[Target · Model]` on the left, stacked Claude 5h/7d micro-meters, and optionally the room's
+ * context window occupancy pill on the right. Tapping the runtime slot opens RuntimeSheet; tapping the
+ * context pill opens ContextDetailSheet.
  */
 export function RuntimeBar({
   model,
   target,
   account,
+  contextUsage,
+  showContextIndicator = true,
   onPress,
+  onPressContext,
   onHeightChange,
 }: {
   model?: ModelBadge | null;
   target?: TargetBadge | null;
   account?: RoomAccountBadge | null;
+  contextUsage?: RoomContextUsage | null;
+  showContextIndicator?: boolean;
   onPress: () => void;
+  onPressContext?: () => void;
   onHeightChange?: (height: number) => void;
 }) {
   const { colors, radius, spacing } = useTheme();
   const summary = summarizeRuntime(model, target, account);
+  const showContext = showContextIndicator !== false && hasDisplayableContext(contextUsage) && onPressContext !== undefined;
 
   useEffect(() => {
-    if (!summary) onHeightChange?.(0);
-  }, [summary, onHeightChange]);
+    if (!summary && !showContext) onHeightChange?.(0);
+  }, [summary, showContext, onHeightChange]);
 
-  if (!summary) return null;
+  if (!summary && !showContext) return null;
 
-  const borderColor = summary.tone === "danger" ? colors.danger : summary.tone === "warning" ? colors.warning : colors.border;
-  const labelTone = summary.tone === "danger" ? "danger" : summary.tone === "warning" ? "warning" : "secondary";
-  const pct5 = Math.min(Math.max(summary.used5h ?? 0, 0), 100);
-  const pct7 = Math.min(Math.max(summary.used7d ?? 0, 0), 100);
+  const borderColor = summary?.tone === "danger" ? colors.danger : summary?.tone === "warning" ? colors.warning : colors.border;
+  const labelTone = summary?.tone === "danger" ? "danger" : summary?.tone === "warning" ? "warning" : "secondary";
+  const pct5 = Math.min(Math.max(summary?.used5h ?? 0, 0), 100);
+  const pct7 = Math.min(Math.max(summary?.used7d ?? 0, 0), 100);
 
   return (
-    <Pressable
+    <View
       onLayout={(e) => onHeightChange?.(e.nativeEvent.layout.height)}
-      onPress={() => {
-        inBackground(Haptics.selectionAsync(), "RuntimeBar: selectionAsync");
-        onPress();
-      }}
-      accessibilityRole="button"
-      accessibilityLabel={summary.accessibilityLabel}
-      accessibilityHint="Opens room target, model, and account controls"
-      style={({ pressed }) => [
+      style={[
         styles.bar,
         {
-          backgroundColor: pressed ? colors.surfaceRaised : colors.surface,
+          backgroundColor: colors.surface,
           borderBottomColor: borderColor,
           paddingHorizontal: spacing.md,
           gap: spacing.sm,
         },
       ]}
     >
-      <View style={[styles.left, { gap: spacing.xs }]}>
-        {summary.offline ? <View style={[styles.dot, { backgroundColor: colors.warning }]} /> : null}
-        <Text variant="footnote" weight="600" tone={labelTone} numberOfLines={1} ellipsizeMode="tail" style={styles.shrink}>
-          {`${summary.targetLabel} · ${summary.modelLabel}`}
-        </Text>
-        {summary.own && !summary.offline ? <View style={[styles.dot, { backgroundColor: colors.accent }]} /> : null}
-      </View>
+      {summary ? (
+        <Pressable
+          onPress={() => {
+            inBackground(Haptics.selectionAsync(), "RuntimeBar: selectionAsync");
+            onPress();
+          }}
+          accessibilityRole="button"
+          accessibilityLabel={summary.accessibilityLabel}
+          accessibilityHint="Opens room target, model, and account controls"
+          style={({ pressed }) => [
+            styles.mainButton,
+            {
+              gap: spacing.sm,
+              borderRadius: radius.sm,
+              opacity: pressed ? 0.72 : 1,
+            },
+          ]}
+        >
+          <View style={[styles.left, { gap: spacing.xs }]}>
+            {summary.offline ? <View style={[styles.dot, { backgroundColor: colors.warning }]} /> : null}
+            <Text variant="footnote" weight="600" tone={labelTone} numberOfLines={1} ellipsizeMode="tail" style={styles.shrink}>
+              {`${summary.targetLabel} · ${summary.modelLabel}`}
+            </Text>
+            {summary.own && !summary.offline ? <View style={[styles.dot, { backgroundColor: colors.accent }]} /> : null}
+          </View>
 
-      <View style={[styles.right, { gap: spacing.xs }]}>
-        {summary.showMeters ? (
-          summary.limited ? (
-            <View style={[styles.limitedPill, { backgroundColor: `${colors.danger}24`, borderRadius: radius.pill }]}>
-              <Text variant="caption" weight="600" style={{ color: colors.danger }}>
-                Limited
-              </Text>
-            </View>
-          ) : (
-            <View style={styles.meters}>
-              <View style={[styles.track, { backgroundColor: colors.surfaceRaised }]}>
-                <View style={[styles.fill, { width: `${pct5}%`, backgroundColor: paletteMeterColor(meterFillColor(pct5), colors) }]} />
-              </View>
-              <View style={[styles.track, { backgroundColor: colors.surfaceRaised }]}>
-                <View style={[styles.fill, { width: `${pct7}%`, backgroundColor: paletteMeterColor(meterFillColor(pct7), colors) }]} />
-              </View>
-            </View>
-          )
-        ) : null}
-        <Icon name="chevron-down" size={14} color={colors.textTertiary} />
-      </View>
-    </Pressable>
+          <View style={[styles.right, { gap: spacing.xs }]}>
+            {summary.showMeters ? (
+              summary.limited ? (
+                <View style={[styles.limitedPill, { backgroundColor: `${colors.danger}24`, borderRadius: radius.pill }]}>
+                  <Text variant="caption" weight="600" style={{ color: colors.danger }}>
+                    Limited
+                  </Text>
+                </View>
+              ) : (
+                <View style={styles.meters}>
+                  <View style={[styles.track, { backgroundColor: colors.surfaceRaised }]}>
+                    <View style={[styles.fill, { width: `${pct5}%`, backgroundColor: paletteMeterColor(meterFillColor(pct5), colors) }]} />
+                  </View>
+                  <View style={[styles.track, { backgroundColor: colors.surfaceRaised }]}>
+                    <View style={[styles.fill, { width: `${pct7}%`, backgroundColor: paletteMeterColor(meterFillColor(pct7), colors) }]} />
+                  </View>
+                </View>
+              )
+            ) : null}
+            <Icon name="chevron-down" size={14} color={colors.textTertiary} />
+          </View>
+        </Pressable>
+      ) : (
+        <View style={styles.spacer} />
+      )}
+
+      {showContext && contextUsage && onPressContext ? (
+        <View style={[styles.contextSlot, { gap: spacing.sm }]}>
+          {summary ? <View style={[styles.divider, { backgroundColor: colors.border }]} /> : null}
+          <ContextPill usage={contextUsage} onPress={onPressContext} />
+        </View>
+      ) : null}
+    </View>
   );
 }
 
@@ -106,6 +138,25 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  mainButton: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  spacer: {
+    flex: 1,
+  },
+  contextSlot: {
+    flexDirection: "row",
+    alignItems: "center",
+    flexShrink: 0,
+  },
+  divider: {
+    width: StyleSheet.hairlineWidth,
+    height: 14,
   },
   left: {
     flexDirection: "row",

@@ -82,6 +82,8 @@ export interface SettingsChange {
   };
   /** Set what sending a message does while a room is busy. */
   busySendMode?: BusySendMode;
+  /** Show or hide the conversation context window indicator in chat rooms. */
+  showContextIndicator?: boolean;
   /** Remove a waiting message from a room's queue before its turn starts. */
   queueCancel?: QueueTarget;
   /** Promote a queued message and cleanly interrupt the running turn so it runs next. */

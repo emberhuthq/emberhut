@@ -82,6 +82,8 @@ export interface Now {
   sessionDetails: boolean;
   /** What sending a message does while a room is working (`queue` vs `interrupt`). */
   busySendMode: BusySendMode;
+  /** Whether chat rooms show the conversation context window occupancy pill. */
+  showContextIndicator: boolean;
 }
 
 /** Nothing known yet. */
@@ -102,6 +104,7 @@ export const nothingKnown: Now = {
   agentsPlace: "below",
   sessionDetails: false,
   busySendMode: "queue",
+  showContextIndicator: true,
 };
 
 /** Where opening a setting goes: its group's screen, or a screen of its own. */
@@ -170,6 +173,15 @@ export const entries: readonly Entry[] = [
     synonyms: ["queue", "interrupt", "busy", "send", "while working", "steer"],
     to: { group: "ember" },
     icon: "chatbubbles-outline",
+  },
+  {
+    id: "context-indicator",
+    title: "Context usage indicator",
+    line: (now) => (now.showContextIndicator ? "Shown in chat rooms" : "Hidden in chat rooms"),
+    group: "ember",
+    synonyms: ["context", "tokens", "window", "context usage", "indicator", "meter", "ring", "compaction"],
+    to: { group: "ember" },
+    icon: "speedometer-outline",
   },
   {
     id: "thinks-with",
