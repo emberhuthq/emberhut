@@ -63,6 +63,40 @@ pub(crate) fn sign(signing: &Signing, bundle: &Path, seal: Seal<'_>) -> anyhow::
     )
 }
 
+/// The `codesign` command that signs disk image `dmg` as `signing` says, without `--options
+/// runtime` (which applies to Mach-O executables, not disk images).
+#[must_use]
+pub(crate) fn sign_dmg_command(signing: &Signing, dmg: &Path) -> Command {
+    let mut command = Command::new(tool::CODESIGN);
+    command.arg("--force");
+    // A secure timestamp needs a real identity; ad hoc signatures cannot carry one.
+    if let Signing::Identity(_) = signing {
+        command.arg("--timestamp");
+    }
+    command
+        .args(["--sign", signing.codesign_identity()])
+        .arg(dmg);
+    command
+}
+
+/// Signs disk image `dmg` and verifies the signature.
+///
+/// # Errors
+///
+/// Fails when `codesign` fails to sign or verify.
+pub(crate) fn sign_dmg(signing: &Signing, dmg: &Path) -> anyhow::Result<()> {
+    match signing {
+        Signing::AdHoc => say(&format!("Signing {} ad hoc", dmg.display())),
+        Signing::Identity(identity) => say(&format!("Signing {} as {identity}", dmg.display())),
+    }
+    cmd::run(&mut sign_dmg_command(signing, dmg))?;
+    cmd::run(
+        Command::new(tool::CODESIGN)
+            .args(["--verify", "--strict", "--verbose=2"])
+            .arg(dmg),
+    )
+}
+
 /// Whether notarytool's output says the submission was accepted.
 #[must_use]
 pub(crate) fn notary_accepted(output: &str) -> bool {
@@ -161,7 +195,7 @@ pub(crate) fn zip_bundle(bundle: &Path, zip: &Path) -> anyhow::Result<()> {
 mod tests {
     use std::path::Path;
 
-    use super::{Seal, codesign_command, notary_accepted, notary_submit_command};
+    use super::{Seal, codesign_command, notary_accepted, notary_submit_command, sign_dmg_command};
     use crate::bundle_macos::plan::{Notarization, Signing};
     use crate::cmd::describe;
 
@@ -230,5 +264,34 @@ mod tests {
         assert!(!notary_accepted("  status: Invalid\n"));
         assert!(!notary_accepted("  status: Accepted-ish\n"));
         assert!(!notary_accepted(""));
+    }
+
+    #[test]
+    fn dmg_identity_signing_uses_timestamp_without_hardened_runtime() {
+        let signing = Signing::Identity("Developer ID Application: Example (ABCDE12345)".into());
+        let command = sign_dmg_command(&signing, Path::new("Emberhut-0.1.0-macos-arm64.dmg"));
+        let line = describe(&command);
+        assert_eq!(
+            line,
+            "/usr/bin/codesign --force --timestamp \
+             --sign 'Developer ID Application: Example (ABCDE12345)' \
+             Emberhut-0.1.0-macos-arm64.dmg"
+        );
+        assert!(!line.contains("--options"));
+        assert!(!line.contains("runtime"));
+    }
+
+    #[test]
+    fn dmg_ad_hoc_signing_omits_timestamp_and_hardened_runtime() {
+        let command =
+            sign_dmg_command(&Signing::AdHoc, Path::new("Emberhut-0.1.0-macos-arm64.dmg"));
+        let line = describe(&command);
+        assert_eq!(
+            line,
+            "/usr/bin/codesign --force --sign - Emberhut-0.1.0-macos-arm64.dmg"
+        );
+        assert!(!line.contains("--timestamp"));
+        assert!(!line.contains("--options"));
+        assert!(!line.contains("runtime"));
     }
 }

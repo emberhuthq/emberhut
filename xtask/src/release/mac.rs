@@ -280,6 +280,17 @@ pub(crate) fn server_build_command(
     command
 }
 
+/// Strips the `"Developer ID Application:"` prefix from a macOS code-signing identity so
+/// `electron-builder` accepts it in `CSC_NAME`, while leaving already-stripped names and
+/// certificate SHA-1 hashes intact.
+#[must_use]
+pub(crate) fn electron_csc_name(identity: &str) -> &str {
+    let trimmed = identity.trim();
+    trimmed
+        .strip_prefix("Developer ID Application:")
+        .map_or(trimmed, str::trim)
+}
+
 /// The `pnpm` command that packages and Developer ID signs the Electron app for `arch` (`arm64`
 /// or `x64`), staging `server_bin` inside the `.app` bundle.
 #[must_use]
@@ -302,7 +313,7 @@ pub(crate) fn electron_pack_command(
         .arg(format!("-c.extraMetadata.emberhutBuild={}", tag.build()))
         .current_dir(root)
         .env("EMBERHUT_SERVER_BIN", server_bin)
-        .env("CSC_NAME", signing_identity)
+        .env("CSC_NAME", electron_csc_name(signing_identity))
         .env("EMBERHUT_VERSION", tag.version())
         .env("EMBERHUT_BUILD", tag.build().to_string());
     command
@@ -367,6 +378,7 @@ pub(crate) fn run(args: &MacArgs) -> anyhow::Result<()> {
             "expected packaged disk image at {}",
             dmg_path.display()
         );
+        sign::sign_dmg(&plan.signing, &dmg_path)?;
         sign::notarize_file(&dmg_path, notarization, &layout.notary_log())?;
         sign::staple(&dmg_path)?;
         if dmg::gui_session() {
@@ -466,13 +478,15 @@ fn package_server(
 
 #[cfg(test)]
 mod tests {
+    use std::ffi::OsStr;
     use std::path::Path;
+    use std::process::Command;
 
     use clap::{CommandFactory as _, FromArgMatches as _};
 
     use super::{
-        MacArgs, draft_problem, electron_pack_command, publish_command, run_list_command,
-        server_archive, server_build_command, tag_run_succeeded, upload_command,
+        MacArgs, draft_problem, electron_csc_name, electron_pack_command, publish_command,
+        run_list_command, server_archive, server_build_command, tag_run_succeeded, upload_command,
     };
     use crate::bundle_macos::Layout;
     use crate::bundle_macos::plan::{Notarization, Signing};
@@ -586,6 +600,69 @@ mod tests {
             describe(&pack),
             "pnpm --filter @emberhut/desktop run pack:mac:arm64 \
              -c.extraMetadata.version=0.1.0-alpha.1 -c.extraMetadata.emberhutBuild=10001"
+        );
+        assert_eq!(env_value(&pack, "CSC_NAME"), Some("Example"));
+    }
+
+    fn env_value<'a>(command: &'a Command, name: &str) -> Option<&'a str> {
+        command
+            .get_envs()
+            .find(|(key, _)| *key == name)
+            .and_then(|(_, value)| value)
+            .and_then(OsStr::to_str)
+    }
+
+    #[test]
+    fn electron_csc_name_strips_developer_id_application_prefix() {
+        assert_eq!(
+            electron_csc_name("Developer ID Application: Example (TEAM)"),
+            "Example (TEAM)"
+        );
+        assert_eq!(
+            electron_csc_name("  Developer ID Application:  Example (TEAM)  "),
+            "Example (TEAM)"
+        );
+        assert_eq!(electron_csc_name("Example (TEAM)"), "Example (TEAM)");
+        assert_eq!(electron_csc_name("  Example (TEAM)  "), "Example (TEAM)");
+        assert_eq!(
+            electron_csc_name("0123456789ABCDEF0123456789ABCDEF01234567"),
+            "0123456789ABCDEF0123456789ABCDEF01234567"
+        );
+        assert_eq!(
+            electron_csc_name("developer id application: Example (TEAM)"),
+            "developer id application: Example (TEAM)"
+        );
+    }
+
+    #[test]
+    fn electron_pack_command_sets_stripped_csc_name_env() {
+        let layout = Layout::new(Workspace::new("/work/emberhut".into(), "/work/t".into()));
+        let t = tag("v0.1.0-alpha.1");
+        let server_bin = Path::new("/work/t/aarch64-apple-darwin/dist/emberhut-server");
+
+        let with_prefix = electron_pack_command(
+            layout.root(),
+            &t,
+            "arm64",
+            "Developer ID Application: Example (TEAM)",
+            server_bin,
+        );
+        assert_eq!(env_value(&with_prefix, "CSC_NAME"), Some("Example (TEAM)"));
+
+        let stripped =
+            electron_pack_command(layout.root(), &t, "x64", "Example (TEAM)", server_bin);
+        assert_eq!(env_value(&stripped, "CSC_NAME"), Some("Example (TEAM)"));
+
+        let sha1 = electron_pack_command(
+            layout.root(),
+            &t,
+            "arm64",
+            "0123456789ABCDEF0123456789ABCDEF01234567",
+            server_bin,
+        );
+        assert_eq!(
+            env_value(&sha1, "CSC_NAME"),
+            Some("0123456789ABCDEF0123456789ABCDEF01234567")
         );
     }
 
