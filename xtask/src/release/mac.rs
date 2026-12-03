@@ -297,13 +297,7 @@ pub(crate) fn electron_pack_command(
     };
     let mut command = Command::new("pnpm");
     command
-        .args([
-            "--filter",
-            "@emberhut/desktop-electron",
-            "run",
-            script,
-            "--",
-        ])
+        .args(["--filter", "@emberhut/desktop-electron", "run", script])
         .arg(format!("-c.extraMetadata.version={}", tag.version()))
         .arg(format!("-c.extraMetadata.emberhutBuild={}", tag.build()))
         .current_dir(root)
@@ -595,7 +589,7 @@ mod tests {
         );
         assert_eq!(
             describe(&pack),
-            "pnpm --filter @emberhut/desktop-electron run pack:mac:arm64 -- \
+            "pnpm --filter @emberhut/desktop-electron run pack:mac:arm64 \
              -c.extraMetadata.version=0.1.0-alpha.1 -c.extraMetadata.emberhutBuild=10001"
         );
     }

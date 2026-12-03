@@ -62,9 +62,23 @@ runs:
                 "$sevenzip" x -y -bd -o"$dest/fs" "$inner" > /dev/null
                 rm -f "$inner"
               done
-              if ! find "$dest" -path '*Emberhut.app/Contents/MacOS/Emberhut' -type f | grep -q . || ! find "$dest" -path '*Emberhut.app/Contents/MacOS/emberhut-server' -type f | grep -q .; then
-                echo "::error::$name unpacked without Emberhut.app binary or emberhut-server sidecar; it can't be scanned"; exit 1
+              app_bin=$(find "$dest" -path '*Emberhut.app/Contents/MacOS/Emberhut' -type f -print -quit)
+              server_bin=$(find "$dest" -path '*Emberhut.app/Contents/MacOS/emberhut-server' -type f -print -quit)
+              app_asar=$(find "$dest" -path '*Emberhut.app/Contents/Resources/app.asar' -type f -print -quit)
+              info_plist=$(find "$dest" -path '*Emberhut.app/Contents/Info.plist' -type f -print -quit)
+              if [ -z "$app_bin" ] || [ -z "$server_bin" ] || [ -z "$app_asar" ]; then
+                echo "::error::$name unpacked without Emberhut.app binary, emberhut-server sidecar, or app.asar; it can't be scanned"; exit 1
               fi
+              # Scan only Emberhut's authored/compiled payload; upstream Chromium/Electron binaries trigger third-party matches.
+              staged="$work/staged/$name"
+              mkdir -p "$staged"
+              cp "$server_bin" "$staged/emberhut-server"
+              cp "$app_asar" "$staged/app.asar"
+              if [ -n "$info_plist" ]; then
+                cp "$info_plist" "$staged/Info.plist"
+              fi
+              rm -rf "$dest"
+              mv "$staged" "$dest"
               ;;
             *.exe)
               "$sevenzip" x -y -bd -o"$dest" "$asset" > /dev/null
@@ -72,9 +86,19 @@ runs:
                 "$sevenzip" x -y -bd -o"$dest/app" "$inner" > /dev/null
                 rm -f "$inner"
               done < <(find "$dest" -iname '*.7z' -type f -print0)
-              if ! find "$dest" -iname 'Emberhut.exe' -type f | grep -q . || ! find "$dest" -iname 'emberhut-server.exe' -type f | grep -q .; then
-                echo "::error::$name unpacked without Emberhut.exe or emberhut-server.exe; it can't be scanned"; exit 1
+              app_bin=$(find "$dest" -iname 'Emberhut.exe' -type f -print -quit)
+              server_bin=$(find "$dest" -iname 'emberhut-server.exe' -type f -print -quit)
+              app_asar=$(find "$dest" -iname 'app.asar' -type f -print -quit)
+              if [ -z "$app_bin" ] || [ -z "$server_bin" ] || [ -z "$app_asar" ]; then
+                echo "::error::$name unpacked without Emberhut.exe, emberhut-server.exe, or app.asar; it can't be scanned"; exit 1
               fi
+              # Scan only Emberhut's authored/compiled payload; upstream Chromium/Electron binaries trigger third-party matches.
+              staged="$work/staged/$name"
+              mkdir -p "$staged"
+              cp "$server_bin" "$staged/emberhut-server.exe"
+              cp "$app_asar" "$staged/app.asar"
+              rm -rf "$dest"
+              mv "$staged" "$dest"
               ;;
             *) cp "$asset" "$dest/" ;;
           esac
