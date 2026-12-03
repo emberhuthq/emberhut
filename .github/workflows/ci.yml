@@ -86,7 +86,7 @@ jobs:
             changed=$(git diff --name-only FETCH_HEAD HEAD)
             printf 'changed:\n%s\n' "$changed"
             # Paths outside the Mac build: the Mac helper reads apps/extension/manifest.json, so that stays in.
-            mac_free='^(apps/desktop-electron/|apps/mobile/|apps/web/|apps/extension/|site/|docs/|research/|website/|packages/|deploy/|patches/|crates/emberhut-relay/|\.github/dependabot\.yml$|\.gitleaks[^/]*\.toml$|(README|CONTRIBUTING|CODE_OF_CONDUCT|SECURITY)\.md$|LICENSE-|package\.json$|pnpm-(lock|workspace)\.yaml$|\.nvmrc$)'
+            mac_free='^(apps/desktop/|apps/mobile/|apps/web/|apps/extension/|site/|docs/|research/|website/|packages/|deploy/|patches/|crates/emberhut-relay/|\.github/dependabot\.yml$|\.gitleaks[^/]*\.toml$|(README|CONTRIBUTING|CODE_OF_CONDUCT|SECURITY)\.md$|LICENSE-|package\.json$|pnpm-(lock|workspace)\.yaml$|\.nvmrc$)'
             mac_inside='^apps/extension/manifest\.json$'
             if [ -n "$changed" ] && ! grep -vE "$mac_free" <<<"$changed" | grep -q . && ! grep -qE "$mac_inside" <<<"$changed"; then
               echo "Nothing the Mac builds changed: no macOS legs."; out 'os=["linux","windows"]'
@@ -102,10 +102,10 @@ jobs:
           printf 'changed:\n%s\n' "$changed"
           has() { grep -qE "$1" <<<"$changed"; }
           # Paths nothing in the Rust build reads (apps/extension/manifest.json is read by apps/hands).
-          rust_free='^(apps/desktop-electron/|apps/mobile/|apps/web/|apps/extension/|site/|docs/|research/|website/|packages/|deploy/|patches/|\.github/|\.gitleaks[^/]*\.toml$|\.gitignore$|[^/]+\.md$|LICENSE-|package\.json$|pnpm-(lock|workspace)\.yaml$|\.nvmrc$)'
+          rust_free='^(apps/desktop/|apps/mobile/|apps/web/|apps/extension/|site/|docs/|research/|website/|packages/|deploy/|patches/|\.github/|\.gitleaks[^/]*\.toml$|\.gitignore$|[^/]+\.md$|LICENSE-|package\.json$|pnpm-(lock|workspace)\.yaml$|\.nvmrc$)'
           rust=false js=false extension=false deny=false machete=false
           if grep -vE "$rust_free" <<<"$changed" | grep -q . || has '^apps/extension/manifest\.json$'; then rust=true; fi
-          has '^(apps/(desktop-electron|mobile|web|extension)/|website/|packages/|patches/|package\.json$|pnpm-(lock|workspace)\.yaml$|\.nvmrc$)' && js=true
+          has '^(apps/(desktop|mobile|web|extension)/|website/|packages/|patches/|package\.json$|pnpm-(lock|workspace)\.yaml$|\.nvmrc$)' && js=true
           has '^(apps/extension/|package\.json$|pnpm-lock\.yaml$)' && extension=true
           has '(^|/)Cargo\.(toml|lock)$|^deny\.toml$' && deny=true
           has '(^|/)Cargo\.toml$' && machete=true
@@ -315,7 +315,7 @@ jobs:
           fi
 
   # The pnpm workspace (ADR 0003's js job): every package's check script (types, lint, format, tests) from the
-  # workspace's lockfile; today that is apps/mobile and apps/extension (whose check also builds it and writes its zip),
+  # workspace's lockfile; today that is apps/desktop, apps/mobile and apps/extension (whose check also builds it and writes its zip),
   # and the api-client generation step joins it with packages/api-client. The mobile app's native builds (Xcode,
   # Gradle) are made on a maintainer's machine; see apps/mobile/README.md.
   js:
@@ -337,7 +337,7 @@ jobs:
           echo "$RUNNER_TEMP/pnpm/bin" >> "$GITHUB_PATH"
       - run: pnpm install --frozen-lockfile
       - run: pnpm -r --if-present run check
-      - run: pnpm --filter @emberhut/desktop-electron run check:size
+      - run: pnpm --filter @emberhut/desktop run check:size
       # A build without the emberhut.com account carries none of Clerk (apps/mobile/README.md, "The emberhut.com account"):
       # the app picks Clerk's modules on the literal EXPO_PUBLIC_ settings, which Metro inlines, so the Android bundle
       # made with them unset must hold neither Clerk's provider nor any of its packages.

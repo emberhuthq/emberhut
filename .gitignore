@@ -6,7 +6,7 @@ lcov.info
 .env
 .env.*
 node_modules/
-apps/desktop-electron/release/
+apps/desktop/release/
 
 # A research piece's analysis program builds here.
 research/*/analysis/target/

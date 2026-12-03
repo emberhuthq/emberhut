@@ -1,0 +1,219 @@
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import type { SettingsPane } from "@/app/routes.ts";
+import type { ThemePage } from "@/design-system/theme/types.ts";
+import { Icon, IconScope, Input, cn } from "@/design-system/index.ts";
+import type { HutStatusSnapshot } from "@/shared/ipc.ts";
+import { useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
+import { SettingsConnectionsPane, SettingsChromePane } from "./SettingsConnectionsAndChromePanes.tsx";
+import { SettingsAgentsPane, SettingsCredentialsPane } from "./SettingsCredentialsAndAgentsPanes.tsx";
+import { SettingsDevicesPane } from "./SettingsDevicesAndHutPanes.tsx";
+import { SettingsAccountPane, SettingsAppearancePane, SettingsEmberPane } from "./SettingsEmberAndAppearancePanes.tsx";
+import {
+  SettingsAboutYouPane,
+  SettingsAdvancedPane,
+  SettingsPrivacyPane,
+  SettingsSharingPane,
+  SettingsUpdatesPane,
+} from "./SettingsPrivacyUpdatesShortcutsPanes.tsx";
+
+interface NavMeta {
+  id: SettingsPane;
+  group: "General" | "Runtime" | "Safety & Memory" | "System";
+  label: string;
+  keywords: string;
+  icon: ReactNode;
+}
+
+const SETTINGS_NAV: readonly NavMeta[] = [
+  {
+    id: "ember",
+    group: "General",
+    label: "Ember & Chat",
+    keywords: "name busy queue interrupt models room sidebar goals projects",
+    icon: <Icon name="sliders" className="h-4 w-4" />,
+  },
+  {
+    id: "appearance",
+    group: "General",
+    label: "Appearance & Theme",
+    keywords: "paper blue dark light system ember tint custom accent contrast reduced motion",
+    icon: <Icon name="palette" className="h-4 w-4" />,
+  },
+  {
+    id: "account",
+    group: "Runtime",
+    label: "Accounts & Quotas",
+    keywords: "claude quotas usage 5h 7d billing pin account",
+    icon: <Icon name="user-circle" className="h-4 w-4" />,
+  },
+  {
+    id: "devices",
+    group: "Runtime",
+    label: "Devices, Huts & Logs",
+    keywords: "pairing qr code failover primary fallback sidecar keep lit hut logs",
+    icon: <Icon name="laptop" className="h-4 w-4" />,
+  },
+  {
+    id: "connections",
+    group: "Runtime",
+    label: "Connections & MCP",
+    keywords: "environments data sources mcp tools skills reconnect",
+    icon: <Icon name="plug" className="h-4 w-4" />,
+  },
+  {
+    id: "chrome",
+    group: "Runtime",
+    label: "Chrome Profiles",
+    keywords: "extension browser tabs takeover handback",
+    icon: <Icon name="globe" className="h-4 w-4" />,
+  },
+  {
+    id: "credentials",
+    group: "Runtime",
+    label: "Credentials",
+    keywords: "api key anthropic openai deepseek openrouter ollama endpoint",
+    icon: <Icon name="key" className="h-4 w-4" />,
+  },
+  {
+    id: "agents",
+    group: "Safety & Memory",
+    label: "Agents & Approvals",
+    keywords: "policies locked approvers trusted requesters persona",
+    icon: <Icon name="bot" className="h-4 w-4" />,
+  },
+  {
+    id: "aboutYou",
+    group: "Safety & Memory",
+    label: "About You & Memory",
+    keywords: "facts lessons trial rules forget export zip nightly",
+    icon: <Icon name="heart-handshake" className="h-4 w-4" />,
+  },
+  {
+    id: "privacy",
+    group: "Safety & Memory",
+    label: "Privacy & Notifications",
+    keywords: "quiet hours alerts test dark room archived notifications rooms mute sound preview badge icon custom title",
+    icon: <Icon name="shield" className="h-4 w-4" />,
+  },
+  {
+    id: "sharing",
+    group: "Safety & Memory",
+    label: "Sharing",
+    keywords: "collaboration waitlist multi-hut",
+    icon: <Icon name="share" className="h-4 w-4" />,
+  },
+  {
+    id: "advanced",
+    group: "System",
+    label: "Shortcuts & Diagnostics",
+    keywords: "keyboard shortcuts hotkeys loop lag workplace",
+    icon: <Icon name="keyboard" className="h-4 w-4" />,
+  },
+  {
+    id: "updates",
+    group: "System",
+    label: "Updates",
+    keywords: "alpha beta stable version check release channel",
+    icon: <Icon name="download" className="h-4 w-4" />,
+  },
+];
+
+const GROUPS: readonly NavMeta["group"][] = ["General", "Runtime", "Safety & Memory", "System"];
+
+export interface SettingsPageProps {
+  initialPane?: SettingsPane;
+  isMac: boolean;
+  onStartHut: () => Promise<HutStatusSnapshot>;
+  onStopHut: () => Promise<HutStatusSnapshot>;
+  onMintLocalPairCode: () => Promise<string>;
+  onSyncServerTheme: (page: ThemePage) => void;
+}
+
+/** Complete Settings workspace across all 13 `SettingsPane` sections with live search & route sync. */
+export function SettingsPage({ initialPane, isMac, onStartHut, onStopHut, onMintLocalPairCode, onSyncServerTheme }: SettingsPageProps) {
+  const store = useWorkspaceStoreApi();
+  const [pane, setPane] = useState<SettingsPane>(initialPane ?? "ember");
+  const [search, setSearch] = useState("");
+
+  useEffect(() => {
+    if (initialPane) setPane(initialPane);
+  }, [initialPane]);
+
+  const filteredNav = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return q ? SETTINGS_NAV.filter((n) => n.label.toLowerCase().includes(q) || n.keywords.toLowerCase().includes(q)) : SETTINGS_NAV;
+  }, [search]);
+
+  const selectPane = (next: SettingsPane) => {
+    setPane(next);
+    store.getState().navigate({ kind: "settings", pane: next });
+  };
+
+  return (
+    <div data-testid="settings-page" className="flex min-h-0 flex-1 overflow-hidden bg-[var(--eh-bg)]">
+      {/* Left Navigation Rail */}
+      <aside className="flex w-[240px] shrink-0 flex-col gap-3 overflow-y-auto border-r border-[var(--eh-border-subtle)] bg-[var(--eh-sidebar-bg)] p-3">
+        <Input
+          leading={<Icon name="search" className="h-3.5 w-3.5" />}
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Search settings..."
+          aria-label="Search settings"
+        />
+
+        {GROUPS.map((group) => {
+          const items = filteredNav.filter((n) => n.group === group);
+          if (items.length === 0) return null;
+          return (
+            <div key={group} className="flex flex-col gap-0.5">
+              <div className="px-2 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--eh-text-faint)]">{group}</div>
+              {items.map((item) => {
+                const active = pane === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    data-testid={`settings-nav-${item.id}`}
+                    onClick={() => selectPane(item.id)}
+                    className={cn(
+                      "flex items-center gap-2.5 rounded-[var(--eh-radius-md)] px-2.5 py-1.5 text-left text-[13px] font-medium transition-colors",
+                      active
+                        ? "bg-[var(--eh-surface-raised)] text-[var(--eh-text)] shadow-xs"
+                        : "text-[var(--eh-text-muted)] hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]",
+                    )}
+                  >
+                    <span className={active ? "text-[var(--eh-accent)]" : "text-[var(--eh-text-muted)]"}>
+                      <IconScope weight={active ? "duotone" : "regular"}>{item.icon}</IconScope>
+                    </span>
+                    <span className="truncate">{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          );
+        })}
+      </aside>
+
+      {/* Active Pane Content */}
+      <div className="flex-1 overflow-y-auto px-6 py-5">
+        <div className="mx-auto w-full max-w-[780px] pb-10">
+          {pane === "ember" && <SettingsEmberPane />}
+          {pane === "appearance" && <SettingsAppearancePane onSyncServerTheme={onSyncServerTheme} />}
+          {pane === "account" && <SettingsAccountPane />}
+          {pane === "devices" && (
+            <SettingsDevicesPane onStartHut={onStartHut} onStopHut={onStopHut} onMintLocalPairCode={onMintLocalPairCode} />
+          )}
+          {pane === "connections" && <SettingsConnectionsPane />}
+          {pane === "chrome" && <SettingsChromePane />}
+          {pane === "credentials" && <SettingsCredentialsPane />}
+          {pane === "agents" && <SettingsAgentsPane />}
+          {pane === "aboutYou" && <SettingsAboutYouPane />}
+          {pane === "privacy" && <SettingsPrivacyPane />}
+          {pane === "sharing" && <SettingsSharingPane />}
+          {pane === "advanced" && <SettingsAdvancedPane isMac={isMac} />}
+          {pane === "updates" && <SettingsUpdatesPane />}
+        </div>
+      </div>
+    </div>
+  );
+}

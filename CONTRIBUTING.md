@@ -11,13 +11,13 @@ See [docs/architecture.md](docs/architecture.md): every folder and why it exists
 `rust-toolchain.toml` pins the compiler; `rustup` picks it up. The workspace's
 `rust-version` is the MSRV and moves only together with that file.
 
-For the TypeScript side (`apps/desktop-electron`, `apps/mobile`, `apps/web`, `apps/extension`, and
+For the TypeScript side (`apps/desktop`, `apps/mobile`, `apps/web`, `apps/extension`, and
 `packages/`), use the Node in `.nvmrc` (CI runs exactly that one; `nvm use`, `fnm use` or `volta`
 read it; `engines` takes 22.18 or a later 22, which runs `app.config.ts`'s TypeScript imports, and
 `@types/node` matches that floor) and the pnpm version pinned in `package.json` (`npm install -g
 pnpm@<that version>`, or `corepack enable` on Node versions that still ship corepack), then
-`pnpm install --frozen-lockfile`. Run `pnpm --filter @emberhut/desktop-electron run dev:electron`
-to launch the Electron desktop app, and `pnpm --filter @emberhut/desktop-electron run electron:install`
+`pnpm install --frozen-lockfile`. Run `pnpm --filter @emberhut/desktop run dev:electron`
+to launch the Electron desktop app, and `pnpm --filter @emberhut/desktop run electron:install`
 if Electron's binary wasn't downloaded during install.
 
 On Windows you need the Visual Studio Build Tools with the "Desktop development with C++"
@@ -101,7 +101,7 @@ feature and its technical reasons, and nothing else:
 
 The contract's wire words (a header name, a JSON value, a link scheme, a file name) are values,
 not prose: each crate or app keeps them in one place (`emberhut-api`'s `wire` module,
-`emberhut-core`'s `memory::wire` and `task::wire`, `apps/desktop-electron/src/api/`, the mobile
+`emberhut-core`'s `memory::wire` and `task::wire`, `apps/desktop/src/api/`, the mobile
 app's `src/api/wire.ts`), each with a doc comment saying what it names.
 
 CI enforces part of this on the files of each commit: `.gitleaks-public.toml` has rules for

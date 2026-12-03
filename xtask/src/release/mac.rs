@@ -8,7 +8,7 @@
 //!    `x86_64-apple-darwin`, joined with `lipo` into a universal server binary, signed with the
 //!    hardened runtime and a timestamp, notarized (as a zip), and packed into
 //!    `emberhut-server-<version>-macos-universal.tar.gz`;
-//! 3. `apps/desktop-electron` packaged per architecture (`arm64` and `x64`) with `electron-builder`,
+//! 3. `apps/desktop` packaged per architecture (`arm64` and `x64`) with `electron-builder`,
 //!    each bundling its architecture-matched `emberhut-server` sidecar, Developer ID signed,
 //!    notarized and stapled, producing `Emberhut-<version>-macos-arm64.dmg` and
 //!    `Emberhut-<version>-macos-x64.dmg`, and Gatekeeper-verified;
@@ -297,7 +297,7 @@ pub(crate) fn electron_pack_command(
     };
     let mut command = Command::new("pnpm");
     command
-        .args(["--filter", "@emberhut/desktop-electron", "run", script])
+        .args(["--filter", "@emberhut/desktop", "run", script])
         .arg(format!("-c.extraMetadata.version={}", tag.version()))
         .arg(format!("-c.extraMetadata.emberhutBuild={}", tag.build()))
         .current_dir(root)
@@ -338,7 +338,7 @@ pub(crate) fn run(args: &MacArgs) -> anyhow::Result<()> {
     let universal_server = universal(&messages, SERVER_EXECUTABLE, &layout.universal_dir("dist"))?;
     let server_archive = package_server(&plan, &layout, &universal_server, &tag)?;
 
-    say("Preparing desktop-electron workspace dependencies and Electron binary");
+    say("Preparing desktop workspace dependencies and Electron binary");
     cmd::run(
         Command::new("pnpm")
             .args(["install", "--frozen-lockfile"])
@@ -346,16 +346,11 @@ pub(crate) fn run(args: &MacArgs) -> anyhow::Result<()> {
     )?;
     cmd::run(
         Command::new("pnpm")
-            .args([
-                "--filter",
-                "@emberhut/desktop-electron",
-                "run",
-                "electron:install",
-            ])
+            .args(["--filter", "@emberhut/desktop", "run", "electron:install"])
             .current_dir(layout.root()),
     )?;
 
-    let release_dir = layout.root().join("apps/desktop-electron/release");
+    let release_dir = layout.root().join("apps/desktop/release");
     let mut dmgs = Vec::with_capacity(2);
     for (arch, server_bin) in [("arm64", &server_arm64), ("x64", &server_x64)] {
         say(&format!("Packaging signed Electron DMG for macOS {arch}"));
@@ -589,7 +584,7 @@ mod tests {
         );
         assert_eq!(
             describe(&pack),
-            "pnpm --filter @emberhut/desktop-electron run pack:mac:arm64 \
+            "pnpm --filter @emberhut/desktop run pack:mac:arm64 \
              -c.extraMetadata.version=0.1.0-alpha.1 -c.extraMetadata.emberhutBuild=10001"
         );
     }

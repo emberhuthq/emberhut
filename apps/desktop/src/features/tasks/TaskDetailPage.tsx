@@ -1,0 +1,913 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { ChatFile, Issue, Project, RunnerSession, TaskPage } from "@/api/types.ts";
+import {
+  Badge,
+  Button,
+  Card,
+  CardBody,
+  Chip,
+  EmptyState,
+  Input,
+  Markdown,
+  ProgressBar,
+  Section,
+  SegmentedControl,
+  Select,
+  Switch,
+  Textarea,
+  cn,
+  useToast,
+  Icon,
+} from "@/design-system/index.ts";
+import { XReplyCard } from "@/features/chat/XReplyCard.tsx";
+import { DecisionCard } from "@/features/needsYou/DecisionCard.tsx";
+import {
+  PREVIEW_ISSUES,
+  PREVIEW_SESSIONS,
+  fireAndForget,
+  formatDayLabel,
+  formatRelativeTime,
+  goalDotVar,
+  resolvePreviewTaskPage,
+  usePhase3Client,
+} from "@/features/phase3Data.ts";
+import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
+import { TaskPlanChecklist } from "./TaskPlanChecklist.tsx";
+
+const EMPTY_ISSUES: readonly Issue[] = [];
+const EMPTY_PROJECTS: readonly Project[] = [];
+const EMPTY_SESSIONS: readonly RunnerSession[] = [];
+
+export interface TaskDetailPageProps {
+  taskId: number;
+  isMac: boolean;
+  onOpenExternal: (url: string) => void;
+}
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable;
+}
+
+function landedTone(landed?: string | null): "success" | "warn" | "danger" | "neutral" {
+  switch (landed) {
+    case "landed":
+      return "success";
+    case "partly":
+      return "warn";
+    case "not_landed":
+      return "danger";
+    default:
+      return "neutral";
+  }
+}
+
+/** Case-file detail view for a single task: header controls, Decision card, Plan checklist, findings, runs, history & reply composer. */
+export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPageProps) {
+  const store = useWorkspaceStoreApi();
+  const client = usePhase3Client();
+  const { pushToast } = useToast();
+
+  const connectionMode = useWorkspace((s) => s.connectionMode);
+  const storeIssues = useWorkspace((s) => s.state?.issues ?? EMPTY_ISSUES);
+  const storeProjects = useWorkspace((s) => s.state?.projects ?? EMPTY_PROJECTS);
+  const storeSessions = useWorkspace((s) => s.state?.sessions ?? EMPTY_SESSIONS);
+
+  const isPreview = connectionMode === "preview";
+
+  const [fetchedPage, setFetchedPage] = useState<TaskPage | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  const [renaming, setRenaming] = useState(false);
+  const [titleDraft, setTitleDraft] = useState("");
+  const [editingBody, setEditingBody] = useState(false);
+  const [bodyDraft, setBodyDraft] = useState("");
+  const [confirmStop, setConfirmStop] = useState(false);
+
+  const [replyText, setReplyText] = useState("");
+  const [replyFiles, setReplyFiles] = useState<ChatFile[]>([]);
+  const [sendingReply, setSendingReply] = useState(false);
+  const [submittingDecision, setSubmittingDecision] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    setRenaming(false);
+    setEditingBody(false);
+    setConfirmStop(false);
+    setReplyFiles([]);
+    setLoadError(null);
+    if (!client) {
+      setFetchedPage(null);
+      return undefined;
+    }
+    const ctrl = new AbortController();
+    setLoading(true);
+    client
+      .getTask(taskId, ctrl.signal)
+      .then((page) => {
+        if (!ctrl.signal.aborted) {
+          setFetchedPage(page);
+          setLoading(false);
+        }
+      })
+      .catch((err: unknown) => {
+        if (!ctrl.signal.aborted) {
+          setLoadError(err instanceof Error ? err.message : "Could not load task");
+          setLoading(false);
+        }
+      });
+    return () => ctrl.abort();
+  }, [client, taskId]);
+
+  const previewFallback = useMemo(
+    () =>
+      resolvePreviewTaskPage(
+        taskId,
+        isPreview ? [...storeIssues, ...PREVIEW_ISSUES] : storeIssues,
+        isPreview && storeSessions.length <= 1 ? PREVIEW_SESSIONS : storeSessions,
+      ),
+    [isPreview, storeIssues, storeSessions, taskId],
+  );
+
+  const task: TaskPage | null = fetchedPage ?? previewFallback;
+
+  const patchLocalTask = (patch: Partial<TaskPage>) => {
+    setFetchedPage((prev) => {
+      const base = prev ?? task;
+      return base ? { ...base, ...patch } : null;
+    });
+  };
+
+  const handleToggleDone = async () => {
+    if (!task) return;
+    const nextDone = task.status !== "done";
+    patchLocalTask({ status: nextDone ? "done" : "todo", section: nextDone ? "done" : "not_started" });
+    try {
+      if (client) {
+        await client.applySettings({ todoDone: task.id, done: nextDone });
+        await store.getState().refreshRoomState();
+      }
+      pushToast({ tone: "success", title: nextDone ? "Task completed" : "Task reopened", description: task.key });
+    } catch (err: unknown) {
+      pushToast({ tone: "danger", title: "Update failed", description: err instanceof Error ? err.message : "Error" });
+    }
+  };
+
+  const handlePark = async () => {
+    if (!task) return;
+    const until = new Date(Date.now() + 3 * 86_400_000).toISOString();
+    patchLocalTask({ status: "waiting", section: "idle" });
+    try {
+      if (client) {
+        await client.applySettings({ todoPark: task.id, until });
+        await store.getState().refreshRoomState();
+      }
+      pushToast({ tone: "info", title: "Parked for 3 days", description: task.key });
+    } catch (err: unknown) {
+      pushToast({ tone: "danger", title: "Could not park task", description: err instanceof Error ? err.message : "Error" });
+    }
+  };
+
+  const handleArchive = async () => {
+    if (!task) return;
+    patchLocalTask({ section: "archived" });
+    try {
+      if (client) {
+        await client.applySettings({ taskArchive: task.id });
+        await store.getState().refreshRoomState();
+      }
+      pushToast({ tone: "info", title: "Task archived", description: task.key });
+    } catch (err: unknown) {
+      pushToast({ tone: "danger", title: "Could not archive task", description: err instanceof Error ? err.message : "Error" });
+    }
+  };
+
+  // Task keyboard shortcuts (`Cmd/Ctrl+D`, `Cmd/Ctrl+L`, `Ctrl+Cmd+A` / `Ctrl+Alt+A`).
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (isEditableTarget(e.target)) return;
+      const mod = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+      const lower = e.key.toLowerCase();
+      if (mod && !e.shiftKey && lower === "d") {
+        e.preventDefault();
+        fireAndForget(handleToggleDone());
+      } else if (mod && !e.shiftKey && lower === "l") {
+        e.preventDefault();
+        fireAndForget(handlePark());
+      } else if ((isMac ? e.ctrlKey && e.metaKey : e.ctrlKey && e.altKey) && lower === "a") {
+        e.preventDefault();
+        fireAndForget(handleArchive());
+      }
+    };
+    const onMenuTaskShortcut = (e: Event) => {
+      const detail = (e as CustomEvent<{ kind?: string }>).detail;
+      if (detail?.kind === "taskMainAction") fireAndForget(handleToggleDone());
+      else if (detail?.kind === "taskNotNow") fireAndForget(handlePark());
+      else if (detail?.kind === "taskArchive") fireAndForget(handleArchive());
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("emberhut:task-shortcut", onMenuTaskShortcut);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("emberhut:task-shortcut", onMenuTaskShortcut);
+    };
+  });
+
+  if (!task) {
+    return (
+      <div className="flex min-h-0 flex-1 items-center justify-center bg-[var(--eh-surface)] p-8">
+        <EmptyState
+          title={loading ? "Loading task…" : loadError ? "Could not load task" : `Task #${taskId} not found`}
+          description={loadError ?? "Select another task from Tasks or return to the previous page."}
+          action={
+            <Button size="sm" variant="secondary" onClick={() => store.getState().goBack()}>
+              Back
+            </Button>
+          }
+        />
+      </div>
+    );
+  }
+
+  const isRunning = task.status === "working" || task.live?.state === "running";
+  const modLabel = isMac ? "⌘" : "Ctrl+";
+
+  const handleSaveRename = async () => {
+    const next = titleDraft.trim();
+    if (!next || next === task.title) {
+      setRenaming(false);
+      return;
+    }
+    patchLocalTask({ title: next });
+    setRenaming(false);
+    if (client) {
+      await client.renameTask(task.id, next).catch(() => undefined);
+    }
+    pushToast({ tone: "success", title: "Title updated", description: task.key });
+  };
+
+  const handleSaveBody = async () => {
+    patchLocalTask({ body: bodyDraft });
+    setEditingBody(false);
+    if (client) {
+      await client.applySettings({ taskSet: { id: task.id, body: bodyDraft } }).catch(() => undefined);
+    }
+    pushToast({ tone: "success", title: "Brief saved" });
+  };
+
+  const handleTaskSet = async (patch: {
+    size?: string | null;
+    deadline?: string | null;
+    decideBy?: string | null;
+    project?: number;
+    ultra?: boolean;
+  }) => {
+    const projectObj = patch.project !== undefined ? storeProjects.find((p) => p.id === patch.project) : undefined;
+    patchLocalTask({
+      ...(patch.size !== undefined ? { size: patch.size } : {}),
+      ...(patch.deadline !== undefined ? { deadline: patch.deadline } : {}),
+      ...(patch.decideBy !== undefined ? { decideBy: patch.decideBy } : {}),
+      ...(patch.ultra !== undefined ? { ultra: patch.ultra } : {}),
+      ...(patch.project !== undefined ? { pid: patch.project, project: projectObj?.name ?? task.project } : {}),
+    });
+    if (client) {
+      await client.applySettings({ taskSet: { id: task.id, ...patch } }).catch(() => undefined);
+    }
+  };
+
+  const handleStopWorker = async () => {
+    setConfirmStop(false);
+    patchLocalTask({ status: "waiting", section: "idle" });
+    if (client) {
+      await client.applySettings({ taskStop: task.id }).catch(() => undefined);
+    }
+    pushToast({ tone: "info", title: "Stopped active worker", description: task.key });
+  };
+
+  const handleSubmitDecision = async (choice: string) => {
+    setSubmittingDecision(true);
+    try {
+      if (client) {
+        await client.applySettings({ taskDecide: task.id, choice });
+        const fresh = await client.getTask(task.id).catch(() => null);
+        if (fresh) setFetchedPage(fresh);
+      } else {
+        patchLocalTask({
+          status: "working",
+          section: "running",
+          decision: null,
+          history: [...(task.history ?? []), { at: new Date().toISOString(), who: "owner", text: `Decided: ${choice}` }],
+        });
+      }
+      pushToast({ tone: "success", title: "Decision sent", description: task.key });
+    } catch (err: unknown) {
+      pushToast({ tone: "danger", title: "Failed to decide", description: err instanceof Error ? err.message : "Error" });
+    } finally {
+      setSubmittingDecision(false);
+    }
+  };
+
+  const handleMarkXPosted = async (artifactId: number, optionIndex: number) => {
+    if (client) {
+      await client.applySettings({ xPosted: artifactId, option: optionIndex });
+      const fresh = await client.getTask(task.id).catch(() => null);
+      if (fresh) setFetchedPage(fresh);
+      await store.getState().refreshRoomState();
+      return;
+    }
+    patchLocalTask({
+      artifacts: (task.artifacts ?? []).map((art) =>
+        art.id === artifactId && art.x
+          ? {
+              ...art,
+              x: {
+                ...art.x,
+                posted: {
+                  option: optionIndex,
+                  text: art.x.replies[optionIndex]?.text ?? "",
+                  at: new Date().toISOString(),
+                },
+              },
+            }
+          : art,
+      ),
+    });
+  };
+
+  const handleSendReply = async () => {
+    const text = replyText.trim();
+    if (!text && replyFiles.length === 0) return;
+    setSendingReply(true);
+    try {
+      if (client) {
+        await client.messageTask(task.id, { text, files: replyFiles });
+      }
+      patchLocalTask({
+        history: [...(task.history ?? []), { at: new Date().toISOString(), who: "owner", text }],
+      });
+      setReplyText("");
+      setReplyFiles([]);
+      pushToast({ tone: "success", title: "Message sent to task", description: task.key });
+    } catch (err: unknown) {
+      pushToast({ tone: "danger", title: "Could not message task", description: err instanceof Error ? err.message : "Error" });
+    } finally {
+      setSendingReply(false);
+    }
+  };
+
+  const handleAttachFiles = async (fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0) return;
+    for (const file of Array.from(fileList)) {
+      if (client) {
+        try {
+          const uploaded = await client.uploadFile(file, file.name, file.type || "application/octet-stream");
+          setReplyFiles((prev) => [...prev, uploaded]);
+        } catch {
+          pushToast({ tone: "danger", title: "Upload failed", description: file.name });
+        }
+      } else {
+        setReplyFiles((prev) => [...prev, { name: file.name, kind: "file", url: "", path: file.name }]);
+      }
+    }
+  };
+
+  const linkedSessions = task.sessions ?? [];
+
+  return (
+    <div data-testid={`task-detail-${task.id}`} className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[var(--eh-surface)]">
+      {/* Pinned Task Header */}
+      <div className="shrink-0 border-b border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-6 py-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex min-w-0 flex-1 items-center gap-2.5">
+            <Button
+              size="sm"
+              variant="ghost"
+              iconLeft={<Icon name="arrow-left" className="h-3.5 w-3.5" aria-hidden="true" />}
+              onClick={() => store.getState().navigate({ kind: "tasks" })}
+            >
+              Tasks
+            </Button>
+
+            <Badge tone="neutral" className="font-mono">
+              {task.key}
+            </Badge>
+
+            {task.project && (
+              <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[var(--eh-text-muted)]">
+                <span aria-hidden="true" style={{ backgroundColor: goalDotVar(task.goal) }} className="h-2 w-2 rounded-full" />
+                {task.project}
+              </span>
+            )}
+
+            <Badge tone={task.status === "done" ? "success" : isRunning ? "info" : "accent"} dot={isRunning}>
+              {task.status}
+            </Badge>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {task.threadRoom && (
+              <Button
+                size="sm"
+                variant="secondary"
+                iconLeft={<Icon name="message" className="h-3.5 w-3.5" aria-hidden="true" />}
+                onClick={() => store.getState().selectRoom(task.threadRoom!)}
+              >
+                Open thread
+              </Button>
+            )}
+
+            {isRunning &&
+              (confirmStop ? (
+                <div className="inline-flex items-center gap-1 rounded-[8px] border border-[var(--eh-danger)]/40 bg-[var(--eh-danger-soft)] px-2 py-1">
+                  <span className="text-[11.5px] font-medium text-[var(--eh-danger-text)]">Stop worker?</span>
+                  <Button size="sm" variant="danger" onClick={() => fireAndForget(handleStopWorker())}>
+                    Stop
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => setConfirmStop(false)}>
+                    Cancel
+                  </Button>
+                </div>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="danger"
+                  iconLeft={<Icon name="square" className="h-3 w-3" aria-hidden="true" />}
+                  onClick={() => setConfirmStop(true)}
+                >
+                  Stop worker
+                </Button>
+              ))}
+
+            <Button
+              size="sm"
+              variant={task.status === "done" ? "secondary" : "primary"}
+              shortcut={`${modLabel}D`}
+              iconLeft={
+                task.status === "done" ? <Icon name="play" className="h-3.5 w-3.5" /> : <Icon name="check-circle" className="h-3.5 w-3.5" />
+              }
+              onClick={() => fireAndForget(handleToggleDone())}
+            >
+              {task.status === "done" ? "Reopen" : "Done"}
+            </Button>
+
+            <Button
+              size="sm"
+              variant="secondary"
+              shortcut={`${modLabel}L`}
+              iconLeft={<Icon name="pause-circle" className="h-3.5 w-3.5" />}
+              onClick={() => fireAndForget(handlePark())}
+            >
+              Not now
+            </Button>
+
+            <Button
+              size="sm"
+              variant="ghost"
+              iconLeft={<Icon name="archive" className="h-3.5 w-3.5" />}
+              onClick={() => fireAndForget(handleArchive())}
+            >
+              Archive
+            </Button>
+          </div>
+        </div>
+
+        {/* Editable Task Title */}
+        <div className="mt-2.5">
+          {renaming ? (
+            <div className="flex items-center gap-2">
+              <Input
+                value={titleDraft}
+                onChange={(e) => setTitleDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") fireAndForget(handleSaveRename());
+                  if (e.key === "Escape") setRenaming(false);
+                }}
+                autoFocus
+              />
+              <Button
+                size="sm"
+                variant="primary"
+                onClick={() => fireAndForget(handleSaveRename())}
+                iconLeft={<Icon name="check" className="h-3.5 w-3.5" />}
+              >
+                Save
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setRenaming(false)} iconLeft={<Icon name="x" className="h-3.5 w-3.5" />} />
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                setTitleDraft(task.title);
+                setRenaming(true);
+              }}
+              className="group/title inline-flex items-center gap-2 text-left text-[18px] font-semibold leading-snug tracking-[-0.02em] text-[var(--eh-text)] hover:text-[var(--eh-accent)] focus-visible:outline-none focus-visible:underline"
+            >
+              <span>{task.title}</span>
+              <Icon
+                name="edit"
+                className="h-3.5 w-3.5 text-[var(--eh-text-faint)] opacity-0 transition-opacity group-hover/title:opacity-100"
+                aria-hidden="true"
+              />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Scrollable Case File */}
+      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+        <div className="mx-auto flex max-w-[960px] flex-col gap-5">
+          {/* Active Decision Card */}
+          {task.decision && task.status === "waiting" && (
+            <DecisionCard
+              taskId={task.id}
+              taskKey={task.key}
+              title={task.title}
+              projectName={task.project}
+              goalId={task.goal}
+              decideBy={task.decideBy}
+              hardBy={task.hardDeadline}
+              decision={task.decision}
+              artifacts={task.artifacts}
+              submitting={submittingDecision}
+              onOpenExternal={onOpenExternal}
+              onOpenFile={(file) =>
+                store.getState().openFileViewer({ name: file.name, url: file.url, kind: "file", path: file.url }, "modal")
+              }
+              onSubmitChoice={handleSubmitDecision}
+              onMarkXPosted={handleMarkXPosted}
+            />
+          )}
+
+          {/* Metadata Controls Grid */}
+          <Card>
+            <CardBody className="grid grid-cols-1 gap-3 p-3.5 sm:grid-cols-2 lg:grid-cols-4">
+              <Select
+                label="Project"
+                value={task.pid ? String(task.pid) : "none"}
+                onChange={(v) => fireAndForget(handleTaskSet({ project: v === "none" ? undefined : Number.parseInt(v, 10) }))}
+                options={[{ value: "none", label: "No project" }, ...storeProjects.map((p) => ({ value: String(p.id), label: p.name }))]}
+              />
+
+              <div className="flex flex-col gap-1.5">
+                <span className="text-[12.5px] font-medium text-[var(--eh-text)]">Size</span>
+                <SegmentedControl
+                  size="sm"
+                  fullWidth
+                  aria-label="Task size"
+                  value={task.size ?? "none"}
+                  onChange={(v) => fireAndForget(handleTaskSet({ size: v === "none" ? null : v }))}
+                  options={[
+                    { value: "none", label: "—" },
+                    { value: "S", label: "S" },
+                    { value: "M", label: "M" },
+                    { value: "L", label: "L" },
+                  ]}
+                />
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="task-deadline-input" className="text-[12.5px] font-medium text-[var(--eh-text)]">
+                  Deadline {task.deadline ? `(${formatDayLabel(task.deadline)})` : ""}
+                </label>
+                <input
+                  id="task-deadline-input"
+                  type="date"
+                  value={task.deadline ?? ""}
+                  onChange={(e) => fireAndForget(handleTaskSet({ deadline: e.target.value || null }))}
+                  className="h-9 rounded-[9px] border border-[var(--eh-border)] bg-[var(--eh-surface)] px-2.5 text-[13px] text-[var(--eh-text)] focus:border-[var(--eh-accent)] focus:outline-none focus:ring-2 focus:ring-[var(--eh-focus-ring)]"
+                />
+              </div>
+
+              <div className="flex items-end pb-1">
+                <Switch
+                  checked={Boolean(task.ultra)}
+                  onCheckedChange={(checked) => fireAndForget(handleTaskSet({ ultra: checked }))}
+                  label="Ultra swarm"
+                  description={task.model ?? undefined}
+                />
+              </div>
+            </CardBody>
+          </Card>
+
+          {/* Interactive Plan Checklist */}
+          <TaskPlanChecklist plan={task.fullPlan} summary={task.plan ?? task.fullPlan?.summary} onOpenExternal={onOpenExternal} />
+
+          {/* Active Ultra Swarm Banner */}
+          {task.ultraRun?.on && (
+            <Card elevated>
+              <CardBody className="flex flex-col gap-3 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Icon name="sparkles" className="h-4 w-4 text-[var(--eh-accent)]" aria-hidden="true" />
+                    <span className="text-[13px] font-semibold text-[var(--eh-text)]">Ultra Parallel Run</span>
+                    <Badge tone="info" dot>
+                      {task.ultraRun.running} running · {task.ultraRun.done}/{task.ultraRun.total} complete
+                    </Badge>
+                  </div>
+                  <span className="text-[12px] tabular-nums text-[var(--eh-text-muted)]">
+                    {task.ultraRun.spent.toLocaleString()} / {task.ultraRun.budget.toLocaleString()} tokens
+                  </span>
+                </div>
+                <ProgressBar
+                  value={Math.min(100, Math.round((task.ultraRun.spent / Math.max(1, task.ultraRun.budget)) * 100))}
+                  tone="accent"
+                  size="sm"
+                />
+                {task.ultraRun.agents.length > 0 && (
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {task.ultraRun.agents.map((ag) => (
+                      <button
+                        key={ag.id}
+                        type="button"
+                        onClick={() => {
+                          if (ag.viewer) store.getState().navigate({ kind: "session", sessionId: ag.viewer });
+                        }}
+                        className="flex items-center justify-between gap-2 rounded-[8px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-3 py-2 text-left transition-colors hover:bg-[var(--eh-hover)]"
+                      >
+                        <div className="min-w-0">
+                          <div className="truncate text-[12.5px] font-semibold text-[var(--eh-text)]">{ag.name ?? "Agent"}</div>
+                          <div className="truncate text-[11.5px] text-[var(--eh-text-muted)]">{ag.last ?? ag.state}</div>
+                        </div>
+                        <Badge tone={ag.state === "running" ? "info" : "neutral"}>{ag.state ?? "idle"}</Badge>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </CardBody>
+            </Card>
+          )}
+
+          {/* Brief & Notes */}
+          <Section
+            title="Brief"
+            action={
+              !editingBody && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  iconLeft={<Icon name="edit" className="h-3 w-3" aria-hidden="true" />}
+                  onClick={() => {
+                    setBodyDraft(task.body ?? "");
+                    setEditingBody(true);
+                  }}
+                >
+                  Edit
+                </Button>
+              )
+            }
+          >
+            <Card>
+              <CardBody className="p-4">
+                {editingBody ? (
+                  <div className="flex flex-col gap-2.5">
+                    <Textarea value={bodyDraft} onChange={(e) => setBodyDraft(e.target.value)} rows={5} maxRows={12} />
+                    <div className="flex justify-end gap-2">
+                      <Button size="sm" variant="ghost" onClick={() => setEditingBody(false)}>
+                        Cancel
+                      </Button>
+                      <Button size="sm" variant="primary" onClick={() => fireAndForget(handleSaveBody())}>
+                        Save brief
+                      </Button>
+                    </div>
+                  </div>
+                ) : task.body ? (
+                  <Markdown source={task.body} onOpenLink={onOpenExternal} />
+                ) : (
+                  <p className="text-[12.5px] text-[var(--eh-text-faint)]">No brief written yet.</p>
+                )}
+              </CardBody>
+            </Card>
+          </Section>
+
+          {/* Subtasks */}
+          {task.subtasks && task.subtasks.length > 0 && (
+            <Section title="Subtasks" count={task.subtasks.length} collapsible defaultExpanded>
+              <Card>
+                <div className="flex flex-col divide-y divide-[var(--eh-border-subtle)]">
+                  {task.subtasks.map((sub) => (
+                    <button
+                      key={sub.id}
+                      type="button"
+                      onClick={() => store.getState().navigate({ kind: "task", taskId: sub.id })}
+                      className="flex items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors hover:bg-[var(--eh-hover)]"
+                    >
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <span className="font-mono text-[11.5px] text-[var(--eh-text-faint)]">{sub.key}</span>
+                        <span
+                          className={cn(
+                            "truncate text-[13px] font-medium",
+                            sub.status === "done" && "line-through text-[var(--eh-text-muted)]",
+                          )}
+                        >
+                          {sub.title}
+                        </span>
+                      </div>
+                      <Badge tone={sub.status === "done" ? "success" : sub.status === "working" ? "info" : "neutral"}>{sub.status}</Badge>
+                    </button>
+                  ))}
+                </div>
+              </Card>
+            </Section>
+          )}
+
+          {/* Findings Table */}
+          {task.findings && task.findings.length > 0 && (
+            <Section title="Findings" count={task.findings.length} collapsible defaultExpanded>
+              <div className="overflow-x-auto rounded-[12px] border border-[var(--eh-border)]">
+                <table className="w-full border-collapse text-left text-[12.5px]">
+                  <thead className="bg-[var(--eh-surface-raised)] text-[11.5px] font-semibold uppercase tracking-[0.04em] text-[var(--eh-text-muted)]">
+                    <tr>
+                      <th className="border-b border-[var(--eh-border)] px-3.5 py-2">Finding</th>
+                      <th className="border-b border-[var(--eh-border)] px-3.5 py-2">Status</th>
+                      <th className="border-b border-[var(--eh-border)] px-3.5 py-2">Fix</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--eh-border-subtle)] bg-[var(--eh-surface)]">
+                    {task.findings.map((finding) => (
+                      <tr key={finding.id} className="hover:bg-[var(--eh-hover)]/45">
+                        <td className="px-3.5 py-2.5">
+                          <span className="mr-2 font-mono text-[11px] text-[var(--eh-text-faint)]">{finding.key}</span>
+                          <span className="font-medium text-[var(--eh-text)]">{finding.title}</span>
+                        </td>
+                        <td className="px-3.5 py-2.5">
+                          <Badge tone={landedTone(finding.landed)}>{finding.landed ?? finding.status}</Badge>
+                        </td>
+                        <td className="px-3.5 py-2.5">
+                          {finding.fixedBy ? (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => store.getState().navigate({ kind: "task", taskId: finding.fixedBy! })}
+                              iconRight={<Icon name="arrow-up-right" className="h-3 w-3" aria-hidden="true" />}
+                            >
+                              #{finding.fixedBy}
+                            </Button>
+                          ) : (
+                            <span className="text-[var(--eh-text-faint)]">—</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </Section>
+          )}
+
+          {/* Artifacts */}
+          {task.artifacts && task.artifacts.length > 0 && (
+            <Section title="Artifacts" count={task.artifacts.length} collapsible defaultExpanded>
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                {task.artifacts.map((art) => (
+                  <Card key={art.id} interactive>
+                    <CardBody className="flex items-start justify-between gap-3 p-3.5">
+                      <div className="flex min-w-0 items-start gap-2.5">
+                        <Icon name="file-code" className="mt-0.5 h-4 w-4 shrink-0 text-[var(--eh-accent)]" aria-hidden="true" />
+                        <div className="min-w-0">
+                          <div className="truncate text-[13px] font-semibold text-[var(--eh-text)]">{art.name}</div>
+                          {art.caption && <p className="mt-0.5 text-[12px] text-[var(--eh-text-muted)]">{art.caption}</p>}
+                          <span className="text-[11px] text-[var(--eh-text-faint)]">{formatRelativeTime(art.at)}</span>
+                        </div>
+                      </div>
+                      {art.url && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => {
+                            const isWeb = /^https?:\/\//i.test(art.url) && !art.url.includes("/uploads/");
+                            if (isWeb) {
+                              onOpenExternal(art.url);
+                            } else {
+                              store.getState().openFileViewer({ name: art.name, url: art.url, kind: "file", path: art.url }, "modal");
+                            }
+                          }}
+                          iconRight={<Icon name="external-link" className="h-3 w-3" aria-hidden="true" />}
+                        >
+                          Open
+                        </Button>
+                      )}
+                    </CardBody>
+                  </Card>
+                ))}
+              </div>
+              {!(task.decision && task.status === "waiting") &&
+                task.artifacts
+                  .filter((art) => Boolean(art.x))
+                  .map((art) => (
+                    <div key={`task-x-${art.id}`} className="mt-3">
+                      <XReplyCard artifact={art} compact={false} onOpenExternal={onOpenExternal} onMarkPosted={handleMarkXPosted} />
+                    </div>
+                  ))}
+            </Section>
+          )}
+
+          {/* Linked Sessions & Runs */}
+          {(linkedSessions.length > 0 || (task.runs && task.runs.length > 0)) && (
+            <Section title="Sessions & Runs" count={linkedSessions.length + (task.runs?.length ?? 0)} collapsible defaultExpanded>
+              <div className="flex flex-col gap-2">
+                {linkedSessions.map((sess) => (
+                  <button
+                    key={sess.id}
+                    type="button"
+                    onClick={() => store.getState().navigate({ kind: "session", sessionId: sess.id })}
+                    className="flex items-center justify-between gap-3 rounded-[10px] border border-[var(--eh-border)] bg-[var(--eh-surface)] px-3.5 py-2.5 text-left transition-colors hover:bg-[var(--eh-hover)]"
+                  >
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <Icon name="terminal" className="h-4 w-4 shrink-0 text-[var(--eh-accent)]" aria-hidden="true" />
+                      <div className="min-w-0">
+                        <div className="truncate text-[13px] font-semibold text-[var(--eh-text)]">{sess.title}</div>
+                        <div className="truncate text-[11.5px] text-[var(--eh-text-muted)]">
+                          {sess.place} · {sess.branch ?? sess.cwd} {sess.doing ? `· ${sess.doing}` : ""}
+                        </div>
+                      </div>
+                    </div>
+                    <Badge tone={sess.status === "running" ? "info" : "neutral"} dot={sess.status === "running"}>
+                      {sess.status}
+                    </Badge>
+                  </button>
+                ))}
+              </div>
+            </Section>
+          )}
+
+          {/* History Timeline */}
+          {task.history && task.history.length > 0 && (
+            <Section title="History" count={task.history.length} collapsible defaultExpanded>
+              <Card>
+                <div className="flex flex-col divide-y divide-[var(--eh-border-subtle)]">
+                  {task.history.map((moment, idx) => (
+                    <div key={`${moment.at}-${idx}`} className="flex items-start justify-between gap-3 px-4 py-2.5 text-[12.5px]">
+                      <div className="flex min-w-0 items-baseline gap-2">
+                        <Badge tone={moment.who === "owner" ? "accent" : "neutral"}>{moment.who}</Badge>
+                        <span className="text-[var(--eh-text)]">{moment.text}</span>
+                      </div>
+                      <span className="shrink-0 text-[11px] text-[var(--eh-text-faint)]">{formatRelativeTime(moment.at)}</span>
+                    </div>
+                  ))}
+                </div>
+              </Card>
+            </Section>
+          )}
+        </div>
+      </div>
+
+      {/* Pinned Reply / Steer Footer Composer */}
+      <div className="shrink-0 border-t border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-6 py-3">
+        <div className="mx-auto flex max-w-[960px] flex-col gap-2">
+          {replyFiles.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {replyFiles.map((f, idx) => (
+                <Chip key={`${f.name}-${idx}`} label={f.name} onRemove={() => setReplyFiles((prev) => prev.filter((_, i) => i !== idx))} />
+              ))}
+            </div>
+          )}
+
+          <div className="flex items-end gap-2">
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              className="hidden"
+              onChange={(e) => {
+                fireAndForget(handleAttachFiles(e.target.files));
+                e.target.value = "";
+              }}
+            />
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-label="Attach file"
+              iconLeft={<Icon name="paperclip" className="h-4 w-4" aria-hidden="true" />}
+              onClick={() => fileInputRef.current?.click()}
+            />
+            <div className="min-w-0 flex-1">
+              <Textarea
+                aria-label="Message or steer task"
+                placeholder={`Reply or steer ${task.key} (Enter to send, Shift+Enter for newline)…`}
+                value={replyText}
+                onChange={(e) => setReplyText(e.target.value)}
+                onSubmitEnter={() => fireAndForget(handleSendReply())}
+                rows={1}
+                maxRows={5}
+                disabled={sendingReply}
+              />
+            </div>
+            <Button
+              size="md"
+              variant="primary"
+              loading={sendingReply}
+              disabled={sendingReply || (!replyText.trim() && replyFiles.length === 0)}
+              iconLeft={<Icon name="send" className="h-3.5 w-3.5" aria-hidden="true" />}
+              onClick={() => fireAndForget(handleSendReply())}
+            >
+              Send
+            </Button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -191,7 +191,7 @@ importers:
 
   .: {}
 
-  apps/desktop-electron:
+  apps/desktop:
     dependencies:
       '@phosphor-icons/react':
         specifier: ^2.1.10

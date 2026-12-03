@@ -6,7 +6,7 @@
 
 ## Context
 
-The native GPUI desktop application (`apps/desktop`) shares Rust domain types with `emberhut-server`, but several desktop product requirements collide with GPUI's rendering and platform primitives:
+The former native GPUI desktop application (`apps/desktop`) shared Rust domain types with `emberhut-server`, but several desktop product requirements collided with GPUI's rendering and platform primitives:
 
 1. **Native text selection and partial quoting.** Users expect standard OS text selection inside markdown prose, tables, and fenced code blocks, as well as partial quote-reply triggers built on DOM ranges.
 2. **Cross-platform HTML report rendering.** Under [ADR 0006](0006-report-webview.md), rich HTML reports render inside a sandboxed web view on macOS only and degrade to simplified rich text on Windows and Linux. A Chromium-backed renderer renders interactive HTML reports identically across macOS, Windows, and Linux inside one compositor tree without native overlay clipping issues.
@@ -15,7 +15,7 @@ The native GPUI desktop application (`apps/desktop`) shares Rust domain types wi
 
 ## Decision
 
-We introduce `apps/desktop-electron` (`@emberhut/desktop-electron`) as the next-generation desktop shell built on Electron, React 19, TypeScript (strict), Vite, and Tailwind CSS v4, communicating exclusively over HTTP/SSE with `emberhut-server`.
+We introduce `apps/desktop` (`@emberhut/desktop`) as the desktop shell built on Electron, React 19, TypeScript (strict), Vite, and Tailwind CSS v4, communicating exclusively over HTTP/SSE with `emberhut-server`.
 
 ### 1. Rust backend untouched; `emberhut-server` remains the local hut sidecar
 
@@ -46,7 +46,7 @@ To control Electron memory footprint and installer size:
 
 ### 4. Foundational Design System and live Gallery
 
-Before feature screens are ported, `apps/desktop-electron/src/design-system/` establishes:
+Before feature screens are ported, `apps/desktop/src/design-system/` establishes:
 
 - **Semantic CSS custom property layer** (`--eh-*`) synced 1:1 with `GET /api/theme` (`Paper` light/dark default, `Blue` light/dark, custom accents with WCAG AA verification, and all 4 ember tints: `ember`, `amber`, `coral`, `blue`). UI components never hardcode hex color literals.
 - **Composable accessible primitives** (`Button`, `IconButton`, `Surface`, `Card`, `ListRow`, `Section`, `SectionHeader`, `Badge`, `Chip`, `SegmentedControl`, `Input`, `Textarea`, `Switch`, `Checkbox`, `Select`, `Popover`, `DropdownMenu`, `ContextMenu`, `Dialog`, `Drawer`, `Tooltip`, `Tabs`, `Toast`, `EmptyState`, `Skeleton`, `ProgressBar`, `SplitPane`, AST-rendered `Markdown`, `CodeBlock`, and `LivingEmberMark`).
@@ -66,4 +66,4 @@ Before feature screens are ported, `apps/desktop-electron/src/design-system/` es
 
 - **Consistent cross-platform UI.** macOS, Windows, and Linux share one React UI, native text selection, and sandboxed HTML report iframe rendering.
 - **Higher baseline memory than native GPUI.** Chromium adds baseline process overhead; the single-`BrowserWindow` rule, virtualization, lazy routes, and locale stripping bound this cost explicitly.
-- **Single desktop codebase.** With Phase 5 cutover complete, `apps/desktop-electron` is the sole desktop client in the monorepo, simplifying release packaging and frontend maintenance.
+- **Single desktop codebase.** With Phase 5 cutover and package consolidation complete, `apps/desktop` (`@emberhut/desktop`) is the sole desktop client in the monorepo, simplifying release packaging and frontend maintenance.

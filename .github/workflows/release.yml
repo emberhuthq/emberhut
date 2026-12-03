@@ -39,9 +39,9 @@ on:
       - .github/actions/release-scan/**
       - .github/release.yml
       - xtask/**
-      - apps/desktop-electron/electron-builder.yml
-      - apps/desktop-electron/build/**
-      - apps/desktop-electron/scripts/after-pack.cjs
+      - apps/desktop/electron-builder.yml
+      - apps/desktop/build/**
+      - apps/desktop/scripts/after-pack.cjs
       - apps/extension/scripts/**
       - crates/emberhut-api/src/releases.rs
       - docs/releases/**
@@ -62,7 +62,7 @@ env:
   CARGO_INCREMENTAL: 0
   CARGO_BUILD_WARNINGS: deny
   RUST_BACKTRACE: short
-  # The public half of the update key (apps/desktop-electron/electron/updater.ts trusts the same
+  # The public half of the update key (apps/desktop/electron/updater.ts trusts the same
   # key): the publish stage checks the feed it signed against it.
   UPDATE_PUBLIC_KEY: RWRER1atPjEA/9GrQdW+h0cy57Fiy526c7fbp1tkAabdvdSNURP3nnyD
 
@@ -241,17 +241,17 @@ jobs:
           echo "$pnpm_prefix" >> "$GITHUB_PATH"
           echo "$pnpm_prefix/bin" >> "$GITHUB_PATH"
       - run: pnpm --version && pnpm install --frozen-lockfile
-      - run: pnpm --filter @emberhut/desktop-electron run electron:install
+      - run: pnpm --filter @emberhut/desktop run electron:install
       - name: Package Electron NSIS installer
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
         run: |
           EMBERHUT_SERVER_BIN="$(node -p "require('node:path').resolve('target/dist/emberhut-server.exe')")"
           export EMBERHUT_SERVER_BIN
-          pnpm --filter @emberhut/desktop-electron run pack:win:x64 \
+          pnpm --filter @emberhut/desktop run pack:win:x64 \
             -c.extraMetadata.version="$EMBERHUT_VERSION" \
             -c.extraMetadata.emberhutBuild="$EMBERHUT_BUILD"
-          exe="apps/desktop-electron/release/Emberhut-${EMBERHUT_VERSION}-windows-x64.exe"
+          exe="apps/desktop/release/Emberhut-${EMBERHUT_VERSION}-windows-x64.exe"
           test -f "$exe" || { echo "::error::$exe is missing"; exit 1; }
           mkdir -p dist
           cp "$exe" dist/
@@ -336,22 +336,22 @@ jobs:
           npm install --global --prefix "$RUNNER_TEMP/pnpm" "pnpm@$(node -p "require('./package.json').packageManager.replace(/^pnpm@/, '')")"
           echo "$RUNNER_TEMP/pnpm/bin" >> "$GITHUB_PATH"
       - run: pnpm --version && pnpm install --frozen-lockfile
-      - run: pnpm --filter @emberhut/desktop-electron run electron:install
+      - run: pnpm --filter @emberhut/desktop run electron:install
       - name: Package unsigned per-arch DMGs
         run: |
           mkdir -p dist
           EMBERHUT_SERVER_BIN="$PWD/target/aarch64-apple-darwin/dist/emberhut-server" \
-            pnpm --filter @emberhut/desktop-electron run pack:mac:arm64 \
+            pnpm --filter @emberhut/desktop run pack:mac:arm64 \
             -c.extraMetadata.version="$EMBERHUT_VERSION" \
             -c.extraMetadata.emberhutBuild="$EMBERHUT_BUILD"
-          dmg_arm64="apps/desktop-electron/release/Emberhut-${EMBERHUT_VERSION}-macos-arm64.dmg"
+          dmg_arm64="apps/desktop/release/Emberhut-${EMBERHUT_VERSION}-macos-arm64.dmg"
           test -f "$dmg_arm64" || { echo "::error::$dmg_arm64 is missing"; exit 1; }
           cp "$dmg_arm64" dist/
           EMBERHUT_SERVER_BIN="$PWD/target/x86_64-apple-darwin/dist/emberhut-server" \
-            pnpm --filter @emberhut/desktop-electron run pack:mac:x64 \
+            pnpm --filter @emberhut/desktop run pack:mac:x64 \
             -c.extraMetadata.version="$EMBERHUT_VERSION" \
             -c.extraMetadata.emberhutBuild="$EMBERHUT_BUILD"
-          dmg_x64="apps/desktop-electron/release/Emberhut-${EMBERHUT_VERSION}-macos-x64.dmg"
+          dmg_x64="apps/desktop/release/Emberhut-${EMBERHUT_VERSION}-macos-x64.dmg"
           test -f "$dmg_x64" || { echo "::error::$dmg_x64 is missing"; exit 1; }
           cp "$dmg_x64" dist/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

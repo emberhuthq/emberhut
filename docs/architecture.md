@@ -1,6 +1,6 @@
 # Architecture
 
-emberhut is one repository for every part of the product: the Rust server and desktop app, the
+emberhut is one repository for every part of the product: the Rust server, the Electron desktop app, the
 React Native mobile app, the web app, and the TypeScript packages they share. The decision and
 its reasons are in [ADR 0003](adr/0003-monorepo-layout.md).
 
@@ -20,16 +20,15 @@ differs. [ADR 0003](adr/0003-monorepo-layout.md) has the details. These checks a
 server's first slice and the first TypeScript package; the Status table below says what exists
 today.
 
-Design tokens have one committed source, `packages/design-tokens/tokens.json`. The desktop's
-`build.rs` and the TypeScript package's build step generate their code from it, so there is no
-generated token file to keep in step.
+Design tokens have one committed source, `packages/design-tokens/tokens.json`. The TypeScript
+package's build step generates its code from it, so there is no generated token file to keep in step.
 
 ## Layout
 
 ```
 emberhut/
 ├── apps/
-│   ├── desktop-electron/ Electron + React/TypeScript desktop app (@emberhut/desktop-electron)
+│   ├── desktop/          Electron + React/TypeScript desktop app (@emberhut/desktop)
 │   ├── mobile/           React Native app, iOS and Android
 │   └── web/              web app, TypeScript and React
 ├── crates/
@@ -37,7 +36,7 @@ emberhut/
 │   ├── emberhut-core/        domain logic, no I/O
 │   ├── emberhut-db/          SeaORM entities and migrations
 │   ├── emberhut-api/         request and response types, the OpenAPI schemas
-│   ├── emberhut-client/      the Rust HTTP client the desktop app uses
+│   ├── emberhut-client/      blocking Rust HTTP client for the CLI and tests
 │   ├── emberhut-cli/         the `emberhut` command line, on emberhut-client
 │   ├── emberhut-identity/    machine keys, machine ids and signed statements
 │   ├── emberhut-relay/       the relay and the account directory: one binary (the directory so far)
@@ -63,16 +62,16 @@ emberhut/
 | Folder | Why it exists |
 | --- | --- |
 | `apps/` | Everything a user installs or opens; each app is built and shipped on its own. |
-| `apps/desktop-electron` | The macOS, Windows, and Linux desktop app, built with Electron, React, and TypeScript ([ADR 0040](adr/0040-electron-desktop-and-design-system.md)), speaking HTTP/SSE to `emberhut-server`. It can run the server on its own computer, the hut ([ADR 0030](adr/0030-the-hut-inside-the-app.md)): the binary ships in the bundle and is driven as a process, never linked. |
+| `apps/desktop` | The macOS, Windows, and Linux desktop app, built with Electron, React, and TypeScript ([ADR 0040](adr/0040-electron-desktop-and-design-system.md)), speaking HTTP/SSE to `emberhut-server`. It can run the server on its own computer, the hut ([ADR 0030](adr/0030-the-hut-inside-the-app.md)): the binary ships in the bundle and is driven as a process, never linked. |
 | `apps/mobile` | The iOS and Android app, in React Native, one codebase for both phones. |
 | `apps/web` | The browser app, in TypeScript and React, sharing the generated client with mobile. |
 | `crates/` | Every Rust library and the server, so `crates/*` is the Rust workspace's member glob. |
 | `crates/emberhut-server` | The HTTP/SSE server: routing, middleware, wiring. It is the only place that serves the API, so it owns `openapi.json`. |
-| `crates/emberhut-core` | Domain rules (pairing, sessions, rooms, ETags, agents and approvals) with no I/O, so they're unit-tested without a database or network; the desktop app shares the ones it must apply as the server does. |
+| `crates/emberhut-core` | Domain rules (pairing, sessions, rooms, ETags, agents and approvals) with no I/O, so they're unit-tested without a database or network; shared across the Rust crates. |
 | `crates/emberhut-db` | SeaORM entities, migrations and repositories in one place, the only crate that knows the server's schema. |
 | `crates/emberhut-api` | The contract types every Rust side shares, and their OpenAPI schemas (optional feature). |
 | `crates/emberhut-client` | A blocking Rust client for the contract, used by the CLI and integration tests. |
-| `crates/emberhut-cli` | The `emberhut` command line ([docs/cli.md](cli.md)): sign in with a pairing code, status, doctor, huts, rooms, ask, chat and tasks, as text or `--json`. A binary on `emberhut-client`, so it speaks the contract exactly as the desktop app does. |
+| `crates/emberhut-cli` | The `emberhut` command line ([docs/cli.md](cli.md)): sign in with a pairing code, status, doctor, huts, rooms, ask, chat and tasks, as text or `--json`. A binary on `emberhut-client`, so it speaks the contract directly. |
 | `crates/emberhut-identity` | A machine's Ed25519 keys, the machine id derived from the public key, and the one encoding of every signed statement ([ADR 0007](adr/0007-connectivity.md)), with no I/O, so every side signs and checks the same bytes. |
 | `crates/emberhut-relay` | The relay machines dial out to and the account directory, one binary ([ADR 0007](adr/0007-connectivity.md)). The directory is built (`src/directory/`, with its own SQLite file and migrations, since the server's schema in `emberhut-db` is not the relay's); the gateway is planned. |
 | `crates/emberhut-sealed` | Sealed sessions between a device and a machine ([ADR 0008](adr/0008-end-to-end-encryption.md), [sealed.md](sealed.md)): the `Noise_XX_25519_ChaChaPoly_SHA256` handshake on snow, with a 25519 that refuses an all-zero key agreement, the hellos and static statements, records, rekeying and close codes, and the CPace pairing exchange on ristretto255, as state machines over bytes. It does no I/O: emberhut-client and emberhut-server drive it; the relay never depends on it. Its tests write and check the vectors in `crates/emberhut-api/tests/fixtures/connect/sealed/`. |
@@ -91,7 +90,7 @@ emberhut/
 ## Dependencies between the parts
 
 ```
-desktop-electron ──► HTTP/SSE ──► emberhut-server ──► emberhut-api, emberhut-core, emberhut-db
+apps/desktop ──► HTTP/SSE ──► emberhut-server ──► emberhut-api, emberhut-core, emberhut-db
        └── sidecar process (ADR 0030) ──► emberhut-server
 emberhut-cli ──► emberhut-client, emberhut-api, emberhut-identity
 emberhut-relay ──► emberhut-api, emberhut-identity
@@ -120,7 +119,7 @@ mobile, web ──► packages/connect ◄── crates/emberhut-api/tests/fixtu
   contains no SQL: the schema is defined in migrations.
 - `emberhut-server` wires everything once, in `main`, into axum `State`. It uses constructor
   injection with no container.
-- `apps/desktop-electron` doesn't link `emberhut-server`: the hut it runs is the server's binary,
+- `apps/desktop` doesn't link `emberhut-server`: the hut it runs is the server's binary,
   bundled beside the app and started as a process (its `serve`, `pair --json`, `id` and
   `--version`), and spoken to over HTTP like any server.
 
@@ -157,7 +156,7 @@ area's logic lives in its service (`services/<area>.rs`), tested on its own; the
 | --- | --- |
 | Workspace, CI (fmt, clippy, rustdoc, tests, builds, coverage, deny, machete, secret scan, workflow lint) | yes |
 | `crates/emberhut-api`, `crates/emberhut-client` | in progress |
-| `apps/desktop-electron`, `xtask` | yes |
+| `apps/desktop`, `xtask` | yes |
 | `crates/emberhut-server`, `emberhut-core`, `emberhut-db` (ADR 0002 first) | in progress |
 | OpenAPI document, its snapshot and route tests | with the server's first slice |
 | `packages/api-client` and the `js` CI job | after the first slice |

@@ -1,5 +1,5 @@
 /**
- * Every setting, described once, as the desktop's list describes it (`apps/desktop/src/store/settings/entries.rs`): its id,
+ * Every setting, described once, as the desktop's list describes it (`apps/desktop/src/features/settings/`): its id,
  * title, one line (fixed, or worked out from how things stand), its group and where in it, the other words people call it
  * by, whether it is for every day or technical, and where opening it goes. Settings' search and its suggestions both read
  * this list. The ids and groups are checked against `apps/fixtures/settings-entries.json`, which the desktop's are

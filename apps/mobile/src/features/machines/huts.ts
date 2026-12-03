@@ -6,7 +6,7 @@ import { contrast, mix } from "@/theme/colors";
 
 // What a hut's card says (a hut is a computer the assistant works on, a machine of GET /api/machines): its kind, whether
 // it is online or asleep and since when, its sessions and resources, and each of its accounts with how much of it is used.
-// The desktop's Huts page says the same (apps/desktop/src/ui/machines/words.rs).
+// The desktop's Huts page says the same (apps/desktop/src/features/huts/).
 
 /** What kind of computer a hut is: from the platform its runner reports, a server when its name says so. */
 export type HutKind = "mac" | "linux" | "windows" | "server" | "cloud" | "computer";

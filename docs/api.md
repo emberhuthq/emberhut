@@ -145,7 +145,7 @@ Behind the session gate (`SetupPage`). Every item once, in the order the apps sh
   the ones it doesn't know.
 - The desktop app reads it once a launch with its session: a `provider` that is `missing` or
   `off` opens its first-run setup on choosing a model, and `mac`, `gmail`, `slack` and `chrome`
-  are its connection tiles (apps/desktop/README.md, "Setting up your ember").
+  are its connection tiles (shown in the desktop onboarding flow).
 
 | `id` | `ready` | otherwise |
 |---|---|---|

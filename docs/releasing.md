@@ -253,7 +253,7 @@ The GitHub environment **`release`** holds the workflow's only secrets, and its 
 admits `v*` tags only. Only the publish job uses it. No Apple credential is in GitHub.
 
 - **`UPDATE_SIGNING_KEY`**: the update key's secret half, an unencrypted minisign secret key
-  file. Its public half is in `apps/desktop-electron/electron/updater.ts` (`TRUSTED_UPDATE_KEYS`) and in
+  file. Its public half is in `apps/desktop/electron/updater.ts` (`TRUSTED_UPDATE_KEYS`) and in
   `release.yml` (`UPDATE_PUBLIC_KEY`). To rotate it:
   1. `cargo xtask release keygen --out-dir <a private folder>` writes `emberhut-update.key`
      (mode 0600) and `emberhut-update.pub`, and prints the key id and public key;

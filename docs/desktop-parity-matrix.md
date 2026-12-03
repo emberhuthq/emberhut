@@ -1,10 +1,10 @@
 # Desktop Parity Matrix (Electron Cutover)
 
-This matrix inventories every screen, store slice, keyboard shortcut, menu item, deep link, and native capability migrated into `apps/desktop-electron` across Phases 1–6 (verified 100% parity with legacy GPUI desktop).
+This matrix inventories every screen, store slice, keyboard shortcut, menu item, deep link, and native capability implemented in `apps/desktop` (`@emberhut/desktop`) across Phases 1–6.
 
 ## 1. Primary Views & Secondary Windows
 
-| Legacy GPUI Module | Surface / Route | Electron Target | Phase |
+| Historical Module | Surface / Route | Desktop Target | Phase |
 | --- | --- | --- | --- |
 | `window.rs`, `sidebar.rs`, `sidebar_ember.rs`, `sidebar_places.rs`, `sidebar_agents.rs`, `sidebar_views.rs` | Main window shell, resizable sidebar (`190..420px`, default `260px`), ember status row, pinned views, rooms, projects, goals, agents, More fold | `WorkspaceShell` + `SplitPane` + sidebar modules | Phase 1 (shell preview) -> Phase 2 (full) |
 | `chat/*`, `message.rs`, `message_menu.rs`, `quote.rs`, `prose.rs`, `refs.rs` | Flagship Chat room (`Page::Room`) | Workspace Chat view | Phase 1 (preview) -> Phase 2 (full) |
@@ -90,7 +90,7 @@ This matrix inventories every screen, store slice, keyboard shortcut, menu item,
 | `Cmd+Esc` | `Ctrl+Esc` | Browser Give back | Phase 4 |
 | `Up` / `Down` (sidebar focus) | `Up` / `Down` (sidebar focus) | Step through sidebar items | Phase 2 |
 
-Native macOS menu bar items (`apps/desktop-electron/electron/main.ts`):
+Native macOS menu bar items (`apps/desktop/electron/main.ts`):
 - **Emberhut**: About, Check for Updates…, Settings…, Lock Emberhut (`Cmd+Shift+L`), Services, Hide, Hide Others, Show All, Quit.
 - **File**: New Window (`Cmd+N` focuses/resets workspace in single-window architecture or opens route), Quick Note, Diary, Calendar, Party, Close.
 - **Edit**: Undo, Redo, Cut, Copy, Paste, Delete, Select All.
@@ -101,7 +101,7 @@ Native macOS menu bar items (`apps/desktop-electron/electron/main.ts`):
 
 ## 5. Deep Links (`emberhut://`) & Native Capabilities
 
-- **Deep links (`apps/desktop-electron/electron/main.ts`):**
+- **Deep links (`apps/desktop/electron/main.ts`):**
   - `emberhut://chat`, `emberhut://chat?room=N`, `emberhut://chat?text=...` (pre-fills composer up to `10_000` chars)
   - `emberhut://task/N`, `emberhut://needs`, `emberhut://tasks`, `emberhut://machines`, `emberhut://settings`, `emberhut://scheduled`, `emberhut://approvals`, `emberhut://approval/N`
   - `emberhut://browser`, `emberhut://calendar`, `emberhut://sessions`, `emberhut://dark`, `emberhut://diary`, `emberhut://party`, `emberhut://party/N`, `emberhut://note`

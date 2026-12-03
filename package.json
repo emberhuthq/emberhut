@@ -8,8 +8,8 @@
     "node": "^22.18.0"
   },
   "scripts": {
-    "desktop:dev": "pnpm --filter @emberhut/desktop-electron run dev",
-    "desktop:build": "pnpm --filter @emberhut/desktop-electron run build",
-    "desktop:check": "pnpm --filter @emberhut/desktop-electron run check"
+    "desktop:dev": "pnpm --filter @emberhut/desktop run dev",
+    "desktop:build": "pnpm --filter @emberhut/desktop run build",
+    "desktop:check": "pnpm --filter @emberhut/desktop run check"
   }
 }
