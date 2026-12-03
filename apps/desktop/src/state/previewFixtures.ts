@@ -426,6 +426,18 @@ export function buildPreviewState(roomId = 1, demoMode: string | null = null): E
     pinned: [...(PREVIEW_PINNED_BY_ROOM[roomId] ?? [])],
     queued: demoMode === "queue" ? [...PREVIEW_QUEUED] : [],
     busySendMode: "queue",
+    showContextIndicator: true,
+    roomContext: {
+      usedTokens: 48_200,
+      maxTokens: 200_000,
+      percent: 24,
+      inputTokens: 3_200,
+      cacheReadTokens: 42_000,
+      cacheWriteTokens: 3_000,
+      model: roomId === 2 ? "claude-opus-4-5" : "claude-sonnet-4-5",
+      estimated: false,
+      updatedAt: "2026-12-03T06:38:00Z",
+    },
     emberName: { name: "Ember", custom: false, at: null },
     emberModel: {
       provider: "claude",

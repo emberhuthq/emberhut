@@ -5,6 +5,7 @@ import { isHeicFile } from "@/features/fileViewer/heicClient.ts";
 import { getDesktopBridge } from "@/platform/bridge.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import type { ComposerAttachment } from "@/state/workspaceStore.ts";
+import { ContextIndicator } from "./ContextIndicator.tsx";
 import { RuntimeCapsule } from "./RuntimeCapsule.tsx";
 
 const EMPTY_ATTACHMENTS: readonly ComposerAttachment[] = [];
@@ -498,6 +499,7 @@ export function Composer({ roomId, roomName, isMac = false, isWorking, voiceSupp
               </div>
 
               <div className="flex shrink-0 items-center gap-1.5">
+                <ContextIndicator roomId={roomId} />
                 {isWorking && (
                   <Tooltip
                     content={

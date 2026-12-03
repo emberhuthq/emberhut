@@ -13,6 +13,8 @@ import type {
   PinnedMessage,
   QueuedMessage,
   RoomAccountPage,
+  RoomContextEvent,
+  RoomContextUsage,
   RoomNotificationPage,
   RoomNotificationPatch,
   RoomNotificationPrefs,
@@ -149,6 +151,8 @@ export interface WorkspaceState {
   pinnedByRoom: Record<number, PinnedMessage[]>;
   queuedByRoom: Record<number, QueuedMessage[]>;
   busySendMode: BusySendMode;
+  showContextIndicator: boolean;
+  roomContextByRoom: Record<number, RoomContextUsage | null>;
   roomNotificationsByRoom: Record<number, RoomNotificationPrefs>;
   roomNotificationsLoading: Record<number, boolean>;
 
@@ -227,6 +231,8 @@ export interface WorkspaceState {
   unpinMessage: (roomId: number, messageId: number) => Promise<void>;
 
   setBusySendMode: (mode: BusySendMode) => Promise<void>;
+  setShowContextIndicator: (show: boolean) => Promise<void>;
+  applyRoomContextEvent: (event: RoomContextEvent) => void;
   cancelQueued: (roomId: number, messageId: number) => Promise<void>;
   runQueuedNow: (roomId: number, messageId: number) => Promise<void>;
 
@@ -530,6 +536,8 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
     // Clear optimistic failures/local echoes when real messages arrive cleanly.
     const nextQueued = reconciled.queued ?? [];
     const busyMode: BusySendMode = reconciled.busySendMode ?? prev.busySendMode ?? "queue";
+    const showContextIndicator = reconciled.showContextIndicator ?? prev.showContextIndicator ?? true;
+    const roomContext = reconciled.roomContext ?? reconciled.live?.context ?? null;
 
     if (!liveState.following[room]) {
       liveState.set(room, reconciled.live ?? null);
@@ -540,6 +548,8 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
     store.setState({
       state: reconciled,
       busySendMode: busyMode,
+      showContextIndicator,
+      roomContextByRoom: { ...prev.roomContextByRoom, [room]: roomContext },
       roomMessages: { ...prev.roomMessages, [room]: syncedChat },
       roomHasEarlier: {
         ...prev.roomHasEarlier,
@@ -601,6 +611,13 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
           switch (evt.kind) {
             case "snapshot":
               ls.applySnapshot(room, evt.payload);
+              if (evt.payload.live?.context !== undefined) {
+                const liveContext = evt.payload.live.context ?? null;
+                store.setState((prev) => ({
+                  roomContextByRoom: { ...prev.roomContextByRoom, [room]: liveContext },
+                  state: prev.state && prev.state.room === room ? { ...prev.state, roomContext: liveContext } : prev.state,
+                }));
+              }
               break;
             case "delta":
               ls.applyDelta(room, evt.payload);
@@ -670,6 +687,10 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
           activeClient.resetStateCache();
           store.getState().applyRoomNotificationsEvent(evt);
         },
+        onRoomContext: (evt) => {
+          activeClient.resetStateCache();
+          store.getState().applyRoomContextEvent(evt);
+        },
       })
       .catch(() => undefined);
 
@@ -731,6 +752,8 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
       pinnedByRoom: initialPinned,
       queuedByRoom: options.demoMode === "queue" ? { [initialRoomId]: [...PREVIEW_QUEUED] } : {},
       busySendMode: "queue",
+      showContextIndicator: initialPreview.showContextIndicator ?? true,
+      roomContextByRoom: initialPreview.roomContext ? { [initialRoomId]: initialPreview.roomContext } : {},
       roomNotificationsByRoom: extractRoomNotificationsMap(initialPreview),
       roomNotificationsLoading: {},
 
@@ -893,6 +916,8 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
           pinnedByRoom: initialPinned,
           queuedByRoom: demoMode === "queue" ? { 1: [...PREVIEW_QUEUED] } : {},
           attachments: {},
+          showContextIndicator: preview.showContextIndicator ?? true,
+          roomContextByRoom: preview.roomContext ? { 1: preview.roomContext } : {},
           roomNotificationsByRoom: extractRoomNotificationsMap(preview),
           roomNotificationsLoading: {},
           liveTurn: demoMode === "live" || demoMode === "queue" ? PREVIEW_LIVE_TURN : null,
@@ -1563,6 +1588,37 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
         } catch (err) {
           set({ busySendMode: prev });
           throw err;
+        }
+      },
+
+      setShowContextIndicator: async (show) => {
+        const prev = get().showContextIndicator;
+        set((s) => ({
+          showContextIndicator: show,
+          state: s.state ? { ...s.state, showContextIndicator: show } : s.state,
+        }));
+        if (!client || get().connectionMode === "preview") return;
+        try {
+          const reply = await client.applySettings({ room: get().activeRoom, showContextIndicator: show });
+          applyServerState(store, reply);
+        } catch (err) {
+          set((s) => ({
+            showContextIndicator: prev,
+            state: s.state ? { ...s.state, showContextIndicator: prev } : s.state,
+          }));
+          throw err;
+        }
+      },
+
+      applyRoomContextEvent: (event) => {
+        const nextContext = event.context ?? null;
+        set((s) => ({
+          roomContextByRoom: { ...s.roomContextByRoom, [event.room]: nextContext },
+          state: s.state && s.state.room === event.room ? { ...s.state, roomContext: nextContext } : s.state,
+        }));
+        const next = get();
+        if (next.connectionMode !== "preview" && next.primaryUrl && next.state) {
+          persistWorkspaceSnapshot(next.primaryUrl, next.state.room, next.state);
         }
       },
 

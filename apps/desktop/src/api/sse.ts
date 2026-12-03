@@ -7,6 +7,8 @@ import type {
   LiveSubagentEvent,
   LiveThink,
   LiveTurnEnd,
+  RoomContextEvent,
+  RoomContextUsage,
   RoomNotificationsEvent,
   RoomStreamEvent,
 } from "./types.ts";
@@ -148,4 +150,31 @@ export function decodeRoomNotificationsEvent(data: string): RoomNotificationsEve
     return undefined;
   }
   return p as RoomNotificationsEvent;
+}
+
+function isValidRoomContextUsage(value: unknown): value is RoomContextUsage {
+  if (!value || typeof value !== "object") return false;
+  const u = value as Partial<RoomContextUsage>;
+  return (
+    typeof u.usedTokens === "number" &&
+    Number.isFinite(u.usedTokens) &&
+    typeof u.maxTokens === "number" &&
+    Number.isFinite(u.maxTokens) &&
+    typeof u.percent === "number" &&
+    Number.isFinite(u.percent) &&
+    typeof u.estimated === "boolean" &&
+    typeof u.updatedAt === "string"
+  );
+}
+
+/** Decodes a `room_context` SSE event payload from `/api/live`. */
+export function decodeRoomContextEvent(data: string): RoomContextEvent | undefined {
+  const parsed = safeJsonParse(data);
+  if (!parsed || typeof parsed !== "object") return undefined;
+  const p = parsed as Partial<RoomContextEvent>;
+  if (typeof p.room !== "number" || !Number.isFinite(p.room)) return undefined;
+  if (p.context !== undefined && p.context !== null && !isValidRoomContextUsage(p.context)) {
+    return undefined;
+  }
+  return p as RoomContextEvent;
 }

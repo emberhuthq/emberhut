@@ -182,6 +182,26 @@ export interface MessageTrace {
   session?: string | null;
 }
 
+/** Latest known conversation context window usage for a room (`State.roomContext` and `Live.context`). */
+export interface RoomContextUsage {
+  usedTokens: number;
+  maxTokens: number;
+  percent: number;
+  inputTokens?: number | null;
+  cacheReadTokens?: number | null;
+  cacheWriteTokens?: number | null;
+  model?: string | null;
+  estimated: boolean;
+  compactedAt?: string | null;
+  updatedAt: string;
+}
+
+/** Live SSE payload emitted on `event: room_context` when a room's context window usage updates or clears. */
+export interface RoomContextEvent {
+  room: number;
+  context?: RoomContextUsage | null;
+}
+
 export interface Live {
   text: string;
   doing: string | null;
@@ -193,6 +213,7 @@ export interface Live {
   subagents?: LiveSubagent[];
   startedAt?: string | null;
   turn?: number | null;
+  context?: RoomContextUsage | null;
 }
 
 export interface LiveSnapshot {

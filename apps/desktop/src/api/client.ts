@@ -1,5 +1,5 @@
 import type { ThemeChange, ThemePage } from "@/design-system/theme/types.ts";
-import { decodeRoomNotificationsEvent, decodeRoomStreamEvent, parseSse } from "./sse.ts";
+import { decodeRoomContextEvent, decodeRoomNotificationsEvent, decodeRoomStreamEvent, parseSse } from "./sse.ts";
 import type {
   AccountUseResult,
   Agent,
@@ -81,6 +81,7 @@ import type {
   Reply,
   RoomAccountChange,
   RoomAccountPage,
+  RoomContextEvent,
   RoomNotificationPage,
   RoomNotificationPatch,
   RoomNotificationsEvent,
@@ -159,6 +160,7 @@ export interface FollowRoomLiveOptions {
   onStreamEvent?: (event: RoomStreamEvent) => void;
   onLegacyLive?: (live: Live | null) => void;
   onApprovals?: (event: ApprovalsEvent) => void;
+  onRoomContext?: (event: RoomContextEvent) => void;
   onRoomNotifications?: (event: RoomNotificationsEvent) => void;
 }
 
@@ -482,6 +484,11 @@ export class EmberhutApiClient {
           if (msg.event === SSE_EVENTS.ROOM_NOTIFICATIONS) {
             const evt = decodeRoomNotificationsEvent(msg.data);
             if (evt) options.onRoomNotifications?.(evt);
+            continue;
+          }
+          if (msg.event === SSE_EVENTS.ROOM_CONTEXT) {
+            const evt = decodeRoomContextEvent(msg.data);
+            if (evt) options.onRoomContext?.(evt);
             continue;
           }
           const decoded = decodeRoomStreamEvent(msg.event, msg.data);

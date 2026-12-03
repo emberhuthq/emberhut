@@ -140,12 +140,14 @@ describe("EmberhutApiClient Phase 2 endpoints", () => {
     expect(second).toBe(first);
 
     await client.applySettings({ busySendMode: "interrupt" });
+    await client.applySettings({ showContextIndicator: false });
     await client.applySettings({ queueCancel: { room: 1, message: 55 } });
     await client.applySettings({ queueRunNow: { room: 1, message: 56 } });
     await client.history(1, { before: 100 });
 
     expect(requests.map((r) => r.body).filter(Boolean)).toEqual([
       { busySendMode: "interrupt" },
+      { showContextIndicator: false },
       { queueCancel: { room: 1, message: 55 } },
       { queueRunNow: { room: 1, message: 56 } },
     ]);
@@ -339,5 +341,63 @@ describe("EmberhutApiClient per-room notifications & SSE live sync", () => {
         icon: { kind: "image", path: "avatars/ops.png" },
       },
     });
+  });
+
+  it("delivers room_context SSE frames to onRoomContext and ignores malformed frames", async () => {
+    const controller = new AbortController();
+    const events: unknown[] = [];
+    const encoder = new TextEncoder();
+
+    const updatePayload = JSON.stringify({
+      room: 2,
+      context: {
+        usedTokens: 14_388,
+        maxTokens: 1_000_000,
+        percent: 1,
+        model: "gemini-pro-orchestrator-neon",
+        estimated: false,
+        updatedAt: "2026-12-03T11:40:00.000Z",
+      },
+    });
+    const resetPayload = JSON.stringify({ room: 2, context: null });
+
+    const stream = new ReadableStream<Uint8Array>({
+      start(ctrl) {
+        ctrl.enqueue(encoder.encode(`event: room_context\ndata: {bad-json\n\n`));
+        ctrl.enqueue(encoder.encode(`event: room_context\ndata: ${updatePayload}\n\n`));
+        ctrl.enqueue(encoder.encode(`event: room_context\ndata: ${resetPayload}\n\n`));
+        ctrl.close();
+      },
+    });
+
+    const client = new EmberhutApiClient({
+      baseUrl: "http://127.0.0.1:18990",
+      fetchImpl: () => Promise.resolve(new Response(stream, { status: 200, headers: { "Content-Type": "text/event-stream" } })),
+    });
+
+    await client.followRoomLive({
+      room: 2,
+      signal: controller.signal,
+      retryMs: 5,
+      onRoomContext: (evt) => {
+        events.push(evt);
+        if (events.length >= 2) controller.abort();
+      },
+    });
+
+    expect(events).toEqual([
+      {
+        room: 2,
+        context: {
+          usedTokens: 14_388,
+          maxTokens: 1_000_000,
+          percent: 1,
+          model: "gemini-pro-orchestrator-neon",
+          estimated: false,
+          updatedAt: "2026-12-03T11:40:00.000Z",
+        },
+      },
+      { room: 2, context: null },
+    ]);
   });
 });

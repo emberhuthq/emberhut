@@ -165,6 +165,7 @@ export interface SettingsChange {
     model?: string;
   };
   busySendMode?: BusySendMode;
+  showContextIndicator?: boolean;
   queueCancel?: QueueTarget;
   queueRunNow?: QueueTarget;
 }

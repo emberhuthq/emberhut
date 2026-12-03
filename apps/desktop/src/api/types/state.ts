@@ -1,6 +1,17 @@
 import type { ThemeChoice } from "@/design-system/theme/types.ts";
 import type { Approval } from "./approvals.ts";
-import type { BusySendMode, ChatMsg, Live, NodeCard, NodeLink, PinnedMessage, QueuedMessage, ThreadMeta } from "./chat.ts";
+import type {
+  AnchorThread,
+  BusySendMode,
+  ChatMsg,
+  Live,
+  NodeCard,
+  NodeLink,
+  PinnedMessage,
+  QueuedMessage,
+  RoomContextUsage,
+  ThreadMeta,
+} from "./chat.ts";
 import type { AuthInfo, Instant } from "./common.ts";
 import type {
   Account,
@@ -29,7 +40,6 @@ import type {
   Watch,
   WorkRow,
 } from "./workspace.ts";
-import type { AnchorThread } from "./chat.ts";
 
 export interface EmberhutState {
   on: boolean;
@@ -99,4 +109,8 @@ export interface EmberhutState {
   queued?: QueuedMessage[];
   /** What sending a message does while a room is busy (`null`/`undefined` defaults to `"queue"`). */
   busySendMode?: BusySendMode | null;
+  /** Latest tracked conversation context window usage for the open room. */
+  roomContext?: RoomContextUsage | null;
+  /** Whether the client should show the optional conversation context indicator (`true` when absent). */
+  showContextIndicator?: boolean | null;
 }

@@ -83,6 +83,7 @@ export function SettingsEmberPane() {
   const state = useWorkspace((s) => s.state);
   const connectionMode = useWorkspace((s) => s.connectionMode);
   const busySendMode = useWorkspace((s) => s.busySendMode);
+  const showContextIndicator = useWorkspace((s) => s.showContextIndicator);
 
   const [emberName, setEmberName] = useState(state?.emberName?.name ?? "Ember");
   const [savingName, setSavingName] = useState(false);
@@ -285,6 +286,24 @@ export function SettingsEmberPane() {
                 { value: "queue", label: "Queue after turn" },
                 { value: "interrupt", label: "Interrupt now" },
               ]}
+            />
+          </div>
+          <div className="border-t border-[var(--eh-border-subtle)] pt-3">
+            <Switch
+              checked={showContextIndicator}
+              onCheckedChange={(checked) => {
+                store
+                  .getState()
+                  .setShowContextIndicator(checked)
+                  .catch((err) => {
+                    pushToast({
+                      title: err instanceof Error ? err.message : "Failed to update context indicator preference",
+                      tone: "danger",
+                    });
+                  });
+              }}
+              label="Context usage indicator"
+              description="Show a compact context window ring in the room composer. Syncs across devices."
             />
           </div>
         </CardBody>

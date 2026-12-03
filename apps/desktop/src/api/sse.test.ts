@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decodeRoomNotificationsEvent, decodeRoomStreamEvent, parseSse } from "./sse.ts";
+import { decodeRoomContextEvent, decodeRoomNotificationsEvent, decodeRoomStreamEvent, parseSse } from "./sse.ts";
 
 function streamFromChunks(chunks: string[]): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
@@ -91,5 +91,35 @@ describe("SSE parser and v3 event decoder", () => {
     expect(decodeRoomNotificationsEvent("{bad")).toBeUndefined();
     expect(decodeRoomNotificationsEvent(JSON.stringify({ room: "2" }))).toBeUndefined();
     expect(decodeRoomNotificationsEvent(JSON.stringify({ room: 2, notifications: {} }))).toBeUndefined();
+  });
+
+  it("decodes room_context SSE updates and null resets and rejects malformed frames", () => {
+    const update = decodeRoomContextEvent(
+      JSON.stringify({
+        room: 3,
+        context: {
+          usedTokens: 48_200,
+          maxTokens: 200_000,
+          percent: 24,
+          inputTokens: 2_000,
+          cacheReadTokens: 44_000,
+          cacheWriteTokens: 2_200,
+          model: "claude-sonnet-4-6",
+          estimated: false,
+          compactedAt: "2026-12-03T11:20:00.000Z",
+          updatedAt: "2026-12-03T11:30:00.000Z",
+        },
+      }),
+    );
+    expect(update?.room).toBe(3);
+    expect(update?.context?.usedTokens).toBe(48_200);
+    expect(update?.context?.percent).toBe(24);
+
+    const cleared = decodeRoomContextEvent(JSON.stringify({ room: 3, context: null }));
+    expect(cleared).toEqual({ room: 3, context: null });
+
+    expect(decodeRoomContextEvent("{bad")).toBeUndefined();
+    expect(decodeRoomContextEvent(JSON.stringify({ room: "3", context: null }))).toBeUndefined();
+    expect(decodeRoomContextEvent(JSON.stringify({ room: 3, context: { usedTokens: "bad" } }))).toBeUndefined();
   });
 });

@@ -57,6 +57,13 @@ describe("Settings, Onboarding, File Viewer & Deep Links", () => {
     fireEvent.click(screen.getByText("Interrupt now"));
     expect(store.getState().busySendMode).toBe("interrupt");
 
+    const ctxSwitch = screen.getByRole("switch", { name: "Context usage indicator" });
+    expect(ctxSwitch).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(ctxSwitch);
+    expect(store.getState().showContextIndicator).toBe(false);
+    fireEvent.click(ctxSwitch);
+    expect(store.getState().showContextIndicator).toBe(true);
+
     fireEvent.click(screen.getByTestId("settings-nav-appearance"));
     expect(screen.getByTestId("settings-pane-appearance")).toBeInTheDocument();
 

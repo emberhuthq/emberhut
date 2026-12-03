@@ -33,6 +33,7 @@ export function SpotlightDialog({ isMac, devToolsEnabled = false }: SpotlightDia
   const open = useWorkspace((s) => s.spotlightOpen);
   const state = useWorkspace((s) => s.state);
   const busySendMode = useWorkspace((s) => s.busySendMode);
+  const showContextIndicator = useWorkspace((s) => s.showContextIndicator);
   const { scheme, setAppearance } = useTheme();
 
   const [query, setQuery] = useState("");
@@ -111,6 +112,20 @@ export function SpotlightDialog({ isMac, devToolsEnabled = false }: SpotlightDia
           store
             .getState()
             .setBusySendMode(busySendMode === "interrupt" ? "queue" : "interrupt")
+            .catch(() => undefined);
+          close();
+        },
+      },
+      {
+        id: "cmd-context-indicator",
+        section: "Commands",
+        label: `Context Indicator: ${showContextIndicator ? "Hide" : "Show"}`,
+        subtitle: "Toggle the compact context window ring in the room composer",
+        icon: <Icon name="command" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />,
+        run: () => {
+          store
+            .getState()
+            .setShowContextIndicator(!showContextIndicator)
             .catch(() => undefined);
           close();
         },
@@ -244,7 +259,7 @@ export function SpotlightDialog({ isMac, devToolsEnabled = false }: SpotlightDia
     }
 
     return items;
-  }, [state, isMac, scheme, busySendMode, setAppearance, store, close, devToolsEnabled]);
+  }, [state, isMac, scheme, busySendMode, showContextIndicator, setAppearance, store, close, devToolsEnabled]);
 
   const filtered = useMemo(() => {
     const trimmed = query.trim();

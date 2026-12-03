@@ -23,6 +23,7 @@ export const SSE_EVENTS = {
   CHAT_MESSAGE: "chat_message",
   TURN_END: "turn_end",
   APPROVALS: "approvals",
+  ROOM_CONTEXT: "room_context",
   ROOM_NOTIFICATIONS: "room_notifications",
 } as const;
 
