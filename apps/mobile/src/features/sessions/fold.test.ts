@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import type { SessionStep } from "@/api";
+import type { PlanStep, SessionStep } from "@/api";
 import {
   calmItems,
   callFailed,
@@ -9,6 +9,7 @@ import {
   diffCounts,
   editCards,
   groupLabel,
+  planChecklist,
   presentWords,
   todoChecklist,
   type CalmItem,
@@ -213,5 +214,33 @@ describe("todoChecklist", () => {
 
   it("is nothing without a to-do list", () => {
     expect(todoChecklist([s(1, "text", { text: "hi" })])).toBeNull();
+  });
+});
+
+describe("planChecklist", () => {
+  const step = (id: number, state: string, parent?: number): PlanStep => ({
+    id,
+    parent,
+    title: `Step ${id}`,
+    state,
+    updated: "2026-12-03T10:00:00Z",
+  });
+
+  it("counts leaf steps instead of top-level containers and hides active doing when not running", () => {
+    const list = planChecklist([
+      step(1, "doing"),
+      step(2, "done", 1),
+      step(3, "done", 1),
+      step(4, "done", 1),
+      step(5, "done", 1),
+      step(6, "doing", 1),
+      step(7, "todo", 1),
+      step(8, "todo"),
+      step(9, "todo", 8),
+      step(10, "todo", 8),
+      step(11, "todo", 8),
+    ])!;
+    expect(checklistNow(list, true)).toEqual({ done: 4, total: 9, now: "Step 6" });
+    expect(checklistNow(list, false)).toEqual({ done: 4, total: 9, now: "Step 7" });
   });
 });

@@ -16,10 +16,10 @@ import { useMinute } from "./useMinute";
  * sub-steps indented, each result under its step. Past eight rows it folds around the current step. `onAnswer`: scrolls
  * to what you're asked, when there is an ask.
  */
-export function PlanChecklist({ plan, onAnswer }: { plan: Plan; onAnswer?: () => void }) {
+export function PlanChecklist({ plan, running, onAnswer }: { plan: Plan; running: boolean; onAnswer?: () => void }) {
   const { colors, radius, spacing } = useTheme();
   const [open, setOpen] = useState(false);
-  const now = useMinute();
+  const now = useMinute(running);
   const rows = planRows(plan);
   // Steps counted but not listed: the page hasn't answered yet.
   if (rows.length === 0) return isPlanless(plan) ? <NoPlan plan={plan} /> : null;
@@ -32,7 +32,7 @@ export function PlanChecklist({ plan, onAnswer }: { plan: Plan; onAnswer?: () =>
       <View accessibilityRole="list" style={{ backgroundColor: colors.surface, borderRadius: radius.lg, paddingVertical: spacing.sm }}>
         {entries.map((entry, i) =>
           entry.kind === "step" ? (
-            <StepRow key={entry.row.step.id} row={entry.row} now={now} onAnswer={onAnswer} />
+            <StepRow key={entry.row.step.id} row={entry.row} now={now} running={running} onAnswer={onAnswer} />
           ) : (
             <Pressable
               key={`fold-${i}`}
@@ -66,14 +66,15 @@ export function PlanChecklist({ plan, onAnswer }: { plan: Plan; onAnswer?: () =>
   );
 }
 
-function StepRow({ row, now, onAnswer }: { row: PlanRow; now: Date; onAnswer?: () => void }) {
+function StepRow({ row, now, running, onAnswer }: { row: PlanRow; now: Date; running: boolean; onAnswer?: () => void }) {
   const { colors, spacing, radius } = useTheme();
   const navigation = useNavigation();
   const sub = row.depth === 1;
   const size = sub ? 18 : 22;
-  const doing = row.state === STEP_STATE.doing && row.current;
+  const isDoing = row.state === STEP_STATE.doing;
+  const activeDoing = running && isDoing && row.current;
   const link = stepLink(row.step.link);
-  const time = row.current ? soFar(row.step, now) : null;
+  const time = activeDoing ? soFar(row.step, now, running) : null;
   const open = () => {
     const target = row.step.link?.trim();
     if (!link || !target) return;
@@ -83,10 +84,19 @@ function StepRow({ row, now, onAnswer }: { row: PlanRow; now: Date; onAnswer?: (
   const mark =
     row.state === STEP_STATE.done ? (
       <Icon name="checkmark-circle" size={size + 2} color={colors.done} />
-    ) : row.state === STEP_STATE.doing ? (
-      <View style={[styles.center, { width: size, height: size, borderRadius: size / 2, borderWidth: 2, borderColor: colors.running }]}>
-        <View style={{ width: size / 2.6, height: size / 2.6, borderRadius: size, backgroundColor: colors.running }} />
-      </View>
+    ) : isDoing ? (
+      running ? (
+        <View
+          testID={`plan-step-active-${row.step.id}`}
+          style={[styles.center, { width: size, height: size, borderRadius: size / 2, borderWidth: 2, borderColor: colors.running }]}
+        >
+          <View style={{ width: size / 2.6, height: size / 2.6, borderRadius: size, backgroundColor: colors.running }} />
+        </View>
+      ) : (
+        <View testID={`plan-step-paused-${row.step.id}`}>
+          <Icon name="pause-circle-outline" size={size + 2} color={colors.textSecondary} />
+        </View>
+      )
     ) : row.state === STEP_STATE.blocked ? (
       <BlockedMark size={size} />
     ) : row.state === STEP_STATE.skipped ? (
@@ -106,7 +116,7 @@ function StepRow({ row, now, onAnswer }: { row: PlanRow; now: Date; onAnswer?: (
           paddingRight: spacing.sm,
           paddingLeft: spacing.sm + (sub ? 34 : 0),
           borderRadius: radius.md,
-          backgroundColor: doing ? mix(colors.running, colors.surface, 0.12) : "transparent",
+          backgroundColor: activeDoing ? mix(colors.running, colors.surface, 0.12) : "transparent",
         },
       ]}
     >
@@ -117,19 +127,19 @@ function StepRow({ row, now, onAnswer }: { row: PlanRow; now: Date; onAnswer?: (
         {/* The step read as one: its state and note in words; its result and Answer are controls of their own. */}
         <View
           accessible
-          accessibilityLabel={[stepLabel(row), time].filter(Boolean).join(", ")}
+          accessibilityLabel={[stepLabel(row, running), time].filter(Boolean).join(", ")}
           accessibilityState={{ checked: row.state === STEP_STATE.done, disabled: faint }}
           style={styles.text}
         >
           <Text
             variant={sub ? "callout" : "body"}
-            weight={doing ? "600" : undefined}
+            weight={activeDoing ? "600" : undefined}
             tone={faint ? "tertiary" : row.state === STEP_STATE.done ? "secondary" : "primary"}
             style={faint ? styles.struck : undefined}
           >
             {row.step.title}
           </Text>
-          {doing && (row.step.note || time) ? (
+          {activeDoing && (row.step.note || time) ? (
             <Text variant="footnote" tone="secondary">
               {[row.step.note ? `Now: ${row.step.note}` : null, time].filter(Boolean).join(" · ")}
             </Text>
@@ -140,7 +150,7 @@ function StepRow({ row, now, onAnswer }: { row: PlanRow; now: Date; onAnswer?: (
             </Text>
           ) : row.state === STEP_STATE.skipped && row.step.note ? (
             <Text variant="footnote" tone="tertiary">{`Skipped: ${row.step.note}`}</Text>
-          ) : !doing && row.step.note ? (
+          ) : !activeDoing && row.step.note ? (
             <Text variant="footnote" tone="secondary">
               {row.step.note}
             </Text>

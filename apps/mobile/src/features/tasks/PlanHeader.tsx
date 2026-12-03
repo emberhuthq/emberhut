@@ -12,8 +12,8 @@ import { useTheme } from "@/theme";
 import { Icon, Text, type TextTone } from "@/ui";
 import { betweenWords, runningLine, stalledWords, type LiveWords } from "./liveWords";
 import { statusName } from "./model";
-import { isPlanless, planFraction } from "./plan";
-import { countLine, currentPath, isBlocked, nextSteps, planSegments, quietMinutes, quietText } from "./planView";
+import { isPlanless, isTaskLiveRunning, planFraction } from "./plan";
+import { countLine, currentPath, isBlocked, nextSteps, planCounts, planSegments, quietMinutes, quietText } from "./planView";
 import { SegmentBar, TaskLead } from "./PlanMarks";
 import { NO_ONE, noOneOnIt, runRows, sessionsLine, START_IT, workerAtWork } from "./runList";
 import { replyNote } from "./taskPage";
@@ -50,7 +50,9 @@ export function PlanHeader({
   const quiet = quietMinutes(task, watched, minute);
   const noOne = noOneOnIt(task);
   const listed = sessionsLine(runRows(task, runs, sessions, minute), minute);
+  const isLiveRunning = isTaskLiveRunning(task);
   const summary = plan.summary;
+  const counts = planCounts(plan);
   const empty = isPlanless(plan);
   const now = empty ? null : currentPath(plan);
   const next = nextSteps(plan, 1)[0]?.title ?? null;
@@ -62,7 +64,7 @@ export function PlanHeader({
   // A live worker run is the session at work when no runner session runs; else the newest session.
   const worker = running ? null : workerAtWork(task, runs, minute);
   const session = running ?? (worker ? undefined : sessions[0]);
-  const fraction = planFraction(summary);
+  const fraction = planFraction({ ...summary, done: counts.done, total: counts.total });
   // The state in its colour; what its last turn said (or whose turn it was) on a muted line under it.
   const words: LiveWords = noOne
     ? (stalledWords(task, watched, minute) ?? { state: NO_ONE, quote: null })
@@ -114,7 +116,7 @@ export function PlanHeader({
         <Fact label="Blocked" value={blocker} tone="danger" onPress={onAsk} />
       ) : null}
       {next ? <Fact label="Next" value={next} tone="secondary" /> : null}
-      {summary.eta && summary.done < summary.total ? (
+      {summary.eta && counts.done < counts.total ? (
         <Fact label="ETA" value={[summary.eta, updated ? `updated ${relative(updated)}` : null].filter(Boolean).join(" · ")} />
       ) : null}
       {session ? <SessionLine session={session} task={task.id} /> : worker ? <WorkerLine {...worker} /> : null}
@@ -127,7 +129,13 @@ export function PlanHeader({
             </Text>
             <Text variant="footnote" tone="secondary">{`${Math.round(fraction * 100)}%`}</Text>
           </View>
-          <SegmentBar segments={planSegments(plan)} fraction={fraction} blocked={blocker != null} height={6} label={countLine(plan)} />
+          <SegmentBar
+            segments={planSegments(plan, isLiveRunning)}
+            fraction={fraction}
+            blocked={blocker != null}
+            height={6}
+            label={countLine(plan)}
+          />
         </View>
       ) : null}
     </View>

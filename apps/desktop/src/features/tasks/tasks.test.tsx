@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Plan, TaskPage } from "@/api/types.ts";
 import { ThemeProvider, ToastProvider } from "@/design-system/index.ts";
 import { PREVIEW_AREAS, PREVIEW_ISSUES, PREVIEW_TASK_PAGES, PREVIEW_TASK_VIEWS } from "@/features/phase3Data.ts";
 import { WorkspaceStoreProvider } from "@/state/WorkspaceContext.tsx";
@@ -9,7 +10,7 @@ import { buildPreviewState } from "@/state/previewFixtures.ts";
 import { TaskDetailPage } from "./TaskDetailPage.tsx";
 import { TaskPlanChecklist } from "./TaskPlanChecklist.tsx";
 import { TasksPage } from "./TasksPage.tsx";
-import { buildProjectAreaHierarchy, computePlanBreakdown, filterWantsClosedTasks } from "./taskHierarchy.ts";
+import { buildProjectAreaHierarchy, computePlanBreakdown, filterWantsClosedTasks, isTaskLiveRunning } from "./taskHierarchy.ts";
 
 afterEach(() => {
   cleanup();
@@ -44,16 +45,51 @@ describe("Task hierarchy & plan breakdown math", () => {
     expect(task204Node?.subtasks.map((s) => s.id)).toEqual([212, 213]);
   });
 
-  it("computes plan summary and groups nested substeps under parent top steps", () => {
+  it("computes leaf-step plan summary and groups nested substeps under parent top steps", () => {
     const plan = PREVIEW_TASK_PAGES[204]!.fullPlan!;
     const breakdown = computePlanBreakdown(plan.steps);
     expect(breakdown.total).toBe(6);
-    expect(breakdown.done).toBe(3);
+    expect(breakdown.done).toBe(4);
     expect(breakdown.doing).toBe(1);
     expect(breakdown.skipped).toBe(1);
     expect(breakdown.todo).toBe(1);
+    expect(breakdown.countedLeaves.map((s) => s.id)).toEqual([1, 2, 3, 41, 42, 5]);
     const step4 = breakdown.topLevel.find((t) => t.step.id === 4);
     expect(step4?.substeps.map((s) => s.id)).toEqual([41, 42]);
+  });
+
+  it("counts leaf substeps rather than parent containers in multi-phase plans", () => {
+    const breakdown = computePlanBreakdown([
+      { id: 1, title: "Phase 1", state: "doing", updated: "2026-12-03T10:00:00Z" },
+      { id: 2, parent: 1, title: "Leaf 1", state: "done", updated: "2026-12-03T10:00:00Z" },
+      { id: 3, parent: 1, title: "Leaf 2", state: "done", updated: "2026-12-03T10:00:00Z" },
+      { id: 4, parent: 1, title: "Leaf 3", state: "done", updated: "2026-12-03T10:00:00Z" },
+      { id: 5, parent: 1, title: "Leaf 4", state: "done", updated: "2026-12-03T10:00:00Z" },
+      { id: 6, parent: 1, title: "Leaf 5", state: "doing", updated: "2026-12-03T10:00:00Z" },
+      { id: 7, parent: 1, title: "Leaf 6", state: "todo", updated: "2026-12-03T10:00:00Z" },
+      { id: 8, title: "Phase 2", state: "todo", updated: "2026-12-03T10:00:00Z" },
+      { id: 9, parent: 8, title: "Leaf 7", state: "todo", updated: "2026-12-03T10:00:00Z" },
+      { id: 10, parent: 8, title: "Leaf 8", state: "todo", updated: "2026-12-03T10:00:00Z" },
+      { id: 11, parent: 8, title: "Leaf 9", state: "todo", updated: "2026-12-03T10:00:00Z" },
+    ]);
+
+    expect(breakdown.total).toBe(9);
+    expect(breakdown.done).toBe(4);
+    expect(breakdown.doing).toBe(1);
+    expect(breakdown.todo).toBe(4);
+    expect(breakdown.countedLeaves).toHaveLength(9);
+  });
+
+  it("gates live running state strictly on live.state === 'running' and active task status", () => {
+    expect(isTaskLiveRunning({ status: "working", live: { state: "running", alarm: false } })).toBe(true);
+    expect(isTaskLiveRunning({ status: "todo", live: { state: "running", alarm: false } })).toBe(true);
+    expect(isTaskLiveRunning({ status: "working", live: { state: "idle", alarm: false } })).toBe(false);
+    expect(isTaskLiveRunning({ status: "working", live: { state: "queued", alarm: false } })).toBe(false);
+    expect(isTaskLiveRunning({ status: "working", live: null })).toBe(false);
+    expect(isTaskLiveRunning({ status: "waiting", live: { state: "running", alarm: false } })).toBe(false);
+    expect(isTaskLiveRunning({ status: "done", live: { state: "running", alarm: false } })).toBe(false);
+    expect(isTaskLiveRunning({ status: "canceled", live: { state: "running", alarm: false } })).toBe(false);
+    expect(isTaskLiveRunning(null)).toBe(false);
   });
 });
 
@@ -92,13 +128,16 @@ describe("TasksPage & TaskDetailPage UI", () => {
 
   it("renders TaskPlanChecklist steps, findings, artifacts, sessions, and submits inline task message", async () => {
     const store = createWorkspaceStore({ demoMode: null });
-    renderWithProviders(<TaskDetailPage taskId={204} isMac={false} onOpenExternal={() => undefined} />, store);
+    const { container } = renderWithProviders(<TaskDetailPage taskId={204} isMac={false} onOpenExternal={() => undefined} />, store);
 
-    expect(screen.getByTestId("task-plan-checklist")).toBeInTheDocument();
+    const checklist = screen.getByTestId("task-plan-checklist");
+    expect(checklist).toBeInTheDocument();
     expect(screen.getByTestId("plan-step-41")).toBeInTheDocument();
-    expect(screen.getByText(/3 of 6 done/i)).toBeInTheDocument();
+    expect(screen.getByText(/4 of 6 done · 1 active · 1 skipped/i)).toBeInTheDocument();
+    expect(checklist.querySelector(".animate-spin")).not.toBeNull();
     expect(screen.getByText(/ETA: about 35 minutes/i)).toBeInTheDocument();
     expect(screen.getByText(/F-302/)).toBeInTheDocument();
+    expect(container).toBeInTheDocument();
 
     // Send inline reply to task thread
     const replyBox = screen.getByLabelText("Message or steer task");
@@ -110,10 +149,56 @@ describe("TasksPage & TaskDetailPage UI", () => {
     });
   });
 
+  it("renders active indicator and live timer when running, and calm paused state without timers when not running", () => {
+    const staleStart = new Date(Date.now() - 107 * 3_600_000 - 35 * 60_000).toISOString();
+    const nestedPlan: Plan = {
+      summary: { done: 4, total: 9, current: { id: 6, title: "Leaf 5", state: "doing" } },
+      steps: [
+        { id: 1, title: "Phase 1", state: "doing", started: staleStart, updated: staleStart },
+        { id: 2, parent: 1, title: "Leaf 1", state: "done", updated: staleStart },
+        { id: 3, parent: 1, title: "Leaf 2", state: "done", updated: staleStart },
+        { id: 4, parent: 1, title: "Leaf 3", state: "done", updated: staleStart },
+        { id: 5, parent: 1, title: "Leaf 4", state: "done", updated: staleStart },
+        { id: 6, parent: 1, title: "Leaf 5", state: "doing", started: staleStart, updated: staleStart },
+        { id: 7, parent: 1, title: "Leaf 6", state: "todo", updated: staleStart },
+        { id: 8, title: "Phase 2", state: "todo", updated: staleStart },
+        { id: 9, parent: 8, title: "Leaf 7", state: "todo", updated: staleStart },
+        { id: 10, parent: 8, title: "Leaf 8", state: "todo", updated: staleStart },
+        { id: 11, parent: 8, title: "Leaf 9", state: "todo", updated: staleStart },
+      ],
+    };
+
+    const { rerender } = renderWithProviders(<TaskPlanChecklist plan={nestedPlan} isRunning onOpenExternal={() => undefined} />);
+    const runningChecklist = screen.getByTestId("task-plan-checklist");
+    expect(screen.getByText(/4 of 9 done · 1 active/i)).toBeInTheDocument();
+    expect(screen.getByText("44%")).toBeInTheDocument();
+    expect(runningChecklist.querySelectorAll('[data-icon-name="loader"].animate-spin').length).toBeGreaterThan(0);
+    expect(runningChecklist.textContent).toContain("107h 35m");
+
+    rerender(
+      <ThemeProvider>
+        <ToastProvider>
+          <WorkspaceStoreProvider value={createWorkspaceStore({ demoMode: null })}>
+            <TaskPlanChecklist plan={nestedPlan} isRunning={false} onOpenExternal={() => undefined} />
+          </WorkspaceStoreProvider>
+        </ToastProvider>
+      </ThemeProvider>,
+    );
+    const pausedChecklist = screen.getByTestId("task-plan-checklist");
+    expect(screen.getByText(/4 of 9 done$/i)).toBeInTheDocument();
+    expect(screen.getByText("44%")).toBeInTheDocument();
+    expect(pausedChecklist.querySelector(".animate-spin")).toBeNull();
+    expect(pausedChecklist.querySelector(".animate-pulse")).toBeNull();
+    expect(pausedChecklist.querySelectorAll('[data-icon-name="pause-circle"]').length).toBeGreaterThan(0);
+    expect(pausedChecklist.textContent).not.toMatch(/\bactive\b/i);
+    expect(pausedChecklist.textContent).not.toContain("107h");
+  });
+
   it("renders empty plan hint gracefully when no plan exists", () => {
     renderWithProviders(
       <TaskPlanChecklist
         summary={{ done: 0, total: 0, unplannedTurn: new Date(Date.now() - 120_000).toISOString() }}
+        isRunning={false}
         onOpenExternal={() => undefined}
       />,
     );
@@ -185,4 +270,47 @@ describe("TasksPage against a live hut", () => {
     expect(filterWantsClosedTasks({ text: "", facets: [{ facet: "state", values: ["done"] }] })).toBe(true);
     expect(filterWantsClosedTasks({ text: "", facets: [{ facet: "state", values: ["archived"] }] })).toBe(true);
   });
+
+  it.each(["waiting", "done", "canceled", "idle"] as const)(
+    "gates TaskDetailPage checklist spinners and timers off for %s tasks with stale doing steps",
+    async (caseKind) => {
+      const staleStart = new Date(Date.now() - 107 * 3_600_000 - 35 * 60_000).toISOString();
+      const base = PREVIEW_ISSUES.find((i) => i.id === 204)!;
+      const taskPage: TaskPage = {
+        ...base,
+        id: 910,
+        key: "E-910",
+        title: `Non-running ${caseKind} task`,
+        status: caseKind === "idle" ? "todo" : caseKind,
+        section: caseKind === "idle" ? "idle" : undefined,
+        live: { state: caseKind === "waiting" ? "waiting" : "idle", alarm: false },
+        plan: { done: 1, total: 2, current: { id: 2, title: "Stale doing step", state: "doing" } },
+        fullPlan: {
+          summary: { done: 1, total: 2, current: { id: 2, title: "Stale doing step", state: "doing" } },
+          steps: [
+            { id: 1, title: "Finished step", state: "done", updated: staleStart },
+            { id: 2, title: "Stale doing step", state: "doing", started: staleStart, updated: staleStart },
+          ],
+        },
+      };
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(() =>
+          Promise.resolve(new Response(JSON.stringify(taskPage), { status: 200, headers: { "content-type": "application/json" } })),
+        ),
+      );
+      const store = createWorkspaceStore({ demoMode: null });
+      store.setState({ connectionMode: "live", activeUrl: "http://100.64.0.5:8787" });
+
+      renderWithProviders(<TaskDetailPage taskId={910} isMac={false} onOpenExternal={() => undefined} />, store);
+
+      const checklist = await screen.findByTestId("task-plan-checklist");
+      expect(screen.getByText(/1 of 2 done$/i)).toBeInTheDocument();
+      expect(checklist.querySelector(".animate-spin")).toBeNull();
+      expect(checklist.querySelector(".animate-pulse")).toBeNull();
+      expect(checklist.querySelector('[data-icon-name="pause-circle"]')).not.toBeNull();
+      expect(checklist.textContent).not.toMatch(/\bactive\b/i);
+      expect(checklist.textContent).not.toContain("107h");
+    },
+  );
 });

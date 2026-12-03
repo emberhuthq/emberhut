@@ -349,9 +349,9 @@ export const PREVIEW_ISSUES: Issue[] = [
     updated: new Date(Date.now() - 8 * 60_000).toISOString(),
     threadRoom: 2,
     plan: {
-      done: 3,
+      done: 4,
       total: 6,
-      current: { id: 4, title: "Verify Tasks hierarchy and Plan checklist interactions", state: "doing" },
+      current: { id: 42, title: "Connect Done / Not now / Archive keyboard shortcuts", state: "doing" },
       eta: "about 35 minutes",
       updated: new Date(Date.now() - 4 * 60_000).toISOString(),
     },
@@ -974,9 +974,9 @@ export const PREVIEW_TASK_PAGES: Record<number, TaskPage> = {
     ],
     fullPlan: {
       summary: {
-        done: 3,
+        done: 4,
         total: 6,
-        current: { id: 4, title: "Build Task Plan checklist & Detail actions", state: "doing" },
+        current: { id: 42, title: "Connect Done / Not now / Archive keyboard shortcuts", state: "doing" },
         eta: "about 35 minutes",
         updated: new Date(Date.now() - 4 * 60_000).toISOString(),
       },

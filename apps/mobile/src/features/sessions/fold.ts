@@ -354,14 +354,17 @@ export function todoChecklist(steps: readonly SessionStep[]): Checklist | null {
   };
 }
 
-/** A task's plan as the checklist: its top-level steps (sub-steps fold into them), skipped ones left out. */
+/** A task's plan as the checklist: leaf steps (sub-steps in place of their parent), skipped ones excluded by `checklistNow`. */
 export function planChecklist(steps: readonly PlanStep[] | null | undefined): Checklist | null {
-  const top = (steps ?? []).filter((x) => x.parent === null || x.parent === undefined);
-  if (top.length === 0) return null;
+  const all = steps ?? [];
+  if (all.length === 0) return null;
+  const parents = new Set(all.flatMap((x) => (x.parent != null ? [x.parent] : [])));
+  const leaves = all.filter((x) => x.parent != null || !parents.has(x.id));
+  if (leaves.length === 0) return null;
   const known = new Set(["done", "doing", "todo", "blocked", "skipped"]);
   return {
     source: "plan",
-    items: top.map((x) => ({
+    items: leaves.map((x) => ({
       id: String(x.id),
       title: x.title,
       state: (known.has(x.state) ? x.state : "todo") as Checklist["items"][number]["state"],
@@ -370,8 +373,11 @@ export function planChecklist(steps: readonly PlanStep[] | null | undefined): Ch
 }
 
 /** Where the checklist stands: done of total, and the step on now (or the next one). */
-export function checklistNow(list: Checklist): { done: number; total: number; now: string | null } {
+export function checklistNow(list: Checklist, running = true): { done: number; total: number; now: string | null } {
   const shown = list.items.filter((i) => i.state !== "skipped");
-  const now = shown.find((i) => i.state === "doing") ?? shown.find((i) => i.state === "blocked") ?? shown.find((i) => i.state === "todo");
+  const now =
+    (running ? shown.find((i) => i.state === "doing") : undefined) ??
+    shown.find((i) => i.state === "blocked") ??
+    shown.find((i) => i.state === "todo");
   return { done: shown.filter((i) => i.state === "done").length, total: shown.length, now: now?.title ?? null };
 }

@@ -26,7 +26,7 @@ import {
 } from "@/ui";
 import { Activity } from "./Activity";
 import { copyDraftFor } from "./copyDraft";
-import { pagePlan, pageStamp, stepLink } from "./plan";
+import { isTaskLiveRunning, pagePlan, pageStamp, stepLink } from "./plan";
 import { PlanChecklist } from "./PlanChecklist";
 import { PlanHeader } from "./PlanHeader";
 import { noOneOnIt } from "./runList";
@@ -168,7 +168,7 @@ export function TaskScreen({ route, navigation }: RootScreenProps<"Task">) {
           )}
           {decision && !shown ? <DecisionContext decision={decision} decideBy={task.decideBy} /> : null}
         </View>
-        {shown ? <PlanChecklist plan={shown} onAnswer={toAsk} /> : null}
+        {shown ? <PlanChecklist plan={shown} running={isTaskLiveRunning(task)} onAnswer={toAsk} /> : null}
         {decision && shown ? (
           <View style={{ gap: spacing.md }} onLayout={(e) => (askAt.current = e.nativeEvent.layout.y)}>
             <View style={{ paddingHorizontal: spacing.xs }}>

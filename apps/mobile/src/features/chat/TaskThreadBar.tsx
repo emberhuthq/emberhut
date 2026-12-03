@@ -3,10 +3,10 @@ import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import type { Issue, Plan, TaskArtifact, ThreadMeta } from "@/api";
 import { copyDraftFor } from "@/features/tasks/copyDraft";
 import { DecisionBlock } from "@/features/tasks/Decision";
-import { isPlanless, planFraction } from "@/features/tasks/plan";
+import { isPlanless, isTaskLiveRunning, planFraction } from "@/features/tasks/plan";
 import { PlanChecklist } from "@/features/tasks/PlanChecklist";
 import { SegmentBar } from "@/features/tasks/PlanMarks";
-import { countLine, isBlocked, planSegments } from "@/features/tasks/planView";
+import { countLine, isBlocked, planCounts, planSegments } from "@/features/tasks/planView";
 import { isServerPath } from "@/api";
 import { actionsStore } from "@/services";
 import { useTask } from "@/state/queries";
@@ -32,10 +32,12 @@ export function TaskThreadBar({ thread, stateIssue, onStop, onOpenTask, onOpenFi
   const page = useTask(thread.task, thread.running === true);
   const full = page.data;
   const task: Issue | undefined = stateIssue ? { ...stateIssue, artifacts: stateIssue.artifacts ?? full?.artifacts } : full;
+  const isLiveRunning = isTaskLiveRunning(task);
   const plan: Plan | null = full?.fullPlan ?? (task?.plan ? { steps: [], summary: task.plan } : null);
   const summary = plan?.summary ?? task?.plan ?? null;
-  const segments = plan && !isPlanless(plan) ? planSegments(plan) : null;
-  const fraction = summary ? (planFraction(summary) ?? 0) : 0;
+  const counts = plan ? planCounts(plan) : null;
+  const segments = plan && !isPlanless(plan) ? planSegments(plan, isLiveRunning) : null;
+  const fraction = counts ? (planFraction({ done: counts.done, total: counts.total }) ?? 0) : summary ? (planFraction(summary) ?? 0) : 0;
   const line = plan ? countLine(plan) : "Plan loading…";
   const decision = task?.status === "waiting" ? (task.decision ?? null) : null;
   const artifacts = task?.artifacts ?? [];
@@ -99,7 +101,7 @@ export function TaskThreadBar({ thread, stateIssue, onStop, onOpenTask, onOpenFi
       {expanded && (
         <ScrollView style={{ maxHeight: 220 }} nestedScrollEnabled>
           <View style={{ gap: spacing.sm, paddingTop: spacing.xs }}>
-            {plan ? <PlanChecklist plan={plan} /> : null}
+            {plan ? <PlanChecklist plan={plan} running={isLiveRunning} /> : null}
             {artifacts.length > 0 && (
               <View style={[styles.chips, { gap: spacing.xs }]}>
                 {artifacts.slice(0, 6).map((a) => {

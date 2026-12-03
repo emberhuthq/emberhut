@@ -43,6 +43,7 @@ export interface PlanTopStep {
 
 export interface PlanBreakdown {
   topLevel: PlanTopStep[];
+  countedLeaves: PlanStep[];
   total: number;
   done: number;
   doing: number;
@@ -260,12 +261,24 @@ export function applyLocalTaskFilter(issues: readonly Issue[], filter: TaskFilte
   });
 }
 
+/** Whether a task currently has an active live run (`task.live?.state === "running"`). */
+export function isTaskLiveRunning(task: Pick<Issue, "status" | "live"> | null | undefined): boolean {
+  if (!task) return false;
+  if (task.status === "done" || task.status === "canceled" || task.status === "waiting") return false;
+  return task.live?.state === "running";
+}
+
 export function computePlanBreakdown(steps: readonly PlanStep[]): PlanBreakdown {
+  const topIds = new Set(steps.filter((s) => s.parent == null).map((s) => s.id));
   const topSteps: PlanStep[] = [];
   const childrenByParent = new Map<number, PlanStep[]>();
+  const parentIds = new Set<number>();
 
   for (const step of steps) {
-    if (step.parent) {
+    if (step.parent != null) {
+      parentIds.add(step.parent);
+    }
+    if (step.parent != null && topIds.has(step.parent)) {
       const arr = childrenByParent.get(step.parent) ?? [];
       arr.push(step);
       childrenByParent.set(step.parent, arr);
@@ -274,17 +287,24 @@ export function computePlanBreakdown(steps: readonly PlanStep[]): PlanBreakdown 
     }
   }
 
+  // Match server plan::summary: a parent with substeps counts via its leaves, and skipped leaves are excluded from total/done.
+  const leaves = steps.filter((step) => step.parent != null || !parentIds.has(step.id));
+  const countedLeaves: PlanStep[] = [];
   let done = 0;
   let doing = 0;
   let blocked = 0;
   let skipped = 0;
   let todo = 0;
 
-  for (const step of topSteps) {
+  for (const step of leaves) {
+    if (step.state === "skipped") {
+      skipped += 1;
+      continue;
+    }
+    countedLeaves.push(step);
     if (step.state === "done") done += 1;
     else if (step.state === "doing") doing += 1;
     else if (step.state === "blocked") blocked += 1;
-    else if (step.state === "skipped") skipped += 1;
     else todo += 1;
   }
 
@@ -293,7 +313,8 @@ export function computePlanBreakdown(steps: readonly PlanStep[]): PlanBreakdown 
       step,
       substeps: childrenByParent.get(step.id) ?? [],
     })),
-    total: topSteps.length,
+    countedLeaves,
+    total: countedLeaves.length,
     done,
     doing,
     blocked,

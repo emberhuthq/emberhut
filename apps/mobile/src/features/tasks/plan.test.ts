@@ -16,6 +16,7 @@ import {
   currentLine,
   firstLine,
   isPlanless,
+  isTaskLiveRunning,
   isWebLink,
   pagePlan,
   pageStamp,
@@ -200,11 +201,23 @@ describe("the checklist", () => {
     expect(rows.filter((r) => r.current).map((r) => r.step.id)).toEqual([2]);
   });
 
-  it("says each step for a screen reader", () => {
+  it("says each step for a screen reader, using paused when not running", () => {
     const rows = planRows(plan);
     expect(stepLabel(rows[3]!)).toBe("Sub-step, Step 4, in progress, current step");
+    expect(stepLabel(rows[3]!, false)).toBe("Sub-step, Step 4, paused");
     expect(stepLabel(rows[4]!)).toBe("Step 5, blocked, No signing key");
     expect(stepLabel(rows[5]!)).toBe("Step 6, skipped");
+  });
+
+  it("gates isTaskLiveRunning strictly on live.state === 'running' and active status", () => {
+    expect(isTaskLiveRunning(issue(1, { status: "working", live: { state: "running", alarm: false } }))).toBe(true);
+    expect(isTaskLiveRunning(issue(2, { status: "todo", live: { state: "running", alarm: false } }))).toBe(true);
+    expect(isTaskLiveRunning(issue(3, { status: "working", live: { state: "idle", alarm: false } }))).toBe(false);
+    expect(isTaskLiveRunning(issue(4, { status: "working", live: { state: "queued", alarm: false } }))).toBe(false);
+    expect(isTaskLiveRunning(issue(5, { status: "waiting", live: { state: "running", alarm: false } }))).toBe(false);
+    expect(isTaskLiveRunning(issue(6, { status: "done", live: { state: "running", alarm: false } }))).toBe(false);
+    expect(isTaskLiveRunning(issue(7, { status: "canceled", live: { state: "running", alarm: false } }))).toBe(false);
+    expect(isTaskLiveRunning(null)).toBe(false);
   });
 
   it("reads a step's link short, and how it opens", () => {

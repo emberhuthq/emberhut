@@ -7,7 +7,7 @@ import { prefsStore } from "@/services";
 import { useEmberhutState } from "@/state/queries";
 import { minTap, useTheme } from "@/theme";
 import { Icon, Text, type TextTone } from "@/ui";
-import { currentLine, isEmptyPlan, isRunningTask, planFraction, planTicks } from "./plan";
+import { currentLine, isEmptyPlan, isRunningTask, isTaskLiveRunning, planFraction, planTicks } from "./plan";
 import { isBlocked, quietText, summarySegments, taskRowKey } from "./planView";
 import { spokenWords, type LiveWords } from "./liveWords";
 import { SegmentBar, TaskLead } from "./PlanMarks";
@@ -143,7 +143,7 @@ function PlanTaskRowView({ task, project, under = null, quiet = null, live = nul
         {planned && bar ? (
           <View style={[styles.line, { gap: spacing.sm, marginTop: spacing.xs }]}>
             <SegmentBar
-              segments={summarySegments(planned)}
+              segments={summarySegments(planned, isTaskLiveRunning(task))}
               fraction={planFraction(planned) ?? 0}
               blocked={isBlocked(task)}
               label={`${planned.done} of ${planned.total} steps done`}

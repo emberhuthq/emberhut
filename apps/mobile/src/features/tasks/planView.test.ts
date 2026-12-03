@@ -9,6 +9,7 @@ import {
   listedCount,
   localSection,
   nextSteps,
+  planCounts,
   planGroups,
   planLists,
   planSegments,
@@ -169,7 +170,14 @@ describe("the segmented bar", () => {
       "todo",
       "todo",
     ]);
-    expect(summarySegments({ done: 1, total: 3, blocker: "No key" })).toEqual(["done", "blocked", "todo"]);
+    expect(summarySegments({ done: 2, total: 5, current: { id: 3, title: "x", state: "doing" } }, false)).toEqual([
+      "done",
+      "done",
+      "todo",
+      "todo",
+      "todo",
+    ]);
+    expect(summarySegments({ done: 1, total: 3, blocker: "No key" }, false)).toEqual(["done", "blocked", "todo"]);
     expect(summarySegments({ done: 0, total: 0 })).toBeNull();
     expect(summarySegments({ done: 3, total: 13 })).toBeNull();
   });
@@ -187,7 +195,31 @@ describe("the segmented bar", () => {
       summary: { done: 2, total: 4 },
     };
     expect(planSegments(plan)).toEqual(["done", "done", "doing", "blocked"]);
+    expect(planSegments(plan, false)).toEqual(["done", "done", "todo", "blocked"]);
     expect(countLine(plan)).toBe("2 of 4 done · 1 blocked · 1 skipped");
+  });
+
+  it("counts leaf substeps rather than parent containers in multi-phase plans", () => {
+    const nested: Plan = {
+      steps: [
+        step(1, "doing"),
+        step(2, "done", { parent: 1 }),
+        step(3, "done", { parent: 1 }),
+        step(4, "done", { parent: 1 }),
+        step(5, "done", { parent: 1 }),
+        step(6, "doing", { parent: 1 }),
+        step(7, "todo", { parent: 1 }),
+        step(8, "todo"),
+        step(9, "todo", { parent: 8 }),
+        step(10, "todo", { parent: 8 }),
+        step(11, "todo", { parent: 8 }),
+      ],
+      // Stale top-level summary intentionally differs to verify leaf counting from steps.
+      summary: { done: 0, total: 2 },
+    };
+    expect(planCounts(nested)).toEqual({ done: 4, total: 9, blocked: 0, skipped: 0 });
+    expect(countLine(nested)).toBe("4 of 9 done");
+    expect(planCounts({ steps: [], summary: { done: 4, total: 9 } })).toEqual({ done: 4, total: 9, blocked: 0, skipped: 0 });
   });
 });
 
@@ -214,8 +246,10 @@ describe("where the plan is", () => {
     expect(nextSteps(plan).map((s) => s.id)).toEqual([5, 7]);
   });
 
-  it("gives only the current step a duration", () => {
+  it("gives only an active running step a duration", () => {
+    const staleStarted = "2026-11-24T00:25:00Z";
     expect(soFar(step(4, "doing", { started: "2026-11-28T11:52:00Z" }), now)).toBe("8m so far");
+    expect(soFar(step(4, "doing", { started: staleStarted }), now, false)).toBeNull();
     expect(soFar(step(4, "done", { started: "2026-11-28T11:52:00Z" }), now)).toBeNull();
     expect(soFar(step(4, "doing"), now)).toBeNull();
   });

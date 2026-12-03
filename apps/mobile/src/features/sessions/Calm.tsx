@@ -398,10 +398,10 @@ function Ring({ done, total, size = 18 }: { done: number; total: number; size?: 
 }
 
 /** The session's checklist pinned under the header: a ring and the step it's on; open, every step ticked or not. */
-export function PinnedChecklist({ list, onToggle }: { list: Checklist; onToggle?: () => void }) {
+export function PinnedChecklist({ list, running = true, onToggle }: { list: Checklist; running?: boolean; onToggle?: () => void }) {
   const { colors, spacing } = useTheme();
   const [open, setOpen] = useState(false);
-  const { done, total, now } = checklistNow(list);
+  const { done, total, now } = checklistNow(list, running);
   const name = list.source === "plan" ? "Plan" : "To-do";
   return (
     <View
@@ -446,7 +446,9 @@ export function PinnedChecklist({ list, onToggle }: { list: Checklist; onToggle?
                   i.state === "done"
                     ? "checkmark-circle"
                     : i.state === "doing"
-                      ? "radio-button-on"
+                      ? running
+                        ? "radio-button-on"
+                        : "pause-circle-outline"
                       : i.state === "blocked"
                         ? "alert-circle-outline"
                         : "ellipse-outline"
@@ -456,7 +458,9 @@ export function PinnedChecklist({ list, onToggle }: { list: Checklist; onToggle?
                   i.state === "done"
                     ? colors.done
                     : i.state === "doing"
-                      ? colors.accent
+                      ? running
+                        ? colors.accent
+                        : colors.textSecondary
                       : i.state === "blocked"
                         ? colors.warning
                         : colors.textTertiary
@@ -465,7 +469,7 @@ export function PinnedChecklist({ list, onToggle }: { list: Checklist; onToggle?
               <Text
                 variant="footnote"
                 tone={i.state === "done" ? "secondary" : "primary"}
-                weight={i.state === "doing" ? "600" : "400"}
+                weight={i.state === "doing" && running ? "600" : "400"}
                 numberOfLines={2}
                 style={[styles.fill, i.state === "done" && styles.struck]}
               >

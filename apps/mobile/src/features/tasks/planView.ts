@@ -152,38 +152,65 @@ export const maxSegments = 12;
  * A row's bar from the plan at a glance: a segment per step it counts, done ones first, then the step it is on (or the
  * blocked one), then the rest. Null: no plan, or too many steps for segments.
  */
-export function summarySegments(summary: PlanSummary | null | undefined): Segment[] | null {
+export function summarySegments(summary: PlanSummary | null | undefined, running = true): Segment[] | null {
   if (!summary || summary.total <= 0 || summary.total > maxSegments) return null;
   const done = Math.min(Math.max(summary.done, 0), summary.total);
   const current = summary.current ? stepState(summary.current.state) : null;
-  const now: Segment | null = summary.blocker || current === STEP_STATE.blocked ? "blocked" : current === STEP_STATE.doing ? "doing" : null;
+  const now: Segment | null =
+    summary.blocker || current === STEP_STATE.blocked ? "blocked" : running && current === STEP_STATE.doing ? "doing" : null;
   const segments: Segment[] = Array.from({ length: summary.total }, (_, i) => (i < done ? "done" : "todo"));
   if (now && done < summary.total) segments[done] = now;
   return segments;
 }
 
+function leafSteps(steps: readonly PlanStep[]): PlanStep[] {
+  const parents = new Set(steps.flatMap((s) => (s.parent != null ? [s.parent] : [])));
+  return steps.filter((s) => s.parent != null || !parents.has(s.id));
+}
+
+/** Leaf-step summary counts, falling back to `plan.summary` when full steps have not loaded yet. */
+export function planCounts(plan: Plan): { done: number; total: number; blocked: number; skipped: number } {
+  if (plan.steps.length === 0) {
+    return { done: plan.summary.done, total: plan.summary.total, blocked: 0, skipped: 0 };
+  }
+  let done = 0;
+  let total = 0;
+  let blocked = 0;
+  let skipped = 0;
+  for (const step of leafSteps(plan.steps)) {
+    const state = stepState(step.state);
+    if (state === STEP_STATE.skipped) {
+      skipped += 1;
+      continue;
+    }
+    total += 1;
+    if (state === STEP_STATE.done) done += 1;
+    else if (state === STEP_STATE.blocked) blocked += 1;
+  }
+  return { done, total, blocked, skipped };
+}
+
 /** The steps a plan counts: steps without sub-steps, and sub-steps in place of theirs; skipped ones left out. */
 export function countedSteps(plan: Plan): PlanStep[] {
-  const parents = new Set(plan.steps.flatMap((s) => (s.parent != null ? [s.parent] : [])));
-  return plan.steps.filter((s) => !parents.has(s.id) && stepState(s.state) !== STEP_STATE.skipped);
+  return leafSteps(plan.steps).filter((s) => stepState(s.state) !== STEP_STATE.skipped);
 }
 
 /** The page's bar: a segment per counted step, in the plan's order. Null past `maxSegments` (a plain bar then). */
-export function planSegments(plan: Plan): Segment[] | null {
+export function planSegments(plan: Plan, running = true): Segment[] | null {
   const counted = countedSteps(plan);
   if (counted.length === 0 || counted.length > maxSegments) return null;
   return counted.map((s) => {
     const state = stepState(s.state);
-    return state === STEP_STATE.done ? "done" : state === STEP_STATE.doing ? "doing" : state === STEP_STATE.blocked ? "blocked" : "todo";
+    if (state === STEP_STATE.done) return "done";
+    if (state === STEP_STATE.doing) return running ? "doing" : "todo";
+    if (state === STEP_STATE.blocked) return "blocked";
+    return "todo";
   });
 }
 
 /** "3 of 6 done · 1 skipped": skipped steps don't count, a step with sub-steps counts as its sub-steps. */
 export function countLine(plan: Plan): string {
-  const { done, total } = plan.summary;
-  const parents = new Set(plan.steps.flatMap((s) => (s.parent != null ? [s.parent] : [])));
-  const skipped = plan.steps.filter((s) => !parents.has(s.id) && stepState(s.state) === STEP_STATE.skipped).length;
-  const blocked = countedSteps(plan).filter((s) => stepState(s.state) === STEP_STATE.blocked).length;
+  const { done, total, blocked, skipped } = planCounts(plan);
   return [`${done} of ${total} done`, blocked > 0 ? `${blocked} blocked` : null, skipped > 0 ? `${skipped} skipped` : null]
     .filter(Boolean)
     .join(" · ");
@@ -239,8 +266,9 @@ export function quietMinutes(task: Issue, sessions: readonly RunnerSession[], no
   return minutes >= quietAfterMinutes ? minutes : null;
 }
 
-/** The current step's time so far: "8m so far". Only the current step shows a duration. */
-export function soFar(step: PlanStep, now: Date = new Date()): string | null {
+/** The current step's time so far: "8m so far". Only the active running step shows a duration. */
+export function soFar(step: PlanStep, now: Date = new Date(), running = true): string | null {
+  if (!running) return null;
   const started = parseInstant(step.started);
   if (!started || stepState(step.state) !== STEP_STATE.doing) return null;
   const minutes = Math.max(0, Math.floor((now.getTime() - started.getTime()) / 60_000));

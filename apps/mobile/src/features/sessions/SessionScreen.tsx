@@ -283,7 +283,7 @@ export function SessionScreen({ route, navigation }: RootScreenProps<"Session">)
   return (
     <Screen padded={false} edges={["bottom"]}>
       <KeyboardAvoider>
-        {checklist && <PinnedChecklist list={checklist} onToggle={leave} />}
+        {checklist && <PinnedChecklist list={checklist} running={running} onToggle={leave} />}
         <View style={styles.fill}>
           <ScrollView
             ref={scroll}

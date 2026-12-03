@@ -7,15 +7,20 @@ import { computePlanBreakdown } from "./taskHierarchy.ts";
 export interface TaskPlanChecklistProps {
   plan?: Plan | null;
   summary?: PlanSummary | null;
+  isRunning: boolean;
   onOpenExternal: (url: string) => void;
 }
 
-function StepIcon({ state }: { state: string }) {
+function StepIcon({ state, isRunning }: { state: string; isRunning: boolean }) {
   switch (state) {
     case "done":
       return <Icon name="check-circle" className="h-4 w-4 shrink-0 text-[var(--eh-success)]" aria-hidden="true" />;
     case "doing":
-      return <Icon name="loader" className="h-4 w-4 shrink-0 animate-spin text-[var(--eh-accent)]" aria-hidden="true" />;
+      return isRunning ? (
+        <Icon name="loader" className="h-4 w-4 shrink-0 animate-spin text-[var(--eh-accent)]" aria-hidden="true" />
+      ) : (
+        <Icon name="pause-circle" className="h-4 w-4 shrink-0 text-[var(--eh-text-muted)]" aria-hidden="true" />
+      );
     case "blocked":
       return <Icon name="alert-octagon" className="h-4 w-4 shrink-0 text-[var(--eh-danger)]" aria-hidden="true" />;
     case "skipped":
@@ -25,12 +30,12 @@ function StepIcon({ state }: { state: string }) {
   }
 }
 
-function segmentFillClass(state: string): string {
+function segmentFillClass(state: string, isRunning: boolean): string {
   switch (state) {
     case "done":
       return "bg-[var(--eh-success)]";
     case "doing":
-      return "bg-[var(--eh-accent)]";
+      return isRunning ? "bg-[var(--eh-accent)]" : "bg-[var(--eh-border)]";
     case "blocked":
       return "bg-[var(--eh-danger)]";
     case "skipped":
@@ -43,14 +48,18 @@ function segmentFillClass(state: string): string {
 function StepRow({
   step,
   indented = false,
+  isRunning,
   onOpenExternal,
 }: {
   step: PlanStep;
   indented?: boolean;
+  isRunning: boolean;
   onOpenExternal: (url: string) => void;
 }) {
   const isDone = step.state === "done";
   const isDoing = step.state === "doing";
+  const isActiveDoing = isDoing && isRunning;
+  const isPausedDoing = isDoing && !isRunning;
   const isBlocked = step.state === "blocked";
   const isSkipped = step.state === "skipped";
 
@@ -60,12 +69,13 @@ function StepRow({
       className={cn(
         "flex items-start gap-2.5 rounded-[8px] px-2.5 py-1.5 transition-colors",
         indented && "ml-6 border-l border-[var(--eh-border-subtle)] pl-3",
-        isDoing && "border border-[var(--eh-accent)]/35 bg-[var(--eh-accent-soft)]/45",
+        isActiveDoing && "border border-[var(--eh-accent)]/35 bg-[var(--eh-accent-soft)]/45",
+        isPausedDoing && "border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]/40",
         isBlocked && "border border-[var(--eh-danger)]/40 bg-[var(--eh-danger-soft)]/45",
       )}
     >
       <span className="mt-0.5">
-        <StepIcon state={step.state} />
+        <StepIcon state={step.state} isRunning={isRunning} />
       </span>
 
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -73,17 +83,21 @@ function StepRow({
           <span
             className={cn(
               "text-[13px] leading-snug",
-              isDoing ? "font-semibold text-[var(--eh-text)]" : isBlocked ? "font-semibold text-[var(--eh-danger-text)]" : "font-medium",
+              isActiveDoing
+                ? "font-semibold text-[var(--eh-text)]"
+                : isBlocked
+                  ? "font-semibold text-[var(--eh-danger-text)]"
+                  : "font-medium",
               isDone && "text-[var(--eh-text-muted)]",
               isSkipped && "text-[var(--eh-text-faint)] line-through",
-              !isDone && !isDoing && !isBlocked && !isSkipped && "text-[var(--eh-text)]",
+              !isDone && !isActiveDoing && !isBlocked && !isSkipped && "text-[var(--eh-text)]",
             )}
           >
             {step.title}
           </span>
 
           <div className="flex shrink-0 items-center gap-1.5">
-            {isDoing && step.started && (
+            {isActiveDoing && step.started && (
               <Badge tone="accent" icon={<Icon name="clock" className="h-2.5 w-2.5" aria-hidden="true" />}>
                 {formatElapsedSince(step.started)}
               </Badge>
@@ -112,14 +126,15 @@ function StepRow({
 }
 
 /** Interactive Plan checklist showing segmented progress, nested substeps, blocked callouts, and ETA. */
-export function TaskPlanChecklist({ plan, summary, onOpenExternal }: TaskPlanChecklistProps) {
+export function TaskPlanChecklist({ plan, summary, isRunning, onOpenExternal }: TaskPlanChecklistProps) {
   const [showEarlier, setShowEarlier] = useState(false);
   const [showLater, setShowLater] = useState(false);
 
   const breakdown = useMemo(() => computePlanBreakdown(plan?.steps ?? []), [plan?.steps]);
   const effectiveSummary = plan?.summary ?? summary;
-  const doneCount = breakdown.total > 0 ? breakdown.done : (effectiveSummary?.done ?? 0);
-  const totalCount = breakdown.total > 0 ? breakdown.total : (effectiveSummary?.total ?? 0);
+  const hasSteps = (plan?.steps?.length ?? 0) > 0;
+  const doneCount = hasSteps ? breakdown.done : (effectiveSummary?.done ?? 0);
+  const totalCount = hasSteps ? breakdown.total : (effectiveSummary?.total ?? 0);
 
   // Fold earlier/later steps automatically on very long plans (> 8 top-level steps).
   const { earlierHidden, visibleSlice, laterHidden } = useMemo(() => {
@@ -129,7 +144,12 @@ export function TaskPlanChecklist({ plan, summary, onOpenExternal }: TaskPlanChe
     }
     const focusIdx = Math.max(
       0,
-      items.findIndex((i) => i.step.state === "doing" || i.step.state === "blocked"),
+      items.findIndex(
+        (i) =>
+          i.step.state === "doing" ||
+          i.step.state === "blocked" ||
+          i.substeps.some((sub) => sub.state === "doing" || sub.state === "blocked"),
+      ),
     );
     const startIdx = showEarlier ? 0 : Math.max(0, focusIdx - 1);
     const endIdx = showLater ? items.length : Math.min(items.length, focusIdx + 4);
@@ -140,7 +160,7 @@ export function TaskPlanChecklist({ plan, summary, onOpenExternal }: TaskPlanChe
     };
   }, [breakdown.topLevel, showEarlier, showLater]);
 
-  if (totalCount === 0 && breakdown.total === 0) {
+  if (!hasSteps && totalCount === 0) {
     return (
       <div
         data-testid="task-plan-empty"
@@ -168,14 +188,14 @@ export function TaskPlanChecklist({ plan, summary, onOpenExternal }: TaskPlanChe
           <h3 className="text-[13px] font-semibold tracking-[-0.01em] text-[var(--eh-text)]">Plan</h3>
           <span className="text-[12.5px] tabular-nums text-[var(--eh-text-muted)]">
             {doneCount} of {totalCount} done
-            {breakdown.doing > 0 ? ` · ${breakdown.doing} active` : ""}
+            {isRunning && breakdown.doing > 0 ? ` · ${breakdown.doing} active` : ""}
             {breakdown.blocked > 0 ? ` · ${breakdown.blocked} blocked` : ""}
             {breakdown.skipped > 0 ? ` · ${breakdown.skipped} skipped` : ""}
           </span>
         </div>
 
         <div className="flex items-center gap-2">
-          {effectiveSummary?.eta && (
+          {effectiveSummary?.eta && doneCount < totalCount && (
             <Badge tone="neutral" icon={<Icon name="clock" className="h-3 w-3" aria-hidden="true" />}>
               ETA: {effectiveSummary.eta}
             </Badge>
@@ -185,7 +205,7 @@ export function TaskPlanChecklist({ plan, summary, onOpenExternal }: TaskPlanChe
       </div>
 
       {/* Multi-segment visual bar + progressbar ARIA semantics */}
-      {breakdown.topLevel.length > 0 ? (
+      {breakdown.countedLeaves.length > 0 && breakdown.countedLeaves.length <= 12 ? (
         <div
           role="progressbar"
           aria-label="Plan progress"
@@ -194,11 +214,11 @@ export function TaskPlanChecklist({ plan, summary, onOpenExternal }: TaskPlanChe
           aria-valuenow={percent}
           className="flex h-2 w-full gap-1 overflow-hidden rounded-full"
         >
-          {breakdown.topLevel.map(({ step }) => (
+          {breakdown.countedLeaves.map((step) => (
             <div
               key={`seg-${step.id}`}
-              title={`${step.title} (${step.state})`}
-              className={cn("h-full flex-1 rounded-full", segmentFillClass(step.state))}
+              title={`${step.title} (${step.state === "doing" && !isRunning ? "paused" : step.state})`}
+              className={cn("h-full flex-1 rounded-full", segmentFillClass(step.state, isRunning))}
             />
           ))}
         </div>
@@ -232,9 +252,9 @@ export function TaskPlanChecklist({ plan, summary, onOpenExternal }: TaskPlanChe
 
           {visibleSlice.map(({ step, substeps }) => (
             <div key={step.id} className="flex flex-col gap-0.5">
-              <StepRow step={step} onOpenExternal={onOpenExternal} />
+              <StepRow step={step} isRunning={isRunning} onOpenExternal={onOpenExternal} />
               {substeps.map((sub) => (
-                <StepRow key={sub.id} step={sub} indented onOpenExternal={onOpenExternal} />
+                <StepRow key={sub.id} step={sub} indented isRunning={isRunning} onOpenExternal={onOpenExternal} />
               ))}
             </div>
           ))}

@@ -110,12 +110,13 @@ const stateWords: Record<StepState, string> = {
 };
 
 /** What a screen reader says for a step: "Sub-step, Build the Mac app, in progress, current step". */
-export function stepLabel(row: PlanRow): string {
+export function stepLabel(row: PlanRow, running = true): string {
+  const stateWord = row.state === STEP_STATE.doing && !running ? "paused" : stateWords[row.state];
   return [
     row.depth === 1 ? "Sub-step" : null,
     row.step.title,
-    stateWords[row.state],
-    row.current && row.state !== STEP_STATE.done ? "current step" : null,
+    stateWord,
+    running && row.current && row.state !== STEP_STATE.done ? "current step" : null,
     row.step.note ? row.step.note : null,
   ]
     .filter(Boolean)
@@ -157,6 +158,13 @@ export function pagePlan(page: TaskPage | undefined): Plan | null {
 
 /** A run is going on it now, or is about to start. */
 export const isRunningTask = (task: Issue): boolean => task.live?.state === "running" || task.live?.state === "queued";
+
+/** Whether a task currently has an active live run (`task.live?.state === "running"`). */
+export function isTaskLiveRunning(task: Pick<Issue, "status" | "live"> | null | undefined): boolean {
+  if (!task) return false;
+  if (task.status === "done" || task.status === "canceled" || task.status === "waiting") return false;
+  return task.live?.state === "running";
+}
 
 /** How long a finished session with no task stays in the Tasks list. */
 const sessionShownMs = 24 * 3_600_000;

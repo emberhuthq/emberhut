@@ -5,7 +5,7 @@ import { inBackground } from "@/log";
 import { mix } from "@/theme/colors";
 import { useTheme } from "@/theme";
 import { Text } from "@/ui";
-import { isRunningTask } from "./plan";
+import { isRunningTask, isTaskLiveRunning } from "./plan";
 import { isBlocked, type Segment } from "./planView";
 
 /** Whether the system asks for less motion; animations stay still then. */
@@ -37,6 +37,7 @@ export function Spinner({ size = 14, color }: { size?: number; color?: string })
   const rotate = turn.interpolate({ inputRange: [0, 1], outputRange: ["0deg", "360deg"] });
   return (
     <Animated.View
+      testID="plan-spinner"
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
       style={{
@@ -89,14 +90,15 @@ export function BlockedMark({ size = 15 }: { size?: number }) {
 /** What a task's row leads with: needs you a filled ember dot, blocked the red mark, running the spinner, queued a still quarter ring, open a ring. */
 export function TaskLead({ task }: { task: Issue }) {
   const { colors } = useTheme();
+  const active = task.status !== "done" && task.status !== "canceled" && task.status !== "waiting";
   const mark =
     task.status === "waiting" ? (
       <Dot color={colors.needsYou} />
     ) : isBlocked(task) ? (
       <BlockedMark />
-    ) : task.live?.state === "running" ? (
+    ) : isTaskLiveRunning(task) ? (
       <Spinner />
-    ) : isRunningTask(task) ? (
+    ) : active && isRunningTask(task) ? (
       <View style={[styles.quarter, { borderColor: mix(colors.info, colors.surface, 0.3), borderTopColor: colors.info }]} />
     ) : (
       <Ring color={colors.textTertiary} />

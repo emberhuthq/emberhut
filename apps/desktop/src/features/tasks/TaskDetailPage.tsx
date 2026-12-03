@@ -33,6 +33,7 @@ import {
 } from "@/features/phase3Data.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import { TaskPlanChecklist } from "./TaskPlanChecklist.tsx";
+import { isTaskLiveRunning } from "./taskHierarchy.ts";
 
 const EMPTY_ISSUES: readonly Issue[] = [];
 const EMPTY_PROJECTS: readonly Project[] = [];
@@ -140,10 +141,16 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
     });
   };
 
+  const clearLive = (): Partial<TaskPage> => (task?.live ? { live: { ...task.live, state: "idle", run: null } } : {});
+
   const handleToggleDone = async () => {
     if (!task) return;
     const nextDone = task.status !== "done";
-    patchLocalTask({ status: nextDone ? "done" : "todo", section: nextDone ? "done" : "not_started" });
+    patchLocalTask({
+      status: nextDone ? "done" : "todo",
+      section: nextDone ? "done" : "not_started",
+      ...(nextDone ? clearLive() : {}),
+    });
     try {
       if (client) {
         await client.applySettings({ todoDone: task.id, done: nextDone });
@@ -158,7 +165,7 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
   const handlePark = async () => {
     if (!task) return;
     const until = new Date(Date.now() + 3 * 86_400_000).toISOString();
-    patchLocalTask({ status: "waiting", section: "idle" });
+    patchLocalTask({ status: "waiting", section: "idle", ...clearLive() });
     try {
       if (client) {
         await client.applySettings({ todoPark: task.id, until });
@@ -172,7 +179,7 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
 
   const handleArchive = async () => {
     if (!task) return;
-    patchLocalTask({ section: "archived" });
+    patchLocalTask({ section: "archived", ...clearLive() });
     try {
       if (client) {
         await client.applySettings({ taskArchive: task.id });
@@ -232,6 +239,7 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
   }
 
   const isRunning = task.status === "working" || task.live?.state === "running";
+  const isLiveRunning = isTaskLiveRunning(task);
   const modLabel = isMac ? "⌘" : "Ctrl+";
 
   const handleSaveRename = async () => {
@@ -279,7 +287,7 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
 
   const handleStopWorker = async () => {
     setConfirmStop(false);
-    patchLocalTask({ status: "waiting", section: "idle" });
+    patchLocalTask({ status: "waiting", section: "idle", ...clearLive() });
     if (client) {
       await client.applySettings({ taskStop: task.id }).catch(() => undefined);
     }
@@ -593,7 +601,12 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
           </Card>
 
           {/* Interactive Plan Checklist */}
-          <TaskPlanChecklist plan={task.fullPlan} summary={task.plan ?? task.fullPlan?.summary} onOpenExternal={onOpenExternal} />
+          <TaskPlanChecklist
+            plan={task.fullPlan}
+            summary={task.plan ?? task.fullPlan?.summary}
+            isRunning={isLiveRunning}
+            onOpenExternal={onOpenExternal}
+          />
 
           {/* Active Ultra Swarm Banner */}
           {task.ultraRun?.on && (
