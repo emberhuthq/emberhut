@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ActivityIndicator, Image, StyleSheet, View, type ImageStyle, type StyleProp } from "react-native";
+import { ActivityIndicator, Image, StyleSheet, View, type ImageLoadEvent, type ImageStyle, type StyleProp } from "react-native";
 import { isServerPath } from "@/api";
 import { api } from "@/services";
 import { useTheme } from "@/theme";
@@ -11,14 +11,23 @@ export interface ServerImageProps {
   style?: StyleProp<ImageStyle>;
   resizeMode?: "cover" | "contain";
   accessibilityLabel?: string;
+  /** Called once the image loads with positive intrinsic dimensions. */
+  onImageSize?: (size: { width: number; height: number }) => void;
 }
 
 /** A picture from Emberhut's server, loaded with this device's session; a spinner until it's in, a mark if it can't be. */
-export function ServerImage({ path, style, resizeMode = "cover", accessibilityLabel }: ServerImageProps) {
+export function ServerImage({ path, style, resizeMode = "cover", accessibilityLabel, onImageSize }: ServerImageProps) {
   const { colors } = useTheme();
   // An https picture loads as itself, without the session; only Emberhut's own paths get it; anything else isn't loaded.
   const source = /^https:\/\//.test(path) ? { uri: path } : isServerPath(path) ? api.files.source(path) : null;
   const [state, setState] = useState<"loading" | "shown" | "failed">(source ? "loading" : "failed");
+  const handleLoad = (e: ImageLoadEvent) => {
+    setState("shown");
+    const size = e?.nativeEvent?.source;
+    if (size && size.width > 0 && size.height > 0) {
+      onImageSize?.({ width: size.width, height: size.height });
+    }
+  };
   return (
     <View style={[styles.frame, { backgroundColor: colors.surfaceRaised }, style]}>
       {source && (
@@ -26,7 +35,7 @@ export function ServerImage({ path, style, resizeMode = "cover", accessibilityLa
           source={source}
           style={StyleSheet.absoluteFill}
           resizeMode={resizeMode}
-          onLoad={() => setState("shown")}
+          onLoad={handleLoad}
           onError={() => setState("failed")}
           accessibilityLabel={accessibilityLabel}
         />

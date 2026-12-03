@@ -12,7 +12,7 @@ import { Button, EmptyState, ErrorState, Icon, Loading, Screen, Text } from "@/u
 import { openOutside, readText, share } from "./fileOut";
 import { reportTitle, viewerKind } from "./files";
 import { ReportView } from "./ReportView";
-import { ServerImage } from "./ServerImage";
+import { VIEWER_BACKDROP, ZoomableImage } from "./ZoomableImage";
 
 /** A server file full screen: a picture, a video, a report; anything else opens in its own app or leaves by Share. */
 export function FileScreen({ route, navigation }: RootScreenProps<"File">) {
@@ -62,9 +62,9 @@ export function FileScreen({ route, navigation }: RootScreenProps<"File">) {
   }
 
   return (
-    <Screen padded={false} edges={["bottom"]}>
+    <Screen padded={false} edges={kind === "image" ? [] : ["bottom"]} style={kind === "image" ? styles.imageFrame : undefined}>
       {kind === "image" ? (
-        <ServerImage path={path} resizeMode="contain" style={styles.fill} accessibilityLabel={name} />
+        <ZoomableImage path={path} accessibilityLabel={name} style={styles.fill} />
       ) : kind === "video" ? (
         <Video path={path} />
       ) : kind === "html" ? (
@@ -85,7 +85,7 @@ export function FileScreen({ route, navigation }: RootScreenProps<"File">) {
         />
       )}
       {problem ? (
-        <Text tone="danger" align="center" style={styles.problem}>
+        <Text tone="danger" align="center" style={[styles.problem, kind === "image" && styles.imageProblem]}>
           {problem}
         </Text>
       ) : null}
@@ -128,6 +128,8 @@ function TextFile({ path }: { path: string }) {
 const styles = StyleSheet.create({
   title: { maxWidth: 220 },
   fill: { flex: 1 },
+  imageFrame: { backgroundColor: VIEWER_BACKDROP },
+  imageProblem: { paddingBottom: 24 },
   actions: { flexDirection: "row", gap: 12 },
   problem: { padding: 12 },
   mono: { fontFamily: monoFont },
