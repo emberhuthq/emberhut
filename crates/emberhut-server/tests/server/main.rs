@@ -71,6 +71,7 @@ mod machine_link;
 mod mcp;
 mod memory;
 mod memory_trust;
+mod message_queue;
 #[expect(
     dead_code,
     reason = "shared harness across server and services test binaries"

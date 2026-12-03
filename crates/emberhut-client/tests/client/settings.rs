@@ -2,9 +2,10 @@
 
 use emberhut_api::chrome::ChromeAction;
 use emberhut_api::facts::FactCategory;
-use emberhut_api::ids::{ChromeProfileId, TrialId};
+use emberhut_api::ids::{ChromeProfileId, MessageId, RoomId, TrialId};
 use emberhut_api::settings::SettingsAction;
 use emberhut_api::switches::SwitchAction;
+use emberhut_api::talk::BusySendMode;
 use emberhut_client::Error;
 use serde_json::json;
 
@@ -21,6 +22,21 @@ fn a_change_posts_its_own_keys() {
     });
     let client = server.client(fresh("r1"));
     client.settings(SettingsAction::SetOn(false)).unwrap();
+    client
+        .settings(SettingsAction::BusySendMode(BusySendMode::Interrupt))
+        .unwrap();
+    client
+        .settings(SettingsAction::QueueCancel {
+            room: RoomId::new(2),
+            message: MessageId::new(15),
+        })
+        .unwrap();
+    client
+        .settings(SettingsAction::QueueRunNow {
+            room: RoomId::new(2),
+            message: MessageId::new(16),
+        })
+        .unwrap();
     let error = client
         .settings(SettingsAction::TrialDrop(TrialId::new(9)))
         .unwrap_err();
@@ -31,7 +47,16 @@ fn a_change_posts_its_own_keys() {
     let sent = server.requests_to("/api/settings");
     assert_eq!(sent[0].method, "POST");
     assert_eq!(sent[0].json(), json!({ "on": false }));
-    assert_eq!(sent[1].json(), json!({ "trialDrop": 9 }));
+    assert_eq!(sent[1].json(), json!({ "busySendMode": "interrupt" }));
+    assert_eq!(
+        sent[2].json(),
+        json!({ "queueCancel": { "room": 2, "message": 15 } })
+    );
+    assert_eq!(
+        sent[3].json(),
+        json!({ "queueRunNow": { "room": 2, "message": 16 } })
+    );
+    assert_eq!(sent[4].json(), json!({ "trialDrop": 9 }));
 }
 
 #[test]

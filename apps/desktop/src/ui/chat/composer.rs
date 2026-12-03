@@ -6,6 +6,7 @@
 //! the Mac's own text fields. Recording a call asks first: it records both sides of the call.
 
 use emberhut_api::calls::RecordAction;
+use emberhut_api::talk::BusySendMode;
 use gpui_kit::TestSupportExt as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Icon;
@@ -16,8 +17,9 @@ use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    Anchor, Animation, AnimationExt as _, AnyElement, App, ClipboardItem, Div, Entity, Hsla,
-    KeyBinding, PathPromptOptions, PromptLevel, SharedString, Window, div, px, transparent_black,
+    Anchor, Animation, AnimationExt as _, AnyElement, App, ClipboardItem, Div, Entity, FontWeight,
+    Hsla, KeyBinding, PathPromptOptions, PromptLevel, SharedString, Window, div, px,
+    transparent_black,
 };
 use std::time::Duration;
 
@@ -174,17 +176,40 @@ impl ChatView {
         let attachments = store.attachments();
         if !text.trim().is_empty() || !attachments.items().is_empty() {
             let can_send = attachments.can_send(&text);
-            return Some(
-                round_button("send", p.accent)
-                    .button_named("Send")
-                    .accessibility_id("send")
-                    .when(!can_send, |d| d.opacity(0.4).cursor_default())
-                    .child(icon(IconName::ArrowUp, p.on_accent, 15.))
-                    .on_click(cx.listener(|this, _, window, cx| this.send(window, cx)))
-                    // Seen by the headless tests (a no-op outside them).
-                    .test_support()
+            let hint = busy_send_hint(is_working(store), store.busy_send_mode());
+            let send = round_button("send", p.accent)
+                .button_named(hint.unwrap_or("Send"))
+                .accessibility_id("send")
+                .when(!can_send, |d| d.opacity(0.4).cursor_default())
+                .when_some(hint, |d, tip| {
+                    d.tooltip(move |window, cx| Tooltip::new(tip).build(window, cx))
+                })
+                .child(icon(IconName::ArrowUp, p.on_accent, 15.))
+                .on_click(cx.listener(|this, _, window, cx| this.send(window, cx)))
+                // Seen by the headless tests (a no-op outside them).
+                .test_support();
+            return Some(match hint {
+                Some(hint) => div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .child(
+                        div()
+                            .id("composer-working-hint")
+                            .px(px(8.))
+                            .py(px(4.))
+                            .rounded(px(999.))
+                            .bg(p.hover)
+                            .text_size(px(11.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(p.muted)
+                            .child(hint)
+                            .test_support(),
+                    )
+                    .child(send)
                     .into_any_element(),
-            );
+                None => send.into_any_element(),
+            });
         }
         if !is_working(store) {
             return None;
@@ -466,6 +491,17 @@ fn pick_files(store: &Entity<Store>, prompt: &'static str, cx: &mut App) {
     .detach();
 }
 
+/// Hint label for sending while the room is actively working.
+pub(super) const fn busy_send_hint(working: bool, mode: BusySendMode) -> Option<&'static str> {
+    if !working {
+        return None;
+    }
+    Some(match mode {
+        BusySendMode::Queue => "Queue message",
+        BusySendMode::Interrupt => "Interrupt & send",
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -475,5 +511,19 @@ mod tests {
         assert!((pulse(0.5) - 1.0).abs() < f32::EPSILON);
         assert!((pulse(0.0) - 0.35).abs() < f32::EPSILON);
         assert!((pulse(1.0) - 0.35).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn busy_send_hint_reflects_working_state_and_mode() {
+        assert_eq!(busy_send_hint(false, BusySendMode::Queue), None);
+        assert_eq!(busy_send_hint(false, BusySendMode::Interrupt), None);
+        assert_eq!(
+            busy_send_hint(true, BusySendMode::Queue),
+            Some("Queue message")
+        );
+        assert_eq!(
+            busy_send_hint(true, BusySendMode::Interrupt),
+            Some("Interrupt & send")
+        );
     }
 }

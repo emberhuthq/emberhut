@@ -11,8 +11,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use emberhut_api::calls::{RecordAction, RecordCallRequest};
-use emberhut_api::ids::RoomId;
+use emberhut_api::ids::{MessageId, RoomId};
+use emberhut_api::settings::SettingsAction;
 use emberhut_api::state::State;
+use emberhut_api::talk::QueuedMessage;
 use gpui_kit::AppContext as _;
 use gpui_kit::Context;
 
@@ -161,6 +163,66 @@ impl Store {
     pub(super) fn notify_failure(&mut self, notice: String, cx: &mut Context<'_, Self>) {
         log::warn!("{notice}");
         self.composer.notice = Some(notice);
+        cx.notify();
+    }
+
+    /// User messages currently waiting in the open room's queue.
+    #[must_use]
+    pub(crate) fn queued(&self) -> &[QueuedMessage] {
+        self.state().map_or(&[], |state| state.queued.as_slice())
+    }
+
+    /// Whether `id` is waiting in the open room's queue.
+    #[must_use]
+    pub(crate) fn is_queued(&self, id: MessageId) -> bool {
+        self.queued().iter().any(|item| item.id == id)
+    }
+
+    /// Removes a waiting message from the open room's queue.
+    pub(crate) fn cancel_queued(&mut self, message: MessageId, cx: &mut Context<'_, Self>) {
+        self.send_queue_action(
+            SettingsAction::QueueCancel {
+                room: self.room,
+                message,
+            },
+            "remove queued message",
+            cx,
+        );
+    }
+
+    /// Cleanly interrupts the active turn and runs a queued message next.
+    pub(crate) fn run_queued_now(&mut self, message: MessageId, cx: &mut Context<'_, Self>) {
+        self.send_queue_action(
+            SettingsAction::QueueRunNow {
+                room: self.room,
+                message,
+            },
+            "run queued message",
+            cx,
+        );
+    }
+
+    fn send_queue_action(
+        &mut self,
+        action: SettingsAction,
+        verb: &'static str,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.composer.notice = None;
+        let (backend, kicker) = (Arc::clone(&self.backend), self.kicker.clone());
+        cx.spawn(async move |this, cx| {
+            let done = cx
+                .background_spawn(async move { backend.settings(action) })
+                .await;
+            kicker.kick();
+            if let Err(error) = done {
+                update_or_log(&this, cx, |store, cx| {
+                    let what = format!("Couldn't {verb}");
+                    store.notify_failure(failure(&what, &error), cx);
+                });
+            }
+        })
+        .detach();
         cx.notify();
     }
 

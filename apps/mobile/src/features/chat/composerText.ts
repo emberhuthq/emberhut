@@ -1,4 +1,5 @@
 import type { SetStateAction } from "react";
+import type { BusySendMode } from "@/api";
 import { minTap } from "@/theme/tokens";
 
 /** Each room's draft after a change to one room's: the others stay as they were, and an emptied one is dropped. */
@@ -18,6 +19,12 @@ export function sendAction(input: { text: string; files: number; sending: boolea
   if (input.sending) return "wait";
   if (input.text.trim() !== "" || input.files > 0) return "send";
   return input.working ? "stop" : "none";
+}
+
+/** Label reflecting what sending will do while the room is already working. */
+export function busySendHint(working: boolean, mode: BusySendMode): string | undefined {
+  if (!working) return undefined;
+  return mode === "interrupt" ? "Interrupt & send" : "Queue message";
 }
 
 /** The hit slop on each side that gives a button of `size` points the app's minimum touch area (minTap). */

@@ -13978,6 +13978,14 @@
           }
         }
       },
+      "BusySendMode": {
+        "type": "string",
+        "description": "What sending a message does while a room is already busy.",
+        "enum": [
+          "queue",
+          "interrupt"
+        ]
+      },
       "CalendarEvent": {
         "type": "object",
         "description": "An event, as the calendar has it.",
@@ -22926,6 +22934,47 @@
           }
         }
       },
+      "QueueTarget": {
+        "type": "object",
+        "description": "`queueCancel` / `queueRunNow`: identify a queued user message in a room.",
+        "required": [
+          "room",
+          "message"
+        ],
+        "properties": {
+          "room": {
+            "$ref": "#/components/schemas/RoomId",
+            "description": "The room holding the queued message."
+          },
+          "message": {
+            "$ref": "#/components/schemas/MessageId",
+            "description": "The queued message id."
+          }
+        }
+      },
+      "QueuedMessage": {
+        "type": "object",
+        "description": "A user message queued behind a room's active turn.",
+        "required": [
+          "id",
+          "text",
+          "at"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/MessageId",
+            "description": "The message's id."
+          },
+          "text": {
+            "type": "string",
+            "description": "Short preview snippet shown in the queued messages tray."
+          },
+          "at": {
+            "$ref": "#/components/schemas/Timestamp",
+            "description": "When the message was queued."
+          }
+        }
+      },
       "Quote": {
         "type": "object",
         "description": "The message a reply quotes, as its bubble shows it.",
@@ -25409,6 +25458,39 @@
               "null"
             ],
             "description": "`true`: the body's room's next answer counts as its account running out (a test of\nthe failover)."
+          },
+          "busySendMode": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BusySendMode",
+                "description": "Set what sending a message does while a room is busy."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "queueCancel": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/QueueTarget",
+                "description": "Cancel a waiting message from a room's queue."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "queueRunNow": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/QueueTarget",
+                "description": "Run a queued message next by cleanly interrupting the room's active turn."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -26199,6 +26281,24 @@
               "$ref": "#/components/schemas/PinnedMessage"
             },
             "description": "Pinned messages in the open room, newest-pinned first. Left out when none are pinned."
+          },
+          "queued": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QueuedMessage"
+            },
+            "description": "The open room's queued user messages waiting behind the running turn, FIFO order."
+          },
+          "busySendMode": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BusySendMode",
+                "description": "What sending a message does while a room is busy (`None` on older servers defaults to `Queue`)."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -26457,6 +26557,17 @@
           "room": {
             "$ref": "#/components/schemas/RoomId",
             "description": "The room; Main when left out."
+          },
+          "mode": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BusySendMode",
+                "description": "Optional per-message override for how sending in a busy room behaves."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },

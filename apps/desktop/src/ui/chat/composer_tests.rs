@@ -504,3 +504,97 @@ fn running_task_thread_keeps_stop_visible_while_sse_is_idle(cx: &mut TestAppCont
     cx.run_until_parked();
     assert_eq!(drawn(cx, window, "stop"), 1, "running thread keeps Stop");
 }
+
+#[gpui_kit::test]
+fn queued_tray_and_bubble_badges_render_and_trigger_actions(cx: &mut TestAppContext) {
+    use emberhut_api::ids::MessageId;
+    use emberhut_api::settings::SettingsAction;
+
+    let (backend, store, window) = open_chat(cx);
+    let queued_msg = crate::fixtures::message_at(
+        88,
+        "2026-01-01T00:00:00Z",
+        json!({"text": "Second question", "mine": true}),
+    );
+    let earlier_msg = crate::fixtures::message_at(
+        87,
+        "2026-01-01T00:00:00Z",
+        json!({"text": "First question", "mine": true}),
+    );
+
+    store.update(cx, |store, cx| {
+        store.take_state_for_tests(
+            state(json!({
+                "busy": true,
+                "live": {"turn": 1, "text": "", "doing": "Working"},
+                "chat": [earlier_msg, queued_msg],
+                "queued": [
+                    { "id": 88, "text": "Second question", "at": "2026-01-01T00:00:01Z" }
+                ]
+            })),
+            cx,
+        );
+    });
+    cx.run_until_parked();
+
+    assert_eq!(drawn(cx, window, "queued-tray"), 1);
+    assert_eq!(drawn(cx, window, "queued-run-now-88"), 1);
+    assert_eq!(drawn(cx, window, "queued-cancel-88"), 1);
+    assert_eq!(drawn(cx, window, "queued-badge-88"), 1);
+    assert_eq!(drawn(cx, window, "queued-badge-87"), 0);
+
+    click(cx, window, "queued-run-now-88");
+    click(cx, window, "queued-cancel-88");
+    assert_eq!(
+        backend.calls(),
+        [
+            Call::Settings(SettingsAction::QueueRunNow {
+                room: RoomId::MAIN,
+                message: MessageId::new(88),
+            }),
+            Call::Settings(SettingsAction::QueueCancel {
+                room: RoomId::MAIN,
+                message: MessageId::new(88),
+            }),
+        ]
+    );
+
+    // Clearing the queue removes both the tray and the per-bubble badge.
+    store.update(cx, |store, cx| {
+        store.take_state_for_tests(
+            state(json!({
+                "busy": false,
+                "live": null,
+                "chat": [earlier_msg, queued_msg],
+                "queued": []
+            })),
+            cx,
+        );
+    });
+    cx.run_until_parked();
+    assert_eq!(drawn(cx, window, "queued-tray"), 0);
+    assert_eq!(drawn(cx, window, "queued-badge-88"), 0);
+}
+
+#[gpui_kit::test]
+fn composer_working_hint_reflects_busy_send_mode(cx: &mut TestAppContext) {
+    let (_backend, store, window) = open_chat(cx);
+    store.update(cx, |store, cx| {
+        store.take_state_for_tests(
+            state(json!({
+                "busy": true,
+                "busySendMode": "queue",
+                "live": {"turn": 1, "text": "", "doing": "Working"}
+            })),
+            cx,
+        );
+    });
+    cx.run_until_parked();
+
+    // No hint before typing.
+    assert_eq!(drawn(cx, window, "composer-working-hint"), 0);
+
+    typed(cx, window, "Follow-up");
+    cx.run_until_parked();
+    assert_eq!(drawn(cx, window, "composer-working-hint"), 1);
+}

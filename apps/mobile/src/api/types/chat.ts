@@ -221,6 +221,16 @@ export interface LiveStep {
   detail?: StepDetail | null;
 }
 
+/** What sending a message does while a room is already busy. */
+export type BusySendMode = "queue" | "interrupt";
+
+/** A user message queued behind the room's running turn. */
+export interface QueuedMessage {
+  id: number;
+  text: string;
+  at: Instant;
+}
+
 /** POST /api/talk. */
 export interface TalkRequest {
   text: string;
@@ -229,6 +239,8 @@ export interface TalkRequest {
   replyTo?: number;
   /** Exact excerpt quoted from the replied-to message (trimmed; at most 1 000 characters). */
   replyQuote?: string;
+  /** Optional per-message override for how sending in a busy room behaves. */
+  mode?: BusySendMode;
 }
 
 /** The answer comes in the chat; a refusal arrives as an error. */

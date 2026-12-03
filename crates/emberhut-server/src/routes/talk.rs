@@ -81,12 +81,13 @@ pub(super) async fn talk(
         }));
     }
     app.talk()
-        .talk_with_files_and_quote(
+        .talk_with_files_and_mode(
             room,
             request.text,
             files,
             request.reply_to.map(message_from_api),
             request.reply_quote,
+            request.mode,
         )
         .await?;
     Ok(Json(TalkReply {

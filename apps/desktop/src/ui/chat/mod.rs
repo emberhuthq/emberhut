@@ -22,6 +22,7 @@ mod paste;
 mod paused;
 mod pinned_bar;
 mod plan_dock;
+mod queued_tray;
 pub(super) mod reading;
 mod replying;
 mod row;
@@ -83,6 +84,8 @@ pub(crate) struct ChatView {
     open_traces: HashSet<MessageId>,
     /// Last trace cache revision observed, to remeasure expanded rows when fetches land.
     traces_seen: u64,
+    /// Ordered queued message ids last synced for remeasuring queued bubble indicators.
+    queued_ids: Vec<MessageId>,
     /// Whether the pinned plan steps list in a task thread is expanded.
     thread_plan: thread_bar::PlanFold,
     /// Whether the Chronicle Spine detail drawer (thinking notes + grouped steps) is open.
@@ -227,6 +230,7 @@ impl ChatView {
             open_events: HashSet::new(),
             open_traces: HashSet::new(),
             traces_seen: 0,
+            queued_ids: Vec::new(),
             thread_plan: thread_bar::PlanFold::Open,
             trail: working::Trail::Closed,
             trail_pin: TrailPin::Auto,
@@ -463,6 +467,7 @@ impl ChatView {
         self.sync_pictures(cx);
         self.sync_traces(cx);
         self.sync_pins(cx);
+        self.sync_queued(cx);
         self.ask = ask::AskArea::of(self.store.read(cx));
     }
 
@@ -476,6 +481,20 @@ impl ChatView {
         }
         if revision != self.pinned_seen {
             self.pinned_seen = revision;
+            self.list.remeasure();
+        }
+    }
+
+    fn sync_queued(&mut self, cx: &mut Context<'_, Self>) {
+        let next: Vec<MessageId> = self
+            .store
+            .read(cx)
+            .queued()
+            .iter()
+            .map(|item| item.id)
+            .collect();
+        if next != self.queued_ids {
+            self.queued_ids = next;
             self.list.remeasure();
         }
     }

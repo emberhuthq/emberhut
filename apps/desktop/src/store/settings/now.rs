@@ -5,6 +5,7 @@
 
 use emberhut_api::environments::EnvGroupId;
 use emberhut_api::switches::McpState;
+use emberhut_api::talk::BusySendMode;
 use emberhut_api::theme::Appearance;
 
 use super::about::listed_count;
@@ -95,6 +96,8 @@ pub(crate) struct Now {
     pub(crate) agents_place: AgentsPlace,
     /// Whether a session's page shows its technical details.
     pub(crate) session_details: bool,
+    /// What sending a message does while a room is working (`Queue` or `Interrupt`).
+    pub(crate) busy_send_mode: BusySendMode,
 }
 
 impl Now {
@@ -215,6 +218,7 @@ impl Store {
             agents_shown: self.agents_shown(),
             agents_place: self.agents_place(),
             session_details: self.session_details(),
+            busy_send_mode: self.busy_send_mode(),
         }
     }
 }

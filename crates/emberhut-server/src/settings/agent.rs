@@ -133,3 +133,109 @@ fn whole_number(value: &Value) -> Option<i64> {
         Some(whole)
     })
 }
+
+/// `{ busySendMode: "queue" | "interrupt" }`: configure what sending in a busy room does.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct BusySendMode;
+
+impl Action for BusySendMode {
+    fn key(&self) -> &'static str {
+        "busySendMode"
+    }
+
+    fn needs_device(&self) -> bool {
+        true
+    }
+
+    async fn apply(&self, ctx: &ActionContext, body: &Body) -> Result<(), ActionError> {
+        let Some(raw) = body.get("busySendMode") else {
+            return Ok(());
+        };
+        let mode: emberhut_api::talk::BusySendMode = serde_json::from_value(raw.clone())
+            .map_err(|_| ActionError::Refused("Invalid busy send mode".to_owned()))?;
+        ctx.app
+            .talk()
+            .set_busy_send_mode(mode)
+            .await
+            .map_err(ActionError::failed)
+    }
+}
+
+/// `{ queueCancel: { room, message } }`: remove a waiting message from a room's queue.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct QueueCancel;
+
+impl Action for QueueCancel {
+    fn key(&self) -> &'static str {
+        "queueCancel"
+    }
+
+    fn needs_device(&self) -> bool {
+        true
+    }
+
+    async fn apply(&self, ctx: &ActionContext, body: &Body) -> Result<(), ActionError> {
+        let Some((room, message)) = parse_queue_target(body, "queueCancel")? else {
+            return Ok(());
+        };
+        ctx.app
+            .talk()
+            .cancel_queued(room, message)
+            .await
+            .map(drop)
+            .map_err(ActionError::failed)
+    }
+}
+
+/// `{ queueRunNow: { room, message } }`: interrupt the active turn and run a queued message next.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct QueueRunNow;
+
+impl Action for QueueRunNow {
+    fn key(&self) -> &'static str {
+        "queueRunNow"
+    }
+
+    fn needs_device(&self) -> bool {
+        true
+    }
+
+    fn apply(
+        &self,
+        ctx: &ActionContext,
+        body: &Body,
+    ) -> impl Future<Output = Result<(), ActionError>> + Send {
+        let res = parse_queue_target(body, "queueRunNow").map(|target| {
+            if let Some((room, message)) = target
+                && !ctx.app.talk().run_queued_now(room, message)
+            {
+                tracing::debug!(
+                    room = room.get(),
+                    message = message.get(),
+                    "queueRunNow target was no longer queued"
+                );
+            }
+        });
+        std::future::ready(res)
+    }
+}
+
+fn parse_queue_target(
+    body: &Body,
+    key: &str,
+) -> Result<Option<(emberhut_core::RoomId, emberhut_core::MessageId)>, ActionError> {
+    let Some(raw) = body.get(key) else {
+        return Ok(None);
+    };
+    let target: emberhut_api::settings::QueueTarget = serde_json::from_value(raw.clone())
+        .map_err(|_| ActionError::Refused("Invalid queue target".to_owned()))?;
+    if target.room.get() <= 0 || target.message.get() <= 0 {
+        return Err(ActionError::Refused(
+            "Queue room and message ids must be positive".to_owned(),
+        ));
+    }
+    Ok(Some((
+        crate::convert::room_from_api(target.room),
+        crate::convert::message_from_api(target.message),
+    )))
+}

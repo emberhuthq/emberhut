@@ -49,6 +49,9 @@ fn actions() -> Vec<Box<dyn AnyAction>> {
         action(tasks::ParkFocus),
         action(agent::On),
         action(agent::Interrupt),
+        action(agent::BusySendMode),
+        action(agent::QueueCancel),
+        action(agent::QueueRunNow),
         action(agent::TestLimit),
         action(agent::CancelCheckin),
         action(agent::StopWatch),
@@ -70,6 +73,9 @@ fn actions() -> Vec<Box<dyn AnyAction>> {
 pub(crate) const ORDER: &[&str] = &[
     "on",
     "interrupt",
+    "busySendMode",
+    "queueCancel",
+    "queueRunNow",
     "testLimit",
     "cancelCheckin",
     "stopWatch",
@@ -124,13 +130,27 @@ impl Body {
     /// The room the body names (`room`: a positive whole number, or such a number as text),
     /// before it is checked to exist.
     pub(crate) fn room(&self) -> Option<RoomId> {
-        let room = match self.get("room")? {
-            Value::Number(number) => number.as_i64().or_else(|| whole(number.as_f64()?))?,
-            Value::String(text) => text.trim().parse::<i64>().ok()?,
-            _ => return None,
-        };
-        (room > 0).then_some(RoomId::new(room))
+        self.get("room")
+            .and_then(parse_positive_i64)
+            .map(RoomId::new)
     }
+
+    /// The room named by a queue action (`queueCancel` / `queueRunNow`), if present.
+    pub(crate) fn queue_room(&self) -> Option<RoomId> {
+        ["queueCancel", "queueRunNow"]
+            .into_iter()
+            .find_map(|key| self.get(key)?.get("room").and_then(parse_positive_i64))
+            .map(RoomId::new)
+    }
+}
+
+fn parse_positive_i64(value: &Value) -> Option<i64> {
+    let number = match value {
+        Value::Number(number) => number.as_i64().or_else(|| whole(number.as_f64()?))?,
+        Value::String(text) => text.trim().parse::<i64>().ok()?,
+        _ => return None,
+    };
+    (number > 0).then_some(number)
 }
 
 /// `number` as an `i64`, when it is a whole number in range.

@@ -8,6 +8,7 @@
 
 pub(crate) mod about;
 pub(crate) mod appearance;
+pub(crate) mod busy_send_mode;
 pub(crate) mod chrome;
 pub(crate) mod chrome_install;
 pub(crate) mod ember_model;
@@ -26,6 +27,7 @@ pub(crate) mod words;
 use gpui_kit::Context;
 
 use self::about::FactsFeed;
+use self::busy_send_mode::BusySendModeSetting;
 use self::chrome::{ChromeFeed, ChromeSheet};
 use self::ember_model::EmberModels;
 use self::ember_name::EmberNaming;
@@ -94,6 +96,7 @@ pub(crate) struct SettingsData {
     facts: FactsFeed,
     chrome: ChromeFeed,
     on_duty: OnDuty,
+    busy_send_mode: BusySendModeSetting,
     naming: EmberNaming,
     models: EmberModels,
     tasks_models: TasksModels,

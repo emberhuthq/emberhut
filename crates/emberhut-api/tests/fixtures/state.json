@@ -24,6 +24,10 @@
   ],
   "on": true,
   "busy": true,
+  "busySendMode": "queue",
+  "queued": [
+    { "id": 44, "text": "Also check the release notes", "at": "2026-11-24T21:51:00.000Z" }
+  ],
   "live": { "text": "", "doing": "Reading the example files", "thinking": "Checking the example files", "startedAt": "2026-11-24T21:50:00.000Z", "turn": 1 },
   "push": true,
   "unread": true,

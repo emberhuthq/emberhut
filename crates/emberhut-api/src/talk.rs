@@ -5,6 +5,32 @@ use serde::{Deserialize, Serialize};
 
 use crate::chat::ChatFile;
 use crate::ids::{MessageId, RoomId};
+use crate::time::Timestamp;
+
+/// What sending a message does while a room is already busy.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub enum BusySendMode {
+    /// Wait in FIFO order behind the running turn (default).
+    #[default]
+    Queue,
+    /// Cleanly interrupt the running turn and start the new message immediately.
+    Interrupt,
+}
+
+/// A user message queued behind a room's active turn.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct QueuedMessage {
+    /// The message's id.
+    pub id: MessageId,
+    /// Short preview snippet shown in the queued messages tray.
+    pub text: String,
+    /// When the message was queued.
+    pub at: Timestamp,
+}
 
 /// Maximum character length of a quoted reply excerpt.
 pub const REPLY_QUOTE_MAX: usize = 1_000;
@@ -35,6 +61,10 @@ pub struct TalkRequest {
     #[serde(default)]
     #[cfg_attr(feature = "validate", garde(dive))]
     pub room: RoomId,
+    /// Optional per-message override for how sending in a busy room behaves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "validate", garde(skip))]
+    pub mode: Option<BusySendMode>,
 }
 
 impl TalkRequest {
@@ -47,7 +77,15 @@ impl TalkRequest {
             reply_to: None,
             reply_quote: None,
             room,
+            mode: None,
         }
+    }
+
+    /// Override the configured busy send mode for this message.
+    #[must_use]
+    pub const fn with_mode(mut self, mode: BusySendMode) -> Self {
+        self.mode = Some(mode);
+        self
     }
 
     /// The same message with these files (stored with `POST /api/uploads`) attached.
@@ -86,4 +124,21 @@ pub struct TalkReply {
     /// The message's id, when the server gives it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<MessageId>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn busy_send_mode_and_request_wire() {
+        let req = TalkRequest::text(RoomId::new(2), "hi").with_mode(BusySendMode::Interrupt);
+        let wire = serde_json::to_value(&req).unwrap();
+        assert_eq!(wire["mode"], "interrupt");
+        assert_eq!(serde_json::from_value::<TalkRequest>(wire).unwrap(), req);
+
+        let plain = TalkRequest::text(RoomId::new(2), "hi");
+        assert!(serde_json::to_value(&plain).unwrap().get("mode").is_none());
+        assert_eq!(BusySendMode::default(), BusySendMode::Queue);
+    }
 }

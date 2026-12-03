@@ -28,6 +28,7 @@ impl ChatView {
             .pt(px(6.))
             .children(self.plan_dock_area(p, cx))
             .children(self.ask_area(p, cx))
+            .children(self.queued_tray(p, cx))
             .children(self.replying_chip(p, cx))
             .child(self.composer(p, cx));
         div().w_full().flex().justify_center().child(column)

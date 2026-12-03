@@ -1,11 +1,11 @@
 import { useCallback, useState, type ComponentRef, type Dispatch, type RefObject, type SetStateAction } from "react";
 import * as Haptics from "expo-haptics";
 import { ActivityIndicator, Image, Linking, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
-import type { ChatFile, ChatQuote } from "@/api";
+import type { BusySendMode, ChatFile, ChatQuote } from "@/api";
 import { inBackground } from "@/log";
 import { monoFont, useTheme } from "@/theme";
 import { ActionSheet, Glass, Icon, Text, type IconName } from "@/ui";
-import { appendSaid, sendAction, slashMatches, slopFor, type SlashShortcut } from "./composerText";
+import { appendSaid, busySendHint, sendAction, slashMatches, slopFor, type SlashShortcut } from "./composerText";
 import { QuoteView } from "./QuoteView";
 import type { Upload } from "./uploads";
 import { useDictation } from "./useDictation";
@@ -26,6 +26,8 @@ export interface ComposerProps {
   dictation?: boolean;
   /** Emberhut is answering: with nothing typed, the button stops it. */
   working?: boolean;
+  /** Configured behavior when sending while working (`queue` vs `interrupt`). */
+  busySendMode?: BusySendMode;
   onStop?: () => void;
   stopLabel?: string;
   /** A send that reports whether it went: the words and files stay in the box until it did. */
@@ -68,6 +70,7 @@ export function Composer({
   onUnquote,
   dictation = false,
   working = false,
+  busySendMode = "queue",
   onStop,
   stopLabel = "Stop Emberhut",
   onSend,
@@ -92,6 +95,7 @@ export function Composer({
   // A shortcut being picked isn't a message yet: Queue and Send now wait for it, and Stop stays.
   const choosing = turn !== null && action === "send" && shortcuts.length === 0;
   const stopOnly = turn !== null && (action === "stop" || (action === "send" && shortcuts.length > 0));
+  const workingHint = action === "send" && !turn ? busySendHint(working, busySendMode) : undefined;
 
   const send = (how: "send" | "queue" | "now" = "send") => {
     if (action === "stop") {
@@ -136,6 +140,15 @@ export function Composer({
       {uploads.uploads.length > 0 && <UploadStrip uploads={uploads.uploads} onRemove={uploads.remove} />}
       {voice.error && <ErrorLine text={voice.error} onHide={voice.clearError} />}
       {uploads.error && <ErrorLine text={uploads.error.text} onHide={uploads.clearError} settings={uploads.error.settings} />}
+      {workingHint ? (
+        <View style={styles.hintRow}>
+          <View style={[styles.hintPill, { backgroundColor: colors.surfaceRaised, borderColor: colors.border }]}>
+            <Text variant="caption" tone="secondary" weight="500">
+              {workingHint}
+            </Text>
+          </View>
+        </View>
+      ) : null}
       {/* Liquid Glass made while the box is at opacity 0 may never draw: UIKit skips the effect at low opacity, and
           expo-glass-effect's wait for visibility doesn't always put it back. The white text then sits straight on the
           messages and pictures under it and can't be read. So the glass (and the field in it, whose text is the screen's)
@@ -178,7 +191,13 @@ export function Composer({
           <TurnButton label="Stop" icon="stop" tone="danger" onPress={() => turn.onStop()} a11y="Stop this turn" disabled={disabled} />
         )}
         {action !== "none" && !choosing && !stopOnly && (
-          <SendButton action={action} onPress={() => send()} stopLabel={turn ? "Stop this turn" : stopLabel} disabled={disabled} />
+          <SendButton
+            action={action}
+            onPress={() => send()}
+            stopLabel={turn ? "Stop this turn" : stopLabel}
+            sendLabel={workingHint}
+            disabled={disabled}
+          />
         )}
       </Glass>
       {choosing && (
@@ -331,11 +350,13 @@ function SendButton({
   action,
   onPress,
   stopLabel,
+  sendLabel,
   disabled,
 }: {
   action: ReturnType<typeof sendAction>;
   onPress: () => void;
   stopLabel: string;
+  sendLabel?: string;
   disabled: boolean;
 }) {
   const { colors } = useTheme();
@@ -346,7 +367,7 @@ function SendButton({
       onPress={onPress}
       disabled={off}
       accessibilityRole="button"
-      accessibilityLabel={stop ? stopLabel : action === "wait" ? "Sending your files" : "Send"}
+      accessibilityLabel={stop ? stopLabel : action === "wait" ? "Sending your files" : (sendLabel ?? "Send")}
       accessibilityState={{ disabled: off }}
       hitSlop={inlineSlop}
       style={({ pressed }) => [
@@ -457,6 +478,8 @@ const styles = StyleSheet.create({
   send: { width: inlineSize, height: inlineSize, borderRadius: inlineSize / 2, alignItems: "center", justifyContent: "center" },
   pressed: { opacity: 0.6 },
   turnButton: { flexDirection: "row", alignItems: "center", height: 34, paddingHorizontal: 14, borderRadius: 17, borderWidth: 1 },
+  hintRow: { flexDirection: "row", justifyContent: "flex-end", paddingHorizontal: 4 },
+  hintPill: { borderRadius: 999, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 8, paddingVertical: 2 },
   slash: { width: 92, fontFamily: monoFont },
   thumb: { width: 64, height: 64, overflow: "hidden" },
   veil: { backgroundColor: "rgba(0,0,0,0.35)" },

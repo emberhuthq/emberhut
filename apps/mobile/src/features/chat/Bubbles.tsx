@@ -16,6 +16,7 @@ export interface BubbleProps {
   files?: readonly ChatFile[] | null;
   reply?: ChatQuote | null;
   threads?: readonly AnchorThread[] | null;
+  queued?: boolean;
   onOpenThread?: (room: number) => void;
   onLink: (url: string) => void;
   /** A long press: reply, copy. */
@@ -53,6 +54,7 @@ export const UserBubble = memo(function UserBubble({
   files,
   reply,
   threads,
+  queued = false,
   onOpenThread,
   onLink,
   onMenu,
@@ -110,6 +112,13 @@ export const UserBubble = memo(function UserBubble({
       {threads && threads.length > 0 && onOpenThread
         ? threads.map((t) => <AnchorThreadLine key={t.room} thread={t} align="right" onOpen={onOpenThread} />)
         : null}
+      {queued ? (
+        <View style={[styles.queuedBadge, { backgroundColor: colors.surfaceRaised, borderColor: colors.border }]}>
+          <Text variant="caption" tone="secondary" weight="500">
+            Queued
+          </Text>
+        </View>
+      ) : null}
     </View>
   );
 });
@@ -246,6 +255,13 @@ const styles = StyleSheet.create({
   bubbleFit: { alignSelf: "flex-start" },
   rollupBadge: {
     alignSelf: "flex-start",
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+  },
+  queuedBadge: {
+    alignSelf: "flex-end",
     borderRadius: 999,
     borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: 8,

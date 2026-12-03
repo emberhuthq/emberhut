@@ -1,5 +1,12 @@
+import type { BusySendMode } from "./chat";
 import type { Day, Instant } from "./common";
 import type { AssistantAccount, UsageRow } from "./state";
+
+/** Target queued message in a room for `queueCancel` / `queueRunNow`. */
+export interface QueueTarget {
+  room: number;
+  message: number;
+}
 
 /**
  * POST /api/settings. One body may carry several of these; the server runs them in a fixed order and answers
@@ -73,6 +80,12 @@ export interface SettingsChange {
     /** The model its sessions run on; empty: the tasks' default. */
     model?: string;
   };
+  /** Set what sending a message does while a room is busy. */
+  busySendMode?: BusySendMode;
+  /** Remove a waiting message from a room's queue before its turn starts. */
+  queueCancel?: QueueTarget;
+  /** Promote a queued message and cleanly interrupt the running turn so it runs next. */
+  queueRunNow?: QueueTarget;
 }
 
 /** GET /api/switches: Emberhut's MCP servers and skills, each on or off. */

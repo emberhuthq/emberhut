@@ -50,7 +50,7 @@ pub(super) async fn settings(
     let body = Body::new(body);
     let room = app
         .state()
-        .resolve(body.room())
+        .resolve(body.room().or_else(|| body.queue_room()))
         .await
         .map_err(ApiError::from)?;
     let ctx = ActionContext { app, room, caller };

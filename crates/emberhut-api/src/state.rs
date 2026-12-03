@@ -29,6 +29,7 @@ use crate::plan::{FocusItem, Loop, Todo, WeekReport};
 use crate::rooms::RoomRow;
 use crate::runner::accounts::ClaudeAccount;
 use crate::runner::agents::AgentNow;
+use crate::talk::{BusySendMode, QueuedMessage};
 use crate::tasks::{Goal, Issue, Project, TaskStatus};
 use crate::theme::ThemeChoice;
 use crate::threads::{CodingThread, ExternalThread, FollowedThread};
@@ -243,6 +244,12 @@ pub struct State {
     /// Pinned messages in the open room, newest-pinned first. Left out when none are pinned.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pinned: Vec<crate::chat::PinnedMessage>,
+    /// The open room's queued user messages waiting behind the running turn, FIFO order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub queued: Vec<QueuedMessage>,
+    /// What sending a message does while a room is busy (`None` on older servers defaults to `Queue`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub busy_send_mode: Option<BusySendMode>,
 }
 
 impl State {

@@ -14,6 +14,7 @@ import { useTheme } from "@/theme";
 import { Button, Chip, ListRow, Screen, Section, Text, usePullRefresh } from "@/ui";
 import { StageTag } from "@/ui/StageTag";
 import { Appearance, RoomsList, SessionsLook } from "./Appearance";
+import { BusySendModeSection } from "./BusySendMode";
 import { Devices, PairAnother } from "./Devices";
 import { EmberHero } from "./EmberHero";
 import { calledIn, groupStatus, type GroupId, type Now } from "./entries";
@@ -59,6 +60,7 @@ function GroupRows({ group, now, renaming }: { group: GroupId; now: Now; renamin
       return (
         <>
           <EmberHero now={now} renaming={renaming} />
+          <BusySendModeSection />
           <OpensRows now={now} />
           <LookSection />
         </>

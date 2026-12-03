@@ -46,6 +46,13 @@ describe("the ember by its name", () => {
   it("opens the Name setting on its card, ready to type", () => {
     expect(entries.find((entry) => entry.id === "ember-name")?.to).toEqual({ group: "ember", focus: "ember-name" });
   });
+
+  it("describes sending while working in queue and interrupt modes", () => {
+    const entry = entries.find((e) => e.id === "busy-send-mode");
+    expect(entry?.title).toBe("Sending while working");
+    expect(entry && lineOf(entry, nothingKnown)).toBe("Queue behind the current reply");
+    expect(entry && lineOf(entry, { ...nothingKnown, busySendMode: "interrupt" })).toBe("Interrupt and send right away");
+  });
 });
 
 describe("Your ember's model", () => {

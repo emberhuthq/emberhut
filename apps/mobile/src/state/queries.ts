@@ -640,12 +640,16 @@ export function useRoomLive(room: number) {
             switch (event.kind) {
               case "snapshot": {
                 const before = state.byRoom[room] ?? null;
+                const turnChanged =
+                  before?.turn !== undefined && event.payload.live?.turn !== undefined && before.turn !== event.payload.live.turn;
                 state.applySnapshot(room, event.payload);
                 if (event.payload.live === null) {
                   clearCachedLive();
                   if (before !== null) {
                     inBackground(client.invalidateQueries({ queryKey: queryKeys.state(room) }), "queries: invalidateQueries");
                   }
+                } else if (turnChanged) {
+                  inBackground(client.invalidateQueries({ queryKey: queryKeys.state(room) }), "queries: invalidateQueries");
                 }
                 break;
               }
@@ -671,8 +675,11 @@ export function useRoomLive(room: number) {
                   talkStore.getState().forget(room);
                 }
                 const handedOff = state.handOff(room, event.payload.turn, event.payload.message.id);
+                const busyUserQueued = event.payload.message.mine && (liveStore.getState().byRoom[room] ?? null) !== null;
                 if (handedOff) {
                   clearCachedLive();
+                }
+                if (handedOff || busyUserQueued) {
                   inBackground(client.invalidateQueries({ queryKey: queryKeys.state(room) }), "queries: invalidateQueries");
                 }
                 break;

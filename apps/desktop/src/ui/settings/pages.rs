@@ -6,13 +6,14 @@
 //! rooms, the dark room, where data goes), Advanced (updates, the server, diagnostics folded,
 //! where the agent works) and the account.
 
+use emberhut_api::talk::BusySendMode;
 use gpui_kit::TestSupportExt as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, Div, FontWeight, div, img, px};
+use gpui_kit::{AnyElement, Div, Entity, FontWeight, div, img, px};
 
 use super::SettingsView;
 use super::group::{Block, block, plain};
@@ -28,6 +29,53 @@ use crate::ui::column;
 use crate::ui::palette::{Pal, category_color};
 use crate::ui::settings_more;
 use crate::ui::widgets::group;
+
+fn busy_send_block(
+    store_entity: &Entity<Store>,
+    current: BusySendMode,
+    problem: Option<String>,
+    p: &Pal,
+) -> Div {
+    let mut row = crate::ui::controls::segments(p);
+    for (id, mode, label) in [
+        ("busy-send-queue", BusySendMode::Queue, "Queue"),
+        ("busy-send-interrupt", BusySendMode::Interrupt, "Interrupt"),
+    ] {
+        let store = store_entity.clone();
+        row = row.child(
+            crate::ui::controls::segment(id, label, current == mode, p)
+                .on_click(move |_, _, cx| {
+                    store.update(cx, |store, cx| store.set_busy_send_mode(mode, cx));
+                })
+                .test_support(),
+        );
+    }
+    let description = match current {
+        BusySendMode::Queue => "Queue messages in order until the current reply finishes.",
+        BusySendMode::Interrupt => {
+            "Cleanly stop the current reply and start your new message right away."
+        }
+    };
+    let content = div()
+        .flex()
+        .flex_col()
+        .gap(px(8.))
+        .child(row)
+        .child(
+            div()
+                .text_size(px(12.))
+                .text_color(p.muted)
+                .child(description),
+        )
+        .children(problem.map(|problem| problem_line(p, problem)));
+    section(
+        p,
+        "Sending while working",
+        None,
+        vec![content.into_any_element()],
+        None,
+    )
+}
 
 fn agents_block(p: &Pal) -> Block {
     let row = nav_row(
@@ -106,6 +154,7 @@ impl SettingsView {
         let hero = self.hero(now, p, cx);
         let store = self.store.read(cx);
         let problem = store.on_duty_problem().map(str::to_owned);
+        let busy_send_problem = store.busy_send_mode_problem().map(str::to_owned);
         let called = store.ember_called().to_owned();
         let mut blocks = vec![block(
             &["on-duty", "ember-name"],
@@ -116,6 +165,10 @@ impl SettingsView {
                 .child(hero)
                 .children(problem.map(|problem| problem_line(p, problem))),
         )];
+        blocks.push(block(
+            &["busy-send-mode"],
+            busy_send_block(&self.store, now.busy_send_mode, busy_send_problem, p),
+        ));
         blocks.push(block(
             &["thinks-with"],
             section(

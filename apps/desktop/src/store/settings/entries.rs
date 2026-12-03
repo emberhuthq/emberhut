@@ -5,6 +5,7 @@
 //! described here. The phone keeps the same ids (`apps/fixtures/settings-entries.json` checks
 //! both).
 
+use emberhut_api::talk::BusySendMode;
 use gpui_kit::assets::IconName;
 
 use super::SettingsPane;
@@ -378,6 +379,25 @@ pub(crate) const ENTRIES: &[Entry] = &[
         "what to call",
         "assistant name",
         "change name",
+    ]),
+    everyday(
+        "busy-send-mode",
+        "Sending while working",
+        Line::Live(|now| match now.busy_send_mode {
+            BusySendMode::Queue => "Queue behind the current reply".to_owned(),
+            BusySendMode::Interrupt => "Interrupt and send right away".to_owned(),
+        }),
+        Group::Ember,
+        Destination::Group,
+        IconName::MessagesSquare,
+    )
+    .also(&[
+        "queue",
+        "interrupt",
+        "busy",
+        "send",
+        "while working",
+        "steer",
     ]),
     everyday(
         "thinks-with",

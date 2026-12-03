@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { minTap } from "@/theme/tokens";
-import { appendSaid, sendAction, setDraft, slashMatches, slopFor } from "./composerText";
+import { appendSaid, busySendHint, sendAction, setDraft, slashMatches, slopFor } from "./composerText";
 
 describe("composer", () => {
   it("keeps each room's draft: typing in one leaves the others as they were", () => {
@@ -26,6 +26,13 @@ describe("composer", () => {
     expect(sendAction({ text: "hi", files: 0, sending: false, working: true })).toBe("send");
     expect(sendAction({ text: "", files: 1, sending: false, working: false })).toBe("send");
     expect(sendAction({ text: "hi", files: 1, sending: true, working: false })).toBe("wait");
+  });
+
+  it("shows working send hint matching active busySendMode", () => {
+    expect(busySendHint(false, "queue")).toBeUndefined();
+    expect(busySendHint(false, "interrupt")).toBeUndefined();
+    expect(busySendHint(true, "queue")).toBe("Queue message");
+    expect(busySendHint(true, "interrupt")).toBe("Interrupt & send");
   });
 
   it("gives every button at least the minimum touch area", () => {

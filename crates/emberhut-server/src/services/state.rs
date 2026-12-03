@@ -134,6 +134,8 @@ pub struct Sections {
     pub task_threads: crate::services::task_threads::TaskThreadService,
     /// `nodeCard` and `nodeLinks` for the requested room or task thread.
     pub nodes: crate::services::nodes::NodeService,
+    /// `queued` and `busySendMode`: the open room's queued messages and busy send setting.
+    pub talk: crate::services::talk::TalkService,
 }
 
 /// Builds the state.
@@ -248,6 +250,52 @@ impl StateService {
         Ok((approvals, needs, views))
     }
 
+    async fn plan_state(&self) -> Result<crate::services::tasks::PlanState, StateError> {
+        self.sections
+            .tasks
+            .plan_state()
+            .await
+            .map_err(StateError::section)
+    }
+
+    async fn health_now(&self) -> Result<api::health_today::HealthToday, StateError> {
+        self.sections
+            .health_data
+            .now()
+            .await
+            .map_err(StateError::section)
+    }
+
+    async fn load_room_extras(
+        &self,
+        room: RoomId,
+    ) -> Result<
+        (
+            Option<api::node::NodeCard>,
+            Vec<api::node::NodeLink>,
+            Vec<api::talk::QueuedMessage>,
+            api::talk::BusySendMode,
+        ),
+        StateError,
+    > {
+        let (node_card, node_links) = self.load_node_graph(room).await?;
+        let queued = self.sections.talk.queued(room);
+        let busy_send_mode = self
+            .sections
+            .talk
+            .busy_send_mode()
+            .await
+            .map_err(StateError::section)?;
+        Ok((node_card, node_links, queued, busy_send_mode))
+    }
+
+    async fn push_ready(&self) -> bool {
+        match &self.push {
+            Some(push) => push.ready().await,
+            None => false,
+        }
+    }
+
     /// The state for `room` (which must exist: see [`Self::resolve`]), as a signed-in device
     /// reads it.
     ///
@@ -263,20 +311,17 @@ impl StateService {
         let threads = self.sections.threads.recent().await?;
         let followed = self.sections.threads.followed().await?;
         let running = self.sections.threads.running(room).await?;
-        let plan = self
-            .sections
-            .tasks
-            .plan_state()
-            .await
-            .map_err(StateError::section)?;
+        let plan = self.plan_state().await?;
         let (thread, task_threads, rows) = self
             .load_thread_rows(room, &snapshot, &plan, &mut chat, now)
             .await?;
         let working = self.sections.workers.working(&plan.issues, &threads);
         let (approvals, needs, task_views) =
             self.needs_and_views(now, &working, &plan.issues).await?;
-        let (node_card, node_links) = self.load_node_graph(room).await?;
-        let live_busy = live.is_some() || thread.as_ref().is_some_and(|t| t.running);
+        let (node_card, node_links, queued, busy_send_mode) = self.load_room_extras(room).await?;
+        let live_busy =
+            live.is_some() || !queued.is_empty() || thread.as_ref().is_some_and(|t| t.running);
+        let push = self.push_ready().await;
         Ok(State {
             room: room_to_api(room),
             rooms: rows,
@@ -302,10 +347,7 @@ impl StateService {
             account: Some(self.sections.accounts.state_account().await?),
             room_account: self.sections.room_accounts.badge(room).await?,
             auth: Some(self.auth_info().await?),
-            push: match &self.push {
-                Some(push) => push.ready().await,
-                None => false,
-            },
+            push,
             builds: Some(self.sections.builds.latest().await?),
             threads,
             followed,
@@ -331,13 +373,7 @@ impl StateService {
             last_call: self.sections.voice.last_call().await?,
             recording: self.sections.calls.recording().await?,
             health_at: self.sections.health_data.health_at().await?,
-            health: Some(
-                self.sections
-                    .health_data
-                    .now()
-                    .await
-                    .map_err(StateError::section)?,
-            ),
+            health: Some(self.health_now().await?),
             screentime_at: self.sections.health_data.screentime_at().await?,
             browser: Some(self.sections.browser.summary().await),
             chrome: self.sections.browser.chrome().summary().await?,
@@ -352,6 +388,8 @@ impl StateService {
             node_card,
             node_links,
             pinned: snapshot_pins(&snapshot),
+            queued,
+            busy_send_mode: Some(busy_send_mode),
         })
     }
 

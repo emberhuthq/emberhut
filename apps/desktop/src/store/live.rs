@@ -368,6 +368,7 @@ impl Store {
         snapshot: &LiveSnapshot,
         cx: &mut Context<'_, Self>,
     ) {
+        let prev_turn_id = self.live_turn.as_ref().and_then(|t| t.turn);
         let ended = (self.live.is_some() || self.live_turn.is_some()) && snapshot.live.is_none();
         let cleared_state = snapshot.live.is_none() && self.clear_state_live(room);
         let next_turn = snapshot.live.as_ref().map(|live| {
@@ -385,8 +386,10 @@ impl Store {
             }
             turn
         });
+        let next_turn_id = next_turn.as_ref().and_then(|t| t.turn);
+        let turn_advanced = next_turn_id.is_some() && prev_turn_id != next_turn_id;
         let next_live = next_turn.as_ref().map(LiveTurn::to_live);
-        if ended {
+        if ended || (turn_advanced && !self.queued().is_empty()) {
             self.kicker.kick();
         }
         if self.live != next_live || self.live_turn != next_turn || cleared_state {
@@ -490,6 +493,8 @@ impl Store {
             self.live_turn = None;
             self.live = None;
             self.clear_state_live(room);
+            self.kicker.kick();
+        } else if message.mine && (self.live.is_some() || self.live_turn.is_some()) {
             self.kicker.kick();
         }
         if changed {

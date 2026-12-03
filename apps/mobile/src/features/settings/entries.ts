@@ -6,6 +6,7 @@
  * checked against too, so the two lists can't drift.
  */
 
+import type { BusySendMode } from "@/api";
 import type { IconName } from "@/ui";
 
 /** Settings' groups, in the chips' order. Account shows only in builds with the emberhut.com account. */
@@ -79,6 +80,8 @@ export interface Now {
   agentsPlace: "below" | "above";
   /** A session's screen shows every step, thinking, timers and tokens (this device's choice). */
   sessionDetails: boolean;
+  /** What sending a message does while a room is working (`queue` vs `interrupt`). */
+  busySendMode: BusySendMode;
 }
 
 /** Nothing known yet. */
@@ -98,6 +101,7 @@ export const nothingKnown: Now = {
   showAgents: true,
   agentsPlace: "below",
   sessionDetails: false,
+  busySendMode: "queue",
 };
 
 /** Where opening a setting goes: its group's screen, or a screen of its own. */
@@ -157,6 +161,15 @@ export const entries: readonly Entry[] = [
     // Its group's card, its name open to type a new one.
     to: { group: "ember", focus: "ember-name" },
     icon: "pencil-outline",
+  },
+  {
+    id: "busy-send-mode",
+    title: "Sending while working",
+    line: (now) => (now.busySendMode === "interrupt" ? "Interrupt and send right away" : "Queue behind the current reply"),
+    group: "ember",
+    synonyms: ["queue", "interrupt", "busy", "send", "while working", "steer"],
+    to: { group: "ember" },
+    icon: "chatbubbles-outline",
   },
   {
     id: "thinks-with",

@@ -30,11 +30,13 @@ use crate::answers::AnswerRequest;
 use crate::builds::BuildReport;
 use crate::facts::FactCategory;
 use crate::ids::{
-    ArtifactId, DeviceId, FactId, GoalId, JobId, ProjectId, RoomId, TaskId, TrialId, WatchId,
+    ArtifactId, DeviceId, FactId, GoalId, JobId, MessageId, ProjectId, RoomId, TaskId, TrialId,
+    WatchId,
 };
 use crate::patch::Patch;
 use crate::serde_util::is_false;
 use crate::state::State;
+use crate::talk::BusySendMode;
 use crate::tasks::ProjectStatus;
 use crate::time::{Day, Timestamp};
 
@@ -123,6 +125,37 @@ pub enum SettingsAction {
     },
     /// Sign a device out: `{ authRevoke }`.
     AuthRevoke(DeviceId),
+    /// Set what sending a message does while a room is busy: `{ busySendMode }`.
+    BusySendMode(BusySendMode),
+    /// Remove a waiting message from a room's queue: `{ queueCancel: { room, message } }`.
+    QueueCancel {
+        /// The room holding the queued message.
+        room: RoomId,
+        /// The queued message id.
+        message: MessageId,
+    },
+    /// Promote a queued message and interrupt the room's active turn so it runs next:
+    /// `{ queueRunNow: { room, message } }`.
+    QueueRunNow {
+        /// The room holding the queued message.
+        room: RoomId,
+        /// The queued message id.
+        message: MessageId,
+    },
+}
+
+/// `queueCancel` / `queueRunNow`: identify a queued user message in a room.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[cfg_attr(feature = "validate", derive(garde::Validate))]
+pub struct QueueTarget {
+    /// The room holding the queued message.
+    #[cfg_attr(feature = "validate", garde(dive))]
+    pub room: RoomId,
+    /// The queued message id.
+    #[cfg_attr(feature = "validate", garde(dive))]
+    pub message: MessageId,
 }
 
 /// `taskSet`: the fields given change, the rest stay.
@@ -464,6 +497,18 @@ pub struct SettingsRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "validate", garde(skip))]
     pub test_limit: Option<bool>,
+    /// Set what sending a message does while a room is busy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "validate", garde(skip))]
+    pub busy_send_mode: Option<BusySendMode>,
+    /// Cancel a waiting message from a room's queue.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "validate", garde(dive))]
+    pub queue_cancel: Option<QueueTarget>,
+    /// Run a queued message next by cleanly interrupting the room's active turn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "validate", garde(dive))]
+    pub queue_run_now: Option<QueueTarget>,
 }
 
 /// `ui`: what the app hides from now on. A switch left out (or not `true`/`false`) stays.
@@ -609,6 +654,18 @@ impl From<SettingsAction> for SettingsRequest {
                 auth_revoke: Some(device),
                 ..none
             },
+            SettingsAction::BusySendMode(mode) => Self {
+                busy_send_mode: Some(mode),
+                ..none
+            },
+            SettingsAction::QueueCancel { room, message } => Self {
+                queue_cancel: Some(QueueTarget { room, message }),
+                ..none
+            },
+            SettingsAction::QueueRunNow { room, message } => Self {
+                queue_run_now: Some(QueueTarget { room, message }),
+                ..none
+            },
         }
     }
 }
@@ -649,6 +706,24 @@ mod tests {
         assert_eq!(
             wire(SettingsAction::TrialKeep(TrialId::new(9))),
             r#"{"trialKeep":9}"#
+        );
+        assert_eq!(
+            wire(SettingsAction::BusySendMode(BusySendMode::Interrupt)),
+            r#"{"busySendMode":"interrupt"}"#
+        );
+        assert_eq!(
+            wire(SettingsAction::QueueCancel {
+                room: RoomId::new(2),
+                message: MessageId::new(15),
+            }),
+            r#"{"queueCancel":{"room":2,"message":15}}"#
+        );
+        assert_eq!(
+            wire(SettingsAction::QueueRunNow {
+                room: RoomId::new(2),
+                message: MessageId::new(15),
+            }),
+            r#"{"queueRunNow":{"room":2,"message":15}}"#
         );
     }
 

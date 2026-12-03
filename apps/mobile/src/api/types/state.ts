@@ -3,7 +3,7 @@ import type { Approval } from "./approvals";
 import type { AreaTree } from "./areas";
 import type { AuthInfo } from "./auth";
 import type { BrowserInfo, ChromePairing, ChromeProfile } from "./browser";
-import type { ChatMsg, Live, PinnedMessage } from "./chat";
+import type { BusySendMode, ChatMsg, Live, PinnedMessage, QueuedMessage } from "./chat";
 import type { ModelBadge } from "./emberModel";
 import type { NodeCard, NodeLink } from "./node";
 import type { RoomAccountBadge } from "./roomAccount";
@@ -373,4 +373,8 @@ export interface EmberhutState {
   nodeLinks?: NodeLink[] | null;
   /** Pinned messages in the open room, newest-pinned first. */
   pinned?: PinnedMessage[] | null;
+  /** The open room's queued user messages waiting behind the running turn, FIFO order. */
+  queued?: QueuedMessage[];
+  /** What sending a message does while a room is busy ("queue" by default on older servers). */
+  busySendMode?: BusySendMode | null;
 }

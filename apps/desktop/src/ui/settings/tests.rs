@@ -11,6 +11,7 @@ use emberhut_api::facts::{FactCategory, FactsPage};
 use emberhut_api::ids::{ChromeProfileId, FactId, RoomId, TrialId};
 use emberhut_api::settings::{FactChange, FactProfile, SettingsAction};
 use emberhut_api::switches::SwitchAction;
+use emberhut_api::talk::BusySendMode;
 use gpui_kit::component::input::InputState;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{Focusable as _, TestAppContext, VisualTestContext, px};
@@ -1960,4 +1961,36 @@ fn agents_settings_loads_and_saves_persona_multi_approver_policies_and_trusted_r
         vec!["lead-a", "lead-b"]
     );
     assert_eq!(state.trusted_requesters.len(), 2);
+}
+
+#[gpui_kit::test]
+fn busy_send_mode_setting_switches_between_queue_and_interrupt(cx: &mut TestAppContext) {
+    let (backend, store, _view, mut cx) = open_settings_view(cx, Some(SettingsPane::Ember));
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        window.click("busy-send-interrupt", cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        store.read_with(&cx, |store, _| store.busy_send_mode()),
+        BusySendMode::Interrupt
+    );
+
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        window.click("busy-send-queue", cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        store.read_with(&cx, |store, _| store.busy_send_mode()),
+        BusySendMode::Queue
+    );
+
+    assert_eq!(
+        backend.calls(),
+        [
+            Call::Settings(SettingsAction::BusySendMode(BusySendMode::Interrupt)),
+            Call::Settings(SettingsAction::BusySendMode(BusySendMode::Queue)),
+        ]
+    );
 }

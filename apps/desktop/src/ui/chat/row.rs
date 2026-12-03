@@ -68,25 +68,32 @@ impl ChatView {
             .collect()
     }
 
+    fn place_state(&self, id: MessageId, view: &WeakEntity<Self>) -> Place {
+        let (copy_view, all_view) = (view.clone(), view.clone());
+        Place {
+            message: id,
+            width: self.text_width,
+            copied: self
+                .copied
+                .filter(|&(message, _)| message == id)
+                .map(|(_, index)| index),
+            on_copy: Rc::new(move |index, _, cx| {
+                on_view(&copy_view, cx, |this, cx| this.copy_quote(id, index, cx));
+            }),
+            whole: self.whole.contains(&id),
+            on_show_all: Rc::new(move |_, cx| {
+                on_view(&all_view, cx, |this, cx| this.show_whole(id, cx));
+            }),
+        }
+    }
+
     /// What the row of `message` needs from the view.
     pub(super) fn row_state(&mut self, message: &ChatMessage, cx: &Context<'_, Self>) -> RowState {
         let id = message.id;
         let pinned = message.pinned;
         let excerpt = message.text.clone();
         let view = cx.entity().downgrade();
-        let (
-            reply_view,
-            pin_view,
-            copy_view,
-            all_view,
-            trace_view,
-            thread_view,
-            down_view,
-            selected_view,
-            quote_view,
-        ) = (
-            view.clone(),
-            view.clone(),
+        let (reply_view, pin_view, trace_view, thread_view, down_view, selected_view, quote_view) = (
             view.clone(),
             view.clone(),
             view.clone(),
@@ -96,26 +103,15 @@ impl ChatView {
             view.clone(),
         );
         let trace_open = self.open_traces.contains(&id);
-        let trace_state = self.store.read(cx).message_trace(id).cloned();
+        let place = self.place_state(id, &view);
+        let store = self.store.read(cx);
+        let trace_state = store.message_trace(id).cloned();
+        let queued = store.is_queued(id);
         RowState {
             parsed: self.parsed.get(message),
             lit: self.lit == Some(id),
             now: self.now.clone(),
-            place: Place {
-                message: id,
-                width: self.text_width,
-                copied: self
-                    .copied
-                    .filter(|&(message, _)| message == id)
-                    .map(|(_, index)| index),
-                on_copy: Rc::new(move |index, _, cx| {
-                    on_view(&copy_view, cx, |this, cx| this.copy_quote(id, index, cx));
-                }),
-                whole: self.whole.contains(&id),
-                on_show_all: Rc::new(move |_, cx| {
-                    on_view(&all_view, cx, |this, cx| this.show_whole(id, cx));
-                }),
-            },
+            place,
             on_reply: Rc::new(move |window, cx| {
                 on_view(&reply_view, cx, |this, cx| this.reply_to(id, window, cx));
             }),
@@ -169,6 +165,7 @@ impl ChatView {
                     this.quote_message_excerpt(id, &selected, window, cx);
                 });
             }),
+            queued,
         }
     }
 

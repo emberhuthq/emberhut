@@ -48,6 +48,7 @@ import { NodeDetailsSheet } from "./NodeDetailsSheet";
 import { computeChatTopInset } from "./pinnedMessages";
 import { PinnedMessagesBar } from "./PinnedMessagesBar";
 import { PinnedMessagesSheet } from "./PinnedMessagesSheet";
+import { QueuedTray } from "./QueuedTray";
 import { QuoteSelectionSheet } from "./QuoteSelectionSheet";
 import { quoteExcerptOf, quoteOf } from "./rows";
 import { emberhutStatus } from "./status";
@@ -86,6 +87,9 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
       threadRunning: thread?.running === true,
     }),
   );
+  const queued = useMemo(() => (here ? (data?.queued ?? []) : []), [here, data?.queued]);
+  const queuedIds = useMemo(() => new Set(queued.map((item) => item.id)), [queued]);
+  const busySendMode = data?.busySendMode ?? "queue";
   const pending = useTalk((s) => s.pending[room]);
   const sent = pending !== undefined && chat !== undefined && delivered(pending, chat);
   const latest = useMemo(() => chat?.findLast((m) => !m.mine && !m.event)?.id, [chat]);
@@ -260,6 +264,7 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
         startedAt={live?.startedAt ?? null}
         turnId={live?.turn ?? null}
         handedOffId={handedOffId}
+        queuedIds={queuedIds}
         hasEarlier={here && data?.earlier === true && !complete}
         onLoadEarlier={() => chatStore.getState().loadEarlier(room)}
         onReply={(m) => setQuoted({ room, quote: quoteOf(m) })}
@@ -342,6 +347,14 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
           {offline && <OfflineBanner reason={offline} />}
           {handoff && <HandoffBanner line={handoff} onOpen={() => navigation.navigate("Browser")} />}
           {live?.plan && live.plan.length > 0 ? <LivePlanDock items={live.plan} /> : null}
+          {queued.length > 0 ? (
+            <QueuedTray
+              items={queued}
+              busy={settings.isPending}
+              onRunNow={(id) => settings.mutate({ queueRunNow: { room, message: id } })}
+              onCancel={(id) => settings.mutate({ queueCancel: { room, message: id } })}
+            />
+          ) : null}
         </View>
         <Composer
           text={text}
@@ -352,6 +365,7 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
           onUnquote={() => setQuoted(null)}
           dictation={data?.voice === true}
           working={working}
+          busySendMode={busySendMode}
           onStop={stop}
           onSend={send}
           disabled={waiting !== undefined}

@@ -8,13 +8,14 @@ use std::rc::Rc;
 use emberhut_api::chat::ChatMessage;
 use emberhut_api::ids::MessageId;
 use emberhut_api::node::{RollupMeta, RollupTrigger};
+use gpui_kit::TestSupportExt as _;
 use gpui_kit::assets::IconName as AssetIcon;
 use gpui_kit::component::Icon;
 use gpui_kit::component::menu::ContextMenuExt as _;
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, Div, ElementId, Entity, FontWeight, MouseButton, Pixels, Point, Role,
-    SharedString, Stateful, TestSupportExt as _, Window, div, px, relative,
+    SharedString, Stateful, Window, div, px, relative,
 };
 use jiff::ZonedDateTime;
 
@@ -71,6 +72,8 @@ pub(crate) struct RowState {
     pub(crate) selected_excerpt: SelectedExcerpt,
     /// Quotes the highlighted excerpt inside this message.
     pub(crate) on_quote_selection: OnQuoteSelection,
+    /// Whether this message is currently waiting in the room's queue.
+    pub(crate) queued: bool,
 }
 
 /// Records the start of a left-button pointer drag inside one message bubble.
@@ -146,6 +149,7 @@ pub(crate) fn bubble(
                         .children(parts.chips),
                 )
             })
+            .when(row.queued, |d| d.child(queued_badge(message.id, p)))
             .children(parts.threads)
     } else {
         let col = column
@@ -170,8 +174,25 @@ pub(crate) fn bubble(
                 )
             })
             .children(parts.trace)
+            .when(row.queued, |d| d.child(queued_badge(message.id, p)))
             .children(parts.threads)
     }
+}
+
+fn queued_badge(message_id: MessageId, p: &Pal) -> AnyElement {
+    let badge_id = SharedString::from(format!("queued-badge-{message_id}"));
+    div()
+        .id(ElementId::Name(badge_id))
+        .px(px(7.))
+        .py(px(1.))
+        .rounded(px(999.))
+        .bg(p.hover)
+        .text_size(px(11.))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(p.muted)
+        .child("Queued")
+        .test_support()
+        .into_any_element()
 }
 
 fn pinned_badge(message_id: MessageId, p: &Pal) -> AnyElement {

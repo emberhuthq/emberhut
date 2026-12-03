@@ -48,4 +48,32 @@ describe("GET /api/state", () => {
     server.on("GET", "/api/state", () => json(304, null));
     await expect(api.state.get({ room: 1, looking: false })).rejects.toMatchObject({ status: 304 });
   });
+
+  it("reads queued messages and sends busySendMode / queue actions via settings", async () => {
+    const { server, api } = fakeApi();
+    server.on("GET", "/api/state", () =>
+      json(200, {
+        ...state(1, "Working"),
+        busy: true,
+        busySendMode: "queue",
+        queued: [{ id: 44, text: "Queued item", at: "2026-01-01T00:00:00.000Z" }],
+      }),
+    );
+    server.on("POST", "/api/settings", () => json(200, { ok: true, ...state(1, "Done") }));
+
+    const fetched = await api.state.get({ room: 1, looking: true });
+    expect(fetched.busySendMode).toBe("queue");
+    expect(fetched.queued).toEqual([{ id: 44, text: "Queued item", at: "2026-01-01T00:00:00.000Z" }]);
+
+    await api.settings.apply({ busySendMode: "interrupt" });
+    await api.settings.apply({ queueCancel: { room: 1, message: 44 } });
+    await api.settings.apply({ queueRunNow: { room: 1, message: 45 } });
+
+    const bodies = server.to("/api/settings").map((r) => r.body);
+    expect(bodies).toEqual([
+      { busySendMode: "interrupt" },
+      { queueCancel: { room: 1, message: 44 } },
+      { queueRunNow: { room: 1, message: 45 } },
+    ]);
+  });
 });

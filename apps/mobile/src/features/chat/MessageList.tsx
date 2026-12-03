@@ -61,6 +61,8 @@ export interface MessageListProps {
   turnId?: number | null;
   /** Id of the message that was just morphed atomically from the live stream. */
   handedOffId?: number | null;
+  /** User message ids currently queued behind the active turn. */
+  queuedIds?: ReadonlySet<number>;
   hasEarlier: boolean;
   onLoadEarlier: () => Promise<void>;
   onReply: (m: ChatMsg) => void;
@@ -381,6 +383,7 @@ export function MessageList(props: MessageListProps) {
                 files={m.files}
                 reply={m.reply}
                 threads={m.threads}
+                queued={props.queuedIds?.has(m.id) ?? false}
                 onOpenThread={props.onOpenThread}
                 onLink={onLink}
                 onMenu={() => setMenu(m)}
@@ -457,6 +460,8 @@ export function MessageList(props: MessageListProps) {
       ]
     : [];
 
+  const listExtra = useMemo(() => ({ queuedIds: props.queuedIds, pinnedIds, highlightedId }), [props.queuedIds, pinnedIds, highlightedId]);
+
   return (
     <View style={styles.fill}>
       {/* Upside down, the list would get iOS 26's scroll-edge fade over all of it: the Chat tab's stack screen turns
@@ -466,6 +471,7 @@ export function MessageList(props: MessageListProps) {
         inverted
         renderScrollComponent={scroller}
         data={opening ? [] : items}
+        extraData={listExtra}
         keyExtractor={(item) => item.key}
         renderItem={renderItem}
         // Inverted: the content's top is the screen's bottom.

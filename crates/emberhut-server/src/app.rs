@@ -950,6 +950,7 @@ impl AppState {
                 approvals: approvals.clone(),
                 task_threads: task_threads.clone(),
                 nodes: node_service.clone(),
+                talk: talk.clone(),
             },
         )
         .with_push(push.clone());

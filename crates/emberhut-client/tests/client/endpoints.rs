@@ -4,7 +4,7 @@ use emberhut_api::answers::AnswerRequest;
 use emberhut_api::chat::HistoryQuery;
 use emberhut_api::headers::{self, ETag};
 use emberhut_api::ids::{MessageId, RoomId, TaskId};
-use emberhut_api::talk::TalkRequest;
+use emberhut_api::talk::{BusySendMode, TalkRequest};
 use emberhut_api::task_actions::TaskAction;
 use emberhut_api::task_message::{MessageTo, TaskMessageRequest};
 use emberhut_api::task_search::TaskQuery;
@@ -151,6 +151,14 @@ fn talk_posts_the_message() {
     assert_eq!(
         sent.json(),
         json!({ "text": "Hello", "files": [], "room": 2 })
+    );
+
+    let override_request =
+        TalkRequest::text(RoomId::new(2), "Urgent").with_mode(BusySendMode::Interrupt);
+    client.talk(&override_request).unwrap();
+    assert_eq!(
+        server.requests_to("/api/talk")[1].json(),
+        json!({ "text": "Urgent", "files": [], "room": 2, "mode": "interrupt" })
     );
 }
 

@@ -51,6 +51,12 @@ fn reads_the_state_fixture() {
     assert_eq!(switcher.open.len(), 2);
     assert_eq!(switcher.folded.len(), 1);
     assert_eq!(switcher.archived.len(), 1);
+    assert_eq!(
+        state.busy_send_mode,
+        Some(emberhut_api::talk::BusySendMode::Queue)
+    );
+    assert_eq!(state.queued.len(), 1);
+    assert_eq!(state.queued[0].id, MessageId::new(44));
 }
 
 #[test]
@@ -213,6 +219,8 @@ fn reads_an_older_server() {
             && state.ui.is_none()
             && state.account.is_none()
             && state.auth.is_none()
+            && state.busy_send_mode.is_none()
+            && state.queued.is_empty()
     );
 }
 

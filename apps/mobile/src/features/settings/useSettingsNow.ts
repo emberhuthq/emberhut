@@ -50,5 +50,6 @@ export function useSettingsNow(): Now {
     showAgents,
     agentsPlace,
     sessionDetails,
+    busySendMode: state.data?.busySendMode ?? "queue",
   };
 }
