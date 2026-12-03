@@ -3,6 +3,18 @@
 :root {
   --eh-font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "SF Pro Text", system-ui, sans-serif;
   --eh-font-mono: "JetBrains Mono", "SF Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --eh-font-ui: var(--eh-font-sans);
+  --eh-font-size-base: 14px;
+  --eh-line-height-base: 1.5;
+  --eh-radius-sm: 7px;
+  --eh-radius-md: 9px;
+  --eh-radius-lg: 12px;
+  --eh-radius-bubble: 18px;
+  --eh-control-h-sm: 28px;
+  --eh-control-h-md: 32px;
+  --eh-control-h-lg: 36px;
+  --eh-card-pad: 14px;
+  --eh-msg-gap: 8px;
   --eh-ease: cubic-bezier(0.22, 1, 0.36, 1);
   color-scheme: light dark;
 }
@@ -24,9 +36,9 @@
     padding: 0;
     background-color: var(--eh-bg);
     color: var(--eh-text);
-    font-family: var(--eh-font-sans);
-    font-size: 14px;
-    line-height: 1.5;
+    font-family: var(--eh-font-ui, var(--eh-font-sans));
+    font-size: var(--eh-font-size-base, 14px);
+    line-height: var(--eh-line-height-base, 1.5);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
@@ -161,4 +173,20 @@
 :root[data-reduced-motion="true"] *::after {
   transition-duration: 0.01ms !important;
   animation: none !important;
+}
+
+/* Chat framing styles (open canvas vs contained bubbles) and radius coupling */
+[data-chat-role="user"] > div:first-child > div:last-child {
+  border-radius: var(--eh-radius-bubble);
+  border-bottom-right-radius: var(--eh-radius-sm);
+}
+
+:root[data-chat-style="bubbles"] [data-chat-role="assistant"] > div:nth-of-type(2) {
+  width: fit-content;
+  max-width: 88%;
+  background-color: var(--eh-bubble-theirs);
+  border: 1px solid var(--eh-bubble-theirs-edge);
+  border-radius: var(--eh-radius-bubble);
+  padding: 10px 16px;
+  box-shadow: var(--eh-shadow-xs);
 }

@@ -13,7 +13,7 @@ export function Card({ interactive = false, elevated = false, className, ref, ..
     <div
       ref={ref}
       className={cn(
-        "rounded-[12px] border border-[var(--eh-border)] text-[var(--eh-text)]",
+        "rounded-[var(--eh-radius-lg)] border border-[var(--eh-border)] text-[var(--eh-text)]",
         elevated ? "bg-[var(--eh-surface-raised)] shadow-[var(--eh-shadow-sm)]" : "bg-[var(--eh-surface)]",
         interactive &&
           "transition-[border-color,background-color,box-shadow] duration-150 hover:border-[var(--eh-outline)] hover:shadow-[var(--eh-shadow-sm)]",
@@ -25,7 +25,7 @@ export function Card({ interactive = false, elevated = false, className, ref, ..
 }
 
 export function CardHeader({ className, ...rest }: HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn("flex items-start justify-between gap-3 px-4 pt-4 pb-2", className)} {...rest} />;
+  return <div className={cn("flex items-start justify-between gap-3 px-[var(--eh-card-pad)] pt-4 pb-2", className)} {...rest} />;
 }
 
 export function CardTitle({ className, ...rest }: HTMLAttributes<HTMLHeadingElement>) {
@@ -37,11 +37,17 @@ export function CardDescription({ className, ...rest }: HTMLAttributes<HTMLParag
 }
 
 export function CardBody({ className, ...rest }: HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn("px-4 py-3", className)} {...rest} />;
+  return <div className={cn("px-[var(--eh-card-pad)] py-3", className)} {...rest} />;
 }
 
 export function CardFooter({ className, ...rest }: HTMLAttributes<HTMLDivElement>) {
   return (
-    <div className={cn("flex items-center justify-end gap-2 border-t border-[var(--eh-border-subtle)] px-4 py-3", className)} {...rest} />
+    <div
+      className={cn(
+        "flex items-center justify-end gap-2 border-t border-[var(--eh-border-subtle)] px-[var(--eh-card-pad)] py-3",
+        className,
+      )}
+      {...rest}
+    />
   );
 }

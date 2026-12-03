@@ -624,22 +624,24 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
                   <span>Theme &amp; Preset</span>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  {presets.map((p) => (
-                    <Button
-                      key={p.id}
-                      size="sm"
-                      variant={choice.preset === p.id ? "primary" : "secondary"}
-                      onClick={() => {
-                        setPreset(p.id);
-                        store
-                          .getState()
-                          .syncThemeToServer({ preset: p.id })
-                          .catch(() => undefined);
-                      }}
-                    >
-                      {p.name}
-                    </Button>
-                  ))}
+                  {(presets.some((p) => p.group === "modern") ? presets.filter((p) => p.group === "modern") : presets.slice(0, 6)).map(
+                    (p) => (
+                      <Button
+                        key={p.id}
+                        size="sm"
+                        variant={choice.preset === p.id ? "primary" : "secondary"}
+                        onClick={() => {
+                          setPreset(p.id);
+                          store
+                            .getState()
+                            .syncThemeToServer({ preset: p.id })
+                            .catch(() => undefined);
+                        }}
+                      >
+                        {p.name}
+                      </Button>
+                    ),
+                  )}
                   <SegmentedControl
                     aria-label="Onboarding appearance"
                     value={choice.appearance}

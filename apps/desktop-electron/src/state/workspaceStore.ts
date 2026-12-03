@@ -335,6 +335,9 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
   let hasBaselineState = false;
   let connectGeneration = 0;
   let liveStateArrived = false;
+  let lastThemeSyncCallback: ((page: ThemePage) => void) | null = options.onThemeSync ?? null;
+  let lastSeenThemeAt: string | null = null;
+  let initialThemeFetchInFlight = false;
 
   const notifyRoomOs = (opts: {
     roomId: number;
@@ -484,6 +487,19 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
     if (prev.connectionMode !== "preview" && prev.primaryUrl) {
       persistWorkspaceSnapshot(prev.primaryUrl, room, reconciled);
       persistRoomSnapshot(prev.primaryUrl, room, syncedChat, serverPinned);
+    }
+
+    const nextThemeAt = reconciled.theme?.at ?? null;
+    if (prev.connectionMode !== "preview" && client && !initialThemeFetchInFlight && nextThemeAt && nextThemeAt !== lastSeenThemeAt) {
+      lastSeenThemeAt = nextThemeAt;
+      client
+        .getTheme()
+        .then((nextPage) => {
+          if (!nextPage?.choice) return;
+          lastSeenThemeAt = nextPage.choice.at ?? nextThemeAt;
+          lastThemeSyncCallback?.(nextPage);
+        })
+        .catch(() => undefined);
     }
   };
 
@@ -956,7 +972,14 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
           })
           .catch(() => undefined);
 
+        lastThemeSyncCallback = onThemePage ?? options.onThemeSync ?? lastThemeSyncCallback;
+        lastSeenThemeAt = null;
+        initialThemeFetchInFlight = true;
         const [stateResult, themeResult] = await Promise.allSettled([client.getStateCached(room, true), client.getTheme()]);
+        if (themeResult.status === "fulfilled" && themeResult.value?.choice) {
+          lastSeenThemeAt = themeResult.value.choice.at ?? null;
+          lastThemeSyncCallback?.(themeResult.value);
+        }
         if (stateResult.status === "fulfilled") {
           applyServerState(store, stateResult.value);
         } else {
@@ -968,9 +991,7 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
             lastError: stateResult.reason instanceof Error ? stateResult.reason.message : "Failed to connect",
           });
         }
-        if (themeResult.status === "fulfilled") {
-          (onThemePage ?? options.onThemeSync)?.(themeResult.value);
-        }
+        initialThemeFetchInFlight = false;
 
         // Signed out while connecting (the refresh token was refused): nothing to follow or poll.
         if (keeper?.isSignedOut() || myConnectGen !== connectGeneration) return;
@@ -984,6 +1005,8 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
       disconnect: () => {
         connectGeneration += 1;
         liveStateArrived = false;
+        lastSeenThemeAt = null;
+        initialThemeFetchInFlight = false;
         const prevPrimary = get().primaryUrl;
         if (prevPrimary) {
           clearServerOfflineCache(prevPrimary).catch(() => undefined);
@@ -1745,7 +1768,12 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
 
       syncThemeToServer: async (change) => {
         if (!client || get().connectionMode === "preview") return null;
-        return client.postTheme(change);
+        const nextPage = await client.postTheme(change);
+        if (nextPage?.choice) {
+          lastSeenThemeAt = nextPage.choice.at ?? null;
+          lastThemeSyncCallback?.(nextPage);
+        }
+        return nextPage;
       },
 
       dispose: () => {

@@ -29,9 +29,9 @@ const VARIANT_CLASSES: Record<ButtonVariant, string> = {
 };
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {
-  sm: "h-7 px-2.5 text-[12.5px] gap-1.5 rounded-[7px]",
-  md: "h-8 px-3.5 text-[13px] gap-2 rounded-[8px]",
-  lg: "h-9 px-4 text-[13.5px] gap-2 rounded-[9px]",
+  sm: "h-[var(--eh-control-h-sm)] px-2.5 text-[12.5px] gap-1.5 rounded-[var(--eh-radius-sm)]",
+  md: "h-[var(--eh-control-h-md)] px-3.5 text-[13px] gap-2 rounded-[var(--eh-radius-md)]",
+  lg: "h-[var(--eh-control-h-lg)] px-4 text-[13.5px] gap-2 rounded-[var(--eh-radius-md)]",
 };
 
 /** Accessible button primitive synced to theme tokens with optional keyboard shortcut badge. */

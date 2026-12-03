@@ -1,8 +1,21 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { builtInTheme } from "./builtIn.ts";
-import { contrastRatio, mixHex, normalizeHex, readableOn } from "./colorMath.ts";
+import { builtInPresets, builtInTheme } from "./builtIn.ts";
+import { applyHighContrastTokens, contrastRatio, mixHex, normalizeHex, readableOn } from "./colorMath.ts";
 import { tokensToCssVars, type ColorScheme } from "./cssTokens.ts";
-import type { Appearance, EmberTint, EmberTintId, ThemeChoice, ThemePage, ThemePreset, ThemeTokens } from "./types.ts";
+import type {
+  Appearance,
+  ChatStyle,
+  ContrastMode,
+  Density,
+  EmberTint,
+  EmberTintId,
+  FontFamily,
+  Radius,
+  ThemeChoice,
+  ThemePage,
+  ThemePreset,
+  ThemeTokens,
+} from "./types.ts";
 
 export interface ThemeContextValue {
   page: ThemePage;
@@ -11,16 +24,46 @@ export interface ThemeContextValue {
   scheme: ColorScheme;
   presets: readonly ThemePreset[];
   tints: readonly EmberTint[];
+  density: Density;
+  radius: Radius;
+  font: FontFamily;
+  contrast: ContrastMode;
+  chatStyle: ChatStyle;
   reducedMotion: boolean;
   setPreset: (presetId: string) => void;
   setAppearance: (appearance: Appearance) => void;
   setEmberTint: (tintId: EmberTintId) => void;
   setCustomAccent: (hex: string | null) => void;
+  setDensity: (density: Density) => void;
+  setRadius: (radius: Radius) => void;
+  setFont: (font: FontFamily) => void;
+  setContrast: (contrast: ContrastMode) => void;
+  setChatStyle: (chatStyle: ChatStyle) => void;
   setReducedMotion: (reduced: boolean | null) => void;
   applyServerThemePage: (serverPage: ThemePage) => void;
 }
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
+
+function normalizeDensity(value: string | undefined): Density {
+  return value === "compact" || value === "spacious" ? value : "comfortable";
+}
+
+function normalizeRadius(value: string | undefined): Radius {
+  return value === "sharp" || value === "rounded" ? value : "balanced";
+}
+
+function normalizeFont(value: string | undefined): FontFamily {
+  return value === "geometric" || value === "editorial" || value === "mono" ? value : "sans";
+}
+
+function normalizeContrast(value: string | undefined): ContrastMode {
+  return value === "high" ? "high" : "standard";
+}
+
+function normalizeChatStyle(value: string | undefined): ChatStyle {
+  return value === "bubbles" ? "bubbles" : "open";
+}
 
 function readMediaMatches(query: string): boolean {
   if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
@@ -40,8 +83,22 @@ function applyAccentOverride(base: ThemeTokens, accentHex: string, scheme: Color
     accent = mixHex(toward, norm, share);
   }
   const onAccent = readableOn(accent);
-  const accentSoft = mixHex(accent, base.surface, dark ? 0.24 : 0.14);
+  const accentSoft = mixHex(accent, base.surface, dark ? 0.22 : 0.12);
   return { ...base, accent, accentSoft, onAccent };
+}
+
+function deriveTokenPair(preset: ThemePreset, accent: string | null, contrast: ContrastMode): { light: ThemeTokens; dark: ThemeTokens } {
+  let light = accent ? applyAccentOverride(preset.light, accent, "light") : preset.light;
+  let dark = accent ? applyAccentOverride(preset.dark, accent, "dark") : preset.dark;
+  if (contrast === "high") {
+    light = applyHighContrastTokens(light);
+    dark = applyHighContrastTokens(dark);
+  }
+  return { light, dark };
+}
+
+function findPreset(presets: readonly ThemePreset[], presetId: string): ThemePreset | undefined {
+  return presets.find((p) => p.id === presetId) ?? builtInPresets.find((p) => p.id === presetId);
 }
 
 export interface ThemeProviderProps {
@@ -63,12 +120,23 @@ export function ThemeProvider({
 }: ThemeProviderProps) {
   const [page, setPage] = useState<ThemePage>(() => {
     const presetId = initialPreset ?? initialPage.choice.preset;
-    const preset = initialPage.presets.find((p) => p.id === presetId);
+    const preset = findPreset(initialPage.presets, presetId);
     const appearance = initialAppearance ?? initialPage.choice.appearance;
+    const contrast = normalizeContrast(initialPage.choice.contrast);
+    const nextChoice: ThemeChoice = {
+      ...initialPage.choice,
+      preset: preset?.id ?? initialPage.choice.preset,
+      appearance,
+      density: normalizeDensity(initialPage.choice.density),
+      radius: normalizeRadius(initialPage.choice.radius),
+      font: normalizeFont(initialPage.choice.font),
+      contrast,
+      chatStyle: normalizeChatStyle(initialPage.choice.chatStyle),
+    };
     return {
       ...initialPage,
-      choice: { ...initialPage.choice, preset: preset?.id ?? initialPage.choice.preset, appearance },
-      tokens: preset ? { light: preset.light, dark: preset.dark } : initialPage.tokens,
+      choice: nextChoice,
+      tokens: preset ? deriveTokenPair(preset, nextChoice.accent, contrast) : initialPage.tokens,
     };
   });
 
@@ -93,38 +161,42 @@ export function ThemeProvider({
   const scheme: ColorScheme =
     page.choice.appearance === "dark" ? "dark" : page.choice.appearance === "light" ? "light" : systemDark ? "dark" : "light";
 
+  const density = normalizeDensity(page.choice.density);
+  const radius = normalizeRadius(page.choice.radius);
+  const font = normalizeFont(page.choice.font);
+  const contrast = normalizeContrast(page.choice.contrast);
+  const chatStyle = normalizeChatStyle(page.choice.chatStyle);
   const reducedMotion = reducedMotionOverride ?? systemReducedMotion;
 
-  const activeTokens = useMemo<ThemeTokens>(() => {
-    const preset = page.presets.find((p) => p.id === page.choice.preset);
-    const base = scheme === "dark" ? (preset?.dark ?? page.tokens.dark) : (preset?.light ?? page.tokens.light);
-    if (page.choice.accent) {
-      return applyAccentOverride(base, page.choice.accent, scheme);
-    }
-    return base;
-  }, [page, scheme]);
+  const activeTokens = useMemo<ThemeTokens>(() => (scheme === "dark" ? page.tokens.dark : page.tokens.light), [page.tokens, scheme]);
 
   useEffect(() => {
     if (typeof document === "undefined") return;
     const root = document.documentElement;
-    const vars = tokensToCssVars(activeTokens, scheme);
+    const vars = tokensToCssVars(activeTokens, scheme, { density, radius, font, contrast, chatStyle });
     for (const [key, value] of Object.entries(vars)) {
       root.style.setProperty(key, value);
     }
     root.setAttribute("data-scheme", scheme);
     root.setAttribute("data-preset", page.choice.preset);
+    root.setAttribute("data-density", density);
+    root.setAttribute("data-radius", radius);
+    root.setAttribute("data-font", font);
+    root.setAttribute("data-contrast", contrast);
+    root.setAttribute("data-chat-style", chatStyle);
     root.setAttribute("data-reduced-motion", reducedMotion ? "true" : "false");
     onSyncChrome?.(scheme, activeTokens.background);
-  }, [activeTokens, scheme, page.choice.preset, reducedMotion, onSyncChrome]);
+  }, [activeTokens, scheme, page.choice.preset, density, radius, font, contrast, chatStyle, reducedMotion, onSyncChrome]);
 
   const setPreset = useCallback((presetId: string) => {
     setPage((prev) => {
-      const preset = prev.presets.find((p) => p.id === presetId);
+      const preset = findPreset(prev.presets, presetId);
       if (!preset) return prev;
+      const modeContrast = normalizeContrast(prev.choice.contrast);
       return {
         ...prev,
         choice: { ...prev.choice, preset: preset.id, accent: null },
-        tokens: { light: preset.light, dark: preset.dark },
+        tokens: deriveTokenPair(preset, null, modeContrast),
       };
     });
   }, []);
@@ -138,11 +210,58 @@ export function ThemeProvider({
   }, []);
 
   const setCustomAccent = useCallback((hex: string | null) => {
-    setPage((prev) => ({ ...prev, choice: { ...prev.choice, accent: hex ? normalizeHex(hex) : null } }));
+    setPage((prev) => {
+      const norm = hex ? normalizeHex(hex) : null;
+      const preset = findPreset(prev.presets, prev.choice.preset);
+      const modeContrast = normalizeContrast(prev.choice.contrast);
+      return {
+        ...prev,
+        choice: { ...prev.choice, accent: norm },
+        tokens: preset ? deriveTokenPair(preset, norm, modeContrast) : prev.tokens,
+      };
+    });
+  }, []);
+
+  const setDensity = useCallback((nextDensity: Density) => {
+    setPage((prev) => ({ ...prev, choice: { ...prev.choice, density: nextDensity } }));
+  }, []);
+
+  const setRadius = useCallback((nextRadius: Radius) => {
+    setPage((prev) => ({ ...prev, choice: { ...prev.choice, radius: nextRadius } }));
+  }, []);
+
+  const setFont = useCallback((nextFont: FontFamily) => {
+    setPage((prev) => ({ ...prev, choice: { ...prev.choice, font: nextFont } }));
+  }, []);
+
+  const setContrast = useCallback((nextContrast: ContrastMode) => {
+    setPage((prev) => {
+      const preset = findPreset(prev.presets, prev.choice.preset);
+      return {
+        ...prev,
+        choice: { ...prev.choice, contrast: nextContrast },
+        tokens: preset ? deriveTokenPair(preset, prev.choice.accent, nextContrast) : prev.tokens,
+      };
+    });
+  }, []);
+
+  const setChatStyle = useCallback((nextChatStyle: ChatStyle) => {
+    setPage((prev) => ({ ...prev, choice: { ...prev.choice, chatStyle: nextChatStyle } }));
   }, []);
 
   const applyServerThemePage = useCallback((serverPage: ThemePage) => {
-    setPage(serverPage);
+    if (!serverPage?.choice || !serverPage?.tokens) return;
+    setPage({
+      ...serverPage,
+      choice: {
+        ...serverPage.choice,
+        density: normalizeDensity(serverPage.choice.density),
+        radius: normalizeRadius(serverPage.choice.radius),
+        font: normalizeFont(serverPage.choice.font),
+        contrast: normalizeContrast(serverPage.choice.contrast),
+        chatStyle: normalizeChatStyle(serverPage.choice.chatStyle),
+      },
+    });
   }, []);
 
   const value = useMemo<ThemeContextValue>(
@@ -151,17 +270,47 @@ export function ThemeProvider({
       choice: page.choice,
       tokens: activeTokens,
       scheme,
-      presets: page.presets,
+      presets: page.presets.length > 0 ? page.presets : builtInPresets,
       tints: page.tints ?? builtInTheme.tints ?? [],
+      density,
+      radius,
+      font,
+      contrast,
+      chatStyle,
       reducedMotion,
       setPreset,
       setAppearance,
       setEmberTint,
       setCustomAccent,
+      setDensity,
+      setRadius,
+      setFont,
+      setContrast,
+      setChatStyle,
       setReducedMotion: setReducedMotionOverride,
       applyServerThemePage,
     }),
-    [page, activeTokens, scheme, reducedMotion, setPreset, setAppearance, setEmberTint, setCustomAccent, applyServerThemePage],
+    [
+      page,
+      activeTokens,
+      scheme,
+      density,
+      radius,
+      font,
+      contrast,
+      chatStyle,
+      reducedMotion,
+      setPreset,
+      setAppearance,
+      setEmberTint,
+      setCustomAccent,
+      setDensity,
+      setRadius,
+      setFont,
+      setContrast,
+      setChatStyle,
+      applyServerThemePage,
+    ],
   );
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;

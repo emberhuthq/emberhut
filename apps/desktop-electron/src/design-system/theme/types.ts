@@ -1,6 +1,21 @@
 /** Light, dark, or following the operating system appearance. */
 export type Appearance = "system" | "light" | "dark";
 
+/** Interface spacing density. */
+export type Density = "compact" | "comfortable" | "spacious";
+
+/** Corner rounding across cards, controls, and inputs. */
+export type Radius = "sharp" | "balanced" | "rounded";
+
+/** Preferred UI font family. */
+export type FontFamily = "sans" | "geometric" | "editorial" | "mono";
+
+/** Contrast level for derived borders and secondary text. */
+export type ContrastMode = "standard" | "high";
+
+/** How messages are framed in chat. */
+export type ChatStyle = "open" | "bubbles";
+
 /** Ember face palette identifier. */
 export type EmberTintId = "ember" | "amber" | "coral" | "blue" | (string & {});
 
@@ -28,6 +43,11 @@ export interface ThemeChoice {
   appearance: Appearance;
   accent: string | null;
   emberTint?: EmberTintId;
+  density?: Density;
+  radius?: Radius;
+  font?: FontFamily;
+  contrast?: ContrastMode;
+  chatStyle?: ChatStyle;
   at: string | null;
 }
 
@@ -44,6 +64,8 @@ export interface ThemeContrast {
 export interface ThemePreset {
   id: string;
   name: string;
+  tagline?: string;
+  group?: "modern" | "classic" | (string & {});
   light: ThemeTokens;
   dark: ThemeTokens;
 }
@@ -71,5 +93,10 @@ export interface ThemeChange {
   appearance?: Appearance;
   accent?: string | null;
   emberTint?: EmberTintId;
+  density?: Density;
+  radius?: Radius;
+  font?: FontFamily;
+  contrast?: ContrastMode;
+  chatStyle?: ChatStyle;
   preview?: boolean;
 }

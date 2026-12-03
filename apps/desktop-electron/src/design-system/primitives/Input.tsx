@@ -47,8 +47,8 @@ export function Input({
       )}
       <div
         className={cn(
-          "flex w-full items-center gap-2 rounded-[9px] border bg-[var(--eh-surface)] px-2.5 transition-[border-color,box-shadow] duration-120",
-          inputSize === "sm" ? "h-8" : "h-9",
+          "flex w-full items-center gap-2 rounded-[var(--eh-radius-md)] border bg-[var(--eh-surface)] px-2.5 transition-[border-color,box-shadow] duration-120",
+          inputSize === "sm" ? "h-[var(--eh-control-h-sm)]" : "h-[var(--eh-control-h-lg)]",
           error
             ? "border-[var(--eh-danger)] focus-within:ring-2 focus-within:ring-[var(--eh-danger)]/30"
             : "border-[var(--eh-border)] focus-within:border-[var(--eh-accent)] focus-within:ring-2 focus-within:ring-[var(--eh-focus-ring)]",

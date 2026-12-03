@@ -28,7 +28,7 @@ import { parseReleaseTag, UpdaterManager } from "./updater.ts";
 
 let mainWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
-let currentBgColor = nativeTheme.shouldUseDarkColors ? "#15110E" : "#F6F0E6";
+let currentBgColor = nativeTheme.shouldUseDarkColors ? "#0B0C0E" : "#F9FAFB";
 let pendingDeepLink: string | null = null;
 let rendererDeepLinkReady = false;
 let isQuitting = false;

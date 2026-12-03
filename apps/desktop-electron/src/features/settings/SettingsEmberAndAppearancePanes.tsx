@@ -1,7 +1,17 @@
 import { Check, Palette, RefreshCw, SlidersHorizontal, Sparkles, UserCheck } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { ClaudeAccount, EmberModel, ModelChoice, TasksModel, UsageRow } from "@/api/types.ts";
-import type { Appearance, EmberTintId, ThemePage } from "@/design-system/theme/types.ts";
+import type {
+  Appearance,
+  ChatStyle,
+  ContrastMode,
+  Density,
+  FontFamily,
+  Radius,
+  ThemeChange,
+  ThemePage,
+  ThemePreset,
+} from "@/design-system/theme/types.ts";
 import {
   Badge,
   Button,
@@ -376,12 +386,115 @@ export function SettingsEmberPane() {
   );
 }
 
-/** Settings pane: Appearance presets, Light/Dark/System mode, Ember tint, Custom accent contrast calculator, and Reduced Motion. */
+interface PresetPreviewCardProps {
+  preset: ThemePreset;
+  active: boolean;
+  scheme: "light" | "dark";
+  onSelect: () => void;
+}
+
+function PresetPreviewCard({ preset, active, scheme, onSelect }: PresetPreviewCardProps) {
+  const preview = scheme === "dark" ? preset.dark : preset.light;
+  const alt = scheme === "dark" ? preset.light : preset.dark;
+  return (
+    <button
+      type="button"
+      data-testid={`preset-card-${preset.id}`}
+      aria-pressed={active}
+      onClick={onSelect}
+      className={cn(
+        "flex flex-col gap-2.5 rounded-[var(--eh-radius-lg)] border p-3 text-left transition-colors",
+        active
+          ? "border-[var(--eh-accent)] bg-[var(--eh-accent-soft)]/30"
+          : "border-[var(--eh-border)] bg-[var(--eh-surface)] hover:bg-[var(--eh-hover)]",
+      )}
+    >
+      {/* Miniature desktop frame rendered in the preset's own light/dark tokens */}
+      <div
+        aria-hidden="true"
+        className="flex h-[58px] w-full overflow-hidden rounded-[var(--eh-radius-md)] border"
+        style={{ backgroundColor: preview.background, borderColor: preview.border }}
+      >
+        <div
+          className="flex w-[28%] flex-col justify-between border-r p-1.5"
+          style={{ backgroundColor: preview.background, borderColor: preview.border }}
+        >
+          <div className="flex items-center gap-1">
+            <span className="h-1.5 w-1.5 rounded-full opacity-70" style={{ backgroundColor: preview.faint }} />
+            <span className="h-1.5 w-1.5 rounded-full opacity-55" style={{ backgroundColor: preview.faint }} />
+            <span className="h-1.5 w-1.5 rounded-full opacity-40" style={{ backgroundColor: preview.faint }} />
+          </div>
+          <div className="flex flex-col gap-1">
+            <span className="h-1.5 w-full rounded-sm" style={{ backgroundColor: preview.accentSoft }} />
+            <span className="h-1 w-3/4 rounded-sm opacity-65" style={{ backgroundColor: preview.muted }} />
+          </div>
+        </div>
+        <div className="flex flex-1 flex-col justify-between p-1.5">
+          <div
+            className="flex flex-1 flex-col justify-between rounded-[var(--eh-radius-sm)] border p-1.5"
+            style={{ backgroundColor: preview.surface, borderColor: preview.border }}
+          >
+            <div className="flex items-center justify-between gap-1">
+              <span className="h-1.5 w-10 rounded-sm" style={{ backgroundColor: preview.text }} />
+              <span
+                className="flex h-2.5 w-2.5 items-center justify-center rounded-full border"
+                style={{ backgroundColor: alt.background, borderColor: alt.border }}
+                title="Opposite appearance accent"
+              >
+                <span className="h-1 w-1 rounded-full" style={{ backgroundColor: alt.accent }} />
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-1.5">
+              <span className="h-1 w-12 rounded-sm opacity-75" style={{ backgroundColor: preview.muted }} />
+              <span className="h-2.5 w-6 rounded-sm" style={{ backgroundColor: preview.accent }} />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="truncate text-[13.5px] font-semibold text-[var(--eh-text)]">{preset.name}</div>
+          {preset.tagline && <div className="truncate text-[11.5px] text-[var(--eh-text-muted)]">{preset.tagline}</div>}
+        </div>
+        {active && (
+          <Badge tone="accent" variant="solid" className="shrink-0">
+            <Check className="h-3 w-3" /> Active
+          </Badge>
+        )}
+      </div>
+    </button>
+  );
+}
+
+/** Settings pane: Visual Appearance Studio with preset cards, live layout/typography options, Ember tint, custom accent, and contrast preview. */
 export function SettingsAppearancePane({ onSyncServerTheme }: { onSyncServerTheme: (page: ThemePage) => void }) {
   const store = useWorkspaceStoreApi();
   const { pushToast } = useToast();
-  const { page, choice, tokens, presets, tints, reducedMotion, setPreset, setAppearance, setEmberTint, setCustomAccent, setReducedMotion } =
-    useTheme();
+  const {
+    page,
+    choice,
+    tokens,
+    scheme,
+    presets,
+    tints,
+    density,
+    radius,
+    font,
+    contrast,
+    chatStyle,
+    reducedMotion,
+    setPreset,
+    setAppearance,
+    setEmberTint,
+    setCustomAccent,
+    setDensity,
+    setRadius,
+    setFont,
+    setContrast,
+    setChatStyle,
+    setReducedMotion,
+  } = useTheme();
 
   const [hexDraft, setHexDraft] = useState(choice.accent ? choice.accent.replace(/^#/, "") : "");
   const [saving, setSaving] = useState(false);
@@ -390,7 +503,7 @@ export function SettingsAppearancePane({ onSyncServerTheme }: { onSyncServerThem
   const draftContrastBg = normalizedDraft ? contrastRatio(normalizedDraft, tokens.background) : null;
   const draftContrastSurface = normalizedDraft ? contrastRatio(normalizedDraft, tokens.surface) : null;
 
-  const persistTheme = async (patch: { preset?: string; appearance?: Appearance; accent?: string | null; emberTint?: EmberTintId }) => {
+  const persistTheme = async (patch: ThemeChange) => {
     setSaving(true);
     try {
       const serverPage = await store.getState().syncThemeToServer(patch);
@@ -400,13 +513,17 @@ export function SettingsAppearancePane({ onSyncServerTheme }: { onSyncServerThem
     }
   };
 
+  const modernPresets = presets.filter((p) => p.group === "modern");
+  const classicPresets = presets.filter((p) => p.group !== "modern");
+  const activeContrast = scheme === "dark" ? page.contrast.dark : page.contrast.light;
+
   return (
     <div className="flex flex-col gap-5" data-testid="settings-pane-appearance">
       <div className="flex items-center justify-between gap-3">
         <div>
-          <h2 className="text-[16px] font-semibold text-[var(--eh-text)]">Appearance &amp; Theme</h2>
+          <h2 className="text-[16px] font-semibold text-[var(--eh-text)]">Appearance Studio</h2>
           <p className="text-[12.5px] text-[var(--eh-text-muted)]">
-            Synced across desktop, web, and `/api/theme` with WCAG AA contrast checks.
+            Synced across desktop, mobile, and `/api/theme` with WCAG AA contrast checks.
           </p>
         </div>
         {saving && <Badge tone="neutral">Syncing…</Badge>}
@@ -419,7 +536,7 @@ export function SettingsAppearancePane({ onSyncServerTheme }: { onSyncServerThem
             <div className="text-[13.5px] font-semibold text-[var(--eh-text)]">Color appearance</div>
             <div className="text-[12px] text-[var(--eh-text-muted)]">Match OS appearance or lock to light/dark.</div>
           </div>
-          <SegmentedControl
+          <SegmentedControl<Appearance>
             aria-label="Color appearance"
             value={choice.appearance}
             onChange={(val) => {
@@ -435,63 +552,159 @@ export function SettingsAppearancePane({ onSyncServerTheme }: { onSyncServerThem
         </CardBody>
       </Card>
 
-      {/* Preset cards */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        {presets.map((preset) => {
-          const active = choice.preset === preset.id;
-          return (
-            <button
-              key={preset.id}
-              type="button"
-              onClick={() => {
-                setPreset(preset.id);
-                persistTheme({ preset: preset.id }).catch(() => undefined);
+      {/* Visual Preset Cards */}
+      {modernPresets.length > 0 && (
+        <div className="flex flex-col gap-2.5">
+          <div className="text-[12px] font-semibold uppercase tracking-[0.04em] text-[var(--eh-text-faint)]">Curated Modern Themes</div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {modernPresets.map((preset) => (
+              <PresetPreviewCard
+                key={preset.id}
+                preset={preset}
+                active={choice.preset === preset.id}
+                scheme={scheme}
+                onSelect={() => {
+                  setPreset(preset.id);
+                  persistTheme({ preset: preset.id }).catch(() => undefined);
+                }}
+              />
+            ))}
+          </div>
+        </div>
+      )}
+
+      {classicPresets.length > 0 && (
+        <div className="flex flex-col gap-2.5">
+          {modernPresets.length > 0 && (
+            <div className="text-[12px] font-semibold uppercase tracking-[0.04em] text-[var(--eh-text-faint)]">Classic Palettes</div>
+          )}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {classicPresets.map((preset) => (
+              <PresetPreviewCard
+                key={preset.id}
+                preset={preset}
+                active={choice.preset === preset.id}
+                scheme={scheme}
+                onSelect={() => {
+                  setPreset(preset.id);
+                  persistTheme({ preset: preset.id }).catch(() => undefined);
+                }}
+              />
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Interface & Typography Controls */}
+      <Card>
+        <CardBody className="flex flex-col gap-3.5 py-3.5">
+          <div>
+            <div className="text-[13.5px] font-semibold text-[var(--eh-text)]">Interface &amp; Typography</div>
+            <div className="text-[12px] text-[var(--eh-text-muted)]">
+              Live spacing, corner radius, typography, contrast, and chat framing synced across devices.
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--eh-border-subtle)] pt-3">
+            <div>
+              <div className="text-[13px] font-medium text-[var(--eh-text)]">Density</div>
+              <div className="text-[11.5px] text-[var(--eh-text-muted)]">Control height, text scale, and card padding.</div>
+            </div>
+            <SegmentedControl<Density>
+              aria-label="Density"
+              value={density}
+              onChange={(val) => {
+                setDensity(val);
+                persistTheme({ density: val }).catch(() => undefined);
               }}
-              className={cn(
-                "flex flex-col gap-2.5 rounded-[var(--eh-radius-lg)] border p-3.5 text-left transition-colors",
-                active
-                  ? "border-[var(--eh-accent)] bg-[var(--eh-accent-soft)]/30"
-                  : "border-[var(--eh-border)] bg-[var(--eh-surface)] hover:bg-[var(--eh-hover)]",
-              )}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[13.5px] font-semibold text-[var(--eh-text)]">{preset.name}</span>
-                {active && (
-                  <Badge tone="accent" variant="solid">
-                    <Check className="h-3 w-3" /> Active
-                  </Badge>
-                )}
-              </div>
-              <div className="flex items-center gap-2">
-                <span
-                  aria-hidden="true"
-                  className="h-5 w-8 rounded border border-[var(--eh-border-subtle)]"
-                  style={{ backgroundColor: preset.light.background }}
-                  title="Light ground"
-                />
-                <span
-                  aria-hidden="true"
-                  className="h-5 w-8 rounded border border-[var(--eh-border-subtle)]"
-                  style={{ backgroundColor: preset.light.accent }}
-                  title="Light accent"
-                />
-                <span
-                  aria-hidden="true"
-                  className="h-5 w-8 rounded border border-[var(--eh-border-subtle)]"
-                  style={{ backgroundColor: preset.dark.background }}
-                  title="Dark ground"
-                />
-                <span
-                  aria-hidden="true"
-                  className="h-5 w-8 rounded border border-[var(--eh-border-subtle)]"
-                  style={{ backgroundColor: preset.dark.accent }}
-                  title="Dark accent"
-                />
-              </div>
-            </button>
-          );
-        })}
-      </div>
+              options={[
+                { value: "compact", label: "Compact" },
+                { value: "comfortable", label: "Comfortable" },
+                { value: "spacious", label: "Spacious" },
+              ]}
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--eh-border-subtle)] pt-3">
+            <div>
+              <div className="text-[13px] font-medium text-[var(--eh-text)]">Corner radius</div>
+              <div className="text-[11.5px] text-[var(--eh-text-muted)]">Adjust crispness across cards, inputs, and buttons.</div>
+            </div>
+            <SegmentedControl<Radius>
+              aria-label="Corner radius"
+              value={radius}
+              onChange={(val) => {
+                setRadius(val);
+                persistTheme({ radius: val }).catch(() => undefined);
+              }}
+              options={[
+                { value: "sharp", label: "Sharp" },
+                { value: "balanced", label: "Balanced" },
+                { value: "rounded", label: "Rounded" },
+              ]}
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--eh-border-subtle)] pt-3">
+            <div>
+              <div className="text-[13px] font-medium text-[var(--eh-text)]">Font family</div>
+              <div className="text-[11.5px] text-[var(--eh-text-muted)]">Primary interface typeface across workspace views.</div>
+            </div>
+            <SegmentedControl<FontFamily>
+              aria-label="Font family"
+              value={font}
+              onChange={(val) => {
+                setFont(val);
+                persistTheme({ font: val }).catch(() => undefined);
+              }}
+              options={[
+                { value: "sans", label: "Sans" },
+                { value: "geometric", label: "Geometric" },
+                { value: "editorial", label: "Editorial" },
+                { value: "mono", label: "Mono" },
+              ]}
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--eh-border-subtle)] pt-3">
+            <div>
+              <div className="text-[13px] font-medium text-[var(--eh-text)]">Contrast</div>
+              <div className="text-[11.5px] text-[var(--eh-text-muted)]">Boost borders, dividers, and secondary text legibility.</div>
+            </div>
+            <SegmentedControl<ContrastMode>
+              aria-label="Contrast"
+              value={contrast}
+              onChange={(val) => {
+                setContrast(val);
+                persistTheme({ contrast: val }).catch(() => undefined);
+              }}
+              options={[
+                { value: "standard", label: "Standard" },
+                { value: "high", label: "High" },
+              ]}
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--eh-border-subtle)] pt-3">
+            <div>
+              <div className="text-[13px] font-medium text-[var(--eh-text)]">Chat style</div>
+              <div className="text-[11.5px] text-[var(--eh-text-muted)]">Open editorial flow or contained assistant bubbles.</div>
+            </div>
+            <SegmentedControl<ChatStyle>
+              aria-label="Chat style"
+              value={chatStyle}
+              onChange={(val) => {
+                setChatStyle(val);
+                persistTheme({ chatStyle: val }).catch(() => undefined);
+              }}
+              options={[
+                { value: "open", label: "Open" },
+                { value: "bubbles", label: "Bubbles" },
+              ]}
+            />
+          </div>
+        </CardBody>
+      </Card>
 
       {/* Ember tint + Custom Accent */}
       <Card>
@@ -586,22 +799,52 @@ export function SettingsAppearancePane({ onSyncServerTheme }: { onSyncServerThem
         </CardBody>
       </Card>
 
-      {/* Live Preview */}
-      <Card className="border-[var(--eh-border)] bg-[var(--eh-surface-raised)]">
-        <CardBody className="flex items-center justify-between gap-3 py-3">
-          <div className="flex items-center gap-3">
-            <LivingEmberMark size={26} state="idle" />
-            <div>
-              <div className="text-[13px] font-semibold text-[var(--eh-text)]">Live Theme Preview</div>
-              <div className="text-[12px] text-[var(--eh-text-muted)]">
-                Contrast AA: {page.contrast.aa ? "Verified" : "Auto-adjusted"} · Surface contrast{" "}
-                {page.contrast.dark.accentOnSurface.toFixed(1)}:1
+      {/* Live Studio Preview */}
+      <Card className="border-[var(--eh-border)] bg-[var(--eh-surface-raised)]" data-testid="appearance-live-preview">
+        <CardBody className="flex flex-col gap-3 py-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <LivingEmberMark size={26} state="idle" />
+              <div>
+                <div className="text-[13px] font-semibold text-[var(--eh-text)]">Live Studio Preview</div>
+                <div className="text-[12px] text-[var(--eh-text-muted)]">
+                  Contrast AA: {page.contrast.aa ? "Verified" : "Auto-adjusted"} · Surface contrast{" "}
+                  {activeContrast.accentOnSurface.toFixed(1)}:1 · {density} · {radius} · {font} · {chatStyle}
+                </div>
+              </div>
+            </div>
+            <Button size="sm" variant="primary">
+              Primary Action
+            </Button>
+          </div>
+
+          <div className="flex flex-col gap-2 rounded-[var(--eh-radius-md)] border border-[var(--eh-border)] bg-[var(--eh-bg)] p-3">
+            <div className="flex justify-end">
+              <div
+                className="max-w-[78%] border border-[var(--eh-bubble-mine-edge)] bg-[var(--eh-bubble-mine)] px-3 py-1.5 text-[12.5px] text-[var(--eh-on-bubble-mine)]"
+                style={{ borderRadius: "var(--eh-radius-bubble)", borderBottomRightRadius: "var(--eh-radius-sm)" }}
+              >
+                Show today&apos;s workspace summary
+              </div>
+            </div>
+            <div className="flex flex-col items-start gap-1">
+              <div className="flex items-center gap-1.5 text-[11.5px] font-semibold text-[var(--eh-text)]">
+                <LivingEmberMark size={13} state="idle" />
+                <span>Ember</span>
+                <span className="font-normal text-[var(--eh-text-faint)]">now</span>
+              </div>
+              <div
+                className={cn(
+                  "text-[12.5px] text-[var(--eh-text)]",
+                  chatStyle === "bubbles" &&
+                    "border border-[var(--eh-bubble-theirs-edge)] bg-[var(--eh-bubble-theirs)] px-3 py-1.5 shadow-[var(--eh-shadow-xs)]",
+                )}
+                style={chatStyle === "bubbles" ? { borderRadius: "var(--eh-radius-bubble)" } : undefined}
+              >
+                All checks passed and your tokens are synced cleanly.
               </div>
             </div>
           </div>
-          <Button size="sm" variant="primary">
-            Primary Action
-          </Button>
         </CardBody>
       </Card>
     </div>

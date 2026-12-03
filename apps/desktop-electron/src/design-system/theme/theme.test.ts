@@ -1,35 +1,57 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { builtInPresets, builtInTheme, paperDark, paperLight } from "./builtIn.ts";
-import { contrastRatio, normalizeHex, readableOn, THEIRS_MIN_CONTRAST, theirsBubbleFill, tintedPillColors } from "./colorMath.ts";
+import { builtInPresets, builtInTheme, linearDark, linearLight, paperDark, paperLight } from "./builtIn.ts";
+import {
+  applyHighContrastTokens,
+  contrastRatio,
+  normalizeHex,
+  readableOn,
+  THEIRS_MIN_CONTRAST,
+  theirsBubbleFill,
+  tintedPillColors,
+} from "./colorMath.ts";
 import { tokensToCssVars } from "./cssTokens.ts";
 
 describe("Theme tokens and WCAG AA contrast", () => {
-  it("matches server Paper Dark & Light defaults", () => {
-    expect(builtInTheme.choice.preset).toBe("paper");
+  it("matches server v2 Linear default and preserves Paper tokens", () => {
+    expect(builtInTheme.version).toBe(2);
+    expect(builtInTheme.choice.preset).toBe("linear");
+    expect(builtInTheme.choice.density).toBe("comfortable");
+    expect(builtInTheme.choice.radius).toBe("balanced");
+    expect(builtInTheme.choice.font).toBe("sans");
+    expect(builtInTheme.choice.contrast).toBe("standard");
+    expect(builtInTheme.choice.chatStyle).toBe("open");
+    expect(builtInPresets).toHaveLength(14);
+    expect(builtInPresets[0]?.id).toBe("linear");
+    expect(linearLight.background).toBe("#F9FAFB");
+    expect(linearLight.accent).toBe("#4F46E5");
+    expect(linearDark.background).toBe("#0B0C0E");
+    expect(linearDark.accent).toBe("#818CF8");
     expect(paperLight.background).toBe("#F6F0E6");
     expect(paperLight.accent).toBe("#B83D0C");
     expect(paperDark.background).toBe("#15110E");
     expect(paperDark.accent).toBe("#FF9A5A");
   });
 
-  it("maintains WCAG AA >= 4.5:1 across text, muted, faint, accent, and status tokens", () => {
+  it("maintains WCAG AA >= 4.5:1 across text, muted, faint, accent, and status tokens in standard and high contrast", () => {
     for (const preset of builtInPresets) {
-      for (const tokens of [preset.light, preset.dark]) {
-        expect(contrastRatio(tokens.text, tokens.surface)).toBeGreaterThanOrEqual(4.5);
-        expect(contrastRatio(tokens.muted, tokens.surface)).toBeGreaterThanOrEqual(4.5);
-        expect(contrastRatio(tokens.faint, tokens.surface)).toBeGreaterThanOrEqual(4.5);
-        expect(contrastRatio(tokens.accent, tokens.surface)).toBeGreaterThanOrEqual(4.5);
-        expect(contrastRatio(tokens.onAccent, tokens.accent)).toBeGreaterThanOrEqual(4.5);
-        expect(contrastRatio(tokens.success, tokens.surface)).toBeGreaterThanOrEqual(4.5);
-        expect(contrastRatio(tokens.warn, tokens.surface)).toBeGreaterThanOrEqual(4.5);
-        expect(contrastRatio(tokens.danger, tokens.surface)).toBeGreaterThanOrEqual(4.5);
-        expect(contrastRatio(tokens.info, tokens.surface)).toBeGreaterThanOrEqual(4.5);
+      for (const baseTokens of [preset.light, preset.dark]) {
+        for (const tokens of [baseTokens, applyHighContrastTokens(baseTokens)]) {
+          expect(contrastRatio(tokens.text, tokens.surface)).toBeGreaterThanOrEqual(4.5);
+          expect(contrastRatio(tokens.muted, tokens.surface)).toBeGreaterThanOrEqual(4.5);
+          expect(contrastRatio(tokens.faint, tokens.surface)).toBeGreaterThanOrEqual(4.5);
+          expect(contrastRatio(tokens.accent, tokens.surface)).toBeGreaterThanOrEqual(4.5);
+          expect(contrastRatio(tokens.onAccent, tokens.accent)).toBeGreaterThanOrEqual(4.5);
+          expect(contrastRatio(tokens.success, tokens.surface)).toBeGreaterThanOrEqual(4.5);
+          expect(contrastRatio(tokens.warn, tokens.surface)).toBeGreaterThanOrEqual(4.5);
+          expect(contrastRatio(tokens.danger, tokens.surface)).toBeGreaterThanOrEqual(4.5);
+          expect(contrastRatio(tokens.info, tokens.surface)).toBeGreaterThanOrEqual(4.5);
 
-        for (const statusHex of [tokens.success, tokens.warn, tokens.danger, tokens.info]) {
-          const pill = tintedPillColors(statusHex, tokens.surface);
-          expect(contrastRatio(pill.text, pill.fill)).toBeGreaterThanOrEqual(4.5);
+          for (const statusHex of [tokens.success, tokens.warn, tokens.danger, tokens.info]) {
+            const pill = tintedPillColors(statusHex, tokens.surface);
+            expect(contrastRatio(pill.text, pill.fill)).toBeGreaterThanOrEqual(4.5);
+          }
         }
       }
     }
@@ -43,22 +65,51 @@ describe("Theme tokens and WCAG AA contrast", () => {
     }
   });
 
-  it("emits complete CSS variables for light and dark schemes", () => {
-    const vars = tokensToCssVars(paperDark, "dark");
-    expect(vars["--eh-bg"]).toBe("#15110E");
-    expect(vars["--eh-surface"]).toBe("#211B16");
-    expect(vars["--eh-accent"]).toBe("#FF9A5A");
+  it("emits complete CSS variables for light, dark, and appearance options", () => {
+    const vars = tokensToCssVars(linearDark, "dark");
+    expect(vars["--eh-bg"]).toBe("#0B0C0E");
+    expect(vars["--eh-surface"]).toBe("#111215");
+    expect(vars["--eh-accent"]).toBe("#818CF8");
     expect(vars["--eh-goal-1"]).toBe("#FF9F0A");
+    expect(vars["--eh-radius-md"]).toBe("9px");
+    expect(vars["--eh-font-size-base"]).toBe("14px");
+
+    const compactSharpMono = tokensToCssVars(applyHighContrastTokens(linearLight), "light", {
+      density: "compact",
+      radius: "sharp",
+      font: "mono",
+      contrast: "high",
+      chatStyle: "bubbles",
+    });
+    expect(compactSharpMono["--eh-radius-sm"]).toBe("3px");
+    expect(compactSharpMono["--eh-radius-lg"]).toBe("6px");
+    expect(compactSharpMono["--eh-font-size-base"]).toBe("13px");
+    expect(compactSharpMono["--eh-control-h-md"]).toBe("30px");
+    expect(compactSharpMono["--eh-font-ui"]).toContain("JetBrains Mono");
+    expect(compactSharpMono["--eh-border"]).toBe(applyHighContrastTokens(linearLight).border);
+    expect(compactSharpMono["--eh-border"]).not.toBe(tokensToCssVars(linearLight, "light")["--eh-border"]);
+
+    const spaciousRoundedEditorial = tokensToCssVars(linearDark, "dark", {
+      density: "spacious",
+      radius: "rounded",
+      font: "editorial",
+      contrast: "standard",
+      chatStyle: "open",
+    });
+    expect(spaciousRoundedEditorial["--eh-radius-lg"]).toBe("18px");
+    expect(spaciousRoundedEditorial["--eh-font-size-base"]).toBe("14.5px");
+    expect(spaciousRoundedEditorial["--eh-font-ui"]).toContain("Newsreader");
     expect(readableOn("#FFFDF9")).toBe("#0B0D10");
     expect(normalizeHex("#abc")).toBe("#AABBCC");
   });
 
-  it("contains zero hardcoded hex color literals in UI primitives, gallery, shell, chat, or app views", () => {
+  it("contains zero hardcoded hex color literals in UI primitives, gallery, shell, settings, chat, or app views", () => {
     const root = path.resolve(import.meta.dirname, "../..");
     const dirs = [
       path.join(root, "design-system/primitives"),
       path.join(root, "features/gallery"),
       path.join(root, "features/shell"),
+      path.join(root, "features/settings"),
       path.join(root, "features/chat"),
       path.join(root, "app"),
     ];

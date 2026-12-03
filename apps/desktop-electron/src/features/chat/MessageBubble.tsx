@@ -297,6 +297,7 @@ export function MessageBubble({
       <ContextMenu items={buildMenuItems} aria-label="Message actions">
         <div
           data-message-id={message.id}
+          data-chat-role="user"
           data-testid={`chat-message-${message.id}`}
           className={cn(
             "group flex flex-col items-end gap-1 rounded-[12px] py-0.5 transition-all duration-200",
@@ -342,6 +343,7 @@ export function MessageBubble({
     <ContextMenu items={buildMenuItems} aria-label="Message actions">
       <div
         data-message-id={message.id}
+        data-chat-role="assistant"
         data-testid={`chat-message-${message.id}`}
         className={cn(
           "group flex w-full flex-col items-start gap-1.5 rounded-[12px] py-1 transition-all duration-200",

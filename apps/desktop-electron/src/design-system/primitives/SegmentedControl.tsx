@@ -59,7 +59,7 @@ export function SegmentedControl<T extends string>({
       role="radiogroup"
       aria-label={ariaLabel}
       className={cn(
-        "inline-flex items-center rounded-[10px] border border-[var(--eh-border-subtle)] bg-[var(--eh-track)] p-0.5",
+        "inline-flex items-center rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-track)] p-0.5",
         fullWidth && "w-full",
         className,
       )}
@@ -80,7 +80,7 @@ export function SegmentedControl<T extends string>({
             onClick={() => onChange(option.value)}
             onKeyDown={(e) => handleKeyDown(idx, e)}
             className={cn(
-              "inline-flex items-center justify-center gap-1.5 rounded-[7px] font-medium transition-[background-color,color,box-shadow] duration-120",
+              "inline-flex items-center justify-center gap-1.5 rounded-[var(--eh-radius-sm)] font-medium transition-[background-color,color,box-shadow] duration-120",
               "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--eh-accent)]",
               "disabled:pointer-events-none disabled:opacity-45",
               size === "sm" ? "h-6 px-2.5 text-[12px]" : "h-7 px-3 text-[12.5px]",

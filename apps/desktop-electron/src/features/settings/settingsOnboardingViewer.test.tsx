@@ -1,12 +1,13 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseDeepLink } from "@/app/routes.ts";
-import { ThemeProvider, ToastProvider } from "@/design-system/index.ts";
+import { builtInPresets, builtInTheme, ThemeProvider, ToastProvider } from "@/design-system/index.ts";
 import { FileViewerHost } from "@/features/fileViewer/FileViewerModal.tsx";
 import { OnboardingFlow } from "@/features/onboarding/OnboardingFlow.tsx";
 import { PREVIEW_SAMPLE_FILES } from "@/features/phase4PreviewData.ts";
 import { WorkspaceStoreProvider } from "@/state/WorkspaceContext.tsx";
 import { createWorkspaceStore } from "@/state/workspaceStore.ts";
+import { SettingsAppearancePane } from "./SettingsEmberAndAppearancePanes.tsx";
 import { SettingsPage } from "./SettingsPage.tsx";
 
 afterEach(() => {
@@ -144,5 +145,152 @@ describe("Settings, Onboarding, File Viewer & Deep Links", () => {
     expect(parseDeepLink("emberhut://onboarding")?.route).toEqual({ kind: "onboarding" });
     expect(parseDeepLink("emberhut://connect")?.route).toEqual({ kind: "connect" });
     expect(parseDeepLink("emberhut://gallery")?.route).toEqual({ kind: "gallery" });
+  });
+
+  it("renders Appearance Studio preset cards, updates DOM tokens live, and posts partial ThemeChange payloads", async () => {
+    const postBodies: unknown[] = [];
+    const fetchImpl: typeof fetch = (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const pathname = new URL(url).pathname;
+      if (pathname === "/api/state") {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              room: 1,
+              rooms: [{ id: 1, name: "Emberhut", active: true, unread: 0, needs: 0, busy: false }],
+              on: true,
+              busy: false,
+              chat: [],
+              earlier: false,
+              theme: { ...builtInTheme.choice, at: "2026-12-03T18:00:00Z" },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      if (pathname === "/api/theme") {
+        if ((init?.method ?? "GET").toUpperCase() === "POST") {
+          const rawBody = typeof init?.body === "string" ? init.body : "{}";
+          const parsed = JSON.parse(rawBody) as Record<string, unknown>;
+          postBodies.push(parsed);
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                ...builtInTheme,
+                choice: { ...builtInTheme.choice, ...parsed, at: "2026-12-03T18:01:00Z" },
+              }),
+              { status: 200, headers: { "Content-Type": "application/json" } },
+            ),
+          );
+        }
+        return Promise.resolve(
+          new Response(JSON.stringify(builtInTheme), { status: 200, headers: { "Content-Type": "application/json" } }),
+        );
+      }
+      if (pathname === "/api/live/turn" || pathname === "/api/runner/status") {
+        return Promise.resolve(new Response(JSON.stringify({}), { status: 200, headers: { "Content-Type": "application/json" } }));
+      }
+      return Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    };
+
+    const onThemeSync = vi.fn();
+    const store = createWorkspaceStore({ fetchImpl, onThemeSync });
+    await store.getState().connect({ primaryUrl: "http://127.0.0.1:18990", accessToken: "tok" });
+
+    render(
+      <ThemeProvider>
+        <ToastProvider>
+          <WorkspaceStoreProvider value={store}>
+            <SettingsAppearancePane onSyncServerTheme={onThemeSync} />
+          </WorkspaceStoreProvider>
+        </ToastProvider>
+      </ThemeProvider>,
+    );
+
+    for (const preset of builtInPresets) {
+      expect(screen.getByTestId(`preset-card-${preset.id}`)).toBeInTheDocument();
+    }
+    expect(screen.getByTestId("preset-card-linear")).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.click(screen.getByTestId("preset-card-arc"));
+    expect(document.documentElement.getAttribute("data-preset")).toBe("arc");
+
+    fireEvent.click(screen.getByRole("radio", { name: "Compact" }));
+    expect(document.documentElement.getAttribute("data-density")).toBe("compact");
+    expect(document.documentElement.style.getPropertyValue("--eh-font-size-base")).toBe("13px");
+
+    fireEvent.click(screen.getByRole("radio", { name: "Sharp" }));
+    expect(document.documentElement.getAttribute("data-radius")).toBe("sharp");
+    expect(document.documentElement.style.getPropertyValue("--eh-radius-md")).toBe("4px");
+
+    fireEvent.click(screen.getByRole("radio", { name: "Editorial" }));
+    expect(document.documentElement.getAttribute("data-font")).toBe("editorial");
+
+    fireEvent.click(screen.getByRole("radio", { name: "High" }));
+    expect(document.documentElement.getAttribute("data-contrast")).toBe("high");
+
+    fireEvent.click(screen.getByRole("radio", { name: "Bubbles" }));
+    expect(document.documentElement.getAttribute("data-chat-style")).toBe("bubbles");
+
+    await waitFor(() => expect(postBodies.length).toBeGreaterThanOrEqual(6));
+    expect(postBodies).toEqual(
+      expect.arrayContaining([
+        { preset: "arc" },
+        { density: "compact" },
+        { radius: "sharp" },
+        { font: "editorial" },
+        { contrast: "high" },
+        { chatStyle: "bubbles" },
+      ]),
+    );
+    store.getState().dispose();
+  });
+
+  it("refetches /api/theme when polled state reports a newer theme.at timestamp", async () => {
+    let themeFetches = 0;
+    let stateCall = 0;
+    const updatedPage = {
+      ...builtInTheme,
+      choice: { ...builtInTheme.choice, preset: "nord", density: "spacious", chatStyle: "bubbles", at: "2026-12-03T19:00:00Z" },
+    };
+
+    const fetchImpl: typeof fetch = (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const pathname = new URL(url).pathname;
+      if (pathname === "/api/state") {
+        stateCall += 1;
+        const themeAt = stateCall === 1 ? "2026-12-03T18:00:00Z" : "2026-12-03T19:00:00Z";
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              room: 1,
+              rooms: [{ id: 1, name: "Emberhut", active: true, unread: 0, needs: 0, busy: false }],
+              on: true,
+              busy: false,
+              chat: [],
+              earlier: false,
+              theme: { ...builtInTheme.choice, at: themeAt },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      if (pathname === "/api/theme") {
+        themeFetches += 1;
+        const body = themeFetches === 1 ? { ...builtInTheme, choice: { ...builtInTheme.choice, at: "2026-12-03T18:00:00Z" } } : updatedPage;
+        return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } }));
+      }
+      return Promise.resolve(new Response(JSON.stringify({}), { status: 200, headers: { "Content-Type": "application/json" } }));
+    };
+
+    const onThemeSync = vi.fn();
+    const store = createWorkspaceStore({ fetchImpl, onThemeSync });
+    await store.getState().connect({ primaryUrl: "http://127.0.0.1:18990", accessToken: "tok" });
+    expect(themeFetches).toBe(1);
+
+    await store.getState().refreshRoomState(1);
+    await waitFor(() => expect(themeFetches).toBe(2));
+    expect(onThemeSync).toHaveBeenLastCalledWith(updatedPage);
+    store.getState().dispose();
   });
 });
