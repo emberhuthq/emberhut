@@ -1,37 +1,72 @@
 import { createContext, useContext, useEffect, useMemo, type ReactNode } from "react";
-import { Appearance, Platform, useColorScheme } from "react-native";
-import type { Appearance as AppearanceChoice, ThemePage } from "@/api";
-import { builtInTheme } from "./builtIn";
+import { Appearance, Platform, StyleSheet, useColorScheme } from "react-native";
+import type {
+  Appearance as AppearanceChoice,
+  ThemeChatStyle,
+  ThemeChoice,
+  ThemeContrastMode,
+  ThemeDensity,
+  ThemeFont,
+  ThemePage,
+  ThemeRadius,
+} from "@/api";
+import { builtInTheme, resolveThemeOptions } from "./builtIn";
 import { paletteFrom, type Palette } from "./colors";
-import { radius, spacing, typeFor, type TypeScale } from "./tokens";
+import { dividerWidthFor, radiusFor, spacingFor, typeFor, type RadiusScale, type SpacingScale, type TypeScale } from "./tokens";
 
 export interface Theme {
   scheme: "light" | "dark";
   colors: Palette;
-  spacing: typeof spacing;
-  radius: typeof radius;
+  spacing: SpacingScale;
+  radius: RadiusScale;
   type: TypeScale;
+  density: ThemeDensity;
+  radiusStyle: ThemeRadius;
+  font: ThemeFont;
+  contrast: ThemeContrastMode;
+  chatStyle: ThemeChatStyle;
+  borderWidth: number;
 }
 
-const platformType = typeFor(Platform.OS);
-
-function themeFor(scheme: "light" | "dark", tokens: ThemePage["tokens"]): Theme {
-  return { scheme, colors: paletteFrom(tokens[scheme], scheme), spacing, radius, type: platformType };
+export function themeFor(
+  scheme: "light" | "dark",
+  tokens: ThemePage["tokens"],
+  choice?: Partial<ThemeChoice> | null,
+  os = Platform.OS,
+  hairline = StyleSheet.hairlineWidth,
+): Theme {
+  const options = resolveThemeOptions(choice);
+  return {
+    scheme,
+    colors: paletteFrom(tokens[scheme], scheme, options.contrast),
+    spacing: spacingFor(options.density),
+    radius: radiusFor(options.radius),
+    type: typeFor(os, options.font),
+    density: options.density,
+    radiusStyle: options.radius,
+    font: options.font,
+    contrast: options.contrast,
+    chatStyle: options.chatStyle,
+    borderWidth: dividerWidthFor(options.contrast, hairline),
+  };
 }
 
-const ThemeContext = createContext<Theme>(themeFor("light", builtInTheme.tokens));
+const ThemeContext = createContext<Theme>(themeFor("light", builtInTheme.tokens, builtInTheme.choice));
 
 /**
- * Emberhut's theme (its tokens, from the server or the built-in one) in the system's light or dark, unless you picked one;
- * native views (dialogs, the keyboard) follow too. A new choice shows at once, no restart.
+ * Emberhut's theme (its tokens and layout/typography choices, from the server or the built-in one) in the system's
+ * light or dark, unless you picked one; native views (dialogs, the keyboard) follow too. A new choice shows at once, no
+ * restart.
  */
 export function ThemeProvider({
   appearance,
   tokens,
+  choice,
   children,
 }: {
   appearance: AppearanceChoice;
   tokens: ThemePage["tokens"];
+  choice?: Partial<ThemeChoice> | null;
   children: ReactNode;
 }) {
   useEffect(() => {
@@ -39,7 +74,11 @@ export function ThemeProvider({
   }, [appearance]);
   const system = useColorScheme();
   const scheme = appearance === "system" ? (system === "dark" ? "dark" : "light") : appearance;
-  const theme = useMemo(() => themeFor(scheme, tokens), [scheme, tokens]);
+  const { density, radius: radiusStyle, font, contrast, chatStyle } = resolveThemeOptions(choice);
+  const theme = useMemo(
+    () => themeFor(scheme, tokens, { density, radius: radiusStyle, font, contrast, chatStyle }),
+    [scheme, tokens, density, radiusStyle, font, contrast, chatStyle],
+  );
   return <ThemeContext.Provider value={theme}>{children}</ThemeContext.Provider>;
 }
 

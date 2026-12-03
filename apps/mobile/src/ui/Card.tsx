@@ -12,14 +12,14 @@ export interface CardProps {
 }
 
 export function Card({ children, onPress, accent, style, accessibilityLabel }: CardProps) {
-  const { colors, radius, spacing } = useTheme();
+  const { colors, radius, spacing, contrast } = useTheme();
   const look: StyleProp<ViewStyle> = [
     {
       backgroundColor: colors.surface,
       borderRadius: radius.lg,
       padding: spacing.lg,
       gap: spacing.sm,
-      borderWidth: 1,
+      borderWidth: contrast === "high" ? 1.5 : 1,
       borderColor: accent ?? colors.border,
     },
     style,

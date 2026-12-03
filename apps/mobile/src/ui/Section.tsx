@@ -21,7 +21,7 @@ export interface SectionProps {
 
 /** A titled group of rows on one rounded surface, a hairline between them (iOS's grouped list section). */
 export function Section({ title, count, tone = "secondary", action, subtitle, footer, children }: SectionProps) {
-  const { colors, radius, spacing } = useTheme();
+  const { colors, radius, spacing, contrast, borderWidth } = useTheme();
   const rows = Children.toArray(children).filter(isValidElement);
   if (rows.length === 0) return null;
   return (
@@ -42,10 +42,15 @@ export function Section({ title, count, tone = "secondary", action, subtitle, fo
           {subtitle}
         </Text>
       ) : null}
-      <View style={{ backgroundColor: colors.surface, borderRadius: radius.lg, overflow: "hidden" }}>
+      <View
+        style={[
+          { backgroundColor: colors.surface, borderRadius: radius.lg, overflow: "hidden" },
+          contrast === "high" && { borderWidth: 1, borderColor: colors.border },
+        ]}
+      >
         {rows.map((row, i) => (
           <Fragment key={row.key ?? i}>
-            {i > 0 && <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: colors.border, marginLeft: spacing.lg }} />}
+            {i > 0 && <View style={{ height: borderWidth, backgroundColor: colors.border, marginLeft: spacing.lg }} />}
             {row}
           </Fragment>
         ))}

@@ -1,74 +1,277 @@
-import type { ThemePage, ThemePreset, ThemeTokens } from "@/api";
+import type {
+  ThemeChatStyle,
+  ThemeChoice,
+  ThemeContrastMode,
+  ThemeDensity,
+  ThemeFont,
+  ThemePage,
+  ThemePreset,
+  ThemeRadius,
+  ThemeTokens,
+} from "@/api";
 
-// The paper preset as the server resolves it (version 1), the server's default: kraft paper and brown-black ink with an
-// ember accent, the blue preset beside it to pick, and the ember's tints. What the app shows before Emberhut has ever
-// answered, so the first launch looks right offline too.
+// The Linear preset as the server resolves it (version 2), the server's default, alongside curated modern
+// presets and the classic paper and slate palettes. What the app shows before Emberhut has ever answered, so
+// the first launch and offline theme switches match server theme v2 verbatim.
 
-const light: ThemeTokens = {
-  accent: "#B83D0C",
-  accentSoft: "#F6E6DD",
-  onAccent: "#FFF8EF",
-  background: "#F6F0E6",
-  surface: "#FFFDF9",
-  surfaceRaised: "#EFE6D8",
-  border: "#DCD6CD",
-  text: "#1D1712",
-  muted: "#65574C",
-  faint: "#6E6055",
-  success: "#2B7248",
-  warn: "#8A5800",
-  danger: "#A51D2D",
-  info: "#2B5F8E",
+export const THEME_VERSION = 2;
+export const DEFAULT_PRESET = "linear";
+export const DEFAULT_TINT = "ember";
+
+export interface ResolvedThemeOptions {
+  density: ThemeDensity;
+  radius: ThemeRadius;
+  font: ThemeFont;
+  contrast: ThemeContrastMode;
+  chatStyle: ThemeChatStyle;
+}
+
+export const DEFAULT_APPEARANCE_OPTIONS: ResolvedThemeOptions = {
+  density: "comfortable",
+  radius: "balanced",
+  font: "sans",
+  contrast: "standard",
+  chatStyle: "open",
 };
 
-const dark: ThemeTokens = {
-  accent: "#FF9A5A",
-  accentSoft: "#523725",
-  onAccent: "#1D1206",
-  background: "#15110E",
-  surface: "#211B16",
-  surfaceRaised: "#261F19",
-  border: "#2C2723",
-  text: "#F6EEE5",
-  muted: "#BDAE9F",
-  faint: "#A39486",
-  success: "#7FD19B",
-  warn: "#E8B04A",
-  danger: "#FF8089",
-  info: "#8DB8E0",
+const DENSITIES = new Set<ThemeDensity>(["compact", "comfortable", "spacious"]);
+const RADII = new Set<ThemeRadius>(["sharp", "balanced", "rounded"]);
+const FONTS = new Set<ThemeFont>(["sans", "geometric", "editorial", "mono"]);
+const CONTRAST_MODES = new Set<ThemeContrastMode>(["standard", "high"]);
+const CHAT_STYLES = new Set<ThemeChatStyle>(["open", "bubbles"]);
+
+function pickOption<T extends string>(value: unknown, valid: ReadonlySet<T>, fallback: T): T {
+  return typeof value === "string" && valid.has(value as T) ? (value as T) : fallback;
+}
+
+/** Resolves all five synced appearance options with safe defaults for v1 servers or omitted fields. */
+export function resolveThemeOptions(choice?: Partial<ThemeChoice> | null): ResolvedThemeOptions {
+  return {
+    density: pickOption(choice?.density, DENSITIES, DEFAULT_APPEARANCE_OPTIONS.density),
+    radius: pickOption(choice?.radius, RADII, DEFAULT_APPEARANCE_OPTIONS.radius),
+    font: pickOption(choice?.font, FONTS, DEFAULT_APPEARANCE_OPTIONS.font),
+    contrast: pickOption(choice?.contrast, CONTRAST_MODES, DEFAULT_APPEARANCE_OPTIONS.contrast),
+    chatStyle: pickOption(choice?.chatStyle, CHAT_STYLES, DEFAULT_APPEARANCE_OPTIONS.chatStyle),
+  };
+}
+
+/** True when a theme page matches the current built-in theme version (v2). */
+export function isCurrentThemePage(page: ThemePage | null | undefined): boolean {
+  return Boolean(page && page.version === THEME_VERSION);
+}
+
+/** Fills any omitted v2 appearance options on a server theme page with defaults. */
+export function normalizeThemePage(page: ThemePage): ThemePage {
+  const options = resolveThemeOptions(page.choice);
+  return {
+    ...page,
+    choice: {
+      ...page.choice,
+      emberTint: page.choice.emberTint ?? DEFAULT_TINT,
+      ...options,
+    },
+  };
+}
+
+interface ClassicNeutrals {
+  background: string;
+  surface: string;
+  surfaceRaised: string;
+  border: string;
+  text: string;
+  muted: string;
+  faint: string;
+  success: string;
+  warn: string;
+  danger: string;
+  blue: string;
+  cyan: string;
+  onAccent: string;
+}
+
+const CLASSIC_LIGHT: ClassicNeutrals = {
+  background: "#F5F6F8",
+  surface: "#FFFFFF",
+  surfaceRaised: "#ECEEF1",
+  border: "#D9DCE1",
+  text: "#14171C",
+  muted: "#5B6270",
+  faint: "#646B76",
+  success: "#166534",
+  warn: "#985A00",
+  danger: "#B91C1C",
+  blue: "#1D4ED8",
+  cyan: "#0E7490",
+  onAccent: "#FFFFFF",
 };
 
-// Blue on the graphite neutrals.
-const blue: ThemePreset = {
-  id: "blue",
-  name: "Blue",
+const CLASSIC_DARK: ClassicNeutrals = {
+  background: "#0E1013",
+  surface: "#17191D",
+  surfaceRaised: "#202328",
+  border: "#2C3036",
+  text: "#E9EBEE",
+  muted: "#9BA1AB",
+  faint: "#8D939D",
+  success: "#4ADE80",
+  warn: "#FACC15",
+  danger: "#F87171",
+  blue: "#60A5FA",
+  cyan: "#22D3EE",
+  onAccent: "#0B0D10",
+};
+
+function classicTokens(neutrals: ClassicNeutrals, accent: string, accentSoft: string, blueInfo = true): ThemeTokens {
+  return {
+    accent,
+    accentSoft,
+    onAccent: neutrals.onAccent,
+    background: neutrals.background,
+    surface: neutrals.surface,
+    surfaceRaised: neutrals.surfaceRaised,
+    border: neutrals.border,
+    text: neutrals.text,
+    muted: neutrals.muted,
+    faint: neutrals.faint,
+    success: neutrals.success,
+    warn: neutrals.warn,
+    danger: neutrals.danger,
+    info: blueInfo ? neutrals.blue : neutrals.cyan,
+  };
+}
+
+function classicPreset(
+  id: string,
+  name: string,
+  tagline: string,
+  light: [accent: string, accentSoft: string],
+  dark: [accent: string, accentSoft: string],
+  blueInfo = true,
+): ThemePreset {
+  return {
+    id,
+    name,
+    tagline,
+    group: "classic",
+    light: classicTokens(CLASSIC_LIGHT, light[0], light[1], blueInfo),
+    dark: classicTokens(CLASSIC_DARK, dark[0], dark[1], blueInfo),
+  };
+}
+
+const linearLight: ThemeTokens = {
+  accent: "#4F46E5",
+  accentSoft: "#EAE9FC",
+  onAccent: "#FFFFFF",
+  background: "#F9FAFB",
+  surface: "#FFFFFF",
+  surfaceRaised: "#F3F4F6",
+  border: "#E5E7EB",
+  text: "#111318",
+  muted: "#525866",
+  faint: "#616877",
+  success: "#166534",
+  warn: "#925400",
+  danger: "#B91C1C",
+  info: "#1D4ED8",
+};
+
+const linearDark: ThemeTokens = {
+  accent: "#818CF8",
+  accentSoft: "#2A2D47",
+  onAccent: "#0B0C0E",
+  background: "#0B0C0E",
+  surface: "#111215",
+  surfaceRaised: "#181A1F",
+  border: "#23262E",
+  text: "#F2F3F5",
+  muted: "#9BA1AE",
+  faint: "#858C9B",
+  success: "#4ADE80",
+  warn: "#FACC15",
+  danger: "#F87171",
+  info: "#60A5FA",
+};
+
+const linear: ThemePreset = {
+  id: "linear",
+  name: "Linear",
+  tagline: "Crisp obsidian & indigo",
+  group: "modern",
+  light: linearLight,
+  dark: linearDark,
+};
+
+const raycast: ThemePreset = {
+  id: "raycast",
+  name: "Raycast",
+  tagline: "Deep carbon & crimson",
+  group: "modern",
+  light: {
+    accent: "#DC2626",
+    accentSoft: "#FBE5E5",
+    onAccent: "#FFFFFF",
+    background: "#FAFAFC",
+    surface: "#FFFFFF",
+    surfaceRaised: "#F1F1F5",
+    border: "#E2E2E9",
+    text: "#121216",
+    muted: "#52525E",
+    faint: "#61616F",
+    success: "#166534",
+    warn: "#925400",
+    danger: "#9F1239",
+    info: "#1D4ED8",
+  },
+  dark: {
+    accent: "#FF6B6B",
+    accentSoft: "#48272B",
+    onAccent: "#0D0D10",
+    background: "#0D0D10",
+    surface: "#141419",
+    surfaceRaised: "#1C1C24",
+    border: "#2A2A35",
+    text: "#F3F3F6",
+    muted: "#A1A1B0",
+    faint: "#88889A",
+    success: "#4ADE80",
+    warn: "#FBBF24",
+    danger: "#FB7185",
+    info: "#60A5FA",
+  },
+};
+
+const arc: ThemePreset = {
+  id: "arc",
+  name: "Arc",
+  tagline: "Midnight navy & cobalt",
+  group: "modern",
   light: {
     accent: "#2563EB",
     accentSoft: "#E5ECFD",
     onAccent: "#FFFFFF",
-    background: "#F5F6F8",
+    background: "#F5F8FC",
     surface: "#FFFFFF",
-    surfaceRaised: "#ECEEF1",
-    border: "#D9DCE1",
-    text: "#14171C",
-    muted: "#5B6270",
-    faint: "#646B76",
+    surfaceRaised: "#EBF1F9",
+    border: "#D8E2F0",
+    text: "#0F172A",
+    muted: "#475569",
+    faint: "#5C6B80",
     success: "#166534",
-    warn: "#985A00",
+    warn: "#925400",
     danger: "#B91C1C",
     info: "#0E7490",
   },
   dark: {
     accent: "#60A5FA",
-    accentSoft: "#27384E",
-    onAccent: "#0B0D10",
-    background: "#0E1013",
-    surface: "#17191D",
-    surfaceRaised: "#202328",
-    border: "#2C3036",
-    text: "#E9EBEE",
-    muted: "#9BA1AB",
-    faint: "#8D939D",
+    accentSoft: "#223655",
+    onAccent: "#0B0F1A",
+    background: "#0B0F1A",
+    surface: "#111726",
+    surfaceRaised: "#192136",
+    border: "#26324D",
+    text: "#EDF2FA",
+    muted: "#9AA8C2",
+    faint: "#8796B2",
     success: "#4ADE80",
     warn: "#FACC15",
     danger: "#F87171",
@@ -76,17 +279,197 @@ const blue: ThemePreset = {
   },
 };
 
+const obsidian: ThemePreset = {
+  id: "obsidian",
+  name: "Obsidian",
+  tagline: "True OLED black & silver",
+  group: "modern",
+  light: {
+    accent: "#232634",
+    accentSoft: "#DEDFE2",
+    onAccent: "#FFFFFF",
+    background: "#FFFFFF",
+    surface: "#F7F8FA",
+    surfaceRaised: "#ECEEF2",
+    border: "#D8DCE3",
+    text: "#0A0B0E",
+    muted: "#4B505C",
+    faint: "#5E6472",
+    success: "#166534",
+    warn: "#925400",
+    danger: "#B91C1C",
+    info: "#1D4ED8",
+  },
+  dark: {
+    accent: "#DCE0F0",
+    accentSoft: "#383A40",
+    onAccent: "#000000",
+    background: "#000000",
+    surface: "#0A0B0E",
+    surfaceRaised: "#14161B",
+    border: "#242730",
+    text: "#FFFFFF",
+    muted: "#A1A7B5",
+    faint: "#848B9B",
+    success: "#4ADE80",
+    warn: "#FACC15",
+    danger: "#F87171",
+    info: "#60A5FA",
+  },
+};
+
+const nord: ThemePreset = {
+  id: "nord",
+  name: "Nord",
+  tagline: "Arctic slate & frost",
+  group: "modern",
+  light: {
+    accent: "#0369A1",
+    accentSoft: "#E1EDF4",
+    onAccent: "#FFFFFF",
+    background: "#F4F7FA",
+    surface: "#FFFFFF",
+    surfaceRaised: "#E8EEF4",
+    border: "#D5DFE9",
+    text: "#1A212C",
+    muted: "#4C586A",
+    faint: "#5C687B",
+    success: "#166534",
+    warn: "#925400",
+    danger: "#B91C1C",
+    info: "#0E7490",
+  },
+  dark: {
+    accent: "#38BDF8",
+    accentSoft: "#22445A",
+    onAccent: "#151A22",
+    background: "#151A22",
+    surface: "#1C222D",
+    surfaceRaised: "#242C3A",
+    border: "#333E52",
+    text: "#ECEFF4",
+    muted: "#A7B4C9",
+    faint: "#91A0B8",
+    success: "#7FD89A",
+    warn: "#F2C96B",
+    danger: "#F87B87",
+    info: "#67E8F9",
+  },
+};
+
+const emerald: ThemePreset = {
+  id: "emerald",
+  name: "Emerald",
+  tagline: "Forest charcoal & emerald",
+  group: "modern",
+  light: {
+    accent: "#047857",
+    accentSoft: "#E1EFEB",
+    onAccent: "#FFFFFF",
+    background: "#F4FAF7",
+    surface: "#FFFFFF",
+    surfaceRaised: "#E8F3EE",
+    border: "#D2E4DC",
+    text: "#0F1F1A",
+    muted: "#425C53",
+    faint: "#546D64",
+    success: "#166534",
+    warn: "#925400",
+    danger: "#B91C1C",
+    info: "#1D4ED8",
+  },
+  dark: {
+    accent: "#34D399",
+    accentSoft: "#184334",
+    onAccent: "#0A110F",
+    background: "#0A110F",
+    surface: "#101A17",
+    surfaceRaised: "#172420",
+    border: "#253832",
+    text: "#ECF5F1",
+    muted: "#98B3A9",
+    faint: "#829D93",
+    success: "#4ADE80",
+    warn: "#FACC15",
+    danger: "#F87171",
+    info: "#60A5FA",
+  },
+};
+
+const paper: ThemePreset = {
+  id: "paper",
+  name: "Paper",
+  tagline: "Warm kraft & ember",
+  group: "classic",
+  light: {
+    accent: "#B83D0C",
+    accentSoft: "#F6E6DD",
+    onAccent: "#FFF8EF",
+    background: "#F6F0E6",
+    surface: "#FFFDF9",
+    surfaceRaised: "#EFE6D8",
+    border: "#DCD6CD",
+    text: "#1D1712",
+    muted: "#65574C",
+    faint: "#6E6055",
+    success: "#2B7248",
+    warn: "#8A5800",
+    danger: "#A51D2D",
+    info: "#2B5F8E",
+  },
+  dark: {
+    accent: "#FF9A5A",
+    accentSoft: "#523725",
+    onAccent: "#1D1206",
+    background: "#15110E",
+    surface: "#211B16",
+    surfaceRaised: "#261F19",
+    border: "#2C2723",
+    text: "#F6EEE5",
+    muted: "#BDAE9F",
+    faint: "#A39486",
+    success: "#7FD19B",
+    warn: "#E8B04A",
+    danger: "#FF8089",
+    info: "#8DB8E0",
+  },
+};
+
+export const builtInPresets: ThemePreset[] = [
+  linear,
+  raycast,
+  arc,
+  obsidian,
+  nord,
+  emerald,
+  paper,
+  classicPreset("graphite", "Graphite", "Neutral slate & monochrome", ["#374151", "#E7E8EA"], ["#D1D5DB", "#404247"]),
+  classicPreset("blue", "Blue", "Classic slate & blue", ["#2563EB", "#E5ECFD"], ["#60A5FA", "#27384E"], false),
+  classicPreset("teal", "Teal", "Classic slate & teal", ["#0F766E", "#E2EFEE"], ["#2DD4BF", "#1C4241"]),
+  classicPreset("green", "Green", "Classic slate & green", ["#15803D", "#E3F0E8"], ["#4ADE80", "#224433"]),
+  classicPreset("orange", "Orange", "Classic slate & orange", ["#C2410C", "#F8E8E2"], ["#FB923C", "#493424"]),
+  classicPreset("rose", "Rose", "Classic slate & rose", ["#BE185D", "#F7E3EC"], ["#FB7EA8", "#492F3C"]),
+  classicPreset("purple", "Purple", "Classic slate & purple", ["#7C3AED", "#EFE7FD"], ["#A78BFA", "#37324E"]),
+];
+
 export const builtInTheme: ThemePage = {
-  version: 1,
-  choice: { preset: "paper", appearance: "system", accent: null, emberTint: "ember", at: null },
-  tokens: { light, dark },
+  version: THEME_VERSION,
+  choice: {
+    preset: DEFAULT_PRESET,
+    appearance: "system",
+    accent: null,
+    emberTint: DEFAULT_TINT,
+    ...DEFAULT_APPEARANCE_OPTIONS,
+    at: null,
+  },
+  tokens: { light: linearLight, dark: linearDark },
   contrast: {
-    light: { accentOnBackground: 4.99, accentOnSurface: 5.57, onAccent: 5.36, adjusted: false },
-    dark: { accentOnBackground: 8.96, accentOnSurface: 8.12, onAccent: 8.78, adjusted: false },
+    light: { accentOnBackground: 6.01, accentOnSurface: 6.28, onAccent: 6.28, adjusted: false, asked: "#4F46E5" },
+    dark: { accentOnBackground: 6.56, accentOnSurface: 6.27, onAccent: 6.56, adjusted: false, asked: "#818CF8" },
     aa: true,
   },
-  presets: [{ id: "paper", name: "Paper", light, dark }, blue],
-  names: Object.keys(light) as (keyof ThemeTokens)[],
+  presets: builtInPresets,
+  names: Object.keys(linearLight) as (keyof ThemeTokens)[],
   tints: [
     { id: "ember", name: "Ember" },
     { id: "amber", name: "Amber" },

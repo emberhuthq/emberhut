@@ -13,12 +13,11 @@ import Animated, {
 } from "react-native-reanimated";
 import { useTheme } from "@/theme";
 import { StreamingMarkdown } from "@/ui";
+import { assistantSurfaceStyle } from "./chatSurface";
 import { hasMarkdownBlockSyntax } from "./streamingLayout";
 import { useTextPacer } from "./useTextPacer";
 
-const corner = 6;
-
-/** Live streaming assistant reply bubble with 60fps reveal pacer and pulsing cursor dot. */
+/** Live streaming assistant reply with 60fps reveal pacer and pulsing cursor dot, matching open or bubble chat layout. */
 export const StreamingBubble = memo(function StreamingBubble({
   text,
   turnId,
@@ -30,7 +29,8 @@ export const StreamingBubble = memo(function StreamingBubble({
   onLink: (url: string) => void;
   showCursor?: boolean;
 }) {
-  const { colors, spacing } = useTheme();
+  const theme = useTheme();
+  const { colors, spacing } = theme;
   const reduced = useReducedMotion();
   const { visibleText } = useTextPacer(turnId, text);
   const pulse = useSharedValue(1);
@@ -57,27 +57,11 @@ export const StreamingBubble = memo(function StreamingBubble({
 
   if (visibleText.trim() === "") return null;
 
+  const surface = assistantSurfaceStyle(theme, rich);
+
   return (
-    <Animated.View
-      entering={reduced ? undefined : FadeIn.duration(160)}
-      style={[styles.wrap, rich && styles.wrapWide, { marginTop: spacing.xs }]}
-    >
-      <View
-        testID="streaming-bubble"
-        style={[
-          styles.bubble,
-          !rich && styles.bubbleFit,
-          {
-            backgroundColor: colors.bubbleTheirs,
-            borderColor: colors.bubbleTheirsEdge,
-            borderWidth: StyleSheet.hairlineWidth,
-            borderBottomLeftRadius: corner,
-            paddingHorizontal: spacing.md + 2,
-            paddingVertical: spacing.sm + 1,
-            gap: spacing.xs,
-          },
-        ]}
-      >
+    <Animated.View entering={reduced ? undefined : FadeIn.duration(160)} style={[surface.container, { marginTop: spacing.xs }]}>
+      <View testID="streaming-bubble" style={[surface.surface, { gap: spacing.xs }]}>
         <StreamingMarkdown text={visibleText} split taskRefs onLink={onLink} />
         {showCursor && !reduced ? <Animated.View style={[styles.dot, { backgroundColor: colors.accent }, dotStyle]} /> : null}
       </View>
@@ -86,9 +70,5 @@ export const StreamingBubble = memo(function StreamingBubble({
 });
 
 const styles = StyleSheet.create({
-  wrap: { alignSelf: "flex-start", maxWidth: "88%" },
-  wrapWide: { width: "88%", alignItems: "stretch" },
-  bubble: { borderRadius: 19 },
-  bubbleFit: { alignSelf: "flex-start" },
   dot: { width: 6, height: 6, borderRadius: 3, marginTop: 2 },
 });

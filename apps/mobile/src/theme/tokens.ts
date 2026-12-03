@@ -1,8 +1,45 @@
 import type { TextStyle } from "react-native";
+import type { ThemeContrastMode, ThemeDensity, ThemeFont, ThemeRadius } from "@/api";
 
-export const spacing = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 } as const;
+export interface SpacingScale {
+  readonly xs: number;
+  readonly sm: number;
+  readonly md: number;
+  readonly lg: number;
+  readonly xl: number;
+  readonly xxl: number;
+}
 
-export const radius = { sm: 8, md: 12, lg: 16, pill: 999 } as const;
+export interface RadiusScale {
+  readonly sm: number;
+  readonly md: number;
+  readonly lg: number;
+  readonly pill: number;
+}
+
+export const spacingByDensity: Readonly<Record<ThemeDensity, SpacingScale>> = {
+  compact: { xs: 3, sm: 6, md: 9, lg: 12, xl: 18, xxl: 24 },
+  comfortable: { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 },
+  spacious: { xs: 6, sm: 10, md: 16, lg: 20, xl: 30, xxl: 40 },
+};
+
+export const spacing: SpacingScale = spacingByDensity.comfortable;
+
+export function spacingFor(density: ThemeDensity = "comfortable"): SpacingScale {
+  return spacingByDensity[density];
+}
+
+export const radiusByStyle: Readonly<Record<ThemeRadius, RadiusScale>> = {
+  sharp: { sm: 4, md: 6, lg: 8, pill: 6 },
+  balanced: { sm: 8, md: 12, lg: 16, pill: 999 },
+  rounded: { sm: 12, md: 18, lg: 24, pill: 999 },
+};
+
+export const radius: RadiusScale = radiusByStyle.balanced;
+
+export function radiusFor(style: ThemeRadius = "balanced"): RadiusScale {
+  return radiusByStyle[style];
+}
 
 /** The type scale, in the system font, as iOS sizes it (body 17). */
 export const type = {
@@ -17,10 +54,49 @@ export const type = {
 
 export type TypeVariant = keyof typeof type;
 
-export type TypeScale = { readonly [K in TypeVariant]: { fontSize: number; lineHeight: number; fontWeight: TextStyle["fontWeight"] } };
+export interface TypeToken {
+  readonly fontSize: number;
+  readonly lineHeight: number;
+  readonly fontWeight: TextStyle["fontWeight"];
+  readonly fontFamily?: string;
+}
 
-/** The scale for a platform: Android's body is Material's 16, everything else as iOS has it. */
-export const typeFor = (os: string): TypeScale => (os === "ios" ? type : { ...type, body: { ...type.body, fontSize: 16 } });
+export type TypeScale = { readonly [K in TypeVariant]: TypeToken };
+
+/** Native font family name for a theme font choice on iOS and Android (`undefined` uses the platform system sans). */
+export function fontFamilyFor(font: ThemeFont, os: string): string | undefined {
+  switch (font) {
+    case "sans":
+      return undefined;
+    case "geometric":
+      return os === "ios" ? "Avenir Next" : "sans-serif-condensed";
+    case "editorial":
+      return os === "ios" ? "Georgia" : "serif";
+    case "mono":
+      return os === "ios" ? "Menlo" : "monospace";
+  }
+}
+
+/** The scale for a platform and font choice: Android's body is Material's 16, everything else as iOS has it. */
+export function typeFor(os: string, font: ThemeFont = "sans"): TypeScale {
+  const base: TypeScale = os === "ios" ? type : { ...type, body: { ...type.body, fontSize: 16 } };
+  const family = fontFamilyFor(font, os);
+  if (!family) return base;
+  return {
+    largeTitle: { ...base.largeTitle, fontFamily: family },
+    title: { ...base.title, fontFamily: family },
+    headline: { ...base.headline, fontFamily: family },
+    body: { ...base.body, fontFamily: family },
+    callout: { ...base.callout, fontFamily: family },
+    footnote: { ...base.footnote, fontFamily: family },
+    caption: { ...base.caption, fontFamily: family },
+  };
+}
+
+/** Hairline width in standard contrast, boosted to a crisp 1px line in high contrast. */
+export function dividerWidthFor(contrast: ThemeContrastMode = "standard", hairline = 0.5): number {
+  return contrast === "high" ? 1 : hairline;
+}
 
 /** The smallest a tap target gets. */
 export const minTap = 44;

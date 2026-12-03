@@ -7,6 +7,7 @@ import { Icon, Markdown, Text } from "@/ui";
 import { parseBlocks } from "@/ui/markdownParse";
 import { AnchorThreadLine } from "./AnchorThreadLine";
 import { Attachments } from "./Attachments";
+import { assistantSurfaceStyle, bubbleRadii } from "./chatSurface";
 import { QuoteView } from "./QuoteView";
 import { RefChips } from "./RefChips";
 import { TraceRow } from "./TraceRow";
@@ -41,9 +42,6 @@ function PinBadge() {
   );
 }
 
-const radius = 19;
-const corner = 6;
-
 function inlineImage(url: string, alt: string): ReactNode {
   return <ServerImage path={url} style={styles.inlineImage} resizeMode="contain" accessibilityLabel={alt || "Picture"} />;
 }
@@ -62,7 +60,8 @@ export const UserBubble = memo(function UserBubble({
   pinned,
   highlighted,
 }: BubbleProps) {
-  const { colors, spacing } = useTheme();
+  const { colors, radius, spacing } = useTheme();
+  const { outer, tail } = bubbleRadii(radius);
   const words = text.trim() !== "";
   const rich = useMemo(() => parseBlocks(text).some((block) => block.kind !== "para"), [text]);
   const attachmentOnly = !words && !reply && files && files.length > 0;
@@ -71,7 +70,7 @@ export const UserBubble = memo(function UserBubble({
       style={[
         styles.mine,
         rich && styles.mineWide,
-        highlighted && { backgroundColor: colors.accentSoft, borderRadius: radius, padding: 4 },
+        highlighted && { backgroundColor: colors.accentSoft, borderRadius: outer, padding: 4 },
         { gap: spacing.xs },
       ]}
     >
@@ -90,16 +89,14 @@ export const UserBubble = memo(function UserBubble({
           onLongPress={onMenu}
           delayLongPress={350}
           accessibilityHint={onMenu ? "Long press to pin, reply or copy" : undefined}
-          style={[
-            styles.bubble,
-            {
-              gap: spacing.sm,
-              backgroundColor: colors.bubbleMine,
-              borderBottomRightRadius: corner,
-              paddingHorizontal: spacing.md + 2,
-              paddingVertical: spacing.sm + 1,
-            },
-          ]}
+          style={{
+            gap: spacing.sm,
+            backgroundColor: colors.bubbleMine,
+            borderRadius: outer,
+            borderBottomRightRadius: tail,
+            paddingHorizontal: spacing.md + 2,
+            paddingVertical: spacing.sm + 1,
+          }}
         >
           {reply && (
             <Pressable onPress={onQuote ? () => onQuote(reply.id) : undefined} accessibilityHint="Shows the message it replies to">
@@ -138,9 +135,8 @@ function rollupToneColor(trigger: RollupMeta["trigger"], colors: ReturnType<type
 }
 
 /**
- * Emberhut's answer: in its own bubble on the left, as yours is on the right; what it's about as chips after it. A
- * bubble holding a list, a quote, a table or code takes the full width it may have. Its height is its words' own:
- * nothing sizes it but its content.
+ * Emberhut's answer: rendered as an open editorial canvas or a subtle framed bubble depending on the active chat
+ * layout choice, with trace and ref chips beneath it. Its height is its words' own: nothing sizes it but its content.
  */
 export const AssistantBubble = memo(function AssistantBubble({
   messageId,
@@ -157,18 +153,20 @@ export const AssistantBubble = memo(function AssistantBubble({
   pinned,
   highlighted,
 }: AssistantBubbleProps) {
-  const { colors, spacing } = useTheme();
+  const theme = useTheme();
+  const { colors, radius, spacing } = theme;
   const words = text.trim() !== "";
   const rich = useMemo(() => parseBlocks(text).some((block) => block.kind !== "para"), [text]);
   const hasTrace = messageId !== undefined && trace !== null && trace !== undefined && trace.steps > 0;
   const badgeColor = rollup ? rollupToneColor(rollup.trigger, colors) : colors.accent;
   const attachmentOnly = !words && files && files.length > 0;
+  const surface = assistantSurfaceStyle(theme, rich || hasTrace);
+  const { outer } = bubbleRadii(radius);
   return (
     <View
       style={[
-        styles.answer,
-        (rich || hasTrace) && styles.answerWide,
-        highlighted && { backgroundColor: colors.accentSoft, borderRadius: radius, padding: 4 },
+        surface.container,
+        highlighted && { backgroundColor: colors.accentSoft, borderRadius: outer, padding: 4 },
         { gap: spacing.sm },
       ]}
     >
@@ -195,18 +193,7 @@ export const AssistantBubble = memo(function AssistantBubble({
           onLongPress={onMenu}
           delayLongPress={350}
           accessibilityHint={onMenu ? "Long press to pin, reply or copy" : undefined}
-          style={[
-            styles.bubble,
-            !rich && styles.bubbleFit,
-            {
-              backgroundColor: colors.bubbleTheirs,
-              borderColor: colors.bubbleTheirsEdge,
-              borderWidth: StyleSheet.hairlineWidth,
-              borderBottomLeftRadius: corner,
-              paddingHorizontal: spacing.md + 2,
-              paddingVertical: spacing.sm + 1,
-            },
-          ]}
+          style={surface.surface}
         >
           <Markdown text={text} split taskRefs onLink={onLink} image={inlineImage} />
         </Pressable>
@@ -248,11 +235,6 @@ const styles = StyleSheet.create({
   // A bubble holding a list, a quote or code gets the full 80%: sized to its words, its rows would be measured at one
   // width and drawn at another, and lines would spill out of it.
   mineWide: { width: "80%", alignItems: "stretch" },
-  answer: { alignSelf: "flex-start", alignItems: "flex-start", maxWidth: "88%" },
-  // As yours: a bubble holding a list, a quote or code gets the full width, measured and drawn at the same one.
-  answerWide: { width: "88%", alignItems: "stretch" },
-  bubble: { borderRadius: radius },
-  bubbleFit: { alignSelf: "flex-start" },
   rollupBadge: {
     alignSelf: "flex-start",
     borderRadius: 999,

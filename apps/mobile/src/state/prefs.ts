@@ -2,6 +2,7 @@ import { createJSONStorage, persist, type StateStorage } from "zustand/middlewar
 import { createStore } from "zustand/vanilla";
 import type { Appearance, ThemeChange, ThemePage } from "@/api";
 import { mainRoom } from "@/config/constants";
+import { isCurrentThemePage } from "@/theme/builtIn";
 
 export type ThemePreference = Appearance;
 
@@ -87,9 +88,16 @@ export function createPrefsStore(storage: StateStorage) {
       }),
       {
         name: "emberhut.prefs",
-        // Still 1: the theme fields, sessionFilter, showAgents, agentsPlace, taskPlans, sessionDetails and sessionThinking are new keys, filled with their
-        // defaults on an older save.
-        version: 1,
+        // Version 2 invalidates cached v1 theme pages (paper default -> linear v2 default) while keeping user prefs intact.
+        version: 2,
+        migrate: (persisted, version) => {
+          const state = persisted as Partial<PrefsState> | null | undefined;
+          if (!state || typeof state !== "object") return persisted as PrefsState;
+          if (version < 2 || !isCurrentThemePage(state.themeCache)) {
+            return { ...state, themeCache: null } as PrefsState;
+          }
+          return state as PrefsState;
+        },
         storage: createJSONStorage(() => storage),
         partialize: ({
           theme,

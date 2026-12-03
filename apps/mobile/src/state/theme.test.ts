@@ -4,15 +4,11 @@ import type { ThemeChange, ThemeChoice, ThemePage } from "@/api";
 import { createPrefsStore } from "@/state/prefs";
 import { applyLocally, createThemeStore, currentTheme } from "@/state/theme";
 import { fakeApi, json } from "@/test/fakes";
-import { builtInTheme } from "@/theme/builtIn";
+import { builtInTheme, resolveThemeOptions } from "@/theme/builtIn";
+import { applyHighContrastTokens } from "@/theme/colors";
 
-const paper = builtInTheme.presets.find((p) => p.id === "paper")!;
-const purple = {
-  id: "purple",
-  name: "Purple",
-  light: { ...paper.light, accent: "#7C3AED", accentSoft: "#EFE7FD" },
-  dark: { ...paper.dark, accent: "#A78BFA", accentSoft: "#3A3352" },
-};
+const linear = builtInTheme.presets.find((p) => p.id === "linear")!;
+const purple = builtInTheme.presets.find((p) => p.id === "purple")!;
 
 const settle = () => new Promise((done) => setTimeout(done, 10));
 
@@ -20,16 +16,22 @@ function memory(saved = new Map<string, string>()): StateStorage & { saved: Map<
   return { saved, getItem: (k) => saved.get(k) ?? null, setItem: (k, v) => void saved.set(k, v), removeItem: (k) => void saved.delete(k) };
 }
 
-/** A stand-in for Emberhut's theme routes: one choice, resolved from the two presets; `down` makes it unreachable. */
-function setup(choice: Partial<ThemeChoice> = {}) {
+/** A stand-in for Emberhut's theme routes: one choice, resolved from the presets; `down` makes it unreachable. */
+function setup(choice: Partial<ThemeChoice> = {}, version = 2) {
   const { server, api } = fakeApi();
   const net = { down: false, refuse: null as string | null, at: 0 };
   let saved: ThemeChoice = { ...builtInTheme.choice, ...choice };
   const page = (c: ThemeChoice): ThemePage => {
-    const preset = c.preset === "purple" ? purple : paper;
-    const tokens = { light: { ...preset.light }, dark: { ...preset.dark } };
-    if (c.accent) tokens.light.accent = tokens.dark.accent = c.accent;
-    return { ...builtInTheme, choice: c, tokens, presets: [paper, purple] };
+    const preset = c.preset === "purple" ? purple : linear;
+    const opts = resolveThemeOptions(c);
+    const rawLight = { ...preset.light };
+    const rawDark = { ...preset.dark };
+    if (c.accent) rawLight.accent = rawDark.accent = c.accent;
+    const tokens =
+      opts.contrast === "high"
+        ? { light: applyHighContrastTokens(rawLight), dark: applyHighContrastTokens(rawDark) }
+        : { light: rawLight, dark: rawDark };
+    return { ...builtInTheme, version, choice: c, tokens, presets: [linear, purple] };
   };
   server.on("GET", "/api/theme", () => {
     if (net.down) throw new TypeError("Network request failed");
@@ -59,16 +61,60 @@ function setup(choice: Partial<ThemeChoice> = {}) {
 }
 
 describe("theme sync", () => {
-  it("shows the built-in paper in the phone's old appearance before Emberhut ever answers", () => {
+  it("shows the built-in Linear v2 theme in the phone's old appearance before Emberhut ever answers", () => {
     const { prefs } = setup();
     prefs.getState().setTheme("dark");
-    expect(currentTheme(prefs.getState())).toMatchObject({ choice: { preset: "paper", appearance: "dark" }, tokens: builtInTheme.tokens });
+    expect(currentTheme(prefs.getState())).toMatchObject({
+      version: 2,
+      choice: {
+        preset: "linear",
+        appearance: "dark",
+        density: "comfortable",
+        radius: "balanced",
+        font: "sans",
+        contrast: "standard",
+        chatStyle: "open",
+      },
+      tokens: builtInTheme.tokens,
+    });
+  });
+
+  it("invalidates stale v1 theme caches on migration and in currentTheme", async () => {
+    const v1Cache: ThemePage = {
+      ...builtInTheme,
+      version: 1,
+      choice: { preset: "paper", appearance: "dark", accent: null, emberTint: "ember", at: "2026-11-20T08:00:00Z" },
+    };
+    const storage = memory(
+      new Map([["emberhut.prefs", JSON.stringify({ state: { theme: "dark", themeCache: v1Cache, room: 7 }, version: 1 })]]),
+    );
+    const prefs = createPrefsStore(storage);
+    await prefs.persist.rehydrate();
+    expect(prefs.getState().themeCache).toBeNull();
+    expect(prefs.getState().room).toBe(7);
+    expect(currentTheme(prefs.getState()).choice).toMatchObject({ preset: "linear", appearance: "dark" });
+
+    // Even if a v1 page reaches memory directly, currentTheme rejects it in favor of v2 Linear.
+    prefs.getState().setThemeCache(v1Cache);
+    expect(currentTheme(prefs.getState())).toMatchObject({ version: 2, choice: { preset: "linear" } });
+  });
+
+  it("ignores v1 server theme caches without spinning on state polls", async () => {
+    const { store, prefs, server } = setup({ preset: "paper", at: "2026-11-20T08:00:00Z" }, 1);
+    await store.getState().refresh();
+    expect(prefs.getState().themeCache).toBeNull();
+    expect(currentTheme(prefs.getState())).toMatchObject({ version: 2, choice: { preset: "linear" } });
+
+    const gets = () => server.to("/api/theme").filter((r) => r.method === "GET").length;
+    store.getState().noteState({ preset: "paper", appearance: "system", accent: null, at: "2026-11-20T08:00:00Z" });
+    await settle();
+    expect(gets()).toBe(1);
   });
 
   it("caches the first answer and sends nothing when this phone was on System", async () => {
     const { store, prefs, posts } = setup();
     await store.getState().refresh();
-    expect(prefs.getState().themeCache?.presets.map((p) => p.id)).toEqual(["paper", "purple"]);
+    expect(prefs.getState().themeCache?.presets.map((p) => p.id)).toEqual(["linear", "purple"]);
     expect(prefs.getState().themeMigrated).toBe(true);
     expect(posts()).toEqual([]);
   });
@@ -113,23 +159,85 @@ describe("theme sync", () => {
     expect(prefs.getState().themeCache?.choice).toMatchObject({ preset: "purple", at: "2026-11-25T10:00:01Z" });
   });
 
+  it("syncs density, radius, font, contrast, and chatStyle optimistically and across POST/GET round-trip", async () => {
+    const { store, prefs, posts } = setup();
+    await store.getState().refresh();
+
+    const pending = store.getState().choose({
+      density: "compact",
+      radius: "sharp",
+      font: "editorial",
+      contrast: "high",
+      chatStyle: "bubbles",
+    });
+    expect(prefs.getState().themeCache?.choice).toMatchObject({
+      density: "compact",
+      radius: "sharp",
+      font: "editorial",
+      contrast: "high",
+      chatStyle: "bubbles",
+    });
+    expect(prefs.getState().themeCache?.tokens.light.border).toBe(applyHighContrastTokens(linear.light).border);
+    await pending;
+
+    expect(posts()).toEqual([
+      {
+        density: "compact",
+        radius: "sharp",
+        font: "editorial",
+        contrast: "high",
+        chatStyle: "bubbles",
+      },
+    ]);
+
+    prefs.getState().setThemeCache(null);
+    await store.getState().refresh();
+    expect(prefs.getState().themeCache?.choice).toMatchObject({
+      density: "compact",
+      radius: "sharp",
+      font: "editorial",
+      contrast: "high",
+      chatStyle: "bubbles",
+    });
+  });
+
   it("switches a preset offline from the cache and sends it when Emberhut answers again", async () => {
     const { store, prefs, net, posts } = setup();
     await store.getState().refresh();
     net.down = true;
     await store.getState().choose({ preset: "purple", accent: null });
     await store.getState().choose({ appearance: "dark" });
-    expect(currentTheme(prefs.getState())).toMatchObject({ choice: { preset: "purple", appearance: "dark" } });
+    await store.getState().choose({ density: "spacious", chatStyle: "bubbles" });
+    expect(currentTheme(prefs.getState())).toMatchObject({
+      choice: { preset: "purple", appearance: "dark", density: "spacious", chatStyle: "bubbles" },
+    });
     expect(prefs.getState().themeCache?.tokens.dark.accent).toBe("#A78BFA");
-    expect(prefs.getState().themePending).toEqual({ preset: "purple", accent: null, appearance: "dark" });
+    expect(prefs.getState().themePending).toEqual({
+      preset: "purple",
+      accent: null,
+      appearance: "dark",
+      density: "spacious",
+      chatStyle: "bubbles",
+    });
     expect(store.getState().error).toBeNull();
 
     net.down = false;
     store.getState().noteState(builtInTheme.choice);
     await settle();
-    expect(posts().at(-1)).toEqual({ preset: "purple", accent: null, appearance: "dark" });
+    expect(posts().at(-1)).toEqual({
+      preset: "purple",
+      accent: null,
+      appearance: "dark",
+      density: "spacious",
+      chatStyle: "bubbles",
+    });
     expect(prefs.getState().themePending).toBeNull();
-    expect(prefs.getState().themeCache?.choice).toMatchObject({ preset: "purple", appearance: "dark" });
+    expect(prefs.getState().themeCache?.choice).toMatchObject({
+      preset: "purple",
+      appearance: "dark",
+      density: "spacious",
+      chatStyle: "bubbles",
+    });
     expect(prefs.getState().themeCache?.choice.at).not.toBeNull();
   });
 
@@ -155,7 +263,7 @@ describe("theme sync", () => {
       throw new TypeError("Network request failed");
     });
     const prefs = createPrefsStore(storage);
-    prefs.getState().setThemeCache({ ...builtInTheme, presets: [paper, purple] });
+    prefs.getState().setThemeCache({ ...builtInTheme, presets: [linear, purple] });
     await createThemeStore(api, prefs).getState().choose({ preset: "purple", accent: null });
     const again = createPrefsStore(storage);
     await again.persist.rehydrate();
@@ -166,11 +274,11 @@ describe("theme sync", () => {
   it("goes back when the server refuses, and says why", async () => {
     const { store, prefs, net } = setup();
     await store.getState().refresh();
-    net.refuse = "preset: one of paper, graphite";
+    net.refuse = "preset: one of linear, graphite";
     await store.getState().choose({ preset: "purple", accent: null });
-    expect(prefs.getState().themeCache?.choice.preset).toBe("paper");
-    expect(prefs.getState().themeCache?.tokens.light.accent).toBe("#B83D0C");
-    expect(store.getState().error).toBe("preset: one of paper, graphite");
+    expect(prefs.getState().themeCache?.choice.preset).toBe("linear");
+    expect(prefs.getState().themeCache?.tokens.light.accent).toBe("#4F46E5");
+    expect(store.getState().error).toBe("preset: one of linear, graphite");
     expect(prefs.getState().themePending).toBeNull();
   });
 
@@ -196,22 +304,29 @@ describe("theme sync", () => {
 });
 
 describe("a change before the server answers", () => {
-  const page = { ...builtInTheme, presets: [paper, purple] };
+  const page = { ...builtInTheme, presets: [linear, purple] };
 
   it("resolves a preset from the cached ones, and can't resolve one it doesn't have", () => {
     expect(applyLocally(page, { preset: "purple", accent: null })?.tokens.dark.accent).toBe("#A78BFA");
     expect(applyLocally(page, { preset: "teal", accent: null })).toBeNull();
   });
 
+  it("toggles high contrast on and back to standard cleanly", () => {
+    const high = applyLocally(page, { contrast: "high" });
+    expect(high?.tokens.dark.faint).toBe("#ABB0BA");
+    const standard = applyLocally(high!, { contrast: "standard" });
+    expect(standard?.tokens).toEqual(page.tokens);
+  });
+
   it("clears a custom accent back to its preset's", () => {
     const custom = {
       ...page,
       choice: { ...page.choice, accent: "#BE123C" },
-      tokens: { light: { ...paper.light, accent: "#BE123C" }, dark: paper.dark },
+      tokens: { light: { ...linear.light, accent: "#BE123C" }, dark: linear.dark },
     };
     expect(applyLocally(custom, { accent: null })).toMatchObject({
-      choice: { preset: "paper", accent: null },
-      tokens: { light: { accent: "#B83D0C" } },
+      choice: { preset: "linear", accent: null },
+      tokens: { light: { accent: "#4F46E5" } },
     });
   });
 

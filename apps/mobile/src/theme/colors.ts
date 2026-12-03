@@ -1,4 +1,4 @@
-import type { ThemeTokens } from "@/api";
+import type { ThemeContrastMode, ThemeTokens } from "@/api";
 
 /** What the screens paint with, mapped from one appearance of the server's theme tokens (GET /api/theme). */
 export interface Palette {
@@ -61,9 +61,20 @@ export const THEIRS_APART = 1.2;
  * and the edge of a choice not chosen. */
 const lifted = { track: 0.05, raised: 0.12, raisedEdge: 0.2, outline: 0.09 } as const;
 
-/** The palette of one appearance. */
-export function paletteFrom(t: ThemeTokens, scheme: "light" | "dark"): Palette {
+/** Derives server-equivalent high-contrast border, muted, and faint tokens from standard tokens. */
+export function applyHighContrastTokens(t: ThemeTokens): ThemeTokens {
+  return {
+    ...t,
+    border: mix(t.text, t.border, 0.42),
+    muted: mix(t.text, t.muted, 0.45),
+    faint: mix(t.text, t.faint, 0.35),
+  };
+}
+
+/** The palette of one appearance, optionally adapted for high-contrast controls. */
+export function paletteFrom(t: ThemeTokens, scheme: "light" | "dark", contrastMode: ThemeContrastMode = "standard"): Palette {
   const dark = scheme === "dark";
+  const high = contrastMode === "high";
   return {
     background: t.background,
     surface: t.surface,
@@ -92,11 +103,11 @@ export function paletteFrom(t: ThemeTokens, scheme: "light" | "dark"): Palette {
     bubbleMine: dark ? mix(t.accent, t.surface, 0.35) : t.accent,
     onBubbleMine: dark ? t.text : t.onAccent,
     bubbleTheirs: theirsFill(t, dark),
-    bubbleTheirsEdge: t.border,
-    track: dark ? mix(t.text, t.surface, lifted.track) : t.surfaceRaised,
-    raised: dark ? mix(t.text, t.surface, lifted.raised) : t.surface,
-    raisedEdge: dark ? mix(t.text, t.surface, lifted.raisedEdge) : t.border,
-    outline: dark ? mix(t.text, t.surface, lifted.outline) : t.border,
+    bubbleTheirsEdge: theirsEdge(t, dark),
+    track: dark ? mix(t.text, t.surface, high ? 0.09 : lifted.track) : t.surfaceRaised,
+    raised: dark ? mix(t.text, t.surface, high ? 0.16 : lifted.raised) : t.surface,
+    raisedEdge: high ? t.border : dark ? mix(t.text, t.surface, lifted.raisedEdge) : t.border,
+    outline: high ? t.border : dark ? mix(t.text, t.surface, lifted.outline) : t.border,
   };
 }
 
@@ -112,6 +123,22 @@ export function theirsFill(t: ThemeTokens, dark: boolean): string {
     fill = mix(t.text, t.surfaceRaised, share);
   }
   return fill;
+}
+
+/**
+ * The assistant's bubble edge in light mode: the border itself when the surface or border already stands
+ * {@link THEIRS_APART} from the background, otherwise nudged gently toward text so subtle light surfaces keep a visible edge.
+ */
+export function theirsEdge(t: ThemeTokens, dark: boolean): string {
+  if (dark) return t.border;
+  if (Math.max(contrast(t.surface, t.background), contrast(t.border, t.background)) >= THEIRS_APART) {
+    return t.border;
+  }
+  let edge = t.border;
+  for (let share = 0.01; contrast(edge, t.background) < THEIRS_APART && share <= 0.5; share += 0.01) {
+    edge = mix(t.text, t.border, share);
+  }
+  return edge;
 }
 
 /** WCAG 2's contrast ratio of two "#RRGGBB" colours: 1 (the same) to 21 (black on white). */
@@ -133,11 +160,17 @@ export function readableOn(fill: string): string {
   return contrast("#FFFFFF", fill) >= contrast(ink, fill) ? "#FFFFFF" : ink;
 }
 
-/** `share` of colour `a` into `b`, both "#RRGGBB". */
+function roundTiesEven(x: number): number {
+  const floored = Math.floor(x);
+  if (Math.abs(x - floored - 0.5) < 1e-12) return floored % 2 === 0 ? floored : floored + 1;
+  return Math.round(x);
+}
+
+/** `share` of colour `a` into `b`, both "#RRGGBB", matching server round-ties-even channel mixing. */
 export function mix(a: string, b: string, share: number): string {
   const channel = (hex: string, i: number) => parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16);
   return `#${[0, 1, 2]
-    .map((i) => Math.round(channel(a, i) * share + channel(b, i) * (1 - share)))
+    .map((i) => roundTiesEven(Math.min(255, Math.max(0, channel(a, i) * share + channel(b, i) * (1 - share)))))
     .map((c) => c.toString(16).toUpperCase().padStart(2, "0"))
     .join("")}`;
 }

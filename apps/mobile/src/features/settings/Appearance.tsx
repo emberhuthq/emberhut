@@ -3,10 +3,11 @@ import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useQuery } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
 import { useEffect, useMemo, useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
-import type { Appearance as AppearanceChoice, ThemePage } from "@/api";
+import { Platform, Pressable, StyleSheet, View } from "react-native";
+import type { ThemeChange, ThemeChatStyle, ThemePage } from "@/api";
 import { agentLine } from "@/features/approvals/model";
 import { splitAgentRooms } from "@/features/chat/rooms";
+import { tintChange, tintChoices } from "@/features/ember/look";
 import { inBackground } from "@/log";
 import { openChat } from "@/navigation/openChat";
 import type { RootStackParamList } from "@/navigation/types";
@@ -17,15 +18,19 @@ import type { AgentsPlace } from "@/state/prefs";
 import { useEmberhutState } from "@/state/queries";
 import { queryKeys } from "@/state/query";
 import { currentTheme } from "@/state/theme";
-import { minTap, useTheme } from "@/theme";
-import { Button, Icon, ListRow, Section, Segmented, Text, TextField, Toggle } from "@/ui";
+import { fontFamilyFor, minTap, resolveThemeOptions, useTheme } from "@/theme";
+import { Button, Face, Icon, type IconName, ListRow, Section, Segmented, Text, TextField, Toggle } from "@/ui";
+import {
+  APPEARANCE_OPTIONS,
+  CHAT_STYLE_OPTIONS,
+  CONTRAST_OPTIONS,
+  DENSITY_OPTIONS,
+  FONT_OPTIONS,
+  RADIUS_OPTIONS,
+  groupPresets,
+} from "./appearanceModel";
 import { contrastLines, normalHex } from "./contrast";
-
-const appearances: readonly { value: AppearanceChoice; label: string }[] = [
-  { value: "system", label: "System" },
-  { value: "light", label: "Light" },
-  { value: "dark", label: "Dark" },
-];
+import { PresetCard } from "./PresetCard";
 
 const agentsPlaces: readonly { value: AgentsPlace; label: string }[] = [
   { value: "below", label: "Below rooms" },
@@ -33,47 +38,343 @@ const agentsPlaces: readonly { value: AgentsPlace; label: string }[] = [
 ];
 
 /**
- * Emberhut's look, kept on the server so every app signed in to it follows one choice: light or dark, a preset's
- * colour (or Your ember's look, the same choice drawn as cards), or a custom one held to AA. A preset works offline (sent when Emberhut's back); a custom colour needs the server.
+ * Appearance Studio, kept on the server so every Emberhut app signed in to it shares one look:
+ * appearance mode, miniature theme preset cards (Modern & Classic), density, corner style,
+ * typography, contrast, chat layout, custom accent, and ember tint.
  */
 export function Appearance() {
-  const { spacing } = useTheme();
+  const { colors, radius, scheme, spacing, borderWidth } = useTheme();
   const cache = usePrefs((s) => s.themeCache);
   const local = usePrefs((s) => s.theme);
   const page = useMemo(() => currentTheme({ themeCache: cache, theme: local }), [cache, local]);
+  const options = useMemo(() => resolveThemeOptions(page.choice), [page.choice]);
+  const { modern, classic } = useMemo(() => groupPresets(page), [page]);
+  const tints = useMemo(() => tintChoices(page), [page]);
   const held = usePrefs((s) => s.themePending !== null);
   const error = useThemeStore((s) => s.error);
+  const saving = useThemeStore((s) => s.saving);
   const choose = themeStore.getState().choose;
-  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
 
   useEffect(() => inBackground(themeStore.getState().refresh(), "Appearance: refresh"), []);
 
-  const footer = error
+  const pick = (change: ThemeChange) => {
+    inBackground(Haptics.selectionAsync(), "Appearance: selectionAsync");
+    inBackground(choose(change), "Appearance: choose");
+  };
+
+  const syncFooter = error
     ? `Not changed: ${error}`
     : held
-      ? "Changed on this phone; it goes to Emberhut when it can be reached."
-      : "The same in every Emberhut app signed in to this server.";
+      ? "Changed on this phone; syncs to Emberhut when reachable."
+      : saving
+        ? "Syncing appearance across devices…"
+        : "Synced across every Emberhut device signed in to this server.";
+
   return (
-    <Section title="Appearance" footer={footer}>
-      <View key="appearance" style={{ padding: spacing.md }}>
-        <Segmented
-          options={appearances}
-          value={page.choice.appearance}
-          onChange={(appearance) => inBackground(choose({ appearance }), "Appearance: choose")}
-          accessibilityLabel="Appearance"
-        />
-      </View>
-      <Presets key="presets" page={page} />
-      <ListRow
-        key="look"
-        icon="color-palette-outline"
-        title="Your ember's look"
-        subtitle="Pick the theme by how it looks"
-        onPress={() => navigation.navigate("SettingsGroup", { group: "ember" })}
-      />
-      {/* A new saved colour (here or from another device) starts the field again. */}
-      <CustomAccent key={`custom:${page.choice.accent ?? ""}`} page={page} />
-    </Section>
+    <View style={{ gap: spacing.lg }}>
+      <Section title="Appearance" footer={syncFooter}>
+        <View key="mode" style={{ padding: spacing.md, gap: spacing.sm }}>
+          <View
+            accessibilityRole="radiogroup"
+            accessibilityLabel="Appearance"
+            style={[
+              styles.modeTrack,
+              {
+                backgroundColor: colors.track,
+                borderRadius: radius.md,
+              },
+            ]}
+          >
+            {APPEARANCE_OPTIONS.map((opt) => {
+              const selected = page.choice.appearance === opt.value;
+              return (
+                <Pressable
+                  key={opt.value}
+                  testID={`appearance-mode-${opt.value}`}
+                  onPress={() => pick({ appearance: opt.value })}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected }}
+                  accessibilityLabel={opt.label}
+                  style={[
+                    styles.modeOption,
+                    {
+                      borderRadius: radius.sm,
+                      paddingHorizontal: spacing.sm,
+                      gap: spacing.xs + 2,
+                      borderColor: selected ? colors.raisedEdge : "transparent",
+                      backgroundColor: selected ? colors.raised : "transparent",
+                    },
+                  ]}
+                >
+                  <Icon
+                    name={opt.icon}
+                    size={16}
+                    color={selected ? colors.accent : colors.textSecondary}
+                    weight={selected ? "duotone" : "regular"}
+                  />
+                  <Text variant="callout" weight={selected ? "600" : "400"} tone={selected ? "primary" : "secondary"}>
+                    {opt.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          <View style={[styles.row, { gap: spacing.xs }]}>
+            <Icon
+              name={error ? "warning-outline" : held ? "cloud-offline-outline" : "cloud-done-outline"}
+              size={14}
+              color={error ? colors.warning : held ? colors.textSecondary : colors.accent}
+            />
+            <Text variant="caption" tone={error ? "warning" : "secondary"}>
+              {error ? "Sync error" : held ? "Pending sync" : saving ? "Saving…" : "Live preview & cloud sync"}
+            </Text>
+          </View>
+        </View>
+      </Section>
+
+      <Section title="Theme">
+        {modern.length > 0 ? (
+          <View key="modern-presets" style={{ padding: spacing.md, gap: spacing.sm }}>
+            <ControlLabel icon="sparkles-outline" label="Modern" accent />
+            <View accessibilityRole="radiogroup" accessibilityLabel="Modern themes" style={[styles.grid, { gap: spacing.sm }]}>
+              {modern.map((preset) => (
+                <PresetCard key={preset.id} preset={preset} scheme={scheme} onPress={() => pick({ preset: preset.id, accent: null })} />
+              ))}
+            </View>
+          </View>
+        ) : null}
+        {classic.length > 0 ? (
+          <View key="classic-presets" style={{ padding: spacing.md, gap: spacing.sm }}>
+            <ControlLabel icon="color-palette-outline" label="Classic" />
+            <View accessibilityRole="radiogroup" accessibilityLabel="Classic themes" style={[styles.grid, { gap: spacing.sm }]}>
+              {classic.map((preset) => (
+                <PresetCard key={preset.id} preset={preset} scheme={scheme} onPress={() => pick({ preset: preset.id, accent: null })} />
+              ))}
+            </View>
+            {page.choice.accent !== null ? (
+              <Text variant="footnote" tone="secondary">
+                Custom accent {page.choice.accent} is active. Tap any preset above to restore its own accent.
+              </Text>
+            ) : null}
+          </View>
+        ) : null}
+      </Section>
+
+      <Section title="Layout & Typography">
+        <View key="density" style={{ padding: spacing.md, gap: spacing.sm }}>
+          <ControlLabel icon="layers-outline" label="Density" />
+          <Segmented
+            options={DENSITY_OPTIONS}
+            value={options.density}
+            onChange={(density) => pick({ density })}
+            accessibilityLabel="Density"
+          />
+        </View>
+
+        <View key="radius" style={{ padding: spacing.md, gap: spacing.sm }}>
+          <ControlLabel icon="contract-outline" label="Corner style" />
+          <Segmented
+            options={RADIUS_OPTIONS}
+            value={options.radius}
+            onChange={(radiusChoice) => pick({ radius: radiusChoice })}
+            accessibilityLabel="Corner style"
+          />
+        </View>
+
+        <View key="font" style={{ padding: spacing.md, gap: spacing.sm }}>
+          <ControlLabel icon="text-outline" label="Typography" />
+          <View accessibilityRole="radiogroup" accessibilityLabel="Typography" style={[styles.grid, { gap: spacing.sm }]}>
+            {FONT_OPTIONS.map((opt) => {
+              const selected = options.font === opt.value;
+              const family = fontFamilyFor(opt.value, Platform.OS);
+              return (
+                <Pressable
+                  key={opt.value}
+                  testID={`font-option-${opt.value}`}
+                  onPress={() => pick({ font: opt.value })}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected }}
+                  accessibilityLabel={opt.label}
+                  style={({ pressed }) => [
+                    styles.choiceTile,
+                    {
+                      borderRadius: radius.md,
+                      borderColor: selected ? colors.accent : colors.outline,
+                      borderWidth: selected ? 1.5 : borderWidth,
+                      backgroundColor: selected ? colors.accentSoft : colors.surfaceRaised,
+                      paddingHorizontal: spacing.md,
+                      paddingVertical: spacing.sm,
+                      gap: spacing.xs,
+                      opacity: pressed ? 0.85 : 1,
+                    },
+                  ]}
+                >
+                  <View style={styles.tileTop}>
+                    <Text
+                      variant="headline"
+                      weight="600"
+                      style={[{ color: selected ? colors.accent : colors.text }, { fontFamily: family }]}
+                    >
+                      {opt.sample}
+                    </Text>
+                    {selected ? <Icon name="checkmark-circle" size={16} color={colors.accent} /> : null}
+                  </View>
+                  <Text
+                    variant="caption"
+                    weight={selected ? "600" : "400"}
+                    tone={selected ? "primary" : "secondary"}
+                    style={{ fontFamily: family }}
+                  >
+                    {opt.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+
+        <View key="contrast" style={{ padding: spacing.md, gap: spacing.sm }}>
+          <ControlLabel icon="contrast-outline" label="Contrast" />
+          <Segmented
+            options={CONTRAST_OPTIONS}
+            value={options.contrast}
+            onChange={(contrast) => pick({ contrast })}
+            accessibilityLabel="Contrast"
+          />
+          <Text variant="caption" tone="secondary">
+            Boosts dividers, card borders, and secondary text contrast.
+          </Text>
+        </View>
+
+        <View key="chat-style" style={{ padding: spacing.md, gap: spacing.sm }}>
+          <ControlLabel icon="chatbubble-ellipses-outline" label="Chat layout" />
+          <View accessibilityRole="radiogroup" accessibilityLabel="Chat layout" style={[styles.row, { gap: spacing.sm }]}>
+            {CHAT_STYLE_OPTIONS.map((opt) => {
+              const selected = options.chatStyle === opt.value;
+              return (
+                <Pressable
+                  key={opt.value}
+                  testID={`chat-style-${opt.value}`}
+                  onPress={() => pick({ chatStyle: opt.value })}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected }}
+                  accessibilityLabel={opt.label}
+                  style={({ pressed }) => [
+                    styles.chatOption,
+                    {
+                      borderRadius: radius.md,
+                      borderColor: selected ? colors.accent : colors.outline,
+                      borderWidth: selected ? 1.5 : borderWidth,
+                      backgroundColor: selected ? colors.accentSoft : colors.surfaceRaised,
+                      padding: spacing.sm,
+                      gap: spacing.xs + 2,
+                      opacity: pressed ? 0.85 : 1,
+                    },
+                  ]}
+                >
+                  <ChatLayoutPreview kind={opt.value} selected={selected} />
+                  <View style={styles.tileTop}>
+                    <View style={styles.fill}>
+                      <Text variant="callout" weight="600" style={selected ? { color: colors.accent } : undefined}>
+                        {opt.label}
+                      </Text>
+                      <Text variant="caption" tone="secondary" numberOfLines={1}>
+                        {opt.subtitle}
+                      </Text>
+                    </View>
+                    {selected ? <Icon name="checkmark-circle" size={16} color={colors.accent} /> : null}
+                  </View>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+      </Section>
+
+      <Section title="Custom Accent">
+        {/* A new saved colour (here or from another device) starts the field again. */}
+        <CustomAccent key={`custom:${page.choice.accent ?? ""}`} page={page} />
+      </Section>
+
+      {tints.length > 0 ? (
+        <Section title="Ember Tint" footer="The glowing face tint shown across your ember mark.">
+          <View key="tints" style={{ padding: spacing.md, gap: spacing.sm }}>
+            <ControlLabel icon="flame-outline" label="Face tint" accent />
+            <View accessibilityRole="radiogroup" accessibilityLabel="Ember tint" style={[styles.row, styles.wrap, { gap: spacing.sm }]}>
+              {tints.map((tint) => (
+                <Pressable
+                  key={tint.id}
+                  testID={`ember-tint-${tint.id}`}
+                  onPress={() => pick(tintChange(tint.id))}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: tint.selected }}
+                  accessibilityLabel={tint.isDefault ? `${tint.name} ember, default` : `${tint.name} ember`}
+                  style={({ pressed }) => [styles.tint, { gap: spacing.xs, opacity: pressed ? 0.75 : 1 }]}
+                >
+                  <View style={[styles.tintRing, { borderColor: tint.selected ? colors.accent : "transparent" }]}>
+                    <Face size={36} tint={tint.id} />
+                  </View>
+                  <Text variant="caption" weight={tint.selected ? "700" : "400"} tone={tint.selected ? "primary" : "secondary"}>
+                    {tint.name}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          </View>
+        </Section>
+      ) : null}
+    </View>
+  );
+}
+
+function ControlLabel({ icon, label, accent = false }: { icon: IconName; label: string; accent?: boolean }) {
+  const { colors, spacing } = useTheme();
+  return (
+    <View style={[styles.row, { gap: spacing.xs + 2 }]}>
+      <Icon name={icon} size={16} weight="duotone" color={accent ? colors.accent : colors.textSecondary} />
+      <Text variant="callout" weight="600">
+        {label}
+      </Text>
+    </View>
+  );
+}
+
+function ChatLayoutPreview({ kind, selected }: { kind: ThemeChatStyle; selected: boolean }) {
+  const { colors, radius } = useTheme();
+  const isBubbles = kind === "bubbles";
+  return (
+    <View
+      style={[
+        styles.chatPreview,
+        {
+          backgroundColor: colors.background,
+          borderColor: selected ? colors.accent : colors.border,
+          borderRadius: Math.max(4, radius.sm),
+        },
+      ]}
+    >
+      <View style={[styles.chatMine, { backgroundColor: colors.bubbleMine }]} />
+      {isBubbles ? (
+        <View
+          style={[
+            styles.chatBubbleTheirs,
+            {
+              backgroundColor: colors.bubbleTheirs,
+              borderColor: colors.bubbleTheirsEdge,
+              borderRadius: Math.max(4, radius.sm),
+            },
+          ]}
+        >
+          <View style={[styles.chatLine, { backgroundColor: colors.text, width: "86%" }]} />
+          <View style={[styles.chatLine, { backgroundColor: colors.textSecondary, width: "60%" }]} />
+        </View>
+      ) : (
+        <View style={styles.chatOpenTheirs}>
+          <View style={[styles.chatLine, { backgroundColor: colors.text, width: "92%" }]} />
+          <View style={[styles.chatLine, { backgroundColor: colors.textSecondary, width: "68%" }]} />
+        </View>
+      )}
+    </View>
   );
 }
 
@@ -160,41 +461,6 @@ export function SessionsLook() {
   );
 }
 
-// Each preset's colour in the appearance on screen; the chosen one ringed and ticked.
-function Presets({ page }: { page: ThemePage }) {
-  const { colors, spacing, scheme } = useTheme();
-  const choose = themeStore.getState().choose;
-  const chosen = page.choice.accent === null ? page.choice.preset : null;
-  const name = page.presets.find((p) => p.id === chosen)?.name;
-  return (
-    <View style={{ gap: spacing.sm, padding: spacing.md }}>
-      <View accessibilityRole="radiogroup" accessibilityLabel="Colour" style={[styles.row, styles.wrap, { gap: spacing.xs }]}>
-        {page.presets.map((preset) => {
-          const selected = preset.id === chosen;
-          const tokens = preset[scheme];
-          return (
-            <Pressable
-              key={preset.id}
-              onPress={() => inBackground(choose({ preset: preset.id, accent: null }), "Appearance: choose")}
-              accessibilityRole="radio"
-              accessibilityState={{ selected }}
-              accessibilityLabel={preset.name}
-              style={[styles.ring, { borderColor: selected ? colors.text : "transparent" }]}
-            >
-              <View style={[styles.swatch, { backgroundColor: tokens.accent }]}>
-                {selected ? <Icon name="checkmark" size={18} color={tokens.onAccent} /> : null}
-              </View>
-            </Pressable>
-          );
-        })}
-      </View>
-      <Text variant="footnote" tone="secondary">
-        {name ?? (page.choice.accent ? `Custom colour ${page.choice.accent}` : "")}
-      </Text>
-    </View>
-  );
-}
-
 // A hex of your own, previewed by the server as you type (its contrast, and what it had to change), saved on Apply.
 function CustomAccent({ page }: { page: ThemePage }) {
   const { colors, radius, spacing, scheme } = useTheme();
@@ -238,9 +504,7 @@ function CustomAccent({ page }: { page: ThemePage }) {
         : null;
   return (
     <View style={{ gap: spacing.sm, padding: spacing.md }}>
-      <Text variant="callout" weight="600">
-        Custom colour
-      </Text>
+      <ControlLabel icon="eyedrop-outline" label="Custom colour" />
       <View style={[styles.row, { gap: spacing.sm }]}>
         <TextField
           value={draft}
@@ -299,14 +563,58 @@ function useDebounced(value: string, ms: number): string {
   return shown;
 }
 
-const swatch = 32;
-
 const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center" },
   wrap: { flexWrap: "wrap" },
   fill: { flex: 1 },
-  // The ring around the chosen one, a gap between it and the colour; the whole of it a full tap target.
-  ring: { width: minTap, height: minTap, borderRadius: minTap / 2, borderWidth: 2, alignItems: "center", justifyContent: "center" },
-  swatch: { width: swatch, height: swatch, borderRadius: swatch / 2, alignItems: "center", justifyContent: "center" },
+  grid: { flexDirection: "row", flexWrap: "wrap" },
+  modeTrack: { flexDirection: "row", padding: 3, gap: 3 },
+  modeOption: {
+    flex: 1,
+    minHeight: minTap - 6,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+  },
+  choiceTile: {
+    flexBasis: "47%",
+    flexGrow: 1,
+    maxWidth: "50%",
+    minHeight: minTap,
+    justifyContent: "center",
+  },
+  tileTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  chatOption: { flex: 1 },
+  chatPreview: {
+    height: 44,
+    borderWidth: 1,
+    padding: 6,
+    gap: 5,
+    justifyContent: "center",
+  },
+  chatMine: {
+    alignSelf: "flex-end",
+    width: "42%",
+    height: 6,
+    borderRadius: 999,
+  },
+  chatBubbleTheirs: {
+    alignSelf: "flex-start",
+    width: "76%",
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: 4,
+    gap: 3,
+  },
+  chatOpenTheirs: {
+    alignSelf: "stretch",
+    gap: 3,
+  },
+  chatLine: {
+    height: 3,
+    borderRadius: 1.5,
+  },
+  tint: { minWidth: minTap, minHeight: minTap, alignItems: "center", justifyContent: "center" },
+  tintRing: { borderRadius: 999, borderWidth: 2, padding: 2 },
   sample: { height: minTap, alignItems: "center", justifyContent: "center" },
 });

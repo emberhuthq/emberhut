@@ -1,14 +1,11 @@
 import type { Appearance, ThemeChange, ThemeChoice, ThemePage, ThemeTokens } from "@/api";
+import { DEFAULT_PRESET, DEFAULT_TINT } from "@/theme/builtIn";
 
 // Your ember's look, as the picker draws it: every preset the server lists as a card in its own colours, in the appearance
 // chosen (both, split on a diagonal, for System), and the ember's tints. It is the theme Appearance changes too (one choice,
 // on the server): a pick is a theme change, nothing else.
 
-/** The preset a choice starts from: what the cards read as the default. */
-export const DEFAULT_PRESET = "paper";
-
-/** The ember's tint when none was chosen, or the server is older: the brand's own colours. */
-export const DEFAULT_TINT = "ember";
+export { DEFAULT_PRESET, DEFAULT_TINT };
 
 /** The colours a preset's small page is drawn in, in one appearance. */
 export interface PageColours {
