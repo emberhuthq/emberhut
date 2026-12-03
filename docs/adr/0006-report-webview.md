@@ -1,6 +1,6 @@
 # 0006. Reports in a web view: gpui-webview, on macOS only
 
-- Status: Proposed (accepted once the Mac checks in apps/desktop/README.md pass)
+- Status: Superseded for desktop by [ADR 0040](0040-electron-desktop-and-design-system.md) (Electron renders HTML reports natively in Chromium)
 - Date: 2026-11-25
 
 ## Context

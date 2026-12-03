@@ -39,7 +39,9 @@ on:
       - .github/actions/release-scan/**
       - .github/release.yml
       - xtask/**
-      - apps/desktop/wix/**
+      - apps/desktop-electron/electron-builder.yml
+      - apps/desktop-electron/build/**
+      - apps/desktop-electron/scripts/after-pack.cjs
       - apps/extension/scripts/**
       - crates/emberhut-api/src/releases.rs
       - docs/releases/**
@@ -60,8 +62,8 @@ env:
   CARGO_INCREMENTAL: 0
   CARGO_BUILD_WARNINGS: deny
   RUST_BACKTRACE: short
-  # The public half of the update key (apps/desktop/src/updates/keys.rs trusts the same key): the
-  # publish stage checks the feed it signed against it.
+  # The public half of the update key (apps/desktop-electron/electron/updater.ts trusts the same
+  # key): the publish stage checks the feed it signed against it.
   UPDATE_PUBLIC_KEY: RWRER1atPjEA/9GrQdW+h0cy57Fiy526c7fbp1tkAabdvdSNURP3nnyD
 
 # No job restores a cache: a release is built from the tagged sources and the lock file alone.
@@ -211,10 +213,8 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # The Windows installer: `cargo xtask bundle-windows` (apps/desktop/wix) builds the desktop
-  # app and the server and writes target/bundle/Emberhut-<version>-windows-x64.msi, with
-  # EMBERHUT_MSI_VERSION as its ProductVersion. It isn't Authenticode signed yet; once a
-  # certificate exists, signtool signs the two .exe files and the .msi here (docs/releasing.md).
+  # The Windows installer: compiles `emberhut-server` (--profile dist) and packs the Electron NSIS
+  # installer `Emberhut-<version>-windows-x64.exe` with the server sidecar beside it.
   windows:
     name: windows installer
     needs: plan
@@ -226,26 +226,36 @@ jobs:
     env:
       EMBERHUT_VERSION: ${{ needs.plan.outputs.version }}
       EMBERHUT_BUILD: ${{ needs.plan.outputs.build }}
-      EMBERHUT_MSI_VERSION: ${{ needs.plan.outputs.msi-version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.plan.outputs.ref }}
           persist-credentials: false
-      - name: WiX Toolset 5.0.2
+      - run: cargo build --profile dist -p emberhut-server --locked
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - run: |
+          npm install --global --prefix "$RUNNER_TEMP/pnpm" "pnpm@$(node -p "require('./package.json').packageManager.replace(/^pnpm@/, '')")"
+          echo "$RUNNER_TEMP/pnpm/bin" >> "$GITHUB_PATH"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @emberhut/desktop-electron run electron:install
+      - name: Package Electron NSIS installer
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
         run: |
-          dotnet tool install --global wix --version 5.0.2
-          echo "$USERPROFILE/.dotnet/tools" >> "$GITHUB_PATH"
-      - run: cargo xtask bundle-windows --dist
-      - name: The installer is where the release expects it
-        run: |
-          msi="target/bundle/Emberhut-${EMBERHUT_VERSION}-windows-x64.msi"
-          test -f "$msi" || { echo "::error::$msi is missing"; exit 1; }
+          EMBERHUT_SERVER_BIN="$(node -p "require('node:path').resolve('target/dist/emberhut-server.exe')")"
+          export EMBERHUT_SERVER_BIN
+          pnpm --filter @emberhut/desktop-electron run pack:win:x64 -- \
+            -c.extraMetadata.version="$EMBERHUT_VERSION" \
+            -c.extraMetadata.emberhutBuild="$EMBERHUT_BUILD"
+          exe="apps/desktop-electron/release/Emberhut-${EMBERHUT_VERSION}-windows-x64.exe"
+          test -f "$exe" || { echo "::error::$exe is missing"; exit 1; }
           mkdir -p dist
-          cp "$msi" dist/
+          cp "$exe" dist/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: windows-msi
+          name: windows-installer
           path: dist/*
           if-no-files-found: error
           retention-days: 14
@@ -289,8 +299,8 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # Dry run only: the universal macOS app and server build, unsigned, so a change that breaks
-  # the Mac's part shows here. A release's macOS assets are made on the Mac (release mac).
+  # Dry run only: per-architecture Electron macOS builds plus universal emberhut-server check,
+  # unsigned, so a change that breaks the Mac's part shows here. Release assets are signed on the Mac (`release mac`).
   macos:
     name: macos (dry run, unsigned)
     needs: plan
@@ -302,17 +312,43 @@ jobs:
     env:
       EMBERHUT_VERSION: ${{ needs.plan.outputs.version }}
       EMBERHUT_BUILD: ${{ needs.plan.outputs.build }}
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.plan.outputs.ref }}
           persist-credentials: false
       - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
-      - run: cargo xtask bundle-macos --dist --universal --dmg
-      - name: Collect the disk image
+      - name: Build emberhut-server for both macOS architectures
         run: |
-          mkdir -p dist
-          cp "target/bundle/Emberhut-${EMBERHUT_VERSION}-macos-universal.dmg" dist/
+          cargo build --profile dist -p emberhut-server --target aarch64-apple-darwin --locked
+          cargo build --profile dist -p emberhut-server --target x86_64-apple-darwin --locked
+          mkdir -p target/universal-apple-darwin/dist
+          lipo -create -output target/universal-apple-darwin/dist/emberhut-server \
+            target/aarch64-apple-darwin/dist/emberhut-server \
+            target/x86_64-apple-darwin/dist/emberhut-server
           lipo -info target/universal-apple-darwin/dist/emberhut-server
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - run: |
+          npm install --global --prefix "$RUNNER_TEMP/pnpm" "pnpm@$(node -p "require('./package.json').packageManager.replace(/^pnpm@/, '')")"
+          echo "$RUNNER_TEMP/pnpm/bin" >> "$GITHUB_PATH"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @emberhut/desktop-electron run electron:install
+      - name: Package unsigned per-arch DMGs
+        run: |
+          EMBERHUT_SERVER_BIN="$PWD/target/aarch64-apple-darwin/dist/emberhut-server" \
+            pnpm --filter @emberhut/desktop-electron run pack:mac:arm64 -- \
+            -c.extraMetadata.version="$EMBERHUT_VERSION" \
+            -c.extraMetadata.emberhutBuild="$EMBERHUT_BUILD"
+          EMBERHUT_SERVER_BIN="$PWD/target/x86_64-apple-darwin/dist/emberhut-server" \
+            pnpm --filter @emberhut/desktop-electron run pack:mac:x64 -- \
+            -c.extraMetadata.version="$EMBERHUT_VERSION" \
+            -c.extraMetadata.emberhutBuild="$EMBERHUT_BUILD"
+          mkdir -p dist
+          cp "apps/desktop-electron/release/Emberhut-${EMBERHUT_VERSION}-macos-arm64.dmg" \
+             "apps/desktop-electron/release/Emberhut-${EMBERHUT_VERSION}-macos-x64.dmg" dist/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: macos-dmg-unsigned
@@ -384,8 +420,8 @@ jobs:
           cargo xtask release feed --tag "$TAG" --notes-file "$RUNNER_TEMP/notes.txt" \
             --key-file "$RUNNER_TEMP/key/emberhut-update.key" --out-dir dist dist/*
           expect=()
-          [ -f "dist/Emberhut-${TAG#v}-macos-universal.dmg" ] && expect+=(--expect macos)
-          [ -f "dist/Emberhut-${TAG#v}-windows-x64.msi" ] && expect+=(--expect windows)
+          [ -f "dist/Emberhut-${TAG#v}-macos-arm64.dmg" ] && [ -f "dist/Emberhut-${TAG#v}-macos-x64.dmg" ] && expect+=(--expect macos)
+          [ -f "dist/Emberhut-${TAG#v}-windows-x64.exe" ] && expect+=(--expect windows)
           cargo xtask release verify-feed --tag "$TAG" --dir dist --public-key "$public" "${expect[@]}"
           cat dist/SHA256SUMS
 
@@ -473,8 +509,9 @@ jobs:
           # Every release has at least these; a job that adds assets to the draft adds to them,
           # and whatever else the draft holds is downloaded, scanned and summed too.
           required=(
-            "Emberhut-$VERSION-macos-universal.dmg"
-            "Emberhut-$VERSION-windows-x64.msi"
+            "Emberhut-$VERSION-macos-arm64.dmg"
+            "Emberhut-$VERSION-macos-x64.dmg"
+            "Emberhut-$VERSION-windows-x64.exe"
             "emberhut-server-$VERSION-linux-arm64.tar.gz"
             "emberhut-server-$VERSION-linux-x64.tar.gz"
             "emberhut-server-$VERSION-macos-universal.tar.gz"
@@ -573,8 +610,8 @@ jobs:
             fi
             echo "## Install"
             echo
-            echo "- **macOS 13 or later** (Apple silicon and Intel): open \`Emberhut-$VERSION-macos-universal.dmg\` and drag Emberhut to Applications. It is signed and notarized by Apple."
-            echo "- **Windows 10 (version 2004) or later, x64**: run \`Emberhut-$VERSION-windows-x64.msi\`. It installs for your account only, with no administrator prompt."
+            echo "- **macOS 13 or later**: open \`Emberhut-$VERSION-macos-arm64.dmg\` (Apple silicon) or \`Emberhut-$VERSION-macos-x64.dmg\` (Intel) and drag Emberhut to Applications. Both are signed and notarized by Apple."
+            echo "- **Windows 10 (version 2004) or later, x64**: run \`Emberhut-$VERSION-windows-x64.exe\`. It installs for your account only, with no administrator prompt."
             echo
             echo "  Windows: this preview installer isn't code-signed yet, so Microsoft Defender SmartScreen may show 'Windows protected your PC'. Choose More info → Run anyway. Check the download against SHA256SUMS first."
             echo "- **The server alone** (the hut, for a computer without the app): the \`emberhut-server-$VERSION-*\` archives for Linux (x64, arm64), macOS (universal) and Windows (x64)."

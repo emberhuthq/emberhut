@@ -20,6 +20,7 @@ import { HISTORY_PAGE_SIZE } from "@/api/wire.ts";
 import type { ThemeChange, ThemePage } from "@/design-system/theme/types.ts";
 import type { HutStatusSnapshot, SessionTokens } from "@/shared/ipc.ts";
 import { parseDeepLink, routeKey, sameRoute, type DesktopRoute } from "@/app/routes.ts";
+import { isWithinQuietHours } from "./quietHours.ts";
 import { createLiveStore, reconcilePolledState, type LiveState } from "./liveStore.ts";
 import {
   PREVIEW_LIVE_TURN,
@@ -186,7 +187,7 @@ export interface WorkspaceState {
     kind: ChatFile["kind"],
     contentType?: string,
   ) => Promise<void>;
-  transcribeAudio: (data: Blob | Uint8Array | ArrayBuffer, name: string) => Promise<string>;
+  transcribeAudio: (data: Blob | Uint8Array | ArrayBuffer, name: string, words?: string[]) => Promise<string>;
 
   sendMessage: (roomId: number, overrideMode?: BusySendMode) => Promise<boolean>;
   retryFailedSend: (roomId: number, localId: string) => Promise<boolean>;
@@ -255,6 +256,21 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
   let reportAbort: AbortController | null = null;
   let pollTimer: ReturnType<typeof setInterval> | null = null;
   let previewHistoryPage = 0;
+  const notifiedMsgIds = new Set<number>();
+  const seenNeedTaskIds = new Set<number>();
+  const seenApprovalIds = new Set<number>();
+  let hasBaselineState = false;
+
+  const notifyOs = (title: string, body: string | undefined, deepLink?: string) => {
+    if (isWithinQuietHours()) return;
+    if (typeof window === "undefined") return;
+    try {
+      const api = window.emberhut;
+      api?.shell?.notify({ title, body, deepLink }).catch(() => undefined);
+    } catch {
+      // Ignore notification errors outside desktop shell
+    }
+  };
 
   const stopStreams = () => {
     sseAbort?.abort();
@@ -277,6 +293,29 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
     const mergedChat = existing.length === 0 ? reconciled.chat : mergeMessagesById(existing, reconciled.chat);
     const serverPinned = reconciled.pinned ?? [];
     const syncedChat = syncMessagePinFlags(mergedChat, serverPinned);
+
+    const nextNeedRows = (reconciled.working ?? []).filter((w) => w.kind === "task" && (w.state === "needs_you" || Boolean(w.need)));
+    const nextApprovals = (reconciled.approvals ?? []).filter((a) => a.state === "pending");
+    if (hasBaselineState && prev.connectionMode !== "preview") {
+      for (const row of nextNeedRows) {
+        const tid = row.task ?? 0;
+        if (tid > 0 && !seenNeedTaskIds.has(tid)) {
+          notifyOs("Needs your input", row.title, `emberhut://task/${tid}`);
+        }
+      }
+      for (const appr of nextApprovals) {
+        if (!seenApprovalIds.has(appr.id)) {
+          notifyOs("Approval requested", appr.summary || appr.target || appr.kind, `emberhut://approval/${appr.id}`);
+        }
+      }
+    }
+    hasBaselineState = true;
+    for (const row of nextNeedRows) {
+      if (row.task && row.task > 0) seenNeedTaskIds.add(row.task);
+    }
+    for (const appr of nextApprovals) {
+      seenApprovalIds.add(appr.id);
+    }
 
     // Clear optimistic failures/local echoes when real messages arrive cleanly.
     const nextQueued = reconciled.queued ?? [];
@@ -350,6 +389,15 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
             case "chat_message": {
               const msg = evt.payload.message;
               ls.handOff(room, evt.payload.turn, msg.id);
+              const cur = store.getState();
+              const isInactiveWindow = typeof document !== "undefined" && (document.hidden || !document.hasFocus());
+              const isOtherRoom = cur.route.kind !== "room" || cur.activeRoom !== room;
+              if (!msg.mine && cur.connectionMode !== "preview" && (isInactiveWindow || isOtherRoom) && !notifiedMsgIds.has(msg.id)) {
+                notifiedMsgIds.add(msg.id);
+                const roomName = cur.state?.rooms?.find((r) => r.id === room)?.name ?? "Emberhut";
+                const excerpt = msg.text.replace(/\s+/g, " ").trim().slice(0, 200);
+                notifyOs(roomName, excerpt || "New message", `emberhut://room/${room}`);
+              }
               store.setState((prev) => {
                 const list = prev.roomMessages[room] ?? [];
                 const merged = mergeMessagesById(list, [msg]);
@@ -624,17 +672,36 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
         });
         failoverCtrl = ctrl;
         client = ctrl.getActiveClient();
+        hasBaselineState = false;
+        seenNeedTaskIds.clear();
+        seenApprovalIds.clear();
+        notifiedMsgIds.clear();
         set({
           primaryUrl: ctrl.getPrimaryClient().getBaseUrl(),
           fallbackUrl,
           activeUrl: client.getBaseUrl(),
           session: session ?? null,
           connectionMode: "live",
+          state: null,
           lastError: null,
           failover: ctrl.getSnapshot(),
           roomMessages: {},
+          roomHasEarlier: {},
           pinnedByRoom: {},
           queuedByRoom: {},
+          attachments: {},
+          failedSends: {},
+          replyTargets: {},
+          liveTurn: null,
+          reportPane: null,
+          fileViewer: null,
+          runtime: {
+            models: null,
+            target: null,
+            account: null,
+            loading: false,
+            error: null,
+          },
         });
 
         const room = get().activeRoom;
@@ -813,11 +880,11 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
         }
       },
 
-      transcribeAudio: async (data, name) => {
+      transcribeAudio: async (data, name, words = []) => {
         if (!client || get().connectionMode === "preview") {
           return "Captured voice dictation note.";
         }
-        return client.transcribeAudio(data, name);
+        return client.transcribeAudio(data, name, words);
       },
 
       sendMessage: async (roomId, overrideMode) => {

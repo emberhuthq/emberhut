@@ -21,6 +21,7 @@ export interface DecisionCardProps {
   onSubmitChoice: (choice: string) => Promise<void> | void;
   onOpenTask?: () => void;
   onOpenExternal?: (url: string) => void;
+  onOpenFile?: (file: { name: string; url: string }) => void;
   compact?: boolean;
 }
 
@@ -53,6 +54,7 @@ export function DecisionCard({
   onSubmitChoice,
   onOpenTask,
   onOpenExternal,
+  onOpenFile,
   compact = false,
 }: DecisionCardProps) {
   const initialSelected =
@@ -226,7 +228,13 @@ export function DecisionCard({
                               label={media.name}
                               leading={<FileText className="h-3 w-3" aria-hidden="true" />}
                               onClick={() => {
-                                if (media.url && onOpenExternal) onOpenExternal(media.url);
+                                if (!media.url) return;
+                                const isExternalWeb = /^https?:\/\//i.test(media.url) && !media.url.includes("/uploads/");
+                                if (!isExternalWeb && onOpenFile) {
+                                  onOpenFile({ name: media.name, url: media.url });
+                                } else if (onOpenExternal) {
+                                  onOpenExternal(media.url);
+                                }
                               }}
                             />
                           ))}

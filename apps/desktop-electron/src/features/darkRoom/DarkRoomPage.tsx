@@ -10,13 +10,21 @@ function isDarkMine(msg: DarkMessage): boolean {
   return msg.role === "user";
 }
 
+const EMPTY_DARK_ROOM: DarkRoom = {
+  model: "",
+  where: null,
+  busy: false,
+  chat: [],
+};
+
 /** Off-the-record always-dark room with SSE streaming and distraction-free Zen mode toggle. */
 export function DarkRoomPage() {
   const store = useWorkspaceStoreApi();
   const { pushToast } = useToast();
   const connectionMode = useWorkspace((s) => s.connectionMode);
+  const isPreview = connectionMode === "preview";
 
-  const [room, setRoom] = useState<DarkRoom>(() => PREVIEW_DARK_ROOM);
+  const [room, setRoom] = useState<DarkRoom>(() => (isPreview ? PREVIEW_DARK_ROOM : EMPTY_DARK_ROOM));
   const [draft, setDraft] = useState("");
   const [writing, setWriting] = useState<string | null>(null);
   const [thinking, setThinking] = useState(false);
@@ -31,8 +39,8 @@ export function DarkRoomPage() {
 
   const loadDarkRoom = useCallback(async () => {
     const client = store.getState().getClient();
-    if (!client || connectionMode === "preview") {
-      setRoom((prev) => prev ?? PREVIEW_DARK_ROOM);
+    if (!client || isPreview) {
+      setRoom(isPreview ? PREVIEW_DARK_ROOM : EMPTY_DARK_ROOM);
       return;
     }
     try {
@@ -42,7 +50,7 @@ export function DarkRoomPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't load Dark room");
     }
-  }, [connectionMode, store]);
+  }, [isPreview, store]);
 
   useEffect(() => {
     loadDarkRoom().catch(() => undefined);

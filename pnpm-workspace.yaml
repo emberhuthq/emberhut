@@ -14,6 +14,8 @@ allowBuilds:
   # core-js's prints a notice. Neither builds anything.
   browser-tabs-lock: false
   core-js: false
+  # Optional Squirrel.Windows helper pulled by electron-builder; NSIS builds do not run its install script.
+  electron-winstaller: false
 
 # Fixes not yet in a release, applied on every install. react-native-bottom-tabs: Android's tab bar doesn't pad itself
 # by the keyboard (apps/mobile/README.md, "The keyboard").

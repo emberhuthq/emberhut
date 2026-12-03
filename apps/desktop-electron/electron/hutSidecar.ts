@@ -16,6 +16,9 @@ export interface HutPaths {
   secretsDir: string;
   statePath: string;
   logPath: string;
+  homeDir?: string;
+  launchAgentPath?: string;
+  systemdUnitPath?: string;
 }
 
 export interface HutStateFile {
@@ -58,6 +61,7 @@ export interface SidecarFs {
   ensureFilePrivate: (filePath: string) => void;
   readText: (filePath: string) => string | null;
   writeTextPrivate: (filePath: string, content: string) => void;
+  removeFile?: (filePath: string) => void;
 }
 
 /** Resolves ADR 0030 data, database, secrets, state, and log paths for the host OS. */
@@ -71,9 +75,13 @@ export function resolveHutPaths(platform: NodeJS.Platform, homeDir: string, env:
   let dataDir: string;
   let logPath: string;
 
+  let launchAgentPath: string | undefined;
+  let systemdUnitPath: string | undefined;
+
   if (platform === "darwin") {
     dataDir = path.join(homeDir, "Library", "Application Support", "Emberhut", "Hut");
     logPath = path.join(homeDir, "Library", "Logs", "Emberhut", "hut.log");
+    launchAgentPath = path.join(homeDir, "Library", "LaunchAgents", "com.emberhut.hut.plist");
   } else if (platform === "win32") {
     const localAppData = env.LOCALAPPDATA && path.isAbsolute(env.LOCALAPPDATA) ? env.LOCALAPPDATA : path.join(homeDir, "AppData", "Local");
     const root = path.join(localAppData, "Emberhut");
@@ -82,6 +90,7 @@ export function resolveHutPaths(platform: NodeJS.Platform, homeDir: string, env:
   } else {
     dataDir = path.join(xdg("XDG_DATA_HOME", [".local", "share"]), "emberhut", "hut");
     logPath = path.join(xdg("XDG_STATE_HOME", [".local", "state"]), "emberhut", "hut.log");
+    systemdUnitPath = path.join(xdg("XDG_CONFIG_HOME", [".config"]), "systemd", "user", "emberhut-hut.service");
   }
 
   return {
@@ -91,7 +100,109 @@ export function resolveHutPaths(platform: NodeJS.Platform, homeDir: string, env:
     secretsDir: path.join(dataDir, "secrets"),
     statePath: path.join(dataDir, "hut.json"),
     logPath,
+    homeDir,
+    launchAgentPath,
+    systemdUnitPath,
   };
+}
+
+/** Builds a merged PATH string so GUI-launched sidecars locate developer tools and CLIs cleanly. */
+export function buildSidecarPathEnv(platform: NodeJS.Platform, homeDir: string, currentPath: string | undefined): string {
+  const delimiter = platform === "win32" ? ";" : ":";
+  const existing = (currentPath ?? "").split(delimiter).filter(Boolean);
+  const extras =
+    platform === "win32"
+      ? [path.join(homeDir, ".cargo", "bin"), path.join(homeDir, ".local", "bin")]
+      : [
+          path.join(homeDir, ".local", "bin"),
+          path.join(homeDir, ".cargo", "bin"),
+          "/opt/homebrew/bin",
+          "/opt/homebrew/sbin",
+          "/usr/local/bin",
+          "/usr/bin",
+          "/bin",
+        ];
+  const seen = new Set<string>();
+  const merged: string[] = [];
+  for (const entry of [...existing, ...extras]) {
+    if (entry && !seen.has(entry)) {
+      seen.add(entry);
+      merged.push(entry);
+    }
+  }
+  return merged.join(delimiter);
+}
+
+function escapeXml(value: string): string {
+  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
+}
+
+function quoteSystemdArg(value: string): string {
+  return `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/%/g, "%%").replace(/\$/g, "$$")}"`;
+}
+
+/** Formats the macOS launchd plist for Keep Lit (`com.emberhut.hut`). */
+export function buildLaunchAgentPlist(params: {
+  binary: string;
+  args: readonly string[];
+  dataDir: string;
+  logPath: string;
+  pathEnv: string;
+  atLogin: boolean;
+}): string {
+  const programArgs = [params.binary, ...params.args].map((arg) => `    <string>${escapeXml(arg)}</string>`).join("\n");
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.emberhut.hut</string>
+  <key>ProgramArguments</key><array>
+${programArgs}
+  </array>
+  <key>WorkingDirectory</key><string>${escapeXml(params.dataDir)}</string>
+  <key>EnvironmentVariables</key><dict>
+    <key>PATH</key><string>${escapeXml(params.pathEnv)}</string>
+  </dict>
+  <key>RunAtLoad</key>${params.atLogin ? "<true/>" : "<false/>"}
+  <key>KeepAlive</key>${params.atLogin ? "<true/>" : "<false/>"}
+  <key>Umask</key><integer>63</integer>
+  <key>ExitTimeOut</key><integer>240</integer>
+  <key>StandardOutPath</key><string>${escapeXml(params.logPath)}</string>
+  <key>StandardErrorPath</key><string>${escapeXml(params.logPath)}</string>
+</dict>
+</plist>
+`;
+}
+
+/** Formats the Linux systemd user unit for Keep Lit (`emberhut-hut.service`). */
+export function buildSystemdUnit(params: {
+  binary: string;
+  args: readonly string[];
+  dataDir: string;
+  logPath: string;
+  pathEnv: string;
+}): string {
+  const cmd = [params.binary, ...params.args].map(quoteSystemdArg).join(" ");
+  return `[Unit]
+Description=Emberhut personal server
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=${cmd}
+WorkingDirectory=${params.dataDir}
+Environment=${quoteSystemdArg(`PATH=${params.pathEnv}`)}
+UMask=0077
+Restart=on-failure
+RestartSec=2
+KillMode=mixed
+TimeoutStopSec=240
+StandardOutput=append:${params.logPath}
+StandardError=append:${params.logPath}
+
+[Install]
+WantedBy=default.target
+`;
 }
 
 /** Builds a percent-encoded `sqlite://` URL matching `apps/desktop/src/hut/paths.rs`. */
@@ -206,6 +317,9 @@ export const nodeSidecarFs: SidecarFs = {
     fs.writeFileSync(tmp, content, { encoding: "utf8", mode: 0o600 });
     fs.renameSync(tmp, filePath);
   },
+  removeFile: (filePath) => {
+    fs.rmSync(filePath, { force: true });
+  },
 };
 
 export const nodeProcessRunner: ProcessRunner = {
@@ -317,6 +431,8 @@ export interface HutSidecarOptions {
   startTimeoutMs?: number;
   stopTimeoutMs?: number;
   pollIntervalMs?: number;
+  serviceDisabled?: boolean;
+  onLoginItemChange?: (openAtLogin: boolean) => void;
 }
 
 /** Manages the local `emberhut-server` sidecar lifecycle per ADR 0030 and ADR 0036. */
@@ -356,7 +472,7 @@ export class HutSidecar {
 
   private localMachineId(): string | null {
     if (!this.options.binaryPath || !this.options.fs.exists(this.options.paths.machineKeyPath)) return null;
-    const ran = this.options.runner.runSync(this.options.binaryPath, ["id", "--key-path", this.options.paths.machineKeyPath]);
+    const ran = this.options.runner.runSync(this.options.binaryPath, ["id", "--machine-key", this.options.paths.machineKeyPath]);
     if (!ran.ok) return null;
     const line = ran.stdout.trim();
     return line.length > 0 ? line : null;
@@ -447,7 +563,18 @@ export class HutSidecar {
         this.options.paths.secretsDir,
       ];
 
-      const spawned = this.options.runner.spawnDetachedLog(binary, args, this.options.paths.dataDir, {}, this.options.paths.logPath);
+      const pathEnv = buildSidecarPathEnv(
+        this.options.platform,
+        this.options.paths.homeDir ?? path.dirname(this.options.paths.dataDir),
+        process.env.PATH,
+      );
+      const spawned = this.options.runner.spawnDetachedLog(
+        binary,
+        args,
+        this.options.paths.dataDir,
+        { PATH: pathEnv },
+        this.options.paths.logPath,
+      );
       this.child = spawned;
       this.activePort = chosenPort;
       this.writeState({ port: chosenPort, pid: spawned.pid });
@@ -524,17 +651,90 @@ export class HutSidecar {
     return lines.slice(-maxLines).join("\n");
   }
 
-  /** Updates Keep Lit preferences (`whenClosed` / `atLogin`) in `hut.json` and returns refreshed status. */
+  /** Updates Keep Lit preferences (`whenClosed` / `atLogin`) in `hut.json` and OS service managers. */
   async setKeepLit(keep: HutKeepLit): Promise<HutStatusSnapshot> {
     return this.serialize(async () => {
-      this.writeState({
-        keep: {
-          whenClosed: Boolean(keep.whenClosed),
-          atLogin: Boolean(keep.atLogin),
-        },
-      });
+      const normalized: HutKeepLit = {
+        whenClosed: Boolean(keep.whenClosed),
+        atLogin: Boolean(keep.atLogin),
+      };
+      this.writeState({ keep: normalized });
+      this.syncServiceManager(normalized);
       return this.status();
     });
+  }
+
+  private syncServiceManager(keep: HutKeepLit): void {
+    const disabled = this.options.serviceDisabled || process.env.EMBERHUT_HUT_SERVICE === "none";
+    if (disabled) return;
+
+    this.options.onLoginItemChange?.(keep.atLogin);
+
+    const enabled = keep.whenClosed || keep.atLogin;
+    const state = this.readState();
+    const port = this.activePort ?? state.port ?? this.options.basePort ?? DEFAULT_HUT_PORT;
+    const homeDir = this.options.paths.homeDir ?? path.dirname(this.options.paths.dataDir);
+    const pathEnv = buildSidecarPathEnv(this.options.platform, homeDir, process.env.PATH);
+    const serveArgs = [
+      "serve",
+      "--listen",
+      `127.0.0.1:${port}`,
+      "--database-url",
+      databaseUrlFromPath(this.options.paths.databasePath),
+      "--secrets-dir",
+      this.options.paths.secretsDir,
+    ];
+
+    if (this.options.platform === "darwin" && this.options.paths.launchAgentPath) {
+      const plistPath = this.options.paths.launchAgentPath;
+      const uid = typeof process.getuid === "function" ? process.getuid() : 501;
+      const domain = `gui/${uid}`;
+      const target = `${domain}/com.emberhut.hut`;
+      this.options.runner.runSync("/bin/launchctl", ["bootout", target]);
+
+      if (enabled && this.options.binaryPath) {
+        this.options.fs.ensureDirPrivate(path.dirname(plistPath));
+        this.options.fs.writeTextPrivate(
+          plistPath,
+          buildLaunchAgentPlist({
+            binary: this.options.binaryPath,
+            args: serveArgs,
+            dataDir: this.options.paths.dataDir,
+            logPath: this.options.paths.logPath,
+            pathEnv,
+            atLogin: keep.atLogin,
+          }),
+        );
+        this.options.runner.runSync("/usr/bin/xattr", ["-d", "com.apple.quarantine", plistPath]);
+        this.options.runner.runSync("/bin/launchctl", ["bootstrap", domain, plistPath]);
+      } else {
+        this.options.fs.removeFile?.(plistPath);
+      }
+      return;
+    }
+
+    if (this.options.platform === "linux" && this.options.paths.systemdUnitPath) {
+      const unitPath = this.options.paths.systemdUnitPath;
+      if (enabled && this.options.binaryPath) {
+        this.options.fs.ensureDirPrivate(path.dirname(unitPath));
+        this.options.fs.writeTextPrivate(
+          unitPath,
+          buildSystemdUnit({
+            binary: this.options.binaryPath,
+            args: serveArgs,
+            dataDir: this.options.paths.dataDir,
+            logPath: this.options.paths.logPath,
+            pathEnv,
+          }),
+        );
+        this.options.runner.runSync("systemctl", ["--user", "daemon-reload"]);
+        this.options.runner.runSync("systemctl", ["--user", keep.atLogin ? "enable" : "disable", "emberhut-hut.service"]);
+      } else {
+        this.options.runner.runSync("systemctl", ["--user", "disable", "emberhut-hut.service"]);
+        this.options.fs.removeFile?.(unitPath);
+        this.options.runner.runSync("systemctl", ["--user", "daemon-reload"]);
+      }
+    }
   }
 
   /** Sends non-blocking SIGTERM to an app-owned sidecar on quit per ADR 0030 and ADR 0036. */

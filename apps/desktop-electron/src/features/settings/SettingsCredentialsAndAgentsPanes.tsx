@@ -39,18 +39,21 @@ const CONFIGURABLE_POLICY_KINDS = [
   { kind: "file_export", label: "Export archive outside workspace" },
 ] as const;
 
+const EMPTY_PROVIDER: AgentProvider = { keySet: false, usable: false, inUse: false };
+
 /** Settings pane: Model Provider Credentials (API keys, custom endpoints, Test / Save / Forget). */
 export function SettingsCredentialsPane() {
   const store = useWorkspaceStoreApi();
   const { pushToast } = useToast();
   const connectionMode = useWorkspace((s) => s.connectionMode);
+  const isPreview = connectionMode === "preview";
 
-  const [current, setCurrent] = useState<AgentProvider>(PREVIEW_PROVIDER);
-  const [provider, setProvider] = useState<ProviderKind>(PREVIEW_PROVIDER.provider ?? "anthropic");
+  const [current, setCurrent] = useState<AgentProvider>(() => (isPreview ? PREVIEW_PROVIDER : EMPTY_PROVIDER));
+  const [provider, setProvider] = useState<ProviderKind>(isPreview ? (PREVIEW_PROVIDER.provider ?? "anthropic") : "anthropic");
   const [apiKey, setApiKey] = useState("");
-  const [baseUrl, setBaseUrl] = useState(PREVIEW_PROVIDER.baseUrl ?? "");
-  const [model, setModel] = useState(PREVIEW_PROVIDER.model ?? "");
-  const [fastModel, setFastModel] = useState(PREVIEW_PROVIDER.fastModel ?? "");
+  const [baseUrl, setBaseUrl] = useState(isPreview ? (PREVIEW_PROVIDER.baseUrl ?? "") : "");
+  const [model, setModel] = useState(isPreview ? (PREVIEW_PROVIDER.model ?? "") : "");
+  const [fastModel, setFastModel] = useState(isPreview ? (PREVIEW_PROVIDER.fastModel ?? "") : "");
   const [testing, setTesting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [discoveredModels, setDiscoveredModels] = useState<string[]>([]);
@@ -273,12 +276,13 @@ export function SettingsAgentsPane() {
   const store = useWorkspaceStoreApi();
   const { pushToast } = useToast();
   const connectionMode = useWorkspace((s) => s.connectionMode);
+  const isPreview = connectionMode === "preview";
 
-  const [agents, setAgents] = useState<Agent[]>(() => [...PREVIEW_AGENTS]);
-  const [selectedId, setSelectedId] = useState<string>(PREVIEW_AGENTS[0]?.id ?? "main");
-  const [policiesByAgent, setPoliciesByAgent] = useState<Record<string, Policy[]>>(() => ({ ...PREVIEW_AGENT_POLICIES }));
-  const [approvers, setApprovers] = useState<Approver[]>(() => [...PREVIEW_APPROVERS]);
-  const [requesters, setRequesters] = useState<TrustedRequester[]>(() => [...PREVIEW_TRUSTED_REQUESTERS]);
+  const [agents, setAgents] = useState<Agent[]>(() => (isPreview ? [...PREVIEW_AGENTS] : []));
+  const [selectedId, setSelectedId] = useState<string>(isPreview ? (PREVIEW_AGENTS[0]?.id ?? "main") : "");
+  const [policiesByAgent, setPoliciesByAgent] = useState<Record<string, Policy[]>>(() => (isPreview ? { ...PREVIEW_AGENT_POLICIES } : {}));
+  const [approvers, setApprovers] = useState<Approver[]>(() => (isPreview ? [...PREVIEW_APPROVERS] : []));
+  const [requesters, setRequesters] = useState<TrustedRequester[]>(() => (isPreview ? [...PREVIEW_TRUSTED_REQUESTERS] : []));
 
   const [newAgentOpen, setNewAgentOpen] = useState(false);
   const [newName, setNewName] = useState("");
@@ -321,24 +325,56 @@ export function SettingsAgentsPane() {
 
   const toggleEnabled = async (agent: Agent, enabled: boolean) => {
     const client = store.getState().getClient();
-    if (!client || connectionMode === "preview") {
-      setAgents((prev) => prev.map((a) => (a.id === agent.id ? { ...a, enabled } : a)));
+    const prevAgents = agents;
+    setAgents((prev) => prev.map((a) => (a.id === agent.id ? { ...a, enabled } : a)));
+    if (!client || isPreview) return;
+    try {
+      const res = await client.updateAgent(agent.id, { enabled });
+      setAgents((prev) => prev.map((a) => (a.id === agent.id ? res.agent : a)));
+    } catch (err) {
+      setAgents(prevAgents);
+      pushToast({ title: "Could not update agent", description: err instanceof Error ? err.message : "Error", tone: "danger" });
+    }
+  };
+
+  const handleDeleteAgent = async (agent: Agent) => {
+    const prevAgents = agents;
+    const remaining = agents.filter((a) => a.id !== agent.id);
+    setAgents(remaining);
+    if (selectedId === agent.id) setSelectedId(remaining[0]?.id ?? "");
+    const client = store.getState().getClient();
+    if (!client || isPreview) {
+      pushToast({ title: `Deleted ${agent.name}`, tone: "info" });
       return;
     }
-    const res = await client.updateAgent(agent.id, { enabled });
-    setAgents((prev) => prev.map((a) => (a.id === agent.id ? res.agent : a)));
+    try {
+      const next = await client.deleteAgent(agent.id);
+      setAgents(next.agents);
+      if (!next.agents.some((a) => a.id === selectedId)) {
+        setSelectedId(next.agents[0]?.id ?? "");
+      }
+      pushToast({ title: `Deleted ${agent.name}`, tone: "info" });
+    } catch (err) {
+      setAgents(prevAgents);
+      setSelectedId(agent.id);
+      pushToast({ title: "Could not delete agent", description: err instanceof Error ? err.message : "Error", tone: "danger" });
+    }
   };
 
   const setPolicyApprover = async (kind: string, approver: string) => {
     if (!selected) return;
+    const prevMap = policiesByAgent;
     const nextPolicies: Policy[] = [...currentPolicies.filter((p) => p.kind !== kind), { kind, approver, approvers: [approver] }];
+    setPoliciesByAgent((prev) => ({ ...prev, [selected.id]: nextPolicies }));
     const client = store.getState().getClient();
-    if (!client || connectionMode === "preview") {
-      setPoliciesByAgent((prev) => ({ ...prev, [selected.id]: nextPolicies }));
-      return;
+    if (!client || isPreview) return;
+    try {
+      const res = await client.replaceAgentPolicies(selected.id, { policies: nextPolicies });
+      setPoliciesByAgent((prev) => ({ ...prev, [selected.id]: res.policies }));
+    } catch (err) {
+      setPoliciesByAgent(prevMap);
+      pushToast({ title: "Could not save policy", description: err instanceof Error ? err.message : "Error", tone: "danger" });
     }
-    const res = await client.replaceAgentPolicies(selected.id, { policies: nextPolicies });
-    setPoliciesByAgent((prev) => ({ ...prev, [selected.id]: res.policies }));
   };
 
   const handleCreateAgent = async () => {
@@ -465,13 +501,27 @@ export function SettingsAgentsPane() {
                 </div>
                 {selected.persona && <div className="text-[12.5px] text-[var(--eh-text-muted)]">{selected.persona}</div>}
               </div>
-              <Switch
-                checked={selected.enabled}
-                onCheckedChange={(checked) => {
-                  toggleEnabled(selected, checked).catch(() => undefined);
-                }}
-                aria-label={`Enable ${selected.name}`}
-              />
+              <div className="flex items-center gap-2">
+                {agents.length > 1 && selected.id !== "main" && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    iconLeft={<Trash2 className="h-3.5 w-3.5" />}
+                    onClick={() => {
+                      handleDeleteAgent(selected).catch(() => undefined);
+                    }}
+                  >
+                    Delete
+                  </Button>
+                )}
+                <Switch
+                  checked={selected.enabled}
+                  onCheckedChange={(checked) => {
+                    toggleEnabled(selected, checked).catch(() => undefined);
+                  }}
+                  aria-label={`Enable ${selected.name}`}
+                />
+              </div>
             </div>
 
             {/* 5 Core locked gates */}

@@ -20,7 +20,7 @@ export function HutsPage() {
   const loadMachines = useCallback(async () => {
     const client = store.getState().getClient();
     if (!client || connectionMode === "preview") {
-      setPage(PREVIEW_MACHINES);
+      setPage(connectionMode === "preview" ? PREVIEW_MACHINES : null);
       setProblem(null);
       return;
     }

@@ -35,7 +35,9 @@ export function PartyRoomView({ initialParty, onBack, onPartyUpdated }: PartyRoo
   const connectionMode = useWorkspace((s) => s.connectionMode);
 
   const [party, setParty] = useState<Party>(initialParty);
-  const [messages, setMessages] = useState<PartyMessage[]>(() => [...(PREVIEW_PARTY_MESSAGES[initialParty.id] ?? [])]);
+  const [messages, setMessages] = useState<PartyMessage[]>(() =>
+    connectionMode === "preview" ? [...(PREVIEW_PARTY_MESSAGES[initialParty.id] ?? [])] : [],
+  );
   const [inputMode, setInputMode] = useState<"say" | "steer">("say");
   const [draft, setDraft] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
@@ -44,8 +46,15 @@ export function PartyRoomView({ initialParty, onBack, onPartyUpdated }: PartyRoo
 
   useEffect(() => {
     setParty(initialParty);
-    setMessages([...(PREVIEW_PARTY_MESSAGES[initialParty.id] ?? [])]);
   }, [initialParty]);
+
+  useEffect(() => {
+    if (connectionMode === "preview") {
+      setMessages([...(PREVIEW_PARTY_MESSAGES[initialParty.id] ?? [])]);
+    } else {
+      setMessages([]);
+    }
+  }, [connectionMode, initialParty.id]);
 
   useEffect(() => {
     endRef.current?.scrollIntoView?.({ block: "end" });
@@ -364,6 +373,37 @@ export function PartyRoomView({ initialParty, onBack, onPartyUpdated }: PartyRoo
                 Turn {party.turns} of {party.maxTurns} · {party.tokens.toLocaleString()} of {party.maxTokens.toLocaleString()} tokens · $
                 {party.cost.toFixed(2)}
               </span>
+              <button
+                type="button"
+                className="rounded border border-[var(--eh-border)] px-1.5 py-0.5 text-[10.5px] font-medium text-[var(--eh-text)] hover:bg-[var(--eh-hover)]"
+                onClick={() => {
+                  const nextMax = party.maxTurns + 10;
+                  const client = store.getState().getClient();
+                  if (!client || connectionMode === "preview") {
+                    const updated = { ...party, maxTurns: nextMax };
+                    setParty(updated);
+                    onPartyUpdated(updated);
+                    return;
+                  }
+                  client
+                    .setPartyCaps(party.id, { maxTurns: nextMax })
+                    .then((res) => {
+                      if (res.party) {
+                        setParty(res.party);
+                        onPartyUpdated(res.party);
+                      }
+                    })
+                    .catch((err) => {
+                      pushToast({
+                        title: "Could not raise cap",
+                        description: err instanceof Error ? err.message : "Error",
+                        tone: "danger",
+                      });
+                    });
+                }}
+              >
+                +10 turns
+              </button>
             </span>
             {party.why && <span className="text-[var(--eh-text-faint)]">{party.why}</span>}
           </div>

@@ -199,6 +199,7 @@ export function NeedsYouPage({ onOpenExternal }: NeedsYouPageProps) {
           if (taskId > 0) store.getState().navigate({ kind: "task", taskId });
         }}
         onOpenExternal={onOpenExternal}
+        onOpenFile={(file) => store.getState().openFileViewer({ name: file.name, url: file.url, kind: "file", path: file.url }, "modal")}
         onSubmitChoice={(choice) => handleSubmitDecision(taskId, row.title, choice)}
         compact={layout === "board"}
       />

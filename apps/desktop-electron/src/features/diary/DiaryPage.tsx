@@ -46,13 +46,20 @@ export function DiaryPage() {
   const [saving, setSaving] = useState(false);
   const dayRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
-  const persist = useCallback((updater: (prev: DiaryBook) => DiaryBook) => {
-    setBook((prev) => {
-      const next = updater(prev);
-      saveDiaryBook(next);
-      return next;
-    });
-  }, []);
+  const persist = useCallback(
+    (updater: (prev: DiaryBook) => DiaryBook) => {
+      setBook((prev) => {
+        const next = updater(prev);
+        saveDiaryBook(next, isPreview);
+        return next;
+      });
+    },
+    [isPreview],
+  );
+
+  useEffect(() => {
+    setBook(loadDiaryBook(isPreview));
+  }, [isPreview]);
 
   const syncOutboxAndReload = useCallback(async () => {
     const client = store.getState().getClient();
@@ -67,14 +74,14 @@ export function DiaryPage() {
         if (current.outbox[entry.uid]?.text === entry.text) {
           delete current.outbox[entry.uid];
           delete current.refused[entry.uid];
-          saveDiaryBook(current);
+          saveDiaryBook(current, false);
         }
       } catch (err) {
         if (err instanceof ApiError && err.status >= 400 && err.status < 500 && err.status !== 408 && err.status !== 429) {
           current = loadDiaryBook(false);
           delete current.outbox[entry.uid];
           current.refused[entry.uid] = { note: entry, why: err.message };
-          saveDiaryBook(current);
+          saveDiaryBook(current, false);
           setBook(current);
           setProblem(`A note wasn't saved: ${err.message}`);
         } else {

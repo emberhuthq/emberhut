@@ -2,23 +2,73 @@ import {
   app,
   BrowserWindow,
   Menu,
+  nativeImage,
   nativeTheme,
   safeStorage,
   session,
   shell,
+  Tray,
   type BrowserWindowConstructorOptions,
   type MenuItemConstructorOptions,
 } from "electron";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
 import path from "node:path";
 import { IPC_CHANNELS, type MenuAction, type MenuSyncState } from "../src/shared/ipc.ts";
 import { CredentialStore } from "./credentials.ts";
 import { fetchLoopbackProber, findServerBinary, HutSidecar, nodeProcessRunner, nodeSidecarFs, resolveHutPaths } from "./hutSidecar.ts";
 import { normalizeExternalUrl, registerIpcHandlers } from "./ipc.ts";
+import { parseReleaseTag, UpdaterManager } from "./updater.ts";
 
 let mainWindow: BrowserWindow | null = null;
+let tray: Tray | null = null;
 let currentBgColor = nativeTheme.shouldUseDarkColors ? "#15110E" : "#F6F0E6";
 let pendingDeepLink: string | null = null;
+let rendererDeepLinkReady = false;
+let isQuitting = false;
+let closeToTray = false;
 let menuState: MenuSyncState = { sidebarOpen: true, emberName: null };
+
+function windowPrefsPath(): string {
+  return path.join(app.getPath("userData"), "window-prefs.json");
+}
+
+function loadCloseToTrayPref(): boolean {
+  try {
+    const raw = fs.readFileSync(windowPrefsPath(), "utf8");
+    return Boolean((JSON.parse(raw) as { closeToTray?: boolean }).closeToTray);
+  } catch {
+    return false;
+  }
+}
+
+function saveCloseToTrayPref(enabled: boolean): void {
+  try {
+    fs.mkdirSync(app.getPath("userData"), { recursive: true });
+    fs.writeFileSync(windowPrefsPath(), JSON.stringify({ closeToTray: enabled }), "utf8");
+  } catch {
+    // Non-fatal preference write failure
+  }
+}
+
+function resolveTrayIconPath(): string | null {
+  const candidates = [
+    path.join(process.resourcesPath ?? "", "build", "face.png"),
+    path.resolve(__dirname, "../../build/face.png"),
+    path.resolve(__dirname, "../build/face.png"),
+  ];
+  return candidates.find((candidate) => candidate && fs.existsSync(candidate)) ?? null;
+}
+
+function showOrCreateMainWindow(): BrowserWindow {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    return createMainWindow();
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  if (!mainWindow.isVisible()) mainWindow.show();
+  mainWindow.focus();
+  return mainWindow;
+}
 
 function extractDeepLinkFromArgv(argv: readonly string[]): string | null {
   for (const arg of argv) {
@@ -31,9 +81,8 @@ function extractDeepLinkFromArgv(argv: readonly string[]): string | null {
 
 function dispatchDeepLink(url: string): void {
   if (!url.toLowerCase().startsWith("emberhut://")) return;
-  if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isLoadingMainFrame()) {
-    if (mainWindow.isMinimized()) mainWindow.restore();
-    mainWindow.focus();
+  if (rendererDeepLinkReady && mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isLoadingMainFrame()) {
+    showOrCreateMainWindow();
     mainWindow.webContents.send(IPC_CHANNELS.DEEPLINK_ON_OPEN, url);
     return;
   }
@@ -41,9 +90,8 @@ function dispatchDeepLink(url: string): void {
 }
 
 function sendMenuAction(action: MenuAction): void {
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send(IPC_CHANNELS.MENU_ON_ACTION, action);
-  }
+  const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : showOrCreateMainWindow();
+  win.webContents.send(IPC_CHANNELS.MENU_ON_ACTION, action);
 }
 
 const hutPaths = resolveHutPaths(process.platform, app.getPath("home"), process.env);
@@ -62,6 +110,15 @@ const hutSidecar = new HutSidecar({
   runner: nodeProcessRunner,
   prober: fetchLoopbackProber,
   fs: nodeSidecarFs,
+  onLoginItemChange: (openAtLogin) => {
+    if (process.platform === "win32") {
+      try {
+        app.setLoginItemSettings({ openAtLogin });
+      } catch {
+        // Non-fatal login item update error
+      }
+    }
+  },
 });
 
 const credentials = new CredentialStore(path.join(app.getPath("userData"), "sessions.vault.json"), {
@@ -78,6 +135,7 @@ function buildWindowOptions(): BrowserWindowConstructorOptions {
     minWidth: 780,
     minHeight: 560,
     show: false,
+    autoHideMenuBar: process.platform !== "darwin",
     backgroundColor: currentBgColor,
     title: "Emberhut",
     webPreferences: {
@@ -113,18 +171,42 @@ function buildWindowOptions(): BrowserWindowConstructorOptions {
   return base;
 }
 
-function installMacMenu(): void {
-  if (process.platform !== "darwin") {
-    Menu.setApplicationMenu(null);
-    return;
-  }
+function installAppMenu(): void {
   const emberLabel = menuState.emberName?.trim() || "Your ember";
   const sidebarLabel = menuState.sidebarOpen ? "Hide Sidebar" : "Show Sidebar";
-  const template: MenuItemConstructorOptions[] = [
+
+  const viewSubmenu: MenuItemConstructorOptions[] = [
     {
+      label: sidebarLabel,
+      accelerator: process.platform === "darwin" ? "Control+Command+S" : "Control+Shift+S",
+      click: () => sendMenuAction({ kind: "toggleSidebar" }),
+    },
+    { type: "separator" },
+    {
+      label: emberLabel,
+      accelerator: "CommandOrControl+0",
+      click: () => sendMenuAction({ kind: "room0" }),
+    },
+    { label: "Needs you", click: () => sendMenuAction({ kind: "needs" }) },
+    { label: "Tasks", click: () => sendMenuAction({ kind: "tasks" }) },
+    { label: "Huts", click: () => sendMenuAction({ kind: "machines" }) },
+    { type: "separator" },
+    { label: "Back", accelerator: "CommandOrControl+[", click: () => sendMenuAction({ kind: "back" }) },
+    { label: "Search…", accelerator: "CommandOrControl+K", click: () => sendMenuAction({ kind: "spotlight" }) },
+  ];
+
+  if (!app.isPackaged) {
+    viewSubmenu.push({ type: "separator" }, { role: "reload" }, { role: "toggleDevTools" });
+  }
+  viewSubmenu.push({ type: "separator" }, { role: "togglefullscreen" });
+
+  const template: MenuItemConstructorOptions[] = [];
+
+  if (process.platform === "darwin") {
+    template.push({
       label: "Emberhut",
       submenu: [
-        { role: "about" },
+        { label: "About Emberhut", click: () => sendMenuAction({ kind: "about" }) },
         {
           label: "Check for Updates…",
           click: () => sendMenuAction({ kind: "checkUpdates" }),
@@ -142,9 +224,19 @@ function installMacMenu(): void {
         { role: "hideOthers" },
         { role: "unhide" },
         { type: "separator" },
-        { role: "quit" },
+        {
+          label: "Quit Emberhut",
+          accelerator: "Command+Q",
+          click: () => {
+            isQuitting = true;
+            app.quit();
+          },
+        },
       ],
-    },
+    });
+  }
+
+  template.push(
     {
       label: "File",
       submenu: [
@@ -174,7 +266,7 @@ function installMacMenu(): void {
           click: () => sendMenuAction({ kind: "party" }),
         },
         { type: "separator" },
-        { role: "close" },
+        ...(process.platform === "darwin" ? [{ role: "close" as const }] : [{ role: "quit" as const }]),
       ],
     },
     {
@@ -192,37 +284,18 @@ function installMacMenu(): void {
     },
     {
       label: "View",
-      submenu: [
-        {
-          label: sidebarLabel,
-          accelerator: "Control+Command+S",
-          click: () => sendMenuAction({ kind: "toggleSidebar" }),
-        },
-        { type: "separator" },
-        {
-          label: emberLabel,
-          accelerator: "CommandOrControl+0",
-          click: () => sendMenuAction({ kind: "room0" }),
-        },
-        { label: "Needs you", click: () => sendMenuAction({ kind: "needs" }) },
-        { label: "Tasks", click: () => sendMenuAction({ kind: "tasks" }) },
-        { label: "Huts", click: () => sendMenuAction({ kind: "machines" }) },
-        { type: "separator" },
-        { label: "Back", accelerator: "CommandOrControl+[", click: () => sendMenuAction({ kind: "back" }) },
-        { label: "Search…", accelerator: "CommandOrControl+K", click: () => sendMenuAction({ kind: "spotlight" }) },
-        { type: "separator" },
-        { role: "reload" },
-        { role: "toggleDevTools" },
-        { type: "separator" },
-        { role: "togglefullscreen" },
-      ],
+      submenu: viewSubmenu,
     },
     {
       label: "Task",
       submenu: [
         { label: "Main Action", accelerator: "CommandOrControl+D", click: () => sendMenuAction({ kind: "taskMainAction" }) },
         { label: "Not Now", accelerator: "CommandOrControl+L", click: () => sendMenuAction({ kind: "taskNotNow" }) },
-        { label: "Archive", accelerator: "Control+Command+A", click: () => sendMenuAction({ kind: "taskArchive" }) },
+        {
+          label: "Archive",
+          accelerator: process.platform === "darwin" ? "Control+Command+A" : "Control+Alt+A",
+          click: () => sendMenuAction({ kind: "taskArchive" }),
+        },
         { type: "separator" },
         { label: "Back", click: () => sendMenuAction({ kind: "back" }) },
       ],
@@ -241,6 +314,14 @@ function installMacMenu(): void {
     {
       label: "Help",
       submenu: [
+        ...(process.platform !== "darwin"
+          ? [
+              { label: "About Emberhut", click: () => sendMenuAction({ kind: "about" }) },
+              { label: "Check for Updates…", click: () => sendMenuAction({ kind: "checkUpdates" }) },
+              { label: "Settings…", accelerator: "CommandOrControl+,", click: () => sendMenuAction({ kind: "settings" }) },
+              { type: "separator" as const },
+            ]
+          : []),
         {
           label: "Emberhut Help",
           click: () => {
@@ -255,16 +336,72 @@ function installMacMenu(): void {
         },
       ],
     },
-  ];
+  );
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
+function ensureTray(): void {
+  if (tray) return;
+  const iconPath = resolveTrayIconPath();
+  if (!iconPath) return;
+  try {
+    const img = nativeImage.createFromPath(iconPath).resize({ width: 18, height: 18 });
+    if (process.platform === "darwin") {
+      img.setTemplateImage(true);
+    }
+    tray = new Tray(img);
+    tray.setToolTip("Emberhut");
+    tray.setContextMenu(
+      Menu.buildFromTemplate([
+        {
+          label: "Show Emberhut",
+          click: () => {
+            showOrCreateMainWindow();
+          },
+        },
+        { label: "Quick Note", click: () => sendMenuAction({ kind: "quickNote" }) },
+        { label: "Needs You", click: () => sendMenuAction({ kind: "needs" }) },
+        { type: "separator" },
+        {
+          label: "Quit Emberhut",
+          click: () => {
+            isQuitting = true;
+            app.quit();
+          },
+        },
+      ]),
+    );
+    tray.on("click", () => {
+      if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && mainWindow.isFocused()) {
+        mainWindow.hide();
+      } else {
+        showOrCreateMainWindow();
+      }
+    });
+  } catch {
+    tray = null;
+  }
+}
+
 function createMainWindow(): BrowserWindow {
+  rendererDeepLinkReady = false;
   const win = new BrowserWindow(buildWindowOptions());
   mainWindow = win;
 
   win.once("ready-to-show", () => {
     win.show();
+  });
+
+  win.on("close", (event) => {
+    if (!isQuitting && closeToTray) {
+      event.preventDefault();
+      win.hide();
+      win.webContents.send(IPC_CHANNELS.WINDOW_ON_CLOSE_TO_TRAY);
+    }
+  });
+
+  win.webContents.on("did-start-loading", () => {
+    rendererDeepLinkReady = false;
   });
 
   win.on("maximize", () => {
@@ -316,13 +453,13 @@ if (!gotSingleInstance) {
   app.on("open-url", (event, url) => {
     event.preventDefault();
     dispatchDeepLink(url);
+    if (app.isReady() && (!mainWindow || mainWindow.isDestroyed())) {
+      createMainWindow();
+    }
   });
 
   app.on("second-instance", (_event, argv) => {
-    if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.focus();
-    }
+    showOrCreateMainWindow();
     const deep = extractDeepLinkFromArgv(argv);
     if (deep) dispatchDeepLink(deep);
   });
@@ -330,41 +467,162 @@ if (!gotSingleInstance) {
   app
     .whenReady()
     .then(() => {
+      closeToTray = loadCloseToTrayPref();
       try {
         app.setAsDefaultProtocolClient("emberhut");
       } catch {
         // Ignore if not packaged
       }
-      installMacMenu();
+      installAppMenu();
+      ensureTray();
+
+      const devOrigin = process.env.VITE_DEV_SERVER_URL?.replace(/\/+$/, "");
+      const isAppOriginUrl = (rawUrl: string): boolean => {
+        if (rawUrl.startsWith("file://")) return true;
+        if (devOrigin && rawUrl.startsWith(devOrigin)) return true;
+        return false;
+      };
+
+      const allowedPermissions = new Set(["media", "notifications", "clipboard-sanitized-write", "fullscreen"]);
+      session.defaultSession.setPermissionRequestHandler((webContents, permission, callback, details) => {
+        const requesterUrl = details?.requestingUrl || webContents.getURL();
+        const isMain = mainWindow && !mainWindow.isDestroyed() && webContents.id === mainWindow.webContents.id;
+        callback(Boolean(isMain && isAppOriginUrl(requesterUrl) && allowedPermissions.has(permission)));
+      });
+      session.defaultSession.setPermissionCheckHandler((webContents, permission, requestingOrigin) => {
+        const isMain = !webContents || (mainWindow && !mainWindow.isDestroyed() && webContents.id === mainWindow.webContents.id);
+        return Boolean(isMain && isAppOriginUrl(requestingOrigin || webContents?.getURL() || "") && allowedPermissions.has(permission));
+      });
 
       session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
-        if (details.url.startsWith("http://127.0.0.1") || details.url.startsWith("http://localhost")) {
-          callback({ responseHeaders: details.responseHeaders });
+        const isMainWebContents =
+          details.webContentsId != null && mainWindow && !mainWindow.isDestroyed() && details.webContentsId === mainWindow.webContents.id;
+
+        if (details.resourceType === "mainFrame" && isAppOriginUrl(details.url)) {
+          callback({
+            responseHeaders: {
+              ...details.responseHeaders,
+              "Content-Security-Policy": [
+                "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: http: https:; media-src 'self' blob: http: https:; frame-src 'self' blob: http: https:; connect-src 'self' http: https: ws: wss:; object-src 'none'; base-uri 'self'",
+              ],
+            },
+          });
           return;
         }
-        callback({
-          responseHeaders: {
-            ...details.responseHeaders,
-            "Content-Security-Policy": [
-              "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: http://127.0.0.1:* http://localhost:* https:; media-src 'self' blob: http://127.0.0.1:* http://localhost:* https:; frame-src 'self' blob: http://127.0.0.1:* http://localhost:* https:; connect-src 'self' http://127.0.0.1:* http://localhost:* https: ws: wss:; object-src 'none'; base-uri 'self'",
-            ],
-          },
-        });
+
+        // Inject CORS headers for API requests made by our renderer against Emberhut servers lacking CORS preflight handlers.
+        if (
+          isMainWebContents &&
+          (details.url.startsWith("http://") || details.url.startsWith("https://")) &&
+          details.resourceType !== "mainFrame" &&
+          details.resourceType !== "subFrame"
+        ) {
+          const filtered: Record<string, string[]> = {};
+          for (const [key, val] of Object.entries(details.responseHeaders ?? {})) {
+            if (!key.toLowerCase().startsWith("access-control-allow-")) {
+              filtered[key] = val;
+            }
+          }
+          filtered["access-control-allow-origin"] = ["*"];
+          filtered["access-control-allow-methods"] = ["GET, POST, PUT, PATCH, DELETE, OPTIONS"];
+          filtered["access-control-allow-headers"] = ["Content-Type, Authorization, Accept, Cache-Control, Last-Event-ID"];
+          filtered["access-control-expose-headers"] = ["Content-Type, Content-Disposition"];
+          filtered["access-control-max-age"] = ["600"];
+
+          callback({
+            responseHeaders: filtered,
+            ...(details.method === "OPTIONS" && details.statusCode >= 400 ? { statusLine: "HTTP/1.1 204 No Content" } : {}),
+          });
+          return;
+        }
+
+        callback({ responseHeaders: details.responseHeaders });
+      });
+
+      const appVersion = app.getVersion();
+      let pkgBuild = 0;
+      try {
+        const pkgRaw = fs.readFileSync(path.resolve(__dirname, "../../package.json"), "utf8");
+        const pkgJson = JSON.parse(pkgRaw) as { emberhutBuild?: unknown };
+        if (typeof pkgJson.emberhutBuild === "number" && Number.isFinite(pkgJson.emberhutBuild)) {
+          pkgBuild = pkgJson.emberhutBuild;
+        }
+      } catch {
+        // Ignore optional package build number lookup
+      }
+      const parsedBuild = Number(process.env.EMBERHUT_BUILD) || pkgBuild || parseReleaseTag(`v${appVersion}`)?.build || 0;
+
+      let hasDeveloperIdSignature = true;
+      if (process.platform === "darwin" && app.isPackaged) {
+        hasDeveloperIdSignature = false;
+        try {
+          const appIdx = process.execPath.indexOf(".app/");
+          if (appIdx !== -1) {
+            const bundlePath = process.execPath.slice(0, appIdx + 4);
+            const res = spawnSync("codesign", ["-dv", "--verbose=2", bundlePath], {
+              encoding: "utf8",
+            });
+            const output = `${res.stdout ?? ""}\n${res.stderr ?? ""}`;
+            hasDeveloperIdSignature = res.status === 0 && output.includes("Authority=Developer ID Application:");
+          }
+        } catch {
+          hasDeveloperIdSignature = false;
+        }
+      }
+
+      const updater = new UpdaterManager({
+        userDataDir: app.getPath("userData"),
+        currentVersion: appVersion,
+        currentBuild: parsedBuild,
+        execPath: process.execPath,
+        isPackaged: app.isPackaged,
+        hasDeveloperIdSignature,
+        onStatusChanged: (snapshot) => {
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send(IPC_CHANNELS.UPDATER_ON_STATUS, snapshot);
+          }
+        },
+        onRequestQuit: () => {
+          isQuitting = true;
+          app.quit();
+        },
       });
 
       registerIpcHandlers({
         getWindow: () => mainWindow,
-        appVersion: app.getVersion(),
+        appVersion,
         credentials,
         hut: hutSidecar,
+        updater,
         consumePendingDeepLink: () => {
+          rendererDeepLinkReady = true;
           const link = pendingDeepLink;
           pendingDeepLink = null;
           return link;
         },
+        onSetCloseToTray: (enabled) => {
+          closeToTray = Boolean(enabled);
+          saveCloseToTrayPref(closeToTray);
+        },
+        onNotificationClick: (deepLink) => {
+          showOrCreateMainWindow();
+          if (deepLink) {
+            dispatchDeepLink(deepLink);
+          }
+        },
+        onSetBadge: (count) => {
+          try {
+            app.setBadgeCount(count);
+          } catch {
+            // Ignored on platforms lacking badge support
+          }
+          if (process.platform === "darwin" && app.dock) {
+            app.dock.setBadge(count > 0 ? String(count) : "");
+          }
+        },
         onSyncMenuState: (next) => {
           menuState = next;
-          installMacMenu();
+          installAppMenu();
         },
         onSyncWindowTheme: (scheme, backgroundHex) => {
           currentBgColor = backgroundHex;
@@ -384,12 +642,18 @@ if (!gotSingleInstance) {
 
       createMainWindow();
 
+      setTimeout(() => {
+        updater.checkNow().catch(() => undefined);
+      }, 5_000);
+      setInterval(
+        () => {
+          updater.checkNow().catch(() => undefined);
+        },
+        24 * 60 * 60 * 1000,
+      ).unref();
+
       app.on("activate", () => {
-        if (BrowserWindow.getAllWindows().length === 0) {
-          createMainWindow();
-        } else {
-          mainWindow?.focus();
-        }
+        showOrCreateMainWindow();
       });
     })
     .catch(() => {
@@ -397,12 +661,13 @@ if (!gotSingleInstance) {
     });
 
   app.on("window-all-closed", () => {
-    if (process.platform !== "darwin") {
+    if (process.platform !== "darwin" && !closeToTray) {
       app.quit();
     }
   });
 
   app.on("before-quit", () => {
+    isQuitting = true;
     hutSidecar.letGoOnQuit();
   });
 }

@@ -186,6 +186,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
         <div className="flex flex-col gap-0.5">
           <ListRow
             compact
+            data-testid="sidebar-nav-needs"
             title="Needs you"
             selected={activeRouteKey === "needs"}
             leading={<Inbox className="h-3.5 w-3.5 text-[var(--eh-accent)]" />}
@@ -200,6 +201,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
           />
           <ListRow
             compact
+            data-testid="sidebar-nav-tasks"
             title="Tasks"
             selected={route.kind === "tasks" || route.kind === "task"}
             leading={<CheckSquare className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
@@ -214,6 +216,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
           />
           <ListRow
             compact
+            data-testid="sidebar-nav-sessions"
             title="Sessions"
             selected={route.kind === "sessions" || route.kind === "session"}
             leading={<Terminal className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
@@ -226,6 +229,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
           />
           <ListRow
             compact
+            data-testid="sidebar-nav-approvals"
             title="Approvals"
             selected={route.kind === "approvals" || route.kind === "approval"}
             leading={<ShieldCheck className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
@@ -355,6 +359,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
         <Section title="More" collapsible defaultExpanded={false}>
           <ListRow
             compact
+            data-testid="sidebar-nav-machines"
             title={PHASE_ROUTE_META.machines.label}
             selected={route.kind === "machines"}
             leading={<Server className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
@@ -404,6 +409,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
           />
           <ListRow
             compact
+            data-testid="sidebar-nav-diary"
             title={PHASE_ROUTE_META.diary.label}
             selected={route.kind === "diary"}
             leading={<NotebookPen className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
@@ -439,6 +445,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
           />
           <ListRow
             compact
+            data-testid="sidebar-nav-settings"
             title={PHASE_ROUTE_META.settings.label}
             selected={route.kind === "settings"}
             leading={<Settings className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}

@@ -6,7 +6,7 @@ import { defineConfig } from "eslint/config";
 import tseslint from "typescript-eslint";
 
 export default defineConfig([
-  { ignores: ["node_modules/**", "dist/**", "coverage/**"] },
+  { ignores: ["node_modules/**", "dist/**", "coverage/**", "release/**"] },
   js.configs.recommended,
   tseslint.configs.recommendedTypeChecked,
   {
@@ -29,7 +29,34 @@ export default defineConfig([
       "react-hooks/exhaustive-deps": "error",
     },
   },
-  { files: ["**/*.js"], extends: [tseslint.configs.disableTypeChecked] },
+  {
+    files: ["**/*.js", "**/*.mjs", "**/*.cjs"],
+    extends: [tseslint.configs.disableTypeChecked],
+    languageOptions: {
+      globals: {
+        Buffer: "readonly",
+        MouseEvent: "readonly",
+        NodeFilter: "readonly",
+        URL: "readonly",
+        __dirname: "readonly",
+        clearTimeout: "readonly",
+        console: "readonly",
+        document: "readonly",
+        exports: "readonly",
+        fetch: "readonly",
+        module: "readonly",
+        process: "readonly",
+        require: "readonly",
+        setTimeout: "readonly",
+        window: "readonly",
+      },
+    },
+    rules: { "no-console": "off" },
+  },
+  {
+    files: ["**/*.cjs"],
+    rules: { "@typescript-eslint/no-require-imports": "off" },
+  },
   comments.recommended,
   { rules: { "@eslint-community/eslint-comments/require-description": ["error", { ignore: [] }] } },
   prettierConfig,

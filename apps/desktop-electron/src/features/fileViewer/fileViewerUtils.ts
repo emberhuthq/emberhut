@@ -93,3 +93,33 @@ export function truncateForViewer(raw: string): { text: string; truncated: boole
   }
   return { text: raw.slice(0, VIEWER_TEXT_MAX_CHARS), truncated: true };
 }
+
+/** Infers a standard MIME type from a filename or URL for saving and previewing attachments. */
+export function inferFileMimeType(name: string): string {
+  const clean = name.split("?")[0]?.split("#")[0]?.toLowerCase() ?? "";
+  if (clean.endsWith(".pdf")) return "application/pdf";
+  if (clean.endsWith(".png")) return "image/png";
+  if (clean.endsWith(".jpg") || clean.endsWith(".jpeg")) return "image/jpeg";
+  if (clean.endsWith(".webp")) return "image/webp";
+  if (clean.endsWith(".gif")) return "image/gif";
+  if (clean.endsWith(".svg")) return "image/svg+xml";
+  if (clean.endsWith(".mp4")) return "video/mp4";
+  if (clean.endsWith(".webm")) return "video/webm";
+  if (clean.endsWith(".zip")) return "application/zip";
+  if (clean.endsWith(".html") || clean.endsWith(".htm")) return "text/html";
+  if (clean.endsWith(".json")) return "application/json";
+  if (clean.endsWith(".md")) return "text/markdown";
+  return "application/octet-stream";
+}
+
+/** Encodes raw bytes to a base64 `data:` URL in fixed chunks to avoid call-stack overflow on large binaries. */
+export function bytesToBase64DataUrl(input: ArrayBuffer | Uint8Array, mimeType: string): string {
+  const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
+  const CHUNK_SIZE = 0x8000;
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += CHUNK_SIZE) {
+    const slice = bytes.subarray(i, Math.min(i + CHUNK_SIZE, bytes.length));
+    binary += String.fromCharCode(...slice);
+  }
+  return `data:${mimeType};base64,${btoa(binary)}`;
+}

@@ -32,7 +32,7 @@ function useQuickNoteController() {
 
   const persistDraft = (val: string) => {
     const b = loadDiaryBook(isPreview);
-    saveDiaryBook({ ...b, draft: val });
+    saveDiaryBook({ ...b, draft: val }, isPreview);
   };
 
   const save = async (): Promise<boolean> => {
@@ -54,11 +54,20 @@ function useQuickNoteController() {
       const client = store.getState().getClient();
       if (!client || isPreview) {
         const nextBook = { ...book, notes: [...book.notes, note], draft: "" };
-        saveDiaryBook(nextBook);
+        saveDiaryBook(nextBook, isPreview);
       } else {
-        const nextBook = { ...book, outbox: { ...book.outbox, [note.uid]: note }, draft: "" };
-        saveDiaryBook(nextBook);
-        await client.saveNote({ uid: note.uid, text: note.text, at: note.at }).catch(() => undefined);
+        const nextOutbox = { ...book.outbox, [note.uid]: note };
+        saveDiaryBook({ ...book, outbox: nextOutbox, draft: "" }, false);
+        try {
+          await client.saveNote({ uid: note.uid, text: note.text, at: note.at });
+          const after = loadDiaryBook(false);
+          delete after.outbox[note.uid];
+          delete after.refused[note.uid];
+          const deduped = [...after.notes.filter((n) => n.uid !== note.uid), note];
+          saveDiaryBook({ ...after, notes: deduped }, false);
+        } catch {
+          // Leave queued in outbox so DiaryPage syncs when reachable
+        }
       }
       setText("");
       reload();

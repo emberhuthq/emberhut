@@ -27,6 +27,8 @@ const browserFallbackBridge: EmberhutBridge = {
     close: () => Promise.resolve(),
     syncTheme: () => Promise.resolve(),
     onMaximizedChange: () => () => undefined,
+    setCloseToTray: () => Promise.resolve(),
+    onCloseToTray: () => () => undefined,
   },
   credentials: {
     getSession: (serverUrl) => Promise.resolve(memorySessions.get(serverUrl.replace(/\/+$/, "")) ?? null),
@@ -38,6 +40,7 @@ const browserFallbackBridge: EmberhutBridge = {
       memorySessions.delete(serverUrl.replace(/\/+$/, ""));
       return Promise.resolve();
     },
+    listServers: () => Promise.resolve(Array.from(memorySessions.keys())),
   },
   hut: {
     status: (): Promise<HutStatusSnapshot> =>
@@ -98,14 +101,26 @@ const browserFallbackBridge: EmberhutBridge = {
       return Promise.resolve(false);
     },
     notify: () => Promise.resolve(),
+    setBadge: () => Promise.resolve(),
+    requestMicrophone: () => Promise.resolve("granted"),
   },
   updater: {
     getStatus: () =>
       Promise.resolve({
         channel: previewChannel,
         currentVersion: "0.1.0",
+        currentBuild: 0,
         availableVersion: null,
+        availableBuild: null,
+        notes: null,
+        downloadedPath: null,
+        downloading: false,
+        downloadProgress: null,
+        staged: false,
         checking: false,
+        supported: false,
+        unsupportedReason: "Automatic updates run inside the packaged desktop app.",
+        lastChecked: null,
         error: null,
       }),
     checkNow: () => browserFallbackBridge.updater.getStatus(),
@@ -113,6 +128,9 @@ const browserFallbackBridge: EmberhutBridge = {
       previewChannel = channel;
       return browserFallbackBridge.updater.getStatus();
     },
+    download: () => browserFallbackBridge.updater.getStatus(),
+    install: () => browserFallbackBridge.updater.getStatus(),
+    onStatus: () => () => undefined,
   },
   deepLink: {
     getPending: () => Promise.resolve(null),

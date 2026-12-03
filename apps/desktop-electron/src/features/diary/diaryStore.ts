@@ -2,7 +2,12 @@ import type { Note } from "@/api/types.ts";
 import { PREVIEW_NOTES } from "@/features/phase4PreviewData.ts";
 
 export const MAX_NOTE_LEN = 20_000;
-const STORAGE_KEY = "emberhut.diary.book.v1";
+const PREVIEW_STORAGE_KEY = "emberhut.diary.preview.v1";
+const LIVE_STORAGE_KEY = "emberhut.diary.live.v1";
+
+function keyForMode(isPreview: boolean): string {
+  return isPreview ? PREVIEW_STORAGE_KEY : LIVE_STORAGE_KEY;
+}
 
 export interface DiaryBook {
   notes: Note[];
@@ -29,7 +34,7 @@ export function localIsoDayNow(): string {
 export function loadDiaryBook(isPreview: boolean): DiaryBook {
   if (typeof window !== "undefined") {
     try {
-      const raw = window.localStorage.getItem(STORAGE_KEY);
+      const raw = window.localStorage.getItem(keyForMode(isPreview));
       if (raw) {
         const parsed = JSON.parse(raw) as Partial<DiaryBook>;
         return {
@@ -51,10 +56,10 @@ export function loadDiaryBook(isPreview: boolean): DiaryBook {
   };
 }
 
-export function saveDiaryBook(book: DiaryBook): void {
+export function saveDiaryBook(book: DiaryBook, isPreview = false): void {
   if (typeof window === "undefined") return;
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(book));
+    window.localStorage.setItem(keyForMode(isPreview), JSON.stringify(book));
   } catch {
     // Ignore storage quota errors
   }

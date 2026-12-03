@@ -28,7 +28,8 @@ export function SettingsDevicesPane({ onStartHut, onStopHut, onMintLocalPairCode
   const failover = useWorkspace((s) => s.failover);
   const hutStatus = useWorkspace((s) => s.hutStatus);
 
-  const devices: readonly AuthDevice[] = state?.auth?.devices && state.auth.devices.length > 0 ? state.auth.devices : PREVIEW_AUTH_DEVICES;
+  const devices: readonly AuthDevice[] =
+    state?.auth?.devices && state.auth.devices.length > 0 ? state.auth.devices : connectionMode === "preview" ? PREVIEW_AUTH_DEVICES : [];
 
   const [pairing, setPairing] = useState<PairingCode | null>(null);
   const [mintingPair, setMintingPair] = useState(false);

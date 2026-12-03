@@ -296,8 +296,8 @@
             <li>Rust</li>
             <li>axum</li>
             <li>SQLite</li>
-            <li>GPUI</li>
-            <li>React Native</li>
+            <li>Electron</li>
+            <li>React</li>
             <li>TypeScript</li>
             <li>MCP</li>
           </ul>
@@ -321,8 +321,7 @@
 <pre><code><span class="c"># a code that works once, for ten minutes</span>
 <span class="p">$ </span>cargo run --release -p emberhut-server -- pair
 <span class="c"># open the desktop app and type it</span>
-<span class="p">$ </span>EMBERHUT_URL=http://127.0.0.1:18990 \
-    cargo run --release -p emberhut-desktop</code></pre>
+<span class="p">$ </span>pnpm install && pnpm --filter @emberhut/desktop-electron run dev:electron</code></pre>
         </div>
         <p class="term-note">You’ll need Rust and Claude Code, installed and signed in. Every pull request runs rustfmt and clippy (pedantic; warnings fail the build) on Linux and macOS, plus the tests, cargo deny and a secret scan.</p>
       </div>

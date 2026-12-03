@@ -21,6 +21,7 @@ paths = [
   '''(^|/)target/''',
   '''(^|/)node_modules/''',
   '''(^|/)dist/''',
+  '''(^|/)apps/desktop-electron/release/''',
   '''(^|/)\.expo/''',
   # The native projects `expo prebuild` writes from app.config.ts, their Pods and builds included.
   '''(^|/)apps/mobile/(?:ios|android)/''',

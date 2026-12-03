@@ -11,29 +11,20 @@ See [docs/architecture.md](docs/architecture.md): every folder and why it exists
 `rust-toolchain.toml` pins the compiler; `rustup` picks it up. The workspace's
 `rust-version` is the MSRV and moves only together with that file.
 
-The desktop app on Linux needs the GPUI system libraries, and ALSA's (`libasound2-dev`) for
-the microphone (dictation); the app needs `libasound2` at run time:
-
-```sh
-sudo apt-get install libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev \
-  libx11-xcb-dev libxcb1-dev libfontconfig-dev libfreetype-dev libssl-dev libzstd-dev pkg-config \
-  libasound2-dev
-```
-
-For the TypeScript side (the mobile and web apps and `packages/`), use the Node in `.nvmrc`
-(CI runs exactly that one; `nvm use`, `fnm use` or `volta` read it; `engines` takes 22.18 or a
-later 22, which runs `app.config.ts`'s TypeScript imports, and `@types/node` matches that floor)
-and the pnpm version pinned in `package.json` (`npm install -g pnpm@<that version>`, or
-`corepack enable` on Node versions that still ship corepack), then
-`pnpm install --frozen-lockfile`.
+For the TypeScript side (`apps/desktop-electron`, `apps/mobile`, `apps/web`, `apps/extension`, and
+`packages/`), use the Node in `.nvmrc` (CI runs exactly that one; `nvm use`, `fnm use` or `volta`
+read it; `engines` takes 22.18 or a later 22, which runs `app.config.ts`'s TypeScript imports, and
+`@types/node` matches that floor) and the pnpm version pinned in `package.json` (`npm install -g
+pnpm@<that version>`, or `corepack enable` on Node versions that still ship corepack), then
+`pnpm install --frozen-lockfile`. Run `pnpm --filter @emberhut/desktop-electron run dev:electron`
+to launch the Electron desktop app, and `pnpm --filter @emberhut/desktop-electron run electron:install`
+if Electron's binary wasn't downloaded during install.
 
 On Windows you need the Visual Studio Build Tools with the "Desktop development with C++"
-workload (MSVC and the Windows SDK), and for the installer the WiX Toolset v5 (`dotnet tool
-install --global wix --version 5.0.2`); see apps/desktop/README.md, "Building on Windows".
+workload (MSVC and the Windows SDK) to compile the Rust crates (`emberhut-server`, `emberhut-runner`,
+`emberhut-cli`).
 
-On macOS the Xcode command line tools are enough: gpui-kit builds GPUI with its runtime
-shaders, so the Metal shaders are compiled by the system when the app starts, not by
-`xcrun metal` at build time (see apps/desktop/README.md, "Metal shaders").
+On macOS the Xcode command line tools are enough for the Rust crates and the Mac helper (`apps/hands`).
 
 ## Before you open a pull request
 
@@ -110,7 +101,7 @@ feature and its technical reasons, and nothing else:
 
 The contract's wire words (a header name, a JSON value, a link scheme, a file name) are values,
 not prose: each crate or app keeps them in one place (`emberhut-api`'s `wire` module,
-`emberhut-core`'s `memory::wire` and `task::wire`, the desktop app's `src/wire.rs`, the mobile
+`emberhut-core`'s `memory::wire` and `task::wire`, `apps/desktop-electron/src/api/`, the mobile
 app's `src/api/wire.ts`), each with a doc comment saying what it names.
 
 CI enforces part of this on the files of each commit: `.gitleaks-public.toml` has rules for

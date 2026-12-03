@@ -1,15 +1,19 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
+import { EmberhutApiClient } from "@/api/client.ts";
 import { ThemeProvider, ToastProvider, useTheme, type Appearance, type ColorScheme } from "@/design-system/index.ts";
-import { DesignSystemGallery } from "@/features/gallery/DesignSystemGallery.tsx";
 import { PREVIEW_SAMPLE_FILES } from "@/features/phase4PreviewData.ts";
 import { getDesktopBridge } from "@/platform/bridge.ts";
 import type { PlatformInfo, SessionTokens } from "@/shared/ipc.ts";
 import { WorkspaceStoreProvider, useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import { createWorkspaceStore } from "@/state/workspaceStore.ts";
-import { ConnectScreen } from "./ConnectScreen.tsx";
 import { parseDeepLink, type DesktopRoute } from "./routes.ts";
 import { TitleBar, type AppRoute } from "./TitleBar.tsx";
 import { WorkspaceShell } from "./WorkspaceShell.tsx";
+
+const LazyDesignSystemGallery = lazy(() =>
+  import("@/features/gallery/DesignSystemGallery.tsx").then((m) => ({ default: m.DesignSystemGallery })),
+);
+const LazyConnectScreen = lazy(() => import("./ConnectScreen.tsx").then((m) => ({ default: m.ConnectScreen })));
 
 interface StartupParams {
   view: AppRoute;
@@ -69,7 +73,8 @@ function AppInner({ startup }: { startup: StartupParams }) {
 
   const route = useWorkspace((s) => s.route);
   const sidebarOpen = useWorkspace((s) => s.sidebarOpen);
-  const emberName = useWorkspace((s) => s.state?.emberName?.name ?? null);
+  const state = useWorkspace((s) => s.state);
+  const emberName = state?.emberName?.name ?? null;
   const connectionMode = useWorkspace((s) => s.connectionMode);
   const hutStatus = useWorkspace((s) => s.hutStatus);
 
@@ -82,14 +87,101 @@ function AppInner({ startup }: { startup: StartupParams }) {
   });
 
   useEffect(() => {
+    let active = true;
+
+    const bootstrapSession = async (info: PlatformInfo) => {
+      let hut = null;
+      try {
+        hut = await bridge.hut.status();
+        if (active) store.getState().setHutStatus(hut);
+      } catch {
+        hut = null;
+      }
+
+      if (!active || startup.demoMode || startup.openFileViewer || startup.routeOverride || startup.view !== "workspace") {
+        return;
+      }
+
+      // Allow Playwright / browser live verification harness to provide session credentials via sessionStorage.
+      if (!info.isElectron && typeof window !== "undefined") {
+        try {
+          const seeded = window.sessionStorage.getItem("emberhut.e2e.session");
+          if (seeded) {
+            const parsed = JSON.parse(seeded) as SessionTokens;
+            if (parsed.serverUrl && parsed.accessToken) {
+              await store.getState().connect({
+                primaryUrl: parsed.serverUrl,
+                accessToken: parsed.accessToken,
+                session: parsed,
+                onThemePage: applyServerThemePage,
+              });
+              return;
+            }
+          }
+        } catch {
+          // Ignore malformed browser session seed
+        }
+        return;
+      }
+
+      try {
+        const savedUrls = await bridge.credentials.listServers();
+        const candidateUrls = [...(hut?.url ? [hut.url] : []), ...savedUrls.filter((u) => u !== hut?.url)];
+        for (const url of candidateUrls) {
+          const saved = await bridge.credentials.getSession(url).catch(() => null);
+          if (saved && saved.accessToken) {
+            await store.getState().connect({
+              primaryUrl: saved.serverUrl,
+              accessToken: saved.accessToken,
+              session: saved,
+              onThemePage: applyServerThemePage,
+            });
+            return;
+          }
+        }
+      } catch {
+        // Fall through to hut auto-pair or onboarding
+      }
+
+      if (hut?.running && hut.url) {
+        try {
+          const pair = await bridge.hut.pairCode();
+          const tempClient = new EmberhutApiClient({ baseUrl: hut.url });
+          const paired = await tempClient.pair({ code: pair.code, name: "Emberhut Desktop" });
+          if (!paired.access) throw new Error("Pairing did not return an access token.");
+          const session: SessionTokens = {
+            serverUrl: hut.url,
+            accessToken: paired.access,
+            ...(paired.refresh ? { refreshToken: paired.refresh } : {}),
+            ...(paired.device ? { deviceId: paired.device } : {}),
+          };
+          await bridge.credentials.setSession(session);
+          await store.getState().connect({
+            primaryUrl: hut.url,
+            accessToken: session.accessToken,
+            session,
+            onThemePage: applyServerThemePage,
+          });
+          return;
+        } catch {
+          // Fall through to onboarding when auto-pairing is unavailable
+        }
+      }
+
+      if (active) {
+        store.getState().navigate({ kind: "onboarding" });
+      }
+    };
+
     bridge.platform
       .getInfo()
-      .then(setPlatform)
+      .then((info) => {
+        if (!active) return;
+        setPlatform(info);
+        bootstrapSession(info).catch(() => undefined);
+      })
       .catch(() => undefined);
-    bridge.hut
-      .status()
-      .then((status) => store.getState().setHutStatus(status))
-      .catch(() => undefined);
+
     bridge.deepLink
       .getPending()
       .then((pending) => {
@@ -119,6 +211,9 @@ function AppInner({ startup }: { startup: StartupParams }) {
           break;
         case "settings":
           st.navigate({ kind: "settings" });
+          break;
+        case "newWindow":
+          st.selectRoom(1);
           break;
         case "quickNote":
           st.setQuickNoteOpen(true);
@@ -156,16 +251,35 @@ function AppInner({ startup }: { startup: StartupParams }) {
         case "spotlight":
           st.setSpotlightOpen(true);
           break;
+        case "taskMainAction":
+        case "taskNotNow":
+        case "taskArchive":
+          window.dispatchEvent(new CustomEvent("emberhut:task-shortcut", { detail: { kind: action.kind } }));
+          break;
         default:
           break;
       }
     });
     return () => {
+      active = false;
       unsubMax();
       unsubDeepLink();
       unsubMenu();
     };
-  }, [bridge, startup.openFileViewer, store]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- root startup executes once on mount
+  }, [bridge, startup.demoMode, startup.openFileViewer, startup.routeOverride, startup.view, store]);
+
+  // Synchronize native Dock / Taskbar badge count with waiting items and unread rooms.
+  useEffect(() => {
+    if (connectionMode === "preview") {
+      bridge.shell.setBadge(0).catch(() => undefined);
+      return;
+    }
+    const unreadRooms = (state?.rooms ?? []).reduce((sum, r) => sum + (r.unread ?? 0), 0);
+    const pendingApprovals = (state?.approvals ?? []).filter((a) => a.state === "pending").length;
+    const total = Math.max(state?.needs?.total ?? 0, pendingApprovals) + unreadRooms;
+    bridge.shell.setBadge(total).catch(() => undefined);
+  }, [bridge, connectionMode, state?.approvals, state?.needs, state?.rooms]);
 
   useEffect(() => {
     bridge.menu.syncState({ sidebarOpen, emberName }).catch(() => undefined);
@@ -223,9 +337,9 @@ function AppInner({ startup }: { startup: StartupParams }) {
         return;
       }
 
-      // Phase 4 Quick Capture & Workspace shortcuts
+      // Quick Capture & Workspace shortcuts matching GPUI bindings
       if (mod && e.shiftKey && !e.altKey) {
-        if (lower === "y") {
+        if (lower === "n") {
           e.preventDefault();
           store.getState().setQuickNoteOpen(!store.getState().quickNoteOpen);
           return;
@@ -235,9 +349,9 @@ function AppInner({ startup }: { startup: StartupParams }) {
           store.getState().navigate({ kind: "diary" });
           return;
         }
-        if (lower === "n") {
+        if (lower === "y") {
           e.preventDefault();
-          store.getState().navigate({ kind: "note" });
+          store.getState().navigate({ kind: "calendar" });
           return;
         }
         if (lower === "p") {
@@ -245,11 +359,31 @@ function AppInner({ startup }: { startup: StartupParams }) {
           store.getState().navigate({ kind: "party" });
           return;
         }
-        if (lower === "c") {
+        if (lower === "t") {
           e.preventDefault();
-          store.getState().navigate({ kind: "calendar" });
+          store.getState().navigate({ kind: "sessions" });
           return;
         }
+      }
+
+      // Party shortcut: Alt+Cmd/Ctrl+N
+      if (mod && e.altKey && !e.shiftKey && lower === "n") {
+        e.preventDefault();
+        store.getState().navigate({ kind: "party" });
+        return;
+      }
+
+      // Windows/Linux fullscreen toggle: F11
+      if (!isMac && e.key === "F11") {
+        e.preventDefault();
+        if (typeof document !== "undefined") {
+          if (document.fullscreenElement) {
+            document.exitFullscreen().catch(() => undefined);
+          } else {
+            document.documentElement.requestFullscreen().catch(() => undefined);
+          }
+        }
+        return;
       }
 
       // Room quick-switch: Cmd/Ctrl+0 (Emberhut Main) or Cmd/Ctrl+1..9 (listed rooms)
@@ -348,31 +482,40 @@ function AppInner({ startup }: { startup: StartupParams }) {
         }}
       />
 
-      {route.kind === "gallery" && <DesignSystemGallery />}
-
-      {route.kind === "connect" && (
-        <ConnectScreen
-          initialServerUrl={hutStatus?.url ?? "http://127.0.0.1:18990"}
-          hutStatus={hutStatus}
-          onStartHut={handleStartHut}
-          onStopHut={handleStopHut}
-          onMintLocalPairCode={handleMintCode}
-          onSaveSession={handleSaveSession}
-          onStartOnboarding={() => store.getState().navigate({ kind: "onboarding" })}
-          onConnected={(url, nextSession) => {
-            store
-              .getState()
-              .connect({
-                primaryUrl: url,
-                accessToken: nextSession?.accessToken ?? null,
-                session: nextSession,
-                onThemePage: applyServerThemePage,
-              })
-              .catch(() => undefined);
-            store.getState().navigate({ kind: "room", roomId: 1 });
-          }}
-          onNavigateRoute={handleTopRouteChange}
-        />
+      {(route.kind === "gallery" || route.kind === "connect") && (
+        <Suspense
+          fallback={
+            <div className="flex flex-1 items-center justify-center bg-[var(--eh-surface)] p-8 text-[13px] text-[var(--eh-text-muted)]">
+              Loading…
+            </div>
+          }
+        >
+          {route.kind === "gallery" && <LazyDesignSystemGallery />}
+          {route.kind === "connect" && (
+            <LazyConnectScreen
+              initialServerUrl={hutStatus?.url ?? "http://127.0.0.1:18990"}
+              hutStatus={hutStatus}
+              onStartHut={handleStartHut}
+              onStopHut={handleStopHut}
+              onMintLocalPairCode={handleMintCode}
+              onSaveSession={handleSaveSession}
+              onStartOnboarding={() => store.getState().navigate({ kind: "onboarding" })}
+              onConnected={(url, nextSession) => {
+                store
+                  .getState()
+                  .connect({
+                    primaryUrl: url,
+                    accessToken: nextSession?.accessToken ?? null,
+                    session: nextSession,
+                    onThemePage: applyServerThemePage,
+                  })
+                  .catch(() => undefined);
+                store.getState().navigate({ kind: "room", roomId: 1 });
+              }}
+              onNavigateRoute={handleTopRouteChange}
+            />
+          )}
+        </Suspense>
       )}
 
       {route.kind !== "gallery" && route.kind !== "connect" && (

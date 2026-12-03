@@ -23,7 +23,14 @@ import { PREVIEW_REPORT_HTML } from "@/state/previewFixtures.ts";
 import { getDesktopBridge } from "@/platform/bridge.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import { classifyFileKind, runsAsProgram } from "./fileSafety.ts";
-import { clampZoom, tokenizeCodeLine, truncateForViewer, type SyntaxTokenKind } from "./fileViewerUtils.ts";
+import {
+  bytesToBase64DataUrl,
+  clampZoom,
+  inferFileMimeType,
+  tokenizeCodeLine,
+  truncateForViewer,
+  type SyntaxTokenKind,
+} from "./fileViewerUtils.ts";
 
 const SYNTAX_CLASSES: Record<SyntaxTokenKind, string> = {
   plain: "text-[var(--eh-text)]",
@@ -71,6 +78,8 @@ export function FileViewerHost({ children }: { children: ReactNode }) {
   const [draggingPan, setDraggingPan] = useState<{ startX: number; startY: number; origX: number; origY: number } | null>(null);
   const [textContent, setTextContent] = useState<string | null>(null);
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
+  const [binaryPayload, setBinaryPayload] = useState<{ bytes: ArrayBuffer; mimeType: string } | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [rawMarkdown, setRawMarkdown] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -86,20 +95,23 @@ export function FileViewerHost({ children }: { children: ReactNode }) {
     setRawMarkdown(false);
     setTextContent(null);
     setBlobUrl(null);
+    setBinaryPayload(null);
+    setLoadError(null);
     if (!file || !kind) return undefined;
 
-    if (kind === "html" && file.url.startsWith("preview://")) {
-      setTextContent(PREVIEW_REPORT_HTML);
-      return undefined;
-    }
-
-    if (file.url.startsWith("preview://file/")) {
-      if (kind === "pdf") {
-        setBlobUrl(buildSamplePdfDataUrl());
-      } else {
-        setTextContent(PREVIEW_FILE_TEXT_CONTENT[file.url] ?? `// Preview content for ${file.name}\n`);
+    if (connectionMode === "preview") {
+      if (kind === "html" && file.url.startsWith("preview://")) {
+        setTextContent(PREVIEW_REPORT_HTML);
+        return undefined;
       }
-      return undefined;
+      if (file.url.startsWith("preview://file/")) {
+        if (kind === "pdf") {
+          setBlobUrl(buildSamplePdfDataUrl());
+        } else {
+          setTextContent(PREVIEW_FILE_TEXT_CONTENT[file.url] ?? `// Preview content for ${file.name}\n`);
+        }
+        return undefined;
+      }
     }
 
     if (file.url.startsWith("data:") || file.url.startsWith("blob:")) {
@@ -108,13 +120,17 @@ export function FileViewerHost({ children }: { children: ReactNode }) {
     }
 
     const client = store.getState().getClient();
-    if (!client || connectionMode === "preview") {
-      if (kind === "code" || kind === "markdown") {
-        setTextContent(`# ${file.name}\n\nPreview content loaded for ${file.url}.`);
-      } else if (kind === "pdf") {
-        setBlobUrl(buildSamplePdfDataUrl());
+    if (!client) {
+      if (connectionMode === "preview") {
+        if (kind === "code" || kind === "markdown") {
+          setTextContent(`# ${file.name}\n\nPreview content loaded for ${file.url}.`);
+        } else if (kind === "pdf") {
+          setBlobUrl(buildSamplePdfDataUrl());
+        } else {
+          setBlobUrl(file.url);
+        }
       } else {
-        setBlobUrl(file.url);
+        setLoadError("Connect to a server to load this file.");
       }
       return undefined;
     }
@@ -124,18 +140,31 @@ export function FileViewerHost({ children }: { children: ReactNode }) {
     if (kind === "code" || kind === "markdown" || kind === "html") {
       client
         .fetchText(file.url, controller.signal)
-        .then((txt) => setTextContent(txt))
-        .catch(() => setTextContent(null))
+        .then((txt) => {
+          setTextContent(txt);
+          setLoadError(null);
+        })
+        .catch((err) => {
+          setTextContent(null);
+          setLoadError(err instanceof Error ? err.message : "Could not load file contents.");
+        })
         .finally(() => setLoading(false));
-    } else if (kind === "pdf" || kind === "image" || kind === "video") {
+    } else if (kind === "pdf" || kind === "image" || kind === "video" || file.url) {
       client
         .fetchBytes(file.url, controller.signal)
         .then((buf) => {
-          const mime = kind === "pdf" ? "application/pdf" : kind === "video" ? "video/mp4" : "application/octet-stream";
-          const url = URL.createObjectURL(new Blob([buf], { type: mime }));
-          setBlobUrl(url);
+          const mime = inferFileMimeType(file.name || file.url);
+          setBinaryPayload({ bytes: buf, mimeType: mime });
+          if (kind === "pdf" || kind === "image" || kind === "video") {
+            const url = URL.createObjectURL(new Blob([buf], { type: mime }));
+            setBlobUrl(url);
+          }
+          setLoadError(null);
         })
-        .catch(() => setBlobUrl(client.resolveUrl(file.url)))
+        .catch((err) => {
+          setBinaryPayload(null);
+          setLoadError(err instanceof Error ? err.message : "Could not load attachment.");
+        })
         .finally(() => setLoading(false));
     } else {
       setLoading(false);
@@ -154,10 +183,29 @@ export function FileViewerHost({ children }: { children: ReactNode }) {
 
   const handleSave = async (mode: "downloads" | "dialog") => {
     if (!file) return;
+    const mimeType = binaryPayload?.mimeType ?? inferFileMimeType(file.name || file.url);
+    let dataUrl: string | undefined;
+    if (blobUrl?.startsWith("data:")) {
+      dataUrl = blobUrl;
+    } else if (binaryPayload) {
+      dataUrl = bytesToBase64DataUrl(binaryPayload.bytes, binaryPayload.mimeType);
+    } else if (blobUrl?.startsWith("blob:")) {
+      const resp = await fetch(blobUrl);
+      const buf = await resp.arrayBuffer();
+      dataUrl = bytesToBase64DataUrl(buf, mimeType);
+    } else if (textContent === null && file.url && !file.url.startsWith("preview://")) {
+      const client = store.getState().getClient();
+      if (client) {
+        const buf = await client.fetchBytes(file.url);
+        dataUrl = bytesToBase64DataUrl(buf, mimeType);
+      }
+    }
+
     const res = await getDesktopBridge().files.saveFile({
       name: file.name,
-      dataUrl: blobUrl?.startsWith("data:") ? blobUrl : undefined,
-      text: textContent ?? undefined,
+      dataUrl,
+      text: dataUrl ? undefined : (textContent ?? ""),
+      mimeType: dataUrl ? mimeType : kind === "html" ? "text/html" : "text/plain",
       mode,
     });
     if (res.saved) {
@@ -299,11 +347,26 @@ export function FileViewerHost({ children }: { children: ReactNode }) {
     }
 
     if (kind === "html") {
-      const html = textContent ?? PREVIEW_REPORT_HTML;
+      const html = textContent ?? (connectionMode === "preview" ? PREVIEW_REPORT_HTML : null);
+      if (!html) {
+        return (
+          <div className="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center text-[13px] text-[var(--eh-text-muted)]">
+            {loadError ?? "HTML report could not be loaded."}
+          </div>
+        );
+      }
       const styled = `<style>:root{color-scheme:${scheme};}</style>${html}`;
       return (
         <div data-testid="viewer-html-stage" className="flex flex-1 overflow-hidden bg-[var(--eh-surface)]">
           <iframe title={file.name} sandbox="allow-scripts" srcDoc={styled} className="h-full w-full border-0" />
+        </div>
+      );
+    }
+
+    if (loadError) {
+      return (
+        <div className="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center text-[13px] text-[var(--eh-danger)]">
+          {loadError}
         </div>
       );
     }

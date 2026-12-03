@@ -11,13 +11,21 @@ export interface PartyPageProps {
   partyId?: number;
 }
 
+const EMPTY_PARTIES_PAGE: PartiesPage = {
+  parties: [],
+  presets: [],
+  recent: [],
+  models: [],
+  defaults: { maxTurns: 12, maxTokens: 32_000, model: "" },
+};
+
 /** Multi-agent Party list & room launcher matching GPUI `ui/party/`. */
 export function PartyPage({ partyId }: PartyPageProps) {
   const store = useWorkspaceStoreApi();
   const { pushToast } = useToast();
   const connectionMode = useWorkspace((s) => s.connectionMode);
 
-  const [roster, setRoster] = useState<PartiesPage>(() => PREVIEW_PARTIES);
+  const [roster, setRoster] = useState<PartiesPage>(() => (connectionMode === "preview" ? PREVIEW_PARTIES : EMPTY_PARTIES_PAGE));
   const [activeId, setActiveId] = useState<number | null>(partyId ?? null);
   const [newOpen, setNewOpen] = useState(false);
 
@@ -28,16 +36,20 @@ export function PartyPage({ partyId }: PartyPageProps) {
   const loadParties = useCallback(async () => {
     const client = store.getState().getClient();
     if (!client || connectionMode === "preview") {
-      setRoster((prev) => prev ?? PREVIEW_PARTIES);
+      setRoster(connectionMode === "preview" ? PREVIEW_PARTIES : EMPTY_PARTIES_PAGE);
       return;
     }
     try {
       const page = await client.listParties();
       setRoster(page);
-    } catch {
-      // Keep current roster
+    } catch (err) {
+      pushToast({
+        title: "Could not load parties",
+        description: err instanceof Error ? err.message : "Request failed",
+        tone: "danger",
+      });
     }
-  }, [connectionMode, store]);
+  }, [connectionMode, pushToast, store]);
 
   useEffect(() => {
     loadParties().catch(() => undefined);

@@ -30,7 +30,7 @@ export function EnvironmentDetailPage({ environmentId }: EnvironmentDetailPagePr
   const loadEnvironments = useCallback(async () => {
     const client = store.getState().getClient();
     if (!client || connectionMode === "preview") {
-      setPage(PREVIEW_ENVIRONMENTS);
+      setPage(connectionMode === "preview" ? PREVIEW_ENVIRONMENTS : null);
       return;
     }
     try {

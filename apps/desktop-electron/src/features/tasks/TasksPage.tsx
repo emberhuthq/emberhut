@@ -164,7 +164,8 @@ export function TasksPage({ initialViewId }: TasksPageProps) {
   const baseViews = useMemo(() => {
     if (savedViewsOverride) return savedViewsOverride;
     if (storeViews.length > 0) return storeViews;
-    return isPreview ? PREVIEW_TASK_VIEWS : PREVIEW_TASK_VIEWS.slice(0, 5);
+    if (isPreview) return PREVIEW_TASK_VIEWS;
+    return PREVIEW_TASK_VIEWS.slice(0, 5).map((v) => ({ ...v, count: 0 }));
   }, [isPreview, savedViewsOverride, storeViews]);
 
   const allIssues = useMemo(() => {

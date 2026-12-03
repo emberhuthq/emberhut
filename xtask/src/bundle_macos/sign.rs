@@ -1,4 +1,4 @@
-//! Signing, notarizing and zipping the bundle.
+//! Signing, notarizing and zipping macOS bundles, binaries, and disk images.
 
 use std::fs;
 use std::path::Path;
@@ -6,7 +6,6 @@ use std::process::Command;
 
 use anyhow::{Context as _, bail};
 
-use crate::bundle_macos::app::Layout;
 use crate::bundle_macos::plan::{Notarization, Signing};
 use crate::bundle_macos::tool;
 use crate::cmd;
@@ -21,24 +20,18 @@ const ACCEPTED: &str = "status: Accepted";
 pub(crate) struct Seal<'a> {
     /// The entitlements file to sign in.
     pub(crate) entitlements: Option<&'a Path>,
-    /// The code signing identifier. Without one, `codesign` takes the bundle id of a bundle and
-    /// the file name of a bare binary.
-    pub(crate) identifier: Option<&'a str>,
 }
 
 /// The `codesign` command that signs `bundle` as `signing` says, with the hardened runtime and
-/// what `seal` adds.
+/// optional entitlements.
 #[must_use]
 pub(crate) fn codesign_command(signing: &Signing, bundle: &Path, seal: Seal<'_>) -> Command {
     let mut command = Command::new(tool::CODESIGN);
     command.args(["--force", "--options", "runtime"]);
-    if let Some(identifier) = seal.identifier {
-        command.args(["--identifier", identifier]);
-    }
     if let Some(entitlements) = seal.entitlements {
         command.arg("--entitlements").arg(entitlements);
     }
-    // A secure timestamp needs a real identity; ad hoc signatures can't have one.
+    // A secure timestamp needs a real identity; ad hoc signatures cannot carry one.
     if let Signing::Identity(_) = signing {
         command.arg("--timestamp");
     }
@@ -48,7 +41,7 @@ pub(crate) fn codesign_command(signing: &Signing, bundle: &Path, seal: Seal<'_>)
     command
 }
 
-/// Signs `bundle` (with what `seal` adds) and verifies the signature.
+/// Signs `bundle` (with optional entitlements) and verifies the signature.
 ///
 /// # Errors
 ///
@@ -77,7 +70,7 @@ pub(crate) fn notary_accepted(output: &str) -> bool {
 }
 
 /// The `notarytool submit … --wait` command that sends `file` (a zip or a disk image) with
-/// `notarization`'s credentials. An API key is passed by its path: notarytool reads it in place.
+/// `notarization`'s credentials. An API key is passed by path so notarytool reads it in place.
 #[must_use]
 pub(crate) fn notary_submit_command(file: &Path, notarization: &Notarization) -> Command {
     let mut submit = Command::new(tool::XCRUN);
@@ -101,12 +94,11 @@ pub(crate) fn notary_submit_command(file: &Path, notarization: &Notarization) ->
     submit
 }
 
-/// Sends `file` to Apple's notary service and waits for the verdict, which is kept in `log`.
+/// Sends `file` to Apple's notary service and waits for the verdict, which is written to `log`.
 ///
 /// # Errors
 ///
-/// Fails when submitting fails or Apple doesn't accept the file; the error then holds
-/// notarytool's output.
+/// Fails when submitting fails or Apple rejects the file; the error includes notarytool's output.
 pub(crate) fn notarize_file(
     file: &Path,
     notarization: &Notarization,
@@ -150,29 +142,11 @@ pub(crate) fn staple(path: &Path) -> anyhow::Result<()> {
     )
 }
 
-/// Sends the bundle to Apple's notary service, waits for the verdict and staples the ticket.
+/// Zips `bundle` (keeping its directory wrapper inside the archive) to `zip`, replacing it.
 ///
 /// # Errors
 ///
-/// Fails when zipping, submitting or stapling fails, or Apple doesn't accept the app; the
-/// error then holds notarytool's output.
-pub(crate) fn notarize(notarization: &Notarization, layout: &Layout) -> anyhow::Result<()> {
-    let bundle = layout.app_bundle();
-    let upload = layout.notary_upload();
-    zip_bundle(&bundle, &upload)?;
-    let verdict = notarize_file(&upload, notarization, &layout.notary_log());
-    remove_file_if_present(&upload)?;
-    verdict?;
-    staple(&bundle)?;
-    say("Notarized and stapled");
-    Ok(())
-}
-
-/// Zips `bundle` (keeping the `Emberhut.app` directory in the archive) to `zip`, replacing it.
-///
-/// # Errors
-///
-/// Fails when an old zip can't be removed or `ditto` fails.
+/// Fails when removing the old zip or running `ditto` fails.
 pub(crate) fn zip_bundle(bundle: &Path, zip: &Path) -> anyhow::Result<()> {
     remove_file_if_present(zip)?;
     cmd::run(
@@ -188,7 +162,6 @@ mod tests {
     use std::path::Path;
 
     use super::{Seal, codesign_command, notary_accepted, notary_submit_command};
-    use crate::bundle_macos::app::RUNNER_IDENTIFIER;
     use crate::bundle_macos::plan::{Notarization, Signing};
     use crate::cmd::describe;
 
@@ -219,32 +192,12 @@ mod tests {
             Path::new("Emberhut Hands.app"),
             Seal {
                 entitlements: Some(Path::new("hands.entitlements")),
-                ..Seal::default()
             },
         );
         assert_eq!(
             describe(&command),
             "/usr/bin/codesign --force --options runtime --entitlements hands.entitlements \
              --sign - 'Emberhut Hands.app'"
-        );
-    }
-
-    #[test]
-    fn the_runner_is_signed_with_its_own_identifier() {
-        let signing = Signing::Identity("Developer ID Application: Example".into());
-        let command = codesign_command(
-            &signing,
-            Path::new("Emberhut.app/Contents/MacOS/emberhut-runner"),
-            Seal {
-                identifier: Some(RUNNER_IDENTIFIER),
-                ..Seal::default()
-            },
-        );
-        assert_eq!(
-            describe(&command),
-            "/usr/bin/codesign --force --options runtime --identifier com.emberhut.runner \
-             --timestamp --sign 'Developer ID Application: Example' \
-             Emberhut.app/Contents/MacOS/emberhut-runner"
         );
     }
 

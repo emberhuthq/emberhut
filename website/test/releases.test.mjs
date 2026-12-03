@@ -29,11 +29,23 @@ function rawRelease(tag, { draft = false, prerelease = false, platforms = ["maco
     browser_download_url: `${DOWNLOAD_PREFIX}${tag}/emberhut-desktop-${p}.json`,
     size: 1234,
   }));
-  assets.push({
-    name: `Emberhut-${version}-macos-universal.dmg`,
-    browser_download_url: `${DOWNLOAD_PREFIX}${tag}/Emberhut-${version}-macos-universal.dmg`,
-    size: 50_000_000,
-  });
+  assets.push(
+    {
+      name: `Emberhut-${version}-macos-arm64.dmg`,
+      browser_download_url: `${DOWNLOAD_PREFIX}${tag}/Emberhut-${version}-macos-arm64.dmg`,
+      size: 88_000_000,
+    },
+    {
+      name: `Emberhut-${version}-macos-x64.dmg`,
+      browser_download_url: `${DOWNLOAD_PREFIX}${tag}/Emberhut-${version}-macos-x64.dmg`,
+      size: 92_000_000,
+    },
+    {
+      name: `Emberhut-${version}-windows-x64.exe`,
+      browser_download_url: `${DOWNLOAD_PREFIX}${tag}/Emberhut-${version}-windows-x64.exe`,
+      size: 76_000_000,
+    },
+  );
   return {
     tag_name: tag,
     name: `Emberhut ${version}`,
@@ -62,7 +74,7 @@ function assetFeedJson(platform, tag, build, notes = "- Faster.\n") {
         assets: [
           {
             arch: platform === "macos" ? "arm64" : "x86_64",
-            url: `${DOWNLOAD_PREFIX}${tag}/Emberhut-${version}-${platform === "macos" ? "macos-universal.dmg" : "windows-x64.msi"}`,
+            url: `${DOWNLOAD_PREFIX}${tag}/Emberhut-${version}-${platform === "macos" ? "macos-arm64.dmg" : "windows-x64.exe"}`,
             size: 123456,
             sha256: SAMPLE_SHA,
             signature: SAMPLE_SIG,

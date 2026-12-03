@@ -19,8 +19,8 @@ Colours: outline `#2A2220`; glow `#FFE4A0` → `#FFB24E` → `#FB7E2E` → `#E05
 edge); charcoal `#4A403B` → `#231D1B`; seam `#FFC870`; tile `#FFF3E2` → `#FFD9A8` (light),
 `#3A2A44` → `#2A2038` (dark).
 
-Where the exports live: the iOS and Android icons in `apps/mobile/assets/`, the macOS icon in
-`apps/desktop/assets/AppIcon-1024.png` and `apps/hands/assets/AppIcon.icns`, the Chrome extension's in
+Where the exports live: the iOS and Android icons in `apps/mobile/assets/`, the macOS/desktop icon in
+`apps/desktop-electron/build/AppIcon-1024.png` and `apps/hands/assets/AppIcon.icns`, the Chrome extension's in
 `apps/extension/icons/`, and the website's favicon, header mark and link preview in `site/`.
 
 Keep clear space of a quarter of the mark's width around it, don't recolour, stretch or rotate it, and
@@ -33,7 +33,7 @@ Your ember › Look): Amber, Coral and Blue flame beside the default, Ember, all
 `emberhut-mark-on-dark.svg` without its light rim (so the face sits cleanly on dark surfaces), with
 the glow's five stops, the seam, the embers in the charcoal, the cracks and the cheeks swapped for the
 tint's colours (`TINTS` in `crates/emberhut-core/src/theme.rs`, whose tests check the face's ink reads
-AA on each); the outline, eyes, smile and charcoal stay. The exports are `apps/desktop/assets/face.png`
+AA on each); the outline, eyes, smile and charcoal stay. The exports are `apps/desktop-electron/build/face.png`
 and `face-<tint>.png` (128 px), and `apps/mobile/assets/emberhut-face.png` and
 `emberhut-face-<tint>.png` (512 px); `emberhut-face-off.png` (128 px) is the default face in grey at
 half opacity. The app icons keep the mark with its rim, in the default colours.

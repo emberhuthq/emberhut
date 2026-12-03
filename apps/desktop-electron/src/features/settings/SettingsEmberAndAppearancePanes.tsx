@@ -613,19 +613,25 @@ export function SettingsAccountPane() {
   const { pushToast } = useToast();
   const state = useWorkspace((s) => s.state);
   const connectionMode = useWorkspace((s) => s.connectionMode);
+  const isPreview = connectionMode === "preview";
 
-  const [accounts, setAccounts] = useState<ClaudeAccount[]>(() => [...(state?.accounts ?? PREVIEW_ACCOUNTS)]);
-  const [usage, setUsage] = useState<UsageRow[]>(() => [...(state?.usage ?? PREVIEW_USAGE)]);
-  const [onAccount, setOnAccount] = useState<string | null>(state?.assistantAccount?.on ?? "work");
+  const [accounts, setAccounts] = useState<ClaudeAccount[]>(() => [...(state?.accounts ?? (isPreview ? PREVIEW_ACCOUNTS : []))]);
+  const [usage, setUsage] = useState<UsageRow[]>(() => [...(state?.usage ?? (isPreview ? PREVIEW_USAGE : []))]);
+  const [onAccount, setOnAccount] = useState<string | null>(state?.assistantAccount?.on ?? (isPreview ? "work" : null));
   const [pinAccount, setPinAccount] = useState<string | null>(state?.assistantAccount?.pin ?? null);
   const [refreshing, setRefreshing] = useState(false);
 
   useEffect(() => {
     const client = store.getState().getClient();
-    if (!client || connectionMode === "preview") {
-      setAccounts([...(state?.accounts ?? PREVIEW_ACCOUNTS)]);
-      setUsage([...(state?.usage ?? PREVIEW_USAGE)]);
+    if (!client || isPreview) {
+      setAccounts([...(state?.accounts ?? (isPreview ? PREVIEW_ACCOUNTS : []))]);
+      setUsage([...(state?.usage ?? (isPreview ? PREVIEW_USAGE : []))]);
       return undefined;
+    }
+    setUsage([...(state?.usage ?? [])]);
+    if (state?.assistantAccount) {
+      setOnAccount(state.assistantAccount.on ?? null);
+      setPinAccount(state.assistantAccount.pin ?? null);
     }
     const ctrl = new AbortController();
     client
@@ -637,7 +643,7 @@ export function SettingsAccountPane() {
       })
       .catch(() => undefined);
     return () => ctrl.abort();
-  }, [connectionMode, state?.accounts, state?.usage, store]);
+  }, [isPreview, state?.accounts, state?.assistantAccount, state?.usage, store]);
 
   const handleRefreshUsage = async () => {
     const client = store.getState().getClient();

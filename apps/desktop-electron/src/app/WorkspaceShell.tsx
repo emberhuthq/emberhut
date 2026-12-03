@@ -4,6 +4,7 @@ import { FileViewerHost } from "@/features/fileViewer/FileViewerModal.tsx";
 import { QuickNoteModal } from "@/features/quickNote/QuickNoteModal.tsx";
 import { SpotlightDialog } from "@/features/shell/SpotlightDialog.tsx";
 import { WorkspaceHeader } from "@/features/shell/WorkspaceHeader.tsx";
+import { UpdateBanner } from "@/features/shell/UpdateBanner.tsx";
 import { WorkspaceSidebar } from "@/features/shell/WorkspaceSidebar.tsx";
 import type { HutStatusSnapshot, SessionTokens } from "@/shared/ipc.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
@@ -51,6 +52,7 @@ export function WorkspaceShell({
         contentClassName="bg-[var(--eh-surface)]"
       >
         <WorkspaceHeader isMac={isMac} />
+        <UpdateBanner onOpenUpdatesPane={() => store.getState().navigate({ kind: "settings", pane: "updates" })} />
         <FileViewerHost>
           <RouteOutlet
             route={route}

@@ -120,9 +120,8 @@ cargo xtask release mac --tag v0.1.0-alpha.1 --keychain-profile emberhut-notary
 
 It checks the checkout (clean, exactly at the tag, the same commit as the tag on `origin`), that
 the tag's build-stage run ("Release v0.1.0-alpha.1 (build)") succeeded and that the draft exists; then builds under `nice` (`-j 4`
-unless given), signs, notarizes, runs Gatekeeper's checks and the app's `--self-check` from the
-disk image (only in a logged-in desktop session; otherwise it says it skipped them), uploads
-`Emberhut-V-macos-universal.dmg` and `emberhut-server-V-macos-universal.tar.gz` to the draft, and
+unless given), signs, notarizes, runs Gatekeeper's checks on each disk image, uploads
+`Emberhut-V-macos-arm64.dmg`, `Emberhut-V-macos-x64.dmg`, and `emberhut-server-V-macos-universal.tar.gz` to the draft, and
 starts the publish stage. Before starting it, it signs the runner: CI puts
 `emberhut-runner-V-macos-arm64.tar.gz` and `…-macos-x64.tar.gz` on the draft unsigned (an
 unsigned binary hangs behind the macOS firewall), and `release mac` downloads each into a
@@ -205,8 +204,8 @@ V is the full version (`0.1.0-alpha.1`).
 
 | Asset | What it is | Made by |
 | --- | --- | --- |
-| `Emberhut-V-macos-universal.dmg` | The desktop app for macOS 13+, Apple silicon and Intel, with the server inside (ADR 0030); signed, notarized and stapled | the Mac |
-| `Emberhut-V-windows-x64.msi` | The desktop app for Windows 10 2004+ x64, per-user install, with the server; not code-signed yet | CI |
+| `Emberhut-V-macos-arm64.dmg`, `…-macos-x64.dmg` | The desktop app for macOS 13+, Apple silicon and Intel, with the server inside (ADR 0030); signed, notarized and stapled | the Mac |
+| `Emberhut-V-windows-x64.exe` | The desktop installer for Windows 10 2004+ x64, per-user install, with the server; not code-signed yet | CI |
 | `emberhut-server-V-linux-x64.tar.gz`, `…-linux-arm64.tar.gz` | The server alone, for Linux | CI |
 | `emberhut-server-V-macos-universal.tar.gz` | The server alone, for macOS; signed and notarized | the Mac |
 | `emberhut-server-V-windows-x64.zip` | The server alone, for Windows | CI |
@@ -254,15 +253,15 @@ The GitHub environment **`release`** holds the workflow's only secrets, and its 
 admits `v*` tags only. Only the publish job uses it. No Apple credential is in GitHub.
 
 - **`UPDATE_SIGNING_KEY`**: the update key's secret half, an unencrypted minisign secret key
-  file. Its public half is in `apps/desktop/src/updates/keys.rs` (`TRUSTED`) and in
+  file. Its public half is in `apps/desktop-electron/electron/updater.ts` (`TRUSTED_UPDATE_KEYS`) and in
   `release.yml` (`UPDATE_PUBLIC_KEY`). To rotate it:
   1. `cargo xtask release keygen --out-dir <a private folder>` writes `emberhut-update.key`
      (mode 0600) and `emberhut-update.pub`, and prints the key id and public key;
-  2. ship a release whose app trusts both the old and the new key (add the new one to `TRUSTED`);
+  2. ship a release whose app trusts both the old and the new key (add the new one to `TRUSTED_UPDATE_KEYS`);
      it is still signed with the old key;
   3. once installed apps have that release, put the new key in the secret
      (`gh secret set UPDATE_SIGNING_KEY --env release < emberhut-update.key`), change
-     `UPDATE_PUBLIC_KEY` in `release.yml`, and drop the old key from `TRUSTED` in a later
+     `UPDATE_PUBLIC_KEY` in `release.yml`, and drop the old key from `TRUSTED_UPDATE_KEYS` in a later
      release;
   4. keep an offline backup of the secret file, then delete the working copy.
 
@@ -287,10 +286,9 @@ The Windows installer and its executables aren't Authenticode signed yet, so Sma
 on first run and the release notes say how to get past it. Once there is a certificate (Azure
 Trusted Signing, or an OV or EV code signing certificate):
 
-1. in the `windows` job of `release.yml`, sign `emberhut-desktop.exe` and `emberhut-server.exe`
-   before they go into the installer, then the `.msi` itself, with `signtool sign /fd sha256 /tr
-   <timestamp URL> /td sha256` (or the Trusted Signing action), its credentials in the `release`
-   environment and the job bound to it on tags;
+1. in the `windows` job of `release.yml`, sign `emberhut-server.exe` and the packaged Electron NSIS
+   installer `.exe` with `signtool sign /fd sha256 /tr <timestamp URL> /td sha256` (or the
+   Trusted Signing action), its credentials in the `release` environment and the job bound to it on tags;
 2. in the updater, check the downloaded installer's Authenticode signature and publisher as well
    as its minisign signature before running it;
 3. drop the SmartScreen note from the release notes in `release.yml`.

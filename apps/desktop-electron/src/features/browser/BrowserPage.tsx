@@ -42,15 +42,29 @@ function getOrCreateBrowserDevice(): string {
   return id;
 }
 
+const EMPTY_BROWSER_INFO: BrowserInfo = {
+  connected: false,
+  url: "",
+  title: "Remote Browser",
+  control: "agent",
+  driver: null,
+  handoff: null,
+  device: null,
+  tabs: [],
+  fileRequest: null,
+  chromeUI: false,
+};
+
 /** Live remote browser view with URL/tabs bar, Handoff / Takeback controls, live frame stream, and input/upload forwarding. */
 export function BrowserPage() {
   const store = useWorkspaceStoreApi();
   const { pushToast } = useToast();
   const state = useWorkspace((s) => s.state);
   const connectionMode = useWorkspace((s) => s.connectionMode);
+  const isPreview = connectionMode === "preview";
 
   const [deviceId] = useState<string>(() => getOrCreateBrowserDevice());
-  const [info, setInfo] = useState<BrowserInfo>(() => state?.browser ?? PREVIEW_BROWSER);
+  const [info, setInfo] = useState<BrowserInfo>(() => state?.browser ?? (isPreview ? PREVIEW_BROWSER : EMPTY_BROWSER_INFO));
   const [session, setSession] = useState<BrowserSession | null>(null);
   const [frameUrl, setFrameUrl] = useState<string | null>(null);
   const [urlInput, setUrlInput] = useState(info.url);
@@ -64,8 +78,11 @@ export function BrowserPage() {
     if (state?.browser) {
       setInfo(state.browser);
       if (!addressFocused) setUrlInput(state.browser.url);
+    } else if (!isPreview) {
+      setInfo(EMPTY_BROWSER_INFO);
+      if (!addressFocused) setUrlInput("");
     }
-  }, [state?.browser, addressFocused]);
+  }, [state?.browser, addressFocused, isPreview]);
 
   const isMine = info.control === "owner" && (!info.device || info.device === deviceId);
   const isUnclaimed = info.control === "owner" && info.device === "";
@@ -197,7 +214,7 @@ export function BrowserPage() {
   }, [isMine, sendInput]);
 
   const handleViewportClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!isMine) return;
+    if (!isPreview || !isMine) return;
     const rect = e.currentTarget.getBoundingClientRect();
     const x = Math.round(((e.clientX - rect.left) / Math.max(1, rect.width)) * 1280);
     const y = Math.round(((e.clientY - rect.top) / Math.max(1, rect.height)) * 800);
@@ -205,7 +222,7 @@ export function BrowserPage() {
   };
 
   const handleViewportWheel = (e: React.WheelEvent<HTMLDivElement>) => {
-    if (!isMine) return;
+    if (!isPreview || !isMine) return;
     setLastForwardedInput(`Scroll (${Math.round(e.deltaX)}, ${Math.round(e.deltaY)})`);
   };
 
@@ -516,9 +533,11 @@ export function BrowserPage() {
               <Globe className="h-8 w-8 text-[var(--eh-accent)]" />
               <div className="text-[15px] font-semibold text-[var(--eh-text)]">{info.title}</div>
               <p className="max-w-[460px] text-[12.5px] text-[var(--eh-text-muted)]">
-                {isMine
-                  ? "You have control of the remote browser. Click anywhere in the viewport, scroll, or send keyboard input below."
-                  : "Live remote Chromium stream attaches here over HTTPS WebRTC or 3s authenticated JPEG frames."}
+                {!info.connected && !isPreview
+                  ? "No remote browser session is active right now. Start a browser task or use Take over to launch one."
+                  : isMine
+                    ? "You have control of the remote browser. Use the WebRTC viewer or toolbar navigation controls above."
+                    : "Live remote Chromium stream attaches here over HTTPS WebRTC or 3s authenticated JPEG frames."}
               </p>
               {session?.url && !secureSessionUrl && (
                 <Button
@@ -536,8 +555,8 @@ export function BrowserPage() {
               )}
             </div>
 
-            {/* Interactive Input Forwarding Bar when Driving */}
-            {isMine && (
+            {/* Interactive Input Forwarding Bar in Preview mode only (live sessions stream via WebRTC) */}
+            {isPreview && isMine && (
               <div
                 onClick={(e) => e.stopPropagation()}
                 className="flex flex-wrap items-center gap-2 border-t border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] px-3.5 py-2"

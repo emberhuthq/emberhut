@@ -25,7 +25,7 @@ runs:
         GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
       run: |
         sudo apt-get update
-        sudo apt-get install -y --no-install-recommends 7zip msitools binutils
+        sudo apt-get install -y --no-install-recommends 7zip binutils
         mkdir -p "$RUNNER_TEMP/gitleaks-bin"
         cd "$RUNNER_TEMP/gitleaks-bin"
         curl -sSfLo gitleaks.tar.gz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
@@ -62,14 +62,18 @@ runs:
                 "$sevenzip" x -y -bd -o"$dest/fs" "$inner" > /dev/null
                 rm -f "$inner"
               done
-              if ! find "$dest" -path '*Emberhut.app/Contents/MacOS/emberhut-desktop' -type f | grep -q .; then
-                echo "::error::$name unpacked without Emberhut.app's binary; it can't be scanned"; exit 1
+              if ! find "$dest" -path '*Emberhut.app/Contents/MacOS/Emberhut' -type f | grep -q . || ! find "$dest" -path '*Emberhut.app/Contents/MacOS/emberhut-server' -type f | grep -q .; then
+                echo "::error::$name unpacked without Emberhut.app binary or emberhut-server sidecar; it can't be scanned"; exit 1
               fi
               ;;
-            *.msi)
-              msiextract -C "$dest" "$asset" > /dev/null
-              if ! find "$dest" -iname 'emberhut-desktop.exe' -type f | grep -q .; then
-                echo "::error::$name unpacked without emberhut-desktop.exe; it can't be scanned"; exit 1
+            *.exe)
+              "$sevenzip" x -y -bd -o"$dest" "$asset" > /dev/null
+              while IFS= read -r -d '' inner; do
+                "$sevenzip" x -y -bd -o"$dest/app" "$inner" > /dev/null
+                rm -f "$inner"
+              done < <(find "$dest" -iname '*.7z' -type f -print0)
+              if ! find "$dest" -iname 'Emberhut.exe' -type f | grep -q . || ! find "$dest" -iname 'emberhut-server.exe' -type f | grep -q .; then
+                echo "::error::$name unpacked without Emberhut.exe or emberhut-server.exe; it can't be scanned"; exit 1
               fi
               ;;
             *) cp "$asset" "$dest/" ;;

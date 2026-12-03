@@ -9,8 +9,8 @@
 
 [![status: alpha](https://img.shields.io/badge/status-alpha-b83d0c)](#status)
 
-**Emberhut** is an open-source personal assistant you run yourself: a desktop app, **Emberhut**,
-and the server it talks to, both written in Rust. Website: [emberhut.com](https://emberhut.com).
+**Emberhut** is an open-source personal assistant you run yourself: a desktop app, **Emberhut**
+(Electron + React/TypeScript in `apps/desktop-electron`), and the server it talks to, written in Rust. Website: [emberhut.com](https://emberhut.com).
 
 ## Status
 
@@ -42,12 +42,13 @@ coding session drafts the piece in this format as a pull request for you to edit
 ## Build
 
 ```sh
-cargo build --workspace              # everything
-cargo run -p emberhut-desktop        # the desktop app
-cargo run -p emberhut-server         # the server
+cargo build --workspace                                      # Rust server, core, CLI, and xtask
+cargo run -p emberhut-server                                 # the server
+pnpm install --frozen-lockfile
+pnpm --filter @emberhut/desktop-electron run dev:electron    # the desktop app
 ```
 
-The toolchain, the system libraries and the quality bar every change passes are in
+The Rust and Node/pnpm toolchains and the quality bar every change passes are in
 [CONTRIBUTING.md](CONTRIBUTING.md); the repository's layout is in [docs/architecture.md](docs/architecture.md).
 
 ## License

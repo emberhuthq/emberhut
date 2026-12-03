@@ -15,15 +15,16 @@ export function JobDetailPage({ jobId }: JobDetailPageProps) {
   const { pushToast } = useToast();
   const connectionMode = useWorkspace((s) => s.connectionMode);
 
-  const [job, setJob] = useState<Job | null>(() => PREVIEW_JOBS.jobs.find((j) => j.id === jobId) ?? null);
+  const isPreview = connectionMode === "preview";
+  const [job, setJob] = useState<Job | null>(() => (isPreview ? (PREVIEW_JOBS.jobs.find((j) => j.id === jobId) ?? null) : null));
   const [gone, setGone] = useState(false);
   const [confirmAction, setConfirmAction] = useState<"stop" | "clear" | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     const client = store.getState().getClient();
-    if (!client || connectionMode === "preview") {
-      const found = PREVIEW_JOBS.jobs.find((j) => j.id === jobId) ?? null;
+    if (!client || isPreview) {
+      const found = isPreview ? (PREVIEW_JOBS.jobs.find((j) => j.id === jobId) ?? null) : null;
       setJob(found);
       return undefined;
     }
@@ -45,7 +46,7 @@ export function JobDetailPage({ jobId }: JobDetailPageProps) {
     fetchOnce();
     const timer = setInterval(fetchOnce, 10_000);
     return () => clearInterval(timer);
-  }, [jobId, connectionMode, store]);
+  }, [jobId, isPreview, store]);
 
   if (!job) {
     return (

@@ -16,9 +16,35 @@ const CACHE_MS = 10 * 60 * 1000;
 const TIMEOUT_MS = 5000;
 
 const DESKTOP = {
-  mac: { label: "macOS", suffix: "-macos-universal.dmg", note: "Apple silicon and Intel · macOS 13+" },
-  windows: { label: "Windows", suffix: "-windows-x64.msi", note: "Windows 10 and 11 · 64-bit" },
+  mac: {
+    label: "macOS",
+    suffix: "-macos-arm64.dmg",
+    fallbackSuffixes: ["-macos-universal.dmg", "-macos-x64.dmg"],
+    note: "Apple silicon · macOS 13+",
+  },
+  macIntel: {
+    label: "macOS (Intel)",
+    suffix: "-macos-x64.dmg",
+    fallbackSuffixes: ["-macos-universal.dmg"],
+    note: "Intel Mac · macOS 13+",
+  },
+  windows: {
+    label: "Windows",
+    suffix: "-windows-x64.exe",
+    fallbackSuffixes: ["-windows-x64.msi"],
+    note: "Windows 10 and 11 · 64-bit",
+  },
 };
+
+function findDesktopAsset(r, os) {
+  const d = DESKTOP[os];
+  if (!d) return null;
+  for (const s of [d.suffix, ...(d.fallbackSuffixes || [])]) {
+    const a = asset(r, s);
+    if (a && safe(a.browser_download_url)) return a;
+  }
+  return null;
+}
 const SERVERS = [
   ["Linux x64", "-linux-x64.tar.gz"], ["Linux arm64", "-linux-arm64.tar.gz"],
   ["macOS", "-macos-universal.tar.gz"], ["Windows x64", "-windows-x64.zip"],
@@ -139,8 +165,8 @@ function unsigned() {
 
 function primary(r, os) {
   const d = DESKTOP[os];
-  const a = asset(r, d.suffix);
-  if (!a || !safe(a.browser_download_url)) return null;
+  const a = findDesktopAsset(r, os);
+  if (!a || !d) return null;
   return h("div", { class: "dl-main" },
     h("div", { class: "ctas" }, h("a", { class: "cta-main", href: a.browser_download_url, "data-dl-primary": os }, `Download for ${d.label} `, arrow())),
     h("p", { class: "dl-note" }, [d.note, mb(a.size)].filter(Boolean).join(" · ")),
@@ -149,8 +175,8 @@ function primary(r, os) {
 
 function secondary(r, os, prefix) {
   const d = DESKTOP[os];
-  const a = asset(r, d.suffix);
-  if (!a || !safe(a.browser_download_url)) return null;
+  const a = findDesktopAsset(r, os);
+  if (!a || !d) return null;
   return h("li", {}, prefix || null, h("a", { href: a.browser_download_url, "data-dl-secondary": os }, `Download for ${d.label}`), h("small", {}, ` · ${d.note}`),
     os === "windows" ? unsigned() : null);
 }
@@ -197,7 +223,9 @@ export function render(list, os) {
     if (!main) return null;
     const other = os === "mac" ? "windows" : "mac";
     const more = h("ul", { class: "dl-more" },
+      os === "mac" ? secondary(newest, "macIntel", "Using an Intel Mac? ") : null,
       secondary(newest, other, ""),
+      os === "windows" ? secondary(newest, "macIntel", "") : null,
       stable ? (secondary(stable, os, `Prefer the stable ${version(stable)}? `)
         || (safe(stable.html_url) && h("li", {}, `Prefer the stable version? `, h("a", { href: stable.html_url }, `Emberhut ${version(stable)}`)))) : null,
       servers(newest));
@@ -209,7 +237,7 @@ export function render(list, os) {
     h("p", { class: "dl-lede" }, "The desktop app is for Mac and Windows. On Linux, run the hut as a server and pair the apps with it."),
     h("ul", { class: "dl-more" }, servers(newest), clis(newest),
       h("li", {}, "Or build it from source: ", h("a", { href: FROM_SOURCE }, "how to build"), "."),
-      secondary(newest, "mac", ""), secondary(newest, "windows", "")),
+      secondary(newest, "mac", ""), secondary(newest, "macIntel", ""), secondary(newest, "windows", "")),
     foot(newest));
 }
 
@@ -219,8 +247,8 @@ export function pick(list, os, arch = "x64") {
   if (os === "ios" || os === "android") return { kind: "phone", text: "Get it on your Mac or PC", short: "Get Emberhut", href: "#download", local: true };
   if (!newest) return null;
   if (os === "mac" || os === "windows") {
-    const a = asset(newest, DESKTOP[os].suffix);
-    return a && safe(a.browser_download_url) ? { kind: os, text: `Download for ${DESKTOP[os].label}`, short: "Download", href: a.browser_download_url } : null;
+    const a = findDesktopAsset(newest, os);
+    return a ? { kind: os, text: `Download for ${DESKTOP[os].label}`, short: "Download", href: a.browser_download_url } : null;
   }
   if (os === "linux") {
     const a = asset(newest, `-linux-${arch}.tar.gz`, "emberhut-server-") || asset(newest, "-linux-x64.tar.gz", "emberhut-server-");

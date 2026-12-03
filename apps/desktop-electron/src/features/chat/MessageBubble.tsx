@@ -1,7 +1,7 @@
 import { Activity, ArrowUpRight, Check, Copy, FileCode2, FileText, Pin, PinOff, Quote, Reply } from "lucide-react";
 import { useState } from "react";
 import type { ChatFile, ChatMsg, MessageRef } from "@/api/types.ts";
-import type { DesktopRoute } from "@/app/routes.ts";
+import { parseDeepLink, type DesktopRoute } from "@/app/routes.ts";
 import { Badge, ContextMenu, IconButton, Markdown, cn, useToast, type MenuEntry } from "@/design-system/index.ts";
 import type { ReplyTarget } from "@/state/workspaceStore.ts";
 import { useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
@@ -62,7 +62,16 @@ export function MessageBubble({
       onOpenReport(label, href);
       return;
     }
-    if (href.startsWith("emberhut://")) return;
+    if (href.startsWith("emberhut://")) {
+      const parsed = parseDeepLink(href);
+      if (parsed) {
+        onNavigate(parsed.route);
+        if (parsed.route.kind === "room" && parsed.draftText) {
+          store.getState().setDraft(parsed.route.roomId, parsed.draftText);
+        }
+      }
+      return;
+    }
     onOpenExternal(href);
   };
 

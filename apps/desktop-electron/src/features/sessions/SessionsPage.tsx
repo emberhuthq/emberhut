@@ -254,7 +254,7 @@ export function SessionsPage({ isMac }: SessionsPageProps) {
         .externalThreadActivity(thread.machine, thread.id)
         .then((act) => setExtActivities((prev) => ({ ...prev, [thread.id]: act })))
         .catch(() => undefined);
-    } else if (PREVIEW_EXTERNAL_ACTIVITY[thread.id]) {
+    } else if (isPreview && PREVIEW_EXTERNAL_ACTIVITY[thread.id]) {
       setExtActivities((prev) => ({ ...prev, [thread.id]: PREVIEW_EXTERNAL_ACTIVITY[thread.id]! }));
     }
   };

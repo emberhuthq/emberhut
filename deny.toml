@@ -35,11 +35,6 @@ allow = [
     "ISC",
     "MIT",
     "MIT-0",
-    "MPL-2.0",
-    # libfuzzer-sys (LLVM's libFuzzer), under rav1e, under `image`'s AVIF encoding, which only
-    # gpui-kit's `test-support` turns on: a dev-dependency of emberhut-desktop, not in the shipped app.
-    "NCSA",
-    "OFL-1.1",
     "Unicode-3.0",
     "Unlicense",
     "Zlib",

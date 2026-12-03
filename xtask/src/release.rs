@@ -130,11 +130,10 @@ pub(crate) enum Step {
     },
 
     /// The Mac's part of a release: after checking the tag, CI's tag run and the draft, build
-    /// the universal app and server, sign them with the Keychain's Developer ID identity,
-    /// notarize them, upload `Emberhut-<version>-macos-universal.dmg` and
-    /// `emberhut-server-<version>-macos-universal.tar.gz` to the draft release, sign and notarize
-    /// the runner's and the command line's binaries in the draft's
-    /// `emberhut-runner-<version>-macos-*.tar.gz` and `emberhut-<version>-macos-*.tar.gz` and
+    /// the universal server and per-architecture Electron desktop disk images, sign and notarize
+    /// them with the Keychain's Developer ID identity, upload `Emberhut-<version>-macos-arm64.dmg`,
+    /// `Emberhut-<version>-macos-x64.dmg`, and `emberhut-server-<version>-macos-universal.tar.gz`
+    /// to the draft release, sign and notarize the runner's and command line's macOS archives and
     /// upload them again, and start the release workflow's publish stage. Runs on macOS only.
     Mac(MacArgs),
 

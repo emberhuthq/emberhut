@@ -25,7 +25,7 @@ const RETRY_DELAYS_MS = [1000, 2000];
 const USER_AGENT = "emberhut-website-build";
 
 /**
- * Parses a release tag into `{ tag, version, stage, build }` matching `apps/desktop/src/updates/tag.rs`,
+ * Parses a release tag into `{ tag, version, stage, build }` matching `xtask/src/release/tag.rs`,
  * or returns `null` if the tag is not a valid release tag.
  */
 export function parseTag(tag) {

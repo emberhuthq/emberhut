@@ -1,10 +1,10 @@
-# Desktop Parity Matrix (`apps/desktop` GPUI -> `apps/desktop-electron`)
+# Desktop Parity Matrix (Electron Cutover)
 
-This matrix inventories every screen, store slice, keyboard shortcut, menu item, deep link, and native capability in `apps/desktop/src/` so `apps/desktop-electron` reaches complete functional parity before GPUI retirement in Phase 5.
+This matrix inventories every screen, store slice, keyboard shortcut, menu item, deep link, and native capability migrated into `apps/desktop-electron` across Phases 1–5 (legacy GPUI desktop retired in Phase 5).
 
 ## 1. Primary Views & Secondary Windows
 
-| GPUI Source (`apps/desktop/src/ui/`) | Surface / Route | Electron Target | Phase |
+| Legacy GPUI Module | Surface / Route | Electron Target | Phase |
 | --- | --- | --- | --- |
 | `window.rs`, `sidebar.rs`, `sidebar_ember.rs`, `sidebar_places.rs`, `sidebar_agents.rs`, `sidebar_views.rs` | Main window shell, resizable sidebar (`190..420px`, default `260px`), ember status row, pinned views, rooms, projects, goals, agents, More fold | `WorkspaceShell` + `SplitPane` + sidebar modules | Phase 1 (shell preview) -> Phase 2 (full) |
 | `chat/*`, `message.rs`, `message_menu.rs`, `quote.rs`, `prose.rs`, `refs.rs` | Flagship Chat room (`Page::Room`) | Workspace Chat view | Phase 1 (preview) -> Phase 2 (full) |
@@ -51,9 +51,9 @@ This matrix inventories every screen, store slice, keyboard shortcut, menu item,
   - Unified room header Runtime Capsule (`Model`, `Account & Usage`, `Target` picker, offline hut fallback action) and Task Thread header bar + parent/child rollups.
   - Message context menu (`Reply`, `Copy`, `Copy Link`, `Explain simply`, `Pin`, `Branch as task...`, `Move to task...`), full step trace drawer (`GET /api/messages/{id}/trace`), and artifact/ref chips.
 
-## 3. Store & Data Architecture Mapping (`apps/desktop/src/store/` -> `src/state/` & `src/api/`)
+## 3. Store & Data Architecture Mapping (`src/state/` & `src/api/`)
 
-| GPUI Store Slice | Responsibility | Target Phase |
+| Legacy Store Slice | Responsibility | Target Phase |
 | --- | --- | --- |
 | `live.rs`, `poll.rs`, `reconnect.rs` | SSE v3 stream, ETag polling, failover/reconnect | Phase 1 (SSE + client), Phase 2 (full poll/reconnect) |
 | `theme.rs`, `view_file.rs` | Theme sync, sidebar width, rooms fold, agents placement | Phase 1 (theme + sidebar width), Phase 2 (persisted layout) |
@@ -88,7 +88,7 @@ This matrix inventories every screen, store slice, keyboard shortcut, menu item,
 | `Cmd+Esc` | `Ctrl+Esc` | Browser Give back | Phase 4 |
 | `Up` / `Down` (sidebar focus) | `Up` / `Down` (sidebar focus) | Step through sidebar items | Phase 2 |
 
-Native macOS menu bar items (`apps/desktop/src/menus.rs`):
+Native macOS menu bar items (`apps/desktop-electron/electron/main.ts`):
 - **Emberhut**: About, Check for Updates…, Settings…, Services, Hide, Hide Others, Show All, Quit.
 - **File**: New Window (`Cmd+N` focuses/resets workspace in single-window architecture or opens route), Quick Note, Diary, Calendar, Party, Close.
 - **Edit**: Undo, Redo, Cut, Copy, Paste, Delete, Select All.
@@ -99,12 +99,12 @@ Native macOS menu bar items (`apps/desktop/src/menus.rs`):
 
 ## 5. Deep Links (`emberhut://`) & Native Capabilities
 
-- **Deep links (`apps/desktop/src/links/mod.rs`):**
+- **Deep links (`apps/desktop-electron/electron/main.ts`):**
   - `emberhut://chat`, `emberhut://chat?room=N`, `emberhut://chat?text=...` (pre-fills composer up to `10_000` chars)
   - `emberhut://task/N`, `emberhut://needs`, `emberhut://tasks`, `emberhut://machines`, `emberhut://settings`, `emberhut://scheduled`, `emberhut://approvals`, `emberhut://approval/N`
   - `emberhut://browser`, `emberhut://calendar`, `emberhut://sessions`, `emberhut://dark`, `emberhut://diary`, `emberhut://party`, `emberhut://party/N`, `emberhut://note`
 - **Native capabilities:**
-  - Local `emberhut-server` sidecar lifecycle (spawn, port scan `18990..19010`, `/api/connect/probe` verification, `pair --json`, `hut.json`, `SIGTERM` drain, launchd/systemd Keep Lit management in Phase 4).
+  - Local `emberhut-server` sidecar lifecycle (spawn, port scan `18990..19010`, `/api/connect/probe` verification, `pair --json`, `hut.json`, `SIGTERM` drain, launchd/systemd Keep Lit management).
   - Encrypted token vault via Electron `safeStorage` (owner-only `0600` backing file).
   - Frameless native window chrome (`hiddenInset` + `trafficLightPosition` on macOS, `titleBarOverlay` + Aero Snap on Windows, native frame on Linux), background color sync to eliminate resize flash.
-  - Native file open dialog (`dialog.showOpenDialog`), OS notifications (`Notification`), external URL allowlist (`https:`, `http:`, `mailto:`), dictation audio capture (Web Audio / MediaRecorder -> WAV upload), and static release feed auto-updater (Phase 5).
+  - Native file open dialog (`dialog.showOpenDialog`), OS notifications (`Notification`), external URL allowlist (`https:`, `http:`, `mailto:`), dictation audio capture (Web Audio / MediaRecorder -> WAV upload), and static release feed auto-updater.

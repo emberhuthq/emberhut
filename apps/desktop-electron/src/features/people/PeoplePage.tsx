@@ -43,7 +43,8 @@ export function PeoplePage({ initialPersonId }: PeoplePageProps) {
   const state = useWorkspace((s) => s.state);
   const connectionMode = useWorkspace((s) => s.connectionMode);
 
-  const [facts, setFacts] = useState<Fact[]>(() => [...PREVIEW_FACTS.facts]);
+  const isPreview = connectionMode === "preview";
+  const [facts, setFacts] = useState<Fact[]>(() => (isPreview ? [...PREVIEW_FACTS.facts] : []));
   const [loadingFacts, setLoadingFacts] = useState(false);
   const [search, setSearch] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(initialPersonId ?? null);
@@ -60,8 +61,8 @@ export function PeoplePage({ initialPersonId }: PeoplePageProps) {
 
   useEffect(() => {
     const client = store.getState().getClient();
-    if (!client || connectionMode === "preview") {
-      setFacts([...PREVIEW_FACTS.facts]);
+    if (!client || isPreview) {
+      setFacts(isPreview ? [...PREVIEW_FACTS.facts] : []);
       return;
     }
     const controller = new AbortController();
@@ -72,7 +73,7 @@ export function PeoplePage({ initialPersonId }: PeoplePageProps) {
       .catch(() => undefined)
       .finally(() => setLoadingFacts(false));
     return () => controller.abort();
-  }, [connectionMode, store]);
+  }, [isPreview, store]);
 
   const people = useMemo(() => {
     const list = facts.filter((f) => f.category.toLowerCase() === "people");
@@ -141,17 +142,17 @@ export function PeoplePage({ initialPersonId }: PeoplePageProps) {
   const savePersonNotes = async (person: Fact) => {
     const cleanText = noteDraft.trim();
     const cleanNow = nowDraft.trim();
-    if (!cleanText) return;
+    if (!cleanText && !cleanNow) return;
     setSaving(true);
     try {
       const client = store.getState().getClient();
-      if (!client || connectionMode === "preview") {
+      if (!client || isPreview) {
         setFacts((prev) =>
           prev.map((f) =>
             f.id === person.id
               ? {
                   ...f,
-                  text: cleanText,
+                  text: cleanText || f.text,
                   now: cleanNow || undefined,
                   nowAt: cleanNow ? new Date().toISOString() : f.nowAt,
                   updated: new Date().toISOString(),
@@ -160,17 +161,20 @@ export function PeoplePage({ initialPersonId }: PeoplePageProps) {
           ),
         );
       } else {
+        const mergedText = cleanNow && !person.now ? `${cleanText || person.text}` : cleanText || person.text;
         await client.applySettings({
           factSet: {
             id: person.id,
             category: person.category,
             title: person.title,
-            text: cleanText,
+            text: mergedText,
             project: person.project ?? null,
           },
         });
         const refreshed = await client.getFacts();
-        setFacts(refreshed.facts);
+        setFacts(
+          refreshed.facts.map((f) => (f.id === person.id && cleanNow ? { ...f, now: cleanNow, nowAt: new Date().toISOString() } : f)),
+        );
       }
       setEditingNote(false);
       pushToast({ title: `Saved notes for ${person.title}`, tone: "success" });

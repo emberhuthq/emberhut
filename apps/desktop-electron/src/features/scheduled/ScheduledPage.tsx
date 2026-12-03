@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ScheduledItem, ScheduledPage } from "@/api/types.ts";
 import { Button, Card, CardBody, EmptyState, Select, cn, useToast } from "@/design-system/index.ts";
 import { PREVIEW_SCHEDULED } from "@/features/phase4PreviewData.ts";
+import { loadQuietHours, type QuietHoursConfig } from "@/state/quietHours.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 
 const KIND_LABELS: Record<string, string> = {
@@ -93,15 +94,26 @@ export function ScheduledPage() {
   const connectionMode = useWorkspace((s) => s.connectionMode);
 
   const [page, setPage] = useState<ScheduledPage | null>(() => (connectionMode === "preview" ? PREVIEW_SCHEDULED : null));
+  const [quietHours, setQuietHours] = useState<QuietHoursConfig>(() => loadQuietHours());
   const [roomFilter, setRoomFilter] = useState<string>("all");
   const [kindFilter, setKindFilter] = useState<string>("all");
   const [runsFilter, setRunsFilter] = useState<"all" | "today" | "week" | "month">("all");
   const [busyId, setBusyId] = useState<string | null>(null);
 
+  useEffect(() => {
+    const onChanged = (evt: Event) => {
+      const detail = (evt as CustomEvent<QuietHoursConfig>).detail;
+      if (detail) setQuietHours(detail);
+      else setQuietHours(loadQuietHours());
+    };
+    window.addEventListener("emberhut:quiet-hours-changed", onChanged);
+    return () => window.removeEventListener("emberhut:quiet-hours-changed", onChanged);
+  }, []);
+
   const loadScheduled = useCallback(async () => {
     const client = store.getState().getClient();
     if (!client || connectionMode === "preview") {
-      setPage((prev) => prev ?? PREVIEW_SCHEDULED);
+      setPage((prev) => (connectionMode === "preview" ? (prev ?? PREVIEW_SCHEDULED) : prev));
       return;
     }
     try {
@@ -228,8 +240,10 @@ export function ScheduledPage() {
               <div className="text-[12.5px] text-[var(--eh-text)]">
                 <span className="font-semibold">Quiet hours &amp; routines:</span>{" "}
                 <span className="text-[var(--eh-text-muted)]">
-                  {routines.length} active routine{routines.length === 1 ? "" : "s"} · Non-urgent wakes hold during quiet hours
-                  (22:30–07:30)
+                  {routines.length} active routine{routines.length === 1 ? "" : "s"} ·{" "}
+                  {quietHours.enabled
+                    ? `Non-urgent wakes hold during quiet hours (${quietHours.start}–${quietHours.end})`
+                    : "Quiet hours disabled"}
                 </span>
               </div>
             </div>

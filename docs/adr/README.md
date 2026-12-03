@@ -11,7 +11,7 @@ accepted ADR are allowed; a changed decision still needs a new ADR. Format:
 | [0002](0002-rust-server.md) | The server: axum, SeaORM on SQLite, opaque device tokens | Proposed; superseded in part by 0036 |
 | [0003](0003-monorepo-layout.md) | Monorepo layout: Rust, mobile, web and shared packages | Accepted |
 | [0005](0005-releases-and-updates.md) | Releases and updates: semver and build, signed on the Mac, a private feed | Proposed; superseded in part by 0032 |
-| [0006](0006-report-webview.md) | Reports in a web view: gpui-webview, on macOS only | Proposed |
+| [0006](0006-report-webview.md) | Reports in a web view: gpui-webview, on macOS only | Superseded by 0040 |
 | [0007](0007-connectivity.md) | Connectivity: direct routes first, our relay last, and account sign-in | Accepted |
 | [0008](0008-end-to-end-encryption.md) | End-to-end encryption: sealed sessions between devices and machines | Proposed |
 | [0009](0009-mcp-settings-and-state-groundwork.md) | The MCP endpoint, the settings actions and the state's sections: one registry each | Proposed |
@@ -43,4 +43,4 @@ accepted ADR are allowed; a changed decision still needs a new ADR. Format:
 | [0037](0037-workers-on-the-acp-agent.md) | Workers on the ACP agent: the same worker, the same steps, the same gate | Proposed |
 | [0038](0038-conversation-tree-and-hut-execution.md) | One conversation tree: rooms, task threads, a glass-box trace, and any hut's turns | Accepted |
 | [0039](0039-static-release-feeds.md) | Static release feeds on emberhut.com | Accepted |
-| [0040](0040-electron-desktop-and-design-system.md) | Electron desktop and foundational Design System | Proposed |
+| [0040](0040-electron-desktop-and-design-system.md) | Electron desktop and foundational Design System | Accepted |

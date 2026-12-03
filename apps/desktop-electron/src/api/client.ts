@@ -563,13 +563,30 @@ export class EmberhutApiClient {
   }
 
   async transcribeAudio(data: Blob | Uint8Array | ArrayBuffer, name: string, words: string[] = []): Promise<string> {
+    const MAX_AUDIO_BYTES = 25 * 1024 * 1024;
+    const size = data instanceof Blob ? data.size : data.byteLength;
+    if (size > MAX_AUDIO_BYTES) {
+      throw new Error("Voice recording exceeds the 25 MB limit.");
+    }
+
+    const lower = name.toLowerCase();
+    const inferredMime = lower.endsWith(".wav")
+      ? "audio/wav"
+      : lower.endsWith(".mp3")
+        ? "audio/mpeg"
+        : lower.endsWith(".m4a")
+          ? "audio/mp4"
+          : lower.endsWith(".ogg")
+            ? "audio/ogg"
+            : "audio/webm";
+    const contentType = data instanceof Blob && data.type ? data.type : inferredMime;
     const body = data instanceof Uint8Array ? new Uint8Array(data).buffer : data;
     const res = await this.request("/api/transcribe", {
       method: "POST",
-      query: { name, words: words.join(", ") },
+      query: { name, ...(words.length > 0 ? { words: words.join(", ") } : {}) },
       headers: {
         Accept: "application/json",
-        "Content-Type": "audio/wav",
+        "Content-Type": contentType,
       },
       body: body as BodyInit,
       timeoutMs: 60_000,

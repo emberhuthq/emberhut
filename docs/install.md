@@ -20,8 +20,8 @@ Each release holds these files, where `V` is its version (for example `0.1.0-alp
 
 | File | What it is |
 | --- | --- |
-| `Emberhut-V-macos-universal.dmg` | The Mac app, with the hut inside it. Apple silicon and Intel, macOS 13 or later. |
-| `Emberhut-V-windows-x64.msi` | The Windows app, with the hut inside it. Windows 10 and 11, 64-bit. |
+| `Emberhut-V-macos-arm64.dmg`, `Emberhut-V-macos-x64.dmg` | The Mac app, with the hut inside it, for Apple silicon and Intel (macOS 13 or later). |
+| `Emberhut-V-windows-x64.exe` | The Windows app installer, with the hut inside it. Windows 10 and 11, 64-bit. |
 | `emberhut-server-V-linux-x64.tar.gz` | The hut on its own, as a server, for Linux on x86-64. |
 | `emberhut-server-V-linux-arm64.tar.gz` | The same for Linux on 64-bit ARM. |
 | `emberhut-server-V-macos-universal.tar.gz` | The same for macOS, Apple silicon and Intel. |
@@ -41,10 +41,10 @@ agent. The desktop app starts one on its own computer, or connects to one you ru
 
 ## macOS
 
-You need macOS 13 (Ventura) or later, on Apple silicon or Intel: the app is universal, so the same
-download runs on both.
+You need macOS 13 (Ventura) or later: pick the Apple silicon download for M-series Macs or the
+Intel download for x64 Macs.
 
-1. Download `Emberhut-V-macos-universal.dmg`.
+1. Download `Emberhut-V-macos-arm64.dmg` (Apple silicon) or `Emberhut-V-macos-x64.dmg` (Intel).
 2. Open it and drag **Emberhut** onto **Applications**.
 3. Eject the disk image, then open Emberhut from Applications or Launchpad.
 
@@ -61,10 +61,10 @@ To remove it, quit Emberhut and drag it from Applications to the Bin. Its data s
 
 You need Windows 10 or 11, 64-bit.
 
-1. Download `Emberhut-V-windows-x64.msi`.
+1. Download `Emberhut-V-windows-x64.exe`.
 2. [Check it](#checking-a-download) against `SHA256SUMS`. This matters more on Windows for now,
    since the installer isn't signed (below).
-3. Open the `.msi`. It installs for your user alone, with no administrator prompt, to
+3. Run the `.exe` installer. It installs for your user alone, with no administrator prompt, to
    `%LOCALAPPDATA%\Programs\Emberhut`, and adds Emberhut to the Start menu.
 4. Open Emberhut from the Start menu.
 
@@ -146,13 +146,13 @@ sha256sum -c SHA256SUMS --ignore-missing
 On Windows, in Command Prompt or PowerShell:
 
 ```powershell
-certutil -hashfile Emberhut-V-windows-x64.msi SHA256
+certutil -hashfile Emberhut-V-windows-x64.exe SHA256
 ```
 
 or in PowerShell:
 
 ```powershell
-Get-FileHash .\Emberhut-V-windows-x64.msi -Algorithm SHA256
+Get-FileHash .\Emberhut-V-windows-x64.exe -Algorithm SHA256
 ```
 
 and compare the hash it prints with the file's line in `SHA256SUMS` (`certutil` prints lowercase,

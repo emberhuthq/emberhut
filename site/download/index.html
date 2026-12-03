@@ -76,8 +76,8 @@
 <table>
 <thead><tr><th>File</th><th>What it is</th></tr></thead>
 <tbody>
-<tr><td><code>Emberhut-V-macos-universal.dmg</code></td><td>The Mac app, with the hut inside. Apple silicon and Intel, macOS 13 or later. Signed and notarized by Apple.</td></tr>
-<tr><td><code>Emberhut-V-windows-x64.msi</code></td><td>The Windows app, with the hut inside. Windows 10 and 11, 64-bit. Installs for you alone, with no admin prompt. Not code-signed yet.</td></tr>
+<tr><td><code>Emberhut-V-macos-arm64.dmg</code>, <code>Emberhut-V-macos-x64.dmg</code></td><td>The Mac app, with the hut inside. Apple silicon (<code>arm64</code>) and Intel (<code>x64</code>), macOS 13 or later. Signed and notarized by Apple.</td></tr>
+<tr><td><code>Emberhut-V-windows-x64.exe</code></td><td>The Windows app, with the hut inside. Windows 10 and 11, 64-bit. Installs for you alone, with no admin prompt. Not code-signed yet.</td></tr>
 <tr><td><code>emberhut-server-V-linux-x64.tar.gz</code>, <code>…-linux-arm64.tar.gz</code>, <code>…-macos-universal.tar.gz</code>, <code>…-windows-x64.zip</code></td><td>The hut on its own, as a server, for a computer that stays on.</td></tr>
 <tr><td><code>SHA256SUMS</code>, <code>SHA256SUMS.minisig</code></td><td>The checksum of every file, and their signature.</td></tr>
 </tbody>
@@ -87,8 +87,8 @@
 <p>The Windows installer doesn't have a code-signing certificate yet, so Windows SmartScreen may stop it with "Windows protected your PC". To install it anyway:</p>
 <ol>
   <li>Check the download against <code>SHA256SUMS</code> first (below).</li>
-  <li>Open the <code>.msi</code>. If SmartScreen warns, choose <b>More info</b>, then <b>Run anyway</b>.</li>
-  <li>It installs to <code>%LOCALAPPDATA%\Programs\Emberhut</code> and adds Emberhut to the Start menu. Remove it from Settings → Apps.</li>
+  <li>Open the <code>.exe</code> installer. If SmartScreen warns, choose <b>More info</b>, then <b>Run anyway</b>.</li>
+  <li>It installs for your user under <code>%LOCALAPPDATA%\Programs</code> and adds Emberhut to the Start menu. Remove it from Settings → Apps.</li>
 </ol>
 
 <h2>The phone</h2>
@@ -96,8 +96,8 @@
 
 <h2>Check a download</h2>
 <p>Compare a file's SHA-256 with its line in <code>SHA256SUMS</code>:</p>
-<pre><code>shasum -a 256 Emberhut-V-macos-universal.dmg          # macOS
-certutil -hashfile Emberhut-V-windows-x64.msi SHA256  # Windows
+<pre><code>shasum -a 256 Emberhut-V-macos-arm64.dmg          # macOS
+certutil -hashfile Emberhut-V-windows-x64.exe SHA256  # Windows
 sha256sum -c SHA256SUMS --ignore-missing              # Linux</code></pre>
 <p>Then check that <code>SHA256SUMS</code> itself is ours, with <a href="https://jedisct1.github.io/minisign/">minisign</a> and the release key:</p>
 <pre><code>minisign -Vm SHA256SUMS -P RWRER1atPjEA/9GrQdW+h0cy57Fiy526c7fbp1tkAabdvdSNURP3nnyD</code></pre>

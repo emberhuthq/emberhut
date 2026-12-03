@@ -16,7 +16,7 @@ acknowledge a report within three working days and to agree a disclosure date wi
 ## Scope
 
 - `crates/emberhut-server`: authentication, pairing, sessions, and anything reachable over HTTP.
-- `crates/emberhut-client` and `apps/desktop`: how credentials are stored and sent.
+- `crates/emberhut-client` and `apps/desktop-electron`: how credentials are stored and sent.
 
 Secrets never belong in the repository. CI's scan fails on credentials gitleaks recognises,
 on private and CGNAT IP addresses and email addresses (`.gitleaks.toml`), and on tracked `.env`

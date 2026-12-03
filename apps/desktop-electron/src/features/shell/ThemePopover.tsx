@@ -46,11 +46,12 @@ export function ThemePopover() {
         />
       )}
     >
-      <div className="flex w-[264px] flex-col gap-3 p-1">
+      <div className="flex w-[328px] flex-col gap-3 p-1">
         <div>
           <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">Appearance</div>
           <SegmentedControl<Appearance>
             size="sm"
+            fullWidth
             aria-label="Appearance mode"
             value={choice.appearance}
             onChange={handleAppearance}
@@ -64,13 +65,29 @@ export function ThemePopover() {
 
         <div>
           <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">Preset</div>
-          <SegmentedControl<string>
-            size="sm"
-            aria-label="Color preset"
-            value={choice.preset}
-            onChange={handlePreset}
-            options={presets.map((p) => ({ value: p.id, label: p.name }))}
-          />
+          <div role="radiogroup" aria-label="Color preset" className="grid grid-cols-3 gap-1.5">
+            {presets.map((p) => {
+              const selected = choice.preset === p.id;
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  onClick={() => handlePreset(p.id)}
+                  className={cn(
+                    "whitespace-nowrap rounded-[7px] border px-1.5 py-1 text-[11.5px] font-medium transition-colors",
+                    "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--eh-accent)]",
+                    selected
+                      ? "border-[var(--eh-accent)] bg-[var(--eh-accent-soft)] text-[var(--eh-text)]"
+                      : "border-[var(--eh-border)] bg-[var(--eh-surface)] text-[var(--eh-text-muted)] hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]",
+                  )}
+                >
+                  {p.name}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         <div>
@@ -85,7 +102,7 @@ export function ThemePopover() {
                   onClick={() => handleTint(t.id)}
                   aria-pressed={selected}
                   className={cn(
-                    "rounded-[7px] border px-2 py-1 text-[11.5px] font-medium transition-colors",
+                    "whitespace-nowrap rounded-[7px] border px-1.5 py-1 text-[11.5px] font-medium transition-colors",
                     selected
                       ? "border-[var(--eh-accent)] bg-[var(--eh-accent-soft)] text-[var(--eh-text)]"
                       : "border-[var(--eh-border)] bg-[var(--eh-surface)] text-[var(--eh-text-muted)] hover:bg-[var(--eh-hover)]",

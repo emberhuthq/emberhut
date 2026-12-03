@@ -1,27 +1,28 @@
-import type { ReactNode } from "react";
+import { lazy, type ReactNode } from "react";
 import type { DesktopRoute } from "@/app/routes.ts";
 import type { ThemePage } from "@/design-system/theme/types.ts";
 import type { HutStatusSnapshot, SessionTokens } from "@/shared/ipc.ts";
-import { BrowserPage } from "./browser/BrowserPage.tsx";
-import { CalendarPage } from "./calendar/CalendarPage.tsx";
-import { DarkRoomPage } from "./darkRoom/DarkRoomPage.tsx";
-import { DiaryPage } from "./diary/DiaryPage.tsx";
-import { GoalDetailPage } from "./goals/GoalDetailPage.tsx";
-import { GoalsPage } from "./goals/GoalsPage.tsx";
-import { HutsPage } from "./huts/HutsPage.tsx";
-import { OnboardingFlow } from "./onboarding/OnboardingFlow.tsx";
-import { PartyPage } from "./party/PartyPage.tsx";
-import { PeoplePage } from "./people/PeoplePage.tsx";
-import { NodeDetailsView } from "./projects/NodeDetailsView.tsx";
-import { ProjectDetailPage } from "./projects/ProjectDetailPage.tsx";
-import { ProjectsPage } from "./projects/ProjectsPage.tsx";
-import { QuickNoteView } from "./quickNote/QuickNoteModal.tsx";
-import { ScheduledPage } from "./scheduled/ScheduledPage.tsx";
-import { SettingsPage } from "./settings/SettingsPage.tsx";
-import { WeeklyReportPage } from "./weekly/WeeklyReportPage.tsx";
-import { EnvironmentDetailPage } from "./working/EnvironmentDetailPage.tsx";
-import { JobDetailPage } from "./working/JobDetailPage.tsx";
-import { WorkingPage } from "./working/WorkingPage.tsx";
+
+const BrowserPage = lazy(() => import("./browser/BrowserPage.tsx").then((m) => ({ default: m.BrowserPage })));
+const CalendarPage = lazy(() => import("./calendar/CalendarPage.tsx").then((m) => ({ default: m.CalendarPage })));
+const DarkRoomPage = lazy(() => import("./darkRoom/DarkRoomPage.tsx").then((m) => ({ default: m.DarkRoomPage })));
+const DiaryPage = lazy(() => import("./diary/DiaryPage.tsx").then((m) => ({ default: m.DiaryPage })));
+const GoalDetailPage = lazy(() => import("./goals/GoalDetailPage.tsx").then((m) => ({ default: m.GoalDetailPage })));
+const GoalsPage = lazy(() => import("./goals/GoalsPage.tsx").then((m) => ({ default: m.GoalsPage })));
+const HutsPage = lazy(() => import("./huts/HutsPage.tsx").then((m) => ({ default: m.HutsPage })));
+const OnboardingFlow = lazy(() => import("./onboarding/OnboardingFlow.tsx").then((m) => ({ default: m.OnboardingFlow })));
+const PartyPage = lazy(() => import("./party/PartyPage.tsx").then((m) => ({ default: m.PartyPage })));
+const PeoplePage = lazy(() => import("./people/PeoplePage.tsx").then((m) => ({ default: m.PeoplePage })));
+const NodeDetailsView = lazy(() => import("./projects/NodeDetailsView.tsx").then((m) => ({ default: m.NodeDetailsView })));
+const ProjectDetailPage = lazy(() => import("./projects/ProjectDetailPage.tsx").then((m) => ({ default: m.ProjectDetailPage })));
+const ProjectsPage = lazy(() => import("./projects/ProjectsPage.tsx").then((m) => ({ default: m.ProjectsPage })));
+const QuickNoteView = lazy(() => import("./quickNote/QuickNoteModal.tsx").then((m) => ({ default: m.QuickNoteView })));
+const ScheduledPage = lazy(() => import("./scheduled/ScheduledPage.tsx").then((m) => ({ default: m.ScheduledPage })));
+const SettingsPage = lazy(() => import("./settings/SettingsPage.tsx").then((m) => ({ default: m.SettingsPage })));
+const WeeklyReportPage = lazy(() => import("./weekly/WeeklyReportPage.tsx").then((m) => ({ default: m.WeeklyReportPage })));
+const EnvironmentDetailPage = lazy(() => import("./working/EnvironmentDetailPage.tsx").then((m) => ({ default: m.EnvironmentDetailPage })));
+const JobDetailPage = lazy(() => import("./working/JobDetailPage.tsx").then((m) => ({ default: m.JobDetailPage })));
+const WorkingPage = lazy(() => import("./working/WorkingPage.tsx").then((m) => ({ default: m.WorkingPage })));
 
 export interface Phase4RouteContext {
   isMac: boolean;
@@ -33,7 +34,7 @@ export interface Phase4RouteContext {
   onSyncServerTheme: (page: ThemePage) => void;
 }
 
-/** Renders any Phase 4 desktop route, keeping RouteOutlet minimal for clean parallel merges with Phase 3. */
+/** Renders any Phase 4 desktop route with code splitting so initial chat boot stays minimal. */
 export function renderPhase4Route(route: DesktopRoute, ctx: Phase4RouteContext): ReactNode | null {
   switch (route.kind) {
     case "projects":

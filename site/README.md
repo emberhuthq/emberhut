@@ -55,8 +55,8 @@ when the static feed doesn't answer, the buttons go to the releases page. With i
 - the newest release wins by its tag (`-alpha.N`, then `-beta.N`, then `-rc.N`, then the plain `vX.Y.Z`). A
   pre-release is labelled by its suffix ("Alpha · 0.1.0-alpha.1", "Beta · …", "Release candidate · …"), and the
   newest stable release, if any, is offered beside it;
-- the button matches the visitor's system: "Download for macOS" (the `-macos-universal.dmg`), "Download for
-  Windows" (the `-windows-x64.msi`), "Get the hut for Linux" (the server archive for the visitor's CPU when the
+- the button matches the visitor's system: "Download for macOS" (`-macos-arm64.dmg`, with an Intel `-macos-x64.dmg` link below and legacy `-macos-universal.dmg` fallback), "Download for
+  Windows" (`-windows-x64.exe`, with legacy `-windows-x64.msi` fallback), "Get the hut for Linux" (the server archive for the visitor's CPU when the
   browser tells, else x64). Phones get "Get it on your Mac or PC", which goes to the card, and a small link to
   the phone apps' waitlist. With no releases at all the card says the first alpha is coming; no button is ever
   dead;

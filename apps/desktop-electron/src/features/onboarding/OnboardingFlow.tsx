@@ -1,5 +1,6 @@
 import { ArrowLeft, ArrowRight, Check, KeyRound, Laptop, Palette, Play, Server, Smartphone, Sparkles } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { EmberhutApiClient } from "@/api/client.ts";
 import type { ProviderKind } from "@/api/types.ts";
 import type { ThemePage } from "@/design-system/theme/types.ts";
 import {
@@ -54,57 +55,150 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
   const [testingModel, setTestingModel] = useState(false);
   const [modelVerified, setModelVerified] = useState(false);
 
-  const [mobilePairCode, setMobilePairCode] = useState<string>("PAIR-2048");
+  const [mobilePairCode, setMobilePairCode] = useState<string>(() => (connectionMode === "preview" ? "PAIR-2048" : ""));
   const [emberName, setEmberName] = useState("Ember");
+
+  const activeEndpointUrl = store.getState().activeUrl ?? hutStatus?.url ?? remoteUrl.trim();
+
+  const refreshPairingCode = async () => {
+    const client = store.getState().getClient();
+    if (client && connectionMode !== "preview") {
+      try {
+        const res = await client.mintPairingCode();
+        setMobilePairCode(res.code);
+        return;
+      } catch (err) {
+        pushToast({ title: err instanceof Error ? err.message : "Could not mint pairing code", tone: "danger" });
+        return;
+      }
+    }
+    try {
+      const code = await onMintLocalPairCode();
+      setMobilePairCode(code);
+    } catch (err) {
+      if (connectionMode === "preview") {
+        setMobilePairCode("PAIR-2048");
+      } else {
+        pushToast({ title: err instanceof Error ? err.message : "Could not mint pairing code", tone: "danger" });
+      }
+    }
+  };
+
+  useEffect(() => {
+    if (step !== 3 || mobilePairCode || connectionMode === "preview") return;
+    refreshPairingCode().catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- loads pairing code once when entering Step 3
+  }, [step, connectionMode]);
 
   const handleStartLocalHut = async () => {
     setConnectingHut(true);
     try {
       const status = await onStartHut();
       store.getState().setHutStatus(status);
-      if (status.url) {
-        const code = await onMintLocalPairCode();
-        setMobilePairCode(code);
-        const reply = await store
-          .getState()
-          .getClient()
-          ?.pair({ code, name: "Emberhut Desktop" })
-          .catch(() => null);
-        if (reply?.ok && reply.access) {
-          const session: SessionTokens = {
-            serverUrl: status.url,
-            accessToken: reply.access,
-            ...(reply.refresh ? { refreshToken: reply.refresh } : {}),
-            ...(reply.device ? { deviceId: reply.device } : {}),
-          };
-          await onSaveSession(session);
-          await store.getState().connect({ primaryUrl: status.url, accessToken: reply.access, session, onThemePage: onSyncServerTheme });
-        }
+      if (!status.running || !status.url) {
+        throw new Error(status.error ?? "Local Hut failed to start cleanly.");
       }
+      const code = await onMintLocalPairCode();
+      const tempClient = new EmberhutApiClient({ baseUrl: status.url });
+      const reply = await tempClient.pair({ code, name: "Emberhut Desktop" });
+      if (!reply.ok || !reply.access) {
+        throw new Error("Local Hut refused pairing code.");
+      }
+      const session: SessionTokens = {
+        serverUrl: status.url,
+        accessToken: reply.access,
+        ...(reply.refresh ? { refreshToken: reply.refresh } : {}),
+        ...(reply.device ? { deviceId: reply.device } : {}),
+      };
+      await onSaveSession(session);
+      await store.getState().connect({
+        primaryUrl: status.url,
+        accessToken: reply.access,
+        session,
+        onThemePage: onSyncServerTheme,
+      });
       setHutPaired(true);
       setStep(2);
-      pushToast({ title: "Local Hut initialized", tone: "success" });
-    } catch {
-      // Fallback smoothly in preview/browser runtime
-      setHutPaired(true);
-      setStep(2);
-      pushToast({ title: "Continuing in local preview workspace", tone: "info" });
+      pushToast({ title: "Local Hut initialized and paired", tone: "success" });
+    } catch (err) {
+      if (connectionMode === "preview") {
+        setHutPaired(true);
+        setStep(2);
+        pushToast({ title: "Continuing in local preview workspace", tone: "info" });
+      } else {
+        pushToast({
+          title: "Could not start local Hut",
+          description: err instanceof Error ? err.message : "Check Hut logs in Settings",
+          tone: "danger",
+        });
+      }
     } finally {
       setConnectingHut(false);
     }
   };
 
   const handlePairRemote = async () => {
-    if (!remoteUrl.trim() || !pairCodeInput.trim()) return;
+    const cleanUrl = remoteUrl.trim().replace(/\/+$/, "");
+    const cleanCode = pairCodeInput.trim();
+    if (!cleanUrl || !cleanCode) return;
     setConnectingHut(true);
     try {
-      await store.getState().connect({ primaryUrl: remoteUrl.trim(), accessToken: null, onThemePage: onSyncServerTheme });
+      const tempClient = new EmberhutApiClient({ baseUrl: cleanUrl });
+      const reply = await tempClient.pair({ code: cleanCode, name: "Emberhut Desktop" });
+      if (!reply.ok || !reply.access) {
+        throw new Error("Server rejected the pairing code.");
+      }
+      const session: SessionTokens = {
+        serverUrl: cleanUrl,
+        accessToken: reply.access,
+        ...(reply.refresh ? { refreshToken: reply.refresh } : {}),
+        ...(reply.device ? { deviceId: reply.device } : {}),
+      };
+      await onSaveSession(session);
+      await store.getState().connect({
+        primaryUrl: cleanUrl,
+        accessToken: reply.access,
+        session,
+        onThemePage: onSyncServerTheme,
+      });
       setHutPaired(true);
       setStep(2);
-    } catch {
-      pushToast({ title: "Check server URL and pairing code", tone: "warn" });
+      pushToast({ title: "Connected to server", tone: "success" });
+    } catch (err) {
+      pushToast({
+        title: "Pairing failed",
+        description: err instanceof Error ? err.message : "Check server URL and pairing code",
+        tone: "danger",
+      });
     } finally {
       setConnectingHut(false);
+    }
+  };
+
+  const handleTestProvider = async () => {
+    const client = store.getState().getClient();
+    if (!client || connectionMode === "preview") {
+      setModelVerified(true);
+      pushToast({ title: "Preview provider verified", tone: "success" });
+      return;
+    }
+    setTestingModel(true);
+    try {
+      const testRes = await client.testAgentProvider({ provider, ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}) });
+      if (!testRes.checked) {
+        throw new Error("Provider connection check did not succeed.");
+      }
+      setModelVerified(true);
+      const firstModel = testRes.models[0]?.id;
+      pushToast({
+        title: firstModel ? `Connected (${firstModel})` : "Provider connection verified",
+        tone: "success",
+      });
+    } catch (err) {
+      setModelVerified(false);
+      pushToast({ title: "Provider test failed", description: err instanceof Error ? err.message : "Check credentials", tone: "danger" });
+    } finally {
+      setTestingModel(false);
     }
   };
 
@@ -117,10 +211,15 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
     }
     setTestingModel(true);
     try {
-      await client.saveAgentProvider({ provider, ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}) });
+      const payload = { provider, ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}) };
+      const testRes = await client.testAgentProvider(payload);
+      if (!testRes.checked) {
+        throw new Error("Provider test failed before saving.");
+      }
+      await client.saveAgentProvider(payload);
       setModelVerified(true);
       setStep(3);
-      pushToast({ title: "Model provider saved", tone: "success" });
+      pushToast({ title: "Model provider verified & saved", tone: "success" });
     } catch (err) {
       pushToast({ title: err instanceof Error ? err.message : "Could not save provider", tone: "danger" });
     } finally {
@@ -130,8 +229,14 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
 
   const handleFinish = async () => {
     const client = store.getState().getClient();
-    if (client && connectionMode !== "preview" && emberName.trim()) {
-      await client.renameEmber(emberName.trim()).catch(() => undefined);
+    if (client && connectionMode !== "preview") {
+      if (emberName.trim()) {
+        await client.renameEmber(emberName.trim()).catch(() => undefined);
+      }
+      await store
+        .getState()
+        .syncThemeToServer({ preset: choice.preset, appearance: choice.appearance })
+        .catch(() => undefined);
     }
     store.getState().navigate({ kind: "room", roomId: 1 });
   };
@@ -269,13 +374,25 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
                       variant={cloudWaitlistJoined ? "secondary" : "primary"}
                       disabled={cloudWaitlistJoined}
                       onClick={() => {
-                        store
-                          .getState()
-                          .getClient()
-                          ?.joinWaitlist("cloud")
-                          .catch(() => undefined);
-                        setCloudWaitlistJoined(true);
-                        pushToast({ title: "Joined hosted Hut waitlist", tone: "success" });
+                        const client = store.getState().getClient();
+                        if (!client || connectionMode === "preview") {
+                          setCloudWaitlistJoined(true);
+                          pushToast({ title: "Joined hosted Hut waitlist", tone: "success" });
+                          return;
+                        }
+                        client
+                          .joinWaitlist("cloud")
+                          .then(() => {
+                            setCloudWaitlistJoined(true);
+                            pushToast({ title: "Joined hosted Hut waitlist", tone: "success" });
+                          })
+                          .catch((err) => {
+                            pushToast({
+                              title: "Could not join waitlist",
+                              description: err instanceof Error ? err.message : "Request failed",
+                              tone: "danger",
+                            });
+                          });
                       }}
                     >
                       {cloudWaitlistJoined ? "On waitlist" : "Join hosted Hut waitlist"}
@@ -324,16 +441,27 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
                 <Button variant="ghost" onClick={() => setStep(3)}>
                   Configure later
                 </Button>
-                <Button
-                  variant="primary"
-                  loading={testingModel}
-                  iconRight={<ArrowRight className="h-4 w-4" />}
-                  onClick={() => {
-                    handleTestAndSaveProvider().catch(() => undefined);
-                  }}
-                >
-                  Save &amp; continue
-                </Button>
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="secondary"
+                    loading={testingModel}
+                    onClick={() => {
+                      handleTestProvider().catch(() => undefined);
+                    }}
+                  >
+                    Test connection
+                  </Button>
+                  <Button
+                    variant="primary"
+                    loading={testingModel}
+                    iconRight={<ArrowRight className="h-4 w-4" />}
+                    onClick={() => {
+                      handleTestAndSaveProvider().catch(() => undefined);
+                    }}
+                  >
+                    Save &amp; continue
+                  </Button>
+                </div>
               </div>
             </CardBody>
           </Card>
@@ -352,20 +480,22 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
               </p>
 
               <div className="flex flex-wrap items-center gap-4 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] p-4">
-                <QrMatrixSvg value={`emberhut://connect?code=${mobilePairCode}`} sizePx={124} label="Onboarding pairing QR" />
+                <QrMatrixSvg
+                  value={mobilePairCode ? `emberhut://connect?code=${mobilePairCode}` : activeEndpointUrl}
+                  sizePx={124}
+                  label="Onboarding pairing QR"
+                />
                 <div className="flex flex-col gap-2">
-                  <div className="font-mono text-[18px] font-bold tracking-widest text-[var(--eh-text)]">{mobilePairCode}</div>
-                  <div className="text-[12px] text-[var(--eh-text-muted)]">Endpoint: {hutStatus?.url ?? "http://127.0.0.1:18990"}</div>
+                  <div className="font-mono text-[18px] font-bold tracking-widest text-[var(--eh-text)]">{mobilePairCode || "—"}</div>
+                  <div className="text-[12px] text-[var(--eh-text-muted)]">Endpoint: {activeEndpointUrl}</div>
                   <Button
                     size="sm"
                     variant="secondary"
                     onClick={() => {
-                      onMintLocalPairCode()
-                        .then(setMobilePairCode)
-                        .catch(() => setMobilePairCode(`PAIR-${Math.floor(1000 + Math.random() * 8999)}`));
+                      refreshPairingCode().catch(() => undefined);
                     }}
                   >
-                    Refresh code
+                    {mobilePairCode ? "Refresh code" : "Generate code"}
                   </Button>
                 </div>
               </div>
@@ -400,14 +530,31 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   {presets.map((p) => (
-                    <Button key={p.id} size="sm" variant={choice.preset === p.id ? "primary" : "secondary"} onClick={() => setPreset(p.id)}>
+                    <Button
+                      key={p.id}
+                      size="sm"
+                      variant={choice.preset === p.id ? "primary" : "secondary"}
+                      onClick={() => {
+                        setPreset(p.id);
+                        store
+                          .getState()
+                          .syncThemeToServer({ preset: p.id })
+                          .catch(() => undefined);
+                      }}
+                    >
                       {p.name}
                     </Button>
                   ))}
                   <SegmentedControl
                     aria-label="Onboarding appearance"
                     value={choice.appearance}
-                    onChange={setAppearance}
+                    onChange={(nextApp) => {
+                      setAppearance(nextApp);
+                      store
+                        .getState()
+                        .syncThemeToServer({ appearance: nextApp })
+                        .catch(() => undefined);
+                    }}
                     options={[
                       { value: "dark", label: "Dark" },
                       { value: "light", label: "Light" },

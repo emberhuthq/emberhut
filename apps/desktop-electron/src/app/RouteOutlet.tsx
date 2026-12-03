@@ -1,28 +1,37 @@
+import { Suspense, lazy } from "react";
 import type { DesktopRoute } from "@/app/routes.ts";
 import { ChatRoomView } from "@/features/chat/ChatRoomView.tsx";
-import { DesignSystemGallery } from "@/features/gallery/DesignSystemGallery.tsx";
 import { renderPhase3Route } from "@/features/phase3Routes.tsx";
 import { renderPhase4Route } from "@/features/phase4Routes.tsx";
 import { PhasePlaceholderView } from "@/features/shell/PhasePlaceholderView.tsx";
+import type { HutStatusSnapshot, SessionTokens } from "@/shared/ipc.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
-import { ConnectScreen } from "./ConnectScreen.tsx";
+
+const LazyDesignSystemGallery = lazy(() =>
+  import("@/features/gallery/DesignSystemGallery.tsx").then((m) => ({ default: m.DesignSystemGallery })),
+);
+const LazyConnectScreen = lazy(() => import("./ConnectScreen.tsx").then((m) => ({ default: m.ConnectScreen })));
+
+function RouteLoadingFallback() {
+  return (
+    <div className="flex flex-1 items-center justify-center bg-[var(--eh-surface)] p-8 text-[13px] text-[var(--eh-text-muted)]">
+      Loading view…
+    </div>
+  );
+}
 
 export interface RouteOutletProps {
   route: DesktopRoute;
   isMac: boolean;
-  onStartHut: () => Promise<
-    ReturnType<ReturnType<typeof useWorkspaceStoreApi>["getState"]>["hutStatus"] extends infer T ? NonNullable<T> : never
-  >;
-  onStopHut: () => Promise<
-    ReturnType<ReturnType<typeof useWorkspaceStoreApi>["getState"]>["hutStatus"] extends infer T ? NonNullable<T> : never
-  >;
+  onStartHut: () => Promise<HutStatusSnapshot>;
+  onStopHut: () => Promise<HutStatusSnapshot>;
   onMintLocalPairCode: () => Promise<string>;
-  onSaveSession: (tokens: import("@/shared/ipc.ts").SessionTokens) => Promise<void>;
+  onSaveSession: (tokens: SessionTokens) => Promise<void>;
   onOpenExternal: (url: string) => void;
   onSyncServerTheme: (page: import("@/design-system/theme/types.ts").ThemePage) => void;
 }
 
-/** Single central switch mapping every `DesktopRoute` so Phases 3 and 4 swap views in cleanly with zero conflicts. */
+/** Single central switch mapping every `DesktopRoute` with React.lazy code splitting for secondary routes. */
 export function RouteOutlet({
   route,
   isMac,
@@ -36,16 +45,19 @@ export function RouteOutlet({
   const store = useWorkspaceStoreApi();
   const hutStatus = useWorkspace((s) => s.hutStatus);
 
-  switch (route.kind) {
-    case "room":
-      return <ChatRoomView roomId={route.roomId} isMac={isMac} onOpenExternal={onOpenExternal} />;
+  if (route.kind === "room") {
+    return <ChatRoomView roomId={route.roomId} isMac={isMac} onOpenExternal={onOpenExternal} />;
+  }
 
+  let view: React.ReactNode;
+  switch (route.kind) {
     case "gallery":
-      return <DesignSystemGallery />;
+      view = <LazyDesignSystemGallery />;
+      break;
 
     case "connect":
-      return (
-        <ConnectScreen
+      view = (
+        <LazyConnectScreen
           initialServerUrl={hutStatus?.url ?? "http://127.0.0.1:18990"}
           hutStatus={hutStatus}
           onStartHut={onStartHut}
@@ -72,6 +84,7 @@ export function RouteOutlet({
           }}
         />
       );
+      break;
 
     case "needs":
     case "tasks":
@@ -80,19 +93,21 @@ export function RouteOutlet({
     case "session":
     case "approvals":
     case "approval":
-      return renderPhase3Route(route, { isMac, onOpenExternal });
+      view = renderPhase3Route(route, { isMac, onOpenExternal });
+      break;
 
     default:
-      return (
-        renderPhase4Route(route, {
-          isMac,
-          onStartHut,
-          onStopHut,
-          onMintLocalPairCode,
-          onSaveSession,
-          onOpenExternal,
-          onSyncServerTheme,
-        }) ?? <PhasePlaceholderView route={route} />
-      );
+      view = renderPhase4Route(route, {
+        isMac,
+        onStartHut,
+        onStopHut,
+        onMintLocalPairCode,
+        onSaveSession,
+        onOpenExternal,
+        onSyncServerTheme,
+      }) ?? <PhasePlaceholderView route={route} />;
+      break;
   }
+
+  return <Suspense fallback={<RouteLoadingFallback />}>{view}</Suspense>;
 }

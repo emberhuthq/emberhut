@@ -3,6 +3,9 @@ import { useEffect, useState } from "react";
 import type { Branches, Effort, FolderEntry } from "@/api/types.ts";
 import { Badge, Button, Dialog, DialogBody, Input, SegmentedControl, Select, Switch, Textarea, useToast } from "@/design-system/index.ts";
 import { PREVIEW_BRANCHES, PREVIEW_FOLDERS, PREVIEW_FOLDER_LISTING, fireAndForget, usePhase3Client } from "@/features/phase3Data.ts";
+import { useWorkspace } from "@/state/WorkspaceContext.tsx";
+
+const EMPTY_BRANCHES: Branches = { repo: "", current: "", branches: [] };
 
 export interface NewSessionDialogProps {
   open: boolean;
@@ -18,14 +21,15 @@ export interface NewSessionDialogProps {
 /** Modal launching a new coding session on a chosen runner machine, directory, and git branch/worktree. */
 export function NewSessionDialog({ open, onOpenChange, machines, models, onStarted }: NewSessionDialogProps) {
   const client = usePhase3Client();
+  const isPreview = useWorkspace((s) => s.connectionMode) === "preview";
   const { pushToast } = useToast();
 
   const [machine, setMachine] = useState<string>(machines[0]?.id ?? "workstation-1");
-  const [cwd, setCwd] = useState<string>("~/workspace/emberhut");
-  const [folders, setFolders] = useState<FolderEntry[]>(PREVIEW_FOLDER_LISTING.folders);
-  const [isGitRepo, setIsGitRepo] = useState<boolean>(true);
-  const [branches, setBranches] = useState<Branches>(PREVIEW_BRANCHES);
-  const [selectedBranch, setSelectedBranch] = useState<string>(PREVIEW_BRANCHES.current);
+  const [cwd, setCwd] = useState<string>(isPreview ? "~/workspace/emberhut" : "");
+  const [folders, setFolders] = useState<FolderEntry[]>(() => (isPreview ? PREVIEW_FOLDER_LISTING.folders : []));
+  const [isGitRepo, setIsGitRepo] = useState<boolean>(isPreview);
+  const [branches, setBranches] = useState<Branches>(() => (isPreview ? PREVIEW_BRANCHES : EMPTY_BRANCHES));
+  const [selectedBranch, setSelectedBranch] = useState<string>(() => (isPreview ? PREVIEW_BRANCHES.current : ""));
   const [useWorktree, setUseWorktree] = useState<boolean>(false);
   const [model, setModel] = useState<string>(models[0]?.value ?? "claude-sonnet-4-5");
   const [effort, setEffort] = useState<Effort>("high");
@@ -44,9 +48,15 @@ export function NewSessionDialog({ open, onOpenChange, machines, models, onStart
   useEffect(() => {
     if (!open) return;
     if (!client) {
-      setFolders(PREVIEW_FOLDER_LISTING.folders);
-      setIsGitRepo(true);
-      setBranches(PREVIEW_BRANCHES);
+      if (isPreview) {
+        setFolders(PREVIEW_FOLDER_LISTING.folders);
+        setIsGitRepo(true);
+        setBranches(PREVIEW_BRANCHES);
+      } else {
+        setFolders([]);
+        setIsGitRepo(false);
+        setBranches(EMPTY_BRANCHES);
+      }
       return;
     }
     let cancelled = false;
@@ -68,15 +78,17 @@ export function NewSessionDialog({ open, onOpenChange, machines, models, onStart
     return () => {
       cancelled = true;
     };
-  }, [client, machine, open]);
+  }, [client, isPreview, machine, open]);
 
   // Inspect folder & git branches when cwd changes
   const browseFolder = (targetPath: string) => {
     setCwd(targetPath);
     if (!client) {
-      const match =
-        PREVIEW_FOLDERS.recent.find((r) => r.path === targetPath) ?? PREVIEW_FOLDER_LISTING.folders.find((f) => f.path === targetPath);
-      setIsGitRepo(Boolean(match?.git ?? true));
+      if (isPreview) {
+        const match =
+          PREVIEW_FOLDERS.recent.find((r) => r.path === targetPath) ?? PREVIEW_FOLDER_LISTING.folders.find((f) => f.path === targetPath);
+        setIsGitRepo(Boolean(match?.git ?? true));
+      }
       return;
     }
     client

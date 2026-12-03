@@ -104,8 +104,10 @@ export function CalendarPage() {
   const loadCalendar = useCallback(async () => {
     const client = store.getState().getClient();
     if (!client || connectionMode === "preview") {
-      setPage((prev) => prev ?? PREVIEW_CALENDAR);
-      setReminders((prev) => (prev.length > 0 ? prev : PREVIEW_SCHEDULED.items));
+      if (connectionMode === "preview") {
+        setPage((prev) => prev ?? PREVIEW_CALENDAR);
+        setReminders((prev) => (prev.length > 0 ? prev : PREVIEW_SCHEDULED.items));
+      }
       return;
     }
     try {

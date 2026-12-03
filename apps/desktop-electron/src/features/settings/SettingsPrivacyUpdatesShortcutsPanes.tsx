@@ -16,35 +16,46 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Fact, FactsPage, ForgetPreview, LoopReport } from "@/api/types.ts";
-import { Badge, Button, Card, CardBody, Dialog, Input, SegmentedControl, Switch, Textarea, useToast } from "@/design-system/index.ts";
+import {
+  Badge,
+  Button,
+  Card,
+  CardBody,
+  Dialog,
+  Input,
+  ProgressBar,
+  SegmentedControl,
+  Switch,
+  Textarea,
+  useToast,
+} from "@/design-system/index.ts";
+import { bytesToBase64DataUrl } from "@/features/fileViewer/fileViewerUtils.ts";
 import { PREVIEW_FACTS } from "@/features/phase4PreviewData.ts";
 import { getDesktopBridge } from "@/platform/bridge.ts";
 import type { UpdaterStatus } from "@/shared/ipc.ts";
+import { loadQuietHours, saveQuietHours, type QuietHoursConfig } from "@/state/quietHours.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 
-const QUIET_HOURS_KEY = "emberhut:quietHours";
+const EMPTY_FACTS_PAGE: FactsPage = { facts: [], lessons: [], trials: [] };
+const NIGHTLY_MEMORY_KEY = "emberhut.memoryNightly.v1";
+const CLOSE_TO_TRAY_KEY = "emberhut.closeToTray.v1";
 
-interface QuietHoursPref {
-  enabled: boolean;
-  start: string;
-  end: string;
+function loadBoolPref(key: string, fallback: boolean): boolean {
+  try {
+    if (typeof localStorage === "undefined") return fallback;
+    const raw = localStorage.getItem(key);
+    return raw === "true" ? true : raw === "false" ? false : fallback;
+  } catch {
+    return fallback;
+  }
 }
 
-function loadQuietHours(): QuietHoursPref {
+function saveBoolPref(key: string, value: boolean): void {
   try {
-    const raw = typeof localStorage !== "undefined" ? localStorage.getItem(QUIET_HOURS_KEY) : null;
-    if (raw) {
-      const parsed = JSON.parse(raw) as Partial<QuietHoursPref>;
-      return {
-        enabled: parsed.enabled ?? true,
-        start: typeof parsed.start === "string" ? parsed.start : "22:30",
-        end: typeof parsed.end === "string" ? parsed.end : "07:30",
-      };
-    }
+    if (typeof localStorage !== "undefined") localStorage.setItem(key, String(value));
   } catch {
-    // Ignore malformed quiet-hours JSON
+    // Non-fatal storage error
   }
-  return { enabled: true, start: "22:30", end: "07:30" };
 }
 
 /** Settings pane: About You facts/memory search, pending confirmation, trials, pin/hide, forget preview, nightly toggle, and ZIP export. */
@@ -53,10 +64,11 @@ export function SettingsAboutYouPane() {
   const bridge = useMemo(() => getDesktopBridge(), []);
   const { pushToast } = useToast();
   const connectionMode = useWorkspace((s) => s.connectionMode);
+  const isPreview = connectionMode === "preview";
 
-  const [factsPage, setFactsPage] = useState<FactsPage>(() => PREVIEW_FACTS);
+  const [factsPage, setFactsPage] = useState<FactsPage>(() => (isPreview ? PREVIEW_FACTS : EMPTY_FACTS_PAGE));
   const [query, setQuery] = useState("");
-  const [nightlyEnabled, setNightlyEnabled] = useState(true);
+  const [nightlyEnabled, setNightlyEnabled] = useState(() => loadBoolPref(NIGHTLY_MEMORY_KEY, true));
   const [newFactOpen, setNewFactOpen] = useState(false);
   const [newCategory, setNewCategory] = useState("preferences");
   const [newTitle, setNewTitle] = useState("");
@@ -66,10 +78,13 @@ export function SettingsAboutYouPane() {
 
   const loadFacts = useCallback(async () => {
     const client = store.getState().getClient();
-    if (!client || connectionMode === "preview") return;
+    if (!client || isPreview) {
+      setFactsPage(isPreview ? PREVIEW_FACTS : EMPTY_FACTS_PAGE);
+      return;
+    }
     const res = await client.getFacts();
     setFactsPage(res);
-  }, [connectionMode, store]);
+  }, [isPreview, store]);
 
   useEffect(() => {
     loadFacts().catch(() => undefined);
@@ -79,7 +94,7 @@ export function SettingsAboutYouPane() {
     const q = query.trim().toLowerCase();
     return factsPage.facts.filter(
       (f) =>
-        f.category !== "person" &&
+        f.category !== "people" &&
         (!q || f.title.toLowerCase().includes(q) || f.text.toLowerCase().includes(q) || f.category.toLowerCase().includes(q)),
     );
   }, [factsPage.facts, query]);
@@ -179,14 +194,16 @@ export function SettingsAboutYouPane() {
         return;
       }
       const bytes = await client.exportMemory();
-      const b64 = btoa(String.fromCharCode(...new Uint8Array(bytes)));
+      const dataUrl = bytesToBase64DataUrl(bytes, "application/zip");
       await bridge.files.saveFile({
         name: "emberhut-memory-export.zip",
-        dataUrl: `data:application/zip;base64,${b64}`,
+        dataUrl,
         mimeType: "application/zip",
         mode: "dialog",
       });
       pushToast({ title: "Exported memory archive", tone: "success" });
+    } catch (err) {
+      pushToast({ title: "Export failed", description: err instanceof Error ? err.message : "Error", tone: "danger" });
     } finally {
       setExporting(false);
     }
@@ -222,10 +239,20 @@ export function SettingsAboutYouPane() {
           <Switch
             checked={nightlyEnabled}
             onCheckedChange={(checked) => {
+              const prev = nightlyEnabled;
               setNightlyEnabled(checked);
+              saveBoolPref(NIGHTLY_MEMORY_KEY, checked);
               const client = store.getState().getClient();
-              if (client && connectionMode !== "preview") {
-                client.applySettings({ memoryNightly: checked }).catch(() => undefined);
+              if (client && !isPreview) {
+                client.applySettings({ memoryNightly: checked }).catch((err) => {
+                  setNightlyEnabled(prev);
+                  saveBoolPref(NIGHTLY_MEMORY_KEY, prev);
+                  pushToast({
+                    title: "Could not update nightly distillation",
+                    description: err instanceof Error ? err.message : "Error",
+                    tone: "danger",
+                  });
+                });
               }
             }}
             label="Nightly memory distillation"
@@ -438,18 +465,50 @@ export function SettingsPrivacyPane() {
   const state = useWorkspace((s) => s.state);
   const connectionMode = useWorkspace((s) => s.connectionMode);
 
-  const [quiet, setQuiet] = useState<QuietHoursPref>(() => loadQuietHours());
+  const [quiet, setQuiet] = useState<QuietHoursConfig>(() => loadQuietHours());
+  const [closeToTray, setCloseToTray] = useState<boolean>(() => loadBoolPref(CLOSE_TO_TRAY_KEY, false));
+  const [unarchivingRoomId, setUnarchivingRoomId] = useState<number | null>(null);
 
-  const updateQuiet = (next: QuietHoursPref) => {
-    setQuiet(next);
-    try {
-      if (typeof localStorage !== "undefined") localStorage.setItem(QUIET_HOURS_KEY, JSON.stringify(next));
-    } catch {
-      // Ignore storage failures
-    }
+  const updateQuiet = (next: QuietHoursConfig) => {
+    const saved = saveQuietHours(next);
+    setQuiet(saved);
+  };
+
+  const toggleCloseToTray = (enabled: boolean) => {
+    setCloseToTray(enabled);
+    saveBoolPref(CLOSE_TO_TRAY_KEY, enabled);
+    bridge.window.setCloseToTray(enabled).catch(() => undefined);
   };
 
   const inactiveRooms = useMemo(() => (state?.rooms ?? []).filter((r) => !r.active), [state?.rooms]);
+
+  const handleUnarchiveRoom = async (roomId: number, projectId?: number | null) => {
+    const client = store.getState().getClient();
+    if (!client || connectionMode === "preview") {
+      store.setState((prev) =>
+        prev.state
+          ? {
+              state: {
+                ...prev.state,
+                rooms: (prev.state.rooms ?? []).map((r) => (r.id === roomId ? { ...r, active: true, status: "active" } : r)),
+              },
+            }
+          : prev,
+      );
+      pushToast({ title: "Room restored to active workspace", tone: "success" });
+      return;
+    }
+    setUnarchivingRoomId(roomId);
+    try {
+      await client.applySettings(projectId ? { projectSet: { id: projectId, status: "active" } } : { room: roomId, on: true });
+      await store.getState().refreshRoomState();
+      pushToast({ title: "Room unarchived", tone: "success" });
+    } catch (err) {
+      pushToast({ title: "Could not restore room", description: err instanceof Error ? err.message : "Error", tone: "danger" });
+    } finally {
+      setUnarchivingRoomId(null);
+    }
+  };
 
   return (
     <div className="flex flex-col gap-5" data-testid="settings-pane-privacy">
@@ -501,6 +560,15 @@ export function SettingsPrivacyPane() {
               onChange={(e) => updateQuiet({ ...quiet, end: e.target.value })}
             />
           </div>
+
+          <div className="border-t border-[var(--eh-border-subtle)] pt-3">
+            <Switch
+              checked={closeToTray}
+              onCheckedChange={toggleCloseToTray}
+              label="Keep window in system tray when closed"
+              description="Closing the main window hides Emberhut to the menu bar or system tray while notifications stay active."
+            />
+          </div>
         </CardBody>
       </Card>
 
@@ -544,12 +612,27 @@ export function SettingsPrivacyPane() {
           {inactiveRooms.length === 0 ? (
             <div className="text-[12.5px] text-[var(--eh-text-muted)]">All rooms are currently active.</div>
           ) : (
-            inactiveRooms.map((r) => (
-              <div key={r.id} className="flex items-center justify-between text-[12.5px]">
-                <span className="text-[var(--eh-text)]">{r.name}</span>
-                <Badge tone="neutral">{r.status ?? "inactive"}</Badge>
-              </div>
-            ))
+            inactiveRooms.map((r) => {
+              const linkedPid = r.project ?? null;
+              return (
+                <div key={r.id} className="flex items-center justify-between gap-2 py-1 text-[12.5px]">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[var(--eh-text)]">{r.name}</span>
+                    <Badge tone="neutral">{r.status ?? "inactive"}</Badge>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    loading={unarchivingRoomId === r.id}
+                    onClick={() => {
+                      handleUnarchiveRoom(r.id, linkedPid).catch(() => undefined);
+                    }}
+                  >
+                    Unarchive
+                  </Button>
+                </div>
+              );
+            })
           )}
         </CardBody>
       </Card>
@@ -589,11 +672,24 @@ export function SettingsSharingPane() {
               disabled={joined}
               onClick={() => {
                 const client = store.getState().getClient();
-                if (client && connectionMode !== "preview") {
-                  client.joinWaitlist("sharing").catch(() => undefined);
+                if (!client || connectionMode === "preview") {
+                  setJoined(true);
+                  pushToast({ title: "Added to sharing early access list", tone: "success" });
+                  return;
                 }
-                setJoined(true);
-                pushToast({ title: "Added to sharing early access list", tone: "success" });
+                client
+                  .joinWaitlist("sharing")
+                  .then(() => {
+                    setJoined(true);
+                    pushToast({ title: "Added to sharing early access list", tone: "success" });
+                  })
+                  .catch((err) => {
+                    pushToast({
+                      title: "Could not join sharing early access",
+                      description: err instanceof Error ? err.message : "Request failed",
+                      tone: "danger",
+                    });
+                  });
               }}
             >
               {joined ? "On early access list" : "Request early access"}
@@ -628,10 +724,10 @@ export function SettingsAdvancedPane({ isMac }: { isMac: boolean }) {
       { category: "Navigation", combo: `${mod}[`, action: "Go back in navigation history" },
       { category: "Navigation", combo: `${mod},`, action: "Open Settings" },
       { category: "Navigation", combo: `${mod}0 .. ${mod}9`, action: "Quick-switch chat rooms" },
-      { category: "Quick Capture", combo: `${mod}+Shift+Y`, action: "Open Quick Note overlay" },
+      { category: "Quick Capture", combo: `${mod}+Shift+N`, action: "Open Quick Note overlay" },
       { category: "Quick Capture", combo: `${mod}+Shift+D`, action: "Open Daily Notes / Diary" },
-      { category: "Quick Capture", combo: `${mod}+Shift+N`, action: "Open full Quick Note view" },
-      { category: "Views", combo: `${mod}+Shift+C`, action: "Open Calendar & Deadlines" },
+      { category: "Views", combo: `${mod}+Shift+Y`, action: "Open Calendar & Deadlines" },
+      { category: "Views", combo: `${mod}+Shift+T`, action: "Open Runner Sessions" },
       { category: "Views", combo: `${mod}+Shift+P`, action: "Open Multi-Agent Party" },
       { category: "Chat & Panels", combo: `${mod}.`, action: "Toggle Runtime (Model/Machine/Account) popover" },
       { category: "Chat & Panels", combo: `${mod}+Shift+Enter`, action: "Expand or restore HTML Report pane" },
@@ -749,7 +845,7 @@ export function SettingsAdvancedPane({ isMac }: { isMac: boolean }) {
   );
 }
 
-/** Settings pane: Desktop release channel & auto-update check. */
+/** Settings pane: Desktop release channel, cryptographic update verification, download, and install. */
 export function SettingsUpdatesPane() {
   const bridge = useMemo(() => getDesktopBridge(), []);
   const { pushToast } = useToast();
@@ -761,12 +857,17 @@ export function SettingsUpdatesPane() {
       .getStatus()
       .then(setStatus)
       .catch(() => undefined);
+    return bridge.updater.onStatus(setStatus);
   }, [bridge]);
 
   const handleChannelChange = async (channel: UpdaterStatus["channel"]) => {
-    const next = await bridge.updater.setChannel(channel);
-    setStatus(next);
-    pushToast({ title: `Release channel switched to ${channel}`, tone: "info" });
+    try {
+      const next = await bridge.updater.setChannel(channel);
+      setStatus(next);
+      pushToast({ title: `Release channel switched to ${channel}`, tone: "info" });
+    } catch (err) {
+      pushToast({ title: "Could not switch channel", description: err instanceof Error ? err.message : "Error", tone: "danger" });
+    }
   };
 
   const handleCheckNow = async () => {
@@ -774,20 +875,51 @@ export function SettingsUpdatesPane() {
     try {
       const next = await bridge.updater.checkNow();
       setStatus(next);
-      pushToast({
-        title: next.availableVersion ? `Update ${next.availableVersion} available` : "You are on the latest version",
-        tone: next.availableVersion ? "info" : "success",
-      });
+      if (next.error) {
+        pushToast({ title: "Update check issue", description: next.error, tone: "warn" });
+      } else if (!next.supported && next.unsupportedReason) {
+        pushToast({ title: "Automatic updates disabled", description: next.unsupportedReason, tone: "info" });
+      } else {
+        pushToast({
+          title: next.availableVersion ? `Update ${next.availableVersion} available` : "You are on the latest version",
+          tone: next.availableVersion ? "info" : "success",
+        });
+      }
     } finally {
       setChecking(false);
     }
   };
 
+  const handleDownload = async () => {
+    try {
+      const next = await bridge.updater.download();
+      setStatus(next);
+      if (next.staged) {
+        pushToast({ title: `Update ${next.availableVersion ?? ""} verified & ready`, tone: "success" });
+      }
+    } catch (err) {
+      pushToast({ title: "Download failed", description: err instanceof Error ? err.message : "Verification error", tone: "danger" });
+    }
+  };
+
+  const handleInstall = async () => {
+    try {
+      await bridge.updater.install();
+    } catch (err) {
+      pushToast({ title: "Install failed", description: err instanceof Error ? err.message : "Error", tone: "danger" });
+    }
+  };
+
+  const downloadPct =
+    typeof status?.downloadProgress === "number" ? Math.max(0, Math.min(100, Math.round(status.downloadProgress * 100))) : 0;
+
   return (
     <div className="flex flex-col gap-5" data-testid="settings-pane-updates">
       <div>
         <h2 className="text-[16px] font-semibold text-[var(--eh-text)]">Updates &amp; Release Channel</h2>
-        <p className="text-[12.5px] text-[var(--eh-text-muted)]">Choose between Alpha, Beta, and Stable desktop updates.</p>
+        <p className="text-[12.5px] text-[var(--eh-text-muted)]">
+          Signed Alpha, Beta, and Stable release channels verified with SHA-256 and Minisign Ed25519.
+        </p>
       </div>
 
       <Card>
@@ -796,29 +928,73 @@ export function SettingsUpdatesPane() {
             <div>
               <div className="text-[13.5px] font-semibold text-[var(--eh-text)]">
                 Current version: <span className="font-mono">{status?.currentVersion ?? "0.1.0"}</span>
+                {status && status.currentBuild > 0 && (
+                  <span className="ml-2 text-[12px] font-normal text-[var(--eh-text-faint)]">build {status.currentBuild}</span>
+                )}
               </div>
               <div className="text-[12px] text-[var(--eh-text-muted)]">
-                {status?.availableVersion ? `Available: ${status.availableVersion}` : "No pending updates downloaded."}
+                {status?.staged
+                  ? `Update ${status.availableVersion} staged and cryptographically verified.`
+                  : status?.availableVersion
+                    ? `Available: ${status.availableVersion}${status.availableBuild ? ` (build ${status.availableBuild})` : ""}`
+                    : status?.lastChecked
+                      ? `Last checked ${new Date(status.lastChecked).toLocaleString()}`
+                      : "No pending updates downloaded."}
               </div>
             </div>
 
-            <Button
-              size="sm"
-              variant="primary"
-              loading={checking || Boolean(status?.checking)}
-              iconLeft={<RefreshCw className="h-3.5 w-3.5" />}
-              onClick={() => {
-                handleCheckNow().catch(() => undefined);
-              }}
-            >
-              Check for updates
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              {status?.availableVersion && !status.staged && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  loading={Boolean(status.downloading)}
+                  iconLeft={<Download className="h-3.5 w-3.5" />}
+                  onClick={() => {
+                    handleDownload().catch(() => undefined);
+                  }}
+                >
+                  {status.downloading ? `Downloading (${downloadPct}%)` : "Download update"}
+                </Button>
+              )}
+              {status?.staged && (
+                <Button
+                  size="sm"
+                  variant="primary"
+                  iconLeft={<RefreshCw className="h-3.5 w-3.5" />}
+                  onClick={() => {
+                    handleInstall().catch(() => undefined);
+                  }}
+                >
+                  Install &amp; restart
+                </Button>
+              )}
+              <Button
+                size="sm"
+                variant={status?.availableVersion ? "ghost" : "primary"}
+                loading={checking || Boolean(status?.checking)}
+                iconLeft={<RefreshCw className="h-3.5 w-3.5" />}
+                onClick={() => {
+                  handleCheckNow().catch(() => undefined);
+                }}
+              >
+                Check for updates
+              </Button>
+            </div>
           </div>
+
+          {status?.downloading && <ProgressBar value={downloadPct} showValue label={`Downloading update (${downloadPct}%)`} />}
+
+          {status?.notes && (
+            <div className="rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] p-3 text-[12.5px] whitespace-pre-wrap text-[var(--eh-text)]">
+              {status.notes}
+            </div>
+          )}
 
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--eh-border-subtle)] pt-3">
             <div>
               <div className="text-[13px] font-medium text-[var(--eh-text)]">Release channel</div>
-              <div className="text-[12px] text-[var(--eh-text-muted)]">Alpha includes newest parity improvements immediately.</div>
+              <div className="text-[12px] text-[var(--eh-text-muted)]">Alpha includes newest improvements immediately.</div>
             </div>
             <SegmentedControl
               aria-label="Release channel"
@@ -834,6 +1010,9 @@ export function SettingsUpdatesPane() {
             />
           </div>
 
+          {status && !status.supported && status.unsupportedReason && (
+            <div className="text-[12px] text-[var(--eh-text-faint)]">{status.unsupportedReason}</div>
+          )}
           {status?.error && <div className="text-[12px] text-[var(--eh-danger-text)]">{status.error}</div>}
         </CardBody>
       </Card>

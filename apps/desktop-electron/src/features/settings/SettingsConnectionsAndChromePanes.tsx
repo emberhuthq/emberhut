@@ -5,27 +5,31 @@ import { Badge, Button, Card, CardBody, Input, Switch, useToast } from "@/design
 import { PREVIEW_CHROME, PREVIEW_ENVIRONMENTS, PREVIEW_SWITCHES } from "@/features/phase4PreviewData.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 
+const EMPTY_ENVS_PAGE: EnvironmentsPage = { at: "", summary: { ok: 0, warn: 0, down: 0 }, groups: [] };
+const EMPTY_SWITCHES_PAGE: SwitchPage = { at: "", account: null, live: false, mcp: [], skills: [], note: null };
+
 /** Settings pane: Connected Environments/Data Sources + MCP Tools & Skills switches. */
 export function SettingsConnectionsPane() {
   const store = useWorkspaceStoreApi();
   const { pushToast } = useToast();
   const connectionMode = useWorkspace((s) => s.connectionMode);
+  const isPreview = connectionMode === "preview";
 
-  const [envPage, setEnvPage] = useState<EnvironmentsPage>(() => PREVIEW_ENVIRONMENTS);
-  const [switches, setSwitches] = useState<SwitchPage>(() => PREVIEW_SWITCHES);
+  const [envPage, setEnvPage] = useState<EnvironmentsPage>(() => (isPreview ? PREVIEW_ENVIRONMENTS : EMPTY_ENVS_PAGE));
+  const [switches, setSwitches] = useState<SwitchPage>(() => (isPreview ? PREVIEW_SWITCHES : EMPTY_SWITCHES_PAGE));
   const [checkingId, setCheckingId] = useState<string | null>(null);
 
   const loadAll = useCallback(async () => {
     const client = store.getState().getClient();
-    if (!client || connectionMode === "preview") {
-      setEnvPage(PREVIEW_ENVIRONMENTS);
-      setSwitches(PREVIEW_SWITCHES);
+    if (!client || isPreview) {
+      setEnvPage(isPreview ? PREVIEW_ENVIRONMENTS : EMPTY_ENVS_PAGE);
+      setSwitches(isPreview ? PREVIEW_SWITCHES : EMPTY_SWITCHES_PAGE);
       return;
     }
     const [eRes, sRes] = await Promise.all([client.getEnvironments(), client.getSwitches()]);
     setEnvPage(eRes);
     setSwitches(sRes);
-  }, [connectionMode, store]);
+  }, [isPreview, store]);
 
   useEffect(() => {
     loadAll().catch(() => undefined);
@@ -59,16 +63,18 @@ export function SettingsConnectionsPane() {
     setSwitches(next);
   };
 
-  const handleCheckEnv = async (id: string, group: string) => {
+  const handleCheckEnv = async (id: string) => {
     const client = store.getState().getClient();
-    if (!client || connectionMode === "preview") {
+    if (!client || isPreview) {
       pushToast({ title: `Checked ${id} environment health`, tone: "info" });
       return;
     }
     setCheckingId(id);
     try {
-      const next = await client.checkEnvironment(id, group);
+      const next = await client.checkEnvironment(id, "check");
       setEnvPage(next);
+    } catch (err) {
+      pushToast({ title: "Environment check failed", description: err instanceof Error ? err.message : "Error", tone: "danger" });
     } finally {
       setCheckingId(null);
     }
@@ -121,7 +127,7 @@ export function SettingsConnectionsPane() {
                       variant="ghost"
                       loading={checkingId === item.id}
                       onClick={() => {
-                        handleCheckEnv(item.id, grp.id).catch(() => undefined);
+                        handleCheckEnv(item.id).catch(() => undefined);
                       }}
                     >
                       Check
@@ -234,7 +240,8 @@ export function SettingsChromePane() {
   const state = useWorkspace((s) => s.state);
   const connectionMode = useWorkspace((s) => s.connectionMode);
 
-  const [profiles, setProfiles] = useState<ChromeProfile[]>(() => [...(state?.chrome ?? PREVIEW_CHROME)]);
+  const isPreview = connectionMode === "preview";
+  const [profiles, setProfiles] = useState<ChromeProfile[]>(() => [...(state?.chrome ?? (isPreview ? PREVIEW_CHROME : []))]);
   const [pairings, setPairings] = useState<ChromePairing[]>(() => [...(state?.chromePairing ?? [])]);
   const [newLabel, setNewLabel] = useState("");
   const [renamingId, setRenamingId] = useState<number | null>(null);

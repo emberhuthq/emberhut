@@ -1,12 +1,15 @@
-import type { ReactNode } from "react";
+import { lazy, type ReactNode } from "react";
 import type { DesktopRoute } from "@/app/routes.ts";
-import { ApprovalDetailPage } from "@/features/approvals/ApprovalDetailPage.tsx";
-import { ApprovalsPage } from "@/features/approvals/ApprovalsPage.tsx";
 import { NeedsYouPage } from "@/features/needsYou/NeedsYouPage.tsx";
-import { SessionDetailPage } from "@/features/sessions/SessionDetailPage.tsx";
-import { SessionsPage } from "@/features/sessions/SessionsPage.tsx";
-import { TaskDetailPage } from "@/features/tasks/TaskDetailPage.tsx";
-import { TasksPage } from "@/features/tasks/TasksPage.tsx";
+
+const ApprovalDetailPage = lazy(() =>
+  import("@/features/approvals/ApprovalDetailPage.tsx").then((m) => ({ default: m.ApprovalDetailPage })),
+);
+const ApprovalsPage = lazy(() => import("@/features/approvals/ApprovalsPage.tsx").then((m) => ({ default: m.ApprovalsPage })));
+const SessionDetailPage = lazy(() => import("@/features/sessions/SessionDetailPage.tsx").then((m) => ({ default: m.SessionDetailPage })));
+const SessionsPage = lazy(() => import("@/features/sessions/SessionsPage.tsx").then((m) => ({ default: m.SessionsPage })));
+const TaskDetailPage = lazy(() => import("@/features/tasks/TaskDetailPage.tsx").then((m) => ({ default: m.TaskDetailPage })));
+const TasksPage = lazy(() => import("@/features/tasks/TasksPage.tsx").then((m) => ({ default: m.TasksPage })));
 
 export type Phase3Route = Extract<DesktopRoute, { kind: "needs" | "tasks" | "task" | "sessions" | "session" | "approvals" | "approval" }>;
 

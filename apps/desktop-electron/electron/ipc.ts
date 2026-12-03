@@ -1,4 +1,4 @@
-import { app, dialog, ipcMain, Notification, shell, type BrowserWindow } from "electron";
+import { app, dialog, ipcMain, Notification, shell, systemPreferences, type BrowserWindow } from "electron";
 import fs from "node:fs";
 import path from "node:path";
 import {
@@ -15,6 +15,7 @@ import {
 } from "../src/shared/ipc.ts";
 import type { CredentialStore } from "./credentials.ts";
 import type { HutSidecar } from "./hutSidecar.ts";
+import type { UpdaterManager } from "./updater.ts";
 
 const ALLOWED_EXTERNAL_PROTOCOLS = new Set(["https:", "http:", "mailto:"]);
 const MAX_PICKED_FILE_BYTES = 50 * 1024 * 1024;
@@ -111,7 +112,11 @@ export interface IpcDependencies {
   appVersion: string;
   credentials: CredentialStore;
   hut: HutSidecar;
+  updater?: UpdaterManager;
   onSyncWindowTheme: (scheme: "light" | "dark", backgroundHex: string) => void;
+  onSetCloseToTray?: (enabled: boolean) => void;
+  onNotificationClick?: (deepLink?: string) => void;
+  onSetBadge?: (count: number) => void;
   consumePendingDeepLink?: () => string | null;
   onSyncMenuState?: (state: MenuSyncState) => void;
 }
@@ -122,8 +127,18 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
   const updaterState: UpdaterStatus = {
     channel: "alpha",
     currentVersion: deps.appVersion,
+    currentBuild: 0,
     availableVersion: null,
+    availableBuild: null,
+    notes: null,
+    downloadedPath: null,
+    downloading: false,
+    downloadProgress: null,
+    staged: false,
     checking: false,
+    supported: false,
+    unsupportedReason: "Updater is unavailable in this test environment.",
+    lastChecked: null,
     error: null,
   };
 
@@ -151,6 +166,10 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
 
   ipcMain.handle(IPC_CHANNELS.WINDOW_CLOSE, () => {
     deps.getWindow()?.close();
+  });
+
+  ipcMain.handle(IPC_CHANNELS.WINDOW_SET_CLOSE_TO_TRAY, (_event, enabled: unknown) => {
+    deps.onSetCloseToTray?.(Boolean(enabled));
   });
 
   ipcMain.handle(IPC_CHANNELS.WINDOW_SYNC_THEME, (_event, scheme: unknown, backgroundHex: unknown) => {
@@ -183,6 +202,10 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
       throw new Error("serverUrl must be a non-empty string");
     }
     deps.credentials.clearSession(serverUrl);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.CREDENTIALS_LIST_SERVERS, () => {
+    return deps.credentials.listServers();
   });
 
   ipcMain.handle(IPC_CHANNELS.HUT_STATUS, () => deps.hut.status());
@@ -313,26 +336,55 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     const candidate = payload as Partial<NotificationPayload> | null;
     if (!candidate || typeof candidate.title !== "string" || !candidate.title.trim()) return;
     if (!Notification.isSupported()) return;
-    new Notification({
+    const deepLink =
+      typeof candidate.deepLink === "string" && candidate.deepLink.toLowerCase().startsWith("emberhut://") ? candidate.deepLink : undefined;
+    const notification = new Notification({
       title: candidate.title.slice(0, 120),
       body: typeof candidate.body === "string" ? candidate.body.slice(0, 280) : undefined,
-    }).show();
+    });
+    notification.on("click", () => {
+      deps.onNotificationClick?.(deepLink);
+    });
+    notification.show();
   });
 
-  ipcMain.handle(IPC_CHANNELS.UPDATER_STATUS, () => ({ ...updaterState }));
-
-  ipcMain.handle(IPC_CHANNELS.UPDATER_CHECK, () => {
-    // Phase 5 hooks static release feed checks per ADR 0039.
-    return { ...updaterState, checking: false };
+  ipcMain.handle(IPC_CHANNELS.SHELL_SET_BADGE, (_event, rawCount: unknown) => {
+    const count = typeof rawCount === "number" && Number.isFinite(rawCount) && rawCount > 0 ? Math.floor(rawCount) : 0;
+    deps.onSetBadge?.(count);
   });
+
+  ipcMain.handle(IPC_CHANNELS.SHELL_REQUEST_MICROPHONE, async () => {
+    if (process.platform === "darwin" && typeof systemPreferences.askForMediaAccess === "function") {
+      const granted = await systemPreferences.askForMediaAccess("microphone");
+      return granted ? "granted" : "denied";
+    }
+    if (typeof systemPreferences.getMediaAccessStatus === "function") {
+      const status = systemPreferences.getMediaAccessStatus("microphone");
+      if (status === "granted" || status === "denied" || status === "restricted") return status;
+    }
+    return "granted";
+  });
+
+  ipcMain.handle(IPC_CHANNELS.UPDATER_STATUS, () => deps.updater?.getStatus() ?? { ...updaterState });
+
+  ipcMain.handle(IPC_CHANNELS.UPDATER_CHECK, () =>
+    deps.updater ? deps.updater.checkNow() : Promise.resolve({ ...updaterState, checking: false }),
+  );
 
   ipcMain.handle(IPC_CHANNELS.UPDATER_SET_CHANNEL, (_event, channel: unknown) => {
     if (channel !== "alpha" && channel !== "beta" && channel !== "stable") {
       throw new Error("Invalid release channel");
     }
+    if (deps.updater) {
+      return deps.updater.setChannel(channel);
+    }
     updaterState.channel = channel;
     return { ...updaterState };
   });
+
+  ipcMain.handle(IPC_CHANNELS.UPDATER_DOWNLOAD, () => (deps.updater ? deps.updater.download() : Promise.resolve({ ...updaterState })));
+
+  ipcMain.handle(IPC_CHANNELS.UPDATER_INSTALL, () => (deps.updater ? deps.updater.install() : Promise.resolve({ ...updaterState })));
 
   ipcMain.handle(IPC_CHANNELS.DEEPLINK_GET_PENDING, () => deps.consumePendingDeepLink?.() ?? null);
 

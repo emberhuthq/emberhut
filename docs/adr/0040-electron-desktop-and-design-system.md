@@ -1,6 +1,6 @@
 # 0040. Electron Desktop and Foundational Design System
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-03
 - Builds on: [ADR 0003](0003-monorepo-layout.md) (monorepo layout), [ADR 0006](0006-report-webview.md) (HTML report rendering), [ADR 0030](0030-the-hut-inside-the-app.md) (local hut sidecar), [ADR 0036](0036-restarts-keep-turns.md) (clean drain on shutdown), [ADR 0038](0038-conversation-tree-and-hut-execution.md) (conversation tree and live stream), [ADR 0039](0039-static-release-feeds.md) (static release feeds)
 
@@ -24,7 +24,7 @@ We introduce `apps/desktop-electron` (`@emberhut/desktop-electron`) as the next-
 - When running locally, Electron manages the `emberhut-server` binary exactly per [ADR 0030](0030-the-hut-inside-the-app.md):
   - Discovery order: bundle executable directory (`Contents/MacOS/` on macOS, `resources/bin/` or executable directory on Windows/Linux), then `EMBERHUT_SERVER_BIN`.
   - Loopback port probing across `18990..19010` using `GET /health` and `GET /api/connect/probe` to reuse an existing hut matching the local `machine.key` without colliding with other local servers.
-  - Same `hut.json`, `emberhut.db`, `secrets/`, and log file locations so users switching between GPUI and Electron share one local hut state.
+  - Same `hut.json`, `emberhut.db`, `secrets/`, and log file locations so local hut state is preserved across upgrades.
   - Pairing via `emberhut-server pair --json` exchanged over `POST /api/auth/pair`.
   - Clean `SIGTERM` drain on shutdown per [ADR 0036](0036-restarts-keep-turns.md) (wait up to 15 s on explicit stop; non-blocking `SIGTERM` on app quit; `taskkill /PID <pid> /T /F` on Windows).
 
@@ -32,7 +32,7 @@ We introduce `apps/desktop-electron` (`@emberhut/desktop-electron`) as the next-
 
 To control Electron memory footprint and installer size:
 
-- **Single `BrowserWindow` architecture.** The app uses one `BrowserWindow` (zero hidden renderer windows or auxiliary background `BrowserWindow` instances). Secondary GPUI windows (Browser, Calendar, Sessions, Dark, Diary, Party, Quick Note) map onto dedicated workspace routes, split drawers, or dialogs inside the main window.
+- **Single `BrowserWindow` architecture.** The app uses one `BrowserWindow` (zero hidden renderer windows or auxiliary background `BrowserWindow` instances). Secondary desktop surfaces (Browser, Calendar, Sessions, Dark, Diary, Party, Quick Note) map onto dedicated workspace routes, split drawers, or dialogs inside the main window.
 - **Virtualized long lists.** Message histories, task boards, and session transcripts use `@tanstack/react-virtual`.
 - **Code splitting.** Secondary routes and heavy inspectors load lazily via `React.lazy()` so cold startup parses only the shell, design system, and active workspace view.
 - **Packaging guardrails (enforced in Phase 5).** Per-architecture builds only (never universal fat binaries), Chromium locale stripping (`en-US` / configured locales), `asar` bundling, and automated CI budgets for unpacked size and idle RSS.
@@ -54,16 +54,16 @@ Before feature screens are ported, `apps/desktop-electron/src/design-system/` es
 
 ### 5. Incremental parity and cutover
 
-- `apps/desktop` (GPUI) remains completely intact on `main` across Phases 1–4.
+- Feature parity was delivered incrementally across Phases 1–4 before retiring the GPUI desktop crate in Phase 5.
 - Feature parity is tracked in [`docs/desktop-parity-matrix.md`](../desktop-parity-matrix.md) across 5 milestone phases:
   1. Phase 1: Foundation, Design System, Design System Gallery, Electron shell, local hut sidecar, and core HTTP/SSE v3 client.
   2. Phase 2: Workspace shell, flagship chat (`LiveTurnV3` Chronicle Spine, subagents, plan dock, pinned messages, text-selection quoting, message queue / interrupt mode, composer, attachments, dictation, runtime capsule, HTML report pane).
   3. Phase 3: Core productivity views (`Needs you`, `Tasks` + task plans, `Sessions`, `Approvals`).
   4. Phase 4: Remaining feature parity (`Projects`, `Goals`, `People`, `Report`, `Huts`, `Working`/`Jobs`, `Scheduled`, `Calendar`, `Diary`, `Quick Note`, `Party`, `Dark`, `Browser`, complete `Settings`, onboarding, file viewer, `emberhut://` deep links).
-  5. Phase 5: `electron-builder` per-arch packaging, code signing/notarization, static release feed auto-updater wiring, full Playwright E2E parity sign-off, and GPUI retirement.
+  5. Phase 5: `electron-builder` per-arch packaging, code signing/notarization, static release feed auto-updater wiring, full Playwright E2E parity sign-off, and GPUI retirement (complete).
 
 ## Consequences
 
 - **Consistent cross-platform UI.** macOS, Windows, and Linux share one React UI, native text selection, and sandboxed HTML report iframe rendering.
-- **Higher baseline memory than GPUI.** Chromium adds baseline process overhead compared to GPUI; the single-`BrowserWindow` rule, virtualization, lazy routes, and locale stripping bound this cost explicitly.
-- **Temporary dual desktop apps.** Until Phase 5 cutover, desktop changes targeting shipped GPUI users remain isolated in `apps/desktop`, while new desktop work lands incrementally in `apps/desktop-electron`.
+- **Higher baseline memory than native GPUI.** Chromium adds baseline process overhead; the single-`BrowserWindow` rule, virtualization, lazy routes, and locale stripping bound this cost explicitly.
+- **Single desktop codebase.** With Phase 5 cutover complete, `apps/desktop-electron` is the sole desktop client in the monorepo, simplifying release packaging and frontend maintenance.

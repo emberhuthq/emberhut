@@ -90,7 +90,7 @@ export function WorkingPage() {
     async (fresh = false) => {
       const client = store.getState().getClient();
       if (!client || connectionMode === "preview") {
-        setPage((prev) => prev ?? PREVIEW_JOBS);
+        setPage((prev) => (connectionMode === "preview" ? (prev ?? PREVIEW_JOBS) : prev));
         setProblem(null);
         return;
       }

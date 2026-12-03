@@ -37,8 +37,9 @@ page takes you from download to your first message.
 Every build is a release on [GitHub](https://github.com/emberhuthq/emberhut/releases), and the
 [download page](https://emberhut.com/download/) picks the right file for you.
 
-- **macOS:** open `Emberhut-V-macos-universal.dmg` and drag Emberhut onto Applications.
-- **Windows:** run `Emberhut-V-windows-x64.msi`. The installer isn't code-signed yet, so check it
+- **macOS:** open `Emberhut-V-macos-arm64.dmg` (Apple silicon) or `Emberhut-V-macos-x64.dmg`
+  (Intel) and drag Emberhut onto Applications.
+- **Windows:** run `Emberhut-V-windows-x64.exe`. The installer isn't code-signed yet, so check it
   against `SHA256SUMS` first, and choose **More info**, then **Run anyway** if SmartScreen stops it.
 - **The hut on its own:** unpack the `emberhut-server` archive for your system.
 

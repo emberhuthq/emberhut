@@ -98,6 +98,15 @@ export function Composer({ roomId, roomName, isWorking, voiceSupported }: Compos
       return;
     }
     try {
+      const micStatus = await bridge.shell.requestMicrophone();
+      if (micStatus === "denied" || micStatus === "restricted") {
+        pushToast({
+          title: "Microphone access denied",
+          description: "Allow microphone access for Emberhut in system privacy settings.",
+          tone: "danger",
+        });
+        return;
+      }
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       mediaStreamRef.current = stream;
       audioChunksRef.current = [];
@@ -148,13 +157,24 @@ export function Composer({ roomId, roomName, isWorking, voiceSupported }: Compos
     setTranscribing(true);
 
     recorder.onstop = () => {
-      const blob = new Blob(audioChunksRef.current, { type: recorder.mimeType || "audio/webm" });
+      const mime = recorder.mimeType || "audio/webm";
+      const blob = new Blob(audioChunksRef.current, { type: mime });
       mediaStreamRef.current?.getTracks().forEach((t) => t.stop());
       mediaStreamRef.current = null;
 
+      const ext = mime.includes("mp4") ? "m4a" : mime.includes("ogg") ? "ogg" : mime.includes("wav") ? "wav" : "webm";
+      const st = store.getState().state;
+      const hintWords = Array.from(
+        new Set(
+          [roomName, ...(st?.rooms?.map((r) => r.name) ?? []), ...(st?.projects?.slice(0, 12).map((p) => p.name) ?? [])]
+            .map((w) => w.trim())
+            .filter((w) => w.length >= 2 && w.length <= 40),
+        ),
+      ).slice(0, 20);
+
       store
         .getState()
-        .transcribeAudio(blob, `dictation-${Date.now()}.webm`)
+        .transcribeAudio(blob, `dictation-${Date.now()}.${ext}`, hintWords)
         .then((transcript) => {
           const clean = transcript.trim();
           if (clean) {
@@ -300,6 +320,7 @@ export function Composer({ roomId, roomName, isWorking, voiceSupported }: Compos
             </Tooltip>
 
             <Textarea
+              data-testid="composer-input"
               aria-label={`Message ${roomName}`}
               placeholder={isWorking ? `Send next prompt (${busySendMode})…` : `Message ${roomName}…`}
               rows={1}

@@ -84,7 +84,6 @@ pub(crate) fn run(args: &HandsArgs) -> anyhow::Result<()> {
         .with_context(|| format!("writing {}", entitlements.display()))?;
     let seal = sign::Seal {
         entitlements: Some(&entitlements),
-        ..sign::Seal::default()
     };
     sign::sign(&signing, &bundle, seal)?;
 

@@ -60,7 +60,7 @@ export interface SessionDetailPageProps {
   onOpenExternal: (url: string) => void;
 }
 
-function ToolStepCard({ step }: { step: SessionStep }) {
+function ToolStepCard({ step, onOpenFile }: { step: SessionStep; onOpenFile?: (file: ChatFile) => void }) {
   const defaultExpanded = Boolean(step.diff || step.error || step.todos?.length || step.questions?.length);
   const [expanded, setExpanded] = useState(defaultExpanded);
 
@@ -124,7 +124,7 @@ function ToolStepCard({ step }: { step: SessionStep }) {
           {step.files && step.files.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
               {step.files.map((f, idx) => (
-                <Chip key={`${f.name}-${idx}`} label={f.name} />
+                <Chip key={`${f.name}-${idx}`} label={f.name} onClick={f.url && onOpenFile ? () => onOpenFile(f) : undefined} />
               ))}
             </div>
           )}
@@ -327,8 +327,11 @@ export function SessionDetailPage({ sessionId, agentId, isMac, onOpenExternal }:
     if (storeAccounts.length > 0) {
       return storeAccounts.map((a) => ({ id: a.id, name: a.name, used5h: a.used5h ?? null, used7d: a.used7d ?? null }));
     }
-    return PREVIEW_ROOM_ACCOUNT.accounts.map((a) => ({ id: a.id, name: a.name, used5h: a.used5h ?? null, used7d: a.used7d ?? null }));
-  }, [storeAccounts, storeUsage]);
+    if (isPreview) {
+      return PREVIEW_ROOM_ACCOUNT.accounts.map((a) => ({ id: a.id, name: a.name, used5h: a.used5h ?? null, used7d: a.used7d ?? null }));
+    }
+    return [];
+  }, [isPreview, storeAccounts, storeUsage]);
 
   const tasksList = useMemo(() => (isPreview && storeIssues.length <= 2 ? PREVIEW_ISSUES : storeIssues), [isPreview, storeIssues]);
 
@@ -524,7 +527,11 @@ export function SessionDetailPage({ sessionId, agentId, isMac, onOpenExternal }:
                     {step.files && step.files.length > 0 && (
                       <div className="flex flex-wrap gap-1">
                         {step.files.map((f, idx) => (
-                          <Chip key={`${f.name}-${idx}`} label={f.name} />
+                          <Chip
+                            key={`${f.name}-${idx}`}
+                            label={f.name}
+                            onClick={f.url ? () => store.getState().openFileViewer(f, "modal") : undefined}
+                          />
                         ))}
                       </div>
                     )}
@@ -534,7 +541,7 @@ export function SessionDetailPage({ sessionId, agentId, isMac, onOpenExternal }:
             }
 
             if (step.kind === "tool") {
-              return <ToolStepCard key={step.seq} step={step} />;
+              return <ToolStepCard key={step.seq} step={step} onOpenFile={(f) => store.getState().openFileViewer(f, "modal")} />;
             }
 
             if (step.kind === "assistant" && step.text) {

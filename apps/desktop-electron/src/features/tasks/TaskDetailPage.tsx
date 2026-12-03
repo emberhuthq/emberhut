@@ -218,8 +218,18 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
         fireAndForget(handleArchive());
       }
     };
+    const onMenuTaskShortcut = (e: Event) => {
+      const detail = (e as CustomEvent<{ kind?: string }>).detail;
+      if (detail?.kind === "taskMainAction") fireAndForget(handleToggleDone());
+      else if (detail?.kind === "taskNotNow") fireAndForget(handlePark());
+      else if (detail?.kind === "taskArchive") fireAndForget(handleArchive());
+    };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("emberhut:task-shortcut", onMenuTaskShortcut);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("emberhut:task-shortcut", onMenuTaskShortcut);
+    };
   });
 
   if (!task) {
@@ -505,6 +515,9 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
               artifacts={task.artifacts}
               submitting={submittingDecision}
               onOpenExternal={onOpenExternal}
+              onOpenFile={(file) =>
+                store.getState().openFileViewer({ name: file.name, url: file.url, kind: "file", path: file.url }, "modal")
+              }
               onSubmitChoice={handleSubmitDecision}
             />
           )}
@@ -744,7 +757,14 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
                         <Button
                           size="sm"
                           variant="ghost"
-                          onClick={() => onOpenExternal(art.url)}
+                          onClick={() => {
+                            const isWeb = /^https?:\/\//i.test(art.url) && !art.url.includes("/uploads/");
+                            if (isWeb) {
+                              onOpenExternal(art.url);
+                            } else {
+                              store.getState().openFileViewer({ name: art.name, url: art.url, kind: "file", path: art.url }, "modal");
+                            }
+                          }}
                           iconRight={<ExternalLink className="h-3 w-3" aria-hidden="true" />}
                         >
                           Open

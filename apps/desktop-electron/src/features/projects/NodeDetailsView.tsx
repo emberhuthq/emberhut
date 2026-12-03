@@ -38,6 +38,37 @@ export function NodeDetailsView({ roomId }: NodeDetailsViewProps) {
     setSummary(serverCard?.summary ?? "");
   }, [roomId, serverCard?.summary]);
 
+  useEffect(() => {
+    const client = store.getState().getClient();
+    if (!client || connectionMode === "preview") return;
+    let cancelled = false;
+    setProblem(null);
+    Promise.all([client.roomCard(roomId), client.roomLinks(roomId)])
+      .then(([cardRes, linksRes]) => {
+        if (cancelled) return;
+        store.setState((prev) =>
+          prev.state
+            ? {
+                state: {
+                  ...prev.state,
+                  nodeCard: cardRes.card ?? null,
+                  nodeLinks: linksRes.links ?? [],
+                },
+              }
+            : prev,
+        );
+        setSummary(cardRes.card?.summary ?? "");
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setProblem(err instanceof Error ? err.message : "Could not load node details");
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [connectionMode, roomId, store]);
+
   const targets = useMemo(() => {
     const rooms = (state?.rooms ?? []).filter((r) => r.id !== roomId && r.active);
     return rooms.slice(0, 8);

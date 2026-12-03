@@ -5,6 +5,9 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { CredentialStore, normalizeServerKey } from "./credentials.ts";
 import {
+  buildLaunchAgentPlist,
+  buildSidecarPathEnv,
+  buildSystemdUnit,
   databaseUrlFromPath,
   findServerBinary,
   HutSidecar,
@@ -86,11 +89,14 @@ describe("HutSidecar paths, discovery, and lifecycle", () => {
 
     let alive = false;
     const spawnedCalls: string[][] = [];
+    const spawnedEnvs: Array<Record<string, string>> = [];
+    const syncCalls: string[][] = [];
     const terminatedPids: number[] = [];
 
     const runner: ProcessRunner = {
-      spawnDetachedLog: (_prog, args) => {
+      spawnDetachedLog: (_prog, args, _cwd, env) => {
         spawnedCalls.push(args);
+        spawnedEnvs.push(env);
         alive = true;
         return {
           pid: 4242,
@@ -101,6 +107,7 @@ describe("HutSidecar paths, discovery, and lifecycle", () => {
         };
       },
       runSync: (_prog, args) => {
+        syncCalls.push(args);
         if (args[0] === "pair") {
           return { ok: true, stdout: '{"code":"MINT-9876"}\n', stderr: "" };
         }
@@ -141,12 +148,83 @@ describe("HutSidecar paths, discovery, and lifecycle", () => {
     expect(started.running).toBe(true);
     expect(started.port).toBe(18991);
     expect(spawnedCalls[0]).toContain("127.0.0.1:18991");
+    expect(spawnedEnvs[0]?.PATH).toContain(".cargo");
+    expect(syncCalls.some((c) => c[0] === "id" && c[1] === "--machine-key")).toBe(true);
 
     const paired = await sidecar.pairCode();
     expect(paired.code).toBe("MINT-9876");
 
     sidecar.letGoOnQuit();
     expect(terminatedPids).toEqual([4242]);
+  });
+
+  it("writes systemd unit and launchd plist on Keep Lit toggle and cleans them up when disabled", async () => {
+    const files = new Map<string, string>();
+    const syncCommands: Array<{ prog: string; args: string[] }> = [];
+    const linuxPaths = resolveHutPaths("linux", "/home/example", {});
+    files.set(linuxPaths.machineKeyPath, "k");
+
+    const fakeFs: SidecarFs = {
+      exists: (t) => files.has(t),
+      isExecutableFile: () => true,
+      ensureDirPrivate: () => undefined,
+      ensureFilePrivate: () => undefined,
+      readText: (t) => files.get(t) ?? null,
+      writeTextPrivate: (t, c) => {
+        files.set(t, c);
+      },
+      removeFile: (t) => {
+        files.delete(t);
+      },
+    };
+
+    const linuxSidecar = new HutSidecar({
+      platform: "linux",
+      paths: linuxPaths,
+      binaryPath: "/usr/local/bin/emberhut-server",
+      runner: {
+        spawnDetachedLog: () => ({ pid: 99, hasExited: () => false, kill: () => undefined }),
+        runSync: (prog, args) => {
+          syncCommands.push({ prog, args });
+          return { ok: true, stdout: "", stderr: "" };
+        },
+        terminatePid: () => undefined,
+        isPidAlive: () => true,
+      },
+      prober: {
+        checkHealth: () => Promise.resolve(true),
+        probeMachineId: () => Promise.resolve("m"),
+      },
+      fs: fakeFs,
+    });
+
+    await linuxSidecar.setKeepLit({ whenClosed: true, atLogin: true });
+    expect(files.has(linuxPaths.systemdUnitPath!)).toBe(true);
+    expect(files.get(linuxPaths.systemdUnitPath!)).toContain("UMask=0077");
+    expect(syncCommands.some((c) => c.prog === "systemctl" && c.args.includes("enable"))).toBe(true);
+
+    await linuxSidecar.setKeepLit({ whenClosed: false, atLogin: false });
+    expect(files.has(linuxPaths.systemdUnitPath!)).toBe(false);
+    expect(syncCommands.some((c) => c.prog === "systemctl" && c.args.includes("disable"))).toBe(true);
+
+    const plist = buildLaunchAgentPlist({
+      binary: "/Applications/Emberhut.app/Contents/MacOS/emberhut-server",
+      args: ["serve", "--listen", "127.0.0.1:18990"],
+      dataDir: "/Users/example/Library/Application Support/Emberhut/Hut",
+      logPath: "/Users/example/Library/Logs/Emberhut/hut.log",
+      pathEnv: buildSidecarPathEnv("darwin", "/Users/example", "/usr/bin"),
+      atLogin: true,
+    });
+    expect(plist).toContain("com.emberhut.hut");
+    expect(plist).toContain("<key>RunAtLoad</key><true/>");
+    const unit = buildSystemdUnit({
+      binary: "/usr/bin/emberhut-server",
+      args: ["serve"],
+      dataDir: "/var/lib/emberhut",
+      logPath: "/var/log/hut.log",
+      pathEnv: "/usr/bin:/bin",
+    });
+    expect(unit).toContain("ExecStart=");
   });
 
   it("reads log tail lines and preserves process when Keep Lit is enabled", async () => {
@@ -211,6 +289,7 @@ describe("CredentialStore and external URL security", () => {
       refreshToken: "secret-refresh-token",
       deviceId: 7,
     });
+    expect(store.listServers()).toEqual(["http://127.0.0.1:18990"]);
 
     const loaded = store.getSession("http://127.0.0.1:18990");
     expect(loaded?.accessToken).toBe("secret-access-token");

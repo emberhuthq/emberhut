@@ -1,12 +1,12 @@
 //! The updater's manifests for a GitHub release ("the feed"), `SHA256SUMS` and their
 //! signatures, made with the update key, and the check that reads them back as the app does.
 //!
-//! Each desktop installer gets one feed, `emberhut-desktop-<platform>.json`: an
-//! [`emberhut_api::releases::ReleaseFeed`] with this one release, whose assets point at the
-//! installer by its absolute GitHub download URL. Each asset's signature is a minisign signature
-//! of the installer with [`emberhut_api::releases::update_comment`] as its trusted comment, the
-//! line the app checks. The universal macOS disk image is listed twice, for `arm64` and
-//! `x86_64`, each with its own signature, since the comment names the arch.
+//! Each desktop platform gets one feed, `emberhut-desktop-<platform>.json`: an
+//! [`emberhut_api::releases::ReleaseFeed`] with this one release, whose assets point at each
+//! architecture's installer by its absolute GitHub download URL (`Emberhut-<version>-macos-arm64.dmg`,
+//! `Emberhut-<version>-macos-x64.dmg`, `Emberhut-<version>-windows-x64.exe`). Each asset's
+//! signature is a minisign signature of that installer file with
+//! [`emberhut_api::releases::update_comment`] as its trusted comment.
 
 use std::fs::{self, File};
 use std::io::{self, Read as _};
@@ -30,7 +30,7 @@ pub(crate) const PRODUCT: &str = "emberhut-desktop";
 pub(crate) const SUMS: &str = "SHA256SUMS";
 /// The checksum list's signature.
 pub(crate) const SUMS_SIGNATURE: &str = "SHA256SUMS.minisig";
-/// The runner's and the command line's install scripts (runner-release.yml, cli-release.yml):
+/// The runner's and the command line's install scripts (`runner-release.yml`, `cli-release.yml`):
 /// the assets whose names carry no version, so `releases/latest/download/<name>` always finds
 /// the newest one. The version is written inside each script instead.
 const INSTALL_SCRIPTS: [&str; 4] = [
@@ -40,34 +40,33 @@ const INSTALL_SCRIPTS: [&str; 4] = [
     "install-cli.ps1",
 ];
 
-/// A desktop installer the feed lists: its platform, file name and the processors it runs on.
+/// A desktop platform and its per-architecture installer filenames for one release.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Installer {
     /// The feed's platform.
     pub(crate) platform: Platform,
-    /// The installer's file name for `version`.
-    pub(crate) file: String,
-    /// The processors one asset entry each is listed for.
-    pub(crate) arches: Vec<Arch>,
+    /// Each supported architecture paired with its installer filename for `version`.
+    pub(crate) files: Vec<(Arch, String)>,
     /// The oldest system it runs on.
     pub(crate) minimum_os: &'static str,
 }
 
-/// The desktop installers of `version`, by platform: the universal macOS disk image and the
-/// Windows x64 installer.
+/// The desktop installers of `version`, by platform: per-architecture macOS disk images (`arm64`
+/// and `x64`) and the Windows x64 NSIS installer (`.exe`).
 #[must_use]
 pub(crate) fn installers(version: &str) -> [Installer; 2] {
     [
         Installer {
             platform: Platform::Macos,
-            file: format!("Emberhut-{version}-macos-universal.dmg"),
-            arches: vec![Arch::Arm64, Arch::X86_64],
+            files: vec![
+                (Arch::Arm64, format!("Emberhut-{version}-macos-arm64.dmg")),
+                (Arch::X86_64, format!("Emberhut-{version}-macos-x64.dmg")),
+            ],
             minimum_os: "13.0",
         },
         Installer {
             platform: Platform::Windows,
-            file: format!("Emberhut-{version}-windows-x64.msi"),
-            arches: vec![Arch::X86_64],
+            files: vec![(Arch::X86_64, format!("Emberhut-{version}-windows-x64.exe"))],
             minimum_os: "10.0.19041",
         },
     ]
@@ -269,13 +268,13 @@ fn plain_file_name(path: &Path) -> anyhow::Result<&str> {
     Ok(name)
 }
 
-/// Writes the feed of every desktop installer among the assets, then `SHA256SUMS` (of every
-/// asset and feed) and its signature, into `out_dir`. Returns the files written.
+/// Writes the feed of every desktop platform present among the assets, then `SHA256SUMS` (of
+/// every asset and feed) and its signature, into `out_dir`. Returns the files written.
 ///
 /// # Errors
 ///
-/// Fails when an asset is missing, named for another version or listed twice, the notes are
-/// too long, or writing or signing fails.
+/// Fails when an asset is missing, only a subset of a platform's arches are provided, named for
+/// another version or listed twice, the notes are too long, or writing or signing fails.
 pub(crate) fn write(
     input: &FeedInput<'_>,
     key: &UpdateKey,
@@ -310,10 +309,33 @@ pub(crate) fn write(
 
     let mut written = Vec::new();
     for installer in installers(&version) {
-        let Some((_, path)) = files.iter().find(|(name, _)| *name == installer.file) else {
+        let matched: Vec<(&Arch, &str, &Path)> = installer
+            .files
+            .iter()
+            .filter_map(|(arch, file_name)| {
+                files
+                    .iter()
+                    .find(|(name, _)| name == file_name)
+                    .map(|(_, path)| (arch, file_name.as_str(), path.as_path()))
+            })
+            .collect();
+        if matched.is_empty() {
             continue;
-        };
-        let feed = feed(input, &installer, path, key)?;
+        }
+        if matched.len() != installer.files.len() {
+            let missing: Vec<&str> = installer
+                .files
+                .iter()
+                .filter(|(_, file_name)| !files.iter().any(|(name, _)| name == file_name))
+                .map(|(_, file_name)| file_name.as_str())
+                .collect();
+            bail!(
+                "{} has some installers but is missing {}",
+                installer.platform,
+                missing.join(", ")
+            );
+        }
+        let feed = feed(input, &installer, &matched, key)?;
         let out = out_dir.join(feed_name(&installer.platform));
         let mut json = serde_json::to_string_pretty(&feed).context("writing the feed's JSON")?;
         json.push('\n');
@@ -356,20 +378,19 @@ pub(crate) fn sums_comment(tag: &Tag) -> String {
     format!("emberhut {} {SUMS}", tag.version())
 }
 
-/// The feed of `installer`, the file at `path`, signed for each of its arches.
+/// The feed of `installer`, signing each architecture's installer file individually.
 fn feed(
     input: &FeedInput<'_>,
     installer: &Installer,
-    path: &Path,
+    matched: &[(&Arch, &str, &Path)],
     key: &UpdateKey,
 ) -> anyhow::Result<ReleaseFeed> {
-    let (sha256, size) = digest(path)?;
     let version = input.tag.version();
     let build = Build::new(input.tag.build());
-    let assets = installer
-        .arches
+    let assets = matched
         .iter()
-        .map(|arch| {
+        .map(|(arch, file_name, path)| {
+            let (sha256, size) = digest(path)?;
             let comment = update_comment(
                 PRODUCT,
                 &installer.platform,
@@ -381,8 +402,8 @@ fn feed(
             );
             let file = File::open(path).with_context(|| format!("opening {}", path.display()))?;
             Ok(Asset {
-                arch: arch.clone(),
-                url: download_url(input.tag, &installer.file),
+                arch: (*arch).clone(),
+                url: download_url(input.tag, file_name),
                 size,
                 sha256: hex(&sha256),
                 signature: key.sign(file, &comment)?,
@@ -444,6 +465,93 @@ fn verify_signature(
     Ok(())
 }
 
+/// Verifies a single platform's release feed and returns how many asset signatures passed.
+fn verify_platform_feed(
+    path: &Path,
+    dir: &Path,
+    tag: &Tag,
+    public: &minisign_verify::PublicKey,
+    installer: &Installer,
+) -> anyhow::Result<usize> {
+    let version = tag.version();
+    let text = fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+    let feed: ReleaseFeed = serde_json::from_str(&text)
+        .with_context(|| format!("{} isn't a release feed", path.display()))?;
+    ensure!(
+        feed.format == FORMAT && feed.product == PRODUCT && feed.platform == installer.platform,
+        "{} is format {} of {} for {}, not format {FORMAT} of {PRODUCT} for {}",
+        path.display(),
+        feed.format,
+        feed.product,
+        feed.platform,
+        installer.platform
+    );
+    let [release] = feed.releases.as_slice() else {
+        bail!(
+            "{} lists {} releases, not one",
+            path.display(),
+            feed.releases.len()
+        );
+    };
+    ensure!(
+        release.version == version && release.build == Build::new(tag.build()),
+        "{} is for {} build {}, not {version} build {}",
+        path.display(),
+        release.version,
+        release.build,
+        tag.build()
+    );
+    ensure!(
+        release.minimum_os.as_deref() == Some(installer.minimum_os),
+        "{}: minimumOs isn't {}",
+        path.display(),
+        installer.minimum_os
+    );
+    let arches: Vec<&Arch> = release.assets.iter().map(|asset| &asset.arch).collect();
+    let expected_arches: Vec<&Arch> = installer.files.iter().map(|(arch, _)| arch).collect();
+    ensure!(
+        arches == expected_arches,
+        "{} lists the arches {arches:?}, not {expected_arches:?}",
+        path.display(),
+    );
+    let mut checked = 0;
+    for asset in &release.assets {
+        let (_, file_name) = installer
+            .files
+            .iter()
+            .find(|(arch, _)| arch == &asset.arch)
+            .with_context(|| format!("{}: unexpected arch {}", path.display(), asset.arch))?;
+        let file = dir.join(file_name);
+        let (sha256, size) = digest(&file)?;
+        ensure!(
+            asset.url == download_url(tag, file_name),
+            "{}: the {} asset's URL is {}",
+            path.display(),
+            asset.arch,
+            asset.url
+        );
+        ensure!(
+            asset.size == size && asset.sha256 == hex(&sha256),
+            "{}: the {} asset's size or SHA-256 isn't {}'s",
+            path.display(),
+            asset.arch,
+            file_name
+        );
+        let comment = update_comment(
+            PRODUCT,
+            &installer.platform,
+            &asset.arch,
+            &release.version,
+            release.build,
+            &sha256,
+            &release.notes,
+        );
+        verify_signature(public, &file, &asset.signature, &comment)?;
+        checked += 1;
+    }
+    Ok(checked)
+}
+
 /// Reads back what [`write()`] made in `dir` for `tag`, as the app would: every feed's shape,
 /// URLs, sizes, hashes and signatures (by `public_key`, base64), and `SHA256SUMS` with its
 /// signature. The assets are looked up in `dir` by name. `expect` names the platforms whose feed
@@ -472,76 +580,7 @@ pub(crate) fn verify(
             );
             continue;
         }
-        let text =
-            fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
-        let feed: ReleaseFeed = serde_json::from_str(&text)
-            .with_context(|| format!("{} isn't a release feed", path.display()))?;
-        ensure!(
-            feed.format == FORMAT && feed.product == PRODUCT && feed.platform == installer.platform,
-            "{} is format {} of {} for {}, not format {FORMAT} of {PRODUCT} for {}",
-            path.display(),
-            feed.format,
-            feed.product,
-            feed.platform,
-            installer.platform
-        );
-        let [release] = feed.releases.as_slice() else {
-            bail!(
-                "{} lists {} releases, not one",
-                path.display(),
-                feed.releases.len()
-            );
-        };
-        ensure!(
-            release.version == version && release.build == Build::new(tag.build()),
-            "{} is for {} build {}, not {version} build {}",
-            path.display(),
-            release.version,
-            release.build,
-            tag.build()
-        );
-        ensure!(
-            release.minimum_os.as_deref() == Some(installer.minimum_os),
-            "{}: minimumOs isn't {}",
-            path.display(),
-            installer.minimum_os
-        );
-        let arches: Vec<&Arch> = release.assets.iter().map(|asset| &asset.arch).collect();
-        ensure!(
-            arches == installer.arches.iter().collect::<Vec<_>>(),
-            "{} lists the arches {arches:?}, not {:?}",
-            path.display(),
-            installer.arches
-        );
-        let file = dir.join(&installer.file);
-        let (sha256, size) = digest(&file)?;
-        for asset in &release.assets {
-            ensure!(
-                asset.url == download_url(tag, &installer.file),
-                "{}: the {} asset's URL is {}",
-                path.display(),
-                asset.arch,
-                asset.url
-            );
-            ensure!(
-                asset.size == size && asset.sha256 == hex(&sha256),
-                "{}: the {} asset's size or SHA-256 isn't {}'s",
-                path.display(),
-                asset.arch,
-                installer.file
-            );
-            let comment = update_comment(
-                PRODUCT,
-                &installer.platform,
-                &asset.arch,
-                &release.version,
-                release.build,
-                &sha256,
-                &release.notes,
-            );
-            verify_signature(&public, &file, &asset.signature, &comment)?;
-            checked += 1;
-        }
+        checked += verify_platform_feed(&path, dir, tag, &public, &installer)?;
     }
 
     let sums_path = dir.join(SUMS);
@@ -582,11 +621,12 @@ mod tests {
         UpdateKey::from_pair(minisign::KeyPair::generate_unencrypted_keypair().unwrap())
     }
 
-    /// A release's assets, as small files in `dir`.
+    /// A release's assets, as distinct small files in `dir`.
     fn assets(dir: &Path, version: &str) -> Vec<PathBuf> {
         [
-            format!("Emberhut-{version}-macos-universal.dmg"),
-            format!("Emberhut-{version}-windows-x64.msi"),
+            format!("Emberhut-{version}-macos-arm64.dmg"),
+            format!("Emberhut-{version}-macos-x64.dmg"),
+            format!("Emberhut-{version}-windows-x64.exe"),
             format!("emberhut-server-{version}-linux-x64.tar.gz"),
             format!("emberhut-server-{version}-windows-x64.zip"),
         ]
@@ -646,11 +686,17 @@ mod tests {
             panic!("two assets")
         };
         assert_eq!((&arm.arch, &intel.arch), (&Arch::Arm64, &Arch::X86_64));
-        assert_eq!(arm.url, intel.url);
+        assert_ne!(arm.url, intel.url);
+        assert_ne!(arm.sha256, intel.sha256);
         assert_eq!(
             arm.url,
             "https://github.com/emberhuthq/emberhut/releases/download/v0.1.0-alpha.1/\
-             Emberhut-0.1.0-alpha.1-macos-universal.dmg"
+             Emberhut-0.1.0-alpha.1-macos-arm64.dmg"
+        );
+        assert_eq!(
+            intel.url,
+            "https://github.com/emberhuthq/emberhut/releases/download/v0.1.0-alpha.1/\
+             Emberhut-0.1.0-alpha.1-macos-x64.dmg"
         );
         assert!(arm.signature.contains(
             "trusted comment: emberhut-desktop macos arm64 0.1.0-alpha.1 build 10001 sha256:"
@@ -670,6 +716,11 @@ mod tests {
             Some("10.0.19041")
         );
         assert_eq!(windows.releases[0].assets.len(), 1);
+        assert_eq!(
+            windows.releases[0].assets[0].url,
+            "https://github.com/emberhuthq/emberhut/releases/download/v0.1.0-alpha.1/\
+             Emberhut-0.1.0-alpha.1-windows-x64.exe"
+        );
         assert!(
             windows.releases[0].assets[0]
                 .signature
@@ -681,8 +732,9 @@ mod tests {
         assert_eq!(
             names,
             [
-                "Emberhut-0.1.0-alpha.1-macos-universal.dmg",
-                "Emberhut-0.1.0-alpha.1-windows-x64.msi",
+                "Emberhut-0.1.0-alpha.1-macos-arm64.dmg",
+                "Emberhut-0.1.0-alpha.1-macos-x64.dmg",
+                "Emberhut-0.1.0-alpha.1-windows-x64.exe",
                 "emberhut-desktop-macos.json",
                 "emberhut-desktop-windows.json",
                 "emberhut-server-0.1.0-alpha.1-linux-x64.tar.gz",
@@ -737,18 +789,20 @@ mod tests {
     }
 
     #[test]
-    fn only_the_installers_present_get_a_feed() {
+    fn only_the_installers_present_get_a_feed_and_partial_arches_fail() {
         let dir = tempfile::tempdir().unwrap();
         let tag = Tag::parse("v0.1.0").unwrap();
-        let assets: Vec<PathBuf> = assets(dir.path(), "0.1.0")
-            .into_iter()
-            .filter(|path| !path.to_string_lossy().ends_with(".msi"))
+        let all = assets(dir.path(), "0.1.0");
+        let mac_only: Vec<PathBuf> = all
+            .iter()
+            .filter(|path| !path.to_string_lossy().ends_with(".exe"))
+            .cloned()
             .collect();
         let key = new_key();
         let input = FeedInput {
             tag: &tag,
             notes: "",
-            assets: &assets,
+            assets: &mac_only,
             moment: moment(),
         };
         write(&input, &key, dir.path()).unwrap();
@@ -762,6 +816,24 @@ mod tests {
                 .contains("emberhut-desktop-windows.json is missing"),
             "{err}"
         );
+
+        let partial: Vec<PathBuf> = all
+            .into_iter()
+            .filter(|path| !path.to_string_lossy().ends_with("macos-x64.dmg"))
+            .collect();
+        let out = tempfile::tempdir().unwrap();
+        let err = write(
+            &FeedInput {
+                tag: &tag,
+                notes: "",
+                assets: &partial,
+                moment: moment(),
+            },
+            &key,
+            out.path(),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("macos-x64.dmg"), "{err}");
     }
 
     #[test]
@@ -841,8 +913,8 @@ mod tests {
             "{err}"
         );
         assert_eq!(
-            installers("0.2.0")[1].file,
-            "Emberhut-0.2.0-windows-x64.msi"
+            installers("0.2.0")[1].files[0].1,
+            "Emberhut-0.2.0-windows-x64.exe"
         );
     }
 

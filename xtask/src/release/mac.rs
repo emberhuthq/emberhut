@@ -4,17 +4,20 @@
 //!
 //! 1. the checks: a clean tree at exactly the tag, the tag as on `origin`, the release
 //!    workflow's tag run green, and the draft release there;
-//! 2. `bundle-macos --dist --universal --dmg --sign … --notarize` with the tag's version and
-//!    build, under `nice`;
-//! 3. the universal server: signed with the hardened runtime and a timestamp, notarized (as a
-//!    zip: a bare binary can't be stapled) and packed with the licenses and README;
-//! 4. Gatekeeper's checks and the app's `--self-check` smoke run, from the disk image, when a
-//!    desktop session is there for them;
-//! 5. both assets uploaded to the draft;
-//! 6. the runner's macOS archives that CI put on the draft unsigned, if any, signed, notarized,
-//!    repacked as they were and uploaded again (`release::runner`);
-//! 7. the workflow's publish stage started, unless `--no-publish`.
+//! 2. `emberhut-server` (`--profile dist`) built for both `aarch64-apple-darwin` and
+//!    `x86_64-apple-darwin`, joined with `lipo` into a universal server binary, signed with the
+//!    hardened runtime and a timestamp, notarized (as a zip), and packed into
+//!    `emberhut-server-<version>-macos-universal.tar.gz`;
+//! 3. `apps/desktop-electron` packaged per architecture (`arm64` and `x64`) with `electron-builder`,
+//!    each bundling its architecture-matched `emberhut-server` sidecar, Developer ID signed,
+//!    notarized and stapled, producing `Emberhut-<version>-macos-arm64.dmg` and
+//!    `Emberhut-<version>-macos-x64.dmg`, and Gatekeeper-verified;
+//! 4. both disk images and the universal server archive uploaded to the draft;
+//! 5. the runner's and command line's macOS archives that CI put on the draft unsigned, if any,
+//!    signed, notarized, repacked as they were and uploaded again (`release::tools`);
+//! 6. the workflow's publish stage started, unless `--no-publish`.
 
+use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -22,8 +25,13 @@ use std::process::Command;
 use anyhow::{Context as _, bail, ensure};
 use clap::{ArgGroup, Args};
 
-use crate::bundle_macos::plan::{BundlePlan, BundleVersion};
-use crate::bundle_macos::{self, BundleArgs, Layout, dmg, sign, tool};
+use crate::bundle_macos::app::{SERVER_EXECUTABLE, SERVER_PACKAGE, dmg_name};
+use crate::bundle_macos::build::{
+    CargoBuild, cargo_build, executable_for, release_rustflags, universal,
+};
+use crate::bundle_macos::plan::{BuildProfile, BundlePlan, UNIVERSAL_TARGETS};
+use crate::bundle_macos::validate::{FlagError, notarization, signing};
+use crate::bundle_macos::{self, Layout, dmg, sign, tool};
 use crate::cmd;
 use crate::files::{remove_dir_if_present, remove_file_if_present};
 use crate::release::feed::REPOSITORY;
@@ -31,7 +39,7 @@ use crate::release::git::check_tag_checkout;
 use crate::release::release_tag;
 use crate::release::tag::Tag;
 use crate::say;
-use crate::workspace::Workspace;
+use crate::workspace::{self, Workspace};
 
 /// The release workflow, as `gh` names it.
 pub(crate) const WORKFLOW: &str = "release.yml";
@@ -89,32 +97,25 @@ pub(crate) struct MacArgs {
 }
 
 impl MacArgs {
-    /// The `bundle-macos` plan of the release build of `tag`.
+    /// Validates signing and notarization credentials and builds a [`BundlePlan`].
     ///
     /// # Errors
     ///
-    /// Fails when the identity or the notary credentials don't make a notarized build.
-    pub(crate) fn plan(&self, tag: &Tag) -> anyhow::Result<BundlePlan> {
-        let mut plan = BundleArgs {
-            release: false,
-            dist: true,
-            automation: false,
+    /// Fails when the identity is empty/ad hoc or the notary credentials are incomplete.
+    pub(crate) fn plan(&self) -> Result<BundlePlan, FlagError> {
+        let sign = signing(Some(&self.sign))?;
+        let notary = notarization(
+            &sign,
+            self.keychain_profile.as_deref(),
+            self.notary_key.as_deref(),
+            self.notary_key_id.as_deref(),
+            self.notary_issuer.as_deref(),
+        )?;
+        Ok(BundlePlan {
             jobs: self.jobs,
-            sign: Some(self.sign.clone()),
-            notarize: true,
-            keychain_profile: self.keychain_profile.clone(),
-            notary_key: self.notary_key.clone(),
-            notary_key_id: self.notary_key_id.clone(),
-            notary_issuer: self.notary_issuer.clone(),
-            universal: true,
-            dmg: true,
-            no_hut: false,
-            no_runner: false,
-            install: false,
-        }
-        .plan()?;
-        plan.version = BundleVersion::release(tag);
-        Ok(plan)
+            signing: sign,
+            notarization: Some(notary),
+        })
     }
 }
 
@@ -125,8 +126,7 @@ pub(crate) fn server_archive(version: &str) -> (String, String) {
     (format!("{dir}.tar.gz"), dir)
 }
 
-/// The title release.yml's `run-name` gives the build stage's run of `tag` (the tag's push, or
-/// a `stage=build` rerun).
+/// The title `release.yml`'s `run-name` gives the build stage's run of `tag`.
 #[must_use]
 pub(crate) fn build_run_title(tag: &str) -> String {
     format!("Release {tag} (build)")
@@ -242,31 +242,157 @@ pub(crate) fn publish_command(tag: &Tag) -> Command {
     ])
 }
 
+/// The `cargo build` command that compiles `emberhut-server` (`--profile dist`) for both macOS
+/// architectures with `--remap-path-prefix` release paths.
+#[must_use]
+pub(crate) fn server_build_command(
+    cargo: OsString,
+    jobs: u16,
+    layout: &Layout,
+    tag: &Tag,
+) -> Command {
+    let mut command = cargo_build(
+        cargo,
+        &CargoBuild {
+            packages: &[SERVER_PACKAGE],
+            profile: BuildProfile::Dist,
+            jobs,
+            feature: None,
+            targets: &UNIVERSAL_TARGETS,
+        },
+        layout.root(),
+        layout.target(),
+    );
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let cargo_home = std::env::var_os("CARGO_HOME")
+        .map(PathBuf::from)
+        .or_else(|| home.as_ref().map(|home| home.join(".cargo")));
+    let flags = release_rustflags(
+        std::env::var("RUSTFLAGS").ok().as_deref(),
+        home.as_deref(),
+        cargo_home.as_deref(),
+        layout.root(),
+    );
+    command
+        .env("EMBERHUT_VERSION", tag.version())
+        .env("EMBERHUT_BUILD", tag.build().to_string())
+        .env("RUSTFLAGS", flags);
+    command
+}
+
+/// The `pnpm` command that packages and Developer ID signs the Electron app for `arch` (`arm64`
+/// or `x64`), staging `server_bin` inside the `.app` bundle.
+#[must_use]
+pub(crate) fn electron_pack_command(
+    root: &Path,
+    tag: &Tag,
+    arch: &str,
+    signing_identity: &str,
+    server_bin: &Path,
+) -> Command {
+    let script = if arch == "arm64" {
+        "pack:mac:arm64"
+    } else {
+        "pack:mac:x64"
+    };
+    let mut command = Command::new("pnpm");
+    command
+        .args([
+            "--filter",
+            "@emberhut/desktop-electron",
+            "run",
+            script,
+            "--",
+        ])
+        .arg(format!("-c.extraMetadata.version={}", tag.version()))
+        .arg(format!("-c.extraMetadata.emberhutBuild={}", tag.build()))
+        .current_dir(root)
+        .env("EMBERHUT_SERVER_BIN", server_bin)
+        .env("CSC_NAME", signing_identity)
+        .env("EMBERHUT_VERSION", tag.version())
+        .env("EMBERHUT_BUILD", tag.build().to_string());
+    command
+}
+
 /// Runs `release mac`.
 ///
 /// # Errors
 ///
-/// Fails when a check fails or any step does; nothing is uploaded before every asset is built,
-/// signed and notarized.
+/// Fails when a check fails or any build, signing, notarization, or upload step fails.
 pub(crate) fn run(args: &MacArgs) -> anyhow::Result<()> {
     bundle_macos::require_macos("release mac")?;
     let tag = release_tag(&args.tag)?;
-    let plan = args.plan(&tag)?;
+    let plan = args.plan()?;
+    let notarization = plan
+        .notarization
+        .as_ref()
+        .context("release mac requires notarization credentials")?;
     let layout = Layout::new(Workspace::discover()?);
     check(&tag, layout.root())?;
 
-    let bundled = bundle_macos::bundle(&plan, &layout)?;
-    let dmg = bundled
-        .dmg
-        .context("bundle-macos made no disk image with --dmg")?;
-    let server = bundled
-        .server
-        .context("bundle-macos built no server without --no-hut")?;
-    let archive = package_server(&plan, &layout, &server, &tag)?;
-    smoke(&layout, &dmg)?;
+    say("Building emberhut-server (--profile dist) for arm64 and x86_64");
+    let messages = cmd::stdout(&mut server_build_command(
+        workspace::cargo(),
+        plan.jobs,
+        &layout,
+        &tag,
+    ))?;
+    let server_arm64 = executable_for(&messages, SERVER_EXECUTABLE, "aarch64-apple-darwin")
+        .context("cargo built emberhut-server but named no aarch64-apple-darwin binary")?;
+    let server_x64 = executable_for(&messages, SERVER_EXECUTABLE, "x86_64-apple-darwin")
+        .context("cargo built emberhut-server but named no x86_64-apple-darwin binary")?;
+    let universal_server = universal(&messages, SERVER_EXECUTABLE, &layout.universal_dir("dist"))?;
+    let server_archive = package_server(&plan, &layout, &universal_server, &tag)?;
 
+    say("Preparing desktop-electron workspace dependencies and Electron binary");
+    cmd::run(
+        Command::new("pnpm")
+            .args(["install", "--frozen-lockfile"])
+            .current_dir(layout.root()),
+    )?;
+    cmd::run(
+        Command::new("pnpm")
+            .args([
+                "--filter",
+                "@emberhut/desktop-electron",
+                "run",
+                "electron:install",
+            ])
+            .current_dir(layout.root()),
+    )?;
+
+    let release_dir = layout.root().join("apps/desktop-electron/release");
+    let mut dmgs = Vec::with_capacity(2);
+    for (arch, server_bin) in [("arm64", &server_arm64), ("x64", &server_x64)] {
+        say(&format!("Packaging signed Electron DMG for macOS {arch}"));
+        cmd::run(&mut electron_pack_command(
+            layout.root(),
+            &tag,
+            arch,
+            plan.signing.codesign_identity(),
+            server_bin,
+        ))?;
+        let dmg_path = release_dir.join(dmg_name(&tag.version(), arch));
+        ensure!(
+            dmg_path.is_file(),
+            "expected packaged disk image at {}",
+            dmg_path.display()
+        );
+        sign::notarize_file(&dmg_path, notarization, &layout.notary_log())?;
+        sign::staple(&dmg_path)?;
+        if dmg::gui_session() {
+            cmd::run(&mut dmg::spctl_open_command(&dmg_path))?;
+            say(&format!("Gatekeeper accepts {}", dmg_path.display()));
+        } else {
+            say("Skipped Gatekeeper check (spctl): no logged-in desktop session");
+        }
+        dmgs.push(dmg_path);
+    }
+
+    let mut uploads = dmgs;
+    uploads.push(server_archive);
     say(&format!("Uploading to the draft release {}", tag.name()));
-    cmd::run(&mut upload_command(&tag, &[dmg, archive]))?;
+    cmd::run(&mut upload_command(&tag, &uploads))?;
     super::tools::sign_tools(&plan, &layout, &tag)?;
     if args.no_publish {
         say(&format!(
@@ -318,7 +444,7 @@ fn package_server(
     remove_dir_if_present(&work)?;
     let dir = work.join(&dir_name);
     fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
-    let server = dir.join("emberhut-server");
+    let server = dir.join(SERVER_EXECUTABLE);
     fs::copy(binary, &server)
         .with_context(|| format!("copying {} to {}", binary.display(), server.display()))?;
     for extra in SERVER_EXTRAS {
@@ -329,7 +455,7 @@ fn package_server(
     if let Some(notarization) = &plan.notarization {
         let upload = work.join("server-notary-upload.zip");
         sign::zip_bundle(&server, &upload)?;
-        let verdict = sign::notarize_file(&upload, notarization, &work.join("notary-log.txt"));
+        let verdict = sign::notarize_file(&upload, notarization, &layout.notary_log());
         remove_file_if_present(&upload)?;
         verdict?;
         say("Notarized the server (a bare binary can't be stapled; Gatekeeper checks it online)");
@@ -349,48 +475,23 @@ fn package_server(
     Ok(archive)
 }
 
-/// The app's smoke run from the disk image, as a person would open it, when a desktop session
-/// is there to draw in.
-fn smoke(layout: &Layout, dmg: &Path) -> anyhow::Result<()> {
-    if !dmg::gui_session() {
-        say("Skipped the --self-check smoke run: no logged-in desktop session");
-        return Ok(());
-    }
-    let mount = layout.out_dir().join("dmg-mount");
-    remove_dir_if_present(&mount)?;
-    fs::create_dir_all(&mount).with_context(|| format!("creating {}", mount.display()))?;
-    cmd::run(&mut dmg::attach_command(dmg, &mount))?;
-    say("Running the app from the disk image with --self-check");
-    let ran = cmd::run(
-        Command::new(
-            mount
-                .join("Emberhut.app")
-                .join("Contents")
-                .join("MacOS")
-                .join("emberhut-desktop"),
-        )
-        .args(["--self-check", "--background"]),
-    );
-    let detached = cmd::run(&mut dmg::detach_command(&mount));
-    ran.context("the app from the disk image failed its smoke run")?;
-    detached?;
-    say("The app from the disk image drew its first frame");
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use clap::{CommandFactory as _, FromArgMatches as _};
 
     use super::{
-        MacArgs, draft_problem, publish_command, run_list_command, server_archive,
-        tag_run_succeeded, upload_command,
+        MacArgs, draft_problem, electron_pack_command, publish_command, run_list_command,
+        server_archive, server_build_command, tag_run_succeeded, upload_command,
     };
+    use crate::bundle_macos::Layout;
     use crate::bundle_macos::plan::{Notarization, Signing};
     use crate::cli::{Cli, Task};
     use crate::cmd::describe;
     use crate::release::tag::Tag;
     use crate::release::{ReleaseArgs, Step};
+    use crate::workspace::Workspace;
 
     fn tag(name: &str) -> Tag {
         Tag::parse(name).unwrap()
@@ -421,7 +522,7 @@ mod tests {
     }
 
     #[test]
-    fn the_mac_leg_plans_a_notarized_universal_disk_image() {
+    fn the_mac_leg_plans_signing_and_notarization() {
         let args = parse(&[
             "--tag",
             "v0.1.0-alpha.1",
@@ -433,9 +534,7 @@ mod tests {
         .unwrap();
         assert_eq!(args.jobs, 4);
         assert!(!args.no_publish);
-        let plan = args.plan(&tag("v0.1.0-alpha.1")).unwrap();
-        assert!(plan.universal && plan.dmg && plan.hut && plan.runner && !plan.install);
-        assert_eq!(plan.profile.name(), "dist");
+        let plan = args.plan().unwrap();
         assert_eq!(
             plan.signing,
             Signing::Identity("Developer ID Application: Example (ABCDE12345)".into())
@@ -446,8 +545,6 @@ mod tests {
                 keychain_profile: "emberhut-notary".into()
             })
         );
-        assert_eq!(plan.version.bundle, "10001");
-        assert_eq!(plan.version.full, "0.1.0-alpha.1");
     }
 
     #[test]
@@ -474,8 +571,32 @@ mod tests {
         .unwrap();
         assert!(args.no_publish);
         assert!(
-            args.plan(&tag("v0.1.0")).is_err(),
+            args.plan().is_err(),
             "an ad hoc signature can't be notarized"
+        );
+    }
+
+    #[test]
+    fn server_build_and_electron_pack_commands_pass_version_and_sidecar() {
+        let layout = Layout::new(Workspace::new("/work/emberhut".into(), "/work/t".into()));
+        let t = tag("v0.1.0-alpha.1");
+        let build = server_build_command("cargo".into(), 4, &layout, &t);
+        assert!(describe(&build).contains("--package emberhut-server --profile dist"));
+        assert!(
+            describe(&build).contains("--target aarch64-apple-darwin --target x86_64-apple-darwin")
+        );
+
+        let pack = electron_pack_command(
+            layout.root(),
+            &t,
+            "arm64",
+            "Developer ID Application: Example",
+            Path::new("/work/t/aarch64-apple-darwin/dist/emberhut-server"),
+        );
+        assert_eq!(
+            describe(&pack),
+            "pnpm --filter @emberhut/desktop-electron run pack:mac:arm64 -- \
+             -c.extraMetadata.version=0.1.0-alpha.1 -c.extraMetadata.emberhutBuild=10001"
         );
     }
 

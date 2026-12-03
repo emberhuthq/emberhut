@@ -37,13 +37,6 @@ env:
   # Every warning fails the build: rustc, clippy, rustdoc and Cargo's own manifest warnings.
   CARGO_BUILD_WARNINGS: deny
   RUST_BACKTRACE: short
-  # A test run: the desktop app keeps its secrets out of the Keychain (apps/desktop/README.md).
-  EMBERHUT_TEST: "1"
-  # GPUI's system libraries on Ubuntu, and ALSA's for the desktop's microphone (dictation).
-  LINUX_DEPS: >-
-    libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev libx11-xcb-dev
-    libxcb1-dev libfontconfig-dev libfreetype-dev libssl-dev libzstd-dev pkg-config
-    libasound2-dev
 
 jobs:
   # Which operating systems the clippy, test and build jobs run on. macOS runners are the scarce
@@ -61,7 +54,6 @@ jobs:
     timeout-minutes: 5
     outputs:
       os: ${{ steps.os.outputs.os }}
-      windows: ${{ steps.os.outputs.windows }}
       rust: ${{ steps.os.outputs.rust }}
       js: ${{ steps.os.outputs.js }}
       extension: ${{ steps.os.outputs.extension }}
@@ -84,20 +76,18 @@ jobs:
           if [ "$EVENT" = schedule ]; then
             echo "The daily run: cargo deny alone, for advisories published since the last change."
             for k in $jobs; do if [ "$k" = deny ]; then out deny=true; else out "$k=false"; fi; done
-            out windows=false; out 'os=["linux"]'; exit 0
+            out 'os=["linux"]'; exit 0
           fi
           if [ "$EVENT" != pull_request ]; then
             # Main, tags and the manual runs that gate changes for main: every job.
             for k in $jobs; do out "$k=true"; done
-            out windows=true
             if [ "$EVENT" != workflow_dispatch ] || [ "$MANUAL_MACOS" = true ]; then out "os=$all"; exit 0; fi
             git fetch --quiet --depth=1 origin main
             changed=$(git diff --name-only FETCH_HEAD HEAD)
             printf 'changed:\n%s\n' "$changed"
-            # Paths outside the Mac build: the desktop embeds site/shared's logos and the Mac helper
-            # reads apps/extension/manifest.json, so those two stay in.
+            # Paths outside the Mac build: the Mac helper reads apps/extension/manifest.json, so that stays in.
             mac_free='^(apps/desktop-electron/|apps/mobile/|apps/web/|apps/extension/|site/|docs/|research/|website/|packages/|deploy/|patches/|crates/emberhut-relay/|\.github/dependabot\.yml$|\.gitleaks[^/]*\.toml$|(README|CONTRIBUTING|CODE_OF_CONDUCT|SECURITY)\.md$|LICENSE-|package\.json$|pnpm-(lock|workspace)\.yaml$|\.nvmrc$)'
-            mac_inside='^(site/shared/|apps/extension/manifest\.json$)'
+            mac_inside='^apps/extension/manifest\.json$'
             if [ -n "$changed" ] && ! grep -vE "$mac_free" <<<"$changed" | grep -q . && ! grep -qE "$mac_inside" <<<"$changed"; then
               echo "Nothing the Mac builds changed: no macOS legs."; out 'os=["linux","windows"]'
             else
@@ -111,10 +101,10 @@ jobs:
           changed=$(git diff --name-only "$BASE" HEAD)
           printf 'changed:\n%s\n' "$changed"
           has() { grep -qE "$1" <<<"$changed"; }
-          # Paths nothing in the Rust build reads (site/shared's logos and the extension's manifest are read).
+          # Paths nothing in the Rust build reads (apps/extension/manifest.json is read by apps/hands).
           rust_free='^(apps/desktop-electron/|apps/mobile/|apps/web/|apps/extension/|site/|docs/|research/|website/|packages/|deploy/|patches/|\.github/|\.gitleaks[^/]*\.toml$|\.gitignore$|[^/]+\.md$|LICENSE-|package\.json$|pnpm-(lock|workspace)\.yaml$|\.nvmrc$)'
           rust=false js=false extension=false deny=false machete=false
-          if grep -vE "$rust_free" <<<"$changed" | grep -q . || has '^(site/shared/|apps/extension/manifest\.json$)'; then rust=true; fi
+          if grep -vE "$rust_free" <<<"$changed" | grep -q . || has '^apps/extension/manifest\.json$'; then rust=true; fi
           has '^(apps/(desktop-electron|mobile|web|extension)/|website/|packages/|patches/|package\.json$|pnpm-(lock|workspace)\.yaml$|\.nvmrc$)' && js=true
           has '^(apps/extension/|package\.json$|pnpm-lock\.yaml$)' && extension=true
           has '(^|/)Cargo\.(toml|lock)$|^deny\.toml$' && deny=true
@@ -122,7 +112,7 @@ jobs:
           # A change to this workflow, or one with no files, runs every job but Windows, macOS and coverage.
           if [ -z "$changed" ] || has '^\.github/workflows/ci\.yml$'; then rust=true js=true extension=true deny=true machete=true; fi
           for k in rust js extension deny machete; do out "$k=${!k}"; done
-          out coverage=false; out windows=false; out 'os=["linux"]'
+          out coverage=false; out 'os=["linux"]'
           echo "jobs: rust=$rust js=$js extension=$extension deny=$deny machete=$machete"
 
   fmt:
@@ -138,9 +128,8 @@ jobs:
       - run: rustup show active-toolchain
       - run: cargo fmt --all --check
 
-  # On macOS and Windows too: the desktop's macOS-only code (its menu keys, the computer name, the
-  # automation's memory readout and its `unsafe`) is only seen by a macOS build, and the Windows
-  # code paths (the hut's folders and processes, a step's files) by a Windows one.
+  # On macOS and Windows too: platform-specific crates (apps/hands on macOS; the runner's
+  # service wrapper and folder checks on Windows) only compile on their native runners.
   clippy:
     name: clippy and rustdoc (${{ matrix.os }})
     needs: changes
@@ -155,11 +144,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - if: runner.os == 'Linux' && runner.environment == 'github-hosted'
-        run: |
-          read -ra deps <<< "$LINUX_DEPS"
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends "${deps[@]}"
       - if: runner.environment == 'github-hosted'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -186,11 +170,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - if: runner.os == 'Linux' && runner.environment == 'github-hosted'
-        run: |
-          read -ra deps <<< "$LINUX_DEPS"
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends "${deps[@]}"
       - if: runner.environment == 'github-hosted'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -212,28 +191,7 @@ jobs:
         run: |
           cargo build -p emberhut-server --locked
           EMBERHUT_SERVER_BIN="$PWD/target/debug/emberhut-server" cargo nextest run -p emberhut-cli --all-features --locked --profile ci --run-ignored only
-      # The hut for real on Windows (apps/desktop/src/hut/real_tests.rs): a built
-      # emberhut-server.exe started by the app's code with its files in a temporary home, a
-      # pairing code made and taken, and the hut stopped.
-      - name: a real hut starts, pairs and stops (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          cargo build -p emberhut-server --locked
-          $hutHome = Join-Path ([IO.Path]::GetTempPath()) "hut-home-$PID"
-          New-Item -ItemType Directory -Force (Join-Path $hutHome 'local') | Out-Null
-          $env:USERPROFILE = $hutHome
-          $env:LOCALAPPDATA = Join-Path $hutHome 'local'
-          $env:EMBERHUT_SERVER_BIN = (Resolve-Path target/debug/emberhut-server.exe).Path
-          cargo nextest run -p emberhut-desktop --all-features --locked --profile ci --run-ignored only -E 'test(=hut::real_tests::a_real_hut_starts_pairs_this_app_and_stops)'
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-  # Only the Windows job opens a window: the hosted Windows runners have a desktop session and
-  # Direct3D 11 through the WARP software renderer, so the release build's `--self-check` draws
-  # its first frame there. The hosted macOS runners are virtual machines, and GPUI draws with
-  # Metal, which they aren't known to offer; a launch check there is left until that is tried.
-  # The desktop's launch (and its runtime shader compile) is checked on a Mac with the
-  # automation build's `--bench start`; see apps/desktop/README.md.
   build:
     name: build (${{ matrix.os }}, release)
     needs: changes
@@ -248,11 +206,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - if: runner.os == 'Linux' && runner.environment == 'github-hosted'
-        run: |
-          read -ra deps <<< "$LINUX_DEPS"
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends "${deps[@]}"
       - if: runner.environment == 'github-hosted'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -261,118 +214,6 @@ jobs:
       - name: the server runs (Windows)
         if: runner.os == 'Windows'
         run: target/release/emberhut-server.exe --version
-      # The window opens beside the displays without the focus, draws its first frame, and the
-      # app exits 0 (1 after a minute). Its log is kept either way.
-      - name: the app draws its first frame (Windows, --self-check)
-        if: runner.os == 'Windows'
-        env:
-          RUST_LOG: info
-        run: |
-          set +e
-          started=$SECONDS
-          timeout 120 target/release/emberhut-desktop.exe --self-check > "$RUNNER_TEMP/self-check.log" 2>&1
-          code=$?
-          echo "--self-check exited $code after $((SECONDS - started)) s"
-          cat "$RUNNER_TEMP/self-check.log"
-          if [ "$code" -ne 0 ]; then
-            echo "::error::emberhut-desktop --self-check exited $code: no first frame (its log is the self-check-log artifact)"
-            exit 1
-          fi
-      - if: always() && runner.os == 'Windows'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: self-check-log
-          path: ${{ runner.temp }}/self-check.log
-          if-no-files-found: ignore
-          retention-days: 14
-
-  # The Windows installer, as a release makes it (`cargo xtask bundle-windows`, WiX Toolset v5),
-  # installed per user without a prompt, its files and shortcut checked, the installed app's
-  # first frame drawn, a newer version installed over it (one copy registered after), and
-  # uninstalled. The MSIs and the installer's logs are kept as an artifact.
-  msi:
-    name: windows installer (dry run)
-    needs: changes
-    if: needs.changes.outputs.windows == 'true' && needs.changes.outputs.rust == 'true'
-    runs-on: windows-2025
-    timeout-minutes: 90
-    env:
-      # The installer's UpgradeCode (apps/desktop/wix/Emberhut.wxs).
-      UPGRADE_CODE: "{DDD826CF-51BB-471D-94A5-FA14619F2764}"
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - if: runner.environment == 'github-hosted'
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.event_name != 'pull_request' }}
-      # v5, under the MS-RL (v6's terms add a maintenance fee).
-      - name: WiX Toolset 5.0.2
-        run: |
-          dotnet tool install --global wix --version 5.0.2
-          echo "$USERPROFILE/.dotnet/tools" >> "$GITHUB_PATH"
-      - name: build two installers, the second a newer version of the first
-        run: |
-          mkdir -p "$RUNNER_TEMP/msi"
-          EMBERHUT_MSI_VERSION=0.1.1 cargo xtask bundle-windows
-          version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "emberhut-desktop") | .version')
-          mv "target/bundle/Emberhut-$version-windows-x64.msi" "$RUNNER_TEMP/msi/first.msi"
-          EMBERHUT_MSI_VERSION=0.1.2 cargo xtask bundle-windows
-          mv "target/bundle/Emberhut-$version-windows-x64.msi" "$RUNNER_TEMP/msi/second.msi"
-          ls -l "$RUNNER_TEMP/msi"
-      - name: install, check, upgrade and uninstall
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $msi = Join-Path $env:RUNNER_TEMP 'msi'
-          $dir = Join-Path $env:LOCALAPPDATA 'Programs\Emberhut'
-          $shortcut = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Emberhut.lnk'
-          function Invoke-Msi([string[]] $arguments) {
-            $process = Start-Process msiexec.exe -ArgumentList $arguments -Wait -PassThru
-            if ($process.ExitCode -ne 0) { throw "msiexec $arguments exited $($process.ExitCode)" }
-          }
-          function Get-Installed {
-            $installer = New-Object -ComObject WindowsInstaller.Installer
-            @($installer.RelatedProducts($env:UPGRADE_CODE)) | ForEach-Object {
-              [pscustomobject]@{ Code = $_; Version = $installer.ProductInfo($_, 'VersionString') }
-            }
-          }
-
-          Invoke-Msi @('/i', "$msi\first.msi", '/qn', '/l*v', "$msi\install.log")
-          foreach ($file in 'emberhut-desktop.exe', 'emberhut-server.exe', 'LICENSE-MIT.txt', 'LICENSE-APACHE.txt', 'README.md') {
-            if (-not (Test-Path (Join-Path $dir $file))) { throw "$file is not in $dir" }
-          }
-          if (-not (Test-Path $shortcut)) { throw "no Start menu shortcut at $shortcut" }
-          $installed = @(Get-Installed)
-          if ($installed.Count -ne 1 -or $installed[0].Version -ne '0.1.1') { throw "installed: $($installed | Out-String)" }
-          & (Join-Path $dir 'emberhut-server.exe') --version
-          if ($LASTEXITCODE -ne 0) { throw "the installed server's --version exited $LASTEXITCODE" }
-
-          # The installed app draws its first frame.
-          $check = Start-Process (Join-Path $dir 'emberhut-desktop.exe') -ArgumentList '--self-check' -Wait -PassThru `
-            -RedirectStandardError "$msi\self-check.log" -RedirectStandardOutput "$msi\self-check.out"
-          Get-Content "$msi\self-check.log"
-          if ($check.ExitCode -ne 0) { throw "the installed app's --self-check exited $($check.ExitCode)" }
-
-          # A silent per-user upgrade, as the updater runs it: one copy registered after.
-          Invoke-Msi @('/i', "$msi\second.msi", '/passive', '/norestart', '/l*v', "$msi\upgrade.log")
-          $installed = @(Get-Installed)
-          if ($installed.Count -ne 1 -or $installed[0].Version -ne '0.1.2') { throw "after the upgrade: $($installed | Out-String)" }
-          if (-not (Test-Path (Join-Path $dir 'emberhut-desktop.exe'))) { throw 'the app is gone after the upgrade' }
-
-          Invoke-Msi @('/x', "$msi\second.msi", '/qn', '/l*v', "$msi\uninstall.log")
-          if (@(Get-Installed).Count -ne 0) { throw 'still registered after the uninstall' }
-          if (Test-Path $dir) { throw "$dir is still there after the uninstall" }
-          if (Test-Path $shortcut) { throw 'the shortcut is still there after the uninstall' }
-          Write-Output 'installed, checked, upgraded and uninstalled'
-      - if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: windows-installer
-          path: ${{ runner.temp }}/msi
-          if-no-files-found: ignore
-          retention-days: 14
 
   coverage:
     name: coverage (libraries)
@@ -393,8 +234,8 @@ jobs:
         uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
         with:
           tool: cargo-llvm-cov@0.9.2,cargo-nextest@0.9.152
-      # Every library crate; the binaries (the desktop app, xtask) are excluded.
-      - run: cargo llvm-cov nextest --workspace --exclude emberhut-desktop --exclude xtask --all-features --locked --summary-only --color never > coverage.txt
+      # Every library crate; the task runner binary (xtask) is excluded.
+      - run: cargo llvm-cov nextest --workspace --exclude xtask --all-features --locked --summary-only --color never > coverage.txt
       - run: |
           cat coverage.txt
           {
@@ -496,6 +337,7 @@ jobs:
           echo "$RUNNER_TEMP/pnpm/bin" >> "$GITHUB_PATH"
       - run: pnpm install --frozen-lockfile
       - run: pnpm -r --if-present run check
+      - run: pnpm --filter @emberhut/desktop-electron run check:size
       # A build without the emberhut.com account carries none of Clerk (apps/mobile/README.md, "The emberhut.com account"):
       # the app picks Clerk's modules on the literal EXPO_PUBLIC_ settings, which Metro inlines, so the Android bundle
       # made with them unset must hold neither Clerk's provider nor any of its packages.
@@ -562,7 +404,7 @@ jobs:
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [changes, fmt, clippy, test, build, msi, coverage, deny, machete, secrets, js, extension]
+    needs: [changes, fmt, clippy, test, build, coverage, deny, machete, secrets, js, extension]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -574,11 +416,10 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
           WANTS: ${{ toJSON(needs.changes.outputs) }}
         run: |
-          gate='{"fmt":"rust","clippy":"rust","test":"rust","build":"rust","msi":"windows","coverage":"coverage","deny":"deny","machete":"machete","js":"js","extension":"extension"}'
+          gate='{"fmt":"rust","clippy":"rust","test":"rust","build":"rust","coverage":"coverage","deny":"deny","machete":"machete","js":"js","extension":"extension"}'
           bad=$(jq -nr --argjson needs "$NEEDS" --argjson wants "$WANTS" --argjson gate "$gate" '
             $needs | to_entries[] | select(.value.result != "success")
-            | select(.value.result != "skipped" or ($gate[.key] == null) or ($wants[$gate[.key]] == "true")
-              or (.key == "msi" and $wants.rust == "true" and $wants.windows == "true"))
+            | select(.value.result != "skipped" or ($gate[.key] == null) or ($wants[$gate[.key]] == "true"))
             | .key')
           if [ -n "$bad" ]; then
             echo "::error::required jobs did not succeed: $bad"; exit 1

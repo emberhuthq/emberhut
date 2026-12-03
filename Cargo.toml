@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["apps/desktop", "apps/hands", "crates/*", "xtask"]
+members = ["apps/hands", "crates/*", "xtask"]
 
 [workspace.package]
 version = "0.1.0"
@@ -160,7 +160,7 @@ strip = "debuginfo"
 debug = "line-tables-only"
 
 # Dependencies carry no debug info in dev builds: our own crates keep line
-# tables for backtraces, and each GPUI test binary shrinks by a lot.
+# tables for backtraces, keeping dev test binaries smaller.
 [profile.dev.package."*"]
 debug = false
 

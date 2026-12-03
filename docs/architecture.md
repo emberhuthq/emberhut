@@ -29,7 +29,7 @@ generated token file to keep in step.
 ```
 emberhut/
 ├── apps/
-│   ├── desktop/          GPUI desktop app, Rust (crate emberhut-desktop)
+│   ├── desktop-electron/ Electron + React/TypeScript desktop app (@emberhut/desktop-electron)
 │   ├── mobile/           React Native app, iOS and Android
 │   └── web/              web app, TypeScript and React
 ├── crates/
@@ -63,7 +63,7 @@ emberhut/
 | Folder | Why it exists |
 | --- | --- |
 | `apps/` | Everything a user installs or opens; each app is built and shipped on its own. |
-| `apps/desktop` | The Mac (later Linux and Windows) app, in GPUI so it shares Rust types with the server. It can run the server on its own computer, the hut ([ADR 0030](adr/0030-the-hut-inside-the-app.md)): the binary ships in the bundle and is driven as a process, never linked. |
+| `apps/desktop-electron` | The macOS, Windows, and Linux desktop app, built with Electron, React, and TypeScript ([ADR 0040](adr/0040-electron-desktop-and-design-system.md)), speaking HTTP/SSE to `emberhut-server`. It can run the server on its own computer, the hut ([ADR 0030](adr/0030-the-hut-inside-the-app.md)): the binary ships in the bundle and is driven as a process, never linked. |
 | `apps/mobile` | The iOS and Android app, in React Native, one codebase for both phones. |
 | `apps/web` | The browser app, in TypeScript and React, sharing the generated client with mobile. |
 | `crates/` | Every Rust library and the server, so `crates/*` is the Rust workspace's member glob. |
@@ -71,7 +71,7 @@ emberhut/
 | `crates/emberhut-core` | Domain rules (pairing, sessions, rooms, ETags, agents and approvals) with no I/O, so they're unit-tested without a database or network; the desktop app shares the ones it must apply as the server does. |
 | `crates/emberhut-db` | SeaORM entities, migrations and repositories in one place, the only crate that knows the server's schema. |
 | `crates/emberhut-api` | The contract types every Rust side shares, and their OpenAPI schemas (optional feature). |
-| `crates/emberhut-client` | A blocking Rust client for the contract, used by the desktop app on background threads. |
+| `crates/emberhut-client` | A blocking Rust client for the contract, used by the CLI and integration tests. |
 | `crates/emberhut-cli` | The `emberhut` command line ([docs/cli.md](cli.md)): sign in with a pairing code, status, doctor, huts, rooms, ask, chat and tasks, as text or `--json`. A binary on `emberhut-client`, so it speaks the contract exactly as the desktop app does. |
 | `crates/emberhut-identity` | A machine's Ed25519 keys, the machine id derived from the public key, and the one encoding of every signed statement ([ADR 0007](adr/0007-connectivity.md)), with no I/O, so every side signs and checks the same bytes. |
 | `crates/emberhut-relay` | The relay machines dial out to and the account directory, one binary ([ADR 0007](adr/0007-connectivity.md)). The directory is built (`src/directory/`, with its own SQLite file and migrations, since the server's schema in `emberhut-db` is not the relay's); the gateway is planned. |
@@ -80,7 +80,7 @@ emberhut/
 | `packages/` | TypeScript shared by mobile and web, kept in one pnpm workspace. |
 | `packages/api-client` | The TS client generated from the server's OpenAPI document, so mobile and web share one checked contract. |
 | `packages/connect` | (planned) The route rules and the statement encoding in TypeScript for mobile and web, held to the Rust ones by the shared test vectors in `crates/emberhut-api/tests/fixtures/connect/`. |
-| `packages/design-tokens` | One source of colours, type and spacing, read by the TS build and the desktop's `build.rs`. |
+| `packages/design-tokens` | One source of colours, type and spacing, read by the TS builds and app stylesheets. |
 | `docs/` | Decisions (`adr/`) and this map, next to the code they describe. |
 | `deploy/` | What self-hosters run: the server's Docker image and a compose file. |
 | `deploy/relay/` | (planned) What a self-hosted relay runs: its container image and a compose file. |
@@ -91,12 +91,9 @@ emberhut/
 ## Dependencies between the parts
 
 ```
-emberhut-desktop ──► emberhut-client ──► emberhut-api ──► emberhut-identity
-      ├────────────────────────────► emberhut-api
-      ├──► emberhut-core
-      └──► packages/design-tokens/tokens.json (read by build.rs)
+desktop-electron ──► HTTP/SSE ──► emberhut-server ──► emberhut-api, emberhut-core, emberhut-db
+       └── sidecar process (ADR 0030) ──► emberhut-server
 emberhut-cli ──► emberhut-client, emberhut-api, emberhut-identity
-emberhut-server ──► emberhut-api, emberhut-core, emberhut-db
 emberhut-relay ──► emberhut-api, emberhut-identity
 emberhut-sealed ──► emberhut-identity
 emberhut-runner ──► (tests only) emberhut-api
@@ -110,10 +107,8 @@ emberhut-client, emberhut-server ──► emberhut-identity, emberhut-sealed
 mobile, web ──► packages/connect ◄── crates/emberhut-api/tests/fixtures/connect/ (the vectors)
 ```
 
-- `emberhut-core` depends on no other workspace crate and does no I/O. Because it is pure, the
-  desktop app uses it too where it must apply the server's own rule (which characters an
-  approval request's words may not hide, `emberhut_core::approvals::shown`), so both sides show
-  the same thing.
+- `emberhut-core` depends on no other workspace crate and does no I/O, so domain rules
+  (pairing, sessions, rooms, ETags, approvals) are unit-tested without a database or network.
 - `emberhut-identity` depends on no other workspace crate and does no I/O: the server keeps the
   key file, and callers send what is signed.
 - `emberhut-sealed` depends only on `emberhut-identity` among the workspace's crates, and does no
@@ -125,7 +120,7 @@ mobile, web ──► packages/connect ◄── crates/emberhut-api/tests/fixtu
   contains no SQL: the schema is defined in migrations.
 - `emberhut-server` wires everything once, in `main`, into axum `State`. It uses constructor
   injection with no container.
-- `emberhut-desktop` doesn't depend on `emberhut-server`: the hut it runs is the server's binary,
+- `apps/desktop-electron` doesn't link `emberhut-server`: the hut it runs is the server's binary,
   bundled beside the app and started as a process (its `serve`, `pair --json`, `id` and
   `--version`), and spoken to over HTTP like any server.
 
@@ -162,7 +157,7 @@ area's logic lives in its service (`services/<area>.rs`), tested on its own; the
 | --- | --- |
 | Workspace, CI (fmt, clippy, rustdoc, tests, builds, coverage, deny, machete, secret scan, workflow lint) | yes |
 | `crates/emberhut-api`, `crates/emberhut-client` | in progress |
-| `apps/desktop`, `xtask` | in progress |
+| `apps/desktop-electron`, `xtask` | yes |
 | `crates/emberhut-server`, `emberhut-core`, `emberhut-db` (ADR 0002 first) | in progress |
 | OpenAPI document, its snapshot and route tests | with the server's first slice |
 | `packages/api-client` and the `js` CI job | after the first slice |

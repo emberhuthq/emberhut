@@ -93,4 +93,9 @@ export class CredentialStore {
     delete map[key];
     this.writeMap(map);
   }
+
+  /** Lists every server URL currently stored in the credential vault. */
+  listServers(): string[] {
+    return Object.keys(this.readMap());
+  }
 }

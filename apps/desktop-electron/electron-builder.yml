@@ -1,0 +1,87 @@
+appId: com.emberhut.desktop
+productName: Emberhut
+copyright: Copyright © Emberhut contributors
+
+directories:
+  output: release
+  buildResources: build
+
+asar: true
+compression: maximum
+removePackageScripts: true
+removePackageKeywords: true
+afterPack: scripts/after-pack.cjs
+
+files:
+  - dist/**/*
+  - package.json
+  - build/face.png
+  - "!**/*.map"
+  - "!src/**"
+  - "!scripts/**"
+  - "!tests/**"
+
+extraResources:
+  - from: build/face.png
+    to: build/face.png
+
+protocols:
+  - name: Emberhut
+    schemes:
+      - emberhut
+
+mac:
+  executableName: Emberhut
+  category: public.app-category.productivity
+  icon: build/AppIcon-1024.png
+  minimumSystemVersion: "13.0"
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  artifactName: Emberhut-${version}-macos-${arch}.${ext}
+  target:
+    - target: dmg
+      arch:
+        - arm64
+        - x64
+
+dmg:
+  format: ULFO
+  contents:
+    - x: 140
+      y: 190
+    - x: 400
+      y: 190
+      type: link
+      path: /Applications
+
+win:
+  executableName: Emberhut
+  icon: build/AppIcon.ico
+  verifyUpdateCodeSignature: false
+  artifactName: Emberhut-${version}-windows-${arch}.${ext}
+  target:
+    - target: nsis
+      arch:
+        - x64
+
+nsis:
+  oneClick: true
+  perMachine: false
+  allowToChangeInstallationDirectory: false
+  deleteAppDataOnUninstall: false
+
+linux:
+  executableName: emberhut
+  category: Utility
+  icon: build/AppIcon-1024.png
+  maintainer: Emberhut maintainers
+  artifactName: Emberhut-${version}-linux-${arch}.${ext}
+  target:
+    - target: AppImage
+      arch:
+        - x64
+    - target: tar.gz
+      arch:
+        - x64

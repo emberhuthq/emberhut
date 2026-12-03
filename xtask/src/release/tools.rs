@@ -340,7 +340,7 @@ mod tests {
             {"name":"emberhut-0.1.0-alpha.1-windows-x64.zip"},
             {"name":"emberhut-runner-0.1.0-alpha.1-macos-arm64.tar.gz"},
             {"name":"emberhut-server-0.1.0-alpha.1-macos-universal.tar.gz"},
-            {"name":"Emberhut-0.1.0-alpha.1-macos-universal.dmg"}
+            {"name":"Emberhut-0.1.0-alpha.1-macos-arm64.dmg"}
         ]}"#;
         assert_eq!(
             assets(release, CLI, "0.1.0-alpha.1"),
