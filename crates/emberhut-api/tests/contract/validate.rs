@@ -96,6 +96,8 @@ fn a_programs_ask_needs_a_question_and_an_answer() {
 
 #[test]
 fn talk_needs_text_or_a_file() {
+    use emberhut_api::talk::{MAX_REPLY_QUOTES, QuoteInput};
+
     TalkRequest::text(RoomId::MAIN, "Hello").validate().unwrap();
     assert!(TalkRequest::text(RoomId::MAIN, "  \n").validate().is_err());
     let mut with_file: TalkRequest = read("talk_request.json");
@@ -119,7 +121,8 @@ fn talk_needs_text_or_a_file() {
         text: "Steer".to_owned(),
         files: Vec::new(),
         reply_to: Some(MessageId::new(1)),
-        reply_quote: Some(max_quote),
+        reply_quote: Some(max_quote.clone()),
+        quotes: Vec::new(),
     };
     ok_steer.validate().unwrap();
     let bad_steer = emberhut_api::task_thread::ThreadSteerRequest {
@@ -127,6 +130,52 @@ fn talk_needs_text_or_a_file() {
         ..ok_steer
     };
     assert!(bad_steer.validate().is_err());
+
+    let eight_quotes: Vec<QuoteInput> = (1..=MAX_REPLY_QUOTES)
+        .map(|i| QuoteInput::excerpt(MessageId::new(i64::try_from(i).unwrap()), max_quote.clone()))
+        .collect();
+    TalkRequest::text(RoomId::MAIN, "Eight quotes ok")
+        .with_quotes(eight_quotes.clone())
+        .validate()
+        .unwrap();
+
+    let mut nine_quotes = eight_quotes.clone();
+    nine_quotes.push(QuoteInput::message(MessageId::new(9)));
+    assert!(
+        TalkRequest::text(RoomId::MAIN, "Nine quotes rejected")
+            .with_quotes(nine_quotes.clone())
+            .validate()
+            .is_err()
+    );
+    assert!(
+        TalkRequest::text(RoomId::MAIN, "Bad id rejected")
+            .with_quotes(vec![QuoteInput::message(MessageId::new(0))])
+            .validate()
+            .is_err()
+    );
+    assert!(
+        TalkRequest::text(RoomId::MAIN, "Too long excerpt rejected")
+            .with_quotes(vec![QuoteInput::excerpt(
+                MessageId::new(1),
+                "q".repeat(emberhut_api::talk::REPLY_QUOTE_MAX + 1),
+            )])
+            .validate()
+            .is_err()
+    );
+
+    let ok_multi_steer = emberhut_api::task_thread::ThreadSteerRequest {
+        text: "Steer multi".to_owned(),
+        files: Vec::new(),
+        reply_to: None,
+        reply_quote: None,
+        quotes: eight_quotes,
+    };
+    ok_multi_steer.validate().unwrap();
+    let too_many_steer = emberhut_api::task_thread::ThreadSteerRequest {
+        quotes: nine_quotes,
+        ..ok_multi_steer
+    };
+    assert!(too_many_steer.validate().is_err());
 }
 
 #[test]
@@ -368,6 +417,7 @@ fn task_thread_requests_validate_text_and_bounds() {
         files: Vec::new(),
         reply_to: None,
         reply_quote: None,
+        quotes: Vec::new(),
     };
     assert!(blank_steer.validate().is_err());
     let ok_steer = ThreadSteerRequest {
@@ -375,6 +425,7 @@ fn task_thread_requests_validate_text_and_bounds() {
         files: Vec::new(),
         reply_to: None,
         reply_quote: None,
+        quotes: Vec::new(),
     };
     ok_steer.validate().unwrap();
 }

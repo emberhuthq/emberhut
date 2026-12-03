@@ -28,7 +28,7 @@
 //! its reply; a reply that is exactly `NO_REPLY` puts nothing in the chat (only a line in the
 //! activity log). A reply to an event turn reaches the phones only outside quiet hours.
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::error::Error;
 use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
@@ -36,11 +36,11 @@ use std::time::Duration;
 
 use emberhut_api::chat::MessageRef;
 use emberhut_api::live::{LiveActivityGroup, LivePlanItem, LiveStep, LiveSubagent, TurnEndReason};
-use emberhut_api::talk::{BusySendMode, QueuedMessage};
+use emberhut_api::talk::{BusySendMode, MAX_REPLY_QUOTES, QueuedMessage, QuoteInput};
 use emberhut_api::time::Timestamp;
 use emberhut_api::trace::TraceSummary;
 use emberhut_core::agents::VerifiedIdentity;
-use emberhut_core::message::{Author, HistoryQuery, Message, NewMessage};
+use emberhut_core::message::{Author, HistoryQuery, Message, NewMessage, ReplyQuote};
 use emberhut_core::upload::{FileKind, StoredFile};
 use emberhut_core::{Clock, FileId, MessageId, RoomId, Token};
 use emberhut_db::{
@@ -52,6 +52,7 @@ use tokio::sync::{Notify, watch};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
+use crate::convert::message_from_api;
 use crate::mcp::tokens::AgentTokens;
 use crate::services::activity::ActivityLog;
 use crate::services::learning::LearningService;
@@ -858,6 +859,25 @@ impl TalkService {
         reply_quote: Option<String>,
         mode: Option<BusySendMode>,
     ) -> Result<Message, TalkError> {
+        let quotes = normalize_quotes(reply_to, reply_quote, Vec::new());
+        self.talk_with_files_and_quotes(room, text, files, quotes, mode)
+            .await
+    }
+
+    /// [`Self::talk_with_files`] with an ordered list of normalized quotes and per-message `mode`
+    /// override for how sending in a busy room behaves.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::talk`]; blank is a blank text with no files.
+    pub async fn talk_with_files_and_quotes(
+        &self,
+        room: RoomId,
+        text: String,
+        files: Vec<Attachment>,
+        quotes: Vec<ReplyQuote>,
+        mode: Option<BusySendMode>,
+    ) -> Result<Message, TalkError> {
         if text.trim().is_empty() && files.is_empty() {
             return Err(TalkError::Blank);
         }
@@ -870,13 +890,14 @@ impl TalkService {
         self.notice(room, &text).await;
         // Read before the message is stored: once it is marked waiting, nothing may fail
         // before its turn starts, or the mark would outlive it and be replayed at a restart.
-        let quoted = match reply_to {
-            Some(id) => messages.get(id).await?,
-            None => None,
-        };
-        let reply_quote = quoted
-            .as_ref()
-            .and_then(|_| normalize_reply_quote(reply_quote));
+        let resolved_quotes = resolve_quotes(messages, quotes).await?;
+        let persisted_quotes: Vec<ReplyQuote> = resolved_quotes
+            .iter()
+            .map(|(quoted, excerpt)| ReplyQuote {
+                target: quoted.id,
+                excerpt: excerpt.clone(),
+            })
+            .collect();
         let mode = match mode {
             Some(mode) => mode,
             None => self.busy_send_mode().await?,
@@ -884,15 +905,15 @@ impl TalkService {
         let offline = self.offline_hut(room).await?;
         let ids: Vec<FileId> = files.iter().map(|file| file.file.id).collect();
         let said = messages
-            .append_with_files_and_quote(
+            .append_with_files_and_quotes(
                 NewMessage {
                     room,
                     author: Author::User,
                     text,
-                    reply_to: quoted.as_ref().map(|quoted| quoted.id),
+                    reply_to: persisted_quotes.first().map(|q| q.target),
                 },
                 &ids,
-                reply_quote.as_deref(),
+                &persisted_quotes,
                 self.inner.clock.now(),
             )
             .await?;
@@ -908,8 +929,7 @@ impl TalkService {
                 room,
                 None,
                 &said,
-                quoted.as_ref(),
-                reply_quote.as_deref(),
+                &resolved_quotes,
                 &stored_files,
                 Vec::new(),
                 None,
@@ -923,8 +943,7 @@ impl TalkService {
                 room,
                 None,
                 &said,
-                quoted.as_ref(),
-                reply_quote.as_deref(),
+                &resolved_quotes,
                 &stored_files,
                 Vec::new(),
                 None,
@@ -935,8 +954,7 @@ impl TalkService {
         self.start_user_turn(
             room,
             &said,
-            quoted.as_ref(),
-            reply_quote.as_deref(),
+            &resolved_quotes,
             files,
             &stored_files,
             slot,
@@ -948,14 +966,13 @@ impl TalkService {
 
     #[expect(
         clippy::too_many_arguments,
-        reason = "packages the persisted user message, optional reply quote, attachments, and turn ticket together"
+        reason = "packages the persisted user message, resolved reply quotes, attachments, and turn ticket together"
     )]
     async fn start_user_turn(
         &self,
         room: RoomId,
         said: &Message,
-        quoted: Option<&Message>,
-        reply_quote: Option<&str>,
+        resolved_quotes: &[(Message, Option<String>)],
         files: Vec<Attachment>,
         stored_files: &[StoredFile],
         slot: Slot,
@@ -971,8 +988,7 @@ impl TalkService {
             room,
             None,
             said,
-            quoted,
-            reply_quote,
+            resolved_quotes,
             stored_files,
             Vec::new(),
             None,
@@ -983,7 +999,7 @@ impl TalkService {
         }
         let prompt = format!(
             "{}{}{}",
-            replying_to(quoted, reply_quote),
+            replying_to_quotes(resolved_quotes),
             said.text,
             describe(&files)
         );
@@ -1067,7 +1083,7 @@ impl TalkService {
                 self.inner.clock.now(),
             )
             .await?;
-        self.push_chat_message(room, None, &said, None, None, &[], Vec::new(), None)
+        self.push_chat_message(room, None, &said, &[], &[], Vec::new(), None)
             .await;
         let about = emberhut_core::wake::about(&said.text);
         if self.inner.live.now(room).is_none() {
@@ -1146,7 +1162,7 @@ impl TalkService {
                 self.inner.clock.now(),
             )
             .await?;
-        self.push_chat_message(room, None, &stopped_msg, None, None, &[], Vec::new(), None)
+        self.push_chat_message(room, None, &stopped_msg, &[], &[], Vec::new(), None)
             .await;
         self.inner.activity.note("Stopped by the owner").await?;
         Ok(())
@@ -1204,20 +1220,13 @@ impl TalkService {
         let Some(said) = lost.last().cloned() else {
             return Ok(false);
         };
-        let lost_ids: Vec<MessageId> = lost.iter().map(|message| message.id).collect();
-        let reply_quotes = self.inner.messages.reply_quotes(&lost_ids).await?;
+        let quotes_by_message = load_resolved_quotes(&self.inner.messages, &lost).await?;
         let mut parts = Vec::with_capacity(lost.len());
         for message in &lost {
-            let quoted = match message.reply_to {
-                Some(id) => self.inner.messages.get(id).await?,
-                None => None,
-            };
-            let excerpt = reply_quotes.get(&message.id).map(String::as_str);
-            parts.push(format!(
-                "{}{}",
-                replying_to(quoted.as_ref(), excerpt),
-                message.text
-            ));
+            let resolved = quotes_by_message
+                .get(&message.id)
+                .map_or(&[][..], Vec::as_slice);
+            parts.push(format!("{}{}", replying_to_quotes(resolved), message.text));
         }
         let slot = self.reserve(room)?;
         if self.inner.live.now(room).is_none() {
@@ -1319,14 +1328,13 @@ impl TalkService {
         let messages = &self.inner.messages;
         let ids: Vec<MessageId> = lost.iter().map(|message| message.id).collect();
         let mut stored = self.inner.files.of_messages(&ids).await?;
-        let reply_quotes = messages.reply_quotes(&ids).await?;
+        let quotes_by_message = load_resolved_quotes(messages, &lost).await?;
         let mut parts = Vec::with_capacity(lost.len());
         let mut files = Vec::new();
         for message in &lost {
-            let quoted = match message.reply_to {
-                Some(id) => messages.get(id).await?,
-                None => None,
-            };
+            let resolved = quotes_by_message
+                .get(&message.id)
+                .map_or(&[][..], Vec::as_slice);
             let theirs: Vec<Attachment> = stored
                 .remove(&message.id)
                 .unwrap_or_default()
@@ -1336,10 +1344,9 @@ impl TalkService {
                     file,
                 })
                 .collect();
-            let excerpt = reply_quotes.get(&message.id).map(String::as_str);
             parts.push(format!(
                 "{}{}{}",
-                replying_to(quoted.as_ref(), excerpt),
+                replying_to_quotes(resolved),
                 message.text,
                 describe(&theirs)
             ));
@@ -1957,8 +1964,7 @@ impl TalkService {
             room,
             Some(turn_id),
             &answer,
-            None,
-            None,
+            &[],
             &sent_files_stored,
             refs,
             trace_summary,
@@ -2075,22 +2081,21 @@ impl TalkService {
                 self.inner.clock.now(),
             )
             .await?;
-        self.push_chat_message(room, None, &note, None, None, &[], Vec::new(), None)
+        self.push_chat_message(room, None, &note, &[], &[], Vec::new(), None)
             .await;
         Ok(())
     }
 
     #[expect(
         clippy::too_many_arguments,
-        reason = "builds a wire ChatMessage for live push with its committed attachments, quote, refs, and trace"
+        reason = "builds a wire ChatMessage for live push with its committed attachments, quotes, refs, and trace"
     )]
     async fn push_chat_message(
         &self,
         room: RoomId,
         turn: Option<u64>,
         message: &Message,
-        quoted: Option<&Message>,
-        reply_quote: Option<&str>,
+        resolved_quotes: &[(Message, Option<String>)],
         files: &[StoredFile],
         refs: Vec<MessageRef>,
         trace: Option<TraceSummary>,
@@ -2100,24 +2105,34 @@ impl TalkService {
             files_map.insert(message.id, files.to_vec());
         }
         let mut quoted_slice: Vec<Message> = Vec::new();
-        let mut reply_quotes: BTreeMap<MessageId, String> = BTreeMap::new();
-        if let Some(q) = quoted {
-            if let Ok(mut q_files) = self.inner.files.of_messages(&[q.id]).await
-                && let Some(qf) = q_files.remove(&q.id)
-            {
-                files_map.insert(q.id, qf);
+        let mut message_quotes: BTreeMap<MessageId, Vec<ReplyQuote>> = BTreeMap::new();
+        if !resolved_quotes.is_empty() {
+            let unique_ids: Vec<MessageId> = resolved_quotes
+                .iter()
+                .map(|(q, _)| q.id)
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect();
+            if let Ok(q_files) = self.inner.files.of_messages(&unique_ids).await {
+                files_map.extend(q_files);
             }
-            if let Some(excerpt) = reply_quote.map(str::trim).filter(|s| !s.is_empty()) {
-                reply_quotes.insert(message.id, excerpt.to_owned());
+            let mut entries = Vec::with_capacity(resolved_quotes.len());
+            for (q, excerpt) in resolved_quotes {
+                quoted_slice.push(q.clone());
+                entries.push(ReplyQuote {
+                    target: q.id,
+                    excerpt: excerpt.clone(),
+                });
             }
-            quoted_slice.push(q.clone());
+            message_quotes.insert(message.id, entries);
         }
         let mut lines = crate::services::chat::chat_lines(
             std::slice::from_ref(message),
             &quoted_slice,
-            &reply_quotes,
+            &message_quotes,
+            &BTreeMap::new(),
             &files_map,
-            &std::collections::BTreeSet::new(),
+            &BTreeSet::new(),
             self.inner.clock.now(),
         );
         if let Some(mut chat_msg) = lines.pop() {
@@ -2186,14 +2201,103 @@ pub(crate) fn normalize_reply_quote(reply_quote: Option<String>) -> Option<Strin
     )
 }
 
-/// The line in front of a reply's text that says which message it answers:
-/// `(replying to your message, 2026-11-26 10:41 UTC: "...")`, or
-/// `(quoting from your message, 2026-11-26 10:41 UTC: "...")` when an exact excerpt was selected,
-/// followed by a blank line.
-fn replying_to(quoted: Option<&Message>, excerpt: Option<&str>) -> String {
-    let Some(quoted) = quoted else {
-        return String::new();
-    };
+/// Builds an ordered list of normalized [`ReplyQuote`] entries from incoming wire fields.
+///
+/// When `quotes` is non-empty it takes precedence (capped at [`MAX_REPLY_QUOTES`]); otherwise
+/// legacy `reply_to` / `reply_quote` forms a 1-item list.
+pub(crate) fn normalize_quotes(
+    reply_to: Option<MessageId>,
+    reply_quote: Option<String>,
+    quotes: Vec<QuoteInput>,
+) -> Vec<ReplyQuote> {
+    if !quotes.is_empty() {
+        return quotes
+            .into_iter()
+            .take(MAX_REPLY_QUOTES)
+            .map(|q| ReplyQuote {
+                target: message_from_api(q.message_id),
+                excerpt: normalize_reply_quote(q.excerpt),
+            })
+            .collect();
+    }
+    match reply_to {
+        Some(target) => vec![ReplyQuote {
+            target,
+            excerpt: normalize_reply_quote(reply_quote),
+        }],
+        None => Vec::new(),
+    }
+}
+
+/// Resolves `raw` quotes against `messages`, preserving order and dropping targets that do not exist.
+pub(crate) async fn resolve_quotes(
+    messages: &MessageStore,
+    raw: Vec<ReplyQuote>,
+) -> Result<Vec<(Message, Option<String>)>, DbError> {
+    if raw.is_empty() {
+        return Ok(Vec::new());
+    }
+    let ids: Vec<MessageId> = raw
+        .iter()
+        .map(|q| q.target)
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let fetched = messages.get_many(&ids).await?;
+    let by_id: HashMap<MessageId, Message> = fetched.into_iter().map(|m| (m.id, m)).collect();
+    Ok(raw
+        .into_iter()
+        .filter_map(|q| {
+            by_id
+                .get(&q.target)
+                .map(|quoted| (quoted.clone(), q.excerpt))
+        })
+        .collect())
+}
+
+/// Batch-loads persisted quotes (with legacy fallback) for `lost` messages during replay/redelivery.
+async fn load_resolved_quotes(
+    messages: &MessageStore,
+    lost: &[Message],
+) -> Result<BTreeMap<MessageId, Vec<(Message, Option<String>)>>, DbError> {
+    let ids: Vec<MessageId> = lost.iter().map(|m| m.id).collect();
+    let mut stored_quotes = messages.quotes(&ids).await?;
+    let mut legacy_excerpts = messages.reply_quotes(&ids).await?;
+    let mut per_message: Vec<(MessageId, Vec<ReplyQuote>)> = Vec::with_capacity(lost.len());
+    let mut target_ids: BTreeSet<MessageId> = BTreeSet::new();
+    for msg in lost {
+        let entries = match stored_quotes.remove(&msg.id) {
+            Some(found) if !found.is_empty() => found,
+            _ => match msg.reply_to {
+                Some(target) => vec![ReplyQuote {
+                    target,
+                    excerpt: legacy_excerpts.remove(&msg.id),
+                }],
+                None => Vec::new(),
+            },
+        };
+        for q in &entries {
+            target_ids.insert(q.target);
+        }
+        per_message.push((msg.id, entries));
+    }
+    let ids_vec: Vec<MessageId> = target_ids.into_iter().collect();
+    let fetched = messages.get_many(&ids_vec).await?;
+    let by_id: HashMap<MessageId, Message> = fetched.into_iter().map(|m| (m.id, m)).collect();
+    let mut out = BTreeMap::new();
+    for (msg_id, entries) in per_message {
+        let resolved: Vec<(Message, Option<String>)> = entries
+            .into_iter()
+            .filter_map(|q| by_id.get(&q.target).map(|m| (m.clone(), q.excerpt)))
+            .collect();
+        if !resolved.is_empty() {
+            out.insert(msg_id, resolved);
+        }
+    }
+    Ok(out)
+}
+
+fn quote_clause(quoted: &Message, excerpt: Option<&str>) -> String {
     let who = match quoted.author {
         Author::User => "their own message",
         Author::Assistant => "your message",
@@ -2201,7 +2305,7 @@ fn replying_to(quoted: Option<&Message>, excerpt: Option<&str>) -> String {
     };
     let when = quoted.created_at.strftime("%Y-%m-%d %H:%M UTC");
     if let Some(excerpt) = excerpt.map(str::trim).filter(|s| !s.is_empty()) {
-        return format!("(quoting from {who}, {when}: \u{201c}{excerpt}\u{201d})\n\n");
+        return format!("quoting from {who}, {when}: \u{201c}{excerpt}\u{201d}");
     }
     let text = emberhut_core::message::preview(&quoted.text, QUOTED_LENGTH);
     let text = if text.is_empty() {
@@ -2209,7 +2313,41 @@ fn replying_to(quoted: Option<&Message>, excerpt: Option<&str>) -> String {
     } else {
         text
     };
-    format!("(replying to {who}, {when}: \u{201c}{text}\u{201d})\n\n")
+    format!("replying to {who}, {when}: \u{201c}{text}\u{201d}")
+}
+
+/// The line in front of a reply's text that says which message it answers:
+/// `(replying to your message, 2026-11-26 10:41 UTC: "...")`, or
+/// `(quoting from your message, 2026-11-26 10:41 UTC: "...")` when an exact excerpt was selected,
+/// followed by a blank line.
+#[cfg(test)]
+fn replying_to(quoted: Option<&Message>, excerpt: Option<&str>) -> String {
+    let Some(quoted) = quoted else {
+        return String::new();
+    };
+    format!("({})\n\n", quote_clause(quoted, excerpt))
+}
+
+/// Formats zero, one, or multiple resolved quotes as prompt context ahead of the reply text.
+pub(crate) fn replying_to_quotes(quotes: &[(Message, Option<String>)]) -> String {
+    match quotes {
+        [] => String::new(),
+        [(parent, excerpt)] => format!("({})\n\n", quote_clause(parent, excerpt.as_deref())),
+        many => {
+            let lines: Vec<String> = many
+                .iter()
+                .enumerate()
+                .map(|(idx, (parent, excerpt))| {
+                    format!("{}. {}", idx + 1, quote_clause(parent, excerpt.as_deref()))
+                })
+                .collect();
+            format!(
+                "(referencing {} quotes:\n{})\n\n",
+                many.len(),
+                lines.join("\n")
+            )
+        }
+    }
 }
 
 /// A push's words for a reply that is files alone.
@@ -2340,5 +2478,56 @@ mod tests {
         let full = replying_to(Some(&quoted), None);
         assert!(full.starts_with("(replying to your message, "));
         assert!(full.contains("Long opening sentence"));
+    }
+
+    #[test]
+    fn normalize_quotes_prefers_array_falls_back_to_legacy_and_bounds_count() {
+        use emberhut_api::ids::MessageId as ApiMessageId;
+
+        let empty = normalize_quotes(None, Some("ignored".to_owned()), Vec::new());
+        assert_eq!(empty, Vec::<ReplyQuote>::new());
+
+        let legacy = normalize_quotes(
+            Some(MessageId::new(7)),
+            Some("  legacy excerpt ".to_owned()),
+            Vec::new(),
+        );
+        assert_eq!(
+            legacy,
+            vec![ReplyQuote {
+                target: MessageId::new(7),
+                excerpt: Some("legacy excerpt".to_owned()),
+            }]
+        );
+
+        let many: Vec<QuoteInput> = (1..=10)
+            .map(|i| QuoteInput::excerpt(ApiMessageId::new(i), format!("  item {i}  ")))
+            .collect();
+        let normalized = normalize_quotes(Some(MessageId::new(99)), None, many);
+        assert_eq!(normalized.len(), MAX_REPLY_QUOTES);
+        assert_eq!(normalized[0].target, MessageId::new(1));
+        assert_eq!(normalized[0].excerpt.as_deref(), Some("item 1"));
+        assert_eq!(normalized[7].target, MessageId::new(8));
+    }
+
+    #[test]
+    fn replying_to_quotes_formats_empty_single_and_numbered_multi() {
+        assert_eq!(replying_to_quotes(&[]), "");
+
+        let first = msg(1, Author::Assistant, "First full text.");
+        let second = msg(2, Author::User, "Second user message.");
+
+        let single = replying_to_quotes(&[(first.clone(), Some("First".to_owned()))]);
+        assert_eq!(single, replying_to(Some(&first), Some("First")));
+
+        let multi = replying_to_quotes(&[
+            (first.clone(), Some("  First  ".to_owned())),
+            (second.clone(), None),
+        ]);
+        assert!(multi.starts_with("(referencing 2 quotes:\n"));
+        assert!(multi.contains("\n1. quoting from your message, "));
+        assert!(multi.contains(": \u{201c}First\u{201d}\n"));
+        assert!(multi.contains("\n2. replying to their own message, "));
+        assert!(multi.contains(": \u{201c}Second user message.\u{201d})\n\n"));
     }
 }

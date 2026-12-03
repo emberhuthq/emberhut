@@ -1,6 +1,6 @@
 //! Messages.
 
-use emberhut_core::message::{Author, HistoryQuery, Message, NewMessage, PAGE_SIZE};
+use emberhut_core::message::{Author, HistoryQuery, Message, NewMessage, PAGE_SIZE, ReplyQuote};
 use emberhut_core::{FileId, MessageId, RoomId};
 use std::collections::BTreeMap;
 
@@ -11,7 +11,7 @@ use sea_orm::{
     EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect,
 };
 
-use crate::entity::{message, message_reply_quote};
+use crate::entity::{message, message_quote, message_reply_quote};
 use crate::time::{instant, millis};
 use crate::{DbError, begin_write, files};
 
@@ -82,17 +82,7 @@ impl MessageStore {
     ///
     /// [`DbError::Query`], also when its room or the message it replies to does not exist.
     pub async fn append(&self, new: NewMessage, now: Timestamp) -> Result<Message, DbError> {
-        let row = message::ActiveModel {
-            room_id: Set(new.room.get()),
-            author: Set(new.author.into()),
-            text: Set(new.text),
-            created_at: Set(millis(now)),
-            reply_to_id: Set(new.reply_to.map(MessageId::get)),
-            ..Default::default()
-        }
-        .insert(&self.conn)
-        .await?;
-        from_row(row)
+        self.append_with_files_and_quotes(new, &[], &[], now).await
     }
 
     /// Stores `new`, said at `now`, with `files` (stored already) attached in this order, in one
@@ -127,29 +117,105 @@ impl MessageStore {
         reply_quote: Option<&str>,
         now: Timestamp,
     ) -> Result<Message, DbError> {
+        let quotes = match new.reply_to {
+            Some(target) => vec![ReplyQuote {
+                target,
+                excerpt: reply_quote
+                    .map(str::trim)
+                    .filter(|q| !q.is_empty())
+                    .map(str::to_owned),
+            }],
+            None => Vec::new(),
+        };
+        self.append_with_files_and_quotes(new, files, &quotes, now)
+            .await
+    }
+
+    /// Stores `new`, said at `now`, with `files` attached in order and ordered `quotes` (falling
+    /// back to a 1-item quote from `new.reply_to` when `quotes` is empty), in one transaction.
+    ///
+    /// Populates `messages.reply_to_id` from the first quote and mirrors its trimmed non-blank
+    /// excerpt into `message_reply_quotes` for backwards compatibility.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError::Query`], also when its room, any quoted message, or one of the files does not
+    /// exist; then nothing is stored.
+    pub async fn append_with_files_and_quotes(
+        &self,
+        new: NewMessage,
+        files: &[FileId],
+        quotes: &[ReplyQuote],
+        now: Timestamp,
+    ) -> Result<Message, DbError> {
+        let fallback;
+        let effective_quotes = if quotes.is_empty() {
+            if let Some(target) = new.reply_to {
+                fallback = [ReplyQuote {
+                    target,
+                    excerpt: None,
+                }];
+                &fallback[..]
+            } else {
+                &[]
+            }
+        } else {
+            quotes
+        };
         let txn = begin_write(&self.conn).await?;
-        let has_reply = new.reply_to.is_some();
+        let reply_to_id = effective_quotes.first().map(|q| q.target.get());
         let row = message::ActiveModel {
             room_id: Set(new.room.get()),
             author: Set(new.author.into()),
             text: Set(new.text),
             created_at: Set(millis(now)),
-            reply_to_id: Set(new.reply_to.map(MessageId::get)),
+            reply_to_id: Set(reply_to_id),
             ..Default::default()
         }
         .insert(&txn)
         .await?;
         files::attach(&txn, MessageId::new(row.id), files).await?;
-        if has_reply && let Some(quote) = reply_quote.map(str::trim).filter(|q| !q.is_empty()) {
-            message_reply_quote::ActiveModel {
+        for (seq, quote) in effective_quotes.iter().enumerate() {
+            let excerpt = quote
+                .excerpt
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned);
+            let seq_i32 = i32::try_from(seq).unwrap_or(i32::MAX);
+            message_quote::ActiveModel {
                 message_id: Set(row.id),
-                quote_text: Set(quote.to_owned()),
+                seq: Set(seq_i32),
+                target_message_id: Set(quote.target.get()),
+                excerpt: Set(excerpt.clone()),
             }
             .insert(&txn)
             .await?;
+            if seq == 0
+                && let Some(quote_text) = excerpt
+            {
+                message_reply_quote::ActiveModel {
+                    message_id: Set(row.id),
+                    quote_text: Set(quote_text),
+                }
+                .insert(&txn)
+                .await?;
+            }
         }
         txn.commit().await?;
         from_row(row)
+    }
+
+    /// Ordered quotes attached to each reply message in `ids`, keyed by reply message id.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError::Query`].
+    pub async fn quotes(
+        &self,
+        ids: &[MessageId],
+    ) -> Result<BTreeMap<MessageId, Vec<ReplyQuote>>, DbError> {
+        quotes_of(&self.conn, ids).await
     }
 
     /// The selected excerpt quoted by `id`, if one was stored.
@@ -609,6 +675,33 @@ pub(crate) async fn reply_quotes_of(
         .into_iter()
         .map(|(id, quote)| (MessageId::new(id), quote))
         .collect())
+}
+
+/// [`MessageStore::quotes`] on `conn`.
+pub(crate) async fn quotes_of(
+    conn: &impl ConnectionTrait,
+    ids: &[MessageId],
+) -> Result<BTreeMap<MessageId, Vec<ReplyQuote>>, DbError> {
+    if ids.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let rows = message_quote::Entity::find()
+        .filter(message_quote::Column::MessageId.is_in(ids.iter().map(|id| id.get())))
+        .order_by_asc(message_quote::Column::MessageId)
+        .order_by_asc(message_quote::Column::Seq)
+        .all(conn)
+        .await?;
+    let mut grouped: BTreeMap<MessageId, Vec<ReplyQuote>> = BTreeMap::new();
+    for row in rows {
+        grouped
+            .entry(MessageId::new(row.message_id))
+            .or_default()
+            .push(ReplyQuote {
+                target: MessageId::new(row.target_message_id),
+                excerpt: row.excerpt,
+            });
+    }
+    Ok(grouped)
 }
 
 pub(crate) fn from_row(row: message::Model) -> Result<Message, DbError> {

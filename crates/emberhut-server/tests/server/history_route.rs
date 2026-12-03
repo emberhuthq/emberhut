@@ -194,4 +194,46 @@ async fn history_returns_exact_reply_quote_while_preserving_parent_metadata() {
     assert!(quote.mine);
     assert_eq!(quote.text, "exact excerpt from 1");
     assert!(quote.quoted);
+    assert_eq!(reply.quotes, vec![quote.clone()]);
+}
+
+#[tokio::test]
+async fn history_returns_ordered_multi_quotes_across_same_and_distinct_messages() {
+    let app = TestApp::new().await;
+    let session = app.sign_in().await;
+    say_many(&app, 2).await;
+
+    let send = app
+        .call(Call::post("/api/talk").token(&session).json(&json!({
+            "text": "Answering both",
+            "quotes": [
+                { "messageId": 1, "excerpt": "  first part  " },
+                { "messageId": 1, "excerpt": "second part" },
+                { "messageId": 2 }
+            ]
+        })))
+        .await;
+    assert_eq!(send.status, 200);
+    app.settle().await;
+
+    let page: ChatPage = app
+        .call(Call::get("/api/history").token(&session).query("before=99"))
+        .await
+        .read_as();
+    let reply = page
+        .chat
+        .iter()
+        .find(|m| m.text == "Answering both")
+        .unwrap();
+    assert_eq!(reply.quotes.len(), 3);
+    assert_eq!(reply.quotes[0].id.get(), 1);
+    assert_eq!(reply.quotes[0].text, "first part");
+    assert!(reply.quotes[0].quoted);
+    assert_eq!(reply.quotes[1].id.get(), 1);
+    assert_eq!(reply.quotes[1].text, "second part");
+    assert!(reply.quotes[1].quoted);
+    assert_eq!(reply.quotes[2].id.get(), 2);
+    assert_eq!(reply.quotes[2].text, "message 2");
+    assert!(!reply.quotes[2].quoted);
+    assert_eq!(reply.reply.as_ref(), Some(&reply.quotes[0]));
 }

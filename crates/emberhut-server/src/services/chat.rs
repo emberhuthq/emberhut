@@ -5,7 +5,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use emberhut_api::chat::{ChatMessage, PinnedMessage, Quote};
 use emberhut_core::MessageId;
-use emberhut_core::message::{Author, Message, PinnedMessage as StoredPin, age_label, preview};
+use emberhut_core::message::{
+    Author, Message, PinnedMessage as StoredPin, ReplyQuote, age_label, preview,
+};
 use emberhut_core::upload::{FileKind, StoredFile};
 use jiff::Timestamp;
 
@@ -16,11 +18,14 @@ use crate::services::uploads::chat_file;
 const QUOTE_LENGTH: usize = 160;
 
 /// A page of messages as the chat shows them. `quoted` holds the messages the page's replies
-/// quote (a reply whose message is gone shows no quote), `files` every file of the page's
-/// messages and of the quoted ones, and `pinned` the ids of pinned messages in the room.
+/// quote (a reply whose quoted message is gone skips that quote), `message_quotes` holds ordered
+/// per-message quotes (`message_quotes` takes precedence over legacy `reply_to` + `reply_quotes`),
+/// `files` every file of the page's messages and of the quoted ones, and `pinned` the ids of
+/// pinned messages in the room.
 pub(crate) fn chat_lines(
     page: &[Message],
     quoted: &[Message],
+    message_quotes: &BTreeMap<MessageId, Vec<ReplyQuote>>,
     reply_quotes: &BTreeMap<MessageId, String>,
     files: &BTreeMap<MessageId, Vec<StoredFile>>,
     pinned: &BTreeSet<MessageId>,
@@ -29,28 +34,42 @@ pub(crate) fn chat_lines(
     let by_id: HashMap<MessageId, &Message> =
         quoted.iter().map(|message| (message.id, message)).collect();
     page.iter()
-        .map(|message| ChatMessage {
-            id: message_to_api(message.id),
-            mine: message.author == Author::User,
-            event: message.author == Author::Event,
-            text: message.text.clone(),
-            time: age_label(message.created_at, now),
-            at: timestamp_to_api(message.created_at),
-            files: files
-                .get(&message.id)
-                .map_or_default(|files| files.iter().map(chat_file).collect()),
-            reply: message
-                .reply_to
-                .and_then(|id| by_id.get(&id))
-                .map(|parent| {
-                    let excerpt = reply_quotes.get(&message.id).map(String::as_str);
-                    quote(parent, excerpt, files)
-                }),
-            refs: Vec::new(),
-            trace: None,
-            threads: Vec::new(),
-            rollup: None,
-            pinned: pinned.contains(&message.id),
+        .map(|message| {
+            let resolved_quotes = match message_quotes.get(&message.id) {
+                Some(entries) if !entries.is_empty() => entries
+                    .iter()
+                    .filter_map(|entry| {
+                        by_id
+                            .get(&entry.target)
+                            .map(|parent| quote(parent, entry.excerpt.as_deref(), files))
+                    })
+                    .collect(),
+                _ => message
+                    .reply_to
+                    .and_then(|id| by_id.get(&id))
+                    .map_or_default(|parent| {
+                        let excerpt = reply_quotes.get(&message.id).map(String::as_str);
+                        vec![quote(parent, excerpt, files)]
+                    }),
+            };
+            ChatMessage {
+                id: message_to_api(message.id),
+                mine: message.author == Author::User,
+                event: message.author == Author::Event,
+                text: message.text.clone(),
+                time: age_label(message.created_at, now),
+                at: timestamp_to_api(message.created_at),
+                files: files
+                    .get(&message.id)
+                    .map_or_default(|files| files.iter().map(chat_file).collect()),
+                reply: resolved_quotes.first().cloned(),
+                quotes: resolved_quotes,
+                refs: Vec::new(),
+                trace: None,
+                threads: Vec::new(),
+                rollup: None,
+                pinned: pinned.contains(&message.id),
+            }
         })
         .collect()
 }
@@ -157,6 +176,7 @@ mod tests {
             &[quoted.clone(), reply],
             &[quoted],
             &BTreeMap::new(),
+            &BTreeMap::new(),
             &files,
             &pinned,
             now,
@@ -185,6 +205,7 @@ mod tests {
         let lines = chat_lines(
             &[reply],
             &[quoted],
+            &BTreeMap::new(),
             &BTreeMap::new(),
             &files,
             &BTreeSet::new(),
@@ -215,6 +236,7 @@ mod tests {
         let lines = chat_lines(
             &[parent.clone(), reply, full_reply],
             std::slice::from_ref(&parent),
+            &BTreeMap::new(),
             &reply_quotes,
             &files,
             &BTreeSet::new(),
@@ -255,5 +277,59 @@ mod tests {
         let files_doc_only = BTreeMap::from([(msg.id, vec![stored(1, "spec.pdf")])]);
         let doc_only = pinned_message(&entry, &files_doc_only);
         assert_eq!(doc_only.file.as_ref().unwrap().name, "spec.pdf");
+    }
+
+    #[test]
+    fn chat_lines_builds_ordered_multi_quotes_and_skips_missing_targets() {
+        let first = message(1, Author::User, "First alpha.\nSecond beta.", None);
+        let second = message(2, Author::Assistant, "Third gamma whole message.", None);
+        let reply = message(3, Author::User, "Synthesis", Some(1));
+        let files = BTreeMap::from([(second.id, vec![stored(9, "chart.png")])]);
+        let message_quotes = BTreeMap::from([(
+            reply.id,
+            vec![
+                ReplyQuote {
+                    target: MessageId::new(999),
+                    excerpt: Some("missing target".to_owned()),
+                },
+                ReplyQuote {
+                    target: first.id,
+                    excerpt: Some("First alpha.".to_owned()),
+                },
+                ReplyQuote {
+                    target: first.id,
+                    excerpt: Some("Second beta.".to_owned()),
+                },
+                ReplyQuote {
+                    target: second.id,
+                    excerpt: None,
+                },
+            ],
+        )]);
+
+        let lines = chat_lines(
+            std::slice::from_ref(&reply),
+            &[first.clone(), second.clone()],
+            &message_quotes,
+            &BTreeMap::new(),
+            &files,
+            &BTreeSet::new(),
+            reply.created_at,
+        );
+        assert_eq!(lines[0].quotes.len(), 3);
+        assert_eq!(lines[0].quotes[0].id.get(), 1);
+        assert_eq!(lines[0].quotes[0].text, "First alpha.");
+        assert!(lines[0].quotes[0].quoted);
+        assert_eq!(lines[0].quotes[1].id.get(), 1);
+        assert_eq!(lines[0].quotes[1].text, "Second beta.");
+        assert!(lines[0].quotes[1].quoted);
+        assert_eq!(lines[0].quotes[2].id.get(), 2);
+        assert_eq!(lines[0].quotes[2].text, "Third gamma whole message.");
+        assert!(!lines[0].quotes[2].quoted);
+        assert_eq!(
+            lines[0].quotes[2].file.as_ref().map(|f| f.name.as_str()),
+            Some("chart.png")
+        );
+        assert_eq!(lines[0].reply.as_ref(), Some(&lines[0].quotes[0]));
     }
 }

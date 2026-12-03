@@ -214,12 +214,19 @@ async fn steer_resumes_same_session_when_idle_and_mirrors_masked_traces_and_done
     assert!(!trace_json.contains(&secret));
     assert!(trace_json.contains("[secret: ghp_"));
 
-    // Steer while idle resumes immediately on the same session id (--resume s-worker-1).
+    // Steer while idle resumes immediately on the same session id (--resume s-worker-1),
+    // forwarding multiple ordered quotes in the worker prompt.
     let steer: ThreadSteerReply = app
         .call(
             Call::post(&paths::room_steer(branched.room))
                 .token(&session)
-                .json(&json!({ "text": "Double check unit tests" })),
+                .json(&json!({
+                    "text": "Double check unit tests",
+                    "quotes": [
+                        { "messageId": first_answer.id, "excerpt": "Initial run ok" },
+                        { "messageId": anchor.id }
+                    ]
+                })),
         )
         .await
         .read_as();
@@ -232,11 +239,17 @@ async fn steer_resumes_same_session_when_idle_and_mirrors_masked_traces_and_done
     .await;
     let resume_launch = &cli.launches()[1];
     assert_eq!(resume_launch.flag("--resume"), Some("s-worker-1"));
-    assert!(
-        cli.said()
-            .last()
-            .is_some_and(|p| p.contains("Double check unit tests"))
-    );
+    let expected_anchor_who = if anchor.mine {
+        "their own message"
+    } else {
+        "your message"
+    };
+    let said_prompt = cli.said().last().cloned().unwrap();
+    assert!(said_prompt.contains("(referencing 2 quotes:"));
+    assert!(said_prompt.contains("1. quoting from your message,"));
+    assert!(said_prompt.contains("Initial run ok"));
+    assert!(said_prompt.contains(&format!("2. replying to {expected_anchor_who},")));
+    assert!(said_prompt.contains("Double check unit tests"));
 
     // TaskService::done mirrors masked summary into thread and leaves supervisor ownership intact.
     let done_issue = app

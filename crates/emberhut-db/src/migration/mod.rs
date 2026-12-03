@@ -49,6 +49,7 @@ mod m20261203_000002_pinned_messages;
 mod m20261203_000003_room_notification_prefs;
 mod m20261203_000004_room_context_usage;
 mod m20261204_000001_plan_step_hygiene;
+mod m20261204_000002_message_quotes;
 
 /// Every migration of the server's database.
 #[derive(Debug)]
@@ -98,6 +99,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261203_000003_room_notification_prefs::Migration),
             Box::new(m20261203_000004_room_context_usage::Migration),
             Box::new(m20261204_000001_plan_step_hygiene::Migration),
+            Box::new(m20261204_000002_message_quotes::Migration),
         ]
     }
 }
@@ -265,6 +267,117 @@ mod tests {
                 .unwrap(),
             0
         );
+    }
+
+    struct BeforeMessageQuotes;
+
+    #[async_trait]
+    impl MigratorTrait for BeforeMessageQuotes {
+        fn migrations() -> Vec<Box<dyn MigrationTrait>> {
+            Migrator::migrations()
+                .into_iter()
+                .take_while(|migration| migration.name() != "m20261204_000002_message_quotes")
+                .collect()
+        }
+    }
+
+    #[derive(DeriveIden)]
+    enum LegacyMessages {
+        #[sea_orm(iden = "messages")]
+        Table,
+        Id,
+        RoomId,
+        Author,
+        Text,
+        CreatedAt,
+        ReplyToId,
+    }
+
+    #[derive(DeriveIden)]
+    enum MessageReplyQuotes {
+        Table,
+        MessageId,
+        QuoteText,
+    }
+
+    #[tokio::test]
+    async fn message_quotes_migration_backfills_legacy_replies_and_excerpts() {
+        use sea_orm::{EntityTrait as _, QueryOrder as _};
+
+        let conn = sea_orm::Database::connect("sqlite::memory:").await.unwrap();
+        BeforeMessageQuotes::up(&conn, None).await.unwrap();
+        let manager = SchemaManager::new(&conn);
+        manager
+            .exec_stmt(
+                Query::insert()
+                    .into_table(LegacyMessages::Table)
+                    .columns([
+                        LegacyMessages::Id,
+                        LegacyMessages::RoomId,
+                        LegacyMessages::Author,
+                        LegacyMessages::Text,
+                        LegacyMessages::CreatedAt,
+                        LegacyMessages::ReplyToId,
+                    ])
+                    .values([
+                        1_i64.into(),
+                        1_i64.into(),
+                        "user".into(),
+                        "Original parent message".into(),
+                        10_i64.into(),
+                        Option::<i64>::None.into(),
+                    ])
+                    .unwrap()
+                    .values([
+                        2_i64.into(),
+                        1_i64.into(),
+                        "assistant".into(),
+                        "Plain reply".into(),
+                        20_i64.into(),
+                        Some(1_i64).into(),
+                    ])
+                    .unwrap()
+                    .values([
+                        3_i64.into(),
+                        1_i64.into(),
+                        "user".into(),
+                        "Excerpt reply".into(),
+                        30_i64.into(),
+                        Some(1_i64).into(),
+                    ])
+                    .unwrap()
+                    .to_owned(),
+            )
+            .await
+            .unwrap();
+        manager
+            .exec_stmt(
+                Query::insert()
+                    .into_table(MessageReplyQuotes::Table)
+                    .columns([MessageReplyQuotes::MessageId, MessageReplyQuotes::QuoteText])
+                    .values([3_i64.into(), "parent message".into()])
+                    .unwrap()
+                    .to_owned(),
+            )
+            .await
+            .unwrap();
+
+        Migrator::up(&conn, None).await.unwrap();
+        let rows = crate::entity::message_quote::Entity::find()
+            .order_by_asc(crate::entity::message_quote::Column::MessageId)
+            .order_by_asc(crate::entity::message_quote::Column::Seq)
+            .all(&conn)
+            .await
+            .unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].message_id, 2);
+        assert_eq!(rows[0].seq, 0);
+        assert_eq!(rows[0].target_message_id, 1);
+        assert_eq!(rows[0].excerpt, None);
+        assert_eq!(rows[1].message_id, 3);
+        assert_eq!(rows[1].seq, 0);
+        assert_eq!(rows[1].target_message_id, 1);
+        assert_eq!(rows[1].excerpt.as_deref(), Some("parent message"));
     }
 
     #[tokio::test]

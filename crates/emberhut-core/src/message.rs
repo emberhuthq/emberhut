@@ -57,6 +57,15 @@ pub struct NewMessage {
     pub reply_to: Option<MessageId>,
 }
 
+/// A quoted message (and optional exact selected excerpt) attached to a reply.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReplyQuote {
+    /// The quoted message's id.
+    pub target: MessageId,
+    /// Exact excerpt selected from the quoted message, if any (`None` means whole-message reply).
+    pub excerpt: Option<String>,
+}
+
 /// Which page of a room's history to read: the newest [`PAGE_SIZE`] messages between two
 /// messages (both left out), oldest first.
 ///

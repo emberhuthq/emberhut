@@ -545,6 +545,38 @@ fn talk_with_reply_quote_sends_excerpt_on_wire() {
 }
 
 #[test]
+fn talk_with_multiple_quotes_sends_quotes_array_on_wire() {
+    use emberhut_api::talk::QuoteInput;
+
+    let server = TestServer::start(|_| Reply::Json(200, fixture("talk_reply.json")));
+    let client = server.client(fresh("r1"));
+    let request = TalkRequest::text(RoomId::new(2), "Compare these")
+        .with_reply_to(MessageId::new(39))
+        .with_reply_quote("first phrase")
+        .with_quotes(vec![
+            QuoteInput::excerpt(MessageId::new(39), "  first phrase "),
+            QuoteInput::message(MessageId::new(40)),
+        ]);
+    let reply = client.talk(&request).unwrap();
+    assert!(reply.started);
+    let sent = &server.requests_to("/api/talk")[0];
+    assert_eq!(
+        sent.json(),
+        json!({
+            "text": "Compare these",
+            "files": [],
+            "replyTo": 39,
+            "replyQuote": "first phrase",
+            "quotes": [
+                { "messageId": 39, "excerpt": "first phrase" },
+                { "messageId": 40 }
+            ],
+            "room": 2
+        })
+    );
+}
+
+#[test]
 fn pin_and_unpin_message_send_expected_requests_and_surface_errors() {
     let server = TestServer::start(|request| {
         if request.path == "/api/messages/42/pin" && request.method == "POST" {

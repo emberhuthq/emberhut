@@ -14701,6 +14701,13 @@
               }
             ]
           },
+          "quotes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Quote"
+            },
+            "description": "All messages and excerpts this reply quotes, in order. Sent only when non-empty."
+          },
           "refs": {
             "type": "array",
             "items": {
@@ -23279,6 +23286,26 @@
           }
         }
       },
+      "QuoteInput": {
+        "type": "object",
+        "description": "A single message or excerpt quoted by a reply.",
+        "required": [
+          "messageId"
+        ],
+        "properties": {
+          "messageId": {
+            "$ref": "#/components/schemas/MessageId",
+            "description": "The quoted message's id."
+          },
+          "excerpt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional exact excerpt selected from the quoted message (trimmed; at most 1 000 characters)."
+          }
+        }
+      },
       "Radius": {
         "type": "string",
         "description": "One of: sharp, balanced, rounded. A newer server may send another word; clients keep it as it is.",
@@ -27180,6 +27207,13 @@
             ],
             "description": "Exact excerpt quoted from the replied-to message (trimmed; at most 1 000 characters)."
           },
+          "quotes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuoteInput"
+            },
+            "description": "Quoted messages and excerpts attached to this reply (at most 8, in order)."
+          },
           "room": {
             "$ref": "#/components/schemas/RoomId",
             "description": "The room; Main when left out."
@@ -28463,6 +28497,13 @@
               "null"
             ],
             "description": "Exact excerpt quoted from the replied-to message (trimmed; at most 1 000 characters)."
+          },
+          "quotes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuoteInput"
+            },
+            "description": "Quoted messages and excerpts attached to this reply (at most 8, in order)."
           }
         }
       },

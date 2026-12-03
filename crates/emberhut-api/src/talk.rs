@@ -35,6 +35,45 @@ pub struct QueuedMessage {
 /// Maximum character length of a quoted reply excerpt.
 pub const REPLY_QUOTE_MAX: usize = 1_000;
 
+/// Maximum number of quoted messages or excerpts attached to a single reply.
+pub const MAX_REPLY_QUOTES: usize = 8;
+
+/// A single message or excerpt quoted by a reply.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[cfg_attr(feature = "validate", derive(garde::Validate))]
+pub struct QuoteInput {
+    /// The quoted message's id.
+    #[cfg_attr(feature = "validate", garde(dive))]
+    pub message_id: MessageId,
+    /// Optional exact excerpt selected from the quoted message (trimmed; at most 1 000 characters).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "validate", garde(length(chars, max = REPLY_QUOTE_MAX)))]
+    pub excerpt: Option<String>,
+}
+
+impl QuoteInput {
+    /// Quotes a whole message by id.
+    #[must_use]
+    pub const fn message(message_id: MessageId) -> Self {
+        Self {
+            message_id,
+            excerpt: None,
+        }
+    }
+
+    /// Quotes an exact excerpt from `message_id` (trims whitespace; blank excerpts become `None`).
+    #[must_use]
+    pub fn excerpt(message_id: MessageId, excerpt: impl Into<String>) -> Self {
+        let trimmed = excerpt.into().trim().to_owned();
+        Self {
+            message_id,
+            excerpt: (!trimmed.is_empty()).then_some(trimmed),
+        }
+    }
+}
+
 /// What the person says.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -57,6 +96,10 @@ pub struct TalkRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "validate", garde(length(chars, max = REPLY_QUOTE_MAX)))]
     pub reply_quote: Option<String>,
+    /// Quoted messages and excerpts attached to this reply (at most 8, in order).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "validate", garde(length(max = MAX_REPLY_QUOTES), dive))]
+    pub quotes: Vec<QuoteInput>,
     /// The room; Main when left out.
     #[serde(default)]
     #[cfg_attr(feature = "validate", garde(dive))]
@@ -76,6 +119,7 @@ impl TalkRequest {
             files: Vec::new(),
             reply_to: None,
             reply_quote: None,
+            quotes: Vec::new(),
             room,
             mode: None,
         }
@@ -107,6 +151,13 @@ impl TalkRequest {
     pub fn with_reply_quote(mut self, quote: impl Into<String>) -> Self {
         let trimmed = quote.into().trim().to_owned();
         self.reply_quote = (!trimmed.is_empty()).then_some(trimmed);
+        self
+    }
+
+    /// The same message with an ordered list of quoted messages/excerpts attached.
+    #[must_use]
+    pub fn with_quotes(mut self, quotes: Vec<QuoteInput>) -> Self {
+        self.quotes = quotes;
         self
     }
 }

@@ -415,6 +415,7 @@ impl StateService {
         let mut chat = chat_lines(
             &snapshot.chat,
             &snapshot.quoted,
+            &snapshot.quotes,
             &snapshot.reply_quotes,
             &snapshot.files,
             &snapshot.pinned_ids,

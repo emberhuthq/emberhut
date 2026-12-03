@@ -71,6 +71,7 @@ fn requests_write_clean_defaults() {
         files: Vec::new(),
         reply_to: None,
         reply_quote: None,
+        quotes: Vec::new(),
     };
     assert_eq!(
         serde_json::to_value(&steer).unwrap(),

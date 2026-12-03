@@ -489,6 +489,7 @@ mod tests {
             at: crate::convert::timestamp_to_api(now),
             files: Vec::new(),
             reply: None,
+            quotes: Vec::new(),
             refs: Vec::new(),
             trace: None,
             threads: Vec::new(),

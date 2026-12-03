@@ -281,6 +281,7 @@ pub(crate) async fn talk_with_reply_quote_persists_excerpt_prompts_assistant_and
     assert!(!quote.mine);
     assert_eq!(quote.text, "Target sentence we will highlight.");
     assert!(quote.quoted);
+    assert_eq!(follow_up.quotes, vec![quote.clone()]);
 
     let turns = app.assistant.turns();
     let prompt_turn = turns
@@ -292,5 +293,150 @@ pub(crate) async fn talk_with_reply_quote_persists_excerpt_prompts_assistant_and
         prompt_turn
             .prompt
             .contains(": \u{201c}Target sentence we will highlight.\u{201d})")
+    );
+}
+
+#[tokio::test]
+pub(crate) async fn talk_with_multiple_quotes_validates_bounds() {
+    let app = TestApp::new().await;
+    let session = app.sign_in().await;
+    app.call(
+        Call::post("/api/talk")
+            .token(&session)
+            .json(&json!({ "text": "Seed message", "room": 1 })),
+    )
+    .await;
+    app.settle().await;
+
+    let state_before: State = app
+        .call(Call::get("/api/state").token(&session))
+        .await
+        .read_as();
+    let msg_id = state_before.chat[0].id;
+
+    // 9 quotes (> MAX_REPLY_QUOTES = 8) is rejected with 400.
+    let too_many_quotes: Vec<_> = (0..=emberhut_api::talk::MAX_REPLY_QUOTES)
+        .map(|i| json!({ "messageId": msg_id, "excerpt": format!("item {i}") }))
+        .collect();
+    let rejected_count = app
+        .call(Call::post("/api/talk").token(&session).json(&json!({
+            "text": "Too many quotes",
+            "room": 1,
+            "quotes": too_many_quotes,
+        })))
+        .await;
+    assert_eq!(rejected_count.status, 400);
+
+    // Excerpt exceeding REPLY_QUOTE_MAX inside `quotes` is rejected with 400.
+    let rejected_len = app
+        .call(Call::post("/api/talk").token(&session).json(&json!({
+            "text": "Too long excerpt",
+            "room": 1,
+            "quotes": [{ "messageId": msg_id, "excerpt": "z".repeat(emberhut_api::talk::REPLY_QUOTE_MAX + 1) }],
+        })))
+        .await;
+    assert_eq!(rejected_len.status, 400);
+
+    // Non-positive message id inside `quotes` is rejected with 400.
+    let rejected_id = app
+        .call(Call::post("/api/talk").token(&session).json(&json!({
+            "text": "Invalid target",
+            "room": 1,
+            "quotes": [{ "messageId": 0, "excerpt": "bad" }],
+        })))
+        .await;
+    assert_eq!(rejected_id.status, 400);
+}
+
+#[tokio::test]
+pub(crate) async fn talk_with_multiple_quotes_persists_and_prompts_assistant() {
+    let app = TestApp::new().await;
+    let session = app.sign_in().await;
+    app.assistant.answers(
+        &[],
+        Some("First assistant clause. Second assistant clause."),
+    );
+    app.call(
+        Call::post("/api/talk")
+            .token(&session)
+            .json(&json!({ "text": "Opening user prompt", "room": 1 })),
+    )
+    .await;
+    app.settle().await;
+
+    let state_before: State = app
+        .call(Call::get("/api/state").token(&session))
+        .await
+        .read_as();
+    let user_msg_id = state_before.chat[0].id;
+    let assistant_msg_id = state_before.chat[1].id;
+
+    // Non-existent message id before valid quotes is dropped; first valid populates legacy `reply`.
+    app.assistant.answers(&[], Some("Addressed all quotes."));
+    let multi_call = app
+        .call(Call::post("/api/talk").token(&session).json(&json!({
+            "text": "Synthesize these",
+            "room": 1,
+            "quotes": [
+                { "messageId": 99_999, "excerpt": "ghost excerpt" },
+                { "messageId": assistant_msg_id, "excerpt": "  First assistant clause.  " },
+                { "messageId": assistant_msg_id, "excerpt": "Second assistant clause." },
+                { "messageId": user_msg_id }
+            ]
+        })))
+        .await;
+    assert_eq!(multi_call.status, 200);
+    app.settle().await;
+
+    let state_after: State = app
+        .call(Call::get("/api/state").token(&session))
+        .await
+        .read_as();
+    let synthesis = state_after
+        .chat
+        .iter()
+        .find(|m| m.text == "Synthesize these")
+        .unwrap();
+    assert_eq!(synthesis.quotes.len(), 3);
+    assert_eq!(synthesis.quotes[0].id, assistant_msg_id);
+    assert!(!synthesis.quotes[0].mine);
+    assert_eq!(synthesis.quotes[0].text, "First assistant clause.");
+    assert!(synthesis.quotes[0].quoted);
+    assert_eq!(synthesis.quotes[1].id, assistant_msg_id);
+    assert_eq!(synthesis.quotes[1].text, "Second assistant clause.");
+    assert!(synthesis.quotes[1].quoted);
+    assert_eq!(synthesis.quotes[2].id, user_msg_id);
+    assert!(synthesis.quotes[2].mine);
+    assert_eq!(synthesis.quotes[2].text, "Opening user prompt");
+    assert!(!synthesis.quotes[2].quoted);
+    assert_eq!(synthesis.reply.as_ref(), Some(&synthesis.quotes[0]));
+
+    let turns = app.assistant.turns();
+    let prompt_turn = turns
+        .iter()
+        .find(|t| t.said.text == "Synthesize these")
+        .unwrap();
+    assert!(prompt_turn.prompt.contains("(referencing 3 quotes:"));
+    assert!(prompt_turn.prompt.contains("1. quoting from your message,"));
+    assert!(
+        prompt_turn
+            .prompt
+            .contains(": \u{201c}First assistant clause.\u{201d}")
+    );
+    assert!(prompt_turn.prompt.contains("2. quoting from your message,"));
+    assert!(
+        prompt_turn
+            .prompt
+            .contains(": \u{201c}Second assistant clause.\u{201d}")
+    );
+    assert!(
+        prompt_turn
+            .prompt
+            .contains("3. replying to their own message,")
+    );
+    assert!(
+        prompt_turn
+            .prompt
+            .contains(": \u{201c}Opening user prompt\u{201d})")
     );
 }

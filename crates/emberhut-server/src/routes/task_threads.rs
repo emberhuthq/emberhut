@@ -87,15 +87,14 @@ pub(super) async fn steer(
     let JsonBody(value) = body?;
     let Valid(req) = Valid::<ThreadSteerRequest>::check(value)?;
     let files = app.uploads().attachments(&req.files).await?;
+    let quotes = crate::services::talk::normalize_quotes(
+        req.reply_to.map(message_from_api),
+        req.reply_quote,
+        req.quotes,
+    );
     Ok(Json(
         app.task_threads()
-            .steer(
-                RoomId::new(raw_id),
-                req.text,
-                files,
-                req.reply_to.map(message_from_api),
-                req.reply_quote,
-            )
+            .steer(RoomId::new(raw_id), req.text, files, quotes)
             .await?,
     ))
 }

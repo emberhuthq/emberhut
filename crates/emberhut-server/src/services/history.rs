@@ -65,6 +65,7 @@ impl HistoryService {
         let mut chat = chat_lines(
             &page.chat,
             &page.quoted,
+            &page.quotes,
             &page.reply_quotes,
             &page.files,
             &page.pinned_ids,

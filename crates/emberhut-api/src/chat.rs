@@ -159,6 +159,9 @@ pub struct ChatMessage {
     /// The message this one replies to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reply: Option<Quote>,
+    /// All messages and excerpts this reply quotes, in order. Sent only when non-empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub quotes: Vec<Quote>,
     /// What an answer is about. Sent only when there are some.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub refs: Vec<MessageRef>,
@@ -342,6 +345,7 @@ mod tests {
             at: Timestamp::new("2026-11-24T10:00:00.000Z"),
             files: Vec::new(),
             reply: None,
+            quotes: Vec::new(),
             refs: Vec::new(),
             trace: None,
             threads: Vec::new(),

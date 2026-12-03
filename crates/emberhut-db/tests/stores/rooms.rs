@@ -381,3 +381,111 @@ async fn reply_quotes_round_trip_through_store_and_snapshots() {
         Some("Second exact sentence here.")
     );
 }
+
+#[tokio::test]
+async fn multi_quotes_preserve_order_same_and_cross_message_and_load_all_targets_and_files() {
+    use emberhut_core::message::ReplyQuote;
+    use emberhut_core::upload::{FileKind, NewFile};
+
+    let (_dir, db) = database().await;
+    let messages = db.messages();
+    let files = db.files();
+
+    let first_img = files
+        .add(
+            NewFile {
+                stored_name: "1-first.png".to_owned(),
+                name: "first.png".to_owned(),
+                kind: FileKind::Image,
+                size: 10,
+            },
+            at(0),
+        )
+        .await
+        .unwrap();
+    let second_img = files
+        .add(
+            NewFile {
+                stored_name: "2-second.png".to_owned(),
+                name: "second.png".to_owned(),
+                kind: FileKind::Image,
+                size: 20,
+            },
+            at(0),
+        )
+        .await
+        .unwrap();
+
+    let first = messages
+        .append_with_files(said("First alpha. Second beta."), &[first_img.id], at(1))
+        .await
+        .unwrap();
+    let second = messages
+        .append_with_files(answer("Third gamma response."), &[second_img.id], at(2))
+        .await
+        .unwrap();
+
+    // Multiple excerpts from the same message + whole-message quote across another message.
+    let multi = messages
+        .append_with_files_and_quotes(
+            said("Comparing all three"),
+            &[],
+            &[
+                ReplyQuote {
+                    target: first.id,
+                    excerpt: Some("  First alpha.  ".to_owned()),
+                },
+                ReplyQuote {
+                    target: first.id,
+                    excerpt: Some("Second beta.".to_owned()),
+                },
+                ReplyQuote {
+                    target: second.id,
+                    excerpt: None,
+                },
+            ],
+            at(3),
+        )
+        .await
+        .unwrap();
+    assert_eq!(multi.reply_to, Some(first.id));
+    assert_eq!(
+        messages.reply_quote(multi.id).await.unwrap().as_deref(),
+        Some("First alpha.")
+    );
+
+    let expected = vec![
+        ReplyQuote {
+            target: first.id,
+            excerpt: Some("First alpha.".to_owned()),
+        },
+        ReplyQuote {
+            target: first.id,
+            excerpt: Some("Second beta.".to_owned()),
+        },
+        ReplyQuote {
+            target: second.id,
+            excerpt: None,
+        },
+    ];
+    let loaded = messages.quotes(&[multi.id]).await.unwrap();
+    assert_eq!(loaded.get(&multi.id), Some(&expected));
+
+    let snapshot = db.snapshots().read(RoomId::MAIN).await.unwrap();
+    assert_eq!(snapshot.quotes.get(&multi.id), Some(&expected));
+    assert!(snapshot.quoted.iter().any(|m| m.id == first.id));
+    assert!(snapshot.quoted.iter().any(|m| m.id == second.id));
+    assert!(snapshot.files.contains_key(&first.id));
+    assert!(snapshot.files.contains_key(&second.id));
+
+    let history = db
+        .snapshots()
+        .history(RoomId::MAIN, HistoryQuery::default())
+        .await
+        .unwrap();
+    assert_eq!(history.quotes.get(&multi.id), Some(&expected));
+    assert!(history.quoted.iter().any(|m| m.id == first.id));
+    assert!(history.quoted.iter().any(|m| m.id == second.id));
+    assert!(history.files.contains_key(&first.id));
+    assert!(history.files.contains_key(&second.id));
+}

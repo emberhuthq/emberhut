@@ -223,6 +223,13 @@ pub struct ThreadSteerRequest {
         garde(length(chars, max = crate::talk::REPLY_QUOTE_MAX))
     )]
     pub reply_quote: Option<String>,
+    /// Quoted messages and excerpts attached to this reply (at most 8, in order).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(
+        feature = "validate",
+        garde(length(max = crate::talk::MAX_REPLY_QUOTES), dive)
+    )]
+    pub quotes: Vec<crate::talk::QuoteInput>,
 }
 
 /// `POST /api/rooms/{id}/steer`'s reply.

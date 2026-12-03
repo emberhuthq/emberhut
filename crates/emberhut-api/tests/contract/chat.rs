@@ -89,3 +89,48 @@ fn chat_message_pinned_field_and_pin_reply_round_trip() {
     assert!(reply_json["pinned"][0].get("pinnedAt").is_some());
     assert_eq!(from_value::<PinMessageReply>(reply_json), reply);
 }
+
+#[test]
+fn chat_message_quotes_round_trip_and_omit_when_empty() {
+    use emberhut_api::chat::{ChatMessage, Quote};
+    use serde_json::json;
+
+    let msg_no_quotes: ChatMessage = from_value(json!({
+        "id": 20,
+        "mine": true,
+        "text": "plain",
+        "time": "now",
+        "at": "2026-11-24T21:57:53.000Z"
+    }));
+    assert_eq!(msg_no_quotes.quotes, Vec::<Quote>::new());
+    assert!(
+        serde_json::to_value(&msg_no_quotes)
+            .unwrap()
+            .get("quotes")
+            .is_none()
+    );
+
+    let q1: Quote = from_value(json!({
+        "id": 10,
+        "mine": false,
+        "at": "2026-11-24T21:55:00.000Z",
+        "text": "first excerpt",
+        "file": null,
+        "quoted": true
+    }));
+    let q2: Quote = from_value(json!({
+        "id": 11,
+        "mine": true,
+        "at": null,
+        "text": "second preview",
+        "file": null
+    }));
+    let msg_multi = ChatMessage {
+        reply: Some(q1.clone()),
+        quotes: vec![q1, q2],
+        ..msg_no_quotes
+    };
+    let encoded = serde_json::to_value(&msg_multi).unwrap();
+    assert_eq!(encoded["quotes"].as_array().unwrap().len(), 2);
+    assert_eq!(from_value::<ChatMessage>(encoded), msg_multi);
+}

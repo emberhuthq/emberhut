@@ -749,6 +749,7 @@ fn task_thread_branch_and_steer_round_trip() {
                 files: Vec::new(),
                 reply_to: None,
                 reply_quote: None,
+                quotes: Vec::new(),
             },
         )
         .unwrap();

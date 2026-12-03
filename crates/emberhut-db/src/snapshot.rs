@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use emberhut_core::message::{HistoryQuery, Message, PinnedMessage};
+use emberhut_core::message::{HistoryQuery, Message, PinnedMessage, ReplyQuote};
 use emberhut_core::room::Room;
 use emberhut_core::room_notifications::RoomNotificationPrefs;
 use emberhut_core::upload::StoredFile;
@@ -39,6 +39,8 @@ pub struct Snapshot {
     pub earlier: bool,
     /// The messages the page's replies quote, that still exist.
     pub quoted: Vec<Message>,
+    /// Ordered quotes attached to replies in `chat`, by reply message id.
+    pub quotes: BTreeMap<MessageId, Vec<ReplyQuote>>,
     /// Selected excerpts quoted by replies in `chat`, by reply message id.
     pub reply_quotes: BTreeMap<MessageId, String>,
     /// The files of the page's messages, of the quoted ones and of each room's last message, by
@@ -59,6 +61,8 @@ pub struct HistoryPage {
     pub chat: Vec<Message>,
     /// The messages the page's replies quote, that still exist.
     pub quoted: Vec<Message>,
+    /// Ordered quotes attached to replies in `chat`, by reply message id.
+    pub quotes: BTreeMap<MessageId, Vec<ReplyQuote>>,
     /// Selected excerpts quoted by replies in `chat`, by reply message id.
     pub reply_quotes: BTreeMap<MessageId, String>,
     /// The files of the page's messages and of the quoted ones, by message.
@@ -121,8 +125,15 @@ impl SnapshotStore {
             Some(first) => messages::has_before(&txn, room, first.id).await?,
             None => false,
         };
-        let replies: Vec<MessageId> = chat.iter().filter_map(|m| m.reply_to).collect();
-        let quoted = messages::get_many(&txn, &replies).await?;
+        let chat_ids: Vec<MessageId> = chat.iter().map(|m| m.id).collect();
+        let message_quotes = messages::quotes_of(&txn, &chat_ids).await?;
+        let target_ids: BTreeSet<MessageId> = chat
+            .iter()
+            .filter_map(|m| m.reply_to)
+            .chain(message_quotes.values().flatten().map(|q| q.target))
+            .collect();
+        let target_ids: Vec<MessageId> = target_ids.into_iter().collect();
+        let quoted = messages::get_many(&txn, &target_ids).await?;
         let reply_ids: Vec<MessageId> = chat
             .iter()
             .filter(|m| m.reply_to.is_some())
@@ -153,6 +164,7 @@ impl SnapshotStore {
             chat,
             earlier,
             quoted,
+            quotes: message_quotes,
             reply_quotes,
             files,
             pinned,
@@ -170,15 +182,21 @@ impl SnapshotStore {
     pub async fn history(&self, room: RoomId, query: HistoryQuery) -> Result<HistoryPage, DbError> {
         let txn = self.conn.begin().await?;
         let chat = messages::page(&txn, room, query).await?;
-        let replies: Vec<MessageId> = chat.iter().filter_map(|m| m.reply_to).collect();
-        let quoted = messages::get_many(&txn, &replies).await?;
+        let chat_ids: Vec<MessageId> = chat.iter().map(|m| m.id).collect();
+        let message_quotes = messages::quotes_of(&txn, &chat_ids).await?;
+        let target_ids: BTreeSet<MessageId> = chat
+            .iter()
+            .filter_map(|m| m.reply_to)
+            .chain(message_quotes.values().flatten().map(|q| q.target))
+            .collect();
+        let target_ids: Vec<MessageId> = target_ids.into_iter().collect();
+        let quoted = messages::get_many(&txn, &target_ids).await?;
         let reply_ids: Vec<MessageId> = chat
             .iter()
             .filter(|m| m.reply_to.is_some())
             .map(|m| m.id)
             .collect();
         let reply_quotes = messages::reply_quotes_of(&txn, &reply_ids).await?;
-        let chat_ids: Vec<MessageId> = chat.iter().map(|m| m.id).collect();
         let pinned_ids = pinned_messages::pinned_ids_in_txn(&txn, &chat_ids).await?;
         let shown: Vec<MessageId> = chat.iter().chain(&quoted).map(|m| m.id).collect();
         let files = files::of_messages(&txn, &shown).await?;
@@ -186,6 +204,7 @@ impl SnapshotStore {
         Ok(HistoryPage {
             chat,
             quoted,
+            quotes: message_quotes,
             reply_quotes,
             files,
             pinned_ids,

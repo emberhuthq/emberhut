@@ -134,6 +134,66 @@ pub(crate) async fn task_thread_routes_cover_branch_steer_and_track_statuses() {
     let steered: ThreadSteerReply = steered_res.read_as();
     assert!(steered.ok);
 
+    let second_steer_res = app
+        .call(
+            Call::post(&paths::room_steer(branched.room))
+                .token(&session)
+                .json(&json!({ "text": "follow up details" })),
+        )
+        .await;
+    assert_eq!(second_steer_res.status, 200, "{}", second_steer_res.text);
+    let second_steer: ThreadSteerReply = second_steer_res.read_as();
+
+    // 400 on steer with >8 quotes; 200 on multi-quote steer preserving order in state.
+    let too_many: Vec<_> = (0..=emberhut_api::talk::MAX_REPLY_QUOTES)
+        .map(|i| json!({ "messageId": steered.message, "excerpt": format!("q{i}") }))
+        .collect();
+    assert_eq!(
+        app.call(
+            Call::post(&paths::room_steer(branched.room))
+                .token(&session)
+                .json(&json!({ "text": "too many", "quotes": too_many })),
+        )
+        .await
+        .status,
+        400
+    );
+    let multi_steer_res = app
+        .call(
+            Call::post(&paths::room_steer(branched.room))
+                .token(&session)
+                .json(&json!({
+                    "text": "check both quoted parts",
+                    "quotes": [
+                        { "messageId": steered.message, "excerpt": "please also" },
+                        { "messageId": second_steer.message }
+                    ]
+                })),
+        )
+        .await;
+    assert_eq!(multi_steer_res.status, 200, "{}", multi_steer_res.text);
+    let thread_state: emberhut_api::state::State = app
+        .call(
+            Call::get(paths::STATE)
+                .query(&format!("room={}", branched.room.get()))
+                .token(&session),
+        )
+        .await
+        .read_as();
+    let multi_msg = thread_state
+        .chat
+        .iter()
+        .find(|m| m.text == "check both quoted parts")
+        .unwrap();
+    assert_eq!(multi_msg.quotes.len(), 2);
+    assert_eq!(multi_msg.quotes[0].id, steered.message);
+    assert_eq!(multi_msg.quotes[0].text, "please also");
+    assert!(multi_msg.quotes[0].quoted);
+    assert_eq!(multi_msg.quotes[1].id, second_steer.message);
+    assert_eq!(multi_msg.quotes[1].text, "follow up details");
+    assert!(!multi_msg.quotes[1].quoted);
+    assert_eq!(multi_msg.reply.as_ref(), Some(&multi_msg.quotes[0]));
+
     // Seed a direct runner session r-a1b2.
     assert_eq!(
         app.call(

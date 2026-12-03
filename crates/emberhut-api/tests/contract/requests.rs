@@ -103,3 +103,38 @@ fn talk_with_reply_quote_trims_and_omits_blanks() {
     let back: TalkRequest = serde_json::from_value(json).unwrap();
     assert_eq!(back, quoted);
 }
+
+#[test]
+fn talk_with_quotes_round_trips_and_omits_when_empty() {
+    use emberhut_api::talk::QuoteInput;
+
+    let empty = TalkRequest::text(RoomId::MAIN, "Plain");
+    assert!(to_value(&empty).get("quotes").is_none());
+
+    let multi = TalkRequest::text(RoomId::new(2), "Compare")
+        .with_reply_to(MessageId::new(10))
+        .with_reply_quote("alpha")
+        .with_quotes(vec![
+            QuoteInput::excerpt(MessageId::new(10), "  alpha  "),
+            QuoteInput::excerpt(MessageId::new(10), "   \n "),
+            QuoteInput::message(MessageId::new(12)),
+        ]);
+    let json = to_value(&multi);
+    assert_eq!(
+        json,
+        serde_json::json!({
+            "text": "Compare",
+            "files": [],
+            "replyTo": 10,
+            "replyQuote": "alpha",
+            "quotes": [
+                { "messageId": 10, "excerpt": "alpha" },
+                { "messageId": 10 },
+                { "messageId": 12 }
+            ],
+            "room": 2
+        })
+    );
+    let back: TalkRequest = serde_json::from_value(json).unwrap();
+    assert_eq!(back, multi);
+}

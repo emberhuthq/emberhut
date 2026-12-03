@@ -58,6 +58,11 @@ pub(super) async fn talk(
         .state()
         .resolve(Some(room_from_api(request.room)))
         .await?;
+    let quotes = crate::services::talk::normalize_quotes(
+        request.reply_to.map(message_from_api),
+        request.reply_quote,
+        request.quotes,
+    );
     if app
         .task_threads()
         .is_thread(room)
@@ -66,13 +71,7 @@ pub(super) async fn talk(
     {
         let reply = app
             .task_threads()
-            .steer(
-                room,
-                request.text,
-                files,
-                request.reply_to.map(message_from_api),
-                request.reply_quote,
-            )
+            .steer(room, request.text, files, quotes)
             .await?;
         return Ok(Json(TalkReply {
             ok: true,
@@ -81,14 +80,7 @@ pub(super) async fn talk(
         }));
     }
     app.talk()
-        .talk_with_files_and_mode(
-            room,
-            request.text,
-            files,
-            request.reply_to.map(message_from_api),
-            request.reply_quote,
-            request.mode,
-        )
+        .talk_with_files_and_quotes(room, request.text, files, quotes, request.mode)
         .await?;
     Ok(Json(TalkReply {
         ok: true,

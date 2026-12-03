@@ -15,7 +15,7 @@ use emberhut_api::task_thread::{
     TrackSessionReply, TrackSessionRequest,
 };
 use emberhut_api::tasks::{Issue, TaskStatus};
-use emberhut_core::message::{Author, NewMessage, preview};
+use emberhut_core::message::{Author, NewMessage, ReplyQuote, preview};
 use emberhut_core::room::Room;
 use emberhut_core::task::{Owner, Task, TaskId, Who};
 use emberhut_core::tree::{RoomTree, TreeRefusal};
@@ -421,8 +421,7 @@ impl TaskThreadService {
         room: RoomId,
         text: String,
         files: Vec<Attachment>,
-        reply_to: Option<MessageId>,
-        reply_quote: Option<String>,
+        quotes: Vec<ReplyQuote>,
     ) -> Result<ThreadSteerReply, TaskThreadError> {
         let Some(room_row) = self.inner.rooms.get(room).await? else {
             return Err(TaskThreadError::NotFound);
@@ -435,32 +434,42 @@ impl TaskThreadService {
         if text.trim().is_empty() && files.is_empty() {
             return Err(TaskThreadError::Refused("nothing to send".to_owned()));
         }
-        let quoted = match reply_to {
-            Some(id) => self.inner.messages.get(id).await?,
-            None => None,
-        };
-        let reply_quote = quoted
-            .as_ref()
-            .and_then(|_| crate::services::talk::normalize_reply_quote(reply_quote));
+        let resolved_quotes =
+            crate::services::talk::resolve_quotes(&self.inner.messages, quotes).await?;
+        let persisted_quotes: Vec<ReplyQuote> = resolved_quotes
+            .iter()
+            .map(|(quoted, excerpt)| ReplyQuote {
+                target: quoted.id,
+                excerpt: excerpt.clone(),
+            })
+            .collect();
         let file_ids: Vec<FileId> = files.iter().map(|f| f.file.id).collect();
         let stored_msg = self
             .inner
             .messages
-            .append_with_files_and_quote(
+            .append_with_files_and_quotes(
                 NewMessage {
                     room,
                     author: Author::User,
                     text: text.clone(),
-                    reply_to: quoted.map(|q| q.id),
+                    reply_to: persisted_quotes.first().map(|q| q.target),
                 },
                 &file_ids,
-                reply_quote.as_deref(),
+                &persisted_quotes,
                 self.now(),
             )
             .await?;
-        let forwarded = match reply_quote.as_deref() {
-            Some(excerpt) => format!("(quoting: \u{201c}{excerpt}\u{201d})\n\n{text}"),
-            None => text.clone(),
+        let forwarded = match resolved_quotes.as_slice() {
+            [] | [(_, None)] => text.clone(),
+            [(_, Some(excerpt))] => {
+                let trimmed = excerpt.trim();
+                if trimmed.is_empty() {
+                    text.clone()
+                } else {
+                    format!("(quoting: \u{201c}{trimmed}\u{201d})\n\n{text}")
+                }
+            }
+            many => format!("{}{text}", crate::services::talk::replying_to_quotes(many)),
         };
         if let Some(session_id) = self.active_session_for_task(task_id).await? {
             return self
