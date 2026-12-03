@@ -36,7 +36,7 @@ use emberhut_api::auth::PairingCode;
 use emberhut_api::browser::{BrowserInfo, BrowserInput, BrowserSession};
 use emberhut_api::calendar::{CalendarPage, CalendarQuery};
 use emberhut_api::calls::RecordCallRequest;
-use emberhut_api::chat::{ChatFile, ChatPage};
+use emberhut_api::chat::{ChatFile, ChatPage, PinMessageReply};
 use emberhut_api::chrome::{ChromeAction, ChromeReply};
 use emberhut_api::connect::{LinkStatementRequest, SignedLink};
 use emberhut_api::dark::{DarkEvent, DarkRoom};
@@ -637,6 +637,20 @@ pub(crate) trait Backend: Send + Sync {
         message: MessageId,
         request: &BranchTaskRequest,
     ) -> Result<BranchTaskReply, Error>;
+
+    /// Pins a room message.
+    ///
+    /// # Errors
+    ///
+    /// As [`Backend::move_session`].
+    fn pin_message(&self, message: MessageId) -> Result<PinMessageReply, Error>;
+
+    /// Unpins a room message.
+    ///
+    /// # Errors
+    ///
+    /// As [`Backend::move_session`].
+    fn unpin_message(&self, message: MessageId) -> Result<PinMessageReply, Error>;
 
     /// Sends a steering message from a task thread's composer straight to its worker or linked
     /// runner session.

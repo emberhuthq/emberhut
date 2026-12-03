@@ -47,6 +47,7 @@ mod memory;
 mod nodes;
 mod pair_sealed;
 mod parties;
+mod pins;
 mod push;
 mod room_account;
 mod room_target;
@@ -179,6 +180,7 @@ fn api() -> OpenApiRouter<AppState> {
         })
         .routes(routes!(history::history))
         .routes(routes!(trace::trace))
+        .routes(routes!(pins::pin, pins::unpin))
         .routes(routes!(uploads::upload))
         .routes(routes!(uploads::file))
         .routes(routes!(health::health))

@@ -100,6 +100,38 @@ impl Chats {
         older.extend(self.held.remove(&room).unwrap_or_default());
         self.held.insert(room, older);
     }
+
+    /// Marks `id` pinned or unpinned in `room`'s held messages; returns whether any row changed.
+    pub(crate) fn set_pinned(&mut self, room: RoomId, id: MessageId, pinned: bool) -> bool {
+        let Some(messages) = self.held.get_mut(&room) else {
+            return false;
+        };
+        let mut changed = false;
+        for message in messages {
+            if message.id == id && message.pinned != pinned {
+                message.pinned = pinned;
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    /// Synchronizes `pinned` across every held message in `room` (including earlier pages) against
+    /// `pinned_ids`; returns whether any held message changed.
+    pub(crate) fn sync_pinned(&mut self, room: RoomId, pinned_ids: &HashSet<MessageId>) -> bool {
+        let Some(messages) = self.held.get_mut(&room) else {
+            return false;
+        };
+        let mut changed = false;
+        for message in messages {
+            let should_pin = !message.event && pinned_ids.contains(&message.id);
+            if message.pinned != should_pin {
+                message.pinned = should_pin;
+                changed = true;
+            }
+        }
+        changed
+    }
 }
 
 /// A page of a room's chat joined to what's held: the page's copies win, and what's held

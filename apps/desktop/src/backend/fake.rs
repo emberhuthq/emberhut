@@ -18,7 +18,7 @@ use emberhut_api::approvals::{
 };
 use emberhut_api::auth::PairingCode;
 use emberhut_api::calls::RecordCallRequest;
-use emberhut_api::chat::{ChatFile, ChatPage, FileKind};
+use emberhut_api::chat::{ChatFile, ChatPage, FileKind, PinMessageReply, PinnedMessage};
 use emberhut_api::ember_model::{EmberModel, EmberModelChange};
 use emberhut_api::ember_name::EmberName;
 use emberhut_api::headers::ETag;
@@ -230,6 +230,10 @@ pub(crate) enum Call {
     MoveSession(SessionId, TaskId),
     /// A message branched into a task and its anchored thread.
     BranchMessage(MessageId, BranchTaskRequest),
+    /// A message pinned.
+    PinMessage(MessageId),
+    /// A message unpinned.
+    UnpinMessage(MessageId),
     /// A steering message sent from a task thread's composer.
     SteerThread(RoomId, ThreadSteerRequest),
     /// An untracked direct session promoted to a task thread.
@@ -335,6 +339,10 @@ pub(crate) struct FakeBackend {
     talk: Mutex<VecDeque<Result<TalkReply, Error>>>,
     /// Answers to the next Branch as task requests, in turn.
     branches_task: Mutex<VecDeque<Result<BranchTaskReply, Error>>>,
+    /// Answers to the next pin / unpin requests, in turn.
+    pin_replies: Mutex<VecDeque<Result<PinMessageReply, Error>>>,
+    /// Fallback in-memory pinned messages list when no explicit reply is queued.
+    pinned: Mutex<Vec<PinnedMessage>>,
     /// Answers to the next task-thread steering requests, in turn.
     steers: Mutex<VecDeque<Result<ThreadSteerReply, Error>>>,
     /// In-memory node cards keyed by room.
@@ -418,6 +426,8 @@ impl FakeBackend {
             seen: Mutex::new(VecDeque::new()),
             talk: Mutex::new(VecDeque::new()),
             branches_task: Mutex::new(VecDeque::new()),
+            pin_replies: Mutex::new(VecDeque::new()),
+            pinned: Mutex::new(Vec::new()),
             steers: Mutex::new(VecDeque::new()),
             node_cards: Mutex::new(HashMap::new()),
             node_links: Mutex::new(Vec::new()),
@@ -542,6 +552,19 @@ impl FakeBackend {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push_back(reply);
+    }
+
+    /// Queues the answer to the next pin or unpin request.
+    pub(crate) fn push_pin_reply(&self, reply: Result<PinMessageReply, Error>) {
+        self.pin_replies
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push_back(reply);
+    }
+
+    /// Seeds the fallback in-memory pinned list used when no queued pin reply exists.
+    pub(crate) fn seed_pinned(&self, pinned: Vec<PinnedMessage>) {
+        *self.pinned.lock().unwrap_or_else(PoisonError::into_inner) = pinned;
     }
 
     /// Queues the answer to the next task-thread steer request.
@@ -1280,6 +1303,57 @@ impl Backend for FakeBackend {
                     },
                 })
             })
+    }
+
+    fn pin_message(&self, message: MessageId) -> Result<PinMessageReply, Error> {
+        self.record(Call::PinMessage(message));
+        if let Some(reply) = self
+            .pin_replies
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .pop_front()
+        {
+            return reply;
+        }
+        let mut pinned = self.pinned.lock().unwrap_or_else(PoisonError::into_inner);
+        if !pinned.iter().any(|entry| entry.id == message) {
+            let ts = fake_node_timestamp();
+            pinned.insert(
+                0,
+                PinnedMessage {
+                    id: message,
+                    mine: false,
+                    at: ts.clone(),
+                    pinned_at: ts,
+                    text: format!("Message {message}"),
+                    file: None,
+                },
+            );
+        }
+        Ok(PinMessageReply {
+            ok: true,
+            room: RoomId::MAIN,
+            pinned: pinned.clone(),
+        })
+    }
+
+    fn unpin_message(&self, message: MessageId) -> Result<PinMessageReply, Error> {
+        self.record(Call::UnpinMessage(message));
+        if let Some(reply) = self
+            .pin_replies
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .pop_front()
+        {
+            return reply;
+        }
+        let mut pinned = self.pinned.lock().unwrap_or_else(PoisonError::into_inner);
+        pinned.retain(|entry| entry.id != message);
+        Ok(PinMessageReply {
+            ok: true,
+            room: RoomId::MAIN,
+            pinned: pinned.clone(),
+        })
     }
 
     fn steer_thread(

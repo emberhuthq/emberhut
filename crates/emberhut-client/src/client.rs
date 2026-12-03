@@ -11,7 +11,7 @@ use emberhut_api::auth::{
     SessionGrant,
 };
 use emberhut_api::calls::{RecordCallReply, RecordCallRequest};
-use emberhut_api::chat::{ChatFile, ChatPage, HistoryQuery};
+use emberhut_api::chat::{ChatFile, ChatPage, HistoryQuery, PinMessageReply};
 use emberhut_api::connect::{LINK_STATEMENT, LinkStatementRequest, MachineIdentity, SignedLink};
 use emberhut_api::ember_name::{EmberName, EmberNameChange, EmberNameReply};
 use emberhut_api::error::OkReply;
@@ -647,6 +647,26 @@ impl Client {
         request: &BranchTaskRequest,
     ) -> Result<BranchTaskReply, Error> {
         exchange::json(self.post(&paths::message_branch(id), request)?)
+    }
+
+    /// Pins message `id` in its room (`POST /api/messages/{id}/pin`).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::SignInRequired`], [`Error::Status`] (400 on invalid ids or event messages, 404
+    /// on missing message), the transport's and decoding errors.
+    pub fn pin_message(&self, id: MessageId) -> Result<PinMessageReply, Error> {
+        exchange::json(self.post(&paths::message_pin(id), &serde_json::json!({}))?)
+    }
+
+    /// Unpins message `id` from its room (`DELETE /api/messages/{id}/pin`).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::SignInRequired`], [`Error::Status`] (400 on invalid ids or event messages, 404
+    /// on missing message), the transport's and decoding errors.
+    pub fn unpin_message(&self, id: MessageId) -> Result<PinMessageReply, Error> {
+        exchange::json(self.delete(&paths::message_pin(id))?)
     }
 
     /// Sends a composer message straight to a task thread's worker or linked runner session

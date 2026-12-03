@@ -20,6 +20,7 @@ import { ActionSheet, Button, Icon, Loading, Text, type SheetAction } from "@/ui
 import { copyText } from "@/ui/markdownParse";
 import { AssistantBubble, Stamp, UserBubble } from "./Bubbles";
 import { EventBatch } from "./EventBatch";
+import { isMessagePinned } from "./pinnedMessages";
 import { StreamingBubble } from "./StreamingBubble";
 import { fromNewest, isAway, isNewSend, newestOffset } from "./pinning";
 import { canQuoteMessage } from "./quoteSelection";
@@ -73,6 +74,10 @@ export interface MessageListProps {
   onBranch?: (m: ChatMsg) => void;
   /** Open an anchored task thread by room id. */
   onOpenThread?: (room: number) => void;
+  pinnedIds?: ReadonlySet<number>;
+  onPin?: (m: ChatMsg) => void;
+  onUnpin?: (m: ChatMsg) => void;
+  jumpTarget?: { id: number; seq: number } | null;
   onStarter: (text: string) => void;
   taskStatus: (id: number) => TaskStatus | undefined;
   /** How far the list's bottom sits above the screen's when the keyboard is down (the tab bar): the keyboard lifts the
@@ -112,6 +117,10 @@ export function MessageList(props: MessageListProps) {
     onLoadEarlier,
     onLink,
     taskStatus,
+    pinnedIds,
+    onPin,
+    onUnpin,
+    jumpTarget,
     keyboardOffset,
     insets,
   } = props;
@@ -122,6 +131,13 @@ export function MessageList(props: MessageListProps) {
   const [unseen, setUnseen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [menu, setMenu] = useState<ChatMsg | null>(null);
+  const [highlightedId, setHighlightedId] = useState<number | null>(null);
+  const [pendingJump, setPendingJump] = useState<{ id: number; attempts: number } | null>(null);
+  const [scrollRequest, setScrollRequest] = useState<{ id: number; index: number; seq: number } | null>(null);
+  const [handledJumpSeq, setHandledJumpSeq] = useState<number | null>(null);
+  const highlightTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const retryScrollTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const pagingJump = useRef(false);
   const [seenChat, setSeenChat] = useState<{ room: number; skipIds: Set<number> | null }>(() => ({
     room,
     skipIds: chat !== undefined ? new Set(chat.map((m) => m.id)) : null,
@@ -212,8 +228,19 @@ export function MessageList(props: MessageListProps) {
   const [shownRoom, setShownRoom] = useState(room);
   if (room !== shownRoom) {
     setShownRoom(room);
+    setPendingJump(null);
+    setHighlightedId(null);
     goNewest(false);
   }
+  useEffect(() => {
+    pagingJump.current = false;
+  }, [room]);
+  useEffect(() => {
+    return () => {
+      clearTimeout(highlightTimer.current);
+      clearTimeout(retryScrollTimer.current);
+    };
+  }, []);
   useEffect(() => {
     if (!toGo) return;
     distance.current = 0;
@@ -246,19 +273,72 @@ export function MessageList(props: MessageListProps) {
     if (newest !== undefined && !away && !held.current) toNewest();
   }, [newest, away, toNewest]);
 
-  const earlier = async () => {
+  const earlier = useCallback(async () => {
     setLoading(true);
     await onLoadEarlier().catch(() => undefined);
     setLoading(false);
-  };
+  }, [onLoadEarlier]);
+
+  const jumpIndexOf = useCallback(
+    (id: number) => items.findIndex((it) => (it.kind === "message" && it.msg.id === id) || (it.kind === "events" && it.ids.includes(id))),
+    [items],
+  );
 
   const jump = useCallback(
     (id: number) => {
-      const index = items.findIndex((it) => (it.kind === "message" && it.msg.id === id) || (it.kind === "events" && it.ids.includes(id)));
-      if (index >= 0) list.current?.scrollToIndex({ index, viewPosition: 0.5, animated: true });
+      const index = jumpIndexOf(id);
+      if (index >= 0) {
+        setPendingJump(null);
+        setHighlightedId(id);
+        setScrollRequest((cur) => ({ id, index, seq: (cur?.seq ?? 0) + 1 }));
+        return;
+      }
+      if (hasEarlier) setPendingJump({ id, attempts: 0 });
     },
-    [items],
+    [jumpIndexOf, hasEarlier],
   );
+
+  if (jumpTarget && jumpTarget.seq !== handledJumpSeq) {
+    setHandledJumpSeq(jumpTarget.seq);
+    jump(jumpTarget.id);
+  } else if (pendingJump) {
+    const foundIndex = jumpIndexOf(pendingJump.id);
+    if (foundIndex >= 0) {
+      const foundId = pendingJump.id;
+      setPendingJump(null);
+      setHighlightedId(foundId);
+      setScrollRequest((cur) => ({ id: foundId, index: foundIndex, seq: (cur?.seq ?? 0) + 1 }));
+    } else if (!hasEarlier || pendingJump.attempts >= 10) {
+      setPendingJump(null);
+    }
+  }
+
+  useEffect(() => {
+    if (!scrollRequest) return;
+    list.current?.scrollToIndex({ index: scrollRequest.index, viewPosition: 0.5, animated: true });
+    const targetId = scrollRequest.id;
+    clearTimeout(highlightTimer.current);
+    highlightTimer.current = setTimeout(() => {
+      setHighlightedId((prev) => (prev === targetId ? null : prev));
+    }, 1600);
+  }, [scrollRequest]);
+
+  useEffect(() => {
+    if (!pendingJump || !hasEarlier || pendingJump.attempts >= 10 || pagingJump.current) return;
+    const foundIndex = jumpIndexOf(pendingJump.id);
+    if (foundIndex >= 0) return;
+    pagingJump.current = true;
+    const targetId = pendingJump.id;
+    inBackground(
+      onLoadEarlier()
+        .catch(() => undefined)
+        .finally(() => {
+          pagingJump.current = false;
+          setPendingJump((cur) => (cur && cur.id === targetId ? { id: targetId, attempts: cur.attempts + 1 } : cur));
+        }),
+      "MessageList: jumpEarlier",
+    );
+  }, [pendingJump, jumpIndexOf, hasEarlier, onLoadEarlier]);
 
   const renderItem = ({ item }: { item: Item }) => {
     switch (item.kind) {
@@ -305,6 +385,8 @@ export function MessageList(props: MessageListProps) {
                 onLink={onLink}
                 onMenu={() => setMenu(m)}
                 onQuote={jump}
+                pinned={isMessagePinned(m, pinnedIds)}
+                highlighted={highlightedId === m.id}
               />
             ) : (
               <AssistantBubble
@@ -319,6 +401,8 @@ export function MessageList(props: MessageListProps) {
                 onLink={onLink}
                 onMenu={() => setMenu(m)}
                 taskStatus={taskStatus}
+                pinned={isMessagePinned(m, pinnedIds)}
+                highlighted={highlightedId === m.id}
               />
             )}
           </View>
@@ -351,6 +435,13 @@ export function MessageList(props: MessageListProps) {
         { label: "Reply", icon: "arrow-undo-outline", onPress: () => props.onReply(menu) },
         ...(props.onQuoteText && canQuoteMessage(menu)
           ? [{ label: "Quote text…", icon: "text-outline" as const, onPress: () => props.onQuoteText?.(menu) }]
+          : []),
+        ...(!menu.event && (onPin || onUnpin)
+          ? [
+              isMessagePinned(menu, pinnedIds)
+                ? { label: "Unpin", icon: "pin-outline" as const, onPress: () => onUnpin?.(menu) }
+                : { label: "Pin", icon: "pin-outline" as const, onPress: () => onPin?.(menu) },
+            ]
           : []),
         ...(props.onBranch
           ? [{ label: "Branch as task…", icon: "git-branch-outline" as const, onPress: () => props.onBranch?.(menu) }]
@@ -394,7 +485,20 @@ export function MessageList(props: MessageListProps) {
         onScrollEndDrag={onScrolled}
         onMomentumScrollEnd={onScrolled}
         scrollEventThrottle={100}
-        onScrollToIndexFailed={() => undefined}
+        onScrollToIndexFailed={(info) => {
+          list.current?.scrollToOffset({
+            offset: info.averageItemLength * info.index,
+            animated: false,
+          });
+          clearTimeout(retryScrollTimer.current);
+          retryScrollTimer.current = setTimeout(() => {
+            list.current?.scrollToIndex({
+              index: info.index,
+              viewPosition: 0.5,
+              animated: true,
+            });
+          }, 120);
+        }}
         // Held in place only while you read further up; at the newest, what arrives pushes the rest up, above the keyboard.
         maintainVisibleContentPosition={away ? { minIndexForVisible: 1 } : undefined}
         ListEmptyComponent={

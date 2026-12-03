@@ -46,6 +46,7 @@ pub(crate) mod nodes;
 mod on_disk;
 pub(crate) mod party;
 mod pasted;
+mod pins;
 pub(crate) mod places;
 #[cfg(test)]
 mod places_tests;
@@ -320,6 +321,8 @@ pub(crate) struct Store {
     traces: traces::TraceCache,
     /// Node card & sideways-link mutation status for the active room.
     nodes: nodes::NodeState,
+    /// Monotonic revision incremented when pinned messages change.
+    pinned_revision: u64,
 }
 
 impl Store {
@@ -444,6 +447,7 @@ impl Store {
             adding_hut: huts_add::AddingHut::default(),
             traces: traces::TraceCache::default(),
             nodes: nodes::NodeState::default(),
+            pinned_revision: 0,
         }
     }
 
@@ -728,6 +732,22 @@ impl Store {
                     .ok()
                     .map(|page| page.chat);
                 store.chats.finish_earlier(room, before, page);
+                if let Some(pinned) =
+                    store
+                        .state
+                        .as_ref()
+                        .filter(|state| state.room == room)
+                        .map(|state| {
+                            state
+                                .pinned
+                                .iter()
+                                .map(|entry| entry.id)
+                                .collect::<std::collections::HashSet<_>>()
+                        })
+                    && store.chats.sync_pinned(room, &pinned)
+                {
+                    store.pinned_revision = store.pinned_revision.wrapping_add(1);
+                }
                 store.chat_changed(room, cx);
             });
         })

@@ -351,6 +351,7 @@ impl StateService {
             task_threads,
             node_card,
             node_links,
+            pinned: snapshot_pins(&snapshot),
         })
     }
 
@@ -365,6 +366,7 @@ impl StateService {
             &snapshot.quoted,
             &snapshot.reply_quotes,
             &snapshot.files,
+            &snapshot.pinned_ids,
             now,
         );
         crate::services::refs::fill(&self.sections.refs, &mut chat).await?;
@@ -541,6 +543,14 @@ impl StateService {
                 .collect(),
         })
     }
+}
+
+fn snapshot_pins(snapshot: &emberhut_db::Snapshot) -> Vec<api::chat::PinnedMessage> {
+    snapshot
+        .pinned
+        .iter()
+        .map(|entry| crate::services::chat::pinned_message(entry, &snapshot.files))
+        .collect()
 }
 
 /// Main first, then the rooms most recently talked in, then the rooms with nothing said by name.

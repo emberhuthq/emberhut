@@ -35,6 +35,15 @@ pub struct Message {
     pub reply_to: Option<MessageId>,
 }
 
+/// A pinned message in a room, with when it was pinned.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PinnedMessage {
+    /// The pinned message.
+    pub message: Message,
+    /// When it was pinned.
+    pub pinned_at: Timestamp,
+}
+
 /// A message to store; its id and time are given when it is stored.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NewMessage {

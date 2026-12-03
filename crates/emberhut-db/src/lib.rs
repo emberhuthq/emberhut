@@ -53,6 +53,7 @@ mod notes;
 mod paired_runners;
 mod pairing;
 mod parties;
+mod pinned_messages;
 mod projects;
 mod pulls;
 mod push;
@@ -104,6 +105,7 @@ pub use notes::{NoteStore, OwnerNote};
 pub use paired_runners::{PairedRunner, PairedRunnerStore, RunnerPairing, RunnerRedemption};
 pub use pairing::{PairingStore, Redemption};
 pub use parties::PartyStore;
+pub use pinned_messages::{PinError, PinnedMessageStore};
 pub use projects::{ProjectStore, ProjectStoreError};
 pub use pulls::{PullStore, RemoteFile};
 pub use push::PushStore;
@@ -333,6 +335,12 @@ impl Database {
     #[must_use]
     pub fn messages(&self) -> MessageStore {
         MessageStore::new(self.conn.clone())
+    }
+
+    /// The store of pinned messages.
+    #[must_use]
+    pub fn pinned_messages(&self) -> PinnedMessageStore {
+        PinnedMessageStore::new(self.conn.clone())
     }
 
     /// The store of settings.

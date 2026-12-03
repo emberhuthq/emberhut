@@ -172,6 +172,44 @@ pub struct ChatMessage {
     /// Structured metadata when this message is a child thread roll-up.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rollup: Option<crate::node::RollupMeta>,
+    /// Whether this message is pinned in its room. Sent only when true.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub pinned: bool,
+}
+
+/// A pinned message in a room, as the pinned bar and drawer show it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PinnedMessage {
+    /// The pinned message.
+    pub id: MessageId,
+    /// Whether the person wrote it.
+    pub mine: bool,
+    /// When it was said.
+    pub at: Timestamp,
+    /// When it was pinned.
+    pub pinned_at: Timestamp,
+    /// Its first 160 characters or so, on one line.
+    pub text: String,
+    /// Its first attached file (preferring a picture or video), if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<ChatFile>,
+}
+
+/// `POST /api/messages/{id}/pin` and `DELETE /api/messages/{id}/pin`'s answer: the room's
+/// pinned messages after the change, newest-pinned first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PinMessageReply {
+    /// Always true when the change succeeded.
+    pub ok: bool,
+    /// The room whose pinned list changed.
+    pub room: RoomId,
+    /// Every pinned message in that room, newest-pinned first.
+    #[serde(default)]
+    pub pinned: Vec<PinnedMessage>,
 }
 
 /// `GET /api/history`'s answer: up to 60 messages (`PAGE_SIZE`), oldest first.
@@ -308,6 +346,7 @@ mod tests {
             trace: None,
             threads: Vec::new(),
             rollup: None,
+            pinned: false,
         }
     }
 

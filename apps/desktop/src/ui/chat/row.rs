@@ -71,10 +71,12 @@ impl ChatView {
     /// What the row of `message` needs from the view.
     pub(super) fn row_state(&mut self, message: &ChatMessage, cx: &Context<'_, Self>) -> RowState {
         let id = message.id;
+        let pinned = message.pinned;
         let excerpt = message.text.clone();
         let view = cx.entity().downgrade();
         let (
             reply_view,
+            pin_view,
             copy_view,
             all_view,
             trace_view,
@@ -83,6 +85,7 @@ impl ChatView {
             selected_view,
             quote_view,
         ) = (
+            view.clone(),
             view.clone(),
             view.clone(),
             view.clone(),
@@ -115,6 +118,17 @@ impl ChatView {
             },
             on_reply: Rc::new(move |window, cx| {
                 on_view(&reply_view, cx, |this, cx| this.reply_to(id, window, cx));
+            }),
+            on_pin: Rc::new(move |_, cx| {
+                on_view(&pin_view, cx, |this, cx| {
+                    this.store.update(cx, |store, cx| {
+                        if pinned {
+                            store.unpin_message(id, cx);
+                        } else {
+                            store.pin_message(id, cx);
+                        }
+                    });
+                });
             }),
             on_jump: Rc::new(move |quoted, _, cx| {
                 on_view(&view, cx, |this, cx| this.jump_to(quoted, cx));

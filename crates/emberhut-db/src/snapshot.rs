@@ -1,16 +1,16 @@
 //! Everything the app's state reads, read in one transaction, so its parts agree (a message
 //! stored while the state is built is either in all of them or in none).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use emberhut_core::message::{HistoryQuery, Message};
+use emberhut_core::message::{HistoryQuery, Message, PinnedMessage};
 use emberhut_core::room::Room;
 use emberhut_core::upload::StoredFile;
 use emberhut_core::{MessageId, RoomId};
 use sea_orm::{DatabaseConnection, EntityTrait, TransactionTrait};
 
 use crate::entity::room;
-use crate::{DbError, files, messages, rooms};
+use crate::{DbError, files, messages, pinned_messages, rooms};
 
 /// A room's line in the switcher, as stored.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,6 +43,10 @@ pub struct Snapshot {
     /// The files of the page's messages, of the quoted ones and of each room's last message, by
     /// message (a message without files has no entry).
     pub files: BTreeMap<MessageId, Vec<StoredFile>>,
+    /// The room's pinned messages, newest-pinned first.
+    pub pinned: Vec<PinnedMessage>,
+    /// The ids of pinned messages in the room.
+    pub pinned_ids: BTreeSet<MessageId>,
 }
 
 /// A page of a room's history, with what its messages show.
@@ -56,6 +60,8 @@ pub struct HistoryPage {
     pub reply_quotes: BTreeMap<MessageId, String>,
     /// The files of the page's messages and of the quoted ones, by message.
     pub files: BTreeMap<MessageId, Vec<StoredFile>>,
+    /// The ids of messages in `chat` that are pinned.
+    pub pinned_ids: BTreeSet<MessageId>,
 }
 
 /// Reads snapshots.
@@ -120,9 +126,12 @@ impl SnapshotStore {
             .map(|m| m.id)
             .collect();
         let reply_quotes = messages::reply_quotes_of(&txn, &reply_ids).await?;
+        let pinned = pinned_messages::list_in_txn(&txn, room).await?;
+        let pinned_ids: BTreeSet<MessageId> = pinned.iter().map(|entry| entry.message.id).collect();
         let shown: Vec<MessageId> = chat
             .iter()
             .chain(&quoted)
+            .chain(pinned.iter().map(|entry| &entry.message))
             .chain(lines.iter().filter_map(|line| line.last.as_ref()))
             .map(|message| message.id)
             .collect();
@@ -137,6 +146,8 @@ impl SnapshotStore {
             quoted,
             reply_quotes,
             files,
+            pinned,
+            pinned_ids,
         })
     }
 
@@ -157,6 +168,8 @@ impl SnapshotStore {
             .map(|m| m.id)
             .collect();
         let reply_quotes = messages::reply_quotes_of(&txn, &reply_ids).await?;
+        let chat_ids: Vec<MessageId> = chat.iter().map(|m| m.id).collect();
+        let pinned_ids = pinned_messages::pinned_ids_in_txn(&txn, &chat_ids).await?;
         let shown: Vec<MessageId> = chat.iter().chain(&quoted).map(|m| m.id).collect();
         let files = files::of_messages(&txn, &shown).await?;
         txn.commit().await?;
@@ -165,6 +178,7 @@ impl SnapshotStore {
             quoted,
             reply_quotes,
             files,
+            pinned_ids,
         })
     }
 }

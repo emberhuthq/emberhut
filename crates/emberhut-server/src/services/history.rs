@@ -67,6 +67,7 @@ impl HistoryService {
             &page.quoted,
             &page.reply_quotes,
             &page.files,
+            &page.pinned_ids,
             self.clock.now(),
         );
         if let Some(refs) = &self.refs {

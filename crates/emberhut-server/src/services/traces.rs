@@ -493,6 +493,7 @@ mod tests {
             trace: None,
             threads: Vec::new(),
             rollup: None,
+            pinned: false,
         }];
         fill(&traces, &mut lines).await.unwrap();
         assert_eq!(lines[0].trace, Some(full.summary));

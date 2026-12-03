@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, View } from "react-native";
 import type { AnchorThread, ChatFile, ChatQuote, MessageRef, RollupMeta, TaskStatus, TraceSummary } from "@/api";
 import { ServerImage } from "@/features/files/ServerImage";
 import { useTheme } from "@/theme";
-import { Markdown, Text } from "@/ui";
+import { Icon, Markdown, Text } from "@/ui";
 import { parseBlocks } from "@/ui/markdownParse";
 import { AnchorThreadLine } from "./AnchorThreadLine";
 import { Attachments } from "./Attachments";
@@ -22,6 +22,22 @@ export interface BubbleProps {
   onMenu?: () => void;
   /** A tap on the quote: up to the message it answers. */
   onQuote?: (id: number) => void;
+  /** Whether this message is pinned in the room. */
+  pinned?: boolean;
+  /** Whether this bubble was just jumped to from a quote or pin bar. */
+  highlighted?: boolean;
+}
+
+function PinBadge() {
+  const { colors } = useTheme();
+  return (
+    <View style={styles.pinBadge}>
+      <Icon name="pin" size={11} color={colors.accent} />
+      <Text variant="caption" weight="600" style={{ color: colors.accent }}>
+        Pinned
+      </Text>
+    </View>
+  );
 }
 
 const radius = 19;
@@ -32,18 +48,46 @@ function inlineImage(url: string, alt: string): ReactNode {
 }
 
 /** Your words: in your color, on the right; the message it answers quoted on top. */
-export const UserBubble = memo(function UserBubble({ text, files, reply, threads, onOpenThread, onLink, onMenu, onQuote }: BubbleProps) {
+export const UserBubble = memo(function UserBubble({
+  text,
+  files,
+  reply,
+  threads,
+  onOpenThread,
+  onLink,
+  onMenu,
+  onQuote,
+  pinned,
+  highlighted,
+}: BubbleProps) {
   const { colors, spacing } = useTheme();
   const words = text.trim() !== "";
   const rich = useMemo(() => parseBlocks(text).some((block) => block.kind !== "para"), [text]);
+  const attachmentOnly = !words && !reply && files && files.length > 0;
   return (
-    <View style={[styles.mine, rich && styles.mineWide, { gap: spacing.xs }]}>
-      {files && files.length > 0 && <Attachments files={files} align="right" />}
+    <View
+      style={[
+        styles.mine,
+        rich && styles.mineWide,
+        highlighted && { backgroundColor: colors.accentSoft, borderRadius: radius, padding: 4 },
+        { gap: spacing.xs },
+      ]}
+    >
+      {pinned && <PinBadge />}
+      {files &&
+        files.length > 0 &&
+        (attachmentOnly && onMenu ? (
+          <Pressable onLongPress={onMenu} delayLongPress={350} accessibilityHint="Long press to pin, reply or copy">
+            <Attachments files={files} align="right" />
+          </Pressable>
+        ) : (
+          <Attachments files={files} align="right" />
+        ))}
       {words || reply ? (
         <Pressable
           onLongPress={onMenu}
           delayLongPress={350}
-          accessibilityHint={onMenu ? "Long press to reply or copy" : undefined}
+          accessibilityHint={onMenu ? "Long press to pin, reply or copy" : undefined}
           style={[
             styles.bubble,
             {
@@ -101,14 +145,24 @@ export const AssistantBubble = memo(function AssistantBubble({
   onLink,
   onMenu,
   taskStatus,
+  pinned,
+  highlighted,
 }: AssistantBubbleProps) {
   const { colors, spacing } = useTheme();
   const words = text.trim() !== "";
   const rich = useMemo(() => parseBlocks(text).some((block) => block.kind !== "para"), [text]);
   const hasTrace = messageId !== undefined && trace !== null && trace !== undefined && trace.steps > 0;
   const badgeColor = rollup ? rollupToneColor(rollup.trigger, colors) : colors.accent;
+  const attachmentOnly = !words && files && files.length > 0;
   return (
-    <View style={[styles.answer, (rich || hasTrace) && styles.answerWide, { gap: spacing.sm }]}>
+    <View
+      style={[
+        styles.answer,
+        (rich || hasTrace) && styles.answerWide,
+        highlighted && { backgroundColor: colors.accentSoft, borderRadius: radius, padding: 4 },
+        { gap: spacing.sm },
+      ]}
+    >
       {rollup ? (
         <View style={[styles.rollupBadge, { borderColor: badgeColor, backgroundColor: colors.surfaceRaised }]}>
           <Text variant="caption" weight="600" style={{ color: badgeColor }}>
@@ -116,13 +170,22 @@ export const AssistantBubble = memo(function AssistantBubble({
           </Text>
         </View>
       ) : null}
-      {files && files.length > 0 && <Attachments files={files} />}
+      {pinned && <PinBadge />}
+      {files &&
+        files.length > 0 &&
+        (attachmentOnly && onMenu ? (
+          <Pressable onLongPress={onMenu} delayLongPress={350} accessibilityHint="Long press to pin, reply or copy">
+            <Attachments files={files} />
+          </Pressable>
+        ) : (
+          <Attachments files={files} />
+        ))}
       {words && (
         <Pressable
           testID="assistant-bubble"
           onLongPress={onMenu}
           delayLongPress={350}
-          accessibilityHint={onMenu ? "Long press to reply or copy" : undefined}
+          accessibilityHint={onMenu ? "Long press to pin, reply or copy" : undefined}
           style={[
             styles.bubble,
             !rich && styles.bubbleFit,
@@ -190,4 +253,5 @@ const styles = StyleSheet.create({
   },
   stamp: { paddingTop: 10, paddingBottom: 2 },
   inlineImage: { width: 240, height: 180, borderRadius: 12 },
+  pinBadge: { flexDirection: "row", alignItems: "center", gap: 4 },
 });

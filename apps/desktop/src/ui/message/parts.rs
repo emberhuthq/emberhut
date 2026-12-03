@@ -13,8 +13,8 @@ use gpui_kit::component::Icon;
 use gpui_kit::component::menu::ContextMenuExt as _;
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Div, ElementId, Entity, MouseButton, Pixels, Point, Role, SharedString,
-    Stateful, Window, div, px, relative,
+    AnyElement, App, Div, ElementId, Entity, FontWeight, MouseButton, Pixels, Point, Role,
+    SharedString, Stateful, TestSupportExt as _, Window, div, px, relative,
 };
 use jiff::ZonedDateTime;
 
@@ -28,7 +28,9 @@ use crate::store::Store;
 use crate::store::traces::TraceState;
 use crate::ui::a11y::Accessible as _;
 use crate::ui::chat::ChatView;
-use crate::ui::message_menu::{self, OnBranch, OnQuoteSelection, OnReply, SelectedExcerpt};
+use crate::ui::message_menu::{
+    self, MessageActions, OnBranch, OnPin, OnQuoteSelection, OnReply, SelectedExcerpt,
+};
 use crate::ui::palette::Pal;
 use crate::ui::prose::{self, Place};
 use crate::ui::quote::{self, Surface};
@@ -49,6 +51,8 @@ pub(crate) struct RowState {
     pub(crate) now: ZonedDateTime,
     /// Reply to it.
     pub(crate) on_reply: OnReply,
+    /// Pin or unpin it.
+    pub(crate) on_pin: OnPin,
     /// A click on its quote: go to the message quoted.
     pub(crate) on_jump: OnJump,
     /// Whether this answer's inline tool trace is expanded.
@@ -81,7 +85,7 @@ struct Parts {
     words: Option<AnyElement>,
     /// The message it replies to, when it isn't inside the bubble.
     quote: Option<AnyElement>,
-    reply: AnyElement,
+    actions: AnyElement,
     pictures: Vec<AnyElement>,
     chips: Vec<AnyElement>,
     /// Collapsible inline trace under an answer.
@@ -108,7 +112,9 @@ pub(crate) fn bubble(
     cx: &Context<'_, ChatView>,
 ) -> Div {
     let parts = parts(message, row, store, p, cx);
+    let can_pin = !message.event;
     let rollup_header = message.rollup.as_ref().map(|meta| rollup_badge(meta, p));
+    let pin_badge = (message.pinned && can_pin).then(|| pinned_badge(message.id, p));
     let column = div()
         .debug_selector(|| format!("message-{}", message.id))
         .group(group(message.id))
@@ -122,12 +128,13 @@ pub(crate) fn bubble(
         .children(parts.quote);
     let line = div().flex().items_center().gap(px(6.)).w_full();
     if message.mine {
-        column
-            .items_end()
-            .when_some(parts.words, |d, words| {
-                d.child(line.justify_end().child(parts.reply).child(words))
-            })
-            .children(parts.pictures)
+        let col = column.items_end().children(pin_badge);
+        let col = if let Some(words) = parts.words {
+            col.child(line.justify_end().child(parts.actions).child(words))
+        } else {
+            col.child(line.justify_end().child(parts.actions))
+        };
+        col.children(parts.pictures)
             .when(!parts.chips.is_empty(), |d| {
                 d.child(
                     div()
@@ -141,13 +148,16 @@ pub(crate) fn bubble(
             })
             .children(parts.threads)
     } else {
-        column
+        let col = column
             .items_start()
             .children(rollup_header)
-            .when_some(parts.words, |d, words| {
-                d.child(line.child(words).child(parts.reply))
-            })
-            .children(parts.pictures)
+            .children(pin_badge);
+        let col = if let Some(words) = parts.words {
+            col.child(line.child(words).child(parts.actions))
+        } else {
+            col.child(line.child(parts.actions))
+        };
+        col.children(parts.pictures)
             .when(!parts.chips.is_empty(), |d| {
                 d.child(
                     div()
@@ -162,6 +172,25 @@ pub(crate) fn bubble(
             .children(parts.trace)
             .children(parts.threads)
     }
+}
+
+fn pinned_badge(message_id: MessageId, p: &Pal) -> AnyElement {
+    div()
+        .id(ElementId::Name(format!("pinned-badge-{message_id}").into()))
+        .flex()
+        .items_center()
+        .gap(px(4.))
+        .px(px(7.))
+        .py(px(1.5))
+        .rounded_full()
+        .bg(p.accent.opacity(0.12))
+        .text_size(px(10.5))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(p.accent)
+        .child(Icon::new(AssetIcon::Pin).size(px(10.)).text_color(p.accent))
+        .child("Pinned")
+        .test_support()
+        .into_any_element()
 }
 
 fn rollup_badge(meta: &RollupMeta, p: &Pal) -> AnyElement {
@@ -190,13 +219,12 @@ fn rollup_badge(meta: &RollupMeta, p: &Pal) -> AnyElement {
         .into_any_element()
 }
 
-fn parts(
+fn media_and_chips(
     message: &ChatMessage,
-    row: &RowState,
     store: &Entity<Store>,
     p: &Pal,
     cx: &Context<'_, ChatView>,
-) -> Parts {
+) -> (Vec<AnyElement>, Vec<AnyElement>) {
     let mut pictures = Vec::new();
     let mut chips = Vec::new();
     for (i, file) in shown_files(&message.files) {
@@ -212,6 +240,17 @@ fn parts(
     for (i, reference) in message.refs.iter().enumerate() {
         chips.push(refs::chip(message, i, reference, store, p, state).into_any_element());
     }
+    (pictures, chips)
+}
+
+fn parts(
+    message: &ChatMessage,
+    row: &RowState,
+    store: &Entity<Store>,
+    p: &Pal,
+    cx: &Context<'_, ChatView>,
+) -> Parts {
+    let (pictures, chips) = media_and_chips(message, store, p, cx);
     let has_words = !row.parsed.text().is_empty();
     let quote = message.reply.as_ref().map(|quoted| {
         let (on_jump, id) = (Rc::clone(&row.on_jump), quoted.id);
@@ -235,15 +274,17 @@ fn parts(
     } else {
         (None, quote)
     };
+    let actions = message_actions(message, row);
     let words = has_words.then(|| words_part(message, row, store, inside, p, cx));
     Parts {
         words,
         quote: quote.map(IntoElement::into_any_element),
-        reply: message_menu::reply_button(
-            ElementId::Name(format!("reply-{}", message.id).into()),
+        actions: message_menu::action_strip(
+            message.id,
             group(message.id),
+            message.mine,
             p,
-            Rc::clone(&row.on_reply),
+            &actions,
         )
         .into_any_element(),
         pictures,
@@ -259,6 +300,18 @@ fn parts(
     }
 }
 
+fn message_actions(message: &ChatMessage, row: &RowState) -> MessageActions {
+    MessageActions {
+        can_pin: !message.event,
+        pinned: message.pinned,
+        selected_excerpt: Rc::clone(&row.selected_excerpt),
+        on_quote_selection: Rc::clone(&row.on_quote_selection),
+        on_reply: Rc::clone(&row.on_reply),
+        on_pin: Rc::clone(&row.on_pin),
+        on_branch: Rc::clone(&row.on_branch),
+    }
+}
+
 fn words_part(
     message: &ChatMessage,
     row: &RowState,
@@ -271,10 +324,7 @@ fn words_part(
         Rc::clone(row.parsed.text()),
         message.mine,
         store,
-        Rc::clone(&row.selected_excerpt),
-        Rc::clone(&row.on_quote_selection),
-        Rc::clone(&row.on_reply),
-        Rc::clone(&row.on_branch),
+        message_actions(message, row),
     );
     let on_selection_down = Rc::clone(&row.on_selection_down);
     let bubble = div()

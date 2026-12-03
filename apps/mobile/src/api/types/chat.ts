@@ -58,6 +58,25 @@ export interface ChatMsg {
   threads?: AnchorThread[] | null;
   /** Structured metadata when this message is a child thread roll-up. */
   rollup?: RollupMeta | null;
+  /** Whether this message is pinned in its room. */
+  pinned?: boolean | null;
+}
+
+/** A pinned message summary in a room, ordered newest-pinned first. */
+export interface PinnedMessage {
+  id: number;
+  mine: boolean;
+  at: Instant;
+  pinnedAt: Instant;
+  text: string;
+  file?: ChatFile | null;
+}
+
+/** POST/DELETE /api/messages/{id}/pin reply. */
+export interface PinMessageReply {
+  ok: boolean;
+  room: number;
+  pinned: PinnedMessage[];
 }
 
 /** GET /api/history: at most 60 messages, oldest first. */

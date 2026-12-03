@@ -18,7 +18,7 @@ use emberhut_api::auth::PairingCode;
 use emberhut_api::browser::{BrowserInfo, BrowserInput, BrowserSession, BrowserSessionQuery};
 use emberhut_api::calendar::{CalendarPage, CalendarQuery};
 use emberhut_api::calls::RecordCallRequest;
-use emberhut_api::chat::{ChatFile, ChatPage, HistoryQuery};
+use emberhut_api::chat::{ChatFile, ChatPage, HistoryQuery, PinMessageReply};
 use emberhut_api::chrome::{ChromeAction, ChromeReply};
 use emberhut_api::connect::{LinkStatementRequest, SignedLink};
 use emberhut_api::dark::{DarkEvent, DarkRequest, DarkRoom};
@@ -571,6 +571,14 @@ impl Backend for EmberhutBackend {
         request: &BranchTaskRequest,
     ) -> Result<BranchTaskReply, Error> {
         self.client.branch_message(message, request).map_err(error)
+    }
+
+    fn pin_message(&self, message: MessageId) -> Result<PinMessageReply, Error> {
+        self.client.pin_message(message).map_err(error)
+    }
+
+    fn unpin_message(&self, message: MessageId) -> Result<PinMessageReply, Error> {
+        self.client.unpin_message(message).map_err(error)
     }
 
     fn steer_thread(

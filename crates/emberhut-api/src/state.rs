@@ -240,6 +240,9 @@ pub struct State {
     /// Sideways links involving the open room or task thread.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub node_links: Vec<crate::node::NodeLink>,
+    /// Pinned messages in the open room, newest-pinned first. Left out when none are pinned.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pinned: Vec<crate::chat::PinnedMessage>,
 }
 
 impl State {

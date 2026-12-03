@@ -6,18 +6,18 @@
 
 use std::rc::Rc;
 
+use gpui_kit::TestSupportExt as _;
 use gpui_kit::assets::IconName as AssetIcon;
 use gpui_kit::component::Icon;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::prelude::*;
-use gpui_kit::{
-    App, ClipboardItem, Div, ElementId, Entity, SharedString, Stateful, Window, div, px,
-};
+use gpui_kit::{App, ClipboardItem, Div, ElementId, Entity, SharedString, Window, div, px};
 
 use super::palette::Pal;
 use crate::prose::copy;
 use crate::store::Store;
 use crate::ui::a11y::Accessible as _;
+use emberhut_api::ids::MessageId;
 
 /// What Reply does for one message.
 pub(crate) type OnReply = Rc<dyn Fn(&mut Window, &mut App)>;
@@ -28,8 +28,30 @@ pub(crate) type SelectedExcerpt = Rc<dyn Fn(&mut Window, &mut App) -> Option<Str
 /// What Quote selection does for one message.
 pub(crate) type OnQuoteSelection = Rc<dyn Fn(String, &mut Window, &mut App)>;
 
+/// What Pin / Unpin does for one message.
+pub(crate) type OnPin = Rc<dyn Fn(&mut Window, &mut App)>;
+
 /// What Branch as task does for one message.
 pub(crate) type OnBranch = Rc<dyn Fn(&mut Window, &mut App)>;
+
+/// Handlers and pin state for one message's menu and hover strip.
+#[derive(Clone)]
+pub(crate) struct MessageActions {
+    /// Whether this message can be pinned/unpinned (false for server events).
+    pub(crate) can_pin: bool,
+    /// Whether this message is currently pinned in its room.
+    pub(crate) pinned: bool,
+    /// Reads the currently highlighted excerpt belonging to this message.
+    pub(crate) selected_excerpt: SelectedExcerpt,
+    /// Quotes the highlighted excerpt inside this message.
+    pub(crate) on_quote_selection: OnQuoteSelection,
+    /// Reply action.
+    pub(crate) on_reply: OnReply,
+    /// Pin / unpin action.
+    pub(crate) on_pin: OnPin,
+    /// Branch as task action.
+    pub(crate) on_branch: OnBranch,
+}
 
 /// One item of the menu, as data (the view turns it into a menu item).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -84,20 +106,17 @@ pub(crate) fn menu(
     text: Rc<str>,
     mine: bool,
     store: &Entity<Store>,
-    selected_excerpt: SelectedExcerpt,
-    on_quote_selection: OnQuoteSelection,
-    on_reply: OnReply,
-    on_branch: OnBranch,
+    actions: MessageActions,
 ) -> impl Fn(PopupMenu, &mut Window, &mut Context<'_, PopupMenu>) -> PopupMenu + 'static {
     let store = store.clone();
     move |menu, window, cx| {
-        let selected = selected_excerpt(window, cx);
-        let built = items_with_selection(&text, mine, selected.as_deref())
+        let selected = (actions.selected_excerpt)(window, cx);
+        let mut built = items_with_selection(&text, mine, selected.as_deref())
             .into_iter()
             .fold(menu, |menu, item| {
                 let entry = match item {
                     Item::QuoteSelection(excerpt) => {
-                        let on_quote_selection = Rc::clone(&on_quote_selection);
+                        let on_quote_selection = Rc::clone(&actions.on_quote_selection);
                         PopupMenuItem::new("Quote selection")
                             .icon(Icon::new(AssetIcon::Quote))
                             .on_click(move |_, window, cx| {
@@ -105,7 +124,7 @@ pub(crate) fn menu(
                             })
                     }
                     Item::Reply => {
-                        let on_reply = Rc::clone(&on_reply);
+                        let on_reply = Rc::clone(&actions.on_reply);
                         PopupMenuItem::new("Reply")
                             .icon(Icon::new(AssetIcon::Reply))
                             .on_click(move |_, window, cx| on_reply(window, cx))
@@ -131,7 +150,15 @@ pub(crate) fn menu(
                 };
                 menu.item(entry)
             });
-        let on_branch = Rc::clone(&on_branch);
+        if actions.can_pin {
+            let on_pin = Rc::clone(&actions.on_pin);
+            built = built.item(
+                PopupMenuItem::new(if actions.pinned { "Unpin" } else { "Pin" })
+                    .icon(Icon::new(AssetIcon::Pin))
+                    .on_click(move |_, window, cx| on_pin(window, cx)),
+            );
+        }
+        let on_branch = Rc::clone(&actions.on_branch);
         built.separator().item(
             PopupMenuItem::new("Branch as task\u{2026}")
                 .on_click(move |_, window, cx| on_branch(window, cx)),
@@ -146,7 +173,87 @@ pub(crate) fn reply_button(
     group: SharedString,
     p: &Pal,
     on_reply: OnReply,
-) -> Stateful<Div> {
+) -> impl IntoElement {
+    hover_icon_button(id, group, AssetIcon::Reply, "Reply", p.muted, p, on_reply)
+}
+
+/// The Pin / Unpin button beside a message: shown while the pointer is over the message's row.
+pub(crate) fn pin_button(
+    id: ElementId,
+    group: SharedString,
+    pinned: bool,
+    p: &Pal,
+    on_pin: OnPin,
+) -> impl IntoElement {
+    let label = if pinned { "Unpin" } else { "Pin" };
+    let color = if pinned { p.accent } else { p.muted };
+    hover_icon_button(id, group, AssetIcon::Pin, label, color, p, on_pin)
+}
+
+/// The Branch as task button beside a message: shown while the pointer is over the message's row.
+pub(crate) fn branch_button(
+    id: ElementId,
+    group: SharedString,
+    p: &Pal,
+    on_branch: OnBranch,
+) -> impl IntoElement {
+    hover_icon_button(
+        id,
+        group,
+        AssetIcon::GitBranch,
+        "Branch as task",
+        p.muted,
+        p,
+        on_branch,
+    )
+}
+
+/// Hover action strip beside a message bubble: Reply, optional Pin / Unpin, and Branch as task.
+pub(crate) fn action_strip(
+    message_id: MessageId,
+    group: SharedString,
+    mine: bool,
+    p: &Pal,
+    actions: &MessageActions,
+) -> Div {
+    let reply = reply_button(
+        ElementId::Name(format!("reply-{message_id}").into()),
+        group.clone(),
+        p,
+        Rc::clone(&actions.on_reply),
+    );
+    let pin = actions.can_pin.then(|| {
+        pin_button(
+            ElementId::Name(format!("pin-{message_id}").into()),
+            group.clone(),
+            actions.pinned,
+            p,
+            Rc::clone(&actions.on_pin),
+        )
+    });
+    let branch = branch_button(
+        ElementId::Name(format!("branch-{message_id}").into()),
+        group,
+        p,
+        Rc::clone(&actions.on_branch),
+    );
+    let row = div().flex().items_center().gap(px(2.));
+    if mine {
+        row.child(branch).children(pin).child(reply)
+    } else {
+        row.child(reply).children(pin).child(branch)
+    }
+}
+
+fn hover_icon_button(
+    id: ElementId,
+    group: SharedString,
+    asset: AssetIcon,
+    label: &str,
+    icon_color: gpui_kit::Hsla,
+    p: &Pal,
+    on_click: OnReply,
+) -> impl IntoElement {
     div()
         .id(id)
         .flex_none()
@@ -157,15 +264,12 @@ pub(crate) fn reply_button(
         .rounded(px(6.))
         .opacity(0.)
         .group_hover(group, |style| style.opacity(1.))
-        .button_named("Reply")
+        .button_named(label.to_owned())
         .cursor_pointer()
         .hover(|d| d.bg(p.hover))
-        .child(
-            Icon::new(AssetIcon::Reply)
-                .size(px(15.))
-                .text_color(p.muted),
-        )
-        .on_click(move |_, window, cx| on_reply(window, cx))
+        .child(Icon::new(asset).size(px(15.)).text_color(icon_color))
+        .on_click(move |_, window, cx| on_click(window, cx))
+        .test_support()
 }
 
 #[cfg(test)]

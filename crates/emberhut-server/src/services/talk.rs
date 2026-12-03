@@ -1644,6 +1644,7 @@ impl TalkService {
             &quoted_slice,
             &reply_quotes,
             &files_map,
+            &std::collections::BTreeSet::new(),
             self.inner.clock.now(),
         );
         if let Some(mut chat_msg) = lines.pop() {

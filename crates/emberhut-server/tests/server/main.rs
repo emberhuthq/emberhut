@@ -80,6 +80,7 @@ mod nodes_openapi;
 mod openai_bridge;
 mod openapi;
 mod parties;
+mod pins;
 mod probe;
 mod push_apns;
 mod room_accounts;

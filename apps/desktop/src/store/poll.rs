@@ -282,6 +282,17 @@ impl Store {
         if self.chats.join(room, &state.chat) {
             self.chat_changed(room, cx);
         }
+        let pinned_ids: std::collections::HashSet<emberhut_api::ids::MessageId> =
+            state.pinned.iter().map(|entry| entry.id).collect();
+        let held_pinned_changed = self.chats.sync_pinned(room, &pinned_ids);
+        let list_pinned_changed = self
+            .state
+            .as_ref()
+            .filter(|prev| prev.room == room)
+            .map_or(!state.pinned.is_empty(), |prev| prev.pinned != state.pinned);
+        if held_pinned_changed || list_pinned_changed {
+            self.pinned_revision = self.pinned_revision.wrapping_add(1);
+        }
         let thread_running = state
             .thread
             .as_ref()

@@ -3,7 +3,7 @@ import type { Approval } from "./approvals";
 import type { AreaTree } from "./areas";
 import type { AuthInfo } from "./auth";
 import type { BrowserInfo, ChromePairing, ChromeProfile } from "./browser";
-import type { ChatMsg, Live } from "./chat";
+import type { ChatMsg, Live, PinnedMessage } from "./chat";
 import type { ModelBadge } from "./emberModel";
 import type { NodeCard, NodeLink } from "./node";
 import type { RoomAccountBadge } from "./roomAccount";
@@ -371,4 +371,6 @@ export interface EmberhutState {
   nodeCard?: NodeCard | null;
   /** Sideways links involving the open room or task thread. */
   nodeLinks?: NodeLink[] | null;
+  /** Pinned messages in the open room, newest-pinned first. */
+  pinned?: PinnedMessage[] | null;
 }

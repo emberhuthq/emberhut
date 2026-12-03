@@ -36,7 +36,7 @@ use emberhut_api::auth::PairingCode;
 use emberhut_api::browser::{BrowserInfo, BrowserInput, BrowserSession};
 use emberhut_api::calendar::{CalendarPage, CalendarQuery};
 use emberhut_api::calls::RecordCallRequest;
-use emberhut_api::chat::{ChatFile, ChatPage};
+use emberhut_api::chat::{ChatFile, ChatPage, PinMessageReply};
 use emberhut_api::chrome::{ChromeAction, ChromeReply};
 use emberhut_api::connect::{LinkStatementRequest, SignedLink};
 use emberhut_api::dark::{DarkEvent, DarkRoom};
@@ -767,6 +767,14 @@ impl Backend for Failover {
         request: &BranchTaskRequest,
     ) -> Result<BranchTaskReply, Error> {
         self.active().branch_message(message, request)
+    }
+
+    fn pin_message(&self, message: MessageId) -> Result<PinMessageReply, Error> {
+        self.active().pin_message(message)
+    }
+
+    fn unpin_message(&self, message: MessageId) -> Result<PinMessageReply, Error> {
+        self.active().unpin_message(message)
     }
 
     fn steer_thread(

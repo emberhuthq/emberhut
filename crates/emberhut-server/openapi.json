@@ -2508,6 +2508,140 @@
         ]
       }
     },
+    "/api/messages/{id}/pin": {
+      "post": {
+        "tags": [
+          "state"
+        ],
+        "summary": "Pins a message in its room (idempotent). Event messages are rejected with 400.",
+        "operationId": "pin",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The message's id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The room's pinned messages after pinning",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PinMessageReply"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid message id or event message",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No signed-in device (in either auth mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such message",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "state"
+        ],
+        "summary": "Unpins a message from its room (idempotent). Event messages are rejected with 400.",
+        "operationId": "unpin",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The message's id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The room's remaining pinned messages",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PinMessageReply"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid message id or event message",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No signed-in device (in either auth mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such message",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/uploads": {
       "post": {
         "tags": [
@@ -14450,6 +14584,10 @@
                 "type": "null"
               }
             ]
+          },
+          "pinned": {
+            "type": "boolean",
+            "description": "Whether this message is pinned in its room. Sent only when true."
           }
         }
       },
@@ -21878,6 +22016,75 @@
         "type": "string",
         "description": "A persona: `p1` to `p5` in a party, a ready-made one's own id (`skeptic`) among the\npresets, `recent1`… among the person's own from earlier parties."
       },
+      "PinMessageReply": {
+        "type": "object",
+        "description": "`POST /api/messages/{id}/pin` and `DELETE /api/messages/{id}/pin`'s answer: the room's\npinned messages after the change, newest-pinned first.",
+        "required": [
+          "ok",
+          "room"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "description": "Always true when the change succeeded."
+          },
+          "room": {
+            "$ref": "#/components/schemas/RoomId",
+            "description": "The room whose pinned list changed."
+          },
+          "pinned": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PinnedMessage"
+            },
+            "description": "Every pinned message in that room, newest-pinned first."
+          }
+        }
+      },
+      "PinnedMessage": {
+        "type": "object",
+        "description": "A pinned message in a room, as the pinned bar and drawer show it.",
+        "required": [
+          "id",
+          "mine",
+          "at",
+          "pinnedAt",
+          "text"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/MessageId",
+            "description": "The pinned message."
+          },
+          "mine": {
+            "type": "boolean",
+            "description": "Whether the person wrote it."
+          },
+          "at": {
+            "$ref": "#/components/schemas/Timestamp",
+            "description": "When it was said."
+          },
+          "pinnedAt": {
+            "$ref": "#/components/schemas/Timestamp",
+            "description": "When it was pinned."
+          },
+          "text": {
+            "type": "string",
+            "description": "Its first 160 characters or so, on one line."
+          },
+          "file": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ChatFile",
+                "description": "Its first attached file (preferring a picture or video), if any."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "PinnedTarget": {
         "type": "object",
         "description": "A pinned target: the hut, the folder, and whether the room gets a worktree of its own.",
@@ -25985,6 +26192,13 @@
               "$ref": "#/components/schemas/NodeLink"
             },
             "description": "Sideways links involving the open room or task thread."
+          },
+          "pinned": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PinnedMessage"
+            },
+            "description": "Pinned messages in the open room, newest-pinned first. Left out when none are pinned."
           }
         }
       },

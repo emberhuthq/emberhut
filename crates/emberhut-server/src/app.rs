@@ -13,7 +13,7 @@ use axum::response::{IntoResponse, Response};
 use emberhut_api::paths;
 use emberhut_core::lag::masked_path;
 use emberhut_core::{Clock, OsRandom, RandomSource, SystemClock};
-use emberhut_db::{Database, MessageStore, MessageTraceStore};
+use emberhut_db::{Database, MessageStore, MessageTraceStore, PinnedMessageStore};
 use emberhut_identity::Scheme;
 use tokio_util::sync::CancellationToken;
 use tower::ServiceBuilder;
@@ -158,6 +158,7 @@ struct Inner {
     history: HistoryService,
     messages: MessageStore,
     message_traces: MessageTraceStore,
+    pinned_messages: PinnedMessageStore,
     uploads: UploadService,
     lag: LoopMonitor,
     push: PushService,
@@ -1046,6 +1047,7 @@ impl AppState {
                 history,
                 messages: db.messages(),
                 message_traces: db.message_traces(),
+                pinned_messages: db.pinned_messages(),
                 uploads,
                 lag: LoopMonitor::new(),
                 push,
@@ -1358,6 +1360,12 @@ impl AppState {
     #[must_use]
     pub fn message_traces(&self) -> &MessageTraceStore {
         &self.inner.message_traces
+    }
+
+    /// The rooms' pinned messages.
+    #[must_use]
+    pub fn pinned_messages(&self) -> &PinnedMessageStore {
+        &self.inner.pinned_messages
     }
 
     /// The chat's files.

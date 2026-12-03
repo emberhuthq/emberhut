@@ -324,3 +324,31 @@ fn a_chrome_profile_without_its_pairing_time_still_reads() {
     assert_eq!(state.chrome[0].created, None);
     assert!(state.chrome[1].created.is_some());
 }
+
+#[test]
+fn pinned_field_in_state_is_optional_and_round_trips() {
+    use emberhut_api::chat::PinnedMessage;
+
+    let older: State = read("state_older.json");
+    assert_eq!(older.pinned, []);
+    let serialized_older = serde_json::to_value(&older).unwrap();
+    assert!(serialized_older.get("pinned").is_none());
+
+    let mut state: State = read("state.json");
+    state.pinned.push(PinnedMessage {
+        id: MessageId::new(12),
+        mine: false,
+        at: Timestamp::new("2026-11-24T20:00:00.000Z"),
+        pinned_at: Timestamp::new("2026-11-24T21:00:00.000Z"),
+        text: "Deployment runbook".to_owned(),
+        file: None,
+    });
+    let value = serde_json::to_value(&state).unwrap();
+    assert_eq!(value["pinned"][0]["id"], json!(12));
+    assert_eq!(
+        value["pinned"][0]["pinnedAt"],
+        json!("2026-11-24T21:00:00.000Z")
+    );
+    let decoded: State = from_value(value);
+    assert_eq!(decoded.pinned, state.pinned);
+}

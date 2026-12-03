@@ -17,6 +17,7 @@ mod messaging;
 mod paired_runners;
 mod pairing;
 mod parties;
+mod pinned_messages;
 mod push;
 mod room_links_cards;
 mod room_tree;

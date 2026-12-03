@@ -1,11 +1,11 @@
 //! A room's messages as the chat shows them, in the state's `chat` and in `GET /api/history`:
 //! each with its files and, on a reply, the quote of the message it answers.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use emberhut_api::chat::{ChatMessage, Quote};
+use emberhut_api::chat::{ChatMessage, PinnedMessage, Quote};
 use emberhut_core::MessageId;
-use emberhut_core::message::{Author, Message, age_label, preview};
+use emberhut_core::message::{Author, Message, PinnedMessage as StoredPin, age_label, preview};
 use emberhut_core::upload::{FileKind, StoredFile};
 use jiff::Timestamp;
 
@@ -16,13 +16,14 @@ use crate::services::uploads::chat_file;
 const QUOTE_LENGTH: usize = 160;
 
 /// A page of messages as the chat shows them. `quoted` holds the messages the page's replies
-/// quote (a reply whose message is gone shows no quote), and `files` every file of the page's
-/// messages and of the quoted ones.
+/// quote (a reply whose message is gone shows no quote), `files` every file of the page's
+/// messages and of the quoted ones, and `pinned` the ids of pinned messages in the room.
 pub(crate) fn chat_lines(
     page: &[Message],
     quoted: &[Message],
     reply_quotes: &BTreeMap<MessageId, String>,
     files: &BTreeMap<MessageId, Vec<StoredFile>>,
+    pinned: &BTreeSet<MessageId>,
     now: Timestamp,
 ) -> Vec<ChatMessage> {
     let by_id: HashMap<MessageId, &Message> =
@@ -49,8 +50,33 @@ pub(crate) fn chat_lines(
             trace: None,
             threads: Vec::new(),
             rollup: None,
+            pinned: pinned.contains(&message.id),
         })
         .collect()
+}
+
+/// A room-scoped summary of a pinned message for the pinned bar and drawer.
+pub(crate) fn pinned_message(
+    entry: &StoredPin,
+    files: &BTreeMap<MessageId, Vec<StoredFile>>,
+) -> PinnedMessage {
+    let message = &entry.message;
+    PinnedMessage {
+        id: message_to_api(message.id),
+        mine: message.author == Author::User,
+        at: timestamp_to_api(message.created_at),
+        pinned_at: timestamp_to_api(entry.pinned_at),
+        text: preview(&one_line(&message.text), QUOTE_LENGTH),
+        file: files
+            .get(&message.id)
+            .and_then(|files| {
+                files
+                    .iter()
+                    .find(|file| file.kind != FileKind::File)
+                    .or_else(|| files.first())
+            })
+            .map(chat_file),
+    }
 }
 
 /// A reply's quote of `parent`: who said it, when, either the exact selected `excerpt` or
@@ -126,13 +152,17 @@ mod tests {
             ],
         )]);
         let now = quoted.created_at + SignedDuration::from_mins(5);
+        let pinned = BTreeSet::from([quoted.id]);
         let lines = chat_lines(
             &[quoted.clone(), reply],
             &[quoted],
             &BTreeMap::new(),
             &files,
+            &pinned,
             now,
         );
+        assert!(lines[0].pinned);
+        assert!(!lines[1].pinned);
         assert_eq!(lines[0].files.len(), 3);
         assert_eq!(lines[0].files[1].url, "/uploads/00000002-a%20b.png");
         assert_eq!(lines[0].files[1].path, None, "a chat line shows no path");
@@ -152,7 +182,14 @@ mod tests {
         let reply = message(2, Author::Assistant, "ok", Some(1));
         let files = BTreeMap::from([(quoted.id, vec![stored(1, "notes.pdf")])]);
         let now = quoted.created_at;
-        let lines = chat_lines(&[reply], &[quoted], &BTreeMap::new(), &files, now);
+        let lines = chat_lines(
+            &[reply],
+            &[quoted],
+            &BTreeMap::new(),
+            &files,
+            &BTreeSet::new(),
+            now,
+        );
         let quote = lines[0].reply.as_ref().unwrap();
         assert!(quote.mine);
         assert_eq!(quote.file, None);
@@ -180,6 +217,7 @@ mod tests {
             std::slice::from_ref(&parent),
             &reply_quotes,
             &files,
+            &BTreeSet::new(),
             parent.created_at,
         );
 
@@ -197,5 +235,25 @@ mod tests {
         assert_eq!(normal_quote.id.get(), 10);
         assert!(normal_quote.text.starts_with("Opening sentence"));
         assert!(!normal_quote.quoted);
+    }
+
+    #[test]
+    fn pinned_summary_prefers_media_then_first_file() {
+        let msg = message(7, Author::User, "line one\n\nline two", None);
+        let entry = StoredPin {
+            message: msg.clone(),
+            pinned_at: msg.created_at + SignedDuration::from_mins(3),
+        };
+        let files_with_media = BTreeMap::from([(
+            msg.id,
+            vec![stored(1, "spec.pdf"), stored(2, "preview.png")],
+        )]);
+        let with_media = pinned_message(&entry, &files_with_media);
+        assert_eq!(with_media.text, "line one line two");
+        assert_eq!(with_media.file.as_ref().unwrap().name, "preview.png");
+
+        let files_doc_only = BTreeMap::from([(msg.id, vec![stored(1, "spec.pdf")])]);
+        let doc_only = pinned_message(&entry, &files_doc_only);
+        assert_eq!(doc_only.file.as_ref().unwrap().name, "spec.pdf");
     }
 }

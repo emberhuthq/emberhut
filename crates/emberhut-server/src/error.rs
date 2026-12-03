@@ -109,6 +109,9 @@ pub enum ApiError {
     /// A node card, sideways link, or node read request failed or was refused.
     #[error(transparent)]
     Node(#[from] NodeError),
+    /// Pinning or unpinning a message failed or was refused.
+    #[error(transparent)]
+    Pin(#[from] emberhut_db::PinError),
 }
 
 impl ApiError {
@@ -130,13 +133,15 @@ impl ApiError {
             | Self::Talk(TalkError::Blank)
             | Self::Provider(ProviderError::Malformed(_))
             | Self::TaskThread(TaskThreadError::Refused(_))
-            | Self::Node(NodeError::Refused(_)) => StatusCode::BAD_REQUEST,
+            | Self::Node(NodeError::Refused(_))
+            | Self::Pin(emberhut_db::PinError::EventNotPinnable) => StatusCode::BAD_REQUEST,
             Self::Provider(ProviderError::Refused(_)) => StatusCode::UNPROCESSABLE_ENTITY,
             Self::Provider(ProviderError::Unreachable { .. }) => StatusCode::BAD_GATEWAY,
             Self::Talk(TalkError::Busy) => StatusCode::TOO_MANY_REQUESTS,
             Self::NotFound
             | Self::TaskThread(TaskThreadError::NotFound)
-            | Self::Node(NodeError::NotFound) => StatusCode::NOT_FOUND,
+            | Self::Node(NodeError::NotFound)
+            | Self::Pin(emberhut_db::PinError::NotFound) => StatusCode::NOT_FOUND,
             Self::Timeout
             | Self::ShuttingDown
             | Self::Talk(TalkError::ShuttingDown)
@@ -155,7 +160,8 @@ impl ApiError {
             | Self::Backup(_)
             | Self::Provider(_)
             | Self::TaskThread(TaskThreadError::Database(_))
-            | Self::Node(NodeError::Database(_)) => StatusCode::INTERNAL_SERVER_ERROR,
+            | Self::Node(NodeError::Database(_))
+            | Self::Pin(_) => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
 
@@ -192,7 +198,11 @@ impl ApiError {
             }
             Self::NotFound
             | Self::TaskThread(TaskThreadError::NotFound)
-            | Self::Node(NodeError::NotFound) => "not found",
+            | Self::Node(NodeError::NotFound)
+            | Self::Pin(emberhut_db::PinError::NotFound) => "not found",
+            Self::Pin(emberhut_db::PinError::EventNotPinnable) => {
+                "Event messages cannot be pinned."
+            }
             Self::Timeout => "The server took too long to answer. Try again.",
             Self::Auth(AuthError::RefreshRejected) => "Sign in again.",
             Self::Pairing(PairingError::Refused(refusal)) => return refusal_message(*refusal),
@@ -221,7 +231,8 @@ impl ApiError {
             | Self::Backup(_)
             | Self::Provider(_)
             | Self::TaskThread(TaskThreadError::Database(_))
-            | Self::Node(NodeError::Database(_)) => FAULT,
+            | Self::Node(NodeError::Database(_))
+            | Self::Pin(_) => FAULT,
         })
     }
 

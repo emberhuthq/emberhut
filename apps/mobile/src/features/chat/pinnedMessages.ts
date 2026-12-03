@@ -1,0 +1,76 @@
+import type { ChatMsg, PinnedMessage } from "@/api";
+
+/** Human label for the author of a pinned message. */
+export function pinnedAuthorLabel(entry: Pick<PinnedMessage, "mine">, assistantName?: string): string {
+  if (entry.mine) return "You";
+  const trimmed = assistantName?.trim();
+  return trimmed && trimmed.length > 0 ? trimmed : "Emberhut";
+}
+
+/** Single-line preview for a pinned message, falling back to its attachment name when empty. */
+export function pinnedPreviewText(entry: Pick<PinnedMessage, "text" | "file">): string {
+  const normalized = entry.text.replace(/\s+/g, " ").trim();
+  if (normalized.length > 0) return normalized;
+  const fileName = entry.file?.name?.trim();
+  if (fileName && fileName.length > 0) return fileName;
+  if (entry.file) return "Attachment";
+  return "Pinned message";
+}
+
+/** Label shown on the pinned bar pill. */
+export function pinnedCountLabel(count: number): string {
+  return `${count} pinned`;
+}
+
+/** Whether tapping the main pinned bar jumps directly or opens the pinned list sheet. */
+export function pinnedBarTapMode(count: number): "jump" | "sheet" {
+  return count <= 1 ? "jump" : "sheet";
+}
+
+/** Whether `msg` is currently pinned, always returning false for event messages. */
+export function isMessagePinned(msg: Pick<ChatMsg, "id" | "event" | "pinned">, pinnedIds?: ReadonlySet<number>): boolean {
+  if (msg.event) return false;
+  if (pinnedIds) return pinnedIds.has(msg.id);
+  return Boolean(msg.pinned);
+}
+
+/** Clock label (`HH:MM`) for a pinned entry timestamp. */
+export function formatPinnedClock(at?: string | null): string {
+  if (!at) return "";
+  const parsed = new Date(at);
+  if (Number.isNaN(parsed.getTime())) return "";
+  return parsed.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+}
+
+export interface ChatTopInsetParams {
+  barsTop: number;
+  hasRuntimeBar: boolean;
+  runtimeBarHeight: number;
+  hasThreadBar: boolean;
+  threadBarHeight: number;
+  pinnedCount: number;
+  pinnedBarHeight: number;
+}
+
+export interface ChatTopInsetLayout {
+  effectiveRuntimeHeight: number;
+  effectiveThreadHeight: number;
+  effectivePinnedHeight: number;
+  pinnedBarTop: number;
+  topInset: number;
+}
+
+/** Computes floating bar positions and cumulative list `topInset` without overlapping messages. */
+export function computeChatTopInset(params: ChatTopInsetParams): ChatTopInsetLayout {
+  const effectiveRuntimeHeight = params.hasRuntimeBar ? Math.max(params.runtimeBarHeight || 36, 34) : 0;
+  const effectiveThreadHeight = params.hasThreadBar ? params.threadBarHeight : 0;
+  const effectivePinnedHeight = params.pinnedCount > 0 ? Math.max(params.pinnedBarHeight || 36, 36) : 0;
+  const pinnedBarTop = params.barsTop + effectiveRuntimeHeight + effectiveThreadHeight;
+  return {
+    effectiveRuntimeHeight,
+    effectiveThreadHeight,
+    effectivePinnedHeight,
+    pinnedBarTop,
+    topInset: pinnedBarTop + effectivePinnedHeight,
+  };
+}

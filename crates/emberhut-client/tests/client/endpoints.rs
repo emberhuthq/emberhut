@@ -535,3 +535,63 @@ fn talk_with_reply_quote_sends_excerpt_on_wire() {
         })
     );
 }
+
+#[test]
+fn pin_and_unpin_message_send_expected_requests_and_surface_errors() {
+    let server = TestServer::start(|request| {
+        if request.path == "/api/messages/42/pin" && request.method == "POST" {
+            return Reply::Json(
+                200,
+                json!({
+                    "ok": true,
+                    "room": 2,
+                    "pinned": [{
+                        "id": 42,
+                        "mine": true,
+                        "at": "2026-11-24T21:00:00.000Z",
+                        "pinnedAt": "2026-11-24T21:01:00.000Z",
+                        "text": "Deployment checklist"
+                    }]
+                }),
+            );
+        }
+        if request.path == "/api/messages/42/pin" && request.method == "DELETE" {
+            return Reply::Json(200, json!({ "ok": true, "room": 2, "pinned": [] }));
+        }
+        if request.path == "/api/messages/99/pin" {
+            return Reply::Json(400, json!({ "error": "event messages cannot be pinned" }));
+        }
+        Reply::Json(404, json!({ "error": "no such message" }))
+    });
+    let client = server.client(fresh("r1"));
+
+    let pinned = client.pin_message(MessageId::new(42)).unwrap();
+    assert!(pinned.ok);
+    assert_eq!(pinned.room, RoomId::new(2));
+    assert_eq!(pinned.pinned.len(), 1);
+    assert_eq!(pinned.pinned[0].id, MessageId::new(42));
+
+    let unpinned = client.unpin_message(MessageId::new(42)).unwrap();
+    assert!(unpinned.ok);
+    assert_eq!(unpinned.pinned, []);
+
+    let requests = server.requests_to("/api/messages/42/pin");
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[0].method, "POST");
+    assert_eq!(
+        requests[0].header("authorization"),
+        Some(format!("Bearer {}", access_for("r1")).as_str())
+    );
+    assert_eq!(requests[1].method, "DELETE");
+
+    let event_err = client.pin_message(MessageId::new(99)).unwrap_err();
+    assert!(
+        matches!(&event_err, Error::Status { status: 400, message: Some(m) } if m == "event messages cannot be pinned"),
+        "{event_err:?}"
+    );
+    let missing_err = client.unpin_message(MessageId::new(404)).unwrap_err();
+    assert!(
+        matches!(&missing_err, Error::Status { status: 404, message: Some(m) } if m == "no such message"),
+        "{missing_err:?}"
+    );
+}

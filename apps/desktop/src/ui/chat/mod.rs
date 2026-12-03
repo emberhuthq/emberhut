@@ -20,6 +20,7 @@ pub(in crate::ui) mod node_details;
 mod pacer;
 mod paste;
 mod paused;
+mod pinned_bar;
 mod plan_dock;
 pub(super) mod reading;
 mod replying;
@@ -41,7 +42,7 @@ use std::time::{Duration, Instant};
 use emberhut_api::chat::FileKind;
 use emberhut_api::ids::{MessageId, RoomId};
 use gpui_kit::Focusable as _;
-use gpui_kit::component::input::{InputEvent, TextareaState};
+use gpui_kit::component::input::{Escape, InputEvent, TextareaState};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     Animation, AnimationExt as _, AnyElement, App, Bounds, Div, ElementId, Entity, ListAlignment,
@@ -148,6 +149,10 @@ pub(crate) struct ChatView {
     target_picker: Option<Entity<target_picker::TargetPickerView>>,
     /// Unified room runtime popover (`Model`, `Account & usage`, `Target`).
     runtime_popover: Option<Entity<runtime_popover::RuntimePopoverView>>,
+    /// Whether the pinned-messages drawer popover is currently open.
+    pinned_popover: pinned_bar::PinnedPopover,
+    /// Last pinned revision observed by this view, so rows remeasure when pins change.
+    pinned_seen: u64,
     /// Open node details overlay (standalone `ChatView` fallback when no column is present).
     node_details: Option<Entity<node_details::NodeDetailsView>>,
     /// How node details open in this chat view (docked right column vs modal overlay).
@@ -253,6 +258,8 @@ impl ChatView {
             text_width: row::TEXT_WIDTH_AT_FIRST,
             target_picker: None,
             runtime_popover: None,
+            pinned_popover: pinned_bar::PinnedPopover::Closed,
+            pinned_seen: 0,
             node_details: None,
             node_details_mode: NodeDetailsMode::Overlay,
             selection_anchor: None,
@@ -455,7 +462,22 @@ impl ChatView {
         self.sync_rows(cx);
         self.sync_pictures(cx);
         self.sync_traces(cx);
+        self.sync_pins(cx);
         self.ask = ask::AskArea::of(self.store.read(cx));
+    }
+
+    fn sync_pins(&mut self, cx: &mut Context<'_, Self>) {
+        let (revision, empty) = {
+            let store = self.store.read(cx);
+            (store.pinned_revision(), store.pinned().is_empty())
+        };
+        if empty {
+            self.pinned_popover = pinned_bar::PinnedPopover::Closed;
+        }
+        if revision != self.pinned_seen {
+            self.pinned_seen = revision;
+            self.list.remeasure();
+        }
     }
 
     fn sync_traces(&mut self, cx: &mut Context<'_, Self>) {
@@ -512,6 +534,7 @@ impl ChatView {
             self.new_below.seen();
             self.clear_selection_state();
             self.target_picker = None;
+            self.pinned_popover = pinned_bar::PinnedPopover::Closed;
             self.pacer.reset();
             self.streaming_prose.reset();
             self.trail = working::Trail::Closed;
@@ -965,8 +988,23 @@ impl Render for ChatView {
                     this.toggle_runtime_popover(window, cx);
                 },
             ))
+            .capture_action(cx.listener(|this, _: &Escape, _, cx| {
+                if this.pinned_popover.is_open() {
+                    this.pinned_popover = pinned_bar::PinnedPopover::Closed;
+                    cx.stop_propagation();
+                    cx.notify();
+                }
+            }))
+            .capture_key_down(cx.listener(|this, event: &gpui_kit::KeyDownEvent, _, cx| {
+                if this.pinned_popover.is_open() && event.keystroke.key == "escape" {
+                    this.pinned_popover = pinned_bar::PinnedPopover::Closed;
+                    cx.stop_propagation();
+                    cx.notify();
+                }
+            }))
             .child(self.header(&p, window, cx))
             .children(self.thread_bar(&p, cx))
+            .children(self.pinned_bar(&p, cx))
             .children(super::fallback_bar::bar(&self.store, &p, cx))
             .children(super::setup::banner::bar(&self.store, &p, cx))
             .children(super::update_bar::bar(&self.store, &p, cx))
@@ -999,6 +1037,7 @@ impl Render for ChatView {
             .children(self.quote_pill(&p, cx))
             .children(self.target_picker.clone())
             .children(self.runtime_popover.clone())
+            .children(self.pinned_popover(&p, cx))
             .children(self.node_details.clone());
         self.drop_target(chat, &p, cx)
     }
@@ -1113,6 +1152,8 @@ mod header_width;
 mod node_graph_tests;
 #[cfg(test)]
 mod picture_layout;
+#[cfg(test)]
+mod pinned_tests;
 #[cfg(test)]
 mod reflow;
 #[cfg(test)]

@@ -31,7 +31,7 @@ import { api, chatStore, prefsStore, talkStore } from "@/services";
 import { offlineReason } from "@/state/connection";
 import { useChat, useConnection, useFallback, useLive, usePrefs, useTalk } from "@/state/hooks";
 import { isRoomWorking, liveLine } from "@/state/live";
-import { useEmberhutState, useRoomLive, useSetRoomTarget } from "@/state/queries";
+import { useEmberhutState, useMessagePin, useRoomLive, useSetRoomTarget } from "@/state/queries";
 import { queryKeys } from "@/state/query";
 import { delivered } from "@/state/talk";
 import { useTheme } from "@/theme";
@@ -45,6 +45,9 @@ import { setDraft } from "./composerText";
 import { LivePlanDock } from "./LivePlanDock";
 import { MessageList } from "./MessageList";
 import { NodeDetailsSheet } from "./NodeDetailsSheet";
+import { computeChatTopInset } from "./pinnedMessages";
+import { PinnedMessagesBar } from "./PinnedMessagesBar";
+import { PinnedMessagesSheet } from "./PinnedMessagesSheet";
 import { QuoteSelectionSheet } from "./QuoteSelectionSheet";
 import { quoteExcerptOf, quoteOf } from "./rows";
 import { emberhutStatus } from "./status";
@@ -197,10 +200,33 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
   const [dock, setDock] = useState(0);
   const [runtimeBarHeight, setRuntimeBarHeight] = useState(36);
   const [threadBarHeight, setThreadBarHeight] = useState(0);
+  const [pinnedRoom, setPinnedRoom] = useState(room);
+  const [pinnedBarHeight, setPinnedBarHeight] = useState(36);
+  const [pinnedSheetOpen, setPinnedSheetOpen] = useState(false);
+  const [jumpTarget, setJumpTarget] = useState<{ id: number; seq: number } | null>(null);
+  const pinned = useMemo(() => (here ? (data?.pinned ?? []) : []), [here, data?.pinned]);
+  const pinnedIds = useMemo(() => new Set(pinned.map((entry) => entry.id)), [pinned]);
+  const { pin, unpin } = useMessagePin(room);
+  if (room !== pinnedRoom) {
+    setPinnedRoom(room);
+    setPinnedSheetOpen(false);
+    setPinnedBarHeight(36);
+    setJumpTarget(null);
+  }
+  const jumpToPinned = useCallback((id: number) => {
+    setJumpTarget((cur) => ({ id, seq: (cur?.seq ?? 0) + 1 }));
+  }, []);
   const hasRuntimeBar = Boolean(model || target || roomAccount);
-  const effectiveRuntimeHeight = hasRuntimeBar ? Math.max(runtimeBarHeight || 36, 34) : 0;
   const keyboardOffset = useMemo(() => ({ closed: 0, opened: tabBar }), [tabBar]);
-  const topInset = bars.top + effectiveRuntimeHeight + (thread ? threadBarHeight : 0);
+  const { effectiveRuntimeHeight, pinnedBarTop, topInset } = computeChatTopInset({
+    barsTop: bars.top,
+    hasRuntimeBar,
+    runtimeBarHeight,
+    hasThreadBar: Boolean(thread),
+    threadBarHeight,
+    pinnedCount: pinned.length,
+    pinnedBarHeight,
+  });
 
   // Before anything of the room is here, the list shows why (its own empty state), so the list is mounted from the first
   // frame (MessageList). The message box is mounted too, hidden, so its height is known before the first message: the
@@ -243,6 +269,10 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
         onExplain={explain}
         onBranch={setBranchMsg}
         onOpenThread={openRoom}
+        pinnedIds={pinnedIds}
+        onPin={(m) => pin.mutate(m)}
+        onUnpin={(m) => unpin.mutate(m.id)}
+        jumpTarget={jumpTarget}
         onStarter={setText}
         taskStatus={taskStatus}
         keyboardOffset={tabBar}
@@ -269,6 +299,17 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
               })
             }
             onHeightChange={setThreadBarHeight}
+          />
+        </View>
+      ) : null}
+      {pinned.length > 0 ? (
+        <View style={{ position: "absolute", left: 0, right: 0, top: pinnedBarTop }}>
+          <PinnedMessagesBar
+            pinned={pinned}
+            assistantName={noticer}
+            onJump={jumpToPinned}
+            onOpenList={() => setPinnedSheetOpen(true)}
+            onHeightChange={setPinnedBarHeight}
           />
         </View>
       ) : null}
@@ -350,6 +391,14 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
             requestAnimationFrame(() => composerInputRef.current?.focus());
           }
         }}
+      />
+      <PinnedMessagesSheet
+        visible={pinnedSheetOpen && pinned.length > 0}
+        pinned={pinned}
+        assistantName={noticer}
+        onClose={() => setPinnedSheetOpen(false)}
+        onJump={jumpToPinned}
+        onUnpin={(id) => unpin.mutate(id)}
       />
     </Screen>
   );

@@ -94,4 +94,31 @@ describe("chat store", () => {
     store.getState().hold(1, store.getState().chats[1]!);
     expect(store.getState().chats).toBe(before);
   });
+
+  it("sets and syncs pinned flags across held non-event messages preserving object identity when unchanged", () => {
+    const { api } = fakeApi();
+    const store = createChatStore(api);
+    const event: ChatMsg = { id: 3, mine: false, event: true, text: "[deploy] ok", time: "10:02" };
+    store.getState().hold(1, [msg(1), msg(2), event]);
+
+    store.getState().setPinned(1, 1, true);
+    expect(store.getState().chats[1]?.[0]?.pinned).toBe(true);
+    expect(store.getState().chats[1]?.[1]?.pinned).toBeUndefined();
+
+    // Events cannot be pinned.
+    store.getState().setPinned(1, 3, true);
+    expect(store.getState().chats[1]?.[2]?.pinned).toBeUndefined();
+
+    // Preserves reference identity when setPinned / syncPinned changes nothing.
+    const unchangedBefore = store.getState().chats;
+    store.getState().setPinned(1, 1, true);
+    store.getState().syncPinned(1, new Set([1, 3]));
+    expect(store.getState().chats).toBe(unchangedBefore);
+
+    // Sync updates earlier + newer pages together and unpins omitted ids.
+    store.getState().syncPinned(1, new Set([2]));
+    expect(store.getState().chats[1]?.[0]?.pinned).toBe(false);
+    expect(store.getState().chats[1]?.[1]?.pinned).toBe(true);
+    expect(store.getState().chats[1]?.[2]?.pinned).toBeUndefined();
+  });
 });

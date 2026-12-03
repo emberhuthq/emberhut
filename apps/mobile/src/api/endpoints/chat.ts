@@ -9,6 +9,7 @@ import type {
   NodeCard,
   NodeCardResponse,
   NodeLinksResponse,
+  PinMessageReply,
   Reply,
   SetNodeCardRequest,
   SetNodeLinkReply,
@@ -71,6 +72,14 @@ export function chatEndpoints(http: EmberhutHttp) {
     /** DELETE /api/rooms/{id}/links/{linkId}: remove a sideways link touching a room. */
     dropRoomLink(room: number, linkId: number): Promise<DropNodeLinkReply> {
       return http.delete<DropNodeLinkReply>(`/api/rooms/${room}/links/${linkId}`);
+    },
+    /** POST /api/messages/{id}/pin: pin a non-event message in its room. */
+    pinMessage(messageId: number): Promise<PinMessageReply> {
+      return http.post<PinMessageReply>(`/api/messages/${messageId}/pin`, {});
+    },
+    /** DELETE /api/messages/{id}/pin: unpin a message from its room. */
+    unpinMessage(messageId: number): Promise<PinMessageReply> {
+      return http.delete<PinMessageReply>(`/api/messages/${messageId}/pin`);
     },
   };
 }

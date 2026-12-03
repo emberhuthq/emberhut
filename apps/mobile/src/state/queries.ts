@@ -8,7 +8,10 @@ import {
   type ApprovalsQuery,
   type Approver,
   type ApproverChange,
+  type ChatMsg,
   type EmberModelChange,
+  type PinMessageReply,
+  type PinnedMessage,
   type PoliciesRequest,
   type RoomAccountChange,
   type RoomTargetChange,
@@ -54,6 +57,7 @@ export function useEmberhutState(asked?: number) {
         const state = reconcilePolledState(liveStore.getState(), room, raw);
         connectionStore.getState().noteSuccess();
         chatStore.getState().hold(room, state.chat);
+        chatStore.getState().syncPinned(room, new Set((state.pinned ?? []).map((entry) => entry.id)));
         themeStore.getState().noteState(state.theme);
         return state;
       } catch (cause) {
@@ -269,6 +273,89 @@ export function useMessageTrace(id: number, enabled: boolean) {
     staleTime: Infinity,
     retry: (failures, error) => !notThere(error) && failures < 2,
   });
+}
+
+function optimisticPinnedSummary(message: ChatMsg): PinnedMessage {
+  const oneLine = message.text.replace(/\s+/g, " ").trim();
+  const preview = oneLine.length > 160 ? `${oneLine.slice(0, 159)}…` : oneLine;
+  const media = message.files?.find((file) => file.kind !== "file") ?? message.files?.[0] ?? null;
+  const now = new Date().toISOString();
+  return {
+    id: message.id,
+    mine: message.mine,
+    at: message.at ?? now,
+    pinnedAt: now,
+    text: preview,
+    file: media,
+  };
+}
+
+/** Pin or unpin messages in `room` with optimistic state + chatStore synchronization. */
+export function useMessagePin(room: number) {
+  const client = useQueryClient();
+
+  const applyAuthoritative = (reply: PinMessageReply) => {
+    const ids = new Set(reply.pinned.map((entry) => entry.id));
+    chatStore.getState().syncPinned(reply.room, ids);
+    client.setQueryData<EmberhutState>(queryKeys.state(reply.room), (old) => (old ? { ...old, pinned: reply.pinned } : old));
+  };
+
+  const pin = useMutation({
+    mutationFn: (message: ChatMsg) => api.chat.pinMessage(message.id),
+    onMutate: async (message) => {
+      if (message.event) {
+        return { prevState: undefined as EmberhutState | undefined, prevPinned: Boolean(message.pinned) };
+      }
+      await client.cancelQueries({ queryKey: queryKeys.state(room) });
+      const prevState = client.getQueryData<EmberhutState>(queryKeys.state(room));
+      const prevPinned = Boolean(message.pinned);
+      chatStore.getState().setPinned(room, message.id, true);
+      client.setQueryData<EmberhutState>(queryKeys.state(room), (old) => {
+        if (!old) return old;
+        const existing = old.pinned ?? [];
+        if (existing.some((entry) => entry.id === message.id)) return old;
+        return { ...old, pinned: [optimisticPinnedSummary(message), ...existing] };
+      });
+      return { prevState, prevPinned };
+    },
+    onError: (_error, message, ctx) => {
+      if (!ctx) return;
+      chatStore.getState().setPinned(room, message.id, ctx.prevPinned);
+      if (ctx.prevState !== undefined) {
+        client.setQueryData(queryKeys.state(room), ctx.prevState);
+      }
+    },
+    onSuccess: applyAuthoritative,
+    onSettled: () => client.invalidateQueries({ queryKey: queryKeys.state(room) }),
+  });
+
+  const unpin = useMutation({
+    mutationFn: (messageId: number) => api.chat.unpinMessage(messageId),
+    onMutate: async (messageId) => {
+      await client.cancelQueries({ queryKey: queryKeys.state(room) });
+      const prevState = client.getQueryData<EmberhutState>(queryKeys.state(room));
+      const prevHeld = chatStore.getState().chats[room]?.find((m) => m.id === messageId);
+      const prevPinned = Boolean(prevHeld?.pinned ?? prevState?.pinned?.some((entry) => entry.id === messageId));
+      chatStore.getState().setPinned(room, messageId, false);
+      client.setQueryData<EmberhutState>(queryKeys.state(room), (old) => {
+        if (!old) return old;
+        const existing = old.pinned ?? [];
+        return { ...old, pinned: existing.filter((entry) => entry.id !== messageId) };
+      });
+      return { prevState, prevPinned };
+    },
+    onError: (_error, messageId, ctx) => {
+      if (!ctx) return;
+      chatStore.getState().setPinned(room, messageId, ctx.prevPinned);
+      if (ctx.prevState !== undefined) {
+        client.setQueryData(queryKeys.state(room), ctx.prevState);
+      }
+    },
+    onSuccess: applyAuthoritative,
+    onSettled: () => client.invalidateQueries({ queryKey: queryKeys.state(room) }),
+  });
+
+  return { pin, unpin };
 }
 
 export function useEnvironments() {

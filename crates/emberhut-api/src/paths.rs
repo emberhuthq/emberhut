@@ -88,6 +88,10 @@ pub const MESSAGE_TRACE: &str = "/api/messages/{id}/trace";
 /// ([`crate::task_thread::BranchTaskRequest`]). `{id}` is the message.
 pub const MESSAGE_BRANCH: &str = "/api/messages/{id}/branch";
 
+/// `POST`: pin a message in its room; `DELETE`: unpin it ([`crate::chat::PinMessageReply`]).
+/// `{id}` is the message.
+pub const MESSAGE_PIN: &str = "/api/messages/{id}/pin";
+
 /// `POST`: send a steering message from a task thread's composer
 /// ([`crate::task_thread::ThreadSteerRequest`]). `{id}` is the thread room.
 pub const ROOM_STEER: &str = "/api/rooms/{id}/steer";
@@ -138,6 +142,12 @@ pub fn room_link(id: crate::ids::RoomId, link_id: i64) -> String {
 #[must_use]
 pub fn message_branch(id: crate::ids::MessageId) -> String {
     format!("/api/messages/{id}/branch")
+}
+
+/// The pin route of message `id`.
+#[must_use]
+pub fn message_pin(id: crate::ids::MessageId) -> String {
+    format!("/api/messages/{id}/pin")
 }
 
 /// The steering route of thread room `id`.

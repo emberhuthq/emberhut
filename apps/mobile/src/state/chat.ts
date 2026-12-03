@@ -24,6 +24,10 @@ export interface ChatState {
   complete: Record<number, boolean>;
   /** Joins a page (the state's chat, a history page) into the room's chat. */
   hold: (room: number, page: readonly ChatMsg[]) => void;
+  /** Marks a held non-event message pinned or unpinned without reordering or dropping pages. */
+  setPinned: (room: number, messageId: number, pinned: boolean) => void;
+  /** Synchronizes pinned flags across all held non-event messages in a room. */
+  syncPinned: (room: number, pinnedIds: ReadonlySet<number>) => void;
   /** What a room got since the last message held (none held: its newest page). */
   catchUp: (room: number) => Promise<void>;
   /** The 60 before the oldest held; a second call while one runs waits on the same one. */
@@ -46,6 +50,39 @@ export function createChatStore(api: EmberhutApi) {
       const oldest = held[0]?.id;
       const restarted = oldest !== undefined && !next.some((m) => m.id === oldest);
       set((s) => ({ chats: { ...s.chats, [room]: next }, complete: restarted ? { ...s.complete, [room]: false } : s.complete }));
+    },
+
+    setPinned(room, messageId, pinned) {
+      set((s) => {
+        const held = s.chats[room];
+        if (!held) return s;
+        let changed = false;
+        const next = held.map((m) => {
+          if (m.id === messageId && !m.event && Boolean(m.pinned) !== pinned) {
+            changed = true;
+            return { ...m, pinned };
+          }
+          return m;
+        });
+        return changed ? { chats: { ...s.chats, [room]: next } } : s;
+      });
+    },
+
+    syncPinned(room, pinnedIds) {
+      set((s) => {
+        const held = s.chats[room];
+        if (!held) return s;
+        let changed = false;
+        const next = held.map((m) => {
+          const shouldPin = !m.event && pinnedIds.has(m.id);
+          if (Boolean(m.pinned) !== shouldPin) {
+            changed = true;
+            return { ...m, pinned: shouldPin };
+          }
+          return m;
+        });
+        return changed ? { chats: { ...s.chats, [room]: next } } : s;
+      });
     },
 
     async catchUp(room) {
