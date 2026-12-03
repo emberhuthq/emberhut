@@ -1,9 +1,12 @@
 import { useIsFocused, useNavigation } from "@react-navigation/native";
 import { Pressable, View } from "react-native";
+import { useAccountAuth } from "@/account/accountStatus";
+import { accountConfig } from "@/config/account";
+import { checkMobileEnvironmentSetup, ENVIRONMENT_SETUP_SIGN_IN_MESSAGE } from "@/features/account/onboardingGate";
 import { inBackground } from "@/log";
 import { useEmberhutState, useMachines } from "@/state/queries";
 import { useTheme } from "@/theme";
-import { Button, EmptyState, ErrorState, Icon, Loading, Screen, Text, usePullRefresh } from "@/ui";
+import { Button, Card, EmptyState, ErrorState, Icon, Loading, Screen, Text, usePullRefresh } from "@/ui";
 import { accountsOn, countLine, updatedLine } from "./huts";
 import { MachineCard } from "./MachineCard";
 import { isOlderServer, olderServerText } from "./machines";
@@ -17,10 +20,19 @@ export function MachinesScreen() {
   const page = useMachines(focused);
   const state = useEmberhutState();
   const navigation = useNavigation();
+  const accountAuth = useAccountAuth();
   const { colors, radius, spacing } = useTheme();
   const pull = usePullRefresh(page.refetch);
   // What "Add a hut" does, from the button and the dashed row alike: the pairing code in Settings › Devices.
   const addHut = () => navigation.navigate("SettingsGroup", { group: "devices" });
+  const openEnvironmentSetup = () => {
+    const decision = checkMobileEnvironmentSetup({
+      accountEnabled: accountConfig !== null,
+      accountSignedIn: accountAuth.isSignedIn,
+    });
+    if (decision.allowed) navigation.navigate(decision.screen);
+    else if (decision.reason === "signInRequired") navigation.navigate(decision.screen, decision.params);
+  };
   if (page.isPending) return <Loading label="Asking the huts…" />;
   if (!page.data) {
     if (isOlderServer(page.error)) return <EmptyState icon="hardware-chip-outline" title="Not yet" message={olderServerText} />;
@@ -73,6 +85,27 @@ export function MachinesScreen() {
         <Icon name="add-circle-outline" size={18} color={colors.textSecondary} />
         <Text tone="secondary">Add a hut</Text>
       </Pressable>
+      {accountConfig ? (
+        <Card>
+          {accountAuth.isSignedIn ? (
+            <>
+              <Text variant="headline">Your account huts</Text>
+              <Text variant="callout" tone="secondary">
+                View or unlink huts connected through your emberhut.com account.
+              </Text>
+              <Button label="Open account huts" icon="person-circle-outline" variant="secondary" onPress={openEnvironmentSetup} block />
+            </>
+          ) : (
+            <>
+              <Text variant="headline">Set up an environment</Text>
+              <Text variant="callout" tone="secondary">
+                {ENVIRONMENT_SETUP_SIGN_IN_MESSAGE}
+              </Text>
+              <Button label="Sign in to set up environment" icon="cloud-outline" variant="secondary" onPress={openEnvironmentSetup} block />
+            </>
+          )}
+        </Card>
+      ) : null}
     </Screen>
   );
 }

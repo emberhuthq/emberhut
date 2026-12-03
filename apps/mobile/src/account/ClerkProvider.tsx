@@ -1,7 +1,8 @@
-import { ClerkProvider } from "@clerk/expo";
+import { ClerkProvider, useAuth } from "@clerk/expo";
 import { tokenCache } from "@clerk/expo/token-cache";
-import type { ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import { accountConfig } from "@/config/account";
+import { AccountAuthContext } from "./accountStatus";
 
 /**
  * Clerk's native passkeys, in builds that turn them on. Picked on the literal setting, as AccountProvider picks Clerk, so a
@@ -12,6 +13,12 @@ const passkeys =
     ? // eslint-disable-next-line @typescript-eslint/no-require-imports -- a require the bundler can drop, unlike an import
       (require("@clerk/expo/passkeys") as typeof import("@clerk/expo/passkeys")).passkeys
     : undefined;
+
+function ClerkAuthBridge({ children }: { children: ReactNode }) {
+  const { isLoaded, isSignedIn } = useAuth();
+  const value = useMemo(() => ({ isLoaded, isSignedIn: isSignedIn === true }), [isLoaded, isSignedIn]);
+  return <AccountAuthContext.Provider value={value}>{children}</AccountAuthContext.Provider>;
+}
 
 /**
  * Clerk, for builds with the account on (src/config/account.ts; AccountProvider loads this module only then). Clerk's
@@ -27,7 +34,7 @@ export function ClerkAccountProvider({ children }: { children: ReactNode }) {
       __experimental_passkeys={passkeys}
       updateRequiredViewEnabled={false}
     >
-      {children}
+      <ClerkAuthBridge>{children}</ClerkAuthBridge>
     </ClerkProvider>
   );
 }

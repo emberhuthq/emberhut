@@ -1,3 +1,4 @@
+import { useAccountAuth } from "@/account/accountStatus";
 import { OWNER } from "@/api";
 import { accountConfig } from "@/config/account";
 import { aboutYouTitle } from "@/features/aboutYou/facts";
@@ -16,6 +17,7 @@ import { ListRow, Screen, Section } from "@/ui";
  * the emberhut.com account in builds that have it.
  */
 export function MoreScreen({ navigation }: TabScreenProps<"More">) {
+  const accountAuth = useAccountAuth();
   const state = useEmberhutState();
   const gone = useActions((s) => s.gone);
   // What the Today page lists, each list counted under its own name.
@@ -105,7 +107,11 @@ export function MoreScreen({ navigation }: TabScreenProps<"More">) {
             key="account"
             icon="person-circle-outline"
             title="Account"
-            subtitle="Your emberhut.com account and the huts it finds"
+            subtitle={
+              accountAuth.isSignedIn
+                ? "Your emberhut.com account and the huts it finds"
+                : "Sign in to set up an environment or find your huts"
+            }
             onPress={() => navigation.navigate("Account")}
           />
         ) : null}

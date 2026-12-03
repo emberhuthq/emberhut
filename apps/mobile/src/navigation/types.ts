@@ -21,7 +21,7 @@ export type RootStackParamList = {
   /** Pairing with another server: a new one, this one kept as the fallback ("switch"), or a fallback server. */
   AddServer: { role: "switch" | "fallback" };
   /** The emberhut.com account: sign in, its huts (only in builds with the account on). */
-  Account: undefined;
+  Account: { reason?: "setupEnvironment" } | undefined;
   Tabs: NavigatorScreenParams<TabParamList> | undefined;
   /** The room switcher. */
   Rooms: undefined;

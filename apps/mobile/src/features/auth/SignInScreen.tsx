@@ -3,9 +3,19 @@ import * as Clipboard from "expo-clipboard";
 import { useEffect, useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { useStore } from "zustand";
+import { useAccountAuth } from "@/account/accountStatus";
 import { checkServerAddress } from "@/api";
 import { accountConfig } from "@/config/account";
 import { linkErrorText, pairingLinkBase, parsePairingLink, type PairingLink } from "@/connect/pairingLink";
+import {
+  checkMobileEnvironmentSetup,
+  ENVIRONMENT_SETUP_SIGN_IN_MESSAGE,
+  onboardingSkipStore,
+  SKIP_TO_PAIR_LABEL,
+  SKIP_TO_PAIR_SUBTITLE,
+  unpairedStartView,
+} from "@/features/account/onboardingGate";
 import { inBackground } from "@/log";
 import type { RootScreenProps } from "@/navigation/types";
 import { sessionStore } from "@/services";
@@ -65,6 +75,8 @@ function PairingScreen({ role, onPaired }: { role: PairRole; onPaired?: () => vo
   const later = useSession((s) => s.signInLater);
   const kept = useSession((s) => s.serverUrl);
   const pin = useSession((s) => s.pin);
+  const accountAuth = useAccountAuth();
+  const skippedAccount = useStore(onboardingSkipStore, (s) => s.skipped);
   const navigation = useNavigation();
   // Another server starts from an empty address; sign-in from the one kept.
   const start = signIn ? (kept ?? "") : "";
@@ -78,6 +90,61 @@ function PairingScreen({ role, onPaired }: { role: PairRole; onPaired?: () => vo
   useEffect(() => {
     if (!signIn) sessionStore.setState({ pairError: null });
   }, [signIn]);
+
+  const view = unpairedStartView({
+    accountEnabled: accountConfig !== null,
+    role,
+    accountSignedIn: accountAuth.isSignedIn,
+    skippedAccount,
+    hasKeptServer: kept !== null,
+    hasPinnedMachine: pin !== null,
+    hasErrorOrRefusal: refused || startError !== null,
+  });
+
+  const openEnvironmentSetup = () => {
+    const decision = checkMobileEnvironmentSetup({
+      accountEnabled: accountConfig !== null,
+      accountSignedIn: accountAuth.isSignedIn,
+      skippedAccount,
+    });
+    if (decision.allowed) navigation.navigate(decision.screen);
+    else if (decision.reason === "signInRequired") navigation.navigate(decision.screen, decision.params);
+  };
+
+  const skipToPair = () => onboardingSkipStore.getState().skip();
+
+  if (view === "welcome") {
+    return (
+      <SafeAreaView style={[styles.fill, { backgroundColor: colors.background }]} edges={["top", "bottom"]}>
+        <ScrollView contentContainerStyle={{ padding: spacing.xl, gap: spacing.lg, flexGrow: 1, justifyContent: "center" }}>
+          <View style={{ alignItems: "center", gap: spacing.sm }}>
+            <Icon name="key" size={44} color={colors.accent} />
+            <Text variant="title" align="center" accessibilityRole="header">
+              Welcome to Emberhut
+            </Text>
+            <Text tone="secondary" align="center">
+              Sign in to set up your environment and connect your huts, or skip to pair an existing self-hosted server.
+            </Text>
+          </View>
+          <Card accent={colors.accent}>
+            <Text variant="headline">Sign in or create an account</Text>
+            <Text variant="callout">
+              Continue with Apple, Google, GitHub, or email to set up your environment and discover or connect your huts across devices.
+            </Text>
+            <Button label="Sign in or create account" icon="person-circle-outline" onPress={openEnvironmentSetup} block />
+          </Card>
+          <Card>
+            <Text variant="headline">Already have a self-hosted hut?</Text>
+            <Text variant="callout">{SKIP_TO_PAIR_SUBTITLE}</Text>
+            <Button label={SKIP_TO_PAIR_LABEL} icon="qr-code-outline" variant="secondary" onPress={skipToPair} block />
+            <Text variant="footnote" tone="secondary">
+              Setting up a new environment on mobile requires signing in first.
+            </Text>
+          </Card>
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
 
   const ready = server.trim() !== "" && isComplete(code);
   const address = checkServerAddress(server);
@@ -219,12 +286,30 @@ function PairingScreen({ role, onPaired }: { role: PairRole; onPaired?: () => vo
             </Text>
           </Card>
           {signIn && accountConfig ? (
-            <Button
-              label="Find your huts in your account"
-              icon="person-circle-outline"
-              variant="plain"
-              onPress={() => navigation.navigate("Account")}
-            />
+            accountAuth.isSignedIn ? (
+              <Button
+                label="Find your huts in your account"
+                icon="person-circle-outline"
+                variant="secondary"
+                onPress={() => navigation.navigate("Account")}
+                block
+              />
+            ) : (
+              <Card>
+                <Text variant="headline">Set up an environment or find your huts</Text>
+                <Text variant="callout" tone="secondary">
+                  {ENVIRONMENT_SETUP_SIGN_IN_MESSAGE}
+                </Text>
+                <Button
+                  label="Set up environment — sign in required"
+                  icon="cloud-outline"
+                  variant="secondary"
+                  onPress={openEnvironmentSetup}
+                  block
+                />
+                <Button label="Sign in or create account" variant="plain" onPress={() => navigation.navigate("Account")} />
+              </Card>
+            )
           ) : null}
           {!signIn || required || kept === null ? null : <Button label="Not now" variant="plain" onPress={later} />}
         </ScrollView>

@@ -6,6 +6,7 @@ import { Alert, View } from "react-native";
 import { DirectoryError, type DirectoryMachine } from "@/account/directory";
 import { relative } from "@/format/time";
 import { inBackground, logError } from "@/log";
+import type { RootScreenProps } from "@/navigation/types";
 import { accountDirectory, sessionStore } from "@/services";
 import { useSession } from "@/state/hooks";
 import { queryKeys } from "@/state/query";
@@ -14,6 +15,7 @@ import { useTheme } from "@/theme";
 import { Button, ErrorState, ListRow, Loading, Screen, Section, Text } from "@/ui";
 import { AccountSignIn } from "./AccountSignIn";
 import { deleteAccount, deleteConfirmationSteps } from "./deleteAccount";
+import { onboardingSkipStore } from "./onboardingGate";
 
 /** How often the list is asked for again while it is on screen: whether each machine is connected changes. */
 const refreshMs = 30_000;
@@ -23,10 +25,29 @@ const refreshMs = 30_000;
  * each is connected, unlink one, sign out, or delete the account. Only in builds with the account on. Tapping a machine
  * starts the normal pairing with it pinned: the account finds the machine, and the machine still decides who gets in.
  */
-export function AccountScreen() {
+export function AccountScreen({ route, navigation }: RootScreenProps<"Account">) {
   const { isLoaded, isSignedIn } = useAuth();
+  const needsPair = useSession(needsSignIn);
   if (!isLoaded) return <Loading label="Reading your account…" />;
-  return <Screen scroll>{isSignedIn ? <AccountMachines /> : <AccountSignIn />}</Screen>;
+  return (
+    <Screen scroll>
+      {isSignedIn ? (
+        <AccountMachines />
+      ) : (
+        <AccountSignIn
+          reason={route.params?.reason}
+          onSkipToPair={
+            needsPair
+              ? () => {
+                  onboardingSkipStore.getState().skip();
+                  navigation.goBack();
+                }
+              : undefined
+          }
+        />
+      )}
+    </Screen>
+  );
 }
 
 function AccountMachines() {
