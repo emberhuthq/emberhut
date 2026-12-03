@@ -1,3 +1,4 @@
+import { parseRelayUrl } from "@emberhut/connect";
 import { createStore } from "zustand/vanilla";
 import {
   checkServerAddress,
@@ -89,6 +90,15 @@ export interface SessionState {
   signInLater: () => void;
 }
 
+export interface SealedPairDepsOptions {
+  relayUrl: string;
+  directUrls: string[];
+  code: string;
+  install: string;
+  name: string;
+  model: string;
+}
+
 export interface SessionDeps {
   auth: AuthSession;
   api: EmberhutApi;
@@ -101,9 +111,23 @@ export interface SessionDeps {
   fallback?: { auth: AuthSession; address: ServerAddress };
   /** Revokes a device on one server, with that server's session (POST /api/settings authRevoke). */
   revoke?: (slot: Slot, device: number) => Promise<unknown>;
+  /** Optional sealed relay CPace pairing implementation for links with `wss://.../v1/sealed/<id>` routes. */
+  sealedPair?: (options: SealedPairDepsOptions) => Promise<{ tokens: unknown; baseUrl: string }>;
+  /** Optional callback after primary sign-out completes (e.g., clearing stored tickets and routes). */
+  onSignOut?: () => Promise<void>;
 }
 
-export function createSessionStore({ auth, api, address, device, reach = async () => "none", fallback, revoke }: SessionDeps) {
+export function createSessionStore({
+  auth,
+  api,
+  address,
+  device,
+  reach = async () => "none",
+  fallback,
+  revoke,
+  sealedPair,
+  onSignOut,
+}: SessionDeps) {
   const revokeOn = revoke ?? ((_slot: Slot, id: number) => api.devices.revoke(id));
 
   /** The fallback server as the store shows it. */
@@ -237,23 +261,58 @@ export function createSessionStore({ auth, api, address, device, reach = async (
         return false;
       }
       const routes = directRoutes(link.routes);
-      if (routes.length === 0) {
+      const relayUrls = sealedPair ? link.routes.filter((route) => parseRelayUrl(route) !== null) : [];
+      if (routes.length === 0 && relayUrls.length === 0) {
         set({ pairError: "None of the link's addresses can be reached from this phone. Type the server's address and the code instead." });
         return false;
       }
       set({ pairing: true, pairError: null });
       try {
-        const url = await firstReachable(routes, link.id, reach);
-        if (url === null) {
-          set({ pairError: "Can't reach the hut at any address in the link. Is this phone on its network?" });
+        const url = routes.length > 0 ? await firstReachable(routes, link.id, reach) : null;
+        if (url !== null) {
+          const refused = refusal(role, url);
+          if (refused !== null) {
+            set({ pairError: refused });
+            return false;
+          }
+          return await pairAt(link.code, name, url, link.id, role);
+        }
+        if (sealedPair && relayUrls.length > 0 && role === "server") {
+          const named = { ...device, name: name?.trim() || device.name };
+          const install = await auth.installId();
+          let lastError = "Can't reach the hut over the relay or its addresses.";
+          for (const relayUrl of relayUrls) {
+            try {
+              const paired = await sealedPair({
+                relayUrl,
+                directUrls: routes,
+                code: link.code,
+                install,
+                name: named.name,
+                model: named.model,
+              });
+              const commit = async () => {
+                if (paired.baseUrl === address.url) return;
+                await address.save(paired.baseUrl);
+                store.setState({ serverUrl: paired.baseUrl });
+              };
+              const outcome = await auth.acceptSealedPair(paired.tokens, link.id, paired.baseUrl, commit);
+              store.setState(
+                outcome.ok
+                  ? { pairError: null, pin: null, fallback: fallbackNow(), speaksDialect: address.speaksDialect }
+                  : { pairError: outcome.error, fallback: fallbackNow() },
+              );
+              if (outcome.ok) return true;
+              lastError = outcome.error;
+            } catch (cause) {
+              if (cause instanceof Error && cause.message !== "") lastError = cause.message;
+            }
+          }
+          set({ pairError: lastError });
           return false;
         }
-        const refused = refusal(role, url);
-        if (refused !== null) {
-          set({ pairError: refused });
-          return false;
-        }
-        return await pairAt(link.code, name, url, link.id, role);
+        set({ pairError: "Can't reach the hut at any address in the link. Is this phone on its network?" });
+        return false;
       } finally {
         set({ pairing: false });
       }
@@ -269,6 +328,7 @@ export function createSessionStore({ auth, api, address, device, reach = async (
       const id = auth.device;
       if (id !== null) await revokeOn("server", id).catch(() => undefined);
       await auth.signOut();
+      if (onSignOut) await onSignOut();
     },
 
     async setSpeaksDialect(slot, on) {

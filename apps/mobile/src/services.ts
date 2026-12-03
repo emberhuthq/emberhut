@@ -28,6 +28,9 @@ import { createHealthStore, type HealthKept } from "@/health/sharing";
 import { inBackground, logError } from "@/log";
 import { expoPush } from "@/push/native";
 import { createPushStore } from "@/push/registration";
+import { createDeviceKeyStore } from "@/connect/deviceKey";
+import { createMobileTransport } from "@/connect/mobileTransport";
+import { createRelayStore } from "@/connect/relayStore";
 import { createActionsStore } from "@/state/actions";
 import { createChatStore } from "@/state/chat";
 import { createConnectionStore } from "@/state/connection";
@@ -71,7 +74,14 @@ const uploadFile: UploadFile = async (fileUri, url, { headers, signal, onProgres
 // What the server calls this phone when the system won't say.
 const phoneKind = Platform.OS === "ios" ? "iPhone" : "Android";
 
-const auth = new AuthSession({ baseUrl, fetch: nativeFetch, storage, newId: Crypto.randomUUID, log: logError });
+const auth = new AuthSession({
+  baseUrl,
+  fetch: (...args) => mobileTransport.fetch(...args),
+  storage,
+  newId: Crypto.randomUUID,
+  log: logError,
+  signDeviceKey: (machineId, code) => deviceKeyStore.signDeviceKeyProof(machineId, code),
+});
 const fallbackAuth = new AuthSession({
   baseUrl: () => fallbackAddress.url ?? "http://server.invalid",
   fetch: nativeFetch,
@@ -80,10 +90,35 @@ const fallbackAuth = new AuthSession({
   log: logError,
   prefix: slotPrefix.fallback,
 });
+export const connectionStore = createConnectionStore();
+const deviceKeyStore = createDeviceKeyStore(storage, (size) => Crypto.getRandomBytes(size));
+const relayStore = createRelayStore(storage, slotPrefix.server);
+export const mobileTransport = createMobileTransport({
+  serverAddress,
+  nativeFetch,
+  nativeUploadFile: uploadFile,
+  readFileBytes: (fileUri) => new File(fileUri).bytes(),
+  deviceKeyStore,
+  relayStore,
+  random: (size) => Crypto.getRandomBytes(size),
+  onRouteChange: (kind) => connectionStore.getState().setRouteKind(kind),
+  onSignedOut: () => inBackground(auth.signOut(), "services: sealed signedOut"),
+  log: logError,
+});
 const places = { server: { address: serverAddress, auth }, fallback: { address: fallbackAddress, auth: fallbackAuth } };
-// Every request goes to the server in use: this phone's server, or its fallback server while the server is down.
-const http = createServerHttp({ places, using: () => fallbackStore.getState().using, fetch: nativeFetch, uploadFile, dialect });
+// Every request goes to the server in use: this phone's server (direct LAN or sealed relay), or its fallback server while down.
+const http = createServerHttp({
+  places,
+  using: () => fallbackStore.getState().using,
+  fetch: mobileTransport.fetch,
+  uploadFile: mobileTransport.uploadFile,
+  dialect,
+});
 export const api = createApi(http.inUse);
+
+export function refreshConnectRoutes(): Promise<boolean> {
+  return auth.accessToken().then((token) => mobileTransport.refreshRoutes(token));
+}
 
 export const sessionStore = createSessionStore({
   auth,
@@ -93,6 +128,8 @@ export const sessionStore = createSessionStore({
   reach: createReach(nativeFetch, (size) => Crypto.getRandomBytes(size)),
   fallback: places.fallback,
   revoke: (slot, id) => createApi(http.own[slot]).devices.revoke(id),
+  sealedPair: (opts) => mobileTransport.pairSealed(opts),
+  onSignOut: () => mobileTransport.reset(),
 });
 export const prefsStore = createPrefsStore(AsyncStorage);
 export const themeStore = createThemeStore(api, prefsStore);
@@ -118,7 +155,6 @@ sessionStore.subscribe((now, before) => {
   const words = (s: typeof now) => (using === "server" ? s.speaksDialect : s.fallback?.speaksDialect);
   if (hasWireDialect && words(now) !== words(before)) serverChanged();
 });
-export const connectionStore = createConnectionStore();
 export const pushStore = createPushStore({
   platform: expoPush,
   register: (address) => api.devices.registerPush(address),
@@ -155,7 +191,10 @@ const sendWaitingNotes = () => {
 };
 diaryStore.persist.onFinishHydration(sendWaitingNotes);
 sessionStore.subscribe((now, before) => {
-  if (before.status !== "signedIn" && now.status === "signedIn") sendWaitingNotes();
+  if (before.status !== "signedIn" && now.status === "signedIn") {
+    sendWaitingNotes();
+    inBackground(refreshConnectRoutes(), "services: refreshConnectRoutes");
+  }
 });
 AppState.addEventListener("change", (state) => state === "active" && sendWaitingNotes());
 

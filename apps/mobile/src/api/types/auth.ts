@@ -16,12 +16,14 @@ export interface Tokens {
   machine?: unknown;
 }
 
-/** POST /api/auth/pair: a one-time code from Emberhut, and this install's identity. */
+/** POST /api/auth/pair: a one-time code from Emberhut, this install's identity, and optional device key proof. */
 export interface PairRequest {
   code: string;
   install: string;
   name: string;
   model: string;
+  publicKey?: string;
+  keySignature?: string;
 }
 
 /** POST /api/auth/pair/new: a one-time code for another device, shown as ABCD-EFGH; it works once, until `expires`. */

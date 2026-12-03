@@ -12,7 +12,7 @@ import { inBackground } from "@/log";
 import { RootStack, linking } from "@/navigation/RootStack";
 import { navigationTheme } from "@/navigation/theme";
 import { foregroundEvery } from "@/health/sharing";
-import { actionsStore, fallbackStore, healthStore, pushStore, sessionStore } from "@/services";
+import { actionsStore, fallbackStore, healthStore, mobileTransport, pushStore, refreshConnectRoutes, sessionStore } from "@/services";
 import { followAppFocus } from "@/state/appFocus";
 import { usePrefs, useSession } from "@/state/hooks";
 import { queryClient } from "@/state/query";
@@ -26,16 +26,20 @@ inBackground(sessionStore.getState().start(), "App: start");
 inBackground(healthStore.getState().start(), "App: health");
 // The server's health is checked only while the app is in front (src/state/fallback.ts).
 fallbackStore.getState().foreground(AppState.currentState === "active");
+mobileTransport.foreground(AppState.currentState === "active");
 // Leaving the app sends a held action at once instead of after its undo window; coming back registers push if it wasn't,
 // and sends Health's days when they last went up a while ago.
 AppState.addEventListener("change", (state) => {
-  fallbackStore.getState().foreground(state === "active");
-  if (state !== "active") {
+  const active = state === "active";
+  fallbackStore.getState().foreground(active);
+  mobileTransport.foreground(active);
+  if (!active) {
     actionsStore.getState().flush();
     return;
   }
   if (!pushStore.getState().registered) inBackground(pushStore.getState().sync(), "App: sync");
   inBackground(healthStore.getState().sync(foregroundEvery), "App: health sync");
+  inBackground(refreshConnectRoutes(), "App: refreshConnectRoutes");
 });
 
 function Navigation() {

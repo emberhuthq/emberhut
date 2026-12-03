@@ -8,8 +8,11 @@ export interface ConnectionState {
   failingSince: number | null;
   lastFailure: number | null;
   reason: string | null;
+  /** Currently active transport route kind for primary server requests. */
+  routeKind: "direct" | "relay" | null;
   noteSuccess: () => void;
   noteFailure: (reason: string, now?: number) => void;
+  setRouteKind: (routeKind: "direct" | "relay" | null) => void;
 }
 
 export function createConnectionStore() {
@@ -17,11 +20,15 @@ export function createConnectionStore() {
     failingSince: null,
     lastFailure: null,
     reason: null,
+    routeKind: null,
     noteSuccess() {
       if (get().failingSince !== null) set({ failingSince: null, lastFailure: null, reason: null });
     },
     noteFailure(reason, now = Date.now()) {
       set((s) => ({ failingSince: s.failingSince ?? now, lastFailure: now, reason }));
+    },
+    setRouteKind(routeKind) {
+      if (get().routeKind !== routeKind) set({ routeKind });
     },
   }));
 }

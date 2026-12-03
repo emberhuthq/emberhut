@@ -1,0 +1,200 @@
+import { describe, expect, it } from "vitest";
+import { utf8Decode, utf8Encode } from "../bytes";
+import { decodeBase64Url, encodeBase64Url } from "../encoding";
+import { machineIdOf } from "../machineId";
+import { parseRouteList } from "../probe";
+import { type WebSocketLike } from "../relay/transport";
+import { MachineSession } from "../sealed/machine";
+import { generateEd25519Key, generateStaticKey, signEd25519 } from "../signature";
+import { probeStatement } from "../statements";
+import { YamuxSession } from "../yamux";
+import { KnownRoutes, routeEntriesFromUrls } from "./known";
+import { RouteManager } from "./manager";
+import { isPlainHttpRoutePermitted } from "./network";
+
+function buildSignedProbeAnswer(seed: Uint8Array, publicKey: Uint8Array, urlStr: string, routeUrl: string) {
+  const u = new URL(urlStr);
+  const nonceB64 = u.searchParams.get("nonce")!;
+  const kind = u.searchParams.get("kind")!;
+  const nonceDec = decodeBase64Url(nonceB64, 32);
+  if (!nonceDec.ok) throw new Error("bad nonce");
+  const machineId = machineIdOf(publicKey);
+  const routeParsed = new URL(routeUrl);
+  const via = "direct";
+  const local = `${routeParsed.hostname}:${routeParsed.port || (routeParsed.protocol === "https:" ? 443 : 80)}`;
+  const host = routeParsed.host;
+  const sig = signEd25519(seed, probeStatement({ nonce: nonceDec.bytes, machineId, kind, via, local, host }));
+  return {
+    id: machineId,
+    publicKey: encodeBase64Url(publicKey),
+    via,
+    local,
+    host,
+    signature: encodeBase64Url(sig),
+  };
+}
+
+function createRelayFactory(machineSeed: Uint8Array, machineId: string, relayDomain: string, onDial: () => void) {
+  return (): WebSocketLike => {
+    onDial();
+    const nowMs = Date.now();
+    const machine = new MachineSession({
+      staticKey: generateStaticKey(machineSeed, "machine", nowMs),
+      machineId,
+      relayHost: relayDomain,
+    });
+    const yamux = new YamuxSession({
+      side: "server",
+      onOutput: (b) => {
+        machine.send(b);
+        const o = machine.takeOutput();
+        if (o.length > 0 && ws.readyState === 1) ws.onmessage?.({ data: o });
+      },
+      onIncomingStream: (stream) => {
+        (async () => {
+          await stream.readAll();
+          const body = utf8Encode('{"ok":true}');
+          await stream.write(utf8Encode(`HTTP/1.1 200 OK\r\nContent-Length: ${body.length}\r\n\r\n`));
+          await stream.write(body);
+          stream.closeWrite();
+        })().catch(() => {
+          stream.reset();
+        });
+      },
+    });
+    const ws: WebSocketLike & { readyState: number } = {
+      binaryType: "arraybuffer",
+      readyState: 0,
+      onopen: null,
+      onmessage: null,
+      onerror: null,
+      onclose: null,
+      send(data) {
+        if (typeof data === "string") return;
+        const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
+        machine
+          .receive(bytes, nowMs)
+          .then(() => {
+            const out = machine.takeOutput();
+            if (out.length > 0 && ws.readyState === 1) ws.onmessage?.({ data: out });
+            while (true) {
+              const ev = machine.pollEvent();
+              if (!ev) break;
+              if (ev.type === "hello") {
+                machine.decide({ type: "accept", kind: "device", ticket: null });
+                const o = machine.takeOutput();
+                if (o.length > 0 && ws.readyState === 1) ws.onmessage?.({ data: o });
+              } else if (ev.type === "data") {
+                yamux.receive(ev.data);
+              }
+            }
+          })
+          .catch(() => {});
+      },
+      close() {
+        ws.readyState = 3;
+        yamux.closeAll();
+      },
+    };
+    queueMicrotask(() => {
+      ws.readyState = 1;
+      ws.onopen?.({});
+    });
+    return ws;
+  };
+}
+
+describe("RouteManager & network policies", () => {
+  it("enforces plain HTTP local/private/explicit policy", () => {
+    expect(isPlainHttpRoutePermitted("https://public.example")).toBe(true);
+    expect(isPlainHttpRoutePermitted("http://192.0.2.10:18990")).toBe(false);
+    expect(isPlainHttpRoutePermitted("http://192.0.2.10:18990", true)).toBe(true);
+    expect(isPlainHttpRoutePermitted("http://192.168.1.10:18990")).toBe(true);
+    expect(isPlainHttpRoutePermitted("http://100.64.0.5:18990")).toBe(true);
+    expect(isPlainHttpRoutePermitted("http://mybox.local:18990")).toBe(true);
+  });
+
+  it("races direct LAN ahead of relay, fails over to relay off Wi-Fi, and switches back on Wi-Fi regain", async () => {
+    const machineKey = generateEd25519Key();
+    const deviceKey = generateEd25519Key();
+    const machineId = machineIdOf(machineKey.publicKey);
+    const lanUrl = "http://192.168.1.10:18990";
+    const relayUrl = `wss://relay.example/v1/sealed/${machineId}`;
+
+    let lanUp = true;
+    let relayDialed = 0;
+    const transitions: string[] = [];
+
+    const mgr = new RouteManager({
+      machineId,
+      pinnedKey: machineKey.publicKey,
+      initialRoutes: routeEntriesFromUrls([lanUrl, relayUrl], true),
+      explicitDirectUrls: [lanUrl],
+      directHeadStartMs: 25,
+      probeTimeoutMs: 50,
+      getStaticKey: () => generateStaticKey(deviceKey.seed, "device", Date.now()),
+      webSocketFactory: createRelayFactory(machineKey.seed, machineId, "relay.example", () => {
+        relayDialed += 1;
+      }),
+      probeFetch: (url) => {
+        if (!lanUp) return Promise.reject(new Error("network unreachable"));
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () => Promise.resolve(buildSignedProbeAnswer(machineKey.seed, machineKey.publicKey, url, lanUrl)),
+        });
+      },
+      onRouteChange: (kind) => {
+        if (kind) transitions.push(kind);
+      },
+    });
+
+    const first = await mgr.resolveRoute();
+    expect(first?.type).toBe("direct");
+    expect(relayDialed).toBe(0);
+    expect(transitions).toEqual(["direct"]);
+
+    // Off Wi-Fi: direct fails, automatically falls back to encrypted relay.
+    lanUp = false;
+    const afterFail = await mgr.reportDirectFailure(lanUrl);
+    expect(afterFail?.type).toBe("relay");
+    expect(relayDialed).toBe(1);
+    expect(transitions).toEqual(["direct", "relay"]);
+
+    // Execute an HTTP request over the relay fallback route.
+    if (afterFail?.type === "relay") {
+      const res = await afterFail.session.fetch("/api/health");
+      expect(res.status).toBe(200);
+      expect(utf8Decode(await res.bytes())).toBe('{"ok":true}');
+    }
+
+    // Back on Wi-Fi: networkChanged clears hold-downs and immediately switches active route back to LAN.
+    lanUp = true;
+    const movedBack = await mgr.networkChanged();
+    expect(movedBack).toBe(true);
+    expect(mgr.getRouteKind()).toBe("direct");
+    expect(transitions).toEqual(["direct", "relay", "direct"]);
+    mgr.close();
+  });
+
+  it("learns routes from /api/connect RouteList and skips relay if sealed is empty", () => {
+    const machineKey = generateEd25519Key();
+    const machineId = machineIdOf(machineKey.publicKey);
+    const known = new KnownRoutes();
+    const list = parseRouteList({
+      id: machineId,
+      publicKey: encodeBase64Url(machineKey.publicKey),
+      name: "Workstation",
+      sealed: [],
+      routes: [
+        { kind: "lan", url: "http://192.168.1.11:18990", label: null, up: true },
+        { kind: "relay", url: `wss://relay.example/v1/sealed/${machineId}`, label: null, up: true },
+      ],
+    });
+    expect(list).not.toBeNull();
+    known.applyRouteList(list!);
+    expect(known.directCandidates(Date.now()).length).toBe(1);
+    expect(known.relayCandidates(Date.now()).length).toBe(0);
+    expect(utf8Encode("ok").length).toBe(2);
+  });
+});

@@ -1,0 +1,407 @@
+import {
+  defaultRandomBytes,
+  parseRelayUrl,
+  parseRouteList,
+  RouteManager,
+  routeEntriesFromUrls,
+  SealedSessionClient,
+  type ActiveRouteKind,
+  type CandidateRoute,
+  type ProbeFetch,
+  type RandomBytes,
+  type SealedResponse,
+  type WebSocketFactory,
+} from "@emberhut/connect";
+import type { Fetch, UploadFile } from "@/api/fetch";
+import type { ServerAddress } from "@/api/server";
+import type { DeviceKeyStore } from "./deviceKey";
+import type { RelayStore } from "./relayStore";
+
+export interface SealedPairFlowOptions {
+  relayUrl: string;
+  directUrls?: readonly string[];
+  code: string;
+  install: string;
+  name: string;
+  model: string;
+}
+
+export interface SealedPairFlowResult {
+  tokens: Record<string, unknown>;
+  machine: { id: string; publicKey: string };
+  baseUrl: string;
+}
+
+export interface MobileTransportOptions {
+  serverAddress: ServerAddress;
+  nativeFetch: Fetch;
+  nativeUploadFile: UploadFile;
+  readFileBytes?: (fileUri: string) => Promise<Uint8Array>;
+  deviceKeyStore: DeviceKeyStore;
+  relayStore: RelayStore;
+  random?: RandomBytes;
+  webSocketFactory?: WebSocketFactory;
+  now?: () => number;
+  directHeadStartMs?: number;
+  probeTimeoutMs?: number;
+  moveBackPollMs?: number;
+  onRouteChange?: (kind: ActiveRouteKind | null, url: string | null) => void;
+  onSignedOut?: () => void;
+  log?: (where: string, cause: unknown) => void;
+}
+
+export interface MobileTransport {
+  readonly fetch: Fetch;
+  readonly uploadFile: UploadFile;
+  refreshRoutes(accessToken: string | null): Promise<boolean>;
+  pairSealed(options: SealedPairFlowOptions): Promise<SealedPairFlowResult>;
+  foreground(active: boolean): void;
+  networkChanged(): Promise<boolean>;
+  getRouteKind(): ActiveRouteKind | null;
+  reset(): Promise<void>;
+}
+
+function originOf(url: string): string | null {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return null;
+  }
+}
+
+function rewriteOrigin(targetUrl: string, routeBaseUrl: string): string {
+  const target = new URL(targetUrl);
+  const base = routeBaseUrl.replace(/\/+$/, "");
+  return `${base}${target.pathname}${target.search}`;
+}
+
+async function normalizeBody(body: BodyInit | null | undefined): Promise<Uint8Array | string | null> {
+  if (body === null || body === undefined) return null;
+  if (typeof body === "string") return body;
+  if (body instanceof Uint8Array) return body;
+  if (body instanceof ArrayBuffer) return new Uint8Array(body);
+  if (ArrayBuffer.isView(body)) {
+    return new Uint8Array(body.buffer, body.byteOffset, body.byteLength);
+  }
+  if (typeof Blob !== "undefined" && body instanceof Blob) {
+    return new Uint8Array(await body.arrayBuffer());
+  }
+  throw new Error("Unsupported sealed request body type");
+}
+
+function adaptHeaders(init: HeadersInit | undefined): [string, string][] {
+  if (!init) return [];
+  if (Array.isArray(init)) return init.map(([k, v]) => [String(k), String(v)]);
+  if (typeof Headers !== "undefined" && init instanceof Headers) {
+    const out: [string, string][] = [];
+    init.forEach((value, key) => {
+      out.push([key, value]);
+    });
+    return out;
+  }
+  return Object.entries(init as Record<string, string>);
+}
+
+function adaptSealedResponse(res: SealedResponse): Response {
+  const headers = new Headers();
+  res.headers.forEach((value, key) => {
+    headers.append(key, value);
+  });
+  const adapter = {
+    ok: res.ok,
+    status: res.status,
+    statusText: res.statusText,
+    url: res.url,
+    redirected: false,
+    type: "basic" as ResponseType,
+    headers,
+    get body() {
+      return res.body;
+    },
+    bodyUsed: false,
+    text: () => res.text(),
+    json: () => res.json(),
+    arrayBuffer: () => res.arrayBuffer(),
+    bytes: () => res.bytes(),
+    blob: async () => new Blob([new Uint8Array(await res.arrayBuffer())]),
+    formData: () => Promise.reject(new Error("FormData not supported on sealed response")),
+    clone: () => {
+      throw new Error("Response.clone is not supported on sealed responses");
+    },
+  };
+  return adapter as unknown as Response;
+}
+
+/**
+ * Coordinates direct LAN/Tailscale connections vs encrypted sealed relay fallback for the primary server.
+ * When no relay configuration is stored, or when targeting a fallback/unconfigured server, requests go
+ * directly to `nativeFetch` and `nativeUploadFile`.
+ */
+export function createMobileTransport(options: MobileTransportOptions): MobileTransport {
+  const random = options.random ?? defaultRandomBytes;
+  const now = options.now ?? (() => Date.now());
+  let manager: RouteManager | null = null;
+  let activeManagerKey: string | null = null;
+  let isForeground = false;
+
+  const probeFetch: ProbeFetch = async (url, init) => {
+    const res = await options.nativeFetch(url, { method: "GET", signal: init?.signal });
+    return {
+      ok: res.ok,
+      status: res.status,
+      json: () => res.json(),
+    };
+  };
+
+  function ensureManager(): RouteManager | null {
+    const primaryUrl = options.serverAddress.url;
+    const state = options.relayStore.getState();
+    if (primaryUrl === null || !options.relayStore.hasRelayRoute()) {
+      return null;
+    }
+
+    const key = `${primaryUrl}|${state.machineId ?? ""}|${state.pinnedKeyB64 ?? ""}|${state.routes.map((r) => r.url).join(",")}`;
+    if (manager !== null && activeManagerKey === key) {
+      return manager;
+    }
+    manager?.close();
+
+    const initialRoutes: CandidateRoute[] = [...state.routes];
+    for (const explicitRoute of routeEntriesFromUrls([primaryUrl], true)) {
+      if (!initialRoutes.some((r) => r.url === explicitRoute.url)) {
+        initialRoutes.push(explicitRoute);
+      }
+    }
+
+    manager = new RouteManager({
+      machineId: state.machineId,
+      pinnedKey: options.relayStore.getPinnedKeyBytes(),
+      initialRoutes,
+      explicitDirectUrls: [primaryUrl],
+      probeFetch,
+      getStaticKey: () => options.deviceKeyStore.getStaticKey(),
+      ticketStore: options.relayStore.getTicketStore(),
+      webSocketFactory: options.webSocketFactory,
+      now,
+      random,
+      directHeadStartMs: options.directHeadStartMs,
+      probeTimeoutMs: options.probeTimeoutMs,
+      moveBackPollMs: options.moveBackPollMs,
+      onRouteChange: (kind, url) => {
+        options.onRouteChange?.(kind, url);
+      },
+      onSignedOut: () => {
+        options.onSignedOut?.();
+      },
+    });
+    activeManagerKey = key;
+    if (isForeground) {
+      manager.foreground(true);
+    }
+    return manager;
+  }
+
+  function isPrimaryServerUrl(url: string): boolean {
+    const primary = options.serverAddress.url;
+    if (primary === null) return false;
+    const reqOrigin = originOf(url);
+    const primaryOrigin = originOf(primary);
+    return reqOrigin !== null && primaryOrigin !== null && reqOrigin === primaryOrigin;
+  }
+
+  async function executeOverRelay(session: SealedSessionClient, url: string, init: RequestInit): Promise<Response> {
+    const parsed = new URL(url);
+    const pathAndQuery = `${parsed.pathname}${parsed.search}`;
+    const body = await normalizeBody(init.body);
+    const sealedRes = await session.fetch(pathAndQuery, {
+      method: init.method ?? "GET",
+      headers: adaptHeaders(init.headers),
+      body,
+      signal: init.signal ?? undefined,
+    });
+    return adaptSealedResponse(sealedRes);
+  }
+
+  const transportFetch: Fetch = async (url, init) => {
+    await options.relayStore.load();
+    if (!isPrimaryServerUrl(url)) {
+      return options.nativeFetch(url, init);
+    }
+    const reqUrl = new URL(url);
+    if (reqUrl.pathname === "/api/connect/probe") {
+      return options.nativeFetch(url, init);
+    }
+
+    const mgr = ensureManager();
+    if (mgr === null) {
+      return options.nativeFetch(url, init);
+    }
+
+    const route = await mgr.resolveRoute();
+    if (route === null) {
+      return options.nativeFetch(url, init);
+    }
+
+    if (route.type === "direct") {
+      try {
+        return await options.nativeFetch(rewriteOrigin(url, route.route.url), init);
+      } catch (err) {
+        if (init.signal?.aborted) throw err;
+        const fallback = await mgr.reportDirectFailure(route.route.url);
+        if (fallback?.type === "relay") {
+          try {
+            return await executeOverRelay(fallback.session, url, init);
+          } catch (relayErr) {
+            mgr.reportRelayFailure(fallback.route.url);
+            throw relayErr;
+          }
+        }
+        throw err;
+      }
+    }
+
+    try {
+      return await executeOverRelay(route.session, url, init);
+    } catch (relayErr) {
+      mgr.reportRelayFailure(route.route.url);
+      throw relayErr;
+    }
+  };
+
+  const transportUploadFile: UploadFile = async (fileUri, url, init) => {
+    await options.relayStore.load();
+    if (!isPrimaryServerUrl(url)) {
+      return options.nativeUploadFile(fileUri, url, init);
+    }
+
+    const mgr = ensureManager();
+    if (mgr === null) {
+      return options.nativeUploadFile(fileUri, url, init);
+    }
+
+    const route = await mgr.resolveRoute();
+    if (route === null) {
+      return options.nativeUploadFile(fileUri, url, init);
+    }
+
+    const sendViaRelay = async (session: SealedSessionClient): Promise<Response> => {
+      if (!options.readFileBytes) {
+        throw new Error("Sealed file upload reader is not configured");
+      }
+      const bytes = await options.readFileBytes(fileUri);
+      const res = await executeOverRelay(session, url, {
+        method: "POST",
+        headers: init.headers,
+        body: bytes as unknown as BodyInit,
+        signal: init.signal,
+      });
+      init.onProgress?.(1);
+      return res;
+    };
+
+    if (route.type === "direct") {
+      try {
+        return await options.nativeUploadFile(fileUri, rewriteOrigin(url, route.route.url), init);
+      } catch (err) {
+        if (init.signal?.aborted || !options.readFileBytes) throw err;
+        const fallback = await mgr.reportDirectFailure(route.route.url);
+        if (fallback?.type === "relay") {
+          return sendViaRelay(fallback.session);
+        }
+        throw err;
+      }
+    }
+
+    return sendViaRelay(route.session);
+  };
+
+  async function refreshRoutes(accessToken: string | null): Promise<boolean> {
+    const primaryUrl = options.serverAddress.url;
+    if (primaryUrl === null || accessToken === null) return false;
+    await options.relayStore.load();
+    try {
+      const res = await transportFetch(`${primaryUrl.replace(/\/+$/, "")}/api/connect`, {
+        method: "GET",
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+      if (!res.ok) return false;
+      const body: unknown = await res.json();
+      const parsed = parseRouteList(body);
+      if (parsed === null) return false;
+      await options.relayStore.saveRouteList(parsed, [primaryUrl]);
+      const mgr = ensureManager();
+      mgr?.learn(parsed);
+      return true;
+    } catch (cause) {
+      options.log?.("connect: refreshRoutes", cause);
+      return false;
+    }
+  }
+
+  async function pairSealed(pairOptions: SealedPairFlowOptions): Promise<SealedPairFlowResult> {
+    const parsed = parseRelayUrl(pairOptions.relayUrl);
+    if (parsed === null) {
+      throw new Error("Invalid sealed relay address");
+    }
+    await options.relayStore.load();
+    const client = new SealedSessionClient({
+      relayUrl: parsed.url,
+      getStaticKey: () => options.deviceKeyStore.getStaticKey(),
+      ticketStore: options.relayStore.getTicketStore(),
+      webSocketFactory: options.webSocketFactory,
+      now,
+      random,
+    });
+    try {
+      const result = await client.pair({
+        code: pairOptions.code,
+        install: pairOptions.install,
+        name: pairOptions.name,
+        model: pairOptions.model,
+      });
+      await options.relayStore.saveRelayPin(result.machine.id, result.machineKeyBytes, parsed.url, pairOptions.directUrls ?? []);
+      return {
+        tokens: result.tokens,
+        machine: result.machine,
+        baseUrl: `https://${parsed.host}`,
+      };
+    } finally {
+      client.close();
+    }
+  }
+
+  function foreground(active: boolean): void {
+    isForeground = active;
+    manager?.foreground(active);
+  }
+
+  async function networkChanged(): Promise<boolean> {
+    await options.relayStore.load();
+    const mgr = ensureManager();
+    if (mgr === null) return false;
+    return mgr.networkChanged();
+  }
+
+  function getRouteKind(): ActiveRouteKind | null {
+    return manager?.getRouteKind() ?? null;
+  }
+
+  async function reset(): Promise<void> {
+    manager?.close();
+    manager = null;
+    activeManagerKey = null;
+    options.onRouteChange?.(null, null);
+    await options.relayStore.clear();
+  }
+
+  return {
+    fetch: transportFetch,
+    uploadFile: transportUploadFile,
+    refreshRoutes,
+    pairSealed,
+    foreground,
+    networkChanged,
+    getRouteKind,
+    reset,
+  };
+}

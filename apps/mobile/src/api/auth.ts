@@ -55,6 +55,8 @@ export interface AuthSessionOptions {
   now?: () => number;
   /** Where a failure with no caller to tell goes (the app's log); dropped when unset. */
   log?: (where: string, cause: unknown) => void;
+  /** Optional Ed25519 device key proof signer attached when `expected` machine id is known. */
+  signDeviceKey?: (machineId: string, code: string) => Promise<{ publicKey: string; keySignature: string }>;
   /**
    * The prefix of the keys this session is kept under (slotPrefix in src/api/server.ts): this phone's server's by default.
    * The install id is the phone's own, one for every server.
@@ -194,6 +196,17 @@ export class AuthSession {
       return { ok: false, error: storageReason(cause) };
     }
     const request: PairRequest = { code: code.trim(), install, ...device };
+    const keptBefore = this.machine?.url === url ? this.machine.id : null;
+    const targetMachine = options.expected ?? keptBefore;
+    if (targetMachine !== null && this.options.signDeviceKey !== undefined) {
+      try {
+        const proof = await this.options.signDeviceKey(targetMachine, request.code);
+        request.publicKey = proof.publicKey;
+        request.keySignature = proof.keySignature;
+      } catch (cause) {
+        this.options.log?.("auth: signing device key proof", cause);
+      }
+    }
     let status: number;
     let body: unknown;
     try {
@@ -222,6 +235,30 @@ export class AuthSession {
     } catch (cause) {
       // Not kept, not signed in: a session that would be gone at the next launch isn't one. Pairing again with the same
       // install replaces the server's row for it.
+      await this.forget().catch((failure: unknown) => this.options.log?.("auth: forgetting a half-kept sign-in", failure));
+      return { ok: false, error: storageReason(cause) };
+    }
+    this.emit({ kind: "signedIn", device: this.device });
+    return { ok: true };
+  }
+
+  /** Accepts tokens and pinned machine identity returned by a sealed relay CPace pairing exchange. */
+  async acceptSealedPair(body: unknown, expected: string, url: string, commit?: () => Promise<void>): Promise<PairOutcome> {
+    const tokens = body as Tokens | undefined;
+    if (tokens?.ok !== true || !tokens.access) {
+      return { ok: false, error: reasonOf(body) ?? "Pairing failed. Try again." };
+    }
+    const machine = checkMachine(tokens.machine, expected);
+    if (!machine.ok) return { ok: false, error: notTheMachine };
+    try {
+      await commit?.();
+    } catch {
+      return { ok: false, error: "Couldn't keep the server's address on this phone. Try again." };
+    }
+    try {
+      await this.keep(tokens);
+      await this.keepMachine(machine.machine === null ? null : { ...machine.machine, url });
+    } catch (cause) {
       await this.forget().catch((failure: unknown) => this.options.log?.("auth: forgetting a half-kept sign-in", failure));
       return { ok: false, error: storageReason(cause) };
     }

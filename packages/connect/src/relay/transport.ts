@@ -1,0 +1,749 @@
+import { concatBytes, type RandomBytes, defaultRandomBytes } from "../bytes";
+import { decodeBase64Url, encodeBase64Url } from "../encoding";
+import { parseRelayUrl } from "../hosts";
+import { executeHttp1OverStream, type Http1RequestOptions, SealedHeaders, SealedResponse } from "../http1";
+import { checkMachine } from "../machineId";
+import { type StaticKeyHandle } from "../signature";
+import { DevicePairing, WrongCodeError } from "../sealed/pairing";
+import { afterRefusal, offerSealedVersion, SEALED_SPEAKS } from "../sealed/preamble";
+import { DeviceSession, DeviceSessionError } from "../sealed/device";
+import { CloseCode, type RelayTicket, verifyRelayTicket } from "../sealed/record";
+import { YamuxSession, YamuxStream } from "../yamux";
+import { classifyCloseForReconnect, encodeTicketControl, parseDeviceControl, RELAY_MAX_WRITE } from "./protocol";
+
+export const DEFAULT_KEEPALIVE_MS = 25_000;
+export const DEFAULT_REKEY_TICK_MS = 60_000;
+export const DEFAULT_SESSION_LIFETIME_MS = 23 * 3_600_000;
+
+export interface WebSocketCloseEventLike {
+  code: number;
+  reason?: string;
+}
+
+export interface WebSocketMessageEventLike {
+  data: string | Uint8Array | ArrayBuffer;
+}
+
+/** Minimal WebSocket contract compatible with browser, React Native, Node 22, and test doubles. */
+export interface WebSocketLike {
+  binaryType: string;
+  readonly readyState: number;
+  onopen: ((ev: unknown) => void) | null;
+  onmessage: ((ev: WebSocketMessageEventLike) => void) | null;
+  onerror: ((ev: unknown) => void) | null;
+  onclose: ((ev: WebSocketCloseEventLike) => void) | null;
+  send(data: string | Uint8Array | ArrayBuffer): void;
+  close(code?: number, reason?: string): void;
+}
+
+export type WebSocketFactory = (url: string) => WebSocketLike;
+
+export function defaultWebSocketFactory(url: string): WebSocketLike {
+  const Ws = (globalThis as { WebSocket?: new (u: string) => WebSocketLike }).WebSocket;
+  if (typeof Ws !== "function") {
+    throw new Error("globalThis.WebSocket is unavailable; pass webSocketFactory explicitly");
+  }
+  const ws = new Ws(url);
+  ws.binaryType = "arraybuffer";
+  return ws;
+}
+
+/** Persists per-(machineId, relayDomain) relay reconnect tickets. */
+export interface TicketStore {
+  get(machineId: string, relayDomain: string, nowMs: number): Promise<RelayTicket | null> | RelayTicket | null;
+  set(machineId: string, relayDomain: string, ticket: RelayTicket): Promise<void> | void;
+  clear(machineId: string, relayDomain: string): Promise<void> | void;
+}
+
+export class MemoryTicketStore implements TicketStore {
+  private readonly map = new Map<string, RelayTicket>();
+
+  private key(machineId: string, relayDomain: string): string {
+    return `${machineId}@${relayDomain}`;
+  }
+
+  get(machineId: string, relayDomain: string, nowMs: number): RelayTicket | null {
+    const k = this.key(machineId, relayDomain);
+    const ticket = this.map.get(k);
+    if (!ticket || ticket.expires <= nowMs) {
+      if (ticket) this.map.delete(k);
+      return null;
+    }
+    return ticket;
+  }
+
+  set(machineId: string, relayDomain: string, ticket: RelayTicket): void {
+    this.map.set(this.key(machineId, relayDomain), ticket);
+  }
+
+  clear(machineId: string, relayDomain: string): void {
+    this.map.delete(this.key(machineId, relayDomain));
+  }
+}
+
+export interface SealedClientConfig {
+  /** `wss://<relay-domain>/v1/sealed/<machine-id>` or `https://...` relay URL. */
+  relayUrl: string;
+  /** Provides a valid signed device static key (may rotate every 24 hours). */
+  getStaticKey: () => Promise<StaticKeyHandle> | StaticKeyHandle;
+  /** Pinned machine Ed25519 public key once paired (`null` during unpinned first pairing). */
+  pinnedKey?: Uint8Array | null;
+  /** Versions listed in `RouteList.sealed` if learned from `/api/connect`. */
+  listedVersions?: number[] | null;
+  /** Ticket store for zero-auth relay admission on subsequent connects. */
+  ticketStore?: TicketStore;
+  /** Optional WebSocket factory for custom runtimes/tests. */
+  webSocketFactory?: WebSocketFactory;
+  /** Optional clock in ms (defaults to `Date.now`). */
+  now?: () => number;
+  /** Optional CSPRNG for ephemeral keys and pings. */
+  random?: RandomBytes;
+  /** Optional float `[0, 1)` RNG for drain jitter scheduling. */
+  randomFloat?: () => number;
+  keepaliveMs?: number;
+  lifetimeMs?: number;
+  onPinnedKey?: (publicKey: Uint8Array) => void;
+  onTicket?: (ticket: RelayTicket) => void;
+  onSignedOut?: () => void;
+  onStatusChange?: (connected: boolean) => void;
+}
+
+export interface SealedPairOptions {
+  code: string;
+  install: string;
+  name: string;
+  model: string;
+}
+
+export interface SealedPairResult {
+  tokens: Record<string, unknown>;
+  machine: { id: string; publicKey: string };
+  machineKeyBytes: Uint8Array;
+  ticket: RelayTicket | null;
+}
+
+class ActiveRelayLink {
+  readonly ws: WebSocketLike;
+  readonly device: DeviceSession;
+  readonly yamux: YamuxSession;
+  readonly version: number;
+  readonly openedAtMs: number;
+  draining = false;
+  closed = false;
+  acceptedKind: "device" | "pairing" | null = null;
+  private acceptPromiseResolvers: {
+    resolve: (kind: "device" | "pairing") => void;
+    reject: (err: Error) => void;
+  } | null = null;
+  readonly acceptPromise: Promise<"device" | "pairing">;
+
+  constructor(options: { ws: WebSocketLike; device: DeviceSession; yamux: YamuxSession; version: number; openedAtMs: number }) {
+    this.ws = options.ws;
+    this.device = options.device;
+    this.yamux = options.yamux;
+    this.version = options.version;
+    this.openedAtMs = options.openedAtMs;
+    this.acceptPromise = new Promise<"device" | "pairing">((resolve, reject) => {
+      this.acceptPromiseResolvers = { resolve, reject };
+    });
+  }
+
+  resolveAccepted(kind: "device" | "pairing"): void {
+    this.acceptedKind = kind;
+    this.acceptPromiseResolvers?.resolve(kind);
+    this.acceptPromiseResolvers = null;
+  }
+
+  rejectAccepted(err: Error): void {
+    this.acceptPromiseResolvers?.reject(err);
+    this.acceptPromiseResolvers = null;
+  }
+}
+
+function normalizeBinaryMessage(data: string | Uint8Array | ArrayBuffer): Uint8Array | string {
+  if (typeof data === "string") return data;
+  if (data instanceof Uint8Array) return data;
+  return new Uint8Array(data);
+}
+
+/**
+ * Manages a device's multiplexed encrypted session over a `/v1/sealed/<machine-id>` WebSocket relay,
+ * including version negotiation retries, relay tickets, drain handoffs, keepalives, and HTTP/1.1 streams.
+ */
+export class SealedSessionClient {
+  readonly machineId: string;
+  readonly relayDomain: string;
+  readonly wsUrl: string;
+  private readonly config: SealedClientConfig;
+  private readonly now: () => number;
+  private readonly random: RandomBytes;
+  private readonly randomFloat: () => number;
+  private readonly wsFactory: WebSocketFactory;
+  private readonly ticketStore: TicketStore;
+  private pinnedKey: Uint8Array | null;
+  private listedVersions: number[] | null;
+  private floorVersion: number | null = null;
+  private current: ActiveRelayLink | null = null;
+  private connectingPromise: Promise<ActiveRelayLink> | null = null;
+  private warmingPromise: Promise<ActiveRelayLink> | null = null;
+  private drainTimer: ReturnType<typeof setTimeout> | null = null;
+  private tickTimer: ReturnType<typeof setInterval> | null = null;
+  private disposed = false;
+  private lastActivityMs = 0;
+
+  constructor(config: SealedClientConfig) {
+    const parsed = parseRelayUrl(config.relayUrl);
+    if (!parsed) {
+      throw new Error(`Invalid sealed relay URL: ${config.relayUrl}`);
+    }
+    this.machineId = parsed.machineId;
+    this.relayDomain = parsed.relayDomain;
+    this.wsUrl = parsed.scheme === "https" ? `wss://${parsed.host}/v1/sealed/${parsed.machineId}` : parsed.url;
+    this.config = config;
+    this.now = config.now ?? (() => Date.now());
+    this.random = config.random ?? defaultRandomBytes;
+    this.randomFloat = config.randomFloat ?? (() => Math.random());
+    this.wsFactory = config.webSocketFactory ?? defaultWebSocketFactory;
+    this.ticketStore = config.ticketStore ?? new MemoryTicketStore();
+    this.pinnedKey = config.pinnedKey ? new Uint8Array(config.pinnedKey) : null;
+    this.listedVersions = config.listedVersions ? [...config.listedVersions] : null;
+  }
+
+  getPinnedKey(): Uint8Array | null {
+    return this.pinnedKey ? new Uint8Array(this.pinnedKey) : null;
+  }
+
+  setPinnedKey(key: Uint8Array | null): void {
+    this.pinnedKey = key ? new Uint8Array(key) : null;
+  }
+
+  setListedVersions(versions: number[] | null): void {
+    this.listedVersions = versions ? [...versions] : null;
+  }
+
+  isConnected(): boolean {
+    return this.current !== null && !this.current.closed && this.current.acceptedKind !== null;
+  }
+
+  /** Ensures an active encrypted device session is open and accepted. */
+  async connect(): Promise<void> {
+    await this.ensureActiveLink();
+  }
+
+  private async ensureActiveLink(): Promise<ActiveRelayLink> {
+    if (this.disposed) throw new Error("SealedSessionClient is closed");
+    if (this.current && !this.current.closed && !this.current.draining) {
+      await this.current.acceptPromise;
+      return this.current;
+    }
+    if (this.warmingPromise) {
+      return this.warmingPromise;
+    }
+    if (this.connectingPromise) {
+      return this.connectingPromise;
+    }
+    this.connectingPromise = this.openWithRefusalRetry(true, undefined, "device")
+      .then((link) => {
+        this.current = link;
+        this.ensureMaintenanceTimer();
+        this.config.onStatusChange?.(true);
+        return link;
+      })
+      .finally(() => {
+        this.connectingPromise = null;
+      });
+    return this.connectingPromise;
+  }
+
+  private async openWithRefusalRetry(
+    allowTicket: boolean,
+    floorOverride?: number | null,
+    expectedKind: "device" | "pairing" = "device",
+  ): Promise<ActiveRelayLink> {
+    const floor = floorOverride !== undefined ? floorOverride : this.floorVersion;
+    const firstVersion = offerSealedVersion(SEALED_SPEAKS, this.listedVersions, floor);
+    if (firstVersion === null) {
+      throw new DeviceSessionError("version", "no sealed version both sides speak");
+    }
+    try {
+      return await this.openSingleAttempt(firstVersion, allowTicket, expectedKind);
+    } catch (err) {
+      if (err instanceof VersionRefusedError) {
+        const retryVersion = afterRefusal(SEALED_SPEAKS, err.versions, floor);
+        if (retryVersion === null || retryVersion === firstVersion) {
+          throw new DeviceSessionError("version", "no mutually supported sealed version");
+        }
+        return await this.openSingleAttempt(retryVersion, allowTicket, expectedKind);
+      }
+      throw err;
+    }
+  }
+
+  private async openSingleAttempt(version: number, allowTicket: boolean, expectedKind: "device" | "pairing"): Promise<ActiveRelayLink> {
+    const nowMs = this.now();
+    const staticKey = await this.config.getStaticKey();
+    const ticket = allowTicket ? await this.ticketStore.get(this.machineId, this.relayDomain, nowMs) : null;
+    const device = new DeviceSession({
+      staticKey,
+      machineId: this.machineId,
+      relayHost: this.relayDomain,
+      pinned: this.pinnedKey,
+      version,
+      random: this.random,
+    });
+
+    const flushDeviceOutput = (ws: WebSocketLike): void => {
+      if (ws.readyState !== 1) return;
+      const bytes = device.takeOutput();
+      for (let off = 0; off < bytes.length; off += RELAY_MAX_WRITE) {
+        ws.send(bytes.subarray(off, Math.min(off + RELAY_MAX_WRITE, bytes.length)));
+      }
+      if (bytes.length > 0) this.lastActivityMs = this.now();
+    };
+
+    const ws = this.wsFactory(this.wsUrl);
+    ws.binaryType = "arraybuffer";
+
+    let activeLink: ActiveRelayLink | null = null;
+    const yamux = new YamuxSession({
+      side: "client",
+      onOutput: (bytes) => {
+        device.send(bytes);
+        flushDeviceOutput(ws);
+      },
+      onGoAway: () => {
+        if (activeLink) activeLink.draining = true;
+      },
+    });
+
+    const link = new ActiveRelayLink({ ws, device, yamux, version, openedAtMs: nowMs });
+    activeLink = link;
+    let closedByRefusal = false;
+
+    const closeLink = (reason: string, rejectErr?: Error): void => {
+      if (link.closed) return;
+      link.closed = true;
+      yamux.closeAll(reason);
+      if (rejectErr) link.rejectAccepted(rejectErr);
+      if (this.current === link) {
+        this.current = null;
+        this.config.onStatusChange?.(false);
+      }
+    };
+
+    let serializeReceive = Promise.resolve();
+
+    ws.onopen = () => {
+      if (link.closed) {
+        ws.close();
+        return;
+      }
+      if (ticket) {
+        ws.send(encodeTicketControl(ticket));
+      }
+      flushDeviceOutput(ws);
+    };
+
+    ws.onmessage = (ev) => {
+      const normalized = normalizeBinaryMessage(ev.data);
+      if (typeof normalized === "string") {
+        const ctrl = parseDeviceControl(normalized);
+        if (ctrl?.type === "drain") {
+          this.handleDrain(link, ctrl.within);
+        }
+        return;
+      }
+      this.lastActivityMs = this.now();
+      serializeReceive = serializeReceive
+        .then(async () => {
+          if (link.closed) return;
+          await device.receive(normalized, this.now());
+          flushDeviceOutput(ws);
+
+          while (true) {
+            const event = device.pollEvent();
+            if (!event) break;
+            if (event.type === "refused") {
+              closedByRefusal = true;
+              const err = new VersionRefusedError(event.versions);
+              closeLink("version refused", err);
+              ws.close(1000, "version refused");
+              return;
+            }
+            if (event.type === "accepted") {
+              this.floorVersion = Math.max(this.floorVersion ?? 0, link.version);
+              const mKey = device.machineKey();
+              if (event.kind !== expectedKind) {
+                device.close(CloseCode.Normal, "unexpected accept kind");
+                flushDeviceOutput(ws);
+                const err = new Error(`Expected ${expectedKind} session, machine accepted ${event.kind}`);
+                closeLink(err.message, err);
+                ws.close(1000, "unexpected accept kind");
+                return;
+              }
+              if (mKey && !this.pinnedKey) {
+                this.pinnedKey = mKey;
+                this.config.onPinnedKey?.(mKey);
+              }
+              if (event.ticket && mKey) {
+                const ok = verifyRelayTicket(event.ticket, mKey, this.machineId, this.relayDomain, this.now());
+                if (ok) {
+                  await this.ticketStore.set(this.machineId, this.relayDomain, event.ticket);
+                  this.config.onTicket?.(event.ticket);
+                }
+              }
+              link.resolveAccepted(event.kind);
+            } else if (event.type === "data") {
+              yamux.receive(event.data);
+              flushDeviceOutput(ws);
+            } else if (event.type === "closed") {
+              if (event.code === CloseCode.SignedOut) {
+                await this.ticketStore.clear(this.machineId, this.relayDomain);
+                this.config.onSignedOut?.();
+              }
+              const err = new Error(`Sealed session closed (${event.code}): ${event.reason}`);
+              closeLink(err.message, err);
+              ws.close(1000, event.reason);
+              return;
+            }
+          }
+        })
+        .catch((err) => {
+          const failure = err instanceof Error ? err : new Error("Sealed receive failed");
+          flushDeviceOutput(ws);
+          closeLink(failure.message, failure);
+          try {
+            ws.close(1002, failure.message.slice(0, 120));
+          } catch {
+            // Ignore close failure on broken socket.
+          }
+        });
+    };
+
+    ws.onerror = () => {
+      // Wait for onclose to carry close reason or tear down.
+    };
+
+    ws.onclose = (ev) => {
+      if (closedByRefusal || link.closed) return;
+      const reasonText = ev.reason ?? "";
+      const policy = classifyCloseForReconnect(ev.code, reasonText);
+      const err = new RelayCloseError(ev.code, reasonText, policy.kind);
+      if (ev.code === 4429 || ev.code === 4503 || ev.code === 4499) {
+        // Relay offline/limit/reset before accept.
+      }
+      closeLink(err.message, err);
+    };
+
+    await link.acceptPromise;
+    return link;
+  }
+
+  private handleDrain(link: ActiveRelayLink, withinSeconds: number): void {
+    if (link.draining || this.disposed) return;
+    link.draining = true;
+    const delayMs = withinSeconds <= 0 ? 0 : Math.floor(this.randomFloat() * withinSeconds * 1000);
+    if (this.drainTimer !== null) clearTimeout(this.drainTimer);
+    this.drainTimer = setTimeout(() => {
+      this.drainTimer = null;
+      this.warmReplacement(link).catch(() => {
+        // Ignore background replacement failure; next request will reconnect.
+      });
+    }, delayMs);
+  }
+
+  private async warmReplacement(oldLink: ActiveRelayLink): Promise<void> {
+    if (this.disposed || this.warmingPromise) return;
+    this.warmingPromise = this.openWithRefusalRetry(true)
+      .then((nextLink) => {
+        if (this.disposed) {
+          nextLink.ws.close(1000);
+          return nextLink;
+        }
+        this.current = nextLink;
+        this.config.onStatusChange?.(true);
+        if (oldLink && !oldLink.closed) {
+          this.closeDrainedLinkWhenIdle(oldLink);
+        }
+        return nextLink;
+      })
+      .finally(() => {
+        this.warmingPromise = null;
+      });
+    try {
+      await this.warmingPromise;
+    } catch {
+      // Ignore background replacement failure; next request will reconnect.
+    }
+  }
+
+  private closeDrainedLinkWhenIdle(oldLink: ActiveRelayLink): void {
+    if (oldLink.closed) return;
+    if (oldLink.yamux.activeStreamCount() === 0) {
+      oldLink.device.close(CloseCode.Normal, "drained");
+      const out = oldLink.device.takeOutput();
+      if (out.length > 0 && oldLink.ws.readyState === 1) {
+        oldLink.ws.send(out);
+      }
+      oldLink.closed = true;
+      oldLink.yamux.closeAll("drained");
+      oldLink.ws.close(1000, "drained");
+      return;
+    }
+    setTimeout(() => this.closeDrainedLinkWhenIdle(oldLink), 100);
+  }
+
+  private ensureMaintenanceTimer(): void {
+    if (this.tickTimer !== null || this.disposed) return;
+    const keepaliveMs = this.config.keepaliveMs ?? DEFAULT_KEEPALIVE_MS;
+    const lifetimeMs = this.config.lifetimeMs ?? DEFAULT_SESSION_LIFETIME_MS;
+    const interval = Math.min(keepaliveMs, DEFAULT_REKEY_TICK_MS);
+    this.tickTimer = setInterval(() => {
+      const link = this.current;
+      if (!link || link.closed || this.disposed) return;
+      const nowMs = this.now();
+      try {
+        link.device.tick(nowMs);
+        if (nowMs - this.lastActivityMs >= keepaliveMs) {
+          link.device.ping(this.random(8));
+          this.lastActivityMs = nowMs;
+        }
+        const out = link.device.takeOutput();
+        if (out.length > 0 && link.ws.readyState === 1) {
+          for (let off = 0; off < out.length; off += RELAY_MAX_WRITE) {
+            link.ws.send(out.subarray(off, Math.min(off + RELAY_MAX_WRITE, out.length)));
+          }
+        }
+        if (!link.draining && nowMs - link.openedAtMs >= lifetimeMs) {
+          this.handleDrain(link, 5);
+        }
+      } catch {
+        // Ignore maintenance error; socket close/next fetch handles recovery.
+      }
+    }, interval);
+  }
+
+  /** Executes an HTTP/1.1 request over the active sealed yamux session. */
+  async fetch(
+    path: string,
+    init: {
+      method?: string;
+      headers?: HeadersInit | SealedHeaders | readonly [string, string][];
+      body?: Uint8Array | string | null;
+      signal?: AbortSignal;
+    } = {},
+  ): Promise<SealedResponse> {
+    if (init.signal?.aborted) {
+      throw new Error("Request aborted");
+    }
+    const link = await this.ensureActiveLink();
+    const stream: YamuxStream = link.yamux.openStream();
+    let aborted = false;
+    const onAbort = () => {
+      aborted = true;
+      stream.reset();
+    };
+    init.signal?.addEventListener("abort", onAbort, { once: true });
+    try {
+      const opts: Http1RequestOptions & { url?: string } = {
+        method: init.method ?? "GET",
+        target: path,
+        host: this.machineId,
+        headers: init.headers,
+        body: init.body,
+        url: `${this.wsUrl}${path}`,
+      };
+      const res = await executeHttp1OverStream(stream, opts);
+      if (aborted) throw new Error("Request aborted");
+      return res;
+    } finally {
+      init.signal?.removeEventListener("abort", onAbort);
+    }
+  }
+
+  /** Runs a 4-slot CPace pairing flow over a fresh un-ticketed `/v1/sealed/<machine-id>` session. */
+  async pair(options: SealedPairOptions): Promise<SealedPairResult> {
+    const link = await this.openWithRefusalRetry(false, undefined, "pairing");
+    try {
+      if (link.acceptedKind !== "pairing") {
+        throw new Error(`Expected pairing session, server accepted ${link.acceptedKind}`);
+      }
+      const sid = link.device.handshakeHash();
+      const machineKeyBytes = link.device.machineKey();
+      if (!sid || !machineKeyBytes) {
+        throw new Error("Handshake incomplete");
+      }
+
+      const pairing = DevicePairing.start(this.machineId, sid, options.code, this.random);
+      const startStream = link.yamux.openStream();
+      const startRes = await executeHttp1OverStream(startStream, {
+        method: "POST",
+        target: "/api/auth/pair/sealed/start",
+        host: this.machineId,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          shares: pairing.shares.map((share) => encodeBase64Url(share)),
+        }),
+      });
+      const startBody = (await startRes.json()) as Record<string, unknown>;
+      if (!startRes.ok) {
+        const msg = typeof startBody.error === "string" ? startBody.error : "Pairing failed. Try again.";
+        throw new Error(msg);
+      }
+
+      const sharesArr = startBody.shares;
+      const confirmsArr = startBody.confirms;
+      if (!Array.isArray(sharesArr) || sharesArr.length !== 4 || !Array.isArray(confirmsArr) || confirmsArr.length !== 4) {
+        throw new Error("Invalid sealed pairing start response");
+      }
+      const machineShares: Uint8Array[] = [];
+      const machineConfirms: Uint8Array[] = [];
+      for (let i = 0; i < 4; i += 1) {
+        const s = decodeBase64Url(String(sharesArr[i]), 32);
+        const c = decodeBase64Url(String(confirmsArr[i]), 32);
+        if (!s.ok || !c.ok) throw new Error("Malformed share or confirm tag");
+        machineShares.push(s.bytes);
+        machineConfirms.push(c.bytes);
+      }
+
+      const matched = pairing.finish(
+        machineShares as [Uint8Array, Uint8Array, Uint8Array, Uint8Array],
+        machineConfirms as [Uint8Array, Uint8Array, Uint8Array, Uint8Array],
+      );
+
+      const finishStream = link.yamux.openStream();
+      const finishRes = await executeHttp1OverStream(finishStream, {
+        method: "POST",
+        target: "/api/auth/pair/sealed/finish",
+        host: this.machineId,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          slot: matched.slot,
+          confirm: encodeBase64Url(matched.confirm),
+          install: options.install,
+          name: options.name,
+          model: options.model,
+        }),
+      });
+      const finishBody = (await finishRes.json()) as Record<string, unknown>;
+      if (!finishRes.ok) {
+        const msg =
+          typeof finishBody.error === "string"
+            ? finishBody.error
+            : finishRes.status === 401
+              ? new WrongCodeError().message
+              : "Pairing failed. Try again.";
+        throw new Error(msg);
+      }
+
+      const machineCheck = checkMachine(finishBody.machine, this.machineId);
+      if (!machineCheck.ok || !machineCheck.machine || machineCheck.machine.publicKey !== encodeBase64Url(machineKeyBytes)) {
+        throw new Error("Machine identity in pairing answer did not match session key");
+      }
+
+      let ticket: RelayTicket | null = null;
+      if (finishBody.ticket && typeof finishBody.ticket === "object") {
+        const t = finishBody.ticket as Record<string, unknown>;
+        if (typeof t.id === "string" && typeof t.expires === "number" && typeof t.signature === "string") {
+          const id = decodeBase64Url(t.id, 16);
+          const sig = decodeBase64Url(t.signature, 64);
+          if (id.ok && sig.ok) {
+            const candidate: RelayTicket = { id: id.bytes, expires: t.expires, signature: sig.bytes };
+            if (verifyRelayTicket(candidate, machineKeyBytes, this.machineId, this.relayDomain, this.now())) {
+              ticket = candidate;
+              await this.ticketStore.set(this.machineId, this.relayDomain, ticket);
+              this.config.onTicket?.(ticket);
+            }
+          }
+        }
+      }
+
+      this.setPinnedKey(machineKeyBytes);
+      this.config.onPinnedKey?.(machineKeyBytes);
+
+      // Promote paired session as the active connection if none exists yet.
+      if (!this.current || this.current.closed) {
+        link.resolveAccepted("device");
+        this.current = link;
+        this.ensureMaintenanceTimer();
+        this.config.onStatusChange?.(true);
+      } else {
+        link.device.close(CloseCode.Normal, "paired");
+        const out = link.device.takeOutput();
+        if (out.length > 0 && link.ws.readyState === 1) link.ws.send(out);
+        link.closed = true;
+        link.yamux.closeAll("paired");
+        link.ws.close(1000, "paired");
+      }
+
+      return {
+        tokens: finishBody,
+        machine: machineCheck.machine,
+        machineKeyBytes,
+        ticket,
+      };
+    } catch (err) {
+      link.closed = true;
+      link.yamux.closeAll("pairing failed");
+      try {
+        link.ws.close(1000, "pairing failed");
+      } catch {
+        // Ignore close error.
+      }
+      throw err;
+    }
+  }
+
+  /** Closes the active session and cancels background timers. */
+  close(): void {
+    this.disposed = true;
+    if (this.drainTimer !== null) {
+      clearTimeout(this.drainTimer);
+      this.drainTimer = null;
+    }
+    if (this.tickTimer !== null) {
+      clearInterval(this.tickTimer);
+      this.tickTimer = null;
+    }
+    if (this.current && !this.current.closed) {
+      this.current.device.close(CloseCode.Normal, "client closed");
+      const out = this.current.device.takeOutput();
+      if (out.length > 0 && this.current.ws.readyState === 1) {
+        this.current.ws.send(out);
+      }
+      this.current.closed = true;
+      this.current.yamux.closeAll("client closed");
+      this.current.ws.close(1000, "client closed");
+      this.current = null;
+      this.config.onStatusChange?.(false);
+    }
+  }
+}
+
+class VersionRefusedError extends Error {
+  readonly versions: number[];
+
+  constructor(versions: number[]) {
+    super(`Machine refused sealed version; speaks [${versions.join(", ")}]`);
+    this.name = "VersionRefusedError";
+    this.versions = versions;
+  }
+}
+
+export class RelayCloseError extends Error {
+  readonly code: number;
+  readonly reasonText: string;
+  readonly policyKind: string;
+
+  constructor(code: number, reasonText: string, policyKind: string) {
+    super(`Relay closed (${code}): ${reasonText}`);
+    this.name = "RelayCloseError";
+    this.code = code;
+    this.reasonText = reasonText;
+    this.policyKind = policyKind;
+  }
+}
+
+export function concatUint8Arrays(parts: readonly Uint8Array[]): Uint8Array {
+  return concatBytes(...parts);
+}
