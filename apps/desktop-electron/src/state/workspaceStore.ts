@@ -1,5 +1,6 @@
 import { createStore, type StoreApi } from "zustand/vanilla";
 import { ApiError, EmberhutApiClient } from "@/api/client.ts";
+import { SessionKeeper } from "@/api/sessionKeeper.ts";
 import { FailoverController, type FailoverSnapshot } from "@/api/failover.ts";
 import type {
   BusySendMode,
@@ -56,7 +57,8 @@ import {
 } from "./previewFixtures.ts";
 import { PREVIEW_SAMPLE_FILES } from "@/features/phase4PreviewData.ts";
 
-export type ConnectionMode = "preview" | "live" | "fallback" | "reconnecting" | "offline";
+/** `signed_out`: the hut refused this device's refresh token; nothing is polled until it is paired again. */
+export type ConnectionMode = "preview" | "live" | "fallback" | "reconnecting" | "offline" | "signed_out";
 
 export interface ReplyTarget {
   messageId: number;
@@ -838,11 +840,49 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
         const myConnectGen = connectGeneration;
         liveStateArrived = false;
 
+        const sessionUrl = session?.serverUrl ?? normalizedNext;
+        // The session with the primary server: renewed on a 401 that asks for a sign-in, kept when the server turns it over.
+        const keeper = accessToken
+          ? new SessionKeeper({
+              baseUrl: primaryUrl,
+              tokens: {
+                accessToken,
+                ...(session?.refreshToken ? { refreshToken: session.refreshToken } : {}),
+                ...(session?.deviceId != null ? { deviceId: session.deviceId } : {}),
+                ...(session?.expires ? { expires: session.expires } : {}),
+              },
+              fetchImpl: options.fetchImpl,
+              onRenewed: (tokens) => {
+                if (myConnectGen !== connectGeneration) return;
+                const next: SessionTokens = { ...(get().session ?? { serverUrl: sessionUrl }), ...tokens };
+                set({ session: next });
+                getDesktopBridge()
+                  .credentials.setSession(next)
+                  .catch(() => undefined);
+              },
+              onSignedOut: () => {
+                if (myConnectGen !== connectGeneration) return;
+                stopStreams();
+                failoverCtrl?.stop();
+                set({
+                  connectionMode: "signed_out",
+                  sseConnected: false,
+                  lastError: "This device was signed out of the hut. Pair it again to reconnect.",
+                });
+                // The server refused the refresh token: a saved copy would only be refused again.
+                getDesktopBridge()
+                  .credentials.clearSession(sessionUrl)
+                  .catch(() => undefined);
+              },
+            })
+          : null;
+
         const ctrl = new FailoverController({
-          primary: { baseUrl: primaryUrl, accessToken },
+          primary: { baseUrl: primaryUrl, accessToken, auth: keeper },
           fallback: fallbackUrl ? { baseUrl: fallbackUrl, accessToken: fallbackToken ?? accessToken } : null,
           fetchImpl: options.fetchImpl,
           onChange: (snapshot) => {
+            if (keeper?.isSignedOut()) return;
             const active = ctrl.getActiveClient();
             const changedClient = client !== active;
             client = active;
@@ -932,6 +972,8 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
           (onThemePage ?? options.onThemeSync)?.(themeResult.value);
         }
 
+        // Signed out while connecting (the refresh token was refused): nothing to follow or poll.
+        if (keeper?.isSignedOut() || myConnectGen !== connectGeneration) return;
         ctrl.start();
         startRoomStream(store, client, room);
         get()
@@ -969,7 +1011,7 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
       },
 
       refreshRoomState: async (targetRoom) => {
-        if (!client) return;
+        if (!client || get().connectionMode === "signed_out") return;
         const room = targetRoom ?? get().activeRoom;
         try {
           const fresh = await client.getStateCached(room, true);

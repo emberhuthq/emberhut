@@ -148,7 +148,9 @@ export interface FollowSessionLiveOptions {
   agentId?: string;
   signal: AbortSignal;
   fetchImpl?: typeof fetch;
+  /** The first wait before reconnecting; it doubles with each failure in a row, up to `maxRetryMs`. */
   retryMs?: number;
+  maxRetryMs?: number;
   onEvent: (event: SessionLiveEvent) => void;
   onConnection?: (connected: boolean) => void;
 }
@@ -158,7 +160,9 @@ export async function followSessionLive(options: FollowSessionLiveOptions): Prom
   const { baseUrl, accessToken, sessionId, signal } = options;
   const fetchFn = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
   const retryMs = options.retryMs ?? 2_000;
+  const maxRetryMs = options.maxRetryMs ?? 60_000;
   let lastSeq = options.after ?? 0;
+  let failures = 0;
 
   while (!signal.aborted) {
     let connected = false;
@@ -177,6 +181,7 @@ export async function followSessionLive(options: FollowSessionLiveOptions): Prom
       for await (const msg of parseSse(res.body, { signal })) {
         if (!connected) {
           connected = true;
+          failures = 0;
           options.onConnection?.(true);
         }
         const decoded = decodeSessionLiveEvent(msg.event, msg.data);
@@ -194,9 +199,12 @@ export async function followSessionLive(options: FollowSessionLiveOptions): Prom
     }
 
     if (signal.aborted) return;
+    // Failures in a row (a 401 while signed out, a server that's down) wait longer each time.
+    failures += 1;
+    const waitMs = Math.min(retryMs * 2 ** Math.min(failures - 1, 16), maxRetryMs);
 
     await new Promise<void>((resolve) => {
-      const timer = setTimeout(done, retryMs);
+      const timer = setTimeout(done, waitMs);
       signal.addEventListener("abort", done, { once: true });
       function done() {
         clearTimeout(timer);

@@ -52,6 +52,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
   const hutStatus = useWorkspace((s) => s.hutStatus);
   const connectionMode = useWorkspace((s) => s.connectionMode);
   const failover = useWorkspace((s) => s.failover);
+  const lastError = useWorkspace((s) => s.lastError);
   const roomNotificationsByRoom = useWorkspace((s) => s.roomNotificationsByRoom);
 
   const [roomFilter, setRoomFilter] = useState("");
@@ -59,7 +60,8 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
   const navContainerRef = useRef<HTMLDivElement | null>(null);
 
   const isLive = connectionMode === "live";
-  const isDegraded = connectionMode === "offline" || connectionMode === "reconnecting" || connectionMode === "fallback";
+  const isDegraded =
+    connectionMode === "offline" || connectionMode === "reconnecting" || connectionMode === "fallback" || connectionMode === "signed_out";
   const rooms = useMemo(() => state?.rooms ?? [], [state?.rooms]);
   const { mainRoom, regularRooms, agentRooms } = useMemo(() => listSidebarRooms(rooms, state?.agents), [rooms, state?.agents]);
   const mainRoomId = mainRoom?.id ?? 1;
@@ -99,8 +101,15 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
   const modKey = isMac ? "⌘" : "Ctrl+";
   const sidebarShortcut = isMac ? "⌃⌘S" : "Ctrl+Shift+S";
 
-  const degradedLabel = connectionMode === "fallback" ? "Fallback" : connectionMode === "reconnecting" ? "Reconnecting…" : "Offline";
-  const degradedTone = connectionMode === "offline" ? ("danger" as const) : ("warn" as const);
+  const degradedLabel =
+    connectionMode === "fallback"
+      ? "Fallback"
+      : connectionMode === "reconnecting"
+        ? "Reconnecting…"
+        : connectionMode === "signed_out"
+          ? "Signed out"
+          : "Offline";
+  const degradedTone = connectionMode === "offline" || connectionMode === "signed_out" ? ("danger" as const) : ("warn" as const);
   const healthyTooltip = hutStatus?.running ? "Local hut active" : isLive ? "Synced" : "Demo workspace";
 
   const mainPrefs = mainRoom ? (roomNotificationsByRoom[mainRoom.id] ?? mainRoom.notifications ?? null) : null;
@@ -565,7 +574,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
         {isDegraded ? (
           <div className="flex flex-col gap-1.5 rounded-[10px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-2.5 py-2">
             <div className="flex items-center justify-between gap-2">
-              <Tooltip content={failover?.lastError ?? degradedLabel}>
+              <Tooltip content={(connectionMode === "signed_out" ? lastError : failover?.lastError) ?? degradedLabel}>
                 <Badge tone={degradedTone} dot>
                   {degradedLabel}
                 </Badge>
@@ -575,7 +584,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
                 onClick={() => navigateTo({ kind: "connect" })}
                 className="text-[11.5px] font-medium text-[var(--eh-accent)] hover:underline"
               >
-                Switch hut
+                {connectionMode === "signed_out" ? "Pair again" : "Switch hut"}
               </button>
             </div>
             {connectionMode === "fallback" && (

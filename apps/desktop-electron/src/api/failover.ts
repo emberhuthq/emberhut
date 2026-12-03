@@ -1,4 +1,5 @@
 import { EmberhutApiClient } from "./client.ts";
+import type { AuthHandler } from "./sessionKeeper.ts";
 
 export type FailoverRole = "primary" | "fallback";
 export type FailoverHealth = "healthy" | "degraded" | "offline";
@@ -6,6 +7,8 @@ export type FailoverHealth = "healthy" | "degraded" | "offline";
 export interface FailoverEndpoint {
   baseUrl: string;
   accessToken?: string | null;
+  /** The session to send and renew on this server. */
+  auth?: AuthHandler | null;
 }
 
 export interface FailoverSnapshot {
@@ -53,12 +56,14 @@ export class FailoverController {
     this.primaryClient = new EmberhutApiClient({
       baseUrl: options.primary.baseUrl,
       accessToken: options.primary.accessToken,
+      auth: options.primary.auth,
       fetchImpl: options.fetchImpl,
     });
     this.fallbackClient = options.fallback
       ? new EmberhutApiClient({
           baseUrl: options.fallback.baseUrl,
           accessToken: options.fallback.accessToken,
+          auth: options.fallback.auth,
           fetchImpl: options.fetchImpl,
         })
       : null;

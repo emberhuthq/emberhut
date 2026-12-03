@@ -126,6 +126,7 @@ import type {
   TrustedRequestersPage,
   WaitlistEntry,
 } from "./types.ts";
+import { needsSignIn, type AuthHandler } from "./sessionKeeper.ts";
 import { EXTERNAL_THREAD_ACTIVITY_PATH, LIVE_STREAM_V3, LOOKING_HEADER, SESSION_TASK_ROUTE, SSE_EVENTS, TASK_PATH } from "./wire.ts";
 
 export class ApiError extends Error {
@@ -143,13 +144,17 @@ export interface ApiClientConfig {
   baseUrl: string;
   accessToken?: string | null;
   fetchImpl?: typeof fetch;
+  /** The session to send and renew; without one, `accessToken` is sent as it is and a 401 is the caller's. */
+  auth?: AuthHandler | null;
 }
 
 export interface FollowRoomLiveOptions {
   room: number;
   signal: AbortSignal;
   idleMs?: number;
+  /** The first wait before reconnecting; it doubles with each failure in a row, up to `maxRetryMs`. */
   retryMs?: number;
+  maxRetryMs?: number;
   onConnection?: (connected: boolean) => void;
   onStreamEvent?: (event: RoomStreamEvent) => void;
   onLegacyLive?: (live: Live | null) => void;
@@ -172,12 +177,14 @@ export function fileForSend(file: ChatFile): Required<ChatFile> {
 export class EmberhutApiClient {
   private readonly baseUrl: string;
   private accessToken: string | null;
+  private readonly auth: AuthHandler | null;
   private readonly fetchFn: typeof fetch;
   private readonly stateCache = new Map<number, { etag: string; state: EmberhutState }>();
 
   constructor(config: ApiClientConfig) {
     this.baseUrl = config.baseUrl.replace(/\/+$/, "");
     this.accessToken = config.accessToken ?? null;
+    this.auth = config.auth ?? null;
     this.fetchFn = config.fetchImpl ?? globalThis.fetch.bind(globalThis);
   }
 
@@ -190,7 +197,7 @@ export class EmberhutApiClient {
   }
 
   getAccessToken(): string | null {
-    return this.accessToken;
+    return this.auth ? this.auth.accessToken() : this.accessToken;
   }
 
   resolveUrl(path: string, query?: QueryParams): string {
@@ -209,30 +216,54 @@ export class EmberhutApiClient {
     return u.toString();
   }
 
-  private headers(extra?: Record<string, string>): Record<string, string> {
+  private headers(extra?: Record<string, string>, token = this.getAccessToken()): Record<string, string> {
     const out: Record<string, string> = { ...(extra ?? {}) };
-    if (this.accessToken) {
-      out.Authorization = `Bearer ${this.accessToken}`;
+    if (token) {
+      out.Authorization = `Bearer ${token}`;
     }
     return out;
   }
 
+  /**
+   * After a 401: renews the session when the server asked for a sign-in (`signIn: true`) and there is a session to
+   * renew. True when the request should go again with the new token.
+   */
+  private async renewAfter(res: Response, sentToken: string | null): Promise<boolean> {
+    if (res.status !== 401 || !this.auth) return false;
+    const body: unknown = await res
+      .clone()
+      .json()
+      .catch(() => undefined);
+    if (!needsSignIn(body)) return false;
+    return this.auth.renew(sentToken);
+  }
+
   private async request(path: string, init: RequestInit & { query?: QueryParams; timeoutMs?: number } = {}): Promise<Response> {
     const { query, timeoutMs = 20_000, signal: externalSignal, headers: extraHeaders, ...rest } = init;
-    const controller = new AbortController();
-    const abort = () => controller.abort();
-    externalSignal?.addEventListener("abort", abort, { once: true });
-    const timer = timeoutMs > 0 ? setTimeout(abort, timeoutMs) : undefined;
-    try {
-      return await this.fetchFn(this.resolveUrl(path, query), {
-        ...rest,
-        headers: this.headers(extraHeaders as Record<string, string> | undefined),
-        signal: controller.signal,
-      });
-    } finally {
-      if (timer !== undefined) clearTimeout(timer);
-      externalSignal?.removeEventListener("abort", abort);
+    const send = async (): Promise<{ res: Response; token: string | null }> => {
+      const controller = new AbortController();
+      const abort = () => controller.abort();
+      externalSignal?.addEventListener("abort", abort, { once: true });
+      const timer = timeoutMs > 0 ? setTimeout(abort, timeoutMs) : undefined;
+      const token = this.getAccessToken();
+      try {
+        const res = await this.fetchFn(this.resolveUrl(path, query), {
+          ...rest,
+          headers: this.headers(extraHeaders as Record<string, string> | undefined, token),
+          signal: controller.signal,
+        });
+        return { res, token };
+      } finally {
+        if (timer !== undefined) clearTimeout(timer);
+        externalSignal?.removeEventListener("abort", abort);
+      }
+    };
+    const first = await send();
+    // The sign-in routes answer 401 for themselves; anything else gets one retry on a renewed session.
+    if (path.startsWith("/api/auth/") || externalSignal?.aborted || !(await this.renewAfter(first.res, first.token))) {
+      return first.res;
     }
+    return (await send()).res;
   }
 
   private async readError(res: Response): Promise<ApiError> {
@@ -401,10 +432,14 @@ export class EmberhutApiClient {
   async followRoomLive(options: FollowRoomLiveOptions): Promise<void> {
     const { room, signal } = options;
     const retryMs = options.retryMs ?? 2_000;
+    const maxRetryMs = options.maxRetryMs ?? 60_000;
     const idleMs = options.idleMs ?? 45_000;
+    let failures = 0;
+    let retriedRenewal = false;
 
     while (!signal.aborted) {
       let connected = false;
+      let renewed = false;
       const idleController = new AbortController();
       const abortIdle = () => idleController.abort();
       signal.addEventListener("abort", abortIdle);
@@ -417,15 +452,22 @@ export class EmberhutApiClient {
 
       try {
         resetIdle();
+        const token = this.getAccessToken();
         const res = await this.fetchFn(this.resolveUrl("/api/live", { room, v: LIVE_STREAM_V3 }), {
-          headers: this.headers({ Accept: "text/event-stream" }),
+          headers: this.headers({ Accept: "text/event-stream" }, token),
           signal: idleController.signal,
         });
-        if (!res.ok || !res.body) throw await this.readError(res);
+        if (!res.ok || !res.body) {
+          clearTimeout(idleTimer); // a renewal may take longer than the stream's idle limit
+          renewed = await this.renewAfter(res, token);
+          throw await this.readError(res);
+        }
 
         for await (const msg of parseSse(res.body, { onChunk: resetIdle, signal: idleController.signal })) {
           if (!connected) {
             connected = true;
+            failures = 0;
+            retriedRenewal = false;
             options.onConnection?.(true);
           }
           if (msg.event === SSE_EVENTS.APPROVALS) {
@@ -465,9 +507,19 @@ export class EmberhutApiClient {
 
       if (connected) options.onConnection?.(false);
       if (signal.aborted) return;
+      // Signed out: nothing to follow until the device is paired again.
+      if (this.auth?.isSignedOut()) return;
+      // A renewed session goes again at once (once in a row); failures in a row wait longer each time.
+      if (renewed && !retriedRenewal) {
+        retriedRenewal = true;
+        continue;
+      }
+      retriedRenewal = false;
+      failures += 1;
+      const waitMs = Math.min(retryMs * 2 ** Math.min(failures - 1, 16), maxRetryMs);
 
       await new Promise<void>((resolve) => {
-        const timer = setTimeout(done, retryMs);
+        const timer = setTimeout(done, waitMs);
         signal.addEventListener("abort", done, { once: true });
         function done() {
           clearTimeout(timer);
@@ -922,15 +974,21 @@ export class EmberhutApiClient {
   }): Promise<void> {
     const delays = [2_000, 4_000, 8_000, 16_000, 30_000];
     let failures = 0;
+    let retriedRenewal = false;
 
     while (!options.signal.aborted) {
       let connected = false;
       try {
+        const token = this.getAccessToken();
         const res = await this.fetchFn(this.resolveUrl(`/api/parties/${options.partyId}/live`), {
-          headers: this.headers({ Accept: "text/event-stream" }),
+          headers: this.headers({ Accept: "text/event-stream" }, token),
           signal: options.signal,
         });
         if (!res.ok || !res.body) {
+          if (!retriedRenewal && (await this.renewAfter(res, token))) {
+            retriedRenewal = true;
+            continue;
+          }
           const err = await this.readError(res);
           if (err.status >= 400 && err.status < 500 && err.status !== 408 && err.status !== 429) {
             options.onError?.(err.status, err.message);
@@ -942,6 +1000,7 @@ export class EmberhutApiClient {
           if (!connected) {
             connected = true;
             failures = 0;
+            retriedRenewal = false;
             options.onConnection?.(true);
           }
           try {

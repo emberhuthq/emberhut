@@ -17,18 +17,22 @@ import type {
   TaskView,
   WorkRow,
 } from "@/api/types.ts";
-import { useWorkspace } from "@/state/WorkspaceContext.tsx";
+import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 
 /** Returns a memoized API client when connected to a live server, or `null` in preview mode. */
 export function usePhase3Client(): EmberhutApiClient | null {
+  const store = useWorkspaceStoreApi();
   const connectionMode = useWorkspace((s) => s.connectionMode);
   const activeUrl = useWorkspace((s) => s.activeUrl);
   const accessToken = useWorkspace((s) => s.session?.accessToken ?? null);
 
   return useMemo(() => {
     if (connectionMode === "preview" || !activeUrl) return null;
+    // The workspace's own client renews the session on a 401; a page's copy would keep sending a dead token.
+    const shared = store.getState().getClient();
+    if (shared && shared.getBaseUrl() === activeUrl.replace(/\/+$/, "")) return shared;
     return new EmberhutApiClient({ baseUrl: activeUrl, accessToken });
-  }, [connectionMode, activeUrl, accessToken]);
+  }, [store, connectionMode, activeUrl, accessToken]);
 }
 
 export function isoDayOffset(daysOffset: number, base = new Date()): string {
