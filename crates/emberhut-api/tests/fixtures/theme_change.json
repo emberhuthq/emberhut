@@ -1,1 +1,1 @@
-{ "preset": "teal", "appearance": "dark", "accent": null, "emberTint": "blue", "preview": true }
+{ "preset": "teal", "appearance": "dark", "accent": null, "emberTint": "blue", "density": "compact", "radius": "rounded", "font": "geometric", "contrast": "high", "chatStyle": "bubbles", "preview": true }

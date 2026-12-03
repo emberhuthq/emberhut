@@ -75,7 +75,16 @@ pub(crate) async fn initialize_then_list_then_call_a_tool() {
         .expect("the theme tool is listed");
     assert_ne!(theme.description, "");
     assert_eq!(theme.input_schema["type"], "object");
-    for property in ["preset", "appearance", "accent"] {
+    for property in [
+        "preset",
+        "appearance",
+        "accent",
+        "density",
+        "radius",
+        "font",
+        "contrast",
+        "chatStyle",
+    ] {
         assert!(
             theme.input_schema["properties"][property].is_object(),
             "{property}: {}",
@@ -86,7 +95,7 @@ pub(crate) async fn initialize_then_list_then_call_a_tool() {
     let read = app.call_tool("theme", json!({})).await;
     assert_eq!(read.is_error, None);
     let read: Value = serde_json::from_str(text(&read)).unwrap();
-    assert_eq!(read["choice"]["preset"], "paper");
+    assert_eq!(read["choice"]["preset"], "linear");
     assert_eq!(read["aa"], true);
 
     let changed = app
@@ -106,13 +115,61 @@ pub(crate) async fn initialize_then_list_then_call_a_tool() {
 }
 
 #[tokio::test]
+pub(crate) async fn the_theme_tool_updates_appearance_options() {
+    let app = TestApp::new().await;
+    let base = app
+        .call_tool("theme", json!({ "preset": "green", "appearance": "light" }))
+        .await;
+    assert_eq!(base.is_error, None, "{base:?}");
+
+    let styled = app
+        .call_tool(
+            "theme",
+            json!({
+                "density": "compact",
+                "radius": "sharp",
+                "font": "mono",
+                "contrast": "high",
+                "chatStyle": "bubbles"
+            }),
+        )
+        .await;
+    assert_eq!(styled.is_error, None, "{styled:?}");
+    let styled: Value = serde_json::from_str(text(&styled)).unwrap();
+    assert_eq!(styled["choice"]["preset"], "green");
+    assert_eq!(styled["choice"]["appearance"], "light");
+    assert_eq!(styled["choice"]["density"], "compact");
+    assert_eq!(styled["choice"]["radius"], "sharp");
+    assert_eq!(styled["choice"]["font"], "mono");
+    assert_eq!(styled["choice"]["contrast"], "high");
+    assert_eq!(styled["choice"]["chatStyle"], "bubbles");
+
+    let session = app.sign_in().await;
+    let page: ThemePage = app
+        .call(Call::get(paths::THEME).token(&session))
+        .await
+        .read_as();
+    assert_eq!(page.choice.preset, "green");
+    assert_eq!(page.choice.density.as_str(), "compact");
+    assert_eq!(page.choice.radius.as_str(), "sharp");
+    assert_eq!(page.choice.font.as_str(), "mono");
+    assert_eq!(page.choice.contrast.as_str(), "high");
+    assert_eq!(page.choice.chat_style.as_str(), "bubbles");
+}
+
+#[tokio::test]
 pub(crate) async fn a_tool_that_isnt_there_or_bad_arguments_are_error_results() {
     let app = TestApp::new().await;
     let missing = app.call_tool("nope", json!({})).await;
     assert_eq!(missing.is_error, Some(true));
     assert_eq!(text(&missing), "MCP error -32602: Tool nope not found");
 
-    for arguments in [json!({ "appearance": "dim" }), json!({ "preset": 5 })] {
+    for arguments in [
+        json!({ "appearance": "dim" }),
+        json!({ "preset": 5 }),
+        json!({ "density": "tiny" }),
+        json!({ "chatStyle": "cards" }),
+    ] {
         let bad = app.call_tool("theme", arguments.clone()).await;
         assert_eq!(bad.is_error, Some(true), "{arguments}");
         assert!(
@@ -128,7 +185,7 @@ pub(crate) async fn a_tool_that_isnt_there_or_bad_arguments_are_error_results() 
     assert_eq!(refused.is_error, Some(true));
     assert_eq!(
         text(&refused),
-        "preset: one of paper, graphite, blue, teal, green, orange, rose, purple"
+        "preset: one of linear, raycast, arc, obsidian, nord, emerald, paper, graphite, blue, teal, green, orange, rose, purple"
     );
 
     // tools/call without a name is not a call.

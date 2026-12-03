@@ -1,10 +1,15 @@
 {
-  "version": 1,
+  "version": 2,
   "choice": {
     "preset": "blue",
     "appearance": "dark",
     "accent": null,
     "emberTint": "amber",
+    "density": "comfortable",
+    "radius": "balanced",
+    "font": "sans",
+    "contrast": "standard",
+    "chatStyle": "open",
     "at": "2026-11-24T12:00:00.000Z"
   },
   "tokens": {
@@ -60,8 +65,48 @@
   },
   "presets": [
     {
+      "id": "linear",
+      "name": "Linear",
+      "tagline": "Crisp obsidian & indigo",
+      "group": "modern",
+      "light": {
+        "accent": "#4F46E5",
+        "accentSoft": "#EAE9FC",
+        "onAccent": "#FFFFFF",
+        "background": "#F9FAFB",
+        "surface": "#FFFFFF",
+        "surfaceRaised": "#F3F4F6",
+        "border": "#E5E7EB",
+        "text": "#111318",
+        "muted": "#525866",
+        "faint": "#616877",
+        "success": "#166534",
+        "warn": "#925400",
+        "danger": "#B91C1C",
+        "info": "#1D4ED8"
+      },
+      "dark": {
+        "accent": "#818CF8",
+        "accentSoft": "#2A2D47",
+        "onAccent": "#0B0C0E",
+        "background": "#0B0C0E",
+        "surface": "#111215",
+        "surfaceRaised": "#181A1F",
+        "border": "#23262E",
+        "text": "#F2F3F5",
+        "muted": "#9BA1AE",
+        "faint": "#858C9B",
+        "success": "#4ADE80",
+        "warn": "#FACC15",
+        "danger": "#F87171",
+        "info": "#60A5FA"
+      }
+    },
+    {
       "id": "paper",
       "name": "Paper",
+      "tagline": "Warm kraft & ember",
+      "group": "classic",
       "light": {
         "accent": "#B83D0C",
         "accentSoft": "#F6E6DD",
@@ -98,6 +143,8 @@
     {
       "id": "graphite",
       "name": "Graphite",
+      "tagline": "Neutral slate & monochrome",
+      "group": "classic",
       "light": {
         "accent": "#374151",
         "accentSoft": "#E7E8EA",
@@ -134,6 +181,8 @@
     {
       "id": "blue",
       "name": "Blue",
+      "tagline": "Classic slate & blue",
+      "group": "classic",
       "light": {
         "accent": "#2563EB",
         "accentSoft": "#E5ECFD",

@@ -4,7 +4,10 @@
 use emberhut_api::error::ErrorBody;
 use emberhut_api::paths;
 use emberhut_api::state::State;
-use emberhut_api::theme::{Appearance, ThemeChoice, ThemePage, ThemeSetReply};
+use emberhut_api::theme::{
+    Appearance, ChatStyle, ContrastMode, Density, Font, Radius, ThemeChoice, ThemePage,
+    ThemeSetReply,
+};
 use emberhut_db::{Database, SettingKey};
 use serde_json::json;
 
@@ -20,10 +23,16 @@ pub(crate) async fn the_theme_page_matches_its_fixture() {
     assert_eq!(
         page.choice,
         ThemeChoice::default(),
-        "paper, as the system is, never set"
+        "linear, as the system is, never set"
     );
-    assert_eq!(page.choice.preset, "paper");
-    assert_eq!(page.presets[0].id, "paper", "the default first");
+    assert_eq!(page.version, 2);
+    assert_eq!(page.choice.preset, "linear");
+    assert_eq!(page.presets[0].id, "linear", "the default first");
+    assert_eq!(
+        page.presets[0].tagline.as_deref(),
+        Some("Crisp obsidian & indigo")
+    );
+    assert_eq!(page.presets[0].group.as_deref(), Some("modern"));
     assert!(page.contrast.aa);
 
     // The fixture's page for blue in dark mode, colour for colour.
@@ -48,7 +57,7 @@ pub(crate) async fn the_theme_page_matches_its_fixture() {
     assert_eq!(version, expected.version);
     assert_eq!(tokens, expected.tokens);
     assert_eq!(contrast, expected.contrast);
-    assert_eq!(presets.len(), 8);
+    assert_eq!(presets.len(), 14);
     for preset in &expected.presets {
         assert_eq!(
             presets.iter().find(|ours| ours.id == preset.id),
@@ -59,11 +68,25 @@ pub(crate) async fn the_theme_page_matches_its_fixture() {
     assert_eq!(names, expected.names);
     assert_eq!(tints, expected.tints, "every tint, the default first");
     assert_eq!(
-        (choice.preset, choice.appearance, choice.accent),
+        (
+            choice.preset,
+            choice.appearance,
+            choice.accent,
+            choice.density,
+            choice.radius,
+            choice.font,
+            choice.contrast,
+            choice.chat_style
+        ),
         (
             expected.choice.preset,
             expected.choice.appearance,
-            expected.choice.accent
+            expected.choice.accent,
+            expected.choice.density,
+            expected.choice.radius,
+            expected.choice.font,
+            expected.choice.contrast,
+            expected.choice.chat_style
         )
     );
 }
@@ -259,11 +282,11 @@ pub(crate) async fn a_value_the_theme_does_not_take_is_400_and_changes_nothing()
     for (body, error) in [
         (
             json!({ "preset": "pink" }),
-            "preset: one of paper, graphite, blue, teal, green, orange, rose, purple",
+            "preset: one of linear, raycast, arc, obsidian, nord, emerald, paper, graphite, blue, teal, green, orange, rose, purple",
         ),
         (
             json!({ "preset": 5 }),
-            "preset: one of paper, graphite, blue, teal, green, orange, rose, purple",
+            "preset: one of linear, raycast, arc, obsidian, nord, emerald, paper, graphite, blue, teal, green, orange, rose, purple",
         ),
         (
             json!({ "appearance": "dim" }),
@@ -286,8 +309,29 @@ pub(crate) async fn a_value_the_theme_does_not_take_is_400_and_changes_nothing()
             "emberTint: one of ember, amber, coral, blue",
         ),
         (
+            json!({ "density": "tiny" }),
+            "density: compact, comfortable or spacious",
+        ),
+        (
+            json!({ "density": null }),
+            "density: compact, comfortable or spacious",
+        ),
+        (
+            json!({ "radius": "pill" }),
+            "radius: sharp, balanced or rounded",
+        ),
+        (
+            json!({ "font": "serif" }),
+            "font: sans, geometric, editorial or mono",
+        ),
+        (json!({ "contrast": "ultra" }), "contrast: standard or high"),
+        (
+            json!({ "chatStyle": "cards" }),
+            "chatStyle: open or bubbles",
+        ),
+        (
             json!([]),
-            "theme: { preset?, appearance?, accent?, emberTint? }",
+            "theme: { preset?, appearance?, accent?, emberTint?, density?, radius?, font?, contrast?, chatStyle? }",
         ),
     ] {
         let answer = app
@@ -327,4 +371,92 @@ pub(crate) async fn the_theme_needs_a_session() {
             ErrorBody::sign_in_required()
         );
     }
+}
+
+#[tokio::test]
+pub(crate) async fn appearance_options_partial_updates_high_contrast_and_legacy_db_rows() {
+    let app = TestApp::new().await;
+    let session = app.sign_in().await;
+
+    let initial: ThemePage = app
+        .call(Call::get(paths::THEME).token(&session))
+        .await
+        .read_as();
+
+    let first: ThemeSetReply = app
+        .call(Call::post(paths::THEME).token(&session).json(&json!({
+            "preset": " Arc ",
+            "density": " Compact ",
+            "radius": "SHARP",
+            "font": " Mono ",
+            "contrast": "HIGH",
+            "chatStyle": " Bubbles "
+        })))
+        .await
+        .read_as();
+    assert_eq!(first.page.choice.preset, "arc");
+    assert_eq!(first.page.choice.density, Density::Compact);
+    assert_eq!(first.page.choice.radius, Radius::Sharp);
+    assert_eq!(first.page.choice.font, Font::Mono);
+    assert_eq!(first.page.choice.contrast, ContrastMode::High);
+    assert_eq!(first.page.choice.chat_style, ChatStyle::Bubbles);
+    assert!(first.page.contrast.aa);
+
+    // Partial update keeps untouched appearance options.
+    let second: ThemeSetReply = app
+        .call(
+            Call::post(paths::THEME)
+                .token(&session)
+                .json(&json!({ "preset": "linear", "font": "editorial" })),
+        )
+        .await
+        .read_as();
+    assert_eq!(second.page.choice.preset, "linear");
+    assert_eq!(second.page.choice.density, Density::Compact);
+    assert_eq!(second.page.choice.radius, Radius::Sharp);
+    assert_eq!(second.page.choice.font, Font::Editorial);
+    assert_eq!(second.page.choice.contrast, ContrastMode::High);
+    assert_eq!(second.page.choice.chat_style, ChatStyle::Bubbles);
+
+    // High contrast boosts border, muted, and faint in both light and dark tokens.
+    assert_ne!(second.page.tokens.light.border, initial.tokens.light.border);
+    assert_ne!(second.page.tokens.light.muted, initial.tokens.light.muted);
+    assert_ne!(second.page.tokens.light.faint, initial.tokens.light.faint);
+    assert_ne!(second.page.tokens.dark.border, initial.tokens.dark.border);
+    assert_ne!(second.page.tokens.dark.muted, initial.tokens.dark.muted);
+    assert_ne!(second.page.tokens.dark.faint, initial.tokens.dark.faint);
+    assert!(second.page.contrast.aa);
+
+    let state: State = app
+        .call(Call::get(paths::STATE).token(&session))
+        .await
+        .read_as();
+    assert_eq!(state.theme, Some(second.page.choice));
+
+    // Legacy v1 DB row lacking emberTint and the 5 new appearance options loads cleanly.
+    let db = Database::connect(&app.url).await.unwrap();
+    db.settings()
+        .set(
+            &SettingKey::<serde_json::Value>::new("theme"),
+            &json!({
+                "preset": "paper",
+                "appearance": "dark",
+                "accent": null,
+                "at": null
+            }),
+        )
+        .await
+        .unwrap();
+    let legacy_page: ThemePage = app
+        .call(Call::get(paths::THEME).token(&session))
+        .await
+        .read_as();
+    assert_eq!(legacy_page.choice.preset, "paper");
+    assert_eq!(legacy_page.choice.appearance, Appearance::Dark);
+    assert_eq!(legacy_page.choice.ember_tint, "ember");
+    assert_eq!(legacy_page.choice.density, Density::Comfortable);
+    assert_eq!(legacy_page.choice.radius, Radius::Balanced);
+    assert_eq!(legacy_page.choice.font, Font::Sans);
+    assert_eq!(legacy_page.choice.contrast, ContrastMode::Standard);
+    assert_eq!(legacy_page.choice.chat_style, ChatStyle::Open);
 }

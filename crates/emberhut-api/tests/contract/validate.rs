@@ -237,6 +237,11 @@ fn a_theme_change_is_checked() {
     fails::<ThemeChange>("theme_change.json", "preset", &json!(""));
     fails::<ThemeChange>("theme_change.json", "emberTint", &json!(""));
     fails::<ThemeChange>("theme_change.json", "emberTint", &json!("x".repeat(33)));
+    fails::<ThemeChange>("theme_change.json", "density", &json!("dense"));
+    fails::<ThemeChange>("theme_change.json", "radius", &json!("pill"));
+    fails::<ThemeChange>("theme_change.json", "font", &json!("comic"));
+    fails::<ThemeChange>("theme_change.json", "contrast", &json!("ultra"));
+    fails::<ThemeChange>("theme_change.json", "chatStyle", &json!("cards"));
     let change = ThemeChange {
         accent: AccentChange::Set("#36f".to_owned()),
         ..ThemeChange::default()

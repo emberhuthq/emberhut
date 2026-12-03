@@ -122,6 +122,19 @@ fn schemas_use_the_wire_names() {
         "the page is flattened in"
     );
     assert!(properties(&document, "ThemeChange").contains_key("accent"));
+    for key in ["density", "radius", "font", "contrast", "chatStyle"] {
+        assert!(
+            properties(&document, "ThemeChange").contains_key(key),
+            "{key}"
+        );
+        assert!(
+            properties(&document, "ThemeChoice").contains_key(key),
+            "{key}"
+        );
+    }
+    for key in ["tagline", "group"] {
+        assert!(properties(&document, "Preset").contains_key(key), "{key}");
+    }
     assert!(properties(&document, "UploadReply").contains_key("file"));
     assert!(properties(&document, "LoopLag").contains_key("p95_1m"));
     assert!(properties(&document, "SlowWork").contains_key("max"));

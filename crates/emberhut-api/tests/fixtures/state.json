@@ -147,7 +147,7 @@
     "done": [{ "id": 14, "title": "A finished example", "owner": "owner", "project": "Example project" }]
   },
   "ui": { "hideGoals": true, "hideProjects": true },
-  "theme": { "preset": "blue", "appearance": "system", "accent": null, "emberTint": "ember", "at": null },
+  "theme": { "preset": "blue", "appearance": "system", "accent": null, "emberTint": "ember", "density": "comfortable", "radius": "balanced", "font": "sans", "contrast": "standard", "chatStyle": "open", "at": null },
   "emberName": { "name": "Juniper", "custom": true, "at": "2026-11-24T21:57:53.410Z" },
   "emberModel": { "provider": "gemini", "model": "gemini-pro-orchestrator-neon", "label": "Gemini Neon", "own": true, "available": true },
   "roomTarget": { "label": "workstation \u00b7 api", "machine": "workstation", "folder": "~/src/api", "online": false, "own": true, "waiting": true },

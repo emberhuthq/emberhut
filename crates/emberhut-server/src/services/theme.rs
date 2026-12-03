@@ -5,8 +5,8 @@
 use std::sync::Arc;
 
 use emberhut_api::theme::{
-    Appearance, Contrast, ContrastFacts, EmberTint, Preset, ThemeChoice, ThemePage, TokenPair,
-    Tokens,
+    Appearance, ChatStyle, Contrast, ContrastFacts, ContrastMode, Density, EmberTint, Font, Preset,
+    Radius, ThemeChoice, ThemePage, TokenPair, Tokens,
 };
 use emberhut_core::Clock;
 use emberhut_core::theme::{self, Palette, ThemeRefusal};
@@ -15,7 +15,8 @@ use serde_json::Value;
 
 use crate::convert::timestamp_to_api;
 
-/// The setting the choice is kept under (`{ preset, appearance, accent, emberTint, at }`).
+/// The setting the choice is kept under (`{ preset, appearance, accent, emberTint, density,
+/// radius, font, contrast, chatStyle, at }`).
 const THEME: SettingKey<ThemeChoice> = SettingKey::new("theme");
 
 /// Why a theme change was not made.
@@ -61,10 +62,10 @@ impl ThemeService {
         }
     }
 
-    /// The choice: the one last saved, or the default (paper, as the system is, the ember in its
-    /// own colours, never set). A saved choice names its preset, so changing the default leaves
-    /// it as it was; one saved before tints, or naming a tint no longer offered, reads as the
-    /// default tint.
+    /// The choice: the one last saved, or the default (linear, as the system is, the ember in its
+    /// own colours, standard layout/typography options, never set). A saved choice names its
+    /// preset, so changing the default leaves it as it was; one saved before tints or newer
+    /// appearance options, or naming one no longer offered, reads as the default for that field.
     ///
     /// # Errors
     ///
@@ -72,6 +73,21 @@ impl ThemeService {
     pub async fn choice(&self) -> Result<ThemeChoice, DbError> {
         let mut choice: ThemeChoice = self.settings.get(&self.key).await?.unwrap_or_default();
         theme::saved_tint(&choice.ember_tint).clone_into(&mut choice.ember_tint);
+        if !choice.density.is_known() {
+            choice.density = Density::default();
+        }
+        if !choice.radius.is_known() {
+            choice.radius = Radius::default();
+        }
+        if !choice.font.is_known() {
+            choice.font = Font::default();
+        }
+        if !choice.contrast.is_known() {
+            choice.contrast = ContrastMode::default();
+        }
+        if !choice.chat_style.is_known() {
+            choice.chat_style = ChatStyle::default();
+        }
         Ok(choice)
     }
 
@@ -84,10 +100,11 @@ impl ThemeService {
         Ok(page(&self.choice().await?))
     }
 
-    /// Changes the fields `change` gives (`{ preset?, appearance?, accent?, emberTint? }`;
-    /// `accent: null` or blank goes back to the preset's own) and keeps the rest; with
-    /// `preview`, nothing is saved. A change is read leniently: a preset, an appearance or a
-    /// tint in any case, with spaces around; `accent` as `#RGB` or `#RRGGBB`, the `#` optional.
+    /// Changes the fields `change` gives (`{ preset?, appearance?, accent?, emberTint?, density?,
+    /// radius?, font?, contrast?, chatStyle? }`; `accent: null` or blank goes back to the preset's
+    /// own) and keeps the rest; with `preview`, nothing is saved. A change is read leniently:
+    /// named options in any case, with spaces around; `accent` as `#RGB` or `#RRGGBB`, the `#`
+    /// optional.
     ///
     /// # Errors
     ///
@@ -116,6 +133,27 @@ impl ThemeService {
         if let Some(tint) = change.get("emberTint") {
             theme::tint_id(tint.as_str().unwrap_or_default())?.clone_into(&mut choice.ember_tint);
         }
+        if let Some(density) = change.get("density") {
+            choice.density =
+                Density::from(theme::density(density.as_str().unwrap_or_default())?.as_str());
+        }
+        if let Some(radius) = change.get("radius") {
+            choice.radius =
+                Radius::from(theme::radius(radius.as_str().unwrap_or_default())?.as_str());
+        }
+        if let Some(font) = change.get("font") {
+            choice.font = Font::from(theme::font(font.as_str().unwrap_or_default())?.as_str());
+        }
+        if let Some(contrast) = change.get("contrast") {
+            choice.contrast = ContrastMode::from(
+                theme::contrast_mode(contrast.as_str().unwrap_or_default())?.as_str(),
+            );
+        }
+        if let Some(chat_style) = change.get("chatStyle") {
+            choice.chat_style = ChatStyle::from(
+                theme::chat_style(chat_style.as_str().unwrap_or_default())?.as_str(),
+            );
+        }
         if preview {
             return Ok(choice);
         }
@@ -131,10 +169,32 @@ impl ThemeService {
         } else {
             format!(", the ember in {}", choice.ember_tint)
         };
+        let mut extras = String::new();
+        if choice.density != Density::default() {
+            extras.push_str(", density ");
+            extras.push_str(choice.density.as_str());
+        }
+        if choice.radius != Radius::default() {
+            extras.push_str(", radius ");
+            extras.push_str(choice.radius.as_str());
+        }
+        if choice.font != Font::default() {
+            extras.push_str(", font ");
+            extras.push_str(choice.font.as_str());
+        }
+        if choice.contrast != ContrastMode::default() {
+            extras.push_str(", ");
+            extras.push_str(choice.contrast.as_str());
+            extras.push_str(" contrast");
+        }
+        if choice.chat_style != ChatStyle::default() {
+            extras.push_str(", chat ");
+            extras.push_str(choice.chat_style.as_str());
+        }
         self.log
             .add(
                 format!(
-                    "The theme is now {}{accent}, {}{tint}",
+                    "The theme is now {}{accent}, {}{tint}{extras}",
                     choice.preset,
                     choice.appearance.as_str()
                 ),
@@ -149,8 +209,11 @@ impl ThemeService {
 #[must_use]
 pub fn page(choice: &ThemeChoice) -> ThemePage {
     let accent = choice.accent.as_deref();
-    let (light, light_contrast) = theme::resolve(&choice.preset, accent, false);
-    let (dark, dark_contrast) = theme::resolve(&choice.preset, accent, true);
+    let contrast_mode = theme::contrast_mode(choice.contrast.as_str()).unwrap_or_default();
+    let (light, light_contrast) =
+        theme::resolve_with_contrast(&choice.preset, accent, false, contrast_mode);
+    let (dark, dark_contrast) =
+        theme::resolve_with_contrast(&choice.preset, accent, true, contrast_mode);
     let aa = light_contrast.is_aa() && dark_contrast.is_aa();
     ThemePage {
         version: theme::VERSION,
@@ -169,6 +232,8 @@ pub fn page(choice: &ThemeChoice) -> ThemePage {
             .map(|preset| Preset {
                 id: preset.id.to_owned(),
                 name: preset.name.to_owned(),
+                tagline: Some(preset.tagline.to_owned()),
+                group: Some(preset.group.to_owned()),
                 light: tokens(theme::resolve(preset.id, None, false).0),
                 dark: tokens(theme::resolve(preset.id, None, true).0),
             })

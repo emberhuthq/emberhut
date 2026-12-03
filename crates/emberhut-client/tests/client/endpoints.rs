@@ -229,7 +229,7 @@ fn the_theme_is_read_and_changed() {
         accent: AccentChange::Reset,
         ..ThemeChange::default()
     };
-    assert_eq!(client.set_theme(&change).unwrap().version, 1);
+    assert_eq!(client.set_theme(&change).unwrap().version, 2);
     assert_eq!(
         server.requests_to("/api/theme")[1].json(),
         json!({ "appearance": "dark", "accent": null })

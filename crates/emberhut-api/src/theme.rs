@@ -23,8 +23,76 @@ open_enum! {
     }
 }
 
+open_enum! {
+    /// Interface spacing density.
+    #[derive(Default)]
+    pub enum Density {
+        /// Tighter spacing and padding.
+        Compact = "compact",
+        /// Balanced spacing: the server's default.
+        #[default]
+        Comfortable = "comfortable",
+        /// Roomier spacing and padding.
+        Spacious = "spacious",
+    }
+}
+
+open_enum! {
+    /// Corner rounding across cards, controls and inputs.
+    #[derive(Default)]
+    pub enum Radius {
+        /// Crisp, tight corners.
+        Sharp = "sharp",
+        /// Moderate rounding: the server's default.
+        #[default]
+        Balanced = "balanced",
+        /// Softer, rounder corners.
+        Rounded = "rounded",
+    }
+}
+
+open_enum! {
+    /// Preferred UI font family.
+    #[derive(Default)]
+    pub enum Font {
+        /// Clean system sans-serif: the server's default.
+        #[default]
+        Sans = "sans",
+        /// Geometric sans-serif.
+        Geometric = "geometric",
+        /// Editorial serif.
+        Editorial = "editorial",
+        /// Monospace throughout.
+        Mono = "mono",
+    }
+}
+
+open_enum! {
+    /// Contrast level for derived borders and secondary text.
+    #[derive(Default)]
+    pub enum ContrastMode {
+        /// Standard contrast: the server's default.
+        #[default]
+        Standard = "standard",
+        /// Boosted border, muted and faint contrast.
+        High = "high",
+    }
+}
+
+open_enum! {
+    /// How messages are framed in chat.
+    #[derive(Default)]
+    pub enum ChatStyle {
+        /// Open editorial stream: the server's default.
+        #[default]
+        Open = "open",
+        /// Contained message bubbles.
+        Bubbles = "bubbles",
+    }
+}
+
 /// The preset a choice starts from when none was made.
-pub const DEFAULT_PRESET: &str = "paper";
+pub const DEFAULT_PRESET: &str = "linear";
 
 /// The ember's tint when none was chosen: the brand's own colours.
 pub const DEFAULT_TINT: &str = "ember";
@@ -34,11 +102,11 @@ fn default_tint() -> String {
 }
 
 /// A theme choice: a preset (its accent family on its neutrals), an appearance, an optional
-/// custom accent, and the ember's tint.
+/// custom accent, the ember's tint, and appearance layout/typography options.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct ThemeChoice {
-    /// The preset's id (`paper`, `graphite`, `blue`, ...).
+    /// The preset's id (`linear`, `raycast`, `paper`, `graphite`, ...).
     pub preset: String,
     /// Light, dark or system.
     pub appearance: Appearance,
@@ -48,19 +116,39 @@ pub struct ThemeChoice {
     /// before tints, or naming one no longer offered, reads as the default, `ember`.
     #[serde(rename = "emberTint", default = "default_tint")]
     pub ember_tint: String,
+    /// Interface spacing density (`compact`, `comfortable` or `spacious`).
+    #[serde(default)]
+    pub density: Density,
+    /// Corner rounding (`sharp`, `balanced` or `rounded`).
+    #[serde(default)]
+    pub radius: Radius,
+    /// Preferred UI font (`sans`, `geometric`, `editorial` or `mono`).
+    #[serde(default)]
+    pub font: Font,
+    /// Contrast level (`standard` or `high`).
+    #[serde(default)]
+    pub contrast: ContrastMode,
+    /// How chat messages are framed (`open` or `bubbles`).
+    #[serde(rename = "chatStyle", default)]
+    pub chat_style: ChatStyle,
     /// When it last changed; none: never set (the default).
     pub at: Option<Timestamp>,
 }
 
 impl Default for ThemeChoice {
-    /// The server's default: the paper preset, following the system, the ember in its own
-    /// colours, never set.
+    /// The server's default: the linear preset, following the system, the ember in its own
+    /// colours, standard layout/typography options, never set.
     fn default() -> Self {
         Self {
             preset: DEFAULT_PRESET.to_owned(),
             appearance: Appearance::System,
             accent: None,
             ember_tint: default_tint(),
+            density: Density::default(),
+            radius: Radius::default(),
+            font: Font::default(),
+            contrast: ContrastMode::default(),
+            chat_style: ChatStyle::default(),
             at: None,
         }
     }
@@ -148,6 +236,12 @@ pub struct Preset {
     pub id: String,
     /// Its name, as shown.
     pub name: String,
+    /// A short description for pickers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tagline: Option<String>,
+    /// Its grouping (`modern` or `classic`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
     /// Its colours in light mode.
     pub light: Tokens,
     /// Its colours in dark mode.
@@ -227,6 +321,26 @@ pub struct ThemeChange {
     #[serde(default, rename = "emberTint", skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "validate", garde(ascii, length(min = 1, max = 32)))]
     pub ember_tint: Option<String>,
+    /// Interface spacing density; a word the contract doesn't know is refused.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "validate", garde(custom(crate::rules::known_density)))]
+    pub density: Option<Density>,
+    /// Corner rounding; a word the contract doesn't know is refused.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "validate", garde(custom(crate::rules::known_radius)))]
+    pub radius: Option<Radius>,
+    /// Preferred UI font; a word the contract doesn't know is refused.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "validate", garde(custom(crate::rules::known_font)))]
+    pub font: Option<Font>,
+    /// Contrast level; a word the contract doesn't know is refused.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "validate", garde(custom(crate::rules::known_contrast_mode)))]
+    pub contrast: Option<ContrastMode>,
+    /// How chat messages are framed; a word the contract doesn't know is refused.
+    #[serde(default, rename = "chatStyle", skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "validate", garde(custom(crate::rules::known_chat_style)))]
+    pub chat_style: Option<ChatStyle>,
     /// Work the page out without saving it.
     #[serde(default, skip_serializing_if = "crate::serde_util::is_false")]
     #[cfg_attr(feature = "validate", garde(skip))]
@@ -327,9 +441,14 @@ mod tests {
     #[test]
     fn the_default_choice_is_the_servers() {
         let choice = ThemeChoice::default();
-        assert_eq!(choice.preset, "paper");
+        assert_eq!(choice.preset, "linear");
         assert_eq!(choice.appearance, Appearance::System);
         assert_eq!(choice.ember_tint, "ember");
+        assert_eq!(choice.density, Density::Comfortable);
+        assert_eq!(choice.radius, Radius::Balanced);
+        assert_eq!(choice.font, Font::Sans);
+        assert_eq!(choice.contrast, ContrastMode::Standard);
+        assert_eq!(choice.chat_style, ChatStyle::Open);
         assert_eq!(Appearance::default(), Appearance::System);
     }
 
@@ -340,14 +459,29 @@ mod tests {
         )
         .unwrap();
         assert_eq!(old.ember_tint, DEFAULT_TINT);
+        assert_eq!(old.density, Density::Comfortable);
+        assert_eq!(old.radius, Radius::Balanced);
+        assert_eq!(old.font, Font::Sans);
+        assert_eq!(old.contrast, ContrastMode::Standard);
+        assert_eq!(old.chat_style, ChatStyle::Open);
         let json = serde_json::to_value(&old).unwrap();
         assert_eq!(json["emberTint"], "ember");
-        let change: ThemeChange = serde_json::from_str(r#"{"emberTint":"coral"}"#).unwrap();
+        assert_eq!(json["density"], "comfortable");
+        assert_eq!(json["radius"], "balanced");
+        assert_eq!(json["font"], "sans");
+        assert_eq!(json["contrast"], "standard");
+        assert_eq!(json["chatStyle"], "open");
+        let change: ThemeChange = serde_json::from_str(
+            r#"{"emberTint":"coral","density":"compact","chatStyle":"bubbles"}"#,
+        )
+        .unwrap();
         assert_eq!(change.ember_tint.as_deref(), Some("coral"));
+        assert_eq!(change.density, Some(Density::Compact));
+        assert_eq!(change.chat_style, Some(ChatStyle::Bubbles));
         assert_eq!(
             serde_json::to_string(&ThemeChange::default()).unwrap(),
             "{}",
-            "a tint left out is kept"
+            "a tint and appearance options left out are kept"
         );
     }
 }

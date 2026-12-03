@@ -14759,6 +14759,14 @@
           }
         }
       },
+      "ChatStyle": {
+        "type": "string",
+        "description": "One of: open, bubbles. A newer server may send another word; clients keep it as it is.",
+        "examples": [
+          "open",
+          "bubbles"
+        ]
+      },
       "Checkin": {
         "type": "object",
         "description": "A check-in the assistant scheduled: at `at` it is woken with `why`, in the room that asked.",
@@ -15781,6 +15789,14 @@
           }
         }
       },
+      "ContrastMode": {
+        "type": "string",
+        "description": "One of: standard, high. A newer server may send another word; clients keep it as it is.",
+        "examples": [
+          "standard",
+          "high"
+        ]
+      },
       "Cpu": {
         "type": "object",
         "description": "Processor figures.",
@@ -16107,6 +16123,15 @@
             "description": "Why, if the approver says."
           }
         }
+      },
+      "Density": {
+        "type": "string",
+        "description": "One of: compact, comfortable, spacious. A newer server may send another word; clients keep it as it is.",
+        "examples": [
+          "compact",
+          "comfortable",
+          "spacious"
+        ]
       },
       "Device": {
         "type": "object",
@@ -17644,6 +17669,16 @@
             ]
           }
         }
+      },
+      "Font": {
+        "type": "string",
+        "description": "One of: sans, geometric, editorial, mono. A newer server may send another word; clients keep it as it is.",
+        "examples": [
+          "sans",
+          "geometric",
+          "editorial",
+          "mono"
+        ]
       },
       "ForgetPreview": {
         "type": "object",
@@ -22586,6 +22621,20 @@
             "type": "string",
             "description": "Its name, as shown."
           },
+          "tagline": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A short description for pickers."
+          },
+          "group": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its grouping (`modern` or `classic`)."
+          },
           "light": {
             "$ref": "#/components/schemas/Tokens",
             "description": "Its colours in light mode."
@@ -23207,6 +23256,15 @@
             "description": "True when `text` is a user-selected excerpt rather than an auto-truncated preview of the\nwhole message. Omitted when false."
           }
         }
+      },
+      "Radius": {
+        "type": "string",
+        "description": "One of: sharp, balanced, rounded. A newer server may send another word; clients keep it as it is.",
+        "examples": [
+          "sharp",
+          "balanced",
+          "rounded"
+        ]
       },
       "ReceivedTrack": {
         "type": "object",
@@ -27890,6 +27948,61 @@
             ],
             "description": "The ember's tint's id. Lower-case ASCII, 1 to 32 characters (the server trims and\nlower-cases)."
           },
+          "density": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Density",
+                "description": "Interface spacing density; a word the contract doesn't know is refused."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "radius": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Radius",
+                "description": "Corner rounding; a word the contract doesn't know is refused."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "font": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Font",
+                "description": "Preferred UI font; a word the contract doesn't know is refused."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "contrast": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ContrastMode",
+                "description": "Contrast level; a word the contract doesn't know is refused."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "chatStyle": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ChatStyle",
+                "description": "How chat messages are framed; a word the contract doesn't know is refused."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "preview": {
             "type": "boolean",
             "description": "Work the page out without saving it."
@@ -27898,7 +28011,7 @@
       },
       "ThemeChoice": {
         "type": "object",
-        "description": "A theme choice: a preset (its accent family on its neutrals), an appearance, an optional\ncustom accent, and the ember's tint.",
+        "description": "A theme choice: a preset (its accent family on its neutrals), an appearance, an optional\ncustom accent, the ember's tint, and appearance layout/typography options.",
         "required": [
           "preset",
           "appearance"
@@ -27906,7 +28019,7 @@
         "properties": {
           "preset": {
             "type": "string",
-            "description": "The preset's id (`paper`, `graphite`, `blue`, ...)."
+            "description": "The preset's id (`linear`, `raycast`, `paper`, `graphite`, ...)."
           },
           "appearance": {
             "$ref": "#/components/schemas/Appearance",
@@ -27922,6 +28035,26 @@
           "emberTint": {
             "type": "string",
             "description": "The tint the ember's face is drawn in (`ember`, `amber`, `coral` or `blue`); a choice saved\nbefore tints, or naming one no longer offered, reads as the default, `ember`."
+          },
+          "density": {
+            "$ref": "#/components/schemas/Density",
+            "description": "Interface spacing density (`compact`, `comfortable` or `spacious`)."
+          },
+          "radius": {
+            "$ref": "#/components/schemas/Radius",
+            "description": "Corner rounding (`sharp`, `balanced` or `rounded`)."
+          },
+          "font": {
+            "$ref": "#/components/schemas/Font",
+            "description": "Preferred UI font (`sans`, `geometric`, `editorial` or `mono`)."
+          },
+          "contrast": {
+            "$ref": "#/components/schemas/ContrastMode",
+            "description": "Contrast level (`standard` or `high`)."
+          },
+          "chatStyle": {
+            "$ref": "#/components/schemas/ChatStyle",
+            "description": "How chat messages are framed (`open` or `bubbles`)."
           },
           "at": {
             "oneOf": [

@@ -11,7 +11,9 @@
 use crate::chat::ChatFile;
 use crate::ids::{ApproverId, ConfiguredAgentId};
 use crate::tasks::AskKind;
-use crate::theme::{AccentChange, Appearance, is_hex_colour};
+use crate::theme::{
+    AccentChange, Appearance, ChatStyle, ContrastMode, Density, Font, Radius, is_hex_colour,
+};
 
 /// Text that isn't empty or only whitespace: the server trims what it reads, so blank text is
 /// no text.
@@ -111,18 +113,52 @@ pub(crate) fn no_parent_segments(path: &Option<String>, _context: &()) -> garde:
     Ok(())
 }
 
-/// An appearance, when given, is one this contract knows.
-pub(crate) fn known_appearance(appearance: &Option<Appearance>, _context: &()) -> garde::Result {
-    if appearance
-        .as_ref()
-        .is_some_and(|appearance| !appearance.is_known())
-    {
-        return Err(garde::Error::new(format!(
-            "one of {}",
-            Appearance::KNOWN.join(", ")
-        )));
+fn check_known(known: bool, words: &[&str]) -> garde::Result {
+    if !known {
+        return Err(garde::Error::new(format!("one of {}", words.join(", "))));
     }
     Ok(())
+}
+
+/// An appearance, when given, is one this contract knows.
+pub(crate) fn known_appearance(appearance: &Option<Appearance>, _context: &()) -> garde::Result {
+    appearance
+        .as_ref()
+        .map_or(Ok(()), |v| check_known(v.is_known(), Appearance::KNOWN))
+}
+
+/// A density, when given, is one this contract knows.
+pub(crate) fn known_density(density: &Option<Density>, _context: &()) -> garde::Result {
+    density
+        .as_ref()
+        .map_or(Ok(()), |v| check_known(v.is_known(), Density::KNOWN))
+}
+
+/// A radius, when given, is one this contract knows.
+pub(crate) fn known_radius(radius: &Option<Radius>, _context: &()) -> garde::Result {
+    radius
+        .as_ref()
+        .map_or(Ok(()), |v| check_known(v.is_known(), Radius::KNOWN))
+}
+
+/// A font, when given, is one this contract knows.
+pub(crate) fn known_font(font: &Option<Font>, _context: &()) -> garde::Result {
+    font.as_ref()
+        .map_or(Ok(()), |v| check_known(v.is_known(), Font::KNOWN))
+}
+
+/// A contrast mode, when given, is one this contract knows.
+pub(crate) fn known_contrast_mode(contrast: &Option<ContrastMode>, _context: &()) -> garde::Result {
+    contrast
+        .as_ref()
+        .map_or(Ok(()), |v| check_known(v.is_known(), ContrastMode::KNOWN))
+}
+
+/// A chat style, when given, is one this contract knows.
+pub(crate) fn known_chat_style(chat_style: &Option<ChatStyle>, _context: &()) -> garde::Result {
+    chat_style
+        .as_ref()
+        .map_or(Ok(()), |v| check_known(v.is_known(), ChatStyle::KNOWN))
 }
 
 /// An ask's kind, when given, is one this contract knows.

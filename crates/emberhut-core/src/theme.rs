@@ -1,18 +1,19 @@
-//! The theme: a preset (an accent family on its neutrals), an appearance and an optional custom
-//! accent, turned into the colour tokens every app draws with. Most presets share the graphite
-//! neutrals; paper, the default, has its own: warm kraft grounds and brown-black ink with an
-//! ember accent. An accent is held to WCAG AA (4.5:1) as text on the background and the surface
-//! and under its own text: one too light for light mode is darkened, one too dark for dark mode
-//! lightened, a step at a time, only as far as it needs. The choice also names a tint for the
-//! ember's face: the colours its glowing coal is drawn in.
+//! The theme: a preset (an accent family on its neutrals), an appearance, an optional custom
+//! accent, and layout/typography choices turned into the colour tokens every app draws with.
+//! Linear, the default, pairs crisp obsidian dark and alabaster light neutrals with an
+//! indigo-violet accent; curated modern presets sit beside the classic paper and slate palettes.
+//! An accent is held to WCAG AA (4.5:1) as text on the background and the surface and under its
+//! own text: one too light for light mode is darkened, one too dark for dark mode lightened, a
+//! step at a time, only as far as it needs. The choice also names a tint for the ember's face:
+//! the colours its glowing coal is drawn in.
 
 use std::fmt;
 
 /// The presets' version: a client keeps its cache per version.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 /// The preset a choice starts from.
-pub const DEFAULT_PRESET: &str = "paper";
+pub const DEFAULT_PRESET: &str = "linear";
 
 /// The token names, in the order the API lists them.
 pub const NAMES: [&str; 14] = [
@@ -110,6 +111,10 @@ pub struct Preset {
     pub id: &'static str,
     /// Its name, as shown.
     pub name: &'static str,
+    /// A short description for pickers.
+    pub tagline: &'static str,
+    /// The preset's grouping (`modern` or `classic`).
+    pub group: &'static str,
     /// The accent in light mode.
     pub light: &'static str,
     /// The accent in dark mode.
@@ -120,15 +125,18 @@ pub struct Preset {
     neutrals: (&'static Neutrals, &'static Neutrals),
 }
 
-const fn preset(
+const fn classic_preset(
     id: &'static str,
     name: &'static str,
+    tagline: &'static str,
     light: &'static str,
     dark: &'static str,
 ) -> Preset {
     Preset {
         id,
         name,
+        tagline,
+        group: "classic",
         light,
         dark,
         blue_info: true,
@@ -136,22 +144,120 @@ const fn preset(
     }
 }
 
-/// Every preset, in the order the API lists them.
-pub const PRESETS: [Preset; 8] = [
+const fn modern_preset(
+    id: &'static str,
+    name: &'static str,
+    tagline: &'static str,
+    light: &'static str,
+    dark: &'static str,
+    neutrals: (&'static Neutrals, &'static Neutrals),
+) -> Preset {
     Preset {
-        neutrals: (&PAPER_LIGHT, &PAPER_DARK),
-        ..preset("paper", "Paper", "#B83D0C", "#FF9A5A")
-    },
-    preset("graphite", "Graphite", "#374151", "#D1D5DB"),
+        id,
+        name,
+        tagline,
+        group: "modern",
+        light,
+        dark,
+        blue_info: true,
+        neutrals,
+    }
+}
+
+/// Every preset, the default first, in the order the API lists them.
+pub const PRESETS: [Preset; 14] = [
+    modern_preset(
+        "linear",
+        "Linear",
+        "Crisp obsidian & indigo",
+        "#4F46E5",
+        "#818CF8",
+        (&LINEAR_LIGHT, &LINEAR_DARK),
+    ),
+    modern_preset(
+        "raycast",
+        "Raycast",
+        "Deep carbon & crimson",
+        "#DC2626",
+        "#FF6B6B",
+        (&RAYCAST_LIGHT, &RAYCAST_DARK),
+    ),
     Preset {
         blue_info: false,
-        ..preset("blue", "Blue", "#2563EB", "#60A5FA")
+        ..modern_preset(
+            "arc",
+            "Arc",
+            "Midnight navy & cobalt",
+            "#2563EB",
+            "#60A5FA",
+            (&ARC_LIGHT, &ARC_DARK),
+        )
     },
-    preset("teal", "Teal", "#0F766E", "#2DD4BF"),
-    preset("green", "Green", "#15803D", "#4ADE80"),
-    preset("orange", "Orange", "#C2410C", "#FB923C"),
-    preset("rose", "Rose", "#BE185D", "#FB7EA8"),
-    preset("purple", "Purple", "#7C3AED", "#A78BFA"),
+    modern_preset(
+        "obsidian",
+        "Obsidian",
+        "True OLED black & silver",
+        "#232634",
+        "#DCE0F0",
+        (&OBSIDIAN_LIGHT, &OBSIDIAN_DARK),
+    ),
+    Preset {
+        blue_info: false,
+        ..modern_preset(
+            "nord",
+            "Nord",
+            "Arctic slate & frost",
+            "#0369A1",
+            "#38BDF8",
+            (&NORD_LIGHT, &NORD_DARK),
+        )
+    },
+    modern_preset(
+        "emerald",
+        "Emerald",
+        "Forest charcoal & emerald",
+        "#047857",
+        "#34D399",
+        (&EMERALD_LIGHT, &EMERALD_DARK),
+    ),
+    Preset {
+        neutrals: (&PAPER_LIGHT, &PAPER_DARK),
+        ..classic_preset("paper", "Paper", "Warm kraft & ember", "#B83D0C", "#FF9A5A")
+    },
+    classic_preset(
+        "graphite",
+        "Graphite",
+        "Neutral slate & monochrome",
+        "#374151",
+        "#D1D5DB",
+    ),
+    Preset {
+        blue_info: false,
+        ..classic_preset("blue", "Blue", "Classic slate & blue", "#2563EB", "#60A5FA")
+    },
+    classic_preset("teal", "Teal", "Classic slate & teal", "#0F766E", "#2DD4BF"),
+    classic_preset(
+        "green",
+        "Green",
+        "Classic slate & green",
+        "#15803D",
+        "#4ADE80",
+    ),
+    classic_preset(
+        "orange",
+        "Orange",
+        "Classic slate & orange",
+        "#C2410C",
+        "#FB923C",
+    ),
+    classic_preset("rose", "Rose", "Classic slate & rose", "#BE185D", "#FB7EA8"),
+    classic_preset(
+        "purple",
+        "Purple",
+        "Classic slate & purple",
+        "#7C3AED",
+        "#A78BFA",
+    ),
 ];
 
 /// Light, dark, or as the system is.
@@ -178,12 +284,131 @@ impl Appearance {
     }
 }
 
+/// Interface spacing density.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Density {
+    /// Tighter padding and spacing.
+    Compact,
+    /// Balanced spacing (the default).
+    #[default]
+    Comfortable,
+    /// Roomier padding and spacing.
+    Spacious,
+}
+
+impl Density {
+    /// The word for it.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Compact => "compact",
+            Self::Comfortable => "comfortable",
+            Self::Spacious => "spacious",
+        }
+    }
+}
+
+/// Corner rounding across cards, controls and inputs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Radius {
+    /// Crisp, tight corners.
+    Sharp,
+    /// Moderate rounding (the default).
+    #[default]
+    Balanced,
+    /// Softer, rounder corners.
+    Rounded,
+}
+
+impl Radius {
+    /// The word for it.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Sharp => "sharp",
+            Self::Balanced => "balanced",
+            Self::Rounded => "rounded",
+        }
+    }
+}
+
+/// Preferred UI font family.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Font {
+    /// Clean system sans-serif (the default).
+    #[default]
+    Sans,
+    /// Geometric sans-serif.
+    Geometric,
+    /// Editorial serif.
+    Editorial,
+    /// Monospace throughout.
+    Mono,
+}
+
+impl Font {
+    /// The word for it.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Sans => "sans",
+            Self::Geometric => "geometric",
+            Self::Editorial => "editorial",
+            Self::Mono => "mono",
+        }
+    }
+}
+
+/// Contrast level for derived borders and secondary text.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ContrastMode {
+    /// Standard contrast (the default).
+    #[default]
+    Standard,
+    /// Boosted border, muted and faint contrast.
+    High,
+}
+
+impl ContrastMode {
+    /// The word for it.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Standard => "standard",
+            Self::High => "high",
+        }
+    }
+}
+
+/// How messages are framed in chat.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ChatStyle {
+    /// Open editorial stream (the default).
+    #[default]
+    Open,
+    /// Contained message bubbles.
+    Bubbles,
+}
+
+impl ChatStyle {
+    /// The word for it.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Open => "open",
+            Self::Bubbles => "bubbles",
+        }
+    }
+}
+
 /// Why a theme change was refused; its text is what the app shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum ThemeRefusal {
     /// The change is not an object.
-    #[error("theme: {{ preset?, appearance?, accent?, emberTint? }}")]
+    #[error(
+        "theme: {{ preset?, appearance?, accent?, emberTint?, density?, radius?, font?, contrast?, chatStyle? }}"
+    )]
     NotAChange,
     /// Not one of the presets.
     #[error("preset: one of {}", PresetIds)]
@@ -197,6 +422,21 @@ pub enum ThemeRefusal {
     /// Not one of the ember's tints.
     #[error("emberTint: one of {}", TintIds)]
     Tint,
+    /// Not a density option.
+    #[error("density: compact, comfortable or spacious")]
+    Density,
+    /// Not a radius option.
+    #[error("radius: sharp, balanced or rounded")]
+    Radius,
+    /// Not a font option.
+    #[error("font: sans, geometric, editorial or mono")]
+    Font,
+    /// Not a contrast option.
+    #[error("contrast: standard or high")]
+    Contrast,
+    /// Not a chat style option.
+    #[error("chatStyle: open or bubbles")]
+    ChatStyle,
 }
 
 /// The presets' ids, comma separated.
@@ -275,6 +515,75 @@ pub fn appearance(asked: &str) -> Result<Appearance, ThemeRefusal> {
         "light" => Ok(Appearance::Light),
         "dark" => Ok(Appearance::Dark),
         _ => Err(ThemeRefusal::Appearance),
+    }
+}
+
+/// The density `asked` names (trimmed, in any case).
+///
+/// # Errors
+///
+/// [`ThemeRefusal::Density`].
+pub fn density(asked: &str) -> Result<Density, ThemeRefusal> {
+    match asked.trim().to_lowercase().as_str() {
+        "compact" => Ok(Density::Compact),
+        "comfortable" => Ok(Density::Comfortable),
+        "spacious" => Ok(Density::Spacious),
+        _ => Err(ThemeRefusal::Density),
+    }
+}
+
+/// The radius `asked` names (trimmed, in any case).
+///
+/// # Errors
+///
+/// [`ThemeRefusal::Radius`].
+pub fn radius(asked: &str) -> Result<Radius, ThemeRefusal> {
+    match asked.trim().to_lowercase().as_str() {
+        "sharp" => Ok(Radius::Sharp),
+        "balanced" => Ok(Radius::Balanced),
+        "rounded" => Ok(Radius::Rounded),
+        _ => Err(ThemeRefusal::Radius),
+    }
+}
+
+/// The font `asked` names (trimmed, in any case).
+///
+/// # Errors
+///
+/// [`ThemeRefusal::Font`].
+pub fn font(asked: &str) -> Result<Font, ThemeRefusal> {
+    match asked.trim().to_lowercase().as_str() {
+        "sans" => Ok(Font::Sans),
+        "geometric" => Ok(Font::Geometric),
+        "editorial" => Ok(Font::Editorial),
+        "mono" => Ok(Font::Mono),
+        _ => Err(ThemeRefusal::Font),
+    }
+}
+
+/// The contrast mode `asked` names (trimmed, in any case).
+///
+/// # Errors
+///
+/// [`ThemeRefusal::Contrast`].
+pub fn contrast_mode(asked: &str) -> Result<ContrastMode, ThemeRefusal> {
+    match asked.trim().to_lowercase().as_str() {
+        "standard" => Ok(ContrastMode::Standard),
+        "high" => Ok(ContrastMode::High),
+        _ => Err(ThemeRefusal::Contrast),
+    }
+}
+
+/// The chat style `asked` names (trimmed, in any case).
+///
+/// # Errors
+///
+/// [`ThemeRefusal::ChatStyle`].
+pub fn chat_style(asked: &str) -> Result<ChatStyle, ThemeRefusal> {
+    match asked.trim().to_lowercase().as_str() {
+        "open" => Ok(ChatStyle::Open),
+        "bubbles" => Ok(ChatStyle::Bubbles),
+        _ => Err(ThemeRefusal::ChatStyle),
     }
 }
 
@@ -392,6 +701,212 @@ const DARK: Neutrals = Neutrals {
     on_dark: "#0B0D10",
 };
 
+/// Linear in light mode: crisp alabaster grounds and deep slate-black ink.
+const LINEAR_LIGHT: Neutrals = Neutrals {
+    background: "#F9FAFB",
+    surface: "#FFFFFF",
+    surface_raised: "#F3F4F6",
+    border: "#E5E7EB",
+    text: "#111318",
+    muted: "#525866",
+    faint: "#616877",
+    success: "#166534",
+    warn: "#925400",
+    danger: "#B91C1C",
+    blue: "#1D4ED8",
+    cyan: "#0E7490",
+    on_light: "#FFFFFF",
+    on_dark: "#0B0C0E",
+};
+
+/// Linear in dark mode: crisp obsidian grounds and high-clarity silver ink.
+const LINEAR_DARK: Neutrals = Neutrals {
+    background: "#0B0C0E",
+    surface: "#111215",
+    surface_raised: "#181A1F",
+    border: "#23262E",
+    text: "#F2F3F5",
+    muted: "#9BA1AE",
+    faint: "#858C9B",
+    success: "#4ADE80",
+    warn: "#FACC15",
+    danger: "#F87171",
+    blue: "#60A5FA",
+    cyan: "#22D3EE",
+    on_light: "#FFFFFF",
+    on_dark: "#0B0C0E",
+};
+
+const RAYCAST_LIGHT: Neutrals = Neutrals {
+    background: "#FAFAFC",
+    surface: "#FFFFFF",
+    surface_raised: "#F1F1F5",
+    border: "#E2E2E9",
+    text: "#121216",
+    muted: "#52525E",
+    faint: "#61616F",
+    success: "#166534",
+    warn: "#925400",
+    danger: "#9F1239",
+    blue: "#1D4ED8",
+    cyan: "#0E7490",
+    on_light: "#FFFFFF",
+    on_dark: "#0D0D10",
+};
+
+const RAYCAST_DARK: Neutrals = Neutrals {
+    background: "#0D0D10",
+    surface: "#141419",
+    surface_raised: "#1C1C24",
+    border: "#2A2A35",
+    text: "#F3F3F6",
+    muted: "#A1A1B0",
+    faint: "#88889A",
+    success: "#4ADE80",
+    warn: "#FBBF24",
+    danger: "#FB7185",
+    blue: "#60A5FA",
+    cyan: "#22D3EE",
+    on_light: "#FFFFFF",
+    on_dark: "#0D0D10",
+};
+
+const ARC_LIGHT: Neutrals = Neutrals {
+    background: "#F5F8FC",
+    surface: "#FFFFFF",
+    surface_raised: "#EBF1F9",
+    border: "#D8E2F0",
+    text: "#0F172A",
+    muted: "#475569",
+    faint: "#5C6B80",
+    success: "#166534",
+    warn: "#925400",
+    danger: "#B91C1C",
+    blue: "#1D4ED8",
+    cyan: "#0E7490",
+    on_light: "#FFFFFF",
+    on_dark: "#0B0F1A",
+};
+
+const ARC_DARK: Neutrals = Neutrals {
+    background: "#0B0F1A",
+    surface: "#111726",
+    surface_raised: "#192136",
+    border: "#26324D",
+    text: "#EDF2FA",
+    muted: "#9AA8C2",
+    faint: "#8796B2",
+    success: "#4ADE80",
+    warn: "#FACC15",
+    danger: "#F87171",
+    blue: "#60A5FA",
+    cyan: "#22D3EE",
+    on_light: "#FFFFFF",
+    on_dark: "#0B0F1A",
+};
+
+const OBSIDIAN_LIGHT: Neutrals = Neutrals {
+    background: "#FFFFFF",
+    surface: "#F7F8FA",
+    surface_raised: "#ECEEF2",
+    border: "#D8DCE3",
+    text: "#0A0B0E",
+    muted: "#4B505C",
+    faint: "#5E6472",
+    success: "#166534",
+    warn: "#925400",
+    danger: "#B91C1C",
+    blue: "#1D4ED8",
+    cyan: "#0E7490",
+    on_light: "#FFFFFF",
+    on_dark: "#000000",
+};
+
+const OBSIDIAN_DARK: Neutrals = Neutrals {
+    background: "#000000",
+    surface: "#0A0B0E",
+    surface_raised: "#14161B",
+    border: "#242730",
+    text: "#FFFFFF",
+    muted: "#A1A7B5",
+    faint: "#848B9B",
+    success: "#4ADE80",
+    warn: "#FACC15",
+    danger: "#F87171",
+    blue: "#60A5FA",
+    cyan: "#22D3EE",
+    on_light: "#FFFFFF",
+    on_dark: "#000000",
+};
+
+const NORD_LIGHT: Neutrals = Neutrals {
+    background: "#F4F7FA",
+    surface: "#FFFFFF",
+    surface_raised: "#E8EEF4",
+    border: "#D5DFE9",
+    text: "#1A212C",
+    muted: "#4C586A",
+    faint: "#5C687B",
+    success: "#166534",
+    warn: "#925400",
+    danger: "#B91C1C",
+    blue: "#1D4ED8",
+    cyan: "#0E7490",
+    on_light: "#FFFFFF",
+    on_dark: "#151A22",
+};
+
+const NORD_DARK: Neutrals = Neutrals {
+    background: "#151A22",
+    surface: "#1C222D",
+    surface_raised: "#242C3A",
+    border: "#333E52",
+    text: "#ECEFF4",
+    muted: "#A7B4C9",
+    faint: "#91A0B8",
+    success: "#7FD89A",
+    warn: "#F2C96B",
+    danger: "#F87B87",
+    blue: "#7AB8F5",
+    cyan: "#67E8F9",
+    on_light: "#FFFFFF",
+    on_dark: "#151A22",
+};
+
+const EMERALD_LIGHT: Neutrals = Neutrals {
+    background: "#F4FAF7",
+    surface: "#FFFFFF",
+    surface_raised: "#E8F3EE",
+    border: "#D2E4DC",
+    text: "#0F1F1A",
+    muted: "#425C53",
+    faint: "#546D64",
+    success: "#166534",
+    warn: "#925400",
+    danger: "#B91C1C",
+    blue: "#1D4ED8",
+    cyan: "#0E7490",
+    on_light: "#FFFFFF",
+    on_dark: "#0A110F",
+};
+
+const EMERALD_DARK: Neutrals = Neutrals {
+    background: "#0A110F",
+    surface: "#101A17",
+    surface_raised: "#172420",
+    border: "#253832",
+    text: "#ECF5F1",
+    muted: "#98B3A9",
+    faint: "#829D93",
+    success: "#4ADE80",
+    warn: "#FACC15",
+    danger: "#F87171",
+    blue: "#60A5FA",
+    cyan: "#22D3EE",
+    on_light: "#FFFFFF",
+    on_dark: "#0A110F",
+};
+
 /// Paper in light mode: kraft paper for the window, cream cards, paper a shade deeper for what
 /// is raised, the ink's own line at 12% on the paper, brown-black ink. Every text level and
 /// status colour reads 4.5:1 on all three grounds (the green is a step deeper than the brand's
@@ -435,6 +950,19 @@ const PAPER_DARK: Neutrals = Neutrals {
 /// in place of its own, in dark mode or light, and how readable the accent is.
 #[must_use]
 pub fn resolve(preset: &str, custom: Option<&str>, dark: bool) -> (Palette, Contrast) {
+    resolve_with_contrast(preset, custom, dark, ContrastMode::Standard)
+}
+
+/// The colours of `preset` (the default preset when it is not one), with the `custom` accent
+/// in place of its own, in dark mode or light, under `contrast_mode`, and how readable the accent
+/// is.
+#[must_use]
+pub fn resolve_with_contrast(
+    preset: &str,
+    custom: Option<&str>,
+    dark: bool,
+    contrast_mode: ContrastMode,
+) -> (Palette, Contrast) {
     let preset = PRESETS
         .iter()
         .find(|p| p.id == preset)
@@ -465,6 +993,14 @@ pub fn resolve(preset: &str, custom: Option<&str>, dark: bool) -> (Palette, Cont
         adjusted: accent != wanted,
         asked: wanted,
     };
+    let (border, muted, faint) = match contrast_mode {
+        ContrastMode::Standard => (n.border.to_owned(), n.muted.to_owned(), n.faint.to_owned()),
+        ContrastMode::High => (
+            mix(n.text, n.border, 0.42),
+            mix(n.text, n.muted, 0.45),
+            mix(n.text, n.faint, 0.35),
+        ),
+    };
     let palette = Palette {
         accent_soft: mix(&accent, n.surface, if dark { 0.22 } else { 0.12 }),
         on_accent: on.to_owned(),
@@ -472,10 +1008,10 @@ pub fn resolve(preset: &str, custom: Option<&str>, dark: bool) -> (Palette, Cont
         background: n.background.to_owned(),
         surface: n.surface.to_owned(),
         surface_raised: n.surface_raised.to_owned(),
-        border: n.border.to_owned(),
+        border,
         text: n.text.to_owned(),
-        muted: n.muted.to_owned(),
-        faint: n.faint.to_owned(),
+        muted,
+        faint,
         success: n.success.to_owned(),
         warn: n.warn.to_owned(),
         danger: n.danger.to_owned(),
@@ -681,9 +1217,53 @@ mod tests {
     }
 
     #[test]
-    fn the_paper_preset_is_the_default_and_resolves_to_its_colours() {
-        assert_eq!(DEFAULT_PRESET, "paper");
+    fn the_linear_preset_is_the_default_and_resolves_to_its_colours() {
+        assert_eq!(VERSION, 2);
+        assert_eq!(DEFAULT_PRESET, "linear");
         assert_eq!(PRESETS[0].id, DEFAULT_PRESET);
+        assert_eq!(PRESETS.len(), 14);
+        let mut ids: Vec<&str> = PRESETS.iter().map(|preset| preset.id).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), PRESETS.len());
+        for preset in PRESETS {
+            assert!(!preset.tagline.is_empty(), "{}", preset.id);
+            assert!(
+                matches!(preset.group, "modern" | "classic"),
+                "{}: {}",
+                preset.id,
+                preset.group
+            );
+        }
+
+        let (light, contrast) = resolve("linear", None, false);
+        assert_eq!(light.accent, "#4F46E5");
+        assert_eq!(light.accent_soft, "#EAE9FC");
+        assert_eq!(light.on_accent, "#FFFFFF");
+        assert_eq!(light.background, "#F9FAFB");
+        assert_eq!(light.surface, "#FFFFFF");
+        assert_eq!(light.surface_raised, "#F3F4F6");
+        assert_eq!(light.border, "#E5E7EB");
+        assert_eq!(light.text, "#111318");
+        assert_eq!(light.info, "#1D4ED8");
+        assert!(contrast.is_aa());
+        assert!(!contrast.adjusted);
+
+        let (dark, contrast) = resolve("linear", None, true);
+        assert_eq!(dark.accent, "#818CF8");
+        assert_eq!(dark.accent_soft, "#2A2D47");
+        assert_eq!(dark.on_accent, "#0B0C0E");
+        assert_eq!(dark.background, "#0B0C0E");
+        assert_eq!(dark.surface, "#111215");
+        assert_eq!(dark.surface_raised, "#181A1F");
+        assert_eq!(dark.border, "#23262E");
+        assert_eq!(dark.text, "#F2F3F5");
+        assert!(contrast.is_aa());
+        assert!(!contrast.adjusted);
+    }
+
+    #[test]
+    fn the_paper_preset_is_preserved_and_resolves_to_its_colours() {
         let (light, contrast) = resolve("paper", None, false);
         assert_eq!(light.accent, "#B83D0C");
         assert_eq!(light.on_accent, "#FFF8EF");
@@ -707,7 +1287,9 @@ mod tests {
         for preset in PRESETS.iter().map(|p| p.id) {
             for dark in [false, true] {
                 for custom in [None, Some("#2563EB")] {
-                    every_text_level_reads_aa(preset, custom, dark);
+                    for mode in [ContrastMode::Standard, ContrastMode::High] {
+                        every_text_level_reads_aa(preset, custom, dark, mode);
+                    }
                 }
             }
         }
@@ -715,8 +1297,20 @@ mod tests {
 
     /// Every text level and status colour of `preset` reads AA on all three grounds, and text
     /// reads AA on the accent and on its soft tint.
-    fn every_text_level_reads_aa(preset: &str, custom: Option<&str>, dark: bool) {
-        let (p, _) = resolve(preset, custom, dark);
+    fn every_text_level_reads_aa(
+        preset: &str,
+        custom: Option<&str>,
+        dark: bool,
+        mode: ContrastMode,
+    ) {
+        let (p, c) = resolve_with_contrast(preset, custom, dark, mode);
+        assert!(c.is_aa(), "{preset} dark={dark} {custom:?} accent contrast");
+        if custom.is_none() {
+            assert!(
+                !c.adjusted,
+                "{preset} dark={dark}: built-in accent should pass AA unadjusted"
+            );
+        }
         let grounds = [
             ("background", &p.background),
             ("surface", &p.surface),
@@ -736,8 +1330,8 @@ mod tests {
                 let r = ratio(ink, ground);
                 assert!(
                     r >= AA,
-                    "{preset} dark={dark} {custom:?} {ink_name} {ink} on {ground_name} {ground}: \
-                     {r:.2}"
+                    "{preset} dark={dark} mode={mode:?} {custom:?} {ink_name} {ink} on \
+                     {ground_name} {ground}: {r:.2}"
                 );
             }
         }
@@ -751,6 +1345,45 @@ mod tests {
             on_soft >= AA,
             "{preset} dark={dark} {custom:?} text on soft: {on_soft:.2}"
         );
+    }
+
+    #[test]
+    fn high_contrast_boosts_border_muted_and_faint_cleanly() {
+        for preset in PRESETS.iter().map(|p| p.id) {
+            for dark in [false, true] {
+                let (std_p, _) = resolve_with_contrast(preset, None, dark, ContrastMode::Standard);
+                let (high_p, _) = resolve_with_contrast(preset, None, dark, ContrastMode::High);
+                for (ground_name, ground) in [
+                    ("background", &std_p.background),
+                    ("surface", &std_p.surface),
+                ] {
+                    let high_border = ratio(&high_p.border, ground);
+                    let std_border = ratio(&std_p.border, ground);
+                    assert!(
+                        high_border >= 3.0 && high_border > std_border,
+                        "{preset} dark={dark} border on {ground_name}: high={high_border:.2} std={std_border:.2}"
+                    );
+                }
+                for (ground_name, ground) in [
+                    ("background", &std_p.background),
+                    ("surface", &std_p.surface),
+                    ("surfaceRaised", &std_p.surface_raised),
+                ] {
+                    let r_text = ratio(&high_p.text, ground);
+                    let r_muted = ratio(&high_p.muted, ground);
+                    let r_faint = ratio(&high_p.faint, ground);
+                    assert!(
+                        r_muted > ratio(&std_p.muted, ground)
+                            && r_faint > ratio(&std_p.faint, ground),
+                        "{preset} dark={dark} muted/faint boost on {ground_name}"
+                    );
+                    assert!(
+                        r_text > r_muted && r_muted > r_faint,
+                        "{preset} dark={dark} hierarchy on {ground_name}: text={r_text:.2} muted={r_muted:.2} faint={r_faint:.2}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]
@@ -778,16 +1411,17 @@ mod tests {
     fn an_unknown_preset_is_the_default() {
         assert_eq!(
             resolve("nowhere", None, false),
-            resolve("paper", None, false)
+            resolve("linear", None, false)
         );
     }
 
     #[test]
     fn changes_are_read_leniently() {
         assert_eq!(preset_id(" Teal "), Ok("teal"));
+        assert_eq!(preset_id(" Linear "), Ok("linear"));
         assert_eq!(
             preset_id("pink").unwrap_err().to_string(),
-            "preset: one of paper, graphite, blue, teal, green, orange, rose, purple"
+            "preset: one of linear, raycast, arc, obsidian, nord, emerald, paper, graphite, blue, teal, green, orange, rose, purple"
         );
         assert_eq!(appearance("DARK"), Ok(Appearance::Dark));
         assert_eq!(appearance("dim"), Err(ThemeRefusal::Appearance));
@@ -796,7 +1430,7 @@ mod tests {
         assert_eq!(accent(Some("red")), Err(ThemeRefusal::Accent));
         assert_eq!(
             ThemeRefusal::NotAChange.to_string(),
-            "theme: { preset?, appearance?, accent?, emberTint? }"
+            "theme: { preset?, appearance?, accent?, emberTint?, density?, radius?, font?, contrast?, chatStyle? }"
         );
         assert_eq!(tint_id(" Coral "), Ok("coral"));
         assert_eq!(
@@ -811,6 +1445,42 @@ mod tests {
         assert_eq!(saved_tint("rose"), DEFAULT_TINT);
         assert_eq!(saved_tint("sage"), DEFAULT_TINT);
         assert_eq!(saved_tint("blue"), "blue");
+
+        assert_eq!(density(" Compact "), Ok(Density::Compact));
+        assert_eq!(density("SPACIOUS"), Ok(Density::Spacious));
+        assert_eq!(
+            density("tiny").unwrap_err().to_string(),
+            "density: compact, comfortable or spacious"
+        );
+
+        assert_eq!(radius(" Sharp "), Ok(Radius::Sharp));
+        assert_eq!(radius("ROUNDED"), Ok(Radius::Rounded));
+        assert_eq!(
+            radius("pill").unwrap_err().to_string(),
+            "radius: sharp, balanced or rounded"
+        );
+
+        assert_eq!(font(" Geometric "), Ok(Font::Geometric));
+        assert_eq!(font("EDITORIAL"), Ok(Font::Editorial));
+        assert_eq!(font("mono"), Ok(Font::Mono));
+        assert_eq!(
+            font("serif").unwrap_err().to_string(),
+            "font: sans, geometric, editorial or mono"
+        );
+
+        assert_eq!(contrast_mode(" High "), Ok(ContrastMode::High));
+        assert_eq!(contrast_mode("STANDARD"), Ok(ContrastMode::Standard));
+        assert_eq!(
+            contrast_mode("max").unwrap_err().to_string(),
+            "contrast: standard or high"
+        );
+
+        assert_eq!(chat_style(" Bubbles "), Ok(ChatStyle::Bubbles));
+        assert_eq!(chat_style("OPEN"), Ok(ChatStyle::Open));
+        assert_eq!(
+            chat_style("cards").unwrap_err().to_string(),
+            "chatStyle: open or bubbles"
+        );
     }
 
     #[test]
