@@ -147,6 +147,33 @@ describe("Flagship Chat UI surfaces", () => {
     expect(screen.getByText("Wire API client")).toBeInTheDocument();
   });
 
+  it("renders streaming markdown inside streaming-bubble without a stray pulsing dot underneath", async () => {
+    render(
+      <ThemeProvider initialReducedMotion={false}>
+        <LiveTurnView
+          onOpenLink={vi.fn()}
+          live={{
+            turn: 9,
+            doing: "Running: vitest",
+            text: "Partial streamed reply while tools are running.",
+            startedAt: new Date(Date.now() - 4_000).toISOString(),
+          }}
+        />
+      </ThemeProvider>,
+    );
+
+    expect(screen.getByText("Running: vitest")).toBeInTheDocument();
+    const bubble = await waitFor(() => {
+      const el = screen.getByTestId("streaming-bubble");
+      expect(el).toHaveTextContent("Partial streamed reply while tools are running.");
+      return el;
+    });
+
+    expect(bubble.children).toHaveLength(1);
+    expect(bubble.querySelector(".animate-pulse")).toBeNull();
+    expect(bubble.querySelector('[aria-hidden="true"]')).toBeNull();
+  });
+
   it("renders PinnedMessagesBar popover with Jump and optimistic Unpin rollback on failure", async () => {
     const onJump = vi.fn();
     const onUnpin = vi.fn(() => Promise.reject(new Error("Network offline")));

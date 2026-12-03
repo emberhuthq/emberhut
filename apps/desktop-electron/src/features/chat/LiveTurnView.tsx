@@ -202,11 +202,6 @@ export function LiveTurnView({ live, onOpenLink, resolveTaskTitle }: LiveTurnVie
       {revealedText.length > 0 && (
         <div data-testid="streaming-bubble" className="w-full py-0.5 text-[14.5px] text-[var(--eh-text)]">
           <Markdown source={revealedText} onOpenLink={onOpenLink} taskRefs resolveTaskTitle={resolveTaskTitle} />
-          {!reducedMotion && (
-            <div className="pt-1.5">
-              <span aria-hidden="true" className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--eh-accent)]" />
-            </div>
-          )}
         </div>
       )}
     </div>
