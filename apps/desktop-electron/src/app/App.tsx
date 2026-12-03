@@ -135,7 +135,7 @@ function AppInner({ startup }: { startup: StartupParams }) {
         const candidateUrls = [...(hut?.url ? [hut.url] : []), ...savedUrls.filter((u) => u !== hut?.url)];
         for (const url of candidateUrls) {
           const saved = await bridge.credentials.getSession(url).catch(() => null);
-          if (saved && saved.accessToken) {
+          if (saved && (saved.accessToken || saved.refreshToken)) {
             await store.getState().connect({
               primaryUrl: saved.serverUrl,
               accessToken: saved.accessToken,
@@ -159,7 +159,8 @@ function AppInner({ startup }: { startup: StartupParams }) {
             serverUrl: hut.url,
             accessToken: paired.access,
             ...(paired.refresh ? { refreshToken: paired.refresh } : {}),
-            ...(paired.device ? { deviceId: paired.device } : {}),
+            ...(paired.expires ? { expires: paired.expires } : {}),
+            ...(typeof paired.device === "number" ? { deviceId: paired.device } : {}),
           };
           await bridge.credentials.setSession(session);
           await store.getState().connect({

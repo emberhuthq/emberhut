@@ -1,5 +1,5 @@
 import { createStore, type StoreApi } from "zustand/vanilla";
-import { ApiError, EmberhutApiClient } from "@/api/client.ts";
+import { ApiError, EmberhutApiClient, type RefreshedSession, type SignedOutReason } from "@/api/client.ts";
 import { FailoverController, type FailoverSnapshot } from "@/api/failover.ts";
 import type {
   BusySendMode,
@@ -56,7 +56,7 @@ import {
 } from "./previewFixtures.ts";
 import { PREVIEW_SAMPLE_FILES } from "@/features/phase4PreviewData.ts";
 
-export type ConnectionMode = "preview" | "live" | "fallback" | "reconnecting" | "offline";
+export type ConnectionMode = "preview" | "live" | "fallback" | "reconnecting" | "offline" | "signed_out";
 
 export interface ReplyTarget {
   messageId: number;
@@ -325,7 +325,7 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
   let failoverCtrl: FailoverController | null = null;
   let sseAbort: AbortController | null = null;
   let reportAbort: AbortController | null = null;
-  let pollTimer: ReturnType<typeof setInterval> | null = null;
+  let pollTimer: ReturnType<typeof setTimeout> | null = null;
   let previewHistoryPage = 0;
   const notifiedMsgIds = new Set<number>();
   const seenNeedTaskIds = new Set<number>();
@@ -399,7 +399,7 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
     sseAbort?.abort();
     sseAbort = null;
     if (pollTimer !== null) {
-      clearInterval(pollTimer);
+      clearTimeout(pollTimer);
       pollTimer = null;
     }
   };
@@ -501,11 +501,13 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
             connectionMode:
               s.connectionMode === "preview"
                 ? "preview"
-                : following
-                  ? s.failover?.role === "fallback"
-                    ? "fallback"
-                    : "live"
-                  : "reconnecting",
+                : s.connectionMode === "signed_out"
+                  ? "signed_out"
+                  : following
+                    ? s.failover?.role === "fallback"
+                      ? "fallback"
+                      : "live"
+                    : "reconnecting",
           }));
         },
         onLegacyLive: (live) => {
@@ -588,12 +590,33 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
       })
       .catch(() => undefined);
 
-    pollTimer = setInterval(() => {
-      store
-        .getState()
-        .refreshRoomState(room)
-        .catch(() => undefined);
-    }, 10_000);
+    const POLL_BASE_MS = 10_000;
+    const POLL_MAX_MS = 60_000;
+    let pollFailures = 0;
+
+    const schedulePoll = () => {
+      if (controller.signal.aborted) return;
+      const curState = store.getState();
+      if (curState.connectionMode === "signed_out" || activeClient.isSignedOut()) return;
+      const delayMs = pollFailures === 0 ? POLL_BASE_MS : Math.min(POLL_MAX_MS, POLL_BASE_MS * 2 ** (pollFailures - 1));
+      pollTimer = setTimeout(() => {
+        pollTimer = null;
+        if (controller.signal.aborted) return;
+        const before = store.getState();
+        if (before.connectionMode === "signed_out" || activeClient.isSignedOut()) return;
+        before
+          .refreshRoomState(room)
+          .then(() => {
+            const after = store.getState();
+            if (controller.signal.aborted || after.connectionMode === "signed_out" || activeClient.isSignedOut()) return;
+            pollFailures = after.lastError ? pollFailures + 1 : 0;
+            schedulePoll();
+          })
+          .catch(() => undefined);
+      }, delayMs);
+    };
+
+    schedulePoll();
   };
 
   const initialReportPane: OpenReportState | null =
@@ -744,7 +767,7 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
           return;
         }
 
-        if (client && switching) {
+        if (client && switching && get().connectionMode !== "signed_out" && !client.isSignedOut()) {
           const primaryForCache = get().primaryUrl;
           if (primaryForCache && !get().roomMessages[roomId]?.length) {
             getDesktopBridge()
@@ -838,11 +861,34 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
         const myConnectGen = connectGeneration;
         liveStateArrived = false;
 
+        const effectiveAccessToken = accessToken ?? session?.accessToken ?? null;
+        const effectiveRefreshToken = session?.refreshToken ?? null;
+        const effectiveExpires = session?.expires ?? null;
+        const effectiveDeviceId = typeof session?.deviceId === "number" ? session.deviceId : null;
+
         const ctrl = new FailoverController({
-          primary: { baseUrl: primaryUrl, accessToken },
-          fallback: fallbackUrl ? { baseUrl: fallbackUrl, accessToken: fallbackToken ?? accessToken } : null,
+          primary: {
+            baseUrl: primaryUrl,
+            accessToken: effectiveAccessToken,
+            refreshToken: effectiveRefreshToken,
+            expires: effectiveExpires,
+            deviceId: effectiveDeviceId,
+          },
+          fallback: fallbackUrl
+            ? {
+                baseUrl: fallbackUrl,
+                accessToken: fallbackToken ?? effectiveAccessToken,
+                refreshToken: effectiveRefreshToken,
+                expires: effectiveExpires,
+                deviceId: effectiveDeviceId,
+              }
+            : null,
           fetchImpl: options.fetchImpl,
           onChange: (snapshot) => {
+            if (myConnectGen !== connectGeneration) return;
+            if (get().connectionMode === "signed_out" || ctrl.getActiveClient().isSignedOut()) {
+              return;
+            }
             const active = ctrl.getActiveClient();
             const changedClient = client !== active;
             client = active;
@@ -859,6 +905,66 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
                 .catch(() => undefined);
             }
           },
+        });
+
+        const handleSessionRefreshed = async (refreshed: RefreshedSession) => {
+          if (myConnectGen !== connectGeneration) return;
+          const prevSession = get().session;
+          const nextDeviceId = typeof refreshed.deviceId === "number" ? refreshed.deviceId : prevSession?.deviceId;
+          const nextExpires = refreshed.expires ?? prevSession?.expires;
+          const nextSession: SessionTokens = {
+            serverUrl: prevSession?.serverUrl ?? normalizedNext,
+            accessToken: refreshed.accessToken,
+            refreshToken: refreshed.refreshToken,
+            ...(typeof nextDeviceId === "number" ? { deviceId: nextDeviceId } : {}),
+            ...(nextExpires ? { expires: nextExpires } : {}),
+            ...(prevSession?.machineId ? { machineId: prevSession.machineId } : {}),
+            ...(prevSession?.deviceName ? { deviceName: prevSession.deviceName } : {}),
+            ...(prevSession?.pairedAt ? { pairedAt: prevSession.pairedAt } : {}),
+          };
+          ctrl.syncSessionTokens(refreshed);
+          set({ session: nextSession, lastError: null });
+          try {
+            await getDesktopBridge().credentials.setSession(nextSession);
+          } catch {
+            // Never break in-memory token update if Electron credential store is unavailable
+          }
+        };
+
+        const handleSignedOut = async (reason: SignedOutReason) => {
+          if (myConnectGen !== connectGeneration) return;
+          stopStreams();
+          ctrl.stop();
+          const activePrimary = get().primaryUrl;
+          const sessionServerUrl = get().session?.serverUrl ?? activePrimary ?? normalizedNext;
+          if (activePrimary) {
+            clearServerOfflineCache(activePrimary).catch(() => undefined);
+          }
+          clearHeicPreviewCache();
+          liveStateArrived = false;
+          set((s) => ({
+            connectionMode: "signed_out",
+            sseConnected: false,
+            lastError: "Sign in required",
+            ...(reason === "expired" ? { session: null } : {}),
+            liveTurn: s.liveTurn ? null : s.liveTurn,
+          }));
+          if (reason === "expired") {
+            try {
+              await getDesktopBridge().credentials.clearSession(sessionServerUrl);
+            } catch {
+              // Ignore credential clear errors outside desktop shell
+            }
+          }
+        };
+
+        ctrl.getPrimaryClient().setAuthCallbacks({
+          onSessionRefreshed: handleSessionRefreshed,
+          onSignedOut: handleSignedOut,
+        });
+        ctrl.getFallbackClient()?.setAuthCallbacks({
+          onSessionRefreshed: handleSessionRefreshed,
+          onSignedOut: handleSignedOut,
         });
         failoverCtrl = ctrl;
         client = ctrl.getActiveClient();
@@ -917,6 +1023,8 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
           .catch(() => undefined);
 
         const [stateResult, themeResult] = await Promise.allSettled([client.getStateCached(room, true), client.getTheme()]);
+        if (myConnectGen !== connectGeneration) return;
+        const isSignedOutNow = get().connectionMode === "signed_out" || client.isSignedOut();
         if (stateResult.status === "fulfilled") {
           applyServerState(store, stateResult.value);
         } else {
@@ -924,14 +1032,19 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
             clearServerOfflineCache(normalizedCacheUrl).catch(() => undefined);
             clearHeicPreviewCache();
           }
-          set({
-            lastError: stateResult.reason instanceof Error ? stateResult.reason.message : "Failed to connect",
-          });
+          if (!isSignedOutNow) {
+            set({
+              lastError: stateResult.reason instanceof Error ? stateResult.reason.message : "Failed to connect",
+            });
+          }
         }
         if (themeResult.status === "fulfilled") {
           (onThemePage ?? options.onThemeSync)?.(themeResult.value);
         }
 
+        if (myConnectGen !== connectGeneration || get().connectionMode === "signed_out" || client.isSignedOut()) {
+          return;
+        }
         ctrl.start();
         startRoomStream(store, client, room);
         get()
@@ -956,7 +1069,7 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
       },
 
       tryPrimary: async () => {
-        if (!failoverCtrl) return false;
+        if (!failoverCtrl || get().connectionMode === "signed_out") return false;
         const res = await failoverCtrl.tryPrimary();
         set({ failover: res.snapshot });
         if (res.switched) {
@@ -969,14 +1082,21 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
       },
 
       refreshRoomState: async (targetRoom) => {
-        if (!client) return;
+        if (!client || client.isSignedOut() || get().connectionMode === "signed_out") return;
         const room = targetRoom ?? get().activeRoom;
         try {
           const fresh = await client.getStateCached(room, true);
+          if (get().connectionMode === "signed_out") return;
           applyServerState(store, fresh);
           set({ lastError: null });
         } catch (err) {
-          if (err instanceof ApiError && err.status === 304) return;
+          if (err instanceof ApiError && err.status === 304) {
+            if (get().lastError !== null) set({ lastError: null });
+            return;
+          }
+          if (get().connectionMode === "signed_out" || client?.isSignedOut()) {
+            return;
+          }
           if (err instanceof ApiError && err.status === 401) {
             const activePrimary = get().primaryUrl;
             if (activePrimary) clearServerOfflineCache(activePrimary).catch(() => undefined);

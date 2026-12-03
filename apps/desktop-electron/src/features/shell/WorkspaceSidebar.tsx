@@ -99,8 +99,15 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
   const modKey = isMac ? "⌘" : "Ctrl+";
   const sidebarShortcut = isMac ? "⌃⌘S" : "Ctrl+Shift+S";
 
-  const degradedLabel = connectionMode === "fallback" ? "Fallback" : connectionMode === "reconnecting" ? "Reconnecting…" : "Offline";
-  const degradedTone = connectionMode === "offline" ? ("danger" as const) : ("warn" as const);
+  const degradedLabel =
+    connectionMode === "signed_out"
+      ? "Sign in required"
+      : connectionMode === "fallback"
+        ? "Fallback"
+        : connectionMode === "reconnecting"
+          ? "Reconnecting…"
+          : "Offline";
+  const degradedTone = connectionMode === "offline" || connectionMode === "signed_out" ? ("danger" as const) : ("warn" as const);
   const healthyTooltip = hutStatus?.running ? "Local hut active" : isLive ? "Synced" : "Demo workspace";
 
   const mainPrefs = mainRoom ? (roomNotificationsByRoom[mainRoom.id] ?? mainRoom.notifications ?? null) : null;
@@ -562,10 +569,14 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
 
       {/* Calm Consumer Footer: quiet Settings + subtle dot when healthy; calm status pill only when degraded */}
       <div className="shrink-0 border-t border-[var(--eh-border-subtle)] px-2.5 py-2">
-        {isDegraded ? (
+        {isDegraded || connectionMode === "signed_out" ? (
           <div className="flex flex-col gap-1.5 rounded-[10px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-2.5 py-2">
             <div className="flex items-center justify-between gap-2">
-              <Tooltip content={failover?.lastError ?? degradedLabel}>
+              <Tooltip
+                content={
+                  connectionMode === "signed_out" ? "Session expired — sign in to reconnect" : (failover?.lastError ?? degradedLabel)
+                }
+              >
                 <Badge tone={degradedTone} dot>
                   {degradedLabel}
                 </Badge>
@@ -575,7 +586,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
                 onClick={() => navigateTo({ kind: "connect" })}
                 className="text-[11.5px] font-medium text-[var(--eh-accent)] hover:underline"
               >
-                Switch hut
+                {connectionMode === "signed_out" ? "Sign in" : "Switch hut"}
               </button>
             </div>
             {connectionMode === "fallback" && (

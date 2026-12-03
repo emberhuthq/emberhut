@@ -340,4 +340,326 @@ describe("EmberhutApiClient per-room notifications & SSE live sync", () => {
       },
     });
   });
+
+  it("refreshes on 401 and retries /api/state while persisting rotated session", async () => {
+    const calls: Array<{ url: string; auth: string | null; body: unknown }> = [];
+    const refreshedSessions: unknown[] = [];
+    const rotatedExpiry = new Date(Date.now() + 600_000).toISOString();
+
+    const client = new EmberhutApiClient({
+      baseUrl: "http://127.0.0.1:18990",
+      accessToken: "expired-access",
+      refreshToken: "refresh-1",
+      expires: new Date(Date.now() + 300_000).toISOString(),
+      onSessionRefreshed: (session) => {
+        refreshedSessions.push(session);
+      },
+      fetchImpl: (input, init) => {
+        const url = urlString(input);
+        const path = new URL(url).pathname;
+        const headers = new Headers(init?.headers);
+        const auth = headers.get("Authorization");
+        calls.push({ url: path, auth, body: parseJsonBody(init?.body) });
+
+        if (path === "/api/auth/refresh") {
+          return Promise.resolve(
+            jsonResponse(200, {
+              ok: true,
+              access: "fresh-access",
+              refresh: "refresh-2",
+              device: 13,
+              expires: rotatedExpiry,
+            }),
+          );
+        }
+        if (path === "/api/state") {
+          if (auth !== "Bearer fresh-access") {
+            return Promise.resolve(jsonResponse(401, { error: "Sign in first.", signIn: true }));
+          }
+          return Promise.resolve(
+            jsonResponse(200, {
+              room: 1,
+              rooms: [{ id: 1, name: "Main", kind: "main", unread: 0, busy: false }],
+              chat: [],
+            }),
+          );
+        }
+        return Promise.resolve(jsonResponse(404, { error: "unexpected" }));
+      },
+    });
+
+    const reply = await client.getState({ room: 1 });
+    expect(reply.notModified).toBe(false);
+    if (!reply.notModified) {
+      expect(reply.state.room).toBe(1);
+    }
+    expect(client.getAccessToken()).toBe("fresh-access");
+    expect(client.getRefreshToken()).toBe("refresh-2");
+    expect(refreshedSessions).toEqual([
+      {
+        accessToken: "fresh-access",
+        refreshToken: "refresh-2",
+        expires: rotatedExpiry,
+        deviceId: 13,
+      },
+    ]);
+    expect(calls.filter((c) => c.url === "/api/auth/refresh")).toHaveLength(1);
+    expect(calls.filter((c) => c.url === "/api/state").map((c) => c.auth)).toEqual(["Bearer expired-access", "Bearer fresh-access"]);
+  });
+
+  it("shares a single refresh flight when /api/state and /api/live concurrently hit 401", async () => {
+    let refreshCount = 0;
+    const stateAuths: Array<string | null> = [];
+    const liveAuths: Array<string | null> = [];
+    const encoder = new TextEncoder();
+    const ctrl = new AbortController();
+
+    const client = new EmberhutApiClient({
+      baseUrl: "http://127.0.0.1:18990",
+      accessToken: "expired-access",
+      refreshToken: "refresh-1",
+      expires: Date.now() + 300_000,
+      fetchImpl: async (input, init) => {
+        const path = new URL(urlString(input)).pathname;
+        const auth = new Headers(init?.headers).get("Authorization");
+        if (path === "/api/auth/refresh") {
+          refreshCount += 1;
+          await new Promise((r) => setTimeout(r, 15));
+          return jsonResponse(200, {
+            ok: true,
+            access: "fresh-shared",
+            refresh: "refresh-2",
+            device: 13,
+            expires: new Date(Date.now() + 600_000).toISOString(),
+          });
+        }
+        if (path === "/api/state") {
+          stateAuths.push(auth);
+          if (auth !== "Bearer fresh-shared") {
+            return jsonResponse(401, { error: "Sign in first.", signIn: true });
+          }
+          return jsonResponse(200, { room: 1, rooms: [], chat: [] });
+        }
+        if (path === "/api/live") {
+          liveAuths.push(auth);
+          if (auth !== "Bearer fresh-shared") {
+            return jsonResponse(401, { error: "Sign in first.", signIn: true });
+          }
+          const stream = new ReadableStream<Uint8Array>({
+            start(c) {
+              c.enqueue(encoder.encode("event: message\ndata: null\n\n"));
+              c.close();
+            },
+          });
+          return new Response(stream, { status: 200, headers: { "Content-Type": "text/event-stream" } });
+        }
+        return jsonResponse(404, { error: "unexpected" });
+      },
+    });
+
+    const [stateReply] = await Promise.all([
+      client.getState({ room: 1 }),
+      client.followRoomLive({
+        room: 1,
+        signal: ctrl.signal,
+        retryMs: 100,
+        onLegacyLive: () => ctrl.abort(),
+      }),
+    ]);
+
+    expect(stateReply.notModified).toBe(false);
+    expect(refreshCount).toBe(1);
+    expect(stateAuths).toEqual(["Bearer expired-access", "Bearer fresh-shared"]);
+    expect(liveAuths).toEqual(["Bearer expired-access", "Bearer fresh-shared"]);
+  });
+
+  it("proactively refreshes before sending requests when expiry is within 60s margin", async () => {
+    const order: string[] = [];
+    const nowMs = 1_000_000;
+    const client = new EmberhutApiClient({
+      baseUrl: "http://127.0.0.1:18990",
+      accessToken: "near-expiry",
+      refreshToken: "refresh-1",
+      expires: new Date(nowMs + 30_000).toISOString(),
+      now: () => nowMs,
+      fetchImpl: (input, init) => {
+        const path = new URL(urlString(input)).pathname;
+        const auth = new Headers(init?.headers).get("Authorization");
+        order.push(`${path}:${auth ?? "none"}`);
+        if (path === "/api/auth/refresh") {
+          return Promise.resolve(
+            jsonResponse(200, {
+              ok: true,
+              access: "proactive-fresh",
+              refresh: "refresh-2",
+              device: 13,
+              expires: new Date(nowMs + 600_000).toISOString(),
+            }),
+          );
+        }
+        return Promise.resolve(jsonResponse(200, { room: 1, rooms: [], chat: [] }));
+      },
+    });
+
+    await client.getState({ room: 1 });
+    expect(order).toEqual(["/api/auth/refresh:none", "/api/state:Bearer proactive-fresh"]);
+  });
+
+  it("stops followRoomLive immediately when /api/auth/refresh permanently returns 401 ok:false", async () => {
+    let liveCalls = 0;
+    let refreshCalls = 0;
+    const signedOutReasons: string[] = [];
+    const ctrl = new AbortController();
+
+    const client = new EmberhutApiClient({
+      baseUrl: "http://127.0.0.1:18990",
+      accessToken: "expired-access",
+      refreshToken: "revoked-refresh",
+      expires: Date.now() + 300_000,
+      onSignedOut: (reason) => {
+        signedOutReasons.push(reason);
+      },
+      fetchImpl: (input) => {
+        const path = new URL(urlString(input)).pathname;
+        if (path === "/api/live") {
+          liveCalls += 1;
+          return Promise.resolve(jsonResponse(401, { error: "Sign in first.", signIn: true }));
+        }
+        if (path === "/api/auth/refresh") {
+          refreshCalls += 1;
+          return Promise.resolve(jsonResponse(401, { ok: false, error: "Session revoked." }));
+        }
+        return Promise.resolve(jsonResponse(404, { error: "unexpected" }));
+      },
+    });
+
+    await client.followRoomLive({ room: 1, signal: ctrl.signal, retryMs: 100 });
+    expect(liveCalls).toBe(1);
+    expect(refreshCalls).toBe(1);
+    expect(signedOutReasons).toEqual(["expired"]);
+    expect(client.isSignedOut()).toBe(true);
+    expect(client.getRefreshToken()).toBeNull();
+    await expect(client.getState({ room: 1 })).rejects.toThrow(ApiError);
+    expect(liveCalls).toBe(1);
+  });
+
+  it("preserves refreshToken on transient 503 refresh failure and backs off exponentially", async () => {
+    vi.useFakeTimers();
+    try {
+      let liveCalls = 0;
+      let refreshCalls = 0;
+      const signedOutReasons: string[] = [];
+      const encoder = new TextEncoder();
+      const ctrl = new AbortController();
+
+      const client = new EmberhutApiClient({
+        baseUrl: "http://127.0.0.1:18990",
+        accessToken: "expired-access",
+        refreshToken: "refresh-1",
+        expires: Date.now() + 300_000,
+        onSignedOut: (reason) => {
+          signedOutReasons.push(reason);
+        },
+        fetchImpl: (input, init) => {
+          const path = new URL(urlString(input)).pathname;
+          const auth = new Headers(init?.headers).get("Authorization");
+          if (path === "/api/auth/refresh") {
+            refreshCalls += 1;
+            if (refreshCalls < 3) {
+              return Promise.resolve(jsonResponse(503, { error: "Server restarting" }));
+            }
+            return Promise.resolve(
+              jsonResponse(200, {
+                ok: true,
+                access: "recovered-access",
+                refresh: "refresh-2",
+                device: 13,
+                expires: new Date(Date.now() + 600_000).toISOString(),
+              }),
+            );
+          }
+          if (path === "/api/live") {
+            liveCalls += 1;
+            if (auth !== "Bearer recovered-access") {
+              return Promise.resolve(jsonResponse(401, { error: "Sign in first.", signIn: true }));
+            }
+            const stream = new ReadableStream<Uint8Array>({
+              start(c) {
+                c.enqueue(encoder.encode("event: message\ndata: null\n\n"));
+                c.close();
+              },
+            });
+            return Promise.resolve(new Response(stream, { status: 200, headers: { "Content-Type": "text/event-stream" } }));
+          }
+          return Promise.resolve(jsonResponse(404, { error: "unexpected" }));
+        },
+      });
+
+      const done = client.followRoomLive({
+        room: 1,
+        signal: ctrl.signal,
+        retryMs: 100,
+        maxRetryMs: 800,
+        onLegacyLive: () => ctrl.abort(),
+      });
+
+      await vi.advanceTimersByTimeAsync(0);
+      expect(liveCalls).toBe(1);
+      expect(refreshCalls).toBe(1);
+      expect(client.getRefreshToken()).toBe("refresh-1");
+
+      // First failure waits base retryMs (100ms)
+      await vi.advanceTimersByTimeAsync(100);
+      expect(liveCalls).toBe(2);
+      expect(refreshCalls).toBe(2);
+
+      // Second failure backs off to 200ms (still not retried after 100ms)
+      await vi.advanceTimersByTimeAsync(100);
+      expect(liveCalls).toBe(2);
+      await vi.advanceTimersByTimeAsync(100);
+      await done;
+
+      // 3 initial /api/live attempts (each hitting 401 before refresh) + 1 successful retry after refresh #3
+      expect(liveCalls).toBe(4);
+      expect(refreshCalls).toBe(3);
+      expect(client.isSignedOut()).toBe(false);
+      expect(signedOutReasons).toEqual([]);
+      expect(client.getAccessToken()).toBe("recovered-access");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stops followRoomLive on 401 signIn:true when no refreshToken is stored", async () => {
+    let liveCalls = 0;
+    const signedOutReasons: string[] = [];
+    const authErrors: number[] = [];
+    const ctrl = new AbortController();
+
+    const client = new EmberhutApiClient({
+      baseUrl: "http://127.0.0.1:18990",
+      accessToken: "stale-only",
+      onSignedOut: (reason) => {
+        signedOutReasons.push(reason);
+      },
+      fetchImpl: () => {
+        liveCalls += 1;
+        return Promise.resolve(jsonResponse(401, { error: "Sign in first.", signIn: true }));
+      },
+    });
+
+    await client.followRoomLive({
+      room: 1,
+      signal: ctrl.signal,
+      retryMs: 100,
+      onAuthError: (status) => {
+        authErrors.push(status);
+      },
+    });
+
+    expect(liveCalls).toBe(1);
+    expect(authErrors).toEqual([401]);
+    expect(signedOutReasons).toEqual(["unauthenticated"]);
+    expect(client.isSignedOut()).toBe(true);
+  });
 });

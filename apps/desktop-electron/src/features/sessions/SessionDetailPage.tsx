@@ -142,7 +142,6 @@ export function SessionDetailPage({ sessionId, agentId, isMac, onOpenExternal }:
 
   const connectionMode = useWorkspace((s) => s.connectionMode);
   const activeUrl = useWorkspace((s) => s.activeUrl);
-  const accessToken = useWorkspace((s) => s.session?.accessToken ?? null);
   const storeAccounts = useWorkspace((s) => s.state?.accounts ?? EMPTY_ACCOUNTS);
   const storeUsage = useWorkspace((s) => s.state?.usage ?? EMPTY_USAGE);
   const storeIssues = useWorkspace((s) => s.state?.issues ?? EMPTY_ISSUES);
@@ -178,8 +177,8 @@ export function SessionDetailPage({ sessionId, agentId, isMac, onOpenExternal }:
         const maxSeq = transcript.events.reduce((max, e) => Math.max(max, e.seq), 0);
         fireAndForget(
           followSessionLive({
+            client,
             baseUrl: activeUrl,
-            accessToken,
             sessionId,
             after: maxSeq,
             agentId,
@@ -196,7 +195,7 @@ export function SessionDetailPage({ sessionId, agentId, isMac, onOpenExternal }:
       });
 
     return () => ctrl.abort();
-  }, [accessToken, activeUrl, agentId, client, initialSeed, sessionId]);
+  }, [activeUrl, agentId, client, initialSeed, sessionId]);
 
   const head = liveState.head;
   const isRunning = Boolean(head?.running || head?.status?.toLowerCase() === "running");

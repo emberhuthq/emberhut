@@ -1,3 +1,4 @@
+import { ApiError, EmberhutApiClient } from "@/api/client.ts";
 import { parseSse } from "@/api/sse.ts";
 import type { SessionHead, SessionLiveEvent, SessionStep } from "@/api/types.ts";
 
@@ -143,40 +144,49 @@ export function reduceSessionStream(prev: LiveSessionState, event: SessionLiveEv
 export interface FollowSessionLiveOptions {
   baseUrl: string;
   accessToken?: string | null;
+  client?: EmberhutApiClient;
   sessionId: string;
   after?: number;
   agentId?: string;
   signal: AbortSignal;
   fetchImpl?: typeof fetch;
   retryMs?: number;
+  maxRetryMs?: number;
   onEvent: (event: SessionLiveEvent) => void;
   onConnection?: (connected: boolean) => void;
 }
 
-/** Connects to `/api/runner/sessions/{id}/live` via SSE with automatic reconnect and clean teardown. */
+/** Connects to `/api/runner/sessions/{id}/live` via SSE with refresh-aware reconnect and backoff. */
 export async function followSessionLive(options: FollowSessionLiveOptions): Promise<void> {
   const { baseUrl, accessToken, sessionId, signal } = options;
-  const fetchFn = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
-  const retryMs = options.retryMs ?? 2_000;
+  const client =
+    options.client ??
+    new EmberhutApiClient({
+      baseUrl,
+      accessToken,
+      fetchImpl: options.fetchImpl,
+    });
+  const baseRetryMs = Math.max(100, options.retryMs ?? 2_000);
+  const maxRetryMs = Math.max(baseRetryMs, options.maxRetryMs ?? 30_000);
   let lastSeq = options.after ?? 0;
+  let failures = 0;
 
-  while (!signal.aborted) {
+  while (!signal.aborted && !client.isSignedOut()) {
     let connected = false;
-    const cleanBase = baseUrl.replace(/\/+$/, "");
-    const url = new URL(`${cleanBase}/api/runner/sessions/${encodeURIComponent(sessionId)}/live`);
-    url.searchParams.set("after", String(lastSeq));
-    if (options.agentId) url.searchParams.set("agent", options.agentId);
-
-    const headers: Record<string, string> = { Accept: "text/event-stream" };
-    if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+    const query: Record<string, string | number | undefined> = { after: lastSeq };
+    if (options.agentId) query.agent = options.agentId;
 
     try {
-      const res = await fetchFn(url.toString(), { headers, signal });
-      if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+      const res = await client.openStream(`/api/runner/sessions/${encodeURIComponent(sessionId)}/live`, {
+        query,
+        signal,
+      });
+      if (!res.body) throw new ApiError(res.status, "Missing session stream body");
 
       for await (const msg of parseSse(res.body, { signal })) {
         if (!connected) {
           connected = true;
+          failures = 0;
           options.onConnection?.(true);
         }
         const decoded = decodeSessionLiveEvent(msg.event, msg.data);
@@ -187,16 +197,23 @@ export async function followSessionLive(options: FollowSessionLiveOptions): Prom
           options.onEvent(decoded);
         }
       }
-    } catch {
-      // Retry unless caller aborted
+    } catch (err) {
+      if (client.isSignedOut()) return;
+      if (err instanceof ApiError && err.status === 401 && !client.getRefreshToken()) {
+        return;
+      }
+      if (!connected) {
+        failures += 1;
+      }
     } finally {
       if (connected) options.onConnection?.(false);
     }
 
-    if (signal.aborted) return;
+    if (signal.aborted || client.isSignedOut()) return;
 
+    const waitMs = failures === 0 ? baseRetryMs : Math.min(maxRetryMs, baseRetryMs * 2 ** (failures - 1));
     await new Promise<void>((resolve) => {
-      const timer = setTimeout(done, retryMs);
+      const timer = setTimeout(done, waitMs);
       signal.addEventListener("abort", done, { once: true });
       function done() {
         clearTimeout(timer);

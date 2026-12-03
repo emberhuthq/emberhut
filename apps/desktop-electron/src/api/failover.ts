@@ -1,4 +1,4 @@
-import { EmberhutApiClient } from "./client.ts";
+import { EmberhutApiClient, type RefreshedSession, type SignedOutReason } from "./client.ts";
 
 export type FailoverRole = "primary" | "fallback";
 export type FailoverHealth = "healthy" | "degraded" | "offline";
@@ -6,6 +6,11 @@ export type FailoverHealth = "healthy" | "degraded" | "offline";
 export interface FailoverEndpoint {
   baseUrl: string;
   accessToken?: string | null;
+  refreshToken?: string | null;
+  expires?: string | number | null;
+  deviceId?: number | null;
+  onSessionRefreshed?: (session: RefreshedSession) => void | Promise<void>;
+  onSignedOut?: (reason: SignedOutReason) => void | Promise<void>;
 }
 
 export interface FailoverSnapshot {
@@ -53,13 +58,23 @@ export class FailoverController {
     this.primaryClient = new EmberhutApiClient({
       baseUrl: options.primary.baseUrl,
       accessToken: options.primary.accessToken,
+      refreshToken: options.primary.refreshToken,
+      expires: options.primary.expires,
+      deviceId: options.primary.deviceId,
       fetchImpl: options.fetchImpl,
+      onSessionRefreshed: options.primary.onSessionRefreshed,
+      onSignedOut: options.primary.onSignedOut,
     });
     this.fallbackClient = options.fallback
       ? new EmberhutApiClient({
           baseUrl: options.fallback.baseUrl,
           accessToken: options.fallback.accessToken,
+          refreshToken: options.fallback.refreshToken,
+          expires: options.fallback.expires,
+          deviceId: options.fallback.deviceId,
           fetchImpl: options.fetchImpl,
+          onSessionRefreshed: options.fallback.onSessionRefreshed,
+          onSignedOut: options.fallback.onSignedOut,
         })
       : null;
     this.everyMs = options.everyMs ?? 15_000;
@@ -74,6 +89,20 @@ export class FailoverController {
 
   getPrimaryClient(): EmberhutApiClient {
     return this.primaryClient;
+  }
+
+  getFallbackClient(): EmberhutApiClient | null {
+    return this.fallbackClient;
+  }
+
+  syncSessionTokens(session: {
+    accessToken?: string | null;
+    refreshToken?: string | null;
+    expires?: string | number | null;
+    deviceId?: number | null;
+  }): void {
+    this.primaryClient.setSessionTokens(session);
+    this.fallbackClient?.setSessionTokens(session);
   }
 
   getSnapshot(): FailoverSnapshot {

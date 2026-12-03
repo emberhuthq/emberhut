@@ -132,7 +132,8 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
         serverUrl: status.url,
         accessToken: reply.access,
         ...(reply.refresh ? { refreshToken: reply.refresh } : {}),
-        ...(reply.device ? { deviceId: reply.device } : {}),
+        ...(reply.expires ? { expires: reply.expires } : {}),
+        ...(typeof reply.device === "number" ? { deviceId: reply.device } : {}),
       };
       await onSaveSession(session);
       await store.getState().connect({
@@ -176,7 +177,8 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
         serverUrl: cleanUrl,
         accessToken: reply.access,
         ...(reply.refresh ? { refreshToken: reply.refresh } : {}),
-        ...(reply.device ? { deviceId: reply.device } : {}),
+        ...(reply.expires ? { expires: reply.expires } : {}),
+        ...(typeof reply.device === "number" ? { deviceId: reply.device } : {}),
       };
       await onSaveSession(session);
       await store.getState().connect({

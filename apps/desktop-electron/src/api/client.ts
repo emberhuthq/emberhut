@@ -139,10 +139,43 @@ export class ApiError extends Error {
   }
 }
 
+const REFRESH_MARGIN_MS = 60_000;
+const REFRESH_TIMEOUT_MS = 30_000;
+const SSE_RETRY_MIN_MS = 2_000;
+const SSE_RETRY_MAX_MS = 30_000;
+
+export interface RefreshedSession {
+  accessToken: string;
+  refreshToken: string;
+  expires: string | null;
+  deviceId: number | null;
+}
+
+export type SignedOutReason = "expired" | "unauthenticated";
+
+export type RefreshOutcome = "refreshed" | "signed_out" | "transient_error" | "no_refresh_token";
+
+function parseExpiryMs(expires: string | number | null | undefined): number | null {
+  if (typeof expires === "number") {
+    return Number.isFinite(expires) && expires > 0 ? expires : null;
+  }
+  if (typeof expires === "string" && expires.trim().length > 0) {
+    const parsed = Date.parse(expires);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
+
 export interface ApiClientConfig {
   baseUrl: string;
   accessToken?: string | null;
+  refreshToken?: string | null;
+  expires?: string | number | null;
+  deviceId?: number | null;
   fetchImpl?: typeof fetch;
+  now?: () => number;
+  onSessionRefreshed?: (session: RefreshedSession) => void | Promise<void>;
+  onSignedOut?: (reason: SignedOutReason) => void | Promise<void>;
 }
 
 export interface FollowRoomLiveOptions {
@@ -150,11 +183,13 @@ export interface FollowRoomLiveOptions {
   signal: AbortSignal;
   idleMs?: number;
   retryMs?: number;
+  maxRetryMs?: number;
   onConnection?: (connected: boolean) => void;
   onStreamEvent?: (event: RoomStreamEvent) => void;
   onLegacyLive?: (live: Live | null) => void;
   onApprovals?: (event: ApprovalsEvent) => void;
   onRoomNotifications?: (event: RoomNotificationsEvent) => void;
+  onAuthError?: (status: number) => void;
 }
 
 export type QueryParams = Record<string, string | number | boolean | undefined | null>;
@@ -172,17 +207,65 @@ export function fileForSend(file: ChatFile): Required<ChatFile> {
 export class EmberhutApiClient {
   private readonly baseUrl: string;
   private accessToken: string | null;
+  private refreshToken: string | null;
+  private accessExpiresAt: number | null;
+  private deviceId: number | null;
   private readonly fetchFn: typeof fetch;
+  private readonly now: () => number;
+  private onSessionRefreshed?: (session: RefreshedSession) => void | Promise<void>;
+  private onSignedOut?: (reason: SignedOutReason) => void | Promise<void>;
   private readonly stateCache = new Map<number, { etag: string; state: EmberhutState }>();
+  private renewing: Promise<RefreshOutcome> | null = null;
+  private signedOut = false;
+  private signedOutNotified = false;
+  private tokenEpoch = 0;
 
   constructor(config: ApiClientConfig) {
     this.baseUrl = config.baseUrl.replace(/\/+$/, "");
     this.accessToken = config.accessToken ?? null;
+    this.refreshToken = config.refreshToken ?? null;
+    this.accessExpiresAt = parseExpiryMs(config.expires);
+    this.deviceId = typeof config.deviceId === "number" ? config.deviceId : null;
     this.fetchFn = config.fetchImpl ?? globalThis.fetch.bind(globalThis);
+    this.now = config.now ?? Date.now;
+    this.onSessionRefreshed = config.onSessionRefreshed;
+    this.onSignedOut = config.onSignedOut;
   }
 
   setAccessToken(token: string | null): void {
     this.accessToken = token;
+    this.tokenEpoch += 1;
+    if (token) {
+      this.signedOut = false;
+      this.signedOutNotified = false;
+    }
+  }
+
+  setSessionTokens(session: {
+    accessToken?: string | null;
+    refreshToken?: string | null;
+    expires?: string | number | null;
+    deviceId?: number | null;
+  }): void {
+    if ("accessToken" in session) {
+      this.accessToken = session.accessToken ?? null;
+      this.tokenEpoch += 1;
+    }
+    if ("refreshToken" in session) this.refreshToken = session.refreshToken ?? null;
+    if ("expires" in session) this.accessExpiresAt = parseExpiryMs(session.expires);
+    if ("deviceId" in session) this.deviceId = typeof session.deviceId === "number" ? session.deviceId : null;
+    if (this.accessToken || this.refreshToken) {
+      this.signedOut = false;
+      this.signedOutNotified = false;
+    }
+  }
+
+  setAuthCallbacks(callbacks: {
+    onSessionRefreshed?: (session: RefreshedSession) => void | Promise<void>;
+    onSignedOut?: (reason: SignedOutReason) => void | Promise<void>;
+  }): void {
+    if ("onSessionRefreshed" in callbacks) this.onSessionRefreshed = callbacks.onSessionRefreshed;
+    if ("onSignedOut" in callbacks) this.onSignedOut = callbacks.onSignedOut;
   }
 
   getBaseUrl(): string {
@@ -191,6 +274,137 @@ export class EmberhutApiClient {
 
   getAccessToken(): string | null {
     return this.accessToken;
+  }
+
+  getRefreshToken(): string | null {
+    return this.refreshToken;
+  }
+
+  isSignedOut(): boolean {
+    return this.signedOut;
+  }
+
+  private async notifySignedOut(reason: SignedOutReason): Promise<void> {
+    this.signedOut = true;
+    this.stateCache.clear();
+    if (this.signedOutNotified) return;
+    this.signedOutNotified = true;
+    try {
+      await Promise.resolve(this.onSignedOut?.(reason)).catch(() => undefined);
+    } catch {
+      // Never throw out of auth notification hook
+    }
+  }
+
+  private needsProactiveRefresh(): boolean {
+    if (!this.refreshToken || this.accessExpiresAt === null) return false;
+    return this.now() >= this.accessExpiresAt - REFRESH_MARGIN_MS;
+  }
+
+  private async checkSignInRequired(res: Response): Promise<boolean> {
+    try {
+      const data = (await res.clone().json()) as { signIn?: unknown };
+      if (data?.signIn === true) {
+        await this.notifySignedOut("unauthenticated");
+        return true;
+      }
+    } catch {
+      // Ignore non-JSON 401 bodies
+    }
+    return false;
+  }
+
+  /** Refresh access + refresh tokens via single-flight lock so concurrent 401s share one rotation. */
+  refreshSession(): Promise<RefreshOutcome> {
+    if (this.signedOut) return Promise.resolve("signed_out");
+    if (!this.refreshToken) return Promise.resolve("no_refresh_token");
+    if (!this.renewing) {
+      this.renewing = this.performRefresh().finally(() => {
+        this.renewing = null;
+      });
+    }
+    return this.renewing;
+  }
+
+  private async performRefresh(): Promise<RefreshOutcome> {
+    const refresh = this.refreshToken;
+    if (!refresh) return "no_refresh_token";
+
+    // Independent timeout signal so caller aborts never sever in-flight refresh token rotation.
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), REFRESH_TIMEOUT_MS);
+    try {
+      const res = await this.fetchFn(this.resolveUrl("/api/auth/refresh"), {
+        method: "POST",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ refresh }),
+        signal: controller.signal,
+      });
+
+      if (res.status === 401) {
+        let refused = false;
+        try {
+          const body = (await res.json()) as { ok?: unknown };
+          refused = body?.ok === false;
+        } catch {
+          // Non-JSON 401 is treated as transient so refreshToken is preserved.
+        }
+        if (refused) {
+          this.accessToken = null;
+          this.refreshToken = null;
+          this.accessExpiresAt = null;
+          this.tokenEpoch += 1;
+          await this.notifySignedOut("expired");
+          return "signed_out";
+        }
+        return "transient_error";
+      }
+
+      if (!res.ok) {
+        return "transient_error";
+      }
+
+      const reply = (await res.json()) as AuthReply;
+      if (reply.ok === false) {
+        this.accessToken = null;
+        this.refreshToken = null;
+        this.accessExpiresAt = null;
+        this.tokenEpoch += 1;
+        await this.notifySignedOut("expired");
+        return "signed_out";
+      }
+      if (!reply.access || !reply.refresh) {
+        return "transient_error";
+      }
+
+      const nextExpires = typeof reply.expires === "string" && reply.expires.trim().length > 0 ? reply.expires : null;
+      this.accessToken = reply.access;
+      this.refreshToken = reply.refresh;
+      this.accessExpiresAt = parseExpiryMs(nextExpires);
+      if (typeof reply.device === "number") this.deviceId = reply.device;
+      this.tokenEpoch += 1;
+      this.signedOut = false;
+      this.signedOutNotified = false;
+
+      if (this.onSessionRefreshed) {
+        await Promise.resolve(
+          this.onSessionRefreshed({
+            accessToken: reply.access,
+            refreshToken: reply.refresh,
+            expires: nextExpires,
+            deviceId: this.deviceId,
+          }),
+        ).catch(() => undefined);
+      }
+      return "refreshed";
+    } catch {
+      return "transient_error";
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   resolveUrl(path: string, query?: QueryParams): string {
@@ -217,7 +431,7 @@ export class EmberhutApiClient {
     return out;
   }
 
-  private async request(path: string, init: RequestInit & { query?: QueryParams; timeoutMs?: number } = {}): Promise<Response> {
+  private async executeFetch(path: string, init: RequestInit & { query?: QueryParams; timeoutMs?: number } = {}): Promise<Response> {
     const { query, timeoutMs = 20_000, signal: externalSignal, headers: extraHeaders, ...rest } = init;
     const controller = new AbortController();
     const abort = () => controller.abort();
@@ -235,6 +449,111 @@ export class EmberhutApiClient {
     }
   }
 
+  private async request(
+    path: string,
+    init: RequestInit & { query?: QueryParams; timeoutMs?: number; skipAuthRefresh?: boolean } = {},
+  ): Promise<Response> {
+    const { skipAuthRefresh, ...fetchInit } = init;
+
+    if (!skipAuthRefresh) {
+      if (this.signedOut) {
+        throw new ApiError(401, "Sign in required");
+      }
+      if (this.renewing) {
+        await this.renewing;
+      } else if (this.needsProactiveRefresh()) {
+        await this.refreshSession();
+      }
+      if (this.signedOut) {
+        throw new ApiError(401, "Sign in required");
+      }
+    }
+
+    const sentEpoch = this.tokenEpoch;
+    let res = await this.executeFetch(path, fetchInit);
+
+    if (res.status !== 401 || skipAuthRefresh || fetchInit.signal?.aborted) {
+      return res;
+    }
+
+    if (this.tokenEpoch !== sentEpoch && this.accessToken) {
+      res = await this.executeFetch(path, fetchInit);
+      if (res.status === 401 && !fetchInit.signal?.aborted) {
+        await this.checkSignInRequired(res);
+      }
+      return res;
+    }
+
+    const outcome = await this.refreshSession();
+    if (outcome === "refreshed") {
+      res = await this.executeFetch(path, fetchInit);
+      if (res.status === 401 && !fetchInit.signal?.aborted) {
+        await this.checkSignInRequired(res);
+      }
+      return res;
+    }
+
+    if (outcome === "no_refresh_token") {
+      await this.checkSignInRequired(res);
+    }
+
+    return res;
+  }
+
+  async openStream(
+    path: string,
+    options: { query?: QueryParams; signal: AbortSignal; headers?: Record<string, string> },
+  ): Promise<Response> {
+    if (this.signedOut) {
+      throw new ApiError(401, "Sign in required");
+    }
+
+    if (this.renewing) {
+      await this.renewing;
+    } else if (this.needsProactiveRefresh()) {
+      await this.refreshSession();
+    }
+
+    if (this.signedOut) {
+      throw new ApiError(401, "Sign in required");
+    }
+
+    const fetchOptions = {
+      method: "GET",
+      query: options.query,
+      headers: { Accept: "text/event-stream", ...options.headers },
+      signal: options.signal,
+      timeoutMs: 0,
+    };
+
+    const sentEpoch = this.tokenEpoch;
+    let res = await this.executeFetch(path, fetchOptions);
+
+    if (res.status === 401 && !options.signal.aborted) {
+      if (this.tokenEpoch !== sentEpoch && this.accessToken) {
+        res = await this.executeFetch(path, fetchOptions);
+        if (res.status === 401 && !options.signal.aborted) {
+          await this.checkSignInRequired(res);
+        }
+      } else {
+        const outcome = await this.refreshSession();
+        if (outcome === "refreshed") {
+          res = await this.executeFetch(path, fetchOptions);
+          if (res.status === 401 && !options.signal.aborted) {
+            await this.checkSignInRequired(res);
+          }
+        } else if (outcome === "no_refresh_token") {
+          await this.checkSignInRequired(res);
+        }
+      }
+    }
+
+    if (!res.ok || !res.body) {
+      throw await this.readError(res);
+    }
+    return res;
+  }
+
   private async readError(res: Response): Promise<ApiError> {
     let detail = `HTTP ${res.status}`;
     let parsed: unknown;
@@ -250,7 +569,10 @@ export class EmberhutApiClient {
     return new ApiError(res.status, detail, parsed);
   }
 
-  private async jsonRequest<T>(path: string, init: RequestInit & { query?: QueryParams; timeoutMs?: number } = {}): Promise<T> {
+  private async jsonRequest<T>(
+    path: string,
+    init: RequestInit & { query?: QueryParams; timeoutMs?: number; skipAuthRefresh?: boolean } = {},
+  ): Promise<T> {
     const hasJsonBody = typeof init.body === "string";
     const res = await this.request(path, {
       ...init,
@@ -269,16 +591,31 @@ export class EmberhutApiClient {
     return (await res.json()) as T;
   }
 
-  private get<T>(path: string, query?: QueryParams, options?: { signal?: AbortSignal; timeoutMs?: number }): Promise<T> {
-    return this.jsonRequest<T>(path, { method: "GET", query, signal: options?.signal, timeoutMs: options?.timeoutMs });
+  private get<T>(
+    path: string,
+    query?: QueryParams,
+    options?: { signal?: AbortSignal; timeoutMs?: number; skipAuthRefresh?: boolean },
+  ): Promise<T> {
+    return this.jsonRequest<T>(path, {
+      method: "GET",
+      query,
+      signal: options?.signal,
+      timeoutMs: options?.timeoutMs,
+      skipAuthRefresh: options?.skipAuthRefresh,
+    });
   }
 
-  private post<T>(path: string, body?: unknown, options?: { query?: QueryParams; signal?: AbortSignal; timeoutMs?: number }): Promise<T> {
+  private post<T>(
+    path: string,
+    body?: unknown,
+    options?: { query?: QueryParams; signal?: AbortSignal; timeoutMs?: number; skipAuthRefresh?: boolean },
+  ): Promise<T> {
     return this.jsonRequest<T>(path, {
       method: "POST",
       query: options?.query,
       signal: options?.signal,
       timeoutMs: options?.timeoutMs,
+      skipAuthRefresh: options?.skipAuthRefresh,
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
     });
   }
@@ -312,11 +649,11 @@ export class EmberhutApiClient {
   // ---------------------------------------------------------------------------
 
   health(signal?: AbortSignal): Promise<HealthResponse> {
-    return this.get<HealthResponse>("/health", undefined, { signal, timeoutMs: 5_000 });
+    return this.get<HealthResponse>("/health", undefined, { signal, timeoutMs: 5_000, skipAuthRefresh: true });
   }
 
   connectProbe(nonce: string, kind = "local"): Promise<ConnectProbeResponse> {
-    return this.get<ConnectProbeResponse>("/api/connect/probe", { nonce, kind }, { timeoutMs: 8_000 });
+    return this.get<ConnectProbeResponse>("/api/connect/probe", { nonce, kind }, { timeoutMs: 8_000, skipAuthRefresh: true });
   }
 
   linkStatement(req: LinkStatementRequest): Promise<SignedLink> {
@@ -324,15 +661,15 @@ export class EmberhutApiClient {
   }
 
   authStatus(): Promise<AuthStatus> {
-    return this.get<AuthStatus>("/api/auth/status");
+    return this.get<AuthStatus>("/api/auth/status", undefined, { skipAuthRefresh: true });
   }
 
   pair(req: PairRequest): Promise<AuthReply> {
-    return this.post<AuthReply>("/api/auth/pair", req);
+    return this.post<AuthReply>("/api/auth/pair", req, { skipAuthRefresh: true });
   }
 
   refreshAuth(refreshToken: string): Promise<AuthReply> {
-    return this.post<AuthReply>("/api/auth/refresh", { refresh: refreshToken });
+    return this.post<AuthReply>("/api/auth/refresh", { refresh: refreshToken }, { skipAuthRefresh: true });
   }
 
   mintPairingCode(): Promise<PairingCode> {
@@ -400,10 +737,12 @@ export class EmberhutApiClient {
 
   async followRoomLive(options: FollowRoomLiveOptions): Promise<void> {
     const { room, signal } = options;
-    const retryMs = options.retryMs ?? 2_000;
+    const baseRetryMs = Math.max(100, options.retryMs ?? SSE_RETRY_MIN_MS);
+    const maxRetryMs = Math.max(baseRetryMs, options.maxRetryMs ?? SSE_RETRY_MAX_MS);
     const idleMs = options.idleMs ?? 45_000;
+    let failures = 0;
 
-    while (!signal.aborted) {
+    while (!signal.aborted && !this.signedOut) {
       let connected = false;
       const idleController = new AbortController();
       const abortIdle = () => idleController.abort();
@@ -417,15 +756,16 @@ export class EmberhutApiClient {
 
       try {
         resetIdle();
-        const res = await this.fetchFn(this.resolveUrl("/api/live", { room, v: LIVE_STREAM_V3 }), {
-          headers: this.headers({ Accept: "text/event-stream" }),
+        const res = await this.openStream("/api/live", {
+          query: { room, v: LIVE_STREAM_V3 },
           signal: idleController.signal,
         });
-        if (!res.ok || !res.body) throw await this.readError(res);
+        if (!res.body) throw await this.readError(res);
 
         for await (const msg of parseSse(res.body, { onChunk: resetIdle, signal: idleController.signal })) {
           if (!connected) {
             connected = true;
+            failures = 0;
             options.onConnection?.(true);
           }
           if (msg.event === SSE_EVENTS.APPROVALS) {
@@ -455,8 +795,13 @@ export class EmberhutApiClient {
             }
           }
         }
-      } catch {
-        // Reconnect after retry delay unless aborted
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 401) {
+          options.onAuthError?.(401);
+        }
+        if (!connected) {
+          failures += 1;
+        }
       } finally {
         clearTimeout(idleTimer);
         signal.removeEventListener("abort", abortIdle);
@@ -464,10 +809,11 @@ export class EmberhutApiClient {
       }
 
       if (connected) options.onConnection?.(false);
-      if (signal.aborted) return;
+      if (signal.aborted || this.signedOut) return;
 
+      const waitMs = failures === 0 ? baseRetryMs : Math.min(maxRetryMs, baseRetryMs * 2 ** (failures - 1));
       await new Promise<void>((resolve) => {
-        const timer = setTimeout(done, retryMs);
+        const timer = setTimeout(done, waitMs);
         signal.addEventListener("abort", done, { once: true });
         function done() {
           clearTimeout(timer);
@@ -923,21 +1269,13 @@ export class EmberhutApiClient {
     const delays = [2_000, 4_000, 8_000, 16_000, 30_000];
     let failures = 0;
 
-    while (!options.signal.aborted) {
+    while (!options.signal.aborted && !this.signedOut) {
       let connected = false;
       try {
-        const res = await this.fetchFn(this.resolveUrl(`/api/parties/${options.partyId}/live`), {
-          headers: this.headers({ Accept: "text/event-stream" }),
+        const res = await this.openStream(`/api/parties/${options.partyId}/live`, {
           signal: options.signal,
         });
-        if (!res.ok || !res.body) {
-          const err = await this.readError(res);
-          if (err.status >= 400 && err.status < 500 && err.status !== 408 && err.status !== 429) {
-            options.onError?.(err.status, err.message);
-            return;
-          }
-          throw err;
-        }
+        if (!res.body) throw await this.readError(res);
         for await (const msg of parseSse(res.body, { signal: options.signal })) {
           if (!connected) {
             connected = true;
@@ -953,14 +1291,18 @@ export class EmberhutApiClient {
         }
       } catch (err) {
         if (options.signal.aborted) return;
+        const status = err instanceof ApiError ? err.status : null;
         const msg = err instanceof Error ? err.message : "Reconnecting…";
-        options.onError?.(err instanceof ApiError ? err.status : null, msg);
+        options.onError?.(status, msg);
+        if (this.signedOut || (status !== null && status >= 400 && status < 500 && status !== 408 && status !== 429 && status !== 401)) {
+          return;
+        }
         failures += 1;
       } finally {
         if (connected) options.onConnection?.(false);
       }
 
-      if (options.signal.aborted) return;
+      if (options.signal.aborted || this.signedOut) return;
       const waitMs = delays[Math.min(failures, delays.length - 1)] ?? 30_000;
       await new Promise<void>((resolve) => {
         const timer = setTimeout(done, waitMs);

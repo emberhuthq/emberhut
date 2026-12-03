@@ -142,6 +142,36 @@ describe("SpotlightDialog & WorkspaceShell navigation", () => {
     expect(screen.queryByText("Design System Gallery")).not.toBeInTheDocument();
     expect(screen.queryByText("Offline")).not.toBeInTheDocument();
   });
+
+  it("shows Sign in required badge and navigates to connect screen when signed out", () => {
+    const storeSignedOut = createWorkspaceStore({ demoMode: null });
+    storeSignedOut.setState({ connectionMode: "signed_out", activeUrl: "http://127.0.0.1:44141" });
+    render(
+      <ThemeProvider>
+        <ToastProvider>
+          <WorkspaceStoreProvider value={storeSignedOut}>
+            <WorkspaceShell
+              isMac={false}
+              onStartHut={() => Promise.reject(new Error("unused"))}
+              onStopHut={() => Promise.reject(new Error("unused"))}
+              onMintLocalPairCode={() => Promise.reject(new Error("unused"))}
+              onSaveSession={() => Promise.resolve()}
+              onOpenExternal={vi.fn()}
+              onSyncServerTheme={vi.fn()}
+            />
+          </WorkspaceStoreProvider>
+        </ToastProvider>
+      </ThemeProvider>,
+    );
+
+    expect(screen.getAllByText("Sign in required").length).toBeGreaterThanOrEqual(1);
+    const signInButtons = screen.getAllByRole("button", { name: "Sign in" });
+    expect(signInButtons.length).toBeGreaterThanOrEqual(1);
+    const firstSignIn = signInButtons[0];
+    expect(firstSignIn).toBeDefined();
+    if (firstSignIn) fireEvent.click(firstSignIn);
+    expect(storeSignedOut.getState().route).toEqual({ kind: "connect" });
+  });
 });
 
 describe("WorkspaceSidebar external agent separation", () => {

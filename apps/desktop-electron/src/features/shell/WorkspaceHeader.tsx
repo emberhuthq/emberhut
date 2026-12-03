@@ -61,13 +61,15 @@ export function WorkspaceHeader({ isMac, platform, onMinimize, onToggleMaximize,
   const sidebarShortcut = isMac ? "⌃⌘S" : "Ctrl+Shift+S";
 
   const degradedBadge =
-    connectionMode === "offline"
-      ? { label: "Offline", tone: "danger" as const }
-      : connectionMode === "reconnecting"
-        ? { label: "Reconnecting…", tone: "warn" as const }
-        : connectionMode === "fallback"
-          ? { label: "Fallback", tone: "warn" as const }
-          : null;
+    connectionMode === "signed_out"
+      ? { label: "Sign in required", tone: "danger" as const }
+      : connectionMode === "offline"
+        ? { label: "Offline", tone: "danger" as const }
+        : connectionMode === "reconnecting"
+          ? { label: "Reconnecting…", tone: "warn" as const }
+          : connectionMode === "fallback"
+            ? { label: "Fallback", tone: "warn" as const }
+            : null;
 
   return (
     <header
@@ -134,9 +136,20 @@ export function WorkspaceHeader({ isMac, platform, onMinimize, onToggleMaximize,
         )}
 
         {degradedBadge && (
-          <Badge tone={degradedBadge.tone} dot>
-            {degradedBadge.label}
-          </Badge>
+          <div className="flex items-center gap-1.5">
+            <Badge tone={degradedBadge.tone} dot>
+              {degradedBadge.label}
+            </Badge>
+            {connectionMode === "signed_out" && (
+              <button
+                type="button"
+                onClick={() => store.getState().navigate({ kind: "connect" })}
+                className="text-[11.5px] font-medium text-[var(--eh-accent)] hover:underline"
+              >
+                Sign in
+              </button>
+            )}
+          </div>
         )}
       </div>
 
