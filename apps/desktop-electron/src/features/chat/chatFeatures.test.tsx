@@ -14,6 +14,7 @@ import { TextPacer, chronicleHeaderLabel } from "./pacer.ts";
 import { normalizeQuoteExcerpt, readDomMessageSelection, REPLY_QUOTE_MAX } from "./quoteSelection.ts";
 import { QueuedMessagesTray } from "./QueuedMessagesTray.tsx";
 import { RuntimeCapsule } from "./RuntimeCapsule.tsx";
+import { taskKey } from "@/api/wire.ts";
 import type { ChatMsg, EmberhutState } from "@/api/types.ts";
 
 afterEach(() => {
@@ -21,9 +22,9 @@ afterEach(() => {
   window.getSelection()?.removeAllRanges();
 });
 
-function renderWithProviders(ui: React.ReactNode, store = createWorkspaceStore({ demoMode: null })) {
+function renderWithProviders(ui: React.ReactNode, store = createWorkspaceStore({ demoMode: null }), options?: { reducedMotion?: boolean }) {
   const result = render(
-    <ThemeProvider>
+    <ThemeProvider initialReducedMotion={options?.reducedMotion}>
       <ToastProvider>
         <WorkspaceStoreProvider value={store}>{ui}</WorkspaceStoreProvider>
       </ToastProvider>
@@ -345,12 +346,12 @@ describe("EventBatch folding, rollup separation & MessageBubble footer", () => {
       "- [checkin] Morning status pulse",
     ].join("\n");
 
-    render(<EventBatch text={rawEvent} noticer="Embera" ids={[11, 12]} />);
+    render(<EventBatch text={rawEvent} noticer="Ember" ids={[11, 12]} />);
 
-    const trigger = screen.getByRole("button", { name: "Embera noticed: 1 messages · 1 check-in" });
+    const trigger = screen.getByRole("button", { name: "Ember noticed: 1 messages · 1 check-in" });
     expect(trigger).toHaveAttribute("aria-expanded", "false");
     expect(trigger.className).not.toContain("rounded-full");
-    expect(screen.getByText("Embera noticed · 1 messages · 1 check-in")).toBeInTheDocument();
+    expect(screen.getByText("Ember noticed · 1 messages · 1 check-in")).toBeInTheDocument();
     expect(screen.queryByTestId("chat-event-batch-details")).not.toBeInTheDocument();
     expect(screen.queryByText(/INTERNAL_PROMPT_HEADER/)).not.toBeInTheDocument();
 
@@ -390,7 +391,7 @@ describe("EventBatch folding, rollup separation & MessageBubble footer", () => {
       <MessageList
         roomId={1}
         roomName="Emberhut"
-        authorLabel="Embera"
+        authorLabel="Ember"
         messages={messages}
         pinnedIds={new Set()}
         queued={[]}
@@ -418,7 +419,7 @@ describe("EventBatch folding, rollup separation & MessageBubble footer", () => {
     const batch = screen.getByTestId("chat-event-batch");
     expect(batch).toHaveAttribute("data-event-ids", "1,2");
     expect(batch.className).toContain("ring-2");
-    expect(screen.getByText("Embera noticed · 1 messages · 1 note")).toBeInTheDocument();
+    expect(screen.getByText("Ember noticed · 1 messages · 1 note")).toBeInTheDocument();
     expect(onClearJumpRequest).toHaveBeenCalledTimes(1);
 
     expect(screen.getByTestId("rollup-badge-3")).toHaveTextContent("Roll-up · E-12 · done");
@@ -436,7 +437,7 @@ describe("EventBatch folding, rollup separation & MessageBubble footer", () => {
           text: "Assistant reply ready.",
           trace: { steps: 2, files: 1, added: 10, removed: 2, commands: 1 },
         }}
-        authorLabel="Embera"
+        authorLabel="Ember"
         isPinned={false}
         isQueued={false}
         isHighlighted={false}
@@ -540,5 +541,121 @@ describe("QueuedMessagesTray standalone", () => {
     expect(screen.queryByTestId("streaming-bubble")).not.toBeInTheDocument();
     expect(screen.queryByTestId("stop-turn-button")).not.toBeInTheDocument();
     store.getState().dispose();
+  });
+
+  it("navigates to TaskDetailPage when clicking inline task references in user/assistant bubbles and LiveTurnView", () => {
+    const store = createWorkspaceStore({ demoMode: null });
+    const baseState: EmberhutState = store.getState().state!;
+    const key204 = taskKey(204);
+    const legacy305 = `${"OT-"}${305}`;
+
+    store.setState({
+      state: {
+        ...baseState,
+        issues: [
+          ...(baseState.issues ?? []).filter((i) => i.id !== 204 && i.id !== 305),
+          {
+            id: 204,
+            key: key204,
+            title: "Verify SSE handoff",
+            owner: "assistant",
+            status: "working",
+            priority: 1,
+            today: true,
+            updated: "",
+          },
+          {
+            id: 305,
+            key: legacy305,
+            title: "Legacy follow-up",
+            owner: "assistant",
+            status: "todo",
+            priority: 2,
+            today: false,
+            updated: "",
+          },
+        ],
+      },
+    });
+
+    const onNavigate = vi.fn();
+    const onOpenExternal = vi.fn();
+    renderWithProviders(
+      <div>
+        <MessageBubble
+          message={{ id: 801, mine: true, time: "09:20", text: `Please check **${key204}** before release.` }}
+          authorLabel="Ember"
+          isPinned={false}
+          isQueued={false}
+          isHighlighted={false}
+          onReply={vi.fn()}
+          onJumpToMessage={vi.fn()}
+          onPinToggle={vi.fn().mockResolvedValue(undefined)}
+          onOpenReport={vi.fn()}
+          onOpenTrace={vi.fn()}
+          onNavigate={onNavigate}
+          onOpenExternal={onOpenExternal}
+        />
+        <MessageBubble
+          message={{ id: 802, mine: false, time: "09:21", text: `Done on ${key204} and queued ${legacy305}.` }}
+          authorLabel="Ember"
+          isPinned={false}
+          isQueued={false}
+          isHighlighted={false}
+          onReply={vi.fn()}
+          onJumpToMessage={vi.fn()}
+          onPinToggle={vi.fn().mockResolvedValue(undefined)}
+          onOpenReport={vi.fn()}
+          onOpenTrace={vi.fn()}
+          onNavigate={onNavigate}
+          onOpenExternal={onOpenExternal}
+        />
+        <MessageList
+          roomId={1}
+          roomName="Emberhut"
+          authorLabel="Ember"
+          messages={[]}
+          pinnedIds={new Set()}
+          queued={[]}
+          liveTurn={{ turn: 12, doing: "Working…", text: `Streaming progress on ${key204}` }}
+          failedSends={[]}
+          hasEarlier={false}
+          loadingEarlier={false}
+          jumpRequest={null}
+          onClearJumpRequest={vi.fn()}
+          onLoadEarlier={vi.fn().mockResolvedValue(undefined)}
+          onReply={vi.fn()}
+          onJumpToMessage={vi.fn()}
+          onPinToggle={vi.fn().mockResolvedValue(undefined)}
+          onRetryFailed={vi.fn()}
+          onDismissFailed={vi.fn()}
+          onOpenReport={vi.fn()}
+          onOpenTrace={vi.fn()}
+          onNavigate={onNavigate}
+          onOpenExternal={onOpenExternal}
+          onConnectHut={vi.fn()}
+          isMac={false}
+        />
+      </div>,
+      store,
+      { reducedMotion: true },
+    );
+
+    const refs204 = screen.getAllByTestId("task-ref-204");
+    expect(refs204).toHaveLength(3);
+    for (const el of refs204) {
+      expect(el).toHaveAttribute("title", "Verify SSE handoff");
+      fireEvent.click(el);
+    }
+
+    const ref305 = screen.getByTestId("task-ref-305");
+    expect(ref305).toHaveAttribute("title", "Legacy follow-up");
+    fireEvent.click(ref305);
+
+    expect(onNavigate).toHaveBeenNthCalledWith(1, { kind: "task", taskId: 204 });
+    expect(onNavigate).toHaveBeenNthCalledWith(2, { kind: "task", taskId: 204 });
+    expect(onNavigate).toHaveBeenNthCalledWith(3, { kind: "task", taskId: 204 });
+    expect(onNavigate).toHaveBeenNthCalledWith(4, { kind: "task", taskId: 305 });
+    expect(onOpenExternal).not.toHaveBeenCalled();
   });
 });

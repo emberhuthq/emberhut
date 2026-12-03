@@ -67,7 +67,7 @@ export function eventSummary(lines: readonly EventLine[]): string {
     .join(" · ");
 }
 
-/** Formats the quiet centered event header line, e.g. `Embera noticed · 1 check-in · 2 notes`. */
+/** Formats the quiet centered event header line, e.g. `Ember noticed · 1 check-in · 2 notes`. */
 export function noticedLine(noticer: string, summary: string): string {
   return `${noticer} noticed · ${summary}`;
 }

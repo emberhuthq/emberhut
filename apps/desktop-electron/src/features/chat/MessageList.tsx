@@ -2,8 +2,9 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { AlertCircle, ArrowDown, History, Quote, RotateCcw, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ChatMsg, Live, QueuedMessage } from "@/api/types.ts";
-import type { DesktopRoute } from "@/app/routes.ts";
+import { parseDeepLink, type DesktopRoute } from "@/app/routes.ts";
 import { Button, EmptyState, IconButton, LivingEmberMark } from "@/design-system/index.ts";
+import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import type { ConnectionMode, FailedOutgoing, ReplyTarget } from "@/state/workspaceStore.ts";
 import { EventBatch } from "./EventBatch.tsx";
 import { buildRows, type Row } from "./eventRows.ts";
@@ -71,6 +72,9 @@ export function MessageList({
   connectionMode = "preview",
   isMac,
 }: MessageListProps) {
+  const store = useWorkspaceStoreApi();
+  const issues = useWorkspace((s) => s.state?.issues);
+  const resolveTaskTitle = useCallback((taskId: number) => issues?.find((issue) => issue.id === taskId)?.title, [issues]);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [atBottom, setAtBottom] = useState(true);
   const [highlightedId, setHighlightedId] = useState<number | null>(null);
@@ -378,9 +382,18 @@ export function MessageList({
             <div className="mt-2">
               <LiveTurnView
                 live={liveTurn}
+                resolveTaskTitle={resolveTaskTitle}
                 onOpenLink={(href) => {
                   if (isHtmlReportTarget(href)) {
                     onOpenReport(href.split("/").pop()?.split("?")[0] ?? "HTML Report", href);
+                  } else if (href.startsWith("emberhut://")) {
+                    const parsed = parseDeepLink(href);
+                    if (parsed) {
+                      onNavigate(parsed.route);
+                      if (parsed.route.kind === "room" && parsed.draftText) {
+                        store.getState().setDraft(parsed.route.roomId, parsed.draftText);
+                      }
+                    }
                   } else {
                     onOpenExternal(href);
                   }

@@ -1,10 +1,10 @@
 import { Activity, ArrowUpRight, Check, Copy, FileCode2, GitBranch, Pin, PinOff, Quote, Reply } from "lucide-react";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import type { ChatFile, ChatMsg, MessageRef } from "@/api/types.ts";
 import { parseDeepLink, type DesktopRoute } from "@/app/routes.ts";
 import { Badge, ContextMenu, IconButton, LivingEmberMark, Markdown, cn, useToast, type MenuEntry } from "@/design-system/index.ts";
 import type { ReplyTarget } from "@/state/workspaceStore.ts";
-import { useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
+import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import { MessageAttachments } from "./MessageAttachments.tsx";
 import { EventBatch } from "./EventBatch.tsx";
 import { isRollup } from "./eventRows.ts";
@@ -51,8 +51,10 @@ export function MessageBubble({
   onOpenExternal,
 }: MessageBubbleProps) {
   const store = useWorkspaceStoreApi();
+  const issues = useWorkspace((s) => s.state?.issues);
   const { pushToast } = useToast();
   const [copied, setCopied] = useState(false);
+  const resolveTaskTitle = useCallback((taskId: number) => issues?.find((issue) => issue.id === taskId)?.title, [issues]);
 
   if (message.event && !isRollup(message)) {
     return <EventBatch text={message.text} noticer={authorLabel} ids={[message.id]} isHighlighted={isHighlighted} />;
@@ -305,7 +307,13 @@ export function MessageBubble({
             {quickActionButtons}
             <div className="flex min-w-0 flex-col gap-2 rounded-[18px] rounded-br-[6px] border border-[var(--eh-bubble-mine-edge)] bg-[var(--eh-bubble-mine)] px-4 py-2.5 text-[14px] leading-[1.58] text-[var(--eh-on-bubble-mine)] shadow-[var(--eh-shadow-xs)]">
               {sharedQuoteBlock}
-              <Markdown source={message.text} onOpenLink={handleLink} className="text-[14px] leading-[1.58]" />
+              <Markdown
+                source={message.text}
+                onOpenLink={handleLink}
+                taskRefs
+                resolveTaskTitle={resolveTaskTitle}
+                className="text-[14px] leading-[1.58]"
+              />
               {sharedAttachments}
               {sharedRefs}
             </div>
@@ -374,7 +382,7 @@ export function MessageBubble({
 
         <div className="flex w-full min-w-0 flex-col gap-2 text-[var(--eh-text)]">
           {sharedQuoteBlock}
-          <Markdown source={message.text} onOpenLink={handleLink} />
+          <Markdown source={message.text} onOpenLink={handleLink} taskRefs resolveTaskTitle={resolveTaskTitle} />
           {sharedAttachments}
           {sharedRefs}
         </div>

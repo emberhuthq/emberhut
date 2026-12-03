@@ -1,11 +1,14 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseDeepLink, PHASE_ROUTE_META, routeKey, routeTitle } from "@/app/routes.ts";
 import { WorkspaceShell } from "@/app/WorkspaceShell.tsx";
 import { ThemeProvider, ToastProvider } from "@/design-system/index.ts";
 import { WorkspaceStoreProvider } from "@/state/WorkspaceContext.tsx";
 import { createWorkspaceStore } from "@/state/workspaceStore.ts";
+import { agentSubtitle, foldedRooms, listSidebarRooms, openRooms, splitAgentRooms } from "./sidebarRooms.ts";
 import { SpotlightDialog } from "./SpotlightDialog.tsx";
+import { WorkspaceSidebar } from "./WorkspaceSidebar.tsx";
+import type { AgentRow, EmberhutState, RoomRow } from "@/api/types.ts";
 
 afterEach(() => {
   cleanup();
@@ -138,5 +141,129 @@ describe("SpotlightDialog & WorkspaceShell navigation", () => {
     expect(screen.queryByText("http://127.0.0.1:44141")).not.toBeInTheDocument();
     expect(screen.queryByText("Design System Gallery")).not.toBeInTheDocument();
     expect(screen.queryByText("Offline")).not.toBeInTheDocument();
+  });
+});
+
+describe("WorkspaceSidebar external agent separation", () => {
+  it("splits external agent rooms from regular project rooms and handles open/folded/thread rooms", () => {
+    const rooms: RoomRow[] = [
+      { id: 1, name: "Emberhut", unread: 0, needs: 0, busy: false, active: true },
+      { id: 2, name: "Desktop Shell", unread: 0, needs: 0, busy: false, active: true, project: 10 },
+      { id: 3, name: "Paused Project", unread: 0, needs: 0, busy: false, active: false, status: "paused", project: 11 },
+      { id: 4, name: "Archived Project", unread: 0, needs: 0, busy: false, active: false, status: "archived", project: 12 },
+      { id: 5, name: "Task Thread", unread: 0, needs: 0, busy: false, active: true, project: 10, task: 99 },
+      { id: 9, name: "Support Room", unread: 3, needs: 1, busy: false, active: true },
+    ];
+    const agents: AgentRow[] = [
+      { id: "main", name: "Ember", principal: "owner", room: 1, enabled: true, pendingApprovals: 0 },
+      { id: "support-bot", name: "Support Bot", principal: "Support Team", room: 9, enabled: true, pendingApprovals: 0 },
+      { id: "ops-helper", name: "Ops Helper", principal: "Ops Team", room: 10, enabled: false, pendingApprovals: 0 },
+    ];
+
+    const split = splitAgentRooms(rooms, agents);
+    expect(split.rooms.map((r) => r.id)).toEqual([1, 2, 3, 4]);
+    expect(split.agents.map((a) => ({ id: a.agent.id, roomId: a.room.id, name: a.room.name }))).toEqual([
+      { id: "support-bot", roomId: 9, name: "Support Bot" },
+      { id: "ops-helper", roomId: 10, name: "Ops Helper" },
+    ]);
+
+    expect(openRooms(split.rooms).map((r) => r.id)).toEqual([1, 2]);
+    expect(foldedRooms(split.rooms).map((r) => r.id)).toEqual([3]);
+
+    const partitioned = listSidebarRooms(rooms, agents);
+    expect(partitioned.mainRoom?.id).toBe(1);
+    expect(partitioned.regularRooms.map((r) => r.id)).toEqual([2, 3]);
+    expect(partitioned.agentRooms).toHaveLength(2);
+
+    expect(agentSubtitle(agents[1]!, split.agents[0]!.room)).toBe("Works for Support Team");
+    expect(agentSubtitle(agents[2]!, split.agents[1]!.room)).toBe("Works for Ops Team · Off");
+    expect(agentSubtitle(agents[1]!, { ...split.agents[0]!.room, busy: true, doing: "Triaging inbox" })).toBe("Triaging inbox");
+  });
+
+  it("renders external agents in their own collapsible External Agents section and keeps Cmd/Ctrl+1..9 for regular rooms", () => {
+    const store = createWorkspaceStore({ demoMode: null });
+    const baseState: EmberhutState = store.getState().state!;
+
+    store.setState({
+      state: {
+        ...baseState,
+        rooms: [
+          { id: 1, name: "Emberhut", unread: 0, needs: 0, busy: false, active: true },
+          { id: 2, name: "Desktop Shell", unread: 0, needs: 0, busy: false, active: true, project: 10, goal: 2 },
+          { id: 3, name: "Design System", unread: 0, needs: 0, busy: false, active: true, project: 11, goal: 4 },
+          { id: 9, name: "Support Room", unread: 3, needs: 0, busy: false, active: true },
+        ],
+        agents: [
+          { id: "main", name: "Ember", principal: "owner", room: 1, enabled: true, pendingApprovals: 0 },
+          { id: "support-bot", name: "Support Bot", principal: "Support Team", room: 9, enabled: true, pendingApprovals: 1 },
+          { id: "ops-helper", name: "Ops Helper", principal: "Ops Team", room: 10, enabled: false, pendingApprovals: 0 },
+        ],
+      },
+    });
+
+    render(
+      <ThemeProvider>
+        <ToastProvider>
+          <WorkspaceStoreProvider value={store}>
+            <WorkspaceSidebar isMac={false} />
+          </WorkspaceStoreProvider>
+        </ToastProvider>
+      </ThemeProvider>,
+    );
+
+    const roomsSection = screen.getByTestId("sidebar-rooms-section");
+    expect(within(roomsSection).getByText("2")).toBeInTheDocument();
+    expect(within(roomsSection).getByText("Desktop Shell")).toBeInTheDocument();
+    expect(within(roomsSection).getByText("Design System")).toBeInTheDocument();
+    expect(within(roomsSection).getByText("Ctrl+1")).toBeInTheDocument();
+    expect(within(roomsSection).getByText("Ctrl+2")).toBeInTheDocument();
+    expect(within(roomsSection).queryByText("Support Bot")).not.toBeInTheDocument();
+    expect(within(roomsSection).queryByText("Support Room")).not.toBeInTheDocument();
+    expect(within(roomsSection).queryByText("Ops Helper")).not.toBeInTheDocument();
+    expect(within(roomsSection).queryByText("Ctrl+3")).not.toBeInTheDocument();
+
+    const agentsSection = screen.getByTestId("sidebar-external-agents-section");
+    expect(Boolean(roomsSection.compareDocumentPosition(agentsSection) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+    expect(within(agentsSection).getByText("External Agents")).toBeInTheDocument();
+    expect(within(agentsSection).getByText("Support Bot")).toBeInTheDocument();
+    expect(within(agentsSection).getByText("Works for Support Team")).toBeInTheDocument();
+    expect(within(agentsSection).getByTestId("sidebar-agent-unread-9")).toHaveTextContent("3");
+    expect(within(agentsSection).getByText("Ops Helper")).toBeInTheDocument();
+    expect(within(agentsSection).getByText("Works for Ops Team · Off")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("sidebar-agent-room-9"));
+    expect(store.getState().route).toEqual({ kind: "room", roomId: 9 });
+    expect(store.getState().activeRoom).toBe(9);
+
+    fireEvent.click(screen.getByTestId("sidebar-manage-agents"));
+    expect(store.getState().route).toEqual({ kind: "settings", pane: "agents" });
+  });
+
+  it("hides External Agents when only the main agent is configured and keeps Agents reachable in More", () => {
+    const store = createWorkspaceStore({ demoMode: null });
+    const baseState: EmberhutState = store.getState().state!;
+
+    store.setState({
+      state: {
+        ...baseState,
+        agents: [{ id: "main", name: "Ember", principal: "owner", room: 1, enabled: true, pendingApprovals: 0 }],
+      },
+    });
+
+    render(
+      <ThemeProvider>
+        <ToastProvider>
+          <WorkspaceStoreProvider value={store}>
+            <WorkspaceSidebar isMac={false} />
+          </WorkspaceStoreProvider>
+        </ToastProvider>
+      </ThemeProvider>,
+    );
+
+    expect(screen.queryByTestId("sidebar-external-agents-section")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /More/i }));
+    fireEvent.click(screen.getByTestId("sidebar-nav-agents"));
+    expect(store.getState().route).toEqual({ kind: "settings", pane: "agents" });
   });
 });

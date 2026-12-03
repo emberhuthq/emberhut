@@ -25,7 +25,7 @@ describe("eventRows", () => {
     const lines = eventLines(raw);
     expect(lines).toEqual([{ kind: "messages", text: "Incoming WhatsApp message in Family group" }]);
     expect(eventSummary(lines)).toBe("1 messages");
-    expect(noticedLine("Embera", eventSummary(lines))).toBe("Embera noticed · 1 messages");
+    expect(noticedLine("Ember", eventSummary(lines))).toBe("Ember noticed · 1 messages");
   });
 
   it("counts multiple event kinds in appearance order with proper pluralization", () => {
@@ -34,7 +34,7 @@ describe("eventRows", () => {
     );
     expect(lines).toHaveLength(6);
     expect(eventSummary(lines)).toBe("1 check-in · 2 notes · 1 new mail · 2 bodies");
-    expect(noticedLine("Embera", eventSummary(lines))).toBe("Embera noticed · 1 check-in · 2 notes · 1 new mail · 2 bodies");
+    expect(noticedLine("Ember", eventSummary(lines))).toBe("Ember noticed · 1 check-in · 2 notes · 1 new mail · 2 bodies");
   });
 
   it("folds consecutive non-rollup event entries into one row keyed by the first id", () => {

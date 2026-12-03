@@ -1,6 +1,7 @@
 import {
   Activity,
   BellOff,
+  Bot,
   Calendar,
   CalendarClock,
   CheckSquare,
@@ -29,6 +30,7 @@ import { Badge, Button, DropdownMenu, IconButton, Input, ListRow, LivingEmberMar
 import { RoomIconBadge } from "@/features/notifications/RoomIconBadge.tsx";
 import { effectiveNotificationMode } from "@/state/roomNotifications.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
+import { agentSubtitle, isArchived, isPaused, listSidebarRooms } from "./sidebarRooms.ts";
 
 function goalDotColor(goal: number | null | undefined): string {
   if (!goal || goal < 1) return "var(--eh-text-faint)";
@@ -59,13 +61,13 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
   const isLive = connectionMode === "live";
   const isDegraded = connectionMode === "offline" || connectionMode === "reconnecting" || connectionMode === "fallback";
   const rooms = useMemo(() => state?.rooms ?? [], [state?.rooms]);
-  const mainRoom = rooms.find((r) => r.id === 1);
-  const listedRooms = useMemo(() => rooms.filter((r) => r.id !== 1), [rooms]);
+  const { mainRoom, regularRooms, agentRooms } = useMemo(() => listSidebarRooms(rooms, state?.agents), [rooms, state?.agents]);
+  const mainRoomId = mainRoom?.id ?? 1;
   const filteredRooms = useMemo(() => {
     const q = roomFilter.trim().toLowerCase();
-    if (!q) return listedRooms;
-    return listedRooms.filter((r) => r.name.toLowerCase().includes(q));
-  }, [listedRooms, roomFilter]);
+    if (!q) return regularRooms;
+    return regularRooms.filter((r) => r.name.toLowerCase().includes(q));
+  }, [regularRooms, roomFilter]);
 
   const projects = state?.projects ?? [];
   const goals = state?.goals ?? [];
@@ -192,14 +194,14 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
               )
             }
             unread={Boolean(mainRoom?.unread)}
-            selected={route.kind === "room" && activeRoom === 1}
+            selected={route.kind === "room" && activeRoom === mainRoomId}
             trailing={
               <div className="flex items-center gap-1.5">
                 {mainMuted && <BellOff className="h-3 w-3 shrink-0 text-[var(--eh-text-faint)]" aria-label="Muted" />}
                 <span className="font-mono text-[10.5px] text-[var(--eh-text-faint)]">{modKey}0</span>
               </div>
             }
-            onClick={() => store.getState().selectRoom(1)}
+            onClick={() => store.getState().selectRoom(mainRoomId)}
           />
           <ListRow
             compact
@@ -262,8 +264,8 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
         </div>
 
         {/* Rooms Section */}
-        <Section title="Rooms" count={listedRooms.length} collapsible>
-          {listedRooms.length > 5 && (
+        <Section title="Rooms" count={regularRooms.length} collapsible data-testid="sidebar-rooms-section">
+          {regularRooms.length > 5 && (
             <div className="mb-1 px-0.5">
               <Input
                 value={roomFilter}
@@ -277,15 +279,17 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
               />
             </div>
           )}
-          {filteredRooms.map((room, index) => {
+          {filteredRooms.map((room) => {
             const roomPrefs = roomNotificationsByRoom[room.id] ?? room.notifications ?? null;
             const isMuted = effectiveNotificationMode(roomPrefs) === "muted";
+            const shortcutIndex = regularRooms.indexOf(room);
             return (
               <ListRow
                 key={room.id}
                 compact
+                data-testid={`sidebar-room-${room.id}`}
                 title={room.name}
-                subtitle={room.doing ?? undefined}
+                subtitle={room.doing ?? (isPaused(room) ? "Paused" : undefined)}
                 selected={route.kind === "room" && room.id === activeRoom}
                 unread={room.unread > 0}
                 leading={
@@ -305,10 +309,10 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
                         {room.needs}
                       </Badge>
                     )}
-                    {index < 9 && (
+                    {shortcutIndex >= 0 && shortcutIndex < 9 && (
                       <span className="font-mono text-[10.5px] text-[var(--eh-text-faint)]">
                         {modKey}
-                        {index + 1}
+                        {shortcutIndex + 1}
                       </span>
                     )}
                   </div>
@@ -318,6 +322,75 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
             );
           })}
         </Section>
+
+        {/* Dedicated External Agents Section */}
+        {agentRooms.length > 0 && (
+          <Section
+            title="External Agents"
+            count={agentRooms.length}
+            collapsible
+            data-testid="sidebar-external-agents-section"
+            action={
+              <button
+                type="button"
+                data-testid="sidebar-manage-agents"
+                onClick={() => navigateTo({ kind: "settings", pane: "agents" })}
+                className="text-[10.5px] font-medium text-[var(--eh-accent)] hover:underline"
+              >
+                Manage
+              </button>
+            }
+          >
+            {agentRooms.map(({ room, agent }) => {
+              const roomPrefs = roomNotificationsByRoom[room.id] ?? room.notifications ?? null;
+              const isMuted = effectiveNotificationMode(roomPrefs) === "muted";
+              const isOff = !agent.enabled;
+              const isQuiet = isOff || isPaused(room) || isArchived(room);
+              const hasUnread = room.unread > 0 && !isQuiet;
+              const badgeCount = Math.max(room.needs, agent.pendingApprovals);
+              return (
+                <ListRow
+                  key={agent.id}
+                  compact
+                  data-testid={`sidebar-agent-room-${room.id}`}
+                  title={room.name}
+                  subtitle={agentSubtitle(agent, room)}
+                  selected={route.kind === "room" && room.id === activeRoom}
+                  unread={hasUnread}
+                  className={isOff ? "opacity-65" : undefined}
+                  leading={
+                    room.busy ? (
+                      <LivingEmberMark size={13} state="working" />
+                    ) : roomPrefs?.icon ? (
+                      <RoomIconBadge icon={roomPrefs.icon} roomName={room.name} size="xs" />
+                    ) : (
+                      <Bot
+                        className={cn("h-3.5 w-3.5 shrink-0", isOff ? "text-[var(--eh-text-faint)]" : "text-[var(--eh-accent)]")}
+                        aria-hidden="true"
+                      />
+                    )
+                  }
+                  trailing={
+                    <div className="flex items-center gap-1.5">
+                      {isMuted && <BellOff className="h-3 w-3 shrink-0 text-[var(--eh-text-faint)]" aria-label="Muted" />}
+                      {room.unread > 0 && !isQuiet && (
+                        <Badge tone="accent" variant="soft" data-testid={`sidebar-agent-unread-${room.id}`}>
+                          {room.unread}
+                        </Badge>
+                      )}
+                      {badgeCount > 0 && !isQuiet && (
+                        <Badge tone="warn" variant="soft">
+                          {badgeCount}
+                        </Badge>
+                      )}
+                    </div>
+                  }
+                  onClick={() => store.getState().selectRoom(room.id)}
+                />
+              );
+            })}
+          </Section>
+        )}
 
         {/* Projects & Goals when present */}
         {!state?.ui?.hideProjects && projects.length > 0 && (
@@ -381,6 +454,14 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
 
         {/* More Secondary Views */}
         <Section title="More" collapsible defaultExpanded={false}>
+          <ListRow
+            compact
+            data-testid="sidebar-nav-agents"
+            title="Agents"
+            selected={route.kind === "settings" && route.pane === "agents"}
+            leading={<Bot className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
+            onClick={() => navigateTo({ kind: "settings", pane: "agents" })}
+          />
           <ListRow
             compact
             data-testid="sidebar-nav-machines"

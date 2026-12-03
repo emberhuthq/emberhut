@@ -3,6 +3,7 @@ import { EmberhutApiClient } from "@/api/client.ts";
 import { ThemeProvider, ToastProvider, useTheme, type Appearance, type ColorScheme } from "@/design-system/index.ts";
 import { AppLockOverlay } from "@/features/lock/LockScreen.tsx";
 import { PREVIEW_SAMPLE_FILES } from "@/features/phase4PreviewData.ts";
+import { listSidebarRooms } from "@/features/shell/sidebarRooms.ts";
 import { getDesktopBridge } from "@/platform/bridge.ts";
 import type { PlatformInfo, SessionTokens } from "@/shared/ipc.ts";
 import { WorkspaceStoreProvider, useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
@@ -404,16 +405,17 @@ function AppInner({ startup }: { startup: StartupParams }) {
         return;
       }
 
-      // Room quick-switch: Cmd/Ctrl+0 (Emberhut Main) or Cmd/Ctrl+1..9 (listed rooms)
+      // Room quick-switch: Cmd/Ctrl+0 (Emberhut Main) or Cmd/Ctrl+1..9 (regular rooms, excluding external agents)
       if (mod && !e.shiftKey && !e.altKey && /^[0-9]$/.test(e.key)) {
         e.preventDefault();
         const digit = Number.parseInt(e.key, 10);
+        const st = store.getState().state;
+        const { mainRoom, regularRooms } = listSidebarRooms(st?.rooms ?? [], st?.agents);
         if (digit === 0) {
-          store.getState().selectRoom(1);
+          store.getState().selectRoom(mainRoom?.id ?? 1);
           return;
         }
-        const listed = (store.getState().state?.rooms ?? []).filter((r) => r.id !== 1);
-        const picked = listed[digit - 1];
+        const picked = regularRooms[digit - 1];
         if (picked) store.getState().selectRoom(picked.id);
         return;
       }

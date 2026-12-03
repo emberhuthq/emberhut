@@ -8,6 +8,7 @@ import { TextPacer, chronicleHeaderLabel, formatElapsedSince } from "./pacer.ts"
 export interface LiveTurnViewProps {
   live: Live;
   onOpenLink: (href: string) => void;
+  resolveTaskTitle?: (taskId: number) => string | undefined;
 }
 
 function groupIcon(kind: LiveActivityGroup["kind"]) {
@@ -67,7 +68,7 @@ function SubagentCard({ agent, expanded, onToggle }: { agent: LiveSubagent; expa
 }
 
 /** Chronicle Spine + frame-paced progressive reply stream for active SSE v3 turns. */
-export function LiveTurnView({ live, onOpenLink }: LiveTurnViewProps) {
+export function LiveTurnView({ live, onOpenLink, resolveTaskTitle }: LiveTurnViewProps) {
   const { reducedMotion } = useTheme();
   const [trailOpen, setTrailOpen] = useState(false);
   const [openSubagents, setOpenSubagents] = useState<Record<string, boolean>>({});
@@ -201,7 +202,7 @@ export function LiveTurnView({ live, onOpenLink }: LiveTurnViewProps) {
       {/* Streaming Assistant Editorial Canvas Reply */}
       {revealedText.length > 0 && (
         <div data-testid="streaming-bubble" className="w-full py-0.5 text-[14.5px] text-[var(--eh-text)]">
-          <Markdown source={revealedText} onOpenLink={onOpenLink} />
+          <Markdown source={revealedText} onOpenLink={onOpenLink} taskRefs resolveTaskTitle={resolveTaskTitle} />
           {!reducedMotion && (
             <div className="pt-1.5">
               <span aria-hidden="true" className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--eh-accent)]" />

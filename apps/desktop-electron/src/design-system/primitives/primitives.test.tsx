@@ -201,6 +201,67 @@ const port = 18990;
     expect(writeText).toHaveBeenCalledWith("const port = 18990;");
   });
 
+  it("links inline task references only when taskRefs is enabled and skips code, URLs, and word-joined tokens", () => {
+    const key = (id: number) => `${"T-"}${id}`;
+    const legacyKey = (id: number) => `${"OT-"}${id}`;
+    const k1 = key(42);
+    const k2 = key(77);
+    const k3 = legacyKey(108);
+    const k4 = key(19);
+    const k5 = key(23);
+    const k6 = key(31);
+    const kCode = key(1);
+    const kPath = key(2);
+    const kExisting = key(3);
+    const kSuffix = key(4);
+    const kZero = key(0);
+    const kFence = key(5);
+
+    const md = [
+      `See ${k1}, **${k2}**, *${k3}* in prose.`,
+      `> Blockquote ${k4}`,
+      `- List item ${k5}`,
+      `| Task | Notes |\n| --- | --- |\n| ${k6} | Ready |`,
+      `Ignore \`${kCode}\`, feat/${kPath}, NOT-${"11"}, [${kExisting}](https://example.com), ${kSuffix}x, ${kZero}.`,
+      "```ts\nconst ref = '" + kFence + "';\n```",
+    ].join("\n\n");
+
+    const { rerender } = render(withProviders(<Markdown source={md} />));
+    expect(screen.queryByTestId("task-ref-42")).not.toBeInTheDocument();
+
+    const onOpenLink = vi.fn();
+    rerender(
+      withProviders(
+        <Markdown source={md} taskRefs onOpenLink={onOpenLink} resolveTaskTitle={(id) => (id === 42 ? "Fix chat folding" : undefined)} />,
+      ),
+    );
+
+    const link42 = screen.getByTestId("task-ref-42");
+    expect(link42).toHaveTextContent(k1);
+    expect(link42).toHaveAttribute("href", "emberhut://task/42");
+    expect(link42).toHaveAttribute("title", "Fix chat folding");
+
+    expect(screen.getByTestId("task-ref-77")).toHaveTextContent(k2);
+    expect(screen.getByTestId("task-ref-108")).toHaveTextContent(k3);
+    expect(screen.getByTestId("task-ref-19")).toHaveTextContent(k4);
+    expect(screen.getByTestId("task-ref-23")).toHaveTextContent(k5);
+    expect(screen.getByTestId("task-ref-31")).toHaveTextContent(k6);
+    expect(screen.getByTestId("task-ref-31")).not.toHaveAttribute("title");
+
+    expect(screen.queryByTestId("task-ref-1")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("task-ref-2")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("task-ref-3")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("task-ref-4")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("task-ref-5")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("task-ref-0")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("task-ref-11")).not.toBeInTheDocument();
+
+    fireEvent.click(link42);
+    fireEvent.click(screen.getByTestId("task-ref-108"));
+    expect(onOpenLink).toHaveBeenNthCalledWith(1, "emberhut://task/42");
+    expect(onOpenLink).toHaveBeenNthCalledWith(2, "emberhut://task/108");
+  });
+
   it("renders LivingEmberMark states cleanly", () => {
     const { rerender } = render(withProviders(<LivingEmberMark size={32} tint="amber" state="working" alt="Ember" />));
     const img = screen.getByRole("img", { name: "Ember" });
