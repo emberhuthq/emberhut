@@ -4,6 +4,7 @@ import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
+import { createBlake2b512 } from "./blake2b.ts";
 
 export type UpdateChannel = "alpha" | "beta" | "stable";
 export type UpdatePlatform = "macos" | "windows";
@@ -322,7 +323,7 @@ function parseMinisignSignature(signatureText: string): {
 
 async function computeBlake2b512File(filePath: string): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    const hasher = crypto.createHash("blake2b512");
+    const hasher = createBlake2b512();
     const stream = fs.createReadStream(filePath, { highWaterMark: 64 * 1024 });
     stream.on("data", (chunk) => hasher.update(chunk));
     stream.on("end", () => resolve(hasher.digest()));
