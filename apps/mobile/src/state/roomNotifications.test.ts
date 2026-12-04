@@ -174,4 +174,21 @@ describe("roomNotifications store & state sync", () => {
     expect(reverted?.roomNotifications).toBeNull();
     expect(reverted?.rooms?.find((r) => r.id === 2)?.notifications).toBeNull();
   });
+
+  it("reads one store state as the same object each time, as useStore's snapshot must", () => {
+    // useStore hands the selector to useSyncExternalStore: a new object per read of an unchanged store re-rendered the
+    // chat screen until React gave up ("Maximum update depth exceeded"), a crash at launch on every paired phone.
+    const store = createRoomNotificationsStore();
+    const fromServer = { mode: "muted", priority: "normal", sound: "silent", preview: "full" } as const;
+    const snapshot = (room: number, fallback?: typeof fromServer | null) => selectRoomNotificationPrefs(store.getState(), room, fallback);
+
+    expect(snapshot(1)).toBe(snapshot(1));
+    expect(snapshot(1, null)).toBe(snapshot(1));
+    expect(snapshot(1, fromServer)).toBe(snapshot(1, fromServer));
+    expect(snapshot(1, fromServer)).toMatchObject({ mode: "muted", sound: "silent" });
+
+    store.getState().applyUpdate({ room: 2, notifications: { ...fromServer }, effectiveMode: "muted", updatedAt: "2026-01-01T00:00:00Z" });
+    expect(snapshot(2)).toBe(snapshot(2, fromServer));
+    expect(snapshot(2)).toBe(store.getState().byRoom[2]);
+  });
 });

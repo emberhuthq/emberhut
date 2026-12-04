@@ -79,7 +79,14 @@ export function createRoomNotificationsStore() {
   }));
 }
 
-/** Reads `room`'s notification preferences from the store, falling back to state/row data and defaults. */
+// The same fallback object always reads as the same normalized object (see selectRoomNotificationPrefs).
+const normalizedFallbacks = new WeakMap<RoomNotificationPrefs, NormalizedRoomNotificationPrefs>();
+
+/**
+ * Reads `room`'s notification preferences from the store, falling back to state/row data and defaults. Hooks select
+ * with it (useStore, so React's useSyncExternalStore), which re-renders without end when one state reads as a new
+ * object each time: the same store state and fallback always give the same object.
+ */
 export function selectRoomNotificationPrefs(
   state: RoomNotificationsState,
   room: number,
@@ -87,8 +94,13 @@ export function selectRoomNotificationPrefs(
 ): NormalizedRoomNotificationPrefs {
   const fromStore = state.byRoom[room];
   if (fromStore) return fromStore;
-  if (fallback) return normalizeRoomNotificationPrefs(fallback);
-  return { ...DEFAULT_ROOM_NOTIFICATION_PREFS };
+  if (!fallback) return DEFAULT_ROOM_NOTIFICATION_PREFS;
+  let normalized = normalizedFallbacks.get(fallback);
+  if (!normalized) {
+    normalized = normalizeRoomNotificationPrefs(fallback);
+    normalizedFallbacks.set(fallback, normalized);
+  }
+  return normalized;
 }
 
 /** Updates a cached `EmberhutState` snapshot in place (immutably) when a room's notification prefs change. */
