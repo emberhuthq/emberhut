@@ -83,10 +83,11 @@ pub struct NewSession {
     /// A room session's system prompt, appended to the agent's own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub system: Option<String>,
-    /// A room session's entry for the server's MCP endpoint: its address and headers, which
-    /// name [`crate::wire::mcp::TOKEN_VAR`] and never hold the token.
+    /// A room session's `mcpServers` map (`{ name: { type, url, headers } }`) for the server's
+    /// MCP endpoint: headers name [`crate::wire::mcp::TOKEN_VAR`] and
+    /// [`crate::wire::mcp::SESSION_VAR`], never holding the token.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub mcp: Option<McpEntry>,
+    pub mcp: Option<std::collections::BTreeMap<String, McpEntry>>,
     /// A room session's token for that endpoint: the runner sets it in the agent's environment
     /// as [`crate::wire::mcp::TOKEN_VAR`], never on its command line or in a file it writes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -126,10 +127,13 @@ crate::open_enum::open_enum! {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct McpEntry {
+    /// Transport kind (`"http"` for the server's streamable HTTP endpoint).
+    #[serde(rename = "type", default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
     /// Its address (the server's own, [`crate::wire::mcp::HUT_PATH`]).
     pub url: String,
     /// The headers each call sends, by name; a value may name an environment variable
-    /// (`${EMBERHUT_MCP_TOKEN}`), which the agent fills in.
+    /// (`${EMBERHUT_MCP_TOKEN}`, `${EMBERHUT_SESSION}`), which the agent fills in.
     #[serde(default)]
     pub headers: std::collections::BTreeMap<String, String>,
 }
@@ -298,6 +302,18 @@ mod tests {
             "Authorization".to_owned(),
             mcp::TOKEN_HEADER_VALUE.to_owned(),
         );
+        headers.insert(
+            mcp::SESSION_HEADER.to_owned(),
+            mcp::SESSION_HEADER_VALUE.to_owned(),
+        );
+        let mcp_servers = std::collections::BTreeMap::from([(
+            mcp::SERVER_NAME.to_owned(),
+            McpEntry {
+                kind: Some("http".to_owned()),
+                url: format!("http://127.0.0.1:8080{}", mcp::HUT_PATH),
+                headers,
+            },
+        )]);
         let new = NewSession {
             machine: Some("workstation".to_owned()),
             cwd: Some("~/src/api".to_owned()),
@@ -305,10 +321,7 @@ mod tests {
             kind: Some(SessionKind::Room),
             room: Some(RoomId::new(3)),
             system: Some("You are in the API room.".to_owned()),
-            mcp: Some(McpEntry {
-                url: format!("http://127.0.0.1:8080{}", mcp::HUT_PATH),
-                headers,
-            }),
+            mcp: Some(mcp_servers),
             token: Some("hut-token-1".to_owned()),
             resume: Some("r-prev".to_owned()),
             permission: Some(Permission::Ask),
@@ -319,9 +332,14 @@ mod tests {
         assert_eq!(encoded["kind"], "room");
         assert_eq!(encoded["room"], 3);
         assert_eq!(encoded["permission"], "ask");
+        assert_eq!(encoded["mcp"][mcp::SERVER_NAME]["type"], "http");
         assert_eq!(
-            encoded["mcp"]["headers"]["Authorization"],
+            encoded["mcp"][mcp::SERVER_NAME]["headers"]["Authorization"],
             "Bearer ${EMBERHUT_MCP_TOKEN}"
+        );
+        assert_eq!(
+            encoded["mcp"][mcp::SERVER_NAME]["headers"][mcp::SESSION_HEADER],
+            mcp::SESSION_HEADER_VALUE
         );
         let decoded: NewSession = serde_json::from_value(encoded).unwrap_or_default();
         assert_eq!(decoded, new);

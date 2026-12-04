@@ -20262,13 +20262,20 @@
           "url"
         ],
         "properties": {
+          "type": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Transport kind (`\"http\"` for the server's streamable HTTP endpoint)."
+          },
           "url": {
             "type": "string",
             "description": "Its address (the server's own, [`crate::wire::mcp::HUT_PATH`])."
           },
           "headers": {
             "type": "object",
-            "description": "The headers each call sends, by name; a value may name an environment variable\n(`${EMBERHUT_MCP_TOKEN}`), which the agent fills in.",
+            "description": "The headers each call sends, by name; a value may name an environment variable\n(`${EMBERHUT_MCP_TOKEN}`, `${EMBERHUT_SESSION}`), which the agent fills in.",
             "additionalProperties": {
               "type": "string"
             },
@@ -20940,15 +20947,17 @@
             "description": "A room session's system prompt, appended to the agent's own."
           },
           "mcp": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/McpEntry",
-                "description": "A room session's entry for the server's MCP endpoint: its address and headers, which\nname [`crate::wire::mcp::TOKEN_VAR`] and never hold the token."
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "A room session's `mcpServers` map (`{ name: { type, url, headers } }`) for the server's\nMCP endpoint: headers name [`crate::wire::mcp::TOKEN_VAR`] and\n[`crate::wire::mcp::SESSION_VAR`], never holding the token.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/McpEntry"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
           },
           "token": {
             "type": [

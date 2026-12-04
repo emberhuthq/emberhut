@@ -1053,6 +1053,14 @@ async fn room_session_isolates_token_hides_from_list_scrubs_secrets_and_respawns
         l1.append_system_prompt.as_deref(),
         Some("Stay strictly inside /work.")
     );
+    assert_eq!(
+        emberhut_runner::wire::SERVER_NAME,
+        emberhut_api::mcp::SERVER_NAME
+    );
+    assert!(
+        l1.set_env
+            .contains(&(emberhut_runner::wire::SESSION_VAR.to_owned(), id.clone()))
+    );
     assert_eq!(l1.mcp_servers, Some(mcp));
     assert_eq!(l1.permission_mode.as_deref(), Some("ask"));
     assert!(l1.ask_runner);
@@ -1100,5 +1108,82 @@ async fn room_session_isolates_token_hides_from_list_scrubs_secrets_and_respawns
     );
     assert_eq!(launches[1].permission_mode.as_deref(), Some("dontAsk"));
     assert!(!launches[1].ask_runner);
+    h.close().await;
+}
+
+#[tokio::test]
+async fn room_session_normalizes_legacy_flat_mcp_for_claude_and_acp() {
+    let h = hut(false).await;
+    let tok = format!("{}{}", "hut_tok_", "legacy999");
+    let flat_mcp = json!({
+        "url": "http://127.0.0.1:18990/mcp/hut",
+        "headers": { "Authorization": "Bearer ${EMBERHUT_MCP_TOKEN}" }
+    });
+    let (status, opened) = h
+        .call(
+            "POST",
+            "/sessions",
+            Some(json!({
+                "kind": "room",
+                "room": 8,
+                "cwd": h.work,
+                "text": "Ping tools",
+                "by": "owner",
+                "mcp": flat_mcp,
+                "token": tok,
+                "permission": "ask",
+            })),
+        )
+        .await;
+    assert_eq!(status, 200, "{opened}");
+    let id = opened["id"].as_str().unwrap().to_owned();
+    h.until("legacy flat mcp room turn finishes", |h| {
+        events(&h.heard, "turn_finished").len() == 1
+    })
+    .await;
+
+    let l1 = h.engine.launches.lock().unwrap()[0].clone();
+    assert_eq!(
+        l1.mcp_servers,
+        Some(json!({
+            "emberhut": {
+                "type": "http",
+                "url": "http://127.0.0.1:18990/mcp/hut",
+                "headers": { "Authorization": "Bearer ${EMBERHUT_MCP_TOKEN}" }
+            }
+        }))
+    );
+    assert!(
+        l1.set_env
+            .contains(&(emberhut_runner::wire::SESSION_VAR.to_owned(), id))
+    );
+    assert!(
+        l1.set_env
+            .contains(&("EMBERHUT_MCP_TOKEN".to_owned(), tok.clone()))
+    );
+
+    let claude_args = emberhut_runner::engine::claude::ClaudeCode::args(&l1);
+    let idx = claude_args
+        .iter()
+        .position(|a| a == "--mcp-config")
+        .unwrap();
+    let cli_mcp: Value = serde_json::from_str(&claude_args[idx + 1]).unwrap();
+    assert_eq!(cli_mcp["mcpServers"]["emberhut"]["type"], "http");
+    assert_eq!(
+        cli_mcp["mcpServers"]["emberhut"]["url"],
+        "http://127.0.0.1:18990/mcp/hut"
+    );
+
+    let acp_list = emberhut_runner::engine::acp::mcp_servers(l1.mcp_servers.as_ref(), &l1.set_env);
+    let entries = acp_list.as_array().unwrap();
+    assert_eq!(entries.len(), 1, "{acp_list}");
+    assert_eq!(entries[0]["name"], "emberhut");
+    assert_eq!(entries[0]["type"], "http");
+    assert_eq!(entries[0]["url"], "http://127.0.0.1:18990/mcp/hut");
+    let headers = entries[0]["headers"].as_array().unwrap();
+    assert!(
+        headers.contains(&json!({ "name": "Authorization", "value": format!("Bearer {tok}") }))
+    );
+
     h.close().await;
 }

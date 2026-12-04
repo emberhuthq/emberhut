@@ -11,8 +11,9 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::Duration;
 
 use emberhut_api::ember_model::Provider;
+use emberhut_api::mcp::SERVER_NAME;
 use emberhut_api::runners::{McpEntry, Permission, SendToSession, SessionKind};
-use emberhut_api::wire::mcp::TOKEN_HEADER_VALUE;
+use emberhut_api::wire::mcp::{SESSION_HEADER, SESSION_HEADER_VALUE, TOKEN_HEADER_VALUE};
 use emberhut_core::message::{Author, HistoryQuery, Message, NewMessage};
 use emberhut_core::room_target::{ResolvedTarget, dropped_mid_turn_line, handover_prompt};
 use emberhut_core::{Clock, RoomId};
@@ -746,10 +747,15 @@ impl HutAssistant {
     ) -> Result<(String, String), HutError> {
         let mut headers = BTreeMap::new();
         headers.insert("Authorization".to_owned(), TOKEN_HEADER_VALUE.to_owned());
-        let mcp = McpEntry {
-            url: self.parts.mcp_url.clone(),
-            headers,
-        };
+        headers.insert(SESSION_HEADER.to_owned(), SESSION_HEADER_VALUE.to_owned());
+        let mcp = BTreeMap::from([(
+            SERVER_NAME.to_owned(),
+            McpEntry {
+                kind: Some("http".to_owned()),
+                url: self.parts.mcp_url.clone(),
+                headers,
+            },
+        )]);
         let open_prompt = if files.is_empty() { prompt } else { "" };
         let mut obj = serde_json::Map::new();
         obj.insert(
@@ -1962,9 +1968,19 @@ mod tests {
             .unwrap();
         assert_eq!(open_body["kind"], "room");
         assert_eq!(open_body["permission"], "ask");
+        assert!(open_body["mcp"].get("url").is_none(), "{open_body}");
+        assert_eq!(open_body["mcp"][SERVER_NAME]["type"], "http");
         assert_eq!(
-            open_body["mcp"]["headers"]["Authorization"],
+            open_body["mcp"][SERVER_NAME]["url"],
+            format!("http://127.0.0.1:8080{}", emberhut_api::paths::MCP_HUT)
+        );
+        assert_eq!(
+            open_body["mcp"][SERVER_NAME]["headers"]["Authorization"],
             TOKEN_HEADER_VALUE
+        );
+        assert_eq!(
+            open_body["mcp"][SERVER_NAME]["headers"][SESSION_HEADER],
+            SESSION_HEADER_VALUE
         );
         assert!(open_body["token"].as_str().is_some_and(|s| !s.is_empty()));
 

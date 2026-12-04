@@ -277,6 +277,44 @@ fn obj(v: Value) -> Map<String, Value> {
     }
 }
 
+/// Ensures an HTTP MCP server entry (one carrying a string `url`) specifies `"type": "http"`.
+fn ensure_http_type(entry: &mut Map<String, Value>) {
+    if entry.get("url").and_then(Value::as_str).is_some()
+        && entry
+            .get("type")
+            .and_then(Value::as_str)
+            .is_none_or(str::is_empty)
+    {
+        entry.insert("type".to_owned(), Value::String("http".to_owned()));
+    }
+}
+
+/// Normalizes a room session's `mcp` metadata into a `mcpServers` map (`{ name: { type, ... } }`),
+/// wrapping a legacy flat `{ url, headers }` object under [`wire::SERVER_NAME`] and ensuring HTTP
+/// entries carry `"type": "http"`.
+fn normalize_room_mcp(mcp: &Value) -> Option<Value> {
+    let Value::Object(obj) = mcp else {
+        return None;
+    };
+    if obj.is_empty() {
+        return None;
+    }
+    if obj.get("url").and_then(Value::as_str).is_some() {
+        let mut entry = obj.clone();
+        ensure_http_type(&mut entry);
+        let servers = Map::from_iter([(wire::SERVER_NAME.to_owned(), Value::Object(entry))]);
+        return Some(Value::Object(servers));
+    }
+    let mut servers = Map::new();
+    for (name, value) in obj {
+        if let Value::Object(mut entry) = value.clone() {
+            ensure_http_type(&mut entry);
+            servers.insert(name.clone(), Value::Object(entry));
+        }
+    }
+    (!servers.is_empty()).then_some(Value::Object(servers))
+}
+
 fn iso_of(at: std::time::SystemTime) -> String {
     jiff::Timestamp::try_from(at).map_or_else(
         |_| now(),
@@ -782,7 +820,7 @@ impl Sessions {
             .collect();
         let project = (!missing.is_empty()).then(|| prompts::project_note(origin, &missing));
         let mcp_servers = if room {
-            meta.get("mcp").cloned()
+            meta.get("mcp").and_then(normalize_room_mcp)
         } else if self.config.share_mcp {
             let mcp = self.reporter.shared_mcp();
             (!mcp.is_empty()).then_some(Value::Object(mcp))
@@ -3018,5 +3056,122 @@ mod tests {
         assert!(model_of(Some(&json!("rm -rf /"))).is_err());
         assert_eq!(model_of(Some(&json!(""))).unwrap(), None);
         assert!(effort_of(Some(&json!("loud"))).is_err());
+    }
+
+    #[test]
+    fn normalize_room_mcp_handles_wrapped_and_legacy_flat_payloads() {
+        let flat = json!({
+            "url": "http://127.0.0.1:8080/mcp/hut",
+            "headers": { "Authorization": "Bearer ${EMBERHUT_MCP_TOKEN}" }
+        });
+        assert_eq!(
+            normalize_room_mcp(&flat),
+            Some(json!({
+                "emberhut": {
+                    "type": "http",
+                    "url": "http://127.0.0.1:8080/mcp/hut",
+                    "headers": { "Authorization": "Bearer ${EMBERHUT_MCP_TOKEN}" }
+                }
+            }))
+        );
+
+        let missing_type = json!({
+            "emberhut": {
+                "url": "http://127.0.0.1:8080/mcp/hut",
+                "headers": { "Authorization": "Bearer ${EMBERHUT_MCP_TOKEN}" }
+            }
+        });
+        assert_eq!(normalize_room_mcp(&missing_type), normalize_room_mcp(&flat));
+
+        let wrapped = json!({
+            "emberhut": {
+                "type": "http",
+                "url": "http://127.0.0.1:8080/mcp/hut",
+                "headers": {
+                    "Authorization": "Bearer ${EMBERHUT_MCP_TOKEN}",
+                    "x-emberhut-session": "${EMBERHUT_SESSION}"
+                }
+            }
+        });
+        assert_eq!(normalize_room_mcp(&wrapped), Some(wrapped));
+
+        let mixed = json!({
+            "events": { "type": "sse", "url": "http://127.0.0.1:8080/sse" },
+            "tool": { "command": "npx", "args": ["tool"] }
+        });
+        assert_eq!(normalize_room_mcp(&mixed), Some(mixed));
+        assert_eq!(normalize_room_mcp(&json!({})), None);
+        assert_eq!(normalize_room_mcp(&Value::Null), None);
+    }
+
+    #[test]
+    fn room_mcp_produces_valid_claude_cli_config_and_acp_servers() {
+        let wrapped = json!({
+            "emberhut": {
+                "type": "http",
+                "url": "http://127.0.0.1:8080/mcp/hut",
+                "headers": {
+                    "Authorization": "Bearer ${EMBERHUT_MCP_TOKEN}",
+                    "x-emberhut-session": "${EMBERHUT_SESSION}"
+                }
+            }
+        });
+        let legacy_flat = json!({
+            "url": "http://127.0.0.1:8080/mcp/hut",
+            "headers": { "Authorization": "Bearer ${EMBERHUT_MCP_TOKEN}" }
+        });
+
+        for (raw, expect_session_header) in [(wrapped, true), (legacy_flat, false)] {
+            let launch = Launch {
+                set_env: vec![
+                    (wire::SESSION_VAR.to_owned(), "r-room-1".to_owned()),
+                    ("EMBERHUT_MCP_TOKEN".to_owned(), "tok-test-1".to_owned()),
+                ],
+                mcp_servers: normalize_room_mcp(&raw),
+                ..Launch::default()
+            };
+
+            let args = crate::engine::claude::ClaudeCode::args(&launch);
+            assert!(!args.iter().any(|arg| arg.contains("tok-test-1")));
+            let idx = args.iter().position(|a| a == "--mcp-config").unwrap();
+            let parsed: Value = serde_json::from_str(&args[idx + 1]).unwrap();
+            assert_eq!(parsed["mcpServers"]["emberhut"]["type"], "http");
+            assert_eq!(
+                parsed["mcpServers"]["emberhut"]["url"],
+                "http://127.0.0.1:8080/mcp/hut"
+            );
+            assert_eq!(
+                parsed["mcpServers"]["emberhut"]["headers"]["Authorization"],
+                "Bearer ${EMBERHUT_MCP_TOKEN}"
+            );
+            if expect_session_header {
+                assert_eq!(
+                    parsed["mcpServers"]["emberhut"]["headers"]["x-emberhut-session"],
+                    "${EMBERHUT_SESSION}"
+                );
+            }
+
+            let acp_list =
+                crate::engine::acp::mcp_servers(launch.mcp_servers.as_ref(), &launch.set_env);
+            let entries = acp_list.as_array().unwrap();
+            assert_eq!(entries.len(), 1, "{acp_list}");
+            assert_eq!(entries[0]["name"], "emberhut");
+            assert_eq!(entries[0]["type"], "http");
+            assert_eq!(entries[0]["url"], "http://127.0.0.1:8080/mcp/hut");
+            let headers = entries[0]["headers"].as_array().unwrap();
+            assert!(
+                headers.contains(&json!({ "name": "Authorization", "value": "Bearer tok-test-1" }))
+            );
+            assert!(
+                headers.contains(
+                    &json!({ "name": crate::engine::acp::SCHEMAS_HEADER, "value": "flat" })
+                )
+            );
+            if expect_session_header {
+                assert!(
+                    headers.contains(&json!({ "name": "x-emberhut-session", "value": "r-room-1" }))
+                );
+            }
+        }
     }
 }

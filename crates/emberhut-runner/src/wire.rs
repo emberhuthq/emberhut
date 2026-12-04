@@ -15,6 +15,9 @@ pub const MCP: &str = "/api/runner/mcp";
 /// The server's route that trades a pairing code for the runner's name and token (`POST`).
 pub const PAIR: &str = "/api/runner/pair";
 
+/// The server's name in MCP configurations (`mcpServers`), matching `emberhut-api`.
+pub const SERVER_NAME: &str = "emberhut";
+
 /// The variable each session's agent gets its session's id in: the session header of the
 /// server's entry in the shared MCP list names it, so the server knows which session (and so
 /// which task) a call is from.
