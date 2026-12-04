@@ -1,12 +1,12 @@
 import { createRequire } from "node:module";
-import type { ReactNode } from "react";
+import { createContext, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { ASSISTANT, taskKey, type Approval, type EmberhutState, type Issue, type Project, type WorkRow } from "@/api";
-import { buildNeedsItems } from "./model";
+import { buildNeedsItems, type DecisionWeight } from "./model";
 import { NeedsCard } from "./NeedsCard";
 import { NeedsYouScreen } from "./NeedsYouScreen";
-import { ProjectClosureCard, ProjectFilterBar, ProjectFocusBanner, WeightFilterBar } from "./ProjectFocusChrome";
-import { createNeedsUiStore } from "./store";
+import { FiltersSheet, NeedsTopBar, ProjectClosureCard, ProjectStacksSheet, WeightFilterBar } from "./ProjectFocusChrome";
+import { createNeedsUiStore, type NeedsViewMode } from "./store";
 import { UndoToast } from "./UndoToast";
 
 const { renderToStaticMarkup } = createRequire(import.meta.url)("react-dom/server") as {
@@ -14,13 +14,41 @@ const { renderToStaticMarkup } = createRequire(import.meta.url)("react-dom/serve
 };
 
 vi.mock("react-native", () => ({
+  Platform: { OS: "ios" },
+  useWindowDimensions: () => ({ width: 393, height: 852, scale: 3, fontScale: 1 }),
   StyleSheet: {
     create: <T extends Record<string, unknown>>(styles: T) => styles,
     hairlineWidth: 1,
     absoluteFill: {},
   },
   View: ({ children, testID }: { children?: ReactNode; testID?: string }) => <div data-testid={testID}>{children}</div>,
-  ScrollView: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+  ScrollView: ({ children, horizontal, testID }: { children?: ReactNode; horizontal?: boolean; testID?: string }) => (
+    <div data-testid={testID} data-scroll-dir={horizontal ? "horizontal" : "vertical"}>
+      {children}
+    </div>
+  ),
+  FlatList: <T,>({
+    data,
+    renderItem,
+    keyExtractor,
+    testID,
+    pagingEnabled,
+    snapToInterval,
+  }: {
+    data: readonly T[];
+    renderItem: (info: { item: T; index: number }) => ReactNode;
+    keyExtractor?: (item: T, index: number) => string;
+    testID?: string;
+    pagingEnabled?: boolean;
+    snapToInterval?: number;
+  }) => (
+    <div data-testid={testID} data-paging={String(Boolean(pagingEnabled))} data-snap-interval={snapToInterval}>
+      {data.map((item, index) => (
+        <div key={keyExtractor ? keyExtractor(item, index) : index}>{renderItem({ item, index })}</div>
+      ))}
+    </div>
+  ),
+  RefreshControl: () => null,
   Pressable: ({ children, testID, accessibilityLabel }: { children?: ReactNode; testID?: string; accessibilityLabel?: string }) => (
     <button type="button" data-testid={testID} aria-label={accessibilityLabel}>
       {children}
@@ -40,17 +68,10 @@ vi.mock("react-native", () => ({
   Easing: { linear: (v: number) => v },
 }));
 
-vi.mock("react-native-svg", () => ({
-  default: ({ children }: { children?: ReactNode }) => <svg>{children}</svg>,
-  Defs: ({ children }: { children?: ReactNode }) => <defs>{children}</defs>,
-  LinearGradient: ({ children }: { children?: ReactNode }) => <linearGradient>{children}</linearGradient>,
-  Rect: () => <rect />,
-  Stop: () => <stop />,
-}));
-
 vi.mock("expo-haptics", () => ({
   ImpactFeedbackStyle: { Light: "light" },
   NotificationFeedbackType: { Success: "success" },
+  selectionAsync: vi.fn(async () => undefined),
   impactAsync: vi.fn(async () => undefined),
   notificationAsync: vi.fn(async () => undefined),
 }));
@@ -110,6 +131,8 @@ vi.mock("@/theme", () => ({
       done: "#4ADE80",
       needsYou: "#818CF8",
       working: "#60A5FA",
+      info: "#60A5FA",
+      running: "#F59E0B",
       track: "#181A1F",
       raised: "#262A44",
       raisedEdge: "#3B4268",
@@ -125,9 +148,14 @@ vi.mock("@/ui", () => ({
   Chip: ({ label }: { label: string }) => <span data-chip={label}>{label}</span>,
   EmptyState: ({ title }: { title: string }) => <div data-empty={title}>{title}</div>,
   ErrorState: ({ message }: { message: string }) => <div>{message}</div>,
-  FoldRow: ({ title }: { title: string }) => <div>{title}</div>,
+  FoldRow: ({ title }: { title: string }) => <div data-fold={title}>{title}</div>,
   Icon: ({ name }: { name: string }) => <i data-icon={name} />,
-  ListRow: ({ title }: { title: string }) => <div>{title}</div>,
+  ListRow: ({ title, subtitle }: { title: string; subtitle?: string }) => (
+    <div data-listrow={title}>
+      {title}
+      {subtitle ? ` · ${subtitle}` : ""}
+    </div>
+  ),
   Loading: ({ label }: { label: string }) => <div>{label}</div>,
   ProgressBar: ({ label }: { label?: string }) => <div role="progressbar" aria-label={label} />,
   Screen: ({ children }: { children?: ReactNode }) => <main>{children}</main>,
@@ -141,7 +169,29 @@ vi.mock("@/ui", () => ({
   Segmented: ({ options, value }: { options: readonly { value: string; label: string }[]; value: string }) => (
     <div data-segmented={value}>{options.map((o) => o.label).join(",")}</div>
   ),
-  Text: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
+  Sheet: ({
+    visible,
+    title,
+    left,
+    right,
+    children,
+  }: {
+    visible: boolean;
+    title: string;
+    left?: { label: string };
+    right?: { label: string };
+    children?: ReactNode;
+  }) =>
+    visible ? (
+      <div data-sheet={title}>
+        {left?.label}
+        {children}
+        {right?.label}
+      </div>
+    ) : null,
+  Text: ({ children, testID }: { children?: ReactNode; testID?: string }) => <span data-testid={testID}>{children}</span>,
+  TranslucentBars: createContext(true),
+  useBarInsets: () => ({ top: 0, bottom: 83 }),
   usePullRefresh: () => ({ refreshing: false, onRefresh: vi.fn() }),
 }));
 
@@ -161,10 +211,14 @@ const mockState = vi.hoisted(() => ({
   gone: new Set<number>(),
   emberState: undefined as EmberhutState | undefined,
   focusedProject: null as string | null,
+  viewMode: "deck" as NeedsViewMode,
+  weightFilter: "all" as DecisionWeight,
+  grouping: "project" as "project" | "when",
 }));
 
 vi.mock("react-native-safe-area-context", () => ({
-  useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 20, left: 0 }),
+  SafeAreaView: ({ children }: { children?: ReactNode }) => <div data-safe-area="true">{children}</div>,
+  useSafeAreaInsets: () => ({ top: 59, right: 0, bottom: 34, left: 0 }),
 }));
 
 vi.mock("@/state/connection", () => ({
@@ -180,21 +234,23 @@ vi.mock("@/state/hooks", () => ({
     sel({ toast: mockState.toast, gone: mockState.gone, sending: new Set() }),
   useConnection: () => null,
   usePrefs: (sel: (s: { needsGrouping: string; setNeedsGrouping: () => void }) => unknown) =>
-    sel({ needsGrouping: "project", setNeedsGrouping: () => undefined }),
+    sel({ needsGrouping: mockState.grouping, setNeedsGrouping: () => undefined }),
   useNeedsUi: (sel: (s: ReturnType<ReturnType<typeof createNeedsUiStore>["getState"]>) => unknown) => {
     const store = createNeedsUiStore();
     if (mockState.focusedProject) store.getState().enterProjectFocus(mockState.focusedProject, 1);
+    store.getState().setViewMode(mockState.viewMode);
+    store.getState().setWeightFilter(mockState.weightFilter);
     return sel(store.getState());
   },
 }));
 
-describe("NeedsCard 4 typed gates, 3 risk tiers, and progressive disclosure UI", () => {
+describe("NeedsCard 4 typed gates, 3 risk tiers, horizontal Choose carousel & Pinned Thumb Dock", () => {
   const projects: Project[] = [
     { id: 1, name: "Emberhut", priority: 1, kind: "deliverable", hard: false, status: "active", open: 3, doneWeek: 0, hoursLeft: 0 },
     { id: 2, name: "Launch", priority: 2, kind: "deliverable", hard: false, status: "active", open: 1, doneWeek: 0, hoursLeft: 0 },
   ];
 
-  it("enforces Tier 3 1.2s hold-to-confirm and omits single-tap primary approval button", () => {
+  it("enforces Tier 3 1.2s hold-to-confirm inside both List and Deck Pinned Thumb Dock", () => {
     const approval: Approval = {
       id: 7,
       agent: "ops",
@@ -211,17 +267,24 @@ describe("NeedsCard 4 typed gates, 3 risk tiers, and progressive disclosure UI",
     };
     const state = { projects, issues: [], working: [], approvals: [approval] } as unknown as EmberhutState;
     const item = buildNeedsItems(state, new Set(), now).active[0]!;
-    const html = renderToStaticMarkup(<NeedsCard item={item} agentName="Ember" />);
 
-    expect(html).toContain('data-testid="tier3-hold-btn"');
-    expect(html).toContain("Hold to approve");
-    expect(html).toContain("1.2s");
-    expect(html).toContain("4.59 EUR");
-    expect(html).not.toContain(">Approve</button>");
-    expect(html).toContain("Show evidence &amp; details");
+    const deckHtml = renderToStaticMarkup(<NeedsCard layout="deck" item={item} agentName="Nova" onSkip={() => undefined} />);
+    expect(deckHtml).toContain('data-testid="thumb-dock-approval:7"');
+    expect(deckHtml).toContain('data-testid="tier3-hold-btn"');
+    expect(deckHtml).toContain("Hold to approve");
+    expect(deckHtml).toContain("1.2s");
+    expect(deckHtml).toContain("4.59 EUR");
+    expect(deckHtml).not.toContain(">Approve</button>");
+    expect(deckHtml).toContain("Reject");
+    expect(deckHtml).toContain("Skip");
+    expect(deckHtml).toContain("Evidence");
+    expect(deckHtml).toContain("Open");
+
+    const listHtml = renderToStaticMarkup(<NeedsCard item={item} agentName="Nova" />);
+    expect(listHtml).toContain("Show evidence &amp; details");
   });
 
-  it("renders Tier 2 Approve outbound draft preview and Consequence Preview", () => {
+  it("renders Tier 2 Approve outbound draft preview with Copy + Edit in Pinned Thumb Dock", () => {
     const issue: Issue = {
       id: 41,
       key: taskKey(41),
@@ -246,7 +309,7 @@ describe("NeedsCard 4 typed gates, 3 risk tiers, and progressive disclosure UI",
       task: 41,
       pid: 2,
       title: issue.title,
-      who: "Ember",
+      who: "Nova",
       state: "waiting",
       need: "approve",
       action: "Send launch update",
@@ -255,15 +318,21 @@ describe("NeedsCard 4 typed gates, 3 risk tiers, and progressive disclosure UI",
     };
     const state = { projects, issues: [issue], working: [row] } as unknown as EmberhutState;
     const item = buildNeedsItems(state, new Set(), now).active[0]!;
-    const html = renderToStaticMarkup(<NeedsCard item={item} agentName="Nova" />);
+    const html = renderToStaticMarkup(<NeedsCard layout="deck" cardWidth={369} item={item} agentName="Nova" onSkip={() => undefined} />);
 
     expect(html).toContain("Drafted by Nova");
     expect(html).toContain("Friday beta build is ready for testing.");
     expect(html).toContain("Copies draft to clipboard and sends your approval");
+    expect(html).toContain('data-testid="thumb-dock-task:t41"');
+    expect(html).toContain("Send it");
+    expect(html).toContain("Later");
+    expect(html).toContain("Skip");
+    expect(html).toContain("Copy");
+    expect(html).toContain("Edit");
     expect(html).toContain('data-testid="evidence-toggle-task:t41"');
   });
 
-  it("renders Choose option cards with Recommended badge, Take Over handoff, and Verify audit gates", () => {
+  it("renders horizontal Choose carousel with Recommended badge, Take Over handoff, and Verify audit gates in Deck mode", () => {
     const chooseIssue: Issue = {
       id: 42,
       key: taskKey(42),
@@ -361,61 +430,148 @@ describe("NeedsCard 4 typed gates, 3 risk tiers, and progressive disclosure UI",
     } as unknown as EmberhutState;
     const built = buildNeedsItems(state, new Set(), now);
 
-    const chooseHtml = renderToStaticMarkup(<NeedsCard item={built.active.find((i) => i.gate === "choose")!} agentName="Nova" />);
+    const chooseHtml = renderToStaticMarkup(
+      <NeedsCard layout="deck" cardWidth={369} item={built.active.find((i) => i.gate === "choose")!} agentName="Nova" />,
+    );
+    expect(chooseHtml).toContain('data-scroll-dir="horizontal"');
+    expect(chooseHtml).toContain("Swipe options · 1 of 2");
     expect(chooseHtml).toContain("Recommended");
     expect(chooseHtml).toContain("Hearth Squircle");
     expect(chooseHtml).toContain("Confirm · Hearth Squircle");
 
-    const handoffHtml = renderToStaticMarkup(<NeedsCard item={built.active.find((i) => i.gate === "handoff")!} agentName="Nova" />);
+    const handoffHtml = renderToStaticMarkup(
+      <NeedsCard layout="deck" item={built.active.find((i) => i.gate === "handoff")!} agentName="Nova" />,
+    );
     expect(handoffHtml).toContain("Take Over");
     expect(handoffHtml).toContain("Opened console login");
 
-    const verifyHtml = renderToStaticMarkup(<NeedsCard item={built.active.find((i) => i.gate === "verify")!} agentName="Nova" />);
+    const verifyHtml = renderToStaticMarkup(
+      <NeedsCard layout="deck" item={built.active.find((i) => i.gate === "verify")!} agentName="Nova" />,
+    );
     expect(verifyHtml).toContain("Verify");
     expect(verifyHtml).toContain("Ready to verify");
   });
 });
 
-describe("ProjectFilterBar, ProjectFocusBanner, and ProjectClosureCard UI", () => {
-  it("renders active-only project pills and parked switcher + closure screen", () => {
-    const pillsHtml = renderToStaticMarkup(
-      <ProjectFilterBar
-        pills={[
-          { key: "1", name: "Garden", count: 3, hasBlocking: true, hasToday: true, priority: 1 },
-          { key: "2", name: "Studio", count: 1, hasBlocking: false, hasToday: false, priority: 2 },
-        ]}
-        totalCount={4}
-        selectedProject="all"
-        focusedProject={null}
-        onSelectProject={() => undefined}
+describe("NeedsTopBar, ProjectStacksSheet, FiltersSheet, and full-height ProjectClosureCard", () => {
+  it("renders compact 1-row top chrome with project picker pill, counter, mode toggle, and filter badge", () => {
+    const html = renderToStaticMarkup(
+      <NeedsTopBar
+        activeProjectKey="1"
+        activeProjectName="Garden"
+        activeCount={3}
+        hasBlocking
+        isFocused
+        currentIndex={0}
+        totalCards={3}
+        viewMode="deck"
+        activeFilterCount={2}
+        onOpenProjects={() => undefined}
+        onToggleViewMode={() => undefined}
+        onOpenFilters={() => undefined}
       />,
     );
-    expect(pillsHtml).toContain("All");
-    expect(pillsHtml).toContain("Garden");
-    expect(pillsHtml).toContain("Studio");
+    expect(html).toContain('data-testid="needs-top-bar"');
+    expect(html).toContain('data-testid="project-picker-pill"');
+    expect(html).toContain("Garden");
+    expect(html).toContain("· 3");
+    expect(html).toContain('data-testid="deck-counter"');
+    expect(html).toContain("1 / 3");
+    expect(html).toContain('data-testid="view-mode-toggle"');
+    expect(html).toContain('data-testid="filters-trigger"');
+    expect(html).toContain('data-testid="filters-badge"');
+    expect(html).toContain(">2<");
+  });
 
+  it("renders Apple Wallet stacked project cards and FiltersSheet options", () => {
+    const projects = [
+      { key: "1", name: "Garden", count: 3, blockingCount: 2, todayCount: 2, hasBlocking: true, hasToday: true, priority: 1 },
+      { key: "2", name: "Studio", count: 1, blockingCount: 0, todayCount: 0, hasBlocking: false, hasToday: false, priority: 2 },
+    ];
     const parked = {
-      projectCount: 2,
-      itemCount: 5,
-      projects: [
-        { key: "2", name: "Studio", count: 3, hasBlocking: false, hasToday: true, priority: 2 },
-        { key: "3", name: "Ops", count: 2, hasBlocking: false, hasToday: false, priority: 3 },
-      ],
+      projectCount: 1,
+      itemCount: 1,
+      projects: [projects[1]!],
     };
-    const bannerHtml = renderToStaticMarkup(
-      <ProjectFocusBanner
-        projectName="Garden"
-        remainingCount={2}
-        initialTotal={3}
+
+    const stacksHtml = renderToStaticMarkup(
+      <ProjectStacksSheet
+        visible
+        onClose={() => undefined}
+        projects={projects}
+        totalActiveCount={4}
+        totalBlockingCount={2}
+        focusedProject="1"
+        selectedProject="1"
         parked={parked}
-        onSwitchProject={() => undefined}
-        onExitFocus={() => undefined}
+        onSelectAll={() => undefined}
+        onFocusProject={() => undefined}
       />,
     );
-    expect(bannerHtml).toContain("Focus: Garden");
-    expect(bannerHtml).toContain("1/3 handled");
-    expect(bannerHtml).toContain("2 other projects parked (5)");
+    expect(stacksHtml).toContain('data-sheet="Projects"');
+    expect(stacksHtml).toContain('data-testid="project-stack-all"');
+    expect(stacksHtml).toContain('data-testid="project-stack-1"');
+    expect(stacksHtml).toContain('data-testid="project-stack-2"');
+    expect(stacksHtml).toContain("3 open");
+    expect(stacksHtml).toContain("2 blocking");
+    expect(stacksHtml).toContain("Focused");
+    expect(stacksHtml).toContain("1 other project parked (1 item)");
 
+    const filtersHtml = renderToStaticMarkup(
+      <FiltersSheet
+        visible
+        onClose={() => undefined}
+        viewMode="deck"
+        onChangeViewMode={() => undefined}
+        weightFilter="quick"
+        onChangeWeight={() => undefined}
+        grouping="project"
+        onChangeGrouping={() => undefined}
+        onReset={() => undefined}
+        laterItems={[
+          {
+            itemKey: "task:t99",
+            kind: "task",
+            projectKey: "2",
+            projectName: "Studio",
+            projectPriority: 2,
+            when: "later",
+            blocking: false,
+            gate: "approve",
+            tier: 2,
+            weight: "quick",
+            headline: "Future check",
+            whyNow: null,
+            stale: false,
+            askedAt: null,
+            decideBy: "2027-02-01",
+            keyLabel: taskKey(99),
+            row: { id: "t99", kind: "task", task: 99, title: "Future check", who: "Nova", state: "waiting" },
+            issue: null,
+            targetIssue: null,
+            answers: null,
+            choiceDecision: null,
+          },
+        ]}
+        laterExpanded
+        onToggleLater={() => undefined}
+        onOpenLaterItem={() => undefined}
+      />,
+    );
+    expect(filtersHtml).toContain('data-sheet="Filters"');
+    expect(filtersHtml).toContain("Deck,List");
+    expect(filtersHtml).toContain("All,Quick,Choices,Only you");
+    expect(filtersHtml).toContain("By project,By time");
+    expect(filtersHtml).toContain("Later · 1");
+    expect(filtersHtml).toContain("Future check");
+  });
+
+  it("renders full-height Zeigarnik closure screen with Continue to next project and Done for now", () => {
+    const parked = {
+      projectCount: 1,
+      itemCount: 3,
+      projects: [{ key: "2", name: "Studio", count: 3, blockingCount: 0, todayCount: 1, hasBlocking: false, hasToday: true, priority: 2 }],
+    };
     const closureHtml = renderToStaticMarkup(
       <ProjectClosureCard
         projectName="Garden"
@@ -428,15 +584,79 @@ describe("ProjectFilterBar, ProjectFocusBanner, and ProjectClosureCard UI", () =
         nextProject={parked.projects[0]!}
         onContinueNext={() => undefined}
         onDone={() => undefined}
+        fullHeight={640}
       />,
     );
+    expect(closureHtml).toContain('data-testid="project-closure-screen"');
     expect(closureHtml).toContain("Garden is clear");
     expect(closureHtml).toContain("Nothing remains blocking Nova in Garden");
     expect(closureHtml).toContain("Continue to next project: Studio (3)");
     expect(closureHtml).toContain("Done for now");
   });
+});
 
-  it("renders WeightFilterBar, UndoToast drain bar, and NeedsYouScreen project-blocked sections", () => {
+describe("NeedsYouScreen Deck snap pager, List toggle, UndoToast, and Zeigarnik closure", () => {
+  const sampleState = {
+    emberName: { name: "Nova", custom: true, at: null },
+    projects: [
+      { id: 1, name: "Emberhut", priority: 1, kind: "deliverable", hard: false, status: "active", open: 2, doneWeek: 0, hoursLeft: 0 },
+      { id: 2, name: "Launch", priority: 2, kind: "deliverable", hard: false, status: "active", open: 1, doneWeek: 0, hoursLeft: 0 },
+    ],
+    issues: [
+      {
+        id: 50,
+        key: taskKey(50),
+        title: "Approve release notes",
+        owner: ASSISTANT,
+        status: "waiting",
+        priority: 1,
+        today: true,
+        pid: 1,
+        updated: "2026-12-04T05:50:00Z",
+        decision: { question: "Approve?", options: ["Approve"] },
+      },
+      {
+        id: 51,
+        key: taskKey(51),
+        title: "Pick launch color",
+        owner: ASSISTANT,
+        status: "waiting",
+        priority: 2,
+        today: false,
+        pid: 2,
+        updated: "2026-12-04T05:45:00Z",
+        decision: { question: "Pick?", options: ["Indigo", "Amber"] },
+      },
+    ],
+    working: [
+      {
+        id: "t50",
+        kind: "task",
+        task: 50,
+        pid: 1,
+        title: "Approve release notes",
+        who: "Nova",
+        state: "waiting",
+        need: "approve",
+        action: "Approve release notes",
+        checked: "2026-12-04T05:50:00Z",
+      },
+      {
+        id: "t51",
+        kind: "task",
+        task: 51,
+        pid: 2,
+        title: "Pick launch color",
+        who: "Nova",
+        state: "waiting",
+        need: "choose",
+        action: "Pick launch color",
+        checked: "2026-12-04T05:45:00Z",
+      },
+    ],
+  } as unknown as EmberhutState;
+
+  it("renders WeightFilterBar, UndoToast drain bar, and Deck vertical snap pager by default without stacked header rows", () => {
     const weightHtml = renderToStaticMarkup(<WeightFilterBar value="quick" onChange={() => undefined} />);
     expect(weightHtml).toContain("All,Quick,Choices,Only you");
 
@@ -456,44 +676,37 @@ describe("ProjectFilterBar, ProjectFocusBanner, and ProjectClosureCard UI", () =
     expect(toastHtml).toContain("Reversible · Tap Undo to cancel");
     expect(toastHtml).toContain('data-testid="undo-toast-btn"');
 
-    mockState.emberState = {
-      emberName: { name: "Nova", custom: true, at: null },
-      projects: [
-        { id: 1, name: "Emberhut", priority: 1, kind: "deliverable", hard: false, status: "active", open: 1, doneWeek: 0, hoursLeft: 0 },
-      ],
-      issues: [
-        {
-          id: 50,
-          key: taskKey(50),
-          title: "Approve release notes",
-          owner: ASSISTANT,
-          status: "waiting",
-          priority: 1,
-          today: true,
-          pid: 1,
-          updated: "2026-12-04T05:50:00Z",
-          decision: { question: "Approve?", options: ["Approve"] },
-        },
-      ],
-      working: [
-        {
-          id: "t50",
-          kind: "task",
-          task: 50,
-          pid: 1,
-          title: "Approve release notes",
-          who: "Nova",
-          state: "waiting",
-          need: "approve",
-          action: "Approve release notes",
-          checked: "2026-12-04T05:50:00Z",
-        },
-      ],
-    } as unknown as EmberhutState;
+    mockState.emberState = sampleState;
     mockState.focusedProject = null;
-    const screenHtml = renderToStaticMarkup(<NeedsYouScreen />);
-    expect(screenHtml).toContain("Nova");
-    expect(screenHtml).toContain("Emberhut");
-    expect(screenHtml).toContain('data-testid="project-block-1"');
+    mockState.viewMode = "deck";
+    const deckHtml = renderToStaticMarkup(<NeedsYouScreen />);
+    expect(deckHtml).toContain('data-testid="needs-top-bar"');
+    expect(deckHtml).toContain('data-testid="deck-progress-bar"');
+    expect(deckHtml).toContain('data-testid="needs-deck-pager"');
+    expect(deckHtml).toContain('data-paging="true"');
+    expect(deckHtml).toContain('data-testid="vertical-page-rail"');
+    expect(deckHtml).toContain('data-testid="thumb-dock-task:t50"');
+    expect(deckHtml).toContain("1 / 2");
+    expect(deckHtml).not.toContain('data-testid="project-focus-banner"');
+    expect(deckHtml).not.toContain('data-testid="header-focus-project"');
+  });
+
+  it("supports List view mode and full-height Zeigarnik closure when focused project clears", () => {
+    mockState.emberState = sampleState;
+    mockState.focusedProject = null;
+    mockState.viewMode = "list";
+    const listHtml = renderToStaticMarkup(<NeedsYouScreen />);
+    expect(listHtml).toContain('data-testid="needs-list-scroll"');
+    expect(listHtml).toContain('data-testid="project-block-1"');
+    expect(listHtml).toContain('data-testid="project-block-2"');
+
+    // Focused project with 0 open asks triggers full-height Zeigarnik closure card in Deck mode.
+    mockState.focusedProject = "3";
+    mockState.viewMode = "deck";
+    const closureHtml = renderToStaticMarkup(<NeedsYouScreen />);
+    expect(closureHtml).toContain('data-testid="project-closure-screen"');
+    expect(closureHtml).toContain("3 is clear");
+    expect(closureHtml).toContain("Done for now");
+    mockState.focusedProject = null;
   });
 });

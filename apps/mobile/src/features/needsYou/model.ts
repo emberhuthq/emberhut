@@ -606,6 +606,8 @@ export interface ProjectPillEntry {
   key: string;
   name: string;
   count: number;
+  blockingCount: number;
+  todayCount: number;
   hasBlocking: boolean;
   hasToday: boolean;
   priority: number;
@@ -619,13 +621,21 @@ export function activeProjectPills(activeItems: readonly NeedsItem[], weightFilt
     const existing = byProject.get(item.projectKey);
     if (existing) {
       existing.count += 1;
-      if (item.blocking) existing.hasBlocking = true;
-      if (item.when === "today") existing.hasToday = true;
+      if (item.blocking) {
+        existing.hasBlocking = true;
+        existing.blockingCount += 1;
+      }
+      if (item.when === "today") {
+        existing.hasToday = true;
+        existing.todayCount += 1;
+      }
     } else {
       byProject.set(item.projectKey, {
         key: item.projectKey,
         name: item.projectName,
         count: 1,
+        blockingCount: item.blocking ? 1 : 0,
+        todayCount: item.when === "today" ? 1 : 0,
         hasBlocking: item.blocking,
         hasToday: item.when === "today",
         priority: item.projectPriority,
@@ -709,7 +719,7 @@ export function projectBlockedView(
     return {
       blockingNow,
       projectBlocks,
-      visibleActive: [...blockingNow, ...projectBlocks.flatMap((b) => b.rows)],
+      visibleActive: orderWithSkipped([...blockingNow, ...projectBlocks.flatMap((b) => b.rows)], options.skippedKeys ?? []),
       visibleLater,
     };
   }
@@ -754,6 +764,19 @@ export function parkedProjectsSummary(activeItems: readonly NeedsItem[], focused
 /** Next highest-urgency project to suggest on the Zeigarnik closure screen after `focusedProjectKey` clears. */
 export function nextProjectAfter(activeItems: readonly NeedsItem[], focusedProjectKey: string): ProjectPillEntry | null {
   return parkedProjectsSummary(activeItems, focusedProjectKey).projects[0] ?? null;
+}
+
+/** Orders active deck cards according to the selected grouping (`project` vs `when`) while keeping skipped cards at the tail. */
+export function deckOrderedItems(view: ProjectBlockedView, grouping: NeedsGrouping, skippedKeys: readonly string[] = []): NeedsItem[] {
+  if (grouping !== "when") return view.visibleActive;
+  const rank: Record<When, number> = { today: 0, week: 1, month: 2, later: 3 };
+  const byWhen = [...view.visibleActive].sort((a, b) => rank[a.when] - rank[b.when]);
+  return orderWithSkipped(byWhen, skippedKeys);
+}
+
+/** Number of active non-default Filters settings shown in the top-bar badge. */
+export function countActiveFilters(weightFilter: DecisionWeight, grouping: NeedsGrouping): number {
+  return (weightFilter !== "all" ? 1 : 0) + (grouping === "when" ? 1 : 0);
 }
 
 export interface ConsequenceInfo {

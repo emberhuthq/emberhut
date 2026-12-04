@@ -8,9 +8,7 @@ import { selectActionToast } from "@/state/actions";
 import { useActions } from "@/state/hooks";
 import { useTheme } from "@/theme";
 import { Icon, Text } from "@/ui";
-
-/** Above the tab bar. */
-const tabBarClearance = 64;
+import { computeUndoToastBottom } from "./deckLayout";
 
 /** Bars pinned at the bottom of a page (a task's answers), by who pinned them: the toast sits above the tallest. */
 const pinned = createStore<{ bars: ReadonlyMap<string, number> }>(() => ({ bars: new Map() }));
@@ -71,7 +69,7 @@ export function UndoToast() {
 
   if (!toast) return null;
   // A pinned bar already has the bottom inset in its height.
-  const bottom = bar > 0 ? bar + spacing.sm : insets.bottom + tabBarClearance;
+  const bottom = computeUndoToastBottom({ pinnedBarHeight: bar, safeAreaBottom: insets.bottom, spacingSm: spacing.sm });
   const tone = toast.failed ? colors.danger : toast.warn ? colors.warning : colors.done;
   const showDrain = !toast.sending && !toast.failed && toast.durationMs > 0;
   const barWidth = drain.interpolate({ inputRange: [0, 1], outputRange: ["0%", "100%"] });

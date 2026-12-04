@@ -1,8 +1,8 @@
 import * as Clipboard from "expo-clipboard";
 import { useNavigation } from "@react-navigation/native";
 import { useQueryClient } from "@tanstack/react-query";
-import { useState, type ReactNode } from "react";
-import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { useRef, useState, type ReactNode } from "react";
+import { Pressable, ScrollView, StyleSheet, View, type ScrollViewInstance } from "react-native";
 import type { ApprovalDecision, DecisionChoice, EmberhutState } from "@/api";
 import { afterAnswer } from "@/features/approvals/decision";
 import { amountText, decisionFailure, fileLine, kindName, shortHash } from "@/features/approvals/model";
@@ -15,7 +15,7 @@ import { openTask, resolveThreadRoom } from "@/navigation/openTask";
 import { actionsStore, api, prefsStore } from "@/services";
 import { queryKeys } from "@/state/query";
 import { minTap, monoFont, useTheme } from "@/theme";
-import { ActionSheet, Button, Chip, Icon, Text, type SheetAction } from "@/ui";
+import { ActionSheet, Button, Chip, Icon, Text, type IconName, type SheetAction } from "@/ui";
 import { HoldToConfirmButton } from "./HoldToConfirmButton";
 import {
   answerLabel,
@@ -36,14 +36,37 @@ export interface NeedsCardProps {
   showProject?: boolean;
   tierDeadline?: boolean;
   focusMode?: boolean;
+  layout?: "deck" | "list";
+  cardWidth?: number;
   onResolved?: (projectKey: string, entry: ResolvedDecisionEntry) => void;
   onSkip?: () => void;
+}
+
+function resolveTaskPrimaryAction(item: TaskNeedsItem, selectedChoice: number) {
+  const canChooseInline = item.gate === "choose" && item.choiceDecision != null && !item.stale && item.row.reply?.x == null;
+  let primaryLabel: string | null = null;
+  let primaryChoice: string | null = null;
+  if (canChooseInline && item.choiceDecision) {
+    const rich = item.choiceDecision.choices ?? [];
+    const choiceObj = rich[selectedChoice];
+    const opt = choiceObj?.label ?? item.choiceDecision.options[selectedChoice] ?? item.choiceDecision.options[0];
+    if (opt !== undefined) {
+      primaryChoice = opt;
+      primaryLabel = `Confirm · ${choiceObj?.title ?? answerLabel(opt)}`;
+    }
+  } else if (item.answers) {
+    const first = item.answers.options[0];
+    primaryChoice = first ?? "Done";
+    primaryLabel = first !== undefined ? answerLabel(first) : "I did it";
+  }
+  const others = item.answers?.options.slice(1) ?? [];
+  return { canChooseInline, primaryLabel, primaryChoice, others };
 }
 
 /**
  * Thumb-reach 20-second Decision Card implementing the 4 Typed Decision Gates (Approve, Choose, Take Over, Verify),
  * 3 Risk Tiers (reversible Undo toast, Consequence Preview, and 1.2s press-and-hold confirmation on Tier 3 items),
- * and Progressive Disclosure for evidence and run details.
+ * horizontal Choose carousel, and Pinned Thumb Dock in Deck mode.
  */
 export function NeedsCard({
   item,
@@ -52,6 +75,8 @@ export function NeedsCard({
   showProject = true,
   tierDeadline = false,
   focusMode = false,
+  layout = "list",
+  cardWidth,
   onResolved,
   onSkip,
 }: NeedsCardProps) {
@@ -68,12 +93,18 @@ export function NeedsCard({
   const [copiedDraft, setCopiedDraft] = useState(false);
   const [approvalBusy, setApprovalBusy] = useState(false);
   const [approvalError, setApprovalError] = useState<string | null>(null);
+  const bodyScrollRef = useRef<ScrollViewInstance | null>(null);
 
+  const isDeck = layout === "deck";
   const meta = gateMeta(item.gate);
   const isTier3 = item.tier === 3;
   const asked = parseInstant(item.askedAt);
   const evidence = evidenceDetails(item);
   const consequence = consequencePreview(item, selectedChoice, agentName);
+
+  const decision = item.kind === "task" ? (item.choiceDecision ?? item.answers?.decision ?? item.targetIssue?.decision ?? null) : null;
+  const parsedAsk = decision ? askText(decision) : null;
+  const draft = item.kind === "approval" ? item.approval.text?.trim() || null : parsedAsk?.draft?.trim() || null;
 
   const openTarget = () => {
     if (item.kind === "approval") {
@@ -90,8 +121,8 @@ export function NeedsCard({
     if (item.kind !== "task") return;
     const targetId = item.answers?.task ?? item.targetIssue?.id ?? item.row.task;
     if (targetId == null) return;
-    const decision = item.choiceDecision ?? item.answers?.decision ?? item.targetIssue?.decision ?? null;
-    copyDraftFor(choice, decision);
+    const activeDecision = item.choiceDecision ?? item.answers?.decision ?? item.targetIssue?.decision ?? null;
+    copyDraftFor(choice, activeDecision);
     actionsStore.getState().decide(targetId, choice);
     onResolved?.(item.projectKey, {
       itemKey: item.itemKey,
@@ -117,7 +148,7 @@ export function NeedsCard({
     });
   };
 
-  const sendApproval = (decision: ApprovalDecision) => {
+  const sendApproval = (decisionKind: ApprovalDecision) => {
     if (item.kind !== "approval" || approvalBusy) return;
     setApprovalBusy(true);
     setApprovalError(null);
@@ -125,7 +156,7 @@ export function NeedsCard({
     inBackground(
       (async () => {
         try {
-          const updated = await api.approvals.decide(approval.id, decision, approval.payloadHash);
+          const updated = await api.approvals.decide(approval.id, decisionKind, approval.payloadHash);
           const after = afterAnswer(approval.id, { ok: updated });
           if (after.set) queryClient.setQueryData(queryKeys.approval(approval.id), after.set);
           for (const queryKey of after.invalidate) {
@@ -136,7 +167,7 @@ export function NeedsCard({
             taskId: approval.task ?? null,
             keyLabel: item.keyLabel,
             headline: item.headline,
-            outcome: decision === "approve" ? (isTier3 ? "Authorized via 1.2s hold" : "Approved") : "Rejected",
+            outcome: decisionKind === "approve" ? (isTier3 ? "Authorized via 1.2s hold" : "Approved") : "Rejected",
             gate: item.gate,
           });
         } catch (error) {
@@ -150,6 +181,21 @@ export function NeedsCard({
       })(),
       "NeedsCard: approvalDecision",
     );
+  };
+
+  const handleCopyDraft = (text: string) => {
+    inBackground(
+      Clipboard.setStringAsync(text).then(() => setCopiedDraft(true)),
+      "NeedsCard: copyDraft",
+    );
+  };
+
+  const toggleEvidence = () => {
+    const next = !evidenceOpen;
+    setEvidenceOpen(next);
+    if (next && isDeck) {
+      requestAnimationFrame(() => bodyScrollRef.current?.scrollToEnd?.({ animated: true }));
+    }
   };
 
   const laterActions: SheetAction[] =
@@ -177,11 +223,133 @@ export function NeedsCard({
 
   const borderColor = isTier3 ? `${colors.danger}88` : item.blocking ? `${colors.needsYou}77` : colors.border;
 
+  const headerSection = (
+    <Pressable
+      onPress={openTarget}
+      onLongPress={laterActions.length > 0 ? () => setSheet("later") : undefined}
+      accessibilityRole="button"
+      accessibilityLabel={`${meta.short}: ${item.headline}`}
+      accessibilityHint="Opens full details"
+      style={({ pressed }) => [{ gap: spacing.sm, opacity: pressed ? 0.9 : 1 }]}
+    >
+      <View style={[styles.metaRow, { gap: spacing.xs }]}>
+        <View style={[styles.metaChips, { gap: spacing.xs }]}>
+          {item.blocking ? <Chip label={`Blocking ${agentName}`} tone="warning" strong /> : null}
+          <Chip label={focusMode ? meta.full : meta.short} tone={meta.tone} icon={meta.icon} />
+          {isTier3 ? <Chip label="Hold 1.2s" tone="danger" icon="lock-closed" /> : null}
+        </View>
+        {item.kind === "task" ? (
+          <DeadlineChip day={item.decideBy} hard={item.row.hardBy === true} decide tier={tierDeadline} />
+        ) : asked ? (
+          <Text variant="caption" tone="tertiary">
+            {relative(asked)}
+          </Text>
+        ) : null}
+      </View>
+
+      <Text variant="caption" tone="tertiary" numberOfLines={1} style={styles.tnums}>
+        {[item.keyLabel, showProject ? item.projectName : null, item.stale ? "may be outdated" : asked ? `asked ${relative(asked)}` : null]
+          .filter(Boolean)
+          .join(" · ")}
+      </Text>
+
+      <Text variant="headline" weight="700" numberOfLines={isDeck ? undefined : focusMode ? 4 : 3}>
+        {item.headline}
+      </Text>
+
+      {item.whyNow ? (
+        <Text variant="callout" tone="secondary" numberOfLines={isDeck ? undefined : focusMode ? 4 : 3}>
+          {item.whyNow}
+        </Text>
+      ) : null}
+    </Pressable>
+  );
+
+  const evidenceDrawer =
+    evidence.length > 0 && evidenceOpen ? (
+      <View
+        testID={`evidence-drawer-${item.itemKey}`}
+        style={[
+          styles.evidenceDrawer,
+          {
+            borderRadius: radius.md,
+            borderColor: colors.border,
+            backgroundColor: colors.background,
+            padding: spacing.md,
+            gap: spacing.sm,
+          },
+        ]}
+      >
+        {evidence.map((sec) => (
+          <View key={sec.title} style={{ gap: 2 }}>
+            <Text variant="caption" weight="700" tone="tertiary" style={styles.upper}>
+              {sec.title}
+            </Text>
+            {sec.lines.map((line, i) => (
+              <Text key={`${sec.title}-${i}`} variant="footnote" tone="secondary" selectable style={sec.mono ? styles.mono : undefined}>
+                {line}
+              </Text>
+            ))}
+          </View>
+        ))}
+        <Button label={item.kind === "approval" ? "Open full approval" : "Open full task"} variant="plain" onPress={openTarget} />
+      </View>
+    ) : null;
+
+  const consequenceBox = consequence ? (
+    <View
+      style={[
+        styles.consequence,
+        {
+          gap: spacing.xs,
+          paddingHorizontal: spacing.md,
+          paddingVertical: spacing.sm,
+          borderRadius: radius.sm,
+          backgroundColor: colors.surfaceRaised,
+          borderColor: colors.border,
+        },
+      ]}
+    >
+      <Icon name="time-outline" size={14} color={colors.textSecondary} />
+      <View style={styles.flex}>
+        <Text variant="footnote" weight="500" numberOfLines={2}>
+          {consequence.primary}
+        </Text>
+        {consequence.note ? (
+          <Text variant="caption" tone="tertiary" numberOfLines={2}>
+            {consequence.note}
+          </Text>
+        ) : null}
+      </View>
+    </View>
+  ) : null;
+
+  const gateContent = (
+    <GateBody
+      item={item}
+      agentName={agentName}
+      draft={draft}
+      truncateDraft={!isDeck}
+      cardWidth={cardWidth}
+      selectedChoice={selectedChoice}
+      onSelectChoice={setSelectedChoice}
+      copiedDraft={copiedDraft}
+      onCopyDraft={handleCopyDraft}
+    />
+  );
+
+  const errorBanner = approvalError ? (
+    <Text variant="footnote" tone="danger" accessibilityRole="alert">
+      {approvalError}
+    </Text>
+  ) : null;
+
   return (
     <View
       testID={`needs-card-${item.itemKey}`}
       style={[
         styles.card,
+        isDeck ? styles.deckCard : null,
         {
           backgroundColor: colors.surface,
           borderRadius: radius.lg,
@@ -209,183 +377,125 @@ export function NeedsCard({
         </View>
       ) : null}
 
-      <Pressable
-        onPress={openTarget}
-        onLongPress={laterActions.length > 0 ? () => setSheet("later") : undefined}
-        accessibilityRole="button"
-        accessibilityLabel={`${meta.short}: ${item.headline}`}
-        accessibilityHint="Opens full details"
-        style={({ pressed }) => [{ padding: spacing.lg, gap: spacing.sm, opacity: pressed ? 0.9 : 1 }]}
-      >
-        <View style={[styles.metaRow, { gap: spacing.xs }]}>
-          <View style={[styles.metaChips, { gap: spacing.xs }]}>
-            {item.blocking ? <Chip label={`Blocking ${agentName}`} tone="warning" strong /> : null}
-            <Chip label={focusMode ? meta.full : meta.short} tone={meta.tone} icon={meta.icon} />
-            {isTier3 ? <Chip label="Hold 1.2s" tone="danger" icon="lock-closed" /> : null}
-          </View>
-          {item.kind === "task" ? (
-            <DeadlineChip day={item.decideBy} hard={item.row.hardBy === true} decide tier={tierDeadline} />
-          ) : asked ? (
-            <Text variant="caption" tone="tertiary">
-              {relative(asked)}
-            </Text>
-          ) : null}
-        </View>
+      {isDeck ? (
+        <>
+          <ScrollView
+            ref={bodyScrollRef}
+            style={styles.flex}
+            nestedScrollEnabled
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={{ padding: spacing.lg, gap: spacing.sm, paddingBottom: spacing.md }}
+          >
+            {headerSection}
+            {gateContent}
+            {consequenceBox}
+            {errorBanner}
+            {evidenceDrawer}
+          </ScrollView>
 
-        <Text variant="caption" tone="tertiary" numberOfLines={1} style={styles.tnums}>
-          {[
-            item.keyLabel,
-            showProject ? item.projectName : null,
-            item.stale ? "may be outdated" : asked ? `asked ${relative(asked)}` : null,
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-        </Text>
-
-        <Text variant="headline" weight="700" numberOfLines={focusMode ? 4 : 3}>
-          {item.headline}
-        </Text>
-
-        {item.whyNow ? (
-          <Text variant="callout" tone="secondary" numberOfLines={focusMode ? 4 : 3}>
-            {item.whyNow}
-          </Text>
-        ) : null}
-      </Pressable>
-
-      <View style={{ paddingHorizontal: spacing.lg, paddingBottom: spacing.md, gap: spacing.sm }}>
-        <GateBody
-          item={item}
-          agentName={agentName}
-          selectedChoice={selectedChoice}
-          onSelectChoice={setSelectedChoice}
-          copiedDraft={copiedDraft}
-          onCopyDraft={(draft) => {
-            inBackground(
-              Clipboard.setStringAsync(draft).then(() => setCopiedDraft(true)),
-              "NeedsCard: copyDraft",
-            );
-          }}
-        />
-
-        {consequence ? (
           <View
+            testID={`thumb-dock-${item.itemKey}`}
             style={[
-              styles.consequence,
+              styles.thumbDock,
               {
-                gap: spacing.xs,
+                borderTopColor: colors.border,
+                backgroundColor: colors.surface,
                 paddingHorizontal: spacing.md,
-                paddingVertical: spacing.sm,
-                borderRadius: radius.sm,
-                backgroundColor: colors.surfaceRaised,
-                borderColor: colors.border,
+                paddingTop: spacing.sm + 2,
+                paddingBottom: spacing.md,
+                gap: spacing.xs + 2,
               },
             ]}
           >
-            <Icon name="time-outline" size={14} color={colors.textSecondary} />
-            <View style={styles.flex}>
-              <Text variant="footnote" weight="500" numberOfLines={2}>
-                {consequence.primary}
-              </Text>
-              {consequence.note ? (
-                <Text variant="caption" tone="tertiary" numberOfLines={2}>
-                  {consequence.note}
-                </Text>
-              ) : null}
-            </View>
+            {item.kind === "task" ? (
+              <DeckTaskThumbDock
+                item={item}
+                selectedChoice={selectedChoice}
+                draft={draft}
+                copiedDraft={copiedDraft}
+                evidenceCount={evidence.length}
+                evidenceOpen={evidenceOpen}
+                onConfirm={confirmTaskChoice}
+                onLater={item.row.task != null ? deferTaskLater : undefined}
+                onCopyDraft={handleCopyDraft}
+                onMore={() => setSheet("answers")}
+                onToggleEvidence={toggleEvidence}
+                onOpen={openTarget}
+                onSkip={onSkip}
+              />
+            ) : (
+              <DeckApprovalThumbDock
+                item={item}
+                busy={approvalBusy}
+                evidenceCount={evidence.length}
+                evidenceOpen={evidenceOpen}
+                onApprove={() => sendApproval("approve")}
+                onReject={() => sendApproval("reject")}
+                onToggleEvidence={toggleEvidence}
+                onOpen={openTarget}
+                onSkip={onSkip}
+              />
+            )}
           </View>
-        ) : null}
+        </>
+      ) : (
+        <View style={{ padding: spacing.lg, paddingBottom: spacing.md, gap: spacing.sm }}>
+          {headerSection}
+          {gateContent}
+          {consequenceBox}
+          {errorBanner}
 
-        {approvalError ? (
-          <Text variant="footnote" tone="danger" accessibilityRole="alert">
-            {approvalError}
-          </Text>
-        ) : null}
+          {item.kind === "task" ? (
+            <TaskActionDock
+              item={item}
+              selectedChoice={selectedChoice}
+              focusMode={focusMode}
+              onConfirm={confirmTaskChoice}
+              onLater={item.row.task != null ? deferTaskLater : undefined}
+              onMore={() => setSheet("answers")}
+              onOpen={openTarget}
+              onSkip={onSkip}
+            />
+          ) : (
+            <ApprovalActionDock
+              item={item}
+              busy={approvalBusy}
+              focusMode={focusMode}
+              onApprove={() => sendApproval("approve")}
+              onReject={() => sendApproval("reject")}
+              onOpen={openTarget}
+              onSkip={onSkip}
+            />
+          )}
 
-        {item.kind === "task" ? (
-          <TaskActionDock
-            item={item}
-            selectedChoice={selectedChoice}
-            focusMode={focusMode}
-            onConfirm={confirmTaskChoice}
-            onLater={item.row.task != null ? deferTaskLater : undefined}
-            onMore={() => setSheet("answers")}
-            onOpen={openTarget}
-            onSkip={onSkip}
-          />
-        ) : (
-          <ApprovalActionDock
-            item={item}
-            busy={approvalBusy}
-            focusMode={focusMode}
-            onApprove={() => sendApproval("approve")}
-            onReject={() => sendApproval("reject")}
-            onOpen={openTarget}
-            onSkip={onSkip}
-          />
-        )}
-
-        {evidence.length > 0 ? (
-          <View style={{ gap: spacing.xs }}>
-            <Pressable
-              testID={`evidence-toggle-${item.itemKey}`}
-              onPress={() => setEvidenceOpen((open) => !open)}
-              accessibilityRole="button"
-              accessibilityState={{ expanded: evidenceOpen }}
-              accessibilityLabel={`${evidenceOpen ? "Hide" : "Show"} evidence and details (${evidence.length})`}
-              style={[
-                styles.evidenceToggle,
-                {
-                  borderRadius: radius.sm,
-                  borderColor: colors.border,
-                  paddingHorizontal: spacing.md,
-                  paddingVertical: spacing.xs + 2,
-                },
-              ]}
-            >
-              <Text variant="footnote" tone="secondary" weight="500">
-                {evidenceOpen ? "Hide" : "Show"} evidence & details ({evidence.length})
-              </Text>
-              <Icon name={evidenceOpen ? "chevron-down" : "chevron-forward"} size={14} color={colors.textSecondary} />
-            </Pressable>
-            {evidenceOpen ? (
-              <View
-                testID={`evidence-drawer-${item.itemKey}`}
+          {evidence.length > 0 ? (
+            <View style={{ gap: spacing.xs }}>
+              <Pressable
+                testID={`evidence-toggle-${item.itemKey}`}
+                onPress={toggleEvidence}
+                accessibilityRole="button"
+                accessibilityState={{ expanded: evidenceOpen }}
+                accessibilityLabel={`${evidenceOpen ? "Hide" : "Show"} evidence and details (${evidence.length})`}
                 style={[
-                  styles.evidenceDrawer,
+                  styles.evidenceToggle,
                   {
-                    borderRadius: radius.md,
+                    borderRadius: radius.sm,
                     borderColor: colors.border,
-                    backgroundColor: colors.background,
-                    padding: spacing.md,
-                    gap: spacing.sm,
+                    paddingHorizontal: spacing.md,
+                    paddingVertical: spacing.xs + 2,
                   },
                 ]}
               >
-                {evidence.map((sec) => (
-                  <View key={sec.title} style={{ gap: 2 }}>
-                    <Text variant="caption" weight="700" tone="tertiary" style={styles.upper}>
-                      {sec.title}
-                    </Text>
-                    {sec.lines.map((line, i) => (
-                      <Text
-                        key={`${sec.title}-${i}`}
-                        variant="footnote"
-                        tone="secondary"
-                        selectable
-                        style={sec.mono ? styles.mono : undefined}
-                      >
-                        {line}
-                      </Text>
-                    ))}
-                  </View>
-                ))}
-                <Button label={item.kind === "approval" ? "Open full approval" : "Open full task"} variant="plain" onPress={openTarget} />
-              </View>
-            ) : null}
-          </View>
-        ) : null}
-      </View>
+                <Text variant="footnote" tone="secondary" weight="500">
+                  {evidenceOpen ? "Hide" : "Show"} evidence & details ({evidence.length})
+                </Text>
+                <Icon name={evidenceOpen ? "chevron-down" : "chevron-forward"} size={14} color={colors.textSecondary} />
+              </Pressable>
+              {evidenceDrawer}
+            </View>
+          ) : null}
+        </View>
+      )}
 
       {sheet && item.kind === "task" ? (
         <ActionSheet
@@ -409,6 +519,9 @@ export function NeedsCard({
 function GateBody({
   item,
   agentName,
+  draft,
+  truncateDraft,
+  cardWidth,
   selectedChoice,
   onSelectChoice,
   copiedDraft,
@@ -416,6 +529,9 @@ function GateBody({
 }: {
   item: NeedsItem;
   agentName: string;
+  draft: string | null;
+  truncateDraft: boolean;
+  cardWidth?: number;
   selectedChoice: number;
   onSelectChoice: (index: number) => void;
   copiedDraft: boolean;
@@ -423,85 +539,106 @@ function GateBody({
 }) {
   const { colors, radius, spacing } = useTheme();
   const decision = item.kind === "task" ? (item.choiceDecision ?? item.answers?.decision ?? item.targetIssue?.decision ?? null) : null;
-  const parsedAsk = decision ? askText(decision) : null;
-  const draft = item.kind === "approval" ? item.approval.text?.trim() || null : parsedAsk?.draft?.trim() || null;
 
   if (item.gate === "choose" && item.kind === "task" && decision) {
     const rich = decision.choices ?? [];
     const options = rich.length > 0 ? rich : decision.options.map((label): DecisionChoice => ({ label }));
     const artifacts = item.targetIssue?.artifacts ?? item.issue?.artifacts ?? [];
     if (options.length === 0) return null;
+    const choiceCardWidth = Math.max(220, Math.min(284, Math.floor((cardWidth ?? 361) - 68)));
+
     return (
       <View style={{ gap: spacing.xs }}>
-        {options.map((choice, idx) => {
-          const picked = selectedChoice === idx;
-          const isRec = decision.recommend === idx;
-          const title = choice.title ?? answerLabel(choice.label);
-          const why = choice.why?.trim() || decision.notes?.[idx]?.trim() || null;
-          const fields = (choice.fields ?? []).slice(0, 2);
-          const media = (choice.media ?? []).flatMap((id) => artifacts.filter((a) => a.id === id));
-          return (
-            <Pressable
-              key={`${choice.label}-${idx}`}
-              testID={`choice-option-${item.itemKey}-${idx}`}
-              onPress={() => onSelectChoice(idx)}
-              accessibilityRole="radio"
-              accessibilityState={{ selected: picked }}
-              accessibilityLabel={`${title}${isRec ? ", Recommended" : ""}`}
-              style={({ pressed }) => [
-                styles.choiceCard,
-                {
-                  borderRadius: radius.md,
-                  borderColor: picked ? colors.accent : colors.border,
-                  backgroundColor: picked ? colors.accentSoft : colors.background,
-                  padding: spacing.md,
-                  gap: spacing.xs,
-                  opacity: pressed ? 0.85 : 1,
-                },
-              ]}
-            >
-              <View style={[styles.rowBetween, { gap: spacing.xs }]}>
-                <View style={[styles.rowLeft, { gap: spacing.xs }]}>
-                  <Icon
-                    name={picked ? "radio-button-on" : "radio-button-off"}
-                    size={16}
-                    color={picked ? colors.accent : colors.textTertiary}
-                  />
-                  <Text variant="callout" weight="600" style={styles.flex} numberOfLines={2}>
-                    {title}
-                  </Text>
-                </View>
-                {isRec ? <Chip label="Recommended" tone="needsYou" strong icon="sparkles-outline" /> : null}
-              </View>
-              {fields.length > 0 ? (
-                <View style={{ gap: 2, paddingLeft: 22 }}>
-                  {fields.map((f) => (
-                    <Text key={f.k} variant="caption" tone="secondary" numberOfLines={1}>
-                      {f.k}: {f.v}
-                    </Text>
-                  ))}
-                </View>
-              ) : null}
-              {why ? (
-                <Text variant="footnote" tone="secondary" style={{ paddingLeft: 22 }} numberOfLines={2}>
-                  {why}
-                </Text>
-              ) : null}
-              {media.length > 0 ? (
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.xs, paddingLeft: 22 }}>
-                  {media.map((a) => (
-                    <ServerImage
-                      key={a.id}
-                      path={a.thumb ?? a.url}
-                      style={{ width: 88, height: 56, borderRadius: radius.sm }}
-                      accessibilityLabel={a.caption ?? a.name}
+        {options.length > 1 ? (
+          <Text variant="caption" tone="tertiary" style={styles.tnums}>
+            Swipe options · {Math.min(selectedChoice + 1, options.length)} of {options.length}
+          </Text>
+        ) : null}
+        <ScrollView
+          horizontal
+          nestedScrollEnabled
+          directionalLockEnabled
+          showsHorizontalScrollIndicator={false}
+          decelerationRate="fast"
+          snapToInterval={choiceCardWidth + spacing.sm}
+          snapToAlignment="start"
+          contentContainerStyle={{ gap: spacing.sm, paddingRight: spacing.md }}
+        >
+          {options.map((choice, idx) => {
+            const picked = selectedChoice === idx;
+            const isRec = decision.recommend === idx;
+            const title = choice.title ?? answerLabel(choice.label);
+            const why = choice.why?.trim() || decision.notes?.[idx]?.trim() || null;
+            const fields = (choice.fields ?? []).slice(0, 2);
+            const media = (choice.media ?? []).flatMap((id) => artifacts.filter((a) => a.id === id));
+            return (
+              <Pressable
+                key={`${choice.label}-${idx}`}
+                testID={`choice-option-${item.itemKey}-${idx}`}
+                onPress={() => onSelectChoice(idx)}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: picked }}
+                accessibilityLabel={`${title}${isRec ? ", Recommended" : ""}`}
+                style={({ pressed }) => [
+                  styles.choiceCard,
+                  {
+                    width: options.length > 1 ? choiceCardWidth : undefined,
+                    borderRadius: radius.md,
+                    borderColor: picked ? colors.accent : colors.border,
+                    backgroundColor: picked ? colors.accentSoft : colors.background,
+                    padding: spacing.md,
+                    gap: spacing.xs,
+                    opacity: pressed ? 0.85 : 1,
+                  },
+                ]}
+              >
+                <View style={[styles.rowBetween, { gap: spacing.xs }]}>
+                  <View style={[styles.rowLeft, { gap: spacing.xs }]}>
+                    <Icon
+                      name={picked ? "radio-button-on" : "radio-button-off"}
+                      size={16}
+                      color={picked ? colors.accent : colors.textTertiary}
                     />
-                  ))}
-                </ScrollView>
-              ) : null}
-            </Pressable>
-          );
-        })}
+                    <Text variant="callout" weight="600" style={styles.flex} numberOfLines={2}>
+                      {title}
+                    </Text>
+                  </View>
+                  {isRec ? <Chip label="Recommended" tone="needsYou" strong icon="sparkles-outline" /> : null}
+                </View>
+                {fields.length > 0 ? (
+                  <View style={{ gap: 2, paddingLeft: 22 }}>
+                    {fields.map((f) => (
+                      <Text key={f.k} variant="caption" tone="secondary" numberOfLines={1}>
+                        {f.k}: {f.v}
+                      </Text>
+                    ))}
+                  </View>
+                ) : null}
+                {why ? (
+                  <Text variant="footnote" tone="secondary" style={{ paddingLeft: 22 }} numberOfLines={3}>
+                    {why}
+                  </Text>
+                ) : null}
+                {media.length > 0 ? (
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={{ gap: spacing.xs, paddingLeft: 22 }}
+                  >
+                    {media.map((a) => (
+                      <ServerImage
+                        key={a.id}
+                        path={a.thumb ?? a.url}
+                        style={{ width: 88, height: 56, borderRadius: radius.sm }}
+                        accessibilityLabel={a.caption ?? a.name}
+                      />
+                    ))}
+                  </ScrollView>
+                ) : null}
+              </Pressable>
+            );
+          })}
+        </ScrollView>
       </View>
     );
   }
@@ -606,7 +743,13 @@ function GateBody({
           {files.length > 0 ? <Chip label={`${files.length} file${files.length === 1 ? "" : "s"}`} tone="muted" /> : null}
         </View>
         {draft ? (
-          <DraftPreviewBox label={`Drafted by ${agentName}`} text={draft} copied={copiedDraft} onCopy={() => onCopyDraft(draft)} />
+          <DraftPreviewBox
+            label={`Drafted by ${agentName}`}
+            text={draft}
+            copied={copiedDraft}
+            truncate={truncateDraft}
+            onCopy={() => onCopyDraft(draft)}
+          />
         ) : xPost?.post_text ? (
           <View
             style={[
@@ -614,7 +757,7 @@ function GateBody({
               { borderRadius: radius.md, borderColor: colors.border, backgroundColor: colors.background, padding: spacing.md },
             ]}
           >
-            <Text variant="footnote" tone="secondary" numberOfLines={4}>
+            <Text variant="footnote" tone="secondary" numberOfLines={truncateDraft ? 4 : undefined}>
               {xPost.post_text}
             </Text>
           </View>
@@ -637,13 +780,33 @@ function GateBody({
   }
 
   if (draft) {
-    return <DraftPreviewBox label={`Drafted by ${agentName}`} text={draft} copied={copiedDraft} onCopy={() => onCopyDraft(draft)} />;
+    return (
+      <DraftPreviewBox
+        label={`Drafted by ${agentName}`}
+        text={draft}
+        copied={copiedDraft}
+        truncate={truncateDraft}
+        onCopy={() => onCopyDraft(draft)}
+      />
+    );
   }
 
   return null;
 }
 
-function DraftPreviewBox({ label, text, copied, onCopy }: { label: string; text: string; copied: boolean; onCopy: () => void }) {
+function DraftPreviewBox({
+  label,
+  text,
+  copied,
+  truncate,
+  onCopy,
+}: {
+  label: string;
+  text: string;
+  copied: boolean;
+  truncate: boolean;
+  onCopy: () => void;
+}) {
   const { colors, radius, spacing } = useTheme();
   return (
     <View
@@ -668,10 +831,205 @@ function DraftPreviewBox({ label, text, copied, onCopy }: { label: string; text:
           </Text>
         </Pressable>
       </View>
-      <Text variant="callout" selectable numberOfLines={6}>
+      <Text variant="callout" selectable numberOfLines={truncate ? 6 : undefined}>
         {text}
       </Text>
     </View>
+  );
+}
+
+function CompactDockAction({
+  label,
+  icon,
+  onPress,
+  disabled = false,
+  active = false,
+  testID,
+  accessibilityLabel,
+  expanded,
+}: {
+  label: string;
+  icon: IconName;
+  onPress: () => void;
+  disabled?: boolean;
+  active?: boolean;
+  testID?: string;
+  accessibilityLabel?: string;
+  expanded?: boolean;
+}) {
+  const { colors, radius } = useTheme();
+  return (
+    <Pressable
+      testID={testID}
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel ?? label}
+      accessibilityState={{ disabled, ...(expanded !== undefined ? { expanded } : {}) }}
+      style={({ pressed }) => [
+        styles.compactAction,
+        {
+          borderRadius: radius.md,
+          borderColor: active ? colors.accent : colors.border,
+          backgroundColor: active ? colors.accentSoft : colors.surfaceRaised,
+          opacity: disabled ? 0.5 : pressed ? 0.78 : 1,
+        },
+      ]}
+    >
+      <Icon name={icon} size={15} color={active ? colors.accent : colors.textSecondary} />
+      <Text
+        variant="caption"
+        weight="600"
+        tone={active ? "accent" : "secondary"}
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.85}
+        style={styles.compactLabel}
+      >
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+function DeckTaskThumbDock({
+  item,
+  selectedChoice,
+  draft,
+  copiedDraft,
+  evidenceCount,
+  evidenceOpen,
+  onConfirm,
+  onLater,
+  onCopyDraft,
+  onMore,
+  onToggleEvidence,
+  onOpen,
+  onSkip,
+}: {
+  item: TaskNeedsItem;
+  selectedChoice: number;
+  draft: string | null;
+  copiedDraft: boolean;
+  evidenceCount: number;
+  evidenceOpen: boolean;
+  onConfirm: (choice: string) => void;
+  onLater?: () => void;
+  onCopyDraft: (draft: string) => void;
+  onMore: () => void;
+  onToggleEvidence: () => void;
+  onOpen: () => void;
+  onSkip?: () => void;
+}) {
+  const { spacing } = useTheme();
+  const isTier3 = item.tier === 3;
+  const { canChooseInline, primaryLabel, primaryChoice, others } = resolveTaskPrimaryAction(item, selectedChoice);
+
+  return (
+    <>
+      {primaryLabel && primaryChoice ? (
+        isTier3 ? (
+          <HoldToConfirmButton
+            testID="tier3-hold-btn"
+            label={`Hold to ${primaryLabel.toLowerCase()}`}
+            onConfirm={() => onConfirm(primaryChoice)}
+          />
+        ) : (
+          <Button label={primaryLabel} onPress={() => onConfirm(primaryChoice)} block />
+        )
+      ) : (
+        <Button
+          label={item.row.reply?.x != null ? "Open to reply" : "Open to review"}
+          variant={isTier3 ? "destructive" : "secondary"}
+          onPress={onOpen}
+          block
+        />
+      )}
+
+      <View style={[styles.compactSecRow, { gap: spacing.xs }]}>
+        {onLater ? <CompactDockAction label="Later" icon="moon-outline" onPress={onLater} accessibilityLabel="Not now, next week" /> : null}
+        {onSkip ? <CompactDockAction label="Skip" icon="chevron-forward" onPress={onSkip} /> : null}
+        {draft ? (
+          <CompactDockAction
+            label={copiedDraft ? "Copied" : "Copy"}
+            icon="copy-outline"
+            active={copiedDraft}
+            onPress={() => onCopyDraft(draft)}
+          />
+        ) : !canChooseInline && others.length === 1 && others[0]!.trim().toLowerCase() !== "skip" ? (
+          <CompactDockAction label={answerLabel(others[0]!)} icon="checkmark-circle-outline" onPress={() => onConfirm(others[0]!)} />
+        ) : null}
+        {!canChooseInline && (others.length > 1 || (Boolean(draft) && others.length > 0)) ? (
+          <CompactDockAction label="More" icon="ellipsis-horizontal" onPress={onMore} accessibilityLabel="Other answers" />
+        ) : null}
+        {evidenceCount > 0 ? (
+          <CompactDockAction
+            testID={`evidence-toggle-${item.itemKey}`}
+            label="Evidence"
+            icon="document-text-outline"
+            active={evidenceOpen}
+            expanded={evidenceOpen}
+            accessibilityLabel={`${evidenceOpen ? "Hide" : "Show"} evidence and details (${evidenceCount})`}
+            onPress={onToggleEvidence}
+          />
+        ) : null}
+        <CompactDockAction
+          label={draft ? "Edit" : "Open"}
+          icon={draft ? "create-outline" : "open-outline"}
+          onPress={onOpen}
+          accessibilityLabel={draft ? "Edit draft in full task" : "Open full task"}
+        />
+      </View>
+    </>
+  );
+}
+
+function DeckApprovalThumbDock({
+  item,
+  busy,
+  evidenceCount,
+  evidenceOpen,
+  onApprove,
+  onReject,
+  onToggleEvidence,
+  onOpen,
+  onSkip,
+}: {
+  item: ApprovalNeedsItem;
+  busy: boolean;
+  evidenceCount: number;
+  evidenceOpen: boolean;
+  onApprove: () => void;
+  onReject: () => void;
+  onToggleEvidence: () => void;
+  onOpen: () => void;
+  onSkip?: () => void;
+}) {
+  const { spacing } = useTheme();
+  return (
+    <>
+      {item.tier === 3 ? (
+        <HoldToConfirmButton testID="tier3-hold-btn" label="Hold to approve" loading={busy} onConfirm={onApprove} />
+      ) : (
+        <Button label="Approve" onPress={onApprove} loading={busy} block />
+      )}
+      <View style={[styles.compactSecRow, { gap: spacing.xs }]}>
+        <CompactDockAction label="Reject" icon="close-circle-outline" disabled={busy} onPress={onReject} />
+        {onSkip ? <CompactDockAction label="Skip" icon="chevron-forward" disabled={busy} onPress={onSkip} /> : null}
+        {evidenceCount > 0 ? (
+          <CompactDockAction
+            testID={`evidence-toggle-${item.itemKey}`}
+            label="Evidence"
+            icon="document-text-outline"
+            active={evidenceOpen}
+            expanded={evidenceOpen}
+            accessibilityLabel={`${evidenceOpen ? "Hide" : "Show"} evidence and details (${evidenceCount})`}
+            onPress={onToggleEvidence}
+          />
+        ) : null}
+        <CompactDockAction label="Open" icon="open-outline" onPress={onOpen} />
+      </View>
+    </>
   );
 }
 
@@ -696,25 +1054,7 @@ function TaskActionDock({
 }) {
   const { spacing } = useTheme();
   const isTier3 = item.tier === 3;
-  const canChooseInline = item.gate === "choose" && item.choiceDecision != null && !item.stale && item.row.reply?.x == null;
-
-  let primaryLabel: string | null = null;
-  let primaryChoice: string | null = null;
-  if (canChooseInline && item.choiceDecision) {
-    const rich = item.choiceDecision.choices ?? [];
-    const choiceObj = rich[selectedChoice];
-    const opt = choiceObj?.label ?? item.choiceDecision.options[selectedChoice] ?? item.choiceDecision.options[0];
-    if (opt !== undefined) {
-      primaryChoice = opt;
-      primaryLabel = `Confirm · ${choiceObj?.title ?? answerLabel(opt)}`;
-    }
-  } else if (item.answers) {
-    const first = item.answers.options[0];
-    primaryChoice = first ?? "Done";
-    primaryLabel = first !== undefined ? answerLabel(first) : "I did it";
-  }
-
-  const others = item.answers?.options.slice(1) ?? [];
+  const { canChooseInline, primaryLabel, primaryChoice, others } = resolveTaskPrimaryAction(item, selectedChoice);
 
   return (
     <View style={{ gap: spacing.xs }}>
@@ -813,6 +1153,7 @@ function Grow({ children }: { children: ReactNode }) {
 
 const styles = StyleSheet.create({
   card: { borderWidth: 1, overflow: "hidden" },
+  deckCard: { flex: 1 },
   tier3Banner: { flexDirection: "row", alignItems: "center", borderBottomWidth: StyleSheet.hairlineWidth },
   metaRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   metaChips: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", flex: 1 },
@@ -828,6 +1169,19 @@ const styles = StyleSheet.create({
   box: { borderWidth: 1 },
   mono: { fontFamily: monoFont },
   upper: { textTransform: "uppercase" },
+  thumbDock: { borderTopWidth: StyleSheet.hairlineWidth },
+  compactSecRow: { flexDirection: "row", alignItems: "center" },
+  compactAction: {
+    flex: 1,
+    minHeight: 40,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 4,
+    paddingVertical: 4,
+    gap: 2,
+  },
+  compactLabel: { fontSize: 11, lineHeight: 13 },
   secRow: { flexDirection: "row", alignItems: "center" },
   evidenceToggle: {
     minHeight: minTap - 6,

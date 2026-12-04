@@ -13,11 +13,14 @@ export interface ResolvedDecisionEntry {
 export const EMPTY_RESOLVED_DECISIONS: readonly ResolvedDecisionEntry[] = Object.freeze([]);
 export const EMPTY_SKIPPED_KEYS: readonly string[] = Object.freeze([]);
 
+export type NeedsViewMode = "deck" | "list";
+
 export interface NeedsUiState {
   selectedProject: string;
   focusedProject: string | null;
   focusedInitialTotal: number;
   weightFilter: DecisionWeight;
+  viewMode: NeedsViewMode;
   deckIndex: number;
   skippedKeys: readonly string[];
   resolvedByProject: Readonly<Record<string, readonly ResolvedDecisionEntry[]>>;
@@ -25,6 +28,7 @@ export interface NeedsUiState {
   enterProjectFocus: (projectKey: string, totalCount: number) => void;
   exitProjectFocus: () => void;
   setWeightFilter: (weight: DecisionWeight) => void;
+  setViewMode: (mode: NeedsViewMode) => void;
   setDeckIndex: (index: number) => void;
   skipItem: (itemKey: string) => void;
   recordResolved: (projectKey: string, entry: ResolvedDecisionEntry) => void;
@@ -37,6 +41,7 @@ const initialSnapshot = {
   focusedProject: null as string | null,
   focusedInitialTotal: 0,
   weightFilter: "all" as DecisionWeight,
+  viewMode: "deck" as NeedsViewMode,
   deckIndex: 0,
   skippedKeys: EMPTY_SKIPPED_KEYS,
   resolvedByProject: {} as Readonly<Record<string, readonly ResolvedDecisionEntry[]>>,
@@ -87,6 +92,10 @@ export function createNeedsUiStore() {
 
     setWeightFilter(weight) {
       set({ weightFilter: weight, deckIndex: 0 });
+    },
+
+    setViewMode(mode) {
+      set((s) => (s.viewMode === mode ? s : { viewMode: mode }));
     },
 
     setDeckIndex(index) {
@@ -146,6 +155,7 @@ export const selectSelectedProject = (s: NeedsUiState): string => s.selectedProj
 export const selectFocusedProject = (s: NeedsUiState): string | null => s.focusedProject;
 export const selectFocusedInitialTotal = (s: NeedsUiState): number => s.focusedInitialTotal;
 export const selectWeightFilter = (s: NeedsUiState): DecisionWeight => s.weightFilter;
+export const selectViewMode = (s: NeedsUiState): NeedsViewMode => s.viewMode;
 export const selectDeckIndex = (s: NeedsUiState): number => s.deckIndex;
 export const selectSkippedKeys = (s: NeedsUiState): readonly string[] => s.skippedKeys;
 export const selectProjectDecisions = (s: NeedsUiState, projectKey: string | null): readonly ResolvedDecisionEntry[] =>

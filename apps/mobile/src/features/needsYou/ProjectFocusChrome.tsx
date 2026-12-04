@@ -1,12 +1,24 @@
-import { useState } from "react";
+import type { ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
-import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
-import { minTap, useTheme, type Palette } from "@/theme";
-import { Button, Chip, Icon, ProgressBar, Segmented, Text } from "@/ui";
-import { DECISION_WEIGHT_OPTIONS, type DecisionWeight, type ParkedProjectsSummary, type ProjectPillEntry } from "./model";
-import type { ResolvedDecisionEntry } from "./store";
+import type { NeedsGroupingPreference } from "@/state/prefs";
+import { useTheme, type Palette } from "@/theme";
+import { Button, Chip, FoldRow, Icon, ListRow, Section, Segmented, Sheet, Text } from "@/ui";
+import { PROGRESS_BAR_HEIGHT, TOP_CHROME_HEIGHT, visibleDotWindow } from "./deckLayout";
+import { DECISION_WEIGHT_OPTIONS, type DecisionWeight, type NeedsItem, type ParkedProjectsSummary, type ProjectPillEntry } from "./model";
+import type { NeedsViewMode, ResolvedDecisionEntry } from "./store";
 
-function swatchColor(key: string, colors: Palette): string {
+const VIEW_MODE_OPTIONS: readonly { value: NeedsViewMode; label: string }[] = [
+  { value: "deck", label: "Deck" },
+  { value: "list", label: "List" },
+];
+
+const GROUPING_OPTIONS: readonly { value: NeedsGroupingPreference; label: string }[] = [
+  { value: "project", label: "By project" },
+  { value: "when", label: "By time" },
+];
+
+/** Deterministic swatch color for a project key. */
+export function swatchColor(key: string, colors: Palette): string {
   if (key === "other") return colors.textTertiary;
   const ring = [colors.accent, colors.warning, colors.info, colors.done, colors.running];
   let hash = 0;
@@ -14,143 +26,323 @@ function swatchColor(key: string, colors: Palette): string {
   return ring[Math.abs(hash) % ring.length]!;
 }
 
+export interface NeedsTopBarProps {
+  activeProjectKey: string;
+  activeProjectName: string;
+  activeCount: number;
+  hasBlocking: boolean;
+  isFocused: boolean;
+  currentIndex: number;
+  totalCards: number;
+  viewMode: NeedsViewMode;
+  activeFilterCount: number;
+  onOpenProjects: () => void;
+  onToggleViewMode: () => void;
+  onOpenFilters: () => void;
+}
+
 /**
- * Active-only horizontal project filter pills with an edge-faded scroll strip. Projects with zero active asks are
- * excluded automatically, and the counts update live as decisions are handled.
+ * Single ~44pt compact chrome row: Project Picker pill on the left (opens Wallet Project Stacks sheet),
+ * crisp counter + Deck/List mode toggle + Filters button on the right.
  */
-export function ProjectFilterBar({
-  pills,
-  totalCount,
-  selectedProject,
-  focusedProject,
-  onSelectProject,
-  onFocusProject,
-}: {
-  pills: readonly ProjectPillEntry[];
-  totalCount: number;
-  selectedProject: string;
-  focusedProject: string | null;
-  onSelectProject: (projectKey: string) => void;
-  onFocusProject?: (projectKey: string) => void;
-}) {
+export function NeedsTopBar({
+  activeProjectKey,
+  activeProjectName,
+  activeCount,
+  hasBlocking,
+  isFocused,
+  currentIndex,
+  totalCards,
+  viewMode,
+  activeFilterCount,
+  onOpenProjects,
+  onToggleViewMode,
+  onOpenFilters,
+}: NeedsTopBarProps) {
   const { colors, radius, spacing } = useTheme();
-  const [height, setHeight] = useState(0);
-  const isFocused = focusedProject !== null;
-  const activeSelected = !isFocused && selectedProject === "all";
+  const scoped = activeProjectKey !== "all";
+  const dotColor = scoped ? swatchColor(activeProjectKey, colors) : hasBlocking ? colors.danger : colors.accent;
+  const counterText = totalCards > 0 ? (viewMode === "deck" ? `${currentIndex + 1} / ${totalCards}` : String(totalCards)) : null;
 
   return (
-    <View onLayout={(e) => setHeight(e.nativeEvent.layout.height)} style={{ marginHorizontal: -spacing.lg }}>
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        accessibilityRole="tablist"
-        accessibilityLabel="Filter by project"
-        contentContainerStyle={{ gap: spacing.xs, paddingHorizontal: spacing.lg, paddingRight: spacing.xl }}
+    <View testID="needs-top-bar" style={[styles.topBar, { paddingHorizontal: spacing.md, gap: spacing.sm }]}>
+      <Pressable
+        testID="project-picker-pill"
+        onPress={onOpenProjects}
+        accessibilityRole="button"
+        accessibilityLabel={`${activeProjectName}, ${activeCount} active. Switch project`}
+        style={({ pressed }) => [
+          styles.projectPill,
+          {
+            borderRadius: radius.pill,
+            paddingHorizontal: spacing.md,
+            backgroundColor: isFocused || scoped ? colors.accentSoft : colors.surface,
+            borderColor: isFocused || scoped ? colors.accent : colors.border,
+            opacity: pressed ? 0.8 : 1,
+          },
+        ]}
       >
+        <View style={[styles.swatch, { backgroundColor: dotColor }]} />
+        <Text
+          variant="callout"
+          weight="600"
+          numberOfLines={1}
+          style={[styles.projectLabel, { color: isFocused || scoped ? colors.accent : colors.text }]}
+        >
+          {activeProjectName}
+        </Text>
+        <Text variant="footnote" weight="600" tone={isFocused || scoped ? "accent" : "tertiary"} style={styles.tnums}>
+          · {activeCount}
+        </Text>
+        <Icon name="chevron-down" size={12} color={isFocused || scoped ? colors.accent : colors.textSecondary} />
+      </Pressable>
+
+      <View style={[styles.topRight, { gap: spacing.xs }]}>
+        {counterText ? (
+          <Text testID="deck-counter" variant="footnote" weight="600" tone="secondary" style={styles.tnums}>
+            {counterText}
+          </Text>
+        ) : null}
+
         <Pressable
-          testID="project-pill-all"
-          onPress={() => onSelectProject("all")}
-          accessibilityRole="tab"
-          accessibilityState={{ selected: activeSelected }}
-          accessibilityLabel={`All projects, ${totalCount}`}
+          testID="view-mode-toggle"
+          onPress={onToggleViewMode}
+          hitSlop={6}
+          accessibilityRole="button"
+          accessibilityLabel={viewMode === "deck" ? "Switch to List view" : "Switch to Deck view"}
           style={({ pressed }) => [
-            styles.pill,
+            styles.iconButton,
             {
               borderRadius: radius.pill,
-              paddingHorizontal: spacing.md,
-              backgroundColor: activeSelected ? colors.raised : colors.surface,
-              borderColor: activeSelected ? colors.raisedEdge : colors.border,
-              opacity: pressed ? 0.75 : isFocused ? 0.55 : 1,
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
+              opacity: pressed ? 0.75 : 1,
             },
           ]}
         >
-          <Text variant="footnote" weight={activeSelected ? "600" : "500"} tone={activeSelected ? "primary" : "secondary"}>
-            All
-          </Text>
-          {!isFocused ? (
-            <Text variant="caption" weight="600" tone="tertiary" style={styles.tnums}>
-              {totalCount}
-            </Text>
-          ) : null}
+          <Icon name={viewMode === "deck" ? "list-outline" : "albums-outline"} size={17} color={colors.text} />
         </Pressable>
 
-        {pills.map((entry) => {
-          const selected = isFocused ? focusedProject === entry.key : selectedProject === entry.key;
-          const muted = isFocused && focusedProject !== entry.key;
-          const dot = swatchColor(entry.key, colors);
-          return (
-            <View key={entry.key} style={[styles.pillGroup, { gap: spacing.xs }]}>
-              <Pressable
-                testID={`project-pill-${entry.key}`}
-                onPress={() => (isFocused && onFocusProject ? onFocusProject(entry.key) : onSelectProject(entry.key))}
-                accessibilityRole="tab"
-                accessibilityState={{ selected }}
-                accessibilityLabel={`${entry.name}, ${entry.count}`}
-                style={({ pressed }) => [
-                  styles.pill,
-                  {
-                    borderRadius: radius.pill,
-                    paddingHorizontal: spacing.md,
-                    backgroundColor: isFocused && selected ? colors.accentSoft : selected ? colors.raised : colors.surface,
-                    borderColor: isFocused && selected ? colors.accent : selected ? colors.raisedEdge : colors.border,
-                    opacity: pressed ? 0.75 : muted ? 0.52 : 1,
-                  },
-                ]}
-              >
-                <View style={[styles.swatch, { backgroundColor: dot }]} />
-                <Text
-                  variant="footnote"
-                  weight={selected ? "600" : "500"}
-                  style={{ color: isFocused && selected ? colors.accent : colors.text }}
-                  numberOfLines={1}
-                >
-                  {entry.name}
-                </Text>
-                {!muted ? (
-                  <Text variant="caption" weight="600" tone="tertiary" style={styles.tnums}>
-                    {entry.count}
-                  </Text>
-                ) : null}
-              </Pressable>
-              {!isFocused && selected && onFocusProject ? (
+        <Pressable
+          testID="filters-trigger"
+          onPress={onOpenFilters}
+          hitSlop={6}
+          accessibilityRole="button"
+          accessibilityLabel={activeFilterCount > 0 ? `Filters, ${activeFilterCount} active` : "Filters"}
+          style={({ pressed }) => [
+            styles.iconButton,
+            {
+              borderRadius: radius.pill,
+              backgroundColor: activeFilterCount > 0 ? colors.accentSoft : colors.surface,
+              borderColor: activeFilterCount > 0 ? colors.accent : colors.border,
+              opacity: pressed ? 0.75 : 1,
+            },
+          ]}
+        >
+          <Icon name="options-outline" size={17} color={activeFilterCount > 0 ? colors.accent : colors.text} />
+          {activeFilterCount > 0 ? (
+            <View testID="filters-badge" style={[styles.badgeDot, { backgroundColor: colors.accent }]}>
+              <Text variant="caption" weight="700" style={[styles.badgeText, { color: colors.onAccent }]}>
+                {activeFilterCount}
+              </Text>
+            </View>
+          ) : null}
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
+/** Subtle thin progress bar directly under the compact top bar. */
+export function DeckProgressBar({ fraction, complete = false }: { fraction: number; complete?: boolean }) {
+  const { colors } = useTheme();
+  const clamped = Math.max(0, Math.min(1, fraction));
+  return (
+    <View testID="deck-progress-bar" style={[styles.progressTrack, { backgroundColor: colors.track }]}>
+      <View
+        style={[
+          styles.progressFill,
+          {
+            width: `${Math.round(clamped * 100)}%`,
+            backgroundColor: complete ? colors.done : colors.accent,
+          },
+        ]}
+      />
+    </View>
+  );
+}
+
+/** Subtle vertical dot rail on the right edge indicating position within the snap deck. */
+export function VerticalPageRail({ currentIndex, total }: { currentIndex: number; total: number }) {
+  const { colors } = useTheme();
+  if (total <= 1) return null;
+  const win = visibleDotWindow(currentIndex, total, 7);
+  const count = win.end - win.start;
+  return (
+    <View testID="vertical-page-rail" pointerEvents="none" style={styles.rail}>
+      {Array.from({ length: count }, (_, idx) => {
+        const active = idx === win.activeOffset;
+        return (
+          <View
+            key={win.start + idx}
+            style={[
+              styles.railDot,
+              active
+                ? { height: 14, backgroundColor: colors.accent, opacity: 1 }
+                : { height: 4, backgroundColor: colors.textTertiary, opacity: 0.45 },
+            ]}
+          />
+        );
+      })}
+    </View>
+  );
+}
+
+/** Apple Wallet-style stacked project picker sheet for switching between All and Project Focus Mode. */
+export function ProjectStacksSheet({
+  visible,
+  onClose,
+  projects,
+  totalActiveCount,
+  totalBlockingCount,
+  focusedProject,
+  selectedProject,
+  parked,
+  onSelectAll,
+  onFocusProject,
+}: {
+  visible: boolean;
+  onClose: () => void;
+  projects: readonly ProjectPillEntry[];
+  totalActiveCount: number;
+  totalBlockingCount: number;
+  focusedProject: string | null;
+  selectedProject: string;
+  parked: ParkedProjectsSummary;
+  onSelectAll: () => void;
+  onFocusProject: (projectKey: string) => void;
+}) {
+  const { colors, radius, spacing } = useTheme();
+  const allActive = focusedProject === null && selectedProject === "all";
+
+  return (
+    <Sheet visible={visible} title="Projects" onClose={onClose} right={{ label: "Done", onPress: onClose, strong: true }}>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ padding: spacing.lg, gap: spacing.sm, paddingBottom: spacing.xl }}
+      >
+        {focusedProject && parked.projectCount > 0 ? (
+          <Text variant="footnote" tone="secondary">
+            {parked.projectCount} other {parked.projectCount === 1 ? "project" : "projects"} parked ({parked.itemCount}{" "}
+            {parked.itemCount === 1 ? "item" : "items"})
+          </Text>
+        ) : null}
+
+        <Pressable
+          testID="project-stack-all"
+          onPress={() => {
+            onSelectAll();
+            onClose();
+          }}
+          accessibilityRole="button"
+          accessibilityLabel={`All projects, ${totalActiveCount} open`}
+          style={({ pressed }) => [
+            styles.allStackCard,
+            {
+              borderRadius: radius.lg,
+              borderColor: allActive ? colors.accent : colors.border,
+              backgroundColor: allActive ? colors.accentSoft : colors.surface,
+              padding: spacing.md,
+              gap: spacing.sm,
+              opacity: pressed ? 0.85 : 1,
+            },
+          ]}
+        >
+          <View style={[styles.rowBetween, { gap: spacing.sm }]}>
+            <View style={[styles.rowLeft, { gap: spacing.xs }]}>
+              <View style={[styles.swatch, { backgroundColor: colors.accent }]} />
+              <Text variant="headline" weight="600" style={styles.flex} numberOfLines={1}>
+                All projects
+              </Text>
+              {allActive ? <Icon name="checkmark-circle" size={16} color={colors.accent} /> : null}
+            </View>
+            <View style={[styles.rowEnd, { gap: spacing.xs }]}>
+              {totalBlockingCount > 0 ? <Chip label={`${totalBlockingCount} blocking`} tone="danger" strong /> : null}
+              <Chip label={`${totalActiveCount} open`} tone={allActive ? "needsYou" : "muted"} />
+            </View>
+          </View>
+          <Text variant="caption" tone="secondary">
+            Work across every active queue ordered by urgency
+          </Text>
+        </Pressable>
+
+        {projects.length > 0 ? (
+          <View style={[styles.walletStack, { paddingTop: spacing.xs }]}>
+            {projects.map((entry, idx) => {
+              const isFocused = focusedProject === entry.key || (!focusedProject && selectedProject === entry.key);
+              const accent = swatchColor(entry.key, colors);
+              const breakdown =
+                [
+                  entry.blockingCount > 0 ? `${entry.blockingCount} blocking` : null,
+                  entry.todayCount > 0 ? `${entry.todayCount} today` : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ") || `${entry.count} this week`;
+
+              return (
                 <Pressable
-                  testID={`focus-project-pill-${entry.key}`}
-                  onPress={() => onFocusProject(entry.key)}
+                  key={entry.key}
+                  testID={`project-stack-${entry.key}`}
+                  onPress={() => {
+                    onFocusProject(entry.key);
+                    onClose();
+                  }}
                   accessibilityRole="button"
-                  accessibilityLabel={`Focus ${entry.name}`}
+                  accessibilityLabel={`Focus ${entry.name}, ${entry.count} open, ${entry.blockingCount} blocking`}
                   style={({ pressed }) => [
-                    styles.focusChip,
+                    styles.walletCard,
                     {
-                      borderRadius: radius.pill,
-                      paddingHorizontal: spacing.sm,
-                      backgroundColor: colors.accentSoft,
-                      borderColor: colors.accent,
-                      opacity: pressed ? 0.75 : 1,
+                      marginTop: idx === 0 || isFocused ? 0 : -10,
+                      marginBottom: isFocused ? 14 : 0,
+                      zIndex: isFocused ? projects.length + 1 : idx + 1,
+                      borderRadius: radius.lg,
+                      borderColor: isFocused ? accent : colors.border,
+                      backgroundColor: isFocused ? colors.surfaceRaised : colors.surface,
+                      opacity: pressed ? 0.9 : 1,
                     },
                   ]}
                 >
-                  <Icon name="albums-outline" size={12} color={colors.accent} />
-                  <Text variant="caption" weight="600" tone="accent">
-                    Focus
-                  </Text>
+                  <View style={[styles.walletBar, { backgroundColor: accent }]} />
+                  <View style={{ padding: spacing.md, paddingBottom: spacing.lg, gap: spacing.xs }}>
+                    <View style={[styles.rowBetween, { gap: spacing.sm }]}>
+                      <View style={[styles.rowLeft, { gap: spacing.xs }]}>
+                        <View style={[styles.swatch, { backgroundColor: accent }]} />
+                        <Text variant="headline" weight="700" numberOfLines={1} style={styles.flex}>
+                          {entry.name}
+                        </Text>
+                        {isFocused ? <Chip label="Focused" tone="needsYou" strong /> : null}
+                      </View>
+                      <View style={[styles.rowEnd, { gap: spacing.xs }]}>
+                        {entry.blockingCount > 0 ? <Chip label={`${entry.blockingCount} blocking`} tone="danger" strong /> : null}
+                        <Chip label={`${entry.count} open`} tone={isFocused ? "needsYou" : "muted"} />
+                      </View>
+                    </View>
+                    <View style={[styles.rowBetween, { gap: spacing.sm }]}>
+                      <Text variant="footnote" tone="secondary" style={styles.tnums}>
+                        {breakdown}
+                      </Text>
+                      <Text variant="caption" weight="600" tone={isFocused ? "accent" : "tertiary"}>
+                        {isFocused ? "In focus" : "Tap to focus"}
+                      </Text>
+                    </View>
+                  </View>
                 </Pressable>
-              ) : null}
-            </View>
-          );
-        })}
+              );
+            })}
+          </View>
+        ) : null}
       </ScrollView>
-      {height > 0 ? (
-        <Svg pointerEvents="none" width={36} height={height} style={styles.fade}>
-          <Defs>
-            <LinearGradient id="needsProjFade" x1="0" y1="0" x2="1" y2="0">
-              <Stop offset="0" stopColor={colors.background} stopOpacity={0} />
-              <Stop offset="1" stopColor={colors.background} stopOpacity={1} />
-            </LinearGradient>
-          </Defs>
-          <Rect x="0" y="0" width={36} height={height} fill="url(#needsProjFade)" />
-        </Svg>
-      ) : null}
-    </View>
+    </Sheet>
   );
 }
 
@@ -159,183 +351,93 @@ export function WeightFilterBar({ value, onChange }: { value: DecisionWeight; on
   return <Segmented options={DECISION_WEIGHT_OPTIONS} value={value} onChange={onChange} accessibilityLabel="Filter by decision weight" />;
 }
 
-/**
- * Project Focus Mode header bar showing live project progress, parked projects switcher ("M other projects parked"),
- * and Exit control.
- */
-export function ProjectFocusBanner({
-  projectName,
-  remainingCount,
-  initialTotal,
-  parked,
-  onSwitchProject,
-  onExitFocus,
+/** Bottom sheet housing View mode (Deck/List), Decision Weight, Ordering (By project / By time), and Later items. */
+export function FiltersSheet({
+  visible,
+  onClose,
+  viewMode,
+  onChangeViewMode,
+  weightFilter,
+  onChangeWeight,
+  grouping,
+  onChangeGrouping,
+  onReset,
+  laterItems,
+  laterExpanded,
+  onToggleLater,
+  onOpenLaterItem,
+  approvalsRow,
 }: {
-  projectName: string;
-  remainingCount: number;
-  initialTotal: number;
-  parked: ParkedProjectsSummary;
-  onSwitchProject: (projectKey: string) => void;
-  onExitFocus: () => void;
+  visible: boolean;
+  onClose: () => void;
+  viewMode: NeedsViewMode;
+  onChangeViewMode: (mode: NeedsViewMode) => void;
+  weightFilter: DecisionWeight;
+  onChangeWeight: (next: DecisionWeight) => void;
+  grouping: NeedsGroupingPreference;
+  onChangeGrouping: (next: NeedsGroupingPreference) => void;
+  onReset: () => void;
+  laterItems: readonly NeedsItem[];
+  laterExpanded: boolean;
+  onToggleLater: () => void;
+  onOpenLaterItem: (item: NeedsItem) => void;
+  approvalsRow?: ReactNode;
 }) {
-  const { colors, radius, spacing } = useTheme();
-  const [switcherOpen, setSwitcherOpen] = useState(false);
-  const total = Math.max(initialTotal, remainingCount);
-  const handled = Math.max(0, total - remainingCount);
-  const fraction = total > 0 ? handled / total : 1;
+  const { spacing } = useTheme();
+  const hasActiveFilters = weightFilter !== "all" || grouping === "when";
 
   return (
-    <View
-      testID="project-focus-banner"
-      style={[
-        styles.focusBanner,
-        {
-          backgroundColor: colors.surface,
-          borderRadius: radius.lg,
-          borderColor: `${colors.accent}55`,
-          padding: spacing.md,
-          gap: spacing.sm,
-        },
-      ]}
+    <Sheet
+      visible={visible}
+      title="Filters"
+      onClose={onClose}
+      left={hasActiveFilters ? { label: "Reset", onPress: onReset } : undefined}
+      right={{ label: "Done", onPress: onClose, strong: true }}
     >
-      <View style={[styles.rowBetween, { gap: spacing.sm }]}>
-        <View style={[styles.rowLeft, { gap: spacing.xs }]}>
-          <Icon name="albums-outline" size={16} color={colors.accent} />
-          <Text variant="callout" weight="600" numberOfLines={1} style={styles.flex}>
-            Focus: {projectName} · {remainingCount === 0 ? "Clear" : `${remainingCount} left`}
-          </Text>
-        </View>
-        <Pressable
-          testID="exit-project-focus"
-          onPress={onExitFocus}
-          hitSlop={8}
-          accessibilityRole="button"
-          accessibilityLabel="Exit Project Focus Mode"
-          style={({ pressed }) => [
-            styles.pillSmall,
-            {
-              borderRadius: radius.pill,
-              paddingHorizontal: spacing.sm,
-              backgroundColor: colors.surfaceRaised,
-              borderColor: colors.border,
-              opacity: pressed ? 0.75 : 1,
-            },
-          ]}
-        >
-          <Text variant="caption" weight="600" tone="secondary">
-            Exit
-          </Text>
-        </Pressable>
-      </View>
-
-      <View style={[styles.rowBetween, { gap: spacing.sm }]}>
-        <View style={styles.flex}>
-          <ProgressBar
-            value={fraction}
-            color={remainingCount === 0 ? colors.done : colors.accent}
-            label={`${handled} of ${total} handled`}
-          />
-        </View>
-        <Text variant="caption" tone="secondary" style={styles.tnums}>
-          {handled}/{total} handled
-        </Text>
-      </View>
-
-      {parked.projectCount > 0 ? (
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ padding: spacing.lg, gap: spacing.lg, paddingBottom: spacing.xl }}
+      >
         <View style={{ gap: spacing.xs }}>
-          <Pressable
-            testID="parked-switcher-btn"
-            onPress={() => setSwitcherOpen((open) => !open)}
-            accessibilityRole="button"
-            accessibilityState={{ expanded: switcherOpen }}
-            accessibilityLabel={`${parked.projectCount} other ${parked.projectCount === 1 ? "project" : "projects"} parked (${parked.itemCount} items). Switch project`}
-            style={[
-              styles.rowBetween,
-              {
-                paddingVertical: spacing.xs,
-                paddingHorizontal: spacing.sm,
-                borderRadius: radius.sm,
-                backgroundColor: colors.surfaceRaised,
-              },
-            ]}
-          >
-            <Text variant="footnote" tone="secondary" weight="500">
-              {parked.projectCount} other {parked.projectCount === 1 ? "project" : "projects"} parked ({parked.itemCount})
-            </Text>
-            <Icon name={switcherOpen ? "chevron-up" : "chevron-down"} size={14} color={colors.textSecondary} />
-          </Pressable>
-          {switcherOpen ? (
-            <View
-              testID="parked-switcher-list"
-              style={[
-                styles.switcherBox,
-                {
-                  borderRadius: radius.md,
-                  borderColor: colors.border,
-                  backgroundColor: colors.background,
-                  padding: spacing.xs,
-                  gap: 2,
-                },
-              ]}
-            >
-              {parked.projects.map((entry) => {
-                const hint = entry.hasBlocking ? "Blocking" : entry.hasToday ? "Today" : "This week";
-                return (
-                  <Pressable
-                    key={entry.key}
-                    onPress={() => {
-                      setSwitcherOpen(false);
-                      onSwitchProject(entry.key);
-                    }}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Switch focus to ${entry.name}, ${entry.count} ${hint}`}
-                    style={({ pressed }) => [
-                      styles.switcherRow,
-                      {
-                        borderRadius: radius.sm,
-                        paddingHorizontal: spacing.sm,
-                        paddingVertical: spacing.xs + 2,
-                        backgroundColor: pressed ? colors.surfaceRaised : "transparent",
-                      },
-                    ]}
-                  >
-                    <View style={[styles.rowLeft, { gap: spacing.xs }]}>
-                      <View style={[styles.swatch, { backgroundColor: swatchColor(entry.key, colors) }]} />
-                      <Text variant="footnote" weight="500" numberOfLines={1} style={styles.flex}>
-                        {entry.name}
-                      </Text>
-                    </View>
-                    <View style={[styles.rowLeft, { gap: spacing.xs, flex: 0 }]}>
-                      <Text variant="caption" tone="tertiary">
-                        {hint}
-                      </Text>
-                      <Chip label={String(entry.count)} tone="muted" />
-                    </View>
-                  </Pressable>
-                );
-              })}
-              <Pressable
-                onPress={() => {
-                  setSwitcherOpen(false);
-                  onExitFocus();
-                }}
-                accessibilityRole="button"
-                accessibilityLabel="Show all projects"
-                style={[styles.switcherRow, { paddingHorizontal: spacing.sm, paddingVertical: spacing.xs + 2 }]}
-              >
-                <Text variant="footnote" tone="accent" weight="600">
-                  Show all projects
-                </Text>
-              </Pressable>
-            </View>
-          ) : null}
+          <Text variant="footnote" weight="600" tone="secondary">
+            View
+          </Text>
+          <Segmented options={VIEW_MODE_OPTIONS} value={viewMode} onChange={onChangeViewMode} accessibilityLabel="View mode" />
         </View>
-      ) : (
-        <Text variant="caption" tone="tertiary">
-          All other projects clear
-        </Text>
-      )}
-    </View>
+
+        <View style={{ gap: spacing.xs }}>
+          <Text variant="footnote" weight="600" tone="secondary">
+            Decision weight
+          </Text>
+          <WeightFilterBar value={weightFilter} onChange={onChangeWeight} />
+        </View>
+
+        <View style={{ gap: spacing.xs }}>
+          <Text variant="footnote" weight="600" tone="secondary">
+            Ordering
+          </Text>
+          <Segmented options={GROUPING_OPTIONS} value={grouping} onChange={onChangeGrouping} accessibilityLabel="Order Needs you" />
+        </View>
+
+        {laterItems.length > 0 ? (
+          <Section footer="More than a month out, or in a paused project: not counted, so it waits quietly.">
+            <FoldRow key="later-fold" title={`Later · ${laterItems.length}`} open={laterExpanded} onToggle={onToggleLater} />
+            {laterExpanded
+              ? laterItems.map((item) => (
+                  <ListRow
+                    key={item.itemKey}
+                    title={item.headline}
+                    subtitle={[item.keyLabel, item.projectName, item.decideBy].filter(Boolean).join(" · ")}
+                    onPress={() => onOpenLaterItem(item)}
+                  />
+                ))
+              : null}
+          </Section>
+        ) : null}
+
+        {approvalsRow}
+      </ScrollView>
+    </Sheet>
   );
 }
 
@@ -352,6 +454,7 @@ export function ProjectClosureCard({
   nextProject,
   onContinueNext,
   onDone,
+  fullHeight,
 }: {
   projectName: string;
   agentName: string;
@@ -361,6 +464,7 @@ export function ProjectClosureCard({
   nextProject: ProjectPillEntry | null;
   onContinueNext: (projectKey: string) => void;
   onDone: () => void;
+  fullHeight?: number;
 }) {
   const { colors, radius, spacing } = useTheme();
   const count = resolvedDecisions.length;
@@ -369,21 +473,10 @@ export function ProjectClosureCard({
       ? `All ${count} ${count === 1 ? "decision" : "decisions"} handled cleanly. Nothing remains blocking ${agentName} in ${projectName}.`
       : `Nothing active needs your decision in ${projectName}.`;
   const laterNote = laterCount > 0 ? ` (${laterCount} non-urgent ${laterCount === 1 ? "item remains" : "items remain"} in Later.)` : "";
+  const isFull = fullHeight !== undefined && fullHeight > 0;
 
-  return (
-    <View
-      testID="project-closure-screen"
-      style={[
-        styles.closureCard,
-        {
-          backgroundColor: colors.surface,
-          borderRadius: radius.lg,
-          borderColor: `${colors.done}55`,
-          padding: spacing.xl,
-          gap: spacing.md,
-        },
-      ]}
-    >
+  const summaryContent = (
+    <>
       <View style={[styles.closureEmblem, { backgroundColor: `${colors.done}20`, borderColor: `${colors.done}44` }]}>
         <Icon name="checkmark-circle" size={30} color={colors.done} />
       </View>
@@ -444,6 +537,35 @@ export function ProjectClosureCard({
           .filter(Boolean)
           .join(" · ")}
       </Text>
+    </>
+  );
+
+  return (
+    <View
+      testID="project-closure-screen"
+      style={[
+        styles.closureCard,
+        {
+          backgroundColor: colors.surface,
+          borderRadius: radius.lg,
+          borderColor: `${colors.done}55`,
+          padding: spacing.xl,
+          gap: spacing.md,
+        },
+        isFull ? { height: fullHeight, justifyContent: "space-between" } : null,
+      ]}
+    >
+      {isFull ? (
+        <ScrollView
+          style={styles.closureScroll}
+          contentContainerStyle={[styles.closureScrollContent, { gap: spacing.md }]}
+          showsVerticalScrollIndicator={false}
+        >
+          {summaryContent}
+        </ScrollView>
+      ) : (
+        summaryContent
+      )}
 
       <View style={styles.closureActions}>
         {nextProject ? (
@@ -461,38 +583,74 @@ export function ProjectClosureCard({
 }
 
 const styles = StyleSheet.create({
-  pillGroup: { flexDirection: "row", alignItems: "center" },
-  pill: {
+  topBar: {
+    minHeight: TOP_CHROME_HEIGHT,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  projectPill: {
     minHeight: 34,
+    maxWidth: "62%",
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
     borderWidth: 1,
   },
-  pillSmall: {
-    minHeight: 28,
-    flexDirection: "row",
+  projectLabel: { flexShrink: 1 },
+  topRight: { flexDirection: "row", alignItems: "center" },
+  iconButton: {
+    width: 34,
+    height: 34,
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1,
   },
-  focusChip: {
-    minHeight: 34,
-    flexDirection: "row",
+  badgeDot: {
+    position: "absolute",
+    top: -4,
+    right: -4,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    paddingHorizontal: 4,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  badgeText: { fontSize: 10, lineHeight: 12 },
+  progressTrack: { height: PROGRESS_BAR_HEIGHT, width: "100%", overflow: "hidden" },
+  progressFill: { height: "100%" },
+  rail: {
+    position: "absolute",
+    right: 4,
+    top: 0,
+    bottom: 0,
+    justifyContent: "center",
     alignItems: "center",
     gap: 4,
-    borderWidth: 1,
   },
-  swatch: { width: 7, height: 7, borderRadius: 4 },
-  fade: { position: "absolute", right: 0, top: 0 },
+  railDot: { width: 4, borderRadius: 2 },
+  swatch: { width: 8, height: 8, borderRadius: 4 },
   tnums: { fontVariant: ["tabular-nums"] },
-  focusBanner: { borderWidth: 1 },
+  allStackCard: { borderWidth: 1 },
+  walletStack: { paddingBottom: 4 },
+  walletCard: {
+    borderWidth: 1,
+    overflow: "hidden",
+    shadowColor: "#000",
+    shadowOpacity: 0.18,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: -2 },
+    elevation: 4,
+  },
+  walletBar: { height: 3, width: "100%" },
   rowBetween: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   rowLeft: { flexDirection: "row", alignItems: "center", flex: 1 },
+  rowEnd: { flexDirection: "row", alignItems: "center" },
   flex: { flex: 1 },
-  switcherBox: { borderWidth: 1 },
-  switcherRow: { minHeight: minTap - 6, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   closureCard: { borderWidth: 1, alignItems: "center" },
+  closureScroll: { width: "100%", flex: 1 },
+  closureScrollContent: { alignItems: "center", paddingBottom: 4 },
   closureEmblem: {
     width: 56,
     height: 56,

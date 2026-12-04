@@ -9,6 +9,8 @@ import {
   cardAction,
   cardAnswers,
   consequencePreview,
+  countActiveFilters,
+  deckOrderedItems,
   draftToCopy,
   evidenceDetails,
   gateMeta,
@@ -411,16 +413,36 @@ describe("active-only project pills, project-blocked ordering, and Focus Mode he
   it("renders active-only project pills, excluding 0-ask and Later-only projects and updating live when gone changes", () => {
     const built = buildNeedsItems(fullState, new Set(), now);
     const pills = activeProjectPills(built.active, "all");
-    expect(pills.map((p) => [p.name, p.count])).toEqual([
-      ["Emberhut", 3],
-      ["Launch", 2],
-      ["Client Ops", 1],
+    expect(pills.map((p) => [p.name, p.count, p.blockingCount, p.todayCount])).toEqual([
+      ["Emberhut", 3, 2, 3],
+      ["Launch", 2, 0, 0],
+      ["Client Ops", 1, 0, 0],
     ]);
     expect(pills.some((p) => p.name === "Empty Project")).toBe(false);
 
     // Resolving Client Ops task 40 removes Client Ops pill immediately.
     const afterClient = buildNeedsItems(fullState, new Set([40]), now);
     expect(activeProjectPills(afterClient.active, "all").map((p) => p.name)).toEqual(["Emberhut", "Launch"]);
+  });
+
+  it("orders deck items by project or by time, respects skippedKeys in All scope, and counts active filters", () => {
+    const built = buildNeedsItems(fullState, new Set(), now);
+    const allView = projectBlockedView(built.active, built.later, {
+      selectedProject: "all",
+      focusedProject: null,
+      weightFilter: "all",
+      skippedKeys: ["task:t10"],
+    });
+    expect(allView.visibleActive.at(-1)?.itemKey).toBe("task:t10");
+
+    const byTime = deckOrderedItems(allView, "when", ["task:t10"]);
+    expect(byTime.at(-1)?.itemKey).toBe("task:t10");
+    expect(byTime[0]?.when).toBe("today");
+
+    expect(countActiveFilters("all", "project")).toBe(0);
+    expect(countActiveFilters("quick", "project")).toBe(1);
+    expect(countActiveFilters("all", "when")).toBe(1);
+    expect(countActiveFilters("choices", "when")).toBe(2);
   });
 
   it("orders active asks with Blocking now first, then remaining items grouped cleanly by project", () => {

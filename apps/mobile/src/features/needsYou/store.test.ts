@@ -13,17 +13,26 @@ import {
   selectProjectDecisions,
   selectSelectedProject,
   selectSkippedKeys,
+  selectViewMode,
   selectWeightFilter,
 } from "./store";
 import { selectPinnedBarHeight } from "./UndoToast";
 
 vi.mock("react-native", () => ({
+  Platform: { OS: "ios" },
   StyleSheet: { create: <T extends Record<string, unknown>>(styles: T) => styles, hairlineWidth: 1, absoluteFill: {} },
   View: () => null,
   Pressable: () => null,
   ActivityIndicator: () => null,
   Animated: { Value: class {}, timing: () => ({ start: () => undefined, stop: () => undefined }), View: () => null },
   Easing: { linear: (v: number) => v },
+}));
+vi.mock("expo-haptics", () => ({
+  ImpactFeedbackStyle: { Light: "light" },
+  NotificationFeedbackType: { Success: "success" },
+  selectionAsync: vi.fn(async () => undefined),
+  impactAsync: vi.fn(async () => undefined),
+  notificationAsync: vi.fn(async () => undefined),
 }));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) }));
 vi.mock("@/services", () => ({ actionsStore: { getState: () => ({}) } }));
@@ -70,6 +79,15 @@ describe("NeedsYou UI store & Project Focus Mode lifecycle", () => {
     expect(store.getState().selectedProject).toBe("all");
   });
 
+  it("defaults viewMode to deck, switches cleanly to list, and resets back to deck", () => {
+    const store = createNeedsUiStore();
+    expect(store.getState().viewMode).toBe("deck");
+    store.getState().setViewMode("list");
+    expect(store.getState().viewMode).toBe("list");
+    store.getState().reset();
+    expect(store.getState().viewMode).toBe("deck");
+  });
+
   it("integrates with actionsStore onUndo to clean up resolved closure records", () => {
     vi.useFakeTimers();
     try {
@@ -109,6 +127,7 @@ describe("React 19 / Zustand Object.is selector stability regressions", () => {
     expect(Object.is(selectFocusedProject(s0), selectFocusedProject(s0))).toBe(true);
     expect(Object.is(selectFocusedInitialTotal(s0), selectFocusedInitialTotal(s0))).toBe(true);
     expect(Object.is(selectWeightFilter(s0), selectWeightFilter(s0))).toBe(true);
+    expect(Object.is(selectViewMode(s0), selectViewMode(s0))).toBe(true);
     expect(Object.is(selectDeckIndex(s0), selectDeckIndex(s0))).toBe(true);
     expect(Object.is(selectSkippedKeys(s0), selectSkippedKeys(s0))).toBe(true);
     expect(Object.is(selectProjectDecisions(s0, null), selectProjectDecisions(s0, null))).toBe(true);
@@ -132,6 +151,12 @@ describe("React 19 / Zustand Object.is selector stability regressions", () => {
     const s2 = store.getState();
     expect(Object.is(selectProjectDecisions(s1, "1"), selectProjectDecisions(s2, "1"))).toBe(true);
     expect(Object.is(selectSkippedKeys(s1), selectSkippedKeys(s2))).toBe(true);
+    expect(Object.is(selectViewMode(s1), selectViewMode(s2))).toBe(true);
+
+    store.getState().setViewMode("list");
+    const s3 = store.getState();
+    expect(Object.is(selectViewMode(s3), selectViewMode(s3))).toBe(true);
+    expect(Object.is(selectSkippedKeys(s2), selectSkippedKeys(s3))).toBe(true);
   });
 
   it("returns strictly identical references for actionsStore, prefsStore, and UndoToast pinned selectors", () => {

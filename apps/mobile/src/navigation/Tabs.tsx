@@ -37,7 +37,11 @@ const symbols: Record<IconTab, [string, string]> = {
 // (4.30.1 here; native-stack 7.21's scrollEdgeEffects option, set on RNSScreen) turns it off for the screen's content
 // scroll view, and the chat's header is the solid standard bar.
 const Chat = withHeader(ChatScreen, { largeTitle: false, solid: true, screen: { scrollEdgeEffects: { top: "hidden", bottom: "hidden" } } });
-const NeedsYou = withHeader(NeedsYouScreen, { largeTitle: true });
+const NeedsYou = withHeader(NeedsYouScreen, {
+  largeTitle: false,
+  solid: true,
+  screen: { headerShown: false, scrollEdgeEffects: { top: "hidden", bottom: "hidden" } },
+});
 const Tasks = withHeader(TasksScreen, { largeTitle: true });
 const Sessions = withHeader(SessionsScreen, { largeTitle: true });
 const More = withHeader(MoreScreen, { largeTitle: true });
