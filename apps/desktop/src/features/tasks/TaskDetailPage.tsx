@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { ApiError } from "@/api/client.ts";
 import type { ChatFile, Issue, Project, RunnerSession, TaskPage } from "@/api/types.ts";
 import {
   Badge,
@@ -115,7 +116,9 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
       })
       .catch((err: unknown) => {
         if (!ctrl.signal.aborted) {
-          setLoadError(err instanceof Error ? err.message : "Could not load task");
+          // A task that isn't there (a mention of a number that was never a task) is "not found", not a failure.
+          if (err instanceof ApiError && err.status === 404) setFetchedPage(null);
+          else setLoadError(err instanceof Error ? err.message : "Could not load task");
           setLoading(false);
         }
       });

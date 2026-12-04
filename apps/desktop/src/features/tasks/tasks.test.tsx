@@ -334,4 +334,20 @@ describe("TasksPage against a live hut", () => {
       expect(checklist.textContent).not.toContain("107h");
     },
   );
+  it.each([
+    [404, "Task #4040 not found", "no such task"],
+    [500, "Could not load task", "server broke"],
+  ])("shows a task the server answers %i for as quietly missing only when it isn't there", async (status, title, error) => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => Promise.resolve(new Response(JSON.stringify({ error }), { status, headers: { "content-type": "application/json" } }))),
+    );
+    const store = createWorkspaceStore({ demoMode: null });
+    store.setState({ connectionMode: "live", activeUrl: "http://100.64.0.5:8787" });
+
+    renderWithProviders(<TaskDetailPage taskId={4040} isMac={false} onOpenExternal={() => undefined} />, store);
+
+    expect(await screen.findByText(title)).toBeInTheDocument();
+    if (status === 404) expect(screen.queryByText(error)).not.toBeInTheDocument();
+  });
 });

@@ -124,6 +124,30 @@ describe("parseInline", () => {
     expect(kept.filter((s) => s.link?.startsWith("emberhut://"))).toEqual([]);
   });
 
+  it("links the server's keys and older keys whatever this build's own prefix", () => {
+    const contract = `${"T-"}42`;
+    const older = `${"OT-"}12`;
+    expect(parseInline(`Started a check (${contract}). Then ${older}, and **${contract}**.`, { taskRefs: true })).toEqual([
+      { text: "Started a check (" },
+      { text: contract, link: "emberhut://task/42" },
+      { text: "). Then " },
+      { text: older, link: "emberhut://task/12" },
+      { text: ", and " },
+      { text: contract, bold: true, link: "emberhut://task/42" },
+      { text: "." },
+    ]);
+  });
+
+  it("leaves what only looks like a task key alone", () => {
+    const links = (text: string) => parseInline(text, { taskRefs: true }).filter((s) => s.link !== undefined);
+    expect(links(`N${"OT-"}11 ${"T-"}0 ${"T-"}012 ${"T-"}5x x${"T-"}6 a-${"T-"}7`)).toEqual([]);
+    expect(links(`https://example.com/${"T-"}8 \`${"T-"}9\``)).toEqual([
+      { text: `https://example.com/${"T-"}8`, link: `https://example.com/${"T-"}8` },
+    ]);
+    const fenced = parseBlocks(`\`\`\`\n${"T-"}10\n\`\`\``);
+    expect(fenced).toEqual([{ kind: "code", lang: "", text: `${"T-"}10` }]);
+  });
+
   it("styles nest: a link in bold", () => {
     expect(parseInline("**see [it](https://a.b)**")).toEqual([
       { text: "see ", bold: true },

@@ -1,10 +1,25 @@
 // The markdown Emberhut and Claude write, read the way the reference client's chat reads it: paragraphs, lists, headings, quotes, fenced
 // code, tables and rules as blocks; bold, italics, code, links, bare addresses and task numbers inside them.
 
-import { TASK_KEY_PATTERN, TASK_KEY_PREFIX } from "@/api/wire";
+import { CONTRACT_TASK_KEY_PREFIX, TASK_KEY_PREFIX } from "@/api/wire";
 
-/** A task key at the start of what's left, not run into a following letter, digit or underscore. */
-const taskRef = new RegExp(`^${TASK_KEY_PATTERN}(?![\\p{L}\\p{N}_])`, "u");
+/** The task-key prefix of older servers: their keys stay in chat history and in what agents still write. */
+const LEGACY_TASK_KEY_PREFIX = "OT-";
+
+/**
+ * What a task key in a message may start with, longest first: this build's own prefix, the contract's (what the server
+ * writes) and the older one. A build with its own prefix still links the keys the server writes. Every prefix is
+ * letters, digits and a dash (src/api/wire.ts), so each one is its own regex.
+ */
+export const TASK_REF_PREFIXES: readonly string[] = [...new Set([TASK_KEY_PREFIX, CONTRACT_TASK_KEY_PREFIX, LEGACY_TASK_KEY_PREFIX])].sort(
+  (a, b) => b.length - a.length,
+);
+
+/** A task key at the start of what's left: a number from 1 up, not run into a following letter, digit or underscore. */
+const taskRef = new RegExp(`^(?:${TASK_REF_PREFIXES.join("|")})([1-9]\\d*)(?![\\p{L}\\p{N}_])`, "u");
+
+/** The letters a task key can start with, so the scan only tries the pattern where one may begin. */
+const taskRefStarts = new Set(TASK_REF_PREFIXES.map((prefix) => prefix[0]));
 
 export type Block =
   | { kind: "para"; text: string }
@@ -227,7 +242,7 @@ function scan(text: string, style: Style, taskRefs: boolean, out: Span[]): void 
         continue;
       }
     }
-    if (taskRefs && style.link === undefined && ch === TASK_KEY_PREFIX[0] && !/[\p{L}\p{N}_/-]/u.test(before)) {
+    if (taskRefs && style.link === undefined && taskRefStarts.has(ch) && !/[\p{L}\p{N}_/-]/u.test(before)) {
       const ref = taskRef.exec(rest);
       if (ref) {
         flush();
