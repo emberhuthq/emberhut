@@ -121,6 +121,20 @@ pub struct Turn {
     pub agent_token: Option<Token>,
 }
 
+/// Where a turn actually executed, recorded so reply-time file attachment uses the right host.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum ExecutedTarget {
+    /// Ran on the server itself (including `serverOnce` turns on a hut-pinned room).
+    Local,
+    /// Ran on a remote runner hut.
+    Hut {
+        /// Runner machine name.
+        machine: String,
+        /// Runner session id, when known.
+        session: Option<String>,
+    },
+}
+
 /// Where an assistant says what it is doing while it works: the room's live value.
 #[derive(Clone, Debug)]
 pub struct LiveSink {
@@ -128,6 +142,7 @@ pub struct LiveSink {
     room: RoomId,
     private: PrivatePaths,
     trace: Arc<Mutex<Option<RecordedTrace>>>,
+    executed_target: Arc<Mutex<Option<ExecutedTarget>>>,
 }
 
 impl LiveSink {
@@ -139,6 +154,7 @@ impl LiveSink {
             room,
             private: PrivatePaths::default(),
             trace: Arc::new(Mutex::new(None)),
+            executed_target: Arc::new(Mutex::new(None)),
         }
     }
 
@@ -171,6 +187,24 @@ impl LiveSink {
     #[must_use]
     pub(crate) fn take_trace(&self) -> Option<RecordedTrace> {
         self.trace
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+    }
+
+    /// Records where the turn actually executed so `Files:` auto-attach uses the right host.
+    pub(crate) fn set_executed_target(&self, target: ExecutedTarget) {
+        let mut slot = self
+            .executed_target
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        *slot = Some(target);
+    }
+
+    /// Takes the recorded execution target for this turn, if set.
+    #[must_use]
+    pub(crate) fn take_executed_target(&self) -> Option<ExecutedTarget> {
+        self.executed_target
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .take()
@@ -418,6 +452,8 @@ struct Inner {
     private: PrivatePaths,
     /// Room target resolver (for holding messages on offline huts).
     targets: OnceLock<crate::services::room_target::RoomTargetService>,
+    /// Runner file transfer service (for pulling remote `Files:` and expanding `~/` locally).
+    transfer: OnceLock<crate::services::transfer::TransferService>,
     /// The owner's messages sent again after they went unanswered, never twice.
     redelivered: Mutex<std::collections::HashSet<MessageId>>,
     tracker: TaskTracker,
@@ -453,7 +489,7 @@ struct RoomTurns {
     /// The running turn's stop.
     running: Option<CancellationToken>,
     /// Files the assistant sent during the turn, for its reply.
-    outbox: Vec<Attachment>,
+    outbox: Vec<crate::services::reply_files::AttachedFile>,
     /// What started the running turn.
     started: Option<TurnStart>,
     /// Server-verified external sender identity for the active inbound channel turn, if any.
@@ -628,6 +664,7 @@ impl TalkService {
                 uploads,
                 private,
                 targets: OnceLock::new(),
+                transfer: OnceLock::new(),
                 redelivered: Mutex::default(),
                 tracker: TaskTracker::new(),
                 turns: Mutex::default(),
@@ -1423,14 +1460,33 @@ impl TalkService {
     /// A file the assistant sends in `room`: it goes out with the reply of the turn running
     /// there (or the next one).
     pub fn send_file(&self, room: RoomId, file: Attachment) {
-        self.turns().entry(room).or_default().outbox.push(file);
+        self.send_file_with_sources(room, file, Vec::new());
+    }
+
+    /// Queues an attached file along with its canonicalized source keys for same-turn
+    /// deduplication against `Files:` lines.
+    pub(crate) fn send_file_with_sources(
+        &self,
+        room: RoomId,
+        file: Attachment,
+        sources: Vec<String>,
+    ) {
+        self.turns().entry(room).or_default().outbox.push(
+            crate::services::reply_files::AttachedFile {
+                attachment: file,
+                sources,
+            },
+        );
     }
 
     /// Takes any files queued via `send_file` for `room`.
     pub(crate) fn take_outbox(&self, room: RoomId) -> Vec<Attachment> {
         let mut turns = self.turns();
         match turns.get_mut(&room) {
-            Some(entry) => std::mem::take(&mut entry.outbox),
+            Some(entry) => std::mem::take(&mut entry.outbox)
+                .into_iter()
+                .map(|attached| attached.attachment)
+                .collect(),
             None => Vec::new(),
         }
     }
@@ -1504,6 +1560,29 @@ impl TalkService {
     /// in waiting instead of falling back to the server.
     pub fn use_targets(&self, targets: crate::services::room_target::RoomTargetService) {
         drop(self.inner.targets.set(targets));
+    }
+
+    /// Binds [`crate::services::transfer::TransferService`] so reply `Files:` lines can pull
+    /// files from remote huts and expand `~/` locally.
+    pub fn use_transfer(&self, transfer: crate::services::transfer::TransferService) {
+        drop(self.inner.transfer.set(transfer));
+    }
+
+    async fn turn_hut_target(&self, room: RoomId) -> Option<String> {
+        let targets = self.inner.targets.get()?;
+        if targets.is_server_once(room) {
+            return None;
+        }
+        match targets.resolve_for(room).await {
+            Ok(emberhut_core::room_target::ResolvedTarget::Hut { pinned, .. }) => {
+                Some(pinned.machine)
+            }
+            Ok(emberhut_core::room_target::ResolvedTarget::Server) => None,
+            Err(error) => {
+                tracing::warn!(%room, %error, "could not resolve room target for reply files");
+                None
+            }
+        }
     }
 
     async fn offline_hut(&self, room: RoomId) -> Result<bool, DbError> {
@@ -1885,6 +1964,7 @@ impl TalkService {
         let assistant = Arc::clone(&self.inner.assistant);
         let sink = self.sink(room);
         let turn_sink = sink.clone();
+        let pre_turn_hut = self.turn_hut_target(room).await;
         let answered = self
             .inner
             .tracker
@@ -1923,20 +2003,45 @@ impl TalkService {
                 .await?;
             return Ok(Ended::Settled);
         }
-        self.commit_reply(room, turn_id, start, &sink, text, sent)
+        self.commit_reply(room, turn_id, start, &sink, pre_turn_hut, text, sent)
             .await?;
         Ok(Ended::Settled)
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "packages reply context, resolved hut fallback, text, and outbox attachments"
+    )]
     async fn commit_reply(
         &self,
         room: RoomId,
         turn_id: u64,
         start: &Start,
         sink: &LiveSink,
+        pre_turn_hut: Option<String>,
         text: String,
-        sent: Vec<Attachment>,
+        sent: Vec<crate::services::reply_files::AttachedFile>,
     ) -> Result<(), TalkError> {
+        let (hut_machine, hut_session) = match sink.take_executed_target() {
+            Some(ExecutedTarget::Local) => (None, None),
+            Some(ExecutedTarget::Hut { machine, session }) => (Some(machine), session),
+            None => (pre_turn_hut, None),
+        };
+        let source = match hut_machine.as_deref() {
+            Some(machine) => crate::services::reply_files::FileSource::Hut {
+                machine,
+                session: hut_session.as_deref(),
+            },
+            None => crate::services::reply_files::FileSource::Local,
+        };
+        let (text, sent) = crate::services::reply_files::attach_reply_files(
+            &self.inner.uploads,
+            self.inner.transfer.get(),
+            source,
+            text,
+            sent,
+        )
+        .await;
         let ids: Vec<FileId> = sent.iter().map(|file| file.file.id).collect();
         let answer = self
             .inner

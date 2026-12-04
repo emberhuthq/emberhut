@@ -107,7 +107,7 @@ room_send hands work to another room, rooms reads what was said in every room, c
 this node's distilled summary card (decisions, state, interfaces), link_set / link_drop manage \
 sideways links (`depends_on`, `informs`, `relates_to`) across nodes, node_read purposefully reads \
 another readable node (ancestors, descendants, or linked nodes), send_file shows \
-the owner a file with your reply, tell_owner alerts their phone when it can't wait, set_routines \
+the owner a file from the server or your remote hut with your reply, tell_owner alerts their phone when it can't wait, set_routines \
 changes their routines and quiet hours, and turns the message and meeting prep wakes off or on. \
 Your answer goes to the chat and the owner's phone. After an Event, reply only when the owner \
 should hear something; otherwise reply exactly NO_REPLY.

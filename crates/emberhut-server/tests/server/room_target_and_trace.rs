@@ -1036,3 +1036,180 @@ pub(crate) async fn active_turn_on_server_or_online_hut_never_sets_waiting_badge
             .is_some_and(|b| b.online && !b.waiting)
     );
 }
+
+#[tokio::test]
+pub(crate) async fn reply_files_on_hut_pulls_safe_files_dedupes_and_respects_server_once() {
+    let app = TestApp::new().await;
+    app.runners.on(&[("box", "Workstation", "tok-box")]);
+    app.state.runners().heard("box");
+
+    let db = Database::connect(&app.url).await.unwrap();
+    let api_room = db.rooms().create("API", app.clock_now()).await.unwrap();
+    let session = app.sign_in().await;
+
+    assert_eq!(
+        app.call(
+            Call::post(&paths::room_target(api_room_id(api_room.id)))
+                .token(&session)
+                .json(&json!({ "target": { "machine": "box", "cwd": "/work/api" } })),
+        )
+        .await
+        .status,
+        200
+    );
+
+    app.runners.answer(
+        "box",
+        "/files?",
+        json!({
+            "path": "/work/api/report.md",
+            "size": 12,
+            "mtime": Timestamp::now().to_string(),
+        }),
+    );
+    app.runners.file("/work/api/report.md", b"# Hut report");
+
+    // 1. Reply on hut-pinned room pulls valid path, strips it, and leaves hidden path untouched.
+    app.assistant.answers(
+        &[],
+        Some("Built report.\n\nFiles: /work/api/report.md, /work/api/.env"),
+    );
+    assert_eq!(
+        app.call(
+            Call::post(paths::TALK)
+                .token(&session)
+                .json(&json!({ "text": "Build report", "room": api_room.id.get() })),
+        )
+        .await
+        .status,
+        200
+    );
+    app.settle().await;
+
+    let state: State = app
+        .call(
+            Call::get("/api/state")
+                .query(&format!("room={}", api_room.id.get()))
+                .token(&session),
+        )
+        .await
+        .read_as();
+    let reply = state.chat.last().unwrap();
+    assert_eq!(reply.text, "Built report.\n\nFiles: /work/api/.env");
+    assert_eq!(reply.files.len(), 1);
+    assert_eq!(reply.files[0].name, "report.md");
+    let served = app
+        .call(Call::get(&reply.files[0].url).token(&session))
+        .await;
+    assert_eq!(served.status, 200);
+    assert_eq!(served.text, "# Hut report");
+    assert!(
+        !app.runners
+            .requests_to("/files?")
+            .iter()
+            .any(|req| req.path.contains(".env")),
+        "hidden path must never be requested from runner"
+    );
+
+    // 2. `/mcp/hut` `send_file` followed by `Files:` for the same remote file deduplicates.
+    let box_token = app.state.hut_tokens().issue(api_room.id, "box").unwrap();
+    let box_bearer = format!("Bearer {}", box_token.as_str());
+    let mcp_res: RpcResponse = app
+        .call(
+            Call::post(paths::MCP_HUT)
+                .header("authorization", &box_bearer)
+                .json(&json!({
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "send_file",
+                        "arguments": { "path": "/work/api/report.md" }
+                    }
+                })),
+        )
+        .await
+        .read_as();
+    let call_res: CallToolResult = serde_json::from_value(mcp_res.result.unwrap()).unwrap();
+    assert_ne!(call_res.is_error, Some(true), "{}", text(&call_res));
+
+    app.assistant
+        .answers(&[], Some("All set.\n\nFiles: /work/api/report.md"));
+    assert_eq!(
+        app.call(
+            Call::post(paths::TALK)
+                .token(&session)
+                .json(&json!({ "text": "Send again", "room": api_room.id.get() })),
+        )
+        .await
+        .status,
+        200
+    );
+    app.settle().await;
+
+    let state: State = app
+        .call(
+            Call::get("/api/state")
+                .query(&format!("room={}", api_room.id.get()))
+                .token(&session),
+        )
+        .await
+        .read_as();
+    let reply = state.chat.last().unwrap();
+    assert_eq!(reply.text, "All set.");
+    assert_eq!(reply.files.len(), 1);
+    assert_eq!(reply.files[0].name, "report.md");
+
+    // 3. `serverOnce` turn resolves `Files:` locally without hitting the runner.
+    let local_dir = tempfile::Builder::new()
+        .prefix("send-file-")
+        .tempdir()
+        .unwrap();
+    let local_file = local_dir.path().join("local.txt");
+    std::fs::write(&local_file, b"on server").unwrap();
+
+    assert_eq!(
+        app.call(
+            Call::post(&paths::room_target(api_room_id(api_room.id)))
+                .token(&session)
+                .json(&json!({ "serverOnce": true })),
+        )
+        .await
+        .status,
+        200
+    );
+    let before_files_reqs = app.runners.requests_to("/files?").len();
+    app.assistant.answers(
+        &[],
+        Some(&format!("Local answer.\n\nFiles: {}", local_file.display())),
+    );
+    assert_eq!(
+        app.call(
+            Call::post(paths::TALK)
+                .token(&session)
+                .json(&json!({ "text": "Answer locally", "room": api_room.id.get() })),
+        )
+        .await
+        .status,
+        200
+    );
+    app.settle().await;
+
+    let state: State = app
+        .call(
+            Call::get("/api/state")
+                .query(&format!("room={}", api_room.id.get()))
+                .token(&session),
+        )
+        .await
+        .read_as();
+    let reply = state.chat.last().unwrap();
+    assert_eq!(reply.text, "Local answer.");
+    assert_eq!(reply.files.len(), 1);
+    assert_eq!(reply.files[0].name, "local.txt");
+    assert_eq!(
+        app.runners.requests_to("/files?").len(),
+        before_files_reqs,
+        "serverOnce turn must not pull from runner"
+    );
+}

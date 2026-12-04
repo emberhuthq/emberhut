@@ -329,6 +329,9 @@ impl UploadService {
         if is_hidden(&real) {
             return Err(UploadError::Hidden);
         }
+        if emberhut_core::trace::is_sensitive_path(&real.to_string_lossy()) {
+            return Err(UploadError::Private);
+        }
         let mut from = tokio::fs::File::open(&real)
             .await
             .map_err(UploadError::Storage)?;

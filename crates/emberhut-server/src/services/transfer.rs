@@ -217,6 +217,12 @@ impl TransferService {
         Self { parts, resolved }
     }
 
+    /// The server user's home folder, when configured.
+    #[must_use]
+    pub fn home(&self) -> Option<&Path> {
+        self.parts.roots.home.as_deref()
+    }
+
     /// Puts the file at `path` (`~/` for the home folder) into the session `session`'s inbox on
     /// `machine`, sent `by` someone. Where it landed.
     ///

@@ -66,6 +66,7 @@ impl EngineSwitch {
         {
             return Assistant::respond(huts.as_ref(), turn, live).await;
         }
+        live.set_executed_target(crate::services::talk::ExecutedTarget::Local);
         let chosen = self
             .models
             .of(room)

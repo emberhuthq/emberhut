@@ -58,6 +58,7 @@ pub mod profile;
 pub mod push;
 pub mod recall;
 pub mod refs;
+pub(crate) mod reply_files;
 pub mod report;
 pub mod room_account;
 pub(crate) mod room_asks;

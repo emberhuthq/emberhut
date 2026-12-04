@@ -845,12 +845,14 @@ impl AppState {
         huts.use_nodes(node_service.clone());
         huts.use_room_accounts(room_accounts.clone());
         huts.use_room_context(room_context.clone());
+        huts.use_uploads(uploads.clone());
         talk.assistant()
             .use_huts(Arc::clone(&huts), room_targets.clone());
         talk.assistant().use_nodes(node_service.clone());
         talk.assistant().use_room_accounts(room_accounts.clone());
         talk.assistant().use_room_context(room_context.clone());
         talk.use_targets(room_targets.clone());
+        talk.use_transfer(transfer.clone());
         wake.use_targets(room_targets.clone());
         let guard = Guard::new(GuardParts {
             db: db.clone(),

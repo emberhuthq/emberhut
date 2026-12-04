@@ -140,6 +140,7 @@ pub struct HutAssistant {
     nodes: OnceLock<crate::services::nodes::NodeService>,
     room_accounts: OnceLock<crate::services::room_account::RoomAccountService>,
     room_context: OnceLock<crate::services::room_context::RoomContextService>,
+    uploads: OnceLock<crate::services::uploads::UploadService>,
     active: Mutex<HashMap<RoomId, ActiveSession>>,
     recovering: tokio::sync::Mutex<()>,
 }
@@ -162,6 +163,7 @@ impl HutAssistant {
             nodes: OnceLock::new(),
             room_accounts: OnceLock::new(),
             room_context: OnceLock::new(),
+            uploads: OnceLock::new(),
             active: Mutex::default(),
             recovering: tokio::sync::Mutex::new(()),
         }
@@ -189,6 +191,12 @@ impl HutAssistant {
     /// runner-reported conversation context snapshots persist and broadcast live.
     pub fn use_room_context(&self, context: crate::services::room_context::RoomContextService) {
         drop(self.room_context.set(context));
+    }
+
+    /// Binds [`UploadService`](crate::services::uploads::UploadService) so recovered hut replies
+    /// can auto-attach `Files:` lines.
+    pub fn use_uploads(&self, uploads: crate::services::uploads::UploadService) {
+        drop(self.uploads.set(uploads));
     }
 
     async fn record_remote_context(
@@ -315,6 +323,22 @@ impl HutAssistant {
         }
 
         let trace = self.recover_trace(room, machine, session_id, turn_id).await;
+        let (answer, attached) = if let Some(uploads) = self.uploads.get() {
+            crate::services::reply_files::attach_reply_files(
+                uploads,
+                Some(&self.parts.transfer),
+                crate::services::reply_files::FileSource::Hut {
+                    machine,
+                    session: Some(session_id),
+                },
+                answer,
+                Vec::new(),
+            )
+            .await
+        } else {
+            (answer, Vec::new())
+        };
+        let file_ids: Vec<emberhut_core::FileId> = attached.iter().map(|f| f.file.id).collect();
         // Do not overwrite live state for recovered answers.
         self.parts.live.set(room, None);
 
@@ -323,13 +347,14 @@ impl HutAssistant {
         let msg = self
             .parts
             .messages
-            .append(
+            .append_with_files(
                 NewMessage {
                     room,
                     author: Author::Assistant,
                     text: answer,
                     reply_to: None,
                 },
+                &file_ids,
                 self.parts.clock.now(),
             )
             .await?;
@@ -407,6 +432,10 @@ impl HutAssistant {
         kept.machine = Some(machine.clone());
         kept.account = applied_account;
         kept.huts.insert(machine.clone(), session_id.clone());
+        live.set_executed_target(crate::services::talk::ExecutedTarget::Hut {
+            machine: machine.clone(),
+            session: Some(session_id.clone()),
+        });
         self.parts.settings.set(&kept_key(room), &kept).await?;
         self.active().insert(
             room,
@@ -1521,6 +1550,8 @@ mod tests {
         calls: Mutex<Vec<(String, String, Option<Value>)>>,
         drop_stream: AtomicBool,
         turn_seq: AtomicUsize,
+        last_answer: Mutex<String>,
+        files: Mutex<BTreeMap<String, Vec<u8>>>,
     }
 
     impl FakeHutRunner {
@@ -1529,7 +1560,20 @@ mod tests {
                 calls: Mutex::default(),
                 drop_stream: AtomicBool::new(drop_stream),
                 turn_seq: AtomicUsize::new(0),
+                last_answer: Mutex::new("All fixed on workstation!".to_owned()),
+                files: Mutex::default(),
             }
+        }
+
+        fn set_last_answer(&self, text: &str) {
+            *self.last_answer.lock().unwrap() = text.to_owned();
+        }
+
+        fn add_file(&self, path: &str, bytes: &[u8]) {
+            self.files
+                .lock()
+                .unwrap()
+                .insert(path.to_owned(), bytes.to_vec());
         }
     }
 
@@ -1581,8 +1625,31 @@ mod tests {
                     }
                     ("GET", "/sessions/sess-demo-1") => Ok(json!({
                         "id": "sess-demo-1",
-                        "turns": [{ "id": "sess-demo-1:1", "outcome": "completed", "last": "All fixed on workstation!" }]
+                        "turns": [{
+                            "id": "sess-demo-1:1",
+                            "outcome": "completed",
+                            "last": self.last_answer.lock().unwrap().clone(),
+                        }]
                     })),
+                    ("GET", p) if p.starts_with("/files?") => {
+                        let wanted = p
+                            .split_once('?')
+                            .and_then(|(_, q)| {
+                                form_urlencoded::parse(q.as_bytes())
+                                    .find(|(k, _)| k == "path")
+                                    .map(|(_, v)| v.into_owned())
+                            })
+                            .unwrap_or_default();
+                        if let Some(bytes) = self.files.lock().unwrap().get(&wanted) {
+                            Ok(json!({
+                                "path": wanted,
+                                "size": bytes.len(),
+                                "mtime": "2026-02-01T00:00:00Z",
+                            }))
+                        } else {
+                            Err(RunnerError::Refused("no such file".to_owned()))
+                        }
+                    }
                     ("GET", p) if p.starts_with("/sessions/sess-demo-1/transcript") => Ok(json!({
                         "events": [
                             { "seq": 1, "turn": "sess-demo-1:1", "kind": "tool", "id": "c-1", "name": "Read", "input": { "file_path": "src/lib.rs" } },
@@ -1643,11 +1710,27 @@ mod tests {
         fn download<'a>(
             &'a self,
             _machine: &'a str,
-            _path: &'a str,
-            _file: &'a Path,
+            path: &'a str,
+            file: &'a Path,
             _limit: u64,
         ) -> BoxFuture<'a, Result<u64, RunnerError>> {
-            Box::pin(async { Ok(0) })
+            let wanted = path
+                .split_once('?')
+                .and_then(|(_, q)| {
+                    form_urlencoded::parse(q.as_bytes())
+                        .find(|(k, _)| k == "path")
+                        .map(|(_, v)| v.into_owned())
+                })
+                .unwrap_or_default();
+            let bytes = self.files.lock().unwrap().get(&wanted).cloned();
+            let to = file.to_path_buf();
+            Box::pin(async move {
+                let Some(bytes) = bytes else {
+                    return Err(RunnerError::Refused("no such file".to_owned()));
+                };
+                std::fs::write(&to, &bytes).map_err(|e| RunnerError::Local(e.to_string()))?;
+                Ok(bytes.len() as u64)
+            })
         }
         fn health<'a>(&'a self, _machine: &'a str) -> BoxFuture<'a, Result<(), String>> {
             Box::pin(async { Ok(()) })
@@ -1685,18 +1768,30 @@ mod tests {
         runner: Arc<FakeHutRunner>,
         clock: Arc<MutableClock>,
     ) -> (HutAssistant, RoomTargetService, RoomId, LiveHub) {
+        setup_huts_with_uploads(db, runner, clock, None).await
+    }
+
+    async fn setup_huts_with_uploads(
+        db: &Database,
+        runner: Arc<FakeHutRunner>,
+        clock: Arc<MutableClock>,
+        uploads_dir: Option<std::path::PathBuf>,
+    ) -> (HutAssistant, RoomTargetService, RoomId, LiveHub) {
         let dyn_clock: Arc<dyn Clock> = clock;
         let random: Arc<dyn RandomSource> = Arc::new(OsRandom);
         let api: Arc<dyn RunnerApi> = runner;
         let (activity, tasks) = setup_tasks(db, Arc::clone(&dyn_clock));
         let threads =
             ThreadService::new(db.threads(), Arc::clone(&dyn_clock), Arc::new(NoCodingApp));
+        let transfer_dir = uploads_dir
+            .clone()
+            .unwrap_or_else(|| std::path::PathBuf::from("/tmp"));
         let transfer = TransferService::new(TransferParts {
             api: Arc::clone(&api),
             pulls: db.pulls(),
             activity: activity.clone(),
             roots: Roots {
-                uploads: std::path::PathBuf::from("/tmp"),
+                uploads: transfer_dir,
                 home: None,
                 private: PrivatePaths::default(),
             },
@@ -1715,56 +1810,8 @@ mod tests {
             models: TasksDefault::new(db.settings()),
         });
         runners.tick_one("workstation").await;
-        let machines = MachineService::new(
-            db.machines(),
-            db.threads(),
-            db.usage(),
-            runners.clone(),
-            Arc::clone(&dyn_clock),
-        );
-        let mut catalog = Catalog::default();
-        catalog.models.push(CatalogModel {
-            provider: Provider::Claude,
-            model: "claude-sonnet-4-6".to_owned(),
-            label: "Sonnet 4.6".to_owned(),
-        });
-        let models = EmberModels::new(
-            db.settings(),
-            db.rooms(),
-            db.messages(),
-            Arc::clone(&dyn_clock),
-            catalog,
-            None,
-        );
-        let hut_tokens = HutTokens::new(random);
-        let targets = RoomTargetService::new(RoomTargetParts {
-            settings: db.settings(),
-            rooms: db.rooms(),
-            messages: db.messages(),
-            agents: db.agents(),
-            family: db.family(),
-            runners,
-            links: RunnerLinks::new(),
-            machines,
-            models: models.clone(),
-            hut_tokens: hut_tokens.clone(),
-            clock: Arc::clone(&dyn_clock),
-        });
-        let room = db.rooms().create("api", dyn_clock.now()).await.unwrap().id;
-        targets
-            .change(
-                room,
-                RoomTargetChange {
-                    target: Some(RoomTarget::Pinned(PinnedTarget {
-                        machine: "workstation".into(),
-                        cwd: "~/api".to_owned(),
-                        worktree: true,
-                    })),
-                    server_once: false,
-                },
-            )
-            .await
-            .unwrap();
+        let (targets, models, hut_tokens, room) =
+            setup_pinned_room(db, runners, &dyn_clock, &random).await;
         let live = LiveHub::default();
         let huts = HutAssistant::new(HutParts {
             api,
@@ -1777,10 +1824,75 @@ mod tests {
             traces: db.message_traces(),
             live: live.clone(),
             private: PrivatePaths::default(),
-            clock: dyn_clock,
+            clock: Arc::clone(&dyn_clock),
             mcp_url: format!("http://127.0.0.1:8080{}", emberhut_api::paths::MCP_HUT),
         });
+        if let Some(dir) = uploads_dir {
+            std::fs::create_dir_all(&dir).unwrap();
+            let uploads = crate::services::uploads::UploadService::new(
+                db.files(),
+                dir,
+                PrivatePaths::default(),
+                dyn_clock,
+                random,
+            );
+            huts.use_uploads(uploads);
+        }
         (huts, targets, room, live)
+    }
+
+    async fn setup_pinned_room(
+        db: &Database,
+        runners: RunnerService,
+        clock: &Arc<dyn Clock>,
+        random: &Arc<dyn RandomSource>,
+    ) -> (RoomTargetService, EmberModels, HutTokens, RoomId) {
+        let machines = MachineService::new(
+            db.machines(),
+            db.threads(),
+            db.usage(),
+            runners.clone(),
+            Arc::clone(clock),
+        );
+        let mut catalog = Catalog::default();
+        catalog.models.push(CatalogModel {
+            provider: Provider::Claude,
+            model: "claude-sonnet-4-6".to_owned(),
+            label: "Sonnet 4.6".to_owned(),
+        });
+        let models = EmberModels::new(
+            db.settings(),
+            db.rooms(),
+            db.messages(),
+            Arc::clone(clock),
+            catalog,
+            None,
+        );
+        let hut_tokens = HutTokens::new(Arc::clone(random));
+        let targets = RoomTargetService::new(RoomTargetParts {
+            settings: db.settings(),
+            rooms: db.rooms(),
+            messages: db.messages(),
+            agents: db.agents(),
+            family: db.family(),
+            runners,
+            links: RunnerLinks::new(),
+            machines,
+            models: models.clone(),
+            hut_tokens: hut_tokens.clone(),
+            clock: Arc::clone(clock),
+        });
+        let room = db.rooms().create("api", clock.now()).await.unwrap().id;
+        let target = RoomTargetChange {
+            target: Some(RoomTarget::Pinned(PinnedTarget {
+                machine: "workstation".into(),
+                cwd: "~/api".to_owned(),
+                worktree: true,
+            })),
+            server_once: false,
+        };
+        targets.change(room, target).await.unwrap();
+        (targets, models, hut_tokens, room)
     }
 
     #[tokio::test]
@@ -1822,6 +1934,13 @@ mod tests {
         assert_eq!(reply.as_deref(), Some("All fixed on workstation!"));
         let trace = sink.take_trace().unwrap();
         assert_eq!(trace.session.as_deref(), Some("sess-demo-1"));
+        assert_eq!(
+            sink.take_executed_target(),
+            Some(crate::services::talk::ExecutedTarget::Hut {
+                machine: "workstation".to_owned(),
+                session: Some("sess-demo-1".to_owned()),
+            })
+        );
         assert!(
             !trace.steps[0]
                 .detail
@@ -1990,5 +2109,68 @@ mod tests {
         let ev = rx.recv().await.unwrap();
         assert_eq!(ev.room, room_to_api(room));
         assert_eq!(ev.context.as_ref().map(|c| c.used_tokens), Some(24_000));
+    }
+
+    #[tokio::test]
+    async fn recovers_dropped_turn_with_files_line_attaching_and_stripping() {
+        let dir = tempfile::Builder::new()
+            .prefix("hut-recover-")
+            .tempdir()
+            .unwrap();
+        let url = emberhut_db::DatabaseUrl::from_path(&dir.path().join("emberhut.db")).unwrap();
+        let db = Database::connect(&url).await.unwrap();
+        let now = Timestamp::from_second(1_770_000_000).unwrap();
+        let clock = Arc::new(MutableClock(Mutex::new(now)));
+        let runner = Arc::new(FakeHutRunner::new(true));
+        runner.set_last_answer("Recovered.\n\nFiles: /work/report.md, /work/.env");
+        runner.add_file("/work/report.md", b"# Report");
+
+        let (huts, _targets, room, live) =
+            setup_huts_with_uploads(&db, runner, clock, Some(dir.path().join("uploads"))).await;
+
+        let msg = db
+            .messages()
+            .append(
+                NewMessage {
+                    room,
+                    author: Author::User,
+                    text: "Make report".to_owned(),
+                    reply_to: None,
+                },
+                now,
+            )
+            .await
+            .unwrap();
+        let turn = Turn {
+            room,
+            said: msg,
+            history: Vec::new(),
+            files: Vec::new(),
+            stopping: CancellationToken::new(),
+            prompt: "Make report".to_owned(),
+            from_owner: true,
+            interrupt: CancellationToken::new(),
+            agent_token: None,
+        };
+        assert_eq!(
+            huts.respond(turn, LiveSink::new(live, room)).await.unwrap(),
+            None
+        );
+
+        huts.recover_dropped("workstation").await;
+        let history = db
+            .messages()
+            .page(room, HistoryQuery::default())
+            .await
+            .unwrap();
+        let reply = history
+            .iter()
+            .find(|m| m.author == Author::Assistant)
+            .expect("recovered assistant message");
+        assert_eq!(reply.text, "Recovered.\n\nFiles: /work/.env");
+        let attached = db.files().of_messages(&[reply.id]).await.unwrap();
+        let files = attached.get(&reply.id).expect("attached file");
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].name, "report.md");
     }
 }

@@ -179,6 +179,172 @@ async fn send_file_goes_out_with_the_reply() {
     assert_eq!(reply.files.len(), 1);
 }
 
+#[tokio::test]
+async fn reply_files_line_attaches_valid_files_and_skips_unsafe_paths() {
+    let app = TestApp::new().await;
+    let dir = shown_dir();
+    let report = dir.path().join("report.md");
+    std::fs::write(&report, b"# Summary").unwrap();
+
+    // 1. Valid `Files:` line at end attaches the file, serves it, and strips the line.
+    app.assistant.answers(
+        &[],
+        Some(&format!("Summary ready.\n\nFiles: {}", report.display())),
+    );
+    app.state
+        .talk()
+        .talk(RoomId::MAIN, "Send report".to_owned(), None)
+        .await
+        .unwrap();
+    app.settle().await;
+    let chat = app.state.state().state(RoomId::MAIN).await.unwrap().chat;
+    let reply = chat.last().unwrap();
+    assert_eq!(reply.text, "Summary ready.");
+    assert_eq!(reply.files.len(), 1);
+    assert_eq!(reply.files[0].name, "report.md");
+    let session = app.sign_in().await;
+    let served = app
+        .call(crate::common::Call::get(&reply.files[0].url).token(&session))
+        .await;
+    assert_eq!(served.status, 200);
+    assert_eq!(served.text, "# Summary");
+
+    // 2. Hidden, sensitive, secret-dir, and `..` paths are NOT attached and remain untouched.
+    let hidden = dir.path().join(".env");
+    std::fs::write(&hidden, b"TOKEN=x").unwrap();
+    let cert = dir.path().join("cert.pem");
+    std::fs::write(&cert, b"CERT").unwrap();
+    let secrets = app.state.secret_links().secrets_dir().to_path_buf();
+    std::fs::create_dir_all(&secrets).unwrap();
+    let key = secrets.join("openai.key");
+    std::fs::write(&key, b"sk-test").unwrap();
+    let climbing = format!(
+        "{}/../secrets/openai.key",
+        app.state.uploads().dir().display()
+    );
+    for bad in [
+        hidden.display().to_string(),
+        cert.display().to_string(),
+        key.display().to_string(),
+        climbing,
+    ] {
+        let text = format!("Refused.\n\nFiles: {bad}");
+        app.assistant.answers(&[], Some(&text));
+        app.state
+            .talk()
+            .talk(RoomId::MAIN, "Try bad".to_owned(), None)
+            .await
+            .unwrap();
+        app.settle().await;
+        let chat = app.state.state().state(RoomId::MAIN).await.unwrap().chat;
+        let reply = chat.last().unwrap();
+        assert_eq!(reply.text, text, "{bad}");
+        assert!(reply.files.is_empty(), "{bad}");
+    }
+
+    // 3. Partial failure attaches the valid file and preserves the rejected path.
+    app.assistant.answers(
+        &[],
+        Some(&format!(
+            "Partial.\n\nFiles: {}, {}",
+            report.display(),
+            hidden.display()
+        )),
+    );
+    app.state
+        .talk()
+        .talk(RoomId::MAIN, "Partial".to_owned(), None)
+        .await
+        .unwrap();
+    app.settle().await;
+    let chat = app.state.state().state(RoomId::MAIN).await.unwrap().chat;
+    let reply = chat.last().unwrap();
+    assert_eq!(
+        reply.text,
+        format!("Partial.\n\nFiles: {}", hidden.display())
+    );
+    assert_eq!(reply.files.len(), 1);
+    assert_eq!(reply.files[0].name, "report.md");
+}
+
+#[tokio::test]
+async fn reply_files_line_dedupes_with_send_file_and_lists_remote_hut_docs() {
+    let app = TestApp::new().await;
+    let dir = shown_dir();
+    let report = dir.path().join("report.md");
+    std::fs::write(&report, b"# Summary").unwrap();
+
+    // Calling `send_file` and also writing `Files:` for the same file deduplicates.
+    let queued = app
+        .call_tool("send_file", json!({ "path": report.display().to_string() }))
+        .await;
+    assert_ne!(queued.is_error, Some(true));
+    app.assistant
+        .answers(&[], Some(&format!("Done.\n\nFiles: {}", report.display())));
+    app.state
+        .talk()
+        .talk(RoomId::MAIN, "Dedupe".to_owned(), None)
+        .await
+        .unwrap();
+    app.settle().await;
+    let chat = app.state.state().state(RoomId::MAIN).await.unwrap().chat;
+    let reply = chat.last().unwrap();
+    assert_eq!(reply.text, "Done.");
+    assert_eq!(reply.files.len(), 1);
+    assert_eq!(reply.files[0].name, "report.md");
+
+    // `tools/list` clarifies remote hut support and `~/` paths for `send_file`.
+    let list: emberhut_api::mcp::ToolsList = serde_json::from_value(
+        app.rpc("tools/list", json!({}))
+            .await
+            .read_as::<emberhut_api::mcp::RpcResponse>()
+            .result
+            .unwrap(),
+    )
+    .unwrap();
+    let send_file_tool = list
+        .tools
+        .iter()
+        .find(|tool| tool.name == "send_file")
+        .expect("send_file is listed");
+    assert!(send_file_tool.description.contains("remote hut"));
+    assert!(send_file_tool.description.contains("~/"));
+    let path_desc = send_file_tool.input_schema["properties"]["path"]["description"]
+        .as_str()
+        .unwrap();
+    assert!(path_desc.contains("remote hut"));
+    assert!(path_desc.contains("~/"));
+}
+
+#[tokio::test]
+async fn reply_files_line_resolves_local_tilde_paths() {
+    let home = shown_dir();
+    let notes = home.path().join("notes.md");
+    std::fs::write(&notes, b"hello tilde").unwrap();
+    let home_path = home.path().to_path_buf();
+    let app = TestApp::with_dependencies(AuthMode::Enforce, move |deps, _| {
+        emberhut_server::app::Dependencies {
+            home: Some(home_path),
+            ..deps
+        }
+    })
+    .await;
+
+    app.assistant
+        .answers(&[], Some("Notes attached.\n\nFiles: ~/notes.md"));
+    app.state
+        .talk()
+        .talk(RoomId::MAIN, "Show notes".to_owned(), None)
+        .await
+        .unwrap();
+    app.settle().await;
+    let chat = app.state.state().state(RoomId::MAIN).await.unwrap().chat;
+    let reply = chat.last().unwrap();
+    assert_eq!(reply.text, "Notes attached.");
+    assert_eq!(reply.files.len(), 1);
+    assert_eq!(reply.files[0].name, "notes.md");
+}
+
 /// A folder for files to show, not hidden (a temporary folder's default name starts with a
 /// dot, and `send_file` never sends a hidden file).
 #[expect(
