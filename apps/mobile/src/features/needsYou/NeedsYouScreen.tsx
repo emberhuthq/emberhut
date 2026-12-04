@@ -80,7 +80,7 @@ import {
 /**
  * Needs you triage screen:
  * - Single compact ~44pt top chrome bar (Project Picker pill + card counter + Deck/List toggle + Filters)
- * - Apple Wallet-style Project Stacks sheet for Focus Mode switching
+ * - Grouped Tactile List Projects picker sheet for Focus Mode switching
  * - Full-viewport Vertical Snap Pager (`Deck` default) with explicit bottom tab-bar clearance & Pinned Thumb Dock
  * - Keeps all 4 Typed Decision Gates, 3 Risk Tiers, Decision-Weight filters, List mode, and Zeigarnik closure.
  */

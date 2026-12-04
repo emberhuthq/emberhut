@@ -4,8 +4,40 @@ import type { NeedsGroupingPreference } from "@/state/prefs";
 import { useTheme, type Palette } from "@/theme";
 import { Button, Chip, FoldRow, Icon, ListRow, Section, Segmented, Sheet, Text } from "@/ui";
 import { PROGRESS_BAR_HEIGHT, TOP_CHROME_HEIGHT, visibleDotWindow } from "./deckLayout";
-import { DECISION_WEIGHT_OPTIONS, type DecisionWeight, type NeedsItem, type ParkedProjectsSummary, type ProjectPillEntry } from "./model";
+import {
+  DECISION_WEIGHT_OPTIONS,
+  projectPickerGroups,
+  projectTimingHint,
+  urgencyBarPercent,
+  type DecisionWeight,
+  type NeedsItem,
+  type ParkedProjectsSummary,
+  type ProjectPillEntry,
+} from "./model";
 import type { NeedsViewMode, ResolvedDecisionEntry } from "./store";
+
+const HEX6 = /^#[0-9a-fA-F]{6}$/;
+
+function hexWithAlpha(color: string, alpha: number): string {
+  if (!HEX6.test(color)) return color;
+  const r = parseInt(color.slice(1, 3), 16);
+  const g = parseInt(color.slice(3, 5), 16);
+  const b = parseInt(color.slice(5, 7), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+function blendHex(a: string, b: string, weightA: number): string {
+  if (!HEX6.test(a) || !HEX6.test(b)) return a;
+  const w = Math.max(0, Math.min(1, weightA));
+  const mixChan = (offset: number) => {
+    const ca = parseInt(a.slice(offset, offset + 2), 16);
+    const cb = parseInt(b.slice(offset, offset + 2), 16);
+    return Math.round(ca * w + cb * (1 - w))
+      .toString(16)
+      .padStart(2, "0");
+  };
+  return `#${mixChan(1)}${mixChan(3)}${mixChan(5)}`;
+}
 
 const VIEW_MODE_OPTIONS: readonly { value: NeedsViewMode; label: string }[] = [
   { value: "deck", label: "Deck" },
@@ -42,7 +74,7 @@ export interface NeedsTopBarProps {
 }
 
 /**
- * Single ~44pt compact chrome row: Project Picker pill on the left (opens Wallet Project Stacks sheet),
+ * Single ~44pt compact chrome row: Project Picker pill on the left (opens Projects picker sheet),
  * crisp counter + Deck/List mode toggle + Filters button on the right.
  */
 export function NeedsTopBar({
@@ -198,7 +230,190 @@ export function VerticalPageRail({ currentIndex, total }: { currentIndex: number
   );
 }
 
-/** Apple Wallet-style stacked project picker sheet for switching between All and Project Focus Mode. */
+function BlockingBadge({ count, testID }: { count: number; testID?: string }) {
+  const { scheme, colors, radius } = useTheme();
+  const isDark = scheme === "dark";
+  const high = count >= 2;
+  const bg = hexWithAlpha(colors.danger, isDark ? (high ? 0.14 : 0.085) : high ? 0.1 : 0.06);
+  const border = hexWithAlpha(colors.danger, isDark ? (high ? 0.28 : 0.18) : high ? 0.24 : 0.15);
+  const textColor = isDark ? blendHex(colors.danger, colors.text, high ? 0.72 : 0.56) : colors.danger;
+
+  return (
+    <View
+      testID={testID}
+      style={[
+        styles.blockingBadge,
+        {
+          borderRadius: radius.pill,
+          backgroundColor: bg,
+          borderColor: border,
+        },
+      ]}
+    >
+      <View style={[styles.blockingDot, { backgroundColor: colors.danger }]} />
+      <Text variant="caption" weight="600" numberOfLines={1} style={[styles.blockingBadgeText, styles.tnums, { color: textColor }]}>
+        {count} blocking
+      </Text>
+    </View>
+  );
+}
+
+function PickerQueueRow({
+  entry,
+  blockingMode,
+  maxBlockingCount,
+  isFocused,
+  referenceNow,
+  onSelect,
+}: {
+  entry: ProjectPillEntry;
+  blockingMode: boolean;
+  maxBlockingCount: number;
+  isFocused: boolean;
+  referenceNow: Date;
+  onSelect: (projectKey: string) => void;
+}) {
+  const { scheme, colors } = useTheme();
+  const isDark = scheme === "dark";
+  const dot = swatchColor(entry.key, colors);
+  const hint = projectTimingHint(entry, referenceNow);
+  const pct = blockingMode ? urgencyBarPercent(entry.blockingCount, maxBlockingCount) : 0;
+
+  return (
+    <Pressable
+      testID={`project-stack-${entry.key}`}
+      onPress={() => onSelect(entry.key)}
+      accessibilityRole="button"
+      accessibilityState={{ selected: isFocused }}
+      accessibilityLabel={
+        blockingMode
+          ? `Focus ${entry.name}, ${entry.blockingCount} blocking, ${entry.count} open, ${hint}`
+          : `Focus ${entry.name}, ${entry.count} open, ${hint}`
+      }
+      style={({ pressed }) => [
+        blockingMode ? styles.blockingRow : styles.quietRow,
+        {
+          backgroundColor: pressed
+            ? colors.surfaceRaised
+            : isFocused
+              ? blendHex(colors.accent, colors.surface, isDark ? 0.14 : 0.09)
+              : "transparent",
+        },
+      ]}
+    >
+      <View style={styles.pickerRowLeft}>
+        <View style={[styles.swatch, !blockingMode && styles.quietSwatch, { backgroundColor: dot }]} />
+        {blockingMode ? (
+          <View style={styles.blockingNameStack}>
+            <View style={styles.nameLine}>
+              <Text variant="callout" weight="600" numberOfLines={1} style={[styles.rowName, { color: colors.text }]}>
+                {entry.name}
+              </Text>
+              <Text variant="caption" weight="500" tone="tertiary" numberOfLines={1} style={[styles.rowHint, styles.tnums]}>
+                {hint}
+              </Text>
+            </View>
+            <View
+              testID={`project-urgency-bar-${entry.key}`}
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
+              style={[styles.urgencyMicroTrack, { backgroundColor: hexWithAlpha(colors.text, isDark ? 0.08 : 0.1) }]}
+            >
+              <View style={[styles.urgencyMicroFill, { width: `${pct}%`, backgroundColor: colors.danger }]} />
+            </View>
+          </View>
+        ) : (
+          <View style={[styles.nameLine, styles.flex]}>
+            <Text variant="callout" weight="500" numberOfLines={1} style={[styles.quietRowName, { color: colors.text }]}>
+              {entry.name}
+            </Text>
+            <Text variant="caption" weight="500" tone="tertiary" numberOfLines={1} style={[styles.rowHint, styles.tnums]}>
+              {hint}
+            </Text>
+          </View>
+        )}
+      </View>
+      <View style={styles.pickerRowRight}>
+        {blockingMode ? <BlockingBadge testID={`project-blocking-badge-${entry.key}`} count={entry.blockingCount} /> : null}
+        <Text variant="footnote" weight="600" tone="secondary" style={[styles.openCountText, styles.tnums]}>
+          {entry.count}
+        </Text>
+        <View style={styles.trailingSlot}>
+          {isFocused ? (
+            <Icon name="checkmark" size={13} color={colors.accent} />
+          ) : (
+            <View style={styles.chevronMuted}>
+              <Icon name="chevron-forward" size={12} color={colors.textTertiary} />
+            </View>
+          )}
+        </View>
+      </View>
+    </Pressable>
+  );
+}
+
+function PickerQueueSection({
+  testID,
+  title,
+  columnLabel,
+  entries,
+  blockingMode,
+  maxBlockingCount,
+  focusedProject,
+  selectedProject,
+  referenceNow,
+  groupRadius,
+  hairline,
+  dividerColor,
+  onSelect,
+}: {
+  testID: string;
+  title: string;
+  columnLabel: string;
+  entries: readonly ProjectPillEntry[];
+  blockingMode: boolean;
+  maxBlockingCount: number;
+  focusedProject: string | null;
+  selectedProject: string;
+  referenceNow: Date;
+  groupRadius: number;
+  hairline: number;
+  dividerColor: string;
+  onSelect: (projectKey: string) => void;
+}) {
+  const { colors } = useTheme();
+  if (entries.length === 0) return null;
+
+  return (
+    <View>
+      <View testID={testID} style={styles.sectionHeaderRow}>
+        <Text variant="caption" weight="700" tone="tertiary" style={styles.sectionHeaderTitle}>
+          {title}
+        </Text>
+        <Text variant="caption" weight="600" tone="tertiary" style={styles.sectionHeaderCol}>
+          {columnLabel}
+        </Text>
+      </View>
+      <View style={[styles.groupedList, { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: groupRadius }]}>
+        {entries.map((entry, idx) => (
+          <View key={entry.key}>
+            {idx > 0 ? <View style={[styles.insetDivider, { height: hairline, backgroundColor: dividerColor }]} /> : null}
+            <PickerQueueRow
+              entry={entry}
+              blockingMode={blockingMode}
+              maxBlockingCount={maxBlockingCount}
+              isFocused={focusedProject === entry.key || (!focusedProject && selectedProject === entry.key)}
+              referenceNow={referenceNow}
+              onSelect={onSelect}
+            />
+          </View>
+        ))}
+      </View>
+    </View>
+  );
+}
+
+/** Grouped Tactile List project picker sheet for switching between All and Project Focus Mode. */
 export function ProjectStacksSheet({
   visible,
   onClose,
@@ -210,6 +425,7 @@ export function ProjectStacksSheet({
   parked,
   onSelectAll,
   onFocusProject,
+  now,
 }: {
   visible: boolean;
   onClose: () => void;
@@ -221,124 +437,147 @@ export function ProjectStacksSheet({
   parked: ParkedProjectsSummary;
   onSelectAll: () => void;
   onFocusProject: (projectKey: string) => void;
+  now?: Date;
 }) {
-  const { colors, radius, spacing } = useTheme();
+  const { scheme, colors, radius, spacing, borderWidth } = useTheme();
+  const isDark = scheme === "dark";
+  const hairline = borderWidth ?? StyleSheet.hairlineWidth;
+  const dividerColor = hairline >= 1 ? colors.border : hexWithAlpha(colors.text, isDark ? 0.07 : 0.08);
+  const referenceNow = now ?? new Date();
   const allActive = focusedProject === null && selectedProject === "all";
+  const groups = projectPickerGroups(projects);
+  const barRadius = Math.min(radius.lg, radius.md + 1);
+  const groupRadius = Math.min(radius.lg, radius.md + 2);
+
+  const handleSelectAll = () => {
+    onSelectAll();
+    onClose();
+  };
+
+  const handleSelectProject = (projectKey: string) => {
+    onFocusProject(projectKey);
+    onClose();
+  };
 
   return (
-    <Sheet visible={visible} title="Projects" onClose={onClose} right={{ label: "Done", onPress: onClose, strong: true }}>
+    <Sheet
+      visible={visible}
+      title="Projects"
+      onClose={onClose}
+      left={!allActive ? { label: "Reset", onPress: handleSelectAll } : undefined}
+      right={{ label: "Done", onPress: onClose, strong: true }}
+    >
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ padding: spacing.lg, gap: spacing.sm, paddingBottom: spacing.xl }}
+        contentContainerStyle={{ paddingHorizontal: spacing.lg, paddingTop: spacing.xs, paddingBottom: spacing.xl }}
       >
-        {focusedProject && parked.projectCount > 0 ? (
-          <Text variant="footnote" tone="secondary">
-            {parked.projectCount} other {parked.projectCount === 1 ? "project" : "projects"} parked ({parked.itemCount}{" "}
-            {parked.itemCount === 1 ? "item" : "items"})
-          </Text>
-        ) : null}
-
         <Pressable
           testID="project-stack-all"
-          onPress={() => {
-            onSelectAll();
-            onClose();
-          }}
+          onPress={handleSelectAll}
           accessibilityRole="button"
-          accessibilityLabel={`All projects, ${totalActiveCount} open`}
+          accessibilityState={{ selected: allActive }}
+          accessibilityLabel={
+            totalBlockingCount > 0
+              ? `All projects, ${totalBlockingCount} blocking, ${totalActiveCount} open`
+              : `All projects, ${totalActiveCount} open`
+          }
           style={({ pressed }) => [
-            styles.allStackCard,
+            styles.allBar,
             {
-              borderRadius: radius.lg,
-              borderColor: allActive ? colors.accent : colors.border,
-              backgroundColor: allActive ? colors.accentSoft : colors.surface,
-              padding: spacing.md,
-              gap: spacing.sm,
-              opacity: pressed ? 0.85 : 1,
+              borderRadius: barRadius,
+              borderColor: allActive ? hexWithAlpha(colors.accent, isDark ? 0.42 : 0.36) : colors.border,
+              backgroundColor: pressed
+                ? colors.surfaceRaised
+                : allActive
+                  ? blendHex(colors.accent, colors.surface, isDark ? 0.11 : 0.06)
+                  : colors.surface,
             },
           ]}
         >
-          <View style={[styles.rowBetween, { gap: spacing.sm }]}>
-            <View style={[styles.rowLeft, { gap: spacing.xs }]}>
-              <View style={[styles.swatch, { backgroundColor: colors.accent }]} />
-              <Text variant="headline" weight="600" style={styles.flex} numberOfLines={1}>
-                All projects
-              </Text>
-              {allActive ? <Icon name="checkmark-circle" size={16} color={colors.accent} /> : null}
+          <View style={styles.allBarLeft}>
+            <View
+              style={[
+                styles.allIconBox,
+                {
+                  backgroundColor: allActive ? colors.accentSoft : hexWithAlpha(colors.text, isDark ? 0.055 : 0.05),
+                },
+              ]}
+            >
+              <Icon name="layers-outline" size={14} color={allActive ? colors.accent : colors.textSecondary} />
             </View>
-            <View style={[styles.rowEnd, { gap: spacing.xs }]}>
-              {totalBlockingCount > 0 ? <Chip label={`${totalBlockingCount} blocking`} tone="danger" strong /> : null}
-              <Chip label={`${totalActiveCount} open`} tone={allActive ? "needsYou" : "muted"} />
-            </View>
+            <Text variant="callout" weight="600" numberOfLines={1} style={styles.allTitle}>
+              All projects
+            </Text>
+            {allActive ? <Icon name="checkmark" size={14} color={colors.accent} /> : null}
           </View>
-          <Text variant="caption" tone="secondary">
-            Work across every active queue ordered by urgency
-          </Text>
+          <View style={styles.pickerRowRight}>
+            {totalBlockingCount > 0 ? <BlockingBadge testID="project-stack-all-blocking" count={totalBlockingCount} /> : null}
+            <Text variant="footnote" weight="600" tone="secondary" style={[styles.openCountText, styles.tnums]}>
+              {totalActiveCount}
+            </Text>
+            <View style={styles.trailingSlot} />
+          </View>
         </Pressable>
 
-        {projects.length > 0 ? (
-          <View style={[styles.walletStack, { paddingTop: spacing.xs }]}>
-            {projects.map((entry, idx) => {
-              const isFocused = focusedProject === entry.key || (!focusedProject && selectedProject === entry.key);
-              const accent = swatchColor(entry.key, colors);
-              const breakdown =
-                [
-                  entry.blockingCount > 0 ? `${entry.blockingCount} blocking` : null,
-                  entry.todayCount > 0 ? `${entry.todayCount} today` : null,
-                ]
-                  .filter(Boolean)
-                  .join(" · ") || `${entry.count} this week`;
+        <PickerQueueSection
+          testID="projects-section-blocking"
+          title="BLOCKING NOW"
+          columnLabel="OPEN"
+          entries={groups.blocking}
+          blockingMode
+          maxBlockingCount={groups.maxBlockingCount}
+          focusedProject={focusedProject}
+          selectedProject={selectedProject}
+          referenceNow={referenceNow}
+          groupRadius={groupRadius}
+          hairline={hairline}
+          dividerColor={dividerColor}
+          onSelect={handleSelectProject}
+        />
 
-              return (
+        <PickerQueueSection
+          testID="projects-section-quiet"
+          title="QUIET QUEUES"
+          columnLabel="0 BLOCKING"
+          entries={groups.quiet}
+          blockingMode={false}
+          maxBlockingCount={0}
+          focusedProject={focusedProject}
+          selectedProject={selectedProject}
+          referenceNow={referenceNow}
+          groupRadius={groupRadius}
+          hairline={hairline}
+          dividerColor={dividerColor}
+          onSelect={handleSelectProject}
+        />
+
+        {projects.length > 0 || !allActive ? (
+          <View testID="projects-picker-footer" style={styles.pickerFooter}>
+            {allActive ? (
+              <Text variant="caption" tone="tertiary" style={styles.tnums}>
+                Ordered by blocking pressure · {projects.length === 1 ? "1 active" : `all ${projects.length} active`}
+              </Text>
+            ) : (
+              <>
+                <Text variant="caption" tone="tertiary" style={styles.tnums}>
+                  {parked.projectCount > 0
+                    ? `${parked.projectCount} other ${parked.projectCount === 1 ? "queue" : "queues"} parked · ${parked.itemCount} open`
+                    : "All other queues clear"}
+                </Text>
                 <Pressable
-                  key={entry.key}
-                  testID={`project-stack-${entry.key}`}
-                  onPress={() => {
-                    onFocusProject(entry.key);
-                    onClose();
-                  }}
+                  testID="project-stack-show-all"
+                  onPress={handleSelectAll}
+                  hitSlop={8}
                   accessibilityRole="button"
-                  accessibilityLabel={`Focus ${entry.name}, ${entry.count} open, ${entry.blockingCount} blocking`}
-                  style={({ pressed }) => [
-                    styles.walletCard,
-                    {
-                      marginTop: idx === 0 || isFocused ? 0 : -10,
-                      marginBottom: isFocused ? 14 : 0,
-                      zIndex: isFocused ? projects.length + 1 : idx + 1,
-                      borderRadius: radius.lg,
-                      borderColor: isFocused ? accent : colors.border,
-                      backgroundColor: isFocused ? colors.surfaceRaised : colors.surface,
-                      opacity: pressed ? 0.9 : 1,
-                    },
-                  ]}
+                  accessibilityLabel="Show all projects"
+                  style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
                 >
-                  <View style={[styles.walletBar, { backgroundColor: accent }]} />
-                  <View style={{ padding: spacing.md, paddingBottom: spacing.lg, gap: spacing.xs }}>
-                    <View style={[styles.rowBetween, { gap: spacing.sm }]}>
-                      <View style={[styles.rowLeft, { gap: spacing.xs }]}>
-                        <View style={[styles.swatch, { backgroundColor: accent }]} />
-                        <Text variant="headline" weight="700" numberOfLines={1} style={styles.flex}>
-                          {entry.name}
-                        </Text>
-                        {isFocused ? <Chip label="Focused" tone="needsYou" strong /> : null}
-                      </View>
-                      <View style={[styles.rowEnd, { gap: spacing.xs }]}>
-                        {entry.blockingCount > 0 ? <Chip label={`${entry.blockingCount} blocking`} tone="danger" strong /> : null}
-                        <Chip label={`${entry.count} open`} tone={isFocused ? "needsYou" : "muted"} />
-                      </View>
-                    </View>
-                    <View style={[styles.rowBetween, { gap: spacing.sm }]}>
-                      <Text variant="footnote" tone="secondary" style={styles.tnums}>
-                        {breakdown}
-                      </Text>
-                      <Text variant="caption" weight="600" tone={isFocused ? "accent" : "tertiary"}>
-                        {isFocused ? "In focus" : "Tap to focus"}
-                      </Text>
-                    </View>
-                  </View>
+                  <Text variant="caption" weight="600" tone="accent">
+                    Show all
+                  </Text>
                 </Pressable>
-              );
-            })}
+              </>
+            )}
           </View>
         ) : null}
       </ScrollView>
@@ -630,23 +869,89 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   railDot: { width: 4, borderRadius: 2 },
-  swatch: { width: 8, height: 8, borderRadius: 4 },
+  swatch: { width: 8, height: 8, borderRadius: 4, flexShrink: 0 },
+  quietSwatch: { opacity: 0.9 },
   tnums: { fontVariant: ["tabular-nums"] },
-  allStackCard: { borderWidth: 1 },
-  walletStack: { paddingBottom: 4 },
-  walletCard: {
+  allBar: {
+    minHeight: 48,
+    paddingLeft: 14,
+    paddingRight: 12,
+    paddingVertical: 10,
     borderWidth: 1,
-    overflow: "hidden",
-    shadowColor: "#000",
-    shadowOpacity: 0.18,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: -2 },
-    elevation: 4,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
   },
-  walletBar: { height: 3, width: "100%" },
+  allBarLeft: { flexDirection: "row", alignItems: "center", gap: 9, flex: 1, minWidth: 0 },
+  allIconBox: { width: 24, height: 24, borderRadius: 7, alignItems: "center", justifyContent: "center", flexShrink: 0 },
+  allTitle: { fontSize: 14.5, lineHeight: 19, letterSpacing: -0.1, flexShrink: 1 },
+  sectionHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingTop: 14,
+    paddingBottom: 6,
+    paddingLeft: 4,
+    paddingRight: 33,
+  },
+  sectionHeaderTitle: { fontSize: 11, lineHeight: 14, letterSpacing: 0.7 },
+  sectionHeaderCol: { fontSize: 11, lineHeight: 14, letterSpacing: 0.65 },
+  groupedList: { borderWidth: 1, overflow: "hidden" },
+  insetDivider: { marginLeft: 32 },
+  blockingRow: {
+    minHeight: 52,
+    paddingLeft: 14,
+    paddingRight: 12,
+    paddingVertical: 8,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+  },
+  quietRow: {
+    minHeight: 43,
+    paddingLeft: 14,
+    paddingRight: 12,
+    paddingVertical: 8,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+  },
+  pickerRowLeft: { flexDirection: "row", alignItems: "center", gap: 10, flex: 1, minWidth: 0 },
+  blockingNameStack: { flex: 1, minWidth: 0, gap: 4 },
+  nameLine: { flexDirection: "row", alignItems: "baseline", gap: 7, minWidth: 0 },
+  rowName: { fontSize: 14.5, lineHeight: 19, letterSpacing: -0.15, flexShrink: 1 },
+  quietRowName: { fontSize: 14, lineHeight: 18, letterSpacing: -0.1, flexShrink: 1 },
+  rowHint: { fontSize: 11.5, lineHeight: 15, flexShrink: 0 },
+  urgencyMicroTrack: { width: 68, height: 2, borderRadius: 999, overflow: "hidden" },
+  urgencyMicroFill: { height: "100%", borderRadius: 999, opacity: 0.85 },
+  pickerRowRight: { flexDirection: "row", alignItems: "center", gap: 9, flexShrink: 0 },
+  blockingBadge: {
+    minHeight: 22,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderWidth: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+  },
+  blockingDot: { width: 5, height: 5, borderRadius: 3 },
+  blockingBadgeText: { fontSize: 11.5, lineHeight: 15, letterSpacing: -0.05 },
+  openCountText: { fontSize: 13, lineHeight: 18, minWidth: 24, textAlign: "right" },
+  trailingSlot: { width: 12, alignItems: "center", justifyContent: "center" },
+  chevronMuted: { opacity: 0.65 },
+  pickerFooter: {
+    paddingTop: 12,
+    paddingHorizontal: 4,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+  },
   rowBetween: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   rowLeft: { flexDirection: "row", alignItems: "center", flex: 1 },
-  rowEnd: { flexDirection: "row", alignItems: "center" },
   flex: { flex: 1 },
   closureCard: { borderWidth: 1, alignItems: "center" },
   closureScroll: { width: "100%", flex: 1 },

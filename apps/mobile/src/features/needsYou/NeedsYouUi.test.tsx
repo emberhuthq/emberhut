@@ -49,11 +49,24 @@ vi.mock("react-native", () => ({
     </div>
   ),
   RefreshControl: () => null,
-  Pressable: ({ children, testID, accessibilityLabel }: { children?: ReactNode; testID?: string; accessibilityLabel?: string }) => (
-    <button type="button" data-testid={testID} aria-label={accessibilityLabel}>
-      {children}
-    </button>
-  ),
+  Pressable: ({
+    children,
+    testID,
+    accessibilityLabel,
+    onPress,
+  }: {
+    children?: ReactNode;
+    testID?: string;
+    accessibilityLabel?: string;
+    onPress?: () => void;
+  }) => {
+    if (testID) mockState.pressables.set(testID, { accessibilityLabel, onPress });
+    return (
+      <button type="button" data-testid={testID} aria-label={accessibilityLabel}>
+        {children}
+      </button>
+    );
+  },
   ActivityIndicator: () => <span data-spinner="true" />,
   Animated: {
     Value: class {
@@ -112,31 +125,58 @@ vi.mock("@/theme", () => ({
   minTap: 44,
   monoFont: "monospace",
   useTheme: () => ({
-    scheme: "dark",
-    colors: {
-      background: "#0B0C0E",
-      surface: "#111215",
-      surfaceRaised: "#181A1F",
-      border: "#262830",
-      text: "#F2F3F5",
-      textSecondary: "#9BA1AE",
-      textTertiary: "#858C9B",
-      accent: "#818CF8",
-      accentSoft: "#262A44",
-      onAccent: "#0B0C0E",
-      primary: "#5E6AD2",
-      onPrimary: "#FFFFFF",
-      danger: "#F87171",
-      warning: "#F59E0B",
-      done: "#4ADE80",
-      needsYou: "#818CF8",
-      working: "#60A5FA",
-      info: "#60A5FA",
-      running: "#F59E0B",
-      track: "#181A1F",
-      raised: "#262A44",
-      raisedEdge: "#3B4268",
-    },
+    scheme: mockState.scheme,
+    borderWidth: 1,
+    colors:
+      mockState.scheme === "light"
+        ? {
+            background: "#F9FAFB",
+            surface: "#FFFFFF",
+            surfaceRaised: "#F3F4F6",
+            border: "#E5E7EB",
+            text: "#111318",
+            textSecondary: "#525866",
+            textTertiary: "#616877",
+            accent: "#4F46E5",
+            accentSoft: "#EAE9FC",
+            onAccent: "#FFFFFF",
+            primary: "#4F46E5",
+            onPrimary: "#FFFFFF",
+            danger: "#B91C1C",
+            warning: "#925400",
+            done: "#166534",
+            needsYou: "#4F46E5",
+            working: "#1D4ED8",
+            info: "#1D4ED8",
+            running: "#925400",
+            track: "#F3F4F6",
+            raised: "#FFFFFF",
+            raisedEdge: "#E5E7EB",
+          }
+        : {
+            background: "#0B0C0E",
+            surface: "#111215",
+            surfaceRaised: "#181A1F",
+            border: "#262830",
+            text: "#F2F3F5",
+            textSecondary: "#9BA1AE",
+            textTertiary: "#858C9B",
+            accent: "#818CF8",
+            accentSoft: "#262A44",
+            onAccent: "#0B0C0E",
+            primary: "#5E6AD2",
+            onPrimary: "#FFFFFF",
+            danger: "#F87171",
+            warning: "#F59E0B",
+            done: "#4ADE80",
+            needsYou: "#818CF8",
+            working: "#60A5FA",
+            info: "#60A5FA",
+            running: "#F59E0B",
+            track: "#181A1F",
+            raised: "#262A44",
+            raisedEdge: "#3B4268",
+          },
     spacing: { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 },
     radius: { sm: 8, md: 12, lg: 16, pill: 999 },
   }),
@@ -178,17 +218,21 @@ vi.mock("@/ui", () => ({
   }: {
     visible: boolean;
     title: string;
-    left?: { label: string };
-    right?: { label: string };
+    left?: { label: string; onPress?: () => void };
+    right?: { label: string; onPress?: () => void };
     children?: ReactNode;
-  }) =>
-    visible ? (
+  }) => {
+    if (!visible) return null;
+    if (left?.onPress) mockState.sheetActions.set(`${title}:left:${left.label}`, left.onPress);
+    if (right?.onPress) mockState.sheetActions.set(`${title}:right:${right.label}`, right.onPress);
+    return (
       <div data-sheet={title}>
-        {left?.label}
+        {left?.label ? <button type="button">{left.label}</button> : null}
         {children}
-        {right?.label}
+        {right?.label ? <button type="button">{right.label}</button> : null}
       </div>
-    ) : null,
+    );
+  },
   Text: ({ children, testID }: { children?: ReactNode; testID?: string }) => <span data-testid={testID}>{children}</span>,
   TranslucentBars: createContext(true),
   useBarInsets: () => ({ top: 0, bottom: 83 }),
@@ -214,6 +258,9 @@ const mockState = vi.hoisted(() => ({
   viewMode: "deck" as NeedsViewMode,
   weightFilter: "all" as DecisionWeight,
   grouping: "project" as "project" | "when",
+  scheme: "dark" as "dark" | "light",
+  pressables: new Map<string, { accessibilityLabel?: string; onPress?: () => void }>(),
+  sheetActions: new Map<string, () => void>(),
 }));
 
 vi.mock("react-native-safe-area-context", () => ({
@@ -483,39 +530,215 @@ describe("NeedsTopBar, ProjectStacksSheet, FiltersSheet, and full-height Project
     expect(html).toContain(">2<");
   });
 
-  it("renders Apple Wallet stacked project cards and FiltersSheet options", () => {
+  it("renders Direction A Tactile List project picker across Dark and Light themes and handles focus/reset actions", () => {
     const projects = [
-      { key: "1", name: "Garden", count: 3, blockingCount: 2, todayCount: 2, hasBlocking: true, hasToday: true, priority: 1 },
-      { key: "2", name: "Studio", count: 1, blockingCount: 0, todayCount: 0, hasBlocking: false, hasToday: false, priority: 2 },
+      {
+        key: "1",
+        name: "Garden",
+        count: 20,
+        blockingCount: 6,
+        todayCount: 7,
+        weekCount: 10,
+        hasBlocking: true,
+        hasToday: true,
+        priority: 1,
+      },
+      { key: "2", name: "Studio", count: 1, blockingCount: 1, todayCount: 1, weekCount: 0, hasBlocking: true, hasToday: true, priority: 2 },
+      {
+        key: "3",
+        name: "Ops",
+        count: 9,
+        blockingCount: 1,
+        todayCount: 0,
+        weekCount: 9,
+        oldestBlockingAskedAt: "2026-12-04T01:00:00Z",
+        hasBlocking: true,
+        hasToday: false,
+        priority: 3,
+      },
+      {
+        key: "other",
+        name: "Other",
+        count: 12,
+        blockingCount: 2,
+        todayCount: 3,
+        weekCount: 7,
+        hasBlocking: true,
+        hasToday: true,
+        priority: 99,
+      },
+      { key: "4", name: "Launch", count: 1, blockingCount: 1, todayCount: 1, weekCount: 0, hasBlocking: true, hasToday: true, priority: 4 },
+      { key: "5", name: "Atlas", count: 9, blockingCount: 0, todayCount: 1, weekCount: 8, hasBlocking: false, hasToday: true, priority: 5 },
+      { key: "6", name: "Home", count: 1, blockingCount: 0, todayCount: 1, weekCount: 0, hasBlocking: false, hasToday: true, priority: 6 },
+      {
+        key: "7",
+        name: "Health",
+        count: 1,
+        blockingCount: 0,
+        todayCount: 0,
+        weekCount: 1,
+        hasBlocking: false,
+        hasToday: false,
+        priority: 7,
+      },
     ];
     const parked = {
-      projectCount: 1,
-      itemCount: 1,
-      projects: [projects[1]!],
+      projectCount: 7,
+      itemCount: 34,
+      projects: projects.slice(1),
     };
 
-    const stacksHtml = renderToStaticMarkup(
+    mockState.scheme = "dark";
+    mockState.pressables.clear();
+    mockState.sheetActions.clear();
+    const onSelectAll = vi.fn();
+    const onFocusProject = vi.fn();
+    const onClose = vi.fn();
+
+    const html = renderToStaticMarkup(
       <ProjectStacksSheet
         visible
-        onClose={() => undefined}
+        onClose={onClose}
         projects={projects}
-        totalActiveCount={4}
-        totalBlockingCount={2}
+        totalActiveCount={54}
+        totalBlockingCount={11}
+        focusedProject={null}
+        selectedProject="all"
+        parked={parked}
+        onSelectAll={onSelectAll}
+        onFocusProject={onFocusProject}
+        now={now}
+      />,
+    );
+
+    expect(html).toContain('data-sheet="Projects"');
+    expect(html).toContain('data-testid="project-stack-all"');
+    expect(html).toContain('data-testid="project-stack-all-blocking"');
+    expect(html).toContain("All projects");
+    expect(html).toContain("11 blocking");
+    expect(html).toContain("54");
+    expect(html).toContain('data-testid="projects-section-blocking"');
+    expect(html).toContain("BLOCKING NOW");
+    expect(html).toContain("OPEN");
+    expect(html).toContain('data-testid="projects-section-quiet"');
+    expect(html).toContain("QUIET QUEUES");
+    expect(html).toContain("0 BLOCKING");
+    expect(html).toContain("Ordered by blocking pressure · all 8 active");
+
+    // Ordered by blocking pressure (Garden 6 -> Other 2 -> Studio 1 -> Launch 1 -> Ops 1; then Quiet: Atlas -> Home -> Health).
+    const pos = (id: string) => html.indexOf(`data-testid="project-stack-${id}"`);
+    expect(pos("1")).toBeLessThan(pos("other"));
+    expect(pos("other")).toBeLessThan(pos("2"));
+    expect(pos("2")).toBeLessThan(pos("4"));
+    expect(pos("4")).toBeLessThan(pos("3"));
+    expect(pos("3")).toBeLessThan(pos("5"));
+    expect(pos("5")).toBeLessThan(pos("6"));
+    expect(pos("6")).toBeLessThan(pos("7"));
+
+    // Proportional urgency micro-bars on blocking rows only, single non-redundant timing hints, zero old filler.
+    expect(html).toContain('data-testid="project-urgency-bar-1"');
+    expect(html).toContain('data-testid="project-urgency-bar-3"');
+    expect(html).not.toContain('data-testid="project-urgency-bar-5"');
+    expect(html).toContain('data-testid="project-blocking-badge-1"');
+    expect(html).toContain("6 blocking");
+    expect(html).toContain("7 today");
+    expect(html).toContain("Waiting 5h");
+    expect(html).toContain("1 this week");
+    expect(html).not.toContain("Tap to focus");
+    expect(html).not.toContain("Work across every active queue");
+    expect(html).not.toContain('data-chip="6 blocking"');
+    expect(html).not.toContain("Reset");
+
+    expect(mockState.pressables.get("project-stack-all")?.accessibilityLabel).toBe("All projects, 11 blocking, 54 open");
+    expect(mockState.pressables.get("project-stack-1")?.accessibilityLabel).toBe("Focus Garden, 6 blocking, 20 open, 7 today");
+    expect(mockState.pressables.get("project-stack-7")?.accessibilityLabel).toBe("Focus Health, 1 open, 1 this week");
+
+    // Blocking-only hides QUIET QUEUES; quiet-only hides BLOCKING NOW.
+    const blockingOnlyHtml = renderToStaticMarkup(
+      <ProjectStacksSheet
+        visible
+        onClose={onClose}
+        projects={projects.slice(0, 2)}
+        totalActiveCount={21}
+        totalBlockingCount={7}
+        focusedProject={null}
+        selectedProject="all"
+        parked={{ projectCount: 0, itemCount: 0, projects: [] }}
+        onSelectAll={onSelectAll}
+        onFocusProject={onFocusProject}
+        now={now}
+      />,
+    );
+    expect(blockingOnlyHtml).toContain('data-testid="projects-section-blocking"');
+    expect(blockingOnlyHtml).not.toContain('data-testid="projects-section-quiet"');
+
+    const quietOnlyHtml = renderToStaticMarkup(
+      <ProjectStacksSheet
+        visible
+        onClose={onClose}
+        projects={projects.slice(5)}
+        totalActiveCount={11}
+        totalBlockingCount={0}
+        focusedProject={null}
+        selectedProject="all"
+        parked={{ projectCount: 0, itemCount: 0, projects: [] }}
+        onSelectAll={onSelectAll}
+        onFocusProject={onFocusProject}
+        now={now}
+      />,
+    );
+    expect(quietOnlyHtml).not.toContain('data-testid="projects-section-blocking"');
+    expect(quietOnlyHtml).not.toContain('data-testid="project-stack-all-blocking"');
+    expect(quietOnlyHtml).toContain('data-testid="projects-section-quiet"');
+
+    // Light theme + focused state + Reset / Show all / row callbacks.
+    mockState.scheme = "light";
+    mockState.pressables.clear();
+    mockState.sheetActions.clear();
+    const focusedLightHtml = renderToStaticMarkup(
+      <ProjectStacksSheet
+        visible
+        onClose={onClose}
+        projects={projects}
+        totalActiveCount={54}
+        totalBlockingCount={11}
         focusedProject="1"
         selectedProject="1"
         parked={parked}
-        onSelectAll={() => undefined}
-        onFocusProject={() => undefined}
+        onSelectAll={onSelectAll}
+        onFocusProject={onFocusProject}
+        now={now}
       />,
     );
-    expect(stacksHtml).toContain('data-sheet="Projects"');
-    expect(stacksHtml).toContain('data-testid="project-stack-all"');
-    expect(stacksHtml).toContain('data-testid="project-stack-1"');
-    expect(stacksHtml).toContain('data-testid="project-stack-2"');
-    expect(stacksHtml).toContain("3 open");
-    expect(stacksHtml).toContain("2 blocking");
-    expect(stacksHtml).toContain("Focused");
-    expect(stacksHtml).toContain("1 other project parked (1 item)");
+    expect(focusedLightHtml).toContain("Reset");
+    expect(focusedLightHtml).toContain("7 other queues parked · 34 open");
+    expect(focusedLightHtml).toContain('data-testid="project-stack-show-all"');
+    expect(focusedLightHtml).toContain("Show all");
+    expect(focusedLightHtml).not.toContain("In focus");
+
+    mockState.pressables.get("project-stack-3")?.onPress?.();
+    expect(onFocusProject).toHaveBeenCalledWith("3");
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    mockState.pressables.get("project-stack-6")?.onPress?.();
+    expect(onFocusProject).toHaveBeenCalledWith("6");
+    expect(onClose).toHaveBeenCalledTimes(2);
+
+    mockState.pressables.get("project-stack-all")?.onPress?.();
+    expect(onSelectAll).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(3);
+
+    mockState.pressables.get("project-stack-show-all")?.onPress?.();
+    expect(onSelectAll).toHaveBeenCalledTimes(2);
+    expect(onClose).toHaveBeenCalledTimes(4);
+
+    mockState.sheetActions.get("Projects:left:Reset")?.();
+    expect(onSelectAll).toHaveBeenCalledTimes(3);
+    expect(onClose).toHaveBeenCalledTimes(5);
+
+    mockState.sheetActions.get("Projects:right:Done")?.();
+    expect(onClose).toHaveBeenCalledTimes(6);
+    mockState.scheme = "dark";
 
     const filtersHtml = renderToStaticMarkup(
       <FiltersSheet

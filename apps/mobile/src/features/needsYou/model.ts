@@ -608,9 +608,21 @@ export interface ProjectPillEntry {
   count: number;
   blockingCount: number;
   todayCount: number;
+  weekCount?: number;
+  monthCount?: number;
+  oldestAskedAt?: string | null;
+  oldestBlockingAskedAt?: string | null;
   hasBlocking: boolean;
   hasToday: boolean;
   priority: number;
+}
+
+function earlierInstant(current: string | null | undefined, candidate: string | null): string | null {
+  const candidateDate = parseInstant(candidate);
+  if (!candidateDate) return current ?? null;
+  const currentDate = parseInstant(current);
+  if (!currentDate || candidateDate.getTime() < currentDate.getTime()) return candidate;
+  return current ?? null;
 }
 
 /** Active-only horizontal project pills (0-ask projects are excluded; updates live as asks resolve). */
@@ -624,11 +636,17 @@ export function activeProjectPills(activeItems: readonly NeedsItem[], weightFilt
       if (item.blocking) {
         existing.hasBlocking = true;
         existing.blockingCount += 1;
+        existing.oldestBlockingAskedAt = earlierInstant(existing.oldestBlockingAskedAt, item.askedAt);
       }
       if (item.when === "today") {
         existing.hasToday = true;
         existing.todayCount += 1;
+      } else if (item.when === "week") {
+        existing.weekCount = (existing.weekCount ?? 0) + 1;
+      } else if (item.when === "month") {
+        existing.monthCount = (existing.monthCount ?? 0) + 1;
       }
+      existing.oldestAskedAt = earlierInstant(existing.oldestAskedAt, item.askedAt);
     } else {
       byProject.set(item.projectKey, {
         key: item.projectKey,
@@ -636,6 +654,10 @@ export function activeProjectPills(activeItems: readonly NeedsItem[], weightFilt
         count: 1,
         blockingCount: item.blocking ? 1 : 0,
         todayCount: item.when === "today" ? 1 : 0,
+        weekCount: item.when === "week" ? 1 : 0,
+        monthCount: item.when === "month" ? 1 : 0,
+        oldestAskedAt: earlierInstant(null, item.askedAt),
+        oldestBlockingAskedAt: item.blocking ? earlierInstant(null, item.askedAt) : null,
         hasBlocking: item.blocking,
         hasToday: item.when === "today",
         priority: item.projectPriority,
@@ -649,6 +671,58 @@ export function activeProjectPills(activeItems: readonly NeedsItem[], weightFilt
     if (a.hasToday !== b.hasToday) return a.hasToday ? -1 : 1;
     return a.priority - b.priority || order(a.name, b.name);
   });
+}
+
+export interface ProjectPickerGroups {
+  blocking: ProjectPillEntry[];
+  quiet: ProjectPillEntry[];
+  maxBlockingCount: number;
+}
+
+/** Partitions project queues into `Blocking now` (ordered by blocking pressure) and `Quiet queues` (0 blocking). */
+export function projectPickerGroups(projects: readonly ProjectPillEntry[]): ProjectPickerGroups {
+  const blocking = projects
+    .filter((p) => p.blockingCount > 0)
+    .sort(
+      (a, b) =>
+        b.blockingCount - a.blockingCount ||
+        b.todayCount - a.todayCount ||
+        a.priority - b.priority ||
+        b.count - a.count ||
+        order(a.name, b.name),
+    );
+  const quiet = projects
+    .filter((p) => p.blockingCount === 0)
+    .sort((a, b) => b.todayCount - a.todayCount || a.priority - b.priority || b.count - a.count || order(a.name, b.name));
+  return {
+    blocking,
+    quiet,
+    maxBlockingCount: blocking[0]?.blockingCount ?? 0,
+  };
+}
+
+/** Proportional urgency micro-bar width percentage (10-100%) relative to the highest-pressure queue. */
+export function urgencyBarPercent(blockingCount: number, maxBlockingCount: number): number {
+  if (blockingCount <= 0 || maxBlockingCount <= 0) return 0;
+  return Math.max(10, Math.min(100, Math.round((blockingCount / maxBlockingCount) * 100)));
+}
+
+/** Single non-redundant timing hint for a project row (never repeats blocking count or helper filler). */
+export function projectTimingHint(entry: ProjectPillEntry, now: Date = new Date()): string {
+  if (entry.todayCount > 0) return `${entry.todayCount} today`;
+  if (entry.blockingCount > 0) {
+    const asked = parseInstant(entry.oldestBlockingAskedAt ?? entry.oldestAskedAt);
+    if (asked && now.getTime() >= asked.getTime()) {
+      const diffMs = now.getTime() - asked.getTime();
+      const mins = Math.floor(diffMs / 60_000);
+      if (mins < 60) return mins <= 1 ? "Waiting now" : `Waiting ${mins}m`;
+      if (mins < 24 * 60) return `Waiting ${Math.max(1, Math.round(diffMs / 3_600_000))}h`;
+      return `Waiting ${Math.max(1, Math.round(diffMs / 86_400_000))}d`;
+    }
+  }
+  if ((entry.weekCount ?? 0) > 0) return `${entry.weekCount} this week`;
+  if ((entry.monthCount ?? 0) > 0) return `${entry.monthCount} this month`;
+  return `${entry.count} this week`;
 }
 
 export interface ProjectBlock {

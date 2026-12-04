@@ -29,9 +29,12 @@ import {
   needsRows,
   projectBlockedView,
   projectGroups,
+  projectPickerGroups,
+  projectTimingHint,
   riskTierOfApproval,
   riskTierOfRow,
   splitAsk,
+  urgencyBarPercent,
   weightOfItem,
   whenOf,
 } from "./model";
@@ -494,5 +497,174 @@ describe("active-only project pills, project-blocked ordering, and Focus Mode he
     const appItem = built.active.find((it) => it.kind === "approval")!;
     expect(consequencePreview(appItem, 0, "Nova")?.note).toContain("1.2s hold required");
     expect(evidenceDetails(appItem).some((sec) => sec.title === "Record")).toBe(true);
+  });
+
+  it("populates week/month counts and earliest timestamps on activeProjectPills", () => {
+    const timedProjects = [
+      { id: 1, name: "Garden", priority: 1, kind: "deliverable", hard: false, status: "active", open: 3, doneWeek: 0, hoursLeft: 0 },
+      { id: 2, name: "Studio", priority: 2, kind: "deliverable", hard: false, status: "active", open: 2, doneWeek: 0, hoursLeft: 0 },
+    ] as Project[];
+    const timedRows = [
+      row(1, {
+        pid: 1,
+        decideBy: "2026-11-26",
+        asked: "2026-11-24T08:00:00Z",
+        live: { state: "waiting", alarm: false, run: { machine: "m1", thread: "t1", worker: true } },
+      }),
+      row(2, {
+        pid: 1,
+        decideBy: "2026-11-26",
+        asked: "2026-11-24T05:00:00Z",
+        live: { state: "waiting", alarm: false, run: { machine: "m1", thread: "t2", worker: true } },
+      }),
+      row(3, { pid: 2, decideBy: "2026-12-10", asked: "2026-11-23T12:00:00Z" }),
+      row(4, { pid: 2, decideBy: "2026-11-27", asked: "2026-11-24T09:00:00Z" }),
+    ];
+    const built = buildNeedsItems(
+      state(timedRows, [issue(1, { pid: 1 }), issue(2, { pid: 1 }), issue(3, { pid: 2 }), issue(4, { pid: 2 })]),
+      new Set(),
+      now,
+    );
+    const withProj = buildNeedsItems({ ...state(timedRows, []), projects: timedProjects } as EmberhutState, new Set(), now);
+    expect(built.active).toHaveLength(4);
+    const pills = activeProjectPills(withProj.active, "all");
+    expect(pills.find((p) => p.name === "Garden")).toMatchObject({
+      count: 2,
+      blockingCount: 2,
+      todayCount: 0,
+      weekCount: 2,
+      monthCount: 0,
+      oldestAskedAt: "2026-11-24T05:00:00Z",
+      oldestBlockingAskedAt: "2026-11-24T05:00:00Z",
+    });
+    expect(pills.find((p) => p.name === "Studio")).toMatchObject({
+      count: 2,
+      blockingCount: 0,
+      todayCount: 0,
+      weekCount: 1,
+      monthCount: 1,
+      oldestAskedAt: "2026-11-23T12:00:00Z",
+      oldestBlockingAskedAt: null,
+    });
+  });
+
+  it("partitions picker groups by blocking pressure, computes urgency bars, and formats non-redundant timing hints", () => {
+    const grouped = projectPickerGroups([
+      {
+        key: "3",
+        name: "Ops",
+        count: 9,
+        blockingCount: 1,
+        todayCount: 0,
+        weekCount: 9,
+        oldestBlockingAskedAt: new Date(now.getTime() - 5 * 3_600_000).toISOString(),
+        hasBlocking: true,
+        hasToday: false,
+        priority: 3,
+      },
+      {
+        key: "5",
+        name: "Health",
+        count: 1,
+        blockingCount: 0,
+        todayCount: 0,
+        weekCount: 1,
+        hasBlocking: false,
+        hasToday: false,
+        priority: 5,
+      },
+      { key: "other", name: "Other", count: 12, blockingCount: 2, todayCount: 3, hasBlocking: true, hasToday: true, priority: 99 },
+      { key: "4", name: "Home", count: 1, blockingCount: 0, todayCount: 1, hasBlocking: false, hasToday: true, priority: 4 },
+      { key: "1", name: "Garden", count: 20, blockingCount: 6, todayCount: 7, hasBlocking: true, hasToday: true, priority: 1 },
+      { key: "2", name: "Studio", count: 1, blockingCount: 1, todayCount: 1, hasBlocking: true, hasToday: true, priority: 2 },
+    ]);
+
+    expect(grouped.blocking.map((p) => p.name)).toEqual(["Garden", "Other", "Studio", "Ops"]);
+    expect(grouped.quiet.map((p) => p.name)).toEqual(["Home", "Health"]);
+    expect(grouped.maxBlockingCount).toBe(6);
+
+    expect(projectPickerGroups([]).maxBlockingCount).toBe(0);
+
+    expect(urgencyBarPercent(0, 6)).toBe(0);
+    expect(urgencyBarPercent(2, 0)).toBe(0);
+    expect(urgencyBarPercent(6, 6)).toBe(100);
+    expect(urgencyBarPercent(2, 6)).toBe(33);
+    expect(urgencyBarPercent(1, 6)).toBe(17);
+    expect(urgencyBarPercent(1, 50)).toBe(10);
+
+    expect(projectTimingHint(grouped.blocking[0]!, now)).toBe("7 today");
+    expect(projectTimingHint(grouped.blocking[3]!, now)).toBe("Waiting 5h");
+    expect(
+      projectTimingHint(
+        {
+          key: "6",
+          name: "Atlas",
+          count: 2,
+          blockingCount: 1,
+          todayCount: 0,
+          oldestBlockingAskedAt: new Date(now.getTime() - 15 * 60_000).toISOString(),
+          hasBlocking: true,
+          hasToday: false,
+          priority: 1,
+        },
+        now,
+      ),
+    ).toBe("Waiting 15m");
+    expect(
+      projectTimingHint(
+        {
+          key: "7",
+          name: "Cedar",
+          count: 2,
+          blockingCount: 1,
+          todayCount: 0,
+          oldestBlockingAskedAt: new Date(now.getTime() - 30_000).toISOString(),
+          hasBlocking: true,
+          hasToday: false,
+          priority: 1,
+        },
+        now,
+      ),
+    ).toBe("Waiting now");
+    expect(
+      projectTimingHint(
+        {
+          key: "8",
+          name: "Harbor",
+          count: 2,
+          blockingCount: 1,
+          todayCount: 0,
+          oldestBlockingAskedAt: new Date(now.getTime() - 3 * 86_400_000).toISOString(),
+          hasBlocking: true,
+          hasToday: false,
+          priority: 1,
+        },
+        now,
+      ),
+    ).toBe("Waiting 3d");
+    expect(projectTimingHint(grouped.quiet[1]!, now)).toBe("1 this week");
+    expect(
+      projectTimingHint(
+        {
+          key: "9",
+          name: "Archive",
+          count: 3,
+          blockingCount: 0,
+          todayCount: 0,
+          weekCount: 0,
+          monthCount: 3,
+          hasBlocking: false,
+          hasToday: false,
+          priority: 9,
+        },
+        now,
+      ),
+    ).toBe("3 this month");
+    expect(
+      projectTimingHint(
+        { key: "10", name: "Minimal", count: 4, blockingCount: 0, todayCount: 0, hasBlocking: false, hasToday: false, priority: 10 },
+        now,
+      ),
+    ).toBe("4 this week");
   });
 });
