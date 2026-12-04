@@ -280,6 +280,16 @@ pub(crate) fn server_build_command(
     command
 }
 
+/// The staged, signed `emberhut-server` sidecar path for `arch` (`arm64` or `x64`), kept under
+/// `Layout::server_dir` so signing does not mutate Cargo's `target/` output in place.
+#[must_use]
+pub(crate) fn sidecar_path(layout: &Layout, arch: &str) -> PathBuf {
+    layout
+        .server_dir()
+        .join(format!("sidecar-{arch}"))
+        .join(SERVER_EXECUTABLE)
+}
+
 /// Strips the `"Developer ID Application:"` prefix from a macOS code-signing identity so
 /// `electron-builder` accepts it in `CSC_NAME`, while leaving already-stripped names and
 /// certificate SHA-1 hashes intact.
@@ -365,12 +375,13 @@ pub(crate) fn run(args: &MacArgs) -> anyhow::Result<()> {
     let mut dmgs = Vec::with_capacity(2);
     for (arch, server_bin) in [("arm64", &server_arm64), ("x64", &server_x64)] {
         say(&format!("Packaging signed Electron DMG for macOS {arch}"));
+        let staged_server = stage_signed_sidecar(&plan, &layout, arch, server_bin)?;
         cmd::run(&mut electron_pack_command(
             layout.root(),
             &tag,
             arch,
             plan.signing.codesign_identity(),
-            server_bin,
+            &staged_server,
         ))?;
         let dmg_path = release_dir.join(dmg_name(&tag.version(), arch));
         ensure!(
@@ -476,6 +487,26 @@ fn package_server(
     Ok(archive)
 }
 
+/// Stages a clean copy of `server_bin` for `arch` under `Layout::server_dir` and signs it with
+/// the hardened runtime so `electron-builder` bundles a signed sidecar without mutating `target/`.
+fn stage_signed_sidecar(
+    plan: &BundlePlan,
+    layout: &Layout,
+    arch: &str,
+    server_bin: &Path,
+) -> anyhow::Result<PathBuf> {
+    let staged = sidecar_path(layout, arch);
+    let dir = staged
+        .parent()
+        .context("staged sidecar path has no parent directory")?;
+    remove_dir_if_present(dir)?;
+    fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+    fs::copy(server_bin, &staged)
+        .with_context(|| format!("copying {} to {}", server_bin.display(), staged.display()))?;
+    sign::sign(&plan.signing, &staged, sign::Seal::default())?;
+    Ok(staged)
+}
+
 #[cfg(test)]
 mod tests {
     use std::ffi::OsStr;
@@ -486,7 +517,8 @@ mod tests {
 
     use super::{
         MacArgs, draft_problem, electron_csc_name, electron_pack_command, publish_command,
-        run_list_command, server_archive, server_build_command, tag_run_succeeded, upload_command,
+        run_list_command, server_archive, server_build_command, sidecar_path, tag_run_succeeded,
+        upload_command,
     };
     use crate::bundle_macos::Layout;
     use crate::bundle_macos::plan::{Notarization, Signing};
@@ -664,6 +696,39 @@ mod tests {
             env_value(&sha1, "CSC_NAME"),
             Some("0123456789ABCDEF0123456789ABCDEF01234567")
         );
+    }
+
+    #[test]
+    fn sidecar_path_stages_each_arch_under_server_dir() {
+        let layout = Layout::new(Workspace::new("/work/emberhut".into(), "/work/t".into()));
+        let arm64 = sidecar_path(&layout, "arm64");
+        let x64 = sidecar_path(&layout, "x64");
+
+        assert_eq!(
+            arm64,
+            layout
+                .server_dir()
+                .join("sidecar-arm64")
+                .join("emberhut-server")
+        );
+        assert_eq!(
+            x64,
+            layout
+                .server_dir()
+                .join("sidecar-x64")
+                .join("emberhut-server")
+        );
+        assert_ne!(arm64, x64);
+        assert!(x64.starts_with(layout.server_dir()));
+
+        let pack = electron_pack_command(
+            layout.root(),
+            &tag("v0.1.0-alpha.1"),
+            "x64",
+            "Developer ID Application: Example (TEAM)",
+            &x64,
+        );
+        assert_eq!(env_value(&pack, "EMBERHUT_SERVER_BIN"), x64.to_str());
     }
 
     #[test]
