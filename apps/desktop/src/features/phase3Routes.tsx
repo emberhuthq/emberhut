@@ -24,7 +24,7 @@ export function renderPhase3Route(route: Phase3Route, { isMac, onOpenExternal }:
     case "needs":
       return <NeedsYouPage onOpenExternal={onOpenExternal} />;
     case "tasks":
-      return <TasksPage initialViewId={route.viewId} />;
+      return <TasksPage initialViewId={route.viewId} initialOwner={route.owner} />;
     case "task":
       return <TaskDetailPage taskId={route.taskId} isMac={isMac} onOpenExternal={onOpenExternal} />;
     case "sessions":

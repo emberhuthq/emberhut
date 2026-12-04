@@ -19,7 +19,7 @@ export type SettingsPane =
 export type DesktopRoute =
   | { kind: "room"; roomId: number }
   | { kind: "needs" }
-  | { kind: "tasks"; viewId?: string }
+  | { kind: "tasks"; viewId?: string; owner?: "owner" | "assistant" }
   | { kind: "task"; taskId: number }
   | { kind: "sessions" }
   | { kind: "session"; sessionId: string; agentId?: string }
@@ -152,6 +152,8 @@ export function routeKey(route: DesktopRoute): string {
     case "room":
       return `room:${route.roomId}`;
     case "tasks":
+      if (route.owner && route.viewId) return `tasks:${route.owner}:${route.viewId}`;
+      if (route.owner) return `tasks:${route.owner}`;
       return route.viewId ? `tasks:${route.viewId}` : "tasks";
     case "task":
       return `task:${route.taskId}`;
@@ -197,6 +199,15 @@ export function routeTitle(route: DesktopRoute, state?: EmberhutState | null): s
   if (route.kind === "project") {
     const found = state?.projects?.find((p) => p.id === route.projectId);
     return found ? found.name : `Project #${route.projectId}`;
+  }
+  if (route.kind === "tasks") {
+    if (route.owner === "assistant") {
+      return `With ${state?.emberName?.name?.trim() || "Ember"}`;
+    }
+    if (route.owner === "owner") {
+      return "My Tasks";
+    }
+    return PHASE_ROUTE_META.tasks.label;
   }
   if (route.kind === "goal") {
     const found = state?.goals?.find((g) => g.id === route.goalId);
@@ -268,8 +279,22 @@ export function parseDeepLink(rawUrl: string): ParsedDeepLink | null {
     }
     case "needs":
       return { route: { kind: "needs" } };
-    case "tasks":
-      return { route: { kind: "tasks" }, ...(segments[0] ? { route: { kind: "tasks", viewId: decodeURIComponent(segments[0]) } } : {}) };
+    case "tasks": {
+      const rawOwner = parsed.searchParams.get("owner");
+      const owner = rawOwner === "owner" || rawOwner === "assistant" ? rawOwner : undefined;
+      const viewId = segments[0] ? decodeURIComponent(segments[0]) : undefined;
+      return {
+        route: {
+          kind: "tasks",
+          ...(viewId ? { viewId } : {}),
+          ...(owner ? { owner } : {}),
+        },
+      };
+    }
+    case "with-agent":
+      return { route: { kind: "tasks", owner: "assistant" } };
+    case "my-tasks":
+      return { route: { kind: "tasks", owner: "owner" } };
     case "machines":
     case "huts":
       return { route: { kind: "machines" } };

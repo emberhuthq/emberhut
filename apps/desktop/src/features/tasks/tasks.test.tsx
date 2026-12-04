@@ -124,6 +124,27 @@ describe("TasksPage & TaskDetailPage UI", () => {
     await waitFor(() => {
       expect(store.getState().route.kind).toBe("task");
     });
+
+    // Switch between My Tasks and With <AgentName> locus scopes
+    cleanup();
+    const storeLocus = createWorkspaceStore({ demoMode: null });
+    const baseState = storeLocus.getState().state!;
+    storeLocus.setState({
+      state: {
+        ...baseState,
+        emberName: { name: "Nova", custom: true, at: null },
+        issues: PREVIEW_ISSUES,
+      },
+    });
+    renderWithProviders(<TasksPage initialOwner="assistant" />, storeLocus);
+    expect(screen.getByRole("heading", { name: "With Nova" })).toBeInTheDocument();
+    expect(screen.getByTestId("task-row-204")).toBeInTheDocument();
+    expect(screen.queryByTestId("task-row-205")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("radio", { name: "My Tasks" }));
+    expect(screen.getByRole("heading", { name: "My Tasks" })).toBeInTheDocument();
+    expect(screen.getByTestId("task-row-205")).toBeInTheDocument();
+    expect(screen.queryByTestId("task-row-204")).not.toBeInTheDocument();
   });
 
   it("renders TaskPlanChecklist steps, findings, artifacts, sessions, and submits inline task message", async () => {

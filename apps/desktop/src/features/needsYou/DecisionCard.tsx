@@ -1,13 +1,51 @@
-import { useEffect, useState } from "react";
-import type { Decision, NeedKind, TaskArtifact } from "@/api/types.ts";
-import { Badge, Button, Card, CardBody, Chip, Textarea, cn, Icon } from "@/design-system/index.ts";
+import { useEffect, useState, type ReactNode } from "react";
+import type { Approval, ApprovalDecision, Decision, NeedKind, RunInfo, TaskArtifact, TaskMoment } from "@/api/types.ts";
+import { Badge, Button, Card, CardBody, Chip, Icon, Input, Textarea, cn } from "@/design-system/index.ts";
 import { XReplyCard } from "@/features/chat/XReplyCard.tsx";
-import { copyToClipboard, fireAndForget, formatDayLabel, formatRelativeTime, goalDotVar, todayIsoDay } from "@/features/phase3Data.ts";
+import {
+  copyToClipboard,
+  fireAndForget,
+  formatBytes,
+  formatCurrency,
+  formatDayLabel,
+  formatRelativeTime,
+  goalDotVar,
+  shortSha,
+  todayIsoDay,
+} from "@/features/phase3Data.ts";
 import { getDesktopBridge } from "@/platform/bridge.ts";
+import { HoldToConfirmButton } from "./HoldToConfirmButton.tsx";
 import { dayDiffFromToday } from "./needsGrouping.ts";
+import { classifyDecisionGate, classifyRiskTier, gateMetadata, type DecisionGate, type RiskTier } from "./needsModel.ts";
+
+export interface DecisionEvidenceData {
+  body?: string | null;
+  history?: readonly TaskMoment[] | null;
+  runs?: readonly RunInfo[] | null;
+}
+
+const CAPS_LABEL_CLS = "text-[10.5px] font-semibold uppercase tracking-[0.045em] text-[var(--eh-text-faint)]";
+const SUB_HEAD_CLS = "text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--eh-text-faint)]";
+const SURFACE_BOX_CLS = "flex flex-col gap-2 rounded-[10px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] p-3";
+const CONSEQUENCE_CLS =
+  "flex items-center gap-2 rounded-[8px] border border-[var(--eh-border-subtle)] bg-[var(--eh-bg)] px-3 py-2 text-[12px] text-[var(--eh-text-muted)]";
+const ACTIONS_ROW_CLS = "flex flex-wrap items-center justify-between gap-2 pt-0.5";
+const CHOICE_SELECTED_CLS = "border-[var(--eh-accent)] bg-[var(--eh-accent-soft)]/45";
+const CHOICE_IDLE_CLS = "border-[var(--eh-border)] bg-[var(--eh-surface)] hover:border-[var(--eh-outline)] hover:bg-[var(--eh-hover)]/45";
+const TITLE_CLS = "text-[15.5px] font-semibold leading-snug tracking-[-0.015em] text-[var(--eh-text)]";
+
+function EvidenceSection({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-1.5 rounded-[9px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] p-3">
+      <div className={CAPS_LABEL_CLS}>{title}</div>
+      {children}
+    </div>
+  );
+}
 
 export interface DecisionCardProps {
   taskId: number;
+  cardTestId?: string;
   taskKey?: string;
   title: string;
   projectName?: string | null;
@@ -25,23 +63,31 @@ export interface DecisionCardProps {
   onOpenExternal?: (url: string) => void;
   onOpenFile?: (file: { name: string; url: string }) => void;
   compact?: boolean;
+  /* Redesigned 4-Gate + 3-Tier + Progressive Disclosure props */
+  gate?: DecisionGate;
+  riskTier?: RiskTier;
+  tier3Reason?: string | null;
+  isBlocking?: boolean;
+  agentName?: string;
+  approval?: Approval | null;
+  evidence?: DecisionEvidenceData | null;
+  browserHandoff?: { url?: string | null; control?: string | null; onOpenBrowser?: () => void } | null;
+  selectedChoiceIndex?: number;
+  onSelectedChoiceIndexChange?: (index: number) => void;
+  onApproveApproval?: (reason?: string) => Promise<void> | void;
+  onRejectApproval?: (reason?: string) => Promise<void> | void;
+  onRequestTweak?: (note: string) => Promise<void> | void;
+  onDeferLater?: () => void;
+  onSkip?: () => void;
+  onOpenApprovals?: () => void;
+  holdNotice?: string | null;
+  onHoldEarlyRelease?: (heldMs: number) => void;
 }
 
-function needKindMeta(kind: NeedKind | null | undefined): { label: string; tone: "accent" | "info" | "warn" } {
-  switch (kind) {
-    case "approve":
-      return { label: "Approve", tone: "warn" };
-    case "do":
-      return { label: "Do", tone: "info" };
-    case "choose":
-    default:
-      return { label: "Choose", tone: "accent" };
-  }
-}
-
-/** Inline decision card supporting structured choice comparisons, quick options, and editable draft replies. */
+/** 20-second progressive-disclosure decision card supporting 4 typed gates and 3 risk tiers. */
 export function DecisionCard({
   taskId,
+  cardTestId,
   taskKey,
   title,
   projectName,
@@ -59,22 +105,81 @@ export function DecisionCard({
   onOpenExternal,
   onOpenFile,
   compact = false,
+  gate: gateOverride,
+  riskTier: riskTierOverride,
+  tier3Reason: tier3ReasonOverride,
+  isBlocking = false,
+  agentName = "Ember",
+  approval = null,
+  evidence = null,
+  browserHandoff = null,
+  selectedChoiceIndex: controlledChoiceIdx,
+  onSelectedChoiceIndexChange,
+  onApproveApproval,
+  onRejectApproval,
+  onRequestTweak,
+  onDeferLater,
+  onSkip,
+  onOpenApprovals,
+  holdNotice = null,
+  onHoldEarlyRelease,
 }: DecisionCardProps) {
-  const initialSelected =
-    typeof decision.recommend === "number" && decision.recommend >= 0 ? decision.recommend : decision.choices?.length ? 0 : 0;
-  const [selectedChoiceIdx, setSelectedChoiceIdx] = useState<number>(initialSelected);
+  const defaultChoiceIdx = typeof decision.recommend === "number" && decision.recommend >= 0 ? decision.recommend : 0;
+  const [uncontrolledChoiceIdx, setUncontrolledChoiceIdx] = useState<number>(defaultChoiceIdx);
+  const selectedChoiceIdx = controlledChoiceIdx ?? uncontrolledChoiceIdx;
+  const setSelectedChoiceIdx = (idx: number) => {
+    setUncontrolledChoiceIdx(idx);
+    onSelectedChoiceIndexChange?.(idx);
+  };
+
   const [draftText, setDraftText] = useState<string>(decision.draft ?? "");
+  const [editingDraft, setEditingDraft] = useState<boolean>(!onDeferLater && typeof decision.draft === "string");
   const [copiedDraft, setCopiedDraft] = useState(false);
+  const [copiedHash, setCopiedHash] = useState(false);
+  const [evidenceOpen, setEvidenceOpen] = useState(false);
+  const [tweakOpen, setTweakOpen] = useState(false);
+  const [tweakText, setTweakText] = useState("");
+  const [tweakSent, setTweakSent] = useState<string | null>(null);
+  const [localHoldWarning, setLocalHoldWarning] = useState<string | null>(null);
+
+  const itemKey = approval ? `approval-${approval.id}` : `task-${taskId}`;
 
   useEffect(() => {
     setDraftText(decision.draft ?? "");
-  }, [decision.draft, taskId]);
+    setEditingDraft(!onDeferLater && typeof decision.draft === "string");
+    setEvidenceOpen(false);
+    setTweakOpen(false);
+    setTweakText("");
+    setTweakSent(null);
+    setLocalHoldWarning(null);
+  }, [decision.draft, itemKey, onDeferLater]);
 
   useEffect(() => {
-    setSelectedChoiceIdx(typeof decision.recommend === "number" && decision.recommend >= 0 ? decision.recommend : 0);
-  }, [decision.recommend, taskId]);
+    setUncontrolledChoiceIdx(typeof decision.recommend === "number" && decision.recommend >= 0 ? decision.recommend : 0);
+  }, [decision.recommend, itemKey]);
 
-  const kindMeta = needKindMeta(decision.kind ?? needKind);
+  const resolvedGate: DecisionGate =
+    gateOverride ??
+    classifyDecisionGate({
+      source: approval ? "approval" : "task",
+      needKind: decision.kind ?? needKind,
+      decision,
+      approval,
+      title,
+    });
+
+  const derivedTier = classifyRiskTier({
+    source: approval ? "approval" : "task",
+    gate: resolvedGate,
+    approval,
+    title,
+    decision,
+  });
+  const riskTier: RiskTier = riskTierOverride ?? derivedTier.tier;
+  const tier3Reason = tier3ReasonOverride ?? derivedTier.reason;
+  const isTier3 = riskTier === 3;
+
+  const gateInfo = gateMetadata(resolvedGate);
   const today = todayIsoDay();
   const dayDelta = dayDiffFromToday(decideBy, today);
   const overdue = dayDelta !== null && dayDelta < 0;
@@ -85,34 +190,689 @@ export function DecisionCard({
   const structuredChoices = decision.choices ?? [];
   const hasStructured = structuredChoices.length > 0;
   const artifactById = new Map((artifacts ?? []).map((a) => [a.id, a]));
+  const nonXArtifacts = (artifacts ?? []).filter((a) => !a.x);
+  const xArtifacts = (artifacts ?? []).filter((a) => Boolean(a.x));
 
-  const handleCopyDraft = () => {
+  const formattedAmount = approval ? formatCurrency(approval.amountCents, approval.amountCurrency) : null;
+  const evidenceCount =
+    (evidence?.body ? 1 : 0) +
+    (evidence?.history?.length ?? 0) +
+    (evidence?.runs?.length ?? 0) +
+    (approval?.files?.length ?? 0) +
+    nonXArtifacts.length +
+    (approval?.payloadHash ? 1 : 0);
+
+  const displayHoldWarning = holdNotice ?? localHoldWarning;
+
+  const openArtifact = (art: TaskArtifact) => {
+    if (!art.url) return;
+    const isExternalWeb = /^https?:\/\//i.test(art.url) && !art.url.includes("/uploads/");
+    if (!isExternalWeb && onOpenFile) onOpenFile({ name: art.name, url: art.url });
+    else if (onOpenExternal) onOpenExternal(art.url);
+  };
+
+  const handleCopyText = (text: string, setFlag: (v: boolean) => void) => {
     fireAndForget(
-      copyToClipboard(draftText).then((ok) => {
+      copyToClipboard(text).then((ok) => {
         if (ok) {
-          setCopiedDraft(true);
-          setTimeout(() => setCopiedDraft(false), 1600);
+          setFlag(true);
+          setTimeout(() => setFlag(false), 1600);
         }
       }),
+    );
+  };
+
+  const handleCopyDraft = () => handleCopyText(draftText, setCopiedDraft);
+
+  const handleCopyHash = () => {
+    if (approval?.payloadHash) handleCopyText(approval.payloadHash, setCopiedHash);
+  };
+
+  const handleEarlyRelease = (heldMs: number) => {
+    const secs = (heldMs / 1000).toFixed(1);
+    setLocalHoldWarning(`Held ${secs}s — hold for 1.2s to confirm. Single clicks are blocked on Tier 3 actions.`);
+    onHoldEarlyRelease?.(heldMs);
+  };
+
+  const handlePrimaryConfirm = () => {
+    if (isTier3) return;
+    if (approval && onApproveApproval) {
+      fireAndForget(onApproveApproval());
+      return;
+    }
+    if (typeof decision.draft === "string" && draftText.trim()) {
+      fireAndForget(onSubmitChoice(draftText.trim()));
+      return;
+    }
+    if (hasStructured) {
+      const picked = structuredChoices[selectedChoiceIdx] ?? structuredChoices[0];
+      const value = decision.options[selectedChoiceIdx] ?? picked?.title ?? picked?.label ?? "";
+      if (value) fireAndForget(onSubmitChoice(value));
+      return;
+    }
+    const pickedOpt = decision.options[selectedChoiceIdx] ?? decision.options[0];
+    if (pickedOpt) fireAndForget(onSubmitChoice(pickedOpt));
+  };
+
+  const handleRejectOrHold = () => {
+    if (approval && onRejectApproval) {
+      fireAndForget(onRejectApproval());
+      return;
+    }
+    if (onSkip) {
+      onSkip();
+      return;
+    }
+    const fallbackReject = decision.options[1] ?? "Hold";
+    fireAndForget(onSubmitChoice(fallbackReject));
+  };
+
+  const renderConfirmBtn = (label: string, onClick: () => void, shortcut?: string, extraCls?: string) => (
+    <Button
+      size="sm"
+      variant="primary"
+      shortcut={shortcut}
+      loading={submitting}
+      disabled={submitting}
+      iconLeft={<Icon name="check" className="h-3.5 w-3.5" aria-hidden="true" />}
+      onClick={onClick}
+      className={extraCls}
+    >
+      {label}
+    </Button>
+  );
+
+  const renderTriageLeftActions = (rejectOnTier3 = false) => {
+    if (!onDeferLater && !onSkip && !(approval && onRejectApproval)) return null;
+    return (
+      <div className="flex flex-wrap items-center gap-1.5">
+        {onDeferLater && (
+          <Button size="sm" variant="ghost" shortcut="L" disabled={submitting} onClick={onDeferLater}>
+            Later
+          </Button>
+        )}
+        {rejectOnTier3 && approval && onRejectApproval ? (
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={submitting}
+            onClick={() => fireAndForget(onRejectApproval())}
+            iconLeft={<Icon name="x-circle" className="h-3.5 w-3.5 text-[var(--eh-danger)]" aria-hidden="true" />}
+          >
+            Reject
+          </Button>
+        ) : (
+          onSkip && (
+            <Button size="sm" variant="ghost" shortcut="S" disabled={submitting} onClick={onSkip}>
+              Skip
+            </Button>
+          )
+        )}
+      </div>
+    );
+  };
+
+  const renderTier3ImpactAndHold = () => {
+    const primaryHoldLabel = formattedAmount ? `Hold to confirm (${formattedAmount})` : "Hold to confirm";
+    const rows: Array<{ k: string; v: string; mono?: boolean; danger?: boolean }> = approval
+      ? [
+          ...(formattedAmount ? [{ k: "Amount", v: formattedAmount, danger: true }] : []),
+          { k: "Target", v: approval.target, mono: true },
+          { k: "Agent", v: approval.agentName ?? approval.agent },
+          { k: "Bound digest", v: shortSha(approval.payloadHash), mono: true },
+        ]
+      : [
+          { k: "Action", v: title },
+          ...(projectName ? [{ k: "Project", v: projectName }] : []),
+          { k: "Reversibility", v: tier3Reason ?? "Irreversible or financial commitment", danger: true },
+        ];
+
+    return (
+      <div className="flex flex-col gap-3">
+        <div className="overflow-hidden rounded-[9px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)]">
+          {rows.map((r) => (
+            <div
+              key={r.k}
+              className="flex items-baseline justify-between gap-3 border-b border-[var(--eh-border-subtle)] px-3 py-2 text-[12.5px] last:border-b-0"
+            >
+              <span className="shrink-0 text-[11.5px] text-[var(--eh-text-faint)]">{r.k}</span>
+              <span
+                className={cn(
+                  "truncate text-right font-medium",
+                  r.mono && "font-mono text-[11.5px]",
+                  r.danger ? "font-semibold text-[var(--eh-danger-text)] tabular-nums" : "text-[var(--eh-text)]",
+                )}
+              >
+                {r.v}
+              </span>
+            </div>
+          ))}
+        </div>
+
+        {approval?.text && (
+          <div className="rounded-[9px] border border-[var(--eh-border-subtle)] bg-[var(--eh-bg)] px-3 py-2 text-[12px] leading-relaxed text-[var(--eh-text-muted)]">
+            {approval.text}
+          </div>
+        )}
+
+        <div className={ACTIONS_ROW_CLS}>
+          {renderTriageLeftActions(true)}
+          <div className="ml-auto flex items-center gap-2">
+            {!approval && decision.options[1] && (
+              <Button size="sm" variant="secondary" disabled={submitting} onClick={handleRejectOrHold}>
+                {decision.options[1]}
+              </Button>
+            )}
+            <HoldToConfirmButton
+              label={primaryHoldLabel}
+              disabled={submitting}
+              loading={submitting}
+              onEarlyRelease={handleEarlyRelease}
+              onConfirm={() => {
+                setLocalHoldWarning(null);
+                if (approval && onApproveApproval) return onApproveApproval();
+                return onSubmitChoice(decision.options[0] ?? "Confirm");
+              }}
+            />
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const renderApproveBody = () => {
+    const hasDraft = typeof decision.draft === "string";
+    const outboundText = approval?.text ?? draftText;
+    const primaryLabel = approval
+      ? approval.kind === "send" || approval.kind === "post"
+        ? "Send it"
+        : "Approve payload"
+      : (decision.options[0] ?? (hasDraft ? "Send it" : "Approve"));
+
+    return (
+      <div className="flex flex-col gap-2.5">
+        {/* Outbound Preview / Editable Draft */}
+        {(hasDraft || approval?.text) && (
+          <div className={SURFACE_BOX_CLS}>
+            <div className="flex items-center justify-between gap-2">
+              <span className={SUB_HEAD_CLS}>Exact outbound preview</span>
+              <div className="flex items-center gap-1.5">
+                {approval?.target && <span className="truncate font-mono text-[11px] text-[var(--eh-text-muted)]">{approval.target}</span>}
+                {hasDraft && draftText !== decision.draft && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setDraftText(decision.draft ?? "")}
+                    iconLeft={<Icon name="rotate-ccw" className="h-3 w-3" aria-hidden="true" />}
+                  >
+                    Reset
+                  </Button>
+                )}
+                {outboundText && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      if (hasDraft) handleCopyDraft();
+                      else fireAndForget(copyToClipboard(outboundText));
+                    }}
+                    iconLeft={
+                      copiedDraft ? (
+                        <Icon name="check" className="h-3 w-3 text-[var(--eh-success)]" />
+                      ) : (
+                        <Icon name="copy" className="h-3 w-3" />
+                      )
+                    }
+                  >
+                    {copiedDraft ? "Copied" : "Copy"}
+                  </Button>
+                )}
+              </div>
+            </div>
+
+            {hasDraft && editingDraft ? (
+              <Textarea
+                aria-label={`Draft reply for ${title}`}
+                value={draftText}
+                onChange={(e) => setDraftText(e.target.value)}
+                rows={3}
+                maxRows={8}
+                disabled={submitting}
+              />
+            ) : (
+              <div className="self-end w-full rounded-[10px] rounded-br-[3px] border border-[var(--eh-accent)]/25 bg-[var(--eh-accent-soft)]/45 px-3 py-2.5 text-[12.5px] leading-relaxed whitespace-pre-wrap text-[var(--eh-text)]">
+                <div className="mb-1 text-[10.5px] font-semibold text-[var(--eh-text-faint)]">
+                  {approval ? `${approval.agentName ?? approval.agent} → ${approval.target}` : `Drafted by ${agentName}`}
+                </div>
+                {outboundText}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Consequence line */}
+        <div className={CONSEQUENCE_CLS}>
+          <Icon name="clock" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-faint)]" aria-hidden="true" />
+          <span className="truncate">
+            {approval
+              ? `Executes ${approval.kind} against ${approval.target}${approval.expiresAt ? ` · expires ${formatRelativeTime(approval.expiresAt)}` : ""}`
+              : (decision.notes?.[0] ?? decision.context ?? "Executes immediately on confirmation")}
+          </span>
+        </div>
+
+        {/* Actions */}
+        <div className={ACTIONS_ROW_CLS}>
+          {renderTriageLeftActions(false)}
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            {hasDraft && onDeferLater && (
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={submitting}
+                iconLeft={<Icon name="edit" className="h-3 w-3" aria-hidden="true" />}
+                onClick={() => setEditingDraft((prev) => !prev)}
+              >
+                {editingDraft ? "Preview" : "Edit"}
+              </Button>
+            )}
+            {!onDeferLater &&
+              decision.options.slice(1).map((opt) => (
+                <Button key={opt} size="sm" variant="secondary" disabled={submitting} onClick={() => fireAndForget(onSubmitChoice(opt))}>
+                  {opt}
+                </Button>
+              ))}
+            {approval && onRejectApproval && onDeferLater && (
+              <Button size="sm" variant="secondary" disabled={submitting} onClick={() => fireAndForget(onRejectApproval())}>
+                Reject
+              </Button>
+            )}
+            <Button
+              size="sm"
+              variant="primary"
+              shortcut={onDeferLater ? "A" : undefined}
+              loading={submitting}
+              disabled={submitting || (hasDraft && !draftText.trim())}
+              iconLeft={<Icon name={hasDraft || approval?.kind === "send" ? "send" : "check"} className="h-3.5 w-3.5" aria-hidden="true" />}
+              onClick={handlePrimaryConfirm}
+            >
+              {hasDraft && editingDraft && !onDeferLater ? "Send edited draft" : primaryLabel}
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const renderChooseBody = () => {
+    if (hasStructured) {
+      const picked = structuredChoices[selectedChoiceIdx] ?? structuredChoices[0];
+      const gridCols =
+        structuredChoices.length >= 3
+          ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3"
+          : structuredChoices.length === 2
+            ? "grid-cols-1 sm:grid-cols-2"
+            : "grid-cols-1";
+
+      return (
+        <div className="flex flex-col gap-3">
+          <div className={cn("grid gap-2.5", gridCols)}>
+            {structuredChoices.map((choice, idx) => {
+              const isRecommended = decision.recommend === idx;
+              const isSelected = selectedChoiceIdx === idx;
+              const optionValue = decision.options[idx] ?? choice.title ?? choice.label;
+              const mediaItems = (choice.media ?? [])
+                .map((id) => artifactById.get(id))
+                .filter((item): item is TaskArtifact => Boolean(item));
+
+              return (
+                <div
+                  key={`${itemKey}-choice-${idx}`}
+                  role="group"
+                  aria-label={choice.title ?? choice.label}
+                  onClick={() => setSelectedChoiceIdx(idx)}
+                  className={cn(
+                    "flex cursor-pointer flex-col justify-between gap-2.5 rounded-[10px] border p-3 text-left transition-[border-color,background-color,box-shadow] duration-120",
+                    isSelected ? cn(CHOICE_SELECTED_CLS, "shadow-[var(--eh-shadow-sm)]") : CHOICE_IDLE_CLS,
+                  )}
+                >
+                  <div className="flex flex-col gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <span className={cn(SUB_HEAD_CLS, "inline-flex items-center gap-1.5 text-[var(--eh-text-muted)]")}>
+                        {isSelected && <Icon name="check-circle" className="h-3.5 w-3.5 text-[var(--eh-accent)]" aria-hidden="true" />}
+                        <span>{choice.label}</span>
+                      </span>
+                      <div className="flex flex-wrap items-center gap-1">
+                        {isRecommended && (
+                          <Badge tone="accent" icon={<Icon name="sparkles" className="h-2.5 w-2.5" aria-hidden="true" />}>
+                            Recommended
+                          </Badge>
+                        )}
+                        {choice.badge && <Badge tone="neutral">{choice.badge}</Badge>}
+                      </div>
+                    </div>
+
+                    {choice.title && <div className="text-[13px] font-semibold leading-snug text-[var(--eh-text)]">{choice.title}</div>}
+                    {choice.summary && <p className="text-[12px] leading-relaxed text-[var(--eh-text-muted)]">{choice.summary}</p>}
+
+                    {choice.fields && choice.fields.length > 0 && (
+                      <dl className="grid grid-cols-1 gap-1 rounded-[7px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]/60 px-2.5 py-2 text-[11.5px]">
+                        {choice.fields.slice(0, 4).map((field, fIdx) => (
+                          <div key={`${itemKey}-c-${idx}-f-${fIdx}`} className="flex items-baseline justify-between gap-2">
+                            <dt className="shrink-0 text-[var(--eh-text-faint)]">{field.k}</dt>
+                            <dd className="truncate font-mono text-[11px] font-medium text-[var(--eh-text)]">{field.v}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                    )}
+
+                    {[
+                      ["Why", choice.why],
+                      ["Then", choice.then],
+                    ].map(
+                      ([k, v]) =>
+                        v && (
+                          <div key={k} className="text-[11.5px] leading-snug text-[var(--eh-text-muted)]">
+                            <span className="font-semibold text-[var(--eh-text)]">{k}: </span>
+                            {v}
+                          </div>
+                        ),
+                    )}
+
+                    {mediaItems.length > 0 && (
+                      <div className="flex flex-wrap gap-1 pt-0.5">
+                        {mediaItems.map((media) => (
+                          <Chip
+                            key={media.id}
+                            label={media.name}
+                            leading={<Icon name="file-text" className="h-3 w-3" aria-hidden="true" />}
+                            onClick={() => openArtifact(media)}
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {!onDeferLater && (
+                    <Button
+                      size="sm"
+                      variant={isSelected ? "primary" : "secondary"}
+                      loading={submitting && isSelected}
+                      disabled={submitting}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelectedChoiceIdx(idx);
+                        fireAndForget(onSubmitChoice(optionValue));
+                      }}
+                    >
+                      {isSelected ? `Confirm · ${choice.title ?? choice.label}` : `Pick ${choice.label}`}
+                    </Button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {onDeferLater && picked && (
+            <div className={ACTIONS_ROW_CLS}>
+              {renderTriageLeftActions(false)}
+              {renderConfirmBtn(`Confirm · ${picked.title ?? picked.label}`, handlePrimaryConfirm, "A", "ml-auto")}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    const selectedOpt = decision.options[selectedChoiceIdx] ?? decision.options[0] ?? "Confirm";
+    return (
+      <div className="flex flex-col gap-3">
+        {decision.options.length > 0 && (
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {decision.options.map((option, idx) => {
+              const isRecommended = decision.recommend === idx;
+              const isSelected = selectedChoiceIdx === idx;
+              const note = decision.notes?.[idx];
+              return (
+                <button
+                  key={`${itemKey}-opt-${idx}`}
+                  type="button"
+                  onClick={() => {
+                    setSelectedChoiceIdx(idx);
+                    if (!onDeferLater) {
+                      fireAndForget(onSubmitChoice(option));
+                    }
+                  }}
+                  className={cn(
+                    "flex flex-col gap-1.5 rounded-[10px] border p-3 text-left transition-[border-color,background-color] duration-120",
+                    isSelected ? CHOICE_SELECTED_CLS : CHOICE_IDLE_CLS,
+                  )}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[var(--eh-text)]">
+                      {isSelected && (
+                        <Icon name="check-circle" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-accent)]" aria-hidden="true" />
+                      )}
+                      <span>{option}</span>
+                    </span>
+                    {isRecommended && (
+                      <Badge tone="accent" icon={<Icon name="sparkles" className="h-2.5 w-2.5" aria-hidden="true" />}>
+                        Recommended
+                      </Badge>
+                    )}
+                  </div>
+                  {note && <span className="text-[11.5px] leading-snug text-[var(--eh-text-muted)]">{note}</span>}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        <div className={ACTIONS_ROW_CLS}>
+          {renderTriageLeftActions(false)}
+          {decision.options.length > 0 &&
+            renderConfirmBtn(
+              `Confirm · ${selectedOpt}`,
+              () => fireAndForget(onSubmitChoice(selectedOpt)),
+              onDeferLater ? "A" : undefined,
+              "ml-auto",
+            )}
+        </div>
+      </div>
+    );
+  };
+
+  const renderHandoffBody = () => {
+    const stagedSteps = decision.brief && decision.brief.length > 0 ? decision.brief : decision.context ? [decision.context] : [];
+    const primaryLabel = decision.options[0] ?? `Confirm & resume ${agentName}`;
+
+    return (
+      <div className="flex flex-col gap-3">
+        <div className={cn(SURFACE_BOX_CLS, "gap-2.5")}>
+          <div className="flex items-center justify-between gap-2">
+            <span className={SUB_HEAD_CLS}>What {agentName} already staged</span>
+            {browserHandoff?.url && (
+              <span className="truncate font-mono text-[11px] text-[var(--eh-text-muted)]">{browserHandoff.url}</span>
+            )}
+          </div>
+
+          {stagedSteps.length > 0 && (
+            <ul className="flex flex-col gap-1.5">
+              {stagedSteps.map((step, idx) => (
+                <li key={`${itemKey}-staged-${idx}`} className="flex items-start gap-2 text-[12.5px] text-[var(--eh-text)]">
+                  <Icon name="check-circle" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--eh-success)]" aria-hidden="true" />
+                  <span>{step}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <div className={CONSEQUENCE_CLS}>
+            <Icon name="lock" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-faint)]" aria-hidden="true" />
+            <span>Only you can complete this step — {agentName} pauses cleanly until you hand control back.</span>
+          </div>
+        </div>
+
+        <div className={ACTIONS_ROW_CLS}>
+          {renderTriageLeftActions(false)}
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            {browserHandoff?.onOpenBrowser && (
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={submitting}
+                iconRight={<Icon name="arrow-up-right" className="h-3.5 w-3.5" aria-hidden="true" />}
+                onClick={browserHandoff.onOpenBrowser}
+              >
+                Open live browser
+              </Button>
+            )}
+            {decision.options.slice(1).map((opt) => (
+              <Button key={opt} size="sm" variant="secondary" disabled={submitting} onClick={() => fireAndForget(onSubmitChoice(opt))}>
+                {opt}
+              </Button>
+            ))}
+            {renderConfirmBtn(primaryLabel, handlePrimaryConfirm, onDeferLater ? "A" : undefined)}
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const renderVerifyBody = () => {
+    const previewBody = approval?.text ?? decision.draft ?? decision.context ?? "";
+    const fileCount = (approval?.files?.length ?? 0) + nonXArtifacts.length;
+    const primaryLabel = approval ? "Approve & verify" : (decision.options[0] ?? "Verify & approve");
+
+    return (
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[9px] border border-[var(--eh-success)]/30 bg-[var(--eh-success-soft)]/60 px-3 py-2">
+          <Badge tone="success" icon={<Icon name="shield-check" className="h-3 w-3" aria-hidden="true" />}>
+            Ready for verification
+          </Badge>
+          <div className="flex flex-wrap items-center gap-3 text-[11.5px] text-[var(--eh-success-text)]">
+            {fileCount > 0 && (
+              <span>
+                {fileCount} attached {fileCount === 1 ? "artifact" : "artifacts"}
+              </span>
+            )}
+            {approval?.payloadHash && <span className="font-mono">sha256: {shortSha(approval.payloadHash)}</span>}
+            {!approval && <span>{decision.options.length > 0 ? decision.options.join(" · ") : "Review changes"}</span>}
+          </div>
+        </div>
+
+        {previewBody && (
+          <div className="rounded-[9px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] p-3 text-[12.5px] leading-relaxed whitespace-pre-wrap text-[var(--eh-text)]">
+            {previewBody}
+          </div>
+        )}
+
+        {tweakOpen && (
+          <div className="flex items-center gap-2">
+            <Input
+              inputSize="sm"
+              aria-label={`Tweak request for ${title}`}
+              placeholder={`Tell ${agentName} what to adjust…`}
+              value={tweakText}
+              onChange={(e) => setTweakText(e.target.value)}
+            />
+            <Button
+              size="sm"
+              variant="primary"
+              disabled={!tweakText.trim() || submitting}
+              onClick={() => {
+                const trimmed = tweakText.trim();
+                if (!trimmed) return;
+                if (onRequestTweak) {
+                  fireAndForget(onRequestTweak(trimmed));
+                } else {
+                  fireAndForget(onSubmitChoice(trimmed));
+                }
+                setTweakSent(trimmed);
+                setTweakOpen(false);
+                setTweakText("");
+              }}
+            >
+              Send tweak
+            </Button>
+          </div>
+        )}
+
+        {tweakSent && (
+          <div className="flex items-center gap-2 rounded-[8px] border border-[var(--eh-accent)]/35 bg-[var(--eh-accent-soft)]/50 px-3 py-2 text-[12px] text-[var(--eh-text)]">
+            <Icon name="sparkles" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-accent)]" aria-hidden="true" />
+            <span>
+              Sent revision note to {agentName}: “{tweakSent}”
+            </span>
+          </div>
+        )}
+
+        <div className={ACTIONS_ROW_CLS}>
+          {renderTriageLeftActions(false)}
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            {onRequestTweak && (
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={submitting}
+                iconLeft={<Icon name="edit" className="h-3 w-3" aria-hidden="true" />}
+                onClick={() => setTweakOpen((prev) => !prev)}
+              >
+                Request tweak
+              </Button>
+            )}
+            {approval && onRejectApproval && (
+              <Button size="sm" variant="secondary" disabled={submitting} onClick={() => fireAndForget(onRejectApproval())}>
+                Reject
+              </Button>
+            )}
+            {renderConfirmBtn(primaryLabel, handlePrimaryConfirm, onDeferLater ? "A" : undefined)}
+          </div>
+        </div>
+      </div>
     );
   };
 
   return (
     <Card
       elevated
-      data-testid={`decision-card-${taskId}`}
-      className={cn("overflow-hidden transition-[border-color,box-shadow] duration-150", overdue && "border-[var(--eh-danger)]/45")}
+      data-testid={cardTestId ?? `decision-card-${taskId}`}
+      className={cn(
+        "overflow-hidden transition-[border-color,box-shadow] duration-150",
+        isTier3 ? "border-[var(--eh-danger)]/55 shadow-[0_0_0_1px_var(--eh-danger-soft)]" : overdue && "border-[var(--eh-danger)]/45",
+      )}
     >
-      <CardBody className={cn("flex flex-col gap-3", compact ? "p-3.5" : "p-4")}>
+      {/* Tier 3 Warning Header */}
+      {isTier3 && (
+        <div
+          data-testid="tier3-banner"
+          className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--eh-danger)]/25 bg-[var(--eh-danger-soft)] px-4 py-2 text-[11.5px] font-semibold text-[var(--eh-danger-text)]"
+        >
+          <span className="inline-flex items-center gap-1.5">
+            <Icon name="shield-alert" className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>Tier 3 · High-Stakes / Irreversible{tier3Reason ? ` · ${tier3Reason}` : ""}</span>
+          </span>
+          <Badge tone="danger">No batch approve</Badge>
+        </div>
+      )}
+
+      <CardBody className={cn("flex flex-col gap-3", compact ? "p-3.5" : "p-4.5")}>
         {/* Card header metadata */}
         <div className="flex flex-wrap items-start justify-between gap-2">
-          <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <div className="flex min-w-0 flex-1 flex-col gap-1.5">
             <div className="flex flex-wrap items-center gap-1.5">
-              <Badge tone={kindMeta.tone}>{kindMeta.label}</Badge>
-              {taskKey && <span className="font-mono text-[11px] font-medium text-[var(--eh-text-faint)]">{taskKey}</span>}
+              {isBlocking && (
+                <Badge tone="warn" dot>
+                  Blocking {agentName}
+                </Badge>
+              )}
+              <Badge tone={gateInfo.tone}>{gateInfo.full}</Badge>
+              {(taskKey || approval) && (
+                <span className="font-mono text-[11px] font-medium text-[var(--eh-text-faint)]">
+                  {taskKey ?? (approval ? `#${approval.id}` : "")}
+                </span>
+              )}
               {projectName && (
                 <span className="inline-flex items-center gap-1.5 text-[11.5px] font-medium text-[var(--eh-text-muted)]">
-                  <span aria-hidden="true" style={{ backgroundColor: goalDotVar(goalId) }} className="h-2 w-2 rounded-full" />
+                  <span aria-hidden="true" style={{ backgroundColor: goalDotVar(goalId) }} className="h-2 w-2 rounded-[2px]" />
                   <span>{projectName}</span>
                 </span>
               )}
@@ -128,7 +888,10 @@ export function DecisionCard({
               <button
                 type="button"
                 onClick={onOpenTask}
-                className="group/title flex items-center gap-1 text-left text-[14px] font-semibold leading-snug tracking-[-0.01em] text-[var(--eh-text)] transition-colors hover:text-[var(--eh-accent)] focus-visible:outline-none focus-visible:underline"
+                className={cn(
+                  TITLE_CLS,
+                  "group/title flex items-center gap-1 text-left transition-colors hover:text-[var(--eh-accent)] focus-visible:outline-none focus-visible:underline",
+                )}
               >
                 <span className="line-clamp-2">{title}</span>
                 <Icon
@@ -138,247 +901,187 @@ export function DecisionCard({
                 />
               </button>
             ) : (
-              <h3 className="text-[14px] font-semibold leading-snug tracking-[-0.01em] text-[var(--eh-text)]">{title}</h3>
+              <h3 className={TITLE_CLS}>{title}</h3>
             )}
           </div>
         </div>
 
         {/* Question + Context + Brief bullets */}
-        <div className="flex flex-col gap-2 rounded-[9px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-3 py-2.5">
+        <div className="flex flex-col gap-1.5 rounded-[9px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-3 py-2.5">
           <p className="text-[13px] font-medium leading-relaxed text-[var(--eh-text)]">{decision.question}</p>
           {decision.context && <p className="text-[12px] leading-relaxed text-[var(--eh-text-muted)]">{decision.context}</p>}
-          {decision.brief && decision.brief.length > 0 && (
-            <ul className="flex flex-col gap-1 pl-4 text-[12px] leading-relaxed text-[var(--eh-text-muted)] list-disc">
+          {resolvedGate !== "handoff" && decision.brief && decision.brief.length > 0 && (
+            <ul className="flex list-disc flex-col gap-1 pl-4 text-[12px] leading-relaxed text-[var(--eh-text-muted)]">
               {decision.brief.map((bullet, idx) => (
-                <li key={`${taskId}-brief-${idx}`}>{bullet}</li>
+                <li key={`${itemKey}-brief-${idx}`}>{bullet}</li>
               ))}
             </ul>
           )}
         </div>
 
-        {/* Structured Comparison Choice Cards */}
-        {hasStructured ? (
-          <div className="flex flex-col gap-2.5">
-            <div className="grid grid-cols-[repeat(auto-fit,minmax(210px,1fr))] gap-2.5">
-              {structuredChoices.map((choice, idx) => {
-                const isRecommended = decision.recommend === idx;
-                const isSelected = selectedChoiceIdx === idx;
-                const optionValue = decision.options[idx] ?? choice.title ?? choice.label;
-                const mediaItems = (choice.media ?? [])
-                  .map((id) => artifactById.get(id))
-                  .filter((item): item is TaskArtifact => Boolean(item));
+        {/* Gate-specific Surface Layer */}
+        {isTier3
+          ? renderTier3ImpactAndHold()
+          : resolvedGate === "choose"
+            ? renderChooseBody()
+            : resolvedGate === "handoff"
+              ? renderHandoffBody()
+              : resolvedGate === "verify"
+                ? renderVerifyBody()
+                : renderApproveBody()}
 
-                return (
-                  <div
-                    key={`${taskId}-choice-${idx}`}
-                    role="group"
-                    aria-label={choice.title ?? choice.label}
-                    onClick={() => setSelectedChoiceIdx(idx)}
-                    className={cn(
-                      "flex cursor-pointer flex-col justify-between gap-2.5 rounded-[10px] border p-3 text-left transition-[border-color,background-color,box-shadow] duration-120",
-                      isSelected
-                        ? "border-[var(--eh-accent)] bg-[var(--eh-accent-soft)]/50 shadow-[var(--eh-shadow-sm)]"
-                        : "border-[var(--eh-border)] bg-[var(--eh-surface)] hover:border-[var(--eh-outline)] hover:bg-[var(--eh-hover)]/45",
-                    )}
-                  >
-                    <div className="flex flex-col gap-2">
-                      <div className="flex flex-wrap items-center justify-between gap-1.5">
-                        <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold uppercase tracking-[0.04em] text-[var(--eh-text-muted)]">
-                          {isSelected && <Icon name="check-circle" className="h-3.5 w-3.5 text-[var(--eh-accent)]" aria-hidden="true" />}
-                          <span>{choice.label}</span>
-                        </span>
-                        <div className="flex flex-wrap items-center gap-1">
-                          {isRecommended && (
-                            <Badge tone="accent" icon={<Icon name="sparkles" className="h-2.5 w-2.5" aria-hidden="true" />}>
-                              Recommended
-                            </Badge>
-                          )}
-                          {choice.badge && <Badge tone="neutral">{choice.badge}</Badge>}
-                        </div>
-                      </div>
-
-                      {choice.title && <div className="text-[13px] font-semibold leading-snug text-[var(--eh-text)]">{choice.title}</div>}
-                      {choice.summary && <p className="text-[12px] leading-relaxed text-[var(--eh-text-muted)]">{choice.summary}</p>}
-
-                      {choice.fields && choice.fields.length > 0 && (
-                        <dl className="grid grid-cols-1 gap-1 rounded-[7px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]/60 px-2.5 py-2 text-[11.5px]">
-                          {choice.fields.slice(0, 4).map((field, fIdx) => (
-                            <div key={`${taskId}-c-${idx}-f-${fIdx}`} className="flex items-baseline justify-between gap-2">
-                              <dt className="shrink-0 text-[var(--eh-text-faint)]">{field.k}</dt>
-                              <dd className="truncate font-mono text-[11px] font-medium text-[var(--eh-text)]">{field.v}</dd>
-                            </div>
-                          ))}
-                        </dl>
-                      )}
-
-                      {choice.why && (
-                        <div className="text-[11.5px] leading-snug text-[var(--eh-text-muted)]">
-                          <span className="font-semibold text-[var(--eh-text)]">Why: </span>
-                          {choice.why}
-                        </div>
-                      )}
-                      {choice.then && (
-                        <div className="text-[11.5px] leading-snug text-[var(--eh-text-muted)]">
-                          <span className="font-semibold text-[var(--eh-text)]">Then: </span>
-                          {choice.then}
-                        </div>
-                      )}
-
-                      {mediaItems.length > 0 && (
-                        <div className="flex flex-wrap gap-1 pt-0.5">
-                          {mediaItems.map((media) => (
-                            <Chip
-                              key={media.id}
-                              label={media.name}
-                              leading={<Icon name="file-text" className="h-3 w-3" aria-hidden="true" />}
-                              onClick={() => {
-                                if (!media.url) return;
-                                const isExternalWeb = /^https?:\/\//i.test(media.url) && !media.url.includes("/uploads/");
-                                if (!isExternalWeb && onOpenFile) {
-                                  onOpenFile({ name: media.name, url: media.url });
-                                } else if (onOpenExternal) {
-                                  onOpenExternal(media.url);
-                                }
-                              }}
-                            />
-                          ))}
-                        </div>
-                      )}
-                    </div>
-
-                    <Button
-                      size="sm"
-                      variant={isSelected ? "primary" : "secondary"}
-                      loading={submitting && isSelected}
-                      disabled={submitting}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setSelectedChoiceIdx(idx);
-                        fireAndForget(onSubmitChoice(optionValue));
-                      }}
-                    >
-                      {isSelected ? `Confirm · ${choice.title ?? choice.label}` : `Pick ${choice.label}`}
-                    </Button>
-                  </div>
-                );
-              })}
-            </div>
+        {/* Tier 3 shortcut / early release feedback notice */}
+        {displayHoldWarning && (
+          <div
+            role="alert"
+            data-testid="tier3-hold-warning"
+            className="flex items-center gap-2 rounded-[8px] border border-[var(--eh-danger)]/40 bg-[var(--eh-danger-soft)] px-3 py-2 text-[12px] font-medium text-[var(--eh-danger-text)]"
+          >
+            <Icon name="shield-alert" className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>{displayHoldWarning}</span>
           </div>
-        ) : (
-          /* Plain options buttons */
-          decision.options.length > 0 && (
-            <div className="flex flex-col gap-2">
-              <div className="flex flex-wrap items-center gap-2">
-                {decision.options.map((option, idx) => {
-                  const isRecommended = decision.recommend === idx || (decision.recommend === undefined && idx === 0);
-                  return (
-                    <Button
-                      key={`${taskId}-opt-${idx}`}
-                      size="sm"
-                      variant={isRecommended ? "primary" : "secondary"}
-                      disabled={submitting}
-                      onClick={() => fireAndForget(onSubmitChoice(option))}
-                      iconLeft={isRecommended ? <Icon name="check" className="h-3.5 w-3.5" aria-hidden="true" /> : undefined}
-                    >
-                      {option}
-                    </Button>
-                  );
-                })}
-              </div>
-              {decision.notes && decision.notes.some(Boolean) && (
-                <ul className="flex flex-col gap-0.5 text-[11.5px] text-[var(--eh-text-muted)]">
-                  {decision.options.map((opt, idx) => {
-                    const note = decision.notes?.[idx];
-                    if (!note) return null;
-                    return (
-                      <li key={`${taskId}-note-${idx}`}>
-                        <span className="font-medium text-[var(--eh-text)]">{opt}: </span>
-                        {note}
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </div>
-          )
         )}
 
         {/* Interactive X Post Reply Cards */}
-        {artifacts
-          ?.filter((art) => Boolean(art.x))
-          .map((art) => (
-            <XReplyCard
-              key={`x-card-${art.id}`}
-              artifact={art}
-              compact={compact}
-              onOpenExternal={(url) => {
-                if (onOpenExternal) onOpenExternal(url);
-                else
-                  getDesktopBridge()
-                    .shell.openExternal(url)
-                    .catch(() => undefined);
-              }}
-              onMarkPosted={onMarkXPosted}
-            />
-          ))}
-
-        {/* Editable Draft Reply Panel */}
-        {typeof decision.draft === "string" && (
-          <div className="flex flex-col gap-2 rounded-[10px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] p-3">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11.5px] font-semibold uppercase tracking-[0.04em] text-[var(--eh-text-faint)]">
-                Editable draft reply
-              </span>
-              <div className="flex items-center gap-1">
-                {draftText !== decision.draft && (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => setDraftText(decision.draft ?? "")}
-                    iconLeft={<Icon name="rotate-ccw" className="h-3 w-3" aria-hidden="true" />}
-                  >
-                    Reset
-                  </Button>
-                )}
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={handleCopyDraft}
-                  iconLeft={
-                    copiedDraft ? (
-                      <Icon name="check" className="h-3 w-3 text-[var(--eh-success)]" />
-                    ) : (
-                      <Icon name="copy" className="h-3 w-3" />
-                    )
-                  }
-                >
-                  {copiedDraft ? "Copied" : "Copy"}
-                </Button>
-              </div>
-            </div>
-            <Textarea
-              aria-label={`Draft reply for ${title}`}
-              value={draftText}
-              onChange={(e) => setDraftText(e.target.value)}
-              rows={3}
-              maxRows={8}
-              disabled={submitting}
-            />
-            <div className="flex items-center justify-end gap-2">
-              <Button
-                size="sm"
-                variant="primary"
-                loading={submitting}
-                disabled={submitting || !draftText.trim()}
-                iconLeft={<Icon name="send" className="h-3.5 w-3.5" aria-hidden="true" />}
-                onClick={() => fireAndForget(onSubmitChoice(draftText.trim()))}
-              >
-                Send edited draft
-              </Button>
-            </div>
-          </div>
-        )}
+        {xArtifacts.map((art) => (
+          <XReplyCard
+            key={`x-card-${art.id}`}
+            artifact={art}
+            compact={compact}
+            onOpenExternal={(url) => {
+              if (onOpenExternal) onOpenExternal(url);
+              else
+                getDesktopBridge()
+                  .shell.openExternal(url)
+                  .catch(() => undefined);
+            }}
+            onMarkPosted={onMarkXPosted}
+          />
+        ))}
       </CardBody>
+
+      {/* Layer 2 Progressive Disclosure Footer */}
+      {(evidenceCount > 0 || onOpenTask || onOpenApprovals) && (
+        <>
+          <button
+            type="button"
+            data-testid={`evidence-toggle-${approval ? `approval-${approval.id}` : taskId}`}
+            aria-expanded={evidenceOpen}
+            onClick={() => setEvidenceOpen((prev) => !prev)}
+            className="flex w-full items-center justify-between border-t border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-4.5 py-2.5 text-left text-[12px] font-medium text-[var(--eh-text-muted)] transition-colors hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
+          >
+            <span>
+              {evidenceOpen ? "Hide" : "Show"} evidence &amp; history{evidenceCount > 0 ? ` (${evidenceCount})` : ""}
+            </span>
+            <Icon name={evidenceOpen ? "chevron-down" : "chevron-right"} className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          </button>
+
+          {evidenceOpen && (
+            <div
+              data-testid={`evidence-drawer-${approval ? `approval-${approval.id}` : taskId}`}
+              className="flex flex-col gap-3 border-t border-[var(--eh-border-subtle)] bg-[var(--eh-bg)] px-4.5 py-3.5 text-[12px]"
+            >
+              {evidence?.body && (
+                <EvidenceSection title="Task details">
+                  <p className="leading-relaxed text-[var(--eh-text-muted)]">{evidence.body}</p>
+                </EvidenceSection>
+              )}
+
+              {approval?.payloadHash && (
+                <div className="flex items-center justify-between gap-2 rounded-[9px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-3 py-2">
+                  <div className="flex min-w-0 items-center gap-2 text-[var(--eh-text-muted)]">
+                    <Icon name="lock" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-faint)]" aria-hidden="true" />
+                    <span className="shrink-0">Bound SHA-256:</span>
+                    <code className="truncate font-mono text-[11px] text-[var(--eh-text)]">{approval.payloadHash}</code>
+                  </div>
+                  <Button size="sm" variant="ghost" onClick={handleCopyHash}>
+                    {copiedHash ? "Copied" : "Copy"}
+                  </Button>
+                </div>
+              )}
+
+              {approval?.files && approval.files.length > 0 && (
+                <EvidenceSection title={`Attached files (${approval.files.length})`}>
+                  {approval.files.map((f, idx) => (
+                    <div key={`${f.sha256}-${idx}`} className="flex items-center justify-between gap-2 text-[12px]">
+                      <span className="inline-flex min-w-0 items-center gap-1.5 font-medium text-[var(--eh-text)]">
+                        <Icon name="file-text" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-accent)]" aria-hidden="true" />
+                        <span className="truncate">{f.name}</span>
+                        <Badge tone="neutral">{formatBytes(f.size)}</Badge>
+                      </span>
+                      <span className="shrink-0 font-mono text-[11px] text-[var(--eh-text-faint)]">sha256: {shortSha(f.sha256)}</span>
+                    </div>
+                  ))}
+                </EvidenceSection>
+              )}
+
+              {nonXArtifacts.length > 0 && (
+                <EvidenceSection title="Artifacts">
+                  <div className="flex flex-wrap gap-1.5">
+                    {nonXArtifacts.map((art) => (
+                      <Chip
+                        key={art.id}
+                        label={art.name}
+                        leading={<Icon name="file-text" className="h-3 w-3" aria-hidden="true" />}
+                        onClick={() => openArtifact(art)}
+                      />
+                    ))}
+                  </div>
+                </EvidenceSection>
+              )}
+
+              {evidence?.history && evidence.history.length > 0 && (
+                <EvidenceSection title="History">
+                  {evidence.history.slice(0, 4).map((moment, idx) => (
+                    <div key={`${itemKey}-hist-${idx}`} className="flex items-baseline justify-between gap-3 text-[11.5px]">
+                      <span className="text-[var(--eh-text-muted)]">{moment.text}</span>
+                      <span className="shrink-0 font-mono text-[10.5px] text-[var(--eh-text-faint)]">{formatRelativeTime(moment.at)}</span>
+                    </div>
+                  ))}
+                </EvidenceSection>
+              )}
+
+              {evidence?.runs && evidence.runs.length > 0 && (
+                <EvidenceSection title="Recent runs">
+                  {evidence.runs.slice(0, 3).map((run) => (
+                    <div key={run.id} className="flex items-center justify-between gap-2 text-[11.5px]">
+                      <span className="truncate font-medium text-[var(--eh-text)]">{run.title ?? run.thread}</span>
+                      <Badge tone={run.status === "done" ? "success" : "neutral"}>{run.status ?? "run"}</Badge>
+                    </div>
+                  ))}
+                </EvidenceSection>
+              )}
+
+              {(onOpenTask || onOpenApprovals) && (
+                <div className="flex items-center justify-end gap-2">
+                  {onOpenApprovals && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      iconRight={<Icon name="arrow-up-right" className="h-3 w-3" aria-hidden="true" />}
+                      onClick={onOpenApprovals}
+                    >
+                      Inspect in Approvals
+                    </Button>
+                  )}
+                  {onOpenTask && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      iconRight={<Icon name="arrow-up-right" className="h-3 w-3" aria-hidden="true" />}
+                      onClick={onOpenTask}
+                    >
+                      Open full task
+                    </Button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </>
+      )}
     </Card>
   );
 }
+
+export type { ApprovalDecision };

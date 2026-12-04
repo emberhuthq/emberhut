@@ -20,7 +20,17 @@ describe("Desktop router & emberhut:// deep links", () => {
     expect(routeKey({ kind: "room", roomId: 2 })).toBe("room:2");
     expect(routeKey({ kind: "task", taskId: 42 })).toBe("task:42");
     expect(routeKey({ kind: "settings", pane: "appearance" })).toBe("settings:appearance");
+    expect(routeKey({ kind: "tasks", owner: "assistant" })).toBe("tasks:assistant");
+    expect(routeKey({ kind: "tasks", owner: "owner" })).toBe("tasks:owner");
     expect(routeTitle({ kind: "needs" }, null)).toBe("Needs You");
+    expect(routeTitle({ kind: "tasks", owner: "assistant" }, null)).toBe("With Ember");
+    expect(
+      routeTitle(
+        { kind: "tasks", owner: "assistant" },
+        { ...createWorkspaceStore({ demoMode: null }).getState().state!, emberName: { name: "Nova", custom: true, at: null } },
+      ),
+    ).toBe("With Nova");
+    expect(routeTitle({ kind: "tasks", owner: "owner" }, null)).toBe("My Tasks");
   });
 
   it("parses deep links across chat, tasks, approvals, sessions, calendar, diary, party, dark, browser", () => {
@@ -33,6 +43,9 @@ describe("Desktop router & emberhut:// deep links", () => {
     expect(parseDeepLink("emberhut://sessions")).toEqual({ route: { kind: "sessions" } });
     expect(parseDeepLink("emberhut://dark")).toEqual({ route: { kind: "dark" } });
     expect(parseDeepLink("emberhut://party/4")).toEqual({ route: { kind: "party", partyId: 4 } });
+    expect(parseDeepLink("emberhut://with-agent")).toEqual({ route: { kind: "tasks", owner: "assistant" } });
+    expect(parseDeepLink("emberhut://my-tasks")).toEqual({ route: { kind: "tasks", owner: "owner" } });
+    expect(parseDeepLink("emberhut://tasks?owner=assistant")).toEqual({ route: { kind: "tasks", owner: "assistant" } });
     expect(parseDeepLink("https://emberhut.com")).toBeNull();
   });
 });
@@ -59,7 +72,7 @@ describe("SpotlightDialog & WorkspaceShell navigation", () => {
     expect(store.getState().activeRoom).toBe(3);
   });
 
-  it("navigates sidebar triage routes, maintains history, and goes back cleanly", () => {
+  it("navigates sidebar triage routes, maintains history, and goes back cleanly", async () => {
     const store = createWorkspaceStore({ demoMode: null });
     render(
       <ThemeProvider>
@@ -85,6 +98,15 @@ describe("SpotlightDialog & WorkspaceShell navigation", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
     expect(store.getState().route).toEqual({ kind: "room", roomId: 1 });
+
+    // Locus of Control navigation split: With <AgentName> and My Tasks
+    fireEvent.click(screen.getByTestId("sidebar-nav-with-agent"));
+    expect(store.getState().route).toEqual({ kind: "tasks", owner: "assistant" });
+    expect(await screen.findByTestId("tasks-page")).toHaveAttribute("data-owner-scope", "assistant");
+
+    fireEvent.click(screen.getByTestId("sidebar-nav-tasks"));
+    expect(store.getState().route).toEqual({ kind: "tasks", owner: "owner" });
+    expect(await screen.findByTestId("tasks-page")).toHaveAttribute("data-owner-scope", "owner");
   });
 
   it("gates Design System Gallery in Spotlight behind devToolsEnabled and strips dev badges from consumer workspace chrome", () => {

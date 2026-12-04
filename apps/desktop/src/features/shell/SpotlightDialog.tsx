@@ -216,6 +216,32 @@ export function SpotlightDialog({ isMac, devToolsEnabled = false }: SpotlightDia
       });
     }
 
+    const emberName = state?.emberName?.name?.trim() || "Ember";
+    items.push(
+      {
+        id: "view-with-agent",
+        section: "Views",
+        label: `With ${emberName}`,
+        subtitle: `Tasks delegated to ${emberName}`,
+        icon: <Icon name="flame" className="h-3.5 w-3.5 text-[var(--eh-warn)]" />,
+        run: () => {
+          store.getState().navigate({ kind: "tasks", owner: "assistant" });
+          close();
+        },
+      },
+      {
+        id: "view-my-tasks",
+        section: "Views",
+        label: "My Tasks",
+        subtitle: "Personal tasks assigned to you",
+        icon: <Icon name="check-square" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />,
+        run: () => {
+          store.getState().navigate({ kind: "tasks", owner: "owner" });
+          close();
+        },
+      },
+    );
+
     const simpleViews: Array<{ kind: RouteKind; route: DesktopRoute }> = [
       { kind: "needs", route: { kind: "needs" } },
       { kind: "tasks", route: { kind: "tasks" } },

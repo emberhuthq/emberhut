@@ -53,6 +53,7 @@ type OwnerFilter = "all" | "owner" | "assistant";
 
 export interface TasksPageProps {
   initialViewId?: string;
+  initialOwner?: "owner" | "assistant";
 }
 
 function StatusGlyph({ state }: { state: TaskState }) {
@@ -95,12 +96,14 @@ function parseKeywordsPreview(raw: string): { facets: FacetPick[]; rest: string 
 }
 
 /** Hierarchical Project > Area > Task > Subtask view with saved views, smart filter parsing, and quick triage actions. */
-export function TasksPage({ initialViewId }: TasksPageProps) {
+export function TasksPage({ initialViewId, initialOwner }: TasksPageProps) {
   const store = useWorkspaceStoreApi();
   const client = usePhase3Client();
   const { pushToast } = useToast();
 
   const connectionMode = useWorkspace((s) => s.connectionMode);
+  const emberName = useWorkspace((s) => s.state?.emberName?.name?.trim() || "Ember");
+  const needsTotal = useWorkspace((s) => s.state?.needs?.total ?? 0);
   const storeIssues = useWorkspace((s) => s.state?.issues ?? EMPTY_ISSUES);
   const storeAreas = useWorkspace((s) => s.state?.areas ?? EMPTY_AREAS);
   const storeProjects = useWorkspace((s) => s.state?.projects ?? EMPTY_PROJECTS);
@@ -119,7 +122,7 @@ export function TasksPage({ initialViewId }: TasksPageProps) {
   const [layout, setLayout] = useState<ViewLayout>("hierarchy");
   const [activeViewId, setActiveViewId] = useState<string>(initialViewId ?? "builtin-open");
   const [searchText, setSearchText] = useState("");
-  const [ownerFilter, setOwnerFilter] = useState<OwnerFilter>("all");
+  const [ownerFilter, setOwnerFilter] = useState<OwnerFilter>(initialOwner ?? "all");
   const [projectFilter, setProjectFilter] = useState<string>("all");
   const [areaFilter, setAreaFilter] = useState<string>("all");
   const [ultraOnly, setUltraOnly] = useState(false);
@@ -149,6 +152,10 @@ export function TasksPage({ initialViewId }: TasksPageProps) {
   useEffect(() => {
     if (initialViewId) setActiveViewId(initialViewId);
   }, [initialViewId]);
+
+  useEffect(() => {
+    setOwnerFilter(initialOwner ?? "all");
+  }, [initialOwner]);
 
   const baseViews = useMemo(() => {
     if (savedViewsOverride) return savedViewsOverride;
@@ -231,7 +238,8 @@ export function TasksPage({ initialViewId }: TasksPageProps) {
   const handleSelectView = (view: TaskView) => {
     setActiveViewId(view.id);
     setCustomFacets([]);
-    setOwnerFilter("all");
+    const hasOwnerFacet = view.filter.facets.some((f) => f.facet === "owner");
+    setOwnerFilter(hasOwnerFacet ? "all" : (initialOwner ?? "all"));
     setProjectFilter("all");
     setAreaFilter("all");
     setSearchText(view.filter.text);
@@ -424,7 +432,7 @@ export function TasksPage({ initialViewId }: TasksPageProps) {
               </Badge>
             )}
             {issue.size && <Badge tone="neutral">{issue.size}</Badge>}
-            <Badge tone={issue.owner === "owner" ? "accent" : "neutral"}>{issue.owner}</Badge>
+            <Badge tone={issue.owner === "owner" ? "accent" : "neutral"}>{issue.owner === "owner" ? "You" : emberName}</Badge>
 
             <div className="ml-1 hidden items-center gap-0.5 group-hover:flex group-focus-within:flex">
               <IconButton
@@ -478,7 +486,7 @@ export function TasksPage({ initialViewId }: TasksPageProps) {
                     {sub.title}
                   </button>
                 </div>
-                <Badge tone="neutral">{sub.owner}</Badge>
+                <Badge tone="neutral">{sub.owner === "owner" ? "You" : emberName}</Badge>
               </div>
             ))}
           </div>
@@ -487,16 +495,54 @@ export function TasksPage({ initialViewId }: TasksPageProps) {
     );
   };
 
+  const runningCount = useMemo(() => filteredIssues.filter((iss) => deriveTaskState(iss) === "running").length, [filteredIssues]);
+  const pageTitle = ownerFilter === "assistant" ? `With ${emberName}` : ownerFilter === "owner" ? "My Tasks" : "Tasks";
+
   return (
-    <div data-testid="tasks-page" className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[var(--eh-surface)]">
+    <div
+      data-testid="tasks-page"
+      data-owner-scope={ownerFilter}
+      className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[var(--eh-surface)]"
+    >
       {/* Header Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-6 py-3.5">
         <div className="flex items-center gap-2.5">
-          <h1 className="text-[17px] font-semibold tracking-[-0.02em] text-[var(--eh-text)]">Tasks</h1>
-          <Badge tone="neutral">{filteredIssues.length}</Badge>
+          {ownerFilter === "assistant" && (
+            <Icon name="flame" weight="duotone" className="h-4.5 w-4.5 text-[var(--eh-warn)]" aria-hidden="true" />
+          )}
+          <h1 className="text-[17px] font-semibold tracking-[-0.02em] text-[var(--eh-text)]">{pageTitle}</h1>
+          <Badge tone={ownerFilter === "assistant" && runningCount > 0 ? "warn" : "neutral"}>
+            {ownerFilter === "assistant"
+              ? runningCount > 0
+                ? `${runningCount} active · ${filteredIssues.length} total`
+                : `${filteredIssues.length} delegated`
+              : filteredIssues.length}
+          </Badge>
+          {ownerFilter === "assistant" && needsTotal > 0 && (
+            <Button
+              size="sm"
+              variant="subtle"
+              onClick={() => store.getState().navigate({ kind: "needs" })}
+              iconRight={<Icon name="arrow-right" className="h-3 w-3" aria-hidden="true" />}
+            >
+              View paused asks ({needsTotal})
+            </Button>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <SegmentedControl
+            size="sm"
+            aria-label="Locus of control"
+            value={ownerFilter}
+            onChange={setOwnerFilter}
+            options={[
+              { value: "all", label: "All" },
+              { value: "owner", label: "My Tasks" },
+              { value: "assistant", label: `With ${emberName}` },
+            ]}
+          />
+
           <SegmentedControl
             size="sm"
             aria-label="Task organization"
@@ -604,8 +650,8 @@ export function TasksPage({ initialViewId }: TasksPageProps) {
             onChange={setOwnerFilter}
             options={[
               { value: "all", label: "All owners" },
-              { value: "owner", label: "Owner" },
-              { value: "assistant", label: "Assistant" },
+              { value: "owner", label: "My Tasks" },
+              { value: "assistant", label: `With ${emberName}` },
             ]}
           />
         </div>
