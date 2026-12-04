@@ -77,7 +77,7 @@ describe("multi-quote desktop helpers and store actions", () => {
     ]);
   });
 
-  it("stacks multiple composer quote chips, removes individual items, clears all, and scrolls past 3 items", () => {
+  it("renders compact horizontal composer quote cards, removes individual items, clears all, and clears on Escape", () => {
     const store = createWorkspaceStore({ demoMode: "preview" });
     renderWithStore(<Composer roomId={1} roomName="Emberhut" isWorking={false} voiceSupported={false} />, store);
 
@@ -87,16 +87,23 @@ describe("multi-quote desktop helpers and store actions", () => {
     });
 
     expect(screen.getAllByTestId("composer-reply-chip")).toHaveLength(1);
+    expect(screen.getAllByTestId("quote-card-pill")).toHaveLength(1);
+    expect(screen.getByTestId("quote-card-pill")).toHaveTextContent("Reply");
     expect(screen.queryByTestId("composer-clear-all-quotes")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Quoting #102/)).not.toBeInTheDocument();
 
     act(() => {
       store.getState().addReplyTarget(1, makeTarget(101, null, true));
     });
 
+    const list = screen.getByTestId("composer-reply-list");
     expect(screen.getAllByTestId("composer-reply-chip")).toHaveLength(2);
-    expect(screen.getByText("2 quotes")).toBeInTheDocument();
+    expect(screen.getAllByTestId("quote-card-pill")).toHaveLength(2);
+    expect(screen.queryByText("2 quotes")).not.toBeInTheDocument();
     expect(screen.getByTestId("composer-clear-all-quotes")).toBeInTheDocument();
-    expect(screen.getByTestId("composer-reply-list")).not.toHaveClass("overflow-y-auto");
+    expect(list).toHaveClass("flex-nowrap", "overflow-x-auto");
+    expect(list).not.toHaveClass("overflow-y-auto");
+    expect(list).not.toHaveClass("max-h-[156px]");
 
     act(() => {
       store.getState().addReplyTarget(1, makeTarget(102, "second quoted clause"));
@@ -104,9 +111,9 @@ describe("multi-quote desktop helpers and store actions", () => {
     });
 
     expect(screen.getAllByTestId("composer-reply-chip")).toHaveLength(4);
-    expect(screen.getByText("4 quotes")).toBeInTheDocument();
-    expect(screen.getByTestId("composer-reply-list")).toHaveClass("overflow-y-auto");
-    expect(screen.getByTestId("composer-reply-list")).toHaveClass("max-h-[156px]");
+    expect(screen.queryByText("4 quotes")).not.toBeInTheDocument();
+    expect(list).toHaveClass("overflow-x-auto");
+    expect(list).not.toHaveClass("overflow-y-auto");
 
     fireEvent.click(screen.getByRole("button", { name: "Remove quote 2" }));
     expect(screen.getAllByTestId("composer-reply-chip")).toHaveLength(3);
@@ -116,6 +123,14 @@ describe("multi-quote desktop helpers and store actions", () => {
     expect(screen.queryByTestId("composer-reply-strip")).not.toBeInTheDocument();
     // Other room quote remained untouched
     expect(store.getState().replyTargets[2]).toHaveLength(1);
+
+    act(() => {
+      store.getState().addReplyTarget(1, makeTarget(104, "escape dismiss clause"));
+    });
+    expect(screen.getAllByTestId("composer-reply-chip")).toHaveLength(1);
+    fireEvent.keyDown(screen.getByTestId("composer-input"), { key: "Escape" });
+    expect(screen.queryByTestId("composer-reply-strip")).not.toBeInTheDocument();
+
     store.getState().dispose();
   });
 
@@ -250,7 +265,7 @@ describe("multi-quote desktop helpers and store actions", () => {
     liveStore.getState().dispose();
   });
 
-  it("renders stacked quotes on MessageBubble, supports legacy reply fallback, and jumps on every click", () => {
+  it("renders horizontal quote cards on MessageBubble with Reply pill, supports legacy reply fallback, and jumps on every click", () => {
     const onJump = vi.fn<(id: number) => void>();
     const multiMsg: ChatMsg = {
       id: 300,
@@ -307,6 +322,12 @@ describe("multi-quote desktop helpers and store actions", () => {
         />
       </div>,
     );
+
+    const multiStrip = screen.getByTestId("reply-quotes-300");
+    expect(multiStrip).toHaveClass("flex-nowrap", "overflow-x-auto");
+    expect(screen.getAllByTestId("quote-card-pill")).toHaveLength(4);
+    expect(screen.queryByText(/Quoted Ember/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Replying to you/)).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId("reply-quote-300"));
     fireEvent.click(screen.getByTestId("reply-quote-300-1"));

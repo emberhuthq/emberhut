@@ -23,6 +23,36 @@ export function isOpaqueHexColor(value: string | undefined): boolean {
   return /^#[0-9A-Fa-f]{6}$/.test(value ?? "");
 }
 
+export type QuoteCardVariant = "composer" | "user-bubble" | "assistant";
+
+export interface QuoteCardSurfaceStyle {
+  backgroundColor: string;
+  borderColor: string;
+  borderWidth: number;
+  borderRadius: number;
+  pillBackgroundColor: string;
+  barColor: string;
+  textColor: string;
+}
+
+/** Compact horizontal quote card surface matching composer and message bubble themes with readable AA contrast. */
+export function quoteCardSurfaceStyle(
+  colors: Pick<Palette, "surface" | "surfaceRaised" | "border" | "textSecondary" | "track" | "outline">,
+  radius: Pick<typeof tokensRadius, "md">,
+  variant: QuoteCardVariant,
+): QuoteCardSurfaceStyle {
+  const isAssistant = variant === "assistant";
+  return {
+    backgroundColor: isAssistant ? colors.surfaceRaised : colors.surface,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: radius.md,
+    pillBackgroundColor: isAssistant ? colors.surface : colors.track,
+    barColor: colors.outline,
+    textColor: colors.textSecondary,
+  };
+}
+
 /** Opaque card surface for the reply quote preview floating above the composer. */
 export function replyBarSurfaceStyle(
   colors: Pick<Palette, "surfaceRaised" | "border">,

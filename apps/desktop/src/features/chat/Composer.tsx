@@ -6,6 +6,7 @@ import { getDesktopBridge } from "@/platform/bridge.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import type { ComposerAttachment, ReplyTarget } from "@/state/workspaceStore.ts";
 import { ContextIndicator } from "./ContextIndicator.tsx";
+import { QuoteCard } from "./QuoteCard.tsx";
 import { RuntimeCapsule } from "./RuntimeCapsule.tsx";
 
 const EMPTY_ATTACHMENTS: readonly ComposerAttachment[] = [];
@@ -349,13 +350,19 @@ export function Composer({ roomId, roomName, isMac = false, isWorking, voiceSupp
   const hasReadyUpload = attachments.some((a) => Boolean(a.uploaded));
   const uploadingAny = attachments.some((a) => a.uploading);
   const canSubmit = (draft.trim().length > 0 || hasReadyUpload) && !sending && !uploadingAny;
-  const hasTopStrip = replies.length > 0 || attachments.length > 0;
   const submitLabel = !isWorking ? "Send" : busySendMode === "interrupt" ? "Interrupt & send" : "Queue";
 
   return (
     <div
       onPaste={(e) => {
         handlePaste(e).catch(() => undefined);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && replies.length > 0 && !e.defaultPrevented) {
+          e.preventDefault();
+          e.stopPropagation();
+          store.getState().clearReplyTargets(roomId);
+        }
       }}
       className="shrink-0 bg-[var(--eh-surface)] px-5 pt-2 pb-5"
     >
@@ -373,75 +380,43 @@ export function Composer({ roomId, roomName, isMac = false, isWorking, voiceSupp
       />
 
       <div className="mx-auto flex w-full max-w-[760px] flex-col rounded-[20px] border border-[var(--eh-composer-border)] bg-[var(--eh-composer-bg)] shadow-[var(--eh-shadow-composer)] transition-[border-color,box-shadow] duration-150 focus-within:border-[var(--eh-composer-focus-border)] focus-within:shadow-[var(--eh-shadow-composer-focus)]">
-        {/* Integrated Top Strip (only shown when reply quote or attachments are active) */}
-        {hasTopStrip && (
-          <div className="flex flex-col gap-2 rounded-t-[19px] border-b border-[var(--eh-border-subtle)] bg-[var(--eh-composer-strip-bg)] px-3.5 py-2">
-            {replies.length > 0 && (
-              <div data-testid="composer-reply-strip" className="flex flex-col gap-1.5">
-                {replies.length > 1 && (
-                  <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-[var(--eh-text-muted)]">
-                    <span>{replies.length} quotes</span>
-                    <button
-                      type="button"
-                      data-testid="composer-clear-all-quotes"
-                      onClick={() => store.getState().clearReplyTargets(roomId)}
-                      className="text-[11px] font-medium text-[var(--eh-accent)] transition-opacity hover:opacity-80"
-                    >
-                      Clear all
-                    </button>
-                  </div>
-                )}
-                <div
-                  data-testid="composer-reply-list"
-                  className={cn("flex flex-col gap-1.5", replies.length > 3 && "max-h-[156px] overflow-y-auto pr-0.5")}
-                >
-                  {replies.map((reply, index) => (
-                    <div
-                      key={`${reply.messageId}-${index}`}
-                      data-testid="composer-reply-chip"
-                      className="flex items-start justify-between gap-2 rounded-[8px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)]/70 px-2.5 py-1.5"
-                    >
-                      <div className="flex min-w-0 flex-1 items-start gap-2 border-l-2 border-[var(--eh-accent)] pl-2">
-                        {reply.quotedExcerpt ? (
-                          <Icon name="quote" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--eh-accent)]" aria-hidden="true" />
-                        ) : (
-                          <Icon name="reply" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--eh-accent)]" aria-hidden="true" />
-                        )}
-                        <div className="min-w-0 flex-1">
-                          <div className="text-[11px] font-medium text-[var(--eh-accent)]">
-                            {reply.quotedExcerpt
-                              ? `Quoting ${reply.mine ? "you" : `#${reply.messageId}`}`
-                              : `Replying to ${reply.mine ? "you" : `#${reply.messageId}`}`}
-                          </div>
-                          <div className={cn("truncate text-[12px] text-[var(--eh-text-muted)]", reply.quotedExcerpt && "italic")}>
-                            {reply.quotedExcerpt ?? reply.previewText}
-                          </div>
-                        </div>
-                      </div>
-                      <IconButton
-                        size="sm"
-                        variant="ghost"
-                        aria-label={replies.length > 1 ? `Remove quote ${index + 1}` : "Clear reply quote"}
-                        icon={<Icon name="x" className="h-3.5 w-3.5" />}
-                        onClick={() => store.getState().removeReplyTarget(roomId, index)}
-                      />
-                    </div>
-                  ))}
-                </div>
-              </div>
+        {/* Horizontal multi-quote card strip inside top of composer */}
+        {replies.length > 0 && (
+          <div data-testid="composer-reply-strip" className="flex items-start gap-2 px-3 pt-3 pb-0.5">
+            <div
+              data-testid="composer-reply-list"
+              className="flex min-w-0 flex-1 flex-nowrap items-stretch gap-2 overflow-x-auto pb-1 [scrollbar-width:thin]"
+            >
+              {replies.map((reply, index) => (
+                <QuoteCard
+                  key={`${reply.messageId}-${index}`}
+                  text={reply.quotedExcerpt ?? reply.previewText}
+                  surface="composer"
+                  testId="composer-reply-chip"
+                  onRemove={() => store.getState().removeReplyTarget(roomId, index)}
+                  removeLabel={replies.length > 1 ? `Remove quote ${index + 1}` : "Clear reply quote"}
+                />
+              ))}
+            </div>
+            {replies.length > 1 && (
+              <button
+                type="button"
+                data-testid="composer-clear-all-quotes"
+                aria-label="Clear all quotes"
+                onClick={() => store.getState().clearReplyTargets(roomId)}
+                className="mt-0.5 shrink-0 rounded-full px-2 py-1 text-[11px] font-medium text-[var(--eh-text-faint)] transition-colors duration-150 hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
+              >
+                Clear
+              </button>
             )}
+          </div>
+        )}
 
-            {attachments.length > 0 && (
-              <div data-testid="composer-attachments-strip" className="flex flex-wrap items-center gap-2 pt-1 pr-1">
-                {attachments.map((att) => (
-                  <ComposerAttachmentItem
-                    key={att.id}
-                    attachment={att}
-                    onRemove={() => store.getState().removeAttachment(roomId, att.id)}
-                  />
-                ))}
-              </div>
-            )}
+        {attachments.length > 0 && (
+          <div data-testid="composer-attachments-strip" className="flex flex-wrap items-center gap-2 px-3.5 pt-2.5 pb-1">
+            {attachments.map((att) => (
+              <ComposerAttachmentItem key={att.id} attachment={att} onRemove={() => store.getState().removeAttachment(roomId, att.id)} />
+            ))}
           </div>
         )}
 

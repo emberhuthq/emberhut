@@ -52,6 +52,24 @@ describe("Theme tokens and WCAG AA contrast", () => {
             const pill = tintedPillColors(statusHex, tokens.surface);
             expect(contrastRatio(pill.text, pill.fill)).toBeGreaterThanOrEqual(4.5);
           }
+
+          for (const [scheme, vars] of [
+            [baseTokens === preset.dark ? "dark" : "light", tokensToCssVars(tokens, baseTokens === preset.dark ? "dark" : "light")],
+          ] as const) {
+            expect(contrastRatio(tokens.muted, vars["--eh-quote-card-bg"] ?? ""), `${preset.id} ${scheme} card`).toBeGreaterThanOrEqual(
+              4.5,
+            );
+            expect(contrastRatio(tokens.muted, vars["--eh-quote-bubble-bg"] ?? ""), `${preset.id} ${scheme} bubble`).toBeGreaterThanOrEqual(
+              4.5,
+            );
+            expect(
+              contrastRatio(tokens.muted, vars["--eh-quote-surface-bg"] ?? ""),
+              `${preset.id} ${scheme} surface`,
+            ).toBeGreaterThanOrEqual(4.5);
+            expect(contrastRatio(tokens.muted, vars["--eh-quote-pill-bg"] ?? ""), `${preset.id} ${scheme} pill`).toBeGreaterThanOrEqual(
+              4.5,
+            );
+          }
         }
       }
     }

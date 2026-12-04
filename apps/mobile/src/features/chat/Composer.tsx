@@ -6,7 +6,7 @@ import { inBackground } from "@/log";
 import { monoFont, useTheme } from "@/theme";
 import { ActionSheet, Glass, Icon, Text, type IconName } from "@/ui";
 import { appendSaid, busySendHint, sendAction, slashMatches, slopFor, type SlashShortcut } from "./composerText";
-import { composerFieldRadius, errorBannerSurfaceStyle, replyBarSurfaceStyle, uploadStripSurfaceStyle } from "./composerSurface";
+import { composerFieldRadius, errorBannerSurfaceStyle, uploadStripSurfaceStyle } from "./composerSurface";
 import { QuoteView } from "./QuoteView";
 import type { Upload } from "./uploads";
 import { useDictation } from "./useDictation";
@@ -135,69 +135,8 @@ export function Composer({
     else clear();
   };
 
-  const quoteRows = activeQuotes.map((quote, index) => (
-    <View
-      key={`${quote.id}-${index}`}
-      style={[
-        styles.replyRow,
-        { gap: spacing.sm },
-        index > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, paddingTop: spacing.xs },
-      ]}
-    >
-      <View style={styles.quoteFill}>
-        <QuoteView quote={quote} />
-      </View>
-      <Pressable
-        onPress={() => (onRemoveQuote ? onRemoveQuote(index) : onUnquote?.())}
-        accessibilityRole="button"
-        accessibilityLabel={activeQuotes.length > 1 ? `Remove quote ${index + 1}` : "Don't reply to it"}
-        hitSlop={replyCloseSlop}
-        style={({ pressed }) => [
-          styles.replyClose,
-          { backgroundColor: colors.surface, borderColor: colors.border },
-          pressed && styles.pressed,
-        ]}
-      >
-        <Icon name="close" size={16} color={colors.textSecondary} />
-      </Pressable>
-    </View>
-  ));
-
   return (
     <View style={[styles.dock, { gap: spacing.xs + 2 }]}>
-      {activeQuotes.length > 0 && (
-        <View
-          testID="composer-reply-bar"
-          style={[styles.replyBar, replyBarSurfaceStyle(colors, radius, spacing, StyleSheet.hairlineWidth), { gap: spacing.xs }]}
-        >
-          {activeQuotes.length > 1 && (
-            <View style={styles.replyHeader}>
-              <Text variant="caption" tone="secondary" weight="600">
-                {activeQuotes.length} quotes
-              </Text>
-              <Pressable
-                onPress={() => (onClearQuotes ? onClearQuotes() : onUnquote?.())}
-                accessibilityRole="button"
-                accessibilityLabel="Clear all quotes"
-                testID="composer-clear-all-quotes"
-                hitSlop={6}
-                style={({ pressed }) => pressed && styles.pressed}
-              >
-                <Text variant="caption" tone="accent" weight="600">
-                  Clear all
-                </Text>
-              </Pressable>
-            </View>
-          )}
-          {activeQuotes.length > 3 ? (
-            <ScrollView style={styles.replyScroll} contentContainerStyle={{ gap: spacing.xs }} nestedScrollEnabled>
-              {quoteRows}
-            </ScrollView>
-          ) : (
-            <View style={{ gap: spacing.xs }}>{quoteRows}</View>
-          )}
-        </View>
-      )}
       {shortcuts.length > 0 && <Shortcuts items={shortcuts} onPick={(s) => setText(s.text)} />}
       {uploads.uploads.length > 0 && <UploadStrip uploads={uploads.uploads} onRemove={uploads.remove} />}
       {voice.error && <ErrorLine text={voice.error} onHide={voice.clearError} />}
@@ -215,52 +154,96 @@ export function Composer({
           expo-glass-effect's wait for visibility doesn't always put it back. The white text then sits straight on the
           messages and pictures under it and can't be read. So the glass (and the field in it, whose text is the screen's)
           is made afresh once the box is shown, at full opacity. */}
-      <Glass key={hidden ? "hidden" : "shown"} style={[styles.field, { borderRadius: composerFieldRadius(radius) }]}>
-        <IconButton
-          icon="add"
-          label={onQuickNote ? "Attach a picture or file, or write a quick note" : "Attach a picture or file"}
-          onPress={() => setAttaching(true)}
-          disabled={disabled}
-        />
-        <TextInput
-          ref={inputRef}
-          value={text}
-          onChangeText={setText}
-          placeholder={voice.listening ? "Listening… tap the mic to stop" : placeholder}
-          placeholderTextColor={colors.textTertiary}
-          multiline
-          editable={!disabled}
-          style={[type.body, styles.input, { color: colors.text }]}
-          accessibilityLabel={placeholder}
-        />
-        {dictation && (
-          <Pressable
-            onPress={voice.toggle}
-            disabled={disabled || voice.preparing}
-            accessibilityRole="button"
-            accessibilityLabel={voice.listening ? "Stop dictation" : voice.preparing ? "Turning your words into text" : "Dictate"}
-            hitSlop={inlineSlop}
-            style={({ pressed }) => [styles.inline, pressed && styles.pressed]}
-          >
-            {voice.preparing ? (
-              <ActivityIndicator color={colors.textSecondary} />
-            ) : (
-              <Icon name={voice.listening ? "stop-circle" : "mic-outline"} color={voice.listening ? colors.danger : colors.textSecondary} />
-            )}
-          </Pressable>
+      <Glass key={hidden ? "hidden" : "shown"} style={[styles.composerBox, { borderRadius: composerFieldRadius(radius) }]}>
+        {activeQuotes.length > 0 && (
+          <View testID="composer-reply-bar" style={styles.quoteTray}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={[styles.quoteScroll, { gap: spacing.sm }]}
+            >
+              {activeQuotes.map((quote, index) => (
+                <QuoteView
+                  key={`${quote.id}-${index}`}
+                  quote={quote}
+                  variant="composer"
+                  testID="composer-reply-chip"
+                  onRemove={() => (onRemoveQuote ? onRemoveQuote(index) : onUnquote?.())}
+                  removeLabel={activeQuotes.length > 1 ? `Remove quote ${index + 1}` : "Clear reply quote"}
+                />
+              ))}
+              {activeQuotes.length > 1 && (
+                <Pressable
+                  onPress={() => (onClearQuotes ? onClearQuotes() : onUnquote?.())}
+                  accessibilityRole="button"
+                  accessibilityLabel="Clear all quotes"
+                  testID="composer-clear-all-quotes"
+                  hitSlop={6}
+                  style={({ pressed }) => [
+                    styles.clearAllPill,
+                    { backgroundColor: colors.track, borderColor: colors.border },
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <Text variant="caption" tone="secondary" weight="600">
+                    Clear
+                  </Text>
+                </Pressable>
+              )}
+            </ScrollView>
+          </View>
         )}
-        {stopOnly && (
-          <TurnButton label="Stop" icon="stop" tone="danger" onPress={() => turn.onStop()} a11y="Stop this turn" disabled={disabled} />
-        )}
-        {action !== "none" && !choosing && !stopOnly && (
-          <SendButton
-            action={action}
-            onPress={() => send()}
-            stopLabel={turn ? "Stop this turn" : stopLabel}
-            sendLabel={workingHint}
+        <View style={styles.field}>
+          <IconButton
+            icon="add"
+            label={onQuickNote ? "Attach a picture or file, or write a quick note" : "Attach a picture or file"}
+            onPress={() => setAttaching(true)}
             disabled={disabled}
           />
-        )}
+          <TextInput
+            ref={inputRef}
+            value={text}
+            onChangeText={setText}
+            placeholder={voice.listening ? "Listening… tap the mic to stop" : placeholder}
+            placeholderTextColor={colors.textTertiary}
+            multiline
+            editable={!disabled}
+            style={[type.body, styles.input, { color: colors.text }]}
+            accessibilityLabel={placeholder}
+          />
+          {dictation && (
+            <Pressable
+              onPress={voice.toggle}
+              disabled={disabled || voice.preparing}
+              accessibilityRole="button"
+              accessibilityLabel={voice.listening ? "Stop dictation" : voice.preparing ? "Turning your words into text" : "Dictate"}
+              hitSlop={inlineSlop}
+              style={({ pressed }) => [styles.inline, pressed && styles.pressed]}
+            >
+              {voice.preparing ? (
+                <ActivityIndicator color={colors.textSecondary} />
+              ) : (
+                <Icon
+                  name={voice.listening ? "stop-circle" : "mic-outline"}
+                  color={voice.listening ? colors.danger : colors.textSecondary}
+                />
+              )}
+            </Pressable>
+          )}
+          {stopOnly && (
+            <TurnButton label="Stop" icon="stop" tone="danger" onPress={() => turn.onStop()} a11y="Stop this turn" disabled={disabled} />
+          )}
+          {action !== "none" && !choosing && !stopOnly && (
+            <SendButton
+              action={action}
+              onPress={() => send()}
+              stopLabel={turn ? "Stop this turn" : stopLabel}
+              sendLabel={workingHint}
+              disabled={disabled}
+            />
+          )}
+        </View>
       </Glass>
       {choosing && (
         <View style={[styles.row, { gap: spacing.sm }]}>
@@ -534,30 +517,19 @@ function UploadStrip({ uploads, onRemove }: { uploads: readonly Upload[]; onRemo
 // button's touch area reaches the app's minimum (minTap, 44 pt) through its hit slop, whatever it looks like.
 const inlineSize = 32;
 const inlineSlop = slopFor(inlineSize);
-const replyCloseSize = 26;
-const replyCloseSlop = slopFor(replyCloseSize);
 const removeSize = 20;
 const removeSlop = slopFor(removeSize);
 const styles = StyleSheet.create({
   dock: { paddingHorizontal: 10, paddingTop: 6, paddingBottom: 6 },
-  replyBar: {
-    elevation: 2,
-    shadowColor: "#000000",
-    shadowOpacity: 0.08,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 2 },
-  },
-  replyHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  replyScroll: { maxHeight: 168 },
-  replyRow: { flexDirection: "row", alignItems: "center" },
-  quoteFill: { flex: 1, minWidth: 0 },
-  replyClose: {
-    width: replyCloseSize,
-    height: replyCloseSize,
-    borderRadius: replyCloseSize / 2,
+  composerBox: { flexDirection: "column" },
+  quoteTray: { paddingTop: 10, paddingBottom: 2 },
+  quoteScroll: { paddingHorizontal: 10, alignItems: "flex-start" },
+  clearAllPill: {
+    alignSelf: "flex-start",
+    borderRadius: 999,
     borderWidth: StyleSheet.hairlineWidth,
-    alignItems: "center",
-    justifyContent: "center",
+    paddingHorizontal: 10,
+    paddingVertical: 5,
   },
   uploadTray: { overflow: "hidden" },
   row: { flexDirection: "row", alignItems: "center" },

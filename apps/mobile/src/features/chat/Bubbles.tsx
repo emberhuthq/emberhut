@@ -1,5 +1,5 @@
 import { memo, useMemo, type ReactNode } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import type { AnchorThread, ChatFile, ChatQuote, MessageRef, RollupMeta, TaskStatus, TraceSummary } from "@/api";
 import { ServerImage } from "@/features/files/ServerImage";
 import { useTheme } from "@/theme";
@@ -46,6 +46,52 @@ function PinBadge() {
 
 function inlineImage(url: string, alt: string): ReactNode {
   return <ServerImage path={url} style={styles.inlineImage} resizeMode="contain" accessibilityLabel={alt || "Picture"} />;
+}
+
+function BubbleQuotesStrip({
+  quotes,
+  onBubble,
+  onQuote,
+}: {
+  quotes: readonly ChatQuote[];
+  onBubble: boolean;
+  onQuote?: (id: number) => void;
+}) {
+  const { spacing } = useTheme();
+  if (quotes.length === 0) return null;
+  if (quotes.length === 1) {
+    const quote = quotes[0]!;
+    return (
+      <Pressable
+        onPress={onQuote ? () => onQuote(quote.id) : undefined}
+        accessibilityRole={onQuote ? "button" : undefined}
+        accessibilityHint="Shows the message it replies to"
+        style={styles.singleQuote}
+      >
+        <QuoteView quote={quote} onBubble={onBubble} />
+      </Pressable>
+    );
+  }
+  return (
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      nestedScrollEnabled
+      testID="bubble-quotes-scroll"
+      contentContainerStyle={{ gap: spacing.sm }}
+    >
+      {quotes.map((quote, index) => (
+        <Pressable
+          key={`${quote.id}-${index}`}
+          onPress={onQuote ? () => onQuote(quote.id) : undefined}
+          accessibilityRole={onQuote ? "button" : undefined}
+          accessibilityHint="Shows the message it replies to"
+        >
+          <QuoteView quote={quote} onBubble={onBubble} />
+        </Pressable>
+      ))}
+    </ScrollView>
+  );
 }
 
 /** Your words: in your color, on the right; the message it answers quoted on top. */
@@ -103,20 +149,7 @@ export const UserBubble = memo(function UserBubble({
             paddingVertical: spacing.sm + 1,
           }}
         >
-          {hasQuotes && (
-            <View style={{ gap: spacing.xs }}>
-              {quoteItems.map((quote, index) => (
-                <Pressable
-                  key={`${quote.id}-${index}`}
-                  onPress={onQuote ? () => onQuote(quote.id) : undefined}
-                  accessibilityRole={onQuote ? "button" : undefined}
-                  accessibilityHint="Shows the message it replies to"
-                >
-                  <QuoteView quote={quote} onBubble />
-                </Pressable>
-              ))}
-            </View>
-          )}
+          {hasQuotes && <BubbleQuotesStrip quotes={quoteItems} onBubble onQuote={onQuote} />}
           {words && <Markdown text={text} color={colors.onBubbleMine} breaks taskRefs onLink={onLink} image={inlineImage} />}
         </Pressable>
       ) : null}
@@ -205,20 +238,7 @@ export const AssistantBubble = memo(function AssistantBubble({
         ) : (
           <Attachments files={files} />
         ))}
-      {quoteItems.length > 0 && (
-        <View style={{ gap: spacing.xs }}>
-          {quoteItems.map((quote, index) => (
-            <Pressable
-              key={`${quote.id}-${index}`}
-              onPress={onQuote ? () => onQuote(quote.id) : undefined}
-              accessibilityRole={onQuote ? "button" : undefined}
-              accessibilityHint="Shows the message it replies to"
-            >
-              <QuoteView quote={quote} />
-            </Pressable>
-          ))}
-        </View>
-      )}
+      {quoteItems.length > 0 && <BubbleQuotesStrip quotes={quoteItems} onBubble={false} onQuote={onQuote} />}
       {words && (
         <Pressable
           testID="assistant-bubble"
@@ -284,4 +304,5 @@ const styles = StyleSheet.create({
   stamp: { paddingTop: 10, paddingBottom: 2 },
   inlineImage: { width: 240, height: 180, borderRadius: 12 },
   pinBadge: { flexDirection: "row", alignItems: "center", gap: 4 },
+  singleQuote: { alignSelf: "flex-start" },
 });

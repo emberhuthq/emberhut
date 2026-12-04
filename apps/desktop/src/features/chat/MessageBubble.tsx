@@ -8,6 +8,7 @@ import { MessageAttachments } from "./MessageAttachments.tsx";
 import { EventBatch } from "./EventBatch.tsx";
 import { isRollup } from "./eventRows.ts";
 import { buildExtraMessageMenuEntries, formatForPasting } from "./messageExtraActions.ts";
+import { QuoteCard } from "./QuoteCard.tsx";
 import { canQuoteMessage, readDomMessageSelection } from "./quoteSelection.ts";
 import { messageQuotesOf } from "./quoteTargets.ts";
 
@@ -198,24 +199,19 @@ export function MessageBubble({
 
   const quoteItems = messageQuotesOf(message);
   const sharedQuoteBlock = quoteItems.length > 0 && (
-    <div data-testid={`reply-quotes-${message.id}`} className="flex flex-col gap-1.5">
+    <div
+      data-testid={`reply-quotes-${message.id}`}
+      className="flex max-w-full min-w-0 flex-nowrap items-stretch gap-2 overflow-x-auto pb-0.5 [scrollbar-width:thin]"
+    >
       {quoteItems.map((quote, index) => (
-        <button
+        <QuoteCard
           key={`${quote.id}-${index}`}
-          type="button"
+          text={quote.text}
+          surface={message.mine ? "user-bubble" : "assistant"}
+          testId={index === 0 ? `reply-quote-${message.id}` : `reply-quote-${message.id}-${index}`}
+          ariaLabel={`Jump to replied message: ${quote.text.slice(0, 80)}`}
           onClick={() => onJumpToMessage(quote.id)}
-          data-testid={index === 0 ? `reply-quote-${message.id}` : `reply-quote-${message.id}-${index}`}
-          className="flex flex-col gap-0.5 rounded-[8px] border-l-2 border-[var(--eh-accent)]/75 bg-[var(--eh-surface-raised)]/70 px-2.5 py-1.5 text-left text-[var(--eh-text-muted)] transition-opacity hover:opacity-85"
-        >
-          <div className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--eh-accent)]">
-            {quote.quoted && <Icon name="quote" className="h-3 w-3 shrink-0" aria-hidden="true" />}
-            <span>{quote.quoted ? `Quoted ${quote.mine ? "you" : authorLabel}` : `Replying to ${quote.mine ? "you" : authorLabel}`}</span>
-            <Icon name="arrow-up-right" className="ml-auto h-3 w-3 shrink-0 opacity-70" />
-          </div>
-          <p className={cn("line-clamp-3 text-[12px] leading-[1.45] text-[var(--eh-text-muted)]", quote.quoted && "italic")}>
-            {quote.text}
-          </p>
-        </button>
+        />
       ))}
     </div>
   );
@@ -308,7 +304,7 @@ export function MessageBubble({
             isHighlighted && "bg-[var(--eh-accent-soft)] px-2 ring-2 ring-[var(--eh-accent)]",
           )}
         >
-          <div className="flex max-w-[78%] items-end gap-1.5">
+          <div className="flex max-w-[78%] min-w-0 items-end gap-1.5">
             {quickActionButtons}
             <div className="flex min-w-0 flex-col gap-2 rounded-[18px] rounded-br-[6px] border border-[var(--eh-bubble-mine-edge)] bg-[var(--eh-bubble-mine)] px-4 py-2.5 text-[14px] leading-[1.58] text-[var(--eh-on-bubble-mine)] shadow-[var(--eh-shadow-xs)]">
               {sharedQuoteBlock}

@@ -7,6 +7,7 @@ import {
   computeChatBottomInset,
   errorBannerSurfaceStyle,
   isOpaqueHexColor,
+  quoteCardSurfaceStyle,
   replyBarSurfaceStyle,
   SCROLL_TO_BOTTOM_GAP,
   uploadStripSurfaceStyle,
@@ -52,6 +53,23 @@ describe("composer dock opaque surfaces", () => {
         expect(error.borderColor, label).toBe(colors.danger);
         expect(error.borderWidth, label).toBeGreaterThan(0);
         expect(contrast(colors.danger, error.backgroundColor), label).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
+  it("gives compact quote cards opaque bordered surfaces and AA contrast across all variants", () => {
+    for (const preset of builtInTheme.presets) {
+      for (const scheme of ["light", "dark"] as const) {
+        const colors = paletteFrom(preset[scheme], scheme);
+        for (const variant of ["composer", "user-bubble", "assistant"] as const) {
+          const card = quoteCardSurfaceStyle(colors, radius, variant);
+          const label = `${preset.id} ${scheme} ${variant}`;
+          expect(isOpaqueHexColor(card.backgroundColor), label).toBe(true);
+          expect(isOpaqueHexColor(card.pillBackgroundColor), label).toBe(true);
+          expect(card.borderWidth, label).toBe(1);
+          expect(contrast(card.textColor, card.backgroundColor), label).toBeGreaterThanOrEqual(4.5);
+          expect(contrast(card.textColor, card.pillBackgroundColor), label).toBeGreaterThanOrEqual(4.5);
+        }
       }
     }
   });

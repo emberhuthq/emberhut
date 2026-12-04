@@ -1,7 +1,7 @@
 import { createRequire } from "node:module";
 import React, { type ReactElement, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { UserBubble } from "./Bubbles";
+import { AssistantBubble, UserBubble } from "./Bubbles";
 import { Composer } from "./Composer";
 
 const { renderToStaticMarkup } = createRequire(import.meta.url)("react-dom/server") as {
@@ -27,7 +27,11 @@ vi.mock("react-native", () => ({
       {children}
     </button>
   ),
-  ScrollView: ({ children }: { children?: ReactNode }) => <div data-scroll="true">{children}</div>,
+  ScrollView: ({ children, horizontal, testID }: { children?: ReactNode; horizontal?: boolean; testID?: string }) => (
+    <div data-testid={testID} data-scroll="true" data-horizontal={String(Boolean(horizontal))}>
+      {children}
+    </div>
+  ),
   StyleSheet: {
     hairlineWidth: 1,
     absoluteFill: {},
@@ -64,6 +68,10 @@ vi.mock("@/theme", () => ({
       bubbleMine: "#23262E",
       onBubbleMine: "#F2F3F5",
       bubbleTheirs: "#181A1F",
+      track: "#181A1F",
+      raised: "#23262E",
+      raisedEdge: "#343844",
+      outline: "#343844",
       danger: "#F87171",
       warning: "#FBBF24",
       done: "#34D399",
@@ -116,8 +124,8 @@ vi.mock("./TraceRow", () => ({ TraceRow: () => null }));
 vi.mock("./RefChips", () => ({ RefChips: () => null }));
 vi.mock("@/features/files/ServerImage", () => ({ ServerImage: () => null }));
 
-describe("Mobile multi-quote Composer and UserBubble rendering", () => {
-  it("renders stacked composer quote chips with count, Clear all, and scroll container past 3 quotes", () => {
+describe("Mobile multi-quote Composer and Bubble rendering", () => {
+  it("renders horizontal composer quote cards with Reply pill, remove actions, and Clear affordance without N quotes header", () => {
     const quotes = [
       { id: 10, mine: false, text: "First quoted excerpt", quoted: true },
       { id: 10, mine: false, text: "Second quoted excerpt", quoted: true },
@@ -138,16 +146,23 @@ describe("Mobile multi-quote Composer and UserBubble rendering", () => {
     );
 
     expect(html).toContain('data-testid="composer-reply-bar"');
-    expect(html).toContain("4 quotes");
+    expect(html).toContain('data-testid="composer-reply-chip"');
+    expect(html).toContain('data-testid="quote-card-pill"');
+    expect(html).toContain(">Reply<");
+    expect(html).not.toContain("4 quotes");
+    expect(html).not.toContain("#10");
+    expect(html).toContain('aria-label="Remove quote 1"');
+    expect(html).toContain('aria-label="Remove quote 4"');
     expect(html).toContain('data-testid="composer-clear-all-quotes"');
     expect(html).toContain("First quoted excerpt");
     expect(html).toContain("Second quoted excerpt");
     expect(html).toContain("Third whole message");
     expect(html).toContain("Fourth quoted excerpt");
     expect(html).toContain('data-scroll="true"');
+    expect(html).toContain('data-horizontal="true"');
   });
 
-  it("renders all stacked quotes on UserBubble and falls back cleanly to legacy reply", () => {
+  it("renders horizontal quote cards on UserBubble and AssistantBubble and falls back cleanly to single/legacy reply", () => {
     const multiHtml = renderToStaticMarkup(
       <UserBubble
         text="Reply to both"
@@ -161,6 +176,11 @@ describe("Mobile multi-quote Composer and UserBubble rendering", () => {
       />,
     );
 
+    expect(multiHtml).toContain('data-testid="bubble-quotes-scroll"');
+    expect(multiHtml).toContain('data-horizontal="true"');
+    expect(multiHtml).toContain('data-testid="quote-card-pill"');
+    expect(multiHtml).toContain(">Reply<");
+    expect(multiHtml).not.toContain("#5");
     expect(multiHtml).toContain("Point A");
     expect(multiHtml).toContain("Point B");
     expect(multiHtml).toContain("Reply to both");
@@ -168,7 +188,25 @@ describe("Mobile multi-quote Composer and UserBubble rendering", () => {
     const legacyHtml = renderToStaticMarkup(
       <UserBubble text="Legacy answer" reply={{ id: 2, mine: false, text: "Single legacy target" }} onLink={vi.fn()} onQuote={vi.fn()} />,
     );
+    expect(legacyHtml).not.toContain('data-testid="bubble-quotes-scroll"');
+    expect(legacyHtml).toContain('data-testid="quote-card-pill"');
     expect(legacyHtml).toContain("Single legacy target");
     expect(legacyHtml).toContain("Legacy answer");
+
+    const assistantHtml = renderToStaticMarkup(
+      <AssistantBubble
+        text="Assistant answer"
+        quotes={[
+          { id: 7, mine: true, text: "Clause X", quoted: true },
+          { id: 8, mine: false, text: "Clause Y", quoted: true },
+        ]}
+        onLink={vi.fn()}
+        onQuote={vi.fn()}
+        taskStatus={() => undefined}
+      />,
+    );
+    expect(assistantHtml).toContain('data-testid="bubble-quotes-scroll"');
+    expect(assistantHtml).toContain("Clause X");
+    expect(assistantHtml).toContain("Clause Y");
   });
 });
