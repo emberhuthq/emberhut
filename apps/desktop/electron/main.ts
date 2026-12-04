@@ -5,6 +5,7 @@ import {
   nativeImage,
   nativeTheme,
   powerMonitor,
+  protocol,
   safeStorage,
   session,
   shell,
@@ -17,9 +18,10 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { IPC_CHANNELS, type MenuAction, type MenuSyncState } from "../src/shared/ipc.ts";
-import { APP_CONTENT_SECURITY_POLICY, isAppRequestAllowed } from "../src/shared/netPolicy.ts";
+import { APP_CONTENT_SECURITY_POLICY, HTML_PREVIEW_SCHEME, isAppRequestAllowed, isHtmlPreviewUrl } from "../src/shared/netPolicy.ts";
 import { AccountAuthManager, AccountVault, resolveAccountConfigFromEnv } from "./accountAuth.ts";
 import { CredentialStore } from "./credentials.ts";
+import { HtmlPreviewStore, handleHtmlPreviewRequest } from "./htmlPreview.ts";
 import { fetchLoopbackProber, findServerBinary, HutSidecar, nodeProcessRunner, nodeSidecarFs, resolveHutPaths } from "./hutSidecar.ts";
 import { normalizeExternalUrl, registerIpcHandlers } from "./ipc.ts";
 import { AppLockController, createElectronLockBackend } from "./lock.ts";
@@ -37,6 +39,29 @@ let closeToTray = false;
 let menuState: MenuSyncState = { sidebarOpen: true, emberName: null };
 let appLock: AppLockController | null = null;
 let accountAuth: AccountAuthManager | null = null;
+const htmlPreviewStore = new HtmlPreviewStore();
+
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: HTML_PREVIEW_SCHEME,
+    privileges: {
+      standard: true,
+      secure: true,
+      supportFetchAPI: false,
+      corsEnabled: false,
+      bypassCSP: false,
+    },
+  },
+]);
+
+function safeFrameUrl(frame: { url?: string } | null | undefined): string {
+  if (!frame) return "";
+  try {
+    return typeof frame.url === "string" ? frame.url : "";
+  } catch {
+    return "";
+  }
+}
 
 function windowPrefsPath(): string {
   return path.join(app.getPath("userData"), "window-prefs.json");
@@ -458,7 +483,10 @@ function createMainWindow(): BrowserWindow {
   });
 
   win.on("closed", () => {
-    if (mainWindow === win) mainWindow = null;
+    if (mainWindow === win) {
+      htmlPreviewStore.clear();
+      mainWindow = null;
+    }
   });
 
   win.on("hide", () => {
@@ -482,6 +510,13 @@ function createMainWindow(): BrowserWindow {
     const safe = normalizeExternalUrl(url);
     if (safe) shell.openExternal(safe).catch(() => undefined);
     return { action: "deny" };
+  });
+
+  win.webContents.on("will-frame-navigate", (details) => {
+    if (details.isMainFrame) return;
+    if (isHtmlPreviewUrl(safeFrameUrl(details.frame)) && !isHtmlPreviewUrl(details.url)) {
+      details.preventDefault();
+    }
   });
 
   win.webContents.on("will-navigate", (event, url) => {
@@ -544,6 +579,10 @@ if (!gotSingleInstance) {
         return false;
       };
 
+      session.defaultSession.protocol.handle(HTML_PREVIEW_SCHEME, (request) => {
+        return handleHtmlPreviewRequest(htmlPreviewStore, request);
+      });
+
       const allowedPermissions = new Set(["media", "notifications", "clipboard-sanitized-write", "fullscreen"]);
       session.defaultSession.setPermissionRequestHandler((webContents, permission, callback, details) => {
         const requesterUrl = details?.requestingUrl || webContents.getURL();
@@ -556,10 +595,17 @@ if (!gotSingleInstance) {
       });
 
       // The CSP takes plain http and ws (a hut on a LAN or private mesh address has no certificate);
-      // this keeps that plain traffic from the app window to loopback, private and local hosts.
+      // this keeps that plain traffic from the app window to loopback, private and local hosts,
+      // and ensures isolated HTML preview subframes cannot initiate external network requests.
       session.defaultSession.webRequest.onBeforeRequest((details, callback) => {
         const isMainWebContents =
           details.webContentsId != null && mainWindow && !mainWindow.isDestroyed() && details.webContentsId === mainWindow.webContents.id;
+        if (isMainWebContents && isHtmlPreviewUrl(safeFrameUrl(details.frame))) {
+          const allowSubframeSwitch = details.resourceType === "subFrame" && isHtmlPreviewUrl(details.url);
+          const allowInlineMedia = details.url.startsWith("data:") || details.url.startsWith("blob:");
+          callback({ cancel: !(allowSubframeSwitch || allowInlineMedia) });
+          return;
+        }
         callback({ cancel: Boolean(isMainWebContents && !isAppRequestAllowed(details.url)) });
       });
 
@@ -714,6 +760,7 @@ if (!gotSingleInstance) {
         lock: lockController,
         accountAuth: accountManager,
         snapshotCache,
+        htmlPreview: htmlPreviewStore,
         consumePendingDeepLink: () => {
           rendererDeepLinkReady = true;
           const link = pendingDeepLink;
@@ -788,6 +835,7 @@ if (!gotSingleInstance) {
 
   app.on("before-quit", () => {
     isQuitting = true;
+    htmlPreviewStore.clear();
     accountAuth?.dispose();
     hutSidecar.letGoOnQuit();
   });

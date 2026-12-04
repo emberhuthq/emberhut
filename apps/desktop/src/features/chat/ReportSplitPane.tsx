@@ -1,4 +1,5 @@
 import { IconButton, Skeleton, SplitPane, useTheme, type ColorScheme, Icon } from "@/design-system/index.ts";
+import { SandboxedHtmlFrame } from "@/features/fileViewer/SandboxedHtmlFrame.tsx";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import type { ReactNode } from "react";
 import { HtmlExportMenu } from "./HtmlExportMenu.tsx";
@@ -83,12 +84,7 @@ export function ReportSplitPane({ onOpenExternal, children }: ReportSplitPanePro
         ) : report.error ? (
           <div className="p-6 text-[13px] text-[var(--eh-danger)]">{report.error}</div>
         ) : (
-          <iframe
-            title={report.title}
-            sandbox="allow-scripts"
-            srcDoc={themedSrcDoc}
-            className="h-full w-full border-0 bg-[var(--eh-surface)]"
-          />
+          <SandboxedHtmlFrame title={report.title} html={themedSrcDoc} className="h-full w-full border-0 bg-[var(--eh-surface)]" />
         )}
       </div>
     </div>

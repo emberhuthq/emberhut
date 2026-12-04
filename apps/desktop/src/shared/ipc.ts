@@ -127,6 +127,11 @@ export interface ExportHtmlToPdfResult {
   error?: string;
 }
 
+export interface HtmlPreviewRegistration {
+  url: string;
+  token: string;
+}
+
 export interface LockPrefs {
   enabled: boolean;
   lockOnHide: boolean;
@@ -283,6 +288,8 @@ export const IPC_CHANNELS = {
   FILES_READ_PICKED: "emberhut:files:readPicked",
   FILES_SAVE: "emberhut:files:save",
   FILES_EXPORT_HTML_TO_PDF: "emberhut:files:exportHtmlToPdf",
+  FILES_REGISTER_HTML_PREVIEW: "emberhut:files:registerHtmlPreview",
+  FILES_RELEASE_HTML_PREVIEW: "emberhut:files:releaseHtmlPreview",
   FILES_REVEAL: "emberhut:files:reveal",
   FILES_DECODE_HEIC: "emberhut:files:decodeHeic",
   SHELL_OPEN_EXTERNAL: "emberhut:shell:openExternal",
@@ -356,6 +363,8 @@ export interface EmberhutBridge {
     readPicked: (filePath: string) => Promise<PickedFileContent | null>;
     saveFile: (request: SaveFileRequest) => Promise<SaveFileResult>;
     exportHtmlToPdf: (request: ExportHtmlToPdfRequest) => Promise<ExportHtmlToPdfResult>;
+    registerHtmlPreview?: (html: string) => Promise<HtmlPreviewRegistration | null>;
+    releaseHtmlPreview?: (token: string) => Promise<void>;
     revealPath: (targetPath: string) => Promise<boolean>;
     decodeHeic: (bytes: Uint8Array) => Promise<HeicDecodeResult>;
   };

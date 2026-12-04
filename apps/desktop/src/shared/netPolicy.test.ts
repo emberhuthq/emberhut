@@ -1,7 +1,14 @@
 // @vitest-environment node
 import fs from "node:fs";
 import { describe, expect, it } from "vitest";
-import { APP_CONTENT_SECURITY_POLICY, isAppRequestAllowed, isPlainTrafficHost } from "./netPolicy.ts";
+import {
+  APP_CONTENT_SECURITY_POLICY,
+  HTML_PREVIEW_CONTENT_SECURITY_POLICY,
+  HTML_PREVIEW_PROTOCOL,
+  isAppRequestAllowed,
+  isHtmlPreviewUrl,
+  isPlainTrafficHost,
+} from "./netPolicy.ts";
 
 function metaCsp(): string {
   const html = fs.readFileSync(new URL("../../index.html", import.meta.url), "utf8");
@@ -23,11 +30,24 @@ describe("app content security policy", () => {
     expect(metaCsp()).toBe(APP_CONTENT_SECURITY_POLICY);
   });
 
-  it("lets the app reach a hut over plain http and ws, and nothing runs scripts from elsewhere", () => {
+  it("lets the app reach a hut over plain http and ws, allows isolated preview frames, and keeps main scripts strictly self", () => {
     expect(directive(APP_CONTENT_SECURITY_POLICY, "connect-src")).toEqual(["'self'", "http:", "https:", "ws:", "wss:"]);
     expect(directive(APP_CONTENT_SECURITY_POLICY, "img-src")).toContain("http:");
     expect(directive(APP_CONTENT_SECURITY_POLICY, "script-src")).toEqual(["'self'"]);
+    expect(directive(APP_CONTENT_SECURITY_POLICY, "frame-src")).toContain(HTML_PREVIEW_PROTOCOL);
     expect(directive(APP_CONTENT_SECURITY_POLICY, "object-src")).toEqual(["'none'"]);
+  });
+
+  it("locks down the isolated HTML preview protocol CSP while enabling self-contained inline scripts and styles", () => {
+    expect(directive(HTML_PREVIEW_CONTENT_SECURITY_POLICY, "default-src")).toEqual(["'none'"]);
+    expect(directive(HTML_PREVIEW_CONTENT_SECURITY_POLICY, "script-src")).toEqual(["'unsafe-inline'"]);
+    expect(directive(HTML_PREVIEW_CONTENT_SECURITY_POLICY, "style-src")).toEqual(["'unsafe-inline'"]);
+    expect(directive(HTML_PREVIEW_CONTENT_SECURITY_POLICY, "img-src")).toEqual(["data:", "blob:"]);
+    expect(directive(HTML_PREVIEW_CONTENT_SECURITY_POLICY, "font-src")).toEqual(["data:"]);
+    expect(directive(HTML_PREVIEW_CONTENT_SECURITY_POLICY, "media-src")).toEqual(["data:", "blob:"]);
+    expect(directive(HTML_PREVIEW_CONTENT_SECURITY_POLICY, "connect-src")).toEqual(["'none'"]);
+    expect(directive(HTML_PREVIEW_CONTENT_SECURITY_POLICY, "form-action")).toEqual(["'none'"]);
+    expect(directive(HTML_PREVIEW_CONTENT_SECURITY_POLICY, "base-uri")).toEqual(["'none'"]);
   });
 });
 
@@ -76,9 +96,20 @@ describe("plain traffic from the app window", () => {
       "file:///app/index.html",
       "data:image/png;base64,AA==",
       "blob:file:///abc",
+      "emberhut-preview://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/index.html",
     ]) {
       expect(isAppRequestAllowed(url), url).toBe(true);
     }
+  });
+
+  it("recognizes isolated HTML preview URLs only by the preview protocol", () => {
+    expect(isHtmlPreviewUrl("emberhut-preview://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/index.html")).toBe(true);
+    expect(isHtmlPreviewUrl("http://127.0.0.1:8787/")).toBe(false);
+    expect(isHtmlPreviewUrl("https://example.com/")).toBe(false);
+    expect(isHtmlPreviewUrl("file:///app/index.html")).toBe(false);
+    expect(isHtmlPreviewUrl("data:text/html,<h1>hi</h1>")).toBe(false);
+    expect(isHtmlPreviewUrl("blob:file:///abc")).toBe(false);
+    expect(isHtmlPreviewUrl("not a url")).toBe(false);
   });
 
   it("matches the server's rule for a hut's host name", () => {

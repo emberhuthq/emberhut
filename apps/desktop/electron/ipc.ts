@@ -9,6 +9,7 @@ import {
   type AccountSignedLink,
   type ExportHtmlToPdfRequest,
   type ExportHtmlToPdfResult,
+  type HtmlPreviewRegistration,
   type HutKeepLit,
   type MenuSyncState,
   type NotificationPayload,
@@ -25,6 +26,7 @@ import {
 import { isAccountSignInProvider, type AccountAuthManager } from "./accountAuth.ts";
 import type { CredentialStore } from "./credentials.ts";
 import { decodeHeicToPng } from "./heic.ts";
+import type { HtmlPreviewStore } from "./htmlPreview.ts";
 import type { HutSidecar } from "./hutSidecar.ts";
 import type { AppLockController } from "./lock.ts";
 import { buildElectronNotificationOptions } from "./notificationIcon.ts";
@@ -135,6 +137,7 @@ export interface IpcDependencies {
   lock?: AppLockController;
   accountAuth?: AccountAuthManager;
   snapshotCache?: SnapshotCacheStore;
+  htmlPreview?: HtmlPreviewStore;
   onSyncWindowTheme: (scheme: "light" | "dark", backgroundHex: string) => void;
   onSetCloseToTray?: (enabled: boolean) => void;
   onNotificationClick?: (deepLink?: string) => void;
@@ -362,6 +365,19 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
       savedPaths.add(result.path);
     }
     return result;
+  });
+
+  ipcMain.handle(IPC_CHANNELS.FILES_REGISTER_HTML_PREVIEW, (_event, rawHtml: unknown): HtmlPreviewRegistration | null => {
+    if (!deps.htmlPreview) return null;
+    if (typeof rawHtml !== "string") {
+      throw new Error("HTML preview content must be a string");
+    }
+    return deps.htmlPreview.register(rawHtml);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.FILES_RELEASE_HTML_PREVIEW, (_event, rawToken: unknown): void => {
+    if (!deps.htmlPreview || typeof rawToken !== "string" || !rawToken.trim()) return;
+    deps.htmlPreview.release(rawToken);
   });
 
   ipcMain.handle(IPC_CHANNELS.FILES_REVEAL, (_event, rawPath: unknown): boolean => {

@@ -94,6 +94,21 @@ export function truncateForViewer(raw: string): { text: string; truncated: boole
   return { text: raw.slice(0, VIEWER_TEXT_MAX_CHARS), truncated: true };
 }
 
+/** Injects a `color-scheme` style tag without displacing a leading `<!doctype html>` into Quirks Mode. */
+export function injectColorSchemeStyle(rawHtml: string, scheme: "light" | "dark"): string {
+  const schemeStyle = `<style>:root{color-scheme:${scheme};}</style>`;
+  if (/<head\b[^>]*>/i.test(rawHtml)) {
+    return rawHtml.replace(/<head\b[^>]*>/i, (match) => `${match}${schemeStyle}`);
+  }
+  if (/<html\b[^>]*>/i.test(rawHtml)) {
+    return rawHtml.replace(/<html\b[^>]*>/i, (match) => `${match}<head>${schemeStyle}</head>`);
+  }
+  if (/<!doctype\b[^>]*>/i.test(rawHtml)) {
+    return rawHtml.replace(/<!doctype\b[^>]*>/i, (match) => `${match}${schemeStyle}`);
+  }
+  return `${schemeStyle}${rawHtml}`;
+}
+
 /** Infers a standard MIME type from a filename or URL for saving and previewing attachments. */
 export function inferFileMimeType(name: string): string {
   const clean = name.split("?")[0]?.split("#")[0]?.toLowerCase() ?? "";

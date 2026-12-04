@@ -12,10 +12,12 @@ import {
   bytesToBase64DataUrl,
   clampZoom,
   inferFileMimeType,
+  injectColorSchemeStyle,
   tokenizeCodeLine,
   truncateForViewer,
   type SyntaxTokenKind,
 } from "./fileViewerUtils.ts";
+import { SandboxedHtmlFrame } from "./SandboxedHtmlFrame.tsx";
 
 const SYNTAX_CLASSES: Record<SyntaxTokenKind, string> = {
   plain: "text-[var(--eh-text)]",
@@ -410,10 +412,10 @@ export function FileViewerHost({ children }: { children: ReactNode }) {
           </div>
         );
       }
-      const styled = `<style>:root{color-scheme:${scheme};}</style>${resolvedHtml}`;
+      const styled = injectColorSchemeStyle(resolvedHtml, scheme);
       return (
         <div data-testid="viewer-html-stage" className="flex flex-1 overflow-hidden bg-[var(--eh-surface)]">
-          <iframe title={file.name} sandbox="allow-scripts" srcDoc={styled} className="h-full w-full border-0" />
+          <SandboxedHtmlFrame title={file.name} html={styled} className="h-full w-full border-0" />
         </div>
       );
     }

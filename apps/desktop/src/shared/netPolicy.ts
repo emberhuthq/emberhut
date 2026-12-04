@@ -7,13 +7,28 @@
 // that isn't loopback, private or local: the same rule the server applies to a hut's URL
 // (crates/emberhut-core/src/private_network.rs).
 
+export const HTML_PREVIEW_SCHEME = "emberhut-preview";
+export const HTML_PREVIEW_PROTOCOL = `${HTML_PREVIEW_SCHEME}:`;
+
+export const HTML_PREVIEW_CONTENT_SECURITY_POLICY = [
+  "default-src 'none'",
+  "script-src 'unsafe-inline'",
+  "style-src 'unsafe-inline'",
+  "img-src data: blob:",
+  "font-src data:",
+  "media-src data: blob:",
+  "connect-src 'none'",
+  "form-action 'none'",
+  "base-uri 'none'",
+].join("; ");
+
 export const APP_CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: http: https:",
   "media-src 'self' blob: http: https:",
-  "frame-src 'self' blob: http: https:",
+  `frame-src 'self' blob: http: https: ${HTML_PREVIEW_PROTOCOL}`,
   "connect-src 'self' http: https: ws: wss:",
   "object-src 'none'",
   "base-uri 'self'",
@@ -75,6 +90,15 @@ export function isPlainTrafficHost(hostname: string): boolean {
   return dot !== -1 && host.slice(dot + 1) === "local";
 }
 
+/** Whether `rawUrl` targets the isolated custom protocol used to render sandboxed HTML previews. */
+export function isHtmlPreviewUrl(rawUrl: string): boolean {
+  try {
+    return new URL(rawUrl).protocol === HTML_PREVIEW_PROTOCOL;
+  } catch {
+    return false;
+  }
+}
+
 /** Whether the app window may make a request to `rawUrl`: plain http and ws only to a private host. */
 export function isAppRequestAllowed(rawUrl: string): boolean {
   let url: URL;
@@ -83,6 +107,7 @@ export function isAppRequestAllowed(rawUrl: string): boolean {
   } catch {
     return false;
   }
+  if (url.protocol === HTML_PREVIEW_PROTOCOL) return true;
   if (url.protocol !== "http:" && url.protocol !== "ws:") return true;
   return isPlainTrafficHost(url.hostname);
 }
