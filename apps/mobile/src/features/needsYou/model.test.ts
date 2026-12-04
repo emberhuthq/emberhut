@@ -1,21 +1,36 @@
 import { describe, expect, it } from "vitest";
-import { ASSISTANT, taskKey, type Decision, type Issue, type EmberhutState, type Project, type WorkRow } from "@/api";
+import { ASSISTANT, taskKey, type Approval, type Decision, type Issue, type EmberhutState, type Project, type WorkRow } from "@/api";
 import {
+  activeProjectPills,
   answerLabel,
   askText,
+  buildNeedsItems,
   byUrgency,
   cardAction,
   cardAnswers,
+  consequencePreview,
   draftToCopy,
+  evidenceDetails,
+  gateMeta,
+  gateOfApproval,
+  gateOfRow,
+  isBlockingApproval,
+  isBlockingRow,
   needsCount,
   needsLineText,
   needsPartsText,
   needsSummary,
+  nextProjectAfter,
+  parkedProjectsSummary,
   subtasksNote,
   needsGroups,
   needsRows,
+  projectBlockedView,
   projectGroups,
+  riskTierOfApproval,
+  riskTierOfRow,
   splitAsk,
+  weightOfItem,
   whenOf,
 } from "./model";
 
@@ -266,5 +281,196 @@ describe("the one needs-you number", () => {
     expect(needsLineText({ total: 1, later: 0, parts: null })).toBe("1 needs you");
     expect(needsLineText({ total: 0, later: 0, parts: null })).toBeNull();
     expect(needsPartsText({ total: 1, later: 0, parts: { tasks: 0, subtasks: 0, sessions: 1, approvals: 0 } })).toBe("1 session");
+  });
+});
+
+function approval(id: number, fields: Partial<Approval> = {}): Approval {
+  return {
+    id,
+    agent: "main",
+    kind: "send",
+    target: "team-channel",
+    summary: "Send release update",
+    payloadHash: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    approver: "owner",
+    waitsOnOwner: true,
+    state: "pending",
+    createdAt: "2026-11-24T09:00:00Z",
+    ...fields,
+  };
+}
+
+describe("4 typed decision gates, 3 risk tiers, and decision weights", () => {
+  it("classifies rows and approvals into Approve, Choose, Take Over, and Verify gates", () => {
+    expect(gateOfRow(row(1, { need: "approve", action: "Send reply", draft: true }))).toBe("approve");
+    expect(gateOfRow(row(2, { need: "choose", action: "Pick icon" }))).toBe("choose");
+    expect(gateOfRow(row(3, { need: "do", action: "Complete 2FA sign-in" }))).toBe("handoff");
+    expect(gateOfRow(row(4, { need: "approve", action: "Review release notes before publishing" }))).toBe("verify");
+    expect(
+      gateOfRow(
+        row(5, {
+          need: "do",
+          reply: {
+            id: 9,
+            kind: "x_reply",
+            name: "x",
+            url: "",
+            at: "",
+            x: { post_url: "", post_id: "1", author: null, author_name: null, posted_at: null, post_text: null, replies: [], check: null },
+          },
+        }),
+      ),
+    ).toBe("handoff");
+
+    expect(gateOfApproval(approval(1, { kind: "send" }))).toBe("approve");
+    expect(gateOfApproval(approval(2, { kind: "post" }))).toBe("verify");
+    expect(gateOfApproval(approval(3, { kind: "deploy" }))).toBe("verify");
+    expect(gateOfApproval(approval(4, { kind: "merge" }))).toBe("verify");
+    expect(gateMeta("handoff").short).toBe("Take Over");
+  });
+
+  it("assigns Tier 3 to fixed-core, paid, destructive, or credential actions and Tier 2 otherwise", () => {
+    expect(riskTierOfRow(row(1, { need: "approve", action: "Provision EU server (€4.59/mo)" }), null, "approve")).toBe(3);
+    expect(riskTierOfRow(row(2, { need: "approve", action: "Delete production database snapshot" }), null, "approve")).toBe(3);
+    expect(riskTierOfRow(row(3, { need: "approve", action: "Rotate API key for staging" }), null, "approve")).toBe(3);
+    expect(riskTierOfRow(row(4, { need: "do", action: "Complete 2FA sign-in on host" }), null, "handoff")).toBe(2);
+    expect(riskTierOfRow(row(5, { need: "approve", action: "Send confirmation reply", draft: true }), null, "approve")).toBe(2);
+    expect(riskTierOfRow(row(6, { need: "approve", action: "Review v0.1.0 release notes before publishing" }), null, "verify")).toBe(2);
+
+    expect(riskTierOfApproval(approval(1, { kind: "payment", amountCents: 459, amountCurrency: "EUR" }))).toBe(3);
+    expect(riskTierOfApproval(approval(2, { kind: "account_security" }))).toBe(3);
+    expect(riskTierOfApproval(approval(3, { kind: "send", amountCents: 1200 }))).toBe(3);
+    expect(riskTierOfApproval(approval(4, { kind: "post", summary: "Publish weekly changelog" }))).toBe(2);
+  });
+
+  it("maps gate and tier into Decision Weight segments", () => {
+    expect(weightOfItem("approve", 2)).toBe("quick");
+    expect(weightOfItem("verify", 2)).toBe("quick");
+    expect(weightOfItem("choose", 2)).toBe("choices");
+    expect(weightOfItem("handoff", 2)).toBe("only-you");
+    expect(weightOfItem("approve", 3)).toBe("only-you");
+  });
+});
+
+describe("active-only project pills, project-blocked ordering, and Focus Mode helpers", () => {
+  const projects = [
+    { id: 1, name: "Emberhut", priority: 1, kind: "deliverable", hard: false, status: "active", open: 3, doneWeek: 0, hoursLeft: 0 },
+    { id: 2, name: "Launch", priority: 2, kind: "deliverable", hard: false, status: "active", open: 2, doneWeek: 0, hoursLeft: 0 },
+    { id: 3, name: "Empty Project", priority: 3, kind: "deliverable", hard: false, status: "active", open: 0, doneWeek: 0, hoursLeft: 0 },
+    { id: 4, name: "Client Ops", priority: 4, kind: "deliverable", hard: false, status: "active", open: 1, doneWeek: 0, hoursLeft: 0 },
+  ] as Project[];
+
+  const issues = [
+    issue(10, {
+      pid: 1,
+      action: "Complete 2FA login",
+      live: { state: "waiting", alarm: false, run: { machine: "m1", thread: "t1", worker: true } },
+    }),
+    issue(11, { pid: 1, status: "working", live: { state: "held", alarm: false, by: 10 } }),
+    issue(12, { pid: 1, action: "Provision CX22 (€4.59/mo)", decideBy: "2026-11-24" }),
+    issue(20, {
+      pid: 2,
+      action: "Pick app icon",
+      need: "choose",
+      decideBy: "2026-11-25",
+      decision: { question: "Pick icon", options: ["Hearth", "Mono"], recommend: 0 },
+    } as unknown as Partial<Issue>),
+    issue(21, { pid: 2, action: "Approve email reply", decideBy: "2026-11-26" }),
+    issue(40, { pid: 4, action: "Verify Q1 checklist", decideBy: "2026-11-26" }),
+    issue(99, { pid: 3, action: "Future item", decideBy: "2027-04-01" }),
+  ];
+
+  const rows = [
+    row(10, {
+      pid: 1,
+      need: "do",
+      action: "Complete 2FA login",
+      decideBy: "2026-11-24",
+      live: { state: "waiting", alarm: false, run: { machine: "m1", thread: "t1", worker: true } },
+    }),
+    row(12, { pid: 1, need: "approve", action: "Provision CX22 (€4.59/mo)", decideBy: "2026-11-24" }),
+    row(20, { pid: 2, need: "choose", action: "Pick app icon", decideBy: "2026-11-25" }),
+    row(21, { pid: 2, need: "approve", action: "Approve email reply", decideBy: "2026-11-26" }),
+    row(40, { pid: 4, need: "approve", action: "Verify Q1 checklist", decideBy: "2026-11-26" }),
+    row(99, { pid: 3, need: "approve", action: "Future item", decideBy: "2027-04-01" }),
+  ];
+
+  const fullState = {
+    projects,
+    issues,
+    working: rows,
+    approvals: [approval(1, { kind: "payment", amountCents: 459, task: 12 })],
+  } as EmberhutState;
+
+  it("matches needsCount exactly with buildNeedsItems active length", () => {
+    const built = buildNeedsItems(fullState, new Set(), now);
+    expect(built.active.length).toBe(needsCount(fullState, new Set(), now));
+    expect(built.later.map((it) => it.keyLabel)).toEqual([taskKey(99)]);
+  });
+
+  it("renders active-only project pills, excluding 0-ask and Later-only projects and updating live when gone changes", () => {
+    const built = buildNeedsItems(fullState, new Set(), now);
+    const pills = activeProjectPills(built.active, "all");
+    expect(pills.map((p) => [p.name, p.count])).toEqual([
+      ["Emberhut", 3],
+      ["Launch", 2],
+      ["Client Ops", 1],
+    ]);
+    expect(pills.some((p) => p.name === "Empty Project")).toBe(false);
+
+    // Resolving Client Ops task 40 removes Client Ops pill immediately.
+    const afterClient = buildNeedsItems(fullState, new Set([40]), now);
+    expect(activeProjectPills(afterClient.active, "all").map((p) => p.name)).toEqual(["Emberhut", "Launch"]);
+  });
+
+  it("orders active asks with Blocking now first, then remaining items grouped cleanly by project", () => {
+    const built = buildNeedsItems(fullState, new Set(), now);
+    expect(isBlockingRow(rows[0]!, issues, now)).toBe(true);
+    expect(isBlockingApproval(fullState.approvals![0]!, issues, now)).toBe(true);
+
+    const view = projectBlockedView(built.active, built.later, {
+      selectedProject: "all",
+      focusedProject: null,
+      weightFilter: "all",
+    });
+    expect(view.blockingNow).toHaveLength(2);
+    expect(view.projectBlocks.map((b) => [b.name, b.rows.length, b.blockingCount])).toEqual([
+      ["Emberhut", 1, 2],
+      ["Launch", 2, 0],
+      ["Client Ops", 1, 0],
+    ]);
+    expect(view.visibleLater).toHaveLength(1);
+  });
+
+  it("filters by Decision Weight across active items and project blocks", () => {
+    const built = buildNeedsItems(fullState, new Set(), now);
+    const choicesOnly = projectBlockedView(built.active, built.later, {
+      selectedProject: "all",
+      focusedProject: null,
+      weightFilter: "choices",
+    });
+    expect(choicesOnly.visibleActive.map((it) => it.keyLabel)).toEqual([taskKey(20)]);
+
+    const onlyYou = projectBlockedView(built.active, built.later, {
+      selectedProject: "all",
+      focusedProject: null,
+      weightFilter: "only-you",
+    });
+    expect(onlyYou.visibleActive.every((it) => it.weight === "only-you")).toBe(true);
+    expect(onlyYou.visibleActive.map((it) => it.tier)).toContain(3);
+  });
+
+  it("computes parked projects summary, next project suggestion, consequence preview, and evidence", () => {
+    const built = buildNeedsItems(fullState, new Set(), now);
+    const parked = parkedProjectsSummary(built.active, "1");
+    expect(parked.projectCount).toBe(2);
+    expect(parked.itemCount).toBe(3);
+    expect(nextProjectAfter(built.active, "1")?.name).toBe("Launch");
+
+    const choiceItem = built.active.find((it) => it.gate === "choose")!;
+    expect(consequencePreview(choiceItem, 0, "Nova")).toMatchObject({ primary: 'Sends "Hearth" to Nova' });
+    const appItem = built.active.find((it) => it.kind === "approval")!;
+    expect(consequencePreview(appItem, 0, "Nova")?.note).toContain("1.2s hold required");
+    expect(evidenceDetails(appItem).some((sec) => sec.title === "Record")).toBe(true);
   });
 });

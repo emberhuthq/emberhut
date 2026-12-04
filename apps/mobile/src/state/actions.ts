@@ -16,6 +16,10 @@ export interface Toast {
   /** The held request is on its way. */
   sending: boolean;
   failed: boolean;
+  /** Epoch ms when this toast appeared (for live countdown drain). */
+  startedAt: number;
+  /** Total visibility / undo duration in ms. */
+  durationMs: number;
 }
 
 export interface ActionsState {
@@ -43,6 +47,8 @@ const closing = /^(leave it|not now|no)$/i;
 export interface ActionsOptions {
   /** After the server took a change: refresh what shows it. */
   onApplied?: () => void;
+  /** After a held action is canceled via Undo. */
+  onUndo?: (task: number) => void;
 }
 
 /**
@@ -75,7 +81,16 @@ export function createActionsStore(api: EmberhutApi, options: ActionsOptions = {
       const failed: Toast | null =
         error === null
           ? null
-          : { id: nextId++, task: toast.task, text: `${item.failure}: ${error}`, warn: false, sending: false, failed: true };
+          : {
+              id: nextId++,
+              task: toast.task,
+              text: `${item.failure}: ${error}`,
+              warn: false,
+              sending: false,
+              failed: true,
+              startedAt: Date.now(),
+              durationMs: failedMs,
+            };
       set((s) => ({
         gone: without(s.gone, toast.task),
         sending: without(s.sending, toast.task),
@@ -87,7 +102,7 @@ export function createActionsStore(api: EmberhutApi, options: ActionsOptions = {
     function act(task: number, text: string, change: SettingsChange, failure: string, warn = false): void {
       if (get().gone.has(task)) return;
       get().flush();
-      const toast: Toast = { id: nextId++, task, text, warn, sending: false, failed: false };
+      const toast: Toast = { id: nextId++, task, text, warn, sending: false, failed: false, startedAt: Date.now(), durationMs: undoMs };
       held.set(toast.id, { change, failure });
       set((s) => ({ gone: new Set(s.gone).add(task), toast }));
       setTimeout(() => inBackground(send(toast), "actions: send"), undoMs);
@@ -102,6 +117,7 @@ export function createActionsStore(api: EmberhutApi, options: ActionsOptions = {
       undo() {
         const toast = get().toast;
         if (!toast || !held.delete(toast.id)) return;
+        options.onUndo?.(toast.task);
         set((s) => ({ gone: without(s.gone, toast.task), toast: null }));
       },
 
@@ -145,3 +161,8 @@ export function createActionsStore(api: EmberhutApi, options: ActionsOptions = {
     };
   });
 }
+
+/** Stable selectors returning direct state references for React 19 useSyncExternalStore safety. */
+export const selectActionToast = (s: ActionsState): Toast | null => s.toast;
+export const selectActionGone = (s: ActionsState): ReadonlySet<number> => s.gone;
+export const selectActionSending = (s: ActionsState): ReadonlySet<number> => s.sending;

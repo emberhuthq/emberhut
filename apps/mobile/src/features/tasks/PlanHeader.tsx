@@ -9,8 +9,9 @@ import { isMovable } from "@/features/sessions/moveToTask";
 import { useMoveToTask, useSessionMenu } from "@/features/sessions/SessionMenu";
 import { api } from "@/services";
 import { useTheme } from "@/theme";
-import { Icon, Text, type TextTone } from "@/ui";
+import { Chip, Icon, Text, type TextTone } from "@/ui";
 import { betweenWords, runningLine, stalledWords, type LiveWords } from "./liveWords";
+import { isOwnerTask, ownerPillLabel } from "./locus";
 import { statusName } from "./model";
 import { isPlanless, isTaskLiveRunning, planFraction } from "./plan";
 import { countLine, currentPath, isBlocked, nextSteps, planCounts, planSegments, quietMinutes, quietText } from "./planView";
@@ -33,6 +34,7 @@ export function PlanHeader({
   sessions,
   runs,
   watched,
+  agentName = "Ember",
   onAsk,
   onSessions,
 }: {
@@ -41,6 +43,7 @@ export function PlanHeader({
   sessions: RunnerSession[];
   runs: RunInfo[];
   watched: readonly RunnerSession[];
+  agentName?: string;
   onAsk?: () => void;
   /** Goes down to the Sessions list. */
   onSessions?: () => void;
@@ -71,6 +74,16 @@ export function PlanHeader({
     : (betweenWords(task, watched) ?? { state: runningLine(task) ?? statusName(task), quote: null });
   return (
     <View style={{ gap: spacing.sm }}>
+      <Fact label="Owner">
+        <View style={[styles.line, { gap: spacing.sm, flexWrap: "wrap" }]}>
+          <Chip
+            label={ownerPillLabel(task.owner, agentName)}
+            tone={isOwnerTask(task) ? "working" : "muted"}
+            icon={isOwnerTask(task) ? "person-outline" : "flame-outline"}
+          />
+          {task.status === "waiting" ? <Chip label="Needs you" tone="needsYou" strong icon="hand-left" /> : null}
+        </View>
+      </Fact>
       <Fact label="State">
         <View style={{ gap: spacing.xs }}>
           <View style={[styles.line, { gap: spacing.xs }]}>
@@ -101,7 +114,7 @@ export function PlanHeader({
             </Text>
           ) : null}
           {/* On a line of its own, under how it stalled. */}
-          {noOne ? <StartIt task={task.id} /> : null}
+          {noOne ? <StartIt task={task.id} agentName={agentName} /> : null}
         </View>
       </Fact>
       <Fact
@@ -119,7 +132,7 @@ export function PlanHeader({
       {summary.eta && counts.done < counts.total ? (
         <Fact label="ETA" value={[summary.eta, updated ? `updated ${relative(updated)}` : null].filter(Boolean).join(" · ")} />
       ) : null}
-      {session ? <SessionLine session={session} task={task.id} /> : worker ? <WorkerLine {...worker} /> : null}
+      {session ? <SessionLine session={session} task={task.id} /> : worker ? <WorkerLine {...worker} agentName={agentName} /> : null}
       {listed ? <Fact label="Sessions" value={listed} tone="secondary" onPress={onSessions} /> : null}
       {!empty && fraction !== null ? (
         <View style={{ gap: spacing.xs, paddingTop: spacing.xs }}>
@@ -185,13 +198,13 @@ function SessionLine({ session, task }: { session: RunnerSession; task: number }
   );
 }
 
-/** A live worker run at work, one tap from its transcript: "Emberhut's worker · started 5 min ago · Open session". */
-function WorkerLine({ session, line }: { session: string; line: string }) {
+/** A live worker run at work, one tap from its transcript: "Ember's worker · started 5 min ago · Open session". */
+function WorkerLine({ session, line, agentName }: { session: string; line: string; agentName: string }) {
   const { colors, spacing } = useTheme();
   const navigation = useNavigation();
   return (
     <Pressable
-      onPress={() => navigation.navigate("Session", { id: session, title: "Emberhut's worker" })}
+      onPress={() => navigation.navigate("Session", { id: session, title: `${agentName}'s worker` })}
       accessibilityRole="button"
       accessibilityLabel={`Open session: ${line}`}
       hitSlop={6}
@@ -212,7 +225,7 @@ function WorkerLine({ session, line }: { session: string; line: string }) {
  * Start it, on an open task with nothing behind it: sends the task "Start it", so its worker starts (or Emberhut carries
  * it on), and says where it went.
  */
-function StartIt({ task }: { task: number }) {
+function StartIt({ task, agentName }: { task: number; agentName: string }) {
   const { spacing } = useTheme();
   const start = useMutation({ mutationFn: () => api.tasks.message(task, { text: START_IT, files: [] }) });
   const said = start.isSuccess ? replyNote(start.data) : start.isError ? `Not sent: ${start.error.message}` : null;
@@ -228,7 +241,7 @@ function StartIt({ task }: { task: number }) {
           disabled={start.isPending}
           accessibilityRole="button"
           accessibilityLabel="Start it"
-          accessibilityHint="Asks Emberhut to start on this task now"
+          accessibilityHint={`Asks ${agentName} to start on this task now`}
           accessibilityState={{ busy: start.isPending }}
           hitSlop={8}
         >

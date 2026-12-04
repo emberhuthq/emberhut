@@ -20,13 +20,15 @@ export interface TaskRowProps {
   indent?: boolean;
   /** The server keeps task plans: the gray line shows the plan's ticks. Read once by the list, not by each row. */
   plans?: boolean;
+  /** Agent display name for assistant-owned tasks. */
+  agentName?: string;
 }
 
 /**
  * One task in a list: where it stands, its title, a gray line when it says something, the deadline on the right. Your own
  * task with nothing under it ticks done from the list; a long press offers Not now and Archive.
  */
-export function TaskRow({ task, project, subtasks = [], indent = false, plans = false }: TaskRowProps) {
+export function TaskRow({ task, project, subtasks = [], indent = false, plans = false, agentName }: TaskRowProps) {
   const { colors, spacing } = useTheme();
   const navigation = useNavigation();
   const state = useEmberhutState();
@@ -34,7 +36,7 @@ export function TaskRow({ task, project, subtasks = [], indent = false, plans = 
   const [open, setOpen] = useState(false);
   const [menu, setMenu] = useState(false);
   const tickable = isMine(task) && task.status === "todo" && !task.sub;
-  const line = taskLine(task, project, plans);
+  const line = taskLine(task, project, plans, agentName);
   const progress = fraction(task);
   const sheet: SheetAction[] = [
     ...(tickable ? [{ label: "Mark done", icon: "checkmark-circle-outline" as const, onPress: () => actions.markDone(task.id) }] : []),
@@ -110,7 +112,7 @@ export function TaskRow({ task, project, subtasks = [], indent = false, plans = 
           </Pressable>
         ) : null}
       </Pressable>
-      {open && subtasks.map((kid) => <TaskRow key={kid.id} task={kid} indent plans={plans} />)}
+      {open && subtasks.map((kid) => <TaskRow key={kid.id} task={kid} indent plans={plans} agentName={agentName} />)}
       <ActionSheet visible={menu} title={task.title} actions={sheet} onClose={() => setMenu(false)} />
     </View>
   );

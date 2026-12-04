@@ -1,3 +1,4 @@
+import { selectActionGone } from "@/state/actions";
 import { useActions } from "@/state/hooks";
 import { useEmberhutState } from "@/state/queries";
 import { needsSummary, type NeedsSummary } from "./model";
@@ -5,7 +6,7 @@ import { needsSummary, type NeedsSummary } from "./model";
 /** What waits on you, as every count of it says it (needsSummary): the server's one count when it sends one. */
 export function useNeedsSummary(): NeedsSummary {
   const state = useEmberhutState();
-  const gone = useActions((s) => s.gone);
+  const gone = useActions(selectActionGone);
   return needsSummary(state.data, gone);
 }
 

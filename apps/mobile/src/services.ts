@@ -23,6 +23,7 @@ import { createDirectory, type Directory } from "@/account/directory";
 import { accountConfig } from "@/config/account";
 import { hasUnsent } from "@/features/diary/book";
 import { createDiaryStore } from "@/features/diary/store";
+import { createNeedsUiStore } from "@/features/needsYou/store";
 import { appleHealth } from "@/health/native";
 import { createHealthStore, type HealthKept } from "@/health/sharing";
 import { inBackground, logError } from "@/log";
@@ -137,6 +138,7 @@ export const themeStore = createThemeStore(api, prefsStore);
 export const chatStore = createChatStore(api);
 export const liveStore = createLiveStore();
 export const roomNotificationsStore = createRoomNotificationsStore();
+export const needsUiStore = createNeedsUiStore();
 
 /** What was fetched from one server says nothing about the other's: dropped, and fetched again from the one in use. */
 function serverChanged(): void {
@@ -144,6 +146,7 @@ function serverChanged(): void {
   chatStore.setState({ chats: {}, complete: {} });
   liveStore.setState({ byRoom: {}, following: {}, doingSeq: {}, thinkingHeading: {}, handedOffId: {}, lastEndedTurn: {} });
   roomNotificationsStore.getState().reset();
+  needsUiStore.getState().reset();
   inBackground(queryClient.resetQueries(), "services: resetQueries");
 }
 
@@ -184,6 +187,7 @@ export const talkStore = createTalkStore({
 });
 export const actionsStore = createActionsStore(api, {
   onApplied: () => inBackground(queryClient.invalidateQueries({ queryKey: queryKeys.allStates }), "services: invalidateQueries"),
+  onUndo: (task) => needsUiStore.getState().unrecordResolvedByTask(task),
 });
 
 // The diary and the quick note: kept on this phone with what the server hasn't taken yet (src/features/diary/store.ts).
@@ -206,6 +210,7 @@ sessionStore.subscribe((now, before) => {
   if (before.status === "signedIn" && now.status === "signedOut") {
     liveStore.setState({ byRoom: {}, following: {}, doingSeq: {}, thinkingHeading: {}, handedOffId: {}, lastEndedTurn: {} });
     roomNotificationsStore.getState().reset();
+    needsUiStore.getState().reset();
     queryClient.clear();
     diaryStore.getState().forgetServer();
   }

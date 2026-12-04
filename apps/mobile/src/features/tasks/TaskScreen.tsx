@@ -26,6 +26,7 @@ import {
 } from "@/ui";
 import { Activity } from "./Activity";
 import { copyDraftFor } from "./copyDraft";
+import { agentDisplayName } from "./locus";
 import { isTaskLiveRunning, pagePlan, pageStamp, stepLink } from "./plan";
 import { PlanChecklist } from "./PlanChecklist";
 import { PlanHeader } from "./PlanHeader";
@@ -160,6 +161,7 @@ export function TaskScreen({ route, navigation }: RootScreenProps<"Task">) {
               sessions={sessions}
               runs={runs}
               watched={[...sessions, ...allSessions(state.data)]}
+              agentName={agentDisplayName(state.data)}
               onAsk={toAsk}
               onSessions={() => scroll.current?.scrollTo({ y: Math.max(sessionsAt.current - spacing.md, 0), animated: true })}
             />

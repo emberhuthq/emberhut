@@ -3,10 +3,12 @@ import { memo } from "react";
 import { StyleSheet, View, Pressable } from "react-native";
 import type { Issue } from "@/api";
 import { openTask, resolveThreadRoom } from "@/navigation/openTask";
-import { prefsStore } from "@/services";
+import { actionsStore, prefsStore } from "@/services";
 import { useEmberhutState } from "@/state/queries";
 import { minTap, useTheme } from "@/theme";
 import { Icon, Text, type TextTone } from "@/ui";
+import { ownerPillLabel } from "./locus";
+import { isMine } from "./model";
 import { currentLine, isEmptyPlan, isRunningTask, isTaskLiveRunning, planFraction, planTicks } from "./plan";
 import { isBlocked, quietText, summarySegments, taskRowKey } from "./planView";
 import { spokenWords, type LiveWords } from "./liveWords";
@@ -47,6 +49,10 @@ interface PlanTaskRowProps {
   quiet?: number | null;
   /** What goes on now (liveWords.ts liveRowWords): which one runs it, what it waits on between turns, how it stalled. */
   live?: LiveWords | null;
+  /** Agent display name used in locus labels ("With <AgentName>"). */
+  agentName?: string;
+  /** Whether to show the task's ownership label ("My Task" / "With <AgentName>") beside its project. */
+  showOwner?: boolean;
 }
 
 /**
@@ -54,7 +60,15 @@ interface PlanTaskRowProps {
  * blocked, the ember dot when it waits on you), the title whole, the step it is on or what blocks it with how long it has
  * been quiet, then the plan's bar with its ticks. `quiet`: minutes with neither its plan nor its session moving.
  */
-function PlanTaskRowView({ task, project, under = null, quiet = null, live = null }: PlanTaskRowProps) {
+function PlanTaskRowView({
+  task,
+  project,
+  under = null,
+  quiet = null,
+  live = null,
+  agentName = "Ember",
+  showOwner = false,
+}: PlanTaskRowProps) {
   const { colors, spacing } = useTheme();
   const navigation = useNavigation();
   const emberhut = useEmberhutState();
@@ -63,6 +77,9 @@ function PlanTaskRowView({ task, project, under = null, quiet = null, live = nul
   const planned = summary && !isEmptyPlan(summary) ? summary : null;
   // The bar once something is done or a run is going; before that the ticks sit on the line above, quietly.
   const bar = planned != null && (planned.done > 0 || isRunningTask(task));
+  const tickable = isMine(task) && task.status === "todo" && !task.sub;
+  const ownerTag = showOwner ? ownerPillLabel(task.owner, agentName) : null;
+  const caption = [project, ownerTag].filter(Boolean).join(" · ");
   const state =
     task.status === "waiting"
       ? "waiting on you"
@@ -78,7 +95,7 @@ function PlanTaskRowView({ task, project, under = null, quiet = null, live = nul
     detail.text,
     quiet != null ? `quiet for ${quietText(quiet)}` : null,
     planned ? `${planned.done} of ${planned.total} steps done` : null,
-    project,
+    caption || null,
   ]
     .filter(Boolean)
     .join(", ");
@@ -100,7 +117,19 @@ function PlanTaskRowView({ task, project, under = null, quiet = null, live = nul
         },
       ]}
     >
-      <TaskLead task={task} />
+      {tickable ? (
+        <Pressable
+          onPress={() => actionsStore.getState().markDone(task.id)}
+          hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel={`Mark ${task.title} done`}
+          style={styles.tickLead}
+        >
+          <Icon name="ellipse-outline" size={20} color={colors.textSecondary} />
+        </Pressable>
+      ) : (
+        <TaskLead task={task} />
+      )}
       <View style={styles.text}>
         {under ? (
           <Text variant="caption" tone="tertiary" numberOfLines={1}>
@@ -135,9 +164,9 @@ function PlanTaskRowView({ task, project, under = null, quiet = null, live = nul
             ) : null}
           </Text>
         ) : null}
-        {project ? (
-          <Text variant="caption" tone="tertiary" numberOfLines={1}>
-            {project}
+        {caption ? (
+          <Text variant="caption" tone={ownerTag && !project && isMine(task) ? "accent" : "tertiary"} numberOfLines={1}>
+            {caption}
           </Text>
         ) : null}
         {planned && bar ? (
@@ -165,6 +194,8 @@ export const PlanTaskRow = memo(
     a.project === b.project &&
     a.under === b.under &&
     a.quiet === b.quiet &&
+    a.agentName === b.agentName &&
+    a.showOwner === b.showOwner &&
     a.live?.state === b.live?.state &&
     a.live?.quote === b.live?.quote &&
     (a.task === b.task || taskRowKey(a.task) === taskRowKey(b.task)),
@@ -172,6 +203,7 @@ export const PlanTaskRow = memo(
 
 const styles = StyleSheet.create({
   row: { minHeight: minTap, flexDirection: "row", alignItems: "flex-start" },
+  tickLead: { width: 18, height: 22, alignItems: "center", justifyContent: "center" },
   text: { flex: 1, gap: 2 },
   line: { flexDirection: "row", alignItems: "center" },
   fill: { flex: 1 },

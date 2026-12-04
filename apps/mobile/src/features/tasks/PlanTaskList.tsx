@@ -2,11 +2,13 @@ import { useNavigation } from "@react-navigation/native";
 import type { ReactNode } from "react";
 import { ActivityIndicator, RefreshControl, SectionList, StyleSheet, View } from "react-native";
 import type { EmberhutState, Issue, RunnerSession } from "@/api";
-import { needsLineText, needsPartsText, subtasksNote, type NeedsSummary } from "@/features/needsYou/model";
+import { needsLineText, subtasksNote, type NeedsSummary } from "@/features/needsYou/model";
 import { useMoveToTask } from "@/features/sessions/SessionMenu";
 import { allSessions } from "@/features/sessions/sessionList";
 import { useTheme } from "@/theme";
-import { Chip, ListRow, SectionHeading, Text, type ChipTone } from "@/ui";
+import { Button, Chip, SectionHeading, Text, type ChipTone } from "@/ui";
+import { filterIssuesByLocus, taskLocusCounts, type TaskLocus } from "./locus";
+import { AgentStatusBanner, NeedsSummaryRow } from "./LocusBar";
 import { tasklessSessions } from "./plan";
 import { liveRowWords } from "./liveWords";
 import { planGroups, planLists, quietMinutes, sectionLists, sectionTitles, underLine, type PlanGroup } from "./planView";
@@ -62,6 +64,9 @@ export function PlanTaskList({
   footer,
   needs,
   narrowed,
+  locus = "all",
+  agentName = "Ember",
+  onResetLocus,
   refreshing,
   onRefresh,
 }: {
@@ -72,6 +77,9 @@ export function PlanTaskList({
   footer: ReactNode;
   needs: NeedsSummary;
   narrowed: NarrowedList | null;
+  locus?: TaskLocus;
+  agentName?: string;
+  onResetLocus?: () => void;
   refreshing: boolean;
   onRefresh: () => void;
 }) {
@@ -83,9 +91,17 @@ export function PlanTaskList({
   const every = allSessions(state);
   const projects = new Map((state.ui?.hideProjects ? [] : (state.projects ?? [])).map((p) => [p.id, p.name]));
   const move = useMoveToTask();
-  const shown = narrowed ? narrowed.tasks.filter((t) => !gone.has(t.id)) : null;
+  const shown = narrowed
+    ? filterIssuesByLocus(
+        narrowed.tasks.filter((t) => !gone.has(t.id)),
+        locus,
+      )
+    : null;
   // A filtered list keeps the sections too (Done and Archived after them), in the server's order within each.
-  const planned: PlanGroup[] = shown ? planGroups(sectionLists(shown, true), []) : planGroups(planLists(state, gone), sessions);
+  const planned: PlanGroup[] = shown
+    ? planGroups(sectionLists(shown, true), [])
+    : planGroups(planLists(state, gone, locus), locus === "mine" ? [] : sessions);
+  const locusCounts = taskLocusCounts(state, gone);
   const groups: Group[] = found
     ? []
     : planned.map((g) => ({
@@ -114,14 +130,16 @@ export function PlanTaskList({
         <View style={{ gap: spacing.md, paddingBottom: groups.length > 0 ? 0 : spacing.md }}>
           {header}
           {!found && needsLine ? (
-            <View style={{ borderRadius: radius.lg, overflow: "hidden" }}>
-              <ListRow
-                icon="hand-left-outline"
-                title={needsLine}
-                subtitle={needsPartsText(needs) ?? undefined}
-                onPress={() => navigation.navigate("Tabs", { screen: "NeedsYou" })}
-              />
-            </View>
+            <NeedsSummaryRow needs={needs} onPress={() => navigation.navigate("Tabs", { screen: "NeedsYou" })} />
+          ) : null}
+          {!found && locus === "agent" ? (
+            <AgentStatusBanner
+              agentName={agentName}
+              openCount={locusCounts.agent}
+              runningCount={locusCounts.runningAgent}
+              needsCount={needs.total}
+              onOpenNeeds={() => navigation.navigate("Tabs", { screen: "NeedsYou" })}
+            />
           ) : null}
           {!found && narrowed && !narrowed.error ? (
             <Text variant="footnote" tone="secondary" style={{ paddingHorizontal: spacing.xs }}>
@@ -179,6 +197,8 @@ export function PlanTaskList({
                 under={underLine(item.task, state)}
                 quiet={quietMinutes(item.task, every, now)}
                 live={liveRowWords(item.task, every, now)}
+                agentName={agentName}
+                showOwner={locus === "all"}
               />
             ) : (
               <SessionItemRow session={item.session} onMove={move} />
@@ -196,7 +216,20 @@ export function PlanTaskList({
       ListFooterComponent={
         <View style={{ gap: spacing.md, paddingTop: spacing.lg }}>
           {found}
-          {empty ? <Text tone="secondary">{narrowed ? "No task matches." : "Nothing open."}</Text> : null}
+          {empty ? (
+            <View style={{ gap: spacing.xs, alignItems: "flex-start" }}>
+              <Text tone="secondary">
+                {narrowed
+                  ? "No task matches."
+                  : locus === "mine"
+                    ? "No personal tasks open."
+                    : locus === "agent"
+                      ? `Nothing currently running with ${agentName}.`
+                      : "Nothing open."}
+              </Text>
+              {locus !== "all" && onResetLocus ? <Button label="Show all tasks" variant="plain" onPress={onResetLocus} /> : null}
+            </View>
+          ) : null}
           {found ? null : footer}
         </View>
       }

@@ -1,12 +1,14 @@
 import { useNavigation } from "@react-navigation/native";
-import { useLayoutEffect, useState } from "react";
+import { useLayoutEffect, useMemo, useState } from "react";
 import { Platform, Pressable, View } from "react-native";
 import { taskKey, type EmberhutState, type Issue, type Project, type TaskFilter, type TaskSort, type TaskView } from "@/api";
 import { needsSummary } from "@/features/needsYou/model";
 import { inBackground } from "@/log";
 import type { TabScreenProps } from "@/navigation/types";
-import { useActions, useConnection } from "@/state/hooks";
+import { selectActionGone } from "@/state/actions";
+import { useActions, useConnection, usePrefs } from "@/state/hooks";
 import { offlineReason } from "@/state/connection";
+import { selectSetTaskLocus, selectTaskLocus } from "@/state/prefs";
 import { useApplySettings, useEmberhutState, useTaskQuery, useTasks, useTaskViewChange } from "@/state/queries";
 import { useTheme } from "@/theme";
 import {
@@ -42,10 +44,13 @@ import {
   unpinnedViews,
   viewLine,
   withoutPill,
+  withValues,
   type FilterPill,
   type ListPick,
 } from "./filters";
 import { FilterSheet } from "./FilterSheet";
+import { agentDisplayName, locusTabLabel, taskLocusCounts, type TaskLocus } from "./locus";
+import { LocusBar, NeedsSummaryRow } from "./LocusBar";
 import { flatTasks, subtasksOf, taskOverview } from "./model";
 import { ParseCard } from "./ParseCard";
 import { listedCount, planLists } from "./planView";
@@ -73,9 +78,16 @@ export function TasksScreen({ navigation }: TabScreenProps<"Tasks">) {
   const [adding, setAdding] = useState(false);
   const search = useDebounced(query.trim(), 300);
   const plans = useTaskPlans();
-  const gone = useActions((s) => s.gone);
+  const gone = useActions(selectActionGone);
+  const locus = usePrefs(selectTaskLocus);
+  const setLocus = usePrefs(selectSetTaskLocus);
   const views = state.data?.taskViews ?? [];
-  const filters = useListFilters(views, state.data);
+  const filters = useListFilters(views, state.data, (filter) => {
+    if (filter.facets.some((f) => f.facet === "owner" && f.values.length > 0)) setLocus("all");
+  });
+  const agentName = agentDisplayName(state.data);
+  const locusCounts = useMemo(() => taskLocusCounts(state.data, gone), [state.data, gone]);
+  const needs = useMemo(() => needsSummary(state.data, gone), [state.data, gone]);
 
   useLayoutEffect(() => {
     navigation.setOptions({
@@ -92,8 +104,8 @@ export function TasksScreen({ navigation }: TabScreenProps<"Tasks">) {
       ),
     });
   }, [navigation, colors.accent, spacing.lg]);
-  // The large title is the view's name; All is Tasks.
-  const viewName = filters.view?.name ?? "Tasks";
+  // The large title is the view's name, the picked locus ("My Tasks" / "With <AgentName>"), or Tasks.
+  const viewName = filters.view?.name ?? (locus !== "all" ? locusTabLabel(locus, agentName) : "Tasks");
   useLayoutEffect(() => {
     navigation.setOptions({ title: viewName });
   }, [navigation, viewName]);
@@ -112,11 +124,18 @@ export function TasksScreen({ navigation }: TabScreenProps<"Tasks">) {
   // A server with views: the strip, the pills and a typed filter's offer.
   const withViews = plans && views.length > 0;
   const offer = withViews && search !== "" && filters.wordsOnly !== search;
+  const handleLocusChange = (next: TaskLocus) => {
+    setLocus(next);
+    if (filters.pick.filter.facets.some((f) => f.facet === "owner")) {
+      filters.apply(withValues(filters.pick.filter, "owner", []));
+    }
+  };
   const top = (
     <>
       {adding && <NewTask hidden={state.data.ui?.hideProjects === true} onDone={() => setAdding(false)} />}
+      <LocusBar locus={locus} agentName={agentName} counts={locusCounts} onChange={handleLocusChange} />
       {withViews && filters.line ? (
-        <Text variant="footnote" tone="secondary" style={{ marginTop: -spacing.sm, paddingHorizontal: spacing.xs }}>
+        <Text variant="footnote" tone="secondary" style={{ marginTop: -spacing.xs, paddingHorizontal: spacing.xs }}>
           {filters.line}
         </Text>
       ) : null}
@@ -169,8 +188,11 @@ export function TasksScreen({ navigation }: TabScreenProps<"Tasks">) {
           header={top}
           found={search ? <Found query={search} plans /> : null}
           footer={<ArchivedTasks plans />}
-          needs={needsSummary(state.data, gone)}
+          needs={needs}
           narrowed={withViews ? filters.narrowed : null}
+          locus={locus}
+          agentName={agentName}
+          onResetLocus={() => setLocus("all")}
           refreshing={pull.refreshing}
           onRefresh={pull.onRefresh}
         />
@@ -180,7 +202,8 @@ export function TasksScreen({ navigation }: TabScreenProps<"Tasks">) {
   return (
     <Screen scroll {...pull}>
       {top}
-      {search ? <Found query={search} /> : <Lists state={state.data} gone={gone} />}
+      {!search ? <NeedsSummaryRow needs={needs} onPress={() => navigation.navigate("Tabs", { screen: "NeedsYou" })} /> : null}
+      {search ? <Found query={search} /> : <Lists state={state.data} gone={gone} locus={locus} agentName={agentName} />}
     </Screen>
   );
 }
@@ -194,7 +217,7 @@ const nextSheetMs = Platform.OS === "ios" ? 400 : 0;
  * What the Tasks list is narrowed to (a view, the pills, an order), the server's answer to it, and the sheets and menus
  * that change it.
  */
-function useListFilters(views: readonly TaskView[], state: EmberhutState | undefined) {
+function useListFilters(views: readonly TaskView[], state: EmberhutState | undefined, onFilterApplied?: (filter: TaskFilter) => void) {
   const [picked, setPick] = useState<ListPick>(allPick);
   const [sheet, setSheet] = useState(false);
   const [sorting, setSorting] = useState(false);
@@ -226,13 +249,20 @@ function useListFilters(views: readonly TaskView[], state: EmberhutState | undef
     wordsOnly,
     setWordsOnly,
     pills: filterPills(pick.filter, labels),
-    pickView: (v: TaskView | null) => setPick(pickView(v)),
-    apply: (filter: TaskFilter) => setPick({ view: null, filter, sort: pick.sort }),
+    pickView: (v: TaskView | null) => {
+      if (v) onFilterApplied?.(v.filter);
+      setPick(pickView(v));
+    },
+    apply: (filter: TaskFilter) => {
+      onFilterApplied?.(filter);
+      setPick({ view: null, filter, sort: pick.sort });
+    },
     removePill: (pill: FilterPill) => setPick({ ...pick, filter: withoutPill(pick.filter, pill) }),
     clear: () => setPick({ ...pick, view: null, filter: { text: "", facets: [] } }),
     setSort: (sort: TaskSort | null) => setPick({ ...pick, sort }),
     show: (filter: TaskFilter, sort: TaskSort | null) => {
       setSheet(false);
+      onFilterApplied?.(filter);
       setPick({ ...pick, filter, sort });
     },
     sheet,
@@ -326,16 +356,46 @@ function FilterSheets({ filters, views }: { filters: ListFilters; views: readonl
 }
 
 /** The lists without plans: by project, or one list while projects are hidden. */
-function Lists({ state, gone }: { state: EmberhutState; gone: ReadonlySet<number> }) {
-  return state.ui?.hideProjects ? <FlatList state={state} gone={gone} /> : <ByProject state={state} gone={gone} />;
+function Lists({
+  state,
+  gone,
+  locus,
+  agentName,
+}: {
+  state: EmberhutState;
+  gone: ReadonlySet<number>;
+  locus: TaskLocus;
+  agentName: string;
+}) {
+  return state.ui?.hideProjects ? (
+    <FlatList state={state} gone={gone} locus={locus} agentName={agentName} />
+  ) : (
+    <ByProject state={state} gone={gone} locus={locus} agentName={agentName} />
+  );
 }
 
-function ByProject({ state, gone }: { state: EmberhutState; gone: ReadonlySet<number> }) {
+function ByProject({
+  state,
+  gone,
+  locus,
+  agentName,
+}: {
+  state: EmberhutState;
+  gone: ReadonlySet<number>;
+  locus: TaskLocus;
+  agentName: string;
+}) {
   const { spacing } = useTheme();
-  const overview = taskOverview(state, gone);
+  const overview = taskOverview(state, gone, locus);
   const name = (pid: number | null | undefined) => state.projects?.find((p) => p.id === pid)?.name;
   const row = (task: Issue, project?: string | null) => (
-    <TaskRow key={task.id} task={task} project={project} subtasks={task.sub ? subtasksOf(task.id, state, gone) : undefined} />
+    <TaskRow
+      key={task.id}
+      task={task}
+      project={project}
+      agentName={agentName}
+      subtasks={task.sub ? subtasksOf(task.id, state, gone) : undefined}
+    />
   );
   return (
     <>
@@ -361,9 +421,21 @@ function ByProject({ state, gone }: { state: EmberhutState; gone: ReadonlySet<nu
 }
 
 /** Projects hidden (state.ui): one list, no project headers. */
-function FlatList({ state, gone }: { state: EmberhutState; gone: ReadonlySet<number> }) {
-  const { needs, today, rest } = flatTasks(state, gone);
-  const row = (task: Issue) => <TaskRow key={task.id} task={task} subtasks={task.sub ? subtasksOf(task.id, state, gone) : undefined} />;
+function FlatList({
+  state,
+  gone,
+  locus,
+  agentName,
+}: {
+  state: EmberhutState;
+  gone: ReadonlySet<number>;
+  locus: TaskLocus;
+  agentName: string;
+}) {
+  const { needs, today, rest } = flatTasks(state, gone, locus);
+  const row = (task: Issue) => (
+    <TaskRow key={task.id} task={task} agentName={agentName} subtasks={task.sub ? subtasksOf(task.id, state, gone) : undefined} />
+  );
   return (
     <>
       <Section title="Needs you" tone="needsYou">
@@ -424,7 +496,7 @@ function ProjectList({ title, projects }: { title: string; projects: Project[] }
 export function ArchivedTasks({ plans = false }: { plans?: boolean }) {
   const [open, setOpen] = useState(false);
   const archived = useTasks({ archived: true, limit: 200 }, open);
-  const gone = useActions((s) => s.gone);
+  const gone = useActions(selectActionGone);
   return (
     <Section>
       <FoldRow key="fold" title="Archived tasks" open={open} onToggle={() => setOpen(!open)} />
@@ -438,7 +510,7 @@ export function ArchivedTasks({ plans = false }: { plans?: boolean }) {
 /** A search over every task, filtered by the server. */
 export function Found({ query, plans = false }: { query: string; plans?: boolean }) {
   const found = useTasks({ q: query, limit: 50 });
-  const gone = useActions((s) => s.gone);
+  const gone = useActions(selectActionGone);
   const projects = useEmberhutState().data?.projects;
   if (found.isPending) return <Loading />;
   if (found.isError)

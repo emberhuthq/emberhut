@@ -1,6 +1,17 @@
-import { OWNER, taskKey, type AreaTree, type Issue, type EmberhutState, type PlanSummary, type Project, type TaskRollup } from "@/api";
+import {
+  ASSISTANT,
+  OWNER,
+  taskKey,
+  type AreaTree,
+  type Issue,
+  type EmberhutState,
+  type PlanSummary,
+  type Project,
+  type TaskRollup,
+} from "@/api";
 import { parseInstant, relative, shortDate } from "@/format/time";
 import { needsRows, rowWhen } from "@/features/needsYou/model";
+import type { TaskLocus } from "./locus";
 import { betweenName, runningLine } from "./liveWords";
 
 // Tasks as the app reads them: where each stands and the lists by project.
@@ -32,6 +43,9 @@ export function todayLists(state: EmberhutState | undefined, gone: ReadonlySet<n
 }
 
 export const isMine = (task: Issue): boolean => task.owner === OWNER;
+
+const matchesLocus = (task: Issue, locus: TaskLocus): boolean =>
+  locus === "all" ? true : locus === "mine" ? task.owner === OWNER : task.owner === ASSISTANT;
 
 export type StateTone = "needsYou" | "working" | "done" | "warning" | "danger" | "muted";
 
@@ -170,12 +184,12 @@ export function planLine(summary: PlanSummary | null | undefined): string | null
 }
 
 /** The gray line under a task in a list; with `plans` (the server keeps them), its plan's ticks too. */
-export function taskLine(task: Issue, project?: string | null, plans = false): string {
+export function taskLine(task: Issue, project?: string | null, plans = false, agentName?: string): string {
   return [
     task.status === "canceled" ? "Archived" : null,
     runningLine(task),
     project,
-    isMine(task) || task.parent != null ? null : "Emberhut",
+    isMine(task) || task.parent != null ? null : (agentName ?? "Emberhut"),
     task.status === "waiting" ? (task.action ?? task.decision?.question) : null,
     plans && isOpen(task) ? planLine(task.plan) : null,
     countText(task),
@@ -209,9 +223,9 @@ export interface TaskOverview {
 }
 
 /** Your work by project: open top-level tasks (a parent counts once; its subtasks open under it), waiting ones left out. */
-export function taskOverview(state: EmberhutState | undefined, gone: ReadonlySet<number>): TaskOverview {
+export function taskOverview(state: EmberhutState | undefined, gone: ReadonlySet<number>, locus: TaskLocus = "all"): TaskOverview {
   const projects = state?.projects ?? [];
-  const open = (state?.issues ?? []).filter((t) => t.parent == null && isOpen(t) && !gone.has(t.id));
+  const open = (state?.issues ?? []).filter((t) => t.parent == null && isOpen(t) && !gone.has(t.id) && matchesLocus(t, locus));
   const shown = open.filter((t) => t.status !== "waiting" && t.area == null);
   const today = (state?.today ?? []).flatMap((id) => open.filter((t) => t.id === id && t.status !== "waiting"));
   const areas = (state?.areas ?? []).filter((a) => a.status === "active");
@@ -237,10 +251,14 @@ export function taskOverview(state: EmberhutState | undefined, gone: ReadonlySet
  * Projects hidden (state.ui): your tasks as one list, what needs you first, then Today, then the rest in the order of
  * their projects; tasks of paused and archived projects wait.
  */
-export function flatTasks(state: EmberhutState | undefined, gone: ReadonlySet<number>): { needs: Issue[]; today: Issue[]; rest: Issue[] } {
+export function flatTasks(
+  state: EmberhutState | undefined,
+  gone: ReadonlySet<number>,
+  locus: TaskLocus = "all",
+): { needs: Issue[]; today: Issue[]; rest: Issue[] } {
   const order = (state?.projects ?? []).filter((p) => p.status === "active").map((p) => p.id);
   const open = (state?.issues ?? []).filter(
-    (t) => t.parent == null && isOpen(t) && !gone.has(t.id) && (t.pid == null || order.includes(t.pid)),
+    (t) => t.parent == null && isOpen(t) && !gone.has(t.id) && matchesLocus(t, locus) && (t.pid == null || order.includes(t.pid)),
   );
   const today = (state?.today ?? []).flatMap((id) => open.filter((t) => t.id === id && t.status !== "waiting"));
   const rank = (t: Issue) => (t.pid == null ? order.length : order.indexOf(t.pid));

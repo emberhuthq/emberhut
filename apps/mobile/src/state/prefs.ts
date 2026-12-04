@@ -1,6 +1,7 @@
 import { createJSONStorage, persist, type StateStorage } from "zustand/middleware";
 import { createStore } from "zustand/vanilla";
 import type { Appearance, ThemeChange, ThemePage } from "@/api";
+import type { TaskLocus } from "@/features/tasks/locus";
 import { mainRoom } from "@/config/constants";
 import { isCurrentThemePage } from "@/theme/builtIn";
 
@@ -31,6 +32,8 @@ export interface PrefsState {
   /** The room on screen, kept across launches. */
   room: number;
   needsGrouping: NeedsGroupingPreference;
+  /** The Tasks tab's locus of control filter: all tasks, your own tasks, or delegated agent tasks. */
+  taskLocus: TaskLocus;
   /** The Sessions tab's Worker and Environment picks, kept across launches. */
   sessionFilter: SessionFilter;
   /** Whether the rooms list shows the agents' rooms; hidden ones still open from Settings › Appearance. */
@@ -48,6 +51,7 @@ export interface PrefsState {
   setThemeMigrated: () => void;
   setRoom: (room: number) => void;
   setNeedsGrouping: (grouping: NeedsGroupingPreference) => void;
+  setTaskLocus: (locus: TaskLocus) => void;
   setSessionFilter: (filter: SessionFilter) => void;
   setShowAgents: (show: boolean) => void;
   setAgentsPlace: (place: AgentsPlace) => void;
@@ -67,6 +71,7 @@ export function createPrefsStore(storage: StateStorage) {
         themeMigrated: false,
         room: mainRoom,
         needsGrouping: "project",
+        taskLocus: "all",
         sessionFilter: {},
         showAgents: true,
         agentsPlace: "below",
@@ -79,6 +84,7 @@ export function createPrefsStore(storage: StateStorage) {
         setThemeMigrated: () => set({ themeMigrated: true }),
         setRoom: (room) => set({ room }),
         setNeedsGrouping: (needsGrouping) => set({ needsGrouping }),
+        setTaskLocus: (taskLocus) => set({ taskLocus }),
         setSessionFilter: (sessionFilter) => set({ sessionFilter }),
         setShowAgents: (showAgents) => set({ showAgents }),
         setAgentsPlace: (agentsPlace) => set({ agentsPlace }),
@@ -106,6 +112,7 @@ export function createPrefsStore(storage: StateStorage) {
           themeMigrated,
           room,
           needsGrouping,
+          taskLocus,
           sessionFilter,
           showAgents,
           agentsPlace,
@@ -119,6 +126,7 @@ export function createPrefsStore(storage: StateStorage) {
           themeMigrated,
           room,
           needsGrouping,
+          taskLocus,
           sessionFilter,
           showAgents,
           agentsPlace,
@@ -130,3 +138,9 @@ export function createPrefsStore(storage: StateStorage) {
     ),
   );
 }
+
+/** Stable selectors (each returns a primitive or stored function reference). */
+export const selectNeedsGrouping = (s: PrefsState): NeedsGroupingPreference => s.needsGrouping;
+export const selectSetNeedsGrouping = (s: PrefsState) => s.setNeedsGrouping;
+export const selectTaskLocus = (s: PrefsState): TaskLocus => s.taskLocus;
+export const selectSetTaskLocus = (s: PrefsState) => s.setTaskLocus;
