@@ -377,11 +377,11 @@ describe("AccountSignInPanel & Cloud Account helpers", () => {
     // Skip for now jumps straight into Local / Remote Hut setup with no cloud account required
     fireEvent.click(screen.getByTestId("onboarding-skip-account"));
     expect(screen.getByTestId("onboarding-step-1")).toBeInTheDocument();
-    expect(screen.getByText("On this Mac / PC")).toBeInTheDocument();
-    expect(screen.getByText("Connect Existing Server")).toBeInTheDocument();
+    expect(screen.getByText("This computer is your Central Hut")).toBeInTheDocument();
+    expect(screen.getByText("Connect to an existing Hut")).toBeInTheDocument();
 
-    // Selecting Hosted / Cloud Hut while signed out prompts sign-in and jumps back to Account step
-    fireEvent.click(screen.getByText("Hosted / Cloud Hut"));
+    // Selecting Hosted Cloud while signed out prompts sign-in and jumps back to Account step
+    fireEvent.click(screen.getByText("Hosted Cloud"));
     expect(screen.getByTestId("onboarding-cloud-signin-prompt")).toBeInTheDocument();
     fireEvent.click(screen.getByTestId("onboarding-jump-to-account"));
     expect(screen.getByTestId("onboarding-step-account")).toBeInTheDocument();

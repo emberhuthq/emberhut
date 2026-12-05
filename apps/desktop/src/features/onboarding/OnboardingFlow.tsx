@@ -33,7 +33,7 @@ export interface OnboardingFlowProps {
 
 const STEPS = [
   { id: 0, badge: "Optional", title: "Account", subtitle: "Sign in or skip" },
-  { id: 1, badge: "Step 1", title: "Hut", subtitle: "Start local server or pair remote" },
+  { id: 1, badge: "Step 1", title: "Hut", subtitle: "Central Hut or Remote Client" },
   { id: 2, badge: "Step 2", title: "Model", subtitle: "Verify assistant provider" },
   { id: 3, badge: "Step 3", title: "Reach", subtitle: "Connect another device" },
   { id: 4, badge: "Step 4", title: "Ready", subtitle: "Personalize and start chatting" },
@@ -293,7 +293,7 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
     }
   };
 
-  const handleFinish = async () => {
+  const persistPersonalization = async () => {
     const client = store.getState().getClient();
     if (client && connectionMode !== "preview") {
       if (emberName.trim()) {
@@ -304,7 +304,16 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
         .syncThemeToServer({ preset: choice.preset, appearance: choice.appearance })
         .catch(() => undefined);
     }
+  };
+
+  const handleFinish = async () => {
+    await persistPersonalization();
     store.getState().navigate({ kind: "room", roomId: 1 });
+  };
+
+  const handleOpenConnections = async () => {
+    await persistPersonalization();
+    store.getState().navigate({ kind: "settings", pane: "connections" });
   };
 
   return (
@@ -379,28 +388,112 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
         {step === 1 && (
           <Card data-testid="onboarding-step-1">
             <CardBody className="flex flex-col gap-4 py-5">
-              <SegmentedControl
-                aria-label="Where should your Hut live?"
-                value={hutChoice}
-                onChange={setHutChoice}
-                fullWidth
-                options={[
-                  { value: "local", label: "On this Mac / PC" },
-                  { value: "remote", label: "Connect Existing Server" },
-                  { value: "cloud", label: "Hosted / Cloud Hut" },
-                ]}
-              />
+              <div className="flex flex-col gap-1">
+                <div className="flex items-center gap-2 text-[14px] font-semibold text-[var(--eh-text)]">
+                  <Icon name="server" className="h-4 w-4 text-[var(--eh-accent)]" />
+                  <span>Choose this computer&apos;s role</span>
+                </div>
+                <p className="text-[12.5px] text-[var(--eh-text-muted)]">
+                  Emberhut uses one <strong>Central Hut</strong> (your always-on server and brain). Your phone, companion desktops, and
+                  optional <strong>Runner/Worker</strong> machines connect to it.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3" role="radiogroup" aria-label="Where should your Hut live?">
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={hutChoice === "local"}
+                  data-testid="onboarding-hut-choice-local"
+                  onClick={() => setHutChoice("local")}
+                  className={cn(
+                    "flex flex-col gap-1.5 rounded-[var(--eh-radius-md)] border p-3 text-left transition-colors",
+                    hutChoice === "local"
+                      ? "border-[var(--eh-accent)] bg-[var(--eh-surface-raised)]"
+                      : "border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] hover:border-[var(--eh-border)]",
+                  )}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <span className="text-[13px] font-semibold text-[var(--eh-text)]">This computer is your Central Hut</span>
+                    <Badge tone="accent">Recommended</Badge>
+                  </div>
+                  <span className="text-[11px] font-medium text-[var(--eh-accent)]">Recommended for first install</span>
+                  <span className="text-[12px] leading-relaxed text-[var(--eh-text-muted)]">
+                    Starts your central server and brain here — rooms, memory, tasks, and local agent sessions run on this machine.
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={hutChoice === "remote"}
+                  data-testid="onboarding-hut-choice-remote"
+                  onClick={() => setHutChoice("remote")}
+                  className={cn(
+                    "flex flex-col gap-1.5 rounded-[var(--eh-radius-md)] border p-3 text-left transition-colors",
+                    hutChoice === "remote"
+                      ? "border-[var(--eh-accent)] bg-[var(--eh-surface-raised)]"
+                      : "border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] hover:border-[var(--eh-border)]",
+                  )}
+                >
+                  <div className="flex items-center justify-between gap-1.5">
+                    <span className="text-[13px] font-semibold text-[var(--eh-text)]">Connect to an existing Hut</span>
+                    <Icon name="server" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-faint)]" />
+                  </div>
+                  <span className="text-[11px] font-medium text-[var(--eh-text-faint)]">Remote Client</span>
+                  <span className="text-[12px] leading-relaxed text-[var(--eh-text-muted)]">
+                    Already run Emberhut on another PC, Mac, or server? Use this app as a client (and optionally pair as a Runner/Worker).
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={hutChoice === "cloud"}
+                  data-testid="onboarding-hut-choice-cloud"
+                  onClick={() => setHutChoice("cloud")}
+                  className={cn(
+                    "flex flex-col gap-1.5 rounded-[var(--eh-radius-md)] border p-3 text-left transition-colors",
+                    hutChoice === "cloud"
+                      ? "border-[var(--eh-accent)] bg-[var(--eh-surface-raised)]"
+                      : "border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] hover:border-[var(--eh-border)]",
+                  )}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <span className="text-[13px] font-semibold text-[var(--eh-text)]">Hosted Cloud</span>
+                    <Badge tone="neutral">Coming soon</Badge>
+                  </div>
+                  <span className="text-[11px] font-medium text-[var(--eh-text-faint)]">Waitlist</span>
+                  <span className="text-[12px] leading-relaxed text-[var(--eh-text-muted)]">
+                    Always-on managed cloud Huts are coming soon — join the waitlist or pick a linked Hut on your account.
+                  </span>
+                </button>
+              </div>
 
               {hutChoice === "local" && (
                 <div className="flex flex-col gap-3 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] p-4">
-                  <div className="flex items-center gap-2 text-[14px] font-semibold text-[var(--eh-text)]">
+                  <div className="flex flex-wrap items-center gap-2 text-[14px] font-semibold text-[var(--eh-text)]">
                     <Icon name="laptop" className="h-4 w-4 text-[var(--eh-accent)]" />
-                    <span>Local Hut Sidecar</span>
+                    <span>Central Hut on this computer</span>
                     <Badge tone={hutStatus?.running ? "success" : "neutral"}>{hutStatus?.running ? "Running" : "Managed locally"}</Badge>
                   </div>
-                  <p className="text-[12.5px] text-[var(--eh-text-muted)]">
-                    Stores your chats, memory graph, and task plans locally on loopback and pairs automatically with your OS keychain.
+                  <p className="text-[12.5px] leading-relaxed text-[var(--eh-text-muted)]">
+                    Installing here starts your central server and brain on loopback and pairs automatically with your OS keychain.
                   </p>
+                  <ul className="flex flex-col gap-1.5 text-[12px] text-[var(--eh-text-muted)]">
+                    <li className="flex items-start gap-2">
+                      <Icon name="check" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--eh-success)]" />
+                      <span>Rooms, memory, tasks, and local agent sessions run right on this computer.</span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <Icon name="check" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--eh-success)]" />
+                      <span>Your phone and other laptops connect to this machine as Remote Clients (Step 3).</span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <Icon name="check" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--eh-success)]" />
+                      <span>Pair extra Macs, Linux boxes, or workstations anytime as Runner/Worker machines in Settings.</span>
+                    </li>
+                  </ul>
                   <div className="flex items-center gap-2 pt-1">
                     <Button
                       variant="primary"
@@ -410,7 +503,7 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
                         handleStartLocalHut().catch(() => undefined);
                       }}
                     >
-                      Start &amp; pair local Hut
+                      Start &amp; pair Central Hut
                     </Button>
                     {hutPaired && <Badge tone="success">Connected</Badge>}
                   </div>
@@ -419,8 +512,23 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
 
               {hutChoice === "remote" && (
                 <div className="flex flex-col gap-3">
+                  <div
+                    data-testid="onboarding-remote-explainer"
+                    className="flex flex-col gap-1.5 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] p-3.5"
+                  >
+                    <div className="flex items-center gap-2 text-[13px] font-semibold text-[var(--eh-text)]">
+                      <Icon name="laptop" className="h-4 w-4 text-[var(--eh-info)]" />
+                      <span>Remote Client mode</span>
+                      <Badge tone="info">Client only</Badge>
+                    </div>
+                    <p className="text-[12px] leading-relaxed text-[var(--eh-text-muted)]">
+                      Your rooms, memory, and tasks stay on the Central Hut running on your other PC, Mac, or server. If you also want
+                      coding sessions to run locally on this machine, pair it as a <strong>Runner/Worker</strong> afterward in{" "}
+                      <strong>Settings › Devices, Hut &amp; Runners</strong>.
+                    </p>
+                  </div>
                   <Input
-                    label="Server URL"
+                    label="Central Hut URL"
                     monospace
                     value={remoteUrl}
                     onChange={(e) => setRemoteUrl(e.target.value)}
@@ -443,7 +551,7 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
                         handlePairRemote().catch(() => undefined);
                       }}
                     >
-                      Pair with server
+                      Connect as Remote Client
                     </Button>
                   </div>
                 </div>
@@ -455,27 +563,33 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
                     data-testid="onboarding-cloud-signin-prompt"
                     className="flex flex-col gap-3 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] p-4"
                   >
-                    <div className="flex items-center gap-2 text-[14px] font-semibold text-[var(--eh-text)]">
-                      <Icon name="user-check" className="h-4 w-4 text-[var(--eh-accent)]" />
-                      <span>Sign in to use a Hosted / Cloud Hut</span>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-[14px] font-semibold text-[var(--eh-text)]">
+                        <Icon name="user-check" className="h-4 w-4 text-[var(--eh-accent)]" />
+                        <span>Hosted Cloud (Waitlist)</span>
+                      </div>
+                      <Badge tone="neutral">Coming soon</Badge>
                     </div>
                     <p className="text-[12.5px] text-[var(--eh-text-muted)]">
-                      Hosted Huts link to your Emberhut cloud account so you can reach them from any device. Sign in to continue, or switch
-                      back to set up a local Hut with no account needed.
+                      Managed cloud Huts are coming soon and link to your Emberhut cloud account so you can reach them from any device. Sign
+                      in to join the waitlist, or switch back to make this computer your Central Hut with no account needed.
                     </p>
                     <div className="flex flex-wrap items-center gap-2">
                       <Button variant="primary" data-testid="onboarding-jump-to-account" onClick={() => setStep(0)}>
                         Sign in to Emberhut
                       </Button>
                       <Button variant="secondary" onClick={() => setHutChoice("local")}>
-                        Use local Hut instead
+                        Make this computer my Central Hut
                       </Button>
                     </div>
                   </div>
                 ) : (
                   <div className="flex flex-col gap-3 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] p-4">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="text-[14px] font-semibold text-[var(--eh-text)]">Managed Hosted Hut</div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <div className="text-[14px] font-semibold text-[var(--eh-text)]">Hosted Cloud (Waitlist)</div>
+                        <Badge tone="neutral">Coming soon</Badge>
+                      </div>
                       <Badge tone="success" dot>
                         {accountAuth?.activeAccount?.email ?? accountAuth?.activeAccount?.accountId}
                       </Badge>
@@ -503,8 +617,8 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
                       </div>
                     )}
                     <p className="text-[12.5px] text-[var(--eh-text-muted)]">
-                      Always-on dedicated cloud Hut containers are rolling out progressively. Join the waitlist or connect an existing
-                      linked Hut today.
+                      Always-on dedicated cloud Hut containers are coming soon and rolling out progressively. Join the waitlist or connect
+                      an existing linked Hut today.
                     </p>
                     <div>
                       <Button
@@ -797,6 +911,33 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
                     ]}
                   />
                 </div>
+              </div>
+
+              <div
+                data-testid="onboarding-step-4-connections"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] p-3.5"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2 text-[13.5px] font-semibold text-[var(--eh-text)]">
+                    <Icon name="plug-zap" className="h-4 w-4 text-[var(--eh-accent)]" />
+                    <span>Connect your tools &amp; accounts</span>
+                  </div>
+                  <p className="mt-0.5 text-[12px] text-[var(--eh-text-muted)]">
+                    Link Gmail, Slack, WhatsApp, Chrome Extension, Mac Helper (Hands), Runner machines, and MCP servers in the guided
+                    Connections Hub.
+                  </p>
+                </div>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  data-testid="onboarding-setup-connections"
+                  iconRight={<Icon name="arrow-right" className="h-3.5 w-3.5" />}
+                  onClick={() => {
+                    handleOpenConnections().catch(() => undefined);
+                  }}
+                >
+                  Set up Connections
+                </Button>
               </div>
 
               <div className="flex items-center justify-between border-t border-[var(--eh-border-subtle)] pt-3">
