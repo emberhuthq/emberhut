@@ -1,44 +1,104 @@
-// A small working model of the Emberhut app, true to how the real one behaves: rooms, one live line while the agent
-// works, its reply, and the approval card above the message box ("Go ahead" / "Stop") that waits for you.
-// Shared by every direction; each styles it its own way. Markup hooks: [data-feed], [data-status], [data-askslot],
-// [data-room-title], [data-room-hint], [data-room] buttons, [data-needs-count], [data-live], [data-agent-ember].
-import { mount, rest, hop } from "./ember.js?v=4c1cb8c657";
-const still = matchMedia("(prefers-reduced-motion: reduce)");
+// Working model of the Emberhut desktop & synced mobile apps: rooms, live plan checklist ticks,
+// agent status, and synchronized approval card ("Go ahead" / "Stop") across Desktop and Phone.
+// Respects prefers-reduced-motion and stops auto-cycling immediately on any user interaction.
+import { mount, rest, hop } from "./ember.js?v=26c0f0b755";
+
+const still = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : { matches: false };
 const wait = (ms) => new Promise((r) => setTimeout(r, still.matches ? 0 : ms));
-const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
 export const ROOMS = {
   lisbon: {
-    name: "Lisbon trip", hint: "Flights for the 12th", dot: "#FF9500",
-    script: [
-      ["you", "Find me a morning flight to Lisbon on the 12th, under $250, and book it."],
-      ["work", "Opening a flights site in your Chrome, Personal profile"],
-      ["work", "Comparing 14 morning flights"],
-      ["agent", "The best is the 9:40 nonstop for $212, with an aisle seat free. I've filled in everything up to paying."],
+    name: "Lisbon trip",
+    hint: "Flights for the 12th · Chrome",
+    dot: "#FF9500",
+    prompt: "Find a morning nonstop to Lisbon on the 12th under $250 and hold it.",
+    plan: [
+      "Open flights in your Chrome tab group",
+      "Compare 14 nonstop morning options",
+      "Fill passenger details up to checkout",
+      "Wait for your OK before paying",
     ],
-    ask: { q: "Book the 9:40 nonstop on 12 December for $212?", d: "The last step pays with the card saved in your Chrome." },
-    yes: [["work", "Paying and checking the confirmation"], ["agent", "Booked. The confirmation is in your inbox."]],
-    no: [["agent", "I left it unbooked. The flight is saved in this room if you change your mind."]],
+    script: [
+      ["you", "Find me a morning flight to Lisbon on the 12th, under $250, and hold it."],
+      ["work", "Opening flights in your Chrome, Personal profile"],
+      ["work", "Comparing 14 nonstop morning flights"],
+      ["work", "Filling details up to checkout"],
+      ["agent", "Found the 9:40 nonstop for $212 with an aisle seat. Everything is filled in up to payment."],
+    ],
+    ask: {
+      q: "Book the 9:40 nonstop on 12 Dec for $212?",
+      d: "Pays with your saved card in Chrome. Synced to your phone.",
+    },
+    yes: [
+      ["work", "Completing booking & saving confirmation"],
+      ["agent", "Booked. Confirmation is in your inbox and synced to your phone."],
+    ],
+    no: [["agent", "Left unbooked. The itinerary stays saved in this room."]],
+  },
+  whatsapp: {
+    name: "WhatsApp reply",
+    hint: "WhatsApp · Google Calendar",
+    dot: "#25D366",
+    prompt: "Check unread WhatsApp about Thursday's workshop and draft a reply.",
+    plan: [
+      "Read unread WhatsApp thread locally",
+      "Check Thursday afternoon on Google Calendar",
+      "Draft reply and wait for your OK",
+    ],
+    script: [
+      ["you", "Check the unread WhatsApp thread about Thursday's workshop and draft a reply."],
+      ["work", "Reading unread WhatsApp messages on your hut"],
+      ["work", "Checking Thursday 2:00–5:00 PM in Google Calendar"],
+      ["agent", "They asked if 3:00 PM Thursday works. You're open 2:30–5:00 PM — reply drafted below."],
+    ],
+    ask: {
+      q: "Send WhatsApp reply: “Thursday at 3:00 PM works great — see you then!”?",
+      d: "Sends from your own WhatsApp only after your OK.",
+    },
+    yes: [
+      ["work", "Sending approved WhatsApp reply"],
+      ["agent", "Sent on WhatsApp and added a 3:00 PM Thursday hold to your calendar."],
+    ],
+    no: [["agent", "Draft kept in this room — nothing was sent on WhatsApp."]],
   },
   morning: {
-    name: "Morning brief", hint: "Routine · every morning at 8:30", dot: "#34C759",
+    name: "Morning brief",
+    hint: "Routine · 8:30 AM · Gmail & Slack",
+    dot: "#34C759",
+    prompt: "Daily 8:30 AM brief across Gmail, Slack, and Google Calendar.",
+    plan: [
+      "Scan 38 unread emails in Gmail (read-only)",
+      "Summarize @mentions across Slack channels",
+      "Compile today's schedule & priorities",
+    ],
     script: [
-      ["meta", "Emberhut noticed · 41 new mails"],
-      ["work", "Reading your mail and Slack"],
-      ["agent", "Good morning. Three emails need a reply, the top one from your accountant. Sam asked in Slack whether Friday's report is on track."],
+      ["meta", "Scheduled routine · 8:30 AM on your local hut"],
+      ["work", "Reading Gmail (read-only) and Slack"],
+      ["work", "Checking today's Google Calendar"],
+      ["agent", "Good morning. Two emails need a reply, Design asked in Slack about the preview link, and your first call is at 10:30."],
     ],
   },
   home: {
-    name: "Home", hint: "Birthdays, bills, the boiler", dot: "#AF52DE",
+    name: "Home",
+    hint: "Birthdays, bills, reminders",
+    dot: "#AF52DE",
+    prompt: "Remember Mum's birthday is 3 March and remind me a week before.",
+    plan: [
+      "Save date to local Markdown memory",
+      "Schedule reminder for 24 February",
+      "Keep private on your own machine",
+    ],
     script: [
       ["you", "Remember that Mum's birthday is 3 March, and remind me a week before."],
-      ["work", "Saving a fact about people you know"],
-      ["agent", "Saved. I'll remind you on 24 February, with gift ideas if you want them."],
+      ["work", "Saving a fact to local memory"],
+      ["agent", "Saved locally. I'll remind you on 24 February with gift ideas if you want them."],
     ],
   },
 };
 
-export function demo(root, { onAsk, onDone, onWork, onUndo, onRoom, fast } = {}) {
+export function demo(root, { phoneRoot = null, autoplay = false, onAsk, onDone, onWork, onUndo, onRoom, fast } = {}) {
+  if (!root) return null;
   const feed = root.querySelector("[data-feed]");
   const status = root.querySelector("[data-status]");
   const slot = root.querySelector("[data-askslot]");
@@ -48,87 +108,424 @@ export function demo(root, { onAsk, onDone, onWork, onUndo, onRoom, fast } = {})
   const live = root.querySelector("[data-live]");
   const av = root.querySelector("[data-agent-ember]");
   if (av) mount(av);
-  const played = {}; let token = 0; let current = "lisbon"; let answered = null;
-  const setNeeds = (n) => counts.forEach((b) => { b.textContent = n; b.hidden = !n; });
+
+  // Synced Mobile view elements (optional)
+  const phRoom = phoneRoot?.querySelector("[data-phone-room]");
+  const phBadge = phoneRoot?.querySelector("[data-phone-badge]");
+  const phPrompt = phoneRoot?.querySelector("[data-phone-prompt]");
+  const phPlan = phoneRoot?.querySelector("[data-phone-plan]");
+  const phStatus = phoneRoot?.querySelector("[data-phone-status]");
+  const phAsk = phoneRoot?.querySelector("[data-phone-ask]");
+  const phResult = phoneRoot?.querySelector("[data-phone-result]");
+
+  const played = {};
+  let token = 0;
+  let current = "lisbon";
+  let answered = {}; // keyed by room id ("yes" | "no")
+  let userInteracted = false;
+  let planItems = [];
+  let phonePlanItems = [];
+
+  const cycleOrder = ["lisbon", "whatsapp"];
+
+  const setNeeds = (n) => {
+    counts.forEach((b) => {
+      b.textContent = n;
+      b.hidden = !n;
+    });
+  };
   setNeeds(1);
+
+  const setPhoneBadge = (label, state) => {
+    if (!phBadge) return;
+    phBadge.textContent = label;
+    phBadge.dataset.state = state;
+  };
 
   const bubble = ([kind, text]) => {
     const li = document.createElement("li");
     li.className = `msg msg-${kind}`;
-    if (kind === "meta") li.innerHTML = `<span>${esc(text)}</span>`;
-    else if (kind === "agent") li.innerHTML = `<span class="who" aria-hidden="true"><span class="mini-ember" data-ember data-skin="mini" data-hop="off"></span></span><p><span class="sr">Emberhut: </span>${esc(text)}</p>`;
-    else li.innerHTML = `<p><span class="sr">You: </span>${esc(text)}</p>`;
+    if (kind === "meta") {
+      li.innerHTML = `<span>${esc(text)}</span>`;
+    } else if (kind === "agent") {
+      li.innerHTML = `<span class="who" aria-hidden="true"><span class="mini-ember" data-ember data-skin="mini" data-hop="off"></span></span><p><span class="sr">Emberhut: </span>${esc(text)}</p>`;
+    } else {
+      li.innerHTML = `<p><span class="sr">You: </span>${esc(text)}</p>`;
+    }
     li.querySelectorAll("[data-ember]").forEach(mount);
     return li;
   };
-  const working = (text) => {
-    if (!status) return;
-    status.hidden = !text;
-    status.innerHTML = text ? `<span class="spin" aria-hidden="true"></span><span>${esc(text)}</span>` : "";
-    if (av) av.classList.toggle("is-busy", !!text);
-    if (live) live.dataset.state = text ? "browsing" : (answered === "yes" ? "done" : "idle");
-    onWork?.(!!text);
-  };
-  const askCard = () => {
-    const r = ROOMS.lisbon.ask;
-    slot.innerHTML = `<div class="ask" role="group" aria-label="Lisbon trip needs you"><p class="ask-h"><b>Lisbon trip needs you</b></p>` +
-      `<p class="ask-q">${esc(r.q)}</p><p class="ask-d">${esc(r.d)}</p><div class="ask-b">` +
-      `<button type="button" class="btn-yes" data-answer="yes">Go ahead</button><button type="button" class="btn-no" data-answer="no">Stop</button></div></div>`;
-    slot.hidden = false;
-    requestAnimationFrame(() => { feed.scrollTop = feed.scrollHeight; });
-  };
-  const toast = (text) => {
-    slot.innerHTML = `<div class="toast" role="status"><span>${esc(text)}</span><button type="button" data-undo>Undo</button></div>`;
-    slot.hidden = false;
+
+  const buildPlanCard = (steps) => {
+    const li = document.createElement("li");
+    li.className = "msg msg-plan";
+    const card = document.createElement("div");
+    card.className = "plan-card";
+    const head = document.createElement("p");
+    head.className = "plan-h";
+    head.textContent = "Live plan";
+    const list = document.createElement("ol");
+    list.className = "plan-steps";
+    planItems = (steps || []).map((label) => {
+      const step = document.createElement("li");
+      step.className = "plan-step";
+      step.dataset.step = "pending";
+      const icon = document.createElement("span");
+      icon.className = "plan-dot";
+      icon.setAttribute("aria-hidden", "true");
+      const txt = document.createElement("span");
+      txt.className = "plan-t";
+      txt.textContent = label;
+      step.append(icon, txt);
+      list.append(step);
+      return step;
+    });
+    card.append(head, list);
+    li.append(card);
+    return li;
   };
 
-  async function play(id, fresh) {
-    const my = ++token; current = id;
+  const renderPhonePlan = (steps) => {
+    if (!phPlan) return;
+    phPlan.innerHTML = "";
+    phonePlanItems = (steps || []).map((label) => {
+      const li = document.createElement("li");
+      li.className = "phone-step";
+      li.dataset.step = "pending";
+      const dot = document.createElement("span");
+      dot.className = "phone-step-dot";
+      dot.setAttribute("aria-hidden", "true");
+      const txt = document.createElement("span");
+      txt.className = "phone-step-t";
+      txt.textContent = label;
+      li.append(dot, txt);
+      phPlan.append(li);
+      return li;
+    });
+  };
+
+  const setStepState = (index, state) => {
+    if (planItems[index]) planItems[index].dataset.step = state;
+    if (phonePlanItems[index]) phonePlanItems[index].dataset.step = state;
+  };
+
+  const working = (text) => {
+    if (status) {
+      status.hidden = !text;
+      status.innerHTML = text ? `<span class="spin" aria-hidden="true"></span><span>${esc(text)}</span>` : "";
+    }
+    if (phStatus) {
+      phStatus.hidden = !text;
+      phStatus.textContent = text || "";
+    }
+    if (av) av.classList.toggle("is-busy", !!text);
+    if (live) live.dataset.state = text ? "browsing" : answered[current] === "yes" ? "done" : "idle";
+    if (text) setPhoneBadge("Working…", "working");
+    onWork?.(!!text);
+  };
+
+  const showAskCards = (id) => {
     const room = ROOMS[id];
+    if (!room?.ask) return;
+    if (slot) {
+      slot.innerHTML =
+        `<div class="ask" role="group" aria-label="${esc(room.name)} needs you">` +
+        `<p class="ask-h"><b>${esc(room.name)} needs you</b></p>` +
+        `<p class="ask-q">${esc(room.ask.q)}</p>` +
+        `<p class="ask-d">${esc(room.ask.d)}</p>` +
+        `<div class="ask-b">` +
+        `<button type="button" class="btn-yes" data-answer="yes">Go ahead</button>` +
+        `<button type="button" class="btn-no" data-answer="no">Stop</button>` +
+        `</div></div>`;
+      slot.hidden = false;
+    }
+    if (phAsk) {
+      phAsk.innerHTML =
+        `<p class="ph-ask-tag">Needs you</p>` +
+        `<p class="ph-ask-q">${esc(room.ask.q)}</p>` +
+        `<div class="ph-ask-b">` +
+        `<button type="button" class="btn-yes" data-answer="yes">Go ahead</button>` +
+        `<button type="button" class="btn-no" data-answer="no">Stop</button>` +
+        `</div>`;
+      phAsk.hidden = false;
+    }
+    if (phResult) {
+      phResult.hidden = true;
+      phResult.innerHTML = "";
+    }
+    setPhoneBadge("Needs you", "needs");
+    setNeeds(1);
+    requestAnimationFrame(() => {
+      if (feed) feed.scrollTop = feed.scrollHeight;
+    });
+  };
+
+  const showDoneCards = (id, choice, quietResultOnly = false) => {
+    const room = ROOMS[id];
+    const approved = choice === "yes";
+    if (slot) {
+      slot.innerHTML = `<div class="toast" role="status"><span>${approved ? "Approved · Go ahead" : "Stopped · Held"}</span><button type="button" data-undo>Undo</button></div>`;
+      slot.hidden = false;
+    }
+    if (phAsk) {
+      phAsk.hidden = true;
+      phAsk.innerHTML = "";
+    }
+    if (phResult) {
+      const summary = approved
+        ? room.yes?.[room.yes.length - 1]?.[1] || "Done."
+        : room.no?.[0]?.[1] || "Stopped.";
+      phResult.innerHTML =
+        `<div class="ph-res-head"><span class="ph-res-dot" aria-hidden="true"></span><b>${approved ? "Completed" : "Stopped"}</b>` +
+        `<button type="button" data-undo>Undo</button></div>` +
+        `<p>${esc(summary)}</p>`;
+      phResult.dataset.choice = choice;
+      phResult.hidden = false;
+    }
+    if (!quietResultOnly) {
+      setPhoneBadge(approved ? "Done" : "Paused", approved ? "done" : "idle");
+    }
+    setNeeds(0);
+  };
+
+  async function play(id, fresh, { allowCycle = false } = {}) {
+    const my = ++token;
+    current = id;
+    const room = ROOMS[id];
+    if (!room) return;
     root.dataset.activeRoom = id;
     onRoom?.(id);
+
     if (title) title.textContent = room.name;
     if (hint) hint.textContent = room.hint;
-    root.querySelectorAll("[data-room]").forEach((b) => b.setAttribute("aria-current", b.dataset.room === id ? "true" : "false"));
-    feed.innerHTML = ""; if (slot) { slot.hidden = true; slot.innerHTML = ""; } working("");
-    const lines = room.script.concat(id === "lisbon" && answered ? room[answered] : []);
-    const quick = played[id] && !fresh;
+    if (phRoom) phRoom.textContent = room.name;
+    if (phPrompt) phPrompt.textContent = room.prompt || "";
+
+    root.querySelectorAll("[data-room]").forEach((b) => {
+      b.setAttribute("aria-current", b.dataset.room === id ? "true" : "false");
+    });
+
+    if (feed) feed.innerHTML = "";
+    if (slot) {
+      slot.hidden = true;
+      slot.innerHTML = "";
+    }
+    if (phAsk) {
+      phAsk.hidden = true;
+      phAsk.innerHTML = "";
+    }
+    if (phResult) {
+      phResult.hidden = true;
+      phResult.innerHTML = "";
+    }
+    renderPhonePlan(room.plan || []);
+    working("");
+    setPhoneBadge(room.ask ? "Watching" : "Active", "working");
+
+    const myAnswer = room.ask ? answered[id] : null;
+    const quick = still.matches || (played[id] && !fresh);
+    const lines = room.script.concat(myAnswer && room[myAnswer] ? room[myAnswer] : []);
+    let planAdded = false;
+    let workIdx = 0;
+
     for (const l of lines) {
       if (my !== token) return;
-      if (l[0] === "work") { if (!quick) { working(l[1]); await wait(fast && !played[id] ? 650 : 1300); } continue; }
-      if (!quick) await wait(l[0] === "you" ? (fast ? 150 : 500) : 250);
+      if (l[0] === "you" || l[0] === "meta") {
+        if (!quick) await wait(fast ? 140 : 320);
+        if (my !== token) return;
+        feed.append(bubble(l));
+        if (!planAdded && room.plan?.length) {
+          planAdded = true;
+          feed.append(buildPlanCard(room.plan));
+        }
+        feed.scrollTop = feed.scrollHeight;
+        continue;
+      }
+
+      if (l[0] === "work") {
+        if (!quick) {
+          setStepState(workIdx, "running");
+          working(l[1]);
+          await wait(fast && !played[id] ? 520 : 900);
+          if (my !== token) return;
+        }
+        setStepState(workIdx, "done");
+        workIdx += 1;
+        continue;
+      }
+
+      // Agent reply
+      if (!quick) await wait(fast ? 180 : 260);
       if (my !== token) return;
-      working(""); feed.append(bubble(l)); feed.scrollTop = feed.scrollHeight;
+      working("");
+      if (room.plan?.length) {
+        const lastIdx = room.plan.length - 1;
+        if (room.ask && !myAnswer) {
+          setStepState(lastIdx, "waiting");
+        } else {
+          setStepState(lastIdx, myAnswer === "no" ? "stopped" : "done");
+        }
+      }
+      feed.append(bubble(l));
+      feed.scrollTop = feed.scrollHeight;
     }
+
     working("");
-    if (id === "home" && my === token) document.dispatchEvent(new CustomEvent("ember:remember", { detail: { id: "mum", kind: "People", text: "Mum's birthday is 3 March" } }));
     played[id] = true;
-    if (id === "lisbon" && !answered && my === token) { askCard(); if (av) rest(av, "ooh"); onAsk?.(); }
-  }
-  async function answer(a, quiet) {
-    answered = a; setNeeds(0);
-    if (current !== "lisbon" || !played.lisbon) { onDone?.(a, quiet); return; }   // shows when the room plays
-    if (av) { rest(av, "calm"); if (a === "yes") hop(av); }
-    toast(`Answered: ${a === "yes" ? "Go ahead" : "Stop"}`);
-    for (const l of ROOMS.lisbon[a]) {
-      if (l[0] === "work") { working(l[1]); await wait(1100); continue; }
-      working(""); feed.append(bubble(l)); feed.scrollTop = feed.scrollHeight;
+
+    if (room.ask) {
+      if (!myAnswer) {
+        showAskCards(id);
+        if (av) rest(av, "ooh");
+        onAsk?.();
+
+        if (allowCycle && autoplay && !still.matches && !userInteracted) {
+          await wait(3000);
+          if (my !== token || userInteracted || answered[id]) return;
+          const phYes = phAsk?.querySelector('[data-answer="yes"]');
+          if (phYes) {
+            phYes.classList.add("is-tapping");
+            await wait(420);
+            phYes.classList.remove("is-tapping");
+          }
+          if (my !== token || userInteracted || answered[id]) return;
+          await answer("yes", false, { fromAutoplay: true, cycleToken: my });
+        }
+      } else {
+        showDoneCards(id, myAnswer);
+      }
+    } else {
+      setPhoneBadge("Ready", "done");
+      setNeeds(0);
     }
-    working("");
-    onDone?.(a, quiet);
   }
+
+  async function answer(choice, quiet, { fromAutoplay = false, cycleToken = null } = {}) {
+    const id = current;
+    const room = ROOMS[id];
+    if (!room?.ask) {
+      onDone?.(choice, quiet);
+      return;
+    }
+    const my = cycleToken ?? ++token;
+    answered[id] = choice;
+    setNeeds(0);
+    if (!played[id]) {
+      onDone?.(choice, quiet);
+      return;
+    }
+
+    const lastIdx = (room.plan?.length || 1) - 1;
+    if (choice === "yes") {
+      setStepState(lastIdx, "running");
+      setPhoneBadge("Finishing…", "working");
+    } else {
+      setStepState(lastIdx, "stopped");
+    }
+
+    if (av) {
+      rest(av, "calm");
+      if (choice === "yes") hop(av);
+    }
+
+    if (slot) {
+      slot.innerHTML = `<div class="toast" role="status"><span>Answered: ${choice === "yes" ? "Go ahead" : "Stop"}</span><button type="button" data-undo>Undo</button></div>`;
+      slot.hidden = false;
+    }
+    if (phAsk) phAsk.hidden = true;
+
+    for (const l of room[choice] || []) {
+      if (my !== token) return;
+      if (l[0] === "work") {
+        working(l[1]);
+        await wait(still.matches ? 0 : 750);
+        if (my !== token) return;
+        continue;
+      }
+      working("");
+      feed.append(bubble(l));
+      feed.scrollTop = feed.scrollHeight;
+    }
+
+    working("");
+    setStepState(lastIdx, choice === "yes" ? "done" : "stopped");
+    showDoneCards(id, choice);
+    onDone?.(choice, quiet);
+
+    if (fromAutoplay && autoplay && !still.matches && !userInteracted) {
+      await wait(3400);
+      if (my !== token || userInteracted) return;
+      const nextRoom = cycleOrder[(cycleOrder.indexOf(id) + 1) % cycleOrder.length];
+      answered = {};
+      played[nextRoom] = false;
+      play(nextRoom, true, { allowCycle: true });
+    }
+  }
+
   function undo(quiet) {
-    answered = null; setNeeds(1);
-    if (current === "lisbon" && played.lisbon) play("lisbon", false);
+    const id = current;
+    delete answered[id];
+    setNeeds(1);
+    if (played[id]) play(id, false, { allowCycle: false });
     if (!quiet) onUndo?.();
   }
-  root.addEventListener("click", (e) => {
-    const r = e.target.closest("[data-room]"); if (r) { if (r.dataset.room !== current) play(r.dataset.room); return; }
-    const a = e.target.closest("[data-answer]"); if (a && !answered) { answer(a.dataset.answer); return; }
-    if (e.target.closest("[data-undo]")) undo();
-  });
-  const io = new IntersectionObserver((es) => { if (es.some((x) => x.isIntersecting)) { io.disconnect(); play("lisbon", true); } }, { threshold: .3 });
-  io.observe(root);
-  // for a second ask of the same booking elsewhere on the page: answer or undo it from outside, without echoing back
-  return { play, answer: (a) => { if (!answered) answer(a, true); }, undo: () => { if (answered) undo(true); }, get answered() { return answered; } };
+
+  function replay() {
+    userInteracted = true;
+    delete answered[current];
+    setNeeds(ROOMS[current]?.ask ? 1 : 0);
+    play(current, true, { allowCycle: false });
+  }
+
+  const onActionClick = (e) => {
+    const r = e.target.closest("[data-room]");
+    if (r) {
+      userInteracted = true;
+      if (r.dataset.room !== current) play(r.dataset.room, false, { allowCycle: false });
+      return;
+    }
+    const a = e.target.closest("[data-answer]");
+    if (a && !answered[current]) {
+      userInteracted = true;
+      answer(a.dataset.answer);
+      return;
+    }
+    if (e.target.closest("[data-undo]")) {
+      userInteracted = true;
+      undo();
+    }
+  };
+
+  root.addEventListener("click", onActionClick);
+  phoneRoot?.addEventListener("click", onActionClick);
+
+  const startDemo = () => play("lisbon", true, { allowCycle: autoplay });
+  if (typeof IntersectionObserver === "function") {
+    const io = new IntersectionObserver(
+      (es) => {
+        if (es.some((x) => x.isIntersecting)) {
+          io.disconnect();
+          startDemo();
+        }
+      },
+      { threshold: 0.12 },
+    );
+    io.observe(root);
+  } else {
+    startDemo();
+  }
+
+  return {
+    play,
+    replay,
+    answer: (a) => {
+      if (!answered[current]) answer(a, true);
+    },
+    undo: () => {
+      if (answered[current]) undo(true);
+    },
+    get answered() {
+      return answered[current] || null;
+    },
+  };
 }

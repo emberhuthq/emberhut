@@ -11,6 +11,10 @@
 /releases/*
   Cache-Control: public, max-age=300
 
+# Plugin & connection catalog metadata.
+/plugins/*
+  Cache-Control: public, max-age=300
+
 # CSS and JS are linked with ?v=<content hash>, so a change is a new URL. Art, icons and the ember's
 # layers keep their names, so they're cached for a day. Fonts are renamed when they change.
 /shared/*.css

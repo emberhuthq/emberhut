@@ -1,0 +1,152 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { filterPlugins } from "../../site/shared/plugins.js";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const SITE_DIR = path.join(ROOT, "site");
+
+function walkFiles(dir, ext, out = []) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) walkFiles(full, ext, out);
+    else if (entry.name.endsWith(ext)) out.push(full);
+  }
+  return out;
+}
+
+test("plugins catalog schema, canonical IDs, logos, and deep links are valid", () => {
+  const catalogPath = path.join(SITE_DIR, "plugins/catalog.json");
+  const raw = fs.readFileSync(catalogPath, "utf8");
+  const catalog = JSON.parse(raw);
+
+  assert.equal(catalog.version, 1);
+  assert.equal(catalog.deepLinkBase, "emberhut://plugin/");
+  assert.equal(catalog.hubDeepLink, "emberhut://plugins");
+  assert.deepEqual(
+    catalog.categories.map((c) => c.id),
+    ["all", "builtin", "mcp"],
+  );
+  assert.ok(Array.isArray(catalog.items));
+  assert.equal(catalog.items.length, 15);
+
+  const builtinIds = catalog.items.filter((i) => i.kind === "builtin").map((i) => i.id);
+  const mcpIds = catalog.items.filter((i) => i.kind === "mcp").map((i) => i.id);
+
+  assert.deepEqual(builtinIds, [
+    "whatsapp",
+    "gmail",
+    "slack",
+    "calendar",
+    "chrome",
+    "mac",
+    "runners",
+  ]);
+  assert.deepEqual(mcpIds, [
+    "github",
+    "linear",
+    "notion",
+    "filesystem",
+    "postgres",
+    "brave-search",
+    "bunyan-memory",
+    "custom-mcp",
+  ]);
+
+  const seen = new Set();
+  for (const item of catalog.items) {
+    assert.ok(!seen.has(item.id), `Duplicate id: ${item.id}`);
+    seen.add(item.id);
+    for (const key of ["id", "kind", "name", "category", "tagline", "description", "setup", "actionLabel", "deepLink"]) {
+      assert.equal(typeof item[key], "string", `${item.id}.${key} must be a string`);
+      assert.ok(item[key].trim().length > 0, `${item.id}.${key} must be non-empty`);
+    }
+    assert.equal(item.deepLink, `emberhut://plugin/${item.id}`);
+    assert.ok(!item.deepLink.includes("emberhut://connect"));
+    assert.ok(Array.isArray(item.keywords) && item.keywords.length > 0);
+    if (item.logo) {
+      const logoFile = path.join(SITE_DIR, item.logo.replace(/^\//, ""));
+      assert.ok(fs.existsSync(logoFile), `Missing logo asset: ${item.logo}`);
+    }
+    if (item.logoDark) {
+      const darkFile = path.join(SITE_DIR, item.logoDark.replace(/^\//, ""));
+      assert.ok(fs.existsSync(darkFile), `Missing dark logo asset: ${item.logoDark}`);
+    }
+  }
+});
+
+test("filterPlugins handles search queries and category tabs", () => {
+  const catalog = JSON.parse(fs.readFileSync(path.join(SITE_DIR, "plugins/catalog.json"), "utf8"));
+  const items = catalog.items;
+
+  assert.equal(filterPlugins(items, { kind: "all" }).length, 15);
+  assert.equal(filterPlugins(items, { kind: "builtin" }).length, 7);
+  assert.equal(filterPlugins(items, { kind: "mcp" }).length, 8);
+
+  const wa = filterPlugins(items, { query: "whatsapp" });
+  assert.ok(wa.length >= 1);
+  assert.equal(wa[0].id, "whatsapp");
+
+  const sql = filterPlugins(items, { query: "sql" });
+  assert.ok(sql.some((it) => it.id === "postgres"));
+
+  const mcp = filterPlugins(items, { query: "mcp" });
+  assert.ok(mcp.some((it) => it.id === "custom-mcp"));
+
+  assert.deepEqual(filterPlugins(items, { query: "does-not-exist-anywhere" }), []);
+});
+
+test("site HTML enforces strict CSP, valid structure, and consistent ?v= hashes", () => {
+  const headers = fs.readFileSync(path.join(SITE_DIR, "_headers"), "utf8");
+  const cspLine = headers.match(/^\s*Content-Security-Policy:\s*(.+)$/m)?.[1];
+  assert.ok(cspLine, "_headers must define Content-Security-Policy");
+  assert.ok(cspLine.includes("script-src 'self'"));
+  assert.ok(!cspLine.includes("script-src 'self' 'unsafe-inline'"));
+  assert.ok(cspLine.includes("form-action 'none'"));
+
+  const htmlFiles = walkFiles(SITE_DIR, ".html");
+  assert.ok(htmlFiles.length >= 7);
+
+  const hashes = new Set();
+  for (const file of htmlFiles) {
+    const html = fs.readFileSync(file, "utf8");
+    const rel = path.relative(SITE_DIR, file);
+    const inlineScripts = [...html.matchAll(/<script(?![^>]*\bsrc=)([^>]*)>([\s\S]*?)<\/script>/gi)];
+    assert.equal(inlineScripts.length, 0, `${rel} must not contain inline <script> blocks`);
+    assert.equal(/\son[a-z]+\s*=/i.test(html), false, `${rel} must not contain inline event attributes`);
+
+    for (const m of html.matchAll(/\?v=([0-9a-f]+)/gi)) {
+      hashes.add(m[1]);
+    }
+  }
+
+  for (const file of walkFiles(SITE_DIR, ".js")) {
+    const js = fs.readFileSync(file, "utf8");
+    for (const m of js.matchAll(/\?v=([0-9a-f]+)/gi)) {
+      hashes.add(m[1]);
+    }
+  }
+  assert.equal(hashes.size, 1, `Expected one consistent ?v= asset hash across site/, got: ${[...hashes].join(", ")}`);
+
+  const indexHtml = fs.readFileSync(path.join(SITE_DIR, "index.html"), "utf8");
+  assert.equal(/<form[\s>]/i.test(indexHtml), false, "site/index.html must not use <form> under form-action 'none'");
+  assert.ok(indexHtml.includes("site.css?v="));
+  assert.ok(indexHtml.includes("data-dl-button"));
+  assert.ok(indexHtml.includes("https://github.com/emberhuthq/emberhut"));
+  assert.ok(indexHtml.includes("emberhut://plugins"));
+  assert.ok(indexHtml.includes("data-demo"));
+  assert.ok(indexHtml.includes("data-phone-demo"));
+  assert.ok(indexHtml.includes("data-plugin-search"));
+  assert.ok(indexHtml.includes('data-plugin-tab="all"'));
+  assert.ok(indexHtml.includes('data-plugin-tab="builtin"'));
+  assert.ok(indexHtml.includes('data-plugin-tab="mcp"'));
+  assert.ok(indexHtml.includes("/download/"));
+  assert.ok(indexHtml.includes("/docs/"));
+  assert.ok(indexHtml.includes("/research/"));
+  assert.ok(!indexHtml.includes("emberhut://connect"));
+
+  const pluginsJs = fs.readFileSync(path.join(SITE_DIR, "shared/plugins.js"), "utf8");
+  assert.ok(!pluginsJs.includes("emberhut://connect"));
+});

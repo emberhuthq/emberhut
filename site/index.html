@@ -5,13 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
 <title>Emberhut by Symploc: the personal AI agent that lives on your computer</title>
-<meta name="description" content="Emberhut is an open-source personal AI agent that runs on a computer you own, connects to your own accounts, works while you're away and asks before anything that matters.">
+<meta name="description" content="Emberhut is an open-source personal AI agent that runs on your computer, syncs with your phone, connects to WhatsApp, Gmail, Slack, Chrome, and MCP plugins, and asks before anything that matters.">
 <link rel="canonical" href="https://emberhut.com/">
 <meta name="author" content="Symploc">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Emberhut by Symploc">
 <meta property="og:title" content="Emberhut by Symploc: the personal AI agent that lives on your computer">
-<meta property="og:description" content="An open-source personal AI agent that runs on a computer you own, works through your own accounts and asks before anything that matters.">
+<meta property="og:description" content="An open-source personal AI agent that runs on your computer, connects to your accounts and MCP plugins, syncs to your phone, and asks before anything that matters.">
 <meta property="og:url" content="https://emberhut.com/">
 <meta property="og:image" content="https://emberhut.com/og.png">
 <meta property="og:image:width" content="1200">
@@ -25,12 +25,12 @@
 <link rel="preload" href="shared/fonts/instrument-serif-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="shared/fonts/instrument-serif-italic-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="shared/fonts/instrument-sans-var-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="shared/cbase.css?v=4c1cb8c657">
-<link rel="stylesheet" href="shared/ember.css?v=4c1cb8c657">
-<link rel="stylesheet" href="shared/app.css?v=4c1cb8c657">
-<link rel="stylesheet" href="shared/cta.css?v=4c1cb8c657">
-<link rel="stylesheet" href="site.css?v=4c1cb8c657">
-<script src="shared/theme.js?v=4c1cb8c657"></script>
+<link rel="stylesheet" href="shared/cbase.css?v=26c0f0b755">
+<link rel="stylesheet" href="shared/ember.css?v=26c0f0b755">
+<link rel="stylesheet" href="shared/app.css?v=26c0f0b755">
+<link rel="stylesheet" href="shared/cta.css?v=26c0f0b755">
+<link rel="stylesheet" href="site.css?v=26c0f0b755">
+<script src="shared/theme.js?v=26c0f0b755"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -47,294 +47,182 @@
           </svg>Symploc</span>
     </a>
     <nav class="nav-links" aria-label="Main">
-      <a href="#connects">Connects</a>
-      <a href="#trust">Privacy</a>
-      <a href="#devices">Devices</a>
-      <a href="#share">Share</a>
-      <a href="#download">Download</a>
-      <a href="docs/">Docs</a>
-      <a href="#open-source">Open source</a>
+      <a href="/download/">Download</a>
+      <a href="#plugins">Plugins</a>
+      <a href="/docs/">Docs</a>
+      <a href="/research/">Research</a>
     </nav>
     <a class="nav-gh" href="https://github.com/emberhuthq/emberhut"><span class="gh-mark"><img class="on-light" src="shared/logos/github-mark-black.svg" width="98" height="96" alt=""><img class="on-dark" src="shared/logos/github-mark-white.svg" width="98" height="96" alt="" loading="lazy"></span><span>GitHub</span></a>
-    <a class="nav-cta" data-dl-button data-dl-compact href="https://github.com/emberhuthq/emberhut/releases">Download</a>
+    <a class="nav-cta" data-dl-button data-dl-compact href="/download/">Download</a>
   </div>
 </header>
 
 <main id="main">
-  <section class="hero" aria-labelledby="hero-h">
-    <div class="wrap hero-in">
-      <div class="hero-copy">
-        <p class="eyebrow">Open source · in alpha · runs on your own computer</p>
-        <h1 id="hero-h">A personal AI agent that lives <span class="accent">on your computer.</span></h1>
-        <p class="lead">Emberhut runs on a computer you own and works through your own accounts. It reads your mail and Slack, works in your own Chrome, gets through your tasks while you’re away, and asks before anything that matters.</p>
-        <div class="ctas">
-          <a class="cta-main" data-dl-button href="https://github.com/emberhuthq/emberhut/releases">Download Emberhut <span class="arrow" aria-hidden="true">→</span></a>
-          <a class="cta-alt" href="#day">See a day with it</a>
+  <section class="hero hero-landing" aria-labelledby="hero-h">
+    <div class="wrap">
+      <div class="hero-head">
+        <p class="eyebrow">Open source · Local-first · MIT / Apache-2.0</p>
+        <h1 id="hero-h">Your personal AI agent, <span class="accent">on your computer.</span></h1>
+        <p class="lead">Runs on a machine you own, connects to your own accounts, syncs live with your phone, and asks before anything that matters.</p>
+        <div class="hero-ctas">
+          <a class="cta-main" data-dl-button href="/download/">Download Emberhut <span class="arrow" aria-hidden="true">→</span></a>
+          <a class="gh-pill" href="https://github.com/emberhuthq/emberhut">
+            <span class="gh-mark">
+              <img class="on-light" src="shared/logos/github-mark-black.svg" width="20" height="20" alt="">
+              <img class="on-dark" src="shared/logos/github-mark-white.svg" width="20" height="20" alt="" loading="lazy">
+            </span>
+            <span>Open Source on GitHub</span>
+          </a>
         </div>
-        <p class="dlb-meta" data-dl-meta><span class="dlb-ver">Alpha</span><span aria-hidden="true"> · </span><a href="#download">Other platforms</a></p>
-        <ul class="facts-row">
-          <li><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="currentColor" opacity=".15"/><path d="m4.8 8.3 2.2 2.2 4.2-4.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Your machine, your accounts</li>
+        <p class="dlb-meta" data-dl-meta><span class="dlb-ver">Alpha · macOS, Windows &amp; Linux</span><span aria-hidden="true"> · </span><a href="/download/">Other platforms</a></p>
+        <ul class="facts-row hero-facts">
+          <li><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="currentColor" opacity=".15"/><path d="m4.8 8.3 2.2 2.2 4.2-4.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Your machine, your keys</li>
           <li><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="currentColor" opacity=".15"/><path d="m4.8 8.3 2.2 2.2 4.2-4.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Asks before it acts</li>
-          <li><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="currentColor" opacity=".15"/><path d="m4.8 8.3 2.2 2.2 4.2-4.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>MIT or Apache-2.0</li>
+          <li><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="currentColor" opacity=".15"/><path d="m4.8 8.3 2.2 2.2 4.2-4.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Desktop + local hut + synced Mobile</li>
         </ul>
       </div>
-      <div class="shot">
-        <span class="tape t2" aria-hidden="true"></span>
-        <div class="perch" aria-hidden="false"><span class="perch-ember" data-ember data-look role="button" tabindex="0" aria-label="Say hello to the ember"></span></div>
-      <div class="app" data-demo aria-label="A working model of the Emberhut desktop app">
-        <div class="app-bar" aria-hidden="true"><span class="lights"><i></i><i></i><i></i></span><span class="app-title">Emberhut</span><span></span></div>
-        <div class="app-body">
-          <aside class="side">
-            <div class="side-me"><span class="side-ember" data-agent-ember data-skin="mini" data-look data-hop="off"></span><span><b>Emberhut <span aria-hidden="true">▾</span></b><small data-me-status>Watching</small></span></div>
-            <div class="side-group" aria-hidden="true">
-              <span class="side-item"><svg class="i" viewBox="0 0 16 16"><path d="M2.6 3.6h10.8v7.2H6.4L3.4 13v-2.2h-.8z"/></svg>Chat</span>
-              <span class="side-item side-needs"><svg class="i" viewBox="0 0 16 16"><path d="M8 1.8a4.4 4.4 0 0 0-4.4 4.4c0 3.6-1.6 5-1.6 5h12s-1.6-1.4-1.6-5A4.4 4.4 0 0 0 8 1.8Z"/><path d="M6.6 13.6a1.5 1.5 0 0 0 2.8 0"/></svg>Needs you<b class="count" data-needs-count>1</b></span>
-              <span class="side-item"><svg class="i" viewBox="0 0 16 16"><rect x="2" y="2" width="12" height="12" rx="3"/><path d="m5 8.2 2 2 4-4.4"/></svg>Tasks</span>
-              <span class="side-item"><svg class="i" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 4.6V8l2.4 1.6"/></svg>Scheduled</span>
-              <span class="side-item"><svg class="i" viewBox="0 0 16 16"><rect x="1.8" y="2.8" width="12.4" height="9.4" rx="1.6"/><path d="m4.6 6 2 1.6-2 1.6M8.4 9.4h3"/></svg>Sessions</span>
-            </div>
-            <p class="side-h">Rooms</p>
-            <div class="rooms" role="group" aria-label="Rooms">
-              <button type="button" class="room" data-room="lisbon" aria-current="true"><i style="--dot:#FF9500" aria-hidden="true"></i><span class="room-n">Lisbon trip</span></button>
-              <button type="button" class="room" data-room="morning"><i style="--dot:#34C759" aria-hidden="true"></i><span class="room-n">Morning brief</span></button>
-              <button type="button" class="room" data-room="home"><i style="--dot:#AF52DE" aria-hidden="true"></i><span class="room-n">Home</span></button>
-            </div>
-            <div class="side-foot"><i class="on-dot" aria-hidden="true"></i>Your hut · on this Mac</div>
-          </aside>
-          <section class="pane">
-            <header class="pane-h">
-              <div><h2 class="pane-t" data-room-title>Lisbon trip</h2><p class="pane-s" data-room-hint>Flights for the 12th</p></div>
-              <span class="agent-chip"><i aria-hidden="true"></i>Claude Code on this Mac</span>
-            </header>
-            <ol class="feed" data-feed aria-live="polite"></ol>
-            <p class="status" data-status hidden></p>
-            <div class="askslot" data-askslot hidden></div>
-            <div class="composer" aria-hidden="true"><span>Message Emberhut</span><span class="send"><svg class="i" viewBox="0 0 16 16"><path d="M8 13V3M3.6 7.4 8 3l4.4 4.4"/></svg></span></div>
-          </section>
-          <aside class="live" data-live data-state="idle" aria-label="Your Chrome while it works">
-            <p class="live-h">Your Chrome</p>
-            <div class="mini-browser" aria-hidden="true">
-              <div class="mb-bar"><i></i><i></i><i></i><span class="mb-group">Emberhut</span><span class="mb-tab">Flights</span></div>
-              <div class="mb-body">
-                <span class="mb-row"></span><span class="mb-row"></span><span class="mb-row is-best"></span><span class="mb-row"></span><span class="mb-row"></span>
-                <span class="mb-cursor"></span>
+
+      <div class="showcase-wrap">
+        <div class="showcase-bar">
+          <span class="showcase-label"><i class="sync-dot" aria-hidden="true"></i>Live preview · Desktop + local hut + synced Mobile</span>
+          <button type="button" class="replay-btn" data-demo-replay>Replay</button>
+        </div>
+        <div class="showcase-stage">
+          <div class="shot">
+            <span class="tape t1" aria-hidden="true"></span>
+            <div class="perch" aria-hidden="false"><span class="perch-ember" data-ember data-look role="button" tabindex="0" aria-label="Say hello to the ember"></span></div>
+            <div class="app" data-demo aria-label="A working model of the Emberhut desktop app">
+              <div class="app-bar" aria-hidden="true"><span class="lights"><i></i><i></i><i></i></span><span class="app-title">Emberhut Desktop</span><span></span></div>
+              <div class="app-body">
+                <aside class="side">
+                  <div class="side-me"><span class="side-ember" data-agent-ember data-skin="mini" data-look data-hop="off"></span><span><b>Emberhut</b><small data-me-status>Watching</small></span></div>
+                  <div class="side-group" aria-hidden="true">
+                    <span class="side-item"><svg class="i" viewBox="0 0 16 16"><path d="M2.6 3.6h10.8v7.2H6.4L3.4 13v-2.2h-.8z"/></svg>Chat</span>
+                    <span class="side-item side-needs"><svg class="i" viewBox="0 0 16 16"><path d="M8 1.8a4.4 4.4 0 0 0-4.4 4.4c0 3.6-1.6 5-1.6 5h12s-1.6-1.4-1.6-5A4.4 4.4 0 0 0 8 1.8Z"/><path d="M6.6 13.6a1.5 1.5 0 0 0 2.8 0"/></svg>Needs you<b class="count" data-needs-count>1</b></span>
+                    <span class="side-item"><svg class="i" viewBox="0 0 16 16"><rect x="2" y="2" width="12" height="12" rx="3"/><path d="m5 8.2 2 2 4-4.4"/></svg>Tasks</span>
+                    <span class="side-item"><svg class="i" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 4.6V8l2.4 1.6"/></svg>Scheduled</span>
+                    <span class="side-item"><svg class="i" viewBox="0 0 16 16"><rect x="1.8" y="2.8" width="12.4" height="9.4" rx="1.6"/><path d="m4.6 6 2 1.6-2 1.6M8.4 9.4h3"/></svg>Sessions</span>
+                  </div>
+                  <p class="side-h">Rooms</p>
+                  <div class="rooms" role="group" aria-label="Rooms">
+                    <button type="button" class="room" data-room="lisbon" aria-current="true"><i style="--dot:#FF9500" aria-hidden="true"></i><span class="room-n">Lisbon trip</span></button>
+                    <button type="button" class="room" data-room="whatsapp" aria-current="false"><i style="--dot:#25D366" aria-hidden="true"></i><span class="room-n">WhatsApp reply</span></button>
+                    <button type="button" class="room" data-room="morning" aria-current="false"><i style="--dot:#34C759" aria-hidden="true"></i><span class="room-n">Morning brief</span></button>
+                  </div>
+                  <div class="side-foot"><i class="on-dot" aria-hidden="true"></i>Your hut · local</div>
+                </aside>
+                <section class="pane">
+                  <header class="pane-h">
+                    <div><h2 class="pane-t" data-room-title>Lisbon trip</h2><p class="pane-s" data-room-hint>Flights for the 12th · Chrome</p></div>
+                    <span class="agent-chip"><i aria-hidden="true"></i>Local hut</span>
+                  </header>
+                  <ol class="feed" data-feed aria-live="polite"></ol>
+                  <p class="status" data-status hidden></p>
+                  <div class="askslot" data-askslot hidden></div>
+                  <div class="composer" aria-hidden="true"><span>Message Emberhut</span><span class="send"><svg class="i" viewBox="0 0 16 16"><path d="M8 13V3M3.6 7.4 8 3l4.4 4.4"/></svg></span></div>
+                </section>
               </div>
-              <div class="driving"><i></i>Emberhut is driving<b>Pause</b></div>
             </div>
-            <p class="live-n">It works in its own tab group in your Chrome profile, signed in as you. It never types your passwords or codes.</p>
-          </aside>
-        </div>
-      </div>
-      </div>
-    </div>
-    <div class="wrap works">
-      <div class="works-card">
-        <p class="works-h" id="works-now">Works with</p>
-        <ul class="works-list" aria-labelledby="works-now">
-          <li><img src="shared/logos/gmail.png" alt="" width="32" height="32"><span>Gmail</span></li>
-          <li><img src="shared/logos/slack.svg" alt="" width="32" height="32"><span>Slack</span></li>
-          <li><img src="shared/logos/chrome.svg" alt="" width="32" height="32"><span>Google Chrome</span></li>
-          <li><span class="gh-mark"><img class="on-light" src="shared/logos/github-mark-black.svg" alt="" width="32" height="32"><img class="on-dark" src="shared/logos/github-mark-white.svg" alt="" width="32" height="32" loading="lazy"></span><span>GitHub</span></li>
-          <li><img src="shared/logos/claude.svg" alt="" width="32" height="32"><span>Claude Code</span></li>
-          <li><img src="shared/logos/mcp.svg" alt="" width="32" height="32"><span>MCP servers</span></li>
-        </ul>
-        <p class="works-h" id="works-soon">Soon</p>
-        <ul class="works-list is-soon" aria-labelledby="works-soon">
-          <li><img src="shared/logos/whatsapp.svg" alt="" width="32" height="32"><span>WhatsApp</span></li>
-          <li><img src="shared/logos/google-calendar.png" alt="" width="32" height="32"><span>Google Calendar</span></li>
-          <li><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5h16v10H9.5L5.5 19v-3.5H4z"/></svg><span>iMessage</span></li>
-        </ul>
-      </div>
-    </div>
-  </section>
+          </div>
 
-  <section class="sec sheet connects" id="connects" aria-labelledby="conn-h">
-    <div class="wrap">
-      <p class="eyebrow">Connects to your data</p>
-      <h2 id="conn-h" class="h2">Your mail, chats and browser, <em>through your own accounts.</em></h2>
-      <p class="lead">It signs in as you, with your own credentials, from your own computer. This is exactly what works today.</p>
-      <ul class="conn-grid" data-connectors>
-        <li class="conn reveal"><span class="logo" aria-hidden="true"><img src="shared/logos/gmail.png" alt="" width="32" height="32"></span><h3>Gmail <span class="badge">Read-only</span></h3><p>Reads and searches your inbox, checking every two minutes. It never sends email.</p><p class="how">Your own Google sign-in app; tokens stay on your machine.</p></li>
-        <li class="conn reveal"><span class="logo" aria-hidden="true"><img src="shared/logos/slack.svg" alt="" width="32" height="32"></span><h3>Slack</h3><p>Searches and reads your workspaces’ messages and files. Posts as you only after you OK the exact text.</p><p class="how">Your own Slack app; its token stays on your machine.</p></li>
-        <li class="conn reveal"><span class="logo" aria-hidden="true"><img src="shared/logos/chrome.svg" alt="" width="32" height="32"></span><h3>Google Chrome</h3><p>Works in its own tab group in the profiles you choose, signed in as you. Never types passwords or codes.</p><p class="how">The Emberhut extension, in each profile.</p></li>
-        <li class="conn reveal"><span class="logo" aria-hidden="true"><span class="gh-mark"><img class="on-light" src="shared/logos/github-mark-black.svg" alt="" width="32" height="32"><img class="on-dark" src="shared/logos/github-mark-white.svg" alt="" width="28" height="28" loading="lazy"></span></span><h3>GitHub</h3><p>Works in your repositories with your own git and gh. Pushes, merges and releases wait for your OK.</p><p class="how">Signed in as you, on your computer.</p></li>
-        <li class="conn reveal"><span class="logo" aria-hidden="true"><img src="shared/logos/claude.svg" alt="" width="32" height="32"></span><h3>Claude Code</h3><p>The agent is a Claude Code session on your machine, signed in with your own Claude account.</p><p class="how">Your account, your limits; we never see it.</p></li>
-        <li class="conn reveal"><span class="logo" aria-hidden="true"><img src="shared/logos/mcp.svg" alt="" width="32" height="32"></span><h3>MCP servers</h3><p>Uses the servers in your own Claude Code setup, each switched on or off in Settings.</p><p class="how">Anything that speaks MCP.</p></li>
-        <li class="conn reveal"><span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="12" rx="1.6"/><path d="M8.5 20h7M12 16.5V20"/></svg></span><h3>Your Mac’s apps</h3><p>One app at a time, in the background, behind a Stop bar. It can lock your Mac, never unlock it.</p><p class="how">Through Hands, on macOS 15 or later.</p></li>
-        <li class="conn reveal"><span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 4h3l1.4 4-2 1.3a10.5 10.5 0 0 0 5.8 5.8l1.3-2 4 1.4v3a2 2 0 0 1-2.2 2A16 16 0 0 1 4.5 6.2 2 2 0 0 1 6.5 4z"/></svg></span><h3>Your calls</h3><p>Records a call in any app on your Mac and transcribes it on your machine.</p><p class="how">Through Hands; nothing is uploaded to transcribe.</p></li>
-        <li class="conn reveal"><span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg></span><h3>Dictation</h3><p>Speak instead of typing, on desktop and phone, through the speech service you choose.</p><p class="how">Your key, your provider.</p></li>
-        <li class="conn reveal is-soon"><span class="logo" aria-hidden="true"><img src="shared/logos/whatsapp.svg" alt="" width="32" height="32"></span><h3>WhatsApp <span class="badge soon">Soon</span></h3><p>Your WhatsApp chats.</p><p class="how">Not in the app yet.</p></li>
-        <li class="conn reveal is-soon"><span class="logo" aria-hidden="true"><img src="shared/logos/google-calendar.png" alt="" width="32" height="32"></span><h3>Google Calendar <span class="badge soon">Soon</span></h3><p>Your calendar.</p><p class="how">Not in the app yet.</p></li>
-        <li class="conn reveal is-soon"><span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5h16v10H9.5L5.5 19v-3.5H4z"/></svg></span><h3>iMessage <span class="badge soon">Soon</span></h3><p>Your iMessage conversations.</p><p class="how">Not in the app yet.</p></li>
-      </ul>
-      <p class="conn-foot"><b>Your accounts, not ours.</b> Emberhut connects to your own accounts on these services. It isn’t made, endorsed or sponsored by any of them.</p>
-    </div>
-  </section>
+          <div class="sync-bridge" aria-hidden="true">
+            <span class="sync-line"></span>
+            <span class="sync-chip">Synced</span>
+            <span class="sync-line"></span>
+          </div>
 
-  <section class="sec day" id="day" aria-labelledby="day-h">
-    <div class="wrap">
-      <p class="eyebrow">A day with it</p>
-      <h2 id="day-h" class="h2">You go to sleep. <em>It keeps going.</em></h2>
-      <p class="lead">Pick a room. When it needs your OK, it waits for you, and the rest goes on.</p>
-      <div class="comic" data-comic>
-        <div class="tabs" role="group" aria-label="Rooms">
-          <button type="button" data-room="morning" aria-current="true">Morning brief</button>
-          <button type="button" data-room="lisbon" aria-current="false">Lisbon trip <b class="nbadge" data-comic-needs aria-label="needs you">1</b></button>
-          <button type="button" data-room="home">Home</button>
-        </div>
-        <ol class="panels" data-panels aria-live="polite"></ol>
-      </div>
-    </div>
-  </section>
-
-  <section class="sec trust" id="trust" aria-labelledby="trust-h">
-    <div class="wrap trust-in">
-      <div>
-        <p class="eyebrow">Private by design</p>
-        <h2 id="trust-h" class="h2">Your machine. Your accounts. <em>Your keys.</em></h2>
-        <ul class="trust-list">
-          <li><h3>It lives on your computer</h3><p>Chats, tasks and memories stay on your machine, in a SQLite database and plain files. Its memory is Markdown you can read.</p></li>
-          <li><h3>Your accounts, your keys</h3><p>It uses your own Claude account and your own Gmail and Slack credentials. Every token sits in a folder only your user can read.</p></li>
-          <li><h3>No server of ours in between</h3><p>Your phone and desktop connect to your computer directly. Symploc runs no server your messages or data pass through.</p></li>
-          <li><h3>Nothing phones home</h3><p>The software sends us no analytics, usage data or crash reports. The code is open, so you can check every line.</p></li>
-        </ul>
-      </div>
-      <div>
-        <div class="leaves reveal">
-          <span class="tape t3" aria-hidden="true"></span>
-          <h3>What leaves your computer</h3>
-          <ul>
-            <li><svg class="yes" viewBox="0 0 18 18" aria-hidden="true"><path d="m4 9.3 3 3 7-7.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>What a task needs goes to Claude, through your own Claude Code and your own Claude account.</span></li>
-            <li><svg class="yes" viewBox="0 0 18 18" aria-hidden="true"><path d="m4 9.3 3 3 7-7.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Calls to the services you connect go straight from your computer to them.</span></li>
-            <li><svg class="yes" viewBox="0 0 18 18" aria-hidden="true"><path d="m4 9.3 3 3 7-7.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>On Android, notifications go through Google’s push service, from your own Firebase project.</span></li>
-            <li><svg class="yes" viewBox="0 0 18 18" aria-hidden="true"><path d="m4 9.3 3 3 7-7.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>If you turn on the optional emberhut.com account, it lists your machines’ names and keys so your apps can find them. Never what’s on them.</span></li>
-            <li><svg class="no" viewBox="0 0 18 18" aria-hidden="true"><path d="m5 5 8 8M13 5l-8 8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>Nothing comes to us: no analytics, no copies of your data, no way into your machine.</span></li>
-          </ul>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <section class="sec sheet devices" id="devices" aria-labelledby="dev-h">
-    <div class="wrap">
-      <p class="eyebrow">Every device you own</p>
-      <h2 id="dev-h" class="h2">One agent. <em>All your devices.</em></h2>
-      <p class="lead">The hut runs on one computer you own. Every other device is a window into it, paired once with a code that works once, for ten minutes, or a QR code.</p>
-      <div class="dev-grid">
-        <div class="dev reveal"><svg class="ic" viewBox="0 0 32 32" aria-hidden="true"><rect x="5" y="6" width="22" height="15" rx="2"/><path d="M2.5 25h27"/></svg><h3>Desktop app</h3><p>Native, written in Rust. Mac and Windows as alpha downloads; Linux too, built from source.</p></div>
-        <div class="dev reveal"><svg class="ic" viewBox="0 0 32 32" aria-hidden="true"><rect x="10" y="3.5" width="12" height="25" rx="3"/><path d="M14.5 24.5h3"/></svg><h3>Phone app</h3><p>iPhone and Android: chat, answer what needs you and follow your tasks. In the stores later.</p></div>
-        <div class="dev reveal"><svg class="ic" viewBox="0 0 32 32" aria-hidden="true"><rect x="3.5" y="6" width="25" height="20" rx="2.5"/><path d="M3.5 11h25"/><circle cx="7.5" cy="8.5" r=".8"/><circle cx="10.5" cy="8.5" r=".8"/></svg><h3>Chrome extension</h3><p>Lets it work in your real Chrome profiles, on any computer you pair.</p></div>
-        <div class="dev reveal"><svg class="ic" viewBox="0 0 32 32" aria-hidden="true"><path d="M8 4.5 24 17l-7 1.2 4.2 8.3-3.4 1.7-4.2-8.3L8.5 24.5z"/></svg><h3>Hands for Mac</h3><p>The helper that uses your Mac’s apps, one at a time, behind a Stop bar.</p></div>
-      </div>
-      <div class="hub reveal">
-        <svg class="hub-ic" viewBox="0 0 40 40" aria-hidden="true"><path d="M6 19 20 7l14 12"/><path d="M10 16v17h20V16"/><path d="M27 10.5V7h3v6.2"/><rect x="16.5" y="21" width="7" height="6" rx="1"/></svg>
-        <div><b>The hut: one computer you own, Mac, Linux or Windows</b><p>Your devices reach it on your network, over your VPN or at your own HTTPS address. A relay for reaching it from anywhere is planned.</p></div>
-        <div class="pair-card" aria-label="Example: a pairing code"><p>Pair a device</p><b>WXYZ-2345</b><small>works once · 10 minutes</small></div>
-      </div>
-    </div>
-  </section>
-
-  <section class="sec share" id="share" aria-labelledby="share-h">
-    <div class="wrap share-in">
-      <div>
-        <p class="eyebrow">Share an agent</p>
-        <h2 id="share-h" class="h2">Give someone <em>their own agent.</em></h2>
-        <p class="early-tag"><span class="badge soon">Early preview</span> Set up through the API today; screens in the apps are coming.</p>
-        <p class="lead">Set up an extra agent that works for a teammate or a client, with its own persona, room, tools, memory and monthly spending cap. It answers them in their Slack, never sees your messages, and never speaks for you.</p>
-        <ul class="share-points">
-          <li><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10.4 8 14l8-8.5"/></svg><span>It only gets the tools and the project knowledge you give it, through the MCP servers you choose.</span></li>
-          <li><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10.4 8 14l8-8.5"/></svg><span>Posts, merges and deploys wait for the approver you name, who answers from a Slack message or a one-time signed link, with no account.</span></li>
-          <li><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10.4 8 14l8-8.5"/></svg><span>Money, passwords, secrets, account security and anything in your name always come back to you.</span></li>
-          <li><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10.4 8 14l8-8.5"/></svg><span>It runs on your hut, with your Claude account, under the spending cap you set. You bring your own Slack app and bridge.</span></li>
-        </ul>
-      </div>
-      <div class="thread reveal" aria-label="An example: a shared agent answering in a team's chat">
-        <div class="thread-h"># acme-website <span>· in a client’s Slack channel</span><span class="badge soon prev">Preview</span></div>
-        <div class="tmsg"><span class="av" aria-hidden="true">MK</span><div><b>Maya <span>10:02</span></b><p>Can you update the pricing page copy and ship it today?</p></div></div>
-        <div class="tmsg"><span class="av av-agent" aria-hidden="true">AC</span><div><b>Acme agent <span>agent · 10:03</span></b><p>Done in a branch, and the merge request is open. Deploying needs your OK.</p></div></div>
-        <div class="approve"><p><b>Approval needed · deploy</b><br>Deploy the pricing page change to production?</p><div class="ab" aria-hidden="true"><span>Approve</span><span>Reject</span></div></div>
-      </div>
-    </div>
-  </section>
-
-  <section class="sec download" id="download" aria-labelledby="dl-h">
-    <div class="wrap dl-in">
-      <div>
-        <p class="eyebrow">Download</p>
-        <h2 id="dl-h" class="h2">Light it on <em>your own computer.</em></h2>
-        <p class="lead">The desktop app for Mac and Windows, with the hut inside it. Install it on the computer your agent should live on; your phone and other devices pair with it.</p>
-      </div>
-      <div class="dl-card" data-download>
-        <span class="tape t3" aria-hidden="true"></span>
-        <div data-dl-body aria-live="polite">
-          <p class="dl-ver"><span class="badge soon">Alpha</span><span>Builds are published on GitHub, with their checksums.</span></p>
-          <p class="dl-honest">Early and changing fast. Expect rough edges; your data stays on your own hut.</p>
-          <div class="ctas dl-main"><a class="cta-main" href="https://github.com/emberhuthq/emberhut/releases">Download Emberhut <span class="arrow" aria-hidden="true">→</span></a></div>
-          <p class="dl-note">Mac: Apple silicon and Intel · macOS 13+. Windows: 10 and 11 · 64-bit.</p>
-          <p class="dl-links"><a href="https://github.com/emberhuthq/emberhut/releases">Alpha release notes and checksums</a><span aria-hidden="true"> · </span><a href="https://github.com/emberhuthq/emberhut/blob/main/docs/install.md">Installing the alpha</a></p>
-        </div>
-        <p class="dl-wait"><a href="mailto:hello@emberhut.com?subject=Emberhut%20beta&amp;body=Please%20let%20me%20know%20when%20the%20Emberhut%20beta%20is%20out.">Not ready for alpha? Get notified for beta</a></p>
-      </div>
-    </div>
-  </section>
-
-  <section class="sec oss" id="open-source" aria-labelledby="oss-h">
-    <div class="wrap oss-in">
-      <div>
-        <p class="eyebrow">Open source</p>
-        <h2 id="oss-h" class="h2">Read every line <em>of what lives on your computer.</em></h2>
-        <p class="lead">Emberhut is open source under MIT or Apache-2.0, your choice. The repository is on GitHub: the server, the apps, the extension and every decision behind them.</p>
-        <div class="repo reveal">
-          <div class="repo-h"><span class="gh-mark"><img class="on-light" src="shared/logos/github-mark-black.svg" width="98" height="96" alt=""><img class="on-dark" src="shared/logos/github-mark-white.svg" width="98" height="96" alt="" loading="lazy"></span><a class="repo-name" href="https://github.com/emberhuthq/emberhut">emberhuthq/emberhut</a></div>
-          <p>One repository for the whole product: the Rust server, the desktop and phone apps, the Chrome extension and Hands, with 24 written architecture decisions.</p>
-          <ul class="stats">
-            <li><b>3,300+</b><span>Rust tests</span></li>
-            <li><b>350k</b><span>lines of Rust</span></li>
-            <li><b>115</b><span>tools, each behind a gate</span></li>
-          </ul>
-          <ul class="stack">
-            <li>Rust</li>
-            <li>axum</li>
-            <li>SQLite</li>
-            <li>Electron</li>
-            <li>React</li>
-            <li>TypeScript</li>
-            <li>MCP</li>
-          </ul>
-          <div class="oss-links">
-            <a class="btn primary" href="https://github.com/emberhuthq/emberhut"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M12 2.8l2.8 5.8 6.3.9-4.6 4.4 1.1 6.3L12 17.2l-5.6 3 1.1-6.3-4.6-4.4 6.3-.9z" /></svg>Star on GitHub</a>
-            <a class="btn" href="https://github.com/emberhuthq/emberhut"><svg viewBox="0 0 16 16" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z" /></svg>emberhuthq/emberhut</a>
+          <div class="phone-wrap">
+            <div class="phone" data-phone-demo aria-label="Synced Emberhut mobile app preview">
+              <div class="phone-top" aria-hidden="true">
+                <span class="phone-time">9:41</span>
+                <span class="phone-notch"></span>
+                <span class="phone-signal"><i></i><i></i><i></i></span>
+              </div>
+              <div class="phone-screen">
+                <header class="phone-head">
+                  <div class="phone-id">
+                    <img src="shared/brand/mark.svg" alt="" width="24" height="24">
+                    <div><b>Emberhut</b><small data-phone-room>Lisbon trip</small></div>
+                  </div>
+                  <span class="phone-badge" data-phone-badge data-state="working">Working…</span>
+                </header>
+                <p class="phone-prompt" data-phone-prompt>Find a morning nonstop to Lisbon on the 12th under $250 and hold it.</p>
+                <ul class="phone-plan" data-phone-plan aria-label="Mobile synced plan progress"></ul>
+                <p class="phone-status" data-phone-status hidden></p>
+                <div class="phone-ask" data-phone-ask hidden></div>
+                <div class="phone-result" data-phone-result hidden></div>
+              </div>
+              <div class="phone-home" aria-hidden="true"></div>
+            </div>
           </div>
         </div>
       </div>
-      <div class="reveal">
-        <div class="term" data-copy-wrap>
-          <div class="term-bar"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span>Terminal 1 · the hut</span><button type="button" class="term-copy" data-copy hidden>Copy</button></div>
-<pre><code><span class="p">$ </span>git clone https://github.com/emberhuthq/emberhut
-<span class="p">$ </span>cd emberhut
-<span class="c"># start the hut, your agent’s home</span>
-<span class="p">$ </span>EMBERHUT_AGENT_COMMAND=claude \
-    cargo run --release -p emberhut-server</code></pre>
+    </div>
+  </section>
+
+  <section class="sec sheet plugins-sec" id="plugins" aria-labelledby="plugins-h" data-plugins>
+    <div class="wrap">
+      <div class="plugins-head">
+        <div>
+          <p class="eyebrow">Plugins &amp; Connections</p>
+          <h2 id="plugins-h" class="h2">Connect your accounts. <em>Plug in any MCP.</em></h2>
+          <p class="lead">Built-in connections for the tools you already use, plus curated and custom MCP plugins. Every credential stays on your own computer.</p>
         </div>
-        <div class="term term-2" data-copy-wrap>
-          <div class="term-bar"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span>Terminal 2 · pair the desktop app</span><button type="button" class="term-copy" data-copy hidden>Copy</button></div>
-<pre><code><span class="c"># a code that works once, for ten minutes</span>
-<span class="p">$ </span>cargo run --release -p emberhut-server -- pair
-<span class="c"># open the desktop app and type it</span>
-<span class="p">$ </span>pnpm install && pnpm --filter @emberhut/desktop run dev:electron</code></pre>
+        <a class="btn-hub" href="emberhut://plugins">Open Plugins in Emberhut <span aria-hidden="true">→</span></a>
+      </div>
+
+      <div class="plugins-toolbar">
+        <div class="plugins-search" role="search">
+          <svg class="search-ic" viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+            <circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="1.8" />
+            <path d="m12.8 12.8 4.2 4.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+          </svg>
+          <label class="sr" for="plugin-search">Search plugins and connections</label>
+          <input id="plugin-search" type="search" data-plugin-search placeholder="Search WhatsApp, Gmail, GitHub, MCP…" autocomplete="off" spellcheck="false">
+          <button type="button" class="search-clear" data-plugin-clear hidden aria-label="Clear search">×</button>
         </div>
-        <p class="term-note">You’ll need Rust and Claude Code, installed and signed in. Every pull request runs rustfmt and clippy (pedantic; warnings fail the build) on Linux and macOS, plus the tests, cargo deny and a secret scan.</p>
+        <div class="plugins-tabs" role="tablist" aria-label="Filter plugins by type">
+          <button type="button" role="tab" aria-selected="true" data-plugin-tab="all">All <span class="tab-count" data-count="all">15</span></button>
+          <button type="button" role="tab" aria-selected="false" data-plugin-tab="builtin">Built-in Connections <span class="tab-count" data-count="builtin">7</span></button>
+          <button type="button" role="tab" aria-selected="false" data-plugin-tab="mcp">MCP Plugins <span class="tab-count" data-count="mcp">8</span></button>
+        </div>
+      </div>
+
+      <p class="plugins-status" data-plugin-status aria-live="polite">Loading connections &amp; plugins…</p>
+      <ul class="plugins-grid" data-plugins-grid></ul>
+      <noscript>
+        <p class="plugins-noscript">JavaScript is turned off. <a href="emberhut://plugins">Open Plugins in Emberhut</a> or <a href="/download/">download the desktop app</a>.</p>
+      </noscript>
+
+      <div class="plugins-empty" data-plugin-empty hidden>
+        <p>No built-in connections or curated plugins match that query.</p>
+        <div class="plugins-empty-actions">
+          <button type="button" class="plugin-empty-btn" data-plugin-empty-clear>Show all plugins</button>
+          <a class="plugin-empty-mcp" href="emberhut://plugin/custom-mcp">Add a custom MCP server →</a>
+        </div>
+      </div>
+
+      <div class="plugins-foot">
+        <p class="plugins-install-note">Don’t have Emberhut installed yet? <a href="/download/">Download Emberhut</a> first — every Connect button jumps directly into Desktop.</p>
+        <p class="plugins-meta-note"><b>Your accounts, not ours.</b> Emberhut connects locally using your own credentials and <a href="/docs/connections/">documented permissions</a>.</p>
       </div>
     </div>
   </section>
 
-  <section class="final" aria-labelledby="final-h">
+  <section class="final final-landing" aria-labelledby="final-h">
     <div class="wrap">
-      <div class="final-in reveal">
+      <div class="final-in">
         <span class="tape t3" aria-hidden="true"></span>
-        <div><h2 id="final-h">Light yours first.</h2><p>The Mac and Windows apps are an alpha: early and changing fast, with your data on your own hut. The iPhone and Android apps are in testing.</p></div>
-        <div class="final-cta"><div class="ctas"><a class="cta-main" data-dl-button href="https://github.com/emberhuthq/emberhut/releases">Download Emberhut <span class="arrow" aria-hidden="true">→</span></a></div>
-          <p class="dlb-meta" data-dl-meta><span class="dlb-ver">Alpha</span><span aria-hidden="true"> · </span><a href="#download">Other platforms</a></p></div>
+        <div>
+          <h2 id="final-h">Light yours on your own computer.</h2>
+          <p>Desktop app for macOS and Windows, standalone hut server for Linux, and companion phone apps — all MIT or Apache-2.0 open source.</p>
+        </div>
+        <div class="final-cta">
+          <div class="ctas">
+            <a class="cta-main" data-dl-button href="/download/">Download Emberhut <span class="arrow" aria-hidden="true">→</span></a>
+          </div>
+          <p class="dlb-meta" data-dl-meta><span class="dlb-ver">Alpha · macOS, Windows &amp; Linux</span><span aria-hidden="true"> · </span><a href="/download/">Other platforms</a></p>
+        </div>
       </div>
     </div>
   </section>
@@ -347,9 +235,9 @@
             <path d="M2,16.816 C2.25,16.54 3,15.75 3.5,15.163 C4,14.577 4.5,13.933 5,13.295 C5.5,12.658 6,11.984 6.5,11.339 C7,10.695 7.5,10.036 8,9.428 C8.5,8.82 9,8.222 9.5,7.692 C10,7.163 10.5,6.666 11,6.25 C11.5,5.835 12,5.473 12.5,5.2 C13,4.927 13.5,4.724 14,4.613 C14.5,4.501 15,4.472 15.5,4.529 C16,4.586 16.5,4.733 17,4.955 C17.5,5.177 18,5.489 18.5,5.86 C19,6.232 19.5,6.688 20,7.184 C20.5,7.681 21,8.25 21.5,8.837 C22,9.423 22.5,10.067 23,10.705 C23.5,11.342 24,12.016 24.5,12.661 C25,13.305 25.5,13.964 26,14.572 C26.5,15.18 27,15.778 27.5,16.308 C28,16.837 28.5,17.334 29,17.75 C29.5,18.165 30,18.527 30.5,18.8 C31,19.073 31.5,19.276 32,19.387 C32.5,19.499 33,19.528 33.5,19.471 C34,19.414 34.5,19.267 35,19.045 C35.5,18.823 36,18.511 36.5,18.14 C37,17.768 37.75,17.036 38,16.816" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" opacity="0.65" />
             <path d="M2,4.613 C2.25,4.599 3,4.472 3.5,4.529 C4,4.586 4.5,4.733 5,4.955 C5.5,5.177 6,5.489 6.5,5.86 C7,6.232 7.5,6.688 8,7.184 C8.5,7.681 9,8.25 9.5,8.837 C10,9.423 10.5,10.067 11,10.705 C11.5,11.342 12,12.016 12.5,12.661 C13,13.305 13.5,13.964 14,14.572 C14.5,15.18 15,15.778 15.5,16.308 C16,16.837 16.5,17.334 17,17.75 C17.5,18.165 18,18.527 18.5,18.8 C19,19.073 19.5,19.276 20,19.387 C20.5,19.499 21,19.528 21.5,19.471 C22,19.414 22.5,19.267 23,19.045 C23.5,18.823 24,18.511 24.5,18.14 C25,17.768 25.5,17.312 26,16.816 C26.5,16.319 27,15.75 27.5,15.163 C28,14.577 28.5,13.933 29,13.295 C29.5,12.658 30,11.984 30.5,11.339 C31,10.695 31.5,10.036 32,9.428 C32.5,8.82 33,8.222 33.5,7.692 C34,7.163 34.5,6.666 35,6.25 C35.5,5.835 36,5.473 36.5,5.2 C37,4.927 37.75,4.711 38,4.613" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" opacity="1" />
           </svg>Symploc</a> · © 2026 Symploc, LLC</span>
-    <span class="foot-links"><a href="download/">Download</a><a href="docs/">Docs</a><a href="research/">Research</a><a href="privacy/">Privacy</a><a href="terms/">Terms</a><a href="trademarks/">Trademarks</a><a href="https://github.com/emberhuthq/emberhut">GitHub</a><a href="mailto:hello@emberhut.com">Contact</a><button type="button" class="theme-toggle" data-theme-toggle aria-pressed="false">Dark paper</button></span>
+    <span class="foot-links"><a href="/download/">Download</a><a href="/docs/">Docs</a><a href="/research/">Research</a><a href="https://github.com/emberhuthq/emberhut">GitHub</a><a href="/privacy/">Privacy</a><a href="/terms/">Terms</a><a href="/trademarks/">Trademarks</a><a href="mailto:hello@emberhut.com">Contact</a><button type="button" class="theme-toggle" data-theme-toggle aria-pressed="false">Dark paper</button></span>
   </div>
 </footer>
-<script type="module" src="site.js?v=4c1cb8c657"></script>
+<script type="module" src="site.js?v=26c0f0b755"></script>
 </body>
 </html>
