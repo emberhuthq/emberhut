@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { Fact, FactsPage, ForgetPreview, LoopReport } from "@/api/types.ts";
+import type { AgentPermissions, Fact, FactsPage, ForgetPreview, KnownAgentPermissionMode, LoopReport } from "@/api/types.ts";
 import {
   Badge,
   Button,
@@ -14,6 +14,7 @@ import {
   Textarea,
   useToast,
   Icon,
+  cn,
 } from "@/design-system/index.ts";
 import { bytesToBase64DataUrl } from "@/features/fileViewer/fileViewerUtils.ts";
 import { RoomNotificationsOverviewCard } from "@/features/notifications/RoomNotificationsOverviewCard.tsx";
@@ -444,7 +445,218 @@ export function SettingsAboutYouPane() {
   );
 }
 
-/** Settings pane: Privacy controls, Quiet Hours, Notification test, archived rooms, and Dark Room clear. */
+interface PermissionModeOption {
+  value: KnownAgentPermissionMode;
+  title: string;
+  summary: string;
+  detail: string;
+  recommended?: boolean;
+  defaultMode?: boolean;
+}
+
+const AGENT_PERMISSION_OPTIONS: readonly PermissionModeOption[] = [
+  {
+    value: "full",
+    title: "Full Access",
+    summary: "Allows WebSearch, WebFetch, Bash, file read/edit, and all Emberhut MCP tools without prompting.",
+    detail: "--permission-mode bypassPermissions",
+    recommended: true,
+    defaultMode: true,
+  },
+  {
+    value: "web_and_tools",
+    title: "Web + Emberhut tools",
+    summary: "Allows WebSearch, WebFetch, and Emberhut MCP tools while blocking shell commands and local file edits.",
+    detail: "--permission-mode dontAsk · WebSearch, WebFetch, mcp__emberhut__*",
+  },
+  {
+    value: "strict",
+    title: "Strict (Emberhut-only)",
+    summary: "Allows only Emberhut MCP tools. Blocks web search, web fetch, shell commands, and local file edits.",
+    detail: "--permission-mode dontAsk · mcp__emberhut__*",
+  },
+];
+
+const DEFAULT_AGENT_PERMISSIONS: AgentPermissions = {
+  mode: "full",
+  cliPermissionMode: "bypassPermissions",
+  allowedTools: [],
+  updatedAt: null,
+};
+
+function permissionModeLabel(mode: string): string {
+  return AGENT_PERMISSION_OPTIONS.find((opt) => opt.value === mode)?.title ?? mode;
+}
+
+function previewPermissionsFor(mode: KnownAgentPermissionMode): AgentPermissions {
+  if (mode === "web_and_tools") {
+    return {
+      mode,
+      cliPermissionMode: "dontAsk",
+      allowedTools: ["WebSearch", "WebFetch"],
+      updatedAt: new Date().toISOString(),
+    };
+  }
+  if (mode === "strict") {
+    return {
+      mode,
+      cliPermissionMode: "dontAsk",
+      allowedTools: [],
+      updatedAt: new Date().toISOString(),
+    };
+  }
+  return {
+    mode: "full",
+    cliPermissionMode: "bypassPermissions",
+    allowedTools: [],
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+/** Card for selecting the server's persisted Claude CLI tool permission mode. */
+export function AgentPermissionsCard() {
+  const store = useWorkspaceStoreApi();
+  const { pushToast } = useToast();
+  const connectionMode = useWorkspace((s) => s.connectionMode);
+  const isPreview = connectionMode === "preview";
+
+  const [permissions, setPermissions] = useState<AgentPermissions>(DEFAULT_AGENT_PERMISSIONS);
+  const [loading, setLoading] = useState(!isPreview);
+  const [savingMode, setSavingMode] = useState<KnownAgentPermissionMode | null>(null);
+
+  useEffect(() => {
+    const client = store.getState().getClient();
+    if (!client || isPreview) {
+      setLoading(false);
+      return;
+    }
+    const controller = new AbortController();
+    setLoading(true);
+    client
+      .getAgentPermissions(controller.signal)
+      .then((res) => {
+        setPermissions(res);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => {
+      controller.abort();
+    };
+  }, [isPreview, store]);
+
+  const handleSelectMode = async (nextMode: KnownAgentPermissionMode) => {
+    if (savingMode || permissions.mode === nextMode) return;
+    const prev = permissions;
+    const optimistic = { ...prev, ...previewPermissionsFor(nextMode), overrideMode: prev.overrideMode };
+    setPermissions(optimistic);
+
+    const client = store.getState().getClient();
+    if (!client || isPreview) {
+      pushToast({ title: `Agent permissions set to ${permissionModeLabel(nextMode)}`, tone: "success" });
+      return;
+    }
+
+    setSavingMode(nextMode);
+    try {
+      const updated = await client.setAgentPermissions({ mode: nextMode });
+      setPermissions(updated);
+      pushToast({ title: `Agent permissions set to ${permissionModeLabel(updated.mode)}`, tone: "success" });
+    } catch (err) {
+      setPermissions(prev);
+      pushToast({
+        title: "Could not update agent permissions",
+        description: err instanceof Error ? err.message : "Error",
+        tone: "danger",
+      });
+    } finally {
+      setSavingMode(null);
+    }
+  };
+
+  return (
+    <Card data-testid="settings-agent-permissions-card">
+      <CardBody className="flex flex-col gap-3.5 py-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-[13.5px] font-semibold text-[var(--eh-text)]">
+            <Icon name="shield-check" className="h-4 w-4 text-[var(--eh-accent)]" />
+            <span>Agent Permissions</span>
+            <Badge tone={permissions.overrideMode ? "warn" : "accent"}>
+              {permissions.overrideMode ? `Server override: ${permissions.overrideMode}` : permissionModeLabel(permissions.mode)}
+            </Badge>
+          </div>
+          {loading && <span className="text-[11.5px] text-[var(--eh-text-faint)]">Loading...</span>}
+        </div>
+
+        <p className="text-[12.5px] text-[var(--eh-text-muted)]">
+          Choose which built-in Claude CLI tools run automatically in your rooms and task workers. Configured agents remain isolated in
+          strict mode.
+        </p>
+
+        {permissions.overrideMode && (
+          <div
+            data-testid="agent-permissions-override-notice"
+            className="rounded-[var(--eh-radius-md)] border border-[var(--eh-warn)]/40 bg-[var(--eh-warn-soft)] px-3 py-2 text-[12px] text-[var(--eh-warn-text)]"
+          >
+            An explicit server override (<span className="font-mono">{permissions.overrideMode}</span>) is active via{" "}
+            <span className="font-mono">--agent-permission-mode</span> or <span className="font-mono">EMBERHUT_AGENT_PERMISSION_MODE</span>.
+            Your saved selection below takes effect once the override is removed.
+          </div>
+        )}
+
+        <div role="radiogroup" aria-label="Agent permission mode" className="flex flex-col gap-2">
+          {AGENT_PERMISSION_OPTIONS.map((option) => {
+            const selected = permissions.mode === option.value;
+            const busy = savingMode === option.value;
+            return (
+              <button
+                key={option.value}
+                type="button"
+                role="radio"
+                aria-checked={selected}
+                disabled={savingMode !== null}
+                data-testid={`agent-permission-option-${option.value}`}
+                onClick={() => {
+                  handleSelectMode(option.value).catch(() => undefined);
+                }}
+                className={cn(
+                  "flex w-full items-start gap-3 rounded-[var(--eh-radius-md)] border p-3 text-left transition-colors",
+                  selected
+                    ? "border-[var(--eh-accent)] bg-[var(--eh-accent-soft)]/50"
+                    : "border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] hover:border-[var(--eh-border)] hover:bg-[var(--eh-surface-raised)]",
+                  savingMode !== null && !busy && "opacity-70",
+                )}
+              >
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border",
+                    selected ? "border-[var(--eh-accent)] bg-[var(--eh-accent)]" : "border-[var(--eh-border)]",
+                  )}
+                >
+                  {selected && <span className="h-1.5 w-1.5 rounded-full bg-[var(--eh-on-accent)]" />}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[13px] font-semibold text-[var(--eh-text)]">{option.title}</span>
+                    {option.recommended && <Badge tone="accent">Recommended</Badge>}
+                    {option.defaultMode && <Badge tone="neutral">Default</Badge>}
+                    {busy && <span className="text-[11.5px] text-[var(--eh-text-muted)]">Saving...</span>}
+                  </div>
+                  <p className="mt-1 text-[12px] text-[var(--eh-text-muted)]">{option.summary}</p>
+                  <div className="mt-1 font-mono text-[11px] text-[var(--eh-text-faint)]">{option.detail}</div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </CardBody>
+    </Card>
+  );
+}
+
+/** Settings pane: Agent Permissions, Privacy controls, Quiet Hours, Notification test, archived rooms, and Dark Room clear. */
 export function SettingsPrivacyPane() {
   const store = useWorkspaceStoreApi();
   const bridge = useMemo(() => getDesktopBridge(), []);
@@ -533,9 +745,12 @@ export function SettingsPrivacyPane() {
       <div>
         <h2 className="text-[16px] font-semibold text-[var(--eh-text)]">Privacy &amp; Notifications</h2>
         <p className="text-[12.5px] text-[var(--eh-text-muted)]">
-          Quiet hours schedule, desktop notification tests, and off-the-record isolation.
+          Agent tool permissions, quiet hours schedule, desktop notification tests, and off-the-record isolation.
         </p>
       </div>
+
+      {/* Agent tool permissions */}
+      <AgentPermissionsCard />
 
       {/* App Lock & Touch ID */}
       <Card data-testid="settings-app-lock-card">

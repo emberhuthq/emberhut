@@ -6,6 +6,8 @@
 #[cfg(test)]
 mod agent_accounts;
 #[cfg(test)]
+mod agent_permissions;
+#[cfg(test)]
 mod agent_provider;
 #[cfg(test)]
 mod auth;

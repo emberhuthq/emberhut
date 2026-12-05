@@ -5,6 +5,7 @@ pub mod accounts;
 pub mod acp;
 pub mod activity;
 pub mod advertise;
+pub mod agent_permissions;
 pub mod agent_provider;
 pub mod agents;
 pub mod approvals;

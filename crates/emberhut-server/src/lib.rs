@@ -478,6 +478,7 @@ async fn dependencies(
     let voice = Arc::new(openai_voice(config, http.clone()));
     Ok(Dependencies {
         ember_models,
+        agent_permission_override: permission_override(config),
         clock,
         push,
         program_key,
@@ -709,8 +710,7 @@ fn worker_setup(
                     .clone()
                     .filter(|model| acp.as_ref().is_none_or(|acp| !acp.config.runs(model)))
                     .or_else(|| config.agent.model.clone()),
-                permission_mode: Some(config.agent.permission_mode.clone())
-                    .filter(|m| !m.is_empty()),
+                permission_mode: permission_override(config),
                 accounts: agent_accounts(config),
                 mcp_url: local_url(config, emberhut_api::paths::MCP_WORKER),
                 gate_url: local_url(config, emberhut_api::paths::ULTRA_GATE),
@@ -758,7 +758,7 @@ fn acp_workers(config: &ServeConfig) -> Option<services::acp::worker::AcpWorkers
         worker_model: None,
         mcp_url: local_url(config, emberhut_api::paths::MCP_WORKER),
         workdir: agent.workdir.clone(),
-        permission_mode: Some(agent.permission_mode.clone()).filter(|m| !m.is_empty()),
+        permission_mode: permission_override(config),
     };
     acp.worker_model = config
         .workers
@@ -826,6 +826,11 @@ type Runtime = (
     Option<services::ember_model::EmberModels>,
 );
 
+fn permission_override(config: &ServeConfig) -> Option<String> {
+    services::agent_permissions::normalize_override(config.agent.permission_mode.as_deref())
+        .map(str::to_owned)
+}
+
 /// The assistant `config` names, with its background tasks: the agent CLI's sessions, or the
 /// silent one (no tasks) without a command.
 fn assistant(
@@ -882,7 +887,7 @@ fn assistant(
             .collect(),
         model: agent.model.clone(),
         workdir: agent.workdir.clone(),
-        permission_mode: Some(agent.permission_mode.clone()).filter(|mode| !mode.is_empty()),
+        permission_mode: permission_override(config),
         accounts,
         mcp_url,
         prompt,

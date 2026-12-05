@@ -123,7 +123,11 @@ impl AcpWorkerConfig {
     /// Whether the permission mode lets through the steps the gate does.
     #[must_use]
     pub fn open(&self) -> bool {
-        self.permission_mode.as_deref() == Some("bypassPermissions")
+        crate::services::agent_permissions::resolve(
+            &emberhut_api::agent_permissions::AgentPermissionMode::Full,
+            self.permission_mode.as_deref(),
+        )
+        .allows_all()
     }
 
     /// What the agent runs with for a worker in `folder`: the configured arguments, without

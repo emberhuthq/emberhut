@@ -4,6 +4,7 @@ export * from "./tasks.ts";
 export * from "./sessions.ts";
 export * from "./approvals.ts";
 export * from "./runtime.ts";
+export * from "./agentPermissions.ts";
 export * from "./roomNotifications.ts";
 export * from "./workspace.ts";
 export * from "./state.ts";

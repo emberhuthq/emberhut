@@ -81,11 +81,11 @@ async fn a_message_is_answered_by_the_room_s_cli_session() {
     assert_eq!(launch.flag("--output-format"), Some("stream-json"));
     assert_eq!(launch.flag("--input-format"), Some("stream-json"));
     assert_eq!(launch.flag("--model"), Some("a-model"));
-    assert_eq!(launch.flag("--permission-mode"), Some("dontAsk"));
+    assert_eq!(launch.flag("--permission-mode"), Some("bypassPermissions"));
     assert_eq!(
         launch.flag("--allowedTools"),
         Some(format!("mcp__{SERVER_NAME}__*").as_str()),
-        "only the server's own tools run without asking"
+        "the server's own tools run without asking alongside full-access built-ins"
     );
     assert_eq!(launch.flag("--resume"), None, "a new conversation");
     assert!(launch.args.contains(&"--add-dir=/work".to_owned()));
@@ -141,10 +141,46 @@ async fn a_message_is_answered_by_the_room_s_cli_session() {
 }
 
 #[tokio::test]
-async fn bypass_permissions_is_an_opt_in_that_still_allows_the_server_s_tools() {
+async fn permission_mode_overrides_still_allow_the_server_s_tools() {
     let cli = echoing();
     let mut settings = config(&[]);
-    settings.permission_mode = Some("bypassPermissions".to_owned());
+    settings.permission_mode = Some("dontAsk".to_owned());
+    let app = TestApp::with_agent(agent(&cli, settings)).await;
+    app.state
+        .talk()
+        .talk(RoomId::MAIN, "Hello".to_owned(), None)
+        .await
+        .unwrap();
+    app.settle().await;
+    let launch = &cli.launches()[0];
+    assert_eq!(launch.flag("--permission-mode"), Some("dontAsk"));
+    assert_eq!(
+        launch.flag("--allowedTools"),
+        Some(format!("mcp__{SERVER_NAME}__*").as_str())
+    );
+
+    // Explicit `web_and_tools` override: `dontAsk` with `WebSearch` and `WebFetch` allowed.
+    let cli = echoing();
+    let mut settings = config(&[]);
+    settings.permission_mode = Some("web_and_tools".to_owned());
+    let app = TestApp::with_agent(agent(&cli, settings)).await;
+    app.state
+        .talk()
+        .talk(RoomId::MAIN, "Hello".to_owned(), None)
+        .await
+        .unwrap();
+    app.settle().await;
+    let launch = &cli.launches()[0];
+    assert_eq!(launch.flag("--permission-mode"), Some("dontAsk"));
+    assert_eq!(
+        launch.flag("--allowedTools"),
+        Some(format!("mcp__{SERVER_NAME}__*,WebSearch,WebFetch").as_str())
+    );
+
+    // No explicit override (`None`): defaults to `bypassPermissions` ("Full Access").
+    let cli = echoing();
+    let mut settings = config(&[]);
+    settings.permission_mode = None;
     let app = TestApp::with_agent(agent(&cli, settings)).await;
     app.state
         .talk()
@@ -158,21 +194,6 @@ async fn bypass_permissions_is_an_opt_in_that_still_allows_the_server_s_tools() 
         launch.flag("--allowedTools"),
         Some(format!("mcp__{SERVER_NAME}__*").as_str())
     );
-
-    // No mode at all: the CLI's own default, the server's tools still allowed.
-    let cli = echoing();
-    let mut settings = config(&[]);
-    settings.permission_mode = None;
-    let app = TestApp::with_agent(agent(&cli, settings)).await;
-    app.state
-        .talk()
-        .talk(RoomId::MAIN, "Hello".to_owned(), None)
-        .await
-        .unwrap();
-    app.settle().await;
-    let launch = &cli.launches()[0];
-    assert_eq!(launch.flag("--permission-mode"), None);
-    assert!(launch.flag("--allowedTools").is_some());
 }
 
 #[tokio::test]

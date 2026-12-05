@@ -31,7 +31,7 @@ async fn a_worker_runs_its_task_on_the_worker_endpoint_and_its_stream_is_its_tra
     );
     let token = app.state.worker_tokens().for_task(task).unwrap();
     assert_eq!(launch.var("EMBERHUT_MCP_TOKEN"), Some(token.as_str()));
-    assert_eq!(launch.flag("--permission-mode"), Some("dontAsk"));
+    assert_eq!(launch.flag("--permission-mode"), Some("bypassPermissions"));
     assert!(
         launch.args.iter().any(|a| a == "Bash(git push:*)"),
         "outward commands are refused: {:?}",

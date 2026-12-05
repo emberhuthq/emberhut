@@ -26,6 +26,10 @@ pub const AGENT_PROVIDER_CLAUDE: &str = "/api/agent/provider/claude";
 /// `GET`: the agent CLI accounts the sessions run on and whether each can take work
 /// ([`crate::agent_accounts::AgentAccounts`]).
 pub const AGENT_CLI_ACCOUNTS: &str = "/api/agent/accounts";
+/// `GET`: the agent tool permission mode (`full`, `web_and_tools`, `strict`) and effective CLI
+/// flags ([`crate::agent_permissions::AgentPermissions`]); `PUT`: update the persisted mode
+/// ([`crate::agent_permissions::AgentPermissionsRequest`]). A signed-in device only.
+pub const AGENT_PERMISSIONS: &str = "/api/agent/permissions";
 /// `GET`: the waitlists and whether the owner is on each ([`crate::waitlist::Waitlists`]).
 pub const WAITLISTS: &str = "/api/waitlist";
 /// `PUT`: join a waitlist ([`crate::waitlist::Waitlist`]); `{list}` is its id. A signed-in

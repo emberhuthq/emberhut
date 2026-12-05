@@ -511,18 +511,17 @@ pub struct AgentSettings {
     /// The directory its sessions run in; the server's when left out.
     #[arg(long = "agent-workdir", env = "EMBERHUT_AGENT_WORKDIR")]
     pub workdir: Option<PathBuf>,
-    /// The CLI's permission mode. Its sessions run unattended (nobody answers a permission
-    /// prompt), and the server's own MCP tools are allowed in every mode. The default,
-    /// `dontAsk`, refuses every other tool that would ask (the shell, file edits), so the
-    /// assistant acts only through the server's tools; `bypassPermissions` lets every tool
-    /// run, the shell and file edits in the working directory included, as the user the server
-    /// runs as.
-    #[arg(
-        long = "agent-permission-mode",
-        env = "EMBERHUT_AGENT_PERMISSION_MODE",
-        default_value = "dontAsk"
-    )]
-    pub permission_mode: String,
+    /// Optional operator override for the CLI's permission mode. Sessions run unattended (nobody
+    /// answers a permission prompt), and the server's own `MCP` tools are allowed in every mode.
+    /// When omitted, the persisted server setting applies (defaulting to `full` /
+    /// `bypassPermissions`, which lets built-in tools like `WebSearch`, `WebFetch`, `Bash`, and
+    /// file edits run without prompting; `web_and_tools` keeps `dontAsk` with `WebSearch` and
+    /// `WebFetch` allowed; `strict` keeps `dontAsk` with only the server's `MCP` tools).
+    /// Explicit `--agent-permission-mode` / `EMBERHUT_AGENT_PERMISSION_MODE` values override the
+    /// persisted setting for the default agent's sessions and non-agent workers (configured agent
+    /// rooms and workers always stay in `dontAsk`).
+    #[arg(long = "agent-permission-mode", env = "EMBERHUT_AGENT_PERMISSION_MODE")]
+    pub permission_mode: Option<String>,
     /// The accounts its sessions run on, in the order they are tried when one runs out:
     /// `ID` (the CLI's default login) or `ID=CONFIG_DIR`, comma-separated. None: the CLI's own
     /// login, with no failover.
@@ -1379,7 +1378,7 @@ mod tests {
         assert_eq!(config.database.url.as_str(), "sqlite://emberhut.db");
         assert!(config.mac.url.is_none() && config.mac.token_file.is_none());
         assert!(config.coding_app.is_empty() && config.coding_app_tokens.is_none());
-        assert_eq!(config.agent.permission_mode, "dontAsk");
+        assert_eq!(config.agent.permission_mode, None);
         assert_eq!(
             config.voice.voice_person_labels,
             [PERSON_LABEL, NEUTRAL_PERSON_LABEL]
@@ -1703,6 +1702,25 @@ mod tests {
         assert!(parse(&["--drain-timeout", "soon"]).is_err());
         assert!(parse(&["--database-url", "postgres://localhost/emberhut"]).is_err());
         assert!(parse(&["--log", "emberhut_server=loud"]).is_err());
+    }
+
+    #[test]
+    fn agent_permission_mode_flag_overrides_when_explicitly_set() {
+        for flag in [
+            "full",
+            "web_and_tools",
+            "strict",
+            "dontAsk",
+            "bypassPermissions",
+        ] {
+            let Command::Serve(config) = parse(&["--agent-permission-mode", flag])
+                .unwrap()
+                .into_command()
+            else {
+                panic!("serving is the default");
+            };
+            assert_eq!(config.agent.permission_mode.as_deref(), Some(flag));
+        }
     }
 
     #[test]
