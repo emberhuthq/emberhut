@@ -678,15 +678,16 @@ describe("Settings, Onboarding, File Viewer & Deep Links", () => {
     });
     expect(talkPrompts.some((p) => p.includes("slack-acme-hq-user") && p.includes("slack-acme-hq-app"))).toBe(true);
 
-    // WhatsApp inline QR link & kill switch
+    // WhatsApp 1-click QR setup modal & kill switch
     fireEvent.click(screen.getByTestId("connection-action-whatsapp"));
-    fireEvent.click(screen.getByRole("button", { name: /Generate QR link/i }));
+    expect(await screen.findByTestId("whatsapp-setup-modal")).toBeInTheDocument();
     await waitFor(() => {
       expect(screen.getByTestId("whatsapp-link-result")).toHaveTextContent("Scan this QR page to link WhatsApp.");
     });
     const waSwitch = screen.getByRole("switch", { name: "Allow WhatsApp replies" });
     fireEvent.click(waSwitch);
     await waitFor(() => expect(waEnabled).toBe(false));
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
 
     // Chrome quick pairing link
     fireEvent.click(screen.getByTestId("connection-action-chrome"));

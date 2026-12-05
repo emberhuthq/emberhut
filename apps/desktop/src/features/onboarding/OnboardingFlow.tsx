@@ -923,8 +923,8 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
                     <span>Connect your tools &amp; accounts</span>
                   </div>
                   <p className="mt-0.5 text-[12px] text-[var(--eh-text-muted)]">
-                    Link Gmail, Slack, WhatsApp, Chrome Extension, Mac Helper (Hands), Runner machines, and MCP servers in the guided
-                    Connections Hub.
+                    Link Gmail, Slack, WhatsApp, Chrome Extension, Mac Helper (Hands), Runner machines, and MCP plugins in the Plugins &amp;
+                    Connections hub.
                   </p>
                 </div>
                 <Button

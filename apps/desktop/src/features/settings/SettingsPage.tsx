@@ -56,8 +56,9 @@ const SETTINGS_NAV: readonly NavMeta[] = [
   {
     id: "connections",
     group: "Runtime",
-    label: "Connections Hub",
-    keywords: "connections hub slack gmail whatsapp calendar chrome mac hands runners environments data sources mcp tools skills reconnect",
+    label: "Plugins & Connections",
+    keywords:
+      "plugins connections hub slack gmail whatsapp calendar chrome mac hands runners environments data sources mcp tools skills github linear notion filesystem postgres brave search bunyan memory qr reconnect",
     icon: <Icon name="plug" className="h-4 w-4" />,
   },
   {
@@ -123,6 +124,7 @@ const GROUPS: readonly NavMeta["group"][] = ["General", "Runtime", "Safety & Mem
 
 export interface SettingsPageProps {
   initialPane?: SettingsPane;
+  initialPluginId?: string;
   isMac: boolean;
   onStartHut: () => Promise<HutStatusSnapshot>;
   onStopHut: () => Promise<HutStatusSnapshot>;
@@ -131,14 +133,26 @@ export interface SettingsPageProps {
 }
 
 /** Complete Settings workspace across all 13 `SettingsPane` sections with live search & route sync. */
-export function SettingsPage({ initialPane, isMac, onStartHut, onStopHut, onMintLocalPairCode, onSyncServerTheme }: SettingsPageProps) {
+export function SettingsPage({
+  initialPane,
+  initialPluginId,
+  isMac,
+  onStartHut,
+  onStopHut,
+  onMintLocalPairCode,
+  onSyncServerTheme,
+}: SettingsPageProps) {
   const store = useWorkspaceStoreApi();
-  const [pane, setPane] = useState<SettingsPane>(initialPane ?? "ember");
+  const [pane, setPane] = useState<SettingsPane>(initialPluginId ? "connections" : (initialPane ?? "ember"));
   const [search, setSearch] = useState("");
 
   useEffect(() => {
-    if (initialPane) setPane(initialPane);
-  }, [initialPane]);
+    if (initialPluginId) {
+      setPane("connections");
+    } else if (initialPane) {
+      setPane(initialPane);
+    }
+  }, [initialPane, initialPluginId]);
 
   const filteredNav = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -204,7 +218,7 @@ export function SettingsPage({ initialPane, isMac, onStartHut, onStopHut, onMint
           {pane === "devices" && (
             <SettingsDevicesPane onStartHut={onStartHut} onStopHut={onStopHut} onMintLocalPairCode={onMintLocalPairCode} />
           )}
-          {pane === "connections" && <SettingsConnectionsPane />}
+          {pane === "connections" && <SettingsConnectionsPane initialPluginId={initialPluginId} />}
           {pane === "chrome" && <SettingsChromePane />}
           {pane === "credentials" && <SettingsCredentialsPane />}
           {pane === "agents" && <SettingsAgentsPane />}

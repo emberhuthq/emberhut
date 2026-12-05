@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   ChromePairing,
   ChromeProfile,
@@ -8,10 +8,22 @@ import type {
   RunnerRow,
   SetupPage,
   SwitchPage,
-  WhatsAppLink,
   WhatsAppState,
 } from "@/api/types.ts";
-import { Badge, Button, Card, CardBody, Checkbox, Input, Switch, cn, useToast, Icon } from "@/design-system/index.ts";
+import {
+  Badge,
+  Button,
+  Card,
+  CardBody,
+  Checkbox,
+  EmptyState,
+  Icon,
+  Input,
+  SegmentedControl,
+  Switch,
+  cn,
+  useToast,
+} from "@/design-system/index.ts";
 import { AddHutDialog } from "@/features/huts/AddHutDialog.tsx";
 import {
   PREVIEW_CHROME,
@@ -34,7 +46,20 @@ import {
   type ConnectionHubItem,
   type ConnectionId,
 } from "./connectionsCatalog.ts";
-import { QrMatrixSvg } from "./QrMatrixSvg.tsx";
+import { McpPluginSetupModal } from "./McpPluginSetupModal.tsx";
+import {
+  MCP_PLUGIN_CATALOG,
+  filterConnectionsByQuery,
+  filterMcpPluginsByQuery,
+  findMcpCatalogEntry,
+  isCanonicalBuiltinId,
+  isCanonicalMcpPluginId,
+  normalizePluginId,
+  resolveMcpPluginLiveState,
+  type McpPluginCatalogEntry,
+  type PluginCategoryFilter,
+} from "./pluginsCatalog.ts";
+import { WhatsAppSetupModal } from "./WhatsAppSetupModal.tsx";
 
 const EMPTY_ENVS_PAGE: EnvironmentsPage = { at: "", summary: { ok: 0, warn: 0, down: 0 }, groups: [] };
 const EMPTY_SWITCHES_PAGE: SwitchPage = { at: "", account: null, live: false, mcp: [], skills: [], note: null };
@@ -74,8 +99,12 @@ function CopyableCommand({ label, value }: { label: string; value: string }) {
   );
 }
 
-/** Settings pane: Guided Connections Hub, MCP Tools & Skills switches, and Environment Health. */
-export function SettingsConnectionsPane() {
+export interface SettingsConnectionsPaneProps {
+  initialPluginId?: string;
+}
+
+/** Settings pane: Searchable Plugins & Connections hub, 1-click WhatsApp QR modal, curated MCP catalog, and Environment Health. */
+export function SettingsConnectionsPane({ initialPluginId }: SettingsConnectionsPaneProps = {}) {
   const store = useWorkspaceStoreApi();
   const { pushToast } = useToast();
   const bridge = useMemo(() => getDesktopBridge(), []);
@@ -84,6 +113,7 @@ export function SettingsConnectionsPane() {
   const activeUrl = useWorkspace((s) => s.activeUrl);
   const primaryUrl = useWorkspace((s) => s.primaryUrl);
   const hutStatus = useWorkspace((s) => s.hutStatus);
+  const deepLinkSeq = useWorkspace((s) => s.deepLinkSeq);
   const isPreview = connectionMode === "preview";
 
   const hubBaseUrl = (activeUrl ?? primaryUrl ?? hutStatus?.url ?? "http://127.0.0.1:18990").replace(/\/+$/, "");
@@ -100,6 +130,14 @@ export function SettingsConnectionsPane() {
   const [refreshing, setRefreshing] = useState(false);
   const [checkingId, setCheckingId] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<ConnectionId | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [category, setCategory] = useState<PluginCategoryFilter>("all");
+  const [waModalOpen, setWaModalOpen] = useState(false);
+  const [selectedMcpPlugin, setSelectedMcpPlugin] = useState<McpPluginCatalogEntry | null>(null);
+  const [highlightedPluginId, setHighlightedPluginId] = useState<string | null>(null);
+  const [unknownDeepLinkId, setUnknownDeepLinkId] = useState<string | null>(null);
+  const handledFocusRef = useRef<string | null>(null);
+  const pluginRowRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
   // Gmail state
   const [gmailAccount, setGmailAccount] = useState("personal");
@@ -112,11 +150,6 @@ export function SettingsConnectionsPane() {
   const [slackSocketMode, setSlackSocketMode] = useState(true);
   const [sendingSlackPrompt, setSendingSlackPrompt] = useState(false);
   const [slackPromptSent, setSlackPromptSent] = useState<string | null>(null);
-
-  // WhatsApp state
-  const [waPhone, setWaPhone] = useState("");
-  const [waBusy, setWaBusy] = useState(false);
-  const [waLinkResult, setWaLinkResult] = useState<WhatsAppLink | null>(null);
 
   // Calendar state
   const [calendarCount, setCalendarCount] = useState<number | null>(null);
@@ -194,8 +227,60 @@ export function SettingsConnectionsPane() {
   );
 
   const connectedCount = useMemo(() => hubItems.filter((item) => item.status === "connected").length, [hubItems]);
-  const messagingItems = useMemo(() => hubItems.filter((item) => item.group === "messaging"), [hubItems]);
-  const toolItems = useMemo(() => hubItems.filter((item) => item.group === "tools"), [hubItems]);
+  const hasQuery = searchQuery.trim().length > 0;
+  const showBuiltins = category !== "mcp";
+  const showMcp = category !== "builtin";
+  const filteredBuiltins = useMemo(
+    () => (showBuiltins ? filterConnectionsByQuery(hubItems, searchQuery) : []),
+    [hubItems, searchQuery, showBuiltins],
+  );
+  const messagingItems = useMemo(() => filteredBuiltins.filter((item) => item.group === "messaging"), [filteredBuiltins]);
+  const toolItems = useMemo(() => filteredBuiltins.filter((item) => item.group === "tools"), [filteredBuiltins]);
+  const filteredMcpPlugins = useMemo(
+    () => (showMcp ? filterMcpPluginsByQuery(MCP_PLUGIN_CATALOG, searchQuery) : []),
+    [searchQuery, showMcp],
+  );
+
+  useEffect(() => {
+    const normalized = normalizePluginId(initialPluginId);
+    if (!normalized) return;
+    const token = `${normalized}:${deepLinkSeq}`;
+    if (handledFocusRef.current === token) return;
+    handledFocusRef.current = token;
+
+    setSearchQuery("");
+    setCategory("all");
+    setUnknownDeepLinkId(null);
+
+    if (normalized === "whatsapp") {
+      setHighlightedPluginId("whatsapp");
+      setExpandedId(null);
+      setSelectedMcpPlugin(null);
+      setWaModalOpen(true);
+    } else if (isCanonicalMcpPluginId(normalized)) {
+      const entry = findMcpCatalogEntry(normalized) ?? null;
+      setHighlightedPluginId(normalized);
+      setExpandedId(null);
+      setWaModalOpen(false);
+      setSelectedMcpPlugin(entry);
+    } else if (isCanonicalBuiltinId(normalized) || normalized === "mcp") {
+      setHighlightedPluginId(normalized);
+      setWaModalOpen(false);
+      setSelectedMcpPlugin(null);
+      setExpandedId(normalized);
+    } else {
+      setHighlightedPluginId(null);
+      setWaModalOpen(false);
+      setSelectedMcpPlugin(null);
+      setSearchQuery(normalized);
+      setUnknownDeepLinkId(normalized);
+    }
+
+    const timer = window.setTimeout(() => {
+      pluginRowRefs.current[normalized]?.scrollIntoView?.({ block: "nearest" });
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [deepLinkSeq, initialPluginId]);
 
   const gmailSetupDetail = setupPage?.items.find((i) => i.id === "gmail")?.detail ?? null;
   const waSetupState = setupPage?.items.find((i) => i.id === "whatsapp")?.state ?? null;
@@ -268,57 +353,6 @@ export function SettingsConnectionsPane() {
       pushToast({ title: "Environment check failed", description: err instanceof Error ? err.message : "Error", tone: "danger" });
     } finally {
       setCheckingId(null);
-    }
-  };
-
-  const handleWhatsAppToggle = async (on: boolean) => {
-    const client = store.getState().getClient();
-    if (!client || isPreview) {
-      setWhatsapp((prev) => (prev ? { ...prev, on } : { ...PREVIEW_WHATSAPP, on }));
-      pushToast({ title: on ? "WhatsApp replies enabled" : "WhatsApp replies paused", tone: "info" });
-      return;
-    }
-    setWaBusy(true);
-    try {
-      await client.whatsappAction({ kind: on ? "on" : "off", by: "desktop" });
-      const next = await client.getWhatsApp();
-      setWhatsapp(next);
-      pushToast({ title: on ? "WhatsApp replies enabled" : "WhatsApp replies paused", tone: "success" });
-    } catch (err) {
-      pushToast({ title: "Could not update WhatsApp switch", description: err instanceof Error ? err.message : "Error", tone: "danger" });
-    } finally {
-      setWaBusy(false);
-    }
-  };
-
-  const handleWhatsAppLink = async (kind: "qr" | "link") => {
-    const client = store.getState().getClient();
-    if (kind === "link" && !waPhone.trim()) {
-      pushToast({ title: "Enter a phone number with country code first", tone: "warn" });
-      return;
-    }
-    if (!client || isPreview) {
-      setWaLinkResult(
-        kind === "qr"
-          ? { qr: `${hubBaseUrl}/wa/preview-token`, text: "Scan this one-time QR page to link the assistant's WhatsApp number." }
-          : { code: "ABCD-1234", text: "Enter code ABCD-1234 in WhatsApp > Linked Devices." },
-      );
-      return;
-    }
-    setWaBusy(true);
-    try {
-      const res = await client.whatsappAction(kind === "qr" ? { kind: "qr" } : { kind: "link", phone: waPhone.trim() });
-      if ("text" in res && !("ok" in res)) {
-        setWaLinkResult(res);
-        if (res.error) {
-          pushToast({ title: "WhatsApp linking issue", description: res.error, tone: "warn" });
-        }
-      }
-      await loadAll();
-    } catch (err) {
-      pushToast({ title: "WhatsApp linking failed", description: err instanceof Error ? err.message : "Error", tone: "danger" });
-    } finally {
-      setWaBusy(false);
     }
   };
 
@@ -618,119 +652,8 @@ export function SettingsConnectionsPane() {
         );
       }
 
-      case "whatsapp": {
-        if (item.status === "not_configured" && waSetupState === "off" && !whatsapp) {
-          return (
-            <div className="flex flex-col gap-3">
-              <p className="text-[12px] text-[var(--eh-text-muted)]">
-                Start the WhatsApp bridge daemon and configure these environment variables on your Central Hut to enable QR &amp; phone
-                linking:
-              </p>
-              <CopyableCommand label="Central Hut environment" value="EMBERHUT_WHATSAPP_URL=http://127.0.0.1:18995" />
-              <div>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  loading={refreshing}
-                  onClick={() => {
-                    loadAll().catch(() => undefined);
-                  }}
-                >
-                  Re-check status
-                </Button>
-              </div>
-            </div>
-          );
-        }
-
-        const repliesOn = whatsapp?.on ?? true;
-        return (
-          <div className="flex flex-col gap-3">
-            {waSetupState === "off" && (
-              <div className="rounded-[var(--eh-radius-sm)] bg-[var(--eh-warn-soft)] px-3 py-2 text-[12px] text-[var(--eh-warn-text)]">
-                Configure <code className="font-mono">EMBERHUT_WHATSAPP_URL</code> on your Central Hut before linking on a live server.
-              </div>
-            )}
-            <Switch
-              checked={repliesOn}
-              disabled={waBusy}
-              onCheckedChange={(checked) => {
-                handleWhatsAppToggle(checked).catch(() => undefined);
-              }}
-              label="Allow WhatsApp replies"
-              description="Kill switch for the assistant's own WhatsApp number in allow-listed chats."
-            />
-            <div className="flex flex-wrap items-end gap-2">
-              <div className="min-w-[180px] flex-1">
-                <Input
-                  label="Link with phone number (optional)"
-                  inputSize="sm"
-                  monospace
-                  value={waPhone}
-                  onChange={(e) => setWaPhone(e.target.value)}
-                  placeholder="+15550100101"
-                />
-              </div>
-              <Button
-                size="sm"
-                variant="secondary"
-                loading={waBusy}
-                onClick={() => {
-                  handleWhatsAppLink("link").catch(() => undefined);
-                }}
-              >
-                Get pairing code
-              </Button>
-              <Button
-                size="sm"
-                variant="primary"
-                loading={waBusy}
-                onClick={() => {
-                  handleWhatsAppLink("qr").catch(() => undefined);
-                }}
-              >
-                Generate QR link
-              </Button>
-            </div>
-            {waLinkResult && (
-              <div
-                data-testid="whatsapp-link-result"
-                className="flex flex-wrap items-center gap-3 rounded-[var(--eh-radius-sm)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] p-3"
-              >
-                {waLinkResult.qr && <QrMatrixSvg value={waLinkResult.qr} sizePx={96} label="WhatsApp linking QR" />}
-                <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                  <div className="text-[12.5px] font-medium text-[var(--eh-text)]">{waLinkResult.text}</div>
-                  {waLinkResult.code && (
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono text-[15px] font-bold tracking-wider text-[var(--eh-text)]">{waLinkResult.code}</span>
-                      <Button size="sm" variant="ghost" onClick={() => copyText(waLinkResult.code!, "WhatsApp code")}>
-                        Copy code
-                      </Button>
-                    </div>
-                  )}
-                  {waLinkResult.qr && (
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        iconLeft={<Icon name="external-link" className="h-3.5 w-3.5" />}
-                        onClick={() => {
-                          bridge.shell.openExternal(waLinkResult.qr!).catch(() => undefined);
-                        }}
-                      >
-                        Open QR page
-                      </Button>
-                      <Button size="sm" variant="ghost" onClick={() => copyText(waLinkResult.qr!, "QR link")}>
-                        Copy link
-                      </Button>
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
-        );
-      }
+      case "whatsapp":
+        return null;
 
       case "calendar":
         return (
@@ -990,83 +913,113 @@ export function SettingsConnectionsPane() {
     }
   };
 
-  const renderHubGroup = (title: string, subtitle: string, items: readonly ConnectionHubItem[]) => (
-    <Card>
-      <CardBody className="flex flex-col gap-2.5 py-3.5">
-        <div>
-          <div className="text-[13.5px] font-semibold text-[var(--eh-text)]">{title}</div>
-          <div className="text-[12px] text-[var(--eh-text-muted)]">{subtitle}</div>
-        </div>
-        <div className="flex flex-col divide-y divide-[var(--eh-border-subtle)]">
-          {items.map((item) => {
-            const isExpanded = expandedId === item.id;
-            return (
-              <div key={item.id} data-testid={`connection-row-${item.id}`} className="flex flex-col gap-3 py-3 first:pt-1 last:pb-1">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="flex min-w-0 flex-1 items-start gap-2.5">
-                    <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-[var(--eh-radius-sm)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] text-[var(--eh-accent)]">
-                      <Icon name={item.icon} className="h-4 w-4" />
+  const renderHubGroup = (title: string, subtitle: string, items: readonly ConnectionHubItem[]) => {
+    if (items.length === 0) return null;
+    return (
+      <Card>
+        <CardBody className="flex flex-col gap-2.5 py-3.5">
+          <div>
+            <div className="text-[13.5px] font-semibold text-[var(--eh-text)]">{title}</div>
+            <div className="text-[12px] text-[var(--eh-text-muted)]">{subtitle}</div>
+          </div>
+          <div className="flex flex-col divide-y divide-[var(--eh-border-subtle)]">
+            {items.map((item) => {
+              const isWhatsApp = item.id === "whatsapp";
+              const isExpanded = !isWhatsApp && expandedId === item.id;
+              const isHighlighted = highlightedPluginId === item.id;
+              return (
+                <div
+                  key={item.id}
+                  ref={(el) => {
+                    pluginRowRefs.current[item.id] = el;
+                  }}
+                  data-testid={`connection-row-${item.id}`}
+                  className={cn(
+                    "flex flex-col gap-3 py-3 first:pt-1 last:pb-1",
+                    isHighlighted && "rounded-[var(--eh-radius-md)] bg-[var(--eh-accent-soft)]/35 px-2.5 ring-2 ring-[var(--eh-accent)]/45",
+                  )}
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                      <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-[var(--eh-radius-sm)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] text-[var(--eh-accent)]">
+                        <Icon name={item.icon} className="h-4 w-4" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-[13.5px] font-semibold text-[var(--eh-text)]">{item.name}</span>
+                          <Badge data-testid={`connection-status-${item.id}`} tone={item.badgeTone} dot>
+                            {item.statusLabel}
+                          </Badge>
+                          <Badge tone="neutral">Built-in · Zero install</Badge>
+                        </div>
+                        <div className="mt-0.5 text-[12px] text-[var(--eh-text)]">{item.unlocks}</div>
+                        <div
+                          className={cn(
+                            "mt-0.5 text-[11.5px]",
+                            item.errorText ? "text-[var(--eh-danger-text)]" : "text-[var(--eh-text-muted)]",
+                          )}
+                        >
+                          {item.detail}
+                        </div>
+                      </div>
                     </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-[13.5px] font-semibold text-[var(--eh-text)]">{item.name}</span>
-                        <Badge data-testid={`connection-status-${item.id}`} tone={item.badgeTone} dot>
-                          {item.statusLabel}
-                        </Badge>
-                      </div>
-                      <div className="mt-0.5 text-[12px] text-[var(--eh-text)]">{item.unlocks}</div>
-                      <div
-                        className={cn(
-                          "mt-0.5 text-[11.5px]",
-                          item.errorText ? "text-[var(--eh-danger-text)]" : "text-[var(--eh-text-muted)]",
-                        )}
-                      >
-                        {item.detail}
-                      </div>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {isWhatsApp ? (
+                        <Button
+                          size="sm"
+                          variant={item.status !== "connected" ? "primary" : "secondary"}
+                          data-testid="connection-action-whatsapp"
+                          aria-haspopup="dialog"
+                          iconRight={<Icon name="arrow-right" className="h-3.5 w-3.5" />}
+                          onClick={() => setWaModalOpen(true)}
+                        >
+                          {item.status === "connected" ? "Manage" : "Connect WhatsApp (Scan QR)"}
+                        </Button>
+                      ) : (
+                        <Button
+                          size="sm"
+                          variant={item.status === "needs_setup" ? "primary" : "secondary"}
+                          data-testid={`connection-action-${item.id}`}
+                          aria-expanded={isExpanded}
+                          iconRight={<Icon name={isExpanded ? "chevron-down" : "chevron-right"} className="h-3.5 w-3.5" />}
+                          onClick={() => setExpandedId((prev) => (prev === item.id ? null : item.id))}
+                        >
+                          {isExpanded ? "Hide" : item.actionLabel}
+                        </Button>
+                      )}
                     </div>
                   </div>
-                  <div className="flex shrink-0 items-center gap-1.5">
-                    <Button
-                      size="sm"
-                      variant={item.status === "needs_setup" ? "primary" : "secondary"}
-                      data-testid={`connection-action-${item.id}`}
-                      aria-expanded={isExpanded}
-                      iconRight={<Icon name={isExpanded ? "chevron-down" : "chevron-right"} className="h-3.5 w-3.5" />}
-                      onClick={() => setExpandedId((prev) => (prev === item.id ? null : item.id))}
-                    >
-                      {isExpanded ? "Hide" : item.actionLabel}
-                    </Button>
-                  </div>
-                </div>
 
-                {isExpanded && (
-                  <div
-                    data-testid={`connection-panel-${item.id}`}
-                    className="rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] p-3.5"
-                  >
-                    {renderConnectionPanel(item)}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      </CardBody>
-    </Card>
-  );
+                  {isExpanded && (
+                    <div
+                      data-testid={`connection-panel-${item.id}`}
+                      className="rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] p-3.5"
+                    >
+                      {renderConnectionPanel(item)}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </CardBody>
+      </Card>
+    );
+  };
 
   return (
     <div className="flex flex-col gap-5" data-testid="settings-pane-connections">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-[16px] font-semibold text-[var(--eh-text)]">Connections Hub</h2>
+            <h2 className="text-[16px] font-semibold text-[var(--eh-text)]">Plugins &amp; Connections</h2>
             <Badge data-testid="connections-summary-badge" tone="accent">
               {connectedCount} of {hubItems.length} connected
             </Badge>
+            <Badge tone="info">{MCP_PLUGIN_CATALOG.length} MCP plugins</Badge>
           </div>
           <p className="text-[12.5px] text-[var(--eh-text-muted)]">
-            See what each integration unlocks for your assistant and follow guided inline steps to connect or manage it.
+            Search built-in integrations (zero external install) and curated MCP plugins to connect accounts, tools, and databases.
           </p>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -1092,140 +1045,319 @@ export function SettingsConnectionsPane() {
         </div>
       </div>
 
-      {/* Guided Connections Hub */}
+      {/* Instant Search & Category Filters */}
+      <div data-testid="plugins-hub-toolbar" className="flex flex-wrap items-center gap-2.5">
+        <div className="min-w-[220px] flex-1">
+          <Input
+            data-testid="plugins-search-input"
+            aria-label="Search plugins and connections"
+            leading={<Icon name="search" className="h-3.5 w-3.5" />}
+            value={searchQuery}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              setUnknownDeepLinkId(null);
+            }}
+            onClear={() => {
+              setSearchQuery("");
+              setUnknownDeepLinkId(null);
+            }}
+            placeholder="Search plugins & connections (e.g. whatsapp, github, postgres)..."
+          />
+        </div>
+        <SegmentedControl
+          size="sm"
+          aria-label="Filter plugins and connections"
+          value={category}
+          onChange={setCategory}
+          options={[
+            { value: "all", label: "All" },
+            { value: "builtin", label: "Built-in" },
+            { value: "mcp", label: "MCP Plugins" },
+          ]}
+        />
+      </div>
+
+      {unknownDeepLinkId && (
+        <div
+          data-testid="unknown-plugin-banner"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--eh-radius-md)] border border-[var(--eh-warn)]/35 bg-[var(--eh-warn-soft)] px-3.5 py-2.5 text-[12.5px] text-[var(--eh-warn-text)]"
+        >
+          <span>
+            No built-in or curated plugin matched <code className="font-mono font-semibold">{unknownDeepLinkId}</code>.
+          </span>
+          <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => {
+                setSearchQuery("");
+                setUnknownDeepLinkId(null);
+                setSelectedMcpPlugin(findMcpCatalogEntry("custom-mcp") ?? null);
+              }}
+            >
+              Configure Custom MCP
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* Guided Built-in Connections */}
       {renderHubGroup("Messaging & Personal Data", "Inbox, chat channels, and calendar context.", messagingItems)}
       {renderHubGroup("Browser, Helpers, Runners & Tool Servers", "Execution hosts, Mac tools, browser automation, and MCP.", toolItems)}
 
-      {/* Environments groups */}
-      {envPage.groups.map((grp) => (
-        <Card key={grp.id}>
+      {/* Curated Installable MCP Plugins */}
+      {showMcp && filteredMcpPlugins.length > 0 && (
+        <Card data-testid="mcp-plugins-section">
           <CardBody className="flex flex-col gap-2.5 py-3.5">
-            <div className="text-[13.5px] font-semibold text-[var(--eh-text)]">{grp.title}</div>
+            <div>
+              <div className="text-[13.5px] font-semibold text-[var(--eh-text)]">Curated MCP Plugins</div>
+              <div className="text-[12px] text-[var(--eh-text-muted)]">
+                Installable Model Context Protocol servers with Central Hut JSON templates and private env checklists.
+              </div>
+            </div>
             <div className="flex flex-col divide-y divide-[var(--eh-border-subtle)]">
-              {grp.items.map((item) => (
-                <div key={item.id} className="flex flex-wrap items-center justify-between gap-2.5 py-2 first:pt-0.5 last:pb-0.5">
+              {filteredMcpPlugins.map((entry) => {
+                const live = resolveMcpPluginLiveState(entry, switches);
+                const isHighlighted = highlightedPluginId === entry.id;
+                return (
+                  <div
+                    key={entry.id}
+                    ref={(el) => {
+                      pluginRowRefs.current[entry.id] = el;
+                    }}
+                    data-testid={`mcp-plugin-card-${entry.id}`}
+                    className={cn(
+                      "flex flex-wrap items-start justify-between gap-3 py-3 first:pt-1 last:pb-1",
+                      isHighlighted &&
+                        "rounded-[var(--eh-radius-md)] bg-[var(--eh-accent-soft)]/35 px-2.5 ring-2 ring-[var(--eh-accent)]/45",
+                    )}
+                  >
+                    <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                      <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-[var(--eh-radius-sm)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] text-[var(--eh-accent)]">
+                        <Icon name={entry.icon} className="h-4 w-4" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-[13.5px] font-semibold text-[var(--eh-text)]">{entry.name}</span>
+                          <Badge tone={live.badgeTone} dot>
+                            {live.statusLabel}
+                          </Badge>
+                          <Badge tone="info">Installable MCP</Badge>
+                          <Badge tone="neutral">{entry.transport}</Badge>
+                        </div>
+                        <div className="mt-0.5 text-[12px] text-[var(--eh-text)]">{entry.unlocks}</div>
+                        <div className="mt-0.5 text-[11.5px] text-[var(--eh-text-muted)]">
+                          <code className="font-mono">{entry.packageOrEndpoint}</code>
+                          {entry.envChecklist.length > 0 && ` · Env: ${entry.envChecklist.map((req) => req.name).join(", ")}`}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <Button
+                        size="sm"
+                        variant={live.status === "connected" ? "secondary" : "primary"}
+                        data-testid={`mcp-plugin-action-${entry.id}`}
+                        aria-haspopup="dialog"
+                        iconRight={<Icon name="arrow-right" className="h-3.5 w-3.5" />}
+                        onClick={() => setSelectedMcpPlugin(entry)}
+                      >
+                        {live.status === "connected" ? "Manage" : "Configure"}
+                      </Button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </CardBody>
+        </Card>
+      )}
+
+      {/* Search Empty State */}
+      {hasQuery && filteredBuiltins.length === 0 && filteredMcpPlugins.length === 0 && (
+        <Card data-testid="plugins-empty-state">
+          <CardBody className="py-2">
+            <EmptyState
+              icon={<Icon name="search" className="h-5 w-5" />}
+              title={`No plugins or connections match "${searchQuery.trim()}"`}
+              description="Try another keyword like whatsapp, gmail, github, or postgres, or add your own Custom MCP server."
+              action={
+                <Button
+                  size="sm"
+                  variant="primary"
+                  onClick={() => {
+                    setSearchQuery("");
+                    setCategory("all");
+                    setUnknownDeepLinkId(null);
+                  }}
+                >
+                  Clear search
+                </Button>
+              }
+              secondaryAction={
+                <Button size="sm" variant="secondary" onClick={() => setSelectedMcpPlugin(findMcpCatalogEntry("custom-mcp") ?? null)}>
+                  Configure Custom MCP
+                </Button>
+              }
+            />
+          </CardBody>
+        </Card>
+      )}
+
+      {/* Environments groups (shown when not actively filtering) */}
+      {!hasQuery &&
+        category !== "mcp" &&
+        envPage.groups.map((grp) => (
+          <Card key={grp.id}>
+            <CardBody className="flex flex-col gap-2.5 py-3.5">
+              <div className="text-[13.5px] font-semibold text-[var(--eh-text)]">{grp.title}</div>
+              <div className="flex flex-col divide-y divide-[var(--eh-border-subtle)]">
+                {grp.items.map((item) => (
+                  <div key={item.id} className="flex flex-wrap items-center justify-between gap-2.5 py-2 first:pt-0.5 last:pb-0.5">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <span className="text-[13px] font-medium text-[var(--eh-text)]">{item.name}</span>
+                        <Badge
+                          tone={
+                            item.state === "ok" ? "success" : item.state === "warn" ? "warn" : item.state === "down" ? "danger" : "neutral"
+                          }
+                          dot
+                        >
+                          {item.status}
+                        </Badge>
+                      </div>
+                      <div className="truncate text-[12px] text-[var(--eh-text-muted)]">{item.detail}</div>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        loading={checkingId === item.id}
+                        onClick={() => {
+                          handleCheckEnv(item.id).catch(() => undefined);
+                        }}
+                      >
+                        Check
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => store.getState().navigate({ kind: "environment", environmentId: item.id })}
+                      >
+                        Inspect
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </CardBody>
+          </Card>
+        ))}
+
+      {/* MCP Servers */}
+      {!hasQuery && category !== "builtin" && (
+        <Card>
+          <CardBody className="flex flex-col gap-2.5 py-3.5">
+            <div className="flex items-center gap-2 text-[13.5px] font-semibold text-[var(--eh-text)]">
+              <Icon name="plug" className="h-4 w-4 text-[var(--eh-accent)]" />
+              <span>MCP Servers ({switches.mcp.length})</span>
+            </div>
+            <div className="flex flex-col divide-y divide-[var(--eh-border-subtle)]">
+              {switches.mcp.map((srv) => (
+                <div key={srv.name} className="flex flex-wrap items-center justify-between gap-2.5 py-2.5 first:pt-1 last:pb-1">
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
-                      <span className="text-[13px] font-medium text-[var(--eh-text)]">{item.name}</span>
+                      <span className="font-mono text-[12.5px] font-medium text-[var(--eh-text)]">{srv.name}</span>
                       <Badge
                         tone={
-                          item.state === "ok" ? "success" : item.state === "warn" ? "warn" : item.state === "down" ? "danger" : "neutral"
+                          srv.state === "connected"
+                            ? "success"
+                            : srv.state === "failed"
+                              ? "danger"
+                              : srv.state === "needs-auth"
+                                ? "warn"
+                                : "neutral"
                         }
-                        dot
                       >
-                        {item.status}
+                        {srv.state}
                       </Badge>
                     </div>
-                    <div className="truncate text-[12px] text-[var(--eh-text-muted)]">{item.detail}</div>
+                    {(srv.note || srv.error) && (
+                      <div className="truncate text-[12px] text-[var(--eh-text-muted)]">{srv.error ?? srv.note}</div>
+                    )}
                   </div>
-                  <div className="flex items-center gap-1.5">
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      loading={checkingId === item.id}
-                      onClick={() => {
-                        handleCheckEnv(item.id).catch(() => undefined);
+                  <div className="flex items-center gap-2">
+                    {(srv.state === "failed" || srv.state === "needs-auth") && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        iconLeft={<Icon name="refresh" className="h-3.5 w-3.5" />}
+                        onClick={() => {
+                          handleReconnect(srv.name).catch(() => undefined);
+                        }}
+                      >
+                        Reconnect
+                      </Button>
+                    )}
+                    <Switch
+                      checked={srv.on}
+                      disabled={srv.fixed}
+                      onCheckedChange={(checked) => {
+                        handleToggleSwitch("mcp", srv.name, checked).catch(() => undefined);
                       }}
-                    >
-                      Check
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => store.getState().navigate({ kind: "environment", environmentId: item.id })}
-                    >
-                      Inspect
-                    </Button>
+                      aria-label={`Toggle ${srv.name}`}
+                    />
                   </div>
                 </div>
               ))}
             </div>
           </CardBody>
         </Card>
-      ))}
-
-      {/* MCP Servers */}
-      <Card>
-        <CardBody className="flex flex-col gap-2.5 py-3.5">
-          <div className="flex items-center gap-2 text-[13.5px] font-semibold text-[var(--eh-text)]">
-            <Icon name="plug" className="h-4 w-4 text-[var(--eh-accent)]" />
-            <span>MCP Servers ({switches.mcp.length})</span>
-          </div>
-          <div className="flex flex-col divide-y divide-[var(--eh-border-subtle)]">
-            {switches.mcp.map((srv) => (
-              <div key={srv.name} className="flex flex-wrap items-center justify-between gap-2.5 py-2.5 first:pt-1 last:pb-1">
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono text-[12.5px] font-medium text-[var(--eh-text)]">{srv.name}</span>
-                    <Badge
-                      tone={
-                        srv.state === "connected"
-                          ? "success"
-                          : srv.state === "failed"
-                            ? "danger"
-                            : srv.state === "needs-auth"
-                              ? "warn"
-                              : "neutral"
-                      }
-                    >
-                      {srv.state}
-                    </Badge>
-                  </div>
-                  {(srv.note || srv.error) && (
-                    <div className="truncate text-[12px] text-[var(--eh-text-muted)]">{srv.error ?? srv.note}</div>
-                  )}
-                </div>
-                <div className="flex items-center gap-2">
-                  {(srv.state === "failed" || srv.state === "needs-auth") && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      iconLeft={<Icon name="refresh" className="h-3.5 w-3.5" />}
-                      onClick={() => {
-                        handleReconnect(srv.name).catch(() => undefined);
-                      }}
-                    >
-                      Reconnect
-                    </Button>
-                  )}
-                  <Switch
-                    checked={srv.on}
-                    disabled={srv.fixed}
-                    onCheckedChange={(checked) => {
-                      handleToggleSwitch("mcp", srv.name, checked).catch(() => undefined);
-                    }}
-                    aria-label={`Toggle ${srv.name}`}
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
-        </CardBody>
-      </Card>
+      )}
 
       {/* Skills */}
-      <Card>
-        <CardBody className="flex flex-col gap-2.5 py-3.5">
-          <div className="text-[13.5px] font-semibold text-[var(--eh-text)]">Agent Skills ({switches.skills.length})</div>
-          <div className="flex flex-col divide-y divide-[var(--eh-border-subtle)]">
-            {switches.skills.map((skill) => (
-              <div key={skill.name} className="flex items-center justify-between gap-3 py-2.5 first:pt-1 last:pb-1">
-                <div className="min-w-0">
-                  <div className="text-[13px] font-medium text-[var(--eh-text)]">{skill.name}</div>
-                  <div className="truncate text-[12px] text-[var(--eh-text-muted)]">{skill.description}</div>
+      {!hasQuery && category !== "mcp" && (
+        <Card>
+          <CardBody className="flex flex-col gap-2.5 py-3.5">
+            <div className="text-[13.5px] font-semibold text-[var(--eh-text)]">Agent Skills ({switches.skills.length})</div>
+            <div className="flex flex-col divide-y divide-[var(--eh-border-subtle)]">
+              {switches.skills.map((skill) => (
+                <div key={skill.name} className="flex items-center justify-between gap-3 py-2.5 first:pt-1 last:pb-1">
+                  <div className="min-w-0">
+                    <div className="text-[13px] font-medium text-[var(--eh-text)]">{skill.name}</div>
+                    <div className="truncate text-[12px] text-[var(--eh-text-muted)]">{skill.description}</div>
+                  </div>
+                  <Switch
+                    checked={skill.on}
+                    onCheckedChange={(checked) => {
+                      handleToggleSwitch("skill", skill.name, checked).catch(() => undefined);
+                    }}
+                    aria-label={`Toggle ${skill.name}`}
+                  />
                 </div>
-                <Switch
-                  checked={skill.on}
-                  onCheckedChange={(checked) => {
-                    handleToggleSwitch("skill", skill.name, checked).catch(() => undefined);
-                  }}
-                  aria-label={`Toggle ${skill.name}`}
-                />
-              </div>
-            ))}
-          </div>
-        </CardBody>
-      </Card>
+              ))}
+            </div>
+          </CardBody>
+        </Card>
+      )}
+
+      <WhatsAppSetupModal
+        open={waModalOpen}
+        onOpenChange={setWaModalOpen}
+        whatsapp={whatsapp}
+        waSetupState={waSetupState}
+        hubBaseUrl={hubBaseUrl}
+        isPreview={isPreview}
+        onStateUpdated={setWhatsapp}
+        onRefreshAll={loadAll}
+      />
+
+      <McpPluginSetupModal
+        entry={selectedMcpPlugin}
+        onClose={() => setSelectedMcpPlugin(null)}
+        switches={switches}
+        onToggleMcp={(name, on) => handleToggleSwitch("mcp", name, on)}
+        onReconnectMcp={handleReconnect}
+      />
 
       <AddHutDialog
         open={addRunnerOpen}

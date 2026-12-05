@@ -179,6 +179,7 @@ export interface WorkspaceState {
   liveTurn: Live | null;
   taskLiveById: Record<number, TaskLiveEvent>;
   taskLiveSeq: number;
+  deepLinkSeq: number;
 
   // Setup & actions
   getClient: () => EmberhutApiClient | null;
@@ -806,6 +807,7 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
       liveTurn: options.demoMode === "live" || options.demoMode === "queue" ? PREVIEW_LIVE_TURN : null,
       taskLiveById: {},
       taskLiveSeq: 0,
+      deepLinkSeq: 0,
 
       getClient: () => client,
       openFileViewer: (file, mode = "modal") => set({ fileViewer: { file, mode } }),
@@ -848,6 +850,7 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
       handleDeepLink: (rawUrl) => {
         const parsed = parseDeepLink(rawUrl);
         if (!parsed) return false;
+        set((s) => ({ deepLinkSeq: s.deepLinkSeq + 1 }));
         get().navigate(parsed.route);
         if (parsed.route.kind === "room" && parsed.draftText) {
           get().setDraft(parsed.route.roomId, parsed.draftText);

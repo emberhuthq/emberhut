@@ -38,7 +38,7 @@ export type DesktopRoute =
   | { kind: "job"; jobId: string }
   | { kind: "scheduled" }
   | { kind: "nodeDetails"; roomId: number }
-  | { kind: "settings"; pane?: SettingsPane }
+  | { kind: "settings"; pane?: SettingsPane; pluginId?: string }
   | { kind: "calendar" }
   | { kind: "diary" }
   | { kind: "note" }
@@ -174,6 +174,7 @@ export function routeKey(route: DesktopRoute): string {
     case "nodeDetails":
       return `nodeDetails:${route.roomId}`;
     case "settings":
+      if (route.pane && route.pluginId) return `settings:${route.pane}:${route.pluginId}`;
       return route.pane ? `settings:${route.pane}` : "settings";
     case "party":
       return route.partyId !== undefined ? `party:${route.partyId}` : "party";
@@ -245,6 +246,21 @@ function parsePositiveInt(raw: string | undefined): number | null {
   return Number.isSafeInteger(n) && n > 0 ? n : null;
 }
 
+function normalizeDeepLinkPluginId(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  let decoded = raw;
+  try {
+    decoded = decodeURIComponent(raw);
+  } catch {
+    decoded = raw;
+  }
+  const cleaned = decoded
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, "");
+  return cleaned || undefined;
+}
+
 /** Parses `emberhut://...` deep links matching `docs/desktop-parity-matrix.md` across all 20+ desktop routes. */
 export function parseDeepLink(rawUrl: string): ParsedDeepLink | null {
   if (!rawUrl || !rawUrl.toLowerCase().startsWith(LINK_SCHEME)) return null;
@@ -299,10 +315,23 @@ export function parseDeepLink(rawUrl: string): ParsedDeepLink | null {
     case "huts":
       return { route: { kind: "machines" } };
     case "settings": {
+      if (segments[0]?.toLowerCase() === "plugins") {
+        const pluginId = normalizeDeepLinkPluginId(segments[1]);
+        return pluginId
+          ? { route: { kind: "settings", pane: "connections", pluginId } }
+          : { route: { kind: "settings", pane: "connections" } };
+      }
       const candidate = segments[0] as SettingsPane | undefined;
       return candidate && SETTINGS_PANES.has(candidate)
         ? { route: { kind: "settings", pane: candidate } }
         : { route: { kind: "settings" } };
+    }
+    case "plugins":
+    case "plugin": {
+      const pluginId = normalizeDeepLinkPluginId(segments[0]);
+      return pluginId
+        ? { route: { kind: "settings", pane: "connections", pluginId } }
+        : { route: { kind: "settings", pane: "connections" } };
     }
     case "scheduled":
       return { route: { kind: "scheduled" } };

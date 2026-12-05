@@ -22,6 +22,7 @@ import { APP_CONTENT_SECURITY_POLICY, HTML_PREVIEW_SCHEME, isAppRequestAllowed, 
 import { AccountAuthManager, AccountVault, resolveAccountConfigFromEnv } from "./accountAuth.ts";
 import { CredentialStore } from "./credentials.ts";
 import { detectLocalClaudeBinary, resolveUserShellPath } from "./claudeCli.ts";
+import { extractDeepLinkFromArgv, isOAuthCallbackDeepLink, normalizeDeepLinkUrl } from "./deepLink.ts";
 import { HtmlPreviewStore, handleHtmlPreviewRequest } from "./htmlPreview.ts";
 import { fetchLoopbackProber, findServerBinary, HutSidecar, nodeProcessRunner, nodeSidecarFs, resolveHutPaths } from "./hutSidecar.ts";
 import { normalizeExternalUrl, registerIpcHandlers } from "./ipc.ts";
@@ -105,28 +106,23 @@ function showOrCreateMainWindow(): BrowserWindow {
   return mainWindow;
 }
 
-function extractDeepLinkFromArgv(argv: readonly string[]): string | null {
-  for (const arg of argv) {
-    if (typeof arg === "string" && arg.toLowerCase().startsWith("emberhut://")) {
-      return arg;
-    }
-  }
-  return null;
-}
-
 function dispatchDeepLink(url: string): void {
-  if (!url.toLowerCase().startsWith("emberhut://")) return;
-  if (url.toLowerCase().startsWith("emberhut://oauth/callback") && accountAuth) {
-    accountAuth.handleOAuthCallback(url).catch(() => undefined);
+  const normalized = normalizeDeepLinkUrl(url);
+  if (!normalized) return;
+  if (isOAuthCallbackDeepLink(normalized) && accountAuth) {
+    accountAuth.handleOAuthCallback(normalized).catch(() => undefined);
     showOrCreateMainWindow();
     return;
   }
   if (rendererDeepLinkReady && mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isLoadingMainFrame()) {
     showOrCreateMainWindow();
-    mainWindow.webContents.send(IPC_CHANNELS.DEEPLINK_ON_OPEN, url);
+    mainWindow.webContents.send(IPC_CHANNELS.DEEPLINK_ON_OPEN, normalized);
     return;
   }
-  pendingDeepLink = url;
+  pendingDeepLink = normalized;
+  if (app.isReady() && mainWindow && !mainWindow.isDestroyed()) {
+    showOrCreateMainWindow();
+  }
 }
 
 function sendMenuAction(action: MenuAction): void {
@@ -493,6 +489,7 @@ function createMainWindow(): BrowserWindow {
 
   win.on("closed", () => {
     if (mainWindow === win) {
+      rendererDeepLinkReady = false;
       htmlPreviewStore.clear();
       mainWindow = null;
     }

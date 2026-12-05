@@ -67,6 +67,7 @@ export function renderPhase4Route(route: DesktopRoute, ctx: Phase4RouteContext):
       return (
         <SettingsPage
           initialPane={route.pane}
+          initialPluginId={route.pluginId}
           isMac={ctx.isMac}
           onStartHut={ctx.onStartHut}
           onStopHut={ctx.onStopHut}

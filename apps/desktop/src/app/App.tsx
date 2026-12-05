@@ -94,6 +94,16 @@ function AppInner({ startup }: { startup: StartupParams }) {
 
   useEffect(() => {
     let active = true;
+    let handledDeepLink = false;
+
+    const pendingDeepLinkPromise = bridge.deepLink
+      .getPending()
+      .then((pending) => {
+        if (pending && active && store.getState().handleDeepLink(pending)) {
+          handledDeepLink = true;
+        }
+      })
+      .catch(() => undefined);
 
     const bootstrapSession = async (info: PlatformInfo) => {
       let hut = null;
@@ -174,7 +184,8 @@ function AppInner({ startup }: { startup: StartupParams }) {
         }
       }
 
-      if (active) {
+      await pendingDeepLinkPromise;
+      if (active && !handledDeepLink) {
         store.getState().navigate({ kind: "onboarding" });
       }
     };
@@ -191,13 +202,6 @@ function AppInner({ startup }: { startup: StartupParams }) {
         if (active) setPlatformResolved(true);
       });
 
-    bridge.deepLink
-      .getPending()
-      .then((pending) => {
-        if (pending) store.getState().handleDeepLink(pending);
-      })
-      .catch(() => undefined);
-
     if (startup.openFileViewer && PREVIEW_SAMPLE_FILES[0]) {
       store.getState().openFileViewer(PREVIEW_SAMPLE_FILES[0], "modal");
     }
@@ -206,7 +210,9 @@ function AppInner({ startup }: { startup: StartupParams }) {
       setPlatform((prev) => ({ ...prev, isMaximized }));
     });
     const unsubDeepLink = bridge.deepLink.onOpen((url) => {
-      store.getState().handleDeepLink(url);
+      if (store.getState().handleDeepLink(url)) {
+        handledDeepLink = true;
+      }
     });
     const unsubMenu = bridge.menu.onAction((action) => {
       const st = store.getState();
