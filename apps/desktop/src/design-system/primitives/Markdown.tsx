@@ -1,7 +1,9 @@
-import { marked, type Token, type Tokens } from "marked";
+import "katex/dist/katex.min.css";
+import { type Token, type Tokens } from "marked";
 import { Fragment, useMemo, type ReactNode } from "react";
 import { cn } from "../utils/cn.ts";
 import { CodeBlock } from "./CodeBlock.tsx";
+import { markdownLexer, renderMathToSafeHtml, type MathBlockToken, type MathInlineToken } from "./markdownMath.ts";
 
 export interface MarkdownProps {
   source: string;
@@ -81,6 +83,87 @@ function renderTextWithTaskRefs(text: string, keyPrefix: string, ctx: InlineRend
     nodes.push(text.slice(cursor));
   }
   return nodes;
+}
+
+function MathInline({ latex }: { latex: string }) {
+  const { html, fallback } = useMemo(() => renderMathToSafeHtml(latex, false), [latex]);
+  if (fallback) {
+    return <code className="eh-math-fallback">{latex}</code>;
+  }
+  return <span className="eh-math-inline" data-math="inline" dangerouslySetInnerHTML={{ __html: html }} />;
+}
+
+function MathBlock({ latex, inline = false }: { latex: string; inline?: boolean }) {
+  const { html, fallback } = useMemo(() => renderMathToSafeHtml(latex, true), [latex]);
+  const Tag = inline ? "span" : "div";
+  if (fallback) {
+    return <Tag className="eh-math-display eh-math-fallback">{latex}</Tag>;
+  }
+  return <Tag className="eh-math-display" data-math="display" dangerouslySetInnerHTML={{ __html: html }} />;
+}
+
+function isDisplayMathToken(token: Token): token is MathInlineToken {
+  return token.type === "mathInline" && (token as MathInlineToken).displayMode === true;
+}
+
+function isEmptyBreakOrSpaceToken(token: Token): boolean {
+  if (token.type === "br") return true;
+  if (token.type === "text") {
+    const t = token as Tokens.Text;
+    return (!t.tokens || t.tokens.length === 0) && t.text.trim() === "";
+  }
+  return false;
+}
+
+function trimEdgeBreaks(tokens: readonly Token[]): Token[] {
+  let start = 0;
+  let end = tokens.length;
+  while (start < end && isEmptyBreakOrSpaceToken(tokens[start]!)) {
+    start += 1;
+  }
+  while (end > start && isEmptyBreakOrSpaceToken(tokens[end - 1]!)) {
+    end -= 1;
+  }
+  return tokens.slice(start, end);
+}
+
+function renderParagraphTokens(tokens: readonly Token[], keyPrefix: string, ctx: InlineRenderContext): ReactNode {
+  if (!tokens.some(isDisplayMathToken)) {
+    return (
+      <p key={keyPrefix} className="my-2 leading-[1.68] first:mt-0 last:mb-0">
+        {renderInline(tokens, keyPrefix, ctx)}
+      </p>
+    );
+  }
+
+  const parts: ReactNode[] = [];
+  let inlineBuf: Token[] = [];
+  let segIndex = 0;
+
+  const flushInline = () => {
+    const trimmed = trimEdgeBreaks(inlineBuf);
+    inlineBuf = [];
+    if (trimmed.length === 0) return;
+    parts.push(
+      <p key={`${keyPrefix}-p-${segIndex}`} className="my-2 leading-[1.68] first:mt-0 last:mb-0">
+        {renderInline(trimmed, `${keyPrefix}-p-${segIndex}`, ctx)}
+      </p>,
+    );
+    segIndex += 1;
+  };
+
+  for (const token of tokens) {
+    if (isDisplayMathToken(token)) {
+      flushInline();
+      parts.push(<MathBlock key={`${keyPrefix}-math-${segIndex}`} latex={token.text} />);
+      segIndex += 1;
+    } else {
+      inlineBuf.push(token);
+    }
+  }
+  flushInline();
+
+  return <Fragment key={keyPrefix}>{parts}</Fragment>;
 }
 
 function renderInline(tokens: readonly Token[], keyPrefix: string, ctx: InlineRenderContext): ReactNode[] {
@@ -179,6 +262,13 @@ function renderInline(tokens: readonly Token[], keyPrefix: string, ctx: InlineRe
         const t = token as Tokens.HTML;
         return <Fragment key={key}>{t.text}</Fragment>;
       }
+      case "mathInline": {
+        const t = token as MathInlineToken;
+        if (t.displayMode) {
+          return <MathBlock key={key} latex={t.text} inline />;
+        }
+        return <MathInline key={key} latex={t.text} />;
+      }
       default:
         return <Fragment key={key}>{"raw" in token && typeof token.raw === "string" ? token.raw : ""}</Fragment>;
     }
@@ -209,26 +299,22 @@ function renderBlocks(tokens: readonly Token[], keyPrefix: string, ctx: InlineRe
       }
       case "paragraph": {
         const t = token as Tokens.Paragraph;
-        return (
-          <p key={key} className="my-2 leading-[1.68] first:mt-0 last:mb-0">
-            {renderInline(t.tokens, key, ctx)}
-          </p>
-        );
+        return renderParagraphTokens(t.tokens, key, ctx);
       }
       case "text": {
         const t = token as Tokens.Text;
         if (t.tokens && t.tokens.length > 0) {
-          return (
-            <p key={key} className="my-2 leading-[1.68] first:mt-0 last:mb-0">
-              {renderInline(t.tokens, key, ctx)}
-            </p>
-          );
+          return renderParagraphTokens(t.tokens, key, ctx);
         }
         return (
           <p key={key} className="my-2 leading-[1.68] first:mt-0 last:mb-0">
             {renderTextWithTaskRefs(t.text, key, ctx)}
           </p>
         );
+      }
+      case "mathBlock": {
+        const t = token as MathBlockToken;
+        return <MathBlock key={key} latex={t.text} />;
       }
       case "code": {
         const t = token as Tokens.Code;
@@ -327,9 +413,9 @@ function renderBlocks(tokens: readonly Token[], keyPrefix: string, ctx: InlineRe
   });
 }
 
-/** AST-rendered GFM Markdown with native DOM text selection and zero raw HTML injection. */
+/** AST-rendered GFM Markdown with sanitized KaTeX math, native DOM text selection, and zero raw HTML injection. */
 export function Markdown({ source, onOpenLink, inverted = false, taskRefs = false, resolveTaskTitle, className }: MarkdownProps) {
-  const tokens = useMemo(() => marked.lexer(source, { gfm: true, breaks: true }), [source]);
+  const tokens = useMemo(() => markdownLexer.lexer(source), [source]);
   const ctx: InlineRenderContext = { onOpenLink, inverted, taskRefs, resolveTaskTitle };
 
   return <div className={cn("select-text break-words text-[14.5px] leading-[1.68]", className)}>{renderBlocks(tokens, "md", ctx)}</div>;

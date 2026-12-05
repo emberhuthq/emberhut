@@ -168,3 +168,58 @@ describe("helpers", () => {
     );
   });
 });
+
+describe("LaTeX math parsing and guards", () => {
+  it("parses single-line and multi-line display math blocks and ignores unclosed streaming blocks", () => {
+    const formula = String.raw`R(t, S) = \left(1 + \frac{19}{81} \cdot \frac{t}{S}\right)^{-0.5}`;
+    expect(parseBlocks(`$$${formula}$$`)).toEqual([{ kind: "math", text: formula }]);
+    expect(parseBlocks(`Before\n$$\n${formula}\n$$\nAfter`)).toEqual([
+      { kind: "para", text: "Before" },
+      { kind: "math", text: formula },
+      { kind: "para", text: "After" },
+    ]);
+    expect(parseBlocks(`\\[\n${formula}\n\\]`)).toEqual([{ kind: "math", text: formula }]);
+    expect(parseBlocks(`$$${formula}`)).toEqual([{ kind: "para", text: `$$${formula}` }]);
+    expect(parseBlocks(`\\[\n${formula}`)).toEqual([{ kind: "para", text: `\\[ ${formula}` }]);
+  });
+
+  it("parses inline math delimiters and avoids breaking code blocks or inline code", () => {
+    expect(parseInline(String.raw`Ratio is $\frac{19}{81}$ and \(x_1 * y_2\).`)).toEqual([
+      { text: "Ratio is " },
+      { text: String.raw`\frac{19}{81}`, math: true },
+      { text: " and " },
+      { text: "x_1 * y_2", math: true },
+      { text: "." },
+    ]);
+    expect(plainText(String.raw`Ratio is $\frac{19}{81}$`)).toBe("Ratio is ¹⁹⁄₈₁");
+    expect(parseInline("`$\\frac{19}{81}$`")).toEqual([{ text: String.raw`$\frac{19}{81}$`, code: true }]);
+    expect(parseBlocks("```\n$$x^2$$\n```")).toEqual([{ kind: "code", lang: "", text: "$$x^2$$" }]);
+  });
+
+  it("protects currency amounts and leaves task-ref patterns inside math untouched", () => {
+    for (const currency of ["$50", "$200 and $50 off", "$8k-$10k", "US$50 and CA$20", "$50 + $100 = $150", "Cost is $50; run `$HOME`"]) {
+      expect(
+        parseInline(currency).some((s) => s.math),
+        currency,
+      ).toBe(false);
+    }
+
+    expect(parseInline(String.raw`The budget is $50 and the ratio is $\frac{19}{81}$.`)).toEqual([
+      { text: "The budget is $50 and the ratio is " },
+      { text: String.raw`\frac{19}{81}`, math: true },
+      { text: "." },
+    ]);
+
+    const taskSpans = parseInline(`Inside math $${taskKey(42)}$; outside ${taskKey(42)}`, { taskRefs: true });
+    expect(taskSpans.filter((s) => s.link !== undefined)).toHaveLength(1);
+    expect(taskSpans.some((s) => s.math && s.text === taskKey(42))).toBe(true);
+  });
+
+  it("does not split sentences on periods inside inline math spans", () => {
+    const blocks = parseBlocks(String.raw`Let $x = 1. A$ hold. Second sentence. Third sentence.`, { split: true });
+    expect(blocks).toEqual([
+      { kind: "para", text: String.raw`Let $x = 1. A$ hold. Second sentence.` },
+      { kind: "para", text: "Third sentence." },
+    ]);
+  });
+});

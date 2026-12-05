@@ -2,6 +2,8 @@
 // code, tables and rules as blocks; bold, italics, code, links, bare addresses and task numbers inside them.
 
 import { CONTRACT_TASK_KEY_PREFIX, TASK_KEY_PREFIX } from "@/api/wire";
+import { formatInlineMathText } from "./latexAst";
+import { countPrecedingBackslashes, findBlockMathEnd, matchInlineMathAt } from "./mathDelimiters";
 
 /** The task-key prefix of older servers: their keys stay in chat history and in what agents still write. */
 const LEGACY_TASK_KEY_PREFIX = "OT-";
@@ -27,6 +29,7 @@ export type Block =
   | { kind: "heading"; level: number; text: string }
   | { kind: "quote"; text: string }
   | { kind: "code"; lang: string; text: string }
+  | { kind: "math"; text: string }
   | { kind: "table"; rows: string[][] }
   | { kind: "image"; url: string; alt: string }
   | { kind: "rule" };
@@ -36,6 +39,8 @@ export interface Span {
   bold?: boolean;
   italic?: boolean;
   code?: boolean;
+  math?: boolean;
+  display?: boolean;
   /** An address, or emberhut://task/<id> for a task number. */
   link?: string;
 }
@@ -65,6 +70,48 @@ export function tableCells(line: string): string[] | null {
   return cells.every((c) => c !== "" && /^[-: ]+$/.test(c)) ? [] : cells;
 }
 
+/** Masks inline code and inline math spans with equal-length `a` runs so sentence splitting never cuts inside them. */
+function splitSentencesPreservingMath(joined: string): string[] {
+  let masked = "";
+  let i = 0;
+  while (i < joined.length) {
+    const ch = joined[i]!;
+    if (ch === "`" && countPrecedingBackslashes(joined, i) % 2 === 0) {
+      const end = joined.indexOf("`", i + 1);
+      if (end > i + 1) {
+        const len = end + 1 - i;
+        masked += "a".repeat(len);
+        i = end + 1;
+        continue;
+      }
+    }
+    if (ch === "$" || (ch === "\\" && (joined[i + 1] === "(" || joined[i + 1] === "["))) {
+      const prev = i > 0 ? joined[i - 1]! : "";
+      const math = matchInlineMathAt(joined, i, prev);
+      if (math) {
+        masked += "a".repeat(math.raw.length);
+        i += math.raw.length;
+        continue;
+      }
+    }
+    masked += ch;
+    i += 1;
+  }
+
+  const out: string[] = [];
+  let cursor = 0;
+  for (const match of masked.matchAll(/([.!?])(\s+)(?=[A-Z"“(\[])/g)) {
+    const idx = match.index;
+    if (idx === undefined) continue;
+    const endPunct = idx + match[1]!.length;
+    const nextStart = endPunct + match[2]!.length;
+    out.push(joined.slice(cursor, endPunct));
+    cursor = nextStart;
+  }
+  out.push(joined.slice(cursor));
+  return out;
+}
+
 export function parseBlocks(text: string, options: BlockOptions = {}): Block[] {
   const out: Block[] = [];
   let para: string[] = [];
@@ -80,7 +127,7 @@ export function parseBlocks(text: string, options: BlockOptions = {}): Block[] {
       out.push({ kind: "para", text: joined });
       return;
     }
-    const sentences = joined.replace(/([.!?])\s+(?=[A-Z"“(\[])/g, "$1\u0001").split("\u0001");
+    const sentences = splitSentencesPreservingMath(joined);
     for (let i = 0; i < sentences.length; i += 2) out.push({ kind: "para", text: sentences.slice(i, i + 2).join(" ") });
   };
   const flushTable = () => {
@@ -93,7 +140,9 @@ export function parseBlocks(text: string, options: BlockOptions = {}): Block[] {
     quote = [];
   };
 
-  for (const raw of text.split("\n")) {
+  const lines = text.split("\n");
+  for (let idx = 0; idx < lines.length; idx += 1) {
+    const raw = lines[idx]!;
     const line = raw.trim();
     if (code === null) {
       const quoted = /^>\s?(.*)$/.exec(line);
@@ -118,6 +167,14 @@ export function parseBlocks(text: string, options: BlockOptions = {}): Block[] {
     }
     if (code !== null) {
       code.lines.push(raw);
+      continue;
+    }
+    const mathBlock = findBlockMathEnd(lines, idx);
+    if (mathBlock !== null) {
+      flushPara();
+      flushTable();
+      out.push({ kind: "math", text: mathBlock.text });
+      idx = mathBlock.endIndex;
       continue;
     }
     const row = tableCells(line);
@@ -203,6 +260,15 @@ function scan(text: string, style: Style, taskRefs: boolean, out: Span[]): void 
         continue;
       }
     }
+    if (ch === "$" || (ch === "\\" && (text[i + 1] === "(" || text[i + 1] === "["))) {
+      const math = matchInlineMathAt(text, i, before);
+      if (math) {
+        flush();
+        out.push({ ...style, math: true, ...(math.display ? { display: true } : {}), text: math.text });
+        i += math.raw.length;
+        continue;
+      }
+    }
     if (rest.startsWith("**") || rest.startsWith("__")) {
       const mark = rest.slice(0, 2);
       const end = text.indexOf(mark, i + 2);
@@ -272,8 +338,11 @@ function merge(spans: Span[]): Span[] {
   const out: Span[] = [];
   for (const s of spans) {
     const last = out.at(-1);
-    if (last && last.bold === s.bold && last.italic === s.italic && last.code === s.code && last.link === s.link) last.text += s.text;
-    else out.push({ ...s });
+    if (last && !last.math && !s.math && last.bold === s.bold && last.italic === s.italic && last.code === s.code && last.link === s.link) {
+      last.text += s.text;
+    } else {
+      out.push({ ...s });
+    }
   }
   return out;
 }
@@ -281,7 +350,7 @@ function merge(spans: Span[]): Span[] {
 /** The words alone: what a preview or a copy shows. */
 export function plainText(text: string): string {
   return parseInline(text)
-    .map((s) => s.text)
+    .map((s) => (s.math ? formatInlineMathText(s.text) : s.text))
     .join("");
 }
 

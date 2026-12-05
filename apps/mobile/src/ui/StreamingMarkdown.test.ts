@@ -17,4 +17,20 @@ describe("StreamingMarkdown helpers", () => {
     expect(balanceStreamingTail("Closed **bold**.")).toBe("Closed **bold**.");
     expect(balanceStreamingTail("```sh\necho `ok\n```\nAfter **closed** fence")).toBe("```sh\necho `ok\n```\nAfter **closed** fence");
   });
+
+  it("holds blank-line boundaries inside open display math and never auto-closes math delimiters", () => {
+    const openMath = "Intro.\n\n$$\na = 1\n\nb = 2";
+    expect(findLastSafeBoundary(openMath)).toBe("Intro.\n\n".length);
+
+    const closedMath = "Intro.\n\n$$\na = 1\n\nb = 2\n$$\n\nTail";
+    expect(findLastSafeBoundary(closedMath)).toBe("Intro.\n\n$$\na = 1\n\nb = 2\n$$\n\n".length);
+
+    const openBrackets = "Intro.\n\n\\[\na = 1\n\nb = 2";
+    expect(findLastSafeBoundary(openBrackets)).toBe("Intro.\n\n".length);
+
+    expect(balanceStreamingTail("Computing $\\frac{19}{")).toBe("Computing $\\frac{19}{");
+    expect(balanceStreamingTail("$$R(t, S) = \\left(1 +")).toBe("$$R(t, S) = \\left(1 +");
+    expect(balanceStreamingTail("Inline \\(x^2 +")).toBe("Inline \\(x^2 +");
+    expect(balanceStreamingTail("Math $a ** b$ stays closed")).toBe("Math $a ** b$ stays closed");
+  });
 });

@@ -109,9 +109,23 @@ function phosphorCompactDefsPlugin(): Plugin {
   };
 }
 
+/** Strips legacy `.woff` and `.ttf` sources from KaTeX CSS so Electron bundles only compact `.woff2` fonts locally. */
+function katexWoff2OnlyPlugin(): Plugin {
+  const katexCssRe = /katex[\\/]dist[\\/]katex(?:\.min)?\.css$/;
+  const legacyFontSrcRe = /,?\s*url\([^)]+\.(?:woff|ttf)\)\s*format\(["'](?:woff|truetype)["']\)/g;
+  return {
+    name: "emberhut-katex-woff2-only",
+    enforce: "pre",
+    transform(code, id) {
+      if (!katexCssRe.test(id)) return null;
+      return { code: code.replace(legacyFontSrcRe, ""), map: null };
+    },
+  };
+}
+
 export default defineConfig({
   base: "./",
-  plugins: [react(), tailwindcss(), phosphorCompactDefsPlugin()],
+  plugins: [react(), tailwindcss(), phosphorCompactDefsPlugin(), katexWoff2OnlyPlugin()],
   resolve: {
     alias: {
       "@": fileURLToPath(new URL("./src", import.meta.url)),
@@ -121,10 +135,12 @@ export default defineConfig({
     outDir: "dist/renderer",
     emptyOutDir: true,
     sourcemap: false,
+    assetsInlineLimit: (filePath) => (filePath.endsWith(".woff2") ? false : undefined),
     rollupOptions: {
       output: {
         manualChunks(id) {
           if (id.includes("node_modules/@phosphor-icons/") || id.includes("virtual:phosphor-path")) return "vendor-icons";
+          if (id.includes("node_modules/katex/")) return "vendor-katex";
           if (id.includes("node_modules/marked/")) return "vendor-markdown";
           if (
             id.includes("node_modules/react/") ||

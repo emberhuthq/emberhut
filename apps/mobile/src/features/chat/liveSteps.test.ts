@@ -79,5 +79,7 @@ describe("the working line's trail", () => {
     expect(hasMarkdownBlockSyntax("## Heading\nMore")).toBe(true);
     expect(hasMarkdownBlockSyntax("- list item")).toBe(true);
     expect(hasMarkdownBlockSyntax("```ts\nconst x = 1;")).toBe(true);
+    expect(hasMarkdownBlockSyntax("$$x^2 + 1$$")).toBe(true);
+    expect(hasMarkdownBlockSyntax("\\[x^2 + 1\\]")).toBe(true);
   });
 });
