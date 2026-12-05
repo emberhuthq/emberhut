@@ -19,10 +19,13 @@ use futures_util::future::BoxFuture;
 use serde_json::Value;
 
 /// Marker wrapping the `PATH` printed by a Unix login shell so noisy startup banners are ignored.
+#[cfg(any(unix, test))]
 const PATH_START_MARKER: &str = "__EH_CLAUDE_PATH_START__";
+#[cfg(any(unix, test))]
 const PATH_END_MARKER: &str = "__EH_CLAUDE_PATH_END__";
 
 /// Upper bound for probing a Unix login shell's `PATH`.
+#[cfg(unix)]
 const LOGIN_SHELL_TIMEOUT: Duration = Duration::from_secs(3);
 /// Upper bound for `claude --version`.
 const VERSION_TIMEOUT: Duration = Duration::from_secs(5);
@@ -30,6 +33,7 @@ const VERSION_TIMEOUT: Duration = Duration::from_secs(5);
 const AUTH_STATUS_TIMEOUT: Duration = Duration::from_secs(8);
 /// Upper bound for reading `claude` stdout/stderr bytes so runaway output cannot exhaust memory.
 const MAX_OUTPUT_BYTES: usize = 256 * 1024;
+#[cfg(unix)]
 const MAX_OUTPUT_READ: u64 = 256 * 1024;
 
 /// Cached `PATH` captured from the user's Unix login shell (populated once on first non-empty read).
@@ -87,7 +91,7 @@ impl SystemClaudeProbe {
 
     /// Creates an isolated probe for tests with explicit `home` and `path_override` and without
     /// inspecting the host login shell or host `PATH`.
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     #[must_use]
     pub(crate) fn isolated(
         default_command: Option<PathBuf>,
@@ -519,7 +523,7 @@ fn host_home_dir() -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-/// Captures `PATH` from the user's Unix login shell (bounded by [`LOGIN_SHELL_TIMEOUT`]), cached
+/// Captures `PATH` from the user's Unix login shell (bounded by a 3s timeout), cached
 /// after the first successful lookup.
 fn read_login_shell_path() -> Option<&'static str> {
     if let Some(cached) = CACHED_LOGIN_PATH.get() {
@@ -573,7 +577,8 @@ fn read_login_shell_path() -> Option<&'static str> {
     None
 }
 
-/// Extracts `PATH` wrapped between [`PATH_START_MARKER`] and [`PATH_END_MARKER`].
+/// Extracts `PATH` wrapped between `PATH_START_MARKER` and `PATH_END_MARKER`.
+#[cfg(any(unix, test))]
 pub(crate) fn extract_marked_path(output: &str) -> Option<String> {
     let start = output.find(PATH_START_MARKER)? + PATH_START_MARKER.len();
     let tail = &output[start..];
