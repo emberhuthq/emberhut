@@ -37,6 +37,11 @@ pub(crate) fn task_to_api(task: emberhut_core::task::TaskId) -> api::ids::TaskId
     api::ids::TaskId::new(task.get())
 }
 
+/// The contract's project id for a domain one.
+pub(crate) fn project_to_api(project: emberhut_core::task::ProjectId) -> api::ids::ProjectId {
+    api::ids::ProjectId::new(project.get())
+}
+
 /// The domain's task id for a contract one.
 #[expect(
     dead_code,

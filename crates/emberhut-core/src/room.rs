@@ -27,6 +27,8 @@ pub struct Room {
     pub task: Option<TaskId>,
     /// The message in `parent` this task thread branched from.
     pub anchor: Option<MessageId>,
+    /// When the room was archived directly; none while active.
+    pub archived_at: Option<Timestamp>,
 }
 
 impl Room {
@@ -40,6 +42,12 @@ impl Room {
     #[must_use]
     pub const fn is_thread(&self) -> bool {
         self.task.is_some()
+    }
+
+    /// Whether this room has been archived directly.
+    #[must_use]
+    pub const fn is_archived(&self) -> bool {
+        self.archived_at.is_some()
     }
 
     /// Its parent in the conversation tree: `None` for Main, else `parent` defaulting to Main.

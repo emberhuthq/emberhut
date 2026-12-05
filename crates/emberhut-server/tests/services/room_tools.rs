@@ -1,12 +1,27 @@
-//! The tools across rooms and to the owner: `room_send`, `rooms`, `tell_owner`, `send_file`
-//! and `set_routines`.
+//! The tools across rooms and to the owner: `room_send`, `rooms`, `room_create`, `room_update`,
+//! `room_archive`, `tell_owner`, `send_file` and `set_routines`.
 
+use std::time::Duration;
+
+use axum::body::Body;
+use emberhut_api::mcp::{RpcResponse, ToolsList};
+use emberhut_api::paths;
+use emberhut_api::room_target::{RoomTarget, RoomTargetPage};
+use emberhut_api::rooms::{ROOMS_EVENT, RoomsChangeKind, RoomsEvent, Switcher};
+use emberhut_api::state::State;
+use emberhut_api::tasks::ProjectStatus;
 use emberhut_core::RoomId;
+use emberhut_core::agents::{Agent, AgentId};
 use emberhut_core::push::Alert;
+use emberhut_core::session::Session;
+use emberhut_core::task::board::ProjectChange;
+use emberhut_db::NewTask;
 use emberhut_server::config::AuthMode;
-use serde_json::json;
+use emberhut_server::mcp::flat::FLAT_HEADER;
+use http_body_util::BodyExt as _;
+use serde_json::{Value, json};
 
-use crate::common::{TestApp, text};
+use crate::common::{Call, TestApp, text};
 use crate::fake_push::FakePush;
 
 #[tokio::test]
@@ -204,7 +219,7 @@ async fn reply_files_line_attaches_valid_files_and_skips_unsafe_paths() {
     assert_eq!(reply.files[0].name, "report.md");
     let session = app.sign_in().await;
     let served = app
-        .call(crate::common::Call::get(&reply.files[0].url).token(&session))
+        .call(Call::get(&reply.files[0].url).token(&session))
         .await;
     assert_eq!(served.status, 200);
     assert_eq!(served.text, "# Summary");
@@ -294,10 +309,10 @@ async fn reply_files_line_dedupes_with_send_file_and_lists_remote_hut_docs() {
     assert_eq!(reply.files[0].name, "report.md");
 
     // `tools/list` clarifies remote hut support and `~/` paths for `send_file`.
-    let list: emberhut_api::mcp::ToolsList = serde_json::from_value(
+    let list: ToolsList = serde_json::from_value(
         app.rpc("tools/list", json!({}))
             .await
-            .read_as::<emberhut_api::mcp::RpcResponse>()
+            .read_as::<RpcResponse>()
             .result
             .unwrap(),
     )
@@ -519,4 +534,782 @@ async fn set_routines_keeps_a_weekly_routine_on_its_day() {
         .await;
     assert_eq!(bad.is_error, Some(true), "a weekday past 6 is refused");
     assert_eq!(routines.routines().await.unwrap().len(), 2);
+}
+
+#[expect(
+    clippy::panic,
+    reason = "test helper fails loudly on non-JSON tool output"
+)]
+fn json_text(result: &emberhut_api::mcp::CallToolResult) -> Value {
+    serde_json::from_str(text(result))
+        .unwrap_or_else(|e| panic!("expected JSON text ({e}): {}", text(result)))
+}
+
+#[expect(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "SSE test helper asserts stream frames arrive cleanly"
+)]
+async fn next_rooms_event(body: &mut Body, buffer: &mut String) -> RoomsEvent {
+    loop {
+        if let Some(end) = buffer.find("\n\n") {
+            let block: String = buffer.drain(..end + 2).collect();
+            let mut event_name = None;
+            let mut data_lines = Vec::new();
+            for line in block.lines() {
+                if let Some(name) = line.strip_prefix("event: ") {
+                    event_name = Some(name.trim().to_owned());
+                } else if let Some(data) = line.strip_prefix("data: ") {
+                    data_lines.push(data);
+                }
+            }
+            if event_name.as_deref() == Some(ROOMS_EVENT) && !data_lines.is_empty() {
+                let raw = data_lines.join("\n");
+                return serde_json::from_str(&raw)
+                    .unwrap_or_else(|e| panic!("invalid RoomsEvent ({e}): {raw}"));
+            }
+            continue;
+        }
+        let frame = tokio::time::timeout(Duration::from_secs(5), body.frame())
+            .await
+            .expect("SSE frame within 5s")
+            .expect("SSE stream open")
+            .expect("SSE frame");
+        if let Ok(chunk) = frame.into_data() {
+            buffer.push_str(std::str::from_utf8(&chunk).unwrap());
+        }
+    }
+}
+
+#[expect(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    reason = "SSE test helper awaits initial snapshot"
+)]
+async fn wait_snapshot(body: &mut Body, buffer: &mut String) {
+    loop {
+        if let Some(end) = buffer.find("\n\n") {
+            let block: String = buffer.drain(..end + 2).collect();
+            if block.lines().any(|line| line == "event: snapshot") {
+                return;
+            }
+            continue;
+        }
+        let frame = tokio::time::timeout(Duration::from_secs(5), body.frame())
+            .await
+            .expect("initial snapshot within 5s")
+            .expect("SSE stream open")
+            .expect("SSE frame");
+        if let Ok(chunk) = frame.into_data() {
+            buffer.push_str(std::str::from_utf8(&chunk).unwrap());
+        }
+    }
+}
+
+async fn fetch_state(app: &TestApp, session: &Session) -> State {
+    let answer = app.call(Call::get(paths::STATE).token(session)).await;
+    assert_eq!(answer.status, 200, "{}", answer.text);
+    answer.read_as()
+}
+
+#[expect(clippy::unwrap_used, reason = "test fixture creation helper")]
+async fn create_project(
+    db: &emberhut_db::Database,
+    now: jiff::Timestamp,
+    name: &str,
+) -> emberhut_core::task::ProjectId {
+    db.projects()
+        .set(
+            None,
+            ProjectChange {
+                name: Some(name.to_owned()),
+                ..Default::default()
+            },
+            now,
+        )
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn room_create_links_projects_handles_duplicates_and_updates_state() {
+    let app = TestApp::new().await;
+    let db = emberhut_db::Database::connect(&app.url).await.unwrap();
+    let session = app.sign_in().await;
+
+    let web = create_project(&db, app.clock_now(), "WebApp").await;
+    let infra = create_project(&db, app.clock_now(), "Infra").await;
+
+    // Standalone create trims whitespace and logs activity.
+    let design = app
+        .call_tool("room_create", json!({ "name": "  Design  " }))
+        .await;
+    assert_ne!(design.is_error, Some(true), "{}", text(&design));
+    let design_json = json_text(&design);
+    assert_eq!(design_json["name"], "Design");
+    assert_eq!(design_json["archived"], false);
+    assert_eq!(design_json["target"], "auto");
+    let design_id = design_json["id"].as_i64().unwrap();
+
+    // Linked by project_id and by project name (case-insensitive), keeping custom room names.
+    let frontend = app
+        .call_tool(
+            "room_create",
+            json!({ "name": "Frontend", "project_id": web.get() }),
+        )
+        .await;
+    assert_ne!(frontend.is_error, Some(true), "{}", text(&frontend));
+    let frontend_json = json_text(&frontend);
+    assert_eq!(frontend_json["project"], web.get());
+    assert_eq!(frontend_json["projectName"], "WebApp");
+
+    let ops = app
+        .call_tool("room_create", json!({ "name": "Ops", "project": "infra" }))
+        .await;
+    assert_ne!(ops.is_error, Some(true), "{}", text(&ops));
+    assert_eq!(json_text(&ops)["project"], infra.get());
+
+    // Duplicate names (case-insensitive, trimmed, and Main) are refused with room id.
+    for dup_name in ["design", "  DESIGN  ", "Main", " main "] {
+        let dup = app
+            .call_tool("room_create", json!({ "name": dup_name }))
+            .await;
+        assert_eq!(dup.is_error, Some(true), "{dup_name}");
+        let msg = text(&dup);
+        assert!(msg.contains("already exists"), "{dup_name}: {msg}");
+        if dup_name.trim().eq_ignore_ascii_case("design") {
+            assert!(msg.contains(&format!("#{design_id}")), "{msg}");
+        }
+    }
+
+    let state = fetch_state(&app, &session).await;
+    let frontend_row = state
+        .rooms
+        .iter()
+        .find(|r| r.name == "Frontend")
+        .expect("Frontend in state");
+    assert_eq!(
+        frontend_row.project.map(emberhut_api::ids::ProjectId::get),
+        Some(web.get())
+    );
+    assert!(frontend_row.active);
+    assert!(
+        state
+            .did
+            .iter()
+            .any(|line| line.text == format!("Created room \"Design\" (#{design_id})"))
+    );
+}
+
+#[tokio::test]
+async fn room_create_configures_hut_targets_and_refuses_bad_inputs_without_orphans() {
+    let app = TestApp::new().await;
+    let db = emberhut_db::Database::connect(&app.url).await.unwrap();
+    let session = app.sign_in().await;
+    let web = create_project(&db, app.clock_now(), "WebApp").await;
+
+    // Error when cwd given with zero runner huts configured (leaves no orphan room).
+    let before_count = db.rooms().owners().await.unwrap().len();
+    let no_hut = app
+        .call_tool(
+            "room_create",
+            json!({ "name": "OrphanCheck", "cwd": "~/api" }),
+        )
+        .await;
+    assert_eq!(no_hut.is_error, Some(true));
+    assert!(
+        text(&no_hut).contains("no runner huts"),
+        "{}",
+        text(&no_hut)
+    );
+    assert_eq!(db.rooms().owners().await.unwrap().len(), before_count);
+
+    // Configure one runner hut: cwd alone auto-selects it, explicit pin + worktree works too.
+    app.runners.on(&[("box", "Workstation", "tok-box")]);
+    let auto_hut = app
+        .call_tool("room_create", json!({ "name": "API", "cwd": "~/api" }))
+        .await;
+    assert_ne!(auto_hut.is_error, Some(true), "{}", text(&auto_hut));
+    let auto_hut_id = json_text(&auto_hut)["id"].as_i64().unwrap();
+    let page: RoomTargetPage = app
+        .call(
+            Call::get(&paths::room_target(emberhut_api::ids::RoomId::new(
+                auto_hut_id,
+            )))
+            .token(&session),
+        )
+        .await
+        .read_as();
+    assert_eq!(
+        page.target,
+        RoomTarget::Pinned(emberhut_api::room_target::PinnedTarget {
+            machine: emberhut_api::ids::MachineId::from("box"),
+            cwd: "~/api".to_owned(),
+            worktree: false,
+        })
+    );
+
+    let explicit_hut = app
+        .call_tool(
+            "room_create",
+            json!({ "name": "Kernel", "machine": "box", "cwd": "~/kernel", "worktree": true }),
+        )
+        .await;
+    assert_ne!(explicit_hut.is_error, Some(true), "{}", text(&explicit_hut));
+    assert_eq!(json_text(&explicit_hut)["target"]["worktree"], true);
+
+    // Multiple huts without `machine`, unknown hut, blank cwd, bad project, bad name: no orphans.
+    app.runners.on(&[
+        ("box", "Workstation", "tok-box"),
+        ("laptop", "Laptop", "tok-laptop"),
+    ]);
+    let count_before_bad = db.rooms().owners().await.unwrap().len();
+    for (args, expected_part) in [
+        (json!({ "name": "   " }), "empty"),
+        (json!({ "name": "Bad\nName" }), "control"),
+        (json!({ "name": "Bad1", "project_id": 9999 }), "no project"),
+        (json!({ "name": "Bad2", "project": "Ghost" }), "no project"),
+        (
+            json!({ "name": "Bad3", "project_id": web.get(), "project": "Infra" }),
+            "different projects",
+        ),
+        (
+            json!({ "name": "Bad4", "machine": "missing", "cwd": "~/x" }),
+            "No runner called missing",
+        ),
+        (json!({ "name": "Bad5", "machine": "box" }), "Specify cwd"),
+        (
+            json!({ "name": "Bad6", "machine": "box", "cwd": "   " }),
+            "Choose a folder",
+        ),
+        (
+            json!({ "name": "Bad7", "cwd": "~/multi" }),
+            "Multiple runner huts",
+        ),
+    ] {
+        let refused = app.call_tool("room_create", args.clone()).await;
+        assert_eq!(refused.is_error, Some(true), "{args}");
+        assert!(
+            text(&refused).contains(expected_part),
+            "{args}: expected {expected_part:?} in {:?}",
+            text(&refused)
+        );
+    }
+    assert_eq!(db.rooms().owners().await.unwrap().len(), count_before_bad);
+}
+
+#[tokio::test]
+async fn room_update_renames_and_links_or_unlinks_projects() {
+    let app = TestApp::new().await;
+    let db = emberhut_db::Database::connect(&app.url).await.unwrap();
+    let web = create_project(&db, app.clock_now(), "WebApp").await;
+    let api_proj = create_project(&db, app.clock_now(), "Platform").await;
+
+    let created = app
+        .call_tool("room_create", json!({ "name": "Scratch" }))
+        .await;
+    let scratch_id = json_text(&created)["id"].as_i64().unwrap();
+    let other = app
+        .call_tool("room_create", json!({ "name": "Other" }))
+        .await;
+    assert_ne!(other.is_error, Some(true));
+
+    // Rename + case-only self-rename + collision refusal.
+    let renamed = app
+        .call_tool(
+            "room_update",
+            json!({ "room": scratch_id, "name": "Workbench" }),
+        )
+        .await;
+    assert_ne!(renamed.is_error, Some(true), "{}", text(&renamed));
+    assert_eq!(json_text(&renamed)["name"], "Workbench");
+
+    let self_case = app
+        .call_tool(
+            "room_update",
+            json!({ "room": "Workbench", "name": "workbench" }),
+        )
+        .await;
+    assert_ne!(self_case.is_error, Some(true), "{}", text(&self_case));
+    assert_eq!(json_text(&self_case)["name"], "workbench");
+
+    let collide = app
+        .call_tool(
+            "room_update",
+            json!({ "room": "workbench", "name": "OTHER" }),
+        )
+        .await;
+    assert_eq!(collide.is_error, Some(true));
+    assert!(
+        text(&collide).contains("already exists"),
+        "{}",
+        text(&collide)
+    );
+
+    // Link project, switch project, unlink project, and reject conflicting args.
+    let linked = app
+        .call_tool(
+            "room_update",
+            json!({ "room": "workbench", "project": "WebApp" }),
+        )
+        .await;
+    assert_eq!(json_text(&linked)["project"], web.get());
+
+    let switched = app
+        .call_tool(
+            "room_update",
+            json!({ "room": scratch_id.to_string(), "project_id": api_proj.get() }),
+        )
+        .await;
+    assert_eq!(json_text(&switched)["project"], api_proj.get());
+    assert_eq!(json_text(&switched)["projectName"], "Platform");
+
+    let conflict_proj = app
+        .call_tool(
+            "room_update",
+            json!({ "room": "workbench", "project_id": null, "project": "WebApp" }),
+        )
+        .await;
+    assert_eq!(conflict_proj.is_error, Some(true));
+    assert!(text(&conflict_proj).contains("Conflicting project update"));
+
+    let unlinked = app
+        .call_tool(
+            "room_update",
+            json!({ "room": "workbench", "project_id": null }),
+        )
+        .await;
+    assert_ne!(unlinked.is_error, Some(true), "{}", text(&unlinked));
+    assert!(json_text(&unlinked).get("project").is_none());
+}
+
+#[tokio::test]
+async fn room_update_configures_and_clears_hut_targets_and_rejects_empty() {
+    let app = TestApp::new().await;
+    app.runners.on(&[
+        ("box", "Workstation", "tok-box"),
+        ("laptop", "Laptop", "tok-laptop"),
+    ]);
+
+    let created = app
+        .call_tool("room_create", json!({ "name": "Workbench" }))
+        .await;
+    assert_ne!(created.is_error, Some(true), "{}", text(&created));
+
+    // Pin target, update cwd preserving machine & worktree, then clear back to auto.
+    let pinned = app
+        .call_tool(
+            "room_update",
+            json!({ "room": "workbench", "machine": "box", "cwd": "~/wb", "worktree": true }),
+        )
+        .await;
+    assert_ne!(pinned.is_error, Some(true), "{}", text(&pinned));
+    assert_eq!(json_text(&pinned)["target"]["machine"], "box");
+    assert_eq!(json_text(&pinned)["target"]["cwd"], "~/wb");
+    assert_eq!(json_text(&pinned)["target"]["worktree"], true);
+
+    let cwd_only = app
+        .call_tool(
+            "room_update",
+            json!({ "room": "workbench", "cwd": "~/wb-v2" }),
+        )
+        .await;
+    assert_ne!(cwd_only.is_error, Some(true), "{}", text(&cwd_only));
+    assert_eq!(json_text(&cwd_only)["target"]["machine"], "box");
+    assert_eq!(json_text(&cwd_only)["target"]["cwd"], "~/wb-v2");
+    assert_eq!(json_text(&cwd_only)["target"]["worktree"], true);
+
+    let conflict_target = app
+        .call_tool(
+            "room_update",
+            json!({ "room": "workbench", "machine": null, "cwd": "~/x" }),
+        )
+        .await;
+    assert_eq!(conflict_target.is_error, Some(true));
+    assert!(text(&conflict_target).contains("Conflicting target update"));
+
+    let cleared = app
+        .call_tool("room_update", json!({ "room": "workbench", "cwd": null }))
+        .await;
+    assert_ne!(cleared.is_error, Some(true), "{}", text(&cleared));
+    assert_eq!(json_text(&cleared)["target"], "auto");
+
+    let empty = app
+        .call_tool("room_update", json!({ "room": "workbench" }))
+        .await;
+    assert_eq!(empty.is_error, Some(true));
+    assert!(text(&empty).contains("Specify at least one field"));
+}
+
+#[tokio::test]
+async fn room_archive_and_restore_sync_state_and_switcher() {
+    let app = TestApp::new().await;
+    let db = emberhut_db::Database::connect(&app.url).await.unwrap();
+    let session = app.sign_in().await;
+    let proj = create_project(&db, app.clock_now(), "ActiveProj").await;
+
+    let linked = app
+        .call_tool(
+            "room_create",
+            json!({ "name": "Release", "project_id": proj.get() }),
+        )
+        .await;
+    let release_id = json_text(&linked)["id"].as_i64().unwrap();
+
+    // Archive project-linked room; project remains active, room shows archived in state & Switcher.
+    let archived = app
+        .call_tool("room_archive", json!({ "room": "Release" }))
+        .await;
+    assert_ne!(archived.is_error, Some(true), "{}", text(&archived));
+    assert_eq!(json_text(&archived)["archived"], true);
+
+    let state = fetch_state(&app, &session).await;
+    let release_row = state
+        .rooms
+        .iter()
+        .find(|r| r.id.get() == release_id)
+        .expect("archived room row");
+    assert!(!release_row.active);
+    assert_eq!(release_row.status, ProjectStatus::Archived);
+    assert_eq!(release_row.unread, 0);
+    assert_eq!(release_row.needs, 0);
+    let switcher = Switcher::new(&state.rooms);
+    assert!(switcher.archived.iter().any(|r| r.id.get() == release_id));
+    assert!(!switcher.open.iter().any(|r| r.id.get() == release_id));
+
+    // Re-archiving an already-archived room succeeds cleanly.
+    let again = app
+        .call_tool("room_archive", json!({ "room": release_id }))
+        .await;
+    assert_ne!(again.is_error, Some(true), "{}", text(&again));
+    assert!(
+        json_text(&again)["message"]
+            .as_str()
+            .unwrap()
+            .contains("already archived")
+    );
+
+    // Duplicate room_create against archived room points to restoring via room_update.
+    let dup = app
+        .call_tool("room_create", json!({ "name": "release" }))
+        .await;
+    assert_eq!(dup.is_error, Some(true));
+    assert!(text(&dup).contains("archived: false"), "{}", text(&dup));
+
+    // Restore via room_update.
+    let restored = app
+        .call_tool(
+            "room_update",
+            json!({ "room": "Release", "archived": false }),
+        )
+        .await;
+    assert_ne!(restored.is_error, Some(true), "{}", text(&restored));
+    assert_eq!(json_text(&restored)["archived"], false);
+    let state_restored = fetch_state(&app, &session).await;
+    let restored_row = state_restored
+        .rooms
+        .iter()
+        .find(|r| r.id.get() == release_id)
+        .unwrap();
+    assert!(restored_row.active);
+    assert_eq!(restored_row.status, ProjectStatus::Active);
+}
+
+#[tokio::test]
+async fn room_management_refuses_main_and_missing_rooms() {
+    let app = TestApp::new().await;
+    app.runners.on(&[("box", "Workstation", "tok-box")]);
+    let db = emberhut_db::Database::connect(&app.url).await.unwrap();
+    let _proj = create_project(&db, app.clock_now(), "WebApp").await;
+
+    for (args, expected) in [
+        (
+            json!({ "room": "Main", "name": "Home" }),
+            "Main cannot be renamed.",
+        ),
+        (
+            json!({ "room": "main", "project": "WebApp" }),
+            "Main cannot be linked to a project.",
+        ),
+        (
+            json!({ "room": 1, "machine": "box", "cwd": "~/x" }),
+            "Main cannot be pinned to a hut.",
+        ),
+        (
+            json!({ "room": "1", "archived": true }),
+            "Main cannot be archived.",
+        ),
+    ] {
+        let refused = app.call_tool("room_update", args.clone()).await;
+        assert_eq!(refused.is_error, Some(true), "{args}");
+        assert_eq!(text(&refused), expected, "{args}");
+    }
+
+    // Explicitly refuse archiving Main by name or id.
+    for selector in [json!("Main"), json!("main"), json!("1"), json!(1)] {
+        let refused = app
+            .call_tool("room_archive", json!({ "room": selector }))
+            .await;
+        assert_eq!(refused.is_error, Some(true), "{selector}");
+        assert_eq!(text(&refused), "Main cannot be archived.");
+    }
+
+    let missing = app
+        .call_tool("room_archive", json!({ "room": "Nowhere" }))
+        .await;
+    assert_eq!(missing.is_error, Some(true));
+    assert_eq!(text(&missing), "no room \"Nowhere\"");
+}
+
+#[tokio::test]
+async fn room_management_refuses_family_thread_and_agent_rooms() {
+    let app = TestApp::new().await;
+    let db = emberhut_db::Database::connect(&app.url).await.unwrap();
+
+    // Refuse family room, task thread room, and configured non-main agent room.
+    let family_room = db.family().home_room("sam", app.clock_now()).await.unwrap();
+    let task = db
+        .tasks()
+        .create(
+            NewTask {
+                title: "Thread Task".to_owned(),
+                ..NewTask::default()
+            },
+            emberhut_core::task::Who::Person,
+            app.clock_now(),
+        )
+        .await
+        .unwrap();
+    let thread_room = db
+        .rooms()
+        .create_thread(
+            emberhut_db::NewThreadRoom {
+                parent: RoomId::MAIN,
+                task: task.id,
+                anchor: None,
+                name: "Thread Task".to_owned(),
+                project: None,
+            },
+            app.clock_now(),
+        )
+        .await
+        .unwrap();
+    let agent = db
+        .agents()
+        .create_in_new_room(
+            &Agent {
+                id: AgentId::parse("helper").unwrap(),
+                name: "Helper".to_owned(),
+                room: RoomId::MAIN,
+                ..Agent::main()
+            },
+            app.clock_now(),
+        )
+        .await
+        .unwrap();
+
+    for (room_id, expected_err) in [
+        (family_room.id, "Family rooms"),
+        (thread_room.id, "Task threads"),
+        (agent.room, "Configured agent rooms"),
+    ] {
+        let arc_refused = app
+            .call_tool("room_archive", json!({ "room": room_id.get() }))
+            .await;
+        assert_eq!(arc_refused.is_error, Some(true), "{room_id}");
+        assert!(
+            text(&arc_refused).contains(expected_err),
+            "{room_id}: {}",
+            text(&arc_refused)
+        );
+        let upd_refused = app
+            .call_tool(
+                "room_update",
+                json!({ "room": room_id.get(), "name": "Renamed" }),
+            )
+            .await;
+        assert_eq!(upd_refused.is_error, Some(true), "{room_id}");
+        assert!(
+            text(&upd_refused).contains(expected_err),
+            "{room_id}: {}",
+            text(&upd_refused)
+        );
+    }
+}
+
+#[tokio::test]
+async fn room_management_broadcasts_live_rooms_sse_events_and_skips_noops_and_refusals() {
+    let app = TestApp::new().await;
+    let db = emberhut_db::Database::connect(&app.url).await.unwrap();
+    let session = app.sign_in().await;
+    let proj = db
+        .projects()
+        .set(
+            None,
+            ProjectChange {
+                name: Some("Docs".to_owned()),
+                ..Default::default()
+            },
+            app.clock_now(),
+        )
+        .await
+        .unwrap();
+
+    let sse_response = app
+        .send(
+            Call::get(paths::LIVE)
+                .query("v=2&room=1")
+                .token(&session)
+                .request(),
+        )
+        .await;
+    assert_eq!(sse_response.status(), 200);
+    let mut sse_body = sse_response.into_body();
+    let mut sse_buf = String::new();
+    wait_snapshot(&mut sse_body, &mut sse_buf).await;
+
+    // 1. Created
+    let created = app
+        .call_tool("room_create", json!({ "name": "Research" }))
+        .await;
+    assert_ne!(created.is_error, Some(true));
+    let research_id = json_text(&created)["id"].as_i64().unwrap();
+    let ev1 = next_rooms_event(&mut sse_body, &mut sse_buf).await;
+    assert_eq!(ev1.room.get(), research_id);
+    assert_eq!(ev1.kind, RoomsChangeKind::Created);
+    assert_eq!(ev1.name, "Research");
+    assert_eq!(ev1.project, None);
+    assert!(!ev1.archived);
+
+    // 2. Updated (rename + link project)
+    let updated = app
+        .call_tool(
+            "room_update",
+            json!({ "room": "Research", "name": "Deep Research", "project_id": proj.get() }),
+        )
+        .await;
+    assert_ne!(updated.is_error, Some(true));
+    let ev2 = next_rooms_event(&mut sse_body, &mut sse_buf).await;
+    assert_eq!(ev2.room.get(), research_id);
+    assert_eq!(ev2.kind, RoomsChangeKind::Updated);
+    assert_eq!(ev2.name, "Deep Research");
+    assert_eq!(
+        ev2.project.map(emberhut_api::ids::ProjectId::get),
+        Some(proj.get())
+    );
+    assert!(!ev2.archived);
+
+    // 3. Archived
+    let archived = app
+        .call_tool("room_archive", json!({ "room": "Deep Research" }))
+        .await;
+    assert_ne!(archived.is_error, Some(true));
+    let ev3 = next_rooms_event(&mut sse_body, &mut sse_buf).await;
+    assert_eq!(ev3.room.get(), research_id);
+    assert_eq!(ev3.kind, RoomsChangeKind::Archived);
+    assert!(ev3.archived);
+
+    // No-op re-archive and refused Main archive must NOT emit events before restore.
+    let noop = app
+        .call_tool("room_archive", json!({ "room": research_id }))
+        .await;
+    assert_ne!(noop.is_error, Some(true));
+    let refused = app
+        .call_tool("room_archive", json!({ "room": "Main" }))
+        .await;
+    assert_eq!(refused.is_error, Some(true));
+
+    // 4. Restored
+    let restored = app
+        .call_tool(
+            "room_update",
+            json!({ "room": research_id, "archived": false }),
+        )
+        .await;
+    assert_ne!(restored.is_error, Some(true));
+    let ev4 = next_rooms_event(&mut sse_body, &mut sse_buf).await;
+    assert_eq!(ev4.room.get(), research_id);
+    assert_eq!(ev4.kind, RoomsChangeKind::Restored);
+    assert!(!ev4.archived);
+}
+
+#[tokio::test]
+async fn room_management_tools_are_listed_in_standard_and_flat_modes_and_excluded_from_agents() {
+    let app = TestApp::new().await;
+    let db = emberhut_db::Database::connect(&app.url).await.unwrap();
+
+    // Standard tools/list
+    let list: ToolsList = serde_json::from_value(
+        app.rpc("tools/list", json!({}))
+            .await
+            .read_as::<RpcResponse>()
+            .result
+            .unwrap(),
+    )
+    .unwrap();
+    for tool_name in ["room_create", "room_update", "room_archive"] {
+        assert!(
+            list.tools.iter().any(|tool| tool.name == tool_name),
+            "{tool_name} missing from tools/list"
+        );
+    }
+
+    // Flat tools/list (`x-emberhut-schemas: flat`)
+    let token = app.state.agent_tokens().for_room(RoomId::MAIN).unwrap();
+    let flat_reply = app
+        .call(
+            Call::post(paths::MCP_ROOM)
+                .header("authorization", &format!("Bearer {}", token.as_str()))
+                .header("accept", "application/json, text/event-stream")
+                .header(FLAT_HEADER, "flat")
+                .json(&json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {} })),
+        )
+        .await;
+    assert_eq!(flat_reply.status, 200);
+    let flat_list: ToolsList =
+        serde_json::from_value(flat_reply.read_as::<RpcResponse>().result.unwrap()).unwrap();
+    for tool_name in ["room_create", "room_update", "room_archive"] {
+        let tool = flat_list
+            .tools
+            .iter()
+            .find(|t| t.name == tool_name)
+            .unwrap_or_else(|| panic!("{tool_name} missing from flat tools/list"));
+        let schema_text = tool.input_schema.to_string();
+        assert!(!schema_text.contains("$ref"), "{tool_name}: {schema_text}");
+        assert!(!schema_text.contains("$defs"), "{tool_name}: {schema_text}");
+        assert!(!schema_text.contains("oneOf"), "{tool_name}: {schema_text}");
+        assert!(!schema_text.contains("anyOf"), "{tool_name}: {schema_text}");
+    }
+
+    // Configured non-main agent room never receives room management tools.
+    let agent = db
+        .agents()
+        .create_in_new_room(
+            &Agent {
+                id: AgentId::parse("support").unwrap(),
+                name: "Support".to_owned(),
+                room: RoomId::MAIN,
+                ..Agent::main()
+            },
+            app.clock_now(),
+        )
+        .await
+        .unwrap();
+    let agent_list: ToolsList = serde_json::from_value(
+        app.rpc_in(agent.room, "tools/list", json!({}))
+            .await
+            .read_as::<RpcResponse>()
+            .result
+            .unwrap(),
+    )
+    .unwrap();
+    for tool_name in ["room_create", "room_update", "room_archive"] {
+        assert!(
+            !agent_list.tools.iter().any(|t| t.name == tool_name),
+            "{tool_name} leaked to agent room"
+        );
+        let denied = app.call_tool_in(agent.room, tool_name, json!({})).await;
+        assert_eq!(denied.is_error, Some(true), "{tool_name}");
+    }
 }

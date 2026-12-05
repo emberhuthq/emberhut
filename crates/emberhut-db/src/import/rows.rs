@@ -737,6 +737,7 @@ impl ImportStore {
                 }),
                 task: Set(row.task),
                 anchor: Set(row.anchor),
+                archived_at: Set(None),
             });
             room::Entity::insert_many(models)
                 .on_conflict(

@@ -104,6 +104,12 @@ impl RoomTargetService {
         drop(self.inner.talk.set(talk));
     }
 
+    /// Whether `machine` is a configured or paired runner hut.
+    #[must_use]
+    pub fn has_runner(&self, machine: &str) -> bool {
+        self.inner.parts.runners.is_runner(machine)
+    }
+
     async fn room_tree(&self) -> Result<RoomTree, DbError> {
         let rooms = self.inner.parts.rooms.list().await?;
         Ok(RoomTree::from_rooms(&rooms))

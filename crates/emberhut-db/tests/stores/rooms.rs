@@ -489,3 +489,103 @@ async fn multi_quotes_preserve_order_same_and_cross_message_and_load_all_targets
     assert!(history.files.contains_key(&first.id));
     assert!(history.files.contains_key(&second.id));
 }
+
+#[tokio::test]
+async fn owner_room_crud_enforces_unique_names_project_links_and_archiving() {
+    use emberhut_core::task::board::ProjectChange;
+    use emberhut_db::RoomStoreError;
+
+    let (_dir, db) = database().await;
+    let rooms = db.rooms();
+
+    let proj = db
+        .projects()
+        .set(
+            None,
+            ProjectChange {
+                name: Some("WebApp".to_owned()),
+                ..Default::default()
+            },
+            at(0),
+        )
+        .await
+        .unwrap();
+
+    // Create with trimmed name and optional project link.
+    let frontend = rooms
+        .create_owner("  Frontend  ", Some(proj), at(1))
+        .await
+        .unwrap();
+    assert_eq!(frontend.name, "Frontend");
+    assert_eq!(frontend.project, Some(proj));
+    assert_eq!(frontend.archived_at, None);
+    assert!(!frontend.is_archived());
+
+    // Case-insensitive duplicate (including Main) is refused.
+    let dup = rooms.create_owner("frontend", None, at(2)).await;
+    assert!(matches!(
+        dup,
+        Err(RoomStoreError::DuplicateName {
+            existing_id,
+            archived: false,
+            ..
+        }) if existing_id == frontend.id
+    ));
+    let main_dup = rooms.create_owner(" main ", None, at(2)).await;
+    assert!(matches!(
+        main_dup,
+        Err(RoomStoreError::DuplicateName {
+            existing_id,
+            archived: false,
+            ..
+        }) if existing_id == RoomId::MAIN
+    ));
+
+    // Create another room, verify self-rename case change works and collision is refused.
+    let ops = rooms.create_owner("Ops", None, at(3)).await.unwrap();
+    let ops_lower = rooms
+        .update_owner(ops.id, Some("ops"), None, None)
+        .await
+        .unwrap();
+    assert_eq!(ops_lower.name, "ops");
+    let collide = rooms
+        .update_owner(ops.id, Some("FRONTEND"), None, None)
+        .await;
+    assert!(matches!(
+        collide,
+        Err(RoomStoreError::DuplicateName { existing_id, .. }) if existing_id == frontend.id
+    ));
+
+    // Link, unlink, archive, and restore.
+    let linked = rooms
+        .update_owner(ops.id, None, Some(Some(proj)), None)
+        .await
+        .unwrap();
+    assert_eq!(linked.project, Some(proj));
+    let unlinked = rooms
+        .update_owner(ops.id, None, Some(None), None)
+        .await
+        .unwrap();
+    assert_eq!(unlinked.project, None);
+
+    let archived = rooms.set_archived(frontend.id, Some(at(5))).await.unwrap();
+    assert!(archived.is_archived());
+    assert_eq!(archived.archived_at, Some(at(5)));
+
+    let dup_archived = rooms.create_owner("Frontend", None, at(6)).await;
+    assert!(matches!(
+        dup_archived,
+        Err(RoomStoreError::DuplicateName {
+            existing_id,
+            archived: true,
+            ..
+        }) if existing_id == frontend.id
+    ));
+
+    let restored = rooms.set_archived(frontend.id, None).await.unwrap();
+    assert!(!restored.is_archived());
+    assert_eq!(restored.archived_at, None);
+
+    let missing = rooms.set_archived(RoomId::new(999), Some(at(7))).await;
+    assert!(matches!(missing, Err(RoomStoreError::NotFound(id)) if id == RoomId::new(999)));
+}

@@ -584,7 +584,7 @@
         "tags": [
           "live"
         ],
-        "summary": "The room's live stream: the room as it is now, then each change, each event's data a\n`LiveEvent` (a `Live` object while the assistant works, `null` when its turn ends) — or,\nwith `?v=2`, sequenced named events (`snapshot`, `delta`, `think`, `step`, `chat_message`,\n`turn_end`); an `approvals` event (`ApprovalsEvent`) when an approval request changes; a\n`room_notifications` event (`RoomNotificationsEvent`) when room notification preferences\nchange; a `room_context` event (`RoomContextEvent`) when this room's context usage updates or\nresets; and a `: ping` comment every 15 s on a quiet stream. Open until the client leaves or\nthe server stops.",
+        "summary": "The room's live stream: the room as it is now, then each change, each event's data a\n`LiveEvent` (a `Live` object while the assistant works, `null` when its turn ends) — or,\nwith `?v=2`, sequenced named events (`snapshot`, `delta`, `think`, `step`, `chat_message`,\n`turn_end`); an `approvals` event (`ApprovalsEvent`) when an approval request changes; a\n`room_notifications` event (`RoomNotificationsEvent`) when room notification preferences\nchange; a `room_context` event (`RoomContextEvent`) when this room's context usage updates or\nresets; a `rooms` event (`RoomsEvent`) when a room is created, updated, archived, or restored;\nand a `: ping` comment every 15 s on a quiet stream. Open until the client leaves or\nthe server stops.",
         "operationId": "live",
         "parameters": [
           {
@@ -610,7 +610,7 @@
         ],
         "responses": {
           "200": {
-            "description": "A text/event-stream whose every unnamed event's data is a LiveEvent: a Live object while the assistant works, null when its turn has ended; an event named approvals carries an ApprovalsEvent when an approval request changes; an event named room_notifications carries a RoomNotificationsEvent when per-room notification preferences change; an event named room_context carries a RoomContextEvent when this room's conversation context usage updates or resets",
+            "description": "A text/event-stream whose every unnamed event's data is a LiveEvent: a Live object while the assistant works, null when its turn has ended; an event named approvals carries an ApprovalsEvent when an approval request changes; an event named room_notifications carries a RoomNotificationsEvent when per-room notification preferences change; an event named room_context carries a RoomContextEvent when this room's conversation context usage updates or resets; an event named rooms carries a RoomsEvent when a room is created, updated, archived, or restored",
             "content": {
               "text/event-stream": {
                 "schema": {
@@ -24918,6 +24918,59 @@
               "$ref": "#/components/schemas/UnavailableModel"
             },
             "description": "The models the current target can't run."
+          }
+        }
+      },
+      "RoomsChangeKind": {
+        "type": "string",
+        "description": "One of: created, updated, archived, restored. A newer server may send another word; clients keep it as it is.",
+        "examples": [
+          "created",
+          "updated",
+          "archived",
+          "restored"
+        ]
+      },
+      "RoomsEvent": {
+        "type": "object",
+        "description": "Live SSE payload emitted on `event: rooms` (`GET /api/live`) when a room is created,\nupdated, archived, or restored so clients update their room list immediately.",
+        "required": [
+          "room",
+          "kind",
+          "name",
+          "at"
+        ],
+        "properties": {
+          "room": {
+            "$ref": "#/components/schemas/RoomId",
+            "description": "The affected room."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/RoomsChangeKind",
+            "description": "What changed (`created`, `updated`, `archived`, `restored`)."
+          },
+          "name": {
+            "type": "string",
+            "description": "The room's current name."
+          },
+          "project": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProjectId",
+                "description": "The linked project, when linked."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "archived": {
+            "type": "boolean",
+            "description": "Whether the room is currently archived."
+          },
+          "at": {
+            "$ref": "#/components/schemas/Timestamp",
+            "description": "When the change occurred."
           }
         }
       },

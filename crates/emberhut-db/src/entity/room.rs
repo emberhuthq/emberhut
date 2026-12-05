@@ -26,6 +26,8 @@ pub(crate) struct Model {
     pub(crate) task: Option<i64>,
     /// The message in `parent` this thread branched from.
     pub(crate) anchor: Option<i64>,
+    /// When the room was archived directly, in milliseconds; none while active.
+    pub(crate) archived_at: Option<i64>,
     /// What was said in it.
     #[sea_orm(has_many)]
     pub(crate) messages: HasMany<super::message::Entity>,

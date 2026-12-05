@@ -17,6 +17,7 @@ use emberhut_api::live::{
 };
 use emberhut_api::room_context::{ROOM_CONTEXT_EVENT, RoomContextEvent};
 use emberhut_api::room_notifications::{ROOM_NOTIFICATIONS_EVENT, RoomNotificationsEvent};
+use emberhut_api::rooms::{ROOMS_EVENT, RoomsEvent};
 use emberhut_core::RoomId;
 use futures_util::Stream;
 use serde::Deserialize;
@@ -62,7 +63,8 @@ impl<S: Send + Sync> FromRequestParts<S> for LiveVersion {
 /// `turn_end`); an `approvals` event (`ApprovalsEvent`) when an approval request changes; a
 /// `room_notifications` event (`RoomNotificationsEvent`) when room notification preferences
 /// change; a `room_context` event (`RoomContextEvent`) when this room's context usage updates or
-/// resets; and a `: ping` comment every 15 s on a quiet stream. Open until the client leaves or
+/// resets; a `rooms` event (`RoomsEvent`) when a room is created, updated, archived, or restored;
+/// and a `: ping` comment every 15 s on a quiet stream. Open until the client leaves or
 /// the server stops.
 #[utoipa::path(
     get,
@@ -78,7 +80,9 @@ impl<S: Send + Sync> FromRequestParts<S> for LiveVersion {
                 named approvals carries an ApprovalsEvent when an approval request changes; an \
                 event named room_notifications carries a RoomNotificationsEvent when per-room \
                 notification preferences change; an event named room_context carries a \
-                RoomContextEvent when this room's conversation context usage updates or resets",
+                RoomContextEvent when this room's conversation context usage updates or resets; \
+                an event named rooms carries a RoomsEvent when a room is created, updated, \
+                archived, or restored",
             content_type = "text/event-stream",
             body = LiveEvent
         ),
@@ -127,13 +131,17 @@ pub(super) async fn live(
             app.stopping().clone(),
         ),
     );
-    let events = futures_util::stream::select(
+    let live_and_context = futures_util::stream::select(
         live_and_notifs,
         room_context_events(
             app.room_context().events().subscribe(),
             room_to_api(room),
             app.stopping().clone(),
         ),
+    );
+    let events = futures_util::stream::select(
+        live_and_context,
+        room_list_events(app.rooms().events().subscribe(), app.stopping().clone()),
     );
     let keep_alive = KeepAlive::new()
         .interval(Duration::from_secs(PING_INTERVAL_SECS))
@@ -412,6 +420,33 @@ fn room_context_events(
                             return Some((Ok(sse), (receiver, api_room, stopping)));
                         }
                         Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
+                        Err(broadcast::error::RecvError::Closed) => return None,
+                    },
+                    () = stopping.cancelled() => return None,
+                }
+            }
+        },
+    )
+}
+
+/// Each room creation, update, archive, or restore event sent from now on, as a `rooms` SSE
+/// event, until the channel closes or `stopping` is cancelled.
+fn room_list_events(
+    receiver: broadcast::Receiver<RoomsEvent>,
+    stopping: CancellationToken,
+) -> impl Stream<Item = Result<Event, Infallible>> {
+    futures_util::stream::unfold(
+        (receiver, stopping),
+        |(mut receiver, stopping)| async move {
+            loop {
+                tokio::select! {
+                    recv = receiver.recv() => match recv {
+                        Ok(event) => {
+                            let json = serde_json::to_string(&event).unwrap_or_else(|_| "null".to_owned());
+                            let sse = Event::default().event(ROOMS_EVENT).data(json);
+                            return Some((Ok(sse), (receiver, stopping)));
+                        }
+                        Err(broadcast::error::RecvError::Lagged(_)) => {}
                         Err(broadcast::error::RecvError::Closed) => return None,
                     },
                     () = stopping.cancelled() => return None,

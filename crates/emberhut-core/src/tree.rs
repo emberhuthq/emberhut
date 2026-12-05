@@ -1171,6 +1171,7 @@ mod tests {
             parent: parent.map(RoomId::new),
             task: task.map(TaskId::new),
             anchor: anchor.map(MessageId::new),
+            archived_at: None,
         }
     }
 

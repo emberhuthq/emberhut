@@ -19,6 +19,7 @@ use emberhut_api::room_notifications::{
     RoomNotificationIcon, RoomNotificationPage, RoomNotificationPatch, RoomNotificationPrefs,
     RoomNotificationsEvent,
 };
+use emberhut_api::rooms::RoomsEvent;
 use emberhut_api::runner::pairing::{NewRunnerCode, PairRunner, RunnerCode, RunnersPage};
 use emberhut_api::settings::SettingsRequest;
 use emberhut_api::state::State;
@@ -95,6 +96,7 @@ fn document() -> Value {
     components = with::<RoomNotificationPatch>(components);
     components = with::<RoomNotificationPage>(components);
     components = with::<RoomNotificationsEvent>(components);
+    components = with::<RoomsEvent>(components);
     components = with::<ProgramAskRequest>(components);
     components = with::<ProgramAskReply>(components);
     components = with::<TaskAnswers>(components);
@@ -141,6 +143,12 @@ fn schemas_use_the_wire_names() {
     }
     assert!(properties(&document, "RoomContextEvent").contains_key("room"));
     assert!(properties(&document, "RoomContextEvent").contains_key("context"));
+    for key in ["room", "kind", "name", "project", "archived", "at"] {
+        assert!(
+            properties(&document, "RoomsEvent").contains_key(key),
+            "{key}"
+        );
+    }
     assert!(properties(&document, "ErrorBody").contains_key("signIn"));
     assert!(properties(&document, "Issue").contains_key("hardDeadline"));
     let reply = &document["components"]["schemas"]["ThemeSetReply"]["allOf"];
