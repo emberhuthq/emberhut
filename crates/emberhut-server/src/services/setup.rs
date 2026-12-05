@@ -12,6 +12,7 @@
 //! ([`crate::services::agent_provider::ThinksWith`]): one that answered is ready, one that said
 //! it isn't logged in is missing.
 
+use emberhut_api::agent_provider::{ClaudeCliState, ClaudeCliStatus};
 use emberhut_api::setup::{SetupItem, SetupItemId as Id, SetupPage, SetupState as State};
 use emberhut_core::messaging::mail::{CLIENT_ID_SECRET, CLIENT_SECRET_SECRET};
 use emberhut_db::DbError;
@@ -82,12 +83,13 @@ impl SetupService {
     ///
     /// [`SetupError`] when the sessions or a table can't be read.
     pub async fn page(&self) -> Result<SetupPage, SetupError> {
-        // The Mac helper is the only item asked over the network: it is asked while the rest
-        // is read.
-        let (mac, accounts) = tokio::join!(self.mac(), self.accounts());
+        // The Mac helper, runner accounts, and optional live Claude CLI probe run concurrently.
+        let (mac, accounts, claude) =
+            tokio::join!(self.mac(), self.accounts(), self.claude_probe());
+        let claude = claude?;
         let items = vec![
-            self.agent(),
-            self.provider().await?,
+            self.agent(claude.as_ref()),
+            self.provider(claude.as_ref()).await?,
             accounts?,
             self.devices().await?,
             self.push().await,
@@ -101,26 +103,79 @@ impl SetupService {
         Ok(SetupPage { items })
     }
 
-    fn agent(&self) -> SetupItem {
-        if self.parts.agent {
-            SetupItem::new(
-                Id::Agent,
-                State::Ready,
-                "The assistant and its workers run on the agent CLI.",
-            )
-        } else {
-            SetupItem::new(
+    async fn claude_probe(&self) -> Result<Option<ClaudeCliStatus>, SetupError> {
+        if !self.parts.agent {
+            return Ok(None);
+        }
+        Ok(self.parts.provider.live_claude_status().await?)
+    }
+
+    fn agent(&self, claude: Option<&ClaudeCliStatus>) -> SetupItem {
+        if !self.parts.agent {
+            return SetupItem::new(
                 Id::Agent,
                 State::Off,
                 "EMBERHUT_AGENT_COMMAND isn't set: the assistant answers nothing.",
-            )
+            );
+        }
+        let Some(status) = claude else {
+            return SetupItem::new(
+                Id::Agent,
+                State::Ready,
+                "The assistant and its workers run on the agent CLI.",
+            );
+        };
+        match &status.state {
+            state
+                if *state == ClaudeCliState::Ready
+                    || *state == ClaudeCliState::InstalledNotLoggedIn =>
+            {
+                let ver = status
+                    .version
+                    .as_deref()
+                    .map_or_else(String::new, |v| format!(" {v}"));
+                let path = status
+                    .binary_path
+                    .as_deref()
+                    .map_or_else(String::new, |p| format!(" at {p}"));
+                SetupItem::new(
+                    Id::Agent,
+                    State::Ready,
+                    format!("Claude Code{ver} is installed{path}."),
+                )
+            }
+            state if *state == ClaudeCliState::NotInstalled => SetupItem::new(
+                Id::Agent,
+                State::Missing,
+                status.detail.clone().unwrap_or_else(|| {
+                    "Claude Code CLI isn't installed yet: install Claude Code or configure its path in Setup."
+                        .to_owned()
+                }),
+            ),
+            _ => SetupItem::new(
+                Id::Agent,
+                State::Error,
+                status
+                    .detail
+                    .clone()
+                    .unwrap_or_else(|| "Claude Code CLI could not be checked.".to_owned()),
+            ),
         }
     }
 
-    async fn provider(&self) -> Result<SetupItem, SetupError> {
+    async fn provider(&self, claude: Option<&ClaudeCliStatus>) -> Result<SetupItem, SetupError> {
         // No part of a key is shown here: the checklist is read in report mode too.
         let item = |state, detail: String| SetupItem::new(Id::Provider, state, detail);
-        Ok(match self.parts.provider.thinks_with().await? {
+        let thinks_with = self.parts.provider.thinks_with().await?;
+        if let Some(status) = claude
+            && matches!(
+                thinks_with,
+                ThinksWith::SignedOut | ThinksWith::Unsaved { .. } | ThinksWith::Claude { .. }
+            )
+        {
+            return Ok(Self::claude_provider_item(status));
+        }
+        Ok(match thinks_with {
             ThinksWith::NoAgent => item(
                 State::Off,
                 "EMBERHUT_AGENT_COMMAND isn't set: there is no agent to connect to a model."
@@ -199,6 +254,43 @@ impl SetupService {
                 format!("{}'s key isn't saved: save it again.", provider.name()),
             ),
         })
+    }
+
+    fn claude_provider_item(status: &ClaudeCliStatus) -> SetupItem {
+        let item = |state, detail: String| SetupItem::new(Id::Provider, state, detail);
+        match &status.state {
+            state if *state == ClaudeCliState::Ready => {
+                let plan = status
+                    .subscription
+                    .as_deref()
+                    .unwrap_or("Claude subscription");
+                let who = status
+                    .email
+                    .as_deref()
+                    .map_or_else(String::new, |email| format!(" ({email})"));
+                item(
+                    State::Ready,
+                    format!("The agent runs on {plan}{who} via the Claude Code CLI."),
+                )
+            }
+            state if *state == ClaudeCliState::InstalledNotLoggedIn => item(
+                State::Missing,
+                "Claude Code CLI is installed, but not signed in yet: sign in with Claude (`claude auth login`) or choose an API provider."
+                    .to_owned(),
+            ),
+            state if *state == ClaudeCliState::NotInstalled => item(
+                State::Missing,
+                "Claude Code CLI isn't installed yet: install Claude Code to use your Claude subscription, or choose an API provider."
+                    .to_owned(),
+            ),
+            _ => item(
+                State::Error,
+                status
+                    .detail
+                    .clone()
+                    .unwrap_or_else(|| "Claude Code CLI sign-in check failed.".to_owned()),
+            ),
+        }
     }
 
     async fn accounts(&self) -> Result<SetupItem, SetupError> {

@@ -239,12 +239,34 @@ export interface AccountUseResult extends AssistantAccount {
 export type ProviderKind =
   "claude" | "anthropic" | "deepseek" | "openrouter" | "ollama" | "anthropic-compatible" | "openai" | "openai-compatible" | (string & {});
 
+export type ClaudeCliState = "not_installed" | "installed_not_logged_in" | "ready" | "error";
+
+export interface ClaudeCliStatus {
+  state: ClaudeCliState;
+  binaryPath?: string;
+  version?: string;
+  loggedIn: boolean;
+  authMethod?: string;
+  subscription?: string;
+  email?: string;
+  orgName?: string;
+  configDir?: string;
+  detail?: string;
+}
+
+export interface ClaudeStatusQuery {
+  binaryPath?: string;
+  configDir?: string;
+}
+
 export interface ProviderRequest {
   provider: ProviderKind;
   apiKey?: string;
   baseUrl?: string;
   model?: string;
   fastModel?: string;
+  binaryPath?: string;
+  configDir?: string;
 }
 
 export interface AgentProvider {
@@ -254,6 +276,8 @@ export interface AgentProvider {
   baseUrl?: string;
   model?: string;
   fastModel?: string;
+  binaryPath?: string;
+  configDir?: string;
   checkedAt?: Instant;
   usable: boolean;
   inUse: boolean;
@@ -267,4 +291,5 @@ export interface ProviderModel {
 export interface ProviderTest {
   checked: boolean;
   models: ProviderModel[];
+  claude?: ClaudeCliStatus;
 }

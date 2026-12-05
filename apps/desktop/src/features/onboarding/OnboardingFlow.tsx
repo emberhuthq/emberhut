@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { cloudAccountApi, relayConnectHint } from "@/api/account.ts";
 import { EmberhutApiClient } from "@/api/client.ts";
-import type { ProviderKind } from "@/api/types.ts";
+import type { ClaudeCliStatus, ProviderKind } from "@/api/types.ts";
 import type { ThemePage } from "@/design-system/theme/types.ts";
 import {
   Badge,
@@ -18,6 +18,8 @@ import {
   Icon,
 } from "@/design-system/index.ts";
 import { AccountSignInPanel } from "@/features/account/AccountSignInPanel.tsx";
+import { ClaudeSubscriptionCard } from "@/features/onboarding/ClaudeSubscriptionCard.tsx";
+import { API_PROVIDER_CATALOG, buildProviderRequest, getProviderMeta } from "@/features/onboarding/providerCatalog.ts";
 import { QrMatrixSvg } from "@/features/settings/QrMatrixSvg.tsx";
 import type { AccountAuthState, HutStatusSnapshot, SessionTokens } from "@/shared/ipc.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
@@ -54,8 +56,13 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
   const [hutPaired, setHutPaired] = useState<boolean>(connectionMode === "live");
   const [cloudWaitlistJoined, setCloudWaitlistJoined] = useState(false);
 
+  const [authChoice, setAuthChoice] = useState<"subscription" | "api_key">("subscription");
   const [provider, setProvider] = useState<ProviderKind>("anthropic");
   const [apiKey, setApiKey] = useState("");
+  const [baseUrl, setBaseUrl] = useState("");
+  const [claudeBinaryPath, setClaudeBinaryPath] = useState("");
+  const [claudeConfigDir, setClaudeConfigDir] = useState("");
+  const [claudeStatus, setClaudeStatus] = useState<ClaudeCliStatus | null>(null);
   const [testingModel, setTestingModel] = useState(false);
   const [modelVerified, setModelVerified] = useState(false);
 
@@ -199,6 +206,32 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
     }
   };
 
+  const handleSaveClaudeSubscription = async () => {
+    const client = store.getState().getClient();
+    if (!client || connectionMode === "preview") {
+      setModelVerified(true);
+      setStep(3);
+      pushToast({ title: "Claude Subscription configured", tone: "success" });
+      return;
+    }
+    setTestingModel(true);
+    try {
+      const payload = buildProviderRequest({
+        provider: "claude",
+        binaryPath: claudeBinaryPath,
+        configDir: claudeConfigDir,
+      });
+      await client.saveAgentProvider(payload);
+      setModelVerified(true);
+      setStep(3);
+      pushToast({ title: "Claude Subscription connected", tone: "success" });
+    } catch (err) {
+      pushToast({ title: err instanceof Error ? err.message : "Could not save Claude Subscription", tone: "danger" });
+    } finally {
+      setTestingModel(false);
+    }
+  };
+
   const handleTestProvider = async () => {
     const client = store.getState().getClient();
     if (!client || connectionMode === "preview") {
@@ -208,7 +241,12 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
     }
     setTestingModel(true);
     try {
-      const testRes = await client.testAgentProvider({ provider, ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}) });
+      const payload = buildProviderRequest({
+        provider,
+        apiKey,
+        baseUrl,
+      });
+      const testRes = await client.testAgentProvider(payload);
       if (!testRes.checked) {
         throw new Error("Provider connection check did not succeed.");
       }
@@ -235,7 +273,11 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
     }
     setTestingModel(true);
     try {
-      const payload = { provider, ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}) };
+      const payload = buildProviderRequest({
+        provider,
+        apiKey,
+        baseUrl,
+      });
       const testRes = await client.testAgentProvider(payload);
       if (!testRes.checked) {
         throw new Error("Provider test failed before saving.");
@@ -505,59 +547,155 @@ export function OnboardingFlow({ onStartHut, onMintLocalPairCode, onSaveSession,
             <CardBody className="flex flex-col gap-4 py-5">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-[14px] font-semibold text-[var(--eh-text)]">
-                  <Icon name="key" className="h-4 w-4 text-[var(--eh-accent)]" />
-                  <span>Choose AI Model Provider</span>
+                  <Icon name="sparkles" className="h-4 w-4 text-[var(--eh-accent)]" />
+                  <span>Connect Your AI Model</span>
                 </div>
-                {modelVerified && <Badge tone="success">Verified</Badge>}
+                {(modelVerified || (authChoice === "subscription" && claudeStatus?.state === "ready")) && (
+                  <Badge tone="success">Verified</Badge>
+                )}
               </div>
 
-              <Select
-                label="Provider"
-                value={provider}
-                onChange={setProvider}
-                options={[
-                  { value: "anthropic", label: "Anthropic (Claude API)" },
-                  { value: "claude", label: "Claude Subscription / CLI" },
-                  { value: "openai", label: "OpenAI" },
-                  { value: "deepseek", label: "DeepSeek" },
-                  { value: "ollama", label: "Ollama (Local)" },
-                ]}
-              />
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2" role="radiogroup" aria-label="Model connection method">
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={authChoice === "subscription"}
+                  data-testid="onboarding-choice-subscription"
+                  onClick={() => setAuthChoice("subscription")}
+                  className={cn(
+                    "flex flex-col gap-1 rounded-[var(--eh-radius-md)] border p-3 text-left transition-colors",
+                    authChoice === "subscription"
+                      ? "border-[var(--eh-accent)] bg-[var(--eh-surface-raised)]"
+                      : "border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] hover:border-[var(--eh-border)]",
+                  )}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[13px] font-semibold text-[var(--eh-text)]">Claude Subscription</span>
+                    <Badge tone="accent">Recommended</Badge>
+                  </div>
+                  <span className="text-[12px] text-[var(--eh-text-muted)]">
+                    Use your Claude Pro or Max plan via Claude Code — no API key needed.
+                  </span>
+                </button>
 
-              <Input
-                label="API Key (optional when using signed-in Claude CLI or local Ollama)"
-                type="password"
-                value={apiKey}
-                onChange={(e) => setApiKey(e.target.value)}
-                placeholder="Paste provider API key"
-              />
-
-              <div className="flex items-center justify-between gap-2 pt-1">
-                <Button variant="ghost" onClick={() => setStep(3)}>
-                  Configure later
-                </Button>
-                <div className="flex items-center gap-2">
-                  <Button
-                    variant="secondary"
-                    loading={testingModel}
-                    onClick={() => {
-                      handleTestProvider().catch(() => undefined);
-                    }}
-                  >
-                    Test connection
-                  </Button>
-                  <Button
-                    variant="primary"
-                    loading={testingModel}
-                    iconRight={<Icon name="arrow-right" className="h-4 w-4" />}
-                    onClick={() => {
-                      handleTestAndSaveProvider().catch(() => undefined);
-                    }}
-                  >
-                    Save &amp; continue
-                  </Button>
-                </div>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={authChoice === "api_key"}
+                  data-testid="onboarding-choice-api-key"
+                  onClick={() => setAuthChoice("api_key")}
+                  className={cn(
+                    "flex flex-col gap-1 rounded-[var(--eh-radius-md)] border p-3 text-left transition-colors",
+                    authChoice === "api_key"
+                      ? "border-[var(--eh-accent)] bg-[var(--eh-surface-raised)]"
+                      : "border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] hover:border-[var(--eh-border)]",
+                  )}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[13px] font-semibold text-[var(--eh-text)]">API Key / Other Provider</span>
+                    <Icon name="key" className="h-3.5 w-3.5 text-[var(--eh-text-faint)]" />
+                  </div>
+                  <span className="text-[12px] text-[var(--eh-text-muted)]">Anthropic, OpenAI, OpenRouter, DeepSeek, or local Ollama.</span>
+                </button>
               </div>
+
+              {authChoice === "subscription" ? (
+                <>
+                  <ClaudeSubscriptionCard
+                    client={store.getState().getClient()}
+                    endpointUrl={activeEndpointUrl}
+                    isPreview={connectionMode === "preview"}
+                    binaryPath={claudeBinaryPath}
+                    configDir={claudeConfigDir}
+                    onBinaryPathChange={setClaudeBinaryPath}
+                    onConfigDirChange={setClaudeConfigDir}
+                    onStatusChange={setClaudeStatus}
+                    primaryActionLabel="Continue with Claude Subscription"
+                    primaryActionLoading={testingModel}
+                    onPrimaryAction={() => {
+                      handleSaveClaudeSubscription().catch(() => undefined);
+                    }}
+                    onSwitchToApiKey={() => setAuthChoice("api_key")}
+                  />
+
+                  <div className="flex items-center justify-between gap-2 pt-1">
+                    <Button variant="ghost" onClick={() => setStep(3)}>
+                      Configure later
+                    </Button>
+                    {claudeStatus?.state !== "ready" && (
+                      <Button
+                        variant="secondary"
+                        loading={testingModel}
+                        onClick={() => {
+                          handleSaveClaudeSubscription().catch(() => undefined);
+                        }}
+                      >
+                        Save Claude Subscription
+                      </Button>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <Select
+                    label="Provider"
+                    value={provider}
+                    onChange={(nextProvider) => {
+                      setProvider(nextProvider);
+                      const nextMeta = getProviderMeta(nextProvider);
+                      setBaseUrl(nextMeta.takesBaseUrl !== "no" ? nextMeta.defaultUrl : "");
+                    }}
+                    options={API_PROVIDER_CATALOG.map((p) => ({ value: p.id, label: p.label }))}
+                  />
+
+                  {getProviderMeta(provider).takesKey !== "no" && (
+                    <Input
+                      label={getProviderMeta(provider).takesKey === "optional" ? "API Key (optional)" : "API Key"}
+                      type="password"
+                      value={apiKey}
+                      onChange={(e) => setApiKey(e.target.value)}
+                      placeholder="Paste provider API key"
+                    />
+                  )}
+
+                  {getProviderMeta(provider).takesBaseUrl !== "no" && (
+                    <Input
+                      label={getProviderMeta(provider).takesBaseUrl === "required" ? "Base URL" : "Base URL (optional)"}
+                      monospace
+                      value={baseUrl}
+                      onChange={(e) => setBaseUrl(e.target.value)}
+                      placeholder={getProviderMeta(provider).defaultUrl || "https://api.example.com/v1"}
+                    />
+                  )}
+
+                  <div className="flex items-center justify-between gap-2 pt-1">
+                    <Button variant="ghost" onClick={() => setStep(3)}>
+                      Configure later
+                    </Button>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        variant="secondary"
+                        loading={testingModel}
+                        onClick={() => {
+                          handleTestProvider().catch(() => undefined);
+                        }}
+                      >
+                        Test connection
+                      </Button>
+                      <Button
+                        variant="primary"
+                        loading={testingModel}
+                        iconRight={<Icon name="arrow-right" className="h-4 w-4" />}
+                        onClick={() => {
+                          handleTestAndSaveProvider().catch(() => undefined);
+                        }}
+                      >
+                        Save &amp; continue
+                      </Button>
+                    </div>
+                  </div>
+                </>
+              )}
             </CardBody>
           </Card>
         )}

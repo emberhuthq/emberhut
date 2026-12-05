@@ -7,6 +7,7 @@ import {
   type AccountDeleteResult,
   type AccountProviderConfig,
   type AccountSignedLink,
+  type ClaudeProbeOptions,
   type ExportHtmlToPdfRequest,
   type ExportHtmlToPdfResult,
   type HtmlPreviewRegistration,
@@ -23,6 +24,7 @@ import {
   type SnapshotWorkspaceData,
   type UpdaterStatus,
 } from "../src/shared/ipc.ts";
+import { launchClaudeInstall, launchClaudeSignIn, probeLocalClaudeStatus, sanitizeClaudeInput } from "./claudeCli.ts";
 import { isAccountSignInProvider, type AccountAuthManager } from "./accountAuth.ts";
 import type { CredentialStore } from "./credentials.ts";
 import { decodeHeicToPng } from "./heic.ts";
@@ -625,4 +627,33 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
   ipcMain.handle(IPC_CHANNELS.CACHE_CLEAR_ALL, () => {
     deps.snapshotCache?.clearAll();
   });
+
+  ipcMain.handle(IPC_CHANNELS.CLAUDE_STATUS, async (_event, rawOptions: unknown) => {
+    const parsed = parseClaudeProbeOptions(rawOptions);
+    return parsed.ok ? probeLocalClaudeStatus(parsed.value) : { state: "error" as const, loggedIn: false, detail: parsed.error };
+  });
+
+  ipcMain.handle(IPC_CHANNELS.CLAUDE_SIGN_IN, async (_event, rawOptions: unknown) => {
+    const parsed = parseClaudeProbeOptions(rawOptions);
+    return parsed.ok ? launchClaudeSignIn(parsed.value) : { launched: false, command: "claude auth login", detail: parsed.error };
+  });
+
+  ipcMain.handle(IPC_CHANNELS.CLAUDE_INSTALL, async () => launchClaudeInstall());
+}
+
+function parseClaudeProbeOptions(raw: unknown): { ok: true; value: ClaudeProbeOptions } | { ok: false; error: string } {
+  if (raw === undefined || raw === null) return { ok: true, value: {} };
+  if (typeof raw !== "object" || Array.isArray(raw)) return { ok: false, error: "Invalid options." };
+  const rec = raw as Record<string, unknown>;
+  const out: ClaudeProbeOptions = {};
+  for (const key of ["binaryPath", "configDir"] as const) {
+    const v = rec[key];
+    if (v === undefined || v === null) continue;
+    if (typeof v !== "string") return { ok: false, error: `Invalid ${key}.` };
+    if (!v.trim()) continue;
+    const clean = sanitizeClaudeInput(v);
+    if (!clean) return { ok: false, error: `Invalid ${key}.` };
+    out[key] = clean;
+  }
+  return { ok: true, value: out };
 }

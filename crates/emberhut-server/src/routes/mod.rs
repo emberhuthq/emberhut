@@ -196,6 +196,7 @@ fn api() -> OpenApiRouter<AppState> {
             agent_provider::remove
         ))
         .routes(routes!(agent_provider::test))
+        .routes(routes!(agent_provider::claude_status))
         .routes(routes!(agent_accounts::accounts))
         .routes(routes!(waitlist::lists))
         .routes(routes!(waitlist::join))

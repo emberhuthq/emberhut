@@ -3,6 +3,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type { HutKeepLit, HutPairResult, HutStatusSnapshot } from "../src/shared/ipc.ts";
+import { buildClaudeSearchPath, detectLocalClaudeBinary, resolveUserShellPath } from "./claudeCli.ts";
 
 export const DEFAULT_HUT_PORT = 18990;
 export const EXTRA_HUT_PORTS = 20;
@@ -107,30 +108,18 @@ export function resolveHutPaths(platform: NodeJS.Platform, homeDir: string, env:
 }
 
 /** Builds a merged PATH string so GUI-launched sidecars locate developer tools and CLIs cleanly. */
-export function buildSidecarPathEnv(platform: NodeJS.Platform, homeDir: string, currentPath: string | undefined): string {
-  const delimiter = platform === "win32" ? ";" : ":";
-  const existing = (currentPath ?? "").split(delimiter).filter(Boolean);
-  const extras =
-    platform === "win32"
-      ? [path.join(homeDir, ".cargo", "bin"), path.join(homeDir, ".local", "bin")]
-      : [
-          path.join(homeDir, ".local", "bin"),
-          path.join(homeDir, ".cargo", "bin"),
-          "/opt/homebrew/bin",
-          "/opt/homebrew/sbin",
-          "/usr/local/bin",
-          "/usr/bin",
-          "/bin",
-        ];
-  const seen = new Set<string>();
-  const merged: string[] = [];
-  for (const entry of [...existing, ...extras]) {
-    if (entry && !seen.has(entry)) {
-      seen.add(entry);
-      merged.push(entry);
-    }
-  }
-  return merged.join(delimiter);
+export function buildSidecarPathEnv(
+  platform: NodeJS.Platform,
+  homeDir: string,
+  currentPath: string | undefined,
+  extraPath?: string | null,
+): string {
+  return buildClaudeSearchPath({
+    platform,
+    homeDir,
+    currentPath: currentPath ?? "",
+    shellPath: extraPath,
+  });
 }
 
 function escapeXml(value: string): string {
@@ -433,6 +422,8 @@ export interface HutSidecarOptions {
   pollIntervalMs?: number;
   serviceDisabled?: boolean;
   onLoginItemChange?: (openAtLogin: boolean) => void;
+  resolveShellPath?: () => string | null;
+  resolveAgentCommand?: (pathEnv: string) => string;
 }
 
 /** Manages the local `emberhut-server` sidecar lifecycle per ADR 0030 and ADR 0036. */
@@ -553,6 +544,7 @@ export class HutSidecar {
         return this.status();
       }
 
+      const { pathEnv, agentCommand } = this.resolveSidecarRuntime();
       const args = [
         "serve",
         "--listen",
@@ -561,13 +553,10 @@ export class HutSidecar {
         databaseUrlFromPath(this.options.paths.databasePath),
         "--secrets-dir",
         this.options.paths.secretsDir,
+        "--agent-command",
+        agentCommand,
       ];
 
-      const pathEnv = buildSidecarPathEnv(
-        this.options.platform,
-        this.options.paths.homeDir ?? path.dirname(this.options.paths.dataDir),
-        process.env.PATH,
-      );
       const spawned = this.options.runner.spawnDetachedLog(
         binary,
         args,
@@ -664,6 +653,33 @@ export class HutSidecar {
     });
   }
 
+  private resolveSidecarRuntime(): { pathEnv: string; agentCommand: string } {
+    const homeDir = this.options.paths.homeDir ?? path.dirname(this.options.paths.dataDir);
+    const shellPath = this.options.resolveShellPath ? this.options.resolveShellPath() : resolveUserShellPath(this.options.platform);
+    const pathEnv = buildSidecarPathEnv(this.options.platform, homeDir, process.env.PATH, shellPath);
+    const configured = process.env.EMBERHUT_AGENT_COMMAND?.trim();
+    const detected =
+      this.options.resolveAgentCommand?.(pathEnv) ??
+      detectLocalClaudeBinary({
+        platform: this.options.platform,
+        homeDir,
+        searchPath: pathEnv,
+        shellPath: null,
+      }) ??
+      "claude";
+    const agentCommand = configured || detected;
+    const finalPath = path.isAbsolute(agentCommand)
+      ? buildClaudeSearchPath({
+          platform: this.options.platform,
+          homeDir,
+          currentPath: pathEnv,
+          shellPath: null,
+          extraDirs: [path.dirname(agentCommand)],
+        })
+      : pathEnv;
+    return { pathEnv: finalPath, agentCommand };
+  }
+
   private syncServiceManager(keep: HutKeepLit): void {
     const disabled = this.options.serviceDisabled || process.env.EMBERHUT_HUT_SERVICE === "none";
     if (disabled) return;
@@ -673,8 +689,7 @@ export class HutSidecar {
     const enabled = keep.whenClosed || keep.atLogin;
     const state = this.readState();
     const port = this.activePort ?? state.port ?? this.options.basePort ?? DEFAULT_HUT_PORT;
-    const homeDir = this.options.paths.homeDir ?? path.dirname(this.options.paths.dataDir);
-    const pathEnv = buildSidecarPathEnv(this.options.platform, homeDir, process.env.PATH);
+    const { pathEnv, agentCommand } = this.resolveSidecarRuntime();
     const serveArgs = [
       "serve",
       "--listen",
@@ -683,6 +698,8 @@ export class HutSidecar {
       databaseUrlFromPath(this.options.paths.databasePath),
       "--secrets-dir",
       this.options.paths.secretsDir,
+      "--agent-command",
+      agentCommand,
     ];
 
     if (this.options.platform === "darwin" && this.options.paths.launchAgentPath) {

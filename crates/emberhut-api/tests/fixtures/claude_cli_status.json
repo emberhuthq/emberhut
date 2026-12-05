@@ -1,0 +1,11 @@
+{
+  "state": "ready",
+  "binaryPath": "/home/example/.local/bin/claude",
+  "version": "2.1.322",
+  "loggedIn": true,
+  "authMethod": "claude.ai",
+  "subscription": "Claude Max (20x)",
+  "email": "user@example.com",
+  "orgName": "Example Org",
+  "configDir": "/home/example/.claude"
+}

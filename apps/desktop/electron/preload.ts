@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
 import {
   IPC_CHANNELS,
   type AccountAuthState,
+  type ClaudeProbeOptions,
   type EmberhutBridge,
   type LockSnapshot,
   type MenuAction,
@@ -100,6 +101,11 @@ const bridge: EmberhutBridge = {
     writeRoom: (snapshot) => ipcRenderer.invoke(IPC_CHANNELS.CACHE_WRITE_ROOM, snapshot),
     clearServer: (serverUrl) => ipcRenderer.invoke(IPC_CHANNELS.CACHE_CLEAR_SERVER, serverUrl),
     clearAll: () => ipcRenderer.invoke(IPC_CHANNELS.CACHE_CLEAR_ALL),
+  },
+  claude: {
+    getStatus: (options?: ClaudeProbeOptions) => ipcRenderer.invoke(IPC_CHANNELS.CLAUDE_STATUS, options),
+    signIn: (options?: ClaudeProbeOptions) => ipcRenderer.invoke(IPC_CHANNELS.CLAUDE_SIGN_IN, options),
+    install: () => ipcRenderer.invoke(IPC_CHANNELS.CLAUDE_INSTALL),
   },
 };
 

@@ -18,6 +18,11 @@ pub const AGENT_PROVIDER: &str = "/api/agent/provider";
 /// `POST`: check a provider ([`crate::agent_provider::ProviderRequest`]) and list its models
 /// ([`crate::agent_provider::ProviderTest`]), saving nothing. A signed-in device only.
 pub const AGENT_PROVIDER_TEST: &str = "/api/agent/provider/test";
+/// `GET`: live detection and authentication status of the Claude Code CLI on the server host
+/// ([`crate::agent_provider::ClaudeCliStatus`]). Optional query parameters `binaryPath` and
+/// `configDir` probe a candidate executable or `CLAUDE_CONFIG_DIR` before saving. A signed-in
+/// device only.
+pub const AGENT_PROVIDER_CLAUDE: &str = "/api/agent/provider/claude";
 /// `GET`: the agent CLI accounts the sessions run on and whether each can take work
 /// ([`crate::agent_accounts::AgentAccounts`]).
 pub const AGENT_CLI_ACCOUNTS: &str = "/api/agent/accounts";

@@ -14,7 +14,99 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::open_enum::open_enum;
+use crate::query::push_encoded;
 use crate::time::Timestamp;
+
+open_enum! {
+    /// Live detection and sign-in state of the Claude Code CLI on the server host.
+    pub enum ClaudeCliState {
+        /// Installed and signed in.
+        Ready = "ready",
+        /// Installed, but not signed in yet.
+        InstalledNotLoggedIn = "installed_not_logged_in",
+        /// Executable was not found on `PATH`, login shell `PATH`, or common install locations.
+        NotInstalled = "not_installed",
+        /// Detection or auth status probing failed or timed out.
+        Error = "error",
+    }
+}
+
+/// Live detection and authentication status of the Claude Code CLI (`GET /api/agent/provider/claude`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct ClaudeCliStatus {
+    /// Current state of the Claude Code CLI.
+    pub state: ClaudeCliState,
+    /// Resolved executable path on the server host, when found.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub binary_path: Option<String>,
+    /// Reported CLI version string (for example `2.1.322`), when available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    /// Whether the CLI reports an active login.
+    pub logged_in: bool,
+    /// Authentication method reported by the CLI (for example `claude.ai`), when logged in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auth_method: Option<String>,
+    /// Human-readable subscription tier or plan label (for example `Claude Max (20x)`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subscription: Option<String>,
+    /// Signed-in account email reported by the CLI, when available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
+    /// Organization name reported by the CLI, when available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub org_name: Option<String>,
+    /// Effective `CLAUDE_CONFIG_DIR` reported or probed, when available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config_dir: Option<String>,
+    /// Diagnostic or next-step guidance for the owner.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+}
+
+/// Optional query parameters for `GET /api/agent/provider/claude`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema, utoipa::IntoParams), into_params(parameter_in = Query))]
+pub struct ClaudeStatusQuery {
+    /// Optional custom path to the `claude` CLI binary to probe instead of auto-detection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub binary_path: Option<String>,
+    /// Optional `CLAUDE_CONFIG_DIR` to probe for a separate Claude account profile.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config_dir: Option<String>,
+}
+
+impl ClaudeStatusQuery {
+    /// Encodes the non-empty parameters as a URL query string without the leading `?`.
+    #[must_use]
+    pub fn to_query(&self) -> String {
+        let mut parts = Vec::new();
+        if let Some(binary_path) = self
+            .binary_path
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            let mut part = String::from("binaryPath=");
+            push_encoded(&mut part, binary_path);
+            parts.push(part);
+        }
+        if let Some(config_dir) = self
+            .config_dir
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            let mut part = String::from("configDir=");
+            push_encoded(&mut part, config_dir);
+            parts.push(part);
+        }
+        parts.join("&")
+    }
+}
 
 open_enum! {
     /// A model provider the agent can be pointed at.
@@ -78,6 +170,14 @@ pub struct ProviderRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "validate", garde(skip))]
     pub fast_model: Option<String>,
+    /// Optional custom path to the `claude` binary when `provider` is `claude`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "validate", garde(skip))]
+    pub binary_path: Option<String>,
+    /// Optional `CLAUDE_CONFIG_DIR` for multi-account isolation when `provider` is `claude`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "validate", garde(skip))]
+    pub config_dir: Option<String>,
 }
 
 impl fmt::Debug for ProviderRequest {
@@ -87,6 +187,8 @@ impl fmt::Debug for ProviderRequest {
             .field("base_url", &self.base_url)
             .field("model", &self.model)
             .field("fast_model", &self.fast_model)
+            .field("binary_path", &self.binary_path)
+            .field("config_dir", &self.config_dir)
             .finish_non_exhaustive()
     }
 }
@@ -114,8 +216,14 @@ pub struct AgentProvider {
     /// The model for quick side calls saved, when one was given.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fast_model: Option<String>,
+    /// Custom `claude` binary path saved for `claude`, when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub binary_path: Option<String>,
+    /// Custom `CLAUDE_CONFIG_DIR` saved for `claude`, when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config_dir: Option<String>,
     /// When the provider last accepted what is saved; left out when the server didn't check it
-    /// (a key put in the secrets folder by hand, or `claude`, which only the CLI can check).
+    /// (a key put in the secrets folder by hand, or an unchecked `claude` save).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub checked_at: Option<Timestamp>,
     /// The agent can run on this provider: true for every provider this server knows
@@ -137,6 +245,8 @@ impl AgentProvider {
         base_url: None,
         model: None,
         fast_model: None,
+        binary_path: None,
+        config_dir: None,
         checked_at: None,
         usable: false,
         in_use: false,
@@ -161,8 +271,11 @@ pub struct ProviderModel {
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct ProviderTest {
-    /// The provider was asked: no for `claude`, which only the agent CLI itself can check.
+    /// Whether the provider check succeeded (`true` for verified keys/endpoints or a ready `claude` CLI).
     pub checked: bool,
     /// The models it lists, as it lists them; empty when it lists none or wasn't asked.
     pub models: Vec<ProviderModel>,
+    /// Live Claude CLI probe details when testing `claude`, if probed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claude: Option<ClaudeCliStatus>,
 }

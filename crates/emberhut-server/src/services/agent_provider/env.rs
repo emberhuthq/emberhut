@@ -27,8 +27,10 @@
 //! server's configured model (a Claude model's name) never reaches another provider.
 
 use std::fmt;
+use std::path::PathBuf;
 
 use super::bridge::BridgeAccess;
+use super::claude_cli::expand_tilde;
 use super::{ApiKey, Current, Provider};
 use crate::services::claude::Launch;
 
@@ -73,6 +75,8 @@ pub struct ProviderEnv {
     remove_prefixed: Vec<String>,
     models: bool,
     elsewhere: bool,
+    program_override: Option<PathBuf>,
+    config_dir: Option<PathBuf>,
     /// The bridge each launch gets a token of, for a bridged provider.
     bridge: Option<BridgeAccess>,
 }
@@ -86,6 +90,8 @@ impl fmt::Debug for ProviderEnv {
             .field("remove_prefixed", &self.remove_prefixed)
             .field("models", &self.models)
             .field("elsewhere", &self.elsewhere)
+            .field("program_override", &self.program_override)
+            .field("config_dir", &self.config_dir)
             .field("bridge", &self.bridge)
             .finish()
     }
@@ -150,6 +156,30 @@ impl ProviderEnv {
         if provider != Provider::Claude {
             remove.push(LOGIN_TOKEN.to_owned());
         }
+        let home = std::env::var_os("HOME")
+            .filter(|v| !v.is_empty())
+            .or_else(|| std::env::var_os("USERPROFILE").filter(|v| !v.is_empty()))
+            .map(PathBuf::from);
+        let program_override = if provider == Provider::Claude {
+            current
+                .binary_path
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(|raw| expand_tilde(raw, home.as_deref()))
+        } else {
+            None
+        };
+        let config_dir = if provider == Provider::Claude {
+            current
+                .config_dir
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(|raw| expand_tilde(raw, home.as_deref()))
+        } else {
+            None
+        };
         Some(Self {
             set: set
                 .into_iter()
@@ -159,6 +189,8 @@ impl ProviderEnv {
             remove_prefixed: vec![ANTHROPIC_PREFIX.to_owned()],
             models: model.is_some(),
             elsewhere: via.is_some() || (base.is_some() && provider != Provider::Anthropic),
+            program_override,
+            config_dir,
             bridge: via,
         })
     }
@@ -181,6 +213,9 @@ impl ProviderEnv {
     /// the bridge, the launch gets a token of its own and holds it; without randomness for one
     /// it gets none, and the bridge refuses it.
     pub fn apply(&self, launch: &mut Launch) {
+        if let Some(program) = &self.program_override {
+            launch.program.clone_from(program);
+        }
         if self.models {
             launch.args.retain(|arg| !arg.starts_with("--model="));
         }
@@ -192,6 +227,13 @@ impl ProviderEnv {
             .env
             .retain(|(name, _)| !self.set.iter().any(|(set, _)| set == name));
         launch.env.extend(self.set.iter().cloned());
+        if let Some(dir) = &self.config_dir {
+            launch.env_remove.retain(|name| name != "CLAUDE_CONFIG_DIR");
+            launch.env.retain(|(name, _)| name != "CLAUDE_CONFIG_DIR");
+            launch
+                .env
+                .push(("CLAUDE_CONFIG_DIR".to_owned(), dir.display().to_string()));
+        }
         if let Some(bridge) = &self.bridge {
             launch.env.retain(|(name, _)| name != AUTH_TOKEN);
             match bridge.grant() {
@@ -222,6 +264,8 @@ mod tests {
             base_url: None,
             model: model.map(str::to_owned),
             fast_model: None,
+            binary_path: None,
+            config_dir: None,
             checked: None,
         }
     }
@@ -428,5 +472,21 @@ mod tests {
             ProviderEnv::of(&current(Provider::DeepSeek, None, None), None),
             None
         );
+    }
+
+    #[test]
+    fn claude_provider_applies_custom_binary_path_and_config_dir() {
+        let mut custom = current(Provider::Claude, None, None);
+        custom.binary_path = Some("/opt/claude/bin/claude".to_owned());
+        custom.config_dir = Some("/home/example/.claude-work".to_owned());
+        let env = ProviderEnv::of(&custom, None).unwrap();
+        let launch = launched(&env);
+        assert_eq!(launch.program, PathBuf::from("/opt/claude/bin/claude"));
+        assert_eq!(
+            launch.var("CLAUDE_CONFIG_DIR"),
+            Some("/home/example/.claude-work")
+        );
+        assert!(launch.strips("ANTHROPIC_API_KEY"));
+        assert!(!launch.strips("CLAUDE_CODE_OAUTH_TOKEN"));
     }
 }

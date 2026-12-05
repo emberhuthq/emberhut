@@ -32,6 +32,7 @@ import type {
   ChromeAction,
   ChromeReply,
   ClaudeAccount,
+  ClaudeCliStatus,
   ConnectProbeResponse,
   DarkEvent,
   DarkRoom,
@@ -1204,6 +1205,16 @@ export class EmberhutApiClient {
 
   replaceTrustedRequesters(request: TrustedRequestersPage): Promise<TrustedRequestersPage> {
     return this.put<TrustedRequestersPage>("/api/trusted-requesters", request);
+  }
+
+  getClaudeCliStatus(query?: { binaryPath?: string; configDir?: string }, signal?: AbortSignal): Promise<ClaudeCliStatus> {
+    const params: Record<string, string> = {};
+    if (query?.binaryPath?.trim()) params.binaryPath = query.binaryPath.trim();
+    if (query?.configDir?.trim()) params.configDir = query.configDir.trim();
+    return this.get<ClaudeCliStatus>("/api/agent/provider/claude", Object.keys(params).length > 0 ? params : undefined, {
+      signal,
+      timeoutMs: 15_000,
+    });
   }
 
   getAgentProvider(signal?: AbortSignal): Promise<AgentProvider> {

@@ -142,13 +142,18 @@ describe("HutSidecar paths, discovery, and lifecycle", () => {
       pollIntervalMs: 5,
       startTimeoutMs: 500,
       stopTimeoutMs: 500,
+      resolveShellPath: () => "/custom/shell/bin",
+      resolveAgentCommand: () => "/custom/shell/bin/claude",
     });
 
     const started = await sidecar.start();
     expect(started.running).toBe(true);
     expect(started.port).toBe(18991);
     expect(spawnedCalls[0]).toContain("127.0.0.1:18991");
+    expect(spawnedCalls[0]).toContain("--agent-command");
+    expect(spawnedCalls[0]).toContain("/custom/shell/bin/claude");
     expect(spawnedEnvs[0]?.PATH).toContain(".cargo");
+    expect(spawnedEnvs[0]?.PATH).toContain("/custom/shell/bin");
     expect(syncCalls.some((c) => c[0] === "id" && c[1] === "--machine-key")).toBe(true);
 
     const paired = await sidecar.pairCode();
@@ -196,11 +201,15 @@ describe("HutSidecar paths, discovery, and lifecycle", () => {
         probeMachineId: () => Promise.resolve("m"),
       },
       fs: fakeFs,
+      resolveShellPath: () => "/custom/linuxbrew/bin",
+      resolveAgentCommand: () => "/home/example/.local/bin/claude",
     });
 
     await linuxSidecar.setKeepLit({ whenClosed: true, atLogin: true });
     expect(files.has(linuxPaths.systemdUnitPath!)).toBe(true);
     expect(files.get(linuxPaths.systemdUnitPath!)).toContain("UMask=0077");
+    expect(files.get(linuxPaths.systemdUnitPath!)).toContain('"--agent-command" "/home/example/.local/bin/claude"');
+    expect(files.get(linuxPaths.systemdUnitPath!)).toContain("/custom/linuxbrew/bin");
     expect(syncCommands.some((c) => c.prog === "systemctl" && c.args.includes("enable"))).toBe(true);
 
     await linuxSidecar.setKeepLit({ whenClosed: false, atLogin: false });

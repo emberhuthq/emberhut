@@ -21,6 +21,7 @@ import { IPC_CHANNELS, type MenuAction, type MenuSyncState } from "../src/shared
 import { APP_CONTENT_SECURITY_POLICY, HTML_PREVIEW_SCHEME, isAppRequestAllowed, isHtmlPreviewUrl } from "../src/shared/netPolicy.ts";
 import { AccountAuthManager, AccountVault, resolveAccountConfigFromEnv } from "./accountAuth.ts";
 import { CredentialStore } from "./credentials.ts";
+import { detectLocalClaudeBinary, resolveUserShellPath } from "./claudeCli.ts";
 import { HtmlPreviewStore, handleHtmlPreviewRequest } from "./htmlPreview.ts";
 import { fetchLoopbackProber, findServerBinary, HutSidecar, nodeProcessRunner, nodeSidecarFs, resolveHutPaths } from "./hutSidecar.ts";
 import { normalizeExternalUrl, registerIpcHandlers } from "./ipc.ts";
@@ -149,6 +150,14 @@ const hutSidecar = new HutSidecar({
   runner: nodeProcessRunner,
   prober: fetchLoopbackProber,
   fs: nodeSidecarFs,
+  resolveShellPath: () => resolveUserShellPath(process.platform),
+  resolveAgentCommand: (pathEnv) =>
+    detectLocalClaudeBinary({
+      platform: process.platform,
+      homeDir: hutPaths.homeDir,
+      searchPath: pathEnv,
+      shellPath: null,
+    }) ?? "claude",
   onLoginItemChange: (openAtLogin) => {
     if (process.platform === "win32") {
       try {

@@ -113,6 +113,7 @@ fn the_document_lists_the_slice_s_routes() {
         ("PUT", paths::AGENT_PROVIDER),
         ("DELETE", paths::AGENT_PROVIDER),
         ("POST", paths::AGENT_PROVIDER_TEST),
+        ("GET", paths::AGENT_PROVIDER_CLAUDE),
         ("GET", paths::AGENT_CLI_ACCOUNTS),
         ("GET", paths::WAITLISTS),
         ("PUT", paths::WAITLIST),
@@ -705,6 +706,20 @@ const COVERED: &[Covered] = &[
         status: 502,
         name: "a_provider_that_does_not_answer_saves_nothing",
         test: crate::agent_provider::a_provider_that_does_not_answer_saves_nothing,
+    },
+    Covered {
+        method: "GET",
+        path: paths::AGENT_PROVIDER_CLAUDE,
+        status: 200,
+        name: "claude_cli_status_probes_all_states_and_overrides",
+        test: crate::agent_provider::claude_cli_status_probes_all_states_and_overrides,
+    },
+    Covered {
+        method: "GET",
+        path: paths::AGENT_PROVIDER_CLAUDE,
+        status: 401,
+        name: "only_a_signed_in_device_reads_tests_or_changes_the_provider",
+        test: crate::agent_provider::only_a_signed_in_device_reads_tests_or_changes_the_provider,
     },
     Covered {
         method: "GET",

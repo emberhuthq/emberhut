@@ -1,5 +1,6 @@
 //! The schemas (the `openapi` feature) name the fields as the wire does.
 
+use emberhut_api::agent_provider::{ClaudeCliStatus, ClaudeStatusQuery};
 use emberhut_api::chat::HistoryQuery;
 use emberhut_api::chrome::{ChromeAction, ChromeReply};
 use emberhut_api::error::ErrorBody;
@@ -97,6 +98,7 @@ fn document() -> Value {
     components = with::<ProgramAskRequest>(components);
     components = with::<ProgramAskReply>(components);
     components = with::<TaskAnswers>(components);
+    components = with::<ClaudeCliStatus>(components);
     let json = OpenApiBuilder::new()
         .components(Some(components.build()))
         .build()
@@ -252,4 +254,9 @@ fn queries_are_query_parameters() {
         .map(|p| p.name)
         .collect();
     assert_eq!(names, ["name"]);
+    let names: Vec<String> = ClaudeStatusQuery::into_params(|| Some(ParameterIn::Query))
+        .into_iter()
+        .map(|p| p.name)
+        .collect();
+    assert_eq!(names, ["binaryPath", "configDir"]);
 }

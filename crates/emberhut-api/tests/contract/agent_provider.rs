@@ -1,6 +1,9 @@
 //! The agent's model provider: what the apps send, and what they read back about it.
 
-use emberhut_api::agent_provider::{AgentProvider, ProviderKind, ProviderRequest, ProviderTest};
+use emberhut_api::agent_provider::{
+    AgentProvider, ClaudeCliState, ClaudeCliStatus, ClaudeStatusQuery, ProviderKind,
+    ProviderRequest, ProviderTest,
+};
 use emberhut_api::time::Timestamp;
 use serde_json::json;
 
@@ -60,4 +63,59 @@ fn a_request_is_camel_case_and_its_debug_leaves_the_key_out() {
     assert!(shown.contains("models.example"), "{shown}");
     let bare: ProviderRequest = from_value(json!({ "provider": "ollama" }));
     assert_eq!(to_value(&bare), json!({ "provider": "ollama" }));
+}
+
+#[test]
+fn claude_cli_status_and_query_round_trip_and_tolerate_unknown_fields() {
+    let status: ClaudeCliStatus = assert_round_trip("claude_cli_status.json");
+    assert_eq!(status.state, ClaudeCliState::Ready);
+    assert!(status.logged_in);
+    assert_eq!(
+        status.binary_path.as_deref(),
+        Some("/home/example/.local/bin/claude")
+    );
+    assert_eq!(status.subscription.as_deref(), Some("Claude Max (20x)"));
+    assert_eq!(status.email.as_deref(), Some("user@example.com"));
+
+    let mut body = fixture("claude_cli_status.json");
+    with_unknown_fields(&mut body);
+    assert_eq!(from_value::<ClaudeCliStatus>(body), status);
+
+    let future_state: ClaudeCliStatus = from_value(json!({
+        "state": "needs_update",
+        "loggedIn": false
+    }));
+    assert_eq!(future_state.state, ClaudeCliState::from("needs_update"));
+    assert_eq!(to_value(&future_state)["state"], json!("needs_update"));
+
+    let query = ClaudeStatusQuery {
+        binary_path: Some("/opt/bin/my claude".to_owned()),
+        config_dir: Some("~/profiles/work".to_owned()),
+    };
+    assert_eq!(
+        query.to_query(),
+        "binaryPath=%2Fopt%2Fbin%2Fmy%20claude&configDir=~%2Fprofiles%2Fwork"
+    );
+    assert_eq!(ClaudeStatusQuery::default().to_query(), "");
+
+    let claude_request: ProviderRequest = from_value(json!({
+        "provider": "claude",
+        "binaryPath": "/home/example/.local/bin/claude",
+        "configDir": "/home/example/.claude-work"
+    }));
+    assert_eq!(
+        to_value(&claude_request),
+        json!({
+            "provider": "claude",
+            "binaryPath": "/home/example/.local/bin/claude",
+            "configDir": "/home/example/.claude-work"
+        })
+    );
+
+    let test_with_claude: ProviderTest = from_value(json!({
+        "checked": true,
+        "models": [],
+        "claude": fixture("claude_cli_status.json")
+    }));
+    assert_eq!(test_with_claude.claude, Some(status));
 }

@@ -5,8 +5,11 @@
 //! No answer carries a key.
 
 use axum::Json;
-use axum::extract::State;
-use emberhut_api::agent_provider::{AgentProvider, ProviderRequest, ProviderTest};
+use axum::extract::rejection::QueryRejection;
+use axum::extract::{Query, State};
+use emberhut_api::agent_provider::{
+    AgentProvider, ClaudeCliStatus, ClaudeStatusQuery, ProviderRequest, ProviderTest,
+};
 use emberhut_api::error::ErrorBody;
 
 use crate::app::AppState;
@@ -129,4 +132,34 @@ pub(super) async fn test(
     SignedIn::acting(device)?;
     let Valid(body) = body?;
     Ok(Json(app.agent_provider().test(&body).await?))
+}
+
+/// Probes the host's Claude Code CLI binary and authentication status (read-only), optionally
+/// using `binaryPath` or `configDir` query overrides.
+#[utoipa::path(
+    get,
+    path = "/api/agent/provider/claude",
+    tag = "agent",
+    security(("bearer" = [])),
+    params(ClaudeStatusQuery),
+    responses(
+        (status = 200, description = "Live Claude CLI detection and auth status", body = ClaudeCliStatus),
+        (status = 401, description = "No signed-in device (in either auth mode)", body = ErrorBody),
+    )
+)]
+pub(super) async fn claude_status(
+    State(app): State<AppState>,
+    device: Result<SignedIn, ApiError>,
+    query: Result<Query<ClaudeStatusQuery>, QueryRejection>,
+) -> Result<Json<ClaudeCliStatus>, ApiError> {
+    SignedIn::acting(device)?;
+    let Query(query) = query.unwrap_or_default();
+    app.agent_provider()
+        .claude_status(&query)
+        .await
+        .map(Json)
+        .map_err(|error| {
+            tracing::error!(error = %CauseChain(&error), "Claude CLI status probe failed");
+            ApiError::Internal
+        })
 }

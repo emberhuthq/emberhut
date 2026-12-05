@@ -70,8 +70,8 @@ const SETTINGS_NAV: readonly NavMeta[] = [
   {
     id: "credentials",
     group: "Runtime",
-    label: "Credentials",
-    keywords: "api key anthropic openai deepseek openrouter ollama endpoint",
+    label: "Model & Credentials",
+    keywords: "claude subscription cli oauth api key anthropic openai deepseek openrouter ollama endpoint",
     icon: <Icon name="key" className="h-4 w-4" />,
   },
   {

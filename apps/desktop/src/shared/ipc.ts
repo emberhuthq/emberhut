@@ -328,7 +328,39 @@ export const IPC_CHANNELS = {
   CACHE_WRITE_ROOM: "emberhut:cache:writeRoom",
   CACHE_CLEAR_SERVER: "emberhut:cache:clearServer",
   CACHE_CLEAR_ALL: "emberhut:cache:clearAll",
+  CLAUDE_STATUS: "emberhut:claude:status",
+  CLAUDE_SIGN_IN: "emberhut:claude:signIn",
+  CLAUDE_INSTALL: "emberhut:claude:install",
 } as const;
+
+export type ClaudeCliState = "ready" | "installed_not_logged_in" | "not_installed" | "error";
+
+export interface ClaudeProbeOptions {
+  binaryPath?: string;
+  configDir?: string;
+}
+
+export interface ClaudeCliStatusSnapshot {
+  state: ClaudeCliState;
+  binaryPath?: string;
+  version?: string;
+  loggedIn: boolean;
+  authMethod?: string;
+  subscription?: string;
+  email?: string;
+  orgName?: string;
+  configDir?: string;
+  detail?: string;
+  installCommand?: string;
+  loginCommand?: string;
+}
+
+export interface ClaudeActionResult {
+  launched: boolean;
+  command: string;
+  method?: string;
+  detail?: string;
+}
 
 /** Narrow typed IPC bridge exposed to the renderer via `contextBridge`. */
 export interface EmberhutBridge {
@@ -417,5 +449,10 @@ export interface EmberhutBridge {
     writeRoom: (snapshot: SnapshotRoomData) => Promise<void>;
     clearServer: (serverUrl: string) => Promise<void>;
     clearAll: () => Promise<void>;
+  };
+  claude?: {
+    getStatus: (options?: ClaudeProbeOptions) => Promise<ClaudeCliStatusSnapshot>;
+    signIn: (options?: ClaudeProbeOptions) => Promise<ClaudeActionResult>;
+    install: () => Promise<ClaudeActionResult>;
   };
 }

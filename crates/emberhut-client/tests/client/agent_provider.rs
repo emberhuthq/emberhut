@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use emberhut_api::agent_provider::{ProviderKind, ProviderRequest};
+use emberhut_api::agent_provider::{ClaudeCliState, ProviderKind, ProviderRequest};
 use emberhut_client::Error;
 use serde_json::json;
 
@@ -16,6 +16,8 @@ fn request(model: Option<&str>) -> ProviderRequest {
         base_url: None,
         model: model.map(str::to_owned),
         fast_model: None,
+        binary_path: None,
+        config_dir: None,
     }
 }
 
@@ -95,6 +97,8 @@ fn a_quick_check_gives_up_once_its_time_is_out() {
         base_url: None,
         model: None,
         fast_model: None,
+        binary_path: None,
+        config_dir: None,
     };
     let error = server
         .client(fresh("r1"))
@@ -104,5 +108,40 @@ fn a_quick_check_gives_up_once_its_time_is_out() {
     assert_eq!(
         server.requests_to("/api/agent/provider/test")[0].json(),
         json!({ "provider": "ollama" })
+    );
+}
+
+#[test]
+fn claude_cli_status_probes_default_and_custom_query_params() {
+    let server = TestServer::start(|_| {
+        Reply::Json(
+            200,
+            json!({
+                "state": "installed_not_logged_in",
+                "binaryPath": "/opt/claude/bin/claude",
+                "version": "2.1.322",
+                "loggedIn": false
+            }),
+        )
+    });
+    let client = server.client(fresh("r1"));
+    let bare = client.claude_cli_status().unwrap();
+    assert_eq!(bare.state, ClaudeCliState::InstalledNotLoggedIn);
+    assert!(!bare.logged_in);
+
+    let custom = client
+        .claude_cli_status_with(
+            Some("/opt/claude/bin/claude"),
+            Some("/home/example/.claude-alt"),
+        )
+        .unwrap();
+    assert_eq!(custom.version.as_deref(), Some("2.1.322"));
+
+    let requests = server.requests_to("/api/agent/provider/claude");
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[0].query, "");
+    assert_eq!(
+        requests[1].query,
+        "binaryPath=%2Fopt%2Fclaude%2Fbin%2Fclaude&configDir=%2Fhome%2Fexample%2F.claude-alt"
     );
 }

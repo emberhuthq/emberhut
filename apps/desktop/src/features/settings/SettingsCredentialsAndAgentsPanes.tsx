@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Agent, AgentProvider, Approver, Policy, ProviderKind, TrustedRequester } from "@/api/types.ts";
 import { Badge, Button, Card, CardBody, Dialog, Input, Select, Switch, Textarea, useToast, Icon } from "@/design-system/index.ts";
+import { ClaudeSubscriptionCard } from "@/features/onboarding/ClaudeSubscriptionCard.tsx";
+import { PROVIDER_CATALOG, buildProviderRequest, getProviderMeta } from "@/features/onboarding/providerCatalog.ts";
 import {
   PREVIEW_AGENTS,
   PREVIEW_AGENT_POLICIES,
@@ -9,17 +11,6 @@ import {
   PREVIEW_TRUSTED_REQUESTERS,
 } from "@/features/phase4PreviewData.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
-
-const PROVIDERS: Array<{ id: ProviderKind; label: string; defaultUrl: string }> = [
-  { id: "claude", label: "Claude Subscription / OAuth", defaultUrl: "" },
-  { id: "anthropic", label: "Anthropic API", defaultUrl: "https://api.anthropic.com" },
-  { id: "openai", label: "OpenAI API", defaultUrl: "https://api.openai.com/v1" },
-  { id: "deepseek", label: "DeepSeek", defaultUrl: "https://api.deepseek.com" },
-  { id: "openrouter", label: "OpenRouter", defaultUrl: "https://openrouter.ai/api/v1" },
-  { id: "ollama", label: "Ollama (Local)", defaultUrl: "http://127.0.0.1:11434" },
-  { id: "anthropic-compatible", label: "Anthropic-Compatible", defaultUrl: "" },
-  { id: "openai-compatible", label: "OpenAI-Compatible", defaultUrl: "" },
-];
 
 const CORE_LOCKED_POLICIES = [
   { kind: "shell_destructive", label: "Destructive shell commands", status: "Always ask owner" },
@@ -45,17 +36,24 @@ export function SettingsCredentialsPane() {
   const store = useWorkspaceStoreApi();
   const { pushToast } = useToast();
   const connectionMode = useWorkspace((s) => s.connectionMode);
+  const activeUrl = useWorkspace((s) => s.activeUrl);
+  const hutUrl = useWorkspace((s) => s.hutStatus?.url);
   const isPreview = connectionMode === "preview";
+  const endpointUrl = activeUrl ?? hutUrl;
 
   const [current, setCurrent] = useState<AgentProvider>(() => (isPreview ? PREVIEW_PROVIDER : EMPTY_PROVIDER));
-  const [provider, setProvider] = useState<ProviderKind>(isPreview ? (PREVIEW_PROVIDER.provider ?? "anthropic") : "anthropic");
+  const [provider, setProvider] = useState<ProviderKind>(() => (isPreview ? (PREVIEW_PROVIDER.provider ?? "claude") : "claude"));
   const [apiKey, setApiKey] = useState("");
-  const [baseUrl, setBaseUrl] = useState(isPreview ? (PREVIEW_PROVIDER.baseUrl ?? "") : "");
-  const [model, setModel] = useState(isPreview ? (PREVIEW_PROVIDER.model ?? "") : "");
-  const [fastModel, setFastModel] = useState(isPreview ? (PREVIEW_PROVIDER.fastModel ?? "") : "");
+  const [baseUrl, setBaseUrl] = useState(() => (isPreview ? (PREVIEW_PROVIDER.baseUrl ?? "") : ""));
+  const [model, setModel] = useState(() => (isPreview ? (PREVIEW_PROVIDER.model ?? "") : ""));
+  const [fastModel, setFastModel] = useState(() => (isPreview ? (PREVIEW_PROVIDER.fastModel ?? "") : ""));
+  const [binaryPath, setBinaryPath] = useState(() => (isPreview ? (PREVIEW_PROVIDER.binaryPath ?? "") : ""));
+  const [configDir, setConfigDir] = useState(() => (isPreview ? (PREVIEW_PROVIDER.configDir ?? "") : ""));
   const [testing, setTesting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [discoveredModels, setDiscoveredModels] = useState<string[]>([]);
+
+  const providerMeta = getProviderMeta(provider);
 
   useEffect(() => {
     const client = store.getState().getClient();
@@ -65,10 +63,12 @@ export function SettingsCredentialsPane() {
       .getAgentProvider(ctrl.signal)
       .then((res) => {
         setCurrent(res);
-        if (res.provider) setProvider(res.provider);
+        setProvider(res.provider ?? "claude");
         setBaseUrl(res.baseUrl ?? "");
         setModel(res.model ?? "");
         setFastModel(res.fastModel ?? "");
+        setBinaryPath(res.binaryPath ?? "");
+        setConfigDir(res.configDir ?? "");
       })
       .catch(() => undefined);
     return () => ctrl.abort();
@@ -83,13 +83,27 @@ export function SettingsCredentialsPane() {
     }
     setTesting(true);
     try {
-      const res = await client.testAgentProvider({
-        provider,
-        ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
-        ...(baseUrl.trim() ? { baseUrl: baseUrl.trim() } : {}),
-        ...(model.trim() ? { model: model.trim() } : {}),
-      });
+      const res = await client.testAgentProvider(
+        buildProviderRequest({
+          provider,
+          apiKey,
+          baseUrl,
+          model,
+          binaryPath,
+          configDir,
+        }),
+      );
       setDiscoveredModels(res.models.map((m) => m.id));
+      if (provider === "claude" && res.claude) {
+        const ready = res.claude.state === "ready";
+        pushToast({
+          title: ready
+            ? `Claude Code ready${res.claude.subscription ? ` (${res.claude.subscription})` : ""}`
+            : (res.claude.detail ?? "Claude Code requires setup or sign-in"),
+          tone: ready ? "success" : "warn",
+        });
+        return;
+      }
       pushToast({
         title: res.checked ? `Connected (${res.models.length} models)` : "Check returned warnings",
         tone: res.checked ? "success" : "warn",
@@ -106,32 +120,38 @@ export function SettingsCredentialsPane() {
     if (!client || connectionMode === "preview") {
       setCurrent({
         provider,
-        keySet: Boolean(apiKey.trim() || current.keySet),
-        keyHint: apiKey.trim() ? `…${apiKey.trim().slice(-4)}` : current.keyHint,
-        baseUrl: baseUrl.trim() || undefined,
+        keySet: providerMeta.takesKey === "no" ? false : Boolean(apiKey.trim() || current.keySet),
+        keyHint: apiKey.trim() && providerMeta.takesKey !== "no" ? `…${apiKey.trim().slice(-4)}` : current.keyHint,
+        baseUrl: providerMeta.takesBaseUrl !== "no" ? baseUrl.trim() || undefined : undefined,
         model: model.trim() || undefined,
         fastModel: fastModel.trim() || undefined,
+        binaryPath: providerMeta.takesCliPaths ? binaryPath.trim() || undefined : undefined,
+        configDir: providerMeta.takesCliPaths ? configDir.trim() || undefined : undefined,
         usable: true,
         inUse: true,
       });
       setApiKey("");
-      pushToast({ title: "Saved provider credentials", tone: "success" });
+      pushToast({ title: "Saved provider configuration", tone: "success" });
       return;
     }
     setSaving(true);
     try {
-      const next = await client.saveAgentProvider({
-        provider,
-        ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
-        ...(baseUrl.trim() ? { baseUrl: baseUrl.trim() } : {}),
-        ...(model.trim() ? { model: model.trim() } : {}),
-        ...(fastModel.trim() ? { fastModel: fastModel.trim() } : {}),
-      });
+      const next = await client.saveAgentProvider(
+        buildProviderRequest({
+          provider,
+          apiKey,
+          baseUrl,
+          model,
+          fastModel,
+          binaryPath,
+          configDir,
+        }),
+      );
       setCurrent(next);
       setApiKey("");
-      pushToast({ title: "Provider credentials saved", tone: "success" });
+      pushToast({ title: "Provider configuration saved", tone: "success" });
     } catch (err) {
-      pushToast({ title: err instanceof Error ? err.message : "Could not save credentials", tone: "danger" });
+      pushToast({ title: err instanceof Error ? err.message : "Could not save provider", tone: "danger" });
     } finally {
       setSaving(false);
     }
@@ -140,60 +160,87 @@ export function SettingsCredentialsPane() {
   const handleForget = async () => {
     const client = store.getState().getClient();
     if (!client || connectionMode === "preview") {
-      setCurrent({ provider, keySet: false, usable: false, inUse: false });
+      setCurrent({ keySet: false, usable: false, inUse: false });
       setApiKey("");
-      pushToast({ title: "Cleared stored API key", tone: "info" });
+      setBinaryPath("");
+      setConfigDir("");
+      pushToast({ title: "Cleared stored provider settings", tone: "info" });
       return;
     }
     const next = await client.forgetAgentProvider();
     setCurrent(next);
     setApiKey("");
-    pushToast({ title: "API key removed from server vault", tone: "info" });
+    setBaseUrl("");
+    setBinaryPath("");
+    setConfigDir("");
+    pushToast({ title: "Saved provider configuration removed", tone: "info" });
   };
 
   return (
     <div className="flex flex-col gap-5" data-testid="settings-pane-credentials">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-[16px] font-semibold text-[var(--eh-text)]">Model Credentials</h2>
+          <h2 className="text-[16px] font-semibold text-[var(--eh-text)]">Model &amp; Credentials</h2>
           <p className="text-[12.5px] text-[var(--eh-text-muted)]">
-            Configure upstream API keys, compatible base URLs, and default model IDs.
+            Connect your Claude subscription via Claude Code, or configure API keys and custom endpoints.
           </p>
         </div>
         <Badge tone={current.usable ? "success" : "neutral"} dot>
-          {current.usable ? `Active${current.keyHint ? ` (${current.keyHint})` : ""}` : "Not configured"}
+          {current.usable
+            ? current.provider === "claude"
+              ? "Active (Claude Subscription)"
+              : `Active${current.keyHint ? ` (${current.keyHint})` : ""}`
+            : "Not configured"}
         </Badge>
       </div>
 
       <Card>
         <CardBody className="flex flex-col gap-3.5 py-3.5">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className={providerMeta.takesKey !== "no" ? "grid grid-cols-1 gap-3 sm:grid-cols-2" : "flex flex-col gap-3"}>
             <Select
               label="Provider"
               value={provider}
               onChange={(val) => {
                 setProvider(val);
-                const meta = PROVIDERS.find((p) => p.id === val);
-                if (meta && !baseUrl) setBaseUrl(meta.defaultUrl);
+                const meta = getProviderMeta(val);
+                setBaseUrl(meta.takesBaseUrl !== "no" ? meta.defaultUrl : "");
               }}
-              options={PROVIDERS.map((p) => ({ value: p.id, label: p.label }))}
+              options={PROVIDER_CATALOG.map((p) => ({ value: p.id, label: p.label }))}
             />
-            <Input
-              label="API Key"
-              type="password"
-              value={apiKey}
-              onChange={(e) => setApiKey(e.target.value)}
-              placeholder={current.keySet ? `Stored (${current.keyHint ?? "set"}) — enter to replace` : "Enter API key"}
-            />
+            {providerMeta.takesKey !== "no" && (
+              <Input
+                label={providerMeta.takesKey === "optional" ? "API Key (optional)" : "API Key"}
+                type="password"
+                value={apiKey}
+                onChange={(e) => setApiKey(e.target.value)}
+                placeholder={current.keySet ? `Stored (${current.keyHint ?? "set"}) — enter to replace` : "Enter API key"}
+              />
+            )}
           </div>
 
-          <Input
-            label="Base URL (optional for default cloud endpoints)"
-            monospace
-            value={baseUrl}
-            onChange={(e) => setBaseUrl(e.target.value)}
-            placeholder="https://api.anthropic.com"
-          />
+          {provider === "claude" && (
+            <ClaudeSubscriptionCard
+              compact
+              client={store.getState().getClient()}
+              endpointUrl={endpointUrl}
+              isPreview={isPreview}
+              binaryPath={binaryPath}
+              configDir={configDir}
+              onBinaryPathChange={setBinaryPath}
+              onConfigDirChange={setConfigDir}
+              onSwitchToApiKey={() => setProvider("anthropic")}
+            />
+          )}
+
+          {providerMeta.takesBaseUrl !== "no" && (
+            <Input
+              label={providerMeta.takesBaseUrl === "required" ? "Base URL" : "Base URL (optional for default cloud endpoints)"}
+              monospace
+              value={baseUrl}
+              onChange={(e) => setBaseUrl(e.target.value)}
+              placeholder={providerMeta.defaultUrl || "https://api.example.com/v1"}
+            />
+          )}
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Input
@@ -232,12 +279,12 @@ export function SettingsCredentialsPane() {
             <Button
               size="sm"
               variant="ghost"
-              disabled={!current.keySet}
+              disabled={!current.keySet && !current.provider}
               onClick={() => {
                 handleForget().catch(() => undefined);
               }}
             >
-              Forget key
+              Forget saved provider
             </Button>
             <div className="flex items-center gap-2">
               <Button
@@ -249,7 +296,7 @@ export function SettingsCredentialsPane() {
                   handleTest().catch(() => undefined);
                 }}
               >
-                Test connection
+                {provider === "claude" ? "Check CLI status" : "Test connection"}
               </Button>
               <Button
                 size="sm"
@@ -260,7 +307,7 @@ export function SettingsCredentialsPane() {
                   handleSave().catch(() => undefined);
                 }}
               >
-                Save credentials
+                {provider === "claude" ? "Save subscription settings" : "Save credentials"}
               </Button>
             </div>
           </div>

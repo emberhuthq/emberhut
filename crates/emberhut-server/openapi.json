@@ -3266,6 +3266,62 @@
         ]
       }
     },
+    "/api/agent/provider/claude": {
+      "get": {
+        "tags": [
+          "agent"
+        ],
+        "summary": "Probes the host's Claude Code CLI binary and authentication status (read-only), optionally\nusing `binaryPath` or `configDir` query overrides.",
+        "operationId": "claude_status",
+        "parameters": [
+          {
+            "name": "binaryPath",
+            "in": "query",
+            "description": "Optional custom path to the `claude` CLI binary to probe instead of auto-detection.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "configDir",
+            "in": "query",
+            "description": "Optional `CLAUDE_CONFIG_DIR` to probe for a separate Claude account profile.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Live Claude CLI detection and auth status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaudeCliStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No signed-in device (in either auth mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/agent/accounts": {
       "get": {
         "tags": [
@@ -12408,11 +12464,25 @@
             ],
             "description": "The model for quick side calls saved, when one was given."
           },
+          "binaryPath": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Custom `claude` binary path saved for `claude`, when set."
+          },
+          "configDir": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Custom `CLAUDE_CONFIG_DIR` saved for `claude`, when set."
+          },
           "checkedAt": {
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Timestamp",
-                "description": "When the provider last accepted what is saved; left out when the server didn't check it\n(a key put in the secrets folder by hand, or `claude`, which only the CLI can check)."
+                "description": "When the provider last accepted what is saved; left out when the server didn't check it\n(a key put in the secrets folder by hand, or an unchecked `claude` save)."
               },
               {
                 "type": "null"
@@ -15575,6 +15645,90 @@
               "null"
             ],
             "description": "What went wrong the last time its use was read."
+          }
+        }
+      },
+      "ClaudeCliState": {
+        "type": "string",
+        "description": "One of: ready, installed_not_logged_in, not_installed, error. A newer server may send another word; clients keep it as it is.",
+        "examples": [
+          "ready",
+          "installed_not_logged_in",
+          "not_installed",
+          "error"
+        ]
+      },
+      "ClaudeCliStatus": {
+        "type": "object",
+        "description": "Live detection and authentication status of the Claude Code CLI (`GET /api/agent/provider/claude`).",
+        "required": [
+          "state",
+          "loggedIn"
+        ],
+        "properties": {
+          "state": {
+            "$ref": "#/components/schemas/ClaudeCliState",
+            "description": "Current state of the Claude Code CLI."
+          },
+          "binaryPath": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Resolved executable path on the server host, when found."
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Reported CLI version string (for example `2.1.322`), when available."
+          },
+          "loggedIn": {
+            "type": "boolean",
+            "description": "Whether the CLI reports an active login."
+          },
+          "authMethod": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Authentication method reported by the CLI (for example `claude.ai`), when logged in."
+          },
+          "subscription": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Human-readable subscription tier or plan label (for example `Claude Max (20x)`)."
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Signed-in account email reported by the CLI, when available."
+          },
+          "orgName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Organization name reported by the CLI, when available."
+          },
+          "configDir": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Effective `CLAUDE_CONFIG_DIR` reported or probed, when available."
+          },
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Diagnostic or next-step guidance for the owner."
           }
         }
       },
@@ -23147,6 +23301,20 @@
               "null"
             ],
             "description": "The model for quick side calls (titles, summaries, the guard's judge); none: the\nprovider's default (`deepseek-v4-flash` for `deepseek`) or `model`."
+          },
+          "binaryPath": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional custom path to the `claude` binary when `provider` is `claude`."
+          },
+          "configDir": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional `CLAUDE_CONFIG_DIR` for multi-account isolation when `provider` is `claude`."
           }
         }
       },
@@ -23170,7 +23338,7 @@
         "properties": {
           "checked": {
             "type": "boolean",
-            "description": "The provider was asked: no for `claude`, which only the agent CLI itself can check."
+            "description": "Whether the provider check succeeded (`true` for verified keys/endpoints or a ready `claude` CLI)."
           },
           "models": {
             "type": "array",
@@ -23178,6 +23346,17 @@
               "$ref": "#/components/schemas/ProviderModel"
             },
             "description": "The models it lists, as it lists them; empty when it lists none or wasn't asked."
+          },
+          "claude": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ClaudeCliStatus",
+                "description": "Live Claude CLI probe details when testing `claude`, if probed."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },

@@ -162,19 +162,49 @@ impl ProcessSpawner {
     }
 }
 
+fn resolve_program_and_path(launch: &Launch) -> (PathBuf, Option<std::ffi::OsString>) {
+    let resolved_program =
+        if crate::services::agent_provider::claude_cli::is_bare_claude(&launch.program) {
+            crate::services::agent_provider::claude_cli::resolve_claude_binary_sync(None)
+                .unwrap_or_else(|| launch.program.clone())
+        } else {
+            launch.program.clone()
+        };
+    let joined_path = resolved_program
+        .parent()
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .filter(|_| !launch.env.iter().any(|(name, _)| name == "PATH"))
+        .and_then(|parent| {
+            let mut dirs = vec![parent.to_path_buf()];
+            if let Some(current_path) = std::env::var_os("PATH") {
+                for dir in std::env::split_paths(&current_path) {
+                    if !dir.as_os_str().is_empty() && !dirs.contains(&dir) {
+                        dirs.push(dir);
+                    }
+                }
+            }
+            std::env::join_paths(dirs).ok()
+        });
+    (resolved_program, joined_path)
+}
+
 impl CliSpawner for ProcessSpawner {
     fn spawn(&self, launch: &Launch) -> Result<CliPipes, SpawnError> {
         let failed = |source| SpawnError {
             program: launch.program.display().to_string(),
             source,
         };
-        let mut command = tokio::process::Command::new(&launch.program);
+        let (resolved_program, joined_path) = resolve_program_and_path(launch);
+        let mut command = tokio::process::Command::new(&resolved_program);
         command
             .args(&launch.args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
+        if let Some(joined) = joined_path {
+            command.env("PATH", joined);
+        }
         for name in &launch.env_remove {
             command.env_remove(name);
         }

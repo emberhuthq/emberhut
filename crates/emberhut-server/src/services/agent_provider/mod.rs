@@ -26,15 +26,18 @@
 
 pub mod bridge;
 mod check;
+pub mod claude_cli;
 mod env;
 mod thinks;
 
 use std::fmt;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use base64::Engine as _;
 use emberhut_api::agent_provider::{
-    AgentProvider, ProviderKind, ProviderModel, ProviderRequest, ProviderTest,
+    AgentProvider, ClaudeCliState, ClaudeCliStatus, ClaudeStatusQuery, ProviderKind, ProviderModel,
+    ProviderRequest, ProviderTest,
 };
 use emberhut_api::time::Timestamp;
 use emberhut_core::Clock;
@@ -45,6 +48,7 @@ pub use check::{
     ANTHROPIC_VERSION, HttpProviderApi, NoProviderApi, OLLAMA_SINCE, ProviderApi, ProviderCheck,
     Target,
 };
+pub use claude_cli::{ClaudeCliProbe, ClaudeProbeRequest, NoClaudeProbe, SystemClaudeProbe};
 pub use env::{MODEL_VARS, OLLAMA_TOKEN, ProviderEnv};
 pub use thinks::{Heard, ThinksWith};
 
@@ -62,6 +66,9 @@ const KEY_LENGTH: std::ops::RangeInclusive<usize> = 8..=512;
 /// The longest model name taken.
 const MODEL_LENGTH: usize = 200;
 
+/// The longest path override accepted (`binaryPath` / `configDir`).
+const PATH_LENGTH: usize = 1024;
+
 /// What is saved besides the key.
 const SAVED: SettingKey<Saved> = SettingKey::new("agentProvider");
 
@@ -76,6 +83,10 @@ struct Saved {
     model: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     fast_model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    binary_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    config_dir: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     checked: Option<Checked>,
 }
@@ -262,6 +273,13 @@ impl Provider {
         }
     }
 
+    const fn takes_cli_paths(self) -> Takes {
+        match self {
+            Self::Claude => Takes::Optional,
+            _ => Takes::No,
+        }
+    }
+
     /// The secrets folder's file with its key.
     #[must_use]
     pub fn secret(self) -> String {
@@ -282,6 +300,10 @@ pub struct Current {
     pub model: Option<String>,
     /// The model for quick side calls, when one was given.
     pub fast_model: Option<String>,
+    /// Custom `claude` binary path for `claude`, when one was given.
+    pub binary_path: Option<String>,
+    /// Custom `CLAUDE_CONFIG_DIR` for `claude`, when one was given.
+    pub config_dir: Option<String>,
     checked: Option<Checked>,
 }
 
@@ -334,6 +356,8 @@ impl ProviderStore {
             base_url: None,
             model: None,
             fast_model: None,
+            binary_path: None,
+            config_dir: None,
             checked: None,
         });
         Ok(Some(Current {
@@ -342,6 +366,8 @@ impl ProviderStore {
             base_url: saved.base_url,
             model: saved.model,
             fast_model: saved.fast_model,
+            binary_path: saved.binary_path,
+            config_dir: saved.config_dir,
             checked: saved.checked,
         }))
     }
@@ -449,6 +475,8 @@ pub struct ProviderParts {
     pub clock: Arc<dyn Clock>,
     /// What checks a provider.
     pub api: Arc<dyn ProviderApi>,
+    /// What probes the local Claude Code CLI and its auth status.
+    pub claude_probe: Arc<dyn ClaudeCliProbe>,
     /// How the agent CLI signs in.
     pub login: AgentLogin,
 }
@@ -464,6 +492,8 @@ struct Wanted {
     target: Target,
     model: Option<String>,
     fast_model: Option<String>,
+    binary_path: Option<String>,
+    config_dir: Option<String>,
 }
 
 impl AgentProviderService {
@@ -520,8 +550,92 @@ impl AgentProviderService {
             base_url: current.base_url,
             model: current.model,
             fast_model: current.fast_model,
+            binary_path: current.binary_path,
+            config_dir: current.config_dir,
             checked_at,
         })
+    }
+
+    /// Probes the host's `claude` CLI using optional overrides in `query` (falling back to the
+    /// saved `claude` provider's `binary_path` and `config_dir` when set).
+    ///
+    /// # Errors
+    ///
+    /// [`DbError`] when the setting can't be read.
+    pub async fn claude_status(
+        &self,
+        query: &ClaudeStatusQuery,
+    ) -> Result<ClaudeCliStatus, DbError> {
+        let current = self
+            .parts
+            .store
+            .current()
+            .await?
+            .filter(|c| c.provider == Provider::Claude);
+        let clean = |s: Option<&str>| {
+            s.map(str::trim)
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from)
+        };
+        let request = ClaudeProbeRequest {
+            binary_path: clean(query.binary_path.as_deref()).or_else(|| {
+                current
+                    .as_ref()
+                    .and_then(|c| clean(c.binary_path.as_deref()))
+            }),
+            config_dir: clean(query.config_dir.as_deref()).or_else(|| {
+                current
+                    .as_ref()
+                    .and_then(|c| clean(c.config_dir.as_deref()))
+            }),
+        };
+        Ok(self
+            .parts
+            .claude_probe
+            .probe(&request)
+            .await
+            .unwrap_or_else(|| ClaudeCliStatus {
+                state: ClaudeCliState::Error,
+                binary_path: None,
+                version: None,
+                logged_in: false,
+                auth_method: None,
+                subscription: None,
+                email: None,
+                org_name: None,
+                config_dir: request.config_dir.map(|p| p.display().to_string()),
+                detail: Some(
+                    "Claude CLI probing is unavailable on this server instance.".to_owned(),
+                ),
+            }))
+    }
+
+    /// Probes the host's `claude` CLI when probing is enabled (`None` when disabled, as in tests).
+    ///
+    /// # Errors
+    ///
+    /// [`DbError`] when the setting can't be read.
+    pub async fn live_claude_status(&self) -> Result<Option<ClaudeCliStatus>, DbError> {
+        let current = self
+            .parts
+            .store
+            .current()
+            .await?
+            .filter(|c| c.provider == Provider::Claude);
+        let clean = |s: Option<&str>| {
+            s.map(str::trim)
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from)
+        };
+        let request = ClaudeProbeRequest {
+            binary_path: current
+                .as_ref()
+                .and_then(|c| clean(c.binary_path.as_deref())),
+            config_dir: current
+                .as_ref()
+                .and_then(|c| clean(c.config_dir.as_deref())),
+        };
+        Ok(self.parts.claude_probe.probe(&request).await)
     }
 
     /// Checks `request` with its provider, saving nothing.
@@ -533,10 +647,29 @@ impl AgentProviderService {
     /// pass.
     pub async fn test(&self, request: &ProviderRequest) -> Result<ProviderTest, ProviderError> {
         let wanted = wanted(request)?;
+        if wanted.target.provider == Provider::Claude {
+            let probe_req = ClaudeProbeRequest {
+                binary_path: wanted.binary_path.as_deref().map(PathBuf::from),
+                config_dir: wanted.config_dir.as_deref().map(PathBuf::from),
+            };
+            return Ok(match self.parts.claude_probe.probe(&probe_req).await {
+                Some(status) => ProviderTest {
+                    checked: status.state == ClaudeCliState::Ready,
+                    models: Vec::new(),
+                    claude: Some(status),
+                },
+                None => ProviderTest {
+                    checked: false,
+                    models: Vec::new(),
+                    claude: None,
+                },
+            });
+        }
         let models = self.check(&wanted.target).await?;
         Ok(ProviderTest {
-            checked: wanted.target.provider != Provider::Claude,
+            checked: true,
             models,
+            claude: None,
         })
     }
 
@@ -553,6 +686,8 @@ impl AgentProviderService {
             target,
             model,
             fast_model,
+            binary_path,
+            config_dir,
         } = wanted(request)?;
         let provider = target.provider;
         // A test lists the models to choose from; what is saved needs one chosen.
@@ -563,16 +698,32 @@ impl AgentProviderService {
             )));
         }
         self.check(&target).await?;
-        let checked = (provider != Provider::Claude).then(|| Checked {
-            at: timestamp_to_api(self.parts.clock.now()),
-            key: target.key.as_ref().map(fingerprint),
-        });
+        let checked = if provider == Provider::Claude {
+            let probe_req = ClaudeProbeRequest {
+                binary_path: binary_path.as_deref().map(PathBuf::from),
+                config_dir: config_dir.as_deref().map(PathBuf::from),
+            };
+            match self.parts.claude_probe.probe(&probe_req).await {
+                Some(status) if status.state == ClaudeCliState::Ready => Some(Checked {
+                    at: timestamp_to_api(self.parts.clock.now()),
+                    key: None,
+                }),
+                _ => None,
+            }
+        } else {
+            Some(Checked {
+                at: timestamp_to_api(self.parts.clock.now()),
+                key: target.key.as_ref().map(fingerprint),
+            })
+        };
         let saved = Saved {
             provider: provider.kind().as_str().to_owned(),
             base_url: target.base_url.clone(),
             model,
             fast_model,
-            checked,
+            binary_path,
+            config_dir,
+            checked: checked.clone(),
         };
         let store = &self.parts.store;
         // The setting first: one left behind by a failed write names a key that isn't saved,
@@ -591,6 +742,9 @@ impl AgentProviderService {
         .map_err(ProviderError::Storage)?;
         // A new provider: what the CLI's turns showed of the old one says nothing of it.
         store.forget_heard().await?;
+        if provider == Provider::Claude && checked.is_some() {
+            store.hear(Heard::Answered).await?;
+        }
         tracing::info!(
             provider = provider.kind().as_str(),
             "the agent's model provider was saved"
@@ -682,6 +836,24 @@ fn wanted(request: &ProviderRequest) -> Result<Wanted, ProviderError> {
     if !model.iter().chain(&fast_model).all(named) {
         return malformed("That isn't a model's name.".to_owned());
     }
+    let check_path = |raw: Option<String>, what: &str| -> Result<Option<String>, ProviderError> {
+        match (provider.takes_cli_paths(), raw) {
+            (Takes::No, Some(_)) => {
+                Err(ProviderError::Malformed(format!("{name} takes no {what}.")))
+            }
+            (_, Some(path)) => {
+                if path.chars().count() > PATH_LENGTH || path.chars().any(char::is_control) {
+                    return Err(ProviderError::Malformed(format!(
+                        "That isn't a valid {what}."
+                    )));
+                }
+                Ok(Some(path))
+            }
+            (_, None) => Ok(None),
+        }
+    };
+    let binary_path = check_path(given(&request.binary_path), "binary path")?;
+    let config_dir = check_path(given(&request.config_dir), "config directory")?;
     Ok(Wanted {
         target: Target {
             provider,
@@ -690,6 +862,8 @@ fn wanted(request: &ProviderRequest) -> Result<Wanted, ProviderError> {
         },
         model,
         fast_model,
+        binary_path,
+        config_dir,
     })
 }
 
@@ -758,6 +932,8 @@ mod tests {
             base_url: url.map(str::to_owned),
             model: Some("a-model".to_owned()),
             fast_model: None,
+            binary_path: None,
+            config_dir: None,
         }
     }
 

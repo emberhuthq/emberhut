@@ -6,7 +6,9 @@
 
 use std::time::Duration;
 
-use emberhut_api::agent_provider::{AgentProvider, ProviderRequest, ProviderTest};
+use emberhut_api::agent_provider::{
+    AgentProvider, ClaudeCliStatus, ClaudeStatusQuery, ProviderRequest, ProviderTest,
+};
 use emberhut_api::paths;
 
 use crate::exchange;
@@ -70,5 +72,32 @@ impl Client {
     /// As [`Client::agent_provider`].
     pub fn forget_agent_provider(&self) -> Result<AgentProvider, Error> {
         exchange::json(self.delete(paths::AGENT_PROVIDER)?)
+    }
+
+    /// Probes the host's Claude Code CLI and sign-in status (`GET /api/agent/provider/claude`).
+    ///
+    /// # Errors
+    ///
+    /// As [`Client::agent_provider`].
+    pub fn claude_cli_status(&self) -> Result<ClaudeCliStatus, Error> {
+        self.claude_cli_status_with(None, None)
+    }
+
+    /// Probes the host's Claude Code CLI using optional `binary_path` and `config_dir` overrides
+    /// (`GET /api/agent/provider/claude`).
+    ///
+    /// # Errors
+    ///
+    /// As [`Client::agent_provider`].
+    pub fn claude_cli_status_with(
+        &self,
+        binary_path: Option<&str>,
+        config_dir: Option<&str>,
+    ) -> Result<ClaudeCliStatus, Error> {
+        let query = ClaudeStatusQuery {
+            binary_path: binary_path.map(str::to_owned),
+            config_dir: config_dir.map(str::to_owned),
+        };
+        exchange::json(self.get(paths::AGENT_PROVIDER_CLAUDE, &query.to_query())?)
     }
 }

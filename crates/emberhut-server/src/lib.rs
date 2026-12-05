@@ -577,6 +577,13 @@ async fn dependencies(
             services::messaging::web::WebClient::new(http.clone()),
             &config.agent.anthropic_url,
         )),
+        claude_probe: Arc::new(services::agent_provider::SystemClaudeProbe::new(
+            config.agent.command.clone(),
+            std::env::var_os("HOME")
+                .filter(|v| !v.is_empty())
+                .or_else(|| std::env::var_os("USERPROFILE").filter(|v| !v.is_empty()))
+                .map(std::path::PathBuf::from),
+        )),
         agent_bridge: bridge,
         ..Dependencies::default()
     })

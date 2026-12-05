@@ -389,6 +389,8 @@ const browserFallbackBridge: EmberhutBridge = {
       return Promise.resolve();
     },
   },
+  // Desktop CLI probing/launching only exists in Electron; browser mode probes via the connected Hut HTTP API.
+  claude: undefined,
 };
 
 /** Returns the Electron preload bridge or a safe browser fallback for Vite preview & tests. */

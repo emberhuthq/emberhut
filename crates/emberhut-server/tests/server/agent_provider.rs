@@ -14,14 +14,18 @@ use axum::Router;
 use axum::extract::{Request, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use emberhut_api::agent_provider::{AgentProvider, ProviderKind, ProviderTest};
+use emberhut_api::agent_provider::{
+    AgentProvider, ClaudeCliState, ClaudeCliStatus, ProviderKind, ProviderTest,
+};
 use emberhut_api::paths;
 use emberhut_api::setup::{SetupItemId, SetupPage, SetupState};
 use emberhut_core::RoomId;
 use emberhut_core::session::Session;
 use emberhut_db::Database;
 use emberhut_server::app::{Dependencies, WorkerSetup};
-use emberhut_server::services::agent_provider::{HttpProviderApi, OLLAMA_TOKEN, ProviderStore};
+use emberhut_server::services::agent_provider::{
+    ClaudeCliProbe, ClaudeProbeRequest, HttpProviderApi, OLLAMA_TOKEN, ProviderStore,
+};
 use emberhut_server::services::claude::judge::CliJudge;
 use emberhut_server::services::claude::worker::{WorkerConfig, WorkerLaunch};
 use emberhut_server::services::claude::{ClaudeAssistant, Launch};
@@ -37,6 +41,7 @@ use crate::fake_cli::{FakeCli, config, error_result, init, is_user, result};
 
 const PROVIDER: &str = paths::AGENT_PROVIDER;
 const TEST: &str = paths::AGENT_PROVIDER_TEST;
+const CLAUDE: &str = paths::AGENT_PROVIDER_CLAUDE;
 
 /// An Anthropic key the stand-in accepts.
 const ANTHROPIC_KEY: &str = "sk-ant-api03-good-key-0123456789abcdefWXYZ";
@@ -610,7 +615,8 @@ pub(crate) async fn the_test_route_lists_models_and_saves_nothing() {
         own,
         ProviderTest {
             checked: false,
-            models: Vec::new()
+            models: Vec::new(),
+            claude: None,
         },
         "only the CLI can check its own login"
     );
@@ -763,6 +769,7 @@ pub(crate) async fn only_a_signed_in_device_reads_tests_or_changes_the_provider(
         Call::put(PROVIDER).json(&body),
         Call::delete(PROVIDER),
         Call::post(TEST).json(&body),
+        Call::get(CLAUDE),
     ] {
         let answer = app.call(call).await;
         assert_eq!(answer.status, 401);
@@ -981,4 +988,269 @@ async fn no_key_reaches_the_logs() {
     for secret in [ANTHROPIC_KEY, TOKEN, REVOKED, "WXYZ", "JKLM", "QRST"] {
         assert!(!written.contains(secret), "{secret} in {written}");
     }
+}
+
+/// Configurable mock Claude CLI probe for server integration tests.
+#[derive(Clone, Debug)]
+struct FakeClaudeProbe {
+    status: Arc<Mutex<ClaudeCliStatus>>,
+    seen: Arc<Mutex<Vec<ClaudeProbeRequest>>>,
+}
+
+impl FakeClaudeProbe {
+    fn new(status: ClaudeCliStatus) -> Self {
+        Self {
+            status: Arc::new(Mutex::new(status)),
+            seen: Arc::default(),
+        }
+    }
+
+    fn set(&self, next: ClaudeCliStatus) {
+        *self.status.lock().unwrap() = next;
+    }
+
+    fn seen(&self) -> Vec<ClaudeProbeRequest> {
+        self.seen.lock().unwrap().clone()
+    }
+}
+
+impl ClaudeCliProbe for FakeClaudeProbe {
+    fn probe<'a>(
+        &'a self,
+        request: &'a ClaudeProbeRequest,
+    ) -> futures_util::future::BoxFuture<'a, Option<ClaudeCliStatus>> {
+        self.seen.lock().unwrap().push(request.clone());
+        let status = self.status.lock().unwrap().clone();
+        Box::pin(async move { Some(status) })
+    }
+}
+
+fn claude_status(state: ClaudeCliState) -> ClaudeCliStatus {
+    match state.as_str() {
+        "ready" => ClaudeCliStatus {
+            state,
+            binary_path: Some("/home/example/.local/bin/claude".to_owned()),
+            version: Some("2.1.322".to_owned()),
+            logged_in: true,
+            auth_method: Some("claude.ai".to_owned()),
+            subscription: Some("Claude Max (20x)".to_owned()),
+            email: Some("user@example.com".to_owned()),
+            org_name: Some("Example Org".to_owned()),
+            config_dir: Some("/home/example/.claude".to_owned()),
+            detail: None,
+        },
+        "installed_not_logged_in" => ClaudeCliStatus {
+            state,
+            binary_path: Some("/home/example/.local/bin/claude".to_owned()),
+            version: Some("2.1.322".to_owned()),
+            logged_in: false,
+            auth_method: None,
+            subscription: None,
+            email: None,
+            org_name: None,
+            config_dir: None,
+            detail: Some("Run `claude auth login` to sign in.".to_owned()),
+        },
+        "not_installed" => ClaudeCliStatus {
+            state,
+            binary_path: None,
+            version: None,
+            logged_in: false,
+            auth_method: None,
+            subscription: None,
+            email: None,
+            org_name: None,
+            config_dir: None,
+            detail: Some("Claude Code CLI was not detected.".to_owned()),
+        },
+        _ => ClaudeCliStatus {
+            state,
+            binary_path: Some("/home/example/.local/bin/claude".to_owned()),
+            version: Some("2.1.322".to_owned()),
+            logged_in: false,
+            auth_method: None,
+            subscription: None,
+            email: None,
+            org_name: None,
+            config_dir: None,
+            detail: Some("Failed probing Claude CLI.".to_owned()),
+        },
+    }
+}
+
+async fn assert_claude_state_and_setup(
+    app: &TestApp,
+    session: &Session,
+    probe: &FakeClaudeProbe,
+    cli_state: ClaudeCliState,
+    expected_agent: SetupState,
+    expected_provider: SetupState,
+) {
+    probe.set(claude_status(cli_state.clone()));
+    let ans = app.call(Call::get(CLAUDE).token(session)).await;
+    assert_eq!(ans.status, 200, "{}", ans.text);
+    assert_eq!(ans.read_as::<ClaudeCliStatus>().state, cli_state);
+    let test_out: ProviderTest = test(app, session, &json!({ "provider": "claude" }))
+        .await
+        .read_as();
+    assert_eq!(test_out.checked, cli_state == ClaudeCliState::Ready);
+    assert_eq!(
+        test_out.claude.as_ref().map(|c| c.state.clone()),
+        Some(cli_state)
+    );
+    let page: SetupPage = app
+        .call(Call::get(paths::SETUP).token(session))
+        .await
+        .read_as();
+    assert_eq!(
+        page.item(&SetupItemId::Agent).unwrap().state,
+        expected_agent
+    );
+    assert_eq!(
+        page.item(&SetupItemId::Provider).unwrap().state,
+        expected_provider
+    );
+}
+
+#[tokio::test]
+pub(crate) async fn claude_cli_status_probes_all_states_and_overrides() {
+    let probe = FakeClaudeProbe::new(claude_status(ClaudeCliState::NotInstalled));
+    let cli = echoing();
+    let settings = config(&[]);
+    let worker = WorkerConfig {
+        accounts: settings.accounts.clone(),
+        ..crate::worker_common::worker_config()
+    };
+    let cli_clone = Arc::clone(&cli);
+    let probe_arc: Arc<dyn ClaudeCliProbe> = Arc::new(probe.clone());
+    let app = TestApp::with_agent_and(
+        move |db, clock, dir| {
+            Arc::new(
+                ClaudeAssistant::new(settings, cli_clone, db.settings(), db.rooms(), clock)
+                    .with_provider(store_of(dir, db)),
+            ) as Arc<dyn Assistant>
+        },
+        move |dependencies, _| Dependencies {
+            claude_probe: probe_arc,
+            worker_setup: WorkerSetup {
+                runtime: Some(WorkerRuntime {
+                    spawner: FakeCli::new(|_, _| Vec::new()),
+                    config: worker,
+                }),
+                ..WorkerSetup::default()
+            },
+            ..dependencies
+        },
+    )
+    .await;
+    let session = app.sign_in().await;
+
+    for (state, expected_agent, expected_provider) in [
+        (
+            ClaudeCliState::NotInstalled,
+            SetupState::Missing,
+            SetupState::Missing,
+        ),
+        (
+            ClaudeCliState::InstalledNotLoggedIn,
+            SetupState::Ready,
+            SetupState::Missing,
+        ),
+        (ClaudeCliState::Error, SetupState::Error, SetupState::Error),
+    ] {
+        assert_claude_state_and_setup(
+            &app,
+            &session,
+            &probe,
+            state,
+            expected_agent,
+            expected_provider,
+        )
+        .await;
+    }
+
+    assert_claude_overrides_and_launch(&app, &session, &probe, &cli).await;
+}
+
+async fn assert_claude_overrides_and_launch(
+    app: &TestApp,
+    session: &Session,
+    probe: &FakeClaudeProbe,
+    cli: &FakeCli,
+) {
+    probe.set(claude_status(ClaudeCliState::Ready));
+    let custom = app
+        .call(
+            Call::get(CLAUDE)
+                .query("binaryPath=%2Fopt%2Fbin%2Fclaude&configDir=%2Fhome%2Fexample%2F.claude-alt")
+                .token(session),
+        )
+        .await;
+    assert_eq!(custom.status, 200);
+    assert_eq!(
+        custom.read_as::<ClaudeCliStatus>().state,
+        ClaudeCliState::Ready
+    );
+    let seen = probe.seen();
+    let last_req = seen.last().unwrap();
+    assert_eq!(
+        last_req.binary_path.as_deref(),
+        Some(std::path::Path::new("/opt/bin/claude"))
+    );
+    assert_eq!(
+        last_req.config_dir.as_deref(),
+        Some(std::path::Path::new("/home/example/.claude-alt"))
+    );
+
+    let saved_claude: AgentProvider = put(
+        app,
+        session,
+        &json!({
+            "provider": "claude",
+            "binaryPath": "/opt/bin/claude",
+            "configDir": "/home/example/.claude-alt"
+        }),
+    )
+    .await
+    .read_as();
+    assert_eq!(saved_claude.provider, Some(ProviderKind::Claude));
+    assert!(saved_claude.checked_at.is_some());
+    assert!(saved_claude.in_use);
+    assert_eq!(saved_claude.binary_path.as_deref(), Some("/opt/bin/claude"));
+    assert_eq!(
+        saved_claude.config_dir.as_deref(),
+        Some("/home/example/.claude-alt")
+    );
+
+    let bad = put(
+        app,
+        session,
+        &json!({
+            "provider": "anthropic",
+            "apiKey": ANTHROPIC_KEY,
+            "binaryPath": "/opt/bin/claude"
+        }),
+    )
+    .await;
+    assert_eq!(bad.status, 400);
+
+    talk(app, session, "Hi via subscription").await;
+    let launches = cli.launches();
+    assert_eq!(
+        launches[0].program,
+        std::path::PathBuf::from("/opt/bin/claude")
+    );
+    assert_eq!(
+        launches[0].var("CLAUDE_CONFIG_DIR"),
+        Some("/home/example/.claude-alt")
+    );
+
+    let page: SetupPage = app
+        .call(Call::get(paths::SETUP).token(session))
+        .await
+        .read_as();
+    assert_eq!(
+        page.item(&SetupItemId::Provider).unwrap().state,
+        SetupState::Ready
+    );
 }

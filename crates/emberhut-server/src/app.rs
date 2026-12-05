@@ -37,7 +37,8 @@ use crate::services::accounts::AccountService;
 use crate::services::activity::ActivityLog;
 use crate::services::agent_provider::bridge::BridgeAccess;
 use crate::services::agent_provider::{
-    AgentLogin, AgentProviderService, NoProviderApi, ProviderApi, ProviderParts, ProviderStore,
+    AgentLogin, AgentProviderService, ClaudeCliProbe, NoClaudeProbe, NoProviderApi, ProviderApi,
+    ProviderParts, ProviderStore,
 };
 use crate::services::agents::scope::AgentRoots;
 use crate::services::agents::slack::{AgentSlack, NoAgentSlack};
@@ -340,6 +341,8 @@ pub struct Dependencies {
     /// The model providers' APIs, which check a provider before it is saved for the agent
     /// (none by default: every check is unanswered).
     pub provider_api: Arc<dyn ProviderApi>,
+    /// What probes the host's `claude` CLI and its sign-in status (disabled by default in tests).
+    pub claude_probe: Arc<dyn ClaudeCliProbe>,
     /// The `OpenAI` bridge the agent CLI reaches `openai` and `openai-compatible` through (none by
     /// default: those are saved but not run on).
     pub agent_bridge: Option<BridgeAccess>,
@@ -438,6 +441,7 @@ impl Default for Dependencies {
             approvals: ApprovalDeps::default(),
             agent_slack: Arc::new(NoAgentSlack),
             provider_api: Arc::new(NoProviderApi),
+            claude_probe: Arc::new(NoClaudeProbe),
             agent_bridge: None,
         }
     }
@@ -498,6 +502,7 @@ impl AppState {
             approvals: approval_deps,
             agent_slack,
             provider_api,
+            claude_probe,
             agent_bridge,
         } = dependencies;
         let runner_own = public_url.clone();
@@ -999,6 +1004,7 @@ impl AppState {
             store: provider_store,
             clock: Arc::clone(&clock),
             api: provider_api,
+            claude_probe,
             login: match &worker_runtime {
                 None => AgentLogin::Off,
                 Some(runtime) if runtime.config.accounts.is_empty() => AgentLogin::Saved,
