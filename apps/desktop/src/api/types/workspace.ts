@@ -889,3 +889,55 @@ export interface EnvironmentsPage {
 }
 
 export type AssistantUsageContext = { assistantAccount?: AssistantAccount; usage?: UsageRow[] };
+
+export interface MacStatus {
+  online: boolean;
+  locked?: boolean;
+  idle?: number | null;
+}
+
+export interface WhatsAppChat {
+  id: string;
+  kind: string;
+  name: string;
+  status: string;
+  room: string;
+  topics?: string | null;
+  task?: string | null;
+}
+
+export interface WhatsAppSentLine {
+  chat?: string | null;
+  at?: string | null;
+  text?: string | null;
+}
+
+export interface WhatsAppState {
+  on: boolean;
+  state: string;
+  number?: string | null;
+  error?: string | null;
+  linking: boolean;
+  chats: WhatsAppChat[];
+  sent: WhatsAppSentLine[];
+}
+
+export interface WhatsAppLink {
+  need?: string | null;
+  code?: string | null;
+  qr?: string | null;
+  error?: string | null;
+  text: string;
+}
+
+export interface WhatsAppSwitched {
+  ok: boolean;
+  text: string;
+}
+
+export interface WhatsAppRequest {
+  kind?: "on" | "off" | "link" | "qr" | "link-task" | "status" | (string & {});
+  by?: string;
+  task?: number;
+  phone?: string;
+}

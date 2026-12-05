@@ -25,10 +25,12 @@ import type {
   Report,
   RunnerRow,
   ScheduledPage,
+  SetupPage,
   SwitchPage,
   Todo,
   TrustedRequester,
   UsageRow,
+  WhatsAppState,
 } from "@/api/types.ts";
 
 function localIsoDay(offsetDays = 0): string {
@@ -1562,4 +1564,28 @@ export function layoutDayBlocks(intervals: Array<{ id: string; startHour: number
 set -euo pipefail
 echo "Signed package inspection script (read-only preview)"
 `,
+};
+
+export const PREVIEW_SETUP: SetupPage = {
+  items: [
+    { id: "agent", state: "ready", detail: "The assistant and its workers run on the agent CLI." },
+    { id: "provider", state: "ready", detail: "The agent runs on the saved Anthropic API key." },
+    { id: "accounts", state: "ready", detail: "2 of 2 accounts logged in." },
+    { id: "devices", state: "ready", detail: "2 devices signed in." },
+    { id: "mac", state: "ready", detail: "Online." },
+    { id: "chrome", state: "ready", detail: "1 profile paired, 1 online." },
+    { id: "gmail", state: "ready", detail: "1 account signed in: personal." },
+    { id: "slack", state: "missing", detail: "No Slack token is saved." },
+    { id: "whatsapp", state: "missing", detail: "The assistant's number isn't linked (unlinked)." },
+  ],
+};
+
+export const PREVIEW_WHATSAPP: WhatsAppState = {
+  on: true,
+  state: "unlinked",
+  number: null,
+  error: null,
+  linking: false,
+  chats: [],
+  sent: [],
 };

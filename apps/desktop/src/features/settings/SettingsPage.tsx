@@ -49,15 +49,15 @@ const SETTINGS_NAV: readonly NavMeta[] = [
   {
     id: "devices",
     group: "Runtime",
-    label: "Devices, Huts & Logs",
-    keywords: "pairing qr code failover primary fallback sidecar keep lit hut logs",
+    label: "Devices, Hut & Runners",
+    keywords: "role central hut remote client runner worker pairing qr code failover primary fallback sidecar keep lit hut logs",
     icon: <Icon name="laptop" className="h-4 w-4" />,
   },
   {
     id: "connections",
     group: "Runtime",
-    label: "Connections & MCP",
-    keywords: "environments data sources mcp tools skills reconnect",
+    label: "Connections Hub",
+    keywords: "connections hub slack gmail whatsapp calendar chrome mac hands runners environments data sources mcp tools skills reconnect",
     icon: <Icon name="plug" className="h-4 w-4" />,
   },
   {

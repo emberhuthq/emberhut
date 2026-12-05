@@ -55,6 +55,7 @@ import type {
   LinkStatementRequest,
   Live,
   LoopReport,
+  MacStatus,
   MachinesPage,
   MessageTrace,
   NewAgentRequest,
@@ -127,6 +128,10 @@ import type {
   TrackSessionRequest,
   TrustedRequestersPage,
   WaitlistEntry,
+  WhatsAppLink,
+  WhatsAppRequest,
+  WhatsAppState,
+  WhatsAppSwitched,
 } from "./types.ts";
 import { needsSignIn, type AuthHandler } from "./sessionKeeper.ts";
 import { EXTERNAL_THREAD_ACTIVITY_PATH, LIVE_STREAM_V3, LOOKING_HEADER, SESSION_TASK_ROUTE, SSE_EVENTS, TASK_PATH } from "./wire.ts";
@@ -763,6 +768,22 @@ export class EmberhutApiClient {
 
   chromeAction(action: ChromeAction): Promise<ChromeReply> {
     return this.post<ChromeReply>("/api/chrome", action);
+  }
+
+  getMacStatus(signal?: AbortSignal): Promise<MacStatus> {
+    return this.get<MacStatus>("/api/mac", undefined, { signal, timeoutMs: 10_000 });
+  }
+
+  lockMac(): Promise<Reply> {
+    return this.post<Reply>("/api/mac/lock", {}, { timeoutMs: 15_000 });
+  }
+
+  getWhatsApp(signal?: AbortSignal): Promise<WhatsAppState> {
+    return this.get<WhatsAppState>("/api/whatsapp", undefined, { signal });
+  }
+
+  whatsappAction(request: WhatsAppRequest): Promise<WhatsAppLink | WhatsAppSwitched | WhatsAppState> {
+    return this.post<WhatsAppLink | WhatsAppSwitched | WhatsAppState>("/api/whatsapp", request, { timeoutMs: 30_000 });
   }
 
   // ---------------------------------------------------------------------------

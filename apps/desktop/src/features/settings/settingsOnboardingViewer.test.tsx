@@ -8,7 +8,10 @@ import { PREVIEW_SAMPLE_FILES } from "@/features/phase4PreviewData.ts";
 import { WorkspaceStoreProvider } from "@/state/WorkspaceContext.tsx";
 import { createWorkspaceStore } from "@/state/workspaceStore.ts";
 import { SettingsAppearancePane } from "./SettingsEmberAndAppearancePanes.tsx";
+import { SettingsConnectionsPane } from "./SettingsConnectionsAndChromePanes.tsx";
+import { SettingsDevicesPane } from "./SettingsDevicesAndHutPanes.tsx";
 import { SettingsPage } from "./SettingsPage.tsx";
+import { resolveMachineRole } from "./hutRole.ts";
 
 afterEach(() => {
   cleanup();
@@ -298,6 +301,408 @@ describe("Settings, Onboarding, File Viewer & Deep Links", () => {
     await store.getState().refreshRoomState(1);
     await waitFor(() => expect(themeFetches).toBe(2));
     expect(onThemeSync).toHaveBeenLastCalledWith(updatedPage);
+    store.getState().dispose();
+  });
+
+  it("frames Onboarding Step 1 as Central Hut vs Remote Client vs Hosted Cloud and jumps to Connections from Step 4", async () => {
+    const { store } = renderInApp(
+      <OnboardingFlow
+        onStartHut={() => Promise.resolve({ ...NOOP_HUT, running: true })}
+        onMintLocalPairCode={() => Promise.resolve("PAIR-3344")}
+        onSaveSession={() => Promise.resolve()}
+        onSyncServerTheme={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId("onboarding-skip-account"));
+    expect(screen.getByTestId("onboarding-step-1")).toBeInTheDocument();
+    expect(screen.getByTestId("onboarding-hut-choice-local")).toHaveTextContent("This computer is your Central Hut");
+    expect(screen.getByTestId("onboarding-hut-choice-local")).toHaveTextContent("Recommended for first install");
+    expect(screen.getByTestId("onboarding-hut-choice-remote")).toHaveTextContent("Connect to an existing Hut");
+    expect(screen.getByTestId("onboarding-hut-choice-cloud")).toHaveTextContent("Hosted Cloud");
+    expect(screen.getByTestId("onboarding-hut-choice-cloud")).toHaveTextContent("Coming soon");
+
+    fireEvent.click(screen.getByTestId("onboarding-hut-choice-remote"));
+    expect(screen.getByTestId("onboarding-remote-explainer")).toHaveTextContent("Remote Client mode");
+    expect(screen.getByTestId("onboarding-remote-explainer")).toHaveTextContent("Runner/Worker");
+
+    fireEvent.click(screen.getByText("Step 4"));
+    expect(screen.getByTestId("onboarding-step-4-connections")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("onboarding-setup-connections"));
+    await waitFor(() => {
+      expect(store.getState().route).toEqual({ kind: "settings", pane: "connections" });
+    });
+  });
+
+  it("resolves Central Hut, Central Hut + Local Runner, and Remote Client roles and opens Runner pairing in SettingsDevicesPane", async () => {
+    expect(
+      resolveMachineRole({
+        connectionMode: "live",
+        activeUrl: "http://127.0.0.1:18990",
+        primaryUrl: "http://127.0.0.1:18990",
+        hutStatus: { ...NOOP_HUT, running: true },
+        runners: [],
+      }).badge,
+    ).toBe("Central Hut");
+
+    expect(
+      resolveMachineRole({
+        connectionMode: "live",
+        activeUrl: "http://127.0.0.1:18990",
+        primaryUrl: "http://127.0.0.1:18990",
+        hutStatus: { ...NOOP_HUT, running: true },
+        runners: [{ name: "runner", place: "This computer", platform: "linux", connected: true }],
+      }).badge,
+    ).toBe("Central Hut + Local Runner");
+
+    expect(
+      resolveMachineRole({
+        connectionMode: "live",
+        activeUrl: "https://hut.example.com",
+        primaryUrl: "https://hut.example.com",
+        hutStatus: NOOP_HUT,
+        runners: [],
+      }).badge,
+    ).toBe("Remote Client connected to hut.example.com");
+
+    const fetchImpl: typeof fetch = (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const pathname = new URL(url).pathname;
+      if (pathname === "/api/state") {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              room: 1,
+              rooms: [{ id: 1, name: "Emberhut", active: true, unread: 0, needs: 0, busy: false }],
+              on: true,
+              busy: false,
+              chat: [],
+              earlier: false,
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      if (pathname === "/api/theme") {
+        return Promise.resolve(
+          new Response(JSON.stringify(builtInTheme), { status: 200, headers: { "Content-Type": "application/json" } }),
+        );
+      }
+      if (pathname === "/api/runners") {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              runners: [{ name: "runner", place: "This computer", platform: "linux", version: "0.1.0", connected: true }],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      if (pathname === "/api/machines") {
+        return Promise.resolve(
+          new Response(JSON.stringify({ at: new Date().toISOString(), thresholds: {}, machines: [] }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+      }
+      if (pathname === "/api/runners/codes") {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              code: "PAIR-7788",
+              expiresAt: new Date(Date.now() + 600_000).toISOString(),
+              server: "http://127.0.0.1:18990",
+              reachable: true,
+              install: {
+                command: "emberhut-runner pair --server http://127.0.0.1:18990 --code PAIR-7788",
+                shell: "curl -fsSL https://emberhut.com/install.sh | sh && emberhut-runner pair --code PAIR-7788",
+                powershell: "irm https://emberhut.com/install.ps1 | iex; emberhut-runner pair --code PAIR-7788",
+              },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      return Promise.resolve(new Response(JSON.stringify({}), { status: 200, headers: { "Content-Type": "application/json" } }));
+    };
+
+    const store = createWorkspaceStore({ fetchImpl });
+    await store.getState().connect({ primaryUrl: "http://127.0.0.1:18990", accessToken: "tok" });
+    render(
+      <ThemeProvider>
+        <ToastProvider>
+          <WorkspaceStoreProvider value={store}>
+            <SettingsDevicesPane
+              onStartHut={() => Promise.resolve({ ...NOOP_HUT, running: true })}
+              onStopHut={() => Promise.resolve(NOOP_HUT)}
+              onMintLocalPairCode={() => Promise.resolve("PAIR-1122")}
+            />
+          </WorkspaceStoreProvider>
+        </ToastProvider>
+      </ThemeProvider>,
+    );
+
+    expect(screen.getByTestId("machine-role-card")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByTestId("machine-role-badge")).toHaveTextContent("Central Hut + Local Runner");
+    });
+    expect(screen.getByTestId("pair-runner-guidance")).toHaveTextContent("Pair another computer as a Runner / Worker");
+
+    fireEvent.click(screen.getByTestId("settings-pair-runner-btn"));
+    expect(await screen.findByText("PAIR-7788")).toBeInTheDocument();
+    store.getState().dispose();
+  });
+
+  it("renders Connections Hub live statuses, tool unlock descriptions, and interactive inline connect flows", async () => {
+    const talkPrompts: string[] = [];
+    let waEnabled = true;
+
+    const fetchImpl: typeof fetch = (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const pathname = new URL(url).pathname;
+      const method = (init?.method ?? "GET").toUpperCase();
+
+      if (pathname === "/api/state") {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              room: 1,
+              rooms: [{ id: 1, name: "Emberhut", active: true, unread: 0, needs: 0, busy: false }],
+              on: true,
+              busy: false,
+              chat: [],
+              earlier: false,
+              chrome: [],
+              chromePairing: [],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      if (pathname === "/api/theme") {
+        return Promise.resolve(
+          new Response(JSON.stringify(builtInTheme), { status: 200, headers: { "Content-Type": "application/json" } }),
+        );
+      }
+      if (pathname === "/api/setup") {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              items: [
+                {
+                  id: "gmail",
+                  state: "missing",
+                  detail: "The server's Google OAuth client isn't saved (secrets gmail-client-id and gmail-client-secret).",
+                },
+                { id: "slack", state: "missing", detail: "No Slack token is saved." },
+                { id: "whatsapp", state: "missing", detail: "The assistant's number isn't linked (unlinked)." },
+                { id: "chrome", state: "ready", detail: "1 profile paired, 1 online." },
+                { id: "mac", state: "off", detail: "No Mac helper is set up (EMBERHUT_MAC_HELPER_URL)." },
+              ],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      if (pathname === "/api/environments") {
+        return Promise.resolve(
+          new Response(JSON.stringify({ at: new Date().toISOString(), summary: { ok: 0, warn: 0, down: 0 }, groups: [] }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+      }
+      if (pathname === "/api/switches") {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              at: new Date().toISOString(),
+              account: null,
+              live: true,
+              mcp: [
+                {
+                  name: "emberhut",
+                  state: "connected",
+                  error: null,
+                  source: "builtin",
+                  kind: "http",
+                  on: true,
+                  fixed: true,
+                  note: "Built-in tools",
+                },
+              ],
+              skills: [],
+              note: null,
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      if (pathname === "/api/runners") {
+        return Promise.resolve(
+          new Response(JSON.stringify({ runners: [] }), { status: 200, headers: { "Content-Type": "application/json" } }),
+        );
+      }
+      if (pathname === "/api/runners/codes" && method === "POST") {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              code: "PAIR-5511",
+              expiresAt: new Date(Date.now() + 600_000).toISOString(),
+              server: "http://127.0.0.1:18990",
+              reachable: true,
+              install: {
+                command: "emberhut-runner pair --server http://127.0.0.1:18990 --code PAIR-5511",
+                shell: "curl -fsSL https://emberhut.com/install.sh | sh && emberhut-runner pair --code PAIR-5511",
+                powershell: "irm https://emberhut.com/install.ps1 | iex; emberhut-runner pair --code PAIR-5511",
+              },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      if (pathname === "/api/mac") {
+        return Promise.resolve(
+          new Response(JSON.stringify({ online: false }), { status: 200, headers: { "Content-Type": "application/json" } }),
+        );
+      }
+      if (pathname === "/api/whatsapp" && method === "GET") {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({ on: waEnabled, state: "unlinked", number: null, error: null, linking: false, chats: [], sent: [] }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      if (pathname === "/api/whatsapp" && method === "POST") {
+        const body = JSON.parse(typeof init?.body === "string" ? init.body : "{}") as { kind?: string };
+        if (body.kind === "off") {
+          waEnabled = false;
+          return Promise.resolve(
+            new Response(JSON.stringify({ ok: true, text: "WhatsApp replies paused." }), {
+              status: 200,
+              headers: { "Content-Type": "application/json" },
+            }),
+          );
+        }
+        if (body.kind === "qr") {
+          return Promise.resolve(
+            new Response(JSON.stringify({ qr: "http://127.0.0.1:18990/wa/tok123", text: "Scan this QR page to link WhatsApp." }), {
+              status: 200,
+              headers: { "Content-Type": "application/json" },
+            }),
+          );
+        }
+      }
+      if (pathname === "/api/chrome" && method === "POST") {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              ok: true,
+              pairing: {
+                code: "CHRM-9001",
+                link: "http://127.0.0.1:18990/chrome/pair#CHRM-9001",
+                label: "Work Chrome",
+                name: "work-chrome",
+                device: null,
+                until: new Date(Date.now() + 600_000).toISOString(),
+                paired: false,
+              },
+              chromePairing: [
+                {
+                  code: "CHRM-9001",
+                  link: "http://127.0.0.1:18990/chrome/pair#CHRM-9001",
+                  label: "Work Chrome",
+                  name: "work-chrome",
+                  device: null,
+                  until: new Date(Date.now() + 600_000).toISOString(),
+                  paired: false,
+                },
+              ],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      if (pathname === "/api/talk" && method === "POST") {
+        const body = JSON.parse(typeof init?.body === "string" ? init.body : "{}") as { text?: string };
+        if (body.text) talkPrompts.push(body.text);
+        return Promise.resolve(
+          new Response(JSON.stringify({ ok: true, started: true }), { status: 200, headers: { "Content-Type": "application/json" } }),
+        );
+      }
+      return Promise.resolve(new Response(JSON.stringify({}), { status: 200, headers: { "Content-Type": "application/json" } }));
+    };
+
+    const store = createWorkspaceStore({ fetchImpl });
+    await store.getState().connect({ primaryUrl: "http://127.0.0.1:18990", accessToken: "tok" });
+    render(
+      <ThemeProvider>
+        <ToastProvider>
+          <WorkspaceStoreProvider value={store}>
+            <SettingsConnectionsPane />
+          </WorkspaceStoreProvider>
+        </ToastProvider>
+      </ThemeProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("connection-status-chrome")).toHaveTextContent("Connected");
+    });
+    expect(screen.getByTestId("connection-status-gmail")).toHaveTextContent("Needs setup");
+    expect(screen.getByTestId("connection-status-slack")).toHaveTextContent("Needs setup");
+    expect(screen.getByTestId("connection-status-whatsapp")).toHaveTextContent("Needs setup");
+    expect(screen.getByTestId("connection-status-mac")).toHaveTextContent("Not configured");
+    expect(screen.getByTestId("connection-status-runners")).toHaveTextContent("Not configured");
+    expect(screen.getByTestId("connection-status-mcp")).toHaveTextContent("Connected");
+    expect(screen.getByTestId("connection-row-gmail")).toHaveTextContent("read-only");
+    expect(screen.getByTestId("connection-row-slack")).toHaveTextContent("explicit OK");
+
+    // Gmail inline flow (shows OAuth client credentials step + sends gmail_connect prompt)
+    fireEvent.click(screen.getByTestId("connection-action-gmail"));
+    expect(screen.getByTestId("gmail-oauth-client-step")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Start Google OAuth sign-in/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId("gmail-prompt-sent")).toBeInTheDocument();
+    });
+    expect(talkPrompts.some((p) => p.includes("gmail_connect"))).toBe(true);
+
+    // Slack inline flow (computes slack-<ws>-user & slack-<ws>-app and sends secret_link prompt)
+    fireEvent.click(screen.getByTestId("connection-action-slack"));
+    fireEvent.change(screen.getByLabelText("Workspace slug"), { target: { value: "Acme HQ" } });
+    expect(screen.getByTestId("connection-panel-slack")).toHaveTextContent("slack-acme-hq-user, slack-acme-hq-app");
+    fireEvent.click(screen.getByRole("button", { name: /Open one-time token form in chat/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId("slack-prompt-sent")).toBeInTheDocument();
+    });
+    expect(talkPrompts.some((p) => p.includes("slack-acme-hq-user") && p.includes("slack-acme-hq-app"))).toBe(true);
+
+    // WhatsApp inline QR link & kill switch
+    fireEvent.click(screen.getByTestId("connection-action-whatsapp"));
+    fireEvent.click(screen.getByRole("button", { name: /Generate QR link/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId("whatsapp-link-result")).toHaveTextContent("Scan this QR page to link WhatsApp.");
+    });
+    const waSwitch = screen.getByRole("switch", { name: "Allow WhatsApp replies" });
+    fireEvent.click(waSwitch);
+    await waitFor(() => expect(waEnabled).toBe(false));
+
+    // Chrome quick pairing link
+    fireEvent.click(screen.getByTestId("connection-action-chrome"));
+    fireEvent.change(screen.getByLabelText("Browser profile label"), { target: { value: "Work Chrome" } });
+    fireEvent.click(screen.getByRole("button", { name: /Generate pairing link/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId("chrome-hub-pairings")).toHaveTextContent("CHRM-9001");
+    });
+
+    // Runner install command generation
+    fireEvent.click(screen.getByTestId("connection-action-runners"));
+    fireEvent.click(screen.getByRole("button", { name: /Generate Runner install command/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId("runner-install-snippets")).toHaveTextContent("PAIR-5511");
+    });
+
     store.getState().dispose();
   });
 });

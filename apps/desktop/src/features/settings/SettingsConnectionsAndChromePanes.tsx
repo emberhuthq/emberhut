@@ -1,42 +1,234 @@
-import { useCallback, useEffect, useState } from "react";
-import type { ChromePairing, ChromeProfile, EnvironmentsPage, SwitchPage } from "@/api/types.ts";
-import { Badge, Button, Card, CardBody, Input, Switch, useToast, Icon } from "@/design-system/index.ts";
-import { PREVIEW_CHROME, PREVIEW_ENVIRONMENTS, PREVIEW_SWITCHES } from "@/features/phase4PreviewData.ts";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type {
+  ChromePairing,
+  ChromeProfile,
+  EnvironmentsPage,
+  MacStatus,
+  RunnerCode,
+  RunnerRow,
+  SetupPage,
+  SwitchPage,
+  WhatsAppLink,
+  WhatsAppState,
+} from "@/api/types.ts";
+import { Badge, Button, Card, CardBody, Checkbox, Input, Switch, cn, useToast, Icon } from "@/design-system/index.ts";
+import { AddHutDialog } from "@/features/huts/AddHutDialog.tsx";
+import {
+  PREVIEW_CHROME,
+  PREVIEW_ENVIRONMENTS,
+  PREVIEW_RUNNERS,
+  PREVIEW_SETUP,
+  PREVIEW_SWITCHES,
+  PREVIEW_WHATSAPP,
+} from "@/features/phase4PreviewData.ts";
+import { getDesktopBridge } from "@/platform/bridge.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
+import {
+  buildConnectionsHubItems,
+  buildGmailConnectPrompt,
+  buildGmailOAuthClientPrompt,
+  buildSlackSecretNames,
+  buildSlackSecretPrompt,
+  gmailNeedsOAuthClient,
+  sanitizeSlug,
+  type ConnectionHubItem,
+  type ConnectionId,
+} from "./connectionsCatalog.ts";
+import { QrMatrixSvg } from "./QrMatrixSvg.tsx";
 
 const EMPTY_ENVS_PAGE: EnvironmentsPage = { at: "", summary: { ok: 0, warn: 0, down: 0 }, groups: [] };
 const EMPTY_SWITCHES_PAGE: SwitchPage = { at: "", account: null, live: false, mcp: [], skills: [], note: null };
 
-/** Settings pane: Connected Environments/Data Sources + MCP Tools & Skills switches. */
+function CopyableCommand({ label, value }: { label: string; value: string }) {
+  const { pushToast } = useToast();
+  const [copied, setCopied] = useState(false);
+
+  const copy = () => {
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(value).catch(() => undefined);
+    }
+    setCopied(true);
+    pushToast({ title: `Copied ${label}`, tone: "info" });
+    window.setTimeout(() => setCopied(false), 1500);
+  };
+
+  return (
+    <div className="flex flex-col gap-1">
+      <div className="text-[11.5px] font-medium text-[var(--eh-text-muted)]">{label}</div>
+      <div className="flex items-center justify-between gap-2 rounded-[var(--eh-radius-sm)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-2.5 py-1.5">
+        <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-[11.5px] text-[var(--eh-text)] select-all">
+          {value}
+        </code>
+        <Button
+          size="sm"
+          variant="ghost"
+          iconLeft={
+            copied ? <Icon name="check" className="h-3.5 w-3.5 text-[var(--eh-success)]" /> : <Icon name="copy" className="h-3.5 w-3.5" />
+          }
+          onClick={copy}
+        >
+          {copied ? "Copied" : "Copy"}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** Settings pane: Guided Connections Hub, MCP Tools & Skills switches, and Environment Health. */
 export function SettingsConnectionsPane() {
   const store = useWorkspaceStoreApi();
   const { pushToast } = useToast();
+  const bridge = useMemo(() => getDesktopBridge(), []);
+  const state = useWorkspace((s) => s.state);
   const connectionMode = useWorkspace((s) => s.connectionMode);
+  const activeUrl = useWorkspace((s) => s.activeUrl);
+  const primaryUrl = useWorkspace((s) => s.primaryUrl);
+  const hutStatus = useWorkspace((s) => s.hutStatus);
   const isPreview = connectionMode === "preview";
 
+  const hubBaseUrl = (activeUrl ?? primaryUrl ?? hutStatus?.url ?? "http://127.0.0.1:18990").replace(/\/+$/, "");
+
+  const [setupPage, setSetupPage] = useState<SetupPage | null>(() => (isPreview ? PREVIEW_SETUP : null));
   const [envPage, setEnvPage] = useState<EnvironmentsPage>(() => (isPreview ? PREVIEW_ENVIRONMENTS : EMPTY_ENVS_PAGE));
   const [switches, setSwitches] = useState<SwitchPage>(() => (isPreview ? PREVIEW_SWITCHES : EMPTY_SWITCHES_PAGE));
+  const [runners, setRunners] = useState<readonly RunnerRow[]>(() => (isPreview ? PREVIEW_RUNNERS : []));
+  const [whatsapp, setWhatsapp] = useState<WhatsAppState | null>(() => (isPreview ? PREVIEW_WHATSAPP : null));
+  const [macStatus, setMacStatus] = useState<MacStatus | null>(() => (isPreview ? { online: true, locked: false, idle: 12 } : null));
+  const [chromeProfiles, setChromeProfiles] = useState<ChromeProfile[]>(() => [...(state?.chrome ?? (isPreview ? PREVIEW_CHROME : []))]);
+  const [chromePairings, setChromePairings] = useState<ChromePairing[]>(() => [...(state?.chromePairing ?? [])]);
+
+  const [refreshing, setRefreshing] = useState(false);
   const [checkingId, setCheckingId] = useState<string | null>(null);
+  const [expandedId, setExpandedId] = useState<ConnectionId | null>(null);
+
+  // Gmail state
+  const [gmailAccount, setGmailAccount] = useState("personal");
+  const [gmailEmail, setGmailEmail] = useState("");
+  const [sendingGmailPrompt, setSendingGmailPrompt] = useState(false);
+  const [gmailPromptSent, setGmailPromptSent] = useState<string | null>(null);
+
+  // Slack state
+  const [slackWorkspace, setSlackWorkspace] = useState("workspace");
+  const [slackSocketMode, setSlackSocketMode] = useState(true);
+  const [sendingSlackPrompt, setSendingSlackPrompt] = useState(false);
+  const [slackPromptSent, setSlackPromptSent] = useState<string | null>(null);
+
+  // WhatsApp state
+  const [waPhone, setWaPhone] = useState("");
+  const [waBusy, setWaBusy] = useState(false);
+  const [waLinkResult, setWaLinkResult] = useState<WhatsAppLink | null>(null);
+
+  // Calendar state
+  const [calendarCount, setCalendarCount] = useState<number | null>(null);
+  const [calendarNote, setCalendarNote] = useState<string | null>(null);
+  const [checkingCalendar, setCheckingCalendar] = useState(false);
+
+  // Chrome quick-pair state
+  const [chromeLabel, setChromeLabel] = useState("Main Chrome");
+  const [pairingChrome, setPairingChrome] = useState(false);
+
+  // Mac helper state
+  const [checkingMac, setCheckingMac] = useState(false);
+  const [lockingMac, setLockingMac] = useState(false);
+
+  // Runner pairing state
+  const [runnerCode, setRunnerCode] = useState<RunnerCode | null>(null);
+  const [creatingRunnerCode, setCreatingRunnerCode] = useState(false);
+  const [addRunnerOpen, setAddRunnerOpen] = useState(false);
+
+  useEffect(() => {
+    if (state?.chrome) setChromeProfiles([...state.chrome]);
+    if (state?.chromePairing) setChromePairings([...state.chromePairing]);
+  }, [state?.chrome, state?.chromePairing]);
 
   const loadAll = useCallback(async () => {
     const client = store.getState().getClient();
     if (!client || isPreview) {
+      setSetupPage(isPreview ? PREVIEW_SETUP : null);
       setEnvPage(isPreview ? PREVIEW_ENVIRONMENTS : EMPTY_ENVS_PAGE);
       setSwitches(isPreview ? PREVIEW_SWITCHES : EMPTY_SWITCHES_PAGE);
+      setRunners(isPreview ? PREVIEW_RUNNERS : []);
+      setWhatsapp(isPreview ? PREVIEW_WHATSAPP : null);
+      setMacStatus(isPreview ? { online: true, locked: false, idle: 12 } : null);
       return;
     }
-    const [eRes, sRes] = await Promise.all([client.getEnvironments(), client.getSwitches()]);
-    setEnvPage(eRes);
-    setSwitches(sRes);
+    setRefreshing(true);
+    try {
+      const [setupRes, envRes, switchRes, runnersRes, waRes, macRes] = await Promise.allSettled([
+        client.getSetup(),
+        client.getEnvironments(),
+        client.getSwitches(),
+        client.listRunners(),
+        client.getWhatsApp(),
+        client.getMacStatus(),
+      ]);
+      if (setupRes.status === "fulfilled") setSetupPage(setupRes.value);
+      if (envRes.status === "fulfilled") setEnvPage(envRes.value);
+      if (switchRes.status === "fulfilled") setSwitches(switchRes.value);
+      if (runnersRes.status === "fulfilled") setRunners(runnersRes.value.runners ?? []);
+      if (waRes.status === "fulfilled") setWhatsapp(waRes.value);
+      if (macRes.status === "fulfilled") setMacStatus(macRes.value);
+    } finally {
+      setRefreshing(false);
+    }
   }, [isPreview, store]);
 
   useEffect(() => {
     loadAll().catch(() => undefined);
   }, [loadAll]);
 
+  const hubItems = useMemo(
+    () =>
+      buildConnectionsHubItems({
+        setupPage,
+        envPage,
+        switches,
+        runners,
+        chromeProfiles,
+        whatsapp,
+        macStatus,
+        calendarCount,
+        calendarNote,
+      }),
+    [calendarCount, calendarNote, chromeProfiles, envPage, macStatus, runners, setupPage, switches, whatsapp],
+  );
+
+  const connectedCount = useMemo(() => hubItems.filter((item) => item.status === "connected").length, [hubItems]);
+  const messagingItems = useMemo(() => hubItems.filter((item) => item.group === "messaging"), [hubItems]);
+  const toolItems = useMemo(() => hubItems.filter((item) => item.group === "tools"), [hubItems]);
+
+  const gmailSetupDetail = setupPage?.items.find((i) => i.id === "gmail")?.detail ?? null;
+  const waSetupState = setupPage?.items.find((i) => i.id === "whatsapp")?.state ?? null;
+
+  const copyText = (value: string, label: string) => {
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(value).catch(() => undefined);
+    }
+    pushToast({ title: `Copied ${label}`, tone: "info" });
+  };
+
+  const handleSendSetupPrompt = async (prompt: string, kind: "gmail" | "slack", description: string) => {
+    const setBusy = kind === "gmail" ? setSendingGmailPrompt : setSendingSlackPrompt;
+    const setSent = kind === "gmail" ? setGmailPromptSent : setSlackPromptSent;
+    setBusy(true);
+    try {
+      await store.getState().sendPrompt(1, prompt);
+      setSent(description);
+      pushToast({ title: "Setup request sent to Main chat", description, tone: "success" });
+    } catch (err) {
+      pushToast({
+        title: "Could not start setup in chat",
+        description: err instanceof Error ? err.message : "Error",
+        tone: "danger",
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleToggleSwitch = async (kind: "mcp" | "skill", name: string, on: boolean) => {
     const client = store.getState().getClient();
-    if (!client || connectionMode === "preview") {
+    if (!client || isPreview) {
       setSwitches((prev) => ({
         ...prev,
         mcp: kind === "mcp" ? prev.mcp.map((m) => (m.name === name ? { ...m, on, state: on ? "connected" : "off" } : m)) : prev.mcp,
@@ -50,7 +242,7 @@ export function SettingsConnectionsPane() {
 
   const handleReconnect = async (name: string) => {
     const client = store.getState().getClient();
-    if (!client || connectionMode === "preview") {
+    if (!client || isPreview) {
       setSwitches((prev) => ({
         ...prev,
         mcp: prev.mcp.map((m) => (m.name === name ? { ...m, state: "connected", error: null, on: true } : m)),
@@ -79,24 +271,830 @@ export function SettingsConnectionsPane() {
     }
   };
 
+  const handleWhatsAppToggle = async (on: boolean) => {
+    const client = store.getState().getClient();
+    if (!client || isPreview) {
+      setWhatsapp((prev) => (prev ? { ...prev, on } : { ...PREVIEW_WHATSAPP, on }));
+      pushToast({ title: on ? "WhatsApp replies enabled" : "WhatsApp replies paused", tone: "info" });
+      return;
+    }
+    setWaBusy(true);
+    try {
+      await client.whatsappAction({ kind: on ? "on" : "off", by: "desktop" });
+      const next = await client.getWhatsApp();
+      setWhatsapp(next);
+      pushToast({ title: on ? "WhatsApp replies enabled" : "WhatsApp replies paused", tone: "success" });
+    } catch (err) {
+      pushToast({ title: "Could not update WhatsApp switch", description: err instanceof Error ? err.message : "Error", tone: "danger" });
+    } finally {
+      setWaBusy(false);
+    }
+  };
+
+  const handleWhatsAppLink = async (kind: "qr" | "link") => {
+    const client = store.getState().getClient();
+    if (kind === "link" && !waPhone.trim()) {
+      pushToast({ title: "Enter a phone number with country code first", tone: "warn" });
+      return;
+    }
+    if (!client || isPreview) {
+      setWaLinkResult(
+        kind === "qr"
+          ? { qr: `${hubBaseUrl}/wa/preview-token`, text: "Scan this one-time QR page to link the assistant's WhatsApp number." }
+          : { code: "ABCD-1234", text: "Enter code ABCD-1234 in WhatsApp > Linked Devices." },
+      );
+      return;
+    }
+    setWaBusy(true);
+    try {
+      const res = await client.whatsappAction(kind === "qr" ? { kind: "qr" } : { kind: "link", phone: waPhone.trim() });
+      if ("text" in res && !("ok" in res)) {
+        setWaLinkResult(res);
+        if (res.error) {
+          pushToast({ title: "WhatsApp linking issue", description: res.error, tone: "warn" });
+        }
+      }
+      await loadAll();
+    } catch (err) {
+      pushToast({ title: "WhatsApp linking failed", description: err instanceof Error ? err.message : "Error", tone: "danger" });
+    } finally {
+      setWaBusy(false);
+    }
+  };
+
+  const handleCheckCalendar = async () => {
+    const client = store.getState().getClient();
+    if (!client || isPreview) {
+      setCalendarCount(5);
+      setCalendarNote(null);
+      pushToast({ title: "Calendar sync healthy (5 events)", tone: "info" });
+      return;
+    }
+    setCheckingCalendar(true);
+    try {
+      const today = new Date();
+      const plus7 = new Date(Date.now() + 7 * 86_400_000);
+      const fmt = (d: Date) => d.toISOString().slice(0, 10);
+      const page = await client.getCalendar(fmt(today), fmt(plus7));
+      setCalendarCount(page.events.length);
+      setCalendarNote(page.note ?? null);
+      pushToast({
+        title: page.note ? "Calendar using cached events" : `Calendar synced (${page.events.length} events in next 7 days)`,
+        description: page.note ?? undefined,
+        tone: page.note ? "warn" : "success",
+      });
+    } catch (err) {
+      pushToast({ title: "Calendar check failed", description: err instanceof Error ? err.message : "Error", tone: "danger" });
+    } finally {
+      setCheckingCalendar(false);
+    }
+  };
+
+  const handleQuickPairChrome = async () => {
+    const label = chromeLabel.trim() || "Main Chrome";
+    const client = store.getState().getClient();
+    if (!client || isPreview) {
+      const code = "CHRM-4821";
+      setChromePairings((prev) => [
+        {
+          code,
+          link: `${hubBaseUrl}/chrome/pair#${code}`,
+          label,
+          name: sanitizeSlug(label, true) || "main-chrome",
+          device: null,
+          until: new Date(Date.now() + 10 * 60_000).toISOString(),
+          paired: false,
+        },
+        ...prev,
+      ]);
+      pushToast({ title: `Created Chrome pairing link for ${label}`, tone: "success" });
+      return;
+    }
+    setPairingChrome(true);
+    try {
+      const res = await client.chromeAction({ kind: "add", label });
+      if (res.chrome) setChromeProfiles(res.chrome);
+      if (res.chromePairing) {
+        setChromePairings(res.chromePairing);
+      } else if (res.pairing) {
+        setChromePairings((prev) => [res.pairing!, ...prev]);
+      }
+      await store.getState().refreshRoomState();
+      pushToast({ title: `Created Chrome pairing link for ${label}`, tone: "success" });
+    } catch (err) {
+      pushToast({ title: "Chrome pairing failed", description: err instanceof Error ? err.message : "Error", tone: "danger" });
+    } finally {
+      setPairingChrome(false);
+    }
+  };
+
+  const handleCheckMac = async () => {
+    const client = store.getState().getClient();
+    if (!client || isPreview) {
+      setMacStatus({ online: true, locked: false, idle: 4 });
+      pushToast({ title: "Mac Helper (Hands) is online", tone: "success" });
+      return;
+    }
+    setCheckingMac(true);
+    try {
+      const next = await client.getMacStatus();
+      setMacStatus(next);
+      await loadAll();
+      pushToast({
+        title: next.online ? "Mac Helper (Hands) is online" : "Mac Helper (Hands) is offline",
+        tone: next.online ? "success" : "warn",
+      });
+    } catch (err) {
+      pushToast({ title: "Mac Helper check failed", description: err instanceof Error ? err.message : "Error", tone: "danger" });
+    } finally {
+      setCheckingMac(false);
+    }
+  };
+
+  const handleLockMac = async () => {
+    const client = store.getState().getClient();
+    if (!client || isPreview) {
+      pushToast({ title: "Lock Mac screen triggered (preview)", tone: "info" });
+      return;
+    }
+    setLockingMac(true);
+    try {
+      await client.lockMac();
+      await handleCheckMac();
+      pushToast({ title: "Mac screen locked", tone: "success" });
+    } catch (err) {
+      pushToast({ title: "Could not lock Mac screen", description: err instanceof Error ? err.message : "Error", tone: "danger" });
+    } finally {
+      setLockingMac(false);
+    }
+  };
+
+  const handleGenerateRunnerCode = async () => {
+    const client = store.getState().getClient();
+    if (!client || isPreview) {
+      setRunnerCode({
+        code: "PAIR-9241",
+        expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+        server: hubBaseUrl,
+        reachable: true,
+        install: {
+          command: `emberhut-runner pair --server ${hubBaseUrl} --code PAIR-9241`,
+          shell: "curl -fsSL https://emberhut.com/install.sh | sh && emberhut-runner pair --code PAIR-9241",
+          powershell: "irm https://emberhut.com/install.ps1 | iex; emberhut-runner pair --code PAIR-9241",
+        },
+      });
+      return;
+    }
+    setCreatingRunnerCode(true);
+    try {
+      const code = await client.createRunnerCode(null);
+      setRunnerCode(code);
+    } catch (err) {
+      pushToast({ title: "Could not create Runner code", description: err instanceof Error ? err.message : "Error", tone: "danger" });
+    } finally {
+      setCreatingRunnerCode(false);
+    }
+  };
+
+  const renderConnectionPanel = (item: ConnectionHubItem) => {
+    switch (item.id) {
+      case "gmail": {
+        const needsClient = gmailNeedsOAuthClient(gmailSetupDetail);
+        const callbackUrl = `${hubBaseUrl}/gmail/callback`;
+        return (
+          <div className="flex flex-col gap-3">
+            <CopyableCommand label="Google OAuth callback URL" value={callbackUrl} />
+            {needsClient && (
+              <div
+                data-testid="gmail-oauth-client-step"
+                className="flex flex-col gap-2 rounded-[var(--eh-radius-sm)] border border-[var(--eh-warn)]/35 bg-[var(--eh-warn-soft)] p-3"
+              >
+                <div className="text-[12.5px] font-semibold text-[var(--eh-text)]">
+                  Step 1: Save Google OAuth Client credentials on your Central Hut
+                </div>
+                <p className="text-[12px] text-[var(--eh-text-muted)]">
+                  This Hut needs <code className="font-mono">gmail-client-id</code> and{" "}
+                  <code className="font-mono">gmail-client-secret</code> saved privately before OAuth sign-in can start.
+                </p>
+                <div>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    loading={sendingGmailPrompt}
+                    onClick={() => {
+                      handleSendSetupPrompt(
+                        buildGmailOAuthClientPrompt(),
+                        "gmail",
+                        "One-time secret form requested in Main chat for Google OAuth credentials.",
+                      ).catch(() => undefined);
+                    }}
+                  >
+                    Create OAuth secret form in chat
+                  </Button>
+                </div>
+              </div>
+            )}
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              <Input
+                label="Account label (lowercase)"
+                inputSize="sm"
+                monospace
+                value={gmailAccount}
+                onChange={(e) => setGmailAccount(e.target.value)}
+                placeholder="personal"
+              />
+              <Input
+                label="Gmail address (optional check)"
+                inputSize="sm"
+                value={gmailEmail}
+                onChange={(e) => setGmailEmail(e.target.value)}
+                placeholder="you@example.com"
+              />
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                variant="primary"
+                loading={sendingGmailPrompt}
+                iconLeft={<Icon name="external-link" className="h-3.5 w-3.5" />}
+                onClick={() => {
+                  handleSendSetupPrompt(
+                    buildGmailConnectPrompt(gmailAccount, gmailEmail),
+                    "gmail",
+                    "Requested a one-time read-only Gmail OAuth link in Main chat.",
+                  ).catch(() => undefined);
+                }}
+              >
+                Start Google OAuth sign-in
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                loading={refreshing}
+                onClick={() => {
+                  loadAll().catch(() => undefined);
+                }}
+              >
+                Re-check status
+              </Button>
+            </div>
+            {gmailPromptSent && (
+              <div
+                data-testid="gmail-prompt-sent"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--eh-radius-sm)] bg-[var(--eh-success-soft)] px-3 py-2 text-[12px] text-[var(--eh-success-text)]"
+              >
+                <span>{gmailPromptSent}</span>
+                <Button size="sm" variant="secondary" onClick={() => store.getState().navigate({ kind: "room", roomId: 1 })}>
+                  Open Main chat
+                </Button>
+              </div>
+            )}
+          </div>
+        );
+      }
+
+      case "slack": {
+        const secretNames = buildSlackSecretNames(slackWorkspace, slackSocketMode);
+        return (
+          <div className="flex flex-col gap-3">
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              <Input
+                label="Workspace slug"
+                inputSize="sm"
+                monospace
+                value={slackWorkspace}
+                onChange={(e) => setSlackWorkspace(e.target.value)}
+                placeholder="acme"
+              />
+              <div className="flex items-end pb-1">
+                <Checkbox
+                  checked={slackSocketMode}
+                  onCheckedChange={setSlackSocketMode}
+                  label="Include Socket Mode app token"
+                  description="Adds slack-<workspace>-app for real-time DMs and mentions."
+                />
+              </div>
+            </div>
+            <CopyableCommand label="Secrets saved privately on Central Hut (never in chat)" value={secretNames.join(", ")} />
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                variant="primary"
+                loading={sendingSlackPrompt}
+                iconLeft={<Icon name="shield-check" className="h-3.5 w-3.5" />}
+                onClick={() => {
+                  handleSendSetupPrompt(
+                    buildSlackSecretPrompt(slackWorkspace, slackSocketMode),
+                    "slack",
+                    `Requested a one-time secret page for ${secretNames.join(", ")} in Main chat.`,
+                  ).catch(() => undefined);
+                }}
+              >
+                Open one-time token form in chat
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                loading={refreshing}
+                onClick={() => {
+                  loadAll().catch(() => undefined);
+                }}
+              >
+                Re-check status
+              </Button>
+            </div>
+            {slackPromptSent && (
+              <div
+                data-testid="slack-prompt-sent"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--eh-radius-sm)] bg-[var(--eh-success-soft)] px-3 py-2 text-[12px] text-[var(--eh-success-text)]"
+              >
+                <span>{slackPromptSent}</span>
+                <Button size="sm" variant="secondary" onClick={() => store.getState().navigate({ kind: "room", roomId: 1 })}>
+                  Open Main chat
+                </Button>
+              </div>
+            )}
+          </div>
+        );
+      }
+
+      case "whatsapp": {
+        if (item.status === "not_configured" && waSetupState === "off" && !whatsapp) {
+          return (
+            <div className="flex flex-col gap-3">
+              <p className="text-[12px] text-[var(--eh-text-muted)]">
+                Start the WhatsApp bridge daemon and configure these environment variables on your Central Hut to enable QR &amp; phone
+                linking:
+              </p>
+              <CopyableCommand label="Central Hut environment" value="EMBERHUT_WHATSAPP_URL=http://127.0.0.1:18995" />
+              <div>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  loading={refreshing}
+                  onClick={() => {
+                    loadAll().catch(() => undefined);
+                  }}
+                >
+                  Re-check status
+                </Button>
+              </div>
+            </div>
+          );
+        }
+
+        const repliesOn = whatsapp?.on ?? true;
+        return (
+          <div className="flex flex-col gap-3">
+            {waSetupState === "off" && (
+              <div className="rounded-[var(--eh-radius-sm)] bg-[var(--eh-warn-soft)] px-3 py-2 text-[12px] text-[var(--eh-warn-text)]">
+                Configure <code className="font-mono">EMBERHUT_WHATSAPP_URL</code> on your Central Hut before linking on a live server.
+              </div>
+            )}
+            <Switch
+              checked={repliesOn}
+              disabled={waBusy}
+              onCheckedChange={(checked) => {
+                handleWhatsAppToggle(checked).catch(() => undefined);
+              }}
+              label="Allow WhatsApp replies"
+              description="Kill switch for the assistant's own WhatsApp number in allow-listed chats."
+            />
+            <div className="flex flex-wrap items-end gap-2">
+              <div className="min-w-[180px] flex-1">
+                <Input
+                  label="Link with phone number (optional)"
+                  inputSize="sm"
+                  monospace
+                  value={waPhone}
+                  onChange={(e) => setWaPhone(e.target.value)}
+                  placeholder="+15550100101"
+                />
+              </div>
+              <Button
+                size="sm"
+                variant="secondary"
+                loading={waBusy}
+                onClick={() => {
+                  handleWhatsAppLink("link").catch(() => undefined);
+                }}
+              >
+                Get pairing code
+              </Button>
+              <Button
+                size="sm"
+                variant="primary"
+                loading={waBusy}
+                onClick={() => {
+                  handleWhatsAppLink("qr").catch(() => undefined);
+                }}
+              >
+                Generate QR link
+              </Button>
+            </div>
+            {waLinkResult && (
+              <div
+                data-testid="whatsapp-link-result"
+                className="flex flex-wrap items-center gap-3 rounded-[var(--eh-radius-sm)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] p-3"
+              >
+                {waLinkResult.qr && <QrMatrixSvg value={waLinkResult.qr} sizePx={96} label="WhatsApp linking QR" />}
+                <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                  <div className="text-[12.5px] font-medium text-[var(--eh-text)]">{waLinkResult.text}</div>
+                  {waLinkResult.code && (
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-[15px] font-bold tracking-wider text-[var(--eh-text)]">{waLinkResult.code}</span>
+                      <Button size="sm" variant="ghost" onClick={() => copyText(waLinkResult.code!, "WhatsApp code")}>
+                        Copy code
+                      </Button>
+                    </div>
+                  )}
+                  {waLinkResult.qr && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        iconLeft={<Icon name="external-link" className="h-3.5 w-3.5" />}
+                        onClick={() => {
+                          bridge.shell.openExternal(waLinkResult.qr!).catch(() => undefined);
+                        }}
+                      >
+                        Open QR page
+                      </Button>
+                      <Button size="sm" variant="ghost" onClick={() => copyText(waLinkResult.qr!, "QR link")}>
+                        Copy link
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      }
+
+      case "calendar":
+        return (
+          <div className="flex flex-col gap-3">
+            <p className="text-[12px] text-[var(--eh-text-muted)]">
+              Calendar syncs macOS Calendars &amp; Reminders via Emberhut Hands alongside your workspace deadlines and check-ins.
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                variant="primary"
+                iconLeft={<Icon name="calendar" className="h-3.5 w-3.5" />}
+                onClick={() => store.getState().navigate({ kind: "calendar" })}
+              >
+                Open Calendar
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                loading={checkingCalendar}
+                iconLeft={<Icon name="refresh" className="h-3.5 w-3.5" />}
+                onClick={() => {
+                  handleCheckCalendar().catch(() => undefined);
+                }}
+              >
+                Check calendar sync
+              </Button>
+              {!macStatus?.online && (
+                <Button size="sm" variant="ghost" onClick={() => setExpandedId("mac")}>
+                  Set up Mac Helper
+                </Button>
+              )}
+            </div>
+          </div>
+        );
+
+      case "chrome":
+        return (
+          <div className="flex flex-col gap-3">
+            <div className="flex flex-wrap items-end gap-2">
+              <div className="min-w-[180px] flex-1">
+                <Input
+                  label="Browser profile label"
+                  inputSize="sm"
+                  value={chromeLabel}
+                  onChange={(e) => setChromeLabel(e.target.value)}
+                  placeholder="Work Chrome"
+                />
+              </div>
+              <Button
+                size="sm"
+                variant="primary"
+                loading={pairingChrome}
+                iconLeft={<Icon name="plus" className="h-3.5 w-3.5" />}
+                onClick={() => {
+                  handleQuickPairChrome().catch(() => undefined);
+                }}
+              >
+                Generate pairing link
+              </Button>
+            </div>
+
+            {chromePairings.length > 0 && (
+              <div className="flex flex-col gap-2" data-testid="chrome-hub-pairings">
+                {chromePairings.map((pair) => (
+                  <div
+                    key={pair.code}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--eh-radius-sm)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-3 py-2"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[12.5px] font-semibold text-[var(--eh-text)]">
+                        {pair.label} · <span className="font-mono">{pair.code}</span>
+                      </div>
+                      <div className="truncate font-mono text-[11.5px] text-[var(--eh-text-muted)]">{pair.link}</div>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        iconLeft={<Icon name="external-link" className="h-3 w-3" />}
+                        onClick={() => {
+                          bridge.shell.openExternal(pair.link).catch(() => undefined);
+                        }}
+                      >
+                        Open in Chrome
+                      </Button>
+                      <Button size="sm" variant="ghost" onClick={() => copyText(pair.link, "Chrome pairing link")}>
+                        Copy
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {chromeProfiles.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {chromeProfiles.map((prof) => (
+                  <Badge key={prof.id} tone={prof.connected ? "success" : "neutral"} dot>
+                    {prof.label} ({prof.connected ? "Online" : "Offline"})
+                  </Badge>
+                ))}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-2">
+              <Button size="sm" variant="secondary" onClick={() => store.getState().navigate({ kind: "settings", pane: "chrome" })}>
+                Manage Chrome Profiles
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                iconLeft={<Icon name="external-link" className="h-3.5 w-3.5" />}
+                onClick={() => {
+                  bridge.shell.openExternal(`${hubBaseUrl}/chrome/emberhut-extension.zip`).catch(() => undefined);
+                }}
+              >
+                Download extension zip
+              </Button>
+            </div>
+          </div>
+        );
+
+      case "mac":
+        return (
+          <div className="flex flex-col gap-3">
+            {macStatus?.online ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--eh-radius-sm)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-3 py-2.5">
+                <div className="text-[12.5px] text-[var(--eh-text)]">
+                  Mac Helper (Hands) is online · {macStatus.locked ? "Screen locked" : "Screen unlocked"}
+                  {typeof macStatus.idle === "number" ? ` · idle ${Math.round(macStatus.idle)}s` : ""}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    loading={checkingMac}
+                    onClick={() => {
+                      handleCheckMac().catch(() => undefined);
+                    }}
+                  >
+                    Check health
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    loading={lockingMac}
+                    iconLeft={<Icon name="lock" className="h-3.5 w-3.5" />}
+                    onClick={() => {
+                      handleLockMac().catch(() => undefined);
+                    }}
+                  >
+                    Lock Mac screen
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <>
+                <p className="text-[12px] text-[var(--eh-text-muted)]">
+                  Install <strong>Emberhut Hands</strong> on your Mac, grant Accessibility &amp; Screen Recording permissions in macOS
+                  System Settings, and configure your Central Hut with the helper URL and bearer token:
+                </p>
+                <CopyableCommand label="1. Bundle Mac Helper from repository" value="cargo xtask bundle-hands" />
+                <CopyableCommand
+                  label="2. Point Central Hut at your Mac Helper"
+                  value="EMBERHUT_MAC_HELPER_URL=http://127.0.0.1:18992 EMBERHUT_MAC_HELPER_TOKEN_FILE=~/.config/emberhut/hands-token"
+                />
+                <div>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    loading={checkingMac}
+                    iconLeft={<Icon name="refresh" className="h-3.5 w-3.5" />}
+                    onClick={() => {
+                      handleCheckMac().catch(() => undefined);
+                    }}
+                  >
+                    Check Mac Helper health
+                  </Button>
+                </div>
+              </>
+            )}
+          </div>
+        );
+
+      case "runners":
+        return (
+          <div className="flex flex-col gap-3">
+            {runners.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {runners.map((runner) => (
+                  <Badge key={runner.name} tone={runner.connected ? "success" : "neutral"} dot>
+                    {runner.place ?? runner.name} ({runner.platform ?? "runner"})
+                  </Badge>
+                ))}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                variant="primary"
+                loading={creatingRunnerCode}
+                iconLeft={<Icon name="terminal" className="h-3.5 w-3.5" />}
+                onClick={() => {
+                  handleGenerateRunnerCode().catch(() => undefined);
+                }}
+              >
+                Generate Runner install command
+              </Button>
+              <Button size="sm" variant="secondary" onClick={() => setAddRunnerOpen(true)}>
+                Open live pairing wizard
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => store.getState().navigate({ kind: "machines" })}>
+                Open Huts &amp; Runners
+              </Button>
+            </div>
+
+            {runnerCode && (
+              <div className="flex flex-col gap-2" data-testid="runner-install-snippets">
+                <CopyableCommand label={`1. If runner binary is installed (code ${runnerCode.code})`} value={runnerCode.install.command} />
+                <CopyableCommand label="2. Install & pair on macOS / Linux" value={runnerCode.install.shell} />
+                <CopyableCommand label="3. Install & pair on Windows PowerShell" value={runnerCode.install.powershell} />
+              </div>
+            )}
+          </div>
+        );
+
+      case "mcp": {
+        const failedServers = switches.mcp.filter((m) => m.state === "failed" || m.state === "needs-auth");
+        return (
+          <div className="flex flex-col gap-2.5">
+            <p className="text-[12px] text-[var(--eh-text-muted)]">
+              MCP tool servers run on your Central Hut and propagate toggle states to connected Runner/Worker machines. Use the switches in
+              the <strong>MCP Servers</strong> section below to enable, disable, or reconnect any server.
+            </p>
+            {failedServers.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2">
+                {failedServers.map((srv) => (
+                  <Button
+                    key={srv.name}
+                    size="sm"
+                    variant="secondary"
+                    iconLeft={<Icon name="refresh" className="h-3.5 w-3.5" />}
+                    onClick={() => {
+                      handleReconnect(srv.name).catch(() => undefined);
+                    }}
+                  >
+                    Reconnect {srv.name}
+                  </Button>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      }
+    }
+  };
+
+  const renderHubGroup = (title: string, subtitle: string, items: readonly ConnectionHubItem[]) => (
+    <Card>
+      <CardBody className="flex flex-col gap-2.5 py-3.5">
+        <div>
+          <div className="text-[13.5px] font-semibold text-[var(--eh-text)]">{title}</div>
+          <div className="text-[12px] text-[var(--eh-text-muted)]">{subtitle}</div>
+        </div>
+        <div className="flex flex-col divide-y divide-[var(--eh-border-subtle)]">
+          {items.map((item) => {
+            const isExpanded = expandedId === item.id;
+            return (
+              <div key={item.id} data-testid={`connection-row-${item.id}`} className="flex flex-col gap-3 py-3 first:pt-1 last:pb-1">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                    <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-[var(--eh-radius-sm)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] text-[var(--eh-accent)]">
+                      <Icon name={item.icon} className="h-4 w-4" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-[13.5px] font-semibold text-[var(--eh-text)]">{item.name}</span>
+                        <Badge data-testid={`connection-status-${item.id}`} tone={item.badgeTone} dot>
+                          {item.statusLabel}
+                        </Badge>
+                      </div>
+                      <div className="mt-0.5 text-[12px] text-[var(--eh-text)]">{item.unlocks}</div>
+                      <div
+                        className={cn(
+                          "mt-0.5 text-[11.5px]",
+                          item.errorText ? "text-[var(--eh-danger-text)]" : "text-[var(--eh-text-muted)]",
+                        )}
+                      >
+                        {item.detail}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <Button
+                      size="sm"
+                      variant={item.status === "needs_setup" ? "primary" : "secondary"}
+                      data-testid={`connection-action-${item.id}`}
+                      aria-expanded={isExpanded}
+                      iconRight={<Icon name={isExpanded ? "chevron-down" : "chevron-right"} className="h-3.5 w-3.5" />}
+                      onClick={() => setExpandedId((prev) => (prev === item.id ? null : item.id))}
+                    >
+                      {isExpanded ? "Hide" : item.actionLabel}
+                    </Button>
+                  </div>
+                </div>
+
+                {isExpanded && (
+                  <div
+                    data-testid={`connection-panel-${item.id}`}
+                    className="rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] p-3.5"
+                  >
+                    {renderConnectionPanel(item)}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </CardBody>
+    </Card>
+  );
+
   return (
     <div className="flex flex-col gap-5" data-testid="settings-pane-connections">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 className="text-[16px] font-semibold text-[var(--eh-text)]">Connections, MCP &amp; Skills</h2>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-[16px] font-semibold text-[var(--eh-text)]">Connections Hub</h2>
+            <Badge data-testid="connections-summary-badge" tone="accent">
+              {connectedCount} of {hubItems.length} connected
+            </Badge>
+          </div>
           <p className="text-[12.5px] text-[var(--eh-text-muted)]">
-            Data sources, local helper bridges, Model Context servers, and skills.
+            See what each integration unlocks for your assistant and follow guided inline steps to connect or manage it.
           </p>
         </div>
-        <Button
-          size="sm"
-          variant="secondary"
-          iconLeft={<Icon name="external-link" className="h-3.5 w-3.5" />}
-          onClick={() => store.getState().navigate({ kind: "environment" })}
-        >
-          Full Environments view
-        </Button>
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            variant="ghost"
+            loading={refreshing}
+            iconLeft={<Icon name="refresh" className="h-3.5 w-3.5" />}
+            onClick={() => {
+              loadAll().catch(() => undefined);
+            }}
+          >
+            Refresh
+          </Button>
+          <Button
+            size="sm"
+            variant="secondary"
+            iconLeft={<Icon name="external-link" className="h-3.5 w-3.5" />}
+            onClick={() => store.getState().navigate({ kind: "environment" })}
+          >
+            Full Environments view
+          </Button>
+        </div>
       </div>
+
+      {/* Guided Connections Hub */}
+      {renderHubGroup("Messaging & Personal Data", "Inbox, chat channels, and calendar context.", messagingItems)}
+      {renderHubGroup("Browser, Helpers, Runners & Tool Servers", "Execution hosts, Mac tools, browser automation, and MCP.", toolItems)}
 
       {/* Environments groups */}
       {envPage.groups.map((grp) => (
@@ -228,6 +1226,14 @@ export function SettingsConnectionsPane() {
           </div>
         </CardBody>
       </Card>
+
+      <AddHutDialog
+        open={addRunnerOpen}
+        onOpenChange={setAddRunnerOpen}
+        onJoined={() => {
+          loadAll().catch(() => undefined);
+        }}
+      />
     </div>
   );
 }

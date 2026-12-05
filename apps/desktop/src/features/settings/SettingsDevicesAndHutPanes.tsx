@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { AuthDevice, PairingCode } from "@/api/types.ts";
+import type { AuthDevice, Machine, PairingCode, RunnerRow } from "@/api/types.ts";
 import { Badge, Button, Card, CardBody, EmptyState, Switch, useToast, Icon } from "@/design-system/index.ts";
-import { PREVIEW_AUTH_DEVICES } from "@/features/phase4PreviewData.ts";
+import { AddHutDialog } from "@/features/huts/AddHutDialog.tsx";
+import { PREVIEW_AUTH_DEVICES, PREVIEW_MACHINES, PREVIEW_RUNNERS } from "@/features/phase4PreviewData.ts";
 import { getDesktopBridge } from "@/platform/bridge.ts";
 import type { HutStatusSnapshot } from "@/shared/ipc.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
+import { resolveMachineRole } from "./hutRole.ts";
 import { QrMatrixSvg } from "./QrMatrixSvg.tsx";
 
 export interface SettingsDevicesPaneProps {
@@ -36,6 +38,42 @@ export function SettingsDevicesPane({ onStartHut, onStopHut, onMintLocalPairCode
   const [loadingLogs, setLoadingLogs] = useState(false);
   const [hutBusy, setHutBusy] = useState(false);
   const [tryingPrimary, setTryingPrimary] = useState(false);
+  const [runners, setRunners] = useState<readonly RunnerRow[]>(() => (connectionMode === "preview" ? PREVIEW_RUNNERS : []));
+  const [machines, setMachines] = useState<readonly Machine[]>(() => (connectionMode === "preview" ? PREVIEW_MACHINES.machines : []));
+  const [addRunnerOpen, setAddRunnerOpen] = useState(false);
+
+  const loadRoleTelemetry = useCallback(async () => {
+    const client = store.getState().getClient();
+    if (!client || connectionMode === "preview") {
+      setRunners(connectionMode === "preview" ? PREVIEW_RUNNERS : []);
+      setMachines(connectionMode === "preview" ? PREVIEW_MACHINES.machines : []);
+      return;
+    }
+    const [runnersRes, machinesRes] = await Promise.allSettled([client.listRunners(), client.listMachines(undefined, { history: false })]);
+    if (runnersRes.status === "fulfilled") {
+      setRunners(runnersRes.value.runners ?? []);
+    }
+    if (machinesRes.status === "fulfilled") {
+      setMachines(machinesRes.value.machines ?? []);
+    }
+  }, [connectionMode, store]);
+
+  useEffect(() => {
+    loadRoleTelemetry().catch(() => undefined);
+  }, [loadRoleTelemetry]);
+
+  const role = useMemo(
+    () =>
+      resolveMachineRole({
+        connectionMode,
+        activeUrl,
+        primaryUrl,
+        hutStatus,
+        runners,
+        machines,
+      }),
+    [activeUrl, connectionMode, hutStatus, machines, primaryUrl, runners],
+  );
 
   const refreshLogs = useCallback(async () => {
     setLoadingLogs(true);
@@ -105,9 +143,9 @@ export function SettingsDevicesPane({ onStartHut, onStopHut, onMintLocalPairCode
     <div className="flex flex-col gap-5" data-testid="settings-pane-devices">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <h2 className="text-[16px] font-semibold text-[var(--eh-text)]">Devices, Huts &amp; Local Sidecar</h2>
+          <h2 className="text-[16px] font-semibold text-[var(--eh-text)]">Devices, Hut &amp; Runners</h2>
           <p className="text-[12.5px] text-[var(--eh-text-muted)]">
-            Pair mobile or companion devices, inspect server failover, and manage your local Hut process.
+            Inspect this machine&apos;s role, pair Remote Client devices, add Runner/Worker machines, and control your local Hut.
           </p>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -125,19 +163,92 @@ export function SettingsDevicesPane({ onStartHut, onStopHut, onMintLocalPairCode
             iconLeft={<Icon name="server" className="h-3.5 w-3.5" />}
             onClick={() => store.getState().navigate({ kind: "machines" })}
           >
-            Huts &amp; Machines
+            Huts &amp; Runners
           </Button>
         </div>
       </div>
+
+      {/* This Machine's Role */}
+      <Card data-testid="machine-role-card" elevated>
+        <CardBody className="flex flex-col gap-3.5 py-4">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="flex flex-col gap-1">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--eh-text-faint)]">This Machine&apos;s Role</div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[15px] font-semibold text-[var(--eh-text)]">{role.headline}</span>
+                <Badge data-testid="machine-role-badge" tone={role.tone} dot>
+                  {role.badge}
+                </Badge>
+              </div>
+            </div>
+            <span className="rounded-[var(--eh-radius-sm)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-2.5 py-1 font-mono text-[11.5px] text-[var(--eh-text-muted)]">
+              {role.endpointDisplay}
+            </span>
+          </div>
+
+          <p className="text-[12.5px] leading-relaxed text-[var(--eh-text-muted)]">{role.description}</p>
+
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            <div className="rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] p-2.5">
+              <div className="text-[12px] font-semibold text-[var(--eh-text)]">Central Hut</div>
+              <div className="mt-0.5 text-[11.5px] text-[var(--eh-text-muted)]">
+                Your always-on server and brain (rooms, memory, tasks, and local agent turns).
+              </div>
+            </div>
+            <div className="rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] p-2.5">
+              <div className="text-[12px] font-semibold text-[var(--eh-text)]">Remote Client</div>
+              <div className="mt-0.5 text-[11.5px] text-[var(--eh-text-muted)]">
+                A phone or companion computer window connected to your Central Hut.
+              </div>
+            </div>
+            <div className="rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] p-2.5">
+              <div className="text-[12px] font-semibold text-[var(--eh-text)]">Runner / Worker</div>
+              <div className="mt-0.5 text-[11.5px] text-[var(--eh-text-muted)]">
+                An extra computer paired to execute coding sessions and builds remotely.
+              </div>
+            </div>
+          </div>
+
+          <div
+            data-testid="pair-runner-guidance"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-3.5 py-3"
+          >
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2 text-[13px] font-semibold text-[var(--eh-text)]">
+                <span>Pair another computer as a Runner / Worker</span>
+                {runners.length > 0 && (
+                  <Badge tone="neutral">
+                    {runners.length} runner{runners.length === 1 ? "" : "s"} paired
+                  </Badge>
+                )}
+              </div>
+              <div className="mt-0.5 text-[12px] text-[var(--eh-text-muted)]">
+                Run coding sessions and builds on another Mac, Linux workstation, or server while keeping your Central Hut as the brain.
+              </div>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              <Button
+                size="sm"
+                variant="primary"
+                data-testid="settings-pair-runner-btn"
+                iconLeft={<Icon name="plus" className="h-3.5 w-3.5" />}
+                onClick={() => setAddRunnerOpen(true)}
+              >
+                Pair a Runner / Worker
+              </Button>
+            </div>
+          </div>
+        </CardBody>
+      </Card>
 
       {/* Pairing Code & QR */}
       <Card>
         <CardBody className="flex flex-col gap-3.5 py-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <div className="text-[13.5px] font-semibold text-[var(--eh-text)]">Pair another device</div>
+              <div className="text-[13.5px] font-semibold text-[var(--eh-text)]">Pair another device (Remote Client)</div>
               <div className="text-[12px] text-[var(--eh-text-muted)]">
-                One-time code valid for 10 minutes over encrypted session pairing.
+                One-time code valid for 10 minutes over encrypted session pairing for phones or companion laptops.
               </div>
             </div>
             <Button
@@ -376,6 +487,14 @@ export function SettingsDevicesPane({ onStartHut, onStopHut, onMintLocalPairCode
           </div>
         </CardBody>
       </Card>
+
+      <AddHutDialog
+        open={addRunnerOpen}
+        onOpenChange={setAddRunnerOpen}
+        onJoined={() => {
+          loadRoleTelemetry().catch(() => undefined);
+        }}
+      />
     </div>
   );
 }
