@@ -79,10 +79,43 @@ fn every_action_writes_the_keys_the_server_reads() {
             },
             json!({ "taskCreate": "Write it", "project": 4 }),
         ),
+        (
+            SettingsAction::TaskStart(TaskId::new(7)),
+            json!({ "taskStart": 7 }),
+        ),
     ];
     for (action, wire) in cases {
         assert_eq!(to_value(&SettingsRequest::from(action)), wire);
     }
+
+    let rich_create: SettingsRequest = from_value(json!({
+        "taskCreate": "Audit worker flow",
+        "owner": "assistant",
+        "body": "Check auto-start and SSE visibility.",
+        "size": "M",
+        "deadline": "2026-12-10",
+        "ultra": true,
+        "project": 4
+    }));
+    assert_eq!(rich_create.owner.as_deref(), Some("assistant"));
+    assert_eq!(
+        rich_create.body.as_deref(),
+        Some("Check auto-start and SSE visibility.")
+    );
+    assert_eq!(rich_create.size.as_deref(), Some("M"));
+    assert_eq!(
+        rich_create.deadline.as_ref().map(Day::as_str),
+        Some("2026-12-10")
+    );
+    assert_eq!(rich_create.ultra, Some(true));
+
+    let owner_patch: SettingsRequest = from_value(json!({
+        "taskSet": { "id": 12, "owner": "assistant" }
+    }));
+    assert_eq!(
+        owner_patch.task_set.unwrap().owner.as_deref(),
+        Some("assistant")
+    );
 }
 
 #[test]

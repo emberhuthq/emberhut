@@ -156,6 +156,7 @@ impl TaskService {
             .set_plan(id, &steps, eta, who, self.now())
             .await?;
         self.rollup_plan_change(id, prev.as_ref(), &saved).await;
+        self.emit_task_live_snapshot(id).await;
         Ok(saved)
     }
 
@@ -185,6 +186,7 @@ impl TaskService {
             .edit_plan(id, &edit, eta, who, self.now())
             .await?;
         self.rollup_plan_change(id, prev.as_ref(), &saved).await;
+        self.emit_task_live_snapshot(id).await;
         Ok(saved)
     }
 

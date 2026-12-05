@@ -214,6 +214,7 @@ impl TaskService {
                 .await;
         }
         let issue = self.issue(id).await?.ok_or(TaskRefusal::NoTask(id))?;
+        self.emit_task_live_snapshot(id).await;
         Ok((issue, ask))
     }
 
@@ -367,11 +368,13 @@ impl TaskService {
         };
         self.note_answer(id, &line).await?;
         if self.answer_taken(id, choice).await {
+            self.emit_task_live_snapshot(id).await;
             return Ok(());
         }
         if cancels(choice) {
             self.update(id, TaskChange::status(Status::Canceled), Who::Person, None)
                 .await?;
+            self.emit_task_live_snapshot(id).await;
             return Ok(());
         }
         if task.owner != Owner::Assistant || task.tracked {
@@ -394,9 +397,11 @@ impl TaskService {
                 None,
             )
             .await?;
+            self.emit_task_live_snapshot(id).await;
             return Ok(());
         }
         self.tasks.queue_next(id, &said, true, self.now()).await?;
+        self.emit_task_live_snapshot(id).await;
         Ok(())
     }
 
@@ -524,9 +529,12 @@ impl TaskService {
         self.update(id, TaskChange::status(Status::Done), by, None)
             .await?;
         self.mirror_done_to_thread(id, summary).await;
-        self.issue(id)
+        let issue = self
+            .issue(id)
             .await?
-            .ok_or_else(|| TaskRefusal::NoTask(id).into())
+            .ok_or_else(|| TaskError::from(TaskRefusal::NoTask(id)))?;
+        self.emit_task_live_snapshot(id).await;
+        Ok(issue)
     }
 
     async fn mirror_done_to_thread(&self, id: TaskId, summary: &str) {

@@ -117,6 +117,32 @@ export interface TaskViewPatch {
   position?: number;
 }
 
+export type TaskIdleCode =
+  | "no_brief"
+  | "no_agent"
+  | "provider_not_ready"
+  | "slots_busy"
+  | "hut_offline"
+  | "agent_disabled"
+  | "parked"
+  | "ready_to_start"
+  | (string & {});
+
+export interface TaskIdle {
+  code: TaskIdleCode;
+  message: string;
+}
+
+export interface TaskLiveEvent {
+  taskId: number;
+  status: TaskStatus;
+  state: string;
+  doing?: string | null;
+  idle?: TaskIdle | null;
+  planStep?: string | null;
+  updatedAt: Instant;
+}
+
 export interface TaskLive {
   state: string;
   since?: Instant | null;
@@ -141,6 +167,8 @@ export interface TaskLive {
   checking?: boolean | null;
   waitingOn?: string | null;
   blocked?: boolean | null;
+  doing?: string | null;
+  idle?: TaskIdle | null;
 }
 
 export interface DecisionChoice {
@@ -378,6 +406,9 @@ export interface Issue {
   eta?: string | null;
   ultra?: boolean | null;
   model?: string | null;
+  tracked?: boolean;
+  parkedUntil?: Instant | null;
+  agent?: string | null;
   agents?: AgentsLine | null;
   history?: TaskMoment[] | null;
   subtasks?: Issue[] | null;

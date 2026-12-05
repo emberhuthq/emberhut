@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decodeRoomContextEvent, decodeRoomNotificationsEvent, decodeRoomStreamEvent, parseSse } from "./sse.ts";
+import { decodeRoomContextEvent, decodeRoomNotificationsEvent, decodeRoomStreamEvent, decodeTaskLiveEvent, parseSse } from "./sse.ts";
 
 function streamFromChunks(chunks: string[]): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
@@ -121,5 +121,46 @@ describe("SSE parser and v3 event decoder", () => {
     expect(decodeRoomContextEvent("{bad")).toBeUndefined();
     expect(decodeRoomContextEvent(JSON.stringify({ room: "3", context: null }))).toBeUndefined();
     expect(decodeRoomContextEvent(JSON.stringify({ room: 3, context: { usedTokens: "bad" } }))).toBeUndefined();
+  });
+
+  it("decodes task_live SSE payloads with doing/idle/planStep and rejects invalid frames", () => {
+    const started = decodeTaskLiveEvent(
+      JSON.stringify({
+        taskId: 42,
+        status: "working",
+        state: "running",
+        doing: "Running cargo test",
+        planStep: "Verify backend",
+        updatedAt: "2026-12-05T04:10:00.000Z",
+      }),
+    );
+    expect(started).toEqual({
+      taskId: 42,
+      status: "working",
+      state: "running",
+      doing: "Running cargo test",
+      planStep: "Verify backend",
+      updatedAt: "2026-12-05T04:10:00.000Z",
+    });
+
+    const idle = decodeTaskLiveEvent(
+      JSON.stringify({
+        taskId: 43,
+        status: "todo",
+        state: "todo",
+        idle: { code: "no_brief", message: "Add a short brief so the assistant knows what to do." },
+        updatedAt: "2026-12-05T04:11:00.000Z",
+      }),
+    );
+    expect(idle?.idle).toEqual({
+      code: "no_brief",
+      message: "Add a short brief so the assistant knows what to do.",
+    });
+
+    expect(decodeTaskLiveEvent("{bad")).toBeUndefined();
+    expect(decodeTaskLiveEvent(JSON.stringify({ taskId: "42", status: "working", state: "running", updatedAt: "x" }))).toBeUndefined();
+    expect(
+      decodeTaskLiveEvent(JSON.stringify({ taskId: 42, status: "todo", state: "todo", idle: { code: 123 }, updatedAt: "x" })),
+    ).toBeUndefined();
   });
 });

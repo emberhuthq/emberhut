@@ -69,6 +69,8 @@ pub(crate) fn live(l: Live) -> api::task_live::TaskLive {
         }),
         waiting_on: l.waiting_on,
         blocked: l.blocked,
+        doing: None,
+        idle: None,
     }
 }
 

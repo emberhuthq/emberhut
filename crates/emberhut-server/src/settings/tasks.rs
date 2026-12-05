@@ -8,12 +8,12 @@ use emberhut_api::patch::Patch;
 use emberhut_api::settings::{ProjectChange, TaskChange};
 use emberhut_api::tasks::ProjectStatus;
 use emberhut_api::time::Day;
-use emberhut_core::task::{ArtifactId, TaskId as CoreTaskId};
+use emberhut_core::task::{ArtifactId, Owner, Size, TaskId as CoreTaskId};
 use serde_json::Value;
 
 use super::{Action, ActionContext, ActionError, Body};
 use crate::services::plan::{FocusChange, PlanError};
-use crate::services::tasks::TaskError;
+use crate::services::tasks::{QuickAdd, TaskError};
 
 impl From<TaskError> for ActionError {
     fn from(error: TaskError) -> Self {
@@ -316,7 +316,9 @@ impl Action for XPosted {
     }
 }
 
-/// `taskCreate: title` (with `goal`, `project`): the person's quick add.
+/// `taskCreate: title` (with `goal`, `project`, `owner`, `body`, `size`, `deadline`, `ultra`):
+/// quick add, defaulting `owner` to `"owner"` when omitted and starting immediately when assigned
+/// to the assistant with a brief.
 #[derive(Debug)]
 pub(super) struct TaskCreate;
 
@@ -337,11 +339,35 @@ impl Action for TaskCreate {
         else {
             return Ok(());
         };
-        Ok(ctx
-            .app
+        let owner = body
+            .get("owner")
+            .and_then(Value::as_str)
+            .and_then(Owner::parse)
+            .unwrap_or(Owner::Person);
+        let task_body = body.get("body").and_then(Value::as_str).map(str::to_owned);
+        let size = body
+            .get("size")
+            .and_then(Value::as_str)
+            .and_then(Size::parse);
+        let deadline = body
+            .get("deadline")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        let ultra = body.get("ultra").and_then(Value::as_bool).unwrap_or(false);
+        ctx.app
             .tasks()
-            .quick_add(title, number(body.get("goal")), number(body.get("project")))
-            .await?)
+            .quick_add_with(QuickAdd {
+                title: title.to_owned(),
+                owner,
+                goal: number(body.get("goal")),
+                project: number(body.get("project")),
+                body: task_body,
+                size,
+                deadline,
+                ultra,
+            })
+            .await?;
+        Ok(())
     }
 }
 
@@ -420,6 +446,7 @@ impl Action for TaskSetAction {
                 v.and_then(Value::as_str)
                     .map_or_else(String::new, |m| m.chars().take(160).collect())
             }),
+            owner: set.get("owner").and_then(Value::as_str).map(str::to_owned),
         };
         Ok(ctx.app.tasks().task_set(&task).await?)
     }

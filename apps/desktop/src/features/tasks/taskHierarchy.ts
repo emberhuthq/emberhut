@@ -1,4 +1,4 @@
-import type { AreaTree, Issue, PlanStep, Project, TaskFilter, TaskState } from "@/api/types.ts";
+import type { AreaTree, Issue, PlanStep, Project, TaskFilter, TaskIdleCode, TaskLive, TaskLiveEvent, TaskState } from "@/api/types.ts";
 
 export interface RollupCounts {
   done: number;
@@ -266,6 +266,184 @@ export function isTaskLiveRunning(task: Pick<Issue, "status" | "live"> | null | 
   if (!task) return false;
   if (task.status === "done" || task.status === "canceled" || task.status === "waiting") return false;
   return task.live?.state === "running";
+}
+
+/** Whether a live running task is still in its initial startup handshake. */
+export function isTaskStarting(task: Pick<Issue, "status" | "live"> | null | undefined): boolean {
+  if (!isTaskLiveRunning(task)) return false;
+  const doing = task?.live?.doing?.trim();
+  return !doing || /^starting\b/i.test(doing);
+}
+
+/** Current live activity line or active plan step title while a task worker runs. */
+export function getTaskLiveActivityLine(task: Pick<Issue, "status" | "live" | "plan"> | null | undefined): string | null {
+  if (!isTaskLiveRunning(task)) return null;
+  const doing = task?.live?.doing?.trim();
+  if (doing) return doing;
+  const stepTitle = task?.plan?.current?.title?.trim();
+  return stepTitle || null;
+}
+
+function sectionFromLiveEvent(issue: Issue, evt: TaskLiveEvent, nextLive: TaskLive): TaskState {
+  if (evt.status === "done") return "done";
+  if (evt.status === "canceled") return "archived";
+  if (evt.status === "waiting") return issue.agent ? "waiting_others" : "needs_you";
+  if (evt.state === "running" || evt.state === "queued") return "running";
+  if (evt.state === "holding" || evt.state === "held" || evt.state === "parked" || evt.state === "scheduled") {
+    return "waiting_others";
+  }
+  if (nextLive.blocked || issue.plan?.blocker) return "blocked";
+  if (evt.state === "stalled" || nextLive.idle) return "idle";
+  return "not_started";
+}
+
+/** Applies a real-time `task_live` SSE event onto an `Issue`, guarding against stale timestamps. */
+export function applyTaskLiveOverlay(issue: Issue, evt?: TaskLiveEvent | null): Issue {
+  if (!evt || evt.taskId !== issue.id) return issue;
+  const issueUpdated = Date.parse(issue.updated);
+  const evtUpdated = Date.parse(evt.updatedAt);
+  if (Number.isFinite(issueUpdated) && Number.isFinite(evtUpdated) && issueUpdated > evtUpdated) {
+    return issue;
+  }
+
+  const prevLive = issue.live;
+  const isRunning = evt.state === "running";
+  const nextLive: TaskLive = {
+    ...(prevLive ?? { alarm: false }),
+    state: evt.state,
+    alarm: prevLive?.alarm ?? false,
+    doing: evt.doing !== undefined ? evt.doing : isRunning ? (prevLive?.doing ?? null) : null,
+    idle: evt.idle !== undefined ? evt.idle : isRunning ? null : (prevLive?.idle ?? null),
+  };
+
+  const nextPlan =
+    evt.planStep !== undefined
+      ? evt.planStep
+        ? {
+            ...(issue.plan ?? { done: 0, total: 1 }),
+            current: {
+              id: issue.plan?.current?.id ?? 0,
+              title: evt.planStep,
+              state: "doing" as const,
+            },
+          }
+        : issue.plan
+          ? { ...issue.plan, current: null }
+          : issue.plan
+      : issue.plan;
+
+  const updatedIssue: Issue = {
+    ...issue,
+    status: evt.status,
+    live: nextLive,
+    ...(nextPlan !== undefined ? { plan: nextPlan } : {}),
+  };
+  return {
+    ...updatedIssue,
+    section: sectionFromLiveEvent(updatedIssue, evt, nextLive),
+  };
+}
+
+export type TaskIdleActionKind = "add_brief" | "start_now" | "open_setup" | "check_claude" | "open_huts" | "open_agents";
+
+export interface TaskIdleDiagnostic {
+  code: TaskIdleCode;
+  title: string;
+  message: string;
+  actionLabel?: string;
+  actionKind?: TaskIdleActionKind;
+}
+
+/** Plain-English explanation + direct recovery action when an open assistant task is idle. */
+export function deriveTaskIdleDiagnostic(issue: Issue, emberName: string): TaskIdleDiagnostic | null {
+  if (issue.owner !== "assistant") return null;
+  if (issue.tracked || issue.kind === "finding") return null;
+  if (isTaskLiveRunning(issue)) return null;
+  if (issue.status !== "todo" && issue.status !== "working") return null;
+
+  const liveState = issue.live?.state;
+  if (
+    liveState === "queued" ||
+    liveState === "waiting" ||
+    liveState === "done" ||
+    liveState === "canceled" ||
+    liveState === "held" ||
+    liveState === "scheduled" ||
+    (liveState === "between" && (Boolean(issue.live?.waitingOn) || Boolean(issue.live?.blocked)))
+  ) {
+    return null;
+  }
+
+  const idle = issue.live?.idle;
+  if (idle) {
+    switch (idle.code) {
+      case "no_brief":
+        return { code: idle.code, title: "Brief needed", message: idle.message, actionLabel: "Add brief", actionKind: "add_brief" };
+      case "no_agent":
+        return {
+          code: idle.code,
+          title: "Agent CLI not configured",
+          message: idle.message,
+          actionLabel: "Open Setup",
+          actionKind: "open_setup",
+        };
+      case "provider_not_ready":
+        return { code: idle.code, title: "Setup required", message: idle.message, actionLabel: "Open Setup", actionKind: "open_setup" };
+      case "slots_busy":
+        return { code: idle.code, title: "Queued behind active workers", message: idle.message };
+      case "hut_offline":
+        return { code: idle.code, title: "Hut offline", message: idle.message, actionLabel: "Open Huts", actionKind: "open_huts" };
+      case "agent_disabled":
+        return { code: idle.code, title: "Agent disabled", message: idle.message, actionLabel: "Open Agents", actionKind: "open_agents" };
+      case "parked":
+        return { code: idle.code, title: "Parked", message: idle.message, actionLabel: "Start now", actionKind: "start_now" };
+      case "ready_to_start":
+      default:
+        return {
+          code: idle.code,
+          title: issue.status === "working" ? "Not running" : `Ready for ${emberName}`,
+          message: idle.message,
+          actionLabel: "Start now",
+          actionKind: "start_now",
+        };
+    }
+  }
+
+  if (!issue.body || !issue.body.trim()) {
+    return {
+      code: "no_brief",
+      title: "Brief needed",
+      message: "Add a short brief so the assistant knows what to do.",
+      actionLabel: "Add brief",
+      actionKind: "add_brief",
+    };
+  }
+  const parkedUntil = issue.parkedUntil ?? issue.live?.until;
+  if (liveState === "parked" || Boolean(parkedUntil)) {
+    return {
+      code: "parked",
+      title: "Parked",
+      message: parkedUntil ? `Parked until ${parkedUntil}.` : "This task is parked.",
+      actionLabel: "Start now",
+      actionKind: "start_now",
+    };
+  }
+  if (issue.status === "working") {
+    return {
+      code: "ready_to_start",
+      title: "Not running",
+      message: "Marked working, but no worker is running right now.",
+      actionLabel: "Start now",
+      actionKind: "start_now",
+    };
+  }
+  return {
+    code: "ready_to_start",
+    title: `Ready for ${emberName}`,
+    message: "Ready to start — click Start now or wait for the next worker check.",
+    actionLabel: "Start now",
+    actionKind: "start_now",
+  };
 }
 
 export function computePlanBreakdown(steps: readonly PlanStep[]): PlanBreakdown {

@@ -47,6 +47,7 @@ use tokio_util::sync::CancellationToken;
 use crate::mcp::worker_tokens::WorkerTokens;
 use crate::services::acp::worker::{AcpPolicy, AcpRun, AcpWorkerSession, AcpWorkers};
 use crate::services::activity::ActivityLog;
+use crate::services::agent_provider::{AgentLogin, ThinksWith};
 use crate::services::agents::scope::TaskOwner;
 use crate::services::claude::worker::{AgentWorker, WorkerConfig, WorkerLaunch, WorkerSession};
 use crate::services::claude::{CliSpawner, Said};
@@ -60,8 +61,10 @@ use crate::services::private::PrivatePaths;
 use crate::services::room_target::RoomTargetService;
 use crate::services::runners::RunnerService;
 use crate::services::talk::{LiveSink, TalkService};
-use crate::services::tasks::{AskInput, TaskService, TaskWorkers, WorkerNow};
+use crate::services::tasks::{AskInput, KickoffOutcome, TaskService, TaskWorkers, WorkerNow};
 use crate::services::workers_view::WorkerSessions;
+use emberhut_api::task_live::{IdleCode, LiveState, TaskIdle};
+use emberhut_api::tasks::TaskStatus;
 
 use self::engine::{Route, WorkerRun, hut_session};
 
@@ -302,18 +305,48 @@ impl WorkerService {
         live.running.contains_key(&task.get()) || live.starting.contains(&task.get())
     }
 
-    /// Takes the task's slot for a start: none when its worker runs or is being started
-    /// already, or the server is stopping. Checked and taken under one lock, so two starts
-    /// can't both pass.
-    fn reserve(&self, task: TaskId) -> Option<Slot> {
-        let mut live = self.live();
-        if live.closed
-            || live.running.contains_key(&task.get())
-            || !live.starting.insert(task.get())
-        {
-            return None;
+    /// Whether the task's worker slot is currently in its startup handshake.
+    #[must_use]
+    pub fn is_starting(&self, task: TaskId) -> bool {
+        self.live().starting.contains(&task.get())
+    }
+
+    /// Current live activity summary for a starting or running worker.
+    #[must_use]
+    pub fn doing(&self, task: TaskId) -> Option<String> {
+        let live = self.live();
+        if live.starting.contains(&task.get()) {
+            return Some("Starting worker…".to_owned());
         }
-        Some(Slot {
+        if live.running.contains_key(&task.get()) {
+            return live
+                .leads
+                .get(&task.get())
+                .and_then(|lead| lead.doing.clone())
+                .or_else(|| Some("Starting worker…".to_owned()));
+        }
+        None
+    }
+
+    /// Takes the task's slot for a start under one lock; returns why it was not reserved when
+    /// another worker holds it, the server is closing, or `respect_cap` hits `max_working`.
+    fn reserve_slot(&self, task: TaskId, respect_cap: bool) -> ReserveOutcome {
+        let mut live = self.live();
+        if live.closed {
+            return ReserveOutcome::Closed;
+        }
+        if live.running.contains_key(&task.get()) || live.starting.contains(&task.get()) {
+            return ReserveOutcome::AlreadyRunning;
+        }
+        let active = live.running.len() + live.starting.len();
+        if respect_cap
+            && let Some(max) = self.inner.parts.max_working
+            && active >= max
+        {
+            return ReserveOutcome::AtCapacity { active, max };
+        }
+        live.starting.insert(task.get());
+        ReserveOutcome::Reserved(Slot {
             workers: self.clone(),
             task: task.get(),
             held: true,
@@ -610,6 +643,24 @@ How you work:
     /// [`WorkerError::Refused`] when the task can't have a worker (tracked work, no brief,
     /// pinned hut offline, no CLI here, it couldn't start).
     pub async fn start(&self, id: TaskId, resume_with: Option<String>) -> Result<(), WorkerError> {
+        self.start_inner(id, resume_with, false).await
+    }
+
+    /// Starts the worker on a task now, enforcing `max_working` concurrency limits when set.
+    ///
+    /// # Errors
+    ///
+    /// [`WorkerError::Refused`] when the task cannot start or worker slots are at capacity.
+    pub async fn start_capped(&self, id: TaskId) -> Result<(), WorkerError> {
+        self.start_inner(id, None, true).await
+    }
+
+    async fn start_inner(
+        &self,
+        id: TaskId,
+        resume_with: Option<String>,
+        respect_cap: bool,
+    ) -> Result<(), WorkerError> {
         let t = self.task(id).await?;
         if t.tracked {
             return Err(WorkerError::Refused(format!(
@@ -624,7 +675,7 @@ How you work:
             )));
         }
         let target = self.thread_target(id).await?;
-        match target {
+        let res = match target {
             Some((
                 thread_room,
                 ResolvedTarget::Hut {
@@ -645,19 +696,57 @@ How you work:
                     &pinned.cwd,
                     pinned.worktree,
                     &hut_label,
+                    respect_cap,
                 )
                 .await
             }
             Some((thread_room, ResolvedTarget::Server)) => {
-                self.start_local(&t, resume_with, Some(thread_room)).await
+                self.start_local(&t, resume_with, Some(thread_room), respect_cap)
+                    .await
             }
-            None => self.start_local(&t, resume_with, None).await,
+            None => self.start_local(&t, resume_with, None, respect_cap).await,
+        };
+        if res.is_err() {
+            // Ensure any transient "Starting worker…" state emitted at reservation is cleared
+            // now that `Slot::drop` released the starting reservation.
+            self.tasks().emit_task_live_snapshot(id).await;
         }
+        res
+    }
+
+    fn emit_starting(&self, id: TaskId) {
+        self.tasks().emit_task_live(
+            id,
+            TaskStatus::Working,
+            LiveState::Running,
+            Some("Starting worker…".to_owned()),
+            None,
+            None,
+        );
+    }
+
+    async fn ensure_hut_task_owner(&self, t: &Task) -> Result<(), WorkerError> {
+        match self.guard().task_owner(t.id).await? {
+            TaskOwner::Agent(agent) if !agent.enabled => {
+                return Err(WorkerError::Refused(format!(
+                    "{}'s agent is disabled: its tasks take no worker",
+                    t.key()
+                )));
+            }
+            TaskOwner::Owner | TaskOwner::Agent(_) => {}
+            TaskOwner::Orphaned => {
+                return Err(WorkerError::Refused(format!(
+                    "{}'s agent is gone: the task is no one's",
+                    t.key()
+                )));
+            }
+        }
+        Ok(())
     }
 
     #[expect(
         clippy::too_many_arguments,
-        reason = "pinned hut machine, cwd, worktree, and thread room"
+        reason = "pinned hut machine, cwd, worktree, thread room, and capacity flag"
     )]
     async fn start_on_hut(
         &self,
@@ -668,6 +757,7 @@ How you work:
         cwd: &str,
         worktree: bool,
         hut_label: &str,
+        respect_cap: bool,
     ) -> Result<(), WorkerError> {
         let Some(rt) = self.inner.threads.get().cloned() else {
             return Err(WorkerError::Refused(
@@ -675,25 +765,17 @@ How you work:
             ));
         };
         let id = t.id;
-        match self.guard().task_owner(id).await? {
-            TaskOwner::Owner => {}
-            TaskOwner::Agent(agent) if agent.enabled => {}
-            TaskOwner::Agent(_) => {
+        self.ensure_hut_task_owner(t).await?;
+        let slot = match self.reserve_slot(id, respect_cap) {
+            ReserveOutcome::Reserved(slot) => slot,
+            ReserveOutcome::AlreadyRunning | ReserveOutcome::Closed => return Ok(()),
+            ReserveOutcome::AtCapacity { active, max } => {
                 return Err(WorkerError::Refused(format!(
-                    "{}'s agent is disabled: its tasks take no worker",
-                    t.key()
+                    "Queued behind {active}/{max} active worker slots. It will start automatically when a slot opens."
                 )));
             }
-            TaskOwner::Orphaned => {
-                return Err(WorkerError::Refused(format!(
-                    "{}'s agent is gone: the task is no one's",
-                    t.key()
-                )));
-            }
-        }
-        let Some(slot) = self.reserve(id) else {
-            return Ok(());
         };
+        self.emit_starting(id);
         let resume_with = resume_with.filter(|r| !r.trim().is_empty());
         let existing_session = if resume_with.is_some() {
             t.session
@@ -737,6 +819,7 @@ How you work:
             started: self.now(),
             account: account.clone(),
         });
+        self.emit_starting(id);
         let me = self.clone();
         let machine = machine.to_owned();
         let cwd = cwd.to_owned();
@@ -836,6 +919,7 @@ How you work:
         t: &Task,
         resume_with: Option<String>,
         thread_room: Option<RoomId>,
+        respect_cap: bool,
     ) -> Result<(), WorkerError> {
         let id = t.id;
         let Some(runtime) = self.inner.parts.runtime.clone() else {
@@ -880,9 +964,16 @@ How you work:
         } else {
             emberhut_api::agent_permissions::AgentPermissionMode::Full
         };
-        let Some(slot) = self.reserve(id) else {
-            return Ok(());
+        let slot = match self.reserve_slot(id, respect_cap) {
+            ReserveOutcome::Reserved(slot) => slot,
+            ReserveOutcome::AlreadyRunning | ReserveOutcome::Closed => return Ok(()),
+            ReserveOutcome::AtCapacity { active, max } => {
+                return Err(WorkerError::Refused(format!(
+                    "Queued behind {active}/{max} active worker slots. It will start automatically when a slot opens."
+                )));
+            }
         };
+        self.emit_starting(id);
         let resume_with = resume_with.filter(|r| !r.trim().is_empty());
         let resume =
             resume_with.is_some() && t.session.as_deref().is_some_and(|s| route.resumes(s));
@@ -1002,6 +1093,7 @@ How you work:
             started: self.now(),
             account: kept_account,
         });
+        self.emit_starting(id);
         let me = self.clone();
         tokio::spawn(async move {
             let (said, trace, cancelled) = me.run(id, cli, file, stop, thread_room).await;
@@ -1140,11 +1232,224 @@ How you work:
             let mut live = self.live();
             live.running.remove(&id.get());
             live.stopping.remove(&id.get());
+            live.leads.remove(&id.get());
         }
+        self.tasks().emit_task_live_snapshot(id).await;
         if resume_next? {
             self.resume_next_now(id).await?;
         }
         Ok(())
+    }
+
+    /// Plain-English explanation of why open assistant task `t` is not running right now.
+    pub async fn idle_reason(&self, t: &Task) -> Option<TaskIdle> {
+        if t.owner != Owner::Assistant
+            || t.tracked
+            || t.finding
+            || !matches!(t.status, Status::Todo | Status::Working)
+            || self.is_running(t.id)
+        {
+            return None;
+        }
+        if t.body.as_deref().is_none_or(|b| b.trim().is_empty()) {
+            return Some(TaskIdle {
+                code: IdleCode::NoBrief,
+                message: "Add a short brief so the assistant knows what to do.".to_owned(),
+            });
+        }
+        if self.parked(t, self.now()) {
+            let until = t.parked_until.as_deref().unwrap_or("later");
+            return Some(TaskIdle {
+                code: IdleCode::Parked,
+                message: format!("Parked until {until}."),
+            });
+        }
+        if self.session_owns(t.id).await.unwrap_or(false) {
+            return None;
+        }
+        if let Ok(owner) = self.guard().task_owner(t.id).await {
+            match owner {
+                TaskOwner::Agent(agent) if !agent.enabled => {
+                    return Some(TaskIdle {
+                        code: IdleCode::AgentDisabled,
+                        message: "This task's agent is disabled.".to_owned(),
+                    });
+                }
+                TaskOwner::Owner | TaskOwner::Agent(_) => {}
+                TaskOwner::Orphaned => {
+                    return Some(TaskIdle {
+                        code: IdleCode::AgentDisabled,
+                        message: "This task's agent is no longer configured.".to_owned(),
+                    });
+                }
+            }
+        }
+        let target = self.thread_target(t.id).await.ok().flatten();
+        if let Some((
+            _,
+            ResolvedTarget::Hut {
+                hut_label, online, ..
+            },
+        )) = &target
+        {
+            if !online {
+                return Some(TaskIdle {
+                    code: IdleCode::HutOffline,
+                    message: format!(
+                        "Hut {hut_label} is offline. Work will start once it reconnects."
+                    ),
+                });
+            }
+        } else if let Some(idle) = self.local_runtime_idle_reason(t).await {
+            return Some(idle);
+        }
+        let busy = {
+            let live = self.live();
+            let active = live.running.len() + live.starting.len();
+            self.inner
+                .parts
+                .max_working
+                .filter(|max| active >= *max)
+                .map(|max| (active, max))
+        };
+        if let Some((active, max)) = busy {
+            return Some(TaskIdle {
+                code: IdleCode::SlotsBusy,
+                message: format!(
+                    "Queued behind {active}/{max} active worker slots. It will start automatically when a slot opens."
+                ),
+            });
+        }
+        let message = if t.status == Status::Working {
+            "Marked working, but no worker is running right now."
+        } else {
+            "Ready to start — click Start now or wait for the next worker check."
+        };
+        Some(TaskIdle {
+            code: IdleCode::ReadyToStart,
+            message: message.to_owned(),
+        })
+    }
+
+    async fn local_runtime_idle_reason(&self, t: &Task) -> Option<TaskIdle> {
+        let Some(runtime) = &self.inner.parts.runtime else {
+            return Some(TaskIdle {
+                code: IdleCode::NoAgent,
+                message: "No agent CLI is configured on this server yet. Open Setup to configure Claude or a model provider.".to_owned(),
+            });
+        };
+        let on_acp = self.on_acp(t).await.unwrap_or(false);
+        if on_acp {
+            return None;
+        }
+        let store = runtime.config.provider.as_ref()?;
+        let login = match runtime.config.accounts.len() {
+            0 => AgentLogin::Saved,
+            accounts => AgentLogin::Accounts(accounts),
+        };
+        let thinks = store.thinks_with(login).await.ok()?;
+        match thinks {
+            ThinksWith::NoAgent => Some(TaskIdle {
+                code: IdleCode::NoAgent,
+                message: "No agent CLI is configured on this server yet. Open Setup to configure Claude or a model provider.".to_owned(),
+            }),
+            ThinksWith::SignedOut => Some(TaskIdle {
+                code: IdleCode::ProviderNotReady,
+                message: "Claude CLI is signed out. Open Setup to sign in or choose a model provider.".to_owned(),
+            }),
+            ThinksWith::Unsaved { answered: false } => Some(TaskIdle {
+                code: IdleCode::ProviderNotReady,
+                message: "No model provider or confirmed Claude sign-in yet. Open Setup to connect Claude or save an API key.".to_owned(),
+            }),
+            ThinksWith::KeyMissing(provider) => Some(TaskIdle {
+                code: IdleCode::ProviderNotReady,
+                message: format!(
+                    "The saved {} API key is missing. Open Setup to save it again.",
+                    provider.name()
+                ),
+            }),
+            ThinksWith::BridgeOff(provider) => Some(TaskIdle {
+                code: IdleCode::ProviderNotReady,
+                message: format!(
+                    "{} requires the provider bridge, which is off on this server. Open Setup to switch providers.",
+                    provider.name()
+                ),
+            }),
+            ThinksWith::ModelMissing(provider) => Some(TaskIdle {
+                code: IdleCode::ProviderNotReady,
+                message: format!(
+                    "{} needs a model selected in Setup before workers can start.",
+                    provider.name()
+                ),
+            }),
+            ThinksWith::Accounts { .. }
+            | ThinksWith::Unsaved { answered: true }
+            | ThinksWith::Claude { .. }
+            | ThinksWith::Saved { .. } => None,
+        }
+    }
+
+    /// Tries to start `id` immediately on creation or update without failing callers when slots
+    /// are full or the agent/provider isn't ready yet.
+    pub async fn kickoff(&self, id: TaskId) -> KickoffOutcome {
+        if self.is_running(id) {
+            return KickoffOutcome::AlreadyRunning;
+        }
+        let Ok(t) = self.task(id).await else {
+            return KickoffOutcome::Deferred(TaskIdle {
+                code: IdleCode::AgentDisabled,
+                message: "Task could not be loaded for worker kickoff.".to_owned(),
+            });
+        };
+        if t.owner != Owner::Assistant
+            || t.tracked
+            || t.finding
+            || !matches!(t.status, Status::Todo | Status::Working)
+            || t.body.as_deref().is_none_or(|b| b.trim().is_empty())
+            || self.parked(&t, self.now())
+        {
+            return KickoffOutcome::Deferred(self.idle_reason(&t).await.unwrap_or_else(|| {
+                TaskIdle {
+                    code: IdleCode::NoBrief,
+                    message: "Add a short brief so the assistant knows what to do.".to_owned(),
+                }
+            }));
+        }
+        if self.session_owns(id).await.unwrap_or(false) {
+            return KickoffOutcome::AlreadyRunning;
+        }
+        if self
+            .startable(std::iter::once(&t))
+            .await
+            .is_ok_and(|set| !set.contains(&id.get()))
+        {
+            return KickoffOutcome::Deferred(self.idle_reason(&t).await.unwrap_or_else(|| {
+                TaskIdle {
+                    code: IdleCode::AgentDisabled,
+                    message: "This task's agent is disabled or missing.".to_owned(),
+                }
+            }));
+        }
+        let thinks = self.may_start().await.unwrap_or(false);
+        if !self.can_run_task(&t, thinks).await.unwrap_or(false) {
+            return KickoffOutcome::Deferred(self.idle_reason(&t).await.unwrap_or_else(|| {
+                TaskIdle {
+                    code: IdleCode::ProviderNotReady,
+                    message: "No model provider or working Claude login is ready yet. Open Setup to finish configuring an agent.".to_owned(),
+                }
+            }));
+        }
+        match self.start_inner(id, None, true).await {
+            Ok(()) => KickoffOutcome::Started,
+            Err(error) => {
+                tracing::info!(%error, task = id.get(), "immediate worker kickoff deferred");
+                let idle = self.idle_reason(&t).await.unwrap_or_else(|| TaskIdle {
+                    code: IdleCode::ReadyToStart,
+                    message: error.to_string(),
+                });
+                KickoffOutcome::Deferred(idle)
+            }
+        }
     }
 
     fn resume_next_now(&self, id: TaskId) -> BoxFuture<'_, Result<(), WorkerError>> {
@@ -1624,6 +1929,18 @@ impl TaskWorkers for WorkerService {
         })
     }
 
+    fn start_capped(&self, task: TaskId) -> BoxFuture<'_, Result<(), String>> {
+        Box::pin(async move {
+            Self::start_capped(self, task)
+                .await
+                .map_err(|e| e.to_string())
+        })
+    }
+
+    fn kickoff(&self, task: TaskId) -> BoxFuture<'_, KickoffOutcome> {
+        Box::pin(Self::kickoff(self, task))
+    }
+
     fn resume(&self, task: TaskId) -> BoxFuture<'_, Result<(), String>> {
         Box::pin(async move {
             Self::resume_now(self, task)
@@ -1645,6 +1962,18 @@ impl TaskWorkers for WorkerService {
             });
         }
         live.starting.contains(&task.get()).then(WorkerNow::default)
+    }
+
+    fn is_starting(&self, task: TaskId) -> bool {
+        Self::is_starting(self, task)
+    }
+
+    fn doing(&self, task: TaskId) -> Option<String> {
+        Self::doing(self, task)
+    }
+
+    fn idle_reason<'a>(&'a self, task: &'a Task) -> BoxFuture<'a, Option<TaskIdle>> {
+        Box::pin(Self::idle_reason(self, task))
     }
 }
 
@@ -1698,8 +2027,16 @@ impl WorkerSessions for WorkerService {
     }
 }
 
-/// A task's worker slot, taken for a start ([`WorkerService::reserve`]): given back when it is
-/// dropped, unless the worker runs ([`Slot::run`]).
+/// Why reserving a worker slot succeeded or did not.
+enum ReserveOutcome {
+    Reserved(Slot),
+    AlreadyRunning,
+    Closed,
+    AtCapacity { active: usize, max: usize },
+}
+
+/// A task's worker slot, taken for a start ([`WorkerService::reserve_slot`]): given back when it
+/// is dropped, unless the worker runs ([`Slot::run`]).
 #[derive(Debug)]
 struct Slot {
     workers: WorkerService,
@@ -1754,6 +2091,24 @@ impl TaskWorkers for LateWorkers {
         })
     }
 
+    fn start_capped(&self, task: TaskId) -> BoxFuture<'_, Result<(), String>> {
+        Box::pin(async move {
+            match self.0.get() {
+                Some(workers) => TaskWorkers::start_capped(workers, task).await,
+                None => Err("this server runs no workers".to_owned()),
+            }
+        })
+    }
+
+    fn kickoff(&self, task: TaskId) -> BoxFuture<'_, KickoffOutcome> {
+        Box::pin(async move {
+            match self.0.get() {
+                Some(workers) => TaskWorkers::kickoff(workers, task).await,
+                None => crate::services::tasks::NoWorkers.kickoff(task).await,
+            }
+        })
+    }
+
     fn resume(&self, task: TaskId) -> BoxFuture<'_, Result<(), String>> {
         Box::pin(async move {
             match self.0.get() {
@@ -1776,6 +2131,27 @@ impl TaskWorkers for LateWorkers {
         self.0
             .get()
             .and_then(|workers| TaskWorkers::working(workers, task, unit))
+    }
+
+    fn is_starting(&self, task: TaskId) -> bool {
+        self.0
+            .get()
+            .is_some_and(|workers| TaskWorkers::is_starting(workers, task))
+    }
+
+    fn doing(&self, task: TaskId) -> Option<String> {
+        self.0
+            .get()
+            .and_then(|workers| TaskWorkers::doing(workers, task))
+    }
+
+    fn idle_reason<'a>(&'a self, task: &'a Task) -> BoxFuture<'a, Option<TaskIdle>> {
+        Box::pin(async move {
+            match self.0.get() {
+                Some(workers) => TaskWorkers::idle_reason(workers, task).await,
+                None => crate::services::tasks::NoWorkers.idle_reason(task).await,
+            }
+        })
     }
 }
 

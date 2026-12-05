@@ -584,7 +584,7 @@
         "tags": [
           "live"
         ],
-        "summary": "The room's live stream: the room as it is now, then each change, each event's data a\n`LiveEvent` (a `Live` object while the assistant works, `null` when its turn ends) — or,\nwith `?v=2`, sequenced named events (`snapshot`, `delta`, `think`, `step`, `chat_message`,\n`turn_end`); an `approvals` event (`ApprovalsEvent`) when an approval request changes; a\n`room_notifications` event (`RoomNotificationsEvent`) when room notification preferences\nchange; a `room_context` event (`RoomContextEvent`) when this room's context usage updates or\nresets; a `rooms` event (`RoomsEvent`) when a room is created, updated, archived, or restored;\nand a `: ping` comment every 15 s on a quiet stream. Open until the client leaves or\nthe server stops.",
+        "summary": "The room's live stream: the room as it is now, then each change, each event's data a\n`LiveEvent` (a `Live` object while the assistant works, `null` when its turn ends) — or,\nwith `?v=2`, sequenced named events (`snapshot`, `delta`, `think`, `step`, `chat_message`,\n`turn_end`); an `approvals` event (`ApprovalsEvent`) when an approval request changes; a\n`room_notifications` event (`RoomNotificationsEvent`) when room notification preferences\nchange; a `room_context` event (`RoomContextEvent`) when this room's context usage updates or\nresets; a `rooms` event (`RoomsEvent`) when a room is created, updated, archived, or restored;\na `task_live` event (`TaskLiveEvent`) when a task worker starts, updates its activity, or ends;\nand a `: ping` comment every 15 s on a quiet stream. Open until the client leaves or\nthe server stops.",
         "operationId": "live",
         "parameters": [
           {
@@ -610,7 +610,7 @@
         ],
         "responses": {
           "200": {
-            "description": "A text/event-stream whose every unnamed event's data is a LiveEvent: a Live object while the assistant works, null when its turn has ended; an event named approvals carries an ApprovalsEvent when an approval request changes; an event named room_notifications carries a RoomNotificationsEvent when per-room notification preferences change; an event named room_context carries a RoomContextEvent when this room's conversation context usage updates or resets; an event named rooms carries a RoomsEvent when a room is created, updated, archived, or restored",
+            "description": "A text/event-stream whose every unnamed event's data is a LiveEvent: a Live object while the assistant works, null when its turn has ended; an event named approvals carries an ApprovalsEvent when an approval request changes; an event named room_notifications carries a RoomNotificationsEvent when per-room notification preferences change; an event named room_context carries a RoomContextEvent when this room's conversation context usage updates or resets; an event named rooms carries a RoomsEvent when a room is created, updated, archived, or restored; an event named task_live carries a TaskLiveEvent when a task worker starts, updates its activity step, or ends",
             "content": {
               "text/event-stream": {
                 "schema": {
@@ -18393,6 +18393,20 @@
           }
         }
       },
+      "IdleCode": {
+        "type": "string",
+        "description": "One of: no_brief, no_agent, provider_not_ready, slots_busy, hut_offline, agent_disabled, parked, ready_to_start. A newer server may send another word; clients keep it as it is.",
+        "examples": [
+          "no_brief",
+          "no_agent",
+          "provider_not_ready",
+          "slots_busy",
+          "hut_offline",
+          "agent_disabled",
+          "parked",
+          "ready_to_start"
+        ]
+      },
       "InboundFile": {
         "type": "object",
         "description": "A file shared with an inbound message, as its channel names it.",
@@ -26263,11 +26277,61 @@
               }
             ]
           },
+          "owner": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "With `taskCreate`: who does it (`owner` or `assistant`)."
+          },
+          "body": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "With `taskCreate`: its brief / description."
+          },
+          "size": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "With `taskCreate`: its size (`S`, `M`, `L`, `XL`)."
+          },
+          "deadline": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Day",
+                "description": "With `taskCreate`: its target deadline (`YYYY-MM-DD`)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ultra": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "With `taskCreate`: whether its run splits work across sub-agents."
+          },
           "taskSet": {
             "oneOf": [
               {
                 "$ref": "#/components/schemas/TaskChange",
                 "description": "A change of a task."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "taskStart": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TaskId",
+                "description": "The task whose worker to start now."
               },
               {
                 "type": "null"
@@ -27815,6 +27879,13 @@
               "null"
             ],
             "description": "The day it should be decided by, or `null` for none."
+          },
+          "owner": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who does it (`owner` or `assistant`)."
           }
         }
       },
@@ -27839,6 +27910,24 @@
         "type": "integer",
         "format": "int64",
         "description": "A task (shown by its key: the server's task-key prefix followed by the task's number)."
+      },
+      "TaskIdle": {
+        "type": "object",
+        "description": "Plain-English explanation of why an open assistant-assigned task is not running right now.",
+        "required": [
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/IdleCode",
+            "description": "Machine-readable diagnostic code."
+          },
+          "message": {
+            "type": "string",
+            "description": "Plain-English explanation shown in the UI."
+          }
+        }
       },
       "TaskLink": {
         "type": "object",
@@ -28021,6 +28110,77 @@
           "blocked": {
             "type": "boolean",
             "description": "Between turns or stalled: the last turn ended `STATUS: blocked: …`, and `waitingOn` is\nwhat blocks it."
+          },
+          "doing": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What its worker is doing right now, when known (`Starting worker…`, `Reading main.rs`)."
+          },
+          "idle": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TaskIdle",
+                "description": "Why an assistant-assigned open task is not running right now."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "TaskLiveEvent": {
+        "type": "object",
+        "description": "Live task status, worker activity, or idle diagnostic event on `/api/live` (`event: task_live`).",
+        "required": [
+          "taskId",
+          "status",
+          "state",
+          "updatedAt"
+        ],
+        "properties": {
+          "taskId": {
+            "$ref": "#/components/schemas/TaskId",
+            "description": "The task id."
+          },
+          "status": {
+            "$ref": "#/components/schemas/TaskStatus",
+            "description": "The task's current status (`todo`, `working`, `waiting`, `done`, `canceled`)."
+          },
+          "state": {
+            "$ref": "#/components/schemas/LiveState",
+            "description": "The task's derived live state (`running`, `queued`, `todo`, `waiting`, etc.)."
+          },
+          "doing": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Current live activity line while running, if known."
+          },
+          "idle": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TaskIdle",
+                "description": "Plain-English reason why the task is idle/not running, when applicable."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "planStep": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Title of the active plan step, when available."
+          },
+          "updatedAt": {
+            "$ref": "#/components/schemas/Timestamp",
+            "description": "Timestamp when this update was emitted."
           }
         }
       },

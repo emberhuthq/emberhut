@@ -43,6 +43,42 @@ pub struct ProgressItem {
 /// Findings to file under a scan.
 pub type FindingsItem = FindingIn;
 
+/// Options for [`TaskService::quick_add_with`].
+#[derive(Clone, Debug)]
+pub struct QuickAdd {
+    /// Task title.
+    pub title: String,
+    /// Task owner (`Person` or `Assistant`).
+    pub owner: Owner,
+    /// Optional goal id.
+    pub goal: Option<i64>,
+    /// Optional project id.
+    pub project: Option<i64>,
+    /// Optional task brief.
+    pub body: Option<String>,
+    /// Optional size estimate.
+    pub size: Option<Size>,
+    /// Optional deadline (`YYYY-MM-DD`).
+    pub deadline: Option<String>,
+    /// Enable ultra mode.
+    pub ultra: bool,
+}
+
+impl Default for QuickAdd {
+    fn default() -> Self {
+        Self {
+            title: String::new(),
+            owner: Owner::Person,
+            goal: None,
+            project: None,
+            body: None,
+            size: None,
+            deadline: None,
+            ultra: false,
+        }
+    }
+}
+
 impl TaskService {
     /// The person's tick on a step: done (the assistant hears it, to line up what's next), or
     /// back to to do.
@@ -69,6 +105,7 @@ impl TaskService {
             )
             .await?;
         }
+        self.emit_task_live_snapshot(id).await;
         Ok(())
     }
 
@@ -96,6 +133,7 @@ impl TaskService {
         self.activity
             .note(format!("The person parked {}{when}", task.title))
             .await?;
+        self.emit_task_live_snapshot(id).await;
         Ok(())
     }
 
@@ -175,6 +213,7 @@ impl TaskService {
                 task.title
             ))
             .await?;
+        self.emit_task_live_snapshot(id).await;
         Ok(())
     }
 
@@ -234,6 +273,7 @@ impl TaskService {
                 task.title
             ))
             .await?;
+        self.emit_task_live_snapshot(id).await;
         Ok(())
     }
 
@@ -293,18 +333,66 @@ impl TaskService {
         goal: Option<i64>,
         project: Option<i64>,
     ) -> Result<(), TaskError> {
-        self.create(
-            NewTask {
-                title: title.trim().to_owned(),
-                owner: Some(Owner::Person),
-                goal: goal.map(GoalId::new),
-                pid: project.map(ProjectId::new),
-                ..NewTask::default()
-            },
-            Who::Person,
-        )
+        self.quick_add_with(QuickAdd {
+            title: title.to_owned(),
+            owner: Owner::Person,
+            goal,
+            project,
+            ..QuickAdd::default()
+        })
         .await?;
         Ok(())
+    }
+
+    /// Creates a task from the app with optional owner, brief, size, deadline, and ultra mode,
+    /// starting the worker immediately when assistant-assigned with a brief.
+    ///
+    /// # Errors
+    ///
+    /// [`TaskError`].
+    pub async fn quick_add_with(&self, input: QuickAdd) -> Result<Task, TaskError> {
+        let due = day(input.deadline.as_deref()).map_err(TaskError::Refused)?;
+        let body = input
+            .body
+            .as_deref()
+            .map(str::trim)
+            .filter(|b| !b.is_empty())
+            .map(str::to_owned);
+        let mut made = self
+            .create(
+                NewTask {
+                    title: input.title.trim().to_owned(),
+                    body,
+                    owner: Some(input.owner),
+                    goal: input.goal.map(GoalId::new),
+                    pid: input.project.map(ProjectId::new),
+                    due,
+                    size: input.size,
+                    ..NewTask::default()
+                },
+                Who::Person,
+            )
+            .await?;
+        if input.ultra {
+            made = self
+                .update(
+                    made.id,
+                    TaskChange {
+                        ultra: Some(true),
+                        ..TaskChange::default()
+                    },
+                    Who::Person,
+                    None,
+                )
+                .await?;
+        }
+        if made.owner == Owner::Assistant
+            && made.body.as_deref().is_some_and(|b| !b.trim().is_empty())
+        {
+            let _ = self.workers.kickoff(made.id).await;
+        }
+        self.emit_task_live_snapshot(made.id).await;
+        Ok(made)
     }
 
     /// The person sets a task's deadline, size, project, decide-by day, description, ultra
@@ -346,6 +434,9 @@ impl TaskService {
         let model = set.model.as_deref().map(str::trim);
         if let Some(model) = model {
             change.model = Some((!model.is_empty()).then(|| model.to_owned()));
+        }
+        if let Some(owner) = set.owner.as_deref().and_then(Owner::parse) {
+            change.owner = Some(owner);
         }
         let task = self.update(id, change, Who::Person, None).await?;
         if let Some(model) = model {
@@ -396,6 +487,17 @@ impl TaskService {
             )
             .await?;
         }
+        if task.owner == Owner::Assistant
+            && task.status == Status::Todo
+            && !task.tracked
+            && !task.finding
+            && task.parked_until.is_none()
+            && task.body.as_deref().is_some_and(|b| !b.trim().is_empty())
+            && (set.body.is_some() || set.owner.is_some())
+        {
+            let _ = self.workers.kickoff(task.id).await;
+        }
+        self.emit_task_live_snapshot(id).await;
         Ok(())
     }
 
@@ -630,6 +732,8 @@ impl TaskService {
         self.activity
             .note(format!("Task {}: {} (from {from})", made.key(), made.title))
             .await?;
+        let _ = self.workers.kickoff(made.id).await;
+        self.emit_task_live_snapshot(made.id).await;
         Ok(api::tasks::NewTaskReply {
             ok: true,
             id: shape::task_to_api(made.id),

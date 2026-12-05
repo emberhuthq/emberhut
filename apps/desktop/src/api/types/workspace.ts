@@ -141,8 +141,14 @@ export interface SettingsChange {
   memoryNightly?: boolean;
   trialDrop?: number;
   trialKeep?: number;
+  taskStart?: number;
   taskStop?: number;
   taskCreate?: string;
+  owner?: Author;
+  body?: string;
+  size?: string;
+  deadline?: Day;
+  ultra?: boolean;
   goal?: number;
   project?: number;
   projectSet?: {
@@ -163,6 +169,7 @@ export interface SettingsChange {
     body?: string;
     ultra?: boolean;
     model?: string;
+    owner?: Author;
   };
   busySendMode?: BusySendMode;
   showContextIndicator?: boolean;

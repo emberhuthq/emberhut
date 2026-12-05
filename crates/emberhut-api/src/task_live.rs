@@ -16,6 +16,9 @@ use crate::open_enum::open_enum;
 use crate::serde_util::is_false;
 use crate::time::Timestamp;
 
+/// SSE `event:` name for live task state updates pushed over `/api/live`.
+pub const TASK_LIVE_EVENT: &str = "task_live";
+
 open_enum! {
     /// What is happening on a task now.
     pub enum LiveState {
@@ -44,6 +47,63 @@ open_enum! {
         /// Put away for good (shown as Archived).
         Canceled = "canceled",
     }
+}
+
+open_enum! {
+    /// Why an open assistant-assigned task is not running right now.
+    pub enum IdleCode {
+        /// The task has no brief (body) yet for a worker to act on.
+        NoBrief = "no_brief",
+        /// No agent CLI is configured on this server.
+        NoAgent = "no_agent",
+        /// No model provider or working Claude login is ready.
+        ProviderNotReady = "provider_not_ready",
+        /// Every worker concurrency slot is busy.
+        SlotsBusy = "slots_busy",
+        /// The pinned hut machine for this task is offline.
+        HutOffline = "hut_offline",
+        /// The configured agent that owns this task is disabled or missing.
+        AgentDisabled = "agent_disabled",
+        /// The task is parked until a later time.
+        Parked = "parked",
+        /// The task is ready to start when kicked off or picked up by the worker loop.
+        ReadyToStart = "ready_to_start",
+    }
+}
+
+/// Plain-English explanation of why an open assistant-assigned task is not running right now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct TaskIdle {
+    /// Machine-readable diagnostic code.
+    pub code: IdleCode,
+    /// Plain-English explanation shown in the UI.
+    pub message: String,
+}
+
+/// Live task status, worker activity, or idle diagnostic event on `/api/live` (`event: task_live`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct TaskLiveEvent {
+    /// The task id.
+    pub task_id: TaskId,
+    /// The task's current status (`todo`, `working`, `waiting`, `done`, `canceled`).
+    pub status: crate::tasks::TaskStatus,
+    /// The task's derived live state (`running`, `queued`, `todo`, `waiting`, etc.).
+    pub state: LiveState,
+    /// Current live activity line while running, if known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub doing: Option<String>,
+    /// Plain-English reason why the task is idle/not running, when applicable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idle: Option<TaskIdle>,
+    /// Title of the active plan step, when available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan_step: Option<String>,
+    /// Timestamp when this update was emitted.
+    pub updated_at: Timestamp,
 }
 
 /// What is happening on a task. The fields after `alarm` are sent only when they say something.
@@ -96,6 +156,12 @@ pub struct TaskLive {
     /// what blocks it.
     #[serde(default, skip_serializing_if = "is_false")]
     pub blocked: bool,
+    /// What its worker is doing right now, when known (`Starting worker…`, `Reading main.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub doing: Option<String>,
+    /// Why an assistant-assigned open task is not running right now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idle: Option<TaskIdle>,
 }
 
 /// The run open on a task.

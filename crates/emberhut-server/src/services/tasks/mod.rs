@@ -53,7 +53,7 @@ mod stalls;
 mod views;
 
 pub use asks::{AskInput, MessageFile};
-pub use changes::{FindingsItem, ProgressItem, reply_posts};
+pub use changes::{FindingsItem, ProgressItem, QuickAdd, reply_posts};
 pub use files::{ArtifactFiles, Ffmpeg, Thumbnailer};
 pub(crate) use needs::needs_count;
 pub use plan::{ASSISTANT_RULE, WORKER_RULE, lane_rule, session_rule};
@@ -160,10 +160,35 @@ impl From<PlanError> for TaskError {
     }
 }
 
+/// Outcome of trying to start an assistant task's worker immediately.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum KickoffOutcome {
+    /// A worker was started (or its slot is reserved and starting).
+    Started,
+    /// A worker or linked runner session is already working on the task.
+    AlreadyRunning,
+    /// Immediate kickoff was deferred without failing the task mutation; `0` explains why.
+    Deferred(api::task_live::TaskIdle),
+}
+
 /// The workers' area, as tasks need it: a worker started on a task, or stopped.
 pub trait TaskWorkers: fmt::Debug + Send + Sync {
     /// Starts a worker on the task now.
     fn start(&self, task: TaskId) -> BoxFuture<'_, Result<(), String>>;
+    /// Starts a worker on the task now, refusing if `max_working` active worker slots are busy.
+    fn start_capped(&self, task: TaskId) -> BoxFuture<'_, Result<(), String>> {
+        self.start(task)
+    }
+    /// Tries to start a newly ready assistant task's worker immediately without failing creation
+    /// when slots are busy or the CLI/provider isn't ready yet.
+    fn kickoff(&self, _task: TaskId) -> BoxFuture<'_, KickoffOutcome> {
+        Box::pin(async {
+            KickoffOutcome::Deferred(api::task_live::TaskIdle {
+                code: api::task_live::IdleCode::NoAgent,
+                message: "No agent CLI is configured on this server yet. Open Setup to configure Claude or a model provider.".to_owned(),
+            })
+        })
+    }
     /// Resumes an idle worker with a newly queued steering message immediately when possible.
     fn resume(&self, task: TaskId) -> BoxFuture<'_, Result<(), String>> {
         self.start(task)
@@ -174,6 +199,21 @@ pub trait TaskWorkers: fmt::Debug + Send + Sync {
     /// The task's worker, when the one `unit` names runs now in this server, or the task's
     /// worker is being started (its unit isn't kept yet); none when it doesn't run.
     fn working(&self, task: TaskId, unit: &str) -> Option<WorkerNow>;
+    /// Whether this task currently holds a reserved starting slot before its worker loop begins.
+    fn is_starting(&self, _task: TaskId) -> bool {
+        false
+    }
+    /// Live activity summary for a running or starting worker, when available.
+    fn doing(&self, _task: TaskId) -> Option<String> {
+        None
+    }
+    /// Plain-English explanation when an open assistant task has no active run.
+    fn idle_reason<'a>(
+        &'a self,
+        _task: &'a Task,
+    ) -> BoxFuture<'a, Option<api::task_live::TaskIdle>> {
+        Box::pin(async { None })
+    }
     /// Whether this implementation is [`NoWorkers`].
     fn is_noop(&self) -> bool {
         false
@@ -207,12 +247,56 @@ impl TaskWorkers for NoWorkers {
         Box::pin(async { Err("this server runs no workers".to_owned()) })
     }
 
+    fn kickoff(&self, _task: TaskId) -> BoxFuture<'_, KickoffOutcome> {
+        Box::pin(async {
+            KickoffOutcome::Deferred(api::task_live::TaskIdle {
+                code: api::task_live::IdleCode::NoAgent,
+                message: "No agent CLI is configured on this server yet. Open Setup to configure Claude or a model provider.".to_owned(),
+            })
+        })
+    }
+
     fn stop(&self, _task: TaskId) -> BoxFuture<'_, Result<(), String>> {
         Box::pin(async { Ok(()) })
     }
 
     fn working(&self, _task: TaskId, _unit: &str) -> Option<WorkerNow> {
         None
+    }
+
+    fn idle_reason<'a>(
+        &'a self,
+        task: &'a Task,
+    ) -> BoxFuture<'a, Option<api::task_live::TaskIdle>> {
+        Box::pin(async move {
+            if task.owner != Owner::Assistant
+                || task.tracked
+                || task.finding
+                || !matches!(task.status, Status::Todo | Status::Working)
+            {
+                return None;
+            }
+            if task.body.as_deref().is_none_or(|b| b.trim().is_empty()) {
+                return Some(api::task_live::TaskIdle {
+                    code: api::task_live::IdleCode::NoBrief,
+                    message: "Add a short brief so the assistant knows what to do.".to_owned(),
+                });
+            }
+            if let Some(until) = task
+                .parked_until
+                .as_deref()
+                .filter(|p| !p.trim().is_empty())
+            {
+                return Some(api::task_live::TaskIdle {
+                    code: api::task_live::IdleCode::Parked,
+                    message: format!("Parked until {until}."),
+                });
+            }
+            Some(api::task_live::TaskIdle {
+                code: api::task_live::IdleCode::NoAgent,
+                message: "No agent CLI is configured on this server yet. Open Setup to configure Claude or a model provider.".to_owned(),
+            })
+        })
     }
 
     fn is_noop(&self) -> bool {
@@ -315,6 +399,8 @@ pub struct TaskService {
     answers: Arc<std::sync::RwLock<Vec<Arc<dyn AnswerTaker>>>>,
     /// Node card / link / roll-up coordinator, bound after construction.
     nodes: Arc<std::sync::OnceLock<crate::services::nodes::NodeService>>,
+    /// Broadcast channel for real-time `task_live` SSE frames on `GET /api/live`.
+    live_events: tokio::sync::broadcast::Sender<api::task_live::TaskLiveEvent>,
 }
 
 /// The records of the sessions read for one answer, by machine and session.
@@ -347,6 +433,7 @@ impl TaskService {
             task_plans,
             stall_after,
         } = parts;
+        let (live_events, _) = tokio::sync::broadcast::channel(256);
         Self {
             tasks: db.tasks(),
             agents: db.agents(),
@@ -379,7 +466,58 @@ impl TaskService {
             worked: Arc::default(),
             answers: Arc::default(),
             nodes: Arc::default(),
+            live_events,
         }
+    }
+
+    /// Broadcast sender for live task status updates streamed on `GET /api/live`.
+    #[must_use]
+    pub fn live_events(&self) -> &tokio::sync::broadcast::Sender<api::task_live::TaskLiveEvent> {
+        &self.live_events
+    }
+
+    /// Broadcasts a `task_live` SSE update to connected room stream listeners.
+    pub fn emit_task_live(
+        &self,
+        task_id: TaskId,
+        status: api::tasks::TaskStatus,
+        state: api::task_live::LiveState,
+        doing: Option<String>,
+        idle: Option<api::task_live::TaskIdle>,
+        plan_step: Option<String>,
+    ) {
+        drop(self.live_events.send(api::task_live::TaskLiveEvent {
+            task_id: shape::task_to_api(task_id),
+            status,
+            state,
+            doing,
+            idle,
+            plan_step,
+            updated_at: timestamp_to_api(self.now()),
+        }));
+    }
+
+    /// Loads task `id` and broadcasts its current live state as a `task_live` SSE frame.
+    pub async fn emit_task_live_snapshot(&self, id: TaskId) {
+        let Ok(Some(issue)) = self.issue(id).await else {
+            return;
+        };
+        let state = issue.live.as_ref().map_or_else(
+            || match issue.status {
+                api::tasks::TaskStatus::Working => api::task_live::LiveState::Stalled,
+                api::tasks::TaskStatus::Waiting => api::task_live::LiveState::Waiting,
+                api::tasks::TaskStatus::Done => api::task_live::LiveState::Done,
+                api::tasks::TaskStatus::Canceled => api::task_live::LiveState::Canceled,
+                _ => api::task_live::LiveState::Todo,
+            },
+            |live| live.state.clone(),
+        );
+        let doing = issue.live.as_ref().and_then(|live| live.doing.clone());
+        let idle = issue.live.as_ref().and_then(|live| live.idle.clone());
+        let plan_step = issue
+            .plan
+            .and_then(|plan| plan.current.map(|step| step.title));
+        self.emit_task_live(id, issue.status, state, doing, idle, plan_step);
     }
 
     /// Binds [`NodeService`](crate::services::nodes::NodeService) so task completion, asks, blocks, and plan steps roll up.
@@ -665,7 +803,9 @@ impl TaskService {
         let sends = self.send_results().await?;
         let running: BTreeSet<TaskId> = lives
             .iter()
-            .filter(|(_, (live, _))| live.state == live::LiveState::Running)
+            .filter(|(id, (live, _))| {
+                live.state == live::LiveState::Running || self.workers.is_starting(**id)
+            })
             .map(|(id, _)| *id)
             .collect();
         let mut plans = self.plan_summaries(&ids, &running).await?;
@@ -683,41 +823,99 @@ impl TaskService {
             .tasks
             .made_in(&agent_rooms.keys().copied().collect::<Vec<_>>())
             .await?;
-        Ok(tasks
-            .iter()
-            .map(|t| {
-                let (requested, requested_by) = asked.get(&t.id).cloned().unwrap_or_default();
-                let shown = artifacts.get(&t.id).map_or_default(|list| {
-                    list.iter()
-                        .filter(|a| {
-                            a.kind == "link"
-                                || a.kind == emberhut_db::X_REPLY
-                                || there.contains(&a.reference)
-                        })
-                        .map(shape::artifact)
-                        .collect()
-                });
-                shape::issue(
-                    t,
-                    shape::Extras {
-                        project: t.pid.and_then(|pid| names.get(&pid).cloned()),
-                        sub: family.rollup(t.id),
-                        artifacts: shown,
-                        live: lives.remove(&t.id).map(|(live, _)| live),
-                        scored: board.and_then(|b| b.scores.get(&t.id).copied()),
-                        requested,
-                        requested_by,
-                        send: sends.get(&t.id.get().to_string()).map(send_to_api),
-                        plan: plans.remove(&t.id),
-                        thread_room: thread_rooms.get(&t.id).map(|r| room_to_api(r.id)),
-                        agent: made_in
-                            .get(&t.id)
-                            .and_then(|room| agent_rooms.get(room))
-                            .cloned(),
-                    },
-                )
+        let mut issues = Vec::with_capacity(tasks.len());
+        for t in tasks {
+            let (requested, requested_by) = asked.get(&t.id).cloned().unwrap_or_default();
+            let shown = artifacts.get(&t.id).map_or_default(|list| {
+                list.iter()
+                    .filter(|a| {
+                        a.kind == "link"
+                            || a.kind == emberhut_db::X_REPLY
+                            || there.contains(&a.reference)
+                    })
+                    .map(shape::artifact)
+                    .collect()
+            });
+            let mut issue = shape::issue(
+                t,
+                shape::Extras {
+                    project: t.pid.and_then(|pid| names.get(&pid).cloned()),
+                    sub: family.rollup(t.id),
+                    artifacts: shown,
+                    live: lives.remove(&t.id).map(|(live, _)| live),
+                    scored: board.and_then(|b| b.scores.get(&t.id).copied()),
+                    requested,
+                    requested_by,
+                    send: sends.get(&t.id.get().to_string()).map(send_to_api),
+                    plan: plans.remove(&t.id),
+                    thread_room: thread_rooms.get(&t.id).map(|r| room_to_api(r.id)),
+                    agent: made_in
+                        .get(&t.id)
+                        .and_then(|room| agent_rooms.get(room))
+                        .cloned(),
+                },
+            );
+            self.enrich_issue_live(t, &mut issue).await;
+            issues.push(issue);
+        }
+        Ok(issues)
+    }
+
+    async fn enrich_issue_live(&self, t: &Task, issue: &mut api::tasks::Issue) {
+        if self.workers.is_starting(t.id) {
+            let doing = self
+                .workers
+                .doing(t.id)
+                .or_else(|| Some("Starting worker…".to_owned()));
+            let live = issue.live.get_or_insert(api::task_live::TaskLive {
+                state: api::task_live::LiveState::Running,
+                since: None,
+                alarm: false,
+                inferred: None,
+                run: None,
+                runner: None,
+                until: None,
+                by: None,
+                watch: None,
+                checkin: None,
+                checking: None,
+                last: None,
+                waiting_on: None,
+                blocked: false,
+                doing: None,
+                idle: None,
+            });
+            live.state = api::task_live::LiveState::Running;
+            live.doing = doing;
+            live.idle = None;
+            issue.section = Some(filter::state_of(issue));
+        } else if let Some(live) = issue.live.as_mut()
+            && live.state == api::task_live::LiveState::Running
+        {
+            live.doing = self.workers.doing(t.id);
+        } else if t.owner == Owner::Assistant
+            && !t.tracked
+            && !t.finding
+            && matches!(t.status, Status::Todo | Status::Working)
+            && !issue.live.as_ref().is_some_and(|l| {
+                matches!(
+                    l.state,
+                    api::task_live::LiveState::Running
+                        | api::task_live::LiveState::Queued
+                        | api::task_live::LiveState::Waiting
+                        | api::task_live::LiveState::Done
+                        | api::task_live::LiveState::Canceled
+                        | api::task_live::LiveState::Held
+                        | api::task_live::LiveState::Scheduled
+                ) || (l.state == api::task_live::LiveState::Between
+                    && (l.waiting_on.is_some() || l.blocked))
             })
-            .collect())
+        {
+            let idle = self.workers.idle_reason(t).await;
+            if let Some(live) = issue.live.as_mut() {
+                live.idle = idle;
+            }
+        }
     }
 
     /// Each of `tasks`' live state, with the last run that ended on it. Only a run with a
@@ -1730,7 +1928,12 @@ impl TaskService {
                 task.key()
             )));
         }
-        self.workers.start(id).await.map_err(TaskError::Refused)
+        self.workers
+            .start_capped(id)
+            .await
+            .map_err(TaskError::Refused)?;
+        self.emit_task_live_snapshot(id).await;
+        Ok(())
     }
 
     /// Stops the worker on a task: its session stops (one gone already is no matter), its run
@@ -1765,6 +1968,7 @@ impl TaskService {
                 .await?;
         }
         self.tasks.set_worker(id, None, None).await?;
+        self.emit_task_live_snapshot(id).await;
         Ok(())
     }
 }

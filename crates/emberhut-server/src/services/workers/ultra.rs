@@ -843,6 +843,37 @@ impl WorkerService {
         Ok(false)
     }
 
+    fn lead_step_and_tokens(m: &Value, kind: &str, top: bool) -> (f64, Option<String>) {
+        if kind != "assistant" || !top {
+            return (0.0, None);
+        }
+        let message = m.get("message");
+        let lead = message
+            .and_then(|msg| msg.get("usage"))
+            .map_or(0.0, |usage| {
+                let n = |k: &str| usage.get(k).and_then(Value::as_f64).unwrap_or(0.0);
+                n("input_tokens") + n("cache_creation_input_tokens") + n("output_tokens")
+            });
+        let mut step = None;
+        for c in message
+            .and_then(|msg| msg.get("content"))
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            match c.get("type").and_then(Value::as_str) {
+                Some("tool_use") => {
+                    let name = c.get("name").and_then(Value::as_str).unwrap_or("undefined");
+                    let input = c.get("input").cloned().unwrap_or(Value::Null);
+                    step = Some(super::steps::doing(name, &input));
+                }
+                Some("text") => step = Some("Writing".to_owned()),
+                _ => {}
+            }
+        }
+        (lead, step)
+    }
+
     /// One line of a lead's stream: a sub-agent seen (the CLI's word on its background tasks),
     /// the lead's step and tokens, its result's cost.
     pub(crate) async fn scan_line(&self, task: TaskId, line: &str) -> Result<(), WorkerError> {
@@ -872,43 +903,33 @@ impl WorkerService {
         }
         let kind = m.get("type").and_then(Value::as_str).unwrap_or_default();
         let top = m.get("parent_tool_use_id").is_none_or(Value::is_null);
-        let mut lead = 0.0;
-        let mut step = None;
-        if kind == "assistant" && top {
-            let message = m.get("message");
-            if let Some(usage) = message.and_then(|msg| msg.get("usage")) {
-                let n = |k: &str| usage.get(k).and_then(Value::as_f64).unwrap_or(0.0);
-                lead = n("input_tokens") + n("cache_creation_input_tokens") + n("output_tokens");
-            }
-            for c in message
-                .and_then(|msg| msg.get("content"))
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-            {
-                match c.get("type").and_then(Value::as_str) {
-                    Some("tool_use") => {
-                        let name = c.get("name").and_then(Value::as_str).unwrap_or("undefined");
-                        let input = c.get("input").cloned().unwrap_or(Value::Null);
-                        step = Some(super::steps::doing(name, &input));
-                    }
-                    Some("text") => step = Some("Writing".to_owned()),
-                    _ => {}
-                }
-            }
-        }
+        let (lead, step) = Self::lead_step_and_tokens(&m, kind, top);
         let cost = (kind == "result")
             .then(|| m.get("total_cost_usd").and_then(Value::as_f64))
             .flatten();
+        let mut updated_doing: Option<Option<String>> = None;
         let seen = {
             let mut held = self.live();
             let was = held.leads.entry(task.get()).or_default();
-            if step.is_some() {
-                was.doing = step;
+            if let Some(next_doing) = step
+                && was.doing.as_deref() != Some(next_doing.as_str())
+            {
+                was.doing = Some(next_doing.clone());
+                updated_doing = Some(Some(next_doing));
             }
             was.tokens += lead;
             was.clone()
         };
+        if let Some(doing) = updated_doing {
+            self.tasks().emit_task_live(
+                task,
+                emberhut_api::tasks::TaskStatus::Working,
+                emberhut_api::task_live::LiveState::Running,
+                doing,
+                None,
+                None,
+            );
+        }
         if let Some(file) = self.store().turn_file(task).await? {
             let place = StreamPlace {
                 file: file.clone(),

@@ -26,6 +26,7 @@ use emberhut_api::settings::SettingsRequest;
 use emberhut_api::state::State;
 use emberhut_api::switches::{SwitchAction, SwitchPage};
 use emberhut_api::task_ask::{ProgramAskReply, ProgramAskRequest, TaskAnswers};
+use emberhut_api::task_live::{TaskIdle, TaskLiveEvent};
 use emberhut_api::task_thread::{
     AnchorThread, BranchTaskReply, BranchTaskRequest, ThreadMeta, ThreadSteerReply,
     ThreadSteerRequest, TrackSessionReply, TrackSessionRequest,
@@ -104,6 +105,8 @@ fn document() -> Value {
     components = with::<ProgramAskReply>(components);
     components = with::<TaskAnswers>(components);
     components = with::<ClaudeCliStatus>(components);
+    components = with::<TaskIdle>(components);
+    components = with::<TaskLiveEvent>(components);
     let json = OpenApiBuilder::new()
         .components(Some(components.build()))
         .build()
@@ -220,6 +223,38 @@ fn schemas_use_the_wire_names() {
         );
     }
     assert!(properties(&document, "AgentPermissionsRequest").contains_key("mode"));
+}
+
+#[test]
+fn task_live_schemas_use_the_wire_names() {
+    let document = document();
+    assert!(properties(&document, "SettingsRequest").contains_key("taskStart"));
+    for key in ["owner", "body", "size", "deadline", "ultra"] {
+        assert!(
+            properties(&document, "SettingsRequest").contains_key(key),
+            "{key}"
+        );
+    }
+    assert!(properties(&document, "TaskChange").contains_key("owner"));
+    assert!(properties(&document, "TaskLive").contains_key("doing"));
+    assert!(properties(&document, "TaskLive").contains_key("idle"));
+    for key in [
+        "taskId",
+        "status",
+        "state",
+        "doing",
+        "idle",
+        "planStep",
+        "updatedAt",
+    ] {
+        assert!(
+            properties(&document, "TaskLiveEvent").contains_key(key),
+            "{key}"
+        );
+    }
+    for key in ["code", "message"] {
+        assert!(properties(&document, "TaskIdle").contains_key(key), "{key}");
+    }
 }
 
 #[test]

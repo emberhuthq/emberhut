@@ -10,6 +10,7 @@ import { buildPreviewState } from "@/state/previewFixtures.ts";
 import { TaskDetailPage } from "./TaskDetailPage.tsx";
 import { TaskPlanChecklist } from "./TaskPlanChecklist.tsx";
 import { TasksPage } from "./TasksPage.tsx";
+import { CreateTaskDialog } from "./CreateTaskDialog.tsx";
 import { buildProjectAreaHierarchy, computePlanBreakdown, filterWantsClosedTasks, isTaskLiveRunning } from "./taskHierarchy.ts";
 
 afterEach(() => {
@@ -349,5 +350,451 @@ describe("TasksPage against a live hut", () => {
 
     expect(await screen.findByText(title)).toBeInTheDocument();
     if (status === 404) expect(screen.queryByText(error)).not.toBeInTheDocument();
+  });
+});
+
+describe("Task creation assignment, immediate kickoff, live Working SSE & idle diagnostics", () => {
+  it("CreateTaskDialog renders explicit assignment, brief guidance, and submits single payload for immediate assistant kickoff", async () => {
+    const store = createWorkspaceStore({ demoMode: null });
+    const baseState = store.getState().state!;
+    store.setState({ connectionMode: "live", activeUrl: "http://localhost:8787" });
+
+    const createdIssue = {
+      ...PREVIEW_ISSUES.find((i) => i.id === 204)!,
+      id: 951,
+      key: "E-951",
+      title: "Generate release notes",
+      owner: "assistant" as const,
+      status: "working" as const,
+      body: "Summarize commits since last release.",
+      live: { state: "running", alarm: false, doing: "Starting worker…" },
+      updated: "2026-12-06T00:00:00Z",
+    };
+
+    const settingsPayloads: unknown[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+        if (url.pathname === "/api/settings") {
+          settingsPayloads.push(JSON.parse(typeof init?.body === "string" ? init.body : "{}"));
+          return Promise.resolve(
+            new Response(JSON.stringify({ ok: true, ...baseState, issues: [createdIssue] }), {
+              status: 200,
+              headers: { "content-type": "application/json" },
+            }),
+          );
+        }
+        if (url.pathname === "/api/state") {
+          return Promise.resolve(
+            new Response(JSON.stringify({ ...baseState, issues: [createdIssue] }), {
+              status: 200,
+              headers: { "content-type": "application/json" },
+            }),
+          );
+        }
+        return Promise.resolve(new Response("{}", { status: 200, headers: { "content-type": "application/json" } }));
+      }),
+    );
+
+    const onCreated = vi.fn();
+    renderWithProviders(
+      <CreateTaskDialog
+        open
+        onOpenChange={() => undefined}
+        projects={baseState.projects ?? []}
+        goals={baseState.goals ?? []}
+        onCreated={onCreated}
+      />,
+      store,
+    );
+
+    expect(screen.getByTestId("create-task-owner-assistant")).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByTestId("create-task-owner-owner")).toHaveAttribute("aria-checked", "false");
+    expect(screen.getByTestId("create-task-brief-hint")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Create task$/ })).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Generate release notes" } });
+    fireEvent.change(screen.getByLabelText("Brief"), { target: { value: "Summarize commits since last release." } });
+
+    expect(screen.queryByTestId("create-task-brief-hint")).not.toBeInTheDocument();
+    const submitBtn = screen.getByRole("button", { name: /^Create & start$/ });
+    fireEvent.click(submitBtn);
+
+    await waitFor(() => {
+      expect(settingsPayloads).toHaveLength(1);
+      expect(onCreated).toHaveBeenCalledWith(expect.objectContaining({ id: 951, status: "working" }));
+    });
+    expect(settingsPayloads[0]).toEqual({
+      taskCreate: "Generate release notes",
+      owner: "assistant",
+      body: "Summarize commits since last release.",
+    });
+    expect(await screen.findByText("Task created & started")).toBeInTheDocument();
+  });
+
+  it("CreateTaskDialog submits owner='owner' when Me is selected", async () => {
+    const store = createWorkspaceStore({ demoMode: null });
+    const baseState = store.getState().state!;
+    store.setState({ connectionMode: "live", activeUrl: "http://localhost:8787" });
+
+    const createdOwner = {
+      ...PREVIEW_ISSUES.find((i) => i.id === 205)!,
+      id: 952,
+      key: "E-952",
+      title: "Renew passport",
+      owner: "owner" as const,
+      status: "todo" as const,
+      body: null,
+      live: { state: "todo", alarm: false },
+      updated: "2026-12-06T00:00:00Z",
+    };
+
+    const settingsPayloads: unknown[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+        if (url.pathname === "/api/settings") {
+          settingsPayloads.push(JSON.parse(typeof init?.body === "string" ? init.body : "{}"));
+          return Promise.resolve(
+            new Response(JSON.stringify({ ok: true, ...baseState, issues: [createdOwner] }), {
+              status: 200,
+              headers: { "content-type": "application/json" },
+            }),
+          );
+        }
+        return Promise.resolve(
+          new Response(JSON.stringify({ ...baseState, issues: [createdOwner] }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      }),
+    );
+
+    renderWithProviders(
+      <CreateTaskDialog
+        open
+        onOpenChange={() => undefined}
+        projects={baseState.projects ?? []}
+        goals={baseState.goals ?? []}
+        onCreated={() => undefined}
+      />,
+      store,
+    );
+
+    fireEvent.click(screen.getByTestId("create-task-owner-owner"));
+    expect(screen.queryByTestId("create-task-brief-hint")).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Renew passport" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Create task$/ }));
+
+    await waitFor(() => {
+      expect(settingsPayloads).toHaveLength(1);
+    });
+    expect(settingsPayloads[0]).toEqual({
+      taskCreate: "Renew passport",
+      owner: "owner",
+    });
+  });
+
+  it("TasksPage shows idle diagnostics with actions and updates live Working/Starting badges from task_live SSE events", async () => {
+    const base = PREVIEW_ISSUES.find((i) => i.id === 204)!;
+    const readyTask = {
+      ...base,
+      id: 960,
+      key: "E-960",
+      title: "Live stream test task",
+      owner: "assistant" as const,
+      status: "todo" as const,
+      body: "Check test runner.",
+      live: {
+        state: "todo",
+        alarm: false,
+        idle: { code: "ready_to_start" as const, message: "Ready to start — click Start now or wait for the next worker check." },
+      },
+      updated: "2026-12-06T00:00:00Z",
+    };
+    const noBriefTask = {
+      ...base,
+      id: 961,
+      key: "E-961",
+      title: "Missing brief task",
+      owner: "assistant" as const,
+      status: "todo" as const,
+      body: null,
+      live: {
+        state: "todo",
+        alarm: false,
+        idle: { code: "no_brief" as const, message: "Add a short brief so the assistant knows what to do." },
+      },
+      updated: "2026-12-06T00:00:00Z",
+    };
+    const noAgentTask = {
+      ...base,
+      id: 962,
+      key: "E-962",
+      title: "No runtime task",
+      owner: "assistant" as const,
+      status: "todo" as const,
+      body: "Needs setup.",
+      live: {
+        state: "todo",
+        alarm: false,
+        idle: { code: "no_agent" as const, message: "No agent CLI is configured on this server yet." },
+      },
+      updated: "2026-12-06T00:00:00Z",
+    };
+    const slotsBusyTask = {
+      ...base,
+      id: 963,
+      key: "E-963",
+      title: "Queued slot task",
+      owner: "assistant" as const,
+      status: "todo" as const,
+      body: "Wait for slot.",
+      live: {
+        state: "todo",
+        alarm: false,
+        idle: {
+          code: "slots_busy" as const,
+          message: "Queued behind 1/1 active worker slots. It will start automatically when a slot opens.",
+        },
+      },
+      updated: "2026-12-06T00:00:00Z",
+    };
+
+    const settingsPayloads: unknown[] = [];
+    const store = createWorkspaceStore({ demoMode: null });
+    const baseState = store.getState().state!;
+    store.setState({ connectionMode: "live", activeUrl: "http://localhost:8787" });
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+        if (url.pathname === "/api/task-views") {
+          return Promise.resolve(
+            new Response(JSON.stringify({ views: PREVIEW_TASK_VIEWS }), {
+              status: 200,
+              headers: { "content-type": "application/json" },
+            }),
+          );
+        }
+        if (url.pathname === "/api/tasks") {
+          return Promise.resolve(
+            new Response(JSON.stringify({ tasks: [readyTask, noBriefTask, noAgentTask, slotsBusyTask] }), {
+              status: 200,
+              headers: { "content-type": "application/json" },
+            }),
+          );
+        }
+        if (url.pathname === "/api/settings") {
+          settingsPayloads.push(JSON.parse(typeof init?.body === "string" ? init.body : "{}"));
+          const started = {
+            ...readyTask,
+            status: "working" as const,
+            live: { state: "running", alarm: false, doing: "Starting worker…" },
+          };
+          return Promise.resolve(
+            new Response(JSON.stringify({ ok: true, ...baseState, issues: [started, noBriefTask, noAgentTask, slotsBusyTask] }), {
+              status: 200,
+              headers: { "content-type": "application/json" },
+            }),
+          );
+        }
+        if (url.pathname === "/api/state") {
+          return Promise.resolve(
+            new Response(JSON.stringify({ ...baseState, issues: [readyTask, noBriefTask, noAgentTask, slotsBusyTask] }), {
+              status: 200,
+              headers: { "content-type": "application/json" },
+            }),
+          );
+        }
+        return Promise.resolve(new Response("{}", { status: 200, headers: { "content-type": "application/json" } }));
+      }),
+    );
+
+    renderWithProviders(<TasksPage />, store);
+
+    expect(await screen.findByTestId("task-idle-reason-960")).toHaveTextContent("Ready to start");
+    expect(screen.getByTestId("task-idle-reason-961")).toHaveTextContent("Add a short brief");
+    expect(screen.getByTestId("task-idle-reason-962")).toHaveTextContent("No agent CLI is configured");
+    expect(screen.getByTestId("task-idle-reason-963")).toHaveTextContent("Queued behind 1/1 active worker slots");
+
+    // Start now triggers { taskStart: 960 }
+    fireEvent.click(screen.getByRole("button", { name: /^Start now$/ }));
+    await waitFor(() => {
+      expect(settingsPayloads).toContainEqual({ taskStart: 960 });
+    });
+
+    // SSE Starting… then active Working state with doing line + plan step
+    store.getState().applyTaskLiveEvent({
+      taskId: 960,
+      status: "working",
+      state: "running",
+      doing: "Starting worker…",
+      updatedAt: "2026-12-06T00:01:00Z",
+    });
+    expect(await screen.findByTestId("task-live-badge-960")).toHaveTextContent("Starting…");
+
+    store.getState().applyTaskLiveEvent({
+      taskId: 960,
+      status: "working",
+      state: "running",
+      doing: "Running cargo test",
+      planStep: "Verify SSE badge",
+      updatedAt: "2026-12-06T00:02:00Z",
+    });
+    expect(await screen.findByTestId("task-live-badge-960")).toHaveTextContent("Working");
+    expect(screen.getByTestId("task-live-activity-960")).toHaveTextContent("Running cargo test");
+    expect(screen.getByTestId("task-live-activity-960")).toHaveTextContent("Verify SSE badge");
+    expect(screen.queryByTestId("task-idle-reason-960")).not.toBeInTheDocument();
+
+    // Direct diagnostics recovery actions navigate cleanly
+    fireEvent.click(screen.getByRole("button", { name: /^Add brief$/ }));
+    expect(store.getState().route).toEqual({ kind: "task", taskId: 961 });
+
+    fireEvent.click(screen.getByRole("button", { name: /^Open Setup$/ }));
+    expect(store.getState().route).toEqual({ kind: "onboarding" });
+  });
+
+  it("TaskDetailPage renders idle diagnostics, direct Setup/Claude/brief actions, and live Working SSE banner", async () => {
+    const base = PREVIEW_ISSUES.find((i) => i.id === 204)!;
+    const providerBlockedPage: TaskPage = {
+      ...base,
+      id: 970,
+      key: "E-970",
+      title: "Provider blocked detail task",
+      owner: "assistant",
+      status: "todo",
+      body: "Write documentation.",
+      live: {
+        state: "todo",
+        alarm: false,
+        idle: {
+          code: "provider_not_ready",
+          message: "Claude CLI is signed out. Open Setup to sign in or choose a model provider.",
+        },
+      },
+      updated: "2026-12-06T00:00:00Z",
+    };
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() =>
+        Promise.resolve(
+          new Response(JSON.stringify(providerBlockedPage), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        ),
+      ),
+    );
+    const store = createWorkspaceStore({ demoMode: null });
+    store.setState({ connectionMode: "live", activeUrl: "http://localhost:8787" });
+
+    renderWithProviders(<TaskDetailPage taskId={970} isMac={false} onOpenExternal={() => undefined} />, store);
+
+    const banner = await screen.findByTestId("task-idle-diagnostic");
+    expect(banner).toHaveTextContent("Claude CLI is signed out.");
+
+    fireEvent.click(screen.getByRole("button", { name: /^Check Claude$/ }));
+    expect(store.getState().route).toEqual({ kind: "settings", pane: "credentials" });
+
+    fireEvent.click(screen.getByRole("button", { name: /^Open Setup$/ }));
+    expect(store.getState().route).toEqual({ kind: "onboarding" });
+
+    // Live task_live SSE update switches banner to Working with activity & plan step
+    store.getState().applyTaskLiveEvent({
+      taskId: 970,
+      status: "working",
+      state: "running",
+      doing: "Drafting guide sections",
+      planStep: "Write overview",
+      updatedAt: "2026-12-06T00:03:00Z",
+    });
+
+    const workingBanner = await screen.findByTestId("task-live-working-banner");
+    expect(workingBanner).toHaveTextContent("Ember is working");
+    expect(workingBanner).toHaveTextContent("Drafting guide sections");
+    expect(workingBanner).toHaveTextContent("Step: Write overview");
+    expect(screen.queryByTestId("task-idle-diagnostic")).not.toBeInTheDocument();
+  });
+
+  it("TaskDetailPage opens brief editor from Add brief diagnostic action and saves brief via taskSet", async () => {
+    const base = PREVIEW_ISSUES.find((i) => i.id === 204)!;
+    const noBriefPage: TaskPage = {
+      ...base,
+      id: 971,
+      key: "E-971",
+      title: "Add brief on detail",
+      owner: "assistant",
+      status: "todo",
+      body: null,
+      live: {
+        state: "todo",
+        alarm: false,
+        idle: {
+          code: "no_brief",
+          message: "Add a short brief so the assistant knows what to do.",
+        },
+      },
+      updated: "2026-12-06T00:00:00Z",
+    };
+
+    const settingsPayloads: unknown[] = [];
+    const store = createWorkspaceStore({ demoMode: null });
+    const baseState = store.getState().state!;
+    store.setState({ connectionMode: "live", activeUrl: "http://localhost:8787" });
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+        if (url.pathname === "/api/tasks/971") {
+          return Promise.resolve(
+            new Response(JSON.stringify(noBriefPage), {
+              status: 200,
+              headers: { "content-type": "application/json" },
+            }),
+          );
+        }
+        if (url.pathname === "/api/settings") {
+          settingsPayloads.push(JSON.parse(typeof init?.body === "string" ? init.body : "{}"));
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                ok: true,
+                ...baseState,
+                issues: [{ ...noBriefPage, body: "Write rollout checklist.", status: "working" }],
+              }),
+              { status: 200, headers: { "content-type": "application/json" } },
+            ),
+          );
+        }
+        return Promise.resolve(
+          new Response(JSON.stringify(baseState), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      }),
+    );
+
+    renderWithProviders(<TaskDetailPage taskId={971} isMac={false} onOpenExternal={() => undefined} />, store);
+
+    expect(await screen.findByTestId("task-idle-diagnostic")).toHaveTextContent("Brief needed");
+    fireEvent.click(screen.getByRole("button", { name: /^Add brief$/ }));
+
+    const briefInput = await screen.findByLabelText("Task brief");
+    fireEvent.change(briefInput, { target: { value: "Write rollout checklist." } });
+    fireEvent.click(screen.getByRole("button", { name: /^Save brief$/ }));
+
+    await waitFor(() => {
+      expect(settingsPayloads).toContainEqual({
+        taskSet: { id: 971, body: "Write rollout checklist." },
+      });
+    });
   });
 });

@@ -1,5 +1,5 @@
 import type { ThemeChange, ThemePage } from "@/design-system/theme/types.ts";
-import { decodeRoomContextEvent, decodeRoomNotificationsEvent, decodeRoomStreamEvent, parseSse } from "./sse.ts";
+import { decodeRoomContextEvent, decodeRoomNotificationsEvent, decodeRoomStreamEvent, decodeTaskLiveEvent, parseSse } from "./sse.ts";
 import type {
   AccountUseResult,
   Agent,
@@ -112,6 +112,7 @@ import type {
   SwitchPage,
   TalkRequest,
   TalkResult,
+  TaskLiveEvent,
   TaskMessageRequest,
   TaskMessageResult,
   TaskPage,
@@ -170,6 +171,7 @@ export interface FollowRoomLiveOptions {
   onApprovals?: (event: ApprovalsEvent) => void;
   onRoomContext?: (event: RoomContextEvent) => void;
   onRoomNotifications?: (event: RoomNotificationsEvent) => void;
+  onTaskLive?: (event: TaskLiveEvent) => void;
 }
 
 export type QueryParams = Record<string, string | number | boolean | undefined | null>;
@@ -497,6 +499,11 @@ export class EmberhutApiClient {
           if (msg.event === SSE_EVENTS.ROOM_CONTEXT) {
             const evt = decodeRoomContextEvent(msg.data);
             if (evt) options.onRoomContext?.(evt);
+            continue;
+          }
+          if (msg.event === SSE_EVENTS.TASK_LIVE) {
+            const evt = decodeTaskLiveEvent(msg.data);
+            if (evt) options.onTaskLive?.(evt);
             continue;
           }
           const decoded = decodeRoomStreamEvent(msg.event, msg.data);

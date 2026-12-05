@@ -90,6 +90,7 @@ const BEARER: &str = "bearer";
         emberhut_api::room_context::RoomContextEvent,
         emberhut_api::rooms::RoomsEvent,
         emberhut_api::rooms::RoomsChangeKind,
+        emberhut_api::task_live::TaskLiveEvent,
     )),
     tags(
         (name = "auth", description = "Pairing a device and renewing its session"),

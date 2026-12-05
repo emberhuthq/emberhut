@@ -25,6 +25,8 @@ pub enum TaskAction {
     Archive(Archive),
     /// Bring an archived task back to to do.
     Unarchive(Unarchive),
+    /// Start the worker on a task now.
+    StartWorker(StartWorker),
     /// Stop the worker on a task: its current run ends where it is.
     StopWorker(StopWorker),
     /// Add a task of the person's own.
@@ -66,6 +68,12 @@ impl TaskAction {
         })
     }
 
+    /// Start the worker on `task`.
+    #[must_use]
+    pub fn start_worker(task: TaskId) -> Self {
+        Self::StartWorker(StartWorker { task_start: task })
+    }
+
     /// The worker on `task` stops.
     #[must_use]
     pub fn stop_worker(task: TaskId) -> Self {
@@ -90,6 +98,7 @@ impl TaskAction {
             Self::Park(action) => Some(action.todo_park),
             Self::Archive(action) => Some(action.task_archive),
             Self::Unarchive(action) => Some(action.task_unarchive),
+            Self::StartWorker(action) => Some(action.task_start),
             Self::StopWorker(action) => Some(action.task_stop),
             Self::Set(action) => Some(action.task_set.id),
             Self::Create(_) => None,
@@ -141,6 +150,15 @@ pub struct Archive {
 pub struct Unarchive {
     /// The task.
     pub task_unarchive: TaskId,
+}
+
+/// `{ taskStart }`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct StartWorker {
+    /// The task.
+    pub task_start: TaskId,
 }
 
 /// `{ taskStop }`.

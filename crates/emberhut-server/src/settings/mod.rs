@@ -66,6 +66,7 @@ fn actions() -> Vec<Box<dyn AnyAction>> {
         action(memory::TrialDrop),
         action(memory::TrialKeep),
         action(jobs::StopTask),
+        action(workers::TaskStart),
         action(workers::TaskStop),
     ]
 }
@@ -103,6 +104,7 @@ pub(crate) const ORDER: &[&str] = &[
     "trialDrop",
     "trialKeep",
     "taskStop",
+    "taskStart",
     "taskCreate",
     "projectSet",
     "taskSet",

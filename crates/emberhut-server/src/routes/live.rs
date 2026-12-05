@@ -18,6 +18,7 @@ use emberhut_api::live::{
 use emberhut_api::room_context::{ROOM_CONTEXT_EVENT, RoomContextEvent};
 use emberhut_api::room_notifications::{ROOM_NOTIFICATIONS_EVENT, RoomNotificationsEvent};
 use emberhut_api::rooms::{ROOMS_EVENT, RoomsEvent};
+use emberhut_api::task_live::{TASK_LIVE_EVENT, TaskLiveEvent};
 use emberhut_core::RoomId;
 use futures_util::Stream;
 use serde::Deserialize;
@@ -64,6 +65,7 @@ impl<S: Send + Sync> FromRequestParts<S> for LiveVersion {
 /// `room_notifications` event (`RoomNotificationsEvent`) when room notification preferences
 /// change; a `room_context` event (`RoomContextEvent`) when this room's context usage updates or
 /// resets; a `rooms` event (`RoomsEvent`) when a room is created, updated, archived, or restored;
+/// a `task_live` event (`TaskLiveEvent`) when a task worker starts, updates its activity, or ends;
 /// and a `: ping` comment every 15 s on a quiet stream. Open until the client leaves or
 /// the server stops.
 #[utoipa::path(
@@ -82,7 +84,8 @@ impl<S: Send + Sync> FromRequestParts<S> for LiveVersion {
                 notification preferences change; an event named room_context carries a \
                 RoomContextEvent when this room's conversation context usage updates or resets; \
                 an event named rooms carries a RoomsEvent when a room is created, updated, \
-                archived, or restored",
+                archived, or restored; an event named task_live carries a TaskLiveEvent when a \
+                task worker starts, updates its activity step, or ends",
             content_type = "text/event-stream",
             body = LiveEvent
         ),
@@ -139,9 +142,16 @@ pub(super) async fn live(
             app.stopping().clone(),
         ),
     );
-    let events = futures_util::stream::select(
+    let live_and_rooms = futures_util::stream::select(
         live_and_context,
         room_list_events(app.rooms().events().subscribe(), app.stopping().clone()),
+    );
+    let events = futures_util::stream::select(
+        live_and_rooms,
+        task_live_events(
+            app.tasks().live_events().subscribe(),
+            app.stopping().clone(),
+        ),
     );
     let keep_alive = KeepAlive::new()
         .interval(Duration::from_secs(PING_INTERVAL_SECS))
@@ -429,21 +439,20 @@ fn room_context_events(
     )
 }
 
-/// Each room creation, update, archive, or restore event sent from now on, as a `rooms` SSE
-/// event, until the channel closes or `stopping` is cancelled.
-fn room_list_events(
-    receiver: broadcast::Receiver<RoomsEvent>,
+fn broadcast_json_events<T: serde::Serialize + Clone + Send + 'static>(
+    receiver: broadcast::Receiver<T>,
+    event_name: &'static str,
     stopping: CancellationToken,
 ) -> impl Stream<Item = Result<Event, Infallible>> {
     futures_util::stream::unfold(
         (receiver, stopping),
-        |(mut receiver, stopping)| async move {
+        move |(mut receiver, stopping)| async move {
             loop {
                 tokio::select! {
                     recv = receiver.recv() => match recv {
                         Ok(event) => {
                             let json = serde_json::to_string(&event).unwrap_or_else(|_| "null".to_owned());
-                            let sse = Event::default().event(ROOMS_EVENT).data(json);
+                            let sse = Event::default().event(event_name).data(json);
                             return Some((Ok(sse), (receiver, stopping)));
                         }
                         Err(broadcast::error::RecvError::Lagged(_)) => {}
@@ -454,6 +463,24 @@ fn room_list_events(
             }
         },
     )
+}
+
+/// Each room creation, update, archive, or restore event sent from now on, as a `rooms` SSE
+/// event, until the channel closes or `stopping` is cancelled.
+fn room_list_events(
+    receiver: broadcast::Receiver<RoomsEvent>,
+    stopping: CancellationToken,
+) -> impl Stream<Item = Result<Event, Infallible>> {
+    broadcast_json_events(receiver, ROOMS_EVENT, stopping)
+}
+
+/// Each live task state update sent from now on, as a `task_live` SSE event, until the channel
+/// closes or `stopping` is cancelled.
+fn task_live_events(
+    receiver: broadcast::Receiver<TaskLiveEvent>,
+    stopping: CancellationToken,
+) -> impl Stream<Item = Result<Event, Infallible>> {
+    broadcast_json_events(receiver, TASK_LIVE_EVENT, stopping)
 }
 
 /// The `data:` line of `event`: its JSON on one line.

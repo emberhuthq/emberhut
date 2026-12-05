@@ -87,6 +87,8 @@ pub enum SettingsAction {
     },
     /// Change a task: `{ taskSet: { id, ... } }`.
     TaskSet(TaskChange),
+    /// Start a task's worker now: `{ taskStart }`.
+    TaskStart(TaskId),
     /// Stop a task's worker: `{ taskStop }`.
     TaskStop(TaskId),
     /// Change a project (or pause its room): `{ projectSet: { id, ... } }`.
@@ -206,6 +208,10 @@ pub struct TaskChange {
     #[cfg_attr(feature = "openapi", schema(value_type = Option<String>))]
     #[cfg_attr(feature = "validate", garde(skip))]
     pub decide_by: Patch<Day>,
+    /// Who does it (`owner` or `assistant`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "validate", garde(skip))]
+    pub owner: Option<String>,
 }
 
 impl TaskChange {
@@ -222,6 +228,7 @@ impl TaskChange {
             ultra: None,
             model: None,
             decide_by: Patch::Keep,
+            owner: None,
         }
     }
 }
@@ -414,10 +421,34 @@ pub struct SettingsRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "validate", garde(dive))]
     pub project: Option<ProjectId>,
+    /// With `taskCreate`: who does it (`owner` or `assistant`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "validate", garde(skip))]
+    pub owner: Option<String>,
+    /// With `taskCreate`: its brief / description.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "validate", garde(length(utf16, max = 100_000)))]
+    pub body: Option<String>,
+    /// With `taskCreate`: its size (`S`, `M`, `L`, `XL`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "validate", garde(skip))]
+    pub size: Option<String>,
+    /// With `taskCreate`: its target deadline (`YYYY-MM-DD`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "validate", garde(skip))]
+    pub deadline: Option<Day>,
+    /// With `taskCreate`: whether its run splits work across sub-agents.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "validate", garde(skip))]
+    pub ultra: Option<bool>,
     /// A change of a task.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "validate", garde(dive))]
     pub task_set: Option<TaskChange>,
+    /// The task whose worker to start now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "validate", garde(dive))]
+    pub task_start: Option<TaskId>,
     /// The task whose worker to stop.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "validate", garde(dive))]
@@ -605,6 +636,10 @@ impl From<SettingsAction> for SettingsRequest {
             },
             SettingsAction::TaskSet(change) => Self {
                 task_set: Some(change),
+                ..none
+            },
+            SettingsAction::TaskStart(task) => Self {
+                task_start: Some(task),
                 ..none
             },
             SettingsAction::TaskStop(task) => Self {

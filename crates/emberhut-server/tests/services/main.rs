@@ -74,6 +74,10 @@ mod fake_workers;
 )]
 #[path = "../server/messaging_fakes.rs"]
 mod messaging_fakes;
+#[expect(
+    dead_code,
+    reason = "shared harness across server, services, and services_tasks test binaries"
+)]
 #[path = "../server/worker_common.rs"]
 mod worker_common;
 
@@ -88,7 +92,6 @@ mod chat_ok;
 mod claude_session;
 mod coding_app;
 mod contract;
-mod end_to_end;
 mod failover;
 mod findings;
 mod go_ahead;
@@ -110,21 +113,14 @@ mod push_fcm;
 mod push_looking;
 mod refs;
 mod restart_turns;
-mod room_tools;
 mod runner_tools;
 mod same_task;
 mod send_tap;
 mod serve;
 mod sessions;
-mod settings_agent;
-mod settings_stop_task;
-mod settings_tasks;
-mod settings_workers;
 mod slack;
 mod slack_live;
 mod stale_runs;
-mod task_plans;
-mod task_tools;
 mod transfer;
 mod voice_notes;
 mod waits_to_think;

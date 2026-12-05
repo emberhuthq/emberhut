@@ -23,12 +23,14 @@ import type {
   RoomTargetChange,
   RoomTargetPage,
   TalkRequest,
+  TaskLiveEvent,
 } from "@/api/types.ts";
 import { HISTORY_PAGE_SIZE } from "@/api/wire.ts";
 import type { ThemeChange, ThemePage } from "@/design-system/theme/types.ts";
 import type { HutStatusSnapshot, SessionTokens } from "@/shared/ipc.ts";
 import { parseDeepLink, routeKey, sameRoute, type DesktopRoute } from "@/app/routes.ts";
 import { inferFileMimeType } from "@/features/fileViewer/fileViewerUtils.ts";
+import { applyTaskLiveOverlay } from "@/features/tasks/taskHierarchy.ts";
 import { clearHeicPreviewCache, decodeHeicBytesToBlobUrl, isHeicFile } from "@/features/fileViewer/heicClient.ts";
 import { clearRoomIconCaches, resolveRoomNotificationIconDataUrl } from "@/features/notifications/roomIconRenderer.ts";
 import { getDesktopBridge } from "@/platform/bridge.ts";
@@ -175,6 +177,8 @@ export interface WorkspaceState {
 
   liveState: LiveState;
   liveTurn: Live | null;
+  taskLiveById: Record<number, TaskLiveEvent>;
+  taskLiveSeq: number;
 
   // Setup & actions
   getClient: () => EmberhutApiClient | null;
@@ -262,6 +266,7 @@ export interface WorkspaceState {
   loadRoomNotifications: (roomId: number) => Promise<RoomNotificationPage>;
   updateRoomNotifications: (roomId: number, patch: RoomNotificationPatch) => Promise<RoomNotificationPage>;
   applyRoomNotificationsEvent: (event: RoomNotificationsEvent) => void;
+  applyTaskLiveEvent: (event: TaskLiveEvent) => void;
 
   syncThemeToServer: (change: ThemeChange) => Promise<ThemePage | null>;
   dispose: () => void;
@@ -697,6 +702,21 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
           activeClient.resetStateCache();
           store.getState().applyRoomContextEvent(evt);
         },
+        onTaskLive: (evt) => {
+          activeClient.resetStateCache();
+          const curState = store.getState();
+          const prevEvt = curState.taskLiveById[evt.taskId];
+          const seenInStore = Boolean(curState.state?.issues?.some((iss) => iss.id === evt.taskId));
+          const prevRunning = prevEvt ? prevEvt.state === "running" || prevEvt.state === "queued" : false;
+          const nextRunning = evt.state === "running" || evt.state === "queued";
+          store.getState().applyTaskLiveEvent(evt);
+          if (!seenInStore || (prevRunning && !nextRunning)) {
+            store
+              .getState()
+              .refreshRoomState(room)
+              .catch(() => undefined);
+          }
+        },
       })
       .catch(() => undefined);
 
@@ -784,6 +804,8 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
 
       liveState: liveStore.getState(),
       liveTurn: options.demoMode === "live" || options.demoMode === "queue" ? PREVIEW_LIVE_TURN : null,
+      taskLiveById: {},
+      taskLiveSeq: 0,
 
       getClient: () => client,
       openFileViewer: (file, mode = "modal") => set({ fileViewer: { file, mode } }),
@@ -927,6 +949,8 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
           roomNotificationsByRoom: extractRoomNotificationsMap(preview),
           roomNotificationsLoading: {},
           liveTurn: demoMode === "live" || demoMode === "queue" ? PREVIEW_LIVE_TURN : null,
+          taskLiveById: {},
+          taskLiveSeq: 0,
           reportPane:
             demoMode === "report"
               ? {
@@ -1042,6 +1066,8 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
           failedSends: {},
           replyTargets: {},
           liveTurn: null,
+          taskLiveById: {},
+          taskLiveSeq: 0,
           reportPane: null,
           fileViewer: null,
           runtime: {
@@ -1975,6 +2001,31 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
 
       applyRoomNotificationsEvent: (event) => {
         set((s) => applyRoomNotificationPrefsToState(s, event.room, event.notifications));
+        const next = get();
+        if (next.connectionMode !== "preview" && next.primaryUrl && next.state) {
+          persistWorkspaceSnapshot(next.primaryUrl, next.state.room, next.state);
+        }
+      },
+
+      applyTaskLiveEvent: (event) => {
+        set((s) => {
+          const nextById = { ...s.taskLiveById, [event.taskId]: event };
+          const issues = s.state?.issues;
+          if (!issues || !s.state) {
+            return { taskLiveById: nextById, taskLiveSeq: s.taskLiveSeq + 1 };
+          }
+          const idx = issues.findIndex((iss) => iss.id === event.taskId);
+          if (idx === -1) {
+            return { taskLiveById: nextById, taskLiveSeq: s.taskLiveSeq + 1 };
+          }
+          const nextIssues = [...issues];
+          nextIssues[idx] = applyTaskLiveOverlay(issues[idx]!, event);
+          return {
+            taskLiveById: nextById,
+            taskLiveSeq: s.taskLiveSeq + 1,
+            state: { ...s.state, issues: nextIssues },
+          };
+        });
         const next = get();
         if (next.connectionMode !== "preview" && next.primaryUrl && next.state) {
           persistWorkspaceSnapshot(next.primaryUrl, next.state.room, next.state);

@@ -472,3 +472,98 @@ async fn quick_add_and_the_persons_project_and_task_fields() {
         "deadline must be a date like 2026-10-15, got \"soon\""
     );
 }
+
+#[tokio::test]
+async fn task_create_supports_owner_brief_fields_and_task_set_toggles_owner() {
+    let app = TestApp::new().await;
+
+    let assistant_reply: SettingsReply = settings(
+        &app,
+        json!({
+            "taskCreate": "Ship release",
+            "owner": "assistant",
+            "body": "Prepare changelog and release notes",
+            "size": "L",
+            "deadline": "2026-10-20",
+            "ultra": true,
+        }),
+    )
+    .await
+    .read_as();
+    let assistant_issue = assistant_reply
+        .state
+        .issues
+        .iter()
+        .find(|i| i.title == "Ship release")
+        .expect("assistant issue in settings reply");
+    assert_eq!(assistant_issue.owner, "assistant");
+    assert_eq!(
+        assistant_issue.body.as_deref(),
+        Some("Prepare changelog and release notes")
+    );
+    assert!(assistant_issue.ultra);
+    assert_eq!(
+        serde_json::to_value(&assistant_issue.size).unwrap(),
+        json!("L")
+    );
+    assert_eq!(
+        assistant_issue
+            .due
+            .as_ref()
+            .map(emberhut_api::time::Day::as_str),
+        Some("2026-10-20")
+    );
+
+    let owner_reply: SettingsReply = settings(&app, json!({ "taskCreate": "Review notes" }))
+        .await
+        .read_as();
+    let owner_issue = owner_reply
+        .state
+        .issues
+        .iter()
+        .find(|i| i.title == "Review notes")
+        .expect("default owner issue in settings reply");
+    assert_eq!(owner_issue.owner, "owner");
+
+    let reassigned: SettingsReply = settings(
+        &app,
+        json!({ "taskSet": { "id": owner_issue.id, "owner": "assistant" } }),
+    )
+    .await
+    .read_as();
+    let switched = reassigned
+        .state
+        .issues
+        .iter()
+        .find(|i| i.id == owner_issue.id)
+        .unwrap();
+    assert_eq!(switched.owner, "assistant");
+
+    let back_to_owner: SettingsReply = settings(
+        &app,
+        json!({ "taskSet": { "id": owner_issue.id, "owner": "owner" } }),
+    )
+    .await
+    .read_as();
+    let reverted = back_to_owner
+        .state
+        .issues
+        .iter()
+        .find(|i| i.id == owner_issue.id)
+        .unwrap();
+    assert_eq!(reverted.owner, "owner");
+
+    let unknown_kept: SettingsReply = settings(
+        &app,
+        json!({ "taskSet": { "id": owner_issue.id, "owner": "nobody" } }),
+    )
+    .await
+    .read_as();
+    let still_owner = unknown_kept
+        .state
+        .issues
+        .iter()
+        .find(|i| i.id == owner_issue.id)
+        .unwrap();
+    assert_eq!(still_owner.owner, "owner");
+}

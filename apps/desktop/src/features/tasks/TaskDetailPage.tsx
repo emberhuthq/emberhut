@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiError } from "@/api/client.ts";
 import type { ChatFile, Issue, Project, RunnerSession, TaskPage } from "@/api/types.ts";
+import type { Author } from "@/api/wire.ts";
 import {
   Badge,
   Button,
@@ -34,7 +35,14 @@ import {
 } from "@/features/phase3Data.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import { TaskPlanChecklist } from "./TaskPlanChecklist.tsx";
-import { isTaskLiveRunning } from "./taskHierarchy.ts";
+import {
+  applyTaskLiveOverlay,
+  deriveTaskIdleDiagnostic,
+  getTaskLiveActivityLine,
+  isTaskLiveRunning,
+  isTaskStarting,
+  type TaskIdleActionKind,
+} from "./taskHierarchy.ts";
 
 const EMPTY_ISSUES: readonly Issue[] = [];
 const EMPTY_PROJECTS: readonly Project[] = [];
@@ -65,6 +73,15 @@ function landedTone(landed?: string | null): "success" | "warn" | "danger" | "ne
   }
 }
 
+function formatTaskStatusLabel(task: TaskPage, isLiveRunning: boolean, starting: boolean): string {
+  if (isLiveRunning) return starting ? "Starting…" : "Working";
+  if (task.status === "waiting") return "Needs you";
+  if (task.status === "working") return "Not running";
+  if (task.status === "done") return "Done";
+  if (task.status === "canceled") return "Archived";
+  return "To do";
+}
+
 /** Case-file detail view for a single task: header controls, Decision card, Plan checklist, findings, runs, history & reply composer. */
 export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPageProps) {
   const store = useWorkspaceStoreApi();
@@ -72,6 +89,8 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
   const { pushToast } = useToast();
 
   const connectionMode = useWorkspace((s) => s.connectionMode);
+  const emberName = useWorkspace((s) => s.state?.emberName?.name?.trim() || "Ember");
+  const taskLive = useWorkspace((s) => s.taskLiveById[taskId]);
   const storeIssues = useWorkspace((s) => s.state?.issues ?? EMPTY_ISSUES);
   const storeProjects = useWorkspace((s) => s.state?.projects ?? EMPTY_PROJECTS);
   const storeSessions = useWorkspace((s) => s.state?.sessions ?? EMPTY_SESSIONS);
@@ -93,6 +112,8 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
   const [sendingReply, setSendingReply] = useState(false);
   const [submittingDecision, setSubmittingDecision] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const briefSectionRef = useRef<HTMLDivElement | null>(null);
+  const lastLiveUpdatedRef = useRef<string | null>(null);
 
   useEffect(() => {
     setRenaming(false);
@@ -125,6 +146,19 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
     return () => ctrl.abort();
   }, [client, taskId]);
 
+  useEffect(() => {
+    if (!client || !taskLive?.updatedAt) return undefined;
+    if (lastLiveUpdatedRef.current === taskLive.updatedAt) return undefined;
+    lastLiveUpdatedRef.current = taskLive.updatedAt;
+    const timer = setTimeout(() => {
+      client
+        .getTask(taskId)
+        .then((fresh) => setFetchedPage(fresh))
+        .catch(() => undefined);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [client, taskId, taskLive?.updatedAt]);
+
   const previewFallback = useMemo(
     () =>
       resolvePreviewTaskPage(
@@ -135,7 +169,8 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
     [isPreview, storeIssues, storeSessions, taskId],
   );
 
-  const task: TaskPage | null = fetchedPage ?? previewFallback;
+  const rawTask: TaskPage | null = fetchedPage ?? previewFallback;
+  const task: TaskPage | null = rawTask ? applyTaskLiveOverlay(rawTask, taskLive) : null;
 
   const patchLocalTask = (patch: Partial<TaskPage>) => {
     setFetchedPage((prev) => {
@@ -144,7 +179,7 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
     });
   };
 
-  const clearLive = (): Partial<TaskPage> => (task?.live ? { live: { ...task.live, state: "idle", run: null } } : {});
+  const clearLive = (): Partial<TaskPage> => (task?.live ? { live: { ...task.live, state: "idle", run: null, doing: null } } : {});
 
   const handleToggleDone = async () => {
     if (!task) return;
@@ -241,8 +276,11 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
     );
   }
 
-  const isRunning = task.status === "working" || task.live?.state === "running";
   const isLiveRunning = isTaskLiveRunning(task);
+  const isRunning = task.status === "working" || isLiveRunning;
+  const isStarting = isTaskStarting(task);
+  const activityLine = getTaskLiveActivityLine(task);
+  const idleDiagnostic = !isLiveRunning ? deriveTaskIdleDiagnostic(task, emberName) : null;
   const modLabel = isMac ? "⌘" : "Ctrl+";
 
   const handleSaveRename = async () => {
@@ -264,6 +302,9 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
     setEditingBody(false);
     if (client) {
       await client.applySettings({ taskSet: { id: task.id, body: bodyDraft } }).catch(() => undefined);
+      const fresh = await client.getTask(task.id).catch(() => null);
+      if (fresh) setFetchedPage(fresh);
+      await store.getState().refreshRoomState();
     }
     pushToast({ tone: "success", title: "Brief saved" });
   };
@@ -274,6 +315,7 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
     decideBy?: string | null;
     project?: number;
     ultra?: boolean;
+    owner?: Author;
   }) => {
     const projectObj = patch.project !== undefined ? storeProjects.find((p) => p.id === patch.project) : undefined;
     patchLocalTask({
@@ -281,10 +323,67 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
       ...(patch.deadline !== undefined ? { deadline: patch.deadline } : {}),
       ...(patch.decideBy !== undefined ? { decideBy: patch.decideBy } : {}),
       ...(patch.ultra !== undefined ? { ultra: patch.ultra } : {}),
+      ...(patch.owner !== undefined ? { owner: patch.owner } : {}),
       ...(patch.project !== undefined ? { pid: patch.project, project: projectObj?.name ?? task.project } : {}),
     });
     if (client) {
       await client.applySettings({ taskSet: { id: task.id, ...patch } }).catch(() => undefined);
+      const fresh = await client.getTask(task.id).catch(() => null);
+      if (fresh) setFetchedPage(fresh);
+      await store.getState().refreshRoomState();
+    }
+  };
+
+  const handleStartWorker = async () => {
+    if (task.owner !== "assistant") return;
+    patchLocalTask({
+      status: "working",
+      section: "running",
+      live: { ...(task.live ?? { alarm: false }), state: "running", doing: "Starting worker…", idle: null },
+    });
+    try {
+      if (client) {
+        await client.applySettings({ taskStart: task.id });
+        const fresh = await client.getTask(task.id).catch(() => null);
+        if (fresh) setFetchedPage(fresh);
+        await store.getState().refreshRoomState();
+      }
+      pushToast({ tone: "success", title: "Worker started", description: task.key });
+    } catch (err: unknown) {
+      if (client) {
+        const fresh = await client.getTask(task.id).catch(() => null);
+        if (fresh) setFetchedPage(fresh);
+      }
+      pushToast({
+        tone: "danger",
+        title: "Could not start worker",
+        description: err instanceof Error ? err.message : "Worker could not start.",
+      });
+    }
+  };
+
+  const handleIdleAction = (actionKind: TaskIdleActionKind) => {
+    switch (actionKind) {
+      case "add_brief":
+        setBodyDraft(task.body ?? "");
+        setEditingBody(true);
+        briefSectionRef.current?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+        break;
+      case "start_now":
+        fireAndForget(handleStartWorker());
+        break;
+      case "open_setup":
+        store.getState().navigate({ kind: "onboarding" });
+        break;
+      case "check_claude":
+        store.getState().navigate({ kind: "settings", pane: "credentials" });
+        break;
+      case "open_huts":
+        store.getState().navigate({ kind: "machines" });
+        break;
+      case "open_agents":
+        store.getState().navigate({ kind: "settings", pane: "agents" });
+        break;
     }
   };
 
@@ -412,8 +511,24 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
               </span>
             )}
 
-            <Badge tone={task.status === "done" ? "success" : isRunning ? "info" : "accent"} dot={isRunning}>
-              {task.status}
+            <Badge
+              tone={
+                task.status === "done"
+                  ? "success"
+                  : isLiveRunning
+                    ? "info"
+                    : idleDiagnostic &&
+                        (idleDiagnostic.code === "no_brief" ||
+                          idleDiagnostic.code === "no_agent" ||
+                          idleDiagnostic.code === "provider_not_ready")
+                      ? "warn"
+                      : task.status === "waiting"
+                        ? "accent"
+                        : "neutral"
+              }
+              dot={isLiveRunning}
+            >
+              {formatTaskStatusLabel(task, isLiveRunning, isStarting)}
             </Badge>
           </div>
 
@@ -530,6 +645,84 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
       {/* Scrollable Case File */}
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
         <div className="mx-auto flex max-w-[960px] flex-col gap-5">
+          {/* Live Working Status Banner */}
+          {isLiveRunning && (
+            <Card data-testid="task-live-working-banner" elevated>
+              <CardBody className="flex flex-wrap items-center justify-between gap-3 p-4">
+                <div className="flex min-w-0 flex-1 items-start gap-3">
+                  <Icon name="loader" className="mt-0.5 h-4.5 w-4.5 shrink-0 animate-spin text-[var(--eh-accent)]" aria-hidden="true" />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[13.5px] font-semibold text-[var(--eh-text)]">
+                        {isStarting ? `Starting ${emberName}…` : `${emberName} is working`}
+                      </span>
+                      {(task.live?.since || task.live?.run?.started) && (
+                        <span className="text-[11.5px] text-[var(--eh-text-muted)]">
+                          started {formatRelativeTime(task.live?.since ?? task.live?.run?.started)}
+                        </span>
+                      )}
+                    </div>
+                    {(activityLine || task.plan?.current?.title) && (
+                      <p className="mt-0.5 truncate text-[12.5px] text-[var(--eh-text-muted)]">
+                        {activityLine ?? task.plan?.current?.title}
+                        {task.plan?.current?.title && activityLine && task.plan.current.title !== activityLine
+                          ? ` · Step: ${task.plan.current.title}`
+                          : ""}
+                      </p>
+                    )}
+                  </div>
+                </div>
+                {task.live?.run?.session && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    iconLeft={<Icon name="terminal" className="h-3.5 w-3.5" aria-hidden="true" />}
+                    onClick={() => store.getState().navigate({ kind: "session", sessionId: task.live!.run!.session! })}
+                  >
+                    Open session
+                  </Button>
+                )}
+              </CardBody>
+            </Card>
+          )}
+
+          {/* Idle / Blocked Diagnostic Banner */}
+          {idleDiagnostic && (
+            <Card data-testid="task-idle-diagnostic">
+              <CardBody className="flex flex-wrap items-center justify-between gap-3 p-4">
+                <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                  <Icon
+                    name={
+                      idleDiagnostic.code === "no_brief" ||
+                      idleDiagnostic.code === "no_agent" ||
+                      idleDiagnostic.code === "provider_not_ready"
+                        ? "alert-triangle"
+                        : "info"
+                    }
+                    className="mt-0.5 h-4 w-4 shrink-0 text-[var(--eh-warn)]"
+                    aria-hidden="true"
+                  />
+                  <div className="min-w-0">
+                    <div className="text-[13px] font-semibold text-[var(--eh-text)]">{idleDiagnostic.title}</div>
+                    <p className="mt-0.5 text-[12.5px] text-[var(--eh-text-muted)]">{idleDiagnostic.message}</p>
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  {(idleDiagnostic.code === "no_agent" || idleDiagnostic.code === "provider_not_ready") && (
+                    <Button size="sm" variant="secondary" onClick={() => handleIdleAction("check_claude")}>
+                      Check Claude
+                    </Button>
+                  )}
+                  {idleDiagnostic.actionLabel && idleDiagnostic.actionKind && (
+                    <Button size="sm" variant="primary" onClick={() => handleIdleAction(idleDiagnostic.actionKind!)}>
+                      {idleDiagnostic.actionLabel}
+                    </Button>
+                  )}
+                </div>
+              </CardBody>
+            </Card>
+          )}
+
           {/* Active Decision Card */}
           {task.decision && task.status === "waiting" && (
             <DecisionCard
@@ -554,7 +747,22 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
 
           {/* Metadata Controls Grid */}
           <Card>
-            <CardBody className="grid grid-cols-1 gap-3 p-3.5 sm:grid-cols-2 lg:grid-cols-4">
+            <CardBody className="grid grid-cols-1 gap-3 p-3.5 sm:grid-cols-2 lg:grid-cols-5">
+              <div className="flex flex-col gap-1.5">
+                <span className="text-[12.5px] font-medium text-[var(--eh-text)]">Assigned to</span>
+                <SegmentedControl
+                  size="sm"
+                  fullWidth
+                  aria-label="Assigned to"
+                  value={task.owner === "owner" ? "owner" : "assistant"}
+                  onChange={(v) => fireAndForget(handleTaskSet({ owner: v }))}
+                  options={[
+                    { value: "assistant", label: emberName },
+                    { value: "owner", label: "Me" },
+                  ]}
+                />
+              </div>
+
               <Select
                 label="Project"
                 value={task.pid ? String(task.pid) : "none"}
@@ -657,46 +865,55 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
           )}
 
           {/* Brief & Notes */}
-          <Section
-            title="Brief"
-            action={
-              !editingBody && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  iconLeft={<Icon name="edit" className="h-3 w-3" aria-hidden="true" />}
-                  onClick={() => {
-                    setBodyDraft(task.body ?? "");
-                    setEditingBody(true);
-                  }}
-                >
-                  Edit
-                </Button>
-              )
-            }
-          >
-            <Card>
-              <CardBody className="p-4">
-                {editingBody ? (
-                  <div className="flex flex-col gap-2.5">
-                    <Textarea value={bodyDraft} onChange={(e) => setBodyDraft(e.target.value)} rows={5} maxRows={12} />
-                    <div className="flex justify-end gap-2">
-                      <Button size="sm" variant="ghost" onClick={() => setEditingBody(false)}>
-                        Cancel
-                      </Button>
-                      <Button size="sm" variant="primary" onClick={() => fireAndForget(handleSaveBody())}>
-                        Save brief
-                      </Button>
+          <div ref={briefSectionRef}>
+            <Section
+              title="Brief"
+              action={
+                !editingBody && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    iconLeft={<Icon name="edit" className="h-3 w-3" aria-hidden="true" />}
+                    onClick={() => {
+                      setBodyDraft(task.body ?? "");
+                      setEditingBody(true);
+                    }}
+                  >
+                    Edit
+                  </Button>
+                )
+              }
+            >
+              <Card>
+                <CardBody className="p-4">
+                  {editingBody ? (
+                    <div className="flex flex-col gap-2.5">
+                      <Textarea
+                        aria-label="Task brief"
+                        value={bodyDraft}
+                        onChange={(e) => setBodyDraft(e.target.value)}
+                        rows={5}
+                        maxRows={12}
+                        autoFocus
+                      />
+                      <div className="flex justify-end gap-2">
+                        <Button size="sm" variant="ghost" onClick={() => setEditingBody(false)}>
+                          Cancel
+                        </Button>
+                        <Button size="sm" variant="primary" onClick={() => fireAndForget(handleSaveBody())}>
+                          Save brief
+                        </Button>
+                      </div>
                     </div>
-                  </div>
-                ) : task.body ? (
-                  <Markdown source={task.body} onOpenLink={onOpenExternal} />
-                ) : (
-                  <p className="text-[12.5px] text-[var(--eh-text-faint)]">No brief written yet.</p>
-                )}
-              </CardBody>
-            </Card>
-          </Section>
+                  ) : task.body ? (
+                    <Markdown source={task.body} onOpenLink={onOpenExternal} />
+                  ) : (
+                    <p className="text-[12.5px] text-[var(--eh-text-faint)]">No brief written yet.</p>
+                  )}
+                </CardBody>
+              </Card>
+            </Section>
+          </div>
 
           {/* Subtasks */}
           {task.subtasks && task.subtasks.length > 0 && (

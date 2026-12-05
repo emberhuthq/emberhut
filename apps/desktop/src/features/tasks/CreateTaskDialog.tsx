@@ -1,26 +1,31 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Goal, Issue, Project } from "@/api/types.ts";
+import type { Author } from "@/api/wire.ts";
 import { Button, Dialog, DialogBody, Input, SegmentedControl, Select, Switch, Textarea, useToast, Icon } from "@/design-system/index.ts";
 import { fireAndForget, usePhase3Client } from "@/features/phase3Data.ts";
-import { useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
+import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 
 export interface CreateTaskDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   projects: readonly Project[];
   goals: readonly Goal[];
+  defaultOwner?: "owner" | "assistant";
   onCreated: (created?: Issue) => void;
 }
 
 type TaskSizeChoice = "none" | "S" | "M" | "L";
 
-/** Quick-create modal creating a new task (and optional size/deadline/ultra/brief metadata). */
-export function CreateTaskDialog({ open, onOpenChange, projects, goals, onCreated }: CreateTaskDialogProps) {
+/** Quick-create modal creating a new task (and optional assignment/size/deadline/ultra/brief metadata). */
+export function CreateTaskDialog({ open, onOpenChange, projects, goals, defaultOwner, onCreated }: CreateTaskDialogProps) {
   const store = useWorkspaceStoreApi();
   const client = usePhase3Client();
   const { pushToast } = useToast();
+  const emberName = useWorkspace((s) => s.state?.emberName?.name?.trim() || "Ember");
 
+  const resolvedDefaultOwner: Author = defaultOwner ?? "assistant";
   const [title, setTitle] = useState("");
+  const [owner, setOwner] = useState<Author>(resolvedDefaultOwner);
   const [projectId, setProjectId] = useState<string>("none");
   const [goalId, setGoalId] = useState<string>("none");
   const [size, setSize] = useState<TaskSizeChoice>("none");
@@ -29,8 +34,15 @@ export function CreateTaskDialog({ open, onOpenChange, projects, goals, onCreate
   const [body, setBody] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
+  useEffect(() => {
+    if (open) {
+      setOwner(defaultOwner ?? "assistant");
+    }
+  }, [defaultOwner, open]);
+
   const resetForm = () => {
     setTitle("");
+    setOwner(defaultOwner ?? "assistant");
     setProjectId("none");
     setGoalId("none");
     setSize("none");
@@ -47,39 +59,49 @@ export function CreateTaskDialog({ open, onOpenChange, projects, goals, onCreate
     const parsedProject = projectId !== "none" ? Number.parseInt(projectId, 10) : undefined;
     const parsedGoal = goalId !== "none" ? Number.parseInt(goalId, 10) : undefined;
     const projectObj = parsedProject ? projects.find((p) => p.id === parsedProject) : undefined;
+    const cleanBody = body.trim();
 
     try {
       let createdIssue: Issue | undefined;
       if (client) {
         const res = await client.applySettings({
           taskCreate: cleanTitle,
+          owner,
           ...(parsedProject ? { project: parsedProject } : {}),
           ...(parsedGoal ? { goal: parsedGoal } : {}),
+          ...(size !== "none" ? { size } : {}),
+          ...(deadline ? { deadline } : {}),
+          ...(ultra ? { ultra: true } : {}),
+          ...(cleanBody ? { body: cleanBody } : {}),
         });
-        const newest = res.issues?.find((iss) => iss.title === cleanTitle) ?? res.issues?.[res.issues.length - 1];
-        if (newest && (size !== "none" || deadline || ultra || body.trim())) {
-          await client.applySettings({
-            taskSet: {
-              id: newest.id,
-              ...(size !== "none" ? { size } : {}),
-              ...(deadline ? { deadline } : {}),
-              ...(ultra ? { ultra: true } : {}),
-              ...(body.trim() ? { body: body.trim() } : {}),
-            },
-          });
-        }
+        const matching = (res.issues ?? []).filter((iss) => iss.title === cleanTitle);
+        const newest = matching.sort((a, b) => b.id - a.id)[0] ?? res.issues?.[res.issues.length - 1];
         await store.getState().refreshRoomState();
         createdIssue = newest;
       } else {
+        const startsNow = owner === "assistant" && cleanBody.length > 0;
         const nextId = Math.floor(220 + Math.random() * 700);
         createdIssue = {
           id: nextId,
           key: `E-${nextId}`,
           title: cleanTitle,
-          body: body.trim() || undefined,
-          owner: "owner",
-          status: "todo",
-          section: "not_started",
+          body: cleanBody || undefined,
+          owner,
+          status: startsNow ? "working" : "todo",
+          section: startsNow ? "running" : "not_started",
+          live:
+            owner === "assistant"
+              ? startsNow
+                ? { state: "running", alarm: false, doing: "Starting worker…" }
+                : {
+                    state: "todo",
+                    alarm: false,
+                    idle: {
+                      code: "no_brief",
+                      message: "Add a short brief so the assistant knows what to do.",
+                    },
+                  }
+              : undefined,
           pid: parsedProject ?? null,
           project: projectObj?.name ?? null,
           goal: parsedGoal ?? null,
@@ -92,7 +114,13 @@ export function CreateTaskDialog({ open, onOpenChange, projects, goals, onCreate
         };
       }
 
-      pushToast({ tone: "success", title: "Task created", description: cleanTitle });
+      if (createdIssue?.live?.state === "running") {
+        pushToast({ tone: "success", title: "Task created & started", description: cleanTitle });
+      } else if (createdIssue?.live?.idle?.message) {
+        pushToast({ tone: "info", title: "Task created", description: createdIssue.live.idle.message });
+      } else {
+        pushToast({ tone: "success", title: "Task created", description: cleanTitle });
+      }
       resetForm();
       onOpenChange(false);
       onCreated(createdIssue);
@@ -107,12 +135,14 @@ export function CreateTaskDialog({ open, onOpenChange, projects, goals, onCreate
     }
   };
 
+  const willAutoStart = owner === "assistant" && body.trim().length > 0;
+
   return (
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
       title="New Task"
-      description="Create a tracked task with optional project alignment, size estimate, and Ultra swarm toggle."
+      description="Create a task for yourself or delegate it with a brief so work starts automatically."
       size="md"
       footer={
         <>
@@ -123,10 +153,10 @@ export function CreateTaskDialog({ open, onOpenChange, projects, goals, onCreate
             variant="primary"
             loading={submitting}
             disabled={!title.trim() || submitting}
-            iconLeft={<Icon name="plus" className="h-3.5 w-3.5" aria-hidden="true" />}
+            iconLeft={<Icon name={willAutoStart ? "play" : "plus"} className="h-3.5 w-3.5" aria-hidden="true" />}
             onClick={() => fireAndForget(handleCreate())}
           >
-            Create task
+            {willAutoStart ? "Create & start" : "Create task"}
           </Button>
         </>
       }
@@ -139,6 +169,55 @@ export function CreateTaskDialog({ open, onOpenChange, projects, goals, onCreate
           onChange={(e) => setTitle(e.target.value)}
           autoFocus
         />
+
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[12.5px] font-medium text-[var(--eh-text)]">Assign to</span>
+          <div role="radiogroup" aria-label="Assign to" className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {(
+              [
+                {
+                  value: "assistant" as const,
+                  title: emberName,
+                  desc: "Starts working automatically",
+                  icon: "bot" as const,
+                },
+                {
+                  value: "owner" as const,
+                  title: "Me",
+                  desc: "My to-do",
+                  icon: "user" as const,
+                },
+              ] as const
+            ).map((opt) => {
+              const selected = owner === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  data-testid={`create-task-owner-${opt.value}`}
+                  onClick={() => setOwner(opt.value)}
+                  className={`flex items-start gap-2.5 rounded-[10px] border px-3 py-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-[var(--eh-accent)] ${
+                    selected
+                      ? "border-[var(--eh-accent)] bg-[var(--eh-accent-soft)]/45"
+                      : "border-[var(--eh-border)] bg-[var(--eh-surface)] hover:bg-[var(--eh-hover)]"
+                  }`}
+                >
+                  <Icon
+                    name={opt.icon}
+                    className={`mt-0.5 h-4 w-4 shrink-0 ${selected ? "text-[var(--eh-accent)]" : "text-[var(--eh-text-faint)]"}`}
+                    aria-hidden="true"
+                  />
+                  <span className="flex min-w-0 flex-col">
+                    <span className="text-[13px] font-semibold text-[var(--eh-text)]">{opt.title}</span>
+                    <span className="text-[11.5px] text-[var(--eh-text-muted)]">{opt.desc}</span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Select
@@ -194,13 +273,23 @@ export function CreateTaskDialog({ open, onOpenChange, projects, goals, onCreate
           description="Allow lead orchestration with parallel verification subagents."
         />
 
-        <Textarea
-          label="Brief (optional)"
-          placeholder="Scope, acceptance criteria, or context…"
-          value={body}
-          onChange={(e) => setBody(e.target.value)}
-          rows={3}
-        />
+        <div className="flex flex-col gap-1.5">
+          <Textarea
+            label={owner === "assistant" ? "Brief" : "Notes (optional)"}
+            placeholder={
+              owner === "assistant" ? "What should happen, repo/files, acceptance criteria…" : "Scope, acceptance criteria, or context…"
+            }
+            value={body}
+            onChange={(e) => setBody(e.target.value)}
+            rows={3}
+          />
+          {owner === "assistant" && !body.trim() && (
+            <p data-testid="create-task-brief-hint" className="flex items-center gap-1.5 text-[11.5px] text-[var(--eh-text-muted)]">
+              <Icon name="info" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-accent)]" aria-hidden="true" />
+              <span>Add a short brief so {emberName} starts right away — or create now and add a brief later.</span>
+            </p>
+          )}
+        </div>
       </DialogBody>
     </Dialog>
   );

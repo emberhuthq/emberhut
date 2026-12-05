@@ -29,11 +29,17 @@ import { CreateTaskDialog } from "./CreateTaskDialog.tsx";
 import { SaveViewDialog } from "./SaveViewDialog.tsx";
 import {
   applyLocalTaskFilter,
+  applyTaskLiveOverlay,
   buildProjectAreaHierarchy,
+  deriveTaskIdleDiagnostic,
   deriveTaskState,
   filterWantsClosedTasks,
+  getTaskLiveActivityLine,
   groupTasksBySection,
+  isTaskLiveRunning,
+  isTaskStarting,
   type TaskHierarchyItem,
+  type TaskIdleActionKind,
 } from "./taskHierarchy.ts";
 
 const EMPTY_ISSUES: readonly Issue[] = [];
@@ -110,6 +116,7 @@ export function TasksPage({ initialViewId, initialOwner }: TasksPageProps) {
   const storeGoals = useWorkspace((s) => s.state?.goals ?? EMPTY_GOALS);
   const storeViews = useWorkspace((s) => s.state?.taskViews ?? EMPTY_VIEWS);
   const storeSessions = useWorkspace((s) => s.state?.sessions ?? EMPTY_SESSIONS);
+  const taskLiveById = useWorkspace((s) => s.taskLiveById);
 
   const isPreview = connectionMode === "preview";
 
@@ -208,19 +215,32 @@ export function TasksPage({ initialViewId, initialOwner }: TasksPageProps) {
   }, [client, wantsClosed]);
 
   const allIssues = useMemo(() => {
-    const base = remoteIssues ?? (isPreview && storeIssues.length <= 2 ? PREVIEW_ISSUES : storeIssues);
+    const storeById = new Map<number, Issue>();
+    for (const iss of storeIssues) storeById.set(iss.id, iss);
+    const base = remoteIssues
+      ? remoteIssues.map((iss) => {
+          const fresh = storeById.get(iss.id);
+          if (!fresh) return iss;
+          const remoteUpdated = Date.parse(iss.updated);
+          const storeUpdated = Date.parse(fresh.updated);
+          return Number.isFinite(storeUpdated) && (!Number.isFinite(remoteUpdated) || storeUpdated >= remoteUpdated) ? fresh : iss;
+        })
+      : isPreview && storeIssues.length <= 2
+        ? PREVIEW_ISSUES
+        : storeIssues;
     // The closed list is fetched after the open one, so its copy of a task just finished wins.
-    const merged = [...(wantsClosed && remoteClosedIssues ? remoteClosedIssues : []), ...base, ...createdPreviewIssues];
+    const merged = [...(wantsClosed && remoteClosedIssues ? remoteClosedIssues : []), ...createdPreviewIssues, ...base];
     const seen = new Set<number>();
     const deduped: Issue[] = [];
-    for (const iss of merged) {
-      if (seen.has(iss.id)) continue;
-      seen.add(iss.id);
+    for (const raw of merged) {
+      if (seen.has(raw.id)) continue;
+      seen.add(raw.id);
+      const iss = applyTaskLiveOverlay(raw, taskLiveById[raw.id]);
       const ov = localIssueOverrides[iss.id];
       deduped.push(ov ? { ...iss, ...ov } : iss);
     }
     return deduped;
-  }, [createdPreviewIssues, isPreview, localIssueOverrides, remoteClosedIssues, remoteIssues, storeIssues, wantsClosed]);
+  }, [createdPreviewIssues, isPreview, localIssueOverrides, remoteClosedIssues, remoteIssues, storeIssues, taskLiveById, wantsClosed]);
 
   const filteredIssues = useMemo(
     () => applyLocalTaskFilter(allIssues, effectiveFilter, { ultraOnly }),
@@ -380,8 +400,70 @@ export function TasksPage({ initialViewId, initialOwner }: TasksPageProps) {
     }
   };
 
+  const handleStartWorker = async (iss: Issue) => {
+    if (iss.owner !== "assistant") return;
+    setLocalIssueOverrides((prev) => ({
+      ...prev,
+      [iss.id]: {
+        status: "working",
+        section: "running",
+        live: { ...(iss.live ?? { alarm: false }), state: "running", doing: "Starting worker…", idle: null },
+      },
+    }));
+    try {
+      if (client) {
+        await client.applySettings({ taskStart: iss.id });
+        await store.getState().refreshRoomState();
+        setLocalIssueOverrides((prev) => {
+          const next = { ...prev };
+          delete next[iss.id];
+          return next;
+        });
+      }
+      pushToast({ tone: "success", title: "Worker started", description: `${iss.key} · ${iss.title}` });
+    } catch (err: unknown) {
+      setLocalIssueOverrides((prev) => {
+        const next = { ...prev };
+        delete next[iss.id];
+        return next;
+      });
+      pushToast({
+        tone: "danger",
+        title: "Could not start worker",
+        description: err instanceof Error ? err.message : "Worker could not start.",
+      });
+    }
+  };
+
+  const handleIdleAction = (issue: Issue, actionKind: TaskIdleActionKind) => {
+    switch (actionKind) {
+      case "add_brief":
+        store.getState().navigate({ kind: "task", taskId: issue.id });
+        break;
+      case "start_now":
+        fireAndForget(handleStartWorker(issue));
+        break;
+      case "open_setup":
+        store.getState().navigate({ kind: "onboarding" });
+        break;
+      case "check_claude":
+        store.getState().navigate({ kind: "settings", pane: "credentials" });
+        break;
+      case "open_huts":
+        store.getState().navigate({ kind: "machines" });
+        break;
+      case "open_agents":
+        store.getState().navigate({ kind: "settings", pane: "agents" });
+        break;
+    }
+  };
+
   const renderTaskItem = ({ issue, subtasks }: TaskHierarchyItem) => {
     const state = deriveTaskState(issue);
+    const liveRunning = isTaskLiveRunning(issue);
+    const starting = isTaskStarting(issue);
+    const activityLine = getTaskLiveActivityLine(issue);
+    const diagnostic = deriveTaskIdleDiagnostic(issue, emberName);
     const planLabel = issue.plan && issue.plan.total > 0 ? `${issue.plan.done}/${issue.plan.total}` : null;
     const dueLabel = formatDayLabel(issue.decideBy ?? issue.deadline ?? issue.due);
 
@@ -390,77 +472,132 @@ export function TasksPage({ initialViewId, initialOwner }: TasksPageProps) {
         <div
           data-testid={`task-row-${issue.id}`}
           className={cn(
-            "group flex items-center justify-between gap-3 rounded-[9px] border border-transparent px-3 py-2 transition-colors",
+            "group flex flex-col gap-1 rounded-[9px] border border-transparent px-3 py-2 transition-colors",
             "hover:border-[var(--eh-border-subtle)] hover:bg-[var(--eh-hover)]/65",
           )}
         >
-          <div className="flex min-w-0 flex-1 items-center gap-2.5">
-            <button
-              type="button"
-              aria-label={issue.status === "done" ? `Reopen ${issue.key}` : `Mark ${issue.key} done`}
-              onClick={() => fireAndForget(handleToggleDone(issue))}
-              className="flex h-5 w-5 shrink-0 items-center justify-center rounded transition-transform hover:scale-110 focus-visible:outline-2 focus-visible:outline-[var(--eh-accent)]"
-            >
-              <StatusGlyph state={state} />
-            </button>
-
-            <span className="shrink-0 font-mono text-[11.5px] font-medium text-[var(--eh-text-faint)]">{issue.key}</span>
-
-            <button
-              type="button"
-              onClick={() => store.getState().navigate({ kind: "task", taskId: issue.id })}
-              className={cn(
-                "min-w-0 flex-1 truncate text-left text-[13.5px] font-medium transition-colors hover:text-[var(--eh-accent)] focus-visible:outline-none focus-visible:underline",
-                issue.status === "done" ? "text-[var(--eh-text-muted)] line-through" : "text-[var(--eh-text)]",
-              )}
-            >
-              {issue.title}
-            </button>
-          </div>
-
-          {/* Right badges + quick hover actions */}
-          <div className="flex shrink-0 items-center gap-1.5">
-            {issue.ultra && (
-              <Badge tone="accent" icon={<Icon name="sparkles" className="h-2.5 w-2.5" aria-hidden="true" />}>
-                Ultra
-              </Badge>
-            )}
-            {planLabel && <Badge tone="info">{planLabel} plan</Badge>}
-            {dueLabel && (
-              <Badge tone={issue.hardDeadline ? "warn" : "neutral"} icon={<Icon name="clock" className="h-2.5 w-2.5" aria-hidden="true" />}>
-                {dueLabel}
-              </Badge>
-            )}
-            {issue.size && <Badge tone="neutral">{issue.size}</Badge>}
-            <Badge tone={issue.owner === "owner" ? "accent" : "neutral"}>{issue.owner === "owner" ? "You" : emberName}</Badge>
-
-            <div className="ml-1 hidden items-center gap-0.5 group-hover:flex group-focus-within:flex">
-              <IconButton
-                size="sm"
-                variant="ghost"
-                aria-label={issue.status === "done" ? "Reopen task" : "Mark done"}
-                tooltip={issue.status === "done" ? "Reopen" : "Done"}
-                icon={<Icon name="check" className="h-3.5 w-3.5" />}
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex min-w-0 flex-1 items-center gap-2.5">
+              <button
+                type="button"
+                aria-label={issue.status === "done" ? `Reopen ${issue.key}` : `Mark ${issue.key} done`}
                 onClick={() => fireAndForget(handleToggleDone(issue))}
-              />
-              <IconButton
-                size="sm"
-                variant="ghost"
-                aria-label="Park until later"
-                tooltip="Not now"
-                icon={<Icon name="pause-circle" className="h-3.5 w-3.5" />}
-                onClick={() => fireAndForget(handleParkTask(issue))}
-              />
-              <IconButton
-                size="sm"
-                variant="ghost"
-                aria-label="Archive task"
-                tooltip="Archive"
-                icon={<Icon name="archive" className="h-3.5 w-3.5" />}
-                onClick={() => fireAndForget(handleArchiveTask(issue))}
-              />
+                className="flex h-5 w-5 shrink-0 items-center justify-center rounded transition-transform hover:scale-110 focus-visible:outline-2 focus-visible:outline-[var(--eh-accent)]"
+              >
+                <StatusGlyph state={liveRunning ? "running" : state} />
+              </button>
+
+              <span className="shrink-0 font-mono text-[11.5px] font-medium text-[var(--eh-text-faint)]">{issue.key}</span>
+
+              <button
+                type="button"
+                onClick={() => store.getState().navigate({ kind: "task", taskId: issue.id })}
+                className={cn(
+                  "min-w-0 flex-1 truncate text-left text-[13.5px] font-medium transition-colors hover:text-[var(--eh-accent)] focus-visible:outline-none focus-visible:underline",
+                  issue.status === "done" ? "text-[var(--eh-text-muted)] line-through" : "text-[var(--eh-text)]",
+                )}
+              >
+                {issue.title}
+              </button>
+            </div>
+
+            {/* Right badges + quick hover actions */}
+            <div className="flex shrink-0 items-center gap-1.5">
+              {liveRunning ? (
+                <Badge data-testid={`task-live-badge-${issue.id}`} tone="info" dot>
+                  {starting ? "Starting…" : "Working"}
+                </Badge>
+              ) : diagnostic ? (
+                <Badge
+                  data-testid={`task-idle-badge-${issue.id}`}
+                  tone={
+                    diagnostic.code === "no_brief" || diagnostic.code === "no_agent" || diagnostic.code === "provider_not_ready"
+                      ? "warn"
+                      : "neutral"
+                  }
+                >
+                  {diagnostic.title}
+                </Badge>
+              ) : null}
+              {issue.ultra && (
+                <Badge tone="accent" icon={<Icon name="sparkles" className="h-2.5 w-2.5" aria-hidden="true" />}>
+                  Ultra
+                </Badge>
+              )}
+              {planLabel && <Badge tone="info">{planLabel} plan</Badge>}
+              {dueLabel && (
+                <Badge
+                  tone={issue.hardDeadline ? "warn" : "neutral"}
+                  icon={<Icon name="clock" className="h-2.5 w-2.5" aria-hidden="true" />}
+                >
+                  {dueLabel}
+                </Badge>
+              )}
+              {issue.size && <Badge tone="neutral">{issue.size}</Badge>}
+              <Badge tone={issue.owner === "owner" ? "accent" : "neutral"}>{issue.owner === "owner" ? "You" : emberName}</Badge>
+
+              <div className="ml-1 hidden items-center gap-0.5 group-hover:flex group-focus-within:flex">
+                <IconButton
+                  size="sm"
+                  variant="ghost"
+                  aria-label={issue.status === "done" ? "Reopen task" : "Mark done"}
+                  tooltip={issue.status === "done" ? "Reopen" : "Done"}
+                  icon={<Icon name="check" className="h-3.5 w-3.5" />}
+                  onClick={() => fireAndForget(handleToggleDone(issue))}
+                />
+                <IconButton
+                  size="sm"
+                  variant="ghost"
+                  aria-label="Park until later"
+                  tooltip="Not now"
+                  icon={<Icon name="pause-circle" className="h-3.5 w-3.5" />}
+                  onClick={() => fireAndForget(handleParkTask(issue))}
+                />
+                <IconButton
+                  size="sm"
+                  variant="ghost"
+                  aria-label="Archive task"
+                  tooltip="Archive"
+                  icon={<Icon name="archive" className="h-3.5 w-3.5" />}
+                  onClick={() => fireAndForget(handleArchiveTask(issue))}
+                />
+              </div>
             </div>
           </div>
+
+          {liveRunning && (activityLine || issue.plan?.current?.title) && (
+            <div
+              data-testid={`task-live-activity-${issue.id}`}
+              className="flex items-center gap-1.5 pl-7 text-[12px] text-[var(--eh-accent)]"
+            >
+              <Icon name="loader" className="h-3 w-3 shrink-0 animate-spin" aria-hidden="true" />
+              <span className="truncate font-medium">{activityLine ?? issue.plan?.current?.title}</span>
+              {issue.plan?.current?.title && activityLine && issue.plan.current.title !== activityLine && (
+                <span className="truncate text-[var(--eh-text-faint)]">· {issue.plan.current.title}</span>
+              )}
+            </div>
+          )}
+
+          {!liveRunning && diagnostic && (
+            <div
+              data-testid={`task-idle-reason-${issue.id}`}
+              className="flex flex-wrap items-center justify-between gap-2 pl-7 text-[12px] text-[var(--eh-text-muted)]"
+            >
+              <span className="truncate">{diagnostic.message}</span>
+              {diagnostic.actionLabel && diagnostic.actionKind && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleIdleAction(issue, diagnostic.actionKind!);
+                  }}
+                >
+                  {diagnostic.actionLabel}
+                </Button>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Nested Subtasks */}
@@ -819,11 +956,14 @@ export function TasksPage({ initialViewId, initialOwner }: TasksPageProps) {
         onOpenChange={setCreateOpen}
         projects={storeProjects}
         goals={storeGoals}
+        defaultOwner={ownerFilter === "owner" ? "owner" : "assistant"}
         onCreated={(created) => {
-          if (created && isPreview) {
-            setCreatedPreviewIssues((prev) => [created, ...prev]);
-          }
           if (created) {
+            if (isPreview) {
+              setCreatedPreviewIssues((prev) => [created, ...prev]);
+            } else {
+              setRemoteIssues((prev) => (prev ? [created, ...prev.filter((i) => i.id !== created.id)] : [created]));
+            }
             store.getState().navigate({ kind: "task", taskId: created.id });
           }
         }}

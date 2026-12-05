@@ -11,6 +11,8 @@ import type {
   RoomContextUsage,
   RoomNotificationsEvent,
   RoomStreamEvent,
+  TaskIdle,
+  TaskLiveEvent,
 } from "./types.ts";
 import { SSE_EVENTS } from "./wire.ts";
 
@@ -177,4 +179,36 @@ export function decodeRoomContextEvent(data: string): RoomContextEvent | undefin
     return undefined;
   }
   return p as RoomContextEvent;
+}
+
+function isValidTaskIdle(value: unknown): value is TaskIdle {
+  if (!value || typeof value !== "object") return false;
+  const i = value as Partial<TaskIdle>;
+  return typeof i.code === "string" && typeof i.message === "string";
+}
+
+/** Decodes a `task_live` SSE event payload from `/api/live`. */
+export function decodeTaskLiveEvent(data: string): TaskLiveEvent | undefined {
+  const parsed = safeJsonParse(data);
+  if (!parsed || typeof parsed !== "object") return undefined;
+  const p = parsed as Partial<TaskLiveEvent>;
+  if (
+    typeof p.taskId !== "number" ||
+    !Number.isFinite(p.taskId) ||
+    typeof p.status !== "string" ||
+    typeof p.state !== "string" ||
+    typeof p.updatedAt !== "string"
+  ) {
+    return undefined;
+  }
+  if (p.doing !== undefined && p.doing !== null && typeof p.doing !== "string") {
+    return undefined;
+  }
+  if (p.idle !== undefined && p.idle !== null && !isValidTaskIdle(p.idle)) {
+    return undefined;
+  }
+  if (p.planStep !== undefined && p.planStep !== null && typeof p.planStep !== "string") {
+    return undefined;
+  }
+  return p as TaskLiveEvent;
 }
