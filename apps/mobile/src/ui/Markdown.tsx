@@ -3,7 +3,9 @@ import { memo, useMemo, useState, type ReactNode } from "react";
 import { Linking, Text as NativeText, Pressable, ScrollView, StyleSheet, View, type TextStyle } from "react-native";
 import { inBackground } from "@/log";
 import { monoFont, useTheme, type TypeVariant } from "@/theme";
+import { formatInlineMathText } from "./latexAst";
 import { parseBlocks, parseInline, isRightToLeft, type Block, type Span } from "./markdownParse";
+import { InlineMath, MathBlock } from "./MathView";
 import { Text } from "./Text";
 
 export interface MarkdownProps {
@@ -104,6 +106,8 @@ export function BlockView({
           </Text>
         </ScrollView>
       );
+    case "math":
+      return <MathBlock latex={block.text} color={color} variant={variant} />;
     case "table":
       return <Table rows={block.rows} inline={inline} />;
     case "image":
@@ -156,7 +160,7 @@ function Table({ rows, inline }: { rows: string[][]; inline: (text: string, styl
             if (cell === "") return null;
             const label = head[c + 1]
               ? parseInline(head[c + 1]!)
-                  .map((s) => s.text)
+                  .map((s) => (s.math ? formatInlineMathText(s.text) : s.text))
                   .join("")
               : "";
             return <View key={c}>{inline(label ? `${label}: ${cell}` : cell)}</View>;
@@ -181,6 +185,39 @@ export interface InlineProps {
 export function Inline({ text, taskRefs, color, linkColor, variant, onLink, selectable, style }: InlineProps) {
   const theme = useTheme();
   const spans = useMemo(() => parseInline(text, { taskRefs }), [text, taskRefs]);
+  const hasDisplayMath = spans.some((s) => s.math && s.display);
+  if (hasDisplayMath) {
+    const parts: ReactNode[] = [];
+    let inlineBuf: Span[] = [];
+    let partIdx = 0;
+
+    const flushInline = () => {
+      const buf = inlineBuf;
+      inlineBuf = [];
+      if (buf.every((s) => !s.math && s.text.trim() === "")) return;
+      parts.push(
+        <Text key={`in-${partIdx}`} variant={variant} selectable={selectable} style={[{ color }, style]}>
+          {buf.map((span, i) => (
+            <SpanText key={i} span={span} codeFill={theme.colors.surfaceRaised} linkColor={linkColor} onLink={onLink} />
+          ))}
+        </Text>,
+      );
+      partIdx += 1;
+    };
+
+    for (const span of spans) {
+      if (span.math && span.display) {
+        flushInline();
+        parts.push(<MathBlock key={`dm-${partIdx}`} latex={span.text} color={color} variant={variant} />);
+        partIdx += 1;
+      } else {
+        inlineBuf.push(span);
+      }
+    }
+    flushInline();
+    return <View style={{ gap: theme.spacing.xs }}>{parts}</View>;
+  }
+
   return (
     <Text variant={variant} selectable={selectable} style={[{ color }, style]}>
       {spans.map((span, i) => (
@@ -208,6 +245,9 @@ function SpanText({
     ...(span.code ? { fontFamily: monoFont, backgroundColor: codeFill } : {}),
     ...(span.link ? { color: linkColor, textDecorationLine: "underline" } : {}),
   };
+  if (span.math) {
+    return <InlineMath latex={span.text} style={style} />;
+  }
   const link = span.link;
   if (!link) return <NativeText style={style}>{span.text}</NativeText>;
   return (

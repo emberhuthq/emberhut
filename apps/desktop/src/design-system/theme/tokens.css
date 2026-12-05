@@ -368,3 +368,48 @@
 :root[data-scheme="dark"] svg[data-icon-weight="duotone"] path[opacity="0.2"] {
   opacity: 0.24;
 }
+
+/* KaTeX math rendering inside Markdown */
+.eh-math-inline {
+  display: inline;
+}
+
+.eh-math-inline .katex {
+  font-size: 1.04em;
+  color: inherit;
+}
+
+.eh-math-display {
+  display: block;
+  margin: 0.75rem 0;
+  padding: 0.25rem 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  max-width: 100%;
+  color: inherit;
+}
+
+.eh-math-display:first-child {
+  margin-top: 0;
+}
+
+.eh-math-display:last-child {
+  margin-bottom: 0;
+}
+
+.eh-math-display .katex-display {
+  margin: 0;
+  padding: 0.125rem 0;
+}
+
+.eh-math-display .katex {
+  font-size: 1.08em;
+  color: inherit;
+}
+
+.eh-math-fallback,
+.katex-error {
+  color: var(--eh-text-muted) !important;
+  font-family: var(--eh-font-mono);
+  font-size: 0.9em;
+}
