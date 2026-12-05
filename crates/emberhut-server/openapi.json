@@ -3358,6 +3358,96 @@
         ]
       }
     },
+    "/api/agent/permissions": {
+      "get": {
+        "tags": [
+          "agent"
+        ],
+        "summary": "The persisted agent permission mode and effective Claude CLI flags.",
+        "operationId": "status",
+        "responses": {
+          "200": {
+            "description": "Current agent permission mode and effective flags",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentPermissions"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No signed-in device (in either auth mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "agent"
+        ],
+        "summary": "Updates the persisted agent permission mode (`full`, `web_and_tools`, or `strict`) and\nreturns the resulting configuration.",
+        "operationId": "save",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentPermissionsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Updated agent permission mode",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentPermissions"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unsupported permission mode or invalid body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No signed-in device (in either auth mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/waitlist": {
       "get": {
         "tags": [
@@ -12409,6 +12499,70 @@
               "$ref": "#/components/schemas/Policy"
             },
             "description": "Its policies, by kind; a kind without one is the owner's."
+          }
+        }
+      },
+      "AgentPermissionMode": {
+        "type": "string",
+        "description": "One of: full, web_and_tools, strict. A newer server may send another word; clients keep it as it is.",
+        "examples": [
+          "full",
+          "web_and_tools",
+          "strict"
+        ]
+      },
+      "AgentPermissions": {
+        "type": "object",
+        "description": "`GET /api/agent/permissions` and `PUT /api/agent/permissions` response: the saved mode and\nthe effective CLI flags currently applied.",
+        "required": [
+          "cliPermissionMode"
+        ],
+        "properties": {
+          "mode": {
+            "$ref": "#/components/schemas/AgentPermissionMode",
+            "description": "The persisted mode (`full`, `web_and_tools`, or `strict`)."
+          },
+          "cliPermissionMode": {
+            "type": "string",
+            "description": "The effective `--permission-mode` value passed to the Claude CLI (`bypassPermissions` or\n`dontAsk`, or the operator's raw override)."
+          },
+          "allowedTools": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Extra built-in tools added to `--allowedTools` alongside `mcp__emberhut__*` (`WebSearch`,\n`WebFetch`)."
+          },
+          "overrideMode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Active server CLI/env override (`--agent-permission-mode` /\n`EMBERHUT_AGENT_PERMISSION_MODE`) when set; omitted when none is active."
+          },
+          "updatedAt": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp",
+                "description": "When the saved setting was last updated; `null` when never saved (using the default)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "AgentPermissionsRequest": {
+        "type": "object",
+        "description": "`PUT /api/agent/permissions`: update the persisted agent permission mode.",
+        "required": [
+          "mode"
+        ],
+        "properties": {
+          "mode": {
+            "$ref": "#/components/schemas/AgentPermissionMode",
+            "description": "Target mode (`full`, `web_and_tools`, or `strict`)."
           }
         }
       },

@@ -15,6 +15,7 @@ mod agent_accounts;
 )]
 mod agent_desk;
 mod agent_inbound;
+mod agent_permissions;
 mod agent_provider;
 mod agents_routes;
 mod approvals;

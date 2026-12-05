@@ -166,7 +166,7 @@ pub(crate) fn config(accounts: &[(&str, &str)]) -> ClaudeConfig {
         args: vec!["--add-dir=/work".to_owned()],
         model: Some("a-model".to_owned()),
         workdir: Some("/work".into()),
-        permission_mode: Some("dontAsk".to_owned()),
+        permission_mode: None,
         accounts: accounts
             .iter()
             .map(|(id, dir)| AgentAccount {

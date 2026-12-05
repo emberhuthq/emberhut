@@ -35,6 +35,7 @@ use crate::mcp::tokens::AgentTokens;
 use crate::routes;
 use crate::services::accounts::AccountService;
 use crate::services::activity::ActivityLog;
+use crate::services::agent_permissions::AgentPermissionsService;
 use crate::services::agent_provider::bridge::BridgeAccess;
 use crate::services::agent_provider::{
     AgentLogin, AgentProviderService, ClaudeCliProbe, NoClaudeProbe, NoProviderApi, ProviderApi,
@@ -150,6 +151,7 @@ struct Inner {
     theme: ThemeService,
     waitlist: crate::services::waitlist::WaitlistService,
     ember_name: EmberNameService,
+    agent_permissions: AgentPermissionsService,
     ember_models: crate::services::ember_model::EmberModels,
     tasks_models: crate::services::tasks_model::TasksModels,
     room_targets: crate::services::room_target::RoomTargetService,
@@ -233,6 +235,9 @@ pub struct Dependencies {
     /// The ember's model settings, over the assistant's models (none: Claude's alone, as
     /// configured nowhere: the API says there is no model).
     pub ember_models: Option<crate::services::ember_model::EmberModels>,
+    /// Optional operator override for Claude CLI permission mode (`--agent-permission-mode` /
+    /// `EMBERHUT_AGENT_PERMISSION_MODE`).
+    pub agent_permission_override: Option<String>,
     /// What time it is.
     pub clock: Arc<dyn Clock>,
     /// Where secrets get their randomness.
@@ -396,6 +401,7 @@ impl Default for Dependencies {
     fn default() -> Self {
         Self {
             ember_models: None,
+            agent_permission_override: None,
             clock: Arc::new(SystemClock),
             random: Arc::new(OsRandom),
             assistant: Arc::new(Silent),
@@ -457,6 +463,7 @@ impl AppState {
     pub fn new(db: &Database, dependencies: Dependencies, auth_mode: AuthMode) -> Self {
         let Dependencies {
             ember_models,
+            agent_permission_override,
             clock,
             random,
             assistant,
@@ -609,6 +616,12 @@ impl AppState {
             .with_task_plans(task_plans);
         let theme = ThemeService::new(db.settings(), db.log(), Arc::clone(&clock));
         let ember_name = EmberNameService::new(db.settings(), db.log(), Arc::clone(&clock));
+        let agent_permissions = AgentPermissionsService::new(
+            db.settings(),
+            db.log(),
+            Arc::clone(&clock),
+            agent_permission_override.as_deref(),
+        );
         let ember_models = ember_models.unwrap_or_else(|| {
             crate::services::ember_model::EmberModels::new(
                 db.settings(),
@@ -1065,6 +1078,7 @@ impl AppState {
                     Arc::clone(&clock),
                 ),
                 ember_name,
+                agent_permissions,
                 tasks_models: crate::services::tasks_model::TasksModels::new(
                     crate::services::tasks_model::TasksDefault::new(db.settings()),
                     ember_models.clone(),
@@ -1338,6 +1352,12 @@ impl AppState {
     #[must_use]
     pub fn ember_name(&self) -> &EmberNameService {
         &self.inner.ember_name
+    }
+
+    /// The server's agent permission mode and effective CLI flags.
+    #[must_use]
+    pub fn agent_permissions(&self) -> &AgentPermissionsService {
+        &self.inner.agent_permissions
     }
 
     /// The ember's model: the default and each room's.

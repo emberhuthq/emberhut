@@ -40,6 +40,7 @@
 
 pub mod accounts;
 pub mod agent_accounts;
+pub mod agent_permissions;
 pub mod agent_provider;
 pub mod agents;
 pub mod answers;

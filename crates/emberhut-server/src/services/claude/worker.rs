@@ -2,9 +2,12 @@
 //! its result. A worker reaches the server's worker endpoint (`POST /mcp/worker`, its tools act
 //! on its own task) with its task's token in its environment ([`MCP_TOKEN_VAR`]), never on its
 //! command line; so is the model provider the owner saved, while no account is configured
-//! ([`ProviderStore::env`]). Its permission mode is the configured one (`dontAsk` by default, its own
-//! server's tools allowed). Unless the owner's words cover its outward steps, its push, merge
-//! and release commands are refused outright and it gets the gate as a hook before each shell
+//! ([`ProviderStore::env`]). Its permission mode comes from the server's persisted agent
+//! permission setting (`full` -> `bypassPermissions` by default, `web_and_tools` -> `dontAsk` with
+//! `WebSearch` and `WebFetch`, `strict` -> `dontAsk` with only `mcp__emberhut__*`) unless
+//! overridden by `--agent-permission-mode` / `EMBERHUT_AGENT_PERMISSION_MODE`; configured agent
+//! tasks always run in `dontAsk`. Unless the owner's words cover its outward steps, its push,
+//! merge and release commands are refused outright and it gets the gate as a hook before each shell
 //! command; an ultra run's lead gets the gate before each new sub-agent as well. The hook asks
 //! the server (`POST /ultra/gate`) and refuses when the server doesn't answer.
 
@@ -43,7 +46,9 @@ pub struct WorkerConfig {
     pub args: Vec<String>,
     /// The model, when the task names none.
     pub model: Option<String>,
-    /// The CLI's permission mode; `dontAsk` when none.
+    /// Optional operator override for the CLI's permission mode (`--agent-permission-mode` /
+    /// `EMBERHUT_AGENT_PERMISSION_MODE`); when `None`, the persisted agent permission setting
+    /// applies (`bypassPermissions` by default).
     pub permission_mode: Option<String>,
     /// The accounts, in order (the first with room takes a worker).
     pub accounts: Vec<AgentAccount>,
@@ -159,13 +164,27 @@ impl WorkerConfig {
     }
 
     /// What the CLI runs with for `run`, its token given as `token`, on `provider` when there
-    /// is one.
+    /// is one, using the default persisted permission mode when none is explicitly passed.
     #[must_use]
     pub fn launch(
         &self,
         run: &WorkerLaunch,
         token: &str,
         provider: Option<&ProviderEnv>,
+    ) -> Launch {
+        self.launch_with_permissions(run, token, provider, None)
+    }
+
+    /// What the CLI runs with for `run`, its token given as `token`, on `provider` when there
+    /// is one, applying `persisted` permission mode (unless overridden by `self.permission_mode`
+    /// or isolated for a configured agent's task).
+    #[must_use]
+    pub fn launch_with_permissions(
+        &self,
+        run: &WorkerLaunch,
+        token: &str,
+        provider: Option<&ProviderEnv>,
+        persisted: Option<emberhut_api::agent_permissions::AgentPermissionMode>,
     ) -> Launch {
         let mut args: Vec<String> = [
             "--output-format",
@@ -179,9 +198,13 @@ impl WorkerConfig {
         if let Some(model) = run.model.as_ref().or(self.model.as_ref()) {
             args.push(format!("--model={model}"));
         }
-        let mode = match run.agent {
-            Some(_) => "dontAsk",
-            None => self.permission_mode.as_deref().unwrap_or("dontAsk"),
+        let owner_permissions = run.agent.is_none().then(|| {
+            let mode = persisted.unwrap_or_default();
+            crate::services::agent_permissions::resolve(&mode, self.permission_mode.as_deref())
+        });
+        let mode = match &owner_permissions {
+            Some(effective) => effective.cli_permission_mode.as_str(),
+            None => "dontAsk",
         };
         args.push(format!("--permission-mode={mode}"));
         if let Some(session) = &run.resume {
@@ -194,18 +217,21 @@ impl WorkerConfig {
         ));
         args.push("--strict-mcp-config".to_owned());
         let own = format!("mcp__{}__*", emberhut_api::mcp::SERVER_NAME);
-        match run.agent {
-            Some(agent) => {
-                let tools = if agent.shell {
-                    format!("{AGENT_WORKER_TOOLS},Bash")
-                } else {
-                    AGENT_WORKER_TOOLS.to_owned()
-                };
-                args.push("--setting-sources=".to_owned());
-                args.push(format!("--tools={tools}"));
-                args.push(format!("--allowedTools={own},{tools}"));
+        if let Some(agent) = run.agent {
+            let tools = if agent.shell {
+                format!("{AGENT_WORKER_TOOLS},Bash")
+            } else {
+                AGENT_WORKER_TOOLS.to_owned()
+            };
+            args.push("--setting-sources=".to_owned());
+            args.push(format!("--tools={tools}"));
+            args.push(format!("--allowedTools={own},{tools}"));
+        } else {
+            let mut allowed = vec![own];
+            if let Some(effective) = &owner_permissions {
+                allowed.extend(effective.extra_allowed_tools.iter().cloned());
             }
-            None => args.push(format!("--allowedTools={own}")),
+            args.push(format!("--allowedTools={}", allowed.join(",")));
         }
         args.push(format!("--add-dir={}", run.folder.display()));
         if run.deny_outward && run.agent.is_none() {
@@ -226,22 +252,7 @@ impl WorkerConfig {
         if run.agent.is_none() {
             args.extend(self.args.iter().cloned());
         }
-        let mut env = vec![
-            ("MCP_TOOL_TIMEOUT".to_owned(), TOOL_TIMEOUT_MS.to_owned()),
-            (MCP_TOKEN_VAR.to_owned(), token.to_owned()),
-        ];
-        let mut env_remove = vec!["CLAUDECODE".to_owned()];
-        let dir = run.account.as_deref().and_then(|id| {
-            self.accounts
-                .iter()
-                .find(|known| known.id == id)
-                .and_then(|known| known.config_dir.clone())
-        });
-        match dir {
-            Some(dir) => env.push(("CLAUDE_CONFIG_DIR".to_owned(), dir.display().to_string())),
-            None if run.account.is_some() => env_remove.push("CLAUDE_CONFIG_DIR".to_owned()),
-            None => {}
-        }
+        let (env, env_remove) = self.worker_env(run, token);
         let mut launch = Launch {
             program: self.command.clone(),
             args,
@@ -259,6 +270,26 @@ impl WorkerConfig {
             provider.apply(&mut launch);
         }
         launch
+    }
+
+    fn worker_env(&self, run: &WorkerLaunch, token: &str) -> (Vec<(String, String)>, Vec<String>) {
+        let mut env = vec![
+            ("MCP_TOOL_TIMEOUT".to_owned(), TOOL_TIMEOUT_MS.to_owned()),
+            (MCP_TOKEN_VAR.to_owned(), token.to_owned()),
+        ];
+        let mut env_remove = vec!["CLAUDECODE".to_owned()];
+        let dir = run.account.as_deref().and_then(|id| {
+            self.accounts
+                .iter()
+                .find(|known| known.id == id)
+                .and_then(|known| known.config_dir.clone())
+        });
+        match dir {
+            Some(dir) => env.push(("CLAUDE_CONFIG_DIR".to_owned(), dir.display().to_string())),
+            None if run.account.is_some() => env_remove.push("CLAUDE_CONFIG_DIR".to_owned()),
+            None => {}
+        }
+        (env, env_remove)
     }
 }
 

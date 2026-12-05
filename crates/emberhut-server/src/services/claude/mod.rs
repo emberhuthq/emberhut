@@ -160,9 +160,10 @@ pub struct ClaudeConfig {
     pub model: Option<String>,
     /// The directory sessions run in.
     pub workdir: Option<PathBuf>,
-    /// The CLI's permission mode (`--permission-mode`), when set. The server's own MCP tools
-    /// are allowed in every mode (`--allowedTools`); `dontAsk` refuses the rest,
-    /// `bypassPermissions` lets every tool run (the shell and file edits included).
+    /// Explicit CLI permission mode override (`--agent-permission-mode` /
+    /// `EMBERHUT_AGENT_PERMISSION_MODE`), when set. When `None`, the persisted agent permission
+    /// setting is read (`full` -> `bypassPermissions` by default, `web_and_tools` -> `dontAsk`
+    /// with `WebSearch` and `WebFetch`, `strict` -> `dontAsk` with only `mcp__emberhut__*`).
     pub permission_mode: Option<String>,
     /// The accounts, tried in this order; none: the CLI's own login, and no failover.
     pub accounts: Vec<AgentAccount>,
@@ -259,6 +260,8 @@ struct Session {
     compacted: bool,
     /// Last explicit `modelUsage.*.contextWindow` observed for `(model, window)`.
     context_window: Option<(Option<String>, u64)>,
+    /// Effective permission flags this session was launched with (none: configured agent room).
+    permissions: Option<crate::services::agent_permissions::EffectivePermissions>,
 }
 
 impl Session {
@@ -751,6 +754,7 @@ impl ClaudeAssistant {
             None => self.best_auto_account(&[], kept.account.as_deref()).await,
         };
         let provider = self.session_provider().await?;
+        let permissions = self.session_permissions(agent).await?;
         let taken = self.take_open(room, &chosen);
         let name = self.ember_name(agent).await?;
         let taken = reusable(
@@ -761,6 +765,7 @@ impl ClaudeAssistant {
             target_account.as_deref(),
             provider.as_ref(),
             name.as_deref(),
+            permissions.as_ref(),
         );
         // A session kept from an earlier turn may have died since (the CLI crashed, was
         // updated or was killed): if it ends before writing a line for this turn, and the turn was not
@@ -774,8 +779,16 @@ impl ClaudeAssistant {
         } else {
             let current = target_account.as_deref().or(kept.account.as_deref());
             let account = self.choose(current, &[]);
-            self.start(room, turn, agent, account, provider.clone(), &mut kept)
-                .await?
+            self.start(
+                room,
+                turn,
+                agent,
+                account,
+                provider.clone(),
+                permissions.clone(),
+                &mut kept,
+            )
+            .await?
         };
         let mut prompt = turn.prompt.clone();
         if session.compacted {
@@ -810,7 +823,15 @@ impl ClaudeAssistant {
                 let account = session.account.clone();
                 drop(session);
                 session = self
-                    .start(room, turn, agent, account, provider.clone(), &mut kept)
+                    .start(
+                        room,
+                        turn,
+                        agent,
+                        account,
+                        provider.clone(),
+                        permissions.clone(),
+                        &mut kept,
+                    )
                     .await?;
                 continue;
             }
@@ -853,7 +874,15 @@ impl ClaudeAssistant {
                     );
                     drop(session);
                     session = self
-                        .start(room, turn, agent, Some(next), provider.clone(), &mut kept)
+                        .start(
+                            room,
+                            turn,
+                            agent,
+                            Some(next),
+                            provider.clone(),
+                            permissions.clone(),
+                            &mut kept,
+                        )
                         .await?;
                     if stepped {
                         CARRY_ON.clone_into(&mut prompt);
@@ -876,7 +905,15 @@ impl ClaudeAssistant {
                     let account = session.account.clone();
                     drop(session);
                     session = self
-                        .start(room, turn, agent, account, provider.clone(), &mut kept)
+                        .start(
+                            room,
+                            turn,
+                            agent,
+                            account,
+                            provider.clone(),
+                            permissions.clone(),
+                            &mut kept,
+                        )
                         .await?;
                     // The turn's own message again, or the note to carry on when an account
                     // ran out after it had done something.
@@ -959,8 +996,30 @@ impl ClaudeAssistant {
             .map(str::to_owned)
     }
 
+    /// Resolves effective permissions for the default agent's room session; `None` for
+    /// configured agent rooms (which always run in `dontAsk`).
+    async fn session_permissions(
+        &self,
+        agent: &agent_room::RoomAgent,
+    ) -> Result<Option<crate::services::agent_permissions::EffectivePermissions>, DbError> {
+        match agent {
+            agent_room::RoomAgent::Default => Ok(Some(
+                crate::services::agent_permissions::effective_for(
+                    &self.settings,
+                    self.config.permission_mode.as_deref(),
+                )
+                .await?,
+            )),
+            agent_room::RoomAgent::Configured(_) | agent_room::RoomAgent::Disabled => Ok(None),
+        }
+    }
+
     /// Starts `room`'s session on `account` (on `provider`, when there is one), resuming its
     /// conversation when it has one.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "room start state: account, provider, resolved permissions, and kept session"
+    )]
     async fn start(
         &self,
         room: RoomId,
@@ -968,6 +1027,7 @@ impl ClaudeAssistant {
         agent: &agent_room::RoomAgent,
         account: Option<String>,
         provider: Option<ProviderEnv>,
+        permissions: Option<crate::services::agent_permissions::EffectivePermissions>,
         kept: &mut KeptSession,
     ) -> Result<Session, ClaudeError> {
         let setup = match agent {
@@ -982,6 +1042,7 @@ impl ClaudeAssistant {
             setup,
             account.as_deref(),
             provider.as_ref(),
+            permissions.as_ref(),
             kept.id.as_deref(),
         );
         let name = self.ember_name(agent).await?;
@@ -1004,6 +1065,7 @@ impl ClaudeAssistant {
             profile: about.clone(),
             compacted: false,
             context_window: None,
+            permissions,
         };
         let id = session.request_id("init");
         if !session.pipes.send(stream::initialize(
@@ -1037,6 +1099,7 @@ impl ClaudeAssistant {
         agent: Option<&agent_room::AgentSetup>,
         account: Option<&str>,
         provider: Option<&ProviderEnv>,
+        permissions: Option<&crate::services::agent_permissions::EffectivePermissions>,
         resume: Option<&str>,
     ) -> Launch {
         let config = &self.config;
@@ -1060,12 +1123,23 @@ impl ClaudeAssistant {
         {
             args.push(format!("--model={model}"));
         }
-        let mode = match agent {
-            Some(_) => Some(agent_room::AGENT_MODE),
-            None => config.permission_mode.as_deref(),
+        let owner_permissions = if agent.is_none() {
+            Some(permissions.cloned().unwrap_or_else(|| {
+                crate::services::agent_permissions::resolve(
+                    &api::agent_permissions::AgentPermissionMode::Full,
+                    config.permission_mode.as_deref(),
+                )
+            }))
+        } else {
+            None
         };
-        if let Some(mode) = mode {
-            args.push(format!("--permission-mode={mode}"));
+        if let Some(effective) = &owner_permissions {
+            args.push(format!(
+                "--permission-mode={}",
+                effective.cli_permission_mode
+            ));
+        } else {
+            args.push(format!("--permission-mode={}", agent_room::AGENT_MODE));
         }
         if agent.is_some() {
             // Apart from the owner's setup: none of their settings, memory or hooks, no
@@ -1083,11 +1157,21 @@ impl ClaudeAssistant {
             args.push("--mcp-config".to_owned());
             args.push(agent.map_or_else(|| own.clone(), |setup| setup.mcp_config(&own)));
             env.push((MCP_TOKEN_VAR.to_owned(), token.as_str().to_owned()));
-            // Its own server's tools run without asking, whatever the mode (`dontAsk`, the
-            // default, refuses every other tool that would ask); an agent's MCP servers too.
+            // Its own server's tools run without asking, plus any mode-specific built-in tools
+            // (`WebSearch`, `WebFetch` in `web_and_tools`) and a configured agent's MCP servers.
             let mut allowed = vec![format!("mcp__{}__*", emberhut_api::mcp::SERVER_NAME)];
+            if let Some(effective) = &owner_permissions {
+                allowed.extend(effective.extra_allowed_tools.iter().cloned());
+            }
             allowed.extend(agent.into_iter().flat_map(agent_room::AgentSetup::allowed));
             args.push(format!("--allowedTools={}", allowed.join(",")));
+        } else if let Some(effective) = &owner_permissions
+            && !effective.extra_allowed_tools.is_empty()
+        {
+            args.push(format!(
+                "--allowedTools={}",
+                effective.extra_allowed_tools.join(",")
+            ));
         }
         match agent {
             Some(setup) => env.extend(setup.env.iter().cloned()),
@@ -1770,8 +1854,13 @@ impl crate::services::workers_view::AssistantTasks for ClaudeAssistant {
 /// owner pinned another account (the conversation moves there), nor when it runs as another
 /// agent than `agent` now (another agent, or the same one changed), nor when it was started
 /// on another model provider than `provider`, nor when its prompt has another ember's `name`
-/// (the conversation resumes on the new one either way). A kept conversation made as another
-/// agent is not resumed either: `kept` forgets it.
+/// (the conversation resumes on the new one either way), nor when the effective agent
+/// permissions changed. A kept conversation made as another agent is not resumed either:
+/// `kept` forgets it.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "checks all session reuse invariants in one place"
+)]
 fn reusable(
     room: RoomId,
     agent: &agent_room::RoomAgent,
@@ -1780,6 +1869,7 @@ fn reusable(
     pinned: Option<&str>,
     provider: Option<&ProviderEnv>,
     name: Option<&str>,
+    permissions: Option<&crate::services::agent_permissions::EffectivePermissions>,
 ) -> Option<Session> {
     let now = agent.fingerprint();
     if kept.agent.as_deref() != now && kept.id.is_some() {
@@ -1807,6 +1897,10 @@ fn reusable(
     if open.name.as_deref() != name {
         // Renamed since: the conversation goes on with a prompt that has the new name.
         tracing::info!(%room, "the ember was renamed: restarting the session");
+        return None;
+    }
+    if open.permissions.as_ref() != permissions {
+        tracing::info!(%room, "agent permissions changed: restarting the session");
         return None;
     }
     Some(open)

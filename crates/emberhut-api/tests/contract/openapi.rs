@@ -1,5 +1,6 @@
 //! The schemas (the `openapi` feature) name the fields as the wire does.
 
+use emberhut_api::agent_permissions::{AgentPermissions, AgentPermissionsRequest};
 use emberhut_api::agent_provider::{ClaudeCliStatus, ClaudeStatusQuery};
 use emberhut_api::chat::HistoryQuery;
 use emberhut_api::chrome::{ChromeAction, ChromeReply};
@@ -47,6 +48,8 @@ fn document() -> Value {
             .schemas_from_iter(used)
     }
     let mut components = ComponentsBuilder::new();
+    components = with::<AgentPermissions>(components);
+    components = with::<AgentPermissionsRequest>(components);
     components = with::<State>(components);
     components = with::<ErrorBody>(components);
     components = with::<ThemeChange>(components);
@@ -204,6 +207,19 @@ fn schemas_use_the_wire_names() {
     assert!(properties(&document, "ProgramAskRequest").contains_key("decideBy"));
     assert!(properties(&document, "ProgramAskReply").contains_key("alerted"));
     assert!(properties(&document, "TaskAnswer").contains_key("at"));
+    for key in [
+        "mode",
+        "cliPermissionMode",
+        "allowedTools",
+        "overrideMode",
+        "updatedAt",
+    ] {
+        assert!(
+            properties(&document, "AgentPermissions").contains_key(key),
+            "{key}"
+        );
+    }
+    assert!(properties(&document, "AgentPermissionsRequest").contains_key("mode"));
 }
 
 #[test]

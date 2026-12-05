@@ -875,6 +875,11 @@ How you work:
             Route::Cli { .. } => runtime.config.session_provider().await?,
             Route::Acp { .. } => None,
         };
+        let persisted_mode = if agent.is_none() {
+            crate::services::agent_permissions::saved_mode(&self.inner.parts.db.settings()).await?
+        } else {
+            emberhut_api::agent_permissions::AgentPermissionMode::Full
+        };
         let Some(slot) = self.reserve(id) else {
             return Ok(());
         };
@@ -919,7 +924,7 @@ How you work:
                     self.begin_run(id, session.clone(), account.clone(), resume)
                         .await?;
                 }
-                let launch = runtime.config.launch(
+                let launch = runtime.config.launch_with_permissions(
                     &WorkerLaunch {
                         brief: brief.clone(),
                         resume: session.clone(),
@@ -932,6 +937,7 @@ How you work:
                     },
                     token.as_str(),
                     provider.as_ref(),
+                    Some(persisted_mode.clone()),
                 );
                 let cli = WorkerSession::start(runtime.spawner.as_ref(), &launch, &brief)
                     .map_err(|error| WorkerError::Refused(error.to_string()))?;
@@ -955,7 +961,11 @@ How you work:
                     policy: AcpPolicy {
                         deny_outward,
                         agent,
-                        open: acp.config.open(),
+                        open: crate::services::agent_permissions::resolve(
+                            &persisted_mode,
+                            acp.config.permission_mode.as_deref(),
+                        )
+                        .allows_all(),
                     },
                 };
                 let acp = AcpWorkerSession::start(&acp, run, self.gate_for(id))

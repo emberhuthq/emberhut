@@ -5,6 +5,8 @@ import type {
   Agent,
   AgentChange,
   AgentPage,
+  AgentPermissions,
+  AgentPermissionsRequest,
   AgentProvider,
   AgentsPage,
   AnchorThread,
@@ -1252,6 +1254,14 @@ export class EmberhutApiClient {
 
   testAgentProvider(request: ProviderRequest, timeoutMs = 30_000): Promise<ProviderTest> {
     return this.post<ProviderTest>("/api/agent/provider/test", request, { timeoutMs });
+  }
+
+  getAgentPermissions(signal?: AbortSignal): Promise<AgentPermissions> {
+    return this.get<AgentPermissions>("/api/agent/permissions", undefined, { signal });
+  }
+
+  setAgentPermissions(request: AgentPermissionsRequest): Promise<AgentPermissions> {
+    return this.put<AgentPermissions>("/api/agent/permissions", request);
   }
 }
 

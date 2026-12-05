@@ -17,6 +17,7 @@ use crate::extract::SignedIn;
 
 mod accounts;
 mod agent_accounts;
+mod agent_permissions;
 mod agent_provider;
 mod agents;
 mod agents_inbound;
@@ -202,6 +203,7 @@ fn api() -> OpenApiRouter<AppState> {
         .routes(routes!(agent_provider::test))
         .routes(routes!(agent_provider::claude_status))
         .routes(routes!(agent_accounts::accounts))
+        .routes(routes!(agent_permissions::status, agent_permissions::save))
         .routes(routes!(waitlist::lists))
         .routes(routes!(waitlist::join))
         .routes(routes!(push::register))
