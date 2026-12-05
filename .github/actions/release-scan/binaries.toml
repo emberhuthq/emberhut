@@ -28,3 +28,11 @@ condition = "AND"
 paths = ['''(^|/)emberhut-extension-[0-9A-Za-z.-]+\.zip/manifest\.json$''']
 regexTarget = "line"
 regexes = ['''"key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAlnkkmIg4Ea6LywckTIQsEnAOA5QPPZ3s8k/CTmzi55BSS7lP9C\+gwH3OKqK0PW4L3f11ehIXHOVxtxIAmmWY/53E1FPwTVLy6OFnWWOk94cfkDJ2p3drOjJMWOwxDeqnDBVEgjyDM7rd6dw/Xo9sud3Bz3QY\+XCa01n3Zz6nui\+rjs2HxVm7OEeonSp/hHqXYh2CwsQeZrqoZY1tESLIEMEwrMFwywTpwzuOzFkxkOAMAY6IoCOPHKpkMNM/WUwLCMt5/d3mUPH1rU6BcvJH1Fd2gSrgH7O\+06/gZsC\+b6gg41meXniZp\+WN4UnuipT6Edtr/IrfGDtyQ5JqJ6JewwIDAQAB"''']
+
+[[allowlists]]
+description = "Concatenated Windows Claude CLI path candidates compiled into emberhut-server.exe (claude_cli.rs), which gitleaks email-address misreads at the @anthropic-ai npm scope"
+targetRules = ["email-address"]
+condition = "AND"
+paths = ['''\.strings\.txt$''']
+regexTarget = "match"
+regexes = ['''@anthropic-aiclaude-codebinPackagesAnthropic\.ClaudeCode$''']
