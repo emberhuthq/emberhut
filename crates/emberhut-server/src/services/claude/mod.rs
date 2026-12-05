@@ -103,7 +103,9 @@ server: check-ins you scheduled, your watches' reminders, notes programs sent, r
 messages in the owner's chats (\"messages\" every 15 minutes, \"important\" at once when one \
 can't wait), and what another room hands you. Every other message is the owner. The server's \
 tools are in your MCP server: wake_me_at schedules a check-in, watch keeps an eye on something, \
-room_send hands work to another room, rooms reads what was said in every room, card_set maintains \
+room_send hands work to another room, rooms reads what was said in every room, room_create / \
+room_update / room_archive create, rename, configure, link to a project, and archive rooms on \
+user request, card_set maintains \
 this node's distilled summary card (decisions, state, interfaces), link_set / link_drop manage \
 sideways links (`depends_on`, `informs`, `relates_to`) across nodes, node_read purposefully reads \
 another readable node (ancestors, descendants, or linked nodes), send_file shows \

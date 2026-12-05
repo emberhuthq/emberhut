@@ -4,8 +4,48 @@
 use serde::{Deserialize, Serialize};
 
 use crate::ids::{GoalId, MessageId, ProjectId, RoomId, TaskId};
+use crate::open_enum::open_enum;
 use crate::tasks::ProjectStatus;
 use crate::time::{Day, Timestamp};
+
+/// The live stream's SSE event name when a room is created, updated, archived, or restored.
+pub const ROOMS_EVENT: &str = "rooms";
+
+open_enum! {
+    /// What changed on a room in [`RoomsEvent`].
+    pub enum RoomsChangeKind {
+        /// A new room was created.
+        Created = "created",
+        /// A room's name, linked project, or configuration changed.
+        Updated = "updated",
+        /// A room was archived.
+        Archived = "archived",
+        /// An archived room was restored to active.
+        Restored = "restored",
+    }
+}
+
+/// Live SSE payload emitted on `event: rooms` (`GET /api/live`) when a room is created,
+/// updated, archived, or restored so clients update their room list immediately.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct RoomsEvent {
+    /// The affected room.
+    pub room: RoomId,
+    /// What changed (`created`, `updated`, `archived`, `restored`).
+    pub kind: RoomsChangeKind,
+    /// The room's current name.
+    pub name: String,
+    /// The linked project, when linked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<ProjectId>,
+    /// Whether the room is currently archived.
+    #[serde(default)]
+    pub archived: bool,
+    /// When the change occurred.
+    pub at: Timestamp,
+}
 
 /// One room's line in the switcher: what waits there and the last thing said.
 ///
@@ -197,5 +237,49 @@ mod tests {
         assert!(room(3, false, "paused").is_paused());
         assert!(room(4, false, "archived").is_archived());
         assert!(!room(2, true, "active").is_paused());
+    }
+
+    #[test]
+    fn rooms_event_round_trips_with_camel_case_wire_names() {
+        assert_eq!(ROOMS_EVENT, "rooms");
+        let created = RoomsEvent {
+            room: RoomId::new(7),
+            kind: RoomsChangeKind::Created,
+            name: "Design".to_owned(),
+            project: Some(ProjectId::new(3)),
+            archived: false,
+            at: Timestamp::from("2026-12-05T01:00:00.000Z".to_owned()),
+        };
+        let encoded = serde_json::to_value(&created).unwrap();
+        assert_eq!(
+            encoded,
+            serde_json::json!({
+                "room": 7,
+                "kind": "created",
+                "name": "Design",
+                "project": 3,
+                "archived": false,
+                "at": "2026-12-05T01:00:00.000Z",
+            })
+        );
+        assert_eq!(
+            serde_json::from_value::<RoomsEvent>(encoded).unwrap(),
+            created
+        );
+
+        let archived = RoomsEvent {
+            room: RoomId::new(7),
+            kind: RoomsChangeKind::Archived,
+            name: "Design".to_owned(),
+            project: None,
+            archived: true,
+            at: Timestamp::from("2026-12-05T02:00:00.000Z".to_owned()),
+        };
+        let archived_json = serde_json::to_value(&archived).unwrap();
+        assert!(archived_json.get("project").is_none());
+        assert_eq!(
+            serde_json::from_value::<RoomsEvent>(archived_json).unwrap(),
+            archived
+        );
     }
 }

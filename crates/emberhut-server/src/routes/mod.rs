@@ -85,7 +85,11 @@ const BEARER: &str = "bearer";
         license(name = "MIT OR Apache-2.0", identifier = "MIT OR Apache-2.0")
     ),
     modifiers(&BearerScheme),
-    components(schemas(emberhut_api::room_context::RoomContextEvent)),
+    components(schemas(
+        emberhut_api::room_context::RoomContextEvent,
+        emberhut_api::rooms::RoomsEvent,
+        emberhut_api::rooms::RoomsChangeKind,
+    )),
     tags(
         (name = "auth", description = "Pairing a device and renewing its session"),
         (name = "setup", description = "What the server has set up, for the apps' onboarding"),

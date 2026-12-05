@@ -1,7 +1,8 @@
 //! What the room switcher shows of each room's project and of the asks waiting there:
 //!
-//! - a project's room takes its project's name, goal, status and day to come back; it is active
-//!   only while its project is; Main and the other rooms are active;
+//! - a project's room keeps its own name when non-empty (else takes its project's name) and takes
+//!   its project's goal, status and day to come back (unless the room itself was directly archived);
+//!   Main and the other active rooms are active;
 //! - a paused or archived room shows nothing unread and nothing waiting;
 //! - the asks waiting in a room are the top-level tasks waiting on the person with something for
 //!   them (an action or a question), whose project is the room's (none for Main and the rooms of
@@ -46,16 +47,26 @@ pub(crate) fn fill(
             .then_with(|| b.id.get().cmp(&a.id.get()))
     });
     for row in rows {
+        let room_archived = row.status == ProjectStatus::Archived;
         let project = projects_of
             .get(&row.id.get())
             .and_then(|pid| by_id.get(pid));
         if let Some(project) = project {
             row.project = Some(project.id);
-            row.name.clone_from(&project.name);
+            if row.name.trim().is_empty() {
+                row.name.clone_from(&project.name);
+            }
             row.goal = project.goal;
-            row.status = project.status.clone();
-            row.active = project.status == ProjectStatus::Active;
-            row.paused_until.clone_from(&project.paused_until);
+            if !room_archived {
+                row.status = project.status.clone();
+                row.active = project.status == ProjectStatus::Active;
+                row.paused_until.clone_from(&project.paused_until);
+            }
+        }
+        if room_archived {
+            row.status = ProjectStatus::Archived;
+            row.active = false;
+            row.paused_until = None;
         }
         let asleep = matches!(row.status, ProjectStatus::Paused | ProjectStatus::Archived);
         if asleep {
@@ -157,11 +168,21 @@ mod tests {
 
     #[test]
     fn a_project_room_shows_its_project_and_its_newest_ask_first() {
-        let mut rows = vec![row(1), row(2), row(3), row(4)];
+        let mut garden_row = row(2);
+        garden_row.name.clear();
+        let mut custom_row = row(5);
+        custom_row.name = "Backend".to_owned();
+        let mut archived_row = row(6);
+        archived_row.name = "Old Corner".to_owned();
+        archived_row.status = ProjectStatus::Archived;
+        archived_row.active = false;
+        let mut rows = vec![row(1), garden_row, row(3), row(4), custom_row, archived_row];
         let projects_of = BTreeMap::from([
             (2, ProjectId::new(10)),
             (3, ProjectId::new(11)),
             (4, ProjectId::new(12)),
+            (5, ProjectId::new(10)),
+            (6, ProjectId::new(10)),
         ]);
         let projects = [
             project(10, "Garden", &ProjectStatus::Active),
@@ -214,5 +235,14 @@ mod tests {
         assert_eq!(old.status, ProjectStatus::Archived);
         assert_eq!((old.unread, old.needs), (0, 0));
         assert_eq!((rows[3].unread, rows[3].needs), (0, 0), "paused");
+        let custom = &rows[4];
+        assert_eq!(custom.name, "Backend", "custom room name is preserved");
+        assert_eq!(custom.project, Some(ProjectId::new(10)));
+        assert!(custom.active);
+        let directly_archived = &rows[5];
+        assert_eq!(directly_archived.name, "Old Corner");
+        assert!(!directly_archived.active);
+        assert_eq!(directly_archived.status, ProjectStatus::Archived);
+        assert_eq!((directly_archived.unread, directly_archived.needs), (0, 0));
     }
 }

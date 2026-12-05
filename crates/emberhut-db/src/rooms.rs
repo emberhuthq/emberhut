@@ -10,17 +10,30 @@ use jiff::Timestamp;
 use sea_orm::sea_query::Expr;
 use sea_orm::{
     ActiveModelTrait, ActiveValue::Set, ColumnTrait, ConnectionTrait, DatabaseConnection, DbErr,
-    EntityTrait, QueryFilter, QueryOrder, QuerySelect,
+    EntityTrait, IntoActiveModel, QueryFilter, QueryOrder, QuerySelect,
 };
 
 use crate::entity::{family_room, message, room};
 use crate::time::{instant, millis};
 use crate::{DbError, begin_write};
 
-/// Why creating or updating a task thread room was refused or failed.
+/// Why creating or updating a room or task thread room was refused or failed.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum RoomStoreError {
+    /// Another top-level room already uses this name (case-insensitive).
+    #[error("room \"{name}\" (#{existing_id}) already exists")]
+    DuplicateName {
+        /// The existing room's name.
+        name: String,
+        /// The existing room's id.
+        existing_id: RoomId,
+        /// Whether the existing room is archived.
+        archived: bool,
+    },
+    /// No room exists with this id.
+    #[error("no room #{0}")]
+    NotFound(RoomId),
     /// A conversation-tree invariant refused the operation.
     #[error(transparent)]
     Tree(#[from] TreeRefusal),
@@ -320,11 +333,115 @@ impl RoomStore {
             parent: Set(Some(RoomId::MAIN.get())),
             task: Set(None),
             anchor: Set(None),
+            archived_at: Set(None),
             ..Default::default()
         }
         .insert(&self.conn)
         .await?;
         from_row(row)
+    }
+
+    /// Creates a top-level owner room called `name` inside a write transaction after checking
+    /// case-insensitive name uniqueness across owner rooms, optionally linking `project`.
+    ///
+    /// # Errors
+    ///
+    /// [`RoomStoreError::DuplicateName`] when another top-level room already uses `name`
+    /// (case-insensitive), or [`RoomStoreError::Db`] on storage failures.
+    pub async fn create_owner(
+        &self,
+        name: &str,
+        project: Option<ProjectId>,
+        now: Timestamp,
+    ) -> Result<Room, RoomStoreError> {
+        let trimmed = name.trim();
+        let key = trimmed.to_lowercase();
+        let txn = begin_write(&self.conn).await?;
+        if let Some(existing) = owners_rows(&txn)
+            .await?
+            .into_iter()
+            .find(|row| row.name.trim().to_lowercase() == key)
+        {
+            return Err(RoomStoreError::DuplicateName {
+                name: existing.name,
+                existing_id: RoomId::new(existing.id),
+                archived: existing.archived_at.is_some(),
+            });
+        }
+        let inserted = room::ActiveModel {
+            name: Set(trimmed.to_owned()),
+            created_at: Set(millis(now)),
+            project_id: Set(project.map(ProjectId::get)),
+            parent: Set(Some(RoomId::MAIN.get())),
+            task: Set(None),
+            anchor: Set(None),
+            archived_at: Set(None),
+            ..Default::default()
+        }
+        .insert(&txn)
+        .await?;
+        txn.commit().await?;
+        Ok(from_row(inserted)?)
+    }
+
+    /// Updates a room's `name`, `project`, or `archived_at` inside a write transaction.
+    ///
+    /// # Errors
+    ///
+    /// [`RoomStoreError::NotFound`] when `id` does not exist,
+    /// [`RoomStoreError::DuplicateName`] when `name` matches another top-level room
+    /// (case-insensitive), or [`RoomStoreError::Db`] on storage failures.
+    pub async fn update_owner(
+        &self,
+        id: RoomId,
+        name: Option<&str>,
+        project: Option<Option<ProjectId>>,
+        archived_at: Option<Option<Timestamp>>,
+    ) -> Result<Room, RoomStoreError> {
+        let txn = begin_write(&self.conn).await?;
+        let Some(row) = room::Entity::find_by_id(id.get()).one(&txn).await? else {
+            return Err(RoomStoreError::NotFound(id));
+        };
+        let mut active = row.into_active_model();
+        if let Some(next_name) = name {
+            let trimmed = next_name.trim();
+            let key = trimmed.to_lowercase();
+            if let Some(conflict) = owners_rows(&txn)
+                .await?
+                .into_iter()
+                .find(|other| other.id != id.get() && other.name.trim().to_lowercase() == key)
+            {
+                return Err(RoomStoreError::DuplicateName {
+                    name: conflict.name,
+                    existing_id: RoomId::new(conflict.id),
+                    archived: conflict.archived_at.is_some(),
+                });
+            }
+            active.name = Set(trimmed.to_owned());
+        }
+        if let Some(project) = project {
+            active.project_id = Set(project.map(ProjectId::get));
+        }
+        if let Some(archived_at) = archived_at {
+            active.archived_at = Set(archived_at.map(millis));
+        }
+        let saved = active.update(&txn).await?;
+        txn.commit().await?;
+        Ok(from_row(saved)?)
+    }
+
+    /// Archives (`Some(at)`) or restores (`None`) room `id`.
+    ///
+    /// # Errors
+    ///
+    /// [`RoomStoreError::NotFound`] when `id` does not exist, or [`RoomStoreError::Db`] on
+    /// storage failures.
+    pub async fn set_archived(
+        &self,
+        id: RoomId,
+        archived_at: Option<Timestamp>,
+    ) -> Result<Room, RoomStoreError> {
+        self.update_owner(id, None, None, Some(archived_at)).await
     }
 
     /// Creates a task thread room inside a `BEGIN IMMEDIATE` transaction after checking all
@@ -419,6 +536,7 @@ pub(crate) async fn insert_thread<C: ConnectionTrait>(
         parent: Set(Some(new.parent.get())),
         task: Set(Some(new.task.get())),
         anchor: Set(new.anchor.map(MessageId::get)),
+        archived_at: Set(None),
         ..Default::default()
     }
     .insert(conn)
@@ -437,6 +555,7 @@ pub(crate) fn from_row(row: room::Model) -> Result<Room, DbError> {
         parent: row.parent.map(RoomId::new),
         task: row.task.map(TaskId::new),
         anchor: row.anchor.map(MessageId::new),
+        archived_at: row.archived_at.map(instant).transpose()?,
     })
 }
 

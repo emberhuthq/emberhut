@@ -707,7 +707,10 @@ impl AppState {
             uploads: uploads.clone(),
             private: private.clone(),
         });
-        let rooms = RoomsService::new(db.rooms(), db.messages(), db.events(), Arc::clone(&clock));
+        let rooms = RoomsService::new(db.rooms(), db.messages(), db.events(), Arc::clone(&clock))
+            .with_projects(db.projects())
+            .with_agents(db.agents())
+            .with_family(db.family());
         let wake = WakeService::new(WakeParts {
             settings: db.settings(),
             events: db.events(),
@@ -858,6 +861,7 @@ impl AppState {
         talk.assistant().use_room_context(room_context.clone());
         talk.use_targets(room_targets.clone());
         talk.use_transfer(transfer.clone());
+        rooms.use_targets(room_targets.clone());
         wake.use_targets(room_targets.clone());
         let guard = Guard::new(GuardParts {
             db: db.clone(),

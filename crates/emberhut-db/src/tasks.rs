@@ -54,6 +54,10 @@ impl From<crate::rooms::RoomStoreError> for TaskStoreError {
         match error {
             crate::rooms::RoomStoreError::Tree(refusal) => Self::Tree(refusal),
             crate::rooms::RoomStoreError::Db(error) => Self::Db(error),
+            other @ (crate::rooms::RoomStoreError::DuplicateName { .. }
+            | crate::rooms::RoomStoreError::NotFound(_)) => {
+                Self::Db(DbError::Query(DbErr::Custom(other.to_string())))
+            }
         }
     }
 }

@@ -8,6 +8,7 @@ use emberhut_api::live::{
     SUBAGENT_EVENT, THINK_EVENT, TURN_END_EVENT,
 };
 use emberhut_api::room_context::{ROOM_CONTEXT_EVENT, RoomContextEvent};
+use emberhut_api::rooms::{ROOMS_EVENT, RoomsEvent};
 use serde::de::DeserializeOwned;
 
 use crate::Error;
@@ -35,6 +36,8 @@ pub enum RoomEvent {
     Approvals(ApprovalsEvent),
     /// The room's conversation context window usage updated or reset ([`ROOM_CONTEXT_EVENT`]).
     RoomContext(RoomContextEvent),
+    /// A room was created, updated, archived, or restored ([`ROOMS_EVENT`]).
+    Rooms(RoomsEvent),
     /// A sequenced v2 room stream event (`snapshot`, `delta`, `think`, `step`, `chat_message`,
     /// `turn_end`).
     Stream(RoomStreamEvent),
@@ -120,6 +123,7 @@ fn room_event(event: &SseEvent) -> Option<RoomEvent> {
         None | Some("message") => decoded(&event.data).map(|l| RoomEvent::Live(Box::new(l))),
         Some(APPROVALS_EVENT) => decoded(&event.data).map(RoomEvent::Approvals),
         Some(ROOM_CONTEXT_EVENT) => decoded(&event.data).map(RoomEvent::RoomContext),
+        Some(ROOMS_EVENT) => decoded(&event.data).map(RoomEvent::Rooms),
         Some(SNAPSHOT_EVENT) => {
             decoded(&event.data).map(|s| RoomEvent::Stream(RoomStreamEvent::Snapshot(Box::new(s))))
         }
@@ -313,6 +317,35 @@ event: room_context\ndata: {\"room\":2,\"context\":null}\n\n";
             &events[1],
             RoomEvent::RoomContext(RoomContextEvent { room, context: None })
                 if *room == emberhut_api::ids::RoomId::new(2)
+        ));
+
+        let mut live_only = Vec::new();
+        follow(stream.as_bytes(), || false, |e| live_only.push(e)).unwrap();
+        assert_eq!(live_only, []);
+    }
+
+    #[test]
+    fn rooms_sse_events_decode_room_list_changes() {
+        let stream = "\
+event: rooms\ndata: {\"room\":4,\"kind\":\"created\",\"name\":\"Design\",\"project\":2,\"archived\":false,\"at\":\"2026-12-05T01:00:00.000Z\"}\n\n\
+event: rooms\ndata: {\"room\":4,\"kind\":\"archived\",\"name\":\"Design\",\"archived\":true,\"at\":\"2026-12-05T02:00:00.000Z\"}\n\n";
+        let mut events = Vec::new();
+        follow_room(stream.as_bytes(), || false, |e| events.push(e)).unwrap();
+        assert_eq!(events.len(), 2);
+        assert!(matches!(
+            &events[0],
+            RoomEvent::Rooms(RoomsEvent { room, kind, name, project: Some(pid), archived: false, .. })
+                if *room == emberhut_api::ids::RoomId::new(4)
+                    && *kind == emberhut_api::rooms::RoomsChangeKind::Created
+                    && name == "Design"
+                    && *pid == emberhut_api::ids::ProjectId::new(2)
+        ));
+        assert!(matches!(
+            &events[1],
+            RoomEvent::Rooms(RoomsEvent { room, kind, name, project: None, archived: true, .. })
+                if *room == emberhut_api::ids::RoomId::new(4)
+                    && *kind == emberhut_api::rooms::RoomsChangeKind::Archived
+                    && name == "Design"
         ));
 
         let mut live_only = Vec::new();

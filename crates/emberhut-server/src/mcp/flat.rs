@@ -51,7 +51,7 @@ pub const BUDGET: usize = 40_000;
 
 /// The tools a flat list gives in full first, in this order, while they fit [`BUDGET`]: the
 /// ones the assistant coordinates the owner's work with.
-const FIRST: [&str; 40] = [
+const FIRST: [&str; 43] = [
     "tasks",
     "task",
     "task_create",
@@ -86,6 +86,9 @@ const FIRST: [&str; 40] = [
     "stop_watch",
     "rooms",
     "room_send",
+    "room_create",
+    "room_update",
+    "room_archive",
     "send_file",
     "machines",
     "calendar",

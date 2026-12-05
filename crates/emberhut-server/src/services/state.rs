@@ -543,15 +543,24 @@ impl StateService {
     ) -> RoomRow {
         let RoomLine { room, last, unread } = entry;
         let live = self.live.now(room.id);
+        let archived = room.is_archived() && !room.is_main();
         RoomRow {
             id: room_to_api(room.id),
             name: room.name.clone(),
             project: None,
             goal: None,
-            active: true,
-            status: ProjectStatus::Active,
+            active: !archived,
+            status: if archived {
+                ProjectStatus::Archived
+            } else {
+                ProjectStatus::Active
+            },
             paused_until: None,
-            unread: u32::try_from(*unread).unwrap_or(u32::MAX),
+            unread: if archived {
+                0
+            } else {
+                u32::try_from(*unread).unwrap_or(u32::MAX)
+            },
             needs: 0,
             ask: None,
             ask_id: None,
