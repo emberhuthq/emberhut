@@ -23,30 +23,21 @@ struct Events {
 }
 
 impl Events {
-    /// The next event's data, read as a `LiveEvent` (every event the server sends must be one).
+    /// The next unnamed event's data, read as a `LiveEvent` (every unnamed event the server sends
+    /// must be one; named side-channel events such as `approvals`, `room_context`, `task_live`,
+    /// and `plugin_event` are skipped, matching `Client::follow_live`).
     async fn next(&mut self) -> LiveEvent {
         loop {
-            if let Some(end) = self.buffer.find("\n\n") {
-                let block: String = self.buffer.drain(..end + 2).collect();
-                let data: Vec<&str> = block
-                    .lines()
-                    .filter_map(|line| line.strip_prefix("data: "))
-                    .collect();
-                if data.is_empty() {
-                    continue; // a comment: the keep-alive ping
+            let (name, json) = self.next_named().await;
+            if let Some(event_name) = name {
+                if event_name == emberhut_api::plugins::PLUGIN_EVENT {
+                    let _: emberhut_api::plugins::PluginLiveEvent = serde_json::from_str(&json)
+                        .unwrap_or_else(|error| panic!("not a PluginLiveEvent ({error}): {json}"));
                 }
-                let json = data.join("\n");
-                return serde_json::from_str(&json)
-                    .unwrap_or_else(|error| panic!("not a LiveEvent ({error}): {json}"));
+                continue;
             }
-            let frame = tokio::time::timeout(Duration::from_secs(5), self.body.frame())
-                .await
-                .expect("an event within 5 s")
-                .expect("the stream is open")
-                .expect("a frame");
-            if let Ok(chunk) = frame.into_data() {
-                self.buffer.push_str(std::str::from_utf8(&chunk).unwrap());
-            }
+            return serde_json::from_str(&json)
+                .unwrap_or_else(|error| panic!("not a LiveEvent ({error}): {json}"));
         }
     }
 }
