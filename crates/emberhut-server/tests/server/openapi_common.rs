@@ -1,0 +1,230 @@
+//! Shared `OpenAPI` status-coverage harness for the `server` and `server_routes` integration test
+//! binaries.
+#![expect(
+    clippy::unwrap_used,
+    reason = "test helper for OpenAPI status coverage"
+)]
+
+use std::collections::BTreeSet;
+
+use emberhut_api::paths;
+
+use crate::common::{document, statuses_got};
+
+/// One documented response and the test that gets it.
+pub(crate) struct Covered {
+    pub(crate) method: &'static str,
+    pub(crate) path: &'static str,
+    pub(crate) status: u16,
+    pub(crate) name: &'static str,
+    pub(crate) test: fn(),
+}
+
+/// Every `(METHOD, path, status)` tuple listed by the generated `OpenAPI` document.
+pub(crate) fn documented_statuses() -> BTreeSet<(String, String, u16)> {
+    let document = document();
+    let mut listed = BTreeSet::new();
+    for (path, item) in document["paths"].as_object().unwrap() {
+        for (method, operation) in item.as_object().unwrap() {
+            for status in operation["responses"].as_object().unwrap().keys() {
+                listed.insert((
+                    method.to_uppercase(),
+                    path.clone(),
+                    status.parse::<u16>().unwrap(),
+                ));
+            }
+        }
+    }
+    listed
+}
+
+/// Paths assigned to the `server_routes` `OpenAPI` integration test shard.
+const ROUTES_SHARD_PATHS: &[&str] = &[
+    paths::EMBER_MODEL,
+    paths::AGENT_CLI_ACCOUNTS,
+    paths::WAITLISTS,
+    paths::WAITLIST,
+    paths::AGENT_INBOUND,
+    paths::AGENT_NOTES,
+    paths::AGENT_SLACK_ACTIONS,
+    paths::AGENT_PERMISSIONS,
+    paths::AGENT_PROVIDER,
+    paths::AGENT_PROVIDER_TEST,
+    paths::AGENT_PROVIDER_CLAUDE,
+    "/api/agents",
+    "/api/agents/{id}",
+    "/api/agents/{id}/channels",
+    "/api/agents/{id}/tools",
+    "/api/agents/{id}/accounts",
+    "/api/agents/{id}/policies",
+    "/api/agents/{id}/exemptions",
+    "/api/approvers",
+    "/api/approvers/{id}",
+    "/api/trusted-requesters",
+    "/api/approvals",
+    "/api/approvals/{id}",
+    "/api/approvals/{id}/decision",
+    "/api/approvals/{id}/withdraw",
+    "/api/approvals/{id}/use",
+    "/api/approvals/slack",
+    "/api/approvals/{id}/webhook",
+    "/approve/{token}",
+    paths::BROWSER_SESSION,
+    paths::BROWSER_FRAME,
+    paths::BROWSER_INPUT,
+    paths::BROWSER_UPLOAD,
+    paths::CHROME,
+    paths::CHROME_WS,
+    paths::CHROME_PAIR,
+    paths::CHROME_PAIR_STATUS,
+    paths::CHROME_EXTENSION_ZIP,
+    "/api/whatsapp",
+    "/api/whatsapp/in",
+    "/wa/{token}",
+    paths::ULTRA_GATE,
+    "/gmail/connect/{token}",
+    "/gmail/callback",
+    paths::CALLS_RECORD,
+    paths::CALLS_IN,
+    paths::CALLS_LIVE,
+    paths::CALLS,
+    paths::CALL_TRANSCRIPT,
+    paths::CALL_LIVE,
+    paths::VOICE_SESSION,
+    paths::VOICE_ASK,
+    paths::VOICE_DONE,
+    paths::TRANSCRIBE,
+    paths::CALENDAR,
+    paths::HEALTH_DAYS,
+    paths::SCREENTIME,
+    paths::MAC,
+    paths::MAC_LOCK,
+    paths::RUNNER_CONNECT,
+    paths::RUNNER_CODES,
+    paths::RUNNER_PAIR,
+    paths::RUNNERS,
+    "/api/runners/{name}",
+    paths::MCP_RUNNER,
+    paths::MCP_WORKER,
+    "/api/runner/events",
+    "/api/runner/machine",
+    "/api/runner/mcp",
+    "/api/machines",
+    "/api/runner/sessions",
+    "/api/runner/folders",
+    "/api/runner/branches",
+    "/api/runner/sessions/r-{id}/transcript",
+    "/api/runner/sessions/r-{id}/live",
+    "/api/runner/sessions/r-{id}/send",
+    "/api/runner/sessions/r-{id}/stop",
+    "/api/runner/sessions/r-{id}/interrupt",
+    "/api/runner/sessions/r-{id}/settings",
+    "/api/runner/sessions/r-{id}/task",
+    "/api/accounts",
+    "/api/accounts/use",
+    "/api/usage/check",
+    "/api/runner/sessions/w-{id}/transcript",
+    "/api/runner/sessions/w-{id}/live",
+    "/api/runner/sessions/w-{id}/send",
+    "/api/runner/sessions/w-{id}/stop",
+    "/api/runner/sessions/w-{id}/interrupt",
+    "/api/jobs",
+    "/api/jobs/stop",
+    paths::FACTS,
+    paths::NOTES,
+    paths::FACT_FORGET,
+    paths::MEMORY_EXPORT,
+    paths::ROOM_TARGET,
+    paths::MESSAGE_TRACE,
+    paths::MCP_HUT,
+    paths::ROOM_NOTIFICATIONS,
+    paths::ROOM_ACCOUNT,
+];
+
+/// Which `OpenAPI` integration test binary owns a given route path.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum OpenApiShard {
+    Server,
+    Routes,
+    Sealed,
+}
+
+/// Maps a documented `OpenAPI` path to the test binary that covers its statuses.
+pub(crate) fn shard_for_path(path: &str) -> OpenApiShard {
+    if matches!(
+        path,
+        emberhut_api::sealed::PAIR_START | emberhut_api::sealed::PAIR_FINISH
+    ) {
+        OpenApiShard::Sealed
+    } else if ROUTES_SHARD_PATHS.contains(&path) {
+        OpenApiShard::Routes
+    } else {
+        OpenApiShard::Server
+    }
+}
+
+/// Checks that `rows` exactly covers every `(method, path, status)` in the `OpenAPI` document for
+/// `shard`, runs each distinct test once, and asserts every status was observed through
+/// `TestApp::send`.
+pub(crate) fn assert_shard_covered(rows: &[Covered], shard: OpenApiShard) {
+    let listed: BTreeSet<(String, String, u16)> = documented_statuses()
+        .into_iter()
+        .filter(|(_, path, _)| shard_for_path(path) == shard)
+        .collect();
+
+    let mut covered = BTreeSet::new();
+    for row in rows {
+        assert_eq!(
+            shard_for_path(row.path),
+            shard,
+            "{} {} is assigned to the wrong OpenAPI test shard",
+            row.method,
+            row.path
+        );
+        covered.insert((row.method.to_owned(), row.path.to_owned(), row.status));
+    }
+    assert_eq!(covered, listed, "the table and the document disagree");
+
+    run_each_once(rows);
+    let got = statuses_got();
+    for row in rows {
+        assert!(
+            got.contains(&(row.method.to_owned(), row.path.to_owned(), row.status)),
+            "{} does not get {} from {} {}",
+            row.name,
+            row.status,
+            row.method,
+            row.path
+        );
+    }
+}
+
+/// Runs each test the table names once, on as many threads as the machine has cores, and fails
+/// naming every test that failed.
+fn run_each_once(rows: &[Covered]) {
+    let mut tests: Vec<(&'static str, fn())> = Vec::new();
+    for row in rows {
+        if !tests.iter().any(|(name, _)| *name == row.name) {
+            tests.push((row.name, row.test));
+        }
+    }
+    let queue = std::sync::Mutex::new(tests);
+    let failed = std::sync::Mutex::new(Vec::new());
+    let workers = std::thread::available_parallelism().map_or(4, std::num::NonZero::get);
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            scope.spawn(|| {
+                loop {
+                    let Some((name, test)) = queue.lock().unwrap().pop() else {
+                        break;
+                    };
+                    if std::panic::catch_unwind(test).is_err() {
+                        failed.lock().unwrap().push(name);
+                    }
+                }
+            });
+        }
+    });
+    let failed = failed.into_inner().unwrap();
+    assert!(failed.is_empty(), "these tests failed: {failed:?}");
+}
