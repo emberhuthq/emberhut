@@ -38,8 +38,46 @@ pub(crate) fn documented_statuses() -> BTreeSet<(String, String, u16)> {
     listed
 }
 
-/// Paths assigned to the `server_routes` `OpenAPI` integration test shard.
-const ROUTES_SHARD_PATHS: &[&str] = &[
+/// Paths assigned to the `server_tasks` `OpenAPI` integration test shard (tasks, task views,
+/// task threads, node cards/links, pins, parties, and dark mode).
+const TASKS_SHARD_PATHS: &[&str] = &[
+    "/api/dark",
+    "/api/messages/{id}/pin",
+    "/api/parties",
+    "/api/parties/{id}",
+    "/api/parties/{id}/caps",
+    "/api/parties/{id}/delete",
+    "/api/parties/{id}/live",
+    "/api/parties/{id}/pause",
+    "/api/parties/{id}/resume",
+    "/api/parties/{id}/say",
+    "/api/parties/{id}/stop",
+    "/api/rooms/{id}/card",
+    "/api/rooms/{id}/links",
+    "/api/rooms/{id}/links/{link_id}",
+    "/api/runner/sessions/r-{id}/track",
+    emberhut_api::threads::ACTIVITY,
+    paths::ARTIFACT,
+    paths::ARTIFACT_THUMB,
+    paths::MESSAGE_BRANCH,
+    paths::ROOM_STEER,
+    paths::SCHEDULED,
+    paths::TASK,
+    paths::TASKS,
+    paths::TASKS_MODEL,
+    paths::TASKS_PARSE,
+    paths::TASKS_QUERY,
+    paths::TASK_ANSWERS,
+    paths::TASK_ASK,
+    paths::TASK_ASK_WITHDRAW,
+    paths::TASK_MESSAGE,
+    paths::TASK_VIEW,
+    paths::TASK_VIEWS,
+];
+
+/// Paths assigned to the `server_agents` `OpenAPI` integration test shard (agents, approvals,
+/// providers, browser/Chrome, WhatsApp, Gmail, and ultra gate).
+const AGENTS_SHARD_PATHS: &[&str] = &[
     paths::EMBER_MODEL,
     paths::AGENT_CLI_ACCOUNTS,
     paths::WAITLISTS,
@@ -84,6 +122,10 @@ const ROUTES_SHARD_PATHS: &[&str] = &[
     paths::ULTRA_GATE,
     "/gmail/connect/{token}",
     "/gmail/callback",
+];
+
+/// Paths assigned to the `server_routes` `OpenAPI` integration test shard.
+const ROUTES_SHARD_PATHS: &[&str] = &[
     paths::CALLS_RECORD,
     paths::CALLS_IN,
     paths::CALLS_LIVE,
@@ -145,7 +187,9 @@ const ROUTES_SHARD_PATHS: &[&str] = &[
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum OpenApiShard {
     Server,
+    Tasks,
     Routes,
+    Agents,
     Sealed,
     PluginBriefings,
     PluginFocus,
@@ -177,8 +221,12 @@ pub(crate) fn shard_for_path(path: &str) -> OpenApiShard {
         OpenApiShard::PluginDark
     } else if path.starts_with("/api/plugins/perceive/") {
         OpenApiShard::PluginPerceive
+    } else if AGENTS_SHARD_PATHS.contains(&path) {
+        OpenApiShard::Agents
     } else if ROUTES_SHARD_PATHS.contains(&path) {
         OpenApiShard::Routes
+    } else if TASKS_SHARD_PATHS.contains(&path) {
+        OpenApiShard::Tasks
     } else {
         OpenApiShard::Server
     }

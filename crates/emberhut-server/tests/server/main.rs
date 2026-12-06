@@ -3,13 +3,15 @@
 //! Every answer a route test gets is checked against the `OpenAPI` document (its status listed,
 //! its body the listed schema).
 //!
-//! Additional route and `OpenAPI` integration tests live in `tests/server_routes` and
-//! `tests/server_sealed`, and non-route service, worker, session, guard, and tool integration
-//! tests live in `tests/services`, `tests/services_agents`, `tests/services_channels`,
-//! `tests/services_tasks`, `tests/serve_cli`, `tests/plugins`, `tests/plugin_focus`,
-//! `tests/node_graph`, `tests/agent_approvals_ext`, `tests/end_to_end`, and `tests/task_threads`
-//! (sharing this harness) so no test binary exceeds the macOS linker's 16 MB `__eh_frame`
-//! compact-unwind table limit.
+//! Additional route and `OpenAPI` integration tests live in `tests/server_tasks`,
+//! `tests/server_routes`, `tests/server_agents`, and `tests/server_sealed`, and non-route service,
+//! plugin, worker, session, guard, and tool integration tests live in `tests/services`,
+//! `tests/services_agents`, `tests/services_channels`, `tests/services_tasks`, `tests/serve_cli`,
+//! `tests/plugins`, `tests/plugin_focus`, `tests/plugin_briefings`, `tests/plugin_memory`,
+//! `tests/plugin_verticals`, `tests/plugin_perceive`, `tests/node_graph`,
+//! `tests/agent_approvals_ext`, `tests/end_to_end`, and `tests/task_threads` (sharing this
+//! harness) so no test binary exceeds the macOS linker's 16 MB `__eh_frame` compact-unwind table
+//! limit.
 
 mod auth_routes;
 mod backup_route;
@@ -18,7 +20,6 @@ mod backup_route;
     reason = "shared harness across server, server_routes, and services test binaries"
 )]
 mod common;
-mod dark;
 mod ember_name_route;
 mod events_route;
 #[expect(
@@ -31,6 +32,10 @@ mod fake_browser;
     reason = "shared harness across server, server_routes, and services test binaries"
 )]
 mod fake_cli;
+#[expect(
+    dead_code,
+    reason = "shared harness across server, server_routes, and services test binaries"
+)]
 mod fake_coding_app;
 mod fake_family;
 #[expect(
@@ -65,21 +70,16 @@ mod history_route;
 mod live_route;
 mod machine_link;
 mod mcp;
-mod message_queue;
 #[expect(
     dead_code,
     reason = "shared harness across server, server_routes, and services test binaries"
 )]
 mod messaging_fakes;
-mod nodes_openapi;
 mod openapi;
 mod openapi_common;
-mod parties;
-mod pins;
 mod plugins;
 mod probe;
 mod push_apns;
-mod room_context;
 mod secret_links;
 mod settings;
 mod settings_build;
@@ -87,14 +87,7 @@ mod settings_pages;
 mod setup_route;
 mod state_route;
 mod talk_routes;
-mod task_rename;
-mod task_states;
-mod task_threads_openapi;
-mod task_views;
-mod tasks;
-mod tasks_model;
 mod theme_route;
-mod threads;
 mod turns;
 mod upload_routes;
 #[expect(

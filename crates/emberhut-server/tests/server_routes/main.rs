@@ -1,16 +1,8 @@
-//! The server's route and `OpenAPI` integration tests (second shard): agents, approvals,
-//! providers, browser/Chrome, calls/voice/calendar/health/Mac, runners/workers/jobs, messaging,
-//! rooms, and memory routes, sharing `tests/server`'s harness so every integration test binary stays
-//! well below the macOS linker's 16 MB `__eh_frame` compact-unwind limit.
+//! The server's route and `OpenAPI` integration tests (routes shard): calls/voice,
+//! calendar/health/Mac, runners/workers/jobs, room routes, and memory routes, sharing
+//! `tests/server`'s harness so every integration test binary stays well below the macOS linker's
+//! 16 MB `__eh_frame` compact-unwind limit.
 
-#[expect(
-    dead_code,
-    reason = "shared harness across server, server_routes, and services test binaries"
-)]
-#[path = "../server/agent_desk.rs"]
-mod agent_desk;
-#[path = "../server/approvals_common.rs"]
-mod approvals_common;
 #[expect(
     dead_code,
     reason = "shared harness across server, server_routes, and services test binaries"
@@ -73,35 +65,18 @@ mod fake_runner;
 )]
 #[path = "../server/fake_workers.rs"]
 mod fake_workers;
-#[expect(
-    dead_code,
-    reason = "shared harness across server, server_routes, and services test binaries"
-)]
-#[path = "../server/messaging_fakes.rs"]
-mod messaging_fakes;
 #[path = "../server/openapi_common.rs"]
 mod openapi_common;
 #[path = "../server/worker_common.rs"]
 mod worker_common;
 
-mod acp_engine;
-mod agent_accounts;
-mod agent_inbound;
-mod agent_permissions;
-mod agent_provider;
-mod agents_routes;
-mod approvals;
-mod browser;
 mod calendar_routes;
 mod calls_routes;
-mod chrome;
-mod gmail;
 mod health_data_routes;
 mod jobs;
 mod mac_routes;
 mod memory;
 mod memory_trust;
-mod openai_bridge;
 mod openapi;
 mod room_accounts;
 mod room_notifications;
@@ -111,8 +86,6 @@ mod runner_pairing;
 mod runner_plans;
 mod runners;
 mod session_tasks;
-mod ultra;
 mod voice_routes;
-mod whatsapp;
 mod worker_sessions;
 mod workers;

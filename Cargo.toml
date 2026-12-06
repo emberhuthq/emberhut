@@ -169,10 +169,12 @@ strip = "debuginfo"
 [profile.dev]
 debug = "line-tables-only"
 
-# Dependencies carry no debug info in dev builds: our own crates keep line
-# tables for backtraces, keeping dev test binaries smaller.
+# Dependencies carry no debug info and use light optimization in dev/test builds: our own crates
+# stay unoptimized with line tables for backtraces, while shrinking test binaries and keeping
+# macOS `__eh_frame` unwind tables well below the linker's 16 MB compact-unwind limit.
 [profile.dev.package."*"]
 debug = false
+opt-level = 1
 
 # Size-first build for shipping the desktop app.
 [profile.dist]
