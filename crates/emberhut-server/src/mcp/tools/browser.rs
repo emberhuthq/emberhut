@@ -418,6 +418,58 @@ impl Tool for Plan {
     }
 }
 
+/// `browser_gate`: a task's pending Go ahead, asked again or cleared.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Gate;
+
+/// What `browser_gate` does.
+#[derive(Clone, Copy, Debug, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum GateDo {
+    /// Ask the owner again, as a fresh Go ahead card.
+    Reraise,
+    /// Forget the pending Go ahead and take its card down.
+    Clear,
+}
+
+/// `browser_gate`'s arguments.
+#[derive(Clone, Debug, Deserialize, utoipa::ToSchema, garde::Validate)]
+pub(crate) struct GateArgs {
+    /// The task whose Go ahead is pending.
+    #[garde(range(min = 1))]
+    task_id: i64,
+    /// `reraise` or `clear`.
+    #[serde(rename = "do")]
+    #[garde(skip)]
+    act: GateDo,
+}
+
+impl Tool for Gate {
+    type Args = GateArgs;
+
+    fn name(&self) -> &'static str {
+        "browser_gate"
+    }
+
+    fn description(&self) -> &'static str {
+        "A final step (or a planned job) waits on the owner's Go ahead but they can't see its \
+         card: do \"reraise\" to ask them again with a fresh Go ahead card on the task; \"clear\" \
+         forgets the pending Go ahead and takes its card down (the next final step asks \
+         afresh). Their yes in Main or the task's room answers the card too."
+    }
+
+    async fn call(&self, ctx: &ToolContext, args: GateArgs) -> Result<ToolOutput, ToolError> {
+        let guard = ctx.app.guard();
+        let task = emberhut_core::task::TaskId::new(args.task_id);
+        let said = match args.act {
+            GateDo::Reraise => guard.reraise(task).await,
+            GateDo::Clear => guard.clear_gate(task).await,
+        }
+        .map_err(|error| ToolError::refused(error.to_string()))?;
+        Ok(ToolOutput::text(said))
+    }
+}
+
 /// `chrome_pair`: the owner's paired Chrome profiles, and pairing one.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ChromePair;

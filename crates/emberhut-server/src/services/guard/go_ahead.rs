@@ -24,7 +24,7 @@ use emberhut_core::guard::grants::{self as grant_rules, StepKind};
 use emberhut_core::guard::{chat_ok as chat_rules, go};
 use emberhut_core::message::Author;
 use emberhut_core::task::ask::OptionIn;
-use emberhut_core::task::{Status, TaskId, Who};
+use emberhut_core::task::{Status, TaskChange, TaskId, Who};
 use emberhut_db::{DbError, SettingKey};
 use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
@@ -50,6 +50,44 @@ pub struct Pending {
     /// The text it would send.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
+    /// The card's "Needs you" line, to put the card back as it was asked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action: Option<String>,
+    /// The card's lines.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub brief: Vec<String>,
+}
+
+/// A Go ahead card the owner's OK is still pending on: a final step's, or a planned job's.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GateWait {
+    /// What it waits on: the step's label, or the job.
+    pub what: String,
+    /// When it was first asked.
+    pub at: Timestamp,
+    /// The card's question.
+    pub question: String,
+    /// Its "Needs you" line.
+    pub action: String,
+    /// Its lines.
+    pub brief: Vec<String>,
+    /// What each answer does.
+    pub notes: Option<Vec<String>>,
+    /// The text a message's card OKs.
+    pub draft: Option<String>,
+}
+
+/// What putting a gate card back did.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CardKept {
+    /// No gate OK is pending on the task.
+    None,
+    /// Its card shows, as asked.
+    Shown,
+    /// Its card shows; its "Needs you" line was put back on top.
+    OnTop,
+    /// It had no card showing: a fresh one was asked.
+    Raised,
 }
 
 /// A planned job's final steps.
@@ -138,6 +176,35 @@ fn list(steps: &[String]) -> String {
         .join(", ")
 }
 
+/// A planned job's Go ahead card: its question, action, lines and what each answer does.
+fn plan_card(task: TaskId, job: &str, ok: &[String], at: Timestamp) -> GateWait {
+    GateWait {
+        what: job.to_owned(),
+        at,
+        question: format!(
+            "The assistant's browser job on {}: {job}. The final steps it will click: {}. OK the whole job?",
+            task.key(),
+            list(ok)
+        ),
+        action: format!("OK the job: {job}").chars().take(90).collect(),
+        brief: vec![
+            format!("Job: {job}").chars().take(160).collect(),
+            format!("Final steps: {}", list(ok))
+                .chars()
+                .take(160)
+                .collect(),
+            "Payments, purchases, passwords and account security still ask you each time"
+                .to_owned(),
+        ],
+        notes: Some(vec![
+            "Every step of this job goes through, in the browser and on your Mac, no card for each"
+                .to_owned(),
+            "Nothing is clicked".to_owned(),
+        ]),
+        draft: None,
+    }
+}
+
 impl Guard {
     async fn pending(&self, task: TaskId) -> Result<Option<Pending>, DbError> {
         Ok(self
@@ -203,7 +270,11 @@ impl Guard {
     }
 
     /// Whether the card asking `question` is the task's open one.
-    async fn card_open(&self, task: TaskId, question: Option<&str>) -> Result<bool, DbError> {
+    pub(super) async fn card_open(
+        &self,
+        task: TaskId,
+        question: Option<&str>,
+    ) -> Result<bool, DbError> {
         let Some(question) = question.filter(|q| !q.is_empty()) else {
             return Ok(false);
         };
@@ -474,32 +545,15 @@ impl Guard {
                 list(&ok)
             ));
         }
-        let question = format!(
-            "The assistant's browser job on {}: {job}. The final steps it will click: {}. OK the whole job?",
-            task.key(),
-            list(&ok)
-        );
-        let brief = vec![
-            format!("Job: {job}").chars().take(160).collect(),
-            format!("Final steps: {}", list(&ok))
-                .chars()
-                .take(160)
-                .collect(),
-            "Payments, purchases, passwords and account security still ask you each time"
-                .to_owned(),
-        ];
-        let notes = Some(vec![
-            "Every step of this job goes through, in the browser and on your Mac, no card for each"
-                .to_owned(),
-            "Nothing is clicked".to_owned(),
-        ]);
+        let card = plan_card(task, job, &ok, self.now());
+        let question = card.question.clone();
         self.ask_go_ahead(
             task,
-            &question,
-            &format!("OK the job: {job}"),
-            brief,
+            &card.question,
+            &card.action,
+            card.brief,
             None,
-            notes,
+            card.notes,
         )
         .await?;
         self.put_plan(
@@ -639,8 +693,9 @@ impl Guard {
             && self.card_open(task, Some(&p.question)).await?
         {
             return Ok(GateResult::Text(format!(
-                "Still waiting for the owner's Go ahead on \"{what}\" (asked {}). Stop for now; you'll hear when they answer.",
-                p.at
+                "Still waiting for the owner's Go ahead on \"{what}\" (asked {}; its card is under Needs you on {}). Stop for now; you'll hear when they answer.",
+                Guard::parse(&p.at).map_or_else(|| p.at.clone(), |at| self.hhmm(at)),
+                task.key()
             )));
         }
         let mut brief = card.brief.clone();
@@ -653,8 +708,15 @@ impl Guard {
         } else {
             None
         };
-        self.ask_go_ahead(task, &card.question, &card.action, brief, draft, None)
-            .await?;
+        self.ask_go_ahead(
+            task,
+            &card.question,
+            &card.action,
+            brief.clone(),
+            draft,
+            None,
+        )
+        .await?;
         if hard || kind == StepKind::Said {
             self.step_card(task, &card.question, kind).await?;
         }
@@ -671,6 +733,8 @@ impl Guard {
                 } else {
                     None
                 },
+                action: Some(card.action.chars().take(90).collect()),
+                brief,
             }),
         )
         .await?;
@@ -840,33 +904,27 @@ impl Guard {
         Ok(true)
     }
 
-    /// The owner's new message in `room`: a clear yes there answers the Go ahead card it's
-    /// about, as their tap would. The tasks whose card it answers: named in the yes or the
-    /// question before it, or the one open card asked since their last message, within the
-    /// chat's window. Never a hard step's card; a message's card only on a clear go.
-    ///
-    /// # Errors
-    ///
-    /// [`GuardError`].
-    pub async fn heard(&self, room: RoomId) -> Result<Vec<TaskId>, GuardError> {
-        let now = self.now();
-        let lines = self
-            .inner
-            .messages
-            .said_since(room, now - chat_rules::WINDOW - chat_rules::WINDOW, 200)
-            .await?;
-        let Some(m) = lines
-            .iter()
-            .rev()
-            .find(|m| m.author == Author::User)
-            .cloned()
-        else {
-            return Ok(Vec::new());
-        };
-        if !go::is_yes(&m.text) {
-            return Ok(Vec::new());
+    /// The rooms where the owner's go answers task `task`'s Go ahead card: Main, and the task's
+    /// own (its thread's, the room it was made in, its project's).
+    async fn card_rooms(&self, task: TaskId) -> Vec<RoomId> {
+        let mut rooms = vec![RoomId::MAIN, Guard::room_of(task)];
+        match self.inner.tasks.alert_room(task).await {
+            Ok(room) => rooms.push(room),
+            Err(error) => tracing::warn!(%error, "a task's room wasn't read"),
         }
-        let mut cards: Vec<(TaskId, Timestamp)> = Vec::new();
+        match self.inner.tasks.room_of(task).await {
+            Ok(Some(room)) => rooms.push(room),
+            Ok(None) => {}
+            Err(error) => tracing::warn!(%error, "the room a task was made in wasn't read"),
+        }
+        rooms
+    }
+
+    /// The Go ahead cards open now that a yes in the chat may answer: the task, when it was
+    /// asked, and whether only a clear go answers it (a message's card). Never a hard step's.
+    async fn open_cards(&self) -> Result<Vec<(TaskId, Timestamp, bool)>, GuardError> {
+        let now = self.now();
+        let mut cards = Vec::new();
         for (key, p) in self
             .inner
             .settings
@@ -875,48 +933,304 @@ impl Guard {
         {
             let Ok(id) = key.parse::<i64>() else { continue };
             let task = TaskId::new(id);
-            if !p.hard
-                && (p.text.is_none() || go::is_go(&m.text))
-                && self.card_open(task, Some(&p.question)).await?
-            {
-                cards.push((task, Guard::parse(&p.at).unwrap_or(now)));
+            if !p.hard && self.card_open(task, Some(&p.question)).await? {
+                cards.push((task, Guard::parse(&p.at).unwrap_or(now), p.text.is_some()));
             }
         }
         for (key, p) in self.inner.settings.get_or(&PLANS, BTreeMap::new()).await? {
             let Ok(id) = key.parse::<i64>() else { continue };
             let task = TaskId::new(id);
             if p.ok.is_none() && self.card_open(task, p.question.as_deref()).await? {
-                cards.push((task, Guard::parse(&p.asked).unwrap_or(now)));
+                cards.push((task, Guard::parse(&p.asked).unwrap_or(now), false));
             }
         }
-        let mine: Vec<(TaskId, Timestamp)> = cards
-            .into_iter()
-            .filter(|(task, _)| room == RoomId::MAIN || Guard::room_of(*task) == room)
-            .collect();
+        Ok(cards)
+    }
+
+    /// The owner's new message in `room`: a clear yes there answers the Go ahead cards it's
+    /// about, as their tap would. Only cards whose task is answered there (Main, or the task's
+    /// own room). The cards it answers: those named in the yes or in the question it answers;
+    /// else those the assistant named in the chat since the owner's message before; else the
+    /// cards asked since then: on a clear go, all of them; on a plainer yes, the one card, and
+    /// only within the chat's window. Never a hard step's card; a message's card only on a
+    /// clear go.
+    ///
+    /// # Errors
+    ///
+    /// [`GuardError`].
+    pub async fn heard(&self, room: RoomId) -> Result<Vec<TaskId>, GuardError> {
+        let now = self.now();
+        let recent = self
+            .lines(room, now - chat_rules::WINDOW - chat_rules::WINDOW)
+            .await?;
+        let Some(m) = recent.iter().rev().find(|m| m.mine).cloned() else {
+            return Ok(Vec::new());
+        };
+        if !go::is_yes(&m.text) {
+            return Ok(Vec::new());
+        }
+        let clear = go::is_go(&m.text);
+        let mut mine: Vec<(TaskId, Timestamp)> = Vec::new();
+        for (task, asked, needs_go) in self.open_cards().await? {
+            if (!needs_go || clear) && self.card_rooms(task).await.contains(&room) {
+                mine.push((task, asked));
+            }
+        }
+        if mine.is_empty() {
+            return Ok(Vec::new());
+        }
         let mut named = Vec::new();
         for (task, _) in &mine {
             if self
                 .task_chat_ok(*task, &[room])
                 .await?
-                .is_some_and(|ok| ok.id == m.id.get())
+                .is_some_and(|ok| ok.id == m.id)
             {
                 named.push(*task);
             }
         }
+        if named.is_empty() {
+            named = mine
+                .iter()
+                .filter(|(task, _)| chat_rules::talked_about(&recent, m.id, &task.key()))
+                .map(|(task, _)| *task)
+                .collect();
+        }
         if !named.is_empty() {
             return Ok(named);
         }
+        // Whether the owner spoke since a card was asked: read back to the oldest card.
+        let oldest = mine.iter().map(|(_, asked)| *asked).min().unwrap_or(now);
+        let lines = if oldest < now - chat_rules::WINDOW - chat_rules::WINDOW {
+            self.lines(room, oldest).await?
+        } else {
+            recent
+        };
+        let before = lines
+            .iter()
+            .rev()
+            .find(|l| l.mine && l.id < m.id)
+            .map(|l| l.at);
         let next: Vec<TaskId> = mine
             .iter()
             .filter(|(_, asked)| {
-                *asked <= m.created_at
-                    && m.created_at.duration_since(*asked) <= chat_rules::WINDOW
-                    && !lines
-                        .iter()
-                        .any(|l| l.author == Author::User && l.created_at > *asked && l.id < m.id)
+                *asked <= m.at
+                    && before.is_none_or(|b| *asked > b)
+                    && (clear || m.at.duration_since(*asked) <= chat_rules::WINDOW)
             })
             .map(|(task, _)| *task)
             .collect();
-        Ok(if next.len() == 1 { next } else { Vec::new() })
+        Ok(if clear || next.len() == 1 {
+            next
+        } else {
+            Vec::new()
+        })
+    }
+
+    /// The owner's new message in `room`, heard: each Go ahead card their clear yes answers
+    /// ([`Self::heard`]) is answered Go ahead on its task, as their tap would, with a line
+    /// saying where they said it. The tasks answered.
+    ///
+    /// # Errors
+    ///
+    /// [`GuardError`].
+    pub async fn answer_heard(&self, room: RoomId) -> Result<Vec<TaskId>, GuardError> {
+        let answered = self.heard(room).await?;
+        if answered.is_empty() {
+            return Ok(answered);
+        }
+        let said = self
+            .lines(room, self.now() - chat_rules::WINDOW)
+            .await?
+            .into_iter()
+            .rev()
+            .find(|l| l.mine)
+            .map_or_default(|l| l.text.chars().take(120).collect::<String>());
+        let place = self.room_name(room).await;
+        for task in &answered {
+            self.inner
+                .tasks
+                .note(
+                    *task,
+                    Who::Assistant,
+                    &format!("The owner's go in {place} («{said}») answers the Go ahead card"),
+                    false,
+                )
+                .await?;
+            self.inner.tasks.decide(*task, "Go ahead").await?;
+        }
+        Ok(answered)
+    }
+
+    /// The Go ahead card the owner's OK is still pending on for the task: its step's (not yet
+    /// answered), else its planned job's (not yet OK'd).
+    ///
+    /// # Errors
+    ///
+    /// [`GuardError`].
+    pub async fn gate_wait(&self, task: TaskId) -> Result<Option<GateWait>, GuardError> {
+        if let Some(p) = self.pending(task).await? {
+            let at = Guard::parse(&p.at).unwrap_or(Timestamp::UNIX_EPOCH);
+            let answered = self
+                .owner_lines(task, at)
+                .await?
+                .iter()
+                .any(|(_, text)| rules::is_choice(text) || (!p.hard && go::is_yes(text)));
+            if !answered {
+                return Ok(Some(GateWait {
+                    action: p
+                        .action
+                        .clone()
+                        .unwrap_or_else(|| format!("OK \"{}\"", p.what).chars().take(90).collect()),
+                    what: p.what,
+                    at,
+                    question: p.question,
+                    brief: p.brief,
+                    notes: None,
+                    draft: p.text,
+                }));
+            }
+        }
+        if let Some(plan) = self.plan_of(task).await?
+            && plan.ok.is_none()
+            && let Some(question) = plan.question.clone()
+        {
+            let at = Guard::parse(&plan.asked).unwrap_or(Timestamp::UNIX_EPOCH);
+            return Ok(Some(GateWait {
+                question,
+                ..plan_card(task, &plan.job, &plan.steps, at)
+            }));
+        }
+        Ok(None)
+    }
+
+    /// The task's pending Go ahead (its step's and its job's not yet OK'd), forgotten.
+    async fn drop_gate(&self, task: TaskId) -> Result<(), GuardError> {
+        self.put_pending(task, None).await?;
+        let plans = self.inner.settings.get_or(&PLANS, BTreeMap::new()).await?;
+        if plans
+            .get(&task.get().to_string())
+            .is_some_and(|p| p.ok.is_none())
+        {
+            self.put_plan(task, None).await?;
+        }
+        Ok(())
+    }
+
+    /// Keeps the task's pending Go ahead card in front of the owner, whatever else changed on
+    /// the task: when its card no longer shows (another change took it down), a fresh one is
+    /// asked; when it shows under another "Needs you" line (one set by hand), its own line is
+    /// put back on top. A closed task's pending Go ahead is forgotten.
+    ///
+    /// # Errors
+    ///
+    /// [`GuardError`].
+    pub async fn keep_card(&self, task: TaskId) -> Result<CardKept, GuardError> {
+        let Some(t) = self.task(task).await? else {
+            return Ok(CardKept::None);
+        };
+        if t.status == Status::Done || t.status == Status::Canceled {
+            self.drop_gate(task).await?;
+            return Ok(CardKept::None);
+        }
+        let Some(wait) = self.gate_wait(task).await? else {
+            return Ok(CardKept::None);
+        };
+        if self.card_open(task, Some(&wait.question)).await? {
+            if t.action.as_deref() == Some(wait.action.as_str()) {
+                return Ok(CardKept::Shown);
+            }
+            let change = TaskChange {
+                action: Some(Some(wait.action.clone())),
+                ..TaskChange::default()
+            };
+            self.inner
+                .tasks
+                .update(task, change, Who::Assistant, None)
+                .await?;
+            return Ok(CardKept::OnTop);
+        }
+        self.raise(task, &wait).await?;
+        Ok(CardKept::Raised)
+    }
+
+    /// Asks the pending Go ahead card again, as a fresh card.
+    async fn raise(&self, task: TaskId, wait: &GateWait) -> Result<(), GuardError> {
+        self.ask_go_ahead(
+            task,
+            &wait.question,
+            &wait.action,
+            wait.brief.clone(),
+            wait.draft.clone(),
+            wait.notes.clone(),
+        )
+        .await?;
+        self.inner
+            .tasks
+            .note(
+                task,
+                Who::Assistant,
+                &format!(
+                    "Go ahead card on \"{}\" asked again (first asked {})",
+                    wait.what,
+                    self.hhmm(wait.at)
+                ),
+                false,
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// `browser_gate`'s re-raise: the task's pending Go ahead asked again as a fresh card (for
+    /// one the owner can't see), as the agent is told.
+    ///
+    /// # Errors
+    ///
+    /// [`GuardError`].
+    pub async fn reraise(&self, task: TaskId) -> Result<String, GuardError> {
+        if !self.open_task(task).await? {
+            return Ok(format!("No open task {}.", task.key()));
+        }
+        let Some(wait) = self.gate_wait(task).await? else {
+            return Ok(format!(
+                "No Go ahead is pending on {}: the next final step asks the owner itself.",
+                task.key()
+            ));
+        };
+        self.raise(task, &wait).await?;
+        Ok(format!(
+            "Asked the owner again for \"{}\" on {}: a fresh Go ahead card is under Needs you (their yes in the chat answers it too). Stop for now; you'll hear when they answer.",
+            wait.what,
+            task.key()
+        ))
+    }
+
+    /// `browser_gate`'s clear: the task's pending Go ahead is forgotten and its card taken
+    /// down; the next final step asks afresh. As the agent is told.
+    ///
+    /// # Errors
+    ///
+    /// [`GuardError`].
+    pub async fn clear_gate(&self, task: TaskId) -> Result<String, GuardError> {
+        let Some(wait) = self.gate_wait(task).await? else {
+            self.drop_gate(task).await?;
+            return Ok(format!("No Go ahead is pending on {}.", task.key()));
+        };
+        let open = self.card_open(task, Some(&wait.question)).await?;
+        self.drop_gate(task).await?;
+        if open {
+            self.inner
+                .tasks
+                .withdraw_ask(
+                    task,
+                    Some(&format!("Go ahead on \"{}\" cleared", wait.what)),
+                )
+                .await?;
+        }
+        Ok(format!(
+            "Cleared the pending Go ahead on \"{}\" ({}): the next final step asks the owner afresh.",
+            wait.what,
+            task.key()
+        ))
     }
 }

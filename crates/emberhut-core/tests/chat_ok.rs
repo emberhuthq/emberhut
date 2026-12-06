@@ -139,3 +139,35 @@ fn quotes_and_line_breaks_do_not_matter_in_the_text() {
     assert!(chat_ok::named("slack:acme:Sam Lee", "for sam"));
     assert!(!chat_ok::named("wa:12", "for sam"));
 }
+
+#[test]
+fn a_go_answers_the_task_the_assistant_talked_about_since_the_owner_last_spoke() {
+    let lines = [
+        line(1, 0, true, "set up the testers"),
+        line(
+            2,
+            1,
+            false,
+            &format!("The release on {} waits on your Go ahead.", key(53)),
+        ),
+        line(3, 2, false, "Nothing else is waiting."),
+        line(4, 3, true, "go ahead"),
+    ];
+    assert!(chat_ok::talked_about(&lines, 4, &key(53)));
+    assert!(!chat_ok::talked_about(&lines, 4, &key(88)), "not named");
+    // A task named before the owner's last message isn't what this go is about.
+    let older = [
+        line(1, 0, false, &format!("{} is waiting.", key(53))),
+        line(2, 1, true, "thanks"),
+        line(3, 2, true, "go ahead"),
+    ];
+    assert!(!chat_ok::talked_about(&older, 3, &key(53)));
+    // Nor one named longer ago than the window.
+    let stale = [
+        line(1, 0, false, &format!("{} is waiting.", key(53))),
+        line(2, 45, true, "go ahead"),
+    ];
+    assert!(!chat_ok::talked_about(&stale, 2, &key(53)));
+    // Only the owner's own message answers.
+    assert!(!chat_ok::talked_about(&lines, 2, &key(53)));
+}

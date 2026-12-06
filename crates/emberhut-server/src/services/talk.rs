@@ -306,6 +306,13 @@ impl AssistantError {
     }
 }
 
+/// What hears each of the owner's messages in a room as soon as it is stored, before the
+/// assistant's turn on it starts. Never fails the message.
+pub trait OwnerHeard: fmt::Debug + Send + Sync {
+    /// The owner just said something in `room` (their latest message there).
+    fn heard(&self, room: RoomId) -> BoxFuture<'_, ()>;
+}
+
 /// What answers the person: given a turn, the reply's text, or `None` for no reply.
 pub trait Assistant: fmt::Debug + Send + Sync {
     /// Answers `turn`, saying on `live` what it is doing meanwhile.
@@ -491,6 +498,8 @@ struct Inner {
     transfer: OnceLock<crate::services::transfer::TransferService>,
     /// Microkernel plugin hook bus bound after construction.
     hooks: OnceLock<crate::plugins::HookBus>,
+    /// What hears each of the owner's messages as soon as it is stored (the guard rails).
+    heard: OnceLock<Arc<dyn OwnerHeard>>,
     /// The owner's messages sent again after they went unanswered, never twice.
     redelivered: Mutex<std::collections::HashSet<MessageId>>,
     tracker: TaskTracker,
@@ -737,6 +746,7 @@ impl TalkService {
                 targets: OnceLock::new(),
                 transfer: OnceLock::new(),
                 hooks: OnceLock::new(),
+                heard: OnceLock::new(),
                 redelivered: Mutex::default(),
                 tracker: TaskTracker::new(),
                 turns: Mutex::default(),
@@ -1101,6 +1111,9 @@ impl TalkService {
             .await?;
         // The person answered: any one-tap answers offered before are stale.
         crate::services::suggested_replies::clear(&self.inner.suggested_replies, room).await;
+        if let Some(heard) = self.inner.heard.get() {
+            heard.heard(room).await;
+        }
         let stored_files: Vec<StoredFile> = files.iter().map(|file| file.file.clone()).collect();
         let Some(slot) = slot else {
             tracing::info!(
@@ -1918,6 +1931,14 @@ impl TalkService {
             );
         }
         done
+    }
+
+    /// Hands each of the owner's messages, as soon as it is stored, to `heard` (the guard
+    /// rails: their clear go answers the Go ahead card it's about).
+    pub fn use_heard(&self, heard: Arc<dyn OwnerHeard>) {
+        if self.inner.heard.set(heard).is_err() {
+            tracing::warn!("the owner's messages are heard already");
+        }
     }
 
     /// Binds [`crate::services::room_target::RoomTargetService`] so offline hut pins hold messages

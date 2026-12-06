@@ -204,6 +204,28 @@ pub fn task_ok(lines: &[ChatLine], key: &str, now: Timestamp) -> Option<ChatOkMs
     None
 }
 
+/// Whether the owner's message `yes` (by its id, in `lines`, oldest first) answers what the
+/// assistant said about the task keyed `key`: one of the assistant's lines since the owner's
+/// message before `yes`, within [`WINDOW`] of it, names the task. The job their go is about.
+#[must_use]
+pub fn talked_about(lines: &[ChatLine], yes: i64, key: &str) -> bool {
+    let Some(m) = lines.iter().find(|l| l.id == yes && l.mine) else {
+        return false;
+    };
+    let since = lines
+        .iter()
+        .rev()
+        .find(|l| l.mine && l.id < yes)
+        .map_or(i64::MIN, |l| l.id);
+    lines.iter().any(|l| {
+        !l.mine
+            && l.id > since
+            && l.id < yes
+            && m.at.duration_since(l.at) <= WINDOW
+            && names_key(&l.text, key)
+    })
+}
+
 /// The task's line on which message of the owner's gave the OK: `at` is its time of day.
 #[must_use]
 pub fn ok_line(ok: &ChatOkMsg, at: &str, room: &str) -> String {

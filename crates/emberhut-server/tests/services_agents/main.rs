@@ -89,6 +89,7 @@ mod agent_workers;
 mod ask_guard;
 mod chat_ok;
 mod coding_app;
+mod gate_card;
 mod go_ahead;
 mod grants;
 mod guard_common;

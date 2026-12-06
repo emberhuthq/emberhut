@@ -15,7 +15,11 @@ pub(crate) const USED: SettingKey<Vec<i64>> = SettingKey::new("chatOksUsed");
 
 impl Guard {
     /// A room's lines since `since`, oldest first, as the rules read them.
-    async fn lines(&self, room: RoomId, since: Timestamp) -> Result<Vec<ChatLine>, DbError> {
+    pub(super) async fn lines(
+        &self,
+        room: RoomId,
+        since: Timestamp,
+    ) -> Result<Vec<ChatLine>, DbError> {
         Ok(self
             .inner
             .messages

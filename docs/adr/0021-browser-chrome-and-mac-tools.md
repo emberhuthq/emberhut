@@ -23,7 +23,7 @@ The assistant needs hands on the web and on the owner's Mac:
 - **The rules.** Agents never type a password or a code: they hand the browser to the owner
   (`browser_handoff`), who hands it back, and the assistant may take it back early
   (`browser_takeback`). A final step (submit, send, install, pay, delete…) waits for the owner's
-  OK; `browser_plan` names a job's steps once. API keys on a page are masked everywhere the
+  OK; `browser_plan` names a job's steps once, `browser_gate` asks a stuck OK again or clears it. API keys on a page are masked everywhere the
   assistant, a log or a picture sees them, and `browser_save_secret` moves one from the page into
   the server's secrets unread. Each task's browsing is logged on the task.
 - **The Mac.** The Mac helper (ADR 0012) also drives one app at a time in the background
@@ -72,17 +72,20 @@ areas' and are built in parallel.
   text box, text area or editor outside any form (a chat composer, a mail's body) it is a step
   for the gate, the last with the text written there. Only a search field, a form's plain field
   whose submit isn't final, or no focus at all goes without.
-- **Final steps go through a `StepGate`.** Its default, `CardGate`, asks one Go ahead / Stop card
-  per step on its task and lets the step through once the owner says Go ahead; for an ordinary
-  step that Go ahead (or a planned job's) covers the rest of the job; money and account security
-  ask every time; a message or post asks with its text. The grants area's richer gate (standing
-  OKs, an OK'd text in any channel, the job's request) replaces it in `Dependencies::gate`
-  without the tools changing.
+- **Final steps go through a `StepGate`.** The server's is `GuardGate`, an adapter over the guard
+  rails' `Guard::step_gate` and `plan_job` (ADR 0018): one Go ahead / Stop card per step on its
+  task, kept in the settings, let through once the owner says Go ahead (by a tap, or their clear
+  go in Main or the task's room); for an ordinary step that Go ahead (or a planned job's) covers
+  the rest of the job; money and account security ask every time; a message or post asks with
+  its text. A pending Go ahead always has its card in front of the owner: a "Needs you" line set
+  by hand goes under it, a change that takes the card down asks it again, and `browser_gate`
+  asks it again or clears it. `CardGate` (one card per step, in memory) is what a desk given in
+  `Dependencies::desk` gets, for tests.
 - **Tasks and events go through a `TaskDesk`**: a note on a task, its "Needs you" line, a card and
-  the owner's choice on it, a file attached, an event for the assistant. Until the tasks area
-  wires its own, `NoDesk` keeps nothing; the browser's own log (`browser/logs/task-<id>.md` in
-  the data folder, keys masked, owner-only) is kept either way, and so is the Mac's
-  (`mac/logs`). Both folders are in the backup.
+  the owner's choice on it, a file attached, an event for the assistant. The server's is
+  `GuardDesk`, on its own tasks by id (any project, any parent); `NoDesk` keeps nothing. The
+  browser's own log (`browser/logs/task-<id>.md` in the data folder, keys masked, owner-only) is
+  kept either way, and so is the Mac's (`mac/logs`). Both folders are in the backup.
 - The owner's hold on the browser outlives a restart (the `browserHold` setting).
 - The live view itself is served by the browser's machine. `GET /api/browser/session` gives its
   address (`EMBERHUT_BROWSER_VIEW`) and the password for what the device may do, from the secrets

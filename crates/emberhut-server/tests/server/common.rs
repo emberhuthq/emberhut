@@ -307,7 +307,7 @@ impl TestApp {
                 .map(|name| dir.path().join(name))
                 .collect(),
             browser: Arc::clone(&browser) as _,
-            desk: Arc::clone(&desk) as _,
+            desk: Some(Arc::clone(&desk) as _),
             chrome_extension_zip: Some(dir.path().join("extension.zip")),
             browser_view: Some("https://view.example.test/".to_owned()),
             dark: DarkModels {

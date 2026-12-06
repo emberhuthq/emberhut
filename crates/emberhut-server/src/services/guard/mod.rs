@@ -7,6 +7,7 @@
 //! - [`chat_ok`]: the owner's go in the chat on an exact text, and their yes about a task.
 //! - [`outward`]: a push, merge or deploy held until the owner's words cover it.
 //! - [`go_ahead`]: the Go ahead cards of a job's final steps (the browser's and the Mac's).
+//! - [`desk`]: the browser's and the Mac's tasks desk and final-step gate on these rails.
 //! - [`ask_guard`]: an ask the owner's words already cover comes back "do it".
 //! - [`agents`]: a task made in a configured agent's room, decided by the agent's policies.
 //! - [`send_tap`]: the owner's Send it on a message's card sends it there and then, and the
@@ -35,6 +36,7 @@ mod agent_files;
 pub mod agents;
 pub mod ask_guard;
 pub mod chat_ok;
+pub mod desk;
 pub mod go_ahead;
 pub mod grants;
 pub mod outward;

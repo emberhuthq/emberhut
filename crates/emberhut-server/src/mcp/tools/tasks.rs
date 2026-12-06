@@ -24,6 +24,7 @@ use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 
 use super::{NoArgs, Tool, ToolContext, ToolError, ToolOutput};
+use crate::services::guard::go_ahead::{CardKept, GateWait};
 use crate::services::tasks::{AskInput, ProgressItem, TaskError};
 
 impl From<TaskError> for ToolError {
@@ -674,6 +675,47 @@ fn valid_runner(runner: &str) -> bool {
             .is_some_and(|rest| !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit()))
 }
 
+/// After `task_update` on a task with a pending Go ahead (`wait`): its card kept in front of
+/// the owner, a line set by hand (`hand`) noted under it; what the agent is told.
+async fn keep_gate(
+    ctx: &ToolContext,
+    id: TaskId,
+    wait: &GateWait,
+    hand: Option<String>,
+) -> Result<String, ToolError> {
+    let kept = ctx
+        .app
+        .guard()
+        .keep_card(id)
+        .await
+        .map_err(|error| ToolError::refused(error.to_string()))?;
+    if kept == CardKept::None {
+        return Ok(String::new());
+    }
+    if let Some(hand) = hand.filter(|h| *h != wait.action) {
+        ctx.app
+            .tasks()
+            .note(
+                id,
+                Who::Assistant,
+                &format!("Also for the owner: {hand}"),
+                false,
+            )
+            .await?;
+    }
+    Ok(if kept == CardKept::Raised {
+        format!(
+            " The owner's Go ahead on \"{}\" is still pending: its card was asked again.",
+            wait.what
+        )
+    } else {
+        format!(
+            " The owner's Go ahead on \"{}\" is still pending: its card stays on top (a line set by hand goes in the history under it).",
+            wait.what
+        )
+    })
+}
+
 impl Tool for TaskUpdate {
     type Args = TaskUpdateArgs;
 
@@ -725,12 +767,24 @@ impl Tool for TaskUpdate {
         for reference in a.unlink.iter().flatten() {
             tasks.unlink(id, reference).await?;
         }
+        // A pending Go ahead keeps its card in front of the owner: a hand-set line goes under it.
+        let guard = ctx.app.guard();
+        let gated = guard
+            .gate_wait(id)
+            .await
+            .map_err(|error| ToolError::refused(error.to_string()))?;
+        let hand = change.action.clone().flatten();
         let task = tasks.update(id, change, Who::Assistant, None).await?;
         tasks.worked_on(&[id]);
-        let action = task
-            .action
-            .as_deref()
-            .map_or_default(|action| format!(" (the user: {action})"));
+        let kept = match &gated {
+            Some(wait) => keep_gate(ctx, id, wait, hand).await?,
+            None => String::new(),
+        };
+        let shown = match &gated {
+            Some(wait) if !kept.is_empty() => Some(wait.action.as_str()),
+            _ => task.action.as_deref(),
+        };
+        let action = shown.map_or_default(|action| format!(" (the user: {action})"));
         let count = match (task.progress, task.total) {
             (Some(progress), Some(total)) if total != 0 => format!(
                 " ({progress}/{total} {})",
@@ -760,7 +814,7 @@ impl Tool for TaskUpdate {
             );
         }
         Ok(ToolOutput::text(format!(
-            "{}: {}{action}{count}.{place}{off}",
+            "{}: {}{action}{count}.{place}{off}{kept}",
             task.key(),
             task.status.as_str()
         )))

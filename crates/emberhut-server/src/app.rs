@@ -68,6 +68,7 @@ use crate::services::facts::FactService;
 use crate::services::family::{
     FamilyDirectory, FamilyService, NoFamily, NoReminders, RoomReminders,
 };
+use crate::services::guard::desk::{GuardDesk, GuardGate, GuardHeard};
 use crate::services::guard::{Guard, GuardConfig, GuardParts, Judge, NoJudge, RepoRemotes};
 use crate::services::hands::HandsService;
 use crate::services::health::{LoopMonitor, measure};
@@ -313,9 +314,11 @@ pub struct Dependencies {
     pub browser: Arc<dyn BrowserEngine>,
     /// The browser's live view address, for the app.
     pub browser_view: Option<String>,
-    /// The tasks, as the browser and the Mac tools reach them (none by default).
-    pub desk: Arc<dyn TaskDesk>,
-    /// The owner's OK on final steps; none: Go ahead cards on the step's task ([`CardGate`]).
+    /// The tasks, as the browser and the Mac tools reach them; none (the default): the
+    /// server's own tasks ([`GuardDesk`]).
+    pub desk: Option<Arc<dyn TaskDesk>>,
+    /// The owner's OK on final steps; none: the guard rails' Go ahead cards ([`GuardGate`]),
+    /// or, over a desk given here, Go ahead cards on the step's task ([`CardGate`]).
     pub gate: Option<Arc<dyn StepGate>>,
     /// The owner's home folder: where browser uploads may come from and downloads go; none:
     /// `home`.
@@ -440,7 +443,7 @@ impl Default for Dependencies {
             worker_setup: WorkerSetup::default(),
             browser: Arc::new(NoBrowser),
             browser_view: None,
-            desk: Arc::new(NoDesk),
+            desk: None,
             gate: None,
             browser_home: None,
             chrome_extension_zip: None,
@@ -581,6 +584,18 @@ impl AppState {
             task_plans,
             stall_after,
         });
+        let guard = Guard::new(GuardParts {
+            db: db.clone(),
+            tasks: tasks.clone(),
+            clock: Arc::clone(&clock),
+            zone: tasks.zone().clone(),
+            config: GuardConfig {
+                home: guard.config.home.clone().or_else(|| home_for_guard.clone()),
+                ..guard.config
+            },
+            judge: guard.judge,
+            remotes: guard.remotes,
+        });
         let personal =
             PersonalServices::new(db, &tasks, &activity, &clock, &random, &mac, personal);
         let auth = AuthService::new(db.sessions(), Arc::clone(&clock), Arc::clone(&random));
@@ -695,6 +710,7 @@ impl AppState {
                 live_view: browser_view,
                 desk,
                 gate,
+                guard: guard.clone(),
                 home: browser_home.or_else(|| home.clone()),
                 secrets_dir: browser_secrets,
                 extension_zip: chrome_extension_zip,
@@ -956,23 +972,12 @@ impl AppState {
         talk.assistant().use_room_accounts(room_accounts.clone());
         talk.assistant().use_room_context(room_context.clone());
         talk.use_targets(room_targets.clone());
+        talk.use_heard(Arc::new(GuardHeard(guard.clone())));
         talk.use_transfer(transfer.clone());
         talk.use_hooks(plugins.hooks().clone());
         rooms.use_targets(room_targets.clone());
         wake.use_targets(room_targets.clone());
         wake.use_hooks(plugins.hooks().clone());
-        let guard = Guard::new(GuardParts {
-            db: db.clone(),
-            tasks: tasks.clone(),
-            clock: Arc::clone(&clock),
-            zone: tasks.zone().clone(),
-            config: GuardConfig {
-                home: guard.config.home.clone().or_else(|| home_for_guard.clone()),
-                ..guard.config
-            },
-            judge: guard.judge,
-            remotes: guard.remotes,
-        });
         guard.use_memory(learning.clone(), facts.clone());
         guard.use_agents(approvals.clone(), db.agents(), agent_roots.clone());
         messaging.oks = Arc::new(crate::services::guard::send_tap::GuardOks::new(
@@ -2021,8 +2026,9 @@ fn linked_runners(
 struct BrowserWiring {
     engine: Arc<dyn BrowserEngine>,
     live_view: Option<String>,
-    desk: Arc<dyn TaskDesk>,
+    desk: Option<Arc<dyn TaskDesk>>,
     gate: Option<Arc<dyn StepGate>>,
+    guard: Guard,
     home: Option<PathBuf>,
     secrets_dir: PathBuf,
     extension_zip: Option<PathBuf>,
@@ -2047,13 +2053,21 @@ fn browser_service(
     mut kit: Kit,
     random: &Arc<dyn RandomSource>,
 ) -> (BrowserService, Kit) {
-    let gate = wiring.gate.unwrap_or_else(|| {
-        Arc::new(CardGate::new(
-            Arc::clone(&wiring.desk),
-            Arc::clone(&kit.clock),
-        ))
-    });
-    kit.desk = wiring.desk;
+    let (desk, gate): (Arc<dyn TaskDesk>, Arc<dyn StepGate>) = match wiring.desk {
+        Some(desk) => {
+            let gate = wiring.gate.unwrap_or_else(|| {
+                Arc::new(CardGate::new(Arc::clone(&desk), Arc::clone(&kit.clock)))
+            });
+            (desk, gate)
+        }
+        None => (
+            Arc::new(GuardDesk(wiring.guard.clone())),
+            wiring
+                .gate
+                .unwrap_or_else(|| Arc::new(GuardGate(wiring.guard))),
+        ),
+    };
+    kit.desk = desk;
     kit.gate = gate;
     let chrome = ChromeService::new(ChromeParts {
         store: db.chrome(),

@@ -165,6 +165,7 @@ pub(crate) fn room_tools() -> ToolSet {
         tool(browser::Snapshot),
         tool(browser::Click),
         tool(browser::Plan),
+        tool(browser::Gate),
         tool(browser::Type),
         tool(browser::Press),
         tool(browser::Autofill),
