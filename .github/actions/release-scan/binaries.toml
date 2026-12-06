@@ -36,3 +36,11 @@ condition = "AND"
 paths = ['''\.strings\.txt$''']
 regexTarget = "match"
 regexes = ['''@anthropic-aiclaude-codebinPackagesAnthropic\.ClaudeCode$''']
+
+[[allowlists]]
+description = "utoipa-axum crate author address compiled into emberhut-server via OpenApiRouter::new(), occasionally concatenated with adjacent string literals in .rodata"
+targetRules = ["email-address"]
+condition = "AND"
+paths = ['''\.strings\.txt$''']
+regexTarget = "match"
+regexes = ['''(?:^|Apache-2\.0|Kukkonen)juha7kukkonen@gmail\.com[A-Za-z]*$''']
