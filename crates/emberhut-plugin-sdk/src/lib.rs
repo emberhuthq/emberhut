@@ -1,0 +1,300 @@
+//! Emberhut Microkernel Plugin SDK (`ADR 0042`).
+//!
+//! Defines the narrow public contracts between the Emberhut microkernel (`emberhut-server`)
+//! and built-in or adapted domain plugins:
+//!
+//! - [`PluginManifest`], [`Capability`], [`HookKind`], [`UiSlotDecl`], [`PluginSlotKind`], and
+//!   [`PluginHealth`];
+//! - [`EmberhutPlugin`] lifecycle trait and [`PluginContext`] capability-checked injection;
+//! - Typed lifecycle hooks ([`BeforeTurnContextHook`], [`AfterTurnHook`], [`OnTaskEventHook`],
+//!   [`OnSignalEventHook`]) and [`HookRegistrar`];
+//! - Isolated [`PluginStoreHandle`] storage and read-only [`TaskReader`], [`RoomReader`],
+//!   [`TurnReader`];
+//! - Dynamic [`PluginTool`] / [`PluginToolRegistrar`], [`PluginRouter`] (`OpenApiRouter`), and
+//!   [`PluginEvent`] / [`KernelEventPublisher`].
+
+pub mod context;
+pub mod error;
+pub mod events;
+pub mod hooks;
+pub mod manifest;
+pub mod plugin;
+pub mod readers;
+pub mod router;
+pub mod storage;
+pub mod tools;
+
+pub use context::{PluginContext, PluginContextBuilder};
+pub use error::PluginError;
+pub use events::{EventPublisher, KernelEventPublisher, PluginEvent};
+pub use hooks::{
+    AfterTurnHook, BeforeTurnContextHook, ContextFrame, HookRegistrar, HookRegistrations,
+    OnSignalEventHook, OnTaskEventHook, SignalEvent, SignalUrgency, TaskLifecycleEvent,
+    TaskLifecycleKind, TurnCompletedEvent, TurnContextInput, TurnOutcome,
+};
+pub use manifest::{
+    Capability, HookKind, MAX_PLUGIN_ID_LEN, MigrationMeta, PluginHealth, PluginHealthStatus,
+    PluginManifest, PluginMigration, PluginSlotKind, UiSlotDecl, is_valid_plugin_id, table_prefix,
+};
+pub use plugin::EmberhutPlugin;
+pub use readers::{
+    RoomReader, RoomSummary, TaskReader, TaskSummary, TurnMessageSummary, TurnReader,
+};
+pub use router::PluginRouter;
+pub use storage::{PluginStorageBackend, PluginStoreHandle, SqlParam, SqlRow};
+pub use tools::{
+    AnyPluginTool, NoPluginArgs, PluginTool, PluginToolContext, PluginToolOutput,
+    PluginToolRegistrar, RegisteredPluginTool, ToolScope,
+};
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use emberhut_core::task::{Status, TaskId};
+    use emberhut_core::{MessageId, RoomId};
+    use futures_util::future::BoxFuture;
+    use garde::Validate;
+    use serde::Deserialize;
+    use utoipa::ToSchema;
+
+    use super::*;
+
+    const MINIMAL_MANIFEST: PluginManifest = PluginManifest {
+        id: "demo-plugin",
+        name: "Demo Plugin",
+        version: "0.1.0",
+        description: "Test plugin manifest",
+        capabilities: &[Capability::ReadTasks, Capability::RegisterTools],
+        hooks: &[HookKind::OnTaskEvent],
+        migrations: &[],
+        ui_slots: &[UiSlotDecl {
+            slot: PluginSlotKind::ChatRightRail,
+            slot_id: "demo-rail",
+            title: "Demo Rail",
+            description: None,
+            route: None,
+            priority: 10,
+        }],
+        settings_schema: None,
+        default_enabled: true,
+    };
+
+    #[derive(Debug)]
+    struct DummyTaskReader;
+
+    impl TaskReader for DummyTaskReader {
+        fn get_task(&self, _id: TaskId) -> BoxFuture<'_, Result<Option<TaskSummary>, PluginError>> {
+            Box::pin(async { Ok(None) })
+        }
+
+        fn list_open_tasks(
+            &self,
+            _limit: usize,
+        ) -> BoxFuture<'_, Result<Vec<TaskSummary>, PluginError>> {
+            Box::pin(async { Ok(Vec::new()) })
+        }
+    }
+
+    #[derive(Debug)]
+    struct DummyTaskHook;
+
+    impl OnTaskEventHook for DummyTaskHook {
+        fn on_task_event<'a>(
+            &'a self,
+            _event: &'a TaskLifecycleEvent,
+        ) -> BoxFuture<'a, Result<(), PluginError>> {
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    #[derive(Debug)]
+    struct DummyTurnHook;
+
+    impl BeforeTurnContextHook for DummyTurnHook {
+        fn before_turn_context<'a>(
+            &'a self,
+            _input: &'a TurnContextInput,
+        ) -> BoxFuture<'a, Result<Vec<ContextFrame>, PluginError>> {
+            Box::pin(async { Ok(Vec::new()) })
+        }
+    }
+
+    #[derive(Debug, Deserialize, ToSchema, Validate)]
+    struct EchoArgs {
+        #[garde(length(min = 1))]
+        text: String,
+        #[garde(skip)]
+        kind: Option<EchoKind>,
+    }
+
+    #[derive(Debug, Deserialize, ToSchema)]
+    #[serde(rename_all = "snake_case")]
+    enum EchoKind {
+        Plain,
+        Loud,
+    }
+
+    #[derive(Debug)]
+    struct EchoTool;
+
+    impl PluginTool for EchoTool {
+        type Args = EchoArgs;
+
+        fn name(&self) -> &'static str {
+            "demo_echo"
+        }
+
+        fn description(&self) -> &'static str {
+            "Echo text back"
+        }
+
+        fn call<'a>(
+            &'a self,
+            _ctx: &'a PluginToolContext,
+            args: Self::Args,
+        ) -> BoxFuture<'a, Result<PluginToolOutput, PluginError>> {
+            Box::pin(async move {
+                let prefix = match args.kind.unwrap_or(EchoKind::Plain) {
+                    EchoKind::Plain => "plain",
+                    EchoKind::Loud => "loud",
+                };
+                Ok(PluginToolOutput::text(format!("{prefix}: {}", args.text)))
+            })
+        }
+    }
+
+    #[test]
+    fn plugin_id_and_prefix_validation() {
+        assert!(is_valid_plugin_id("focus"));
+        assert!(is_valid_plugin_id("demo-plugin_2"));
+        assert!(!is_valid_plugin_id(""));
+        assert!(!is_valid_plugin_id("-bad"));
+        assert!(!is_valid_plugin_id("BadCase"));
+        assert!(!is_valid_plugin_id("has space"));
+        assert!(!is_valid_plugin_id("has.dot"));
+        assert_eq!(table_prefix("demo-plugin"), "plugin_demo_plugin_");
+    }
+
+    #[test]
+    fn slot_kind_serializes_to_documented_names() {
+        let pairs = [
+            (PluginSlotKind::ChatRightRail, "\"chat.rightRail\""),
+            (PluginSlotKind::SidebarSection, "\"sidebar.section\""),
+            (PluginSlotKind::TaskBadge, "\"task.badge\""),
+            (PluginSlotKind::CommandPalette, "\"command.palette\""),
+            (PluginSlotKind::SettingsPanel, "\"settings.panel\""),
+        ];
+        for (slot, expected) in pairs {
+            assert_eq!(serde_json::to_string(&slot).unwrap(), expected);
+        }
+    }
+
+    #[test]
+    fn context_enforces_declared_capabilities() {
+        let ctx = PluginContext::builder(MINIMAL_MANIFEST)
+            .with_task_reader(Arc::new(DummyTaskReader))
+            .build();
+        assert!(ctx.task_reader().is_ok());
+        assert!(matches!(
+            ctx.room_reader(),
+            Err(PluginError::CapabilityDenied {
+                capability: Capability::ReadRooms,
+                ..
+            })
+        ));
+        assert!(matches!(
+            ctx.plugin_store(),
+            Err(PluginError::CapabilityDenied {
+                capability: Capability::PluginStorage,
+                ..
+            })
+        ));
+        assert!(matches!(
+            ctx.event_publisher(),
+            Err(PluginError::CapabilityDenied {
+                capability: Capability::EmitEvents,
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn hook_registrar_rejects_undeclared_hooks_and_capabilities() {
+        let mut registrar = HookRegistrar::new(&MINIMAL_MANIFEST);
+        assert!(registrar.on_task_event(Arc::new(DummyTaskHook)).is_ok());
+        assert!(matches!(
+            registrar.on_before_turn_context(Arc::new(DummyTurnHook)),
+            Err(PluginError::HookNotDeclared {
+                hook: HookKind::BeforeTurnContext,
+                ..
+            })
+        ));
+
+        let missing_cap_manifest = PluginManifest {
+            capabilities: &[],
+            hooks: &[HookKind::OnTaskEvent],
+            ..MINIMAL_MANIFEST
+        };
+        let mut bad_reg = HookRegistrar::new(&missing_cap_manifest);
+        assert!(matches!(
+            bad_reg.on_task_event(Arc::new(DummyTaskHook)),
+            Err(PluginError::CapabilityDenied {
+                capability: Capability::ReadTasks,
+                ..
+            })
+        ));
+    }
+
+    #[tokio::test]
+    async fn tool_registrar_builds_standalone_schema_and_validates_args() {
+        let mut reg = PluginToolRegistrar::new(&MINIMAL_MANIFEST);
+        reg.register_room_tool(EchoTool).unwrap();
+        let err = reg.register_room_tool(EchoTool).unwrap_err();
+        assert!(matches!(err, PluginError::DuplicateTool(name) if name == "demo_echo"));
+
+        let registered = reg.into_tools();
+        assert_eq!(registered.len(), 1);
+        let schema = registered[0].tool.input_schema();
+        assert_eq!(schema["type"], "object");
+        assert!(schema["$defs"]["EchoKind"]["enum"].is_array());
+        assert!(!schema.to_string().contains("#/components/schemas/"));
+
+        let ctx = PluginToolContext {
+            room: RoomId::MAIN,
+            worker: None,
+            session: None,
+            runner: false,
+            hut: None,
+        };
+        let bad = registered[0]
+            .tool
+            .call(&ctx, serde_json::json!({ "text": "" }))
+            .await;
+        assert!(matches!(bad, Err(PluginError::ToolInvalid(_))));
+
+        let ok = registered[0]
+            .tool
+            .call(&ctx, serde_json::json!({ "text": "hello", "kind": "loud" }))
+            .await
+            .unwrap();
+        assert!(!ok.is_error);
+
+        // Sanity-check summary structs compile and retain fields cleanly.
+        let _input = TurnContextInput {
+            room: RoomId::MAIN,
+            message_id: MessageId::new(1),
+            prompt_preview: "hi".to_owned(),
+            active_task_id: None,
+            remaining_token_budget: 512,
+        };
+        let _summary = TaskSummary {
+            id: TaskId::new(1),
+            title: "t".to_owned(),
+            status: Status::Todo,
+            updated_at: jiff::Timestamp::UNIX_EPOCH,
+            parent: None,
+            project: None,
+        };
+    }
+}

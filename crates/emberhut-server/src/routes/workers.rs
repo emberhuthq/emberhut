@@ -17,7 +17,7 @@ use emberhut_core::task::TaskId;
 use serde_json::Value;
 
 use crate::app::AppState;
-use crate::mcp::tools::{PLAN_TOOLS, ToolContext, ToolSet, agent_worker_tools, worker_tools};
+use crate::mcp::tools::{PLAN_TOOLS, ToolContext, ToolSet};
 use crate::mcp::{self, Answer};
 use crate::services::agents::scope::TaskOwner;
 
@@ -145,9 +145,11 @@ pub(super) async fn worker_tools_of(
                     RoomId::MAIN
                 }
             };
-            (room, worker_tools(ultra))
+            (room, app.plugins().tools().worker_tools(ultra))
         }
-        Ok(TaskOwner::Agent(agent)) => (agent.room, agent_worker_tools(ultra)),
+        Ok(TaskOwner::Agent(agent)) => {
+            (agent.room, app.plugins().tools().agent_worker_tools(ultra))
+        }
         Ok(TaskOwner::Orphaned) => (RoomId::MAIN, ToolSet::new(Vec::new())),
         Err(error) => {
             tracing::error!(%error, "could not read whose a task is");

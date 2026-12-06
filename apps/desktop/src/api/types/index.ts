@@ -6,5 +6,6 @@ export * from "./approvals.ts";
 export * from "./runtime.ts";
 export * from "./agentPermissions.ts";
 export * from "./roomNotifications.ts";
+export * from "./plugins.ts";
 export * from "./workspace.ts";
 export * from "./state.ts";

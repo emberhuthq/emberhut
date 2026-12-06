@@ -54,6 +54,7 @@ mod paired_runners;
 mod pairing;
 mod parties;
 mod pinned_messages;
+mod plugins;
 mod projects;
 mod pulls;
 mod push;
@@ -108,6 +109,10 @@ pub use paired_runners::{PairedRunner, PairedRunnerStore, RunnerPairing, RunnerR
 pub use pairing::{PairingStore, Redemption};
 pub use parties::PartyStore;
 pub use pinned_messages::{PinError, PinnedMessageStore};
+pub use plugins::{
+    AppliedPluginMigration, PluginMigrationInput, PluginStore, PluginStoreError, SettingNamespace,
+    SqlValue, validate_plugin_sql,
+};
 pub use projects::{ProjectStore, ProjectStoreError};
 pub use pulls::{PullStore, RemoteFile};
 pub use push::PushStore;
@@ -621,6 +626,15 @@ impl Database {
     #[must_use]
     pub fn parties(&self) -> PartyStore {
         PartyStore::new(self.conn.clone())
+    }
+
+    /// Namespace-isolated SQL and settings store bound to `plugin_id`'s `plugin_<id>_*` tables.
+    ///
+    /// # Errors
+    ///
+    /// [`PluginStoreError::InvalidPluginId`] when `plugin_id` violates `[a-z0-9][a-z0-9_-]*`.
+    pub fn plugin_store(&self, plugin_id: &str) -> Result<PluginStore, PluginStoreError> {
+        PluginStore::new(self.conn.clone(), plugin_id)
     }
 
     /// Closes every connection, after the ones in use are returned.

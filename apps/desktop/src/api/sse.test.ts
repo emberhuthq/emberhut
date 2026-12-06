@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { decodeRoomContextEvent, decodeRoomNotificationsEvent, decodeRoomStreamEvent, decodeTaskLiveEvent, parseSse } from "./sse.ts";
+import {
+  decodePluginLiveEvent,
+  decodeRoomContextEvent,
+  decodeRoomNotificationsEvent,
+  decodeRoomStreamEvent,
+  decodeTaskLiveEvent,
+  parseSse,
+} from "./sse.ts";
 
 function streamFromChunks(chunks: string[]): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
@@ -162,5 +169,26 @@ describe("SSE parser and v3 event decoder", () => {
     expect(
       decodeTaskLiveEvent(JSON.stringify({ taskId: 42, status: "todo", state: "todo", idle: { code: 123 }, updatedAt: "x" })),
     ).toBeUndefined();
+  });
+
+  it("decodes plugin_event SSE payloads and rejects malformed frames", () => {
+    const evt = decodePluginLiveEvent(
+      JSON.stringify({
+        pluginId: "demo",
+        topic: "demo.updated",
+        payload: { count: 2 },
+        timestamp: "2026-12-06T10:00:00.000Z",
+      }),
+    );
+    expect(evt).toEqual({
+      pluginId: "demo",
+      topic: "demo.updated",
+      payload: { count: 2 },
+      timestamp: "2026-12-06T10:00:00.000Z",
+    });
+
+    expect(decodePluginLiveEvent("{bad")).toBeUndefined();
+    expect(decodePluginLiveEvent(JSON.stringify({ pluginId: "demo", topic: "t", timestamp: "now" }))).toBeUndefined();
+    expect(decodePluginLiveEvent(JSON.stringify({ pluginId: 123, topic: "t", payload: null, timestamp: "now" }))).toBeUndefined();
   });
 });

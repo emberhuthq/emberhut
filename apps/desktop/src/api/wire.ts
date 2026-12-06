@@ -27,6 +27,7 @@ export const SSE_EVENTS = {
   ROOM_CONTEXT: "room_context",
   ROOM_NOTIFICATIONS: "room_notifications",
   TASK_LIVE: "task_live",
+  PLUGIN_EVENT: "plugin_event",
 } as const;
 
 export const LIVE_STEP_KIND = {

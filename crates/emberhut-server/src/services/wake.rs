@@ -121,6 +121,7 @@ struct Inner {
     clock: Arc<dyn Clock>,
     budget: Mutex<WakeBudget>,
     targets: OnceLock<RoomTargetService>,
+    hooks: OnceLock<crate::plugins::HookBus>,
     offline_since: Mutex<HashMap<RoomId, (Timestamp, bool)>>,
     /// One change of the check-ins or the watches at a time (each is read, changed, written).
     writing: tokio::sync::Mutex<()>,
@@ -177,6 +178,7 @@ impl WakeService {
                 clock,
                 budget: Mutex::default(),
                 targets: OnceLock::new(),
+                hooks: OnceLock::new(),
                 offline_since: Mutex::default(),
                 writing: tokio::sync::Mutex::new(()),
             }),
@@ -187,6 +189,11 @@ impl WakeService {
     /// falling back to the server.
     pub fn use_targets(&self, targets: RoomTargetService) {
         drop(self.inner.targets.set(targets));
+    }
+
+    /// Binds [`crate::plugins::HookBus`] so inbound wake events invoke `on_signal_event`.
+    pub fn use_hooks(&self, hooks: crate::plugins::HookBus) {
+        drop(self.inner.hooks.set(hooks));
     }
 
     /// Wakes `room` immediately if its pending events qualify (e.g. after its hut returns online).
@@ -250,10 +257,28 @@ impl WakeService {
     ///
     /// [`DbError`].
     pub async fn event(&self, room: RoomId, kind: &str, text: &str) -> Result<(), DbError> {
+        let now = self.now();
         self.inner
             .events
-            .add(NewEvent::new(room, kind, text), self.now())
+            .add(NewEvent::new(room, kind, text), now)
             .await?;
+        if let Some(hooks) = self.inner.hooks.get() {
+            let urgency = match kind {
+                "important" | "urgent" | "alarm" => emberhut_plugin_sdk::SignalUrgency::High,
+                _ => emberhut_plugin_sdk::SignalUrgency::Normal,
+            };
+            hooks.on_signal_event(emberhut_plugin_sdk::SignalEvent {
+                id: format!("wake:{}:{now}", room.get()),
+                source: format!("wake:{kind}"),
+                kind: kind.to_owned(),
+                room: Some(room),
+                actor: None,
+                timestamp: now,
+                urgency,
+                summary: emberhut_core::message::preview(text, 240),
+                payload: serde_json::json!({ "room": room.get(), "kind": kind }),
+            });
+        }
         Ok(())
     }
 

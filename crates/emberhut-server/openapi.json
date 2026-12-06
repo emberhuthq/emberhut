@@ -610,7 +610,7 @@
         ],
         "responses": {
           "200": {
-            "description": "A text/event-stream whose every unnamed event's data is a LiveEvent: a Live object while the assistant works, null when its turn has ended; an event named approvals carries an ApprovalsEvent when an approval request changes; an event named room_notifications carries a RoomNotificationsEvent when per-room notification preferences change; an event named room_context carries a RoomContextEvent when this room's conversation context usage updates or resets; an event named rooms carries a RoomsEvent when a room is created, updated, archived, or restored; an event named task_live carries a TaskLiveEvent when a task worker starts, updates its activity step, or ends",
+            "description": "A text/event-stream whose every unnamed event's data is a LiveEvent: a Live object while the assistant works, null when its turn has ended; an event named approvals carries an ApprovalsEvent when an approval request changes; an event named room_notifications carries a RoomNotificationsEvent when per-room notification preferences change; an event named room_context carries a RoomContextEvent when this room's conversation context usage updates or resets; an event named rooms carries a RoomsEvent when a room is created, updated, archived, or restored; an event named task_live carries a TaskLiveEvent when a task worker starts, updates its activity step, or ends; an event named plugin_event carries a PluginLiveEvent emitted by a plugin or the kernel",
             "content": {
               "text/event-stream": {
                 "schema": {
@@ -11805,6 +11805,42 @@
         }
       }
     },
+    "/api/plugins": {
+      "get": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Registered microkernel plugins, their capabilities, mounted route prefixes, UI slot\ndescriptors, and live health.",
+        "operationId": "list",
+        "responses": {
+          "200": {
+            "description": "Registered microkernel plugins, their health, routes, and UI slots",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginsPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/family/{route}": {
       "get": {
         "tags": [
@@ -22858,6 +22894,265 @@
           }
         }
       },
+      "PluginDescriptor": {
+        "type": "object",
+        "description": "Discovery record for one registered microkernel plugin returned by `GET /api/plugins`.",
+        "required": [
+          "id",
+          "name",
+          "version",
+          "description",
+          "enabled",
+          "defaultEnabled",
+          "health"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Unique plugin identifier (`[a-z0-9_-]+`)."
+          },
+          "name": {
+            "type": "string",
+            "description": "Display title."
+          },
+          "version": {
+            "type": "string",
+            "description": "Semantic version string."
+          },
+          "description": {
+            "type": "string",
+            "description": "Concise summary."
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether the plugin is currently active."
+          },
+          "defaultEnabled": {
+            "type": "boolean",
+            "description": "Whether the plugin defaults to enabled without explicit settings override."
+          },
+          "capabilities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Declared kernel capabilities (`read_tasks`, `plugin_storage`, ...)."
+          },
+          "hooks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Declared lifecycle hooks (`before_turn_context`, ...)."
+          },
+          "migrations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginMigrationInfo"
+            },
+            "description": "Declared storage migrations."
+          },
+          "uiSlots": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginUiSlot"
+            },
+            "description": "Declared UI slot contributions."
+          },
+          "routePrefix": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Mounted HTTP route prefix (`/api/plugins/<id>`) when the plugin registered routes."
+          },
+          "settingsSchema": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional JSON Schema string describing plugin settings."
+          },
+          "health": {
+            "$ref": "#/components/schemas/PluginHealthInfo",
+            "description": "Merged operational health snapshot."
+          }
+        }
+      },
+      "PluginHealthInfo": {
+        "type": "object",
+        "description": "Health snapshot reported for a registered plugin.",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/PluginHealthStatus",
+            "description": "Operational health status."
+          },
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional human-readable diagnostic summary."
+          },
+          "consecutiveFailures": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Consecutive kernel hook/runtime failures.",
+            "minimum": 0
+          },
+          "totalFailures": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Cumulative failures since server start.",
+            "minimum": 0
+          },
+          "lastError": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Most recent error or panic summary, if any."
+          },
+          "checkedAt": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp",
+                "description": "Timestamp when health was last updated or probed."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "PluginHealthStatus": {
+        "type": "string",
+        "description": "One of: healthy, degraded, circuit_open, disabled, failed. A newer server may send another word; clients keep it as it is.",
+        "examples": [
+          "healthy",
+          "degraded",
+          "circuit_open",
+          "disabled",
+          "failed"
+        ]
+      },
+      "PluginLiveEvent": {
+        "type": "object",
+        "description": "Live SSE frame emitted on `GET /api/live` under `event: plugin_event`.",
+        "required": [
+          "pluginId",
+          "topic",
+          "payload",
+          "emittedAt"
+        ],
+        "properties": {
+          "pluginId": {
+            "type": "string",
+            "description": "Originating plugin identifier."
+          },
+          "topic": {
+            "type": "string",
+            "description": "Namespaced topic string."
+          },
+          "payload": {
+            "description": "Arbitrary JSON payload emitted by the plugin."
+          },
+          "emittedAt": {
+            "$ref": "#/components/schemas/Timestamp",
+            "description": "Timestamp when the event was published onto `KernelEventBus`."
+          }
+        }
+      },
+      "PluginMigrationInfo": {
+        "type": "object",
+        "description": "Versioned storage migration metadata declared by a plugin.",
+        "required": [
+          "version",
+          "name"
+        ],
+        "properties": {
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Strictly positive migration version.",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string",
+            "description": "Short migration name."
+          }
+        }
+      },
+      "PluginSlotKind": {
+        "type": "string",
+        "description": "One of: chat.rightRail, sidebar.section, task.badge, command.palette, settings.panel. A newer server may send another word; clients keep it as it is.",
+        "examples": [
+          "chat.rightRail",
+          "sidebar.section",
+          "task.badge",
+          "command.palette",
+          "settings.panel"
+        ]
+      },
+      "PluginUiSlot": {
+        "type": "object",
+        "description": "UI slot contribution exposed by a plugin.",
+        "required": [
+          "slot",
+          "slotId",
+          "title"
+        ],
+        "properties": {
+          "slot": {
+            "$ref": "#/components/schemas/PluginSlotKind",
+            "description": "Host anchor where the slot mounts."
+          },
+          "slotId": {
+            "type": "string",
+            "description": "Plugin-unique slot identifier."
+          },
+          "title": {
+            "type": "string",
+            "description": "Human-readable slot title."
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional subtitle or tooltip description."
+          },
+          "route": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional deep-link or plugin-relative route."
+          },
+          "priority": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Ordering hint (higher renders earlier)."
+          }
+        }
+      },
+      "PluginsPage": {
+        "type": "object",
+        "description": "Response body of `GET /api/plugins`.",
+        "properties": {
+          "plugins": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginDescriptor"
+            },
+            "description": "Registered microkernel plugins, in registration order."
+          }
+        }
+      },
       "Point": {
         "type": "object",
         "description": "A 5-minute point of a machine's day: the worst of its samples.",
@@ -31852,6 +32147,10 @@
     {
       "name": "approvals",
       "description": "Approval requests: what an agent's outward step waits on, decided once by its approver"
+    },
+    {
+      "name": "plugins",
+      "description": "Microkernel plugins, health, routes, and declarative UI slots"
     },
     {
       "name": "meta",

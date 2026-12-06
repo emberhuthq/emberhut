@@ -8,7 +8,7 @@
 //! instead, so nothing of the owner's chats reaches an agent.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use base64::Engine as _;
 use emberhut_core::event::NewEvent;
@@ -38,6 +38,7 @@ pub struct Context {
     pub(super) secrets: Secrets,
     pub(super) card_oks_only: bool,
     locks: Arc<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>>,
+    hooks: Arc<OnceLock<crate::plugins::HookBus>>,
 }
 
 /// What a [`Context`] is made of.
@@ -89,7 +90,12 @@ impl Context {
             secrets: parts.secrets,
             card_oks_only: parts.card_oks_only,
             locks: Arc::default(),
+            hooks: Arc::default(),
         }
+    }
+
+    pub(super) fn use_hooks(&self, hooks: crate::plugins::HookBus) {
+        drop(self.hooks.set(hooks));
     }
 
     /// What time it is.
@@ -143,10 +149,41 @@ impl Context {
     /// once under `key`.
     pub(super) async fn event(&self, room: RoomId, kind: &str, text: String, key: Option<String>) {
         let room = self.owners_room(room).await;
+        let now = self.now();
+        let summary = emberhut_core::message::preview(&text, 240);
+        let key_meta = key.clone();
         let mut event = NewEvent::new(room, kind, text);
         event.key = key;
-        if let Err(error) = self.events.add(event, self.now()).await {
-            tracing::warn!(%error, %room, kind, "an event was not kept");
+        match self.events.add(event, now).await {
+            Ok(_) => {
+                if let Some(hooks) = self.hooks.get() {
+                    let urgency = if kind == "important" {
+                        emberhut_plugin_sdk::SignalUrgency::High
+                    } else {
+                        emberhut_plugin_sdk::SignalUrgency::Normal
+                    };
+                    hooks.on_signal_event(emberhut_plugin_sdk::SignalEvent {
+                        id: key_meta
+                            .clone()
+                            .unwrap_or_else(|| format!("messaging:{kind}:{}:{now}", room.get())),
+                        source: format!("messaging:{kind}"),
+                        kind: kind.to_owned(),
+                        room: Some(room),
+                        actor: None,
+                        timestamp: now,
+                        urgency,
+                        summary,
+                        payload: serde_json::json!({
+                            "room": room.get(),
+                            "kind": kind,
+                            "key": key_meta,
+                        }),
+                    });
+                }
+            }
+            Err(error) => {
+                tracing::warn!(%error, %room, kind, "an event was not kept");
+            }
         }
     }
 

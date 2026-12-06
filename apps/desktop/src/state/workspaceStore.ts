@@ -11,6 +11,8 @@ import type {
   Live,
   MessageTrace,
   PinnedMessage,
+  PluginDescriptor,
+  PluginLiveEvent,
   QueuedMessage,
   QuoteInput,
   RoomAccountPage,
@@ -179,6 +181,9 @@ export interface WorkspaceState {
   liveTurn: Live | null;
   taskLiveById: Record<number, TaskLiveEvent>;
   taskLiveSeq: number;
+  plugins: PluginDescriptor[];
+  pluginsLoaded: boolean;
+  pluginEvents: PluginLiveEvent[];
   deepLinkSeq: number;
 
   // Setup & actions
@@ -268,10 +273,14 @@ export interface WorkspaceState {
   updateRoomNotifications: (roomId: number, patch: RoomNotificationPatch) => Promise<RoomNotificationPage>;
   applyRoomNotificationsEvent: (event: RoomNotificationsEvent) => void;
   applyTaskLiveEvent: (event: TaskLiveEvent) => void;
+  refreshPlugins: () => Promise<void>;
+  applyPluginEvent: (event: PluginLiveEvent) => void;
 
   syncThemeToServer: (change: ThemeChange) => Promise<ThemePage | null>;
   dispose: () => void;
 }
+
+const MAX_PLUGIN_EVENTS = 50;
 
 function mergeMessagesById(older: readonly ChatMsg[], newer: readonly ChatMsg[]): ChatMsg[] {
   const byId = new Map<number, ChatMsg>();
@@ -718,6 +727,9 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
               .catch(() => undefined);
           }
         },
+        onPluginEvent: (evt) => {
+          store.getState().applyPluginEvent(evt);
+        },
       })
       .catch(() => undefined);
 
@@ -807,6 +819,9 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
       liveTurn: options.demoMode === "live" || options.demoMode === "queue" ? PREVIEW_LIVE_TURN : null,
       taskLiveById: {},
       taskLiveSeq: 0,
+      plugins: [],
+      pluginsLoaded: false,
+      pluginEvents: [],
       deepLinkSeq: 0,
 
       getClient: () => client,
@@ -954,6 +969,9 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
           liveTurn: demoMode === "live" || demoMode === "queue" ? PREVIEW_LIVE_TURN : null,
           taskLiveById: {},
           taskLiveSeq: 0,
+          plugins: [],
+          pluginsLoaded: false,
+          pluginEvents: [],
           reportPane:
             demoMode === "report"
               ? {
@@ -1105,7 +1123,11 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
         lastThemeSyncCallback = onThemePage ?? options.onThemeSync ?? lastThemeSyncCallback;
         lastSeenThemeAt = null;
         initialThemeFetchInFlight = true;
-        const [stateResult, themeResult] = await Promise.allSettled([client.getStateCached(room, true), client.getTheme()]);
+        const [stateResult, themeResult, pluginsResult] = await Promise.allSettled([
+          client.getStateCached(room, true),
+          client.getTheme(),
+          client.getPlugins(),
+        ]);
         if (themeResult.status === "fulfilled" && themeResult.value?.choice) {
           lastSeenThemeAt = themeResult.value.choice.at ?? null;
           lastThemeSyncCallback?.(themeResult.value);
@@ -1120,6 +1142,9 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
           set({
             lastError: stateResult.reason instanceof Error ? stateResult.reason.message : "Failed to connect",
           });
+        }
+        if (pluginsResult.status === "fulfilled") {
+          set({ plugins: pluginsResult.value.plugins, pluginsLoaded: true });
         }
         initialThemeFetchInFlight = false;
 
@@ -2033,6 +2058,21 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
         if (next.connectionMode !== "preview" && next.primaryUrl && next.state) {
           persistWorkspaceSnapshot(next.primaryUrl, next.state.room, next.state);
         }
+      },
+
+      refreshPlugins: async () => {
+        if (!client || get().connectionMode === "preview") return;
+        const page = await client.getPlugins();
+        set({ plugins: page.plugins, pluginsLoaded: true });
+      },
+
+      applyPluginEvent: (event) => {
+        set((s) => {
+          const next = [...s.pluginEvents, event];
+          return {
+            pluginEvents: next.length > MAX_PLUGIN_EVENTS ? next.slice(next.length - MAX_PLUGIN_EVENTS) : next,
+          };
+        });
       },
 
       syncThemeToServer: async (change) => {

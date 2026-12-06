@@ -584,6 +584,14 @@ impl ToolSet {
         }
         self
     }
+
+    /// Appends `extra` tools, replacing any earlier entry with the same name.
+    pub(crate) fn extend(&mut self, extra: Vec<Box<dyn AnyTool>>) {
+        for tool in extra {
+            self.tools.retain(|kept| kept.name() != tool.name());
+            self.tools.push(tool);
+        }
+    }
 }
 
 #[cfg(test)]

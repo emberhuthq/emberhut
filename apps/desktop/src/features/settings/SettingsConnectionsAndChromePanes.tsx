@@ -35,6 +35,7 @@ import {
   PREVIEW_WHATSAPP,
 } from "@/features/phase4PreviewData.ts";
 import { getDesktopBridge } from "@/platform/bridge.ts";
+import { PluginSlot } from "@/plugins/PluginSlot.tsx";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import {
   buildConnectionsHubItems,
@@ -1503,6 +1504,8 @@ export function SettingsConnectionsPane({ initialPluginId }: SettingsConnections
           </CardBody>
         </Card>
       )}
+
+      <PluginSlot slot="settings.panel" context={{ pane: "connections" }} />
 
       <WhatsAppSetupModal
         open={waModalOpen}

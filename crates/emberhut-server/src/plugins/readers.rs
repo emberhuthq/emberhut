@@ -1,0 +1,280 @@
+//! Read-only kernel reader implementations (`TaskReader`, `RoomReader`, `TurnReader`) and
+//! `PluginStorageBackend` bridging `emberhut_db::PluginStore`.
+
+use emberhut_core::RoomId;
+use emberhut_core::message::{Author, HistoryQuery};
+use emberhut_core::task::TaskId;
+use emberhut_db::{MessageStore, PluginStore, RoomStore, SqlValue, TaskStore};
+use emberhut_plugin_sdk::{
+    PluginError, PluginStorageBackend, RoomReader, RoomSummary, SqlParam, SqlRow, TaskReader,
+    TaskSummary, TurnMessageSummary, TurnReader,
+};
+use futures_util::future::BoxFuture;
+use serde_json::Value;
+
+/// Read-only adapter exposing [`TaskStore`] via [`TaskReader`].
+#[derive(Clone, Debug)]
+pub struct KernelTaskReader {
+    tasks: TaskStore,
+}
+
+impl KernelTaskReader {
+    /// Wraps `tasks`.
+    #[must_use]
+    pub fn new(tasks: TaskStore) -> Self {
+        Self { tasks }
+    }
+}
+
+impl TaskReader for KernelTaskReader {
+    fn get_task(&self, id: TaskId) -> BoxFuture<'_, Result<Option<TaskSummary>, PluginError>> {
+        Box::pin(async move {
+            let task = self
+                .tasks
+                .get(id)
+                .await
+                .map_err(|err| PluginError::Storage(err.to_string()))?;
+            Ok(task.map(|t| TaskSummary {
+                id: t.id,
+                title: t.title,
+                status: t.status,
+                updated_at: t.updated,
+                parent: t.parent,
+                project: t.pid,
+            }))
+        })
+    }
+
+    fn list_open_tasks(
+        &self,
+        limit: usize,
+    ) -> BoxFuture<'_, Result<Vec<TaskSummary>, PluginError>> {
+        Box::pin(async move {
+            let mut tasks = self
+                .tasks
+                .open()
+                .await
+                .map_err(|err| PluginError::Storage(err.to_string()))?;
+            tasks.sort_by_key(|a| std::cmp::Reverse(a.updated));
+            tasks.truncate(limit);
+            Ok(tasks
+                .into_iter()
+                .map(|t| TaskSummary {
+                    id: t.id,
+                    title: t.title,
+                    status: t.status,
+                    updated_at: t.updated,
+                    parent: t.parent,
+                    project: t.pid,
+                })
+                .collect())
+        })
+    }
+}
+
+/// Read-only adapter exposing [`RoomStore`] via [`RoomReader`].
+#[derive(Clone, Debug)]
+pub struct KernelRoomReader {
+    rooms: RoomStore,
+}
+
+impl KernelRoomReader {
+    /// Wraps `rooms`.
+    #[must_use]
+    pub fn new(rooms: RoomStore) -> Self {
+        Self { rooms }
+    }
+}
+
+impl RoomReader for KernelRoomReader {
+    fn get_room(&self, id: RoomId) -> BoxFuture<'_, Result<Option<RoomSummary>, PluginError>> {
+        Box::pin(async move {
+            let room = self
+                .rooms
+                .get(id)
+                .await
+                .map_err(|err| PluginError::Storage(err.to_string()))?;
+            Ok(room.map(|r| RoomSummary {
+                id: r.id,
+                name: r.name.clone(),
+                task: r.task,
+                archived: r.is_archived(),
+            }))
+        })
+    }
+
+    fn list_rooms(&self) -> BoxFuture<'_, Result<Vec<RoomSummary>, PluginError>> {
+        Box::pin(async move {
+            let rooms = self
+                .rooms
+                .list()
+                .await
+                .map_err(|err| PluginError::Storage(err.to_string()))?;
+            Ok(rooms
+                .into_iter()
+                .map(|r| RoomSummary {
+                    archived: r.is_archived(),
+                    id: r.id,
+                    name: r.name,
+                    task: r.task,
+                })
+                .collect())
+        })
+    }
+}
+
+/// Read-only adapter exposing [`MessageStore`] via [`TurnReader`].
+#[derive(Clone, Debug)]
+pub struct KernelTurnReader {
+    messages: MessageStore,
+}
+
+impl KernelTurnReader {
+    /// Wraps `messages`.
+    #[must_use]
+    pub fn new(messages: MessageStore) -> Self {
+        Self { messages }
+    }
+}
+
+impl TurnReader for KernelTurnReader {
+    fn recent_messages(
+        &self,
+        room: RoomId,
+        limit: usize,
+    ) -> BoxFuture<'_, Result<Vec<TurnMessageSummary>, PluginError>> {
+        Box::pin(async move {
+            let capped = u64::try_from(limit.min(200)).unwrap_or(200);
+            let messages = if capped == 0 {
+                Vec::new()
+            } else {
+                let page = self
+                    .messages
+                    .latest_page(room, capped)
+                    .await
+                    .map_err(|err| PluginError::Storage(err.to_string()))?;
+                if page.messages.is_empty() {
+                    self.messages
+                        .page(room, HistoryQuery::default())
+                        .await
+                        .map_err(|err| PluginError::Storage(err.to_string()))?
+                } else {
+                    page.messages
+                }
+            };
+            Ok(messages
+                .into_iter()
+                .map(|m| TurnMessageSummary {
+                    id: m.id,
+                    room: m.room,
+                    author: match m.author {
+                        Author::User => "owner".to_owned(),
+                        Author::Assistant => "assistant".to_owned(),
+                        Author::Event => "event".to_owned(),
+                    },
+                    text: m.text,
+                    created_at: m.created_at,
+                })
+                .collect())
+        })
+    }
+}
+
+/// Kernel adapter exposing [`emberhut_db::PluginStore`] through [`PluginStorageBackend`].
+#[derive(Clone, Debug)]
+pub struct DbPluginStorage {
+    store: PluginStore,
+}
+
+impl DbPluginStorage {
+    /// Wraps `store`.
+    #[must_use]
+    pub fn new(store: PluginStore) -> Self {
+        Self { store }
+    }
+}
+
+fn map_param(param: SqlParam) -> SqlValue {
+    match param {
+        SqlParam::Null => SqlValue::Null,
+        SqlParam::Integer(v) => SqlValue::Integer(v),
+        SqlParam::Real(v) => SqlValue::Real(v),
+        SqlParam::Text(v) => SqlValue::Text(v),
+        SqlParam::Blob(v) => SqlValue::Blob(v),
+    }
+}
+
+impl PluginStorageBackend for DbPluginStorage {
+    fn plugin_id(&self) -> &str {
+        self.store.plugin_id()
+    }
+
+    fn table_prefix(&self) -> &str {
+        self.store.table_prefix()
+    }
+
+    fn execute<'a>(
+        &'a self,
+        sql: &'a str,
+        params: Vec<SqlParam>,
+    ) -> BoxFuture<'a, Result<u64, PluginError>> {
+        Box::pin(async move {
+            let mapped = params.into_iter().map(map_param).collect();
+            self.store
+                .execute(sql, mapped)
+                .await
+                .map_err(|err| PluginError::Storage(err.to_string()))
+        })
+    }
+
+    fn query<'a>(
+        &'a self,
+        sql: &'a str,
+        params: Vec<SqlParam>,
+    ) -> BoxFuture<'a, Result<Vec<SqlRow>, PluginError>> {
+        Box::pin(async move {
+            let mapped = params.into_iter().map(map_param).collect();
+            self.store
+                .query(sql, mapped)
+                .await
+                .map_err(|err| PluginError::Storage(err.to_string()))
+        })
+    }
+
+    fn get_setting<'a>(
+        &'a self,
+        key: &'a str,
+    ) -> BoxFuture<'a, Result<Option<Value>, PluginError>> {
+        Box::pin(async move {
+            self.store
+                .settings()
+                .get_json(key)
+                .await
+                .map_err(|err| PluginError::Storage(err.to_string()))
+        })
+    }
+
+    fn set_setting<'a>(
+        &'a self,
+        key: &'a str,
+        value: Value,
+    ) -> BoxFuture<'a, Result<(), PluginError>> {
+        Box::pin(async move {
+            self.store
+                .settings()
+                .set_json(key, &value)
+                .await
+                .map_err(|err| PluginError::Storage(err.to_string()))
+        })
+    }
+
+    fn delete_setting<'a>(&'a self, key: &'a str) -> BoxFuture<'a, Result<(), PluginError>> {
+        Box::pin(async move {
+            self.store
+                .settings()
+                .delete(key)
+                .await
+                .map_err(|err| PluginError::Storage(err.to_string()))
+        })
+    }
+}

@@ -139,6 +139,7 @@ pub struct MessagingParts {
 /// Every messaging service, wired once. Cheap to clone.
 #[derive(Clone, Debug)]
 pub struct Messaging {
+    ctx: Context,
     slack: SlackService,
     gmail: GmailService,
     voice: VoiceNotes,
@@ -220,7 +221,7 @@ impl Messaging {
         );
         let whatsapp_send = WhatsAppSend::new(ctx.clone(), Arc::clone(&deps.mac), deps.wa_web);
         let news = News::new(NewsParts {
-            ctx,
+            ctx: ctx.clone(),
             mac: Arc::clone(&deps.mac),
             slack: slack.clone(),
             gmail: gmail.clone(),
@@ -236,6 +237,7 @@ impl Messaging {
             parts.clock,
         );
         Self {
+            ctx,
             slack,
             gmail,
             voice,
@@ -244,6 +246,11 @@ impl Messaging {
             messages,
             news,
         }
+    }
+
+    /// Binds [`crate::plugins::HookBus`] so ingested signals dispatch `on_signal_event`.
+    pub fn use_hooks(&self, hooks: crate::plugins::HookBus) {
+        self.ctx.use_hooks(hooks);
     }
 
     /// The owner's Slack.

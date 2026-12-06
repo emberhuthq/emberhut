@@ -13,6 +13,9 @@ use emberhut_api::node::{
     DropNodeLinkReply, NodeCard, NodeCardResponse, NodeLink, NodeLinksResponse, RollupMeta,
     SetNodeCardRequest, SetNodeLinkReply, SetNodeLinkRequest,
 };
+use emberhut_api::plugins::{
+    PluginDescriptor, PluginHealthInfo, PluginLiveEvent, PluginUiSlot, PluginsPage,
+};
 use emberhut_api::releases::ReleaseFeed;
 use emberhut_api::room_account::{RoomAccountBadge, RoomAccountChange, RoomAccountPage};
 use emberhut_api::room_context::{RoomContextEvent, RoomContextUsage};
@@ -106,6 +109,11 @@ fn document() -> Value {
     components = with::<TaskAnswers>(components);
     components = with::<ClaudeCliStatus>(components);
     components = with::<TaskIdle>(components);
+    components = with::<PluginHealthInfo>(components);
+    components = with::<PluginUiSlot>(components);
+    components = with::<PluginDescriptor>(components);
+    components = with::<PluginsPage>(components);
+    components = with::<PluginLiveEvent>(components);
     components = with::<TaskLiveEvent>(components);
     let json = OpenApiBuilder::new()
         .components(Some(components.build()))
@@ -223,6 +231,37 @@ fn schemas_use_the_wire_names() {
         );
     }
     assert!(properties(&document, "AgentPermissionsRequest").contains_key("mode"));
+}
+
+#[test]
+fn plugin_schemas_use_the_wire_names() {
+    let document = document();
+    assert!(properties(&document, "PluginsPage").contains_key("plugins"));
+    for key in [
+        "id",
+        "name",
+        "version",
+        "description",
+        "enabled",
+        "defaultEnabled",
+        "capabilities",
+        "hooks",
+        "migrations",
+        "uiSlots",
+        "routePrefix",
+        "health",
+    ] {
+        assert!(
+            properties(&document, "PluginDescriptor").contains_key(key),
+            "{key}"
+        );
+    }
+    for key in ["pluginId", "topic", "payload", "emittedAt"] {
+        assert!(
+            properties(&document, "PluginLiveEvent").contains_key(key),
+            "{key}"
+        );
+    }
 }
 
 #[test]

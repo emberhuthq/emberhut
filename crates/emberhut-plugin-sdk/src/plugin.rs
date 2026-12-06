@@ -1,0 +1,61 @@
+//! Core [`EmberhutPlugin`] lifecycle trait implemented by built-in and adapted plugins.
+
+use std::fmt;
+
+use futures_util::future::BoxFuture;
+
+use crate::context::PluginContext;
+use crate::error::PluginError;
+use crate::hooks::HookRegistrar;
+use crate::manifest::{PluginHealth, PluginManifest, PluginMigration};
+use crate::router::PluginRouter;
+use crate::tools::PluginToolRegistrar;
+
+/// Microkernel plugin contract implemented by built-in domain plugins and future external
+/// adapters.
+pub trait EmberhutPlugin: Send + Sync + fmt::Debug + 'static {
+    /// Static plugin manifest read before migrations or initialization.
+    fn manifest(&self) -> &PluginManifest;
+
+    /// Ordered SQL migrations targeting only `plugin_<id>_*` tables.
+    fn migrations(&self) -> Vec<PluginMigration> {
+        Vec::new()
+    }
+
+    /// Initializes the plugin after migrations have run and capability-filtered handles are
+    /// ready.
+    fn init<'a>(&'a self, ctx: &'a PluginContext) -> BoxFuture<'a, Result<(), PluginError>>;
+
+    /// Contributes MCP tools into `registry`.
+    ///
+    /// # Errors
+    ///
+    /// [`PluginError`] when registration is refused or collides.
+    fn register_tools(&self, _registry: &mut PluginToolRegistrar<'_>) -> Result<(), PluginError> {
+        Ok(())
+    }
+
+    /// Mounts HTTP routes under `/api/plugins/<id>/*`.
+    fn register_routes(&self, router: PluginRouter) -> PluginRouter {
+        router
+    }
+
+    /// Subscribes to lifecycle hooks via `hooks`.
+    ///
+    /// # Errors
+    ///
+    /// [`PluginError`] when undeclared hooks or capabilities are used.
+    fn register_hooks(&self, _hooks: &mut HookRegistrar<'_>) -> Result<(), PluginError> {
+        Ok(())
+    }
+
+    /// Reports current plugin health for `GET /api/plugins`.
+    fn health(&self) -> BoxFuture<'_, PluginHealth> {
+        Box::pin(async { PluginHealth::healthy() })
+    }
+
+    /// Releases resources gracefully during server `SIGTERM` drain.
+    fn shutdown(&self) -> BoxFuture<'_, Result<(), PluginError>> {
+        Box::pin(async { Ok(()) })
+    }
+}

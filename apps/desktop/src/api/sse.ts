@@ -7,6 +7,7 @@ import type {
   LiveSubagentEvent,
   LiveThink,
   LiveTurnEnd,
+  PluginLiveEvent,
   RoomContextEvent,
   RoomContextUsage,
   RoomNotificationsEvent,
@@ -211,4 +212,15 @@ export function decodeTaskLiveEvent(data: string): TaskLiveEvent | undefined {
     return undefined;
   }
   return p as TaskLiveEvent;
+}
+
+/** Decodes a `plugin_event` SSE frame payload from `/api/live`. */
+export function decodePluginLiveEvent(data: string): PluginLiveEvent | undefined {
+  const parsed = safeJsonParse(data);
+  if (!parsed || typeof parsed !== "object") return undefined;
+  const p = parsed as Partial<PluginLiveEvent>;
+  if (typeof p.pluginId !== "string" || typeof p.topic !== "string" || typeof p.timestamp !== "string" || !("payload" in p)) {
+    return undefined;
+  }
+  return p as PluginLiveEvent;
 }

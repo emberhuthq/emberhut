@@ -34,6 +34,7 @@ import {
   usePhase3Client,
 } from "@/features/phase3Data.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
+import { PluginSlot } from "@/plugins/PluginSlot.tsx";
 import { TaskPlanChecklist } from "./TaskPlanChecklist.tsx";
 import {
   applyTaskLiveOverlay,
@@ -530,6 +531,7 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
             >
               {formatTaskStatusLabel(task, isLiveRunning, isStarting)}
             </Badge>
+            <PluginSlot slot="task.badge" inline context={{ taskId: task.id, task }} />
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">

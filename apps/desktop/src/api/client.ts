@@ -1,5 +1,12 @@
 import type { ThemeChange, ThemePage } from "@/design-system/theme/types.ts";
-import { decodeRoomContextEvent, decodeRoomNotificationsEvent, decodeRoomStreamEvent, decodeTaskLiveEvent, parseSse } from "./sse.ts";
+import {
+  decodePluginLiveEvent,
+  decodeRoomContextEvent,
+  decodeRoomNotificationsEvent,
+  decodeRoomStreamEvent,
+  decodeTaskLiveEvent,
+  parseSse,
+} from "./sse.ts";
 import type {
   AccountUseResult,
   Agent,
@@ -79,6 +86,8 @@ import type {
   PartyPage,
   PartyReply,
   PinMessageReply,
+  PluginLiveEvent,
+  PluginsPage,
   PoliciesRequest,
   ProviderRequest,
   ProviderTest,
@@ -172,6 +181,7 @@ export interface FollowRoomLiveOptions {
   onRoomContext?: (event: RoomContextEvent) => void;
   onRoomNotifications?: (event: RoomNotificationsEvent) => void;
   onTaskLive?: (event: TaskLiveEvent) => void;
+  onPluginEvent?: (event: PluginLiveEvent) => void;
 }
 
 export type QueryParams = Record<string, string | number | boolean | undefined | null>;
@@ -437,6 +447,10 @@ export class EmberhutApiClient {
     return this.get<ThemePage>("/api/theme");
   }
 
+  getPlugins(signal?: AbortSignal): Promise<PluginsPage> {
+    return this.get<PluginsPage>("/api/plugins", undefined, signal ? { signal } : undefined);
+  }
+
   postTheme(change: ThemeChange): Promise<ThemePage> {
     return this.post<ThemePage>("/api/theme", change);
   }
@@ -504,6 +518,11 @@ export class EmberhutApiClient {
           if (msg.event === SSE_EVENTS.TASK_LIVE) {
             const evt = decodeTaskLiveEvent(msg.data);
             if (evt) options.onTaskLive?.(evt);
+            continue;
+          }
+          if (msg.event === SSE_EVENTS.PLUGIN_EVENT) {
+            const evt = decodePluginLiveEvent(msg.data);
+            if (evt) options.onPluginEvent?.(evt);
             continue;
           }
           const decoded = decodeRoomStreamEvent(msg.event, msg.data);

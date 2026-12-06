@@ -25,6 +25,7 @@ import {
   usePhase3Client,
 } from "@/features/phase3Data.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
+import { PluginSlot } from "@/plugins/PluginSlot.tsx";
 import { CreateTaskDialog } from "./CreateTaskDialog.tsx";
 import { SaveViewDialog } from "./SaveViewDialog.tsx";
 import {
@@ -535,6 +536,7 @@ export function TasksPage({ initialViewId, initialOwner }: TasksPageProps) {
               )}
               {issue.size && <Badge tone="neutral">{issue.size}</Badge>}
               <Badge tone={issue.owner === "owner" ? "accent" : "neutral"}>{issue.owner === "owner" ? "You" : emberName}</Badge>
+              <PluginSlot slot="task.badge" inline context={{ taskId: issue.id, task: issue }} />
 
               <div className="ml-1 hidden items-center gap-0.5 group-hover:flex group-focus-within:flex">
                 <IconButton

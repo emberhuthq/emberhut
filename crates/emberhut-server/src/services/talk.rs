@@ -35,7 +35,9 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use emberhut_api::chat::MessageRef;
-use emberhut_api::live::{LiveActivityGroup, LivePlanItem, LiveStep, LiveSubagent, TurnEndReason};
+use emberhut_api::live::{
+    LiveActivityGroup, LivePlanItem, LiveStep, LiveStepKind, LiveSubagent, TurnEndReason,
+};
 use emberhut_api::talk::{BusySendMode, MAX_REPLY_QUOTES, QueuedMessage, QuoteInput};
 use emberhut_api::time::Timestamp;
 use emberhut_api::trace::TraceSummary;
@@ -454,6 +456,8 @@ struct Inner {
     targets: OnceLock<crate::services::room_target::RoomTargetService>,
     /// Runner file transfer service (for pulling remote `Files:` and expanding `~/` locally).
     transfer: OnceLock<crate::services::transfer::TransferService>,
+    /// Microkernel plugin hook bus bound after construction.
+    hooks: OnceLock<crate::plugins::HookBus>,
     /// The owner's messages sent again after they went unanswered, never twice.
     redelivered: Mutex<std::collections::HashSet<MessageId>>,
     tracker: TaskTracker,
@@ -665,6 +669,7 @@ impl TalkService {
                 private,
                 targets: OnceLock::new(),
                 transfer: OnceLock::new(),
+                hooks: OnceLock::new(),
                 redelivered: Mutex::default(),
                 tracker: TaskTracker::new(),
                 turns: Mutex::default(),
@@ -1568,6 +1573,11 @@ impl TalkService {
         drop(self.inner.transfer.set(transfer));
     }
 
+    /// Binds [`crate::plugins::HookBus`] so turns invoke `before_turn_context` and `after_turn`.
+    pub fn use_hooks(&self, hooks: crate::plugins::HookBus) {
+        drop(self.inner.hooks.set(hooks));
+    }
+
     async fn turn_hut_target(&self, room: RoomId) -> Option<String> {
         let targets = self.inner.targets.get()?;
         if targets.is_server_once(room) {
@@ -1933,10 +1943,20 @@ impl TalkService {
             });
             turn.verified_sender.clone_from(&start.verified_sender);
         }
+        let prompt_message_id = said.id;
+        let prompt_preview = emberhut_core::message::preview(&said.text, 240);
         if interrupt.is_cancelled() {
             self.inner
                 .live
                 .end_turn(room, Some(turn_id), TurnEndReason::Stopped, None);
+            self.emit_after_turn(
+                room,
+                prompt_message_id,
+                None,
+                emberhut_plugin_sdk::TurnOutcome::Stopped,
+                None,
+                0,
+            );
             return Ok(Ended::Settled);
         }
         let agent_token = match self.inner.tokens.for_room(room) {
@@ -1947,6 +1967,9 @@ impl TalkService {
             }
         };
         let prompt = self.with_notes(room, start.prompt.clone()).await;
+        let prompt = self
+            .with_plugin_context(room, prompt_message_id, prompt_preview, prompt)
+            .await;
         let turn = Turn {
             room,
             said,
@@ -1970,42 +1993,226 @@ impl TalkService {
             .tracker
             .spawn(async move { assistant.respond(turn, turn_sink).await })
             .await;
-        let reply = match self
-            .reply_of(room, turn_id, interrupt_token.is_cancelled(), answered)
-            .await?
-        {
-            Ok(reply) => reply,
-            Err(ended) => return Ok(ended),
+        self.finish_answer(
+            room,
+            turn_id,
+            start,
+            &sink,
+            pre_turn_hut,
+            prompt_message_id,
+            interrupt_token.is_cancelled(),
+            answered,
+        )
+        .await
+    }
+
+    async fn with_plugin_context(
+        &self,
+        room: RoomId,
+        message_id: MessageId,
+        prompt_preview: String,
+        prompt: String,
+    ) -> String {
+        let Some(hooks) = self.inner.hooks.get() else {
+            return prompt;
+        };
+        if !hooks.has_before_turn_context_hooks() {
+            return prompt;
+        }
+        let active_task_id = self
+            .inner
+            .rooms
+            .get(room)
+            .await
+            .ok()
+            .flatten()
+            .and_then(|room_row| room_row.task);
+        let input = emberhut_plugin_sdk::TurnContextInput {
+            room,
+            message_id,
+            prompt_preview,
+            active_task_id,
+            remaining_token_budget: 2_000,
+        };
+        let frames = hooks.before_turn_context(&input).await;
+        let plugin_context = crate::plugins::format_context_frames(&frames);
+        if plugin_context.is_empty() {
+            prompt
+        } else {
+            format!("{plugin_context}\n\n{prompt}")
+        }
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "settles reply, trace, live turn end state, and post-turn plugin hook across all outcomes"
+    )]
+    async fn finish_answer(
+        &self,
+        room: RoomId,
+        turn_id: u64,
+        start: &Start,
+        sink: &LiveSink,
+        pre_turn_hut: Option<String>,
+        prompt_message_id: MessageId,
+        interrupted: bool,
+        answered: Result<Result<Option<String>, AssistantError>, tokio::task::JoinError>,
+    ) -> Result<Ended, TalkError> {
+        let reply = match self.reply_of(room, turn_id, interrupted, answered).await {
+            Ok(Ok(reply)) => reply,
+            Ok(Err(ended)) => {
+                let outcome = if interrupted || matches!(ended, Ended::CutOff) {
+                    emberhut_plugin_sdk::TurnOutcome::Stopped
+                } else {
+                    emberhut_plugin_sdk::TurnOutcome::Failed
+                };
+                self.emit_after_turn(
+                    room,
+                    prompt_message_id,
+                    None,
+                    outcome,
+                    None,
+                    count_trace_tools(sink.take_trace().as_ref()),
+                );
+                return Ok(ended);
+            }
+            Err(error) => {
+                self.emit_after_turn(
+                    room,
+                    prompt_message_id,
+                    None,
+                    emberhut_plugin_sdk::TurnOutcome::Failed,
+                    None,
+                    count_trace_tools(sink.take_trace().as_ref()),
+                );
+                return Err(error);
+            }
         };
         let sent = std::mem::take(&mut self.turns().entry(room).or_default().outbox);
         let quiet = reply.trim() == NO_REPLY;
+        self.settle_reply_or_silence(
+            room,
+            turn_id,
+            start,
+            sink,
+            pre_turn_hut,
+            prompt_message_id,
+            interrupted,
+            if quiet { String::new() } else { reply },
+            quiet,
+            sent,
+        )
+        .await
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "commits reply or records empty/stopped turn completion and notifies after_turn"
+    )]
+    async fn settle_reply_or_silence(
+        &self,
+        room: RoomId,
+        turn_id: u64,
+        start: &Start,
+        sink: &LiveSink,
+        pre_turn_hut: Option<String>,
+        prompt_message_id: MessageId,
+        interrupted: bool,
+        text: String,
+        quiet: bool,
+        sent: Vec<crate::services::reply_files::AttachedFile>,
+    ) -> Result<Ended, TalkError> {
         if quiet && sent.is_empty() {
             self.inner
                 .live
                 .end_turn(room, Some(turn_id), TurnEndReason::NoReply, None);
+            let tools = count_trace_tools(sink.take_trace().as_ref());
+            self.emit_after_turn(
+                room,
+                prompt_message_id,
+                None,
+                emberhut_plugin_sdk::TurnOutcome::NoReply,
+                None,
+                tools,
+            );
             self.inner
                 .activity
                 .note("Checked · nothing for the owner")
                 .await?;
             return Ok(Ended::Settled);
         }
-        let text = if quiet { String::new() } else { reply };
         if text.is_empty() && sent.is_empty() {
-            let reason = if interrupt_token.is_cancelled() {
-                TurnEndReason::Stopped
+            let (reason, outcome) = if interrupted {
+                (
+                    TurnEndReason::Stopped,
+                    emberhut_plugin_sdk::TurnOutcome::Stopped,
+                )
             } else {
-                TurnEndReason::NoReply
+                (
+                    TurnEndReason::NoReply,
+                    emberhut_plugin_sdk::TurnOutcome::NoReply,
+                )
             };
             self.inner.live.end_turn(room, Some(turn_id), reason, None);
+            let tools = count_trace_tools(sink.take_trace().as_ref());
+            self.emit_after_turn(room, prompt_message_id, None, outcome, None, tools);
             self.inner
                 .activity
                 .note("Turn ended without a reply")
                 .await?;
             return Ok(Ended::Settled);
         }
-        self.commit_reply(room, turn_id, start, &sink, pre_turn_hut, text, sent)
-            .await?;
-        Ok(Ended::Settled)
+        let reply_preview = (!text.is_empty()).then(|| emberhut_core::message::preview(&text, 240));
+        match self
+            .commit_reply(room, turn_id, start, sink, pre_turn_hut, text, sent)
+            .await
+        {
+            Ok((reply_message_id, tool_count)) => {
+                self.emit_after_turn(
+                    room,
+                    prompt_message_id,
+                    Some(reply_message_id),
+                    emberhut_plugin_sdk::TurnOutcome::Replied,
+                    reply_preview,
+                    tool_count,
+                );
+                Ok(Ended::Settled)
+            }
+            Err(error) => {
+                self.emit_after_turn(
+                    room,
+                    prompt_message_id,
+                    None,
+                    emberhut_plugin_sdk::TurnOutcome::Failed,
+                    None,
+                    0,
+                );
+                Err(error)
+            }
+        }
+    }
+
+    fn emit_after_turn(
+        &self,
+        room: RoomId,
+        prompt_message_id: MessageId,
+        reply_message_id: Option<MessageId>,
+        outcome: emberhut_plugin_sdk::TurnOutcome,
+        reply_preview: Option<String>,
+        tool_count: u32,
+    ) {
+        let Some(hooks) = self.inner.hooks.get() else {
+            return;
+        };
+        hooks.after_turn(emberhut_plugin_sdk::TurnCompletedEvent {
+            room,
+            prompt_message_id,
+            reply_message_id,
+            outcome,
+            reply_preview,
+            tool_count,
+            completed_at: self.inner.clock.now(),
+        });
     }
 
     #[expect(
@@ -2021,7 +2228,7 @@ impl TalkService {
         pre_turn_hut: Option<String>,
         text: String,
         sent: Vec<crate::services::reply_files::AttachedFile>,
-    ) -> Result<(), TalkError> {
+    ) -> Result<(MessageId, u32), TalkError> {
         let (hut_machine, hut_session) = match sink.take_executed_target() {
             Some(ExecutedTarget::Local) => (None, None),
             Some(ExecutedTarget::Hut { machine, session }) => (Some(machine), session),
@@ -2059,7 +2266,9 @@ impl TalkService {
             .await?;
         let refs = crate::services::refs::refs_of(&text);
         crate::services::refs::keep(&self.inner.refs, answer.id, &text).await?;
-        let trace_summary = if let Some(trace) = sink.take_trace() {
+        let trace = sink.take_trace();
+        let tool_count = count_trace_tools(trace.as_ref());
+        let trace_summary = if let Some(trace) = trace {
             crate::services::traces::keep(&self.inner.traces, answer.id, trace).await?
         } else {
             None
@@ -2092,7 +2301,7 @@ impl TalkService {
             };
             self.notify_reply(room, body);
         }
-        Ok(())
+        Ok((answer.id, tool_count))
     }
 
     fn notify_reply(&self, room: RoomId, body: String) {
@@ -2529,6 +2738,20 @@ impl Drop for EndOfTurn {
             turns.verified_sender = None;
         }
     }
+}
+
+/// Counts recorded tool calls from a finished turn trace without truncating.
+fn count_trace_tools(trace: Option<&RecordedTrace>) -> u32 {
+    trace.map_or(0, |trace| {
+        u32::try_from(
+            trace
+                .steps
+                .iter()
+                .filter(|step| step.kind == LiveStepKind::Tool)
+                .count(),
+        )
+        .unwrap_or(u32::MAX)
+    })
 }
 
 /// An error and its sources, joined with ": ", for a log line.

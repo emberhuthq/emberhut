@@ -215,6 +215,13 @@ impl TaskService {
         }
         let issue = self.issue(id).await?.ok_or(TaskRefusal::NoTask(id))?;
         self.emit_task_live_snapshot(id).await;
+        self.emit_plugin_task_event(
+            id,
+            emberhut_plugin_sdk::TaskLifecycleKind::Asked,
+            None,
+            Some(input.question.clone()),
+        )
+        .await;
         Ok((issue, ask))
     }
 
@@ -375,6 +382,13 @@ impl TaskService {
             self.update(id, TaskChange::status(Status::Canceled), Who::Person, None)
                 .await?;
             self.emit_task_live_snapshot(id).await;
+            self.emit_plugin_task_event(
+                id,
+                emberhut_plugin_sdk::TaskLifecycleKind::Answered,
+                None,
+                Some(said),
+            )
+            .await;
             return Ok(());
         }
         if task.owner != Owner::Assistant || task.tracked {
@@ -398,10 +412,24 @@ impl TaskService {
             )
             .await?;
             self.emit_task_live_snapshot(id).await;
+            self.emit_plugin_task_event(
+                id,
+                emberhut_plugin_sdk::TaskLifecycleKind::Answered,
+                None,
+                Some(said),
+            )
+            .await;
             return Ok(());
         }
         self.tasks.queue_next(id, &said, true, self.now()).await?;
         self.emit_task_live_snapshot(id).await;
+        self.emit_plugin_task_event(
+            id,
+            emberhut_plugin_sdk::TaskLifecycleKind::Answered,
+            None,
+            Some(said),
+        )
+        .await;
         Ok(())
     }
 
@@ -428,23 +456,7 @@ impl TaskService {
         } else {
             String::new()
         };
-        let pics = match files {
-            [] => String::new(),
-            [one] => format!(
-                "{}(1 {} attached)",
-                if text.is_empty() { "" } else { " " },
-                if one.kind.as_deref() == Some("image") {
-                    "photo"
-                } else {
-                    "file"
-                }
-            ),
-            many => format!(
-                "{}({} files attached)",
-                if text.is_empty() { "" } else { " " },
-                many.len()
-            ),
-        };
+        let pics = attachment_summary(text, files);
         self.note(id, Who::Person, &format!("{text}{pics}"), false)
             .await?;
         if self.reply_taken(id, text).await {
@@ -510,6 +522,13 @@ impl TaskService {
             None,
         )
         .await?;
+        self.emit_plugin_task_event(
+            id,
+            emberhut_plugin_sdk::TaskLifecycleKind::Answered,
+            None,
+            Some(said),
+        )
+        .await;
         Ok(to_assistant())
     }
 
@@ -534,6 +553,13 @@ impl TaskService {
             .await?
             .ok_or_else(|| TaskError::from(TaskRefusal::NoTask(id)))?;
         self.emit_task_live_snapshot(id).await;
+        self.emit_plugin_task_event(
+            id,
+            emberhut_plugin_sdk::TaskLifecycleKind::Done,
+            None,
+            Some(summary.to_owned()),
+        )
+        .await;
         Ok(issue)
     }
 
@@ -753,5 +779,21 @@ impl TaskService {
             self.turn_ended(task.id).await?;
         }
         Ok(())
+    }
+}
+
+fn attachment_summary(text: &str, files: &[MessageFile]) -> String {
+    let sep = if text.is_empty() { "" } else { " " };
+    match files {
+        [] => String::new(),
+        [one] => {
+            let kind = if one.kind.as_deref() == Some("image") {
+                "photo"
+            } else {
+                "file"
+            };
+            format!("{sep}(1 {kind} attached)")
+        }
+        many => format!("{sep}({} files attached)", many.len()),
     }
 }

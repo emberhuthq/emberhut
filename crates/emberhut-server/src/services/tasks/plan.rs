@@ -157,6 +157,13 @@ impl TaskService {
             .await?;
         self.rollup_plan_change(id, prev.as_ref(), &saved).await;
         self.emit_task_live_snapshot(id).await;
+        self.emit_plugin_task_event(
+            id,
+            emberhut_plugin_sdk::TaskLifecycleKind::PlanSet,
+            None,
+            None,
+        )
+        .await;
         Ok(saved)
     }
 
@@ -187,6 +194,13 @@ impl TaskService {
             .await?;
         self.rollup_plan_change(id, prev.as_ref(), &saved).await;
         self.emit_task_live_snapshot(id).await;
+        self.emit_plugin_task_event(
+            id,
+            emberhut_plugin_sdk::TaskLifecycleKind::PlanStepUpdated,
+            None,
+            None,
+        )
+        .await;
         Ok(saved)
     }
 

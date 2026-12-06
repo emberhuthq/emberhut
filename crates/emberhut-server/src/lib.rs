@@ -30,6 +30,7 @@ pub mod link;
 pub mod mcp;
 pub mod oauth;
 pub mod peer;
+pub mod plugins;
 mod routes;
 pub mod sealed;
 pub mod services;
@@ -82,6 +83,9 @@ const APPROVALS_TICK: Duration = Duration::from_mins(1);
 /// its process group's `SIGKILL` and the wrap-up.
 const WORKERS_GRACE: Duration = services::claude::STOP_GRACE.saturating_add(Duration::from_secs(3));
 
+/// Grace period for microkernel plugins to drain hooks and shut down on `SIGTERM`.
+const PLUGIN_SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
+
 /// Why the server could not run, or a command could not finish.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
@@ -116,6 +120,9 @@ pub enum RunError {
     /// The `OpenAPI` document could not be written: the server would serve a broken one.
     #[error("cannot write the OpenAPI document")]
     Document(#[from] DocumentError),
+    /// A microkernel plugin failed validation, migration, or initialization.
+    #[error("plugin initialization failed")]
+    Plugin(#[from] emberhut_plugin_sdk::PluginError),
     /// A pairing code could not be made.
     #[error("cannot make a pairing code")]
     Pairing(#[from] PairingError),
@@ -207,6 +214,7 @@ pub async fn serve(config: &ServeConfig, stop: impl Future<Output = ()>) -> Resu
         dependencies(config, &db, access).await?,
         config.auth_mode,
     );
+    state.plugins().boot().await?;
     let bridging = bridge.map(|bridge| {
         let stopping = state.stopping().clone();
         tokio::spawn(async move {
@@ -1339,6 +1347,7 @@ pub async fn run(
     let Stopping { drain, grace } = stopping_for;
     let stopping = state.stopping().clone();
     let talk = state.talk().clone();
+    let plugins = state.plugins().clone();
     drop(tokio::spawn(state.lag().clone().probe(stopping.clone())));
     // The requests of this TCP listener, and only they, are marked as direct TCP, with the
     // local address that accepted each connection.
@@ -1380,6 +1389,7 @@ pub async fn run(
         .await;
     // The sessions kept between turns get their own grace to exit (the agent CLI's).
     talk.assistant().close_all().await;
+    plugins.shutdown(PLUGIN_SHUTDOWN_GRACE).await;
     drained
 }
 

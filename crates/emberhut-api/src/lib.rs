@@ -82,6 +82,7 @@ pub mod party;
 pub mod patch;
 pub mod paths;
 pub mod plan;
+pub mod plugins;
 pub mod projects;
 pub mod push;
 pub mod relay;

@@ -19,6 +19,7 @@ sea-orm = { workspace = true, features = ["macros", "runtime-tokio", "sqlx-sqlit
 sea-orm-migration = { workspace = true, features = ["runtime-tokio", "sqlx-sqlite"] }
 serde = { workspace = true }
 serde_json = { workspace = true, features = ["float_roundtrip"] }
+sha2 = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = ["time"] }
 emberhut-core = { workspace = true }

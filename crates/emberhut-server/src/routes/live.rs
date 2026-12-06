@@ -85,7 +85,8 @@ impl<S: Send + Sync> FromRequestParts<S> for LiveVersion {
                 RoomContextEvent when this room's conversation context usage updates or resets; \
                 an event named rooms carries a RoomsEvent when a room is created, updated, \
                 archived, or restored; an event named task_live carries a TaskLiveEvent when a \
-                task worker starts, updates its activity step, or ends",
+                task worker starts, updates its activity step, or ends; an event named \
+                plugin_event carries a PluginLiveEvent emitted by a plugin or the kernel",
             content_type = "text/event-stream",
             body = LiveEvent
         ),
@@ -146,10 +147,18 @@ pub(super) async fn live(
         live_and_context,
         room_list_events(app.rooms().events().subscribe(), app.stopping().clone()),
     );
-    let events = futures_util::stream::select(
+    let live_rooms_and_tasks = futures_util::stream::select(
         live_and_rooms,
         task_live_events(
             app.tasks().live_events().subscribe(),
+            app.stopping().clone(),
+        ),
+    );
+    let events = futures_util::stream::select(
+        live_rooms_and_tasks,
+        broadcast_json_events(
+            app.live().subscribe_plugin_events(),
+            emberhut_api::plugins::PLUGIN_EVENT,
             app.stopping().clone(),
         ),
     );

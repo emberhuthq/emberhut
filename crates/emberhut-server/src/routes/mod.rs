@@ -5,6 +5,11 @@
 use std::sync::LazyLock;
 
 use axum::Router;
+use axum::body::Body;
+use axum::extract::{FromRequestParts as _, State};
+use axum::http::{Method, Request};
+use axum::middleware::Next;
+use axum::response::{IntoResponse as _, Response};
 use utoipa::openapi::OpenApi as Document;
 use utoipa::openapi::security::{Http, HttpAuthScheme, SecurityScheme};
 use utoipa::{Modify, OpenApi};
@@ -13,7 +18,7 @@ use utoipa_axum::routes;
 
 use crate::app::AppState;
 use crate::error::ApiError;
-use crate::extract::SignedIn;
+use crate::extract::{SignedIn, Viewer};
 
 mod accounts;
 mod agent_accounts;
@@ -49,6 +54,7 @@ mod nodes;
 mod pair_sealed;
 mod parties;
 mod pins;
+mod plugins;
 mod push;
 mod room_account;
 mod room_notifications;
@@ -87,6 +93,7 @@ const BEARER: &str = "bearer";
     ),
     modifiers(&BearerScheme),
     components(schemas(
+        emberhut_api::plugins::PluginLiveEvent,
         emberhut_api::room_context::RoomContextEvent,
         emberhut_api::rooms::RoomsEvent,
         emberhut_api::rooms::RoomsChangeKind,
@@ -125,6 +132,7 @@ const BEARER: &str = "bearer";
         (name = "family", description = "A family member's own rooms, through the household server"),
         (name = "agents", description = "Configured agents, their channels, tools, accounts and policies, approvers and trusted requesters"),
         (name = "approvals", description = "Approval requests: what an agent's outward step waits on, decided once by its approver"),
+        (name = "plugins", description = "Microkernel plugins, health, routes, and declarative UI slots"),
         (name = "meta", description = "This document, and the server's health")
     )
 )]
@@ -328,7 +336,8 @@ fn api() -> OpenApiRouter<AppState> {
         .routes(routes!(approvals::withdraw))
         .routes(routes!(approvals::use_approval))
         .routes(routes!(approvals::webhook_answer))
-        .routes(routes!(approve::page_of, approve::decide));
+        .routes(routes!(approve::page_of, approve::decide))
+        .routes(routes!(plugins::list));
     family::routes(router)
 }
 
@@ -356,9 +365,42 @@ pub(crate) fn takes_long(path: &str) -> bool {
     .contains(&path)
 }
 
-/// Every route, without middleware or state; any other path answers 404.
-pub(crate) fn router() -> Router<AppState> {
-    let (router, _) = api().split_for_parts();
+async fn plugin_route_auth(
+    State(app): State<AppState>,
+    request: Request<Body>,
+    next: Next,
+) -> Response {
+    let (mut parts, body) = request.into_parts();
+    let auth_result = if matches!(parts.method, Method::GET | Method::HEAD) {
+        Viewer::from_request_parts(&mut parts, &app)
+            .await
+            .map(|_| ())
+    } else {
+        acting(SignedIn::from_request_parts(&mut parts, &app).await).map(|_| ())
+    };
+    if let Err(err) = auth_result {
+        return err.into_response();
+    }
+    next.run(Request::from_parts(parts, body)).await
+}
+
+fn api_for(state: &AppState) -> OpenApiRouter<AppState> {
+    let mut router = api();
+    for (id, sub) in state.plugins().mounted_routes() {
+        let guarded = sub
+            .route_layer(axum::middleware::from_fn_with_state(
+                state.clone(),
+                plugin_route_auth,
+            ))
+            .with_state::<AppState>(());
+        router = router.nest(&format!("/api/plugins/{id}"), guarded);
+    }
+    router
+}
+
+/// Every route for `state`, including mounted `/api/plugins/<id>/*` sub-routers.
+pub(crate) fn router_for(state: &AppState) -> Router<AppState> {
+    let (router, _) = api_for(state).split_for_parts();
     router.fallback(not_found)
 }
 
@@ -366,6 +408,11 @@ pub(crate) fn router() -> Router<AppState> {
 #[must_use]
 pub fn openapi() -> Document {
     api().split_for_parts().1
+}
+
+/// The `OpenAPI` document including any mounted `/api/plugins/<id>/*` routes.
+pub(crate) fn openapi_for(state: &AppState) -> Document {
+    api_for(state).split_for_parts().1
 }
 
 /// The document as it is served and committed: pretty-printed JSON with a final newline.
@@ -394,6 +441,19 @@ pub fn openapi_json() -> Result<&'static str, DocumentError> {
     DOCUMENT_JSON
         .as_deref()
         .map_err(|error| DocumentError(error.clone()))
+}
+
+pub(crate) fn openapi_json_for(state: &AppState) -> Result<String, DocumentError> {
+    if !state.plugins().has_routes() {
+        return openapi_json().map(str::to_owned);
+    }
+    openapi_for(state)
+        .to_pretty_json()
+        .map(|mut json| {
+            json.push('\n');
+            json
+        })
+        .map_err(|error| DocumentError(error.to_string()))
 }
 
 /// Any path no route has.

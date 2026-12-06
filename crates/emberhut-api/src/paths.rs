@@ -522,6 +522,8 @@ pub const APPROVAL_WEBHOOK: &str = "/api/approvals/{id}/webhook";
 pub const APPROVALS_SLACK: &str = "/api/approvals/slack";
 /// `GET`: a signed link's one-time page; `POST`: its decision. `{token}` is the link's token.
 pub const APPROVE_PAGE: &str = "/approve/{token}";
+/// `GET`: registered microkernel plugins, their health, routes, and UI slots ([`crate::plugins::PluginsPage`]).
+pub const PLUGINS: &str = "/api/plugins";
 
 /// [`AGENT`] for agent `id`.
 #[must_use]

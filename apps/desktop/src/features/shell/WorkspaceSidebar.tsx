@@ -14,6 +14,7 @@ import {
   Icon,
 } from "@/design-system/index.ts";
 import { RoomIconBadge } from "@/features/notifications/RoomIconBadge.tsx";
+import { PluginSlot } from "@/plugins/PluginSlot.tsx";
 import { effectiveNotificationMode } from "@/state/roomNotifications.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import { agentSubtitle, isArchived, isPaused, listSidebarRooms } from "./sidebarRooms.ts";
@@ -488,6 +489,8 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
             ))}
           </Section>
         )}
+
+        <PluginSlot slot="sidebar.section" context={{ route, activeRoom }} />
 
         {/* More Secondary Views */}
         <Section title="More" collapsible defaultExpanded={false}>

@@ -261,6 +261,7 @@ fn the_document_lists_the_slice_s_routes() {
         // Family rooms are off: one refusal answers every family route.
         ("GET", "/family/{route}"),
         ("POST", "/family/{route}"),
+        ("GET", paths::PLUGINS),
     ]
     .into_iter()
     .map(|(method, path)| (method.to_owned(), path.to_owned()))
@@ -4907,6 +4908,20 @@ const COVERED: &[Covered] = &[
         status: 404,
         name: "pin_routes_cover_statuses",
         test: crate::pins::pin_routes_cover_statuses,
+    },
+    Covered {
+        method: "GET",
+        path: paths::PLUGINS,
+        status: 200,
+        name: "plugins_route_lists_registered_plugins_and_requires_sign_in",
+        test: crate::plugins::plugins_route_lists_registered_plugins_and_requires_sign_in,
+    },
+    Covered {
+        method: "GET",
+        path: paths::PLUGINS,
+        status: 401,
+        name: "plugins_route_lists_registered_plugins_and_requires_sign_in",
+        test: crate::plugins::plugins_route_lists_registered_plugins_and_requires_sign_in,
     },
 ];
 

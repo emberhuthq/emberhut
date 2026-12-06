@@ -1577,6 +1577,7 @@ dependencies = [
  "sea-orm-migration",
  "serde",
  "serde_json",
+ "sha2 0.11.1",
  "tempfile",
  "thiserror",
  "tokio",
@@ -1637,6 +1638,23 @@ dependencies = [
  "subtle",
  "thiserror",
  "zeroize",
+]
+
+[[package]]
+name = "emberhut-plugin-sdk"
+version = "0.1.0"
+dependencies = [
+ "emberhut-api",
+ "emberhut-core",
+ "futures-util",
+ "garde",
+ "jiff",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "utoipa",
+ "utoipa-axum",
 ]
 
 [[package]]
@@ -1747,6 +1765,7 @@ dependencies = [
  "emberhut-core",
  "emberhut-db",
  "emberhut-identity",
+ "emberhut-plugin-sdk",
  "emberhut-sealed",
  "flate2",
  "form_urlencoded",

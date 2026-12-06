@@ -32,6 +32,7 @@ use crate::error::ApiError;
 use crate::identity::Machine;
 use crate::mcp::hut_tokens::HutTokens;
 use crate::mcp::tokens::AgentTokens;
+use crate::plugins::PluginRegistry;
 use crate::routes;
 use crate::services::accounts::AccountService;
 use crate::services::activity::ActivityLog;
@@ -227,6 +228,7 @@ struct Inner {
     approvals: ApprovalService,
     agent_conversations: AgentConversations,
     sealed: crate::sealed::SealedState,
+    plugins: PluginRegistry,
 }
 
 /// What the services are built from, besides the database: the dependencies a test swaps.
@@ -351,6 +353,8 @@ pub struct Dependencies {
     /// The `OpenAI` bridge the agent CLI reaches `openai` and `openai-compatible` through (none by
     /// default: those are saved but not run on).
     pub agent_bridge: Option<BridgeAccess>,
+    /// Microkernel plugins booted and hosted by [`PluginRegistry`] (none by default).
+    pub plugins: Vec<Arc<dyn emberhut_plugin_sdk::EmberhutPlugin>>,
 }
 
 /// How the server runs the assistant's workers: the CLI (none: no workers, and the
@@ -449,6 +453,7 @@ impl Default for Dependencies {
             provider_api: Arc::new(NoProviderApi),
             claude_probe: Arc::new(NoClaudeProbe),
             agent_bridge: None,
+            plugins: Vec::new(),
         }
     }
 }
@@ -511,6 +516,7 @@ impl AppState {
             provider_api,
             claude_probe,
             agent_bridge,
+            plugins: registered_plugins,
         } = dependencies;
         let runner_own = public_url.clone();
         let WorkerSetup {
@@ -606,6 +612,12 @@ impl AppState {
             .with_refs(db.message_refs())
             .with_traces(db.message_traces());
         let live = LiveHub::default();
+        let plugins = PluginRegistry::new(
+            db.clone(),
+            live.clone(),
+            Arc::clone(&clock),
+            registered_plugins,
+        );
         let room_context = crate::services::room_context::RoomContextService::new(
             db.room_context(),
             db.settings(),
@@ -699,6 +711,7 @@ impl AppState {
         let assistant_weak = Arc::downgrade(&assistant);
         let node_service = NodeService::new(db, Arc::clone(&clock));
         tasks.use_nodes(node_service.clone());
+        tasks.use_hooks(plugins.hooks().clone());
         let talk = TalkService::new(TalkParts {
             messages: db.messages(),
             rooms: db.rooms(),
@@ -874,8 +887,10 @@ impl AppState {
         talk.assistant().use_room_context(room_context.clone());
         talk.use_targets(room_targets.clone());
         talk.use_transfer(transfer.clone());
+        talk.use_hooks(plugins.hooks().clone());
         rooms.use_targets(room_targets.clone());
         wake.use_targets(room_targets.clone());
+        wake.use_hooks(plugins.hooks().clone());
         let guard = Guard::new(GuardParts {
             db: db.clone(),
             tasks: tasks.clone(),
@@ -1041,6 +1056,7 @@ impl AppState {
             messaging: messaging.clone(),
         });
         guard.use_messaging(messaging.clone());
+        messaging.use_hooks(plugins.hooks().clone());
         let (parties, dark, family) = side_apps(
             db,
             &clock,
@@ -1154,6 +1170,7 @@ impl AppState {
                 approvals,
                 agent_conversations,
                 sealed,
+                plugins,
             }),
         }
     }
@@ -1162,6 +1179,12 @@ impl AppState {
     #[must_use]
     pub fn sealed(&self) -> &crate::sealed::SealedState {
         &self.inner.sealed
+    }
+
+    /// Microkernel plugin registry, hook bus, tool registry, and kernel event bus.
+    #[must_use]
+    pub fn plugins(&self) -> &PluginRegistry {
+        &self.inner.plugins
     }
 
     /// The machine's identity, when the server has one (always, when it serves).
@@ -1987,7 +2010,8 @@ fn side_apps(
 /// upload or a backup excepted); and every poll of a handler that holds a worker 50 ms or more
 /// is noted for `GET /api/loop`.
 pub fn router(state: AppState, request_timeout: Duration) -> Router {
-    with_middleware(routes::router(), state, request_timeout)
+    let routes = routes::router_for(&state);
+    with_middleware(routes, state, request_timeout)
 }
 
 /// The scheme of a direct listener whose links point at `public_url` ([`AppState::direct_scheme`]).

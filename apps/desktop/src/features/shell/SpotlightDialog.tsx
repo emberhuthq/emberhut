@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, 
 import { PHASE_ROUTE_META, type DesktopRoute, type RouteKind } from "@/app/routes.ts";
 import { Badge, Dialog, Icon, IconScope, Input, cn, useTheme } from "@/design-system/index.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
+import { PluginSlot } from "@/plugins/PluginSlot.tsx";
 
 interface SpotlightEntry {
   id: string;
@@ -414,6 +415,7 @@ export function SpotlightDialog({ isMac, devToolsEnabled = false }: SpotlightDia
               );
             })
           )}
+          <PluginSlot slot="command.palette" context={{ query, onClose: close }} className="mt-2" />
         </div>
 
         <div className="flex items-center justify-between border-t border-[var(--eh-border-subtle)] px-3.5 py-2 text-[11px] text-[var(--eh-text-faint)]">

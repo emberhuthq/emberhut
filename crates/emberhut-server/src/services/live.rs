@@ -14,6 +14,7 @@ use emberhut_api::live::{
     LiveSnapshot, LiveStep, LiveStepEvent, LiveSubagent, LiveSubagentEvent, LiveThink, LiveTurnEnd,
     RoomStreamEvent, TurnEndReason,
 };
+use emberhut_api::plugins::PluginLiveEvent;
 use emberhut_api::time::Timestamp as ApiTimestamp;
 use emberhut_core::RoomId;
 use tokio::sync::{broadcast, watch};
@@ -47,10 +48,21 @@ impl Default for RoomLive {
     }
 }
 
-/// Every room's live value.
-#[derive(Clone, Debug, Default)]
+/// Every room's live value and global plugin live events.
+#[derive(Clone, Debug)]
 pub struct LiveHub {
     rooms: Arc<Mutex<HashMap<RoomId, RoomLive>>>,
+    plugin_events: broadcast::Sender<PluginLiveEvent>,
+}
+
+impl Default for LiveHub {
+    fn default() -> Self {
+        let (plugin_events, _) = broadcast::channel(STREAM_CAPACITY);
+        Self {
+            rooms: Arc::default(),
+            plugin_events,
+        }
+    }
 }
 
 impl LiveHub {
@@ -508,6 +520,17 @@ impl LiveHub {
             live: entry.watch.borrow().clone(),
         };
         (snap, rx)
+    }
+
+    /// Broadcasts a namespaced `plugin_event` SSE frame to active `/api/live` subscribers.
+    pub fn publish_plugin_event(&self, event: PluginLiveEvent) {
+        drop(self.plugin_events.send(event));
+    }
+
+    /// Subscribes to live `plugin_event` broadcasts emitted by microkernel plugins.
+    #[must_use]
+    pub fn subscribe_plugin_events(&self) -> broadcast::Receiver<PluginLiveEvent> {
+        self.plugin_events.subscribe()
     }
 
     fn channels(&self) -> MutexGuard<'_, HashMap<RoomId, RoomLive>> {

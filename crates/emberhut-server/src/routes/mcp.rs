@@ -12,10 +12,7 @@ use emberhut_api::error::ErrorBody;
 use emberhut_api::mcp::{RpcRequest, RpcResponse, codes};
 
 use crate::app::AppState;
-use crate::mcp::tools::{
-    PLAN_TOOLS, SESSION_MOVE, ToolContext, ToolSet, agent_tools, family_tools, room_tools,
-    runner_tools,
-};
+use crate::mcp::tools::{PLAN_TOOLS, SESSION_MOVE, ToolContext, ToolSet};
 use crate::mcp::{self, Answer};
 use crate::services::family::{FAMILY_ROOMS, NOT_AVAILABLE};
 use crate::services::runners::SessionId;
@@ -84,7 +81,7 @@ pub(super) async fn mcp_room(
     };
     let tools = match (family, FAMILY_ROOMS) {
         (false, _) => tools_of(&app, room).await,
-        (true, true) => family_tools(),
+        (true, true) => app.plugins().tools().family_tools(),
         // Their tools reach the whole installation: none until they are scoped to the room.
         (true, false) => {
             return (
@@ -234,7 +231,7 @@ pub(super) async fn mcp_runner(
         Err(rejection) => return too_big(&rejection),
     };
     // The token is handed out only by a server that keeps plans, so its tools always have them.
-    let tools = runner_tools();
+    let tools = app.plugins().tools().runner_tools();
     let ctx = ToolContext {
         app,
         room: emberhut_core::RoomId::MAIN,
@@ -392,13 +389,13 @@ async fn tools_of(app: &AppState, room: emberhut_core::RoomId) -> ToolSet {
         }
     };
     if agent.id.is_main() {
-        return room_tools();
+        return app.plugins().tools().room_tools();
     }
     match store.tools(&agent.id).await {
-        Ok(listed) => agent_tools(&agent, &listed),
+        Ok(listed) => app.plugins().tools().agent_tools(&agent, &listed),
         Err(error) => {
             tracing::error!(%room, %error, "could not read an agent's tools");
-            agent_tools(&agent, &[])
+            app.plugins().tools().agent_tools(&agent, &[])
         }
     }
 }

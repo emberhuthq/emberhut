@@ -8,7 +8,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use emberhut_api as api;
 use emberhut_core::event::NewEvent;
@@ -398,9 +398,11 @@ pub struct TaskService {
     /// them (they are built after the tasks, over them).
     answers: Arc<std::sync::RwLock<Vec<Arc<dyn AnswerTaker>>>>,
     /// Node card / link / roll-up coordinator, bound after construction.
-    nodes: Arc<std::sync::OnceLock<crate::services::nodes::NodeService>>,
+    nodes: Arc<OnceLock<crate::services::nodes::NodeService>>,
     /// Broadcast channel for real-time `task_live` SSE frames on `GET /api/live`.
     live_events: tokio::sync::broadcast::Sender<api::task_live::TaskLiveEvent>,
+    /// Microkernel plugin hook bus bound after construction.
+    hooks: Arc<OnceLock<crate::plugins::HookBus>>,
 }
 
 /// The records of the sessions read for one answer, by machine and session.
@@ -467,6 +469,7 @@ impl TaskService {
             answers: Arc::default(),
             nodes: Arc::default(),
             live_events,
+            hooks: Arc::default(),
         }
     }
 
@@ -523,6 +526,54 @@ impl TaskService {
     /// Binds [`NodeService`](crate::services::nodes::NodeService) so task completion, asks, blocks, and plan steps roll up.
     pub fn use_nodes(&self, nodes: crate::services::nodes::NodeService) {
         drop(self.nodes.set(nodes));
+    }
+
+    /// Binds [`crate::plugins::HookBus`] so post-commit task lifecycle hooks run off-transaction.
+    pub fn use_hooks(&self, hooks: crate::plugins::HookBus) {
+        drop(self.hooks.set(hooks));
+    }
+
+    pub(super) async fn emit_plugin_task_event(
+        &self,
+        id: TaskId,
+        kind: emberhut_plugin_sdk::TaskLifecycleKind,
+        previous_status: Option<Status>,
+        summary: Option<String>,
+    ) {
+        let Some(hooks) = self.hooks.get() else {
+            return;
+        };
+        let task = self.tasks.get(id).await.ok().flatten();
+        hooks.on_task_event(emberhut_plugin_sdk::TaskLifecycleEvent {
+            task_id: id,
+            kind,
+            status: task.as_ref().map(|t| t.status),
+            previous_status,
+            title: task.map(|t| t.title),
+            summary,
+            occurred_at: self.now(),
+        });
+    }
+
+    pub(super) fn emit_plugin_task_snapshot(
+        &self,
+        task: &Task,
+        kind: emberhut_plugin_sdk::TaskLifecycleKind,
+        previous_status: Option<Status>,
+        summary: Option<String>,
+    ) {
+        let Some(hooks) = self.hooks.get() else {
+            return;
+        };
+        hooks.on_task_event(emberhut_plugin_sdk::TaskLifecycleEvent {
+            task_id: task.id,
+            kind,
+            status: Some(task.status),
+            previous_status,
+            title: Some(task.title.clone()),
+            summary,
+            occurred_at: self.now(),
+        });
     }
 
     pub(super) async fn maybe_rollup(
@@ -1776,6 +1827,12 @@ impl TaskService {
         self.activity
             .note(format!("Task {}: {}", made.key(), made.title))
             .await?;
+        self.emit_plugin_task_snapshot(
+            &made,
+            emberhut_plugin_sdk::TaskLifecycleKind::Created,
+            None,
+            None,
+        );
         Ok(made)
     }
 
@@ -1806,6 +1863,12 @@ impl TaskService {
             self.maybe_rollup(id, api::node::RollupTrigger::Done, hint)
                 .await;
         }
+        let kind = if before_status.is_some() && before_status != Some(updated.status) {
+            emberhut_plugin_sdk::TaskLifecycleKind::StatusChanged
+        } else {
+            emberhut_plugin_sdk::TaskLifecycleKind::Updated
+        };
+        self.emit_plugin_task_snapshot(&updated, kind, before_status, said.map(str::to_owned));
         Ok(updated)
     }
 
