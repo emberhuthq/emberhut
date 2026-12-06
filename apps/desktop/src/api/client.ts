@@ -78,6 +78,14 @@ import type {
   LoopReport,
   MacStatus,
   MachinesPage,
+  MemoryConfigUpdateRequest,
+  MemoryConfigView,
+  MemoryCueActionRequest,
+  MemoryObservationsResponse,
+  MemoryProfileResponse,
+  MemoryRecallSearchRequest,
+  MemoryRecallSearchResponse,
+  MemorySummaryResponse,
   MessageTrace,
   NewAgentRequest,
   NewPartyRequest,
@@ -504,6 +512,36 @@ export class EmberhutApiClient {
 
   mutateBriefingsPrep(request: BriefingsPrepActionRequest): Promise<BriefingsSummaryResponse> {
     return this.post<BriefingsSummaryResponse>("/api/plugins/briefings/preps", request);
+  }
+
+  getMemorySummary(signal?: AbortSignal): Promise<MemorySummaryResponse> {
+    return this.get<MemorySummaryResponse>("/api/plugins/memory/summary", undefined, signal ? { signal } : undefined);
+  }
+
+  getMemoryProfile(params?: { project?: string; persistSnapshot?: boolean }, signal?: AbortSignal): Promise<MemoryProfileResponse> {
+    const query: Record<string, string | boolean> = {};
+    if (params?.project) query.project = params.project;
+    if (params?.persistSnapshot !== undefined) query.persistSnapshot = params.persistSnapshot;
+    return this.get<MemoryProfileResponse>("/api/plugins/memory/profile", query, signal ? { signal } : undefined);
+  }
+
+  searchMemoryRecall(request: MemoryRecallSearchRequest): Promise<MemoryRecallSearchResponse> {
+    return this.post<MemoryRecallSearchResponse>("/api/plugins/memory/search", request);
+  }
+
+  updateMemoryConfig(request: MemoryConfigUpdateRequest): Promise<MemoryConfigView> {
+    return this.post<MemoryConfigView>("/api/plugins/memory/config", request);
+  }
+
+  mutateMemoryCue(request: MemoryCueActionRequest): Promise<MemorySummaryResponse> {
+    return this.post<MemorySummaryResponse>("/api/plugins/memory/cues", request);
+  }
+
+  getMemoryObservations(params?: { kind?: string; limit?: number }, signal?: AbortSignal): Promise<MemoryObservationsResponse> {
+    const query: Record<string, string | number> = {};
+    if (params?.kind) query.kind = params.kind;
+    if (params?.limit !== undefined) query.limit = params.limit;
+    return this.get<MemoryObservationsResponse>("/api/plugins/memory/observations", query, signal ? { signal } : undefined);
   }
 
   postTheme(change: ThemeChange): Promise<ThemePage> {

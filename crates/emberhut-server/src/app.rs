@@ -700,12 +700,21 @@ impl AppState {
         let routines =
             RoutineService::new(db.settings(), db.events(), Arc::clone(&clock), zone.clone());
         let notes = NoteService::new(db.notes(), db.settings(), Arc::clone(&clock), zone.clone());
+        let memory_plugin = plugins
+            .plugin_as::<emberhut_plugin_memory::MemoryPlugin>(
+                emberhut_plugin_memory::MEMORY_PLUGIN_ID,
+            )
+            .cloned();
         let learning = LearningService::new(
             db.corrections(),
             db.settings(),
             db.conversation(),
             Arc::clone(&clock),
         );
+        let learning = match memory_plugin.clone() {
+            Some(plugin) => learning.with_memory(plugin),
+            None => learning,
+        };
         let agent_tokens = AgentTokens::new(Arc::clone(&random));
         let hut_tokens = HutTokens::new(Arc::clone(&random));
         let assistant_weak = Arc::downgrade(&assistant);
@@ -774,13 +783,13 @@ impl AppState {
             Arc::clone(&clock),
             db.events(),
         );
+        let facts = match memory_plugin.clone() {
+            Some(plugin) => facts.with_memory(plugin),
+            None => facts,
+        };
         plugins.use_time_zone(zone.clone());
         plugins.use_calendar_reader(Arc::new(crate::plugins::KernelCalendarReader::new(
             personal.calendar.clone(),
-        )));
-        plugins.use_memory_reader(Arc::new(crate::plugins::KernelMemoryReader::new(
-            learning.clone(),
-            facts.clone(),
         )));
         routines.use_hooks(plugins.hooks().clone());
         let briefings = plugins
@@ -799,17 +808,31 @@ impl AppState {
             transcripts,
             zone: zone.clone(),
         });
+        let recall = match memory_plugin.clone() {
+            Some(plugin) => recall.with_memory(plugin),
+            None => recall,
+        };
+        plugins.use_memory_reader(Arc::new(
+            crate::plugins::KernelMemoryReader::new(learning.clone(), facts.clone())
+                .with_recall(recall.clone())
+                .with_projects(db.projects()),
+        ));
+        let profile = crate::services::profile::ProfileService::new(
+            facts.clone(),
+            db.projects(),
+            Arc::clone(&clock),
+            zone.clone(),
+        );
+        let profile = match memory_plugin {
+            Some(plugin) => profile.with_memory(plugin),
+            None => profile,
+        };
         let nightly =
             crate::services::nightly::NightlyService::new(crate::services::nightly::NightlyParts {
                 settings: db.settings(),
                 learning: learning.clone(),
                 facts: facts.clone(),
-                profile: crate::services::profile::ProfileService::new(
-                    facts.clone(),
-                    db.projects(),
-                    Arc::clone(&clock),
-                    zone.clone(),
-                ),
+                profile,
                 talk: talk.clone(),
                 clock: Arc::clone(&clock),
                 zone,

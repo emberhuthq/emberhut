@@ -72,6 +72,7 @@ emberhut-core = { workspace = true }
 emberhut-db = { workspace = true }
 emberhut-plugin-briefings = { workspace = true }
 emberhut-plugin-focus = { workspace = true }
+emberhut-plugin-memory = { workspace = true }
 emberhut-plugin-sdk = { workspace = true }
 emberhut-sealed = { workspace = true }
 emberhut-identity = { workspace = true }

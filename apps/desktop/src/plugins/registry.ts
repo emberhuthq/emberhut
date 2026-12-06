@@ -81,6 +81,8 @@ export function registerBuiltInPluginSlots(): void {
   registerPluginSlotComponent("focus", "focus-settings", () => import("./focus/FocusSettingsPanel.tsx"));
   registerPluginSlotComponent("briefings", "briefings-settings", () => import("./briefings/BriefingsSettingsPanel.tsx"));
   registerPluginSlotComponent("briefings", "briefings-sidebar", () => import("./briefings/BriefingsSidebarSection.tsx"));
+  registerPluginSlotComponent("memory", "memory-settings", () => import("./memory/MemorySettingsPanel.tsx"));
+  registerPluginSlotComponent("memory", "memory-sidebar", () => import("./memory/MemorySidebarSection.tsx"));
 }
 
 registerBuiltInPluginSlots();

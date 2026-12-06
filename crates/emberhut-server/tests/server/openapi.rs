@@ -273,6 +273,12 @@ fn the_document_lists_the_slice_s_routes() {
         ("POST", "/api/plugins/focus/frames"),
         ("POST", "/api/plugins/focus/steps"),
         ("POST", "/api/plugins/focus/edges"),
+        ("GET", "/api/plugins/memory/summary"),
+        ("GET", "/api/plugins/memory/profile"),
+        ("POST", "/api/plugins/memory/search"),
+        ("POST", "/api/plugins/memory/config"),
+        ("POST", "/api/plugins/memory/cues"),
+        ("GET", "/api/plugins/memory/observations"),
     ]
     .into_iter()
     .map(|(method, path)| (method.to_owned(), path.to_owned()))

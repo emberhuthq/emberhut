@@ -2,14 +2,17 @@
 //! `CalendarReader`, `MemoryReader`) and `PluginStorageBackend` bridging `emberhut_db::PluginStore`.
 
 use emberhut_core::RoomId;
-use emberhut_core::memory::learning::TRIAL_DAYS;
+use emberhut_core::memory::facts::Fact;
+use emberhut_core::memory::forget::Tombstone;
+use emberhut_core::memory::learning::{Lesson, TRIAL_DAYS};
+use emberhut_core::memory::recall::{Filter, Found};
 use emberhut_core::message::{Author, HistoryQuery};
-use emberhut_core::task::TaskId;
-use emberhut_db::{MessageStore, PluginStore, RoomStore, SqlValue, TaskStore};
+use emberhut_core::task::{ProjectId, TaskId};
+use emberhut_db::{MessageStore, PluginStore, ProjectStore, RoomStore, SqlValue, TaskStore};
 use emberhut_plugin_sdk::{
     CalendarEventSummary, CalendarReader, MemoryReader, MemorySnapshot, PluginError,
-    PluginStorageBackend, RoomReader, RoomSummary, SqlParam, SqlRow, TaskReader, TaskSummary,
-    TurnMessageSummary, TurnReader,
+    PluginStorageBackend, RecallIndexStats, RoomReader, RoomSummary, SqlParam, SqlRow, TaskReader,
+    TaskSummary, TurnMessageSummary, TurnReader,
 };
 use futures_util::future::BoxFuture;
 use jiff::Timestamp;
@@ -18,6 +21,7 @@ use serde_json::Value;
 use crate::services::calendar::{CalendarService, text_of, truthy};
 use crate::services::facts::FactService;
 use crate::services::learning::LearningService;
+use crate::services::recall::RecallService;
 
 /// Read-only adapter exposing [`TaskStore`] via [`TaskReader`].
 #[derive(Clone, Debug)]
@@ -346,18 +350,40 @@ impl CalendarReader for EmptyCalendarReader {
     }
 }
 
-/// Read-only adapter exposing [`LearningService`] and [`FactService`] via [`MemoryReader`].
+/// Read-only adapter exposing [`LearningService`], [`FactService`], [`RecallService`], and
+/// [`ProjectStore`] via [`MemoryReader`].
 #[derive(Clone, Debug)]
 pub struct KernelMemoryReader {
     learning: LearningService,
     facts: FactService,
+    recall: Option<RecallService>,
+    projects: Option<ProjectStore>,
 }
 
 impl KernelMemoryReader {
     /// Wraps `learning` and `facts`.
     #[must_use]
     pub fn new(learning: LearningService, facts: FactService) -> Self {
-        Self { learning, facts }
+        Self {
+            learning,
+            facts,
+            recall: None,
+            projects: None,
+        }
+    }
+
+    /// Attaches [`RecallService`] for read-only recall search and index stats.
+    #[must_use]
+    pub fn with_recall(mut self, recall: RecallService) -> Self {
+        self.recall = Some(recall);
+        self
+    }
+
+    /// Attaches [`ProjectStore`] for resolving project names in profile previews.
+    #[must_use]
+    pub fn with_projects(mut self, projects: ProjectStore) -> Self {
+        self.projects = Some(projects);
+        self
     }
 }
 
@@ -393,6 +419,78 @@ impl MemoryReader for KernelMemoryReader {
                 untriaged_candidates,
                 pending_facts,
             })
+        })
+    }
+
+    fn list_facts<'a>(
+        &'a self,
+        category: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<Vec<Fact>, PluginError>> {
+        Box::pin(async move {
+            self.facts
+                .facts(category)
+                .await
+                .map_err(|err| PluginError::Storage(err.to_string()))
+        })
+    }
+
+    fn list_lessons(&self) -> BoxFuture<'_, Result<Vec<Lesson>, PluginError>> {
+        Box::pin(async move {
+            self.learning
+                .lessons()
+                .await
+                .map_err(|err| PluginError::Storage(err.to_string()))
+        })
+    }
+
+    fn list_tombstones(&self) -> BoxFuture<'_, Result<Vec<Tombstone>, PluginError>> {
+        Box::pin(async move {
+            self.facts
+                .tombstones()
+                .await
+                .map_err(|err| PluginError::Storage(err.to_string()))
+        })
+    }
+
+    fn search_recall<'a>(
+        &'a self,
+        query: &'a str,
+        limit: usize,
+        filter: &'a Filter,
+    ) -> BoxFuture<'a, Result<Found, PluginError>> {
+        Box::pin(async move {
+            let Some(recall) = &self.recall else {
+                return Ok(Found::default());
+            };
+            recall
+                .search(query, limit, filter)
+                .await
+                .map_err(|err| PluginError::Storage(err.to_string()))
+        })
+    }
+
+    fn recall_stats(&self) -> BoxFuture<'_, Result<RecallIndexStats, PluginError>> {
+        Box::pin(async move {
+            let Some(recall) = &self.recall else {
+                return Ok(RecallIndexStats::default());
+            };
+            recall
+                .stats()
+                .await
+                .map_err(|err| PluginError::Storage(err.to_string()))
+        })
+    }
+
+    fn project_name(&self, id: ProjectId) -> BoxFuture<'_, Result<Option<String>, PluginError>> {
+        Box::pin(async move {
+            let Some(projects) = &self.projects else {
+                return Ok(None);
+            };
+            let project = projects
+                .get(id)
+                .await
+                .map_err(|err| PluginError::Storage(err.to_string()))?;
+            Ok(project.map(|p| p.name))
         })
     }
 }

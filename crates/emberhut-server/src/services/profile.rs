@@ -6,20 +6,23 @@
 use std::sync::Arc;
 
 use emberhut_core::Clock;
-use emberhut_core::memory::profile::{self, PROFILE_TOKENS};
 use emberhut_core::task::ProjectId;
 use emberhut_db::ProjectStore;
+use emberhut_plugin_memory::MemoryPlugin;
+use emberhut_plugin_memory::profile::{build_profile, build_prompt_profile};
 use jiff::tz::TimeZone;
 
 use super::facts::FactService;
 
-/// Makes the profile.
+/// Makes the profile via `emberhut-plugin-memory` synthesis helpers while preserving kernel
+/// shims.
 #[derive(Clone, Debug)]
 pub struct ProfileService {
     facts: FactService,
     projects: ProjectStore,
     clock: Arc<dyn Clock>,
     zone: TimeZone,
+    memory: Option<MemoryPlugin>,
 }
 
 impl ProfileService {
@@ -37,7 +40,15 @@ impl ProfileService {
             projects,
             clock,
             zone,
+            memory: None,
         }
+    }
+
+    /// Attaches [`MemoryPlugin`] to the profile shim.
+    #[must_use]
+    pub fn with_memory(mut self, memory: MemoryPlugin) -> Self {
+        self.memory = Some(memory);
+        self
     }
 
     /// Today, as the facts' `valid` ranges are written (`2026-11-28`).
@@ -56,11 +67,9 @@ impl ProfileService {
     /// When the facts can't be read or the file written.
     pub async fn profile(&self) -> Result<String, super::facts::FactError> {
         let facts = self.facts.facts(None).await?;
-        let made = profile::profile(&facts, &self.today());
-        self.facts
-            .write_profile(profile::file(&made, &self.today()))
-            .await?;
-        Ok(made)
+        let rendered = build_profile(&facts, &self.today());
+        self.facts.write_profile(rendered.file_markdown).await?;
+        Ok(rendered.body)
     }
 
     /// What a session's prompt says about the owner in a room of `project` (none: a room of
@@ -73,29 +82,15 @@ impl ProfileService {
         &self,
         project: Option<ProjectId>,
     ) -> Result<String, Box<dyn std::error::Error + Send + Sync>> {
-        let made = self.profile().await?;
-        let mut out = if made.is_empty() {
-            "About the user: nothing kept yet. Keep what will matter later with fact_set."
-                .to_owned()
-        } else {
-            format!(
-                "About the user (what you always know, made from your facts within \
-                 {PROFILE_TOKENS} tokens; each line's fact id is in brackets, `facts` has the \
-                 rest, and recall finds what was said):\n{made}"
-            )
+        let facts = self.facts.facts(None).await?;
+        let project_name = match project {
+            Some(project_id) => self.projects.get(project_id).await?.map(|p| p.name),
+            None => None,
         };
-        if let Some(project) = project
-            && let Some(project) = self.projects.get(project).await?
-        {
-            let facts = self.facts.facts(None).await?;
-            let slice = profile::slice(&facts, &project.name, &self.today());
-            if !slice.is_empty() {
-                out.push_str("\n\nThis room's project, ");
-                out.push_str(&project.name);
-                out.push_str(": the facts kept for it:\n");
-                out.push_str(&slice);
-            }
-        }
-        Ok(out)
+        let rendered = build_prompt_profile(&facts, project_name.as_deref(), &self.today());
+        self.facts
+            .write_profile(rendered.profile.file_markdown)
+            .await?;
+        Ok(rendered.prompt_section)
     }
 }

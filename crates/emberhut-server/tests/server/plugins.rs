@@ -14,7 +14,7 @@ pub(crate) async fn plugins_route_lists_registered_plugins_and_requires_sign_in(
     let reply = app.call(Call::get(paths::PLUGINS).token(&session)).await;
     assert_eq!(reply.status, 200);
     let page: PluginsPage = reply.read_as();
-    assert_eq!(page.plugins.len(), 2);
+    assert_eq!(page.plugins.len(), 3);
     let focus = page.plugins.iter().find(|p| p.id == "focus").unwrap();
     assert!(focus.enabled);
     assert_eq!(focus.route_prefix.as_deref(), Some("/api/plugins/focus"));
@@ -26,4 +26,8 @@ pub(crate) async fn plugins_route_lists_registered_plugins_and_requires_sign_in(
         Some("/api/plugins/briefings")
     );
     assert_eq!(briefings.health.status, PluginHealthStatus::Healthy);
+    let memory = page.plugins.iter().find(|p| p.id == "memory").unwrap();
+    assert!(memory.enabled);
+    assert_eq!(memory.route_prefix.as_deref(), Some("/api/plugins/memory"));
+    assert_eq!(memory.health.status, PluginHealthStatus::Healthy);
 }

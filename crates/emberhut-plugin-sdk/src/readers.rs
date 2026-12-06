@@ -4,7 +4,9 @@
 use std::fmt;
 
 use emberhut_core::memory::facts::Fact;
-use emberhut_core::memory::learning::{Correction, Trial};
+use emberhut_core::memory::forget::Tombstone;
+use emberhut_core::memory::learning::{Correction, Lesson, Trial};
+use emberhut_core::memory::recall::{Filter, Found};
 use emberhut_core::task::{ProjectId, Status, TaskId};
 use emberhut_core::{MessageId, RoomId};
 use futures_util::future::BoxFuture;
@@ -131,9 +133,67 @@ pub struct MemorySnapshot {
     pub pending_facts: Vec<Fact>,
 }
 
-/// Read-only access to memory trials, candidates, and pending facts, injected on `PluginContext`
+/// Read-only recall index telemetry exposed via [`MemoryReader::recall_stats`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RecallIndexStats {
+    /// Total indexed document pieces in the recall index.
+    pub indexed_docs: u64,
+    /// Number of pieces currently holding an embedding vector.
+    pub embedded_docs: usize,
+    /// Whether an external embedding model is configured and active.
+    pub has_embedder: bool,
+    /// Recorded embedding model mark (`<model> <dim>`), if known.
+    pub embed_model: Option<String>,
+}
+
+/// Read-only access to memory facts, rules, tombstones, and recall, injected on `PluginContext`
 /// for `Capability::ReadMemory`.
 pub trait MemoryReader: Send + Sync + fmt::Debug {
     /// Captures the current read-only memory snapshot used by review and digest plugins.
     fn snapshot(&self) -> BoxFuture<'_, Result<MemorySnapshot, PluginError>>;
+
+    /// Lists facts (optionally filtered to `category`), newest updated first.
+    fn list_facts<'a>(
+        &'a self,
+        _category: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<Vec<Fact>, PluginError>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    /// Lists owner-approved standing rules (`lessons`), ordered by id.
+    fn list_lessons(&self) -> BoxFuture<'_, Result<Vec<Lesson>, PluginError>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    /// Lists recorded forget tombstones.
+    fn list_tombstones(&self) -> BoxFuture<'_, Result<Vec<Tombstone>, PluginError>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    /// Executes a read-only hybrid search against the recall index.
+    fn search_recall<'a>(
+        &'a self,
+        _query: &'a str,
+        _limit: usize,
+        _filter: &'a Filter,
+    ) -> BoxFuture<'a, Result<Found, PluginError>> {
+        Box::pin(async {
+            Ok(Found {
+                hits: Vec::new(),
+                meaning: false,
+                indexed: 0,
+                embedded: 0,
+            })
+        })
+    }
+
+    /// Reads current recall index counts and embedding model metadata.
+    fn recall_stats(&self) -> BoxFuture<'_, Result<RecallIndexStats, PluginError>> {
+        Box::pin(async { Ok(RecallIndexStats::default()) })
+    }
+
+    /// Resolves a project's display name by identifier.
+    fn project_name(&self, _id: ProjectId) -> BoxFuture<'_, Result<Option<String>, PluginError>> {
+        Box::pin(async { Ok(None) })
+    }
 }

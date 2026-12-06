@@ -12494,6 +12494,365 @@
           }
         ]
       }
+    },
+    "/api/plugins/memory/summary": {
+      "get": {
+        "tags": [
+          "memory-plugin"
+        ],
+        "summary": "Workspace-wide Memory status, configuration, facts/learning/recall telemetry, profile\npreview, curated cues, and recent hook observations.",
+        "operationId": "get_summary",
+        "responses": {
+          "200": {
+            "description": "Memory plugin status and summary",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemorySummaryResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/plugins/memory/profile": {
+      "get": {
+        "tags": [
+          "memory-plugin"
+        ],
+        "summary": "Synthesize the prompt profile (plus optional project slice) from live confirmed facts.",
+        "operationId": "get_profile",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "description": "Optional project name to compute the project-specific profile slice.",
+            "required": true,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "persistSnapshot",
+            "in": "path",
+            "description": "Whether to persist a profile snapshot in `plugin_memory_profile_snapshots`.",
+            "required": true,
+            "schema": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Synthesized memory profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryProfileResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query parameter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/plugins/memory/search": {
+      "post": {
+        "tags": [
+          "memory-plugin"
+        ],
+        "summary": "Search the hybrid recall index (FTS5 + embeddings) with source and date filters.",
+        "operationId": "post_search",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryRecallSearchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Hybrid recall search results",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryRecallSearchResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid search request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/plugins/memory/config": {
+      "post": {
+        "tags": [
+          "memory-plugin"
+        ],
+        "summary": "Update Memory plugin hooks, auto-matching switches, and turn-context token ceiling.",
+        "operationId": "post_config",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryConfigUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Updated Memory configuration",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryConfigView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid configuration values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/plugins/memory/cues": {
+      "post": {
+        "tags": [
+          "memory-plugin"
+        ],
+        "summary": "Create, update, or delete a curated turn-context memory cue.",
+        "operationId": "post_cues",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryCueActionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Updated Memory summary after cue mutation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemorySummaryResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid cue payload or action",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Target memory cue not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/plugins/memory/observations": {
+      "get": {
+        "tags": [
+          "memory-plugin"
+        ],
+        "summary": "Inspect recent turn, learning, task, and signal observations recorded by Memory hooks.",
+        "operationId": "get_observations",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "description": "Optional observation kind filter (`turn_observed`, `turn_learning`, `task_event`, `signal_event`).",
+            "required": true,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "path",
+            "description": "Maximum number of observations to return (`1..=100`, defaults to `25`).",
+            "required": true,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Persisted memory hook observations",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryObservationsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query parameter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -22773,6 +23132,714 @@
               "null"
             ],
             "description": "The system's memory pressure, where it has one (`normal`, `warn`, `critical`)."
+          }
+        }
+      },
+      "MemoryConfigUpdateRequest": {
+        "type": "object",
+        "description": "Partial update request for `POST /api/plugins/memory/config`.",
+        "properties": {
+          "turnContextEnabled": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Enable or disable memory `before_turn_context` injection."
+          },
+          "afterTurnLearningEnabled": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Enable or disable `after_turn` observation and hot-cache refresh."
+          },
+          "signalObservationEnabled": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Enable or disable `on_signal_event` memory signal tracking."
+          },
+          "autoMatchFacts": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Enable or disable automatic prompt-to-fact matching in `before_turn_context`."
+          },
+          "contextTokenBudget": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Prompt token ceiling (`64..=1200`) for memory `before_turn_context` frames.",
+            "minimum": 0
+          }
+        }
+      },
+      "MemoryConfigView": {
+        "type": "object",
+        "description": "Persisted configuration switches and context budget for `MemoryPlugin`.",
+        "required": [
+          "turnContextEnabled",
+          "afterTurnLearningEnabled",
+          "signalObservationEnabled",
+          "autoMatchFacts",
+          "contextTokenBudget"
+        ],
+        "properties": {
+          "turnContextEnabled": {
+            "type": "boolean",
+            "description": "Whether `before_turn_context` injects matched memory cues and confirmed facts."
+          },
+          "afterTurnLearningEnabled": {
+            "type": "boolean",
+            "description": "Whether `after_turn` records turn learning and correction-like observations."
+          },
+          "signalObservationEnabled": {
+            "type": "boolean",
+            "description": "Whether `on_signal_event` tracks high-urgency and memory-related inbound signals."
+          },
+          "autoMatchFacts": {
+            "type": "boolean",
+            "description": "Whether `before_turn_context` auto-matches eligible confirmed facts against turn prompts."
+          },
+          "contextTokenBudget": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Maximum token ceiling (`64..=1200`) reserved for memory turn-context frames.",
+            "minimum": 0
+          }
+        }
+      },
+      "MemoryCueActionRequest": {
+        "type": "object",
+        "description": "Mutation request for `POST /api/plugins/memory/cues`.",
+        "required": [
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "Mutation action: `upsert` or `delete`."
+          },
+          "cueId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional cue id (required for `delete`; generated when omitted for `upsert`)."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Cue title (required for `upsert`)."
+          },
+          "content": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Cue body text (required for `upsert`)."
+          },
+          "factId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional linked fact id (`category/slug`)."
+          },
+          "roomId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Optional room restriction (`None` means workspace-wide)."
+          },
+          "priority": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Optional priority (`1..=100`, defaults to `80`)."
+          },
+          "includeInContext": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether the cue participates in `before_turn_context` (defaults to `true`)."
+          }
+        }
+      },
+      "MemoryCueView": {
+        "type": "object",
+        "description": "Pinned or curated memory cue stored in `plugin_memory_cues`.",
+        "required": [
+          "cueId",
+          "title",
+          "content",
+          "priority",
+          "includeInContext",
+          "source",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "cueId": {
+            "type": "string",
+            "description": "Unique cue identifier."
+          },
+          "title": {
+            "type": "string",
+            "description": "Short human-readable cue title."
+          },
+          "content": {
+            "type": "string",
+            "description": "Concise cue content injected when `include_in_context` is true."
+          },
+          "factId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional linked fact id (purged automatically when that fact is forgotten)."
+          },
+          "roomId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Optional room scope (`None` applies to all rooms)."
+          },
+          "priority": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Relative packing priority (`1..=100`)."
+          },
+          "includeInContext": {
+            "type": "boolean",
+            "description": "Whether this cue is active in `before_turn_context`."
+          },
+          "source": {
+            "type": "string",
+            "description": "Provenance source (`manual`, `tool`, `hook`, etc.)."
+          },
+          "createdAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Creation timestamp in Unix seconds."
+          },
+          "updatedAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Last update timestamp in Unix seconds."
+          }
+        }
+      },
+      "MemoryFactsStatsView": {
+        "type": "object",
+        "description": "Summary counters for context-folder facts and ADR 0034 trust flags.",
+        "required": [
+          "total",
+          "confirmed",
+          "pending",
+          "pinned",
+          "hidden",
+          "sensitive",
+          "tombstones"
+        ],
+        "properties": {
+          "total": {
+            "type": "integer",
+            "description": "Total facts stored in the context folder.",
+            "minimum": 0
+          },
+          "confirmed": {
+            "type": "integer",
+            "description": "Facts confirmed (not pending).",
+            "minimum": 0
+          },
+          "pending": {
+            "type": "integer",
+            "description": "Facts awaiting owner confirmation.",
+            "minimum": 0
+          },
+          "pinned": {
+            "type": "integer",
+            "description": "Facts pinned into the prompt profile.",
+            "minimum": 0
+          },
+          "hidden": {
+            "type": "integer",
+            "description": "Facts explicitly hidden from the prompt profile.",
+            "minimum": 0
+          },
+          "sensitive": {
+            "type": "integer",
+            "description": "Sensitive (`health` or `money`) facts.",
+            "minimum": 0
+          },
+          "tombstones": {
+            "type": "integer",
+            "description": "Recorded ADR 0034 forget tombstones.",
+            "minimum": 0
+          }
+        }
+      },
+      "MemoryLearningStatsView": {
+        "type": "object",
+        "description": "Summary counters for standing rules, trial rules, and correction candidates.",
+        "required": [
+          "lessons",
+          "activeTrials",
+          "recentCorrections",
+          "untriagedCandidates"
+        ],
+        "properties": {
+          "lessons": {
+            "type": "integer",
+            "description": "Owner-approved standing rules (`lessons`).",
+            "minimum": 0
+          },
+          "activeTrials": {
+            "type": "integer",
+            "description": "Active trial rules within the review window.",
+            "minimum": 0
+          },
+          "recentCorrections": {
+            "type": "integer",
+            "description": "Corrections logged in the recent review window.",
+            "minimum": 0
+          },
+          "untriagedCandidates": {
+            "type": "integer",
+            "description": "Auto-detected correction candidates awaiting triage.",
+            "minimum": 0
+          }
+        }
+      },
+      "MemoryObservationView": {
+        "type": "object",
+        "description": "Recorded hook observation persisted in `plugin_memory_observations`.",
+        "required": [
+          "observationId",
+          "kind",
+          "summary",
+          "createdAt"
+        ],
+        "properties": {
+          "observationId": {
+            "type": "string",
+            "description": "Unique observation identifier."
+          },
+          "kind": {
+            "type": "string",
+            "description": "Observation category (`turn_observed`, `turn_learning`, `task_event`, `signal_event`)."
+          },
+          "roomId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Related room id, when applicable."
+          },
+          "taskId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Related task id, when applicable."
+          },
+          "summary": {
+            "type": "string",
+            "description": "Concise observation summary."
+          },
+          "createdAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Timestamp in Unix seconds."
+          }
+        }
+      },
+      "MemoryObservationsResponse": {
+        "type": "object",
+        "description": "Response returned by `GET /api/plugins/memory/observations`.",
+        "required": [
+          "observations"
+        ],
+        "properties": {
+          "observations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MemoryObservationView"
+            },
+            "description": "Persisted observations, newest first."
+          }
+        }
+      },
+      "MemoryProfilePreviewView": {
+        "type": "object",
+        "description": "Compact profile synthesis telemetry included in `/summary`.",
+        "required": [
+          "day",
+          "estimatedTokens",
+          "eligibleFacts",
+          "markdown"
+        ],
+        "properties": {
+          "day": {
+            "type": "string",
+            "description": "ISO local calendar date (`YYYY-MM-DD`) used for fact validity checks."
+          },
+          "estimatedTokens": {
+            "type": "integer",
+            "description": "Estimated token size (`chars / 4`) of the rendered profile body.",
+            "minimum": 0
+          },
+          "eligibleFacts": {
+            "type": "integer",
+            "description": "Number of facts eligible for profile inclusion today.",
+            "minimum": 0
+          },
+          "markdown": {
+            "type": "string",
+            "description": "Rendered markdown body (without front matter) ready for prompt inclusion."
+          }
+        }
+      },
+      "MemoryProfileResponse": {
+        "type": "object",
+        "description": "Response returned by `GET /api/plugins/memory/profile`.",
+        "required": [
+          "day",
+          "estimatedTokens",
+          "eligibleFacts",
+          "profileMarkdown",
+          "projectSlice",
+          "promptSection"
+        ],
+        "properties": {
+          "day": {
+            "type": "string",
+            "description": "ISO local date (`YYYY-MM-DD`)."
+          },
+          "estimatedTokens": {
+            "type": "integer",
+            "description": "Estimated token cost (`chars / 4`) of `profile_markdown`.",
+            "minimum": 0
+          },
+          "eligibleFacts": {
+            "type": "integer",
+            "description": "Number of eligible facts included or considered today.",
+            "minimum": 0
+          },
+          "profileMarkdown": {
+            "type": "string",
+            "description": "Rendered owner profile markdown body."
+          },
+          "projectSlice": {
+            "type": "string",
+            "description": "Rendered project-scoped slice, if `project` was supplied and matched facts."
+          },
+          "promptSection": {
+            "type": "string",
+            "description": "Full prompt section string formatted as `ProfileService::for_prompt`."
+          },
+          "snapshotId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Snapshot identifier when `persistSnapshot=true` saved a row."
+          }
+        }
+      },
+      "MemoryRecallHitView": {
+        "type": "object",
+        "description": "Single ranked hit returned by `POST /api/plugins/memory/search`.",
+        "required": [
+          "id",
+          "source",
+          "reference",
+          "title",
+          "text",
+          "place",
+          "trust"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Indexed document piece id."
+          },
+          "source": {
+            "type": "string",
+            "description": "Source kind (`fact`, `note`, `chat`, `task`, `voice`, `session`, `summary`)."
+          },
+          "reference": {
+            "type": "string",
+            "description": "Source-local reference string."
+          },
+          "title": {
+            "type": "string",
+            "description": "Hit title."
+          },
+          "text": {
+            "type": "string",
+            "description": "Hit text snippet."
+          },
+          "place": {
+            "type": "string",
+            "description": "Source location pointer (`chat #12`, `fact people/ada`, etc.)."
+          },
+          "trust": {
+            "type": "string",
+            "description": "ADR 0034 trust classification (`owner`, `assistant`, `fact`, `unconfirmed`, `third-party`, `record`)."
+          },
+          "at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "ISO 8601 timestamp, if present."
+          }
+        }
+      },
+      "MemoryRecallSearchRequest": {
+        "type": "object",
+        "description": "Request body for `POST /api/plugins/memory/search`.",
+        "required": [
+          "query"
+        ],
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Natural-language or keyword search query."
+          },
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Maximum hits (`1..=30`, defaults to `8`).",
+            "minimum": 0
+          },
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional source filter (`fact`, `note`, `chat`, `task`, `voice`, `session`, `summary`)."
+          },
+          "since": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional inclusive lower date/timestamp bound (`YYYY-MM-DD` or RFC 3339)."
+          },
+          "until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional inclusive upper date/timestamp bound (`YYYY-MM-DD` or RFC 3339)."
+          },
+          "withoutNotes": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether to exclude owner quick notes from results."
+          }
+        }
+      },
+      "MemoryRecallSearchResponse": {
+        "type": "object",
+        "description": "Response returned by `POST /api/plugins/memory/search`.",
+        "required": [
+          "query",
+          "meaning",
+          "indexed",
+          "embedded",
+          "latencyMs",
+          "hits"
+        ],
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Executed search query."
+          },
+          "meaning": {
+            "type": "boolean",
+            "description": "Whether semantic vector search ran alongside keyword BM25."
+          },
+          "indexed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Total indexed pieces searched.",
+            "minimum": 0
+          },
+          "embedded": {
+            "type": "integer",
+            "description": "Indexed pieces carrying vectors.",
+            "minimum": 0
+          },
+          "latencyMs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "End-to-end search latency in milliseconds.",
+            "minimum": 0
+          },
+          "hits": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MemoryRecallHitView"
+            },
+            "description": "Ranked, deduplicated recall hits."
+          }
+        }
+      },
+      "MemoryRecallStatsView": {
+        "type": "object",
+        "description": "Summary counters for the hybrid recall index.",
+        "required": [
+          "indexedDocs",
+          "embeddedDocs",
+          "hasEmbedder"
+        ],
+        "properties": {
+          "indexedDocs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Total indexed document pieces in `docs`.",
+            "minimum": 0
+          },
+          "embeddedDocs": {
+            "type": "integer",
+            "description": "Number of indexed pieces with embedding vectors.",
+            "minimum": 0
+          },
+          "hasEmbedder": {
+            "type": "boolean",
+            "description": "Whether an embedding model is configured."
+          },
+          "embedModel": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Recorded embedding model identifier and dimension, if known."
+          }
+        }
+      },
+      "MemorySummaryResponse": {
+        "type": "object",
+        "description": "Workspace-wide response returned by `GET /api/plugins/memory/summary`.",
+        "required": [
+          "pluginId",
+          "config",
+          "facts",
+          "learning",
+          "recall",
+          "profile",
+          "cuesCount",
+          "observationsCount",
+          "contextFramesServed",
+          "turnsObserved",
+          "taskEventsObserved",
+          "signalEventsObserved",
+          "searchesObserved",
+          "activeCues",
+          "recentObservations"
+        ],
+        "properties": {
+          "pluginId": {
+            "type": "string",
+            "description": "Canonical plugin identifier (`\"memory\"`)."
+          },
+          "config": {
+            "$ref": "#/components/schemas/MemoryConfigView",
+            "description": "Current Memory plugin configuration."
+          },
+          "facts": {
+            "$ref": "#/components/schemas/MemoryFactsStatsView",
+            "description": "Context-folder facts breakdown."
+          },
+          "learning": {
+            "$ref": "#/components/schemas/MemoryLearningStatsView",
+            "description": "Learning rules and correction counts."
+          },
+          "recall": {
+            "$ref": "#/components/schemas/MemoryRecallStatsView",
+            "description": "Recall index statistics."
+          },
+          "profile": {
+            "$ref": "#/components/schemas/MemoryProfilePreviewView",
+            "description": "Synthesized prompt profile preview."
+          },
+          "cuesCount": {
+            "type": "integer",
+            "description": "Total curated memory cues stored.",
+            "minimum": 0
+          },
+          "observationsCount": {
+            "type": "integer",
+            "description": "Total recorded observations stored.",
+            "minimum": 0
+          },
+          "contextFramesServed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Total `ContextFrame` items served via `before_turn_context` in this process.",
+            "minimum": 0
+          },
+          "turnsObserved": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Total completed turns observed via `after_turn` in this process.",
+            "minimum": 0
+          },
+          "taskEventsObserved": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Total task lifecycle events observed via `on_task_event` in this process.",
+            "minimum": 0
+          },
+          "signalEventsObserved": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Total inbound signals observed via `on_signal_event` in this process.",
+            "minimum": 0
+          },
+          "searchesObserved": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Total recall searches observed in this process.",
+            "minimum": 0
+          },
+          "activeCues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MemoryCueView"
+            },
+            "description": "Curated cues, highest priority first."
+          },
+          "recentObservations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MemoryObservationView"
+            },
+            "description": "Recent observations, newest first."
           }
         }
       },
@@ -34171,6 +35238,10 @@
     {
       "name": "focus",
       "description": "Focus plugin: discourse focus stack, Sticky-CRP turn routing, and dual task-plan DAG"
+    },
+    {
+      "name": "memory-plugin",
+      "description": "Memory plugin: retrieval orchestration, profile synthesis, pinned cues, and learning observations"
     },
     {
       "name": "meta",

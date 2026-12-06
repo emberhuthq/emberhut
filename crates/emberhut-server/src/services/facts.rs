@@ -12,13 +12,19 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use emberhut_core::event::NewEvent;
-use emberhut_core::memory::facts::{
-    CATEGORIES, Fact, PEOPLE, free_id, is_id, origin, parse, person_name, plain, render, slug,
-};
+use emberhut_core::memory::facts::{CATEGORIES, Fact, PEOPLE, is_id, parse, render};
 use emberhut_core::memory::forget::{self, Tombstone};
 use emberhut_core::memory::iso;
 use emberhut_core::{Clock, RoomId};
 use emberhut_db::{DbError, EventStore};
+use emberhut_plugin_memory::MemoryPlugin;
+pub use emberhut_plugin_memory::facts::{
+    FORGOTTEN, ProjectChange, SetFact, SetPerson, fact_to_api,
+};
+use emberhut_plugin_memory::facts::{
+    agent_category_of, find_person_by_chat, is_agent_category, plan_fact_write, plan_person_write,
+    validate_profile_say,
+};
 use jiff::Timestamp;
 use tokio::sync::Mutex;
 
@@ -40,82 +46,14 @@ pub enum FactError {
     Event(#[source] DbError),
 }
 
-/// What a change does to the project a fact belongs to.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub enum ProjectChange {
-    /// Left as it was.
-    #[default]
-    Keep,
-    /// Shared by every room again.
-    Shared,
-    /// This project's (by name).
-    In(String),
-}
-
-impl ProjectChange {
-    /// The change a given project name asks for: none or empty is shared.
-    #[must_use]
-    pub fn given(project: Option<&str>) -> Self {
-        match project {
-            Some(name) if !name.is_empty() => Self::In(name.to_owned()),
-            _ => Self::Shared,
-        }
-    }
-}
-
-/// A fact to keep: new (no id, or a title its category doesn't have yet) or changed.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct SetFact {
-    /// The fact's id; none: the fact with this title in its category, or a new one.
-    pub id: Option<String>,
-    /// One of the categories.
-    pub category: String,
-    /// A few words.
-    pub title: String,
-    /// One or two sentences.
-    pub text: String,
-    /// Where it came from; none: what it had.
-    pub source: Option<String>,
-    /// The project it belongs to.
-    pub project: ProjectChange,
-    /// Who puts it there ([`origin`]), as the server decides; none: what it had (a new fact:
-    /// the assistant).
-    pub origin: Option<String>,
-    /// Where in the record it was said; none: what it had.
-    pub from: Option<String>,
-    /// It waits for the owner to confirm it. A pending change to a fact the owner has
-    /// confirmed is kept apart, as a new fact, so the confirmed one stays as it is.
-    pub pending: bool,
-}
-
-/// What the assistant is told when it tries to keep what the owner forgot.
-pub const FORGOTTEN: &str = "The owner asked to forget this, so it is not kept. Don't save it \
-again unless the owner tells you to.";
-
-/// A person's card to keep: found by id, by a chat that is theirs, or by name; made if new.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct SetPerson {
-    /// The card's id.
-    pub id: Option<String>,
-    /// The person's name (a description after it is cut off).
-    pub who: Option<String>,
-    /// What is going on with them now, rewritten whole.
-    pub now: Option<String>,
-    /// A chat that is theirs, added to their chats.
-    pub chat: Option<String>,
-    /// Whether their messages wake the assistant at once; none: as it was.
-    pub important: Option<bool>,
-    /// The project they belong to.
-    pub project: ProjectChange,
-}
-
-/// Keeps the context folder.
+/// Keeps the context folder as a thin kernel shim backed by `emberhut-plugin-memory`.
 #[derive(Clone, Debug)]
 pub struct FactService {
     root: PathBuf,
     clock: Arc<dyn Clock>,
     events: EventStore,
     writing: Arc<Mutex<()>>,
+    memory: Option<MemoryPlugin>,
 }
 
 impl FactService {
@@ -128,7 +66,16 @@ impl FactService {
             clock,
             events,
             writing: Arc::new(Mutex::new(())),
+            memory: None,
         }
+    }
+
+    /// Attaches [`MemoryPlugin`] so fact mutations synchronize the in-memory context cache and
+    /// ADR 0034 forgetting purges matching plugin cues.
+    #[must_use]
+    pub fn with_memory(mut self, memory: MemoryPlugin) -> Self {
+        self.memory = Some(memory);
+        self
     }
 
     /// The context folder beside the database file `database`.
@@ -173,7 +120,15 @@ impl FactService {
         let _writing = self.writing.lock().await;
         let root = self.root.clone();
         let now = iso(self.clock.now());
-        blocking(move || set_fact(&root, &change, &now)).await
+        let planned = blocking(move || set_fact(&root, &change, &now)).await?;
+        let id = planned.id;
+        if let Some(memory) = &self.memory {
+            if let Some(old_id) = planned.remove_old_id {
+                memory.notify_fact_removed(&old_id);
+            }
+            memory.notify_fact_upserted(planned.fact);
+        }
+        Ok(id)
     }
 
     /// Keeps `change` on a person's card; its id.
@@ -186,7 +141,12 @@ impl FactService {
         let _writing = self.writing.lock().await;
         let root = self.root.clone();
         let now = iso(self.clock.now());
-        blocking(move || set_person(&root, change, &now)).await
+        let planned = blocking(move || set_person(&root, change, &now)).await?;
+        let id = planned.id;
+        if let Some(memory) = &self.memory {
+            memory.notify_fact_upserted(planned.fact);
+        }
+        Ok(id)
     }
 
     /// Forgets the fact `id` for good, as the owner asked: its file goes, and a tombstone of
@@ -203,23 +163,31 @@ impl FactService {
         words: &[String],
         keys: &[String],
     ) -> Result<Fact, FactError> {
-        let _writing = self.writing.lock().await;
-        let root = self.root.clone();
-        let id = id.to_owned();
         let tombstone = Tombstone::new(&iso(self.clock.now()), words, keys);
-        blocking(move || {
-            let fact = read_one(&root, &id)?;
-            let mut kept = fs::read_to_string(root.join(forget::FILE)).unwrap_or_default();
-            if !kept.is_empty() && !kept.ends_with('\n') {
+        let fact = {
+            let _writing = self.writing.lock().await;
+            let root = self.root.clone();
+            let id_owned = id.to_owned();
+            let tomb_copy = tombstone.clone();
+            blocking(move || {
+                let fact = read_one(&root, &id_owned)?;
+                let mut kept = fs::read_to_string(root.join(forget::FILE)).unwrap_or_default();
+                if !kept.is_empty() && !kept.ends_with('\n') {
+                    kept.push('\n');
+                }
+                kept.push_str(&tomb_copy.line());
                 kept.push('\n');
-            }
-            kept.push_str(&tombstone.line());
-            kept.push('\n');
-            write_whole(&root.join(forget::FILE), kept.as_bytes()).map_err(FactError::Folder)?;
-            fs::remove_file(file_of(&root, &id)).map_err(FactError::Folder)?;
-            Ok(fact)
-        })
-        .await
+                write_whole(&root.join(forget::FILE), kept.as_bytes())
+                    .map_err(FactError::Folder)?;
+                fs::remove_file(file_of(&root, &id_owned)).map_err(FactError::Folder)?;
+                Ok(fact)
+            })
+            .await?
+        };
+        if let Some(memory) = &self.memory {
+            memory.on_fact_forgotten(id, &tombstone).await;
+        }
+        Ok(fact)
     }
 
     /// The tombstones of what the owner forgot.
@@ -238,7 +206,11 @@ impl FactService {
     ///
     /// [`FactError::Refused`] when there is no such fact; [`FactError::Folder`].
     pub async fn confirm(&self, id: &str) -> Result<(), FactError> {
-        self.change(id, |fact| fact.pending = false).await
+        let updated = self.change(id, |fact| fact.pending = false).await?;
+        if let Some(memory) = &self.memory {
+            memory.notify_fact_upserted(updated);
+        }
+        Ok(())
     }
 
     /// The owner's say on fact `id` in the profile: `pin`, `hide`, or none (as it comes).
@@ -247,16 +219,12 @@ impl FactService {
     ///
     /// [`FactError::Refused`] for another say or no such fact; [`FactError::Folder`].
     pub async fn set_profile(&self, id: &str, say: Option<&str>) -> Result<(), FactError> {
-        let say = match say.filter(|say| !say.is_empty()) {
-            None => None,
-            Some(say @ ("pin" | "hide")) => Some(say.to_owned()),
-            Some(other) => {
-                return Err(FactError::Refused(format!(
-                    "profile must be pin, hide or empty, not {other}"
-                )));
-            }
-        };
-        self.change(id, move |fact| fact.profile = say).await
+        let say = validate_profile_say(say).map_err(FactError::Refused)?;
+        let updated = self.change(id, move |fact| fact.profile = say).await?;
+        if let Some(memory) = &self.memory {
+            memory.notify_fact_upserted(updated);
+        }
+        Ok(())
     }
 
     /// Changes fact `id` with `edit` and writes it.
@@ -264,7 +232,7 @@ impl FactService {
         &self,
         id: &str,
         edit: impl FnOnce(&mut Fact) + Send + 'static,
-    ) -> Result<(), FactError> {
+    ) -> Result<Fact, FactError> {
         let _writing = self.writing.lock().await;
         let root = self.root.clone();
         let id = id.to_owned();
@@ -272,7 +240,9 @@ impl FactService {
         blocking(move || {
             let mut fact = read_one(&root, &id)?;
             edit(&mut fact);
-            write(&root, &fact, &now)
+            write(&root, &fact, &now)?;
+            fact.updated = now;
+            Ok(fact)
         })
         .await
     }
@@ -307,17 +277,23 @@ impl FactService {
     ///
     /// [`FactError::Refused`] when there is no such fact; [`FactError::Folder`].
     pub async fn drop_fact(&self, id: &str) -> Result<(), FactError> {
-        let _writing = self.writing.lock().await;
-        let root = self.root.clone();
-        let id = id.to_owned();
-        blocking(move || {
-            let path = file_of(&root, &id);
-            if !is_id(&id) || !path.is_file() {
-                return Err(FactError::Refused(format!("no fact {id}")));
-            }
-            fs::remove_file(path).map_err(FactError::Folder)
-        })
-        .await
+        {
+            let _writing = self.writing.lock().await;
+            let root = self.root.clone();
+            let id_owned = id.to_owned();
+            blocking(move || {
+                let path = file_of(&root, &id_owned);
+                if !is_id(&id_owned) || !path.is_file() {
+                    return Err(FactError::Refused(format!("no fact {id_owned}")));
+                }
+                fs::remove_file(path).map_err(FactError::Folder)
+            })
+            .await?;
+        }
+        if let Some(memory) = &self.memory {
+            memory.notify_fact_removed(id);
+        }
+        Ok(())
     }
 
     /// The card of the person whose chat `chat` is, if any.
@@ -326,11 +302,8 @@ impl FactService {
     ///
     /// [`FactError::Folder`].
     pub async fn person_for(&self, chat: &str) -> Result<Option<Fact>, FactError> {
-        Ok(self.facts(Some(PEOPLE)).await?.into_iter().find(|fact| {
-            fact.chats
-                .as_ref()
-                .is_some_and(|chats| chats.iter().any(|known| known == chat))
-        }))
+        let people = self.facts(Some(PEOPLE)).await?;
+        Ok(find_person_by_chat(&people, chat).cloned())
     }
 
     /// Tells Main's assistant `text` (a `fact` event), for what the owner changed in the app.
@@ -350,28 +323,6 @@ impl FactService {
     #[must_use]
     pub fn now(&self) -> Timestamp {
         self.clock.now()
-    }
-}
-
-/// A fact on the wire.
-#[must_use]
-pub fn fact_to_api(fact: Fact) -> emberhut_api::facts::Fact {
-    emberhut_api::facts::Fact {
-        id: emberhut_api::ids::FactId::new(fact.id),
-        category: emberhut_api::facts::FactCategory::from(fact.category),
-        title: fact.title,
-        text: fact.text,
-        source: fact.source,
-        updated: emberhut_api::time::Timestamp::from(fact.updated),
-        now: fact.now,
-        now_at: fact.now_at.map(emberhut_api::time::Timestamp::from),
-        chats: fact.chats,
-        important: fact.important,
-        project: fact.project,
-        origin: fact.origin,
-        from: fact.from,
-        pending: fact.pending,
-        profile: fact.profile,
     }
 }
 
@@ -499,166 +450,44 @@ fn stamp(root: &Path) -> String {
     out.join(";")
 }
 
-/// The project `change` leaves a fact that was in `was`.
-fn project(change: ProjectChange, was: Option<String>) -> Option<String> {
-    match change {
-        ProjectChange::Keep => was,
-        ProjectChange::Shared => None,
-        ProjectChange::In(name) => Some(name),
+fn set_fact(
+    root: &Path,
+    change: &SetFact,
+    now: &str,
+) -> Result<emberhut_plugin_memory::facts::PlannedFactWrite, FactError> {
+    let scope = match change.id.as_deref().filter(|id| !id.is_empty()) {
+        Some(id) => agent_category_of(id),
+        None => Some(change.category.as_str()),
+    };
+    let existing = if scope.is_some_and(is_agent_category) || change.id.is_none() {
+        read_all(root, scope)?
+    } else {
+        read_all(root, None)?
+    };
+    let mut planned = plan_fact_write(change, &existing, &tombstones(root), |id| {
+        file_of(root, id).is_file()
+    })
+    .map_err(FactError::Refused)?;
+
+    if let Some(old_id) = planned.remove_old_id.as_deref() {
+        fs::remove_file(file_of(root, old_id)).map_err(FactError::Folder)?;
     }
+    write(root, &planned.fact, now)?;
+    now.clone_into(&mut planned.fact.updated);
+    Ok(planned)
 }
 
-/// Whether `category` is a configured agent's own (`agent-<id>`): a folder of its facts, apart
-/// from the owner's categories and never read with them.
-fn is_agent_category(category: &str) -> bool {
-    emberhut_core::agents::AgentId::from_facts_category(category).is_some()
-}
-
-fn set_fact(root: &Path, change: &SetFact, now: &str) -> Result<String, FactError> {
-    if !CATEGORIES.contains(&change.category.as_str()) && !is_agent_category(&change.category) {
-        return Err(FactError::Refused(format!(
-            "category must be one of {}",
-            CATEGORIES.join(", ")
-        )));
-    }
-    // What the owner forgot stays forgotten, unless the owner keeps it again themselves.
-    let said = format!("{}\n{}", change.title, change.text);
-    if change.origin.as_deref() != Some(origin::OWNER)
-        && tombstones(root).iter().any(|tomb| tomb.matches(&said))
-    {
-        return Err(FactError::Refused(FORGOTTEN.to_owned()));
-    }
-    let old = match change.id.as_deref().filter(|id| !id.is_empty()) {
-        Some(id) => Some(
-            read_all(
-                root,
-                id.split_once('/')
-                    .map(|(category, _)| category)
-                    .filter(|category| is_agent_category(category)),
-            )?
-            .into_iter()
-            .find(|fact| fact.id == id)
-            .ok_or_else(|| FactError::Refused(format!("no fact {id}")))?,
-        ),
-        // No id: the same title in its category is the same fact.
-        None => read_all(root, Some(&change.category))?
-            .into_iter()
-            .find(|fact| plain(&fact.title) == plain(&change.title)),
-    };
-    // A pending change to a confirmed fact is a fact of its own, waiting beside it.
-    let old = old.filter(|old| !change.pending || old.pending);
-    // A title that slugs the same keeps its id (slug-2 stays slug-2); another is a new file.
-    let id = match &old {
-        Some(old) if old.category == change.category && slug(&old.title) == slug(&change.title) => {
-            old.id.clone()
-        }
-        _ => free_id(
-            &change.category,
-            &change.title,
-            old.as_ref().map(|old| old.id.as_str()),
-            |id| file_of(root, id).is_file(),
-        ),
-    };
-    if let Some(old) = old.as_ref().filter(|old| old.id != id) {
-        fs::remove_file(file_of(root, &old.id)).map_err(FactError::Folder)?;
-    }
-    let was = old.unwrap_or_default();
-    let fact = Fact {
-        id: id.clone(),
-        category: change.category.clone(),
-        title: change.title.clone(),
-        text: change.text.clone(),
-        source: change.source.clone().unwrap_or_else(|| was.source.clone()),
-        project: project(change.project.clone(), was.project.clone()),
-        origin: change
-            .origin
-            .clone()
-            .or_else(|| was.origin.clone())
-            .or_else(|| Some(origin::ASSISTANT.to_owned())),
-        from: change.from.clone().or_else(|| was.from.clone()),
-        pending: change.pending,
-        ..was
-    };
-    write(root, &fact, now)?;
-    Ok(id)
-}
-
-fn set_person(root: &Path, mut change: SetPerson, now: &str) -> Result<String, FactError> {
-    if let Some(who) = change.who.as_mut().filter(|who| !who.is_empty()) {
-        *who = person_name(who);
-    }
+fn set_person(
+    root: &Path,
+    change: SetPerson,
+    now: &str,
+) -> Result<emberhut_plugin_memory::facts::PlannedPersonWrite, FactError> {
     let people = read_all(root, Some(PEOPLE))?;
-    let by_id = change
-        .id
-        .as_deref()
-        .and_then(|id| people.iter().find(|fact| fact.id == id));
-    let by_chat = || {
-        change
-            .chat
-            .as_deref()
-            .filter(|chat| !chat.is_empty())
-            .and_then(|chat| {
-                people.iter().find(|fact| {
-                    fact.chats
-                        .as_ref()
-                        .is_some_and(|chats| chats.iter().any(|known| known == chat))
-                })
-            })
-    };
-    let by_name = || {
-        change
-            .who
-            .as_deref()
-            .filter(|who| !who.is_empty())
-            .and_then(|who| people.iter().find(|fact| plain(&fact.title) == plain(who)))
-    };
-    let old = by_id.or_else(by_chat).or_else(by_name).cloned();
-    if let Some(id) = change.id.as_deref().filter(|id| !id.is_empty())
-        && old.is_none()
-    {
-        return Err(FactError::Refused(format!("no person {id}")));
-    }
-    let who = change.who.as_deref().map_or_default(str::trim);
-    if old.is_none() && who.is_empty() {
-        return Err(FactError::Refused("a new person needs who".to_owned()));
-    }
-    let id = match &old {
-        Some(old) => old.id.clone(),
-        None => free_id(PEOPLE, who, None, |id| file_of(root, id).is_file()),
-    };
-    let mut chats = old
-        .as_ref()
-        .and_then(|old| old.chats.clone())
-        .unwrap_or_default();
-    if let Some(chat) = change.chat.filter(|chat| !chat.is_empty())
-        && !chats.contains(&chat)
-    {
-        chats.push(chat);
-    }
-    let was = old.unwrap_or_default();
-    let mut fact = Fact {
-        id: id.clone(),
-        category: PEOPLE.to_owned(),
-        title: if was.title.is_empty() {
-            who.to_owned()
-        } else {
-            was.title.clone()
-        },
-        chats: Some(chats),
-        important: match change.important {
-            Some(true) => Some(true),
-            Some(false) => None,
-            None => was.important,
-        },
-        project: project(change.project, was.project.clone()),
-        ..was
-    };
-    if let Some(running) = change.now {
-        fact.now = Some(running);
-        fact.now_at = Some(now.to_owned());
-    }
-    write(root, &fact, now)?;
-    Ok(id)
+    let mut planned = plan_person_write(change, &people, now, |id| file_of(root, id).is_file())
+        .map_err(FactError::Refused)?;
+    write(root, &planned.fact, now)?;
+    now.clone_into(&mut planned.fact.updated);
+    Ok(planned)
 }
 
 #[cfg(test)]

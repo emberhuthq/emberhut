@@ -1,44 +1,23 @@
-//! Learning from corrections (`emberhut_core::memory::learning`): the corrections log, the
-//! standing rules (lessons) the owner approved, the rules on trial, and the chat log the weekly
-//! review reads.
+//! Learning from corrections (`emberhut_core::memory::learning`): backwards-compatible kernel
+//! shim delegating domain rules to `emberhut-plugin-memory`.
 
 use std::sync::Arc;
 
-use emberhut_core::memory::iso;
 use emberhut_core::memory::learning::{
-    ChatLine, ChatPage, Correction, CorrectionSource, Lesson, NewCorrection, Trial, TrialJudge,
-    chat_page, next_lesson_id, noticed, rules_text, sounds_like_correction, trial_of, trial_window,
+    ChatLine, ChatPage, Correction, Lesson, Trial, TrialJudge, trial_window,
 };
 use emberhut_core::{Clock, RoomId};
 use emberhut_db::{ConversationStore, CorrectionStore, DbError, SettingKey, SettingStore};
-use jiff::{SignedDuration, Timestamp};
-use serde::{Deserialize, Serialize};
+use emberhut_plugin_memory::MemoryPlugin;
+pub use emberhut_plugin_memory::learning::LogCorrection;
+use emberhut_plugin_memory::learning::{
+    StoredLesson, apply_lesson_drop, apply_lesson_upsert, build_new_correction, decode_lessons,
+    detect_correction_candidate, format_chat_log_page, format_rules_text, select_open_trials,
+};
+use jiff::SignedDuration;
 
 /// The standing rules: `[{ id, text, at }]`.
 const LESSONS: SettingKey<Vec<StoredLesson>> = SettingKey::new("lessons");
-
-/// A standing rule as stored.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-struct StoredLesson {
-    id: i64,
-    text: String,
-    at: String,
-}
-
-/// A correction to log, as the assistant gives it.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct LogCorrection {
-    /// What the owner said.
-    pub said: String,
-    /// What went wrong.
-    pub wrong: String,
-    /// The rule that would have avoided it.
-    pub lesson: Option<String>,
-    /// The same lesson as one short line to the owner, in the second person, for the app.
-    pub lesson_to_owner: Option<String>,
-    /// When it happened (an ISO instant); none or unreadable: now.
-    pub at: Option<String>,
-}
 
 /// Keeps what the assistant learns.
 #[derive(Clone, Debug)]
@@ -47,6 +26,7 @@ pub struct LearningService {
     settings: SettingStore,
     conversation: ConversationStore,
     clock: Arc<dyn Clock>,
+    memory: Option<MemoryPlugin>,
 }
 
 impl LearningService {
@@ -63,7 +43,15 @@ impl LearningService {
             settings,
             conversation,
             clock,
+            memory: None,
         }
+    }
+
+    /// Attaches [`MemoryPlugin`] to the learning shim.
+    #[must_use]
+    pub fn with_memory(mut self, memory: MemoryPlugin) -> Self {
+        self.memory = Some(memory);
+        self
     }
 
     /// Logs a correction the assistant gives; its id (its lesson's trial rule is `T<id>`).
@@ -72,21 +60,8 @@ impl LearningService {
     ///
     /// [`DbError`].
     pub async fn log(&self, correction: LogCorrection) -> Result<i64, DbError> {
-        let at = correction
-            .at
-            .as_deref()
-            .and_then(|at| at.trim().parse::<Timestamp>().ok())
-            .unwrap_or_else(|| self.clock.now());
-        self.corrections
-            .log(NewCorrection {
-                said: correction.said,
-                wrong: correction.wrong,
-                lesson: correction.lesson,
-                lesson_to_owner: correction.lesson_to_owner,
-                source: CorrectionSource::Assistant,
-                at,
-            })
-            .await
+        let entry = build_new_correction(correction, self.clock.now());
+        self.corrections.log(entry).await
     }
 
     /// Logs the owner's message `said` as a candidate correction when it sounds like one,
@@ -100,13 +75,11 @@ impl LearningService {
         said: &str,
         last_answer: Option<&str>,
     ) -> Result<Option<i64>, DbError> {
-        if !sounds_like_correction(said) {
+        let Some(candidate) = detect_correction_candidate(said, last_answer, self.clock.now())
+        else {
             return Ok(None);
-        }
-        let id = self
-            .corrections
-            .log(noticed(said, last_answer, self.clock.now()))
-            .await?;
+        };
+        let id = self.corrections.log(candidate).await?;
         Ok(Some(id))
     }
 
@@ -154,16 +127,7 @@ impl LearningService {
     ///
     /// [`DbError`].
     pub async fn lessons(&self) -> Result<Vec<Lesson>, DbError> {
-        Ok(self
-            .stored_lessons()
-            .await?
-            .into_iter()
-            .map(|lesson| Lesson {
-                id: lesson.id,
-                at: lesson.at.parse().unwrap_or(Timestamp::UNIX_EPOCH),
-                text: lesson.text,
-            })
-            .collect())
+        Ok(decode_lessons(self.stored_lessons().await?))
     }
 
     async fn stored_lessons(&self) -> Result<Vec<StoredLesson>, DbError> {
@@ -217,14 +181,7 @@ impl LearningService {
     ) -> Result<i64, DbError> {
         let now = self.clock.now();
         let mut stored = self.stored_lessons().await?;
-        let id = id.unwrap_or_else(|| next_lesson_id(stored.iter().map(|lesson| lesson.id)));
-        stored.retain(|lesson| lesson.id != id);
-        stored.push(StoredLesson {
-            id,
-            text: text.trim().to_owned(),
-            at: iso(now),
-        });
-        stored.sort_by_key(|lesson| lesson.id);
+        let id = apply_lesson_upsert(&mut stored, id, text, now);
         self.settings.set(&LESSONS, &stored).await?;
         if let Some((trial, by)) = trial {
             self.corrections.keep_trial(trial, id, by, now).await?;
@@ -239,8 +196,10 @@ impl LearningService {
     /// [`DbError`].
     pub async fn drop_lesson(&self, id: i64) -> Result<(), DbError> {
         let mut stored = self.stored_lessons().await?;
-        stored.retain(|lesson| lesson.id != id);
-        self.settings.set(&LESSONS, &stored).await
+        if apply_lesson_drop(&mut stored, id) {
+            self.settings.set(&LESSONS, &stored).await?;
+        }
+        Ok(())
     }
 
     /// The rules on trial now, oldest first.
@@ -249,13 +208,11 @@ impl LearningService {
     ///
     /// [`DbError`].
     pub async fn trials(&self) -> Result<Vec<Trial>, DbError> {
-        Ok(self
+        let rows = self
             .corrections
             .open_trials(trial_window(self.clock.now()))
-            .await?
-            .iter()
-            .filter_map(trial_of)
-            .collect())
+            .await?;
+        Ok(select_open_trials(&rows))
     }
 
     /// Takes trial rule `id` out of the prompt, as `by` decided; `false` when no such trial
@@ -277,7 +234,10 @@ impl LearningService {
     ///
     /// [`DbError`].
     pub async fn rules_text(&self) -> Result<String, DbError> {
-        Ok(rules_text(&self.lessons().await?, &self.trials().await?))
+        Ok(format_rules_text(
+            &self.lessons().await?,
+            &self.trials().await?,
+        ))
     }
 
     /// A page of the chat with the assistant over the last `days` days, every room, oldest
@@ -300,6 +260,6 @@ impl LearningService {
                 text: said.text,
             })
             .collect();
-        Ok(chat_page(&lines, after))
+        Ok(format_chat_log_page(&lines, after))
     }
 }

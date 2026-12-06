@@ -49,6 +49,7 @@ pub fn builtin_plugins() -> Vec<Arc<dyn EmberhutPlugin>> {
     vec![
         Arc::new(emberhut_plugin_focus::FocusPlugin::new()),
         Arc::new(emberhut_plugin_briefings::BriefingsPlugin::new()),
+        Arc::new(emberhut_plugin_memory::MemoryPlugin::new()),
     ]
 }
 

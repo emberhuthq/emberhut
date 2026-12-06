@@ -1,0 +1,252 @@
+//! Built-in Memory microkernel plugin (`ADR 0042` Phase 2b) owning memory retrieval/profile/
+//! learning/facts orchestration, fast `before_turn_context` cue & fact injection, `after_turn`
+//! observation tracking, dynamic MCP tools, and typed `/api/plugins/memory/*` endpoints.
+
+pub mod dto;
+pub mod facts;
+mod hooks;
+pub mod learning;
+pub mod profile;
+pub mod recall;
+mod routes;
+mod service;
+mod store;
+mod tools;
+
+use std::any::Any;
+use std::sync::Arc;
+
+use emberhut_core::memory::facts::Fact;
+use emberhut_core::memory::forget::Tombstone;
+use emberhut_plugin_sdk::{
+    AfterTurnHook, BeforeTurnContextHook, Capability, EmberhutPlugin, HookKind, HookRegistrar,
+    MigrationMeta, OnSignalEventHook, OnTaskEventHook, PluginContext, PluginError, PluginHealth,
+    PluginManifest, PluginMigration, PluginRouter, PluginSlotKind, PluginToolRegistrar, UiSlotDecl,
+};
+use futures_util::future::BoxFuture;
+
+use crate::hooks::MemoryHooks;
+use crate::service::MemoryService;
+
+/// Canonical plugin identifier for Memory (`plugin_memory_*` tables, `/api/plugins/memory/*` routes).
+pub const MEMORY_PLUGIN_ID: &str = "memory";
+
+const MEMORY_CAPABILITIES: &[Capability] = &[
+    Capability::ReadTasks,
+    Capability::ReadRooms,
+    Capability::ReadTurns,
+    Capability::ReadMemory,
+    Capability::ReadSignals,
+    Capability::InjectTurnContext,
+    Capability::ObserveTurns,
+    Capability::RegisterTools,
+    Capability::RegisterRoutes,
+    Capability::EmitEvents,
+    Capability::PluginStorage,
+];
+
+const MEMORY_HOOKS: &[HookKind] = &[
+    HookKind::BeforeTurnContext,
+    HookKind::AfterTurn,
+    HookKind::OnTaskEvent,
+    HookKind::OnSignalEvent,
+];
+
+const MEMORY_MIGRATIONS: &[MigrationMeta] = &[MigrationMeta {
+    version: 1,
+    name: "memory_tables",
+}];
+
+const MEMORY_UI_SLOTS: &[UiSlotDecl] = &[
+    UiSlotDecl {
+        slot: PluginSlotKind::SettingsPanel,
+        slot_id: "memory-settings",
+        title: "Memory & Retrieval",
+        description: Some(
+            "Fact trust health, recall index metrics, learning rules, and turn-context toggles.",
+        ),
+        route: Some("/api/plugins/memory/summary"),
+        priority: 70,
+    },
+    UiSlotDecl {
+        slot: PluginSlotKind::SidebarSection,
+        slot_id: "memory-sidebar",
+        title: "Memory Cues",
+        description: Some("Pinned memory cues and profile status."),
+        route: Some("/api/plugins/memory/summary"),
+        priority: 55,
+    },
+];
+
+const MEMORY_SETTINGS_SCHEMA: &str = r#"{"type":"object","properties":{"turnContextEnabled":{"type":"boolean","default":true},"afterTurnLearningEnabled":{"type":"boolean","default":true},"signalObservationEnabled":{"type":"boolean","default":true},"autoMatchFacts":{"type":"boolean","default":true},"contextTokenBudget":{"type":"integer","minimum":64,"maximum":1200,"default":320}}}"#;
+
+/// Static microkernel manifest declared by [`MemoryPlugin`].
+pub const MEMORY_MANIFEST: PluginManifest = PluginManifest {
+    id: MEMORY_PLUGIN_ID,
+    name: "Memory & Retrieval",
+    version: env!("CARGO_PKG_VERSION"),
+    description: "ADR 0034 fact trust, prompt profile synthesis, hybrid recall, learning rules, \
+                  and sub-10ms turn-context cues.",
+    capabilities: MEMORY_CAPABILITIES,
+    hooks: MEMORY_HOOKS,
+    migrations: MEMORY_MIGRATIONS,
+    ui_slots: MEMORY_UI_SLOTS,
+    settings_schema: Some(MEMORY_SETTINGS_SCHEMA),
+    default_enabled: true,
+};
+
+const MIGRATION_0001: &str = include_str!("../migrations/0001_memory_tables.sql");
+
+/// Built-in Emberhut microkernel plugin owning memory orchestration, profile synthesis,
+/// retrieval cues, and learning observations.
+#[derive(Clone, Debug, Default)]
+pub struct MemoryPlugin {
+    service: MemoryService,
+}
+
+impl MemoryPlugin {
+    /// Creates a new uninitialized [`MemoryPlugin`] ready for [`EmberhutPlugin`] boot.
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            service: MemoryService::new(),
+        }
+    }
+
+    /// Returns `true` after [`EmberhutPlugin::init`] has succeeded.
+    #[must_use]
+    pub fn is_initialized(&self) -> bool {
+        self.service.is_initialized()
+    }
+
+    /// Updates the in-memory `before_turn_context` fact cache after a fact mutation.
+    pub fn notify_fact_upserted(&self, fact: Fact) {
+        self.service.notify_fact_upserted(fact);
+    }
+
+    /// Removes `fact_id` from the in-memory `before_turn_context` fact cache.
+    pub fn notify_fact_removed(&self, fact_id: &str) {
+        self.service.notify_fact_removed(fact_id);
+    }
+
+    /// Purges `fact_id` and any cues matching `tombstone` (`ADR 0034` forgetting everywhere).
+    pub async fn on_fact_forgotten(&self, fact_id: &str, tombstone: &Tombstone) {
+        self.service.on_fact_forgotten(fact_id, tombstone).await;
+    }
+
+    /// Increments the recall search counter observed by `MemoryPlugin`.
+    pub fn record_search_observed(&self) {
+        self.service.record_search_observed();
+    }
+}
+
+impl EmberhutPlugin for MemoryPlugin {
+    fn manifest(&self) -> &PluginManifest {
+        &MEMORY_MANIFEST
+    }
+
+    fn migrations(&self) -> Vec<PluginMigration> {
+        vec![PluginMigration::named(1, "memory_tables", MIGRATION_0001)]
+    }
+
+    fn init<'a>(&'a self, ctx: &'a PluginContext) -> BoxFuture<'a, Result<(), PluginError>> {
+        Box::pin(async move { self.service.init(ctx).await })
+    }
+
+    fn register_tools(&self, registry: &mut PluginToolRegistrar<'_>) -> Result<(), PluginError> {
+        tools::register(registry, &self.service)
+    }
+
+    fn register_routes(&self, router: PluginRouter) -> PluginRouter {
+        router.merge(routes::router(self.service.clone()))
+    }
+
+    fn register_hooks(&self, hooks: &mut HookRegistrar<'_>) -> Result<(), PluginError> {
+        let handler = Arc::new(MemoryHooks::new(self.service.clone()));
+        hooks.on_before_turn_context(Arc::clone(&handler) as Arc<dyn BeforeTurnContextHook>)?;
+        hooks.on_after_turn(Arc::clone(&handler) as Arc<dyn AfterTurnHook>)?;
+        hooks.on_task_event(Arc::clone(&handler) as Arc<dyn OnTaskEventHook>)?;
+        hooks.on_signal_event(handler as Arc<dyn OnSignalEventHook>)?;
+        Ok(())
+    }
+
+    fn health(&self) -> BoxFuture<'_, PluginHealth> {
+        Box::pin(async move { self.service.health() })
+    }
+
+    fn as_any(&self) -> Option<&dyn Any> {
+        Some(self)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use emberhut_core::memory::facts::origin;
+    use emberhut_core::{Clock as _, ManualClock, MessageId, RoomId};
+    use emberhut_plugin_sdk::{PluginHealthStatus, TurnContextInput};
+    use jiff::Timestamp;
+
+    use super::*;
+
+    #[test]
+    fn manifest_declares_expected_id_capabilities_hooks_and_slots() {
+        let plugin = MemoryPlugin::new();
+        let manifest = plugin.manifest();
+        assert_eq!(manifest.id, "memory");
+        assert!(manifest.default_enabled);
+        assert!(manifest.has_capability(Capability::ReadMemory));
+        assert!(manifest.has_capability(Capability::InjectTurnContext));
+        assert!(manifest.has_capability(Capability::ObserveTurns));
+        assert!(manifest.has_capability(Capability::PluginStorage));
+        assert!(manifest.has_hook(HookKind::BeforeTurnContext));
+        assert!(manifest.has_hook(HookKind::AfterTurn));
+        assert!(manifest.has_hook(HookKind::OnTaskEvent));
+        assert!(manifest.has_hook(HookKind::OnSignalEvent));
+        assert_eq!(manifest.ui_slots.len(), 2);
+        assert_eq!(plugin.migrations().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn uninitialized_health_is_degraded_and_hot_cache_sync_works() {
+        let plugin = MemoryPlugin::new();
+        assert_eq!(plugin.health().await.status, PluginHealthStatus::Degraded);
+
+        let clock = Arc::new(ManualClock::new(
+            Timestamp::from_second(1_796_000_000).unwrap(),
+        ));
+        let _now = clock.now();
+        plugin.notify_fact_upserted(Fact {
+            id: "work/deploy".to_owned(),
+            category: "work".to_owned(),
+            title: "Deployment".to_owned(),
+            text: "Deploys run via GitHub Actions on main".to_owned(),
+            origin: Some(origin::ASSISTANT.to_owned()),
+            pending: false,
+            ..Fact::default()
+        });
+        plugin.notify_fact_upserted(Fact {
+            id: "health/secret".to_owned(),
+            category: "health".to_owned(),
+            title: "Medication".to_owned(),
+            text: "Takes vitamin D daily".to_owned(),
+            origin: Some(origin::ASSISTANT.to_owned()),
+            pending: false,
+            ..Fact::default()
+        });
+
+        let input = TurnContextInput {
+            room: RoomId::MAIN,
+            message_id: MessageId::new(1),
+            prompt_preview: "Check Deployment pipeline and Medication status".to_owned(),
+            active_task_id: None,
+            remaining_token_budget: 400,
+        };
+        let frames = plugin.service.before_turn_context_sync(&input);
+        assert_eq!(frames.len(), 1);
+        assert!(frames[0].content.contains("[fact:work/deploy]"));
+        assert!(!frames[0].content.contains("Medication"));
+
+        plugin.notify_fact_removed("work/deploy");
+        assert_eq!(plugin.service.before_turn_context_sync(&input), Vec::new());
+    }
+}

@@ -38,8 +38,8 @@ pub use manifest::{
 };
 pub use plugin::EmberhutPlugin;
 pub use readers::{
-    CalendarEventSummary, CalendarReader, MemoryReader, MemorySnapshot, RoomReader, RoomSummary,
-    TaskReader, TaskSummary, TurnMessageSummary, TurnReader,
+    CalendarEventSummary, CalendarReader, MemoryReader, MemorySnapshot, RecallIndexStats,
+    RoomReader, RoomSummary, TaskReader, TaskSummary, TurnMessageSummary, TurnReader,
 };
 pub use router::PluginRouter;
 pub use storage::{PluginStorageBackend, PluginStoreHandle, SqlParam, SqlRow};
@@ -275,6 +275,32 @@ mod tests {
             .build();
         assert!(extended_ctx.calendar_reader().is_ok());
         assert!(extended_ctx.memory_reader().is_ok());
+    }
+
+    #[tokio::test]
+    async fn memory_reader_default_methods_return_empty_values() {
+        let reader = DummyMemoryReader;
+        assert_eq!(reader.list_facts(None).await.unwrap(), Vec::new());
+        assert_eq!(reader.list_lessons().await.unwrap(), Vec::new());
+        assert_eq!(reader.list_tombstones().await.unwrap(), Vec::new());
+        assert_eq!(
+            reader
+                .search_recall("q", 5, &emberhut_core::memory::recall::Filter::default())
+                .await
+                .unwrap(),
+            emberhut_core::memory::recall::Found::default()
+        );
+        assert_eq!(
+            reader.recall_stats().await.unwrap(),
+            RecallIndexStats::default()
+        );
+        assert!(
+            reader
+                .project_name(emberhut_core::task::ProjectId::new(1))
+                .await
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[test]

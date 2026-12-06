@@ -13,24 +13,29 @@
 //! slices, whole lines only), and the vectors of the pieces that changed. A search first
 //! indexes the chat, notes and facts up to that moment.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
 use std::time::Duration;
 
-use emberhut_core::RoomId;
 use emberhut_core::memory::facts::Fact;
-use emberhut_core::memory::forget::{Rarity, Tombstone, distinctive};
-use emberhut_core::memory::notes::{NoteAuthor, hour_minute};
+use emberhut_core::memory::forget::Tombstone;
 use emberhut_core::memory::recall::{
-    Doc, EACH, Filter, Found, NewDoc, UNCONFIRMED, Vectors, embed_query, embed_text, fuse,
-    match_query, normalised, query_words, sameness, source,
+    Doc, EACH, Filter, Found, NewDoc, Vectors, embed_query, embed_text, match_query, normalised,
+    query_words, source,
 };
 use emberhut_db::{
     ConversationStore, DbError, IndexBatch, NoteStore, RecallStore, TranscriptOffset,
 };
+use emberhut_plugin_memory::MemoryPlugin;
+use emberhut_plugin_memory::recall::{
+    admit_docs, build_chat_doc, build_fact_doc, build_note_doc, build_task_doc,
+    build_task_line_doc, build_voice_doc, classify_forget_words, filter_saying_docs,
+    fuse_and_dedup,
+};
+use emberhut_plugin_sdk::RecallIndexStats;
 use futures_util::future::BoxFuture;
 use jiff::tz::TimeZone;
 use serde_json::{Value, json};
@@ -291,6 +296,8 @@ struct Inner {
     /// The facts' and notes' stamps when they were last indexed: unchanged, they are not
     /// read again and the index is not written.
     indexed_stamp: Mutex<Option<String>>,
+    /// Attached `MemoryPlugin` notified when searches execute.
+    memory: OnceLock<MemoryPlugin>,
 }
 
 impl RecallService {
@@ -306,8 +313,42 @@ impl RecallService {
                 tombstones: Mutex::new(Arc::new(Vec::new())),
                 model_checked: AtomicBool::new(false),
                 indexed_stamp: Mutex::new(None),
+                memory: OnceLock::new(),
             }),
         }
+    }
+
+    /// Binds [`MemoryPlugin`] so searches update plugin telemetry.
+    pub fn use_memory(&self, memory: MemoryPlugin) {
+        drop(self.inner.memory.set(memory));
+    }
+
+    /// Builder helper binding [`MemoryPlugin`] to this [`RecallService`].
+    #[must_use]
+    pub fn with_memory(self, memory: MemoryPlugin) -> Self {
+        self.use_memory(memory);
+        self
+    }
+
+    /// Captures live recall index statistics for `MemoryPlugin::summary`.
+    ///
+    /// # Errors
+    ///
+    /// [`RecallError::Database`].
+    pub async fn stats(&self) -> Result<RecallIndexStats, RecallError> {
+        let indexed_docs = self.store().count().await?;
+        let embedded_docs = match self.snapshot() {
+            Some(vectors) => vectors.len(),
+            None => self.store().vector_ids().await?.len(),
+        };
+        let embed_model = self.store().mark(EMBED_MARK).await?;
+        let has_embedder = self.inner.parts.embedder.name() != "unnamed";
+        Ok(RecallIndexStats {
+            indexed_docs,
+            embedded_docs,
+            has_embedder,
+            embed_model,
+        })
     }
 
     fn store(&self) -> &RecallStore {
@@ -348,48 +389,22 @@ impl RecallService {
         let mut kept = HashSet::new();
         for note in notes {
             let reference = format!("note:{}", note.uid);
-            kept.insert(reference.clone());
-            let title = match note.who {
-                NoteAuthor::Assistant => format!("The assistant's diary entry for {}", note.day),
-                NoteAuthor::Owner => format!(
-                    "Quick note, {} {}",
-                    note.day,
-                    hour_minute(note.at, &parts.zone)
-                ),
-            };
-            docs.push(NewDoc {
-                source: source::NOTE.to_owned(),
-                reference,
-                at: Some(note.at),
-                title,
-                place: format!("note {} (notes tool)", note.day),
-                text: note.text,
-            });
+            kept.insert(reference);
+            docs.push(build_note_doc(
+                &note.uid,
+                note.who,
+                &note.day,
+                note.at,
+                note.text,
+                &parts.zone,
+            ));
         }
         let mut docs = self.admit(docs);
         let facts = parts.facts.facts(None).await?;
         let mut fact_ids = HashSet::new();
         for fact in facts {
             fact_ids.insert(fact.id.clone());
-            let text = [Some(fact.text.as_str()), fact.now.as_deref()]
-                .into_iter()
-                .flatten()
-                .filter(|part| !part.is_empty())
-                .collect::<Vec<_>>()
-                .join("\n");
-            docs.push(NewDoc {
-                source: source::FACT.to_owned(),
-                at: fact.updated.parse().ok(),
-                title: format!(
-                    "{}{}: {}",
-                    if fact.pending { UNCONFIRMED } else { "" },
-                    fact.category,
-                    fact.title
-                ),
-                place: format!("fact {}", fact.id),
-                reference: fact.id,
-                text,
-            });
+            docs.push(build_fact_doc(fact));
         }
         let batch = IndexBatch {
             docs,
@@ -431,7 +446,7 @@ impl RecallService {
     }
 
     /// `docs` without those that say again what the owner forgot.
-    fn admit(&self, mut docs: Vec<NewDoc>) -> Vec<NewDoc> {
+    fn admit(&self, docs: Vec<NewDoc>) -> Vec<NewDoc> {
         let tombstones = Arc::clone(
             &self
                 .inner
@@ -439,13 +454,7 @@ impl RecallService {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner),
         );
-        if !tombstones.is_empty() {
-            docs.retain(|doc| {
-                let said = format!("{}\n{}", doc.title, doc.text);
-                !tombstones.iter().any(|tomb| tomb.matches(&said))
-            });
-        }
-        docs
+        admit_docs(docs, &tombstones)
     }
 
     /// Indexes `docs`, and moves mark `key` to `mark`.
@@ -479,14 +488,13 @@ impl RecallService {
                 .into_iter()
                 .map(|task| {
                     let key = task.key();
-                    NewDoc {
-                        source: source::TASK.to_owned(),
-                        reference: key.clone(),
-                        at: Some(task.updated),
-                        title: format!("{key} {} ({})", task.title, task.status.as_str()),
-                        place: format!("task {key}"),
-                        text: format!("{}\n{}", task.title, task.body.unwrap_or_default()),
-                    }
+                    build_task_doc(
+                        &key,
+                        &task.title,
+                        task.status.as_str(),
+                        task.body,
+                        task.updated,
+                    )
                 })
                 .collect();
             self.put(docs, TASKS_MARK, emberhut_core::memory::iso(last))
@@ -516,14 +524,14 @@ impl RecallService {
                 .into_iter()
                 .map(|line| {
                     let key = line.task.key();
-                    NewDoc {
-                        source: source::TASK.to_owned(),
-                        reference: format!("{key}@{}", line.id),
-                        at: Some(line.line.at),
-                        title: format!("{key} {} · {}", line.title, line.line.who.as_str()),
-                        place: format!("task {key}"),
-                        text: line.line.text,
-                    }
+                    build_task_line_doc(
+                        &key,
+                        &line.title,
+                        line.id,
+                        line.line.who.as_str(),
+                        line.line.at,
+                        line.line.text,
+                    )
                 })
                 .collect();
             self.put(docs, LINES_MARK, last.to_string()).await?;
@@ -539,7 +547,7 @@ impl RecallService {
             let Some(last) = notes.last().and_then(|note| note.done_at) else {
                 return Ok(());
             };
-            let docs = notes.into_iter().map(voice_doc).collect();
+            let docs = notes.into_iter().map(build_voice_doc).collect();
             self.put(docs, VOICE_MARK, emberhut_core::memory::iso(last))
                 .await?;
         }
@@ -566,24 +574,14 @@ impl RecallService {
             let docs = said
                 .into_iter()
                 .map(|message| {
-                    let who = if message.mine {
-                        "User to assistant"
-                    } else {
-                        "Assistant to user"
-                    };
-                    let room = if message.room == RoomId::MAIN {
-                        String::new()
-                    } else {
-                        format!(" ({} room)", message.room_name)
-                    };
-                    NewDoc {
-                        source: source::CHAT.to_owned(),
-                        reference: format!("chat:{}", message.id.get()),
-                        at: Some(message.at),
-                        title: format!("{who}{room}"),
-                        place: format!("chat #{}", message.id.get()),
-                        text: message.text,
-                    }
+                    build_chat_doc(
+                        message.id.get(),
+                        message.mine,
+                        message.room,
+                        &message.room_name,
+                        message.at,
+                        message.text,
+                    )
                 })
                 .collect();
             let batch = IndexBatch {
@@ -975,20 +973,11 @@ impl RecallService {
             }
             lists.push(ids);
         }
-        let ranked = fuse(&lists);
+        let ranked = emberhut_core::memory::recall::fuse(&lists);
         let docs = self.store().docs(&ranked).await?;
-        let mut seen = HashSet::new();
-        let mut hits = Vec::new();
-        for id in ranked {
-            if hits.len() >= limit {
-                break;
-            }
-            let Some(doc) = docs.get(&id) else {
-                continue; // dropped since
-            };
-            if seen.insert(sameness(&doc.text)) {
-                hits.push(doc.clone());
-            }
+        let hits = fuse_and_dedup(&lists, &docs, limit);
+        if let Some(memory) = self.inner.memory.get() {
+            memory.record_search_observed();
         }
         Ok(Found {
             hits,
@@ -1023,22 +1012,12 @@ impl RecallService {
         .collect::<Vec<_>>()
         .join("\n");
         let pieces = self.store().count().await?;
-        let (rare_below, key_below) = ((pieces / 100).max(20), (pieces / 1000).max(5));
-        let mut rarity = std::collections::HashMap::new();
+        let mut counts = HashMap::new();
         for word in emberhut_core::memory::forget::words(&said) {
             let count = self.store().word_count(&word).await?;
-            let rare = if count <= key_below {
-                Rarity::Key
-            } else if count <= rare_below {
-                Rarity::Rare
-            } else {
-                Rarity::Common
-            };
-            rarity.insert(word, rare);
+            counts.insert(word, count);
         }
-        Ok(distinctive(&said, |word| {
-            rarity.get(word).copied().unwrap_or(Rarity::Common)
-        }))
+        Ok(classify_forget_words(fact, pieces, &counts))
     }
 
     /// The pieces of the record (no fact) that say what the fact `id` says: those holding two
@@ -1073,15 +1052,11 @@ impl RecallService {
         if words.is_empty() {
             return Ok(Vec::new());
         }
-        let tomb = Tombstone::new("", words, keys);
-        Ok(self
+        let candidates = self
             .store()
             .search_words(&match_query(words), WORD_CANDIDATES)
-            .await?
-            .into_iter()
-            .filter(|doc| doc.source != source::FACT)
-            .filter(|doc| tomb.matches(&format!("{}\n{}", doc.title, doc.text)))
-            .collect())
+            .await?;
+        Ok(filter_saying_docs(candidates, words, keys))
     }
 
     /// Forgets the fact `id` everywhere, as the owner asked: the fact (its file, its pieces and
@@ -1196,33 +1171,6 @@ async fn line_end(
         from += n as u64;
     }
     Ok(None)
-}
-
-/// A transcribed voice note as recall keeps it: who sent it, where, and what they said.
-fn voice_doc(note: emberhut_core::messaging::voice::VoiceNote) -> NewDoc {
-    use emberhut_core::messaging::voice::VoiceSource;
-    let from = match note.source {
-        VoiceSource::Slack => "Slack",
-        VoiceSource::WhatsApp => "WhatsApp",
-        VoiceSource::IMessage => "iMessage",
-    };
-    let sender = note.sender.clone().unwrap_or_else(|| "someone".to_owned());
-    let chat = note.chat_name.clone().filter(|chat| !chat.is_empty());
-    let within = chat
-        .as_ref()
-        .filter(|chat| **chat != sender)
-        .map_or_else(String::new, |chat| format!(" in {chat}"));
-    let place = chat
-        .as_ref()
-        .map_or_else(String::new, |chat| format!(" ({from}: {chat})"));
-    NewDoc {
-        source: source::VOICE.to_owned(),
-        reference: note.id.clone(),
-        at: note.msg_at.or(note.done_at),
-        title: format!("Voice note from {sender}{within} ({from})"),
-        place: format!("voice note {}{place}", note.id),
-        text: note.text.unwrap_or_default(),
-    }
 }
 
 #[cfg(test)]
