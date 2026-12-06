@@ -55,6 +55,7 @@ pub fn builtin_plugins() -> Vec<Arc<dyn EmberhutPlugin>> {
         Arc::new(emberhut_plugin_health::HealthPlugin::new()),
         Arc::new(emberhut_plugin_dark::DarkPlugin::new()),
         Arc::new(emberhut_plugin_perceive::PerceivePlugin::new()),
+        Arc::new(emberhut_plugin_jisr::JisrPlugin::new()),
     ]
 }
 

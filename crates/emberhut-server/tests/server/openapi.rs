@@ -297,6 +297,14 @@ fn the_document_lists_the_slice_s_routes() {
         ("POST", "/api/plugins/perceive/analyze"),
         ("POST", "/api/plugins/perceive/feedback"),
         ("GET", "/api/plugins/perceive/grammar"),
+        ("GET", "/api/plugins/jisr/status"),
+        ("POST", "/api/plugins/jisr/config"),
+        ("GET", "/api/plugins/jisr/connectors"),
+        ("POST", "/api/plugins/jisr/connectors"),
+        ("DELETE", "/api/plugins/jisr/connectors/{connection_id}"),
+        ("GET", "/api/plugins/jisr/events"),
+        ("POST", "/api/plugins/jisr/sync"),
+        ("POST", "/api/plugins/jisr/webhooks/github/{connection_id}"),
     ]
     .into_iter()
     .map(|(method, path)| (method.to_owned(), path.to_owned()))
@@ -381,6 +389,7 @@ fn protected_routes_name_the_bearer_scheme() {
             paths::APPROVAL_WEBHOOK,
             paths::APPROVE_PAGE,
             emberhut_api::connect::PROBE,
+            "/api/plugins/jisr/webhooks/github/{connection_id}",
         ]
         .contains(&path.as_str());
         assert_eq!(operation["security"].is_array(), !public, "{method} {path}");

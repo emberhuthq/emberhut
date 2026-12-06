@@ -408,7 +408,7 @@ async fn all_six_builtin_plugins_register_and_verticals_toggle_independently() {
     let (st, body) = get_json(&router, paths::PLUGINS, &bearer).await;
     assert_eq!(st, 200);
     let page: PluginsPage = serde_json::from_str(&body).unwrap();
-    assert_eq!(page.plugins.len(), 7);
+    assert_eq!(page.plugins.len(), 8);
     for id in [
         "focus",
         "briefings",
@@ -417,6 +417,7 @@ async fn all_six_builtin_plugins_register_and_verticals_toggle_independently() {
         "health",
         "dark",
         "perceive",
+        "jisr",
     ] {
         let p = page
             .plugins

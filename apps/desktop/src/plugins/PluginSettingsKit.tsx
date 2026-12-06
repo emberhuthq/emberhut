@@ -123,28 +123,30 @@ export function PluginSettingsCard({
           ))}
         </div>
 
-        <div className="flex flex-col divide-y divide-[var(--eh-border-subtle)] rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] px-3">
-          {toggles.map((item) => (
-            <div key={item.key} className="flex items-center justify-between gap-3 py-2.5">
-              <div className="min-w-0">
-                <div className="text-[13px] font-medium text-[var(--eh-text)]">{item.label}</div>
-                <div className="text-[12px] text-[var(--eh-text-muted)]">{item.description}</div>
+        {toggles.length > 0 && (
+          <div className="flex flex-col divide-y divide-[var(--eh-border-subtle)] rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] px-3">
+            {toggles.map((item) => (
+              <div key={item.key} className="flex items-center justify-between gap-3 py-2.5">
+                <div className="min-w-0">
+                  <div className="text-[13px] font-medium text-[var(--eh-text)]">{item.label}</div>
+                  <div className="text-[12px] text-[var(--eh-text-muted)]">{item.description}</div>
+                </div>
+                <Switch
+                  checked={item.checked}
+                  disabled={togglesDisabled || updatingKey === item.key}
+                  aria-label={item.label}
+                  onCheckedChange={(checked) => {
+                    setUpdatingKey(item.key);
+                    item
+                      .onToggle(checked)
+                      .finally(() => setUpdatingKey(null))
+                      .catch(() => undefined);
+                  }}
+                />
               </div>
-              <Switch
-                checked={item.checked}
-                disabled={togglesDisabled || updatingKey === item.key}
-                aria-label={item.label}
-                onCheckedChange={(checked) => {
-                  setUpdatingKey(item.key);
-                  item
-                    .onToggle(checked)
-                    .finally(() => setUpdatingKey(null))
-                    .catch(() => undefined);
-                }}
-              />
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center gap-1.5">
           {plugin.uiSlots.map((slot) => (

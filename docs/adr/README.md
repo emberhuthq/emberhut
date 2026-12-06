@@ -46,3 +46,4 @@ accepted ADR are allowed; a changed decision still needs a new ADR. Format:
 | [0040](0040-electron-desktop-and-design-system.md) | Electron desktop and foundational Design System | Accepted |
 | [0041](0041-three-plane-infrastructure-ux.md) | Three-plane desktop infrastructure UX: Machines, Activity, Connections, and System Health | Accepted |
 | [0042](0042-microkernel-plugin-architecture.md) | Microkernel and built-in plugin architecture (with Focus as inaugural plugin) | Proposed |
+| [0043](0043-jisr-connector-bridge.md) | Jisr external connector bridge (`emberhut-plugin-jisr`) | Proposed |

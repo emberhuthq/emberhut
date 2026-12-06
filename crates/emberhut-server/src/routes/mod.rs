@@ -140,6 +140,7 @@ const BEARER: &str = "bearer";
         (name = "health-plugin", description = "Personal Health plugin: daily health/screen-time summaries, walk-task policy, and sync audit log"),
         (name = "dark-plugin", description = "Dark Room plugin: off-the-record isolation diagnostics and local-first routing policy"),
         (name = "perceive-plugin", description = "Perceive plugin: dual-track conversational perception, calibration manifest, and local/hosted backend status"),
+        (name = "jisr-plugin", description = "Jisr connector bridge plugin: inbound-only external signal ingestion, webhooks, cursors, and manual sync"),
         (name = "meta", description = "This document, and the server's health")
     )
 )]
@@ -372,11 +373,21 @@ pub(crate) fn takes_long(path: &str) -> bool {
     .contains(&path)
 }
 
+fn is_hmac_signed_plugin_webhook(plugin_id: &str, method: &Method, path: &str) -> bool {
+    plugin_id == emberhut_plugin_jisr::JISR_PLUGIN_ID
+        && method == Method::POST
+        && (path.starts_with("/webhooks/github/")
+            || path.starts_with("/api/plugins/jisr/webhooks/github/"))
+}
+
 async fn plugin_route_auth(
-    State(app): State<AppState>,
+    State((app, plugin_id)): State<(AppState, String)>,
     request: Request<Body>,
     next: Next,
 ) -> Response {
+    if is_hmac_signed_plugin_webhook(&plugin_id, request.method(), request.uri().path()) {
+        return next.run(request).await;
+    }
     let (mut parts, body) = request.into_parts();
     let auth_result = if matches!(parts.method, Method::GET | Method::HEAD) {
         Viewer::from_request_parts(&mut parts, &app)
@@ -396,7 +407,7 @@ fn api_for(state: &AppState) -> OpenApiRouter<AppState> {
     for (id, sub) in state.plugins().mounted_routes() {
         let guarded = sub
             .route_layer(axum::middleware::from_fn_with_state(
-                state.clone(),
+                (state.clone(), id.clone()),
                 plugin_route_auth,
             ))
             .with_state::<AppState>(());

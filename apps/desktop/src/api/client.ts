@@ -80,6 +80,9 @@ import type {
   HealthResponse,
   HealthSyncLogResponse,
   Issue,
+  JisrConfigUpdateRequest,
+  JisrConfigView,
+  JisrStatusResponse,
   JobAction,
   JobsPage,
   LinkStatementRequest,
@@ -626,6 +629,14 @@ export class EmberhutApiClient {
 
   updatePerceivePluginConfig(request: PerceiveConfigUpdateRequest): Promise<PerceiveConfigView> {
     return this.post<PerceiveConfigView>("/api/plugins/perceive/config", request);
+  }
+
+  getJisrPluginStatus(signal?: AbortSignal): Promise<JisrStatusResponse> {
+    return this.get<JisrStatusResponse>("/api/plugins/jisr/status", undefined, signal && { signal });
+  }
+
+  updateJisrPluginConfig(request: JisrConfigUpdateRequest): Promise<JisrConfigView> {
+    return this.post<JisrConfigView>("/api/plugins/jisr/config", request);
   }
 
   postTheme(change: ThemeChange): Promise<ThemePage> {

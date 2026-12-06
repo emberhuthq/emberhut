@@ -18,6 +18,12 @@ ignore = [
     # only on a nightly compiler, and rust-toolchain.toml pins a stable one. The workspace's own
     # curve25519-dalek 5 (ristretto255 for CPace) is on the patched 5.1.0.
     { id = "RUSTSEC-2026-0620", reason = "the 4.1.3 copy is snow's X25519 only (x-only, unaffected), and 4.x picks the AVX-512 backend only on nightly; our 5.x is on the patched 5.1.0" },
+    # Pinned jisr-sqlite (e9be524e) depends on rusqlite 0.39 (libsqlite3-sys ^0.37.0), which
+    # bundles SQLite < 3.54.0. RUSTSEC-2026-0459 (CVE-2026-119375) requires opening an untrusted
+    # database + sibling -wal file crafted by a less trusted party; Emberhut opens only
+    # owner-private local SQLite files and rejects parent-directory traversal ('..') and NUL bytes
+    # on sqlitePath. Remove once jisr-sqlite bumps rusqlite to >=0.41.
+    { id = "RUSTSEC-2026-0459", reason = "jisr-sqlite (pinned rev e9be524e) requires rusqlite 0.39 / libsqlite3-sys 0.37; Emberhut only opens owner-private SQLite files and never opens untrusted external db/wal pairs" },
 ]
 
 [licenses]
@@ -52,4 +58,6 @@ allow-registry = ["https://github.com/rust-lang/crates.io-index"]
 allow-git = [
     # MIT/Apache-2.0 zero-I/O bunyan-focus and bunyan-perceive libraries pinned by immutable rev per ADR 0042.
     "https://github.com/aboudzein/bunyan",
+    # MIT/Apache-2.0 inbound connector libraries (jisr-core, jisr-runtime, jisr-sqlite, jisr-github) pinned by immutable rev per ADR 0043.
+    "https://github.com/aboudzein/jisr",
 ]

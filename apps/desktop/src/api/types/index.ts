@@ -11,6 +11,7 @@ export * from "./briefings.ts";
 export * from "./dark.ts";
 export * from "./focus.ts";
 export * from "./health.ts";
+export * from "./jisr.ts";
 export * from "./memory.ts";
 export * from "./parties.ts";
 export * from "./perceive.ts";

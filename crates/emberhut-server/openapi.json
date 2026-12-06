@@ -13836,6 +13836,479 @@
           }
         ]
       }
+    },
+    "/api/plugins/jisr/status": {
+      "get": {
+        "tags": [
+          "jisr-plugin"
+        ],
+        "summary": "Non-sensitive operational status, storage mode, connector summary, and telemetry for Jisr.",
+        "operationId": "get_status",
+        "responses": {
+          "200": {
+            "description": "Jisr plugin status, configuration, and connector summary",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JisrStatusResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/plugins/jisr/config": {
+      "post": {
+        "tags": [
+          "jisr-plugin"
+        ],
+        "summary": "Update Jisr plugin enablement, polling cadence, turn-context cap, or SQLite cursor path.",
+        "operationId": "post_config",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JisrConfigUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Updated Jisr plugin configuration",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JisrConfigView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid configuration values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/plugins/jisr/connectors": {
+      "get": {
+        "tags": [
+          "jisr-plugin"
+        ],
+        "summary": "List available inbound connector manifests and configured connector instances with cursor/health state.",
+        "operationId": "get_connectors",
+        "responses": {
+          "200": {
+            "description": "Available connector manifests and configured connections",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JisrConnectorsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "jisr-plugin"
+        ],
+        "summary": "Create or update an inbound GitHub connector configuration (stores env var names only, never secrets).",
+        "operationId": "post_connector",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JisrUpsertConnectionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Configured inbound connector view",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JisrConnectionView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid connector configuration or insecure API URL",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/plugins/jisr/connectors/{connection_id}": {
+      "delete": {
+        "tags": [
+          "jisr-plugin"
+        ],
+        "summary": "Remove a configured inbound connector instance without dropping core server tables.",
+        "operationId": "delete_connector",
+        "parameters": [
+          {
+            "name": "connection_id",
+            "in": "path",
+            "description": "Configured connection identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Connection deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JisrDeleteConnectionResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Connection not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/plugins/jisr/events": {
+      "get": {
+        "tags": [
+          "jisr-plugin"
+        ],
+        "summary": "List recent canonical inbound signal events persisted in `jisr-sqlite` (newest first).",
+        "operationId": "get_events",
+        "parameters": [
+          {
+            "name": "connectionId",
+            "in": "path",
+            "description": "Optional connection filter.",
+            "required": true,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "source",
+            "in": "path",
+            "description": "Optional canonical `source` filter (e.g., `\"github\"`).",
+            "required": true,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "path",
+            "description": "Maximum events to return (`1..=100`, defaults to `25`).",
+            "required": true,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Recent normalized external signal events",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JisrEventsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query parameter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/plugins/jisr/sync": {
+      "post": {
+        "tags": [
+          "jisr-plugin"
+        ],
+        "summary": "Trigger a manual incremental cursor-pull cycle for one connection or all enabled connections.",
+        "operationId": "post_sync",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JisrSyncRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Manual sync cycle outcome per connection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JisrSyncResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid sync request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Requested connectionId does not exist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Jisr plugin is currently disabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/plugins/jisr/webhooks/github/{connection_id}": {
+      "post": {
+        "tags": [
+          "jisr-plugin"
+        ],
+        "summary": "Receive and verify an inbound GitHub webhook via constant-time `X-Hub-Signature-256` HMAC-SHA256.",
+        "operationId": "post_github_webhook",
+        "parameters": [
+          {
+            "name": "connection_id",
+            "in": "path",
+            "description": "Target configured GitHub connection identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Raw GitHub webhook JSON payload signed with X-Hub-Signature-256",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Webhook signature verified and processed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JisrWebhookResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing X-GitHub-Event header or invalid webhook payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, malformed, or mismatched X-Hub-Signature-256 or unknown connection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Jisr plugin or target connection is disabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -23024,6 +23497,937 @@
             "description": "The configured agent whose task it is (made in its room), by name: what it asks is for\nthat agent and its approvers to answer, so it never waits on the person."
           }
         }
+      },
+      "JisrCapabilitiesView": {
+        "type": "object",
+        "description": "Capability flags advertised by an underlying `jisr-core` connector manifest.",
+        "required": [
+          "read",
+          "watch",
+          "act"
+        ],
+        "properties": {
+          "read": {
+            "type": "boolean",
+            "description": "Supports incremental pull ingestion (`read`)."
+          },
+          "watch": {
+            "type": "boolean",
+            "description": "Supports real-time push hints or webhooks (`watch`)."
+          },
+          "act": {
+            "type": "boolean",
+            "description": "Always `false`: inbound-only enforcement prohibits outbound actions."
+          }
+        }
+      },
+      "JisrConfigUpdateRequest": {
+        "type": "object",
+        "description": "Partial update request for `POST /api/plugins/jisr/config`.",
+        "properties": {
+          "enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Enable or disable inbound connector ingestion and webhook processing."
+          },
+          "backgroundPolling": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Enable or disable the background hybrid poller."
+          },
+          "injectTurnContext": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Enable or disable bounded turn-context injection from recent ingested events."
+          },
+          "pollIntervalSecs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Base poll interval in seconds (`5..=86400`).",
+            "minimum": 0
+          },
+          "idlePollIntervalSecs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Idle poll interval in seconds (`5..=86400`).",
+            "minimum": 0
+          },
+          "maxContextTokens": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Maximum `before_turn_context` token contribution (`32..=2048`).",
+            "minimum": 0
+          },
+          "sqlitePath": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional SQLite file path for durable cursor resume (empty string resets to in-memory)."
+          }
+        }
+      },
+      "JisrConfigView": {
+        "type": "object",
+        "description": "Persisted configuration for `JisrPlugin` (stores env var names and paths only, never secrets).",
+        "required": [
+          "enabled",
+          "backgroundPolling",
+          "injectTurnContext",
+          "pollIntervalSecs",
+          "idlePollIntervalSecs",
+          "maxContextTokens"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Master enablement toggle (`false` by default on fresh installs for fail-open boot)."
+          },
+          "backgroundPolling": {
+            "type": "boolean",
+            "description": "Whether the hybrid background fallback poller runs when `enabled == true`."
+          },
+          "injectTurnContext": {
+            "type": "boolean",
+            "description": "Opt-in flag enabling bounded `before_turn_context` injection from recent ingested signals."
+          },
+          "pollIntervalSecs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Base background poll interval in seconds (`5..=86400`).",
+            "minimum": 0
+          },
+          "idlePollIntervalSecs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Extended idle poll interval in seconds (`5..=86400`).",
+            "minimum": 0
+          },
+          "maxContextTokens": {
+            "type": "integer",
+            "description": "Maximum tokens injected into `before_turn_context` (`32..=2048`).",
+            "minimum": 0
+          },
+          "sqlitePath": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional SQLite database path for durable `jisr-sqlite` cursor/event persistence."
+          }
+        }
+      },
+      "JisrConnectionHealthView": {
+        "type": "object",
+        "description": "Health snapshot for a configured connector instance.",
+        "required": [
+          "status",
+          "consecutiveFailures"
+        ],
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/JisrHealthBand",
+            "description": "Coarse health status (`ok`, `warn`, `down`, `off`)."
+          },
+          "lastError": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Most recent sanitized diagnostic message, if any."
+          },
+          "lastSyncedAtUtc": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "RFC 3339 timestamp of the last successful sync, if any."
+          },
+          "consecutiveFailures": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Consecutive sync failures since last success.",
+            "minimum": 0
+          },
+          "nextRetryAtUtc": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Earliest RFC 3339 retry timestamp during backoff/`429` deferral, if any."
+          }
+        }
+      },
+      "JisrConnectionSyncResult": {
+        "type": "object",
+        "description": "Per-connection outcome returned inside [`JisrSyncResponse`].",
+        "required": [
+          "connectionId",
+          "outcome",
+          "emitted",
+          "deduped",
+          "pages"
+        ],
+        "properties": {
+          "connectionId": {
+            "type": "string",
+            "description": "Synced connection identifier."
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/JisrSyncOutcomeKind",
+            "description": "Outcome classification."
+          },
+          "emitted": {
+            "type": "integer",
+            "description": "Newly ingested unique events persisted in this cycle.",
+            "minimum": 0
+          },
+          "deduped": {
+            "type": "integer",
+            "description": "Duplicate items suppressed during this cycle.",
+            "minimum": 0
+          },
+          "pages": {
+            "type": "integer",
+            "description": "HTTP pages pulled in this cycle.",
+            "minimum": 0
+          },
+          "cursorUpdatedAtUtc": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Updated cursor RFC 3339 timestamp when committed."
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Diagnostic error message when `outcome == \"failed\"` or `\"deferred\"`."
+          }
+        }
+      },
+      "JisrConnectionView": {
+        "type": "object",
+        "description": "Non-sensitive configuration and live state view for a single GitHub connector instance.",
+        "required": [
+          "connectionId",
+          "connectorId",
+          "enabled",
+          "apiBaseUrl",
+          "repos",
+          "pollIssues",
+          "pollPulls",
+          "pollIssueComments",
+          "pollNotifications",
+          "notificationsIncludeRead",
+          "perPage",
+          "tokenEnv",
+          "webhookSecretEnv",
+          "allowUnauthenticated",
+          "rateLimitFloor",
+          "tokenConfigured",
+          "webhookSecretConfigured",
+          "webhookPath",
+          "health",
+          "cursor",
+          "storedEventsCount"
+        ],
+        "properties": {
+          "connectionId": {
+            "type": "string",
+            "description": "Stable unique identifier (`1..=64` URL-safe identifier)."
+          },
+          "connectorId": {
+            "type": "string",
+            "description": "Connector type identifier (`\"github\"`)."
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether this connection participates in polling and webhook ingestion."
+          },
+          "apiBaseUrl": {
+            "type": "string",
+            "description": "GitHub REST API v3 base URL (`https://...` or loopback `http://...`)."
+          },
+          "repos": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Configured `owner/name` repository slugs."
+          },
+          "pollIssues": {
+            "type": "boolean",
+            "description": "Whether `/repos/{owner}/{repo}/issues` polling is enabled."
+          },
+          "pollPulls": {
+            "type": "boolean",
+            "description": "Whether `/repos/{owner}/{repo}/pulls` polling is enabled."
+          },
+          "pollIssueComments": {
+            "type": "boolean",
+            "description": "Whether `/repos/{owner}/{repo}/issues/comments` polling is enabled."
+          },
+          "pollNotifications": {
+            "type": "boolean",
+            "description": "Whether `/notifications` polling is enabled."
+          },
+          "notificationsIncludeRead": {
+            "type": "boolean",
+            "description": "Whether `/notifications` includes already-read items."
+          },
+          "perPage": {
+            "type": "integer",
+            "format": "int32",
+            "description": "GitHub REST `per_page` page size (`1..=100`).",
+            "minimum": 0
+          },
+          "tokenEnv": {
+            "type": "string",
+            "description": "Environment variable name holding the read-only API token (never the secret value)."
+          },
+          "webhookSecretEnv": {
+            "type": "string",
+            "description": "Environment variable name holding the HMAC-SHA256 webhook secret (never the secret value)."
+          },
+          "allowUnauthenticated": {
+            "type": "boolean",
+            "description": "Whether unauthenticated public polling is allowed when no token is configured."
+          },
+          "rateLimitFloor": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Proactive `X-RateLimit-Remaining` threshold below which pulls defer until reset.",
+            "minimum": 0
+          },
+          "tokenConfigured": {
+            "type": "boolean",
+            "description": "Whether an API token is currently present at runtime (never reveals the value)."
+          },
+          "webhookSecretConfigured": {
+            "type": "boolean",
+            "description": "Whether a webhook secret is currently present at runtime (never reveals the value)."
+          },
+          "webhookPath": {
+            "type": "string",
+            "description": "Relative webhook receiver endpoint path (`/api/plugins/jisr/webhooks/github/{connectionId}`)."
+          },
+          "health": {
+            "$ref": "#/components/schemas/JisrConnectionHealthView",
+            "description": "Latest connection health snapshot."
+          },
+          "cursor": {
+            "$ref": "#/components/schemas/JisrCursorSummaryView",
+            "description": "Latest durable cursor checkpoint summary."
+          },
+          "storedEventsCount": {
+            "type": "integer",
+            "description": "Total canonical events persisted for this connection.",
+            "minimum": 0
+          }
+        }
+      },
+      "JisrConnectorManifestView": {
+        "type": "object",
+        "description": "Public connector manifest metadata surfaced alongside connection status.",
+        "required": [
+          "id",
+          "displayName",
+          "description",
+          "capabilities"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Connector family identifier (e.g., `\"github\"`)."
+          },
+          "displayName": {
+            "type": "string",
+            "description": "Display name."
+          },
+          "description": {
+            "type": "string",
+            "description": "Concise connector summary."
+          },
+          "capabilities": {
+            "$ref": "#/components/schemas/JisrCapabilitiesView",
+            "description": "Declared capability flags (`act` is always `false`)."
+          }
+        }
+      },
+      "JisrConnectorSummaryView": {
+        "type": "object",
+        "description": "Summary of configured connector counts returned inside [`JisrStatusResponse`].",
+        "required": [
+          "configuredCount",
+          "enabledCount",
+          "healthyCount",
+          "warnCount",
+          "downCount"
+        ],
+        "properties": {
+          "configuredCount": {
+            "type": "integer",
+            "description": "Total configured connections.",
+            "minimum": 0
+          },
+          "enabledCount": {
+            "type": "integer",
+            "description": "Connections currently marked enabled.",
+            "minimum": 0
+          },
+          "healthyCount": {
+            "type": "integer",
+            "description": "Connections currently reporting healthy (`status == \"ok\"`).",
+            "minimum": 0
+          },
+          "warnCount": {
+            "type": "integer",
+            "description": "Connections reporting degraded/warning (`status == \"warn\"`).",
+            "minimum": 0
+          },
+          "downCount": {
+            "type": "integer",
+            "description": "Connections reporting down (`status == \"down\"`).",
+            "minimum": 0
+          }
+        }
+      },
+      "JisrConnectorsResponse": {
+        "type": "object",
+        "description": "Response returned by `GET /api/plugins/jisr/connectors`.",
+        "required": [
+          "manifests",
+          "connections"
+        ],
+        "properties": {
+          "manifests": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JisrConnectorManifestView"
+            },
+            "description": "Available built-in connector manifests (`act` always `false`)."
+          },
+          "connections": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JisrConnectionView"
+            },
+            "description": "Configured connector instances and their current status."
+          }
+        }
+      },
+      "JisrCursorSummaryView": {
+        "type": "object",
+        "description": "Non-sensitive summary of a persisted connector cursor checkpoint.",
+        "required": [
+          "hasCursor",
+          "trackedStreams"
+        ],
+        "properties": {
+          "hasCursor": {
+            "type": "boolean",
+            "description": "`true` when at least one cursor checkpoint is saved in `jisr-sqlite`."
+          },
+          "updatedAtUtc": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "RFC 3339 timestamp when the cursor last advanced, if present."
+          },
+          "trackedStreams": {
+            "type": "integer",
+            "description": "Number of tracked upstream streams (e.g. repository issues/pulls/comments/notifications).",
+            "minimum": 0
+          },
+          "rateLimitResetUtc": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Earliest rate-limit reset RFC 3339 timestamp persisted on the cursor, if any."
+          }
+        }
+      },
+      "JisrDeleteConnectionResponse": {
+        "type": "object",
+        "description": "Response returned by `DELETE /api/plugins/jisr/connectors/{connection_id}`.",
+        "required": [
+          "connectionId",
+          "deleted"
+        ],
+        "properties": {
+          "connectionId": {
+            "type": "string",
+            "description": "Deleted connection identifier."
+          },
+          "deleted": {
+            "type": "boolean",
+            "description": "`true` when the connection configuration existed and was removed."
+          }
+        }
+      },
+      "JisrEventsResponse": {
+        "type": "object",
+        "description": "Response returned by `GET /api/plugins/jisr/events`.",
+        "required": [
+          "events",
+          "total"
+        ],
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JisrSignalEventView"
+            },
+            "description": "Canonical persisted events ordered newest first."
+          },
+          "total": {
+            "type": "integer",
+            "description": "Total matching persisted events before truncation.",
+            "minimum": 0
+          }
+        }
+      },
+      "JisrHealthBand": {
+        "type": "string",
+        "description": "Per-connection operational health tracked in `jisr-sqlite`.",
+        "enum": [
+          "ok",
+          "warn",
+          "down",
+          "off"
+        ]
+      },
+      "JisrSignalEventView": {
+        "type": "object",
+        "description": "Canonical external `SignalEvent` view returned by `GET /api/plugins/jisr/events`.",
+        "required": [
+          "connectionId",
+          "source",
+          "account",
+          "externalId",
+          "occurredAtUtc",
+          "receivedAtUtc",
+          "kind",
+          "headers",
+          "body",
+          "metadata"
+        ],
+        "properties": {
+          "connectionId": {
+            "type": "string",
+            "description": "Owning connection identifier."
+          },
+          "source": {
+            "type": "string",
+            "description": "Canonical provider family (`\"github\"`)."
+          },
+          "account": {
+            "type": "string",
+            "description": "Canonical provider account or repository (`\"acme-org/widget-api\"`)."
+          },
+          "externalId": {
+            "type": "string",
+            "description": "Immutable upstream item identifier."
+          },
+          "threadKey": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Thread grouping key (for example `\"acme-org/widget-api#42\"`), if present."
+          },
+          "senderKey": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Actor or author handle, if known."
+          },
+          "occurredAtUtc": {
+            "type": "string",
+            "description": "Event timestamp in UTC RFC 3339 format."
+          },
+          "receivedAtUtc": {
+            "type": "string",
+            "description": "Ingestion timestamp in UTC RFC 3339 format."
+          },
+          "kind": {
+            "type": "string",
+            "description": "Canonical `SignalKind` serialized string (`\"task\"`, `\"message\"`, etc.)."
+          },
+          "headers": {
+            "type": "object",
+            "description": "Normalized metadata headers (for example `\"title\"`, `\"state\"`).",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "body": {
+            "type": "string",
+            "description": "Normalized summary/body text."
+          },
+          "metadata": {
+            "type": "object",
+            "description": "Structured provider metadata.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "JisrStatusResponse": {
+        "type": "object",
+        "description": "Non-sensitive operational status returned by `GET /api/plugins/jisr/status`.",
+        "required": [
+          "pluginId",
+          "inboundOnly",
+          "availableConnectors",
+          "storageMode",
+          "pollerActive",
+          "config",
+          "connectors",
+          "telemetry",
+          "storedEventsCount"
+        ],
+        "properties": {
+          "pluginId": {
+            "type": "string",
+            "description": "Canonical plugin identifier (`\"jisr\"`)."
+          },
+          "inboundOnly": {
+            "type": "boolean",
+            "description": "Strict inbound-only invariant (`true`: zero outbound `ActionConnector` writes)."
+          },
+          "availableConnectors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Supported upstream connector IDs (currently `[\"github\"]`)."
+          },
+          "storageMode": {
+            "$ref": "#/components/schemas/JisrStorageMode",
+            "description": "Active storage backend mode (`in_memory` or `file`)."
+          },
+          "pollerActive": {
+            "type": "boolean",
+            "description": "Whether the hybrid background poller loop is currently active."
+          },
+          "config": {
+            "$ref": "#/components/schemas/JisrConfigView",
+            "description": "Persisted plugin configuration."
+          },
+          "connectors": {
+            "$ref": "#/components/schemas/JisrConnectorSummaryView",
+            "description": "Aggregate connector health counts."
+          },
+          "telemetry": {
+            "$ref": "#/components/schemas/JisrTelemetryView",
+            "description": "Cumulative runtime counters."
+          },
+          "storedEventsCount": {
+            "type": "integer",
+            "description": "Total canonical events persisted in `jisr-sqlite`.",
+            "minimum": 0
+          }
+        }
+      },
+      "JisrStorageMode": {
+        "type": "string",
+        "description": "Persistence mode for `jisr-sqlite` cursor, dedupe, lease, health, and event tables.",
+        "enum": [
+          "in_memory",
+          "file"
+        ]
+      },
+      "JisrSyncOutcomeKind": {
+        "type": "string",
+        "description": "Coarse result status for a single connection sync attempt.",
+        "enum": [
+          "synced",
+          "disabled",
+          "deferred",
+          "lease_busy",
+          "failed"
+        ]
+      },
+      "JisrSyncRequest": {
+        "type": "object",
+        "description": "Manual sync trigger request for `POST /api/plugins/jisr/sync`.",
+        "properties": {
+          "connectionId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional target `connectionId`; when omitted, syncs all enabled connections."
+          }
+        }
+      },
+      "JisrSyncResponse": {
+        "type": "object",
+        "description": "Aggregate result returned by `POST /api/plugins/jisr/sync`.",
+        "required": [
+          "totalEmitted",
+          "totalDeduped",
+          "results"
+        ],
+        "properties": {
+          "totalEmitted": {
+            "type": "integer",
+            "description": "Total unique events newly persisted across synced connections.",
+            "minimum": 0
+          },
+          "totalDeduped": {
+            "type": "integer",
+            "description": "Total duplicates suppressed across synced connections.",
+            "minimum": 0
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JisrConnectionSyncResult"
+            },
+            "description": "Individual connection outcomes."
+          }
+        }
+      },
+      "JisrTelemetryView": {
+        "type": "object",
+        "description": "Cumulative runtime telemetry counters for `JisrPlugin`.",
+        "required": [
+          "eventsIngested",
+          "eventsDeduped",
+          "syncRuns",
+          "syncFailures",
+          "webhooksReceived",
+          "webhooksRejected",
+          "webhooksIgnored"
+        ],
+        "properties": {
+          "eventsIngested": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Total fresh canonical events persisted to the event sink.",
+            "minimum": 0
+          },
+          "eventsDeduped": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Total duplicate signal deliveries suppressed before persisting.",
+            "minimum": 0
+          },
+          "syncRuns": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Total manual or scheduled sync turns completed.",
+            "minimum": 0
+          },
+          "syncFailures": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Total sync turns that encountered an upstream error or deferral.",
+            "minimum": 0
+          },
+          "webhooksReceived": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Total authenticated webhook deliveries accepted.",
+            "minimum": 0
+          },
+          "webhooksRejected": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Total webhook calls rejected due to missing/invalid `X-Hub-Signature-256`.",
+            "minimum": 0
+          },
+          "webhooksIgnored": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Total authenticated webhooks ignored (e.g., `\"ping\"` or unsupported events).",
+            "minimum": 0
+          }
+        }
+      },
+      "JisrUpsertConnectionRequest": {
+        "type": "object",
+        "description": "Create or update request for `POST /api/plugins/jisr/connectors` (GitHub inbound bridge).",
+        "required": [
+          "connectionId",
+          "repos"
+        ],
+        "properties": {
+          "connectionId": {
+            "type": "string",
+            "description": "Stable connection identifier (`[A-Za-z0-9][A-Za-z0-9._-]*`)."
+          },
+          "connectorId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Connector family (`\"github\"`). Defaults to `\"github\"` when omitted."
+          },
+          "enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Administrative enablement flag (defaults to `true`)."
+          },
+          "apiBaseUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "GitHub REST API base URL (`https://api.github.com` or loopback `http://` for tests)."
+          },
+          "repos": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "List of `owner/name` repository slugs to poll."
+          },
+          "pollIssues": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Poll `/repos/{owner}/{repo}/issues` (defaults to `true`)."
+          },
+          "pollPulls": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Poll `/repos/{owner}/{repo}/pulls` (defaults to `true`)."
+          },
+          "pollIssueComments": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Poll `/repos/{owner}/{repo}/issues/comments` (defaults to `true`)."
+          },
+          "pollNotifications": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Poll `/notifications` (defaults to `false`)."
+          },
+          "notificationsIncludeRead": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Include read notifications (`all=true`, defaults to `false`)."
+          },
+          "perPage": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "GitHub REST `per_page` (`1..=100`, defaults to `50`).",
+            "minimum": 0
+          },
+          "tokenEnv": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Environment variable name holding the read-only API token."
+          },
+          "webhookSecretEnv": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Environment variable name holding the `X-Hub-Signature-256` webhook secret."
+          },
+          "allowUnauthenticated": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Permit unauthenticated REST pulls on public endpoints (defaults to `false`)."
+          },
+          "rateLimitFloor": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Proactive rate-limit floor (`X-RateLimit-Remaining`, defaults to `0`).",
+            "minimum": 0
+          }
+        }
+      },
+      "JisrWebhookResponse": {
+        "type": "object",
+        "description": "Response returned by `POST /api/plugins/jisr/webhooks/github/{connection_id}`.",
+        "required": [
+          "connectionId",
+          "status"
+        ],
+        "properties": {
+          "connectionId": {
+            "type": "string",
+            "description": "Target connection identifier."
+          },
+          "status": {
+            "$ref": "#/components/schemas/JisrWebhookStatus",
+            "description": "Processing status (`emitted`, `duplicate`, or `ignored`)."
+          },
+          "externalId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Canonical `externalId` when emitted or deduplicated."
+          },
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "GitHub event name or ignore reason."
+          }
+        }
+      },
+      "JisrWebhookStatus": {
+        "type": "string",
+        "description": "Ingestion outcome returned by `POST /api/plugins/jisr/webhooks/github/{connection_id}`.",
+        "enum": [
+          "emitted",
+          "duplicate",
+          "ignored"
+        ]
       },
       "Job": {
         "type": "object",
@@ -38258,6 +39662,10 @@
     {
       "name": "perceive-plugin",
       "description": "Perceive plugin: dual-track conversational perception, calibration manifest, and local/hosted backend status"
+    },
+    {
+      "name": "jisr-plugin",
+      "description": "Jisr connector bridge plugin: inbound-only external signal ingestion, webhooks, cursors, and manual sync"
     },
     {
       "name": "meta",

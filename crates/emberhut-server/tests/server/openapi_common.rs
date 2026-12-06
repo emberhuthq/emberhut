@@ -198,6 +198,7 @@ pub(crate) enum OpenApiShard {
     PluginHealth,
     PluginDark,
     PluginPerceive,
+    PluginJisr,
 }
 
 /// Maps a documented `OpenAPI` path to the test binary that covers its statuses.
@@ -221,6 +222,8 @@ pub(crate) fn shard_for_path(path: &str) -> OpenApiShard {
         OpenApiShard::PluginDark
     } else if path.starts_with("/api/plugins/perceive/") {
         OpenApiShard::PluginPerceive
+    } else if path.starts_with("/api/plugins/jisr/") {
+        OpenApiShard::PluginJisr
     } else if AGENTS_SHARD_PATHS.contains(&path) {
         OpenApiShard::Agents
     } else if ROUTES_SHARD_PATHS.contains(&path) {
