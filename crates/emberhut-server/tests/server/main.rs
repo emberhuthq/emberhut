@@ -5,10 +5,11 @@
 //!
 //! Additional route and `OpenAPI` integration tests live in `tests/server_routes` and
 //! `tests/server_sealed`, and non-route service, worker, session, guard, and tool integration
-//! tests live in `tests/services`, `tests/services_tasks`, `tests/plugins`, `tests/node_graph`,
-//! `tests/agent_approvals_ext`, `tests/end_to_end`, and `tests/task_threads` (sharing this
-//! harness) so no test binary exceeds the macOS linker's 16 MB `__eh_frame` compact-unwind table
-//! limit.
+//! tests live in `tests/services`, `tests/services_agents`, `tests/services_channels`,
+//! `tests/services_tasks`, `tests/serve_cli`, `tests/plugins`, `tests/plugin_focus`,
+//! `tests/node_graph`, `tests/agent_approvals_ext`, `tests/end_to_end`, and `tests/task_threads`
+//! (sharing this harness) so no test binary exceeds the macOS linker's 16 MB `__eh_frame`
+//! compact-unwind table limit.
 
 mod auth_routes;
 mod backup_route;

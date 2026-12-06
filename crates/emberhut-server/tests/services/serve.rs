@@ -224,50 +224,6 @@ async fn stopping_waits_for_a_running_turn_within_the_grace() {
 }
 
 #[tokio::test]
-async fn serve_refuses_report_mode_with_a_public_url_before_opening_anything() {
-    use clap::Parser as _;
-    use emberhut_server::config::{Cli, Command, InvalidConfig};
-
-    let dir = tempfile::tempdir().unwrap();
-    let database = dir.path().join("emberhut.db");
-    let url = emberhut_db::DatabaseUrl::from_path(&database)
-        .unwrap()
-        .to_string();
-    let cli = Cli::try_parse_from([
-        "emberhut-server",
-        "--auth-mode",
-        "report",
-        "--public-url",
-        "https://emberhut.example.com",
-        "--listen",
-        "127.0.0.1:0",
-        "--database-url",
-        &url,
-    ])
-    .unwrap();
-    let Command::Serve(config) = cli.into_command() else {
-        panic!("serving is the default");
-    };
-    // Were the refusal skipped, the server would serve until the timeout.
-    let refused = tokio::time::timeout(
-        Duration::from_secs(10),
-        emberhut_server::serve(&config, std::future::pending()),
-    )
-    .await
-    .expect("serve returns at once");
-    assert!(
-        matches!(
-            refused,
-            Err(emberhut_server::RunError::Config(
-                InvalidConfig::ReportInPublic
-            ))
-        ),
-        "{refused:?}"
-    );
-    assert!(!database.exists(), "no database was made");
-}
-
-#[tokio::test]
 async fn stopping_closes_the_agent_sessions_kept_between_turns() {
     let cli = FakeCli::new(|_, line| {
         if is_user(line) {
