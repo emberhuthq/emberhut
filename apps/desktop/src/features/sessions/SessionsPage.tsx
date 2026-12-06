@@ -14,6 +14,7 @@ import {
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import { MoveToTaskDialog } from "./MoveToTaskDialog.tsx";
 import { NewSessionDialog } from "./NewSessionDialog.tsx";
+import { SESSION_MODEL_OPTIONS, sessionTone } from "./SessionTranscriptView.tsx";
 
 const EMPTY_SESSIONS: readonly RunnerSession[] = [];
 const EMPTY_AGENTS: readonly AgentNow[] = [];
@@ -27,24 +28,17 @@ export interface SessionsPageProps {
   isMac: boolean;
 }
 
-function sessionTone(status: string): "info" | "accent" | "warn" | "success" | "neutral" {
-  const s = status.toLowerCase();
-  if (s === "running" || s === "working") return "info";
-  if (s === "waiting" || s === "asking") return "accent";
-  if (s === "failed" || s === "error") return "warn";
-  if (s === "done" || s === "completed") return "success";
-  return "neutral";
-}
-
 function SessionCard({
   session,
   taskById,
   onOpen,
+  onOpenTask,
   onMoveToTask,
 }: {
   session: RunnerSession;
   taskById: Map<number, Issue>;
   onOpen: () => void;
+  onOpenTask: (taskId: number) => void;
   onMoveToTask: () => void;
 }) {
   const isRunning = session.status.toLowerCase() === "running";
@@ -106,11 +100,24 @@ function SessionCard({
           {session.tasks.map((taskId) => {
             const linked = taskById.get(taskId);
             return (
-              <Badge key={taskId} tone="accent" icon={<Icon name="link-simple" className="h-2.5 w-2.5" aria-hidden="true" />}>
-                {linked ? linked.key : `#${taskId}`}
-              </Badge>
+              <button
+                key={taskId}
+                type="button"
+                data-testid={`session-parent-task-${session.id}-${taskId}`}
+                onClick={() => onOpenTask(taskId)}
+                className="rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--eh-accent)]"
+              >
+                <Badge tone="accent" icon={<Icon name="link-simple" className="h-2.5 w-2.5" aria-hidden="true" />}>
+                  {linked ? linked.key : `#${taskId}`}
+                </Badge>
+              </button>
             );
           })}
+          {session.tasks.length > 0 && (
+            <Button size="sm" variant="secondary" onClick={() => onOpenTask(session.tasks[0]!)}>
+              Task thread
+            </Button>
+          )}
           <Button size="sm" variant="secondary" onClick={onMoveToTask}>
             {session.tasks.length > 0 ? "Move task" : "Track task"}
           </Button>
@@ -378,6 +385,7 @@ export function SessionsPage({ isMac }: SessionsPageProps) {
                         session={sess}
                         taskById={taskById}
                         onOpen={() => store.getState().navigate({ kind: "session", sessionId: sess.id })}
+                        onOpenTask={(taskId) => store.getState().navigate({ kind: "task", taskId })}
                         onMoveToTask={() => setMoveTargetSession(sess)}
                       />
                     ))}
@@ -394,6 +402,7 @@ export function SessionsPage({ isMac }: SessionsPageProps) {
                         session={sess}
                         taskById={taskById}
                         onOpen={() => store.getState().navigate({ kind: "session", sessionId: sess.id })}
+                        onOpenTask={(taskId) => store.getState().navigate({ kind: "task", taskId })}
                         onMoveToTask={() => setMoveTargetSession(sess)}
                       />
                     ))}
@@ -459,11 +468,7 @@ export function SessionsPage({ isMac }: SessionsPageProps) {
         open={newDialogOpen}
         onOpenChange={setNewDialogOpen}
         machines={machines}
-        models={[
-          { value: "claude-sonnet-4-5", label: "Claude Sonnet 4.5" },
-          { value: "claude-opus-4-5", label: "Claude Opus 4.5" },
-          { value: "gemini-2.5-pro", label: "Gemini 2.5 Pro" },
-        ]}
+        models={SESSION_MODEL_OPTIONS}
         onStarted={(sessionId, meta) => {
           if (isPreview) {
             setCreatedPreviewSessions((prev) => [

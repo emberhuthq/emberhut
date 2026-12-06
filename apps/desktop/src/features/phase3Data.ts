@@ -873,6 +873,7 @@ export const PREVIEW_EXTERNAL_ACTIVITY: Record<string, ExternalThreadActivity> =
 export const PREVIEW_TASK_PAGES: Record<number, TaskPage> = {
   204: {
     ...PREVIEW_ISSUES[0]!,
+    thread: { room: 2, parent: 1, parentName: "General", task: 204, anchor: 102, running: true },
     subtasks: [PREVIEW_ISSUES[7]!, PREVIEW_ISSUES[8]!],
     findings: [
       {

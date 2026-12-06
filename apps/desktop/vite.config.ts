@@ -6,6 +6,7 @@ import { defineConfig, type Plugin } from "vite";
 const VIRTUAL_PHOSPHOR_HELPER = "virtual:phosphor-path";
 const RESOLVED_PHOSPHOR_HELPER = "\0virtual:phosphor-path";
 const PHOSPHOR_DEF_RE = /@phosphor-icons[\\/]react[\\/]dist[\\/]defs[\\/][^\\/]+\.es\.js$/;
+const PHOSPHOR_CSR_RE = /@phosphor-icons[\\/]react[\\/]dist[\\/]csr[\\/](?!index\.es\.js$)[^\\/]+\.es\.js$/;
 const KEPT_WEIGHTS = ["regular", "duotone", "fill", "bold"] as const;
 
 interface ParsedPath {
@@ -57,12 +58,33 @@ function phosphorCompactDefsPlugin(): Plugin {
     load(id) {
       if (id !== RESOLVED_PHOSPHOR_HELPER) return null;
       return [
-        'import { createElement, Fragment } from "react";',
+        'import { createElement, forwardRef, Fragment } from "react";',
         'export const P = (d, opacity) => createElement("path", opacity ? { d, opacity } : { d });',
         "export const M = (...els) => createElement(Fragment, null, ...els);",
+        'export const D = (r, d, f, b) => ({ get: (w) => (w === "duotone" ? d : w === "fill" ? f : w === "bold" ? b : w === "regular" ? r : undefined) });',
+        "export const I = (B, weights) => forwardRef((props, ref) => createElement(B, { ref, ...props, weights }));",
       ].join("\n");
     },
     transform(code, id) {
+      if (PHOSPHOR_CSR_RE.test(id)) {
+        const defMatch = /import\s+\w+\s+from\s+"(\.\.\/defs\/[^"]+\.es\.js)"/.exec(code);
+        const expMatch = /export\s*\{([\s\S]*?)\}\s*;/.exec(code);
+        const aliases = expMatch?.[1] ? [...expMatch[1].matchAll(/\w+\s+as\s+(\w+)/g)].map((m) => m[1]) : [];
+        if (defMatch?.[1] && aliases.length > 0 && code.includes("../lib/IconBase.es.js")) {
+          return {
+            code: [
+              'import B from "../lib/IconBase.es.js";',
+              `import w from ${JSON.stringify(defMatch[1])};`,
+              `import { I } from "${VIRTUAL_PHOSPHOR_HELPER}";`,
+              "const c = /* @__PURE__ */ I(B, w);",
+              `export { ${aliases.map((a) => `c as ${a}`).join(", ")} };`,
+            ].join("\n"),
+            map: null,
+          };
+        }
+        return null;
+      }
+
       if (!PHOSPHOR_DEF_RE.test(id)) return null;
 
       const weightMap = new Map<string, ParsedPath[]>();
@@ -91,18 +113,16 @@ function phosphorCompactDefsPlugin(): Plugin {
         duoPaths.some((p) => p.opacity === undefined && p.d === firstReg.d);
 
       const sharedRegD = canHoistReg ? firstReg.d : undefined;
-      const entries = KEPT_WEIGHTS.map((w) => {
+      const args = KEPT_WEIGHTS.map((w) => {
         const paths = weightMap.get(w)!;
-        const expr = w === "regular" && canHoistReg ? "r" : formatWeightExpr(paths, w === "duotone" ? sharedRegD : undefined);
-        return `[${JSON.stringify(w)},${expr}]`;
+        return w === "regular" && canHoistReg ? "r" : formatWeightExpr(paths, w === "duotone" ? sharedRegD : undefined);
       }).join(",");
 
-      const lines = [`import { P, M } from "${VIRTUAL_PHOSPHOR_HELPER}";`];
+      const lines = [`import { D, P, M } from "${VIRTUAL_PHOSPHOR_HELPER}";`];
       if (canHoistReg && firstReg !== undefined) {
         lines.push(`const r = ${pathCall(firstReg)};`);
       }
-      lines.push(`const def = /* @__PURE__ */ new Map([${entries}]);`);
-      lines.push("export default def;");
+      lines.push(`export default /* @__PURE__ */ D(${args});`);
 
       return { code: lines.join("\n"), map: null };
     },

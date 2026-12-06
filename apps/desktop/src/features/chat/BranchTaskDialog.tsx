@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { BranchTaskReply, ChatMsg } from "@/api/types.ts";
 import { Button, Dialog, Input, Switch, Textarea, useToast, Icon } from "@/design-system/index.ts";
+import { usePhase3Client } from "@/features/phase3Data.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import { deriveBranchTaskTitle } from "./messageExtraActions.ts";
 
@@ -13,6 +14,7 @@ export interface BranchTaskDialogProps {
 /** Modal dialog branching any room message into a tracked task and anchored thread. */
 export function BranchTaskDialog({ message, onClose, onBranched }: BranchTaskDialogProps) {
   const store = useWorkspaceStoreApi();
+  const phaseClient = usePhase3Client();
   const { pushToast } = useToast();
   const connectionMode = useWorkspace((s) => s.connectionMode);
 
@@ -43,24 +45,35 @@ export function BranchTaskDialog({ message, onClose, onBranched }: BranchTaskDia
     setError(null);
 
     try {
-      const client = store.getState().getClient();
+      const client = store.getState().getClient() ?? phaseClient;
       if (!client || connectionMode === "preview") {
+        const activeRoom = store.getState().activeRoom;
+        const previewTaskId = Math.max(900, message.id + 100);
         const previewReply: BranchTaskReply = {
           ok: true,
-          task: Math.max(900, message.id + 100),
-          key: `TASK-${Math.max(900, message.id + 100)}`,
-          room: store.getState().activeRoom,
-          parent: store.getState().activeRoom,
+          task: previewTaskId,
+          key: `TASK-${previewTaskId}`,
+          room: activeRoom,
+          parent: activeRoom,
           anchor: message.id,
           thread: {
-            room: store.getState().activeRoom,
-            task: Math.max(900, message.id + 100),
-            key: `TASK-${Math.max(900, message.id + 100)}`,
+            room: activeRoom,
+            task: previewTaskId,
+            key: `TASK-${previewTaskId}`,
             title: cleanTitle,
             status: startImmediately ? "working" : "todo",
             replies: 0,
           },
         };
+        const appendThread = (msgs: ChatMsg[]) =>
+          msgs.map((m) => (m.id === message.id ? { ...m, threads: [...(m.threads ?? []), previewReply.thread] } : m));
+        store.setState((prev) => {
+          const roomMsgs = prev.roomMessages[activeRoom];
+          return {
+            roomMessages: roomMsgs ? { ...prev.roomMessages, [activeRoom]: appendThread(roomMsgs) } : prev.roomMessages,
+            state: prev.state?.chat ? { ...prev.state, chat: appendThread(prev.state.chat) } : prev.state,
+          };
+        });
         pushToast({ title: `Branched task: ${cleanTitle}`, tone: "success" });
         onBranched?.(previewReply);
         onClose();
@@ -73,7 +86,7 @@ export function BranchTaskDialog({ message, onClose, onBranched }: BranchTaskDia
         start: startImmediately,
       });
       await store.getState().refreshRoomState();
-      store.getState().selectRoom(reply.room);
+      store.getState().navigate({ kind: "task", taskId: reply.task });
       pushToast({ title: `Branched ${reply.key}: ${cleanTitle}`, tone: "success" });
       onBranched?.(reply);
       onClose();

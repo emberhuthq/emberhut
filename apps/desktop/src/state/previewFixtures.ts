@@ -153,6 +153,19 @@ export const PREVIEW_MESSAGES_BY_ROOM: Record<number, readonly ChatMsg[]> = {
         },
       ],
       trace: { steps: 6, files: 4, added: 184, removed: 12, commands: 2 },
+      threads: [
+        {
+          room: 2,
+          task: 204,
+          key: "E-204",
+          title: "Verify SSE v3 authoritative turn handoff",
+          status: "working",
+          planDone: 4,
+          planTotal: 6,
+          replies: 2,
+          unread: 1,
+        },
+      ],
     },
     {
       id: 103,
@@ -183,6 +196,7 @@ export const PREVIEW_MESSAGES_BY_ROOM: Record<number, readonly ChatMsg[]> = {
       time: "09:22",
       at: "2026-12-03T06:22:00Z",
       text: "Sidebar SplitPane clamps between `190px` and `420px`, and the right-hand HTML Report pane clamps at `minPanel = 380px` while protecting `minChat = 360px`.",
+      trace: { steps: 3, files: 2, added: 42, removed: 9, commands: 1 },
     },
   ],
   3: [

@@ -4,6 +4,7 @@ import { ToastProvider, ThemeProvider } from "@/design-system/index.ts";
 import { WorkspaceStoreProvider } from "@/state/WorkspaceContext.tsx";
 import { createWorkspaceStore } from "@/state/workspaceStore.ts";
 import { ChatRoomView } from "./ChatRoomView.tsx";
+import { BranchTaskDialog } from "./BranchTaskDialog.tsx";
 import { EventBatch } from "./EventBatch.tsx";
 import { LivePlanDock } from "./LivePlanDock.tsx";
 import { LiveTurnView } from "./LiveTurnView.tsx";
@@ -19,6 +20,7 @@ import type { ChatMsg, EmberhutState } from "@/api/types.ts";
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   window.getSelection()?.removeAllRanges();
 });
 
@@ -692,5 +694,93 @@ describe("QueuedMessagesTray standalone", () => {
     expect(onNavigate).toHaveBeenNthCalledWith(3, { kind: "task", taskId: 204 });
     expect(onNavigate).toHaveBeenNthCalledWith(4, { kind: "task", taskId: 305 });
     expect(onOpenExternal).not.toHaveBeenCalled();
+  });
+
+  it("renders Slack-style anchor thread pills while keeping message-trace first in footer, and branches directly to task view", async () => {
+    const store = createWorkspaceStore({ demoMode: null });
+    const onNavigate = vi.fn();
+    renderWithProviders(
+      <MessageBubble
+        message={{
+          id: 803,
+          mine: false,
+          time: "10:15",
+          text: "Split this investigation into a task.",
+          trace: { steps: 3, files: 2, added: 12, removed: 4, commands: 1 },
+          threads: [
+            {
+              room: 44,
+              task: 204,
+              key: "E-204",
+              title: "Verify SSE handoff",
+              status: "working",
+              planDone: 2,
+              planTotal: 5,
+              replies: 3,
+              unread: 2,
+            },
+          ],
+        }}
+        authorLabel="Ember"
+        isPinned={false}
+        isQueued={false}
+        isHighlighted={false}
+        onReply={vi.fn()}
+        onJumpToMessage={vi.fn()}
+        onPinToggle={vi.fn().mockResolvedValue(undefined)}
+        onOpenReport={vi.fn()}
+        onOpenTrace={vi.fn()}
+        onNavigate={onNavigate}
+        onOpenExternal={vi.fn()}
+      />,
+      store,
+      { reducedMotion: true },
+    );
+
+    const footer = screen.getByTestId("message-footer-803");
+    expect(footer.firstElementChild).toBe(screen.getByTestId("message-trace-803"));
+
+    const pill = screen.getByTestId("anchor-thread-204");
+    expect(pill).toHaveTextContent("E-204");
+    expect(pill).toHaveTextContent("3 replies");
+    expect(pill).toHaveTextContent("2/5");
+    fireEvent.click(pill);
+    expect(onNavigate).toHaveBeenCalledWith({ kind: "task", taskId: 204 });
+
+    // BranchTaskDialog live submit navigates to the created task view
+    const liveStore = createWorkspaceStore({ demoMode: null });
+    liveStore.setState({ connectionMode: "live", activeUrl: "http://localhost:8787" });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL) => {
+        const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+        if (url.pathname === "/api/messages/88/branch") {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                ok: true,
+                task: 901,
+                key: "E-901",
+                room: 91,
+                parent: 1,
+                anchor: 88,
+                thread: { room: 91, task: 901, key: "E-901", title: "Track API fix", status: "working", replies: 0 },
+              }),
+              { status: 200 },
+            ),
+          );
+        }
+        return Promise.resolve(new Response(JSON.stringify(liveStore.getState().state), { status: 200 }));
+      }),
+    );
+
+    renderWithProviders(
+      <BranchTaskDialog message={{ id: 88, mine: false, time: "10:20", text: "Track API fix" }} onClose={vi.fn()} />,
+      liveStore,
+    );
+    fireEvent.click(screen.getByTestId("branch-task-submit"));
+    await waitFor(() => {
+      expect(liveStore.getState().route).toEqual({ kind: "task", taskId: 901 });
+    });
   });
 });

@@ -1,5 +1,17 @@
 import { useEffect, useMemo, useState } from "react";
-import type { AreaTree, FacetPick, Goal, Issue, Project, RunnerSession, TaskFilter, TaskState, TaskStatus, TaskView } from "@/api/types.ts";
+import type {
+  AnchorThread,
+  AreaTree,
+  FacetPick,
+  Goal,
+  Issue,
+  Project,
+  RunnerSession,
+  TaskFilter,
+  TaskState,
+  TaskStatus,
+  TaskView,
+} from "@/api/types.ts";
 import {
   Badge,
   Button,
@@ -24,6 +36,7 @@ import {
   goalDotVar,
   usePhase3Client,
 } from "@/features/phase3Data.ts";
+import { MoveToTaskDialog } from "@/features/sessions/MoveToTaskDialog.tsx";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import { PluginSlot } from "@/plugins/PluginSlot.tsx";
 import { CreateTaskDialog } from "./CreateTaskDialog.tsx";
@@ -117,6 +130,8 @@ export function TasksPage({ initialViewId, initialOwner }: TasksPageProps) {
   const storeGoals = useWorkspace((s) => s.state?.goals ?? EMPTY_GOALS);
   const storeViews = useWorkspace((s) => s.state?.taskViews ?? EMPTY_VIEWS);
   const storeSessions = useWorkspace((s) => s.state?.sessions ?? EMPTY_SESSIONS);
+  const storeMySessions = useWorkspace((s) => s.state?.mySessions ?? EMPTY_SESSIONS);
+  const storeTaskThreads = useWorkspace((s) => s.state?.taskThreads);
   const taskLiveById = useWorkspace((s) => s.taskLiveById);
 
   const isPreview = connectionMode === "preview";
@@ -126,6 +141,7 @@ export function TasksPage({ initialViewId, initialOwner }: TasksPageProps) {
   const [localIssueOverrides, setLocalIssueOverrides] = useState<Record<number, Partial<Issue>>>({});
   const [createdPreviewIssues, setCreatedPreviewIssues] = useState<Issue[]>([]);
   const [savedViewsOverride, setSavedViewsOverride] = useState<TaskView[] | null>(null);
+  const [trackTargetSession, setTrackTargetSession] = useState<RunnerSession | null>(null);
 
   const [layout, setLayout] = useState<ViewLayout>("hierarchy");
   const [activeViewId, setActiveViewId] = useState<string>(initialViewId ?? "builtin-open");
@@ -174,10 +190,37 @@ export function TasksPage({ initialViewId, initialOwner }: TasksPageProps) {
 
   const allAreas = useMemo(() => (storeAreas.length > 0 ? storeAreas : isPreview ? PREVIEW_AREAS : []), [isPreview, storeAreas]);
 
-  const allSessions = useMemo(
-    () => (storeSessions.length > 0 ? storeSessions : isPreview ? PREVIEW_SESSIONS : []),
-    [isPreview, storeSessions],
-  );
+  const allSessions = useMemo(() => {
+    const merged = [...storeSessions, ...storeMySessions];
+    if (merged.length === 0) return isPreview ? PREVIEW_SESSIONS : [];
+    const seen = new Set<string>();
+    const out: RunnerSession[] = [];
+    for (const s of merged) {
+      if (!seen.has(s.id)) {
+        seen.add(s.id);
+        out.push(s);
+      }
+    }
+    return out;
+  }, [isPreview, storeMySessions, storeSessions]);
+
+  const sessionsByTaskId = useMemo(() => {
+    const map = new Map<number, RunnerSession[]>();
+    for (const s of allSessions) {
+      for (const tid of s.tasks) {
+        const list = map.get(tid);
+        if (list) list.push(s);
+        else map.set(tid, [s]);
+      }
+    }
+    return map;
+  }, [allSessions]);
+
+  const threadByTaskId = useMemo(() => {
+    const map = new Map<number, AnchorThread>();
+    for (const t of storeTaskThreads ?? []) map.set(t.task, t);
+    return map;
+  }, [storeTaskThreads]);
 
   const activeView = baseViews.find((v) => v.id === activeViewId) ?? baseViews[0] ?? null;
 
@@ -254,7 +297,7 @@ export function TasksPage({ initialViewId, initialOwner }: TasksPageProps) {
   );
 
   const stateSections = useMemo(() => groupTasksBySection(filteredIssues), [filteredIssues]);
-  const looseDirectSessions = useMemo(() => allSessions.filter((s) => s.direct || s.tasks.length === 0), [allSessions]);
+  const orphanSessions = useMemo(() => allSessions.filter((s) => s.tasks.length === 0), [allSessions]);
 
   const handleSelectView = (view: TaskView) => {
     setActiveViewId(view.id);
@@ -467,6 +510,9 @@ export function TasksPage({ initialViewId, initialOwner }: TasksPageProps) {
     const diagnostic = deriveTaskIdleDiagnostic(issue, emberName);
     const planLabel = issue.plan && issue.plan.total > 0 ? `${issue.plan.done}/${issue.plan.total}` : null;
     const dueLabel = formatDayLabel(issue.decideBy ?? issue.deadline ?? issue.due);
+    const linkedTaskSessions = sessionsByTaskId.get(issue.id) ?? [];
+    const runningSession = linkedTaskSessions.find((s) => s.status.toLowerCase() === "running");
+    const threadSummary = threadByTaskId.get(issue.id);
 
     return (
       <div key={issue.id} className="flex flex-col">
@@ -520,6 +566,21 @@ export function TasksPage({ initialViewId, initialOwner }: TasksPageProps) {
                   {diagnostic.title}
                 </Badge>
               ) : null}
+              {(runningSession || (liveRunning && issue.live?.run?.session)) && (
+                <Badge
+                  data-testid={`task-running-session-${issue.id}`}
+                  tone="info"
+                  dot
+                  icon={<Icon name="terminal" className="h-2.5 w-2.5" aria-hidden="true" />}
+                >
+                  {runningSession?.title ?? "Session"}
+                </Badge>
+              )}
+              {threadSummary && threadSummary.replies > 0 && (
+                <Badge tone="neutral" icon={<Icon name="message" className="h-2.5 w-2.5" aria-hidden="true" />}>
+                  {threadSummary.replies}
+                </Badge>
+              )}
               {issue.ultra && (
                 <Badge tone="accent" icon={<Icon name="sparkles" className="h-2.5 w-2.5" aria-hidden="true" />}>
                   Ultra
@@ -577,6 +638,18 @@ export function TasksPage({ initialViewId, initialOwner }: TasksPageProps) {
               {issue.plan?.current?.title && activityLine && issue.plan.current.title !== activityLine && (
                 <span className="truncate text-[var(--eh-text-faint)]">· {issue.plan.current.title}</span>
               )}
+            </div>
+          )}
+
+          {!liveRunning && (issue.plan?.blocker || issue.plan?.current?.title) && (
+            <div
+              data-testid={`task-plan-step-${issue.id}`}
+              className="flex items-center gap-1.5 pl-7 text-[12px] text-[var(--eh-text-muted)]"
+            >
+              <Icon name="list-checks" className="h-3 w-3 shrink-0 text-[var(--eh-text-faint)]" aria-hidden="true" />
+              <span className="truncate">
+                {issue.plan.blocker ? `Blocked: ${issue.plan.blocker}` : `Step: ${issue.plan.current?.title}`}
+              </span>
             </div>
           )}
 
@@ -920,22 +993,27 @@ export function TasksPage({ initialViewId, initialOwner }: TasksPageProps) {
             ))
           )}
 
-          {/* Loose Direct Sessions Footer */}
-          {looseDirectSessions.length > 0 && (
-            <div className="rounded-[12px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]/35 p-3">
-              <Section title="Loose Sessions" count={looseDirectSessions.length} collapsible defaultExpanded>
+          {/* Orphan Taskless Sessions Footer (hidden when empty) */}
+          {orphanSessions.length > 0 && (
+            <div
+              data-testid="tasks-orphan-sessions"
+              className="rounded-[12px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]/35 p-3"
+            >
+              <Section title="Orphan Sessions" count={orphanSessions.length} collapsible defaultExpanded>
                 <div className="flex flex-col gap-1 pt-1">
-                  {looseDirectSessions.map((sess) => (
-                    <button
+                  {orphanSessions.map((sess) => (
+                    <div
                       key={sess.id}
-                      type="button"
-                      onClick={() => store.getState().navigate({ kind: "session", sessionId: sess.id })}
-                      className="flex items-center justify-between gap-3 rounded-[8px] px-3 py-2 text-left transition-colors hover:bg-[var(--eh-hover)] focus-visible:outline-2 focus-visible:outline-[var(--eh-accent)]"
+                      className="flex items-center justify-between gap-3 rounded-[8px] px-3 py-2 transition-colors hover:bg-[var(--eh-hover)]"
                     >
-                      <div className="flex min-w-0 items-center gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => store.getState().navigate({ kind: "session", sessionId: sess.id })}
+                        className="flex min-w-0 flex-1 items-center gap-2.5 text-left focus-visible:outline-2 focus-visible:outline-[var(--eh-accent)]"
+                      >
                         <Icon name="terminal" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-faint)]" aria-hidden="true" />
                         <span className="truncate text-[13px] font-medium text-[var(--eh-text)]">{sess.title}</span>
-                      </div>
+                      </button>
                       <div className="flex shrink-0 items-center gap-1.5">
                         {sess.branch && (
                           <Badge tone="neutral" icon={<Icon name="folder-git" className="h-2.5 w-2.5" aria-hidden="true" />}>
@@ -943,8 +1021,11 @@ export function TasksPage({ initialViewId, initialOwner }: TasksPageProps) {
                           </Badge>
                         )}
                         <Badge tone="neutral">{sess.place}</Badge>
+                        <Button size="sm" variant="secondary" onClick={() => setTrackTargetSession(sess)}>
+                          Track as task
+                        </Button>
                       </div>
-                    </button>
+                    </div>
                   ))}
                 </div>
               </Section>
@@ -980,6 +1061,22 @@ export function TasksPage({ initialViewId, initialOwner }: TasksPageProps) {
           setActiveViewId(view.id);
         }}
       />
+
+      {trackTargetSession && (
+        <MoveToTaskDialog
+          open={Boolean(trackTargetSession)}
+          onOpenChange={(open) => {
+            if (!open) setTrackTargetSession(null);
+          }}
+          sessionId={trackTargetSession.id}
+          sessionTitle={trackTargetSession.title}
+          tasks={allIssues}
+          onLinked={(taskId) => {
+            setTrackTargetSession(null);
+            store.getState().navigate({ kind: "task", taskId });
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -61,7 +61,7 @@ export function MoveToTaskDialog({ open, onOpenChange, sessionId, sessionTitle, 
     try {
       let createdTaskId = Math.floor(300 + Math.random() * 500);
       if (client) {
-        const res = await client.trackSession(sessionId, { title: clean });
+        const res = await client.trackSession(sessionId, { room: store.getState().activeRoom || 1, title: clean });
         createdTaskId = res.task;
         await store.getState().refreshRoomState();
       }

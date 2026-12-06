@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import { ThemeProvider, ToastProvider } from "@/design-system/index.ts";
@@ -108,5 +108,21 @@ describe("SessionsPage & SessionDetailPage UI", () => {
     fireEvent.click(screen.getByRole("button", { name: /Interrupt/i }));
     expect(screen.getByText("interrupted")).toBeInTheDocument();
     expect(screen.queryByTestId("session-active-loader")).toBeNull();
+
+    // 1-click navigation to parent Task Thread from SessionDetailPage
+    fireEvent.click(screen.getByTestId("session-open-task-thread"));
+    expect(store.getState().route).toEqual({ kind: "task", taskId: 204 });
+  });
+
+  it("navigates from SessionsPage task badges and Task thread button to the parent Task Thread", () => {
+    const store = createWorkspaceStore({ demoMode: null });
+    renderWithProviders(<SessionsPage isMac={false} />, store);
+
+    fireEvent.click(screen.getByTestId("session-parent-task-r-demo01-204"));
+    expect(store.getState().route).toEqual({ kind: "task", taskId: 204 });
+
+    store.getState().navigate({ kind: "sessions" });
+    fireEvent.click(within(screen.getByTestId("session-card-r-demo01")).getByRole("button", { name: /^Task thread$/i }));
+    expect(store.getState().route).toEqual({ kind: "task", taskId: 204 });
   });
 });

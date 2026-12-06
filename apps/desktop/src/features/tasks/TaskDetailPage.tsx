@@ -1,13 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError } from "@/api/client.ts";
-import type { ChatFile, Issue, Project, RunnerSession, TaskPage } from "@/api/types.ts";
+import type { ChatFile, ChatMsg, Issue, NodeCard, NodeLink, Project, RunnerSession, SessionStep, TaskPage } from "@/api/types.ts";
 import type { Author } from "@/api/wire.ts";
 import {
   Badge,
   Button,
   Card,
   CardBody,
-  Chip,
   EmptyState,
   Input,
   Markdown,
@@ -23,6 +22,8 @@ import {
 } from "@/design-system/index.ts";
 import { XReplyCard } from "@/features/chat/XReplyCard.tsx";
 import { DecisionCard } from "@/features/needsYou/DecisionCard.tsx";
+import { NodeContextPanel } from "@/features/projects/NodeContextPanel.tsx";
+import { CompactComposerBar } from "@/features/sessions/SessionTranscriptView.tsx";
 import {
   PREVIEW_ISSUES,
   PREVIEW_SESSIONS,
@@ -36,6 +37,7 @@ import {
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import { PluginSlot } from "@/plugins/PluginSlot.tsx";
 import { TaskPlanChecklist } from "./TaskPlanChecklist.tsx";
+import { TaskThreadPanel } from "./TaskThreadPanel.tsx";
 import {
   applyTaskLiveOverlay,
   deriveTaskIdleDiagnostic,
@@ -95,10 +97,17 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
   const storeIssues = useWorkspace((s) => s.state?.issues ?? EMPTY_ISSUES);
   const storeProjects = useWorkspace((s) => s.state?.projects ?? EMPTY_PROJECTS);
   const storeSessions = useWorkspace((s) => s.state?.sessions ?? EMPTY_SESSIONS);
+  const storeMySessions = useWorkspace((s) => s.state?.mySessions ?? EMPTY_SESSIONS);
 
   const isPreview = connectionMode === "preview";
 
   const [fetchedPage, setFetchedPage] = useState<TaskPage | null>(null);
+  const [fetchedSessions, setFetchedSessions] = useState<RunnerSession[]>([]);
+  const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
+  const [threadMode, setThreadMode] = useState<"thread" | "session">("thread");
+  const [localThreadMsgs, setLocalThreadMsgs] = useState<ChatMsg[]>([]);
+  const [localSessionSteps, setLocalSessionSteps] = useState<SessionStep[]>([]);
+  const [nodeContextSeed, setNodeContextSeed] = useState<{ card?: NodeCard | null; links?: NodeLink[] }>({});
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -112,9 +121,22 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
   const [replyFiles, setReplyFiles] = useState<ChatFile[]>([]);
   const [sendingReply, setSendingReply] = useState(false);
   const [submittingDecision, setSubmittingDecision] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const briefSectionRef = useRef<HTMLDivElement | null>(null);
   const lastLiveUpdatedRef = useRef<string | null>(null);
+
+  const refreshTaskAndSessions = useCallback(() => {
+    if (!client) return;
+    client
+      .getTask(taskId)
+      .then((fresh) => setFetchedPage(fresh))
+      .catch(() => undefined);
+    if (typeof client.listSessions === "function") {
+      client
+        .listSessions({ task: taskId })
+        .then((list) => setFetchedSessions(Array.isArray(list) ? list : []))
+        .catch(() => undefined);
+    }
+  }, [client, taskId]);
 
   useEffect(() => {
     setRenaming(false);
@@ -122,6 +144,12 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
     setConfirmStop(false);
     setReplyFiles([]);
     setLoadError(null);
+    setFetchedSessions([]);
+    setSelectedSessionId(null);
+    setThreadMode("thread");
+    setLocalThreadMsgs([]);
+    setLocalSessionSteps([]);
+    setNodeContextSeed({});
     if (!client) {
       setFetchedPage(null);
       return undefined;
@@ -144,6 +172,14 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
           setLoading(false);
         }
       });
+    if (typeof client.listSessions === "function") {
+      client
+        .listSessions({ task: taskId })
+        .then((list) => {
+          if (!ctrl.signal.aborted) setFetchedSessions(Array.isArray(list) ? list : []);
+        })
+        .catch(() => undefined);
+    }
     return () => ctrl.abort();
   }, [client, taskId]);
 
@@ -151,14 +187,9 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
     if (!client || !taskLive?.updatedAt) return undefined;
     if (lastLiveUpdatedRef.current === taskLive.updatedAt) return undefined;
     lastLiveUpdatedRef.current = taskLive.updatedAt;
-    const timer = setTimeout(() => {
-      client
-        .getTask(taskId)
-        .then((fresh) => setFetchedPage(fresh))
-        .catch(() => undefined);
-    }, 300);
+    const timer = setTimeout(refreshTaskAndSessions, 300);
     return () => clearTimeout(timer);
-  }, [client, taskId, taskLive?.updatedAt]);
+  }, [client, refreshTaskAndSessions, taskLive?.updatedAt]);
 
   const previewFallback = useMemo(
     () =>
@@ -172,6 +203,68 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
 
   const rawTask: TaskPage | null = fetchedPage ?? previewFallback;
   const task: TaskPage | null = rawTask ? applyTaskLiveOverlay(rawTask, taskLive) : null;
+
+  const linkedSessions = useMemo(() => {
+    const candidates: RunnerSession[] = [
+      ...fetchedSessions,
+      ...(task?.sessions ?? []),
+      ...storeSessions.filter((s) => s.tasks.includes(taskId)),
+      ...storeMySessions.filter((s) => s.tasks.includes(taskId)),
+      ...(isPreview ? PREVIEW_SESSIONS.filter((s) => s.tasks.includes(taskId)) : []),
+    ];
+    const byId = new Map<string, RunnerSession>();
+    for (const s of candidates) {
+      if (!byId.has(s.id)) byId.set(s.id, s);
+    }
+    const stubSession = (sid: string, running: boolean, title?: string | null, place?: string | null, since?: string | null) => {
+      if (byId.has(sid)) return;
+      byId.set(sid, {
+        id: sid,
+        machine: place ?? "hut",
+        place: place ?? "Workstation",
+        title: title ?? sid,
+        project: task?.project ?? "Workspace",
+        status: running ? "running" : "idle",
+        updatedAt: task?.updated ?? new Date().toISOString(),
+        doing: null,
+        account: null,
+        accountName: null,
+        cwd: null,
+        branch: null,
+        ask: null,
+        last: null,
+        statusLine: null,
+        since: since ?? null,
+        direct: false,
+        model: null,
+        effort: null,
+        question: null,
+        tasks: [taskId],
+        room: task?.threadRoom ?? task?.thread?.room ?? 0,
+      });
+    };
+    if (task?.live?.run?.session) {
+      stubSession(
+        task.live.run.session,
+        task.live.state === "running",
+        task.live.run.title ?? undefined,
+        task.live.run.place ?? task.live.run.machine ?? undefined,
+        task.live.since,
+      );
+    }
+    for (const run of task?.runs ?? []) {
+      if (run.session) {
+        stubSession(run.session, run.status === "running", run.title, run.machine, run.started);
+      }
+    }
+    return [...byId.values()];
+  }, [fetchedSessions, isPreview, storeMySessions, storeSessions, task, taskId]);
+
+  const threadRoomId = task ? (task.threadRoom ?? task.thread?.room ?? null) : null;
+  const effectiveSessionId =
+    selectedSessionId && linkedSessions.some((s) => s.id === selectedSessionId) ? selectedSessionId : (linkedSessions[0]?.id ?? null);
+  const effectiveMode: "thread" | "session" =
+    threadRoomId === null && effectiveSessionId !== null ? "session" : linkedSessions.length === 0 ? "thread" : threadMode;
 
   const patchLocalTask = (patch: Partial<TaskPage>) => {
     setFetchedPage((prev) => {
@@ -452,15 +545,45 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
     if (!text && replyFiles.length === 0) return;
     setSendingReply(true);
     try {
-      if (client) {
-        await client.messageTask(task.id, { text, files: replyFiles });
+      if (effectiveMode === "session" && effectiveSessionId) {
+        if (client) {
+          await client.sendToSession(effectiveSessionId, text, replyFiles);
+        } else {
+          setLocalSessionSteps((prev) => [
+            ...prev,
+            {
+              seq: Math.max(9000, prev.length + 9000),
+              turn: `local-${Date.now()}`,
+              at: new Date().toISOString(),
+              kind: "user",
+              text,
+              files: replyFiles,
+            },
+          ]);
+        }
+        pushToast({ tone: "success", title: "Sent to session" });
+      } else if (threadRoomId !== null) {
+        let msgId = -Date.now();
+        if (client) {
+          const reply = await client.steerThread(threadRoomId, { text, files: replyFiles });
+          if (reply?.message) msgId = reply.message;
+        }
+        setLocalThreadMsgs((prev) => [
+          ...prev,
+          { id: msgId, mine: true, text, time: "Just now", at: new Date().toISOString(), files: replyFiles },
+        ]);
+        pushToast({ tone: "success", title: "Steered task thread", description: task.key });
+      } else {
+        if (client) {
+          await client.messageTask(task.id, { text, files: replyFiles });
+        }
+        patchLocalTask({
+          history: [...(task.history ?? []), { at: new Date().toISOString(), who: "owner", text }],
+        });
+        pushToast({ tone: "success", title: "Message sent to task", description: task.key });
       }
-      patchLocalTask({
-        history: [...(task.history ?? []), { at: new Date().toISOString(), who: "owner", text }],
-      });
       setReplyText("");
       setReplyFiles([]);
-      pushToast({ tone: "success", title: "Message sent to task", description: task.key });
     } catch (err: unknown) {
       pushToast({ tone: "danger", title: "Could not message task", description: err instanceof Error ? err.message : "Error" });
     } finally {
@@ -483,8 +606,6 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
       }
     }
   };
-
-  const linkedSessions = task.sessions ?? [];
 
   return (
     <div data-testid={`task-detail-${task.id}`} className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[var(--eh-surface)]">
@@ -535,14 +656,18 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            {task.threadRoom && (
+            {task.thread?.parent && (
               <Button
                 size="sm"
                 variant="secondary"
-                iconLeft={<Icon name="message" className="h-3.5 w-3.5" aria-hidden="true" />}
-                onClick={() => store.getState().selectRoom(task.threadRoom!)}
+                data-testid="task-parent-room-pill"
+                iconLeft={<Icon name="git-branch" className="h-3.5 w-3.5" aria-hidden="true" />}
+                onClick={() => {
+                  if (task.thread?.anchor) fireAndForget(store.getState().jumpToMessage(task.thread.parent, task.thread.anchor));
+                  else store.getState().selectRoom(task.thread!.parent);
+                }}
               >
-                Open thread
+                ↳ {task.thread.parentName}
               </Button>
             )}
 
@@ -747,6 +872,14 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
             />
           )}
 
+          {/* Interactive Plan Checklist (compact on top) */}
+          <TaskPlanChecklist
+            plan={task.fullPlan}
+            summary={task.plan ?? task.fullPlan?.summary}
+            isRunning={isLiveRunning}
+            onOpenExternal={onOpenExternal}
+          />
+
           {/* Metadata Controls Grid */}
           <Card>
             <CardBody className="grid grid-cols-1 gap-3 p-3.5 sm:grid-cols-2 lg:grid-cols-5">
@@ -813,13 +946,28 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
             </CardBody>
           </Card>
 
-          {/* Interactive Plan Checklist */}
-          <TaskPlanChecklist
-            plan={task.fullPlan}
-            summary={task.plan ?? task.fullPlan?.summary}
-            isRunning={isLiveRunning}
+          {/* Unified Slack-style Task Thread & Embedded Runner Session */}
+          <TaskThreadPanel
+            taskKey={task.key}
+            threadRoomId={threadRoomId}
+            linkedSessions={linkedSessions}
+            selectedSessionId={effectiveSessionId}
+            onSelectSession={(sid) => setSelectedSessionId(sid)}
+            mode={effectiveMode}
+            onModeChange={setThreadMode}
+            localThreadMessages={localThreadMsgs}
+            localSessionSteps={localSessionSteps}
+            onTaskRefresh={refreshTaskAndSessions}
+            onContextLoaded={(card, links) => setNodeContextSeed({ card, links })}
             onOpenExternal={onOpenExternal}
           />
+
+          {/* ADR 0038 Node Summary Card & Sideways Links */}
+          {threadRoomId !== null && (
+            <Section title="Node summary & links" count={nodeContextSeed.links?.length ?? 0} collapsible defaultExpanded>
+              <NodeContextPanel roomId={threadRoomId} compact initialCard={nodeContextSeed.card} initialLinks={nodeContextSeed.links} />
+            </Section>
+          )}
 
           {/* Active Ultra Swarm Banner */}
           {task.ultraRun?.on && (
@@ -1039,31 +1187,26 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
             </Section>
           )}
 
-          {/* Linked Sessions & Runs */}
-          {(linkedSessions.length > 0 || (task.runs && task.runs.length > 0)) && (
-            <Section title="Sessions & Runs" count={linkedSessions.length + (task.runs?.length ?? 0)} collapsible defaultExpanded>
+          {/* External Non-Session Runs */}
+          {task.runs && task.runs.some((r) => !r.session) && (
+            <Section title="Runs" count={task.runs.filter((r) => !r.session).length} collapsible defaultExpanded>
               <div className="flex flex-col gap-2">
-                {linkedSessions.map((sess) => (
-                  <button
-                    key={sess.id}
-                    type="button"
-                    onClick={() => store.getState().navigate({ kind: "session", sessionId: sess.id })}
-                    className="flex items-center justify-between gap-3 rounded-[10px] border border-[var(--eh-border)] bg-[var(--eh-surface)] px-3.5 py-2.5 text-left transition-colors hover:bg-[var(--eh-hover)]"
-                  >
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <Icon name="terminal" className="h-4 w-4 shrink-0 text-[var(--eh-accent)]" aria-hidden="true" />
+                {task.runs
+                  .filter((r) => !r.session)
+                  .map((run) => (
+                    <div
+                      key={run.id}
+                      className="flex items-center justify-between gap-3 rounded-[10px] border border-[var(--eh-border)] bg-[var(--eh-surface)] px-3.5 py-2.5 text-[12.5px]"
+                    >
                       <div className="min-w-0">
-                        <div className="truncate text-[13px] font-semibold text-[var(--eh-text)]">{sess.title}</div>
-                        <div className="truncate text-[11.5px] text-[var(--eh-text-muted)]">
-                          {sess.place} · {sess.branch ?? sess.cwd} {sess.doing ? `· ${sess.doing}` : ""}
-                        </div>
+                        <div className="truncate font-semibold text-[var(--eh-text)]">{run.title}</div>
+                        <div className="truncate text-[11.5px] text-[var(--eh-text-muted)]">{run.machine}</div>
                       </div>
+                      <Badge tone={run.status === "running" ? "info" : "neutral"} dot={run.status === "running"}>
+                        {run.status}
+                      </Badge>
                     </div>
-                    <Badge tone={sess.status === "running" ? "info" : "neutral"} dot={sess.status === "running"}>
-                      {sess.status}
-                    </Badge>
-                  </button>
-                ))}
+                  ))}
               </div>
             </Section>
           )}
@@ -1089,60 +1232,29 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
         </div>
       </div>
 
-      {/* Pinned Reply / Steer Footer Composer */}
-      <div className="shrink-0 border-t border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-6 py-3">
-        <div className="mx-auto flex max-w-[960px] flex-col gap-2">
-          {replyFiles.length > 0 && (
-            <div className="flex flex-wrap gap-1.5">
-              {replyFiles.map((f, idx) => (
-                <Chip key={`${f.name}-${idx}`} label={f.name} onRemove={() => setReplyFiles((prev) => prev.filter((_, i) => i !== idx))} />
-              ))}
-            </div>
-          )}
-
-          <div className="flex items-end gap-2">
-            <input
-              ref={fileInputRef}
-              type="file"
-              multiple
-              className="hidden"
-              onChange={(e) => {
-                fireAndForget(handleAttachFiles(e.target.files));
-                e.target.value = "";
-              }}
-            />
-            <Button
-              size="sm"
-              variant="ghost"
-              aria-label="Attach file"
-              iconLeft={<Icon name="paperclip" className="h-4 w-4" aria-hidden="true" />}
-              onClick={() => fileInputRef.current?.click()}
-            />
-            <div className="min-w-0 flex-1">
-              <Textarea
-                aria-label="Message or steer task"
-                placeholder={`Reply or steer ${task.key} (Enter to send, Shift+Enter for newline)…`}
-                value={replyText}
-                onChange={(e) => setReplyText(e.target.value)}
-                onSubmitEnter={() => fireAndForget(handleSendReply())}
-                rows={1}
-                maxRows={5}
-                disabled={sendingReply}
-              />
-            </div>
-            <Button
-              size="md"
-              variant="primary"
-              loading={sendingReply}
-              disabled={sendingReply || (!replyText.trim() && replyFiles.length === 0)}
-              iconLeft={<Icon name="send" className="h-3.5 w-3.5" aria-hidden="true" />}
-              onClick={() => fireAndForget(handleSendReply())}
-            >
-              Send
-            </Button>
-          </div>
-        </div>
-      </div>
+      <CompactComposerBar
+        ariaLabel="Message or steer task"
+        attachAriaLabel="Attach file"
+        placeholder={
+          effectiveMode === "session" && effectiveSessionId
+            ? "Steer or queue follow-up for selected session…"
+            : `Reply or steer ${task.key} (Enter to send, Shift+Enter for newline)…`
+        }
+        text={replyText}
+        onTextChange={setReplyText}
+        files={replyFiles}
+        onRemoveFile={(idx) => setReplyFiles((prev) => prev.filter((_, i) => i !== idx))}
+        onAttachFiles={handleAttachFiles}
+        sending={sendingReply}
+        onSend={handleSendReply}
+        hint={
+          effectiveMode === "session" && effectiveSessionId
+            ? "Steers selected session"
+            : threadRoomId !== null
+              ? "Steers task thread"
+              : null
+        }
+      />
     </div>
   );
 }

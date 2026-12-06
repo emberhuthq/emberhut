@@ -89,9 +89,15 @@ export function MessageBubble({
       onNavigate({ kind: "task", taskId: ref.task });
       return;
     }
-    if (ref.kind === "thread" && typeof ref.room === "number") {
-      onNavigate({ kind: "room", roomId: ref.room });
-      return;
+    if (ref.kind === "thread") {
+      if (typeof ref.task === "number") {
+        onNavigate({ kind: "task", taskId: ref.task });
+        return;
+      }
+      if (typeof ref.room === "number") {
+        onNavigate({ kind: "room", roomId: ref.room });
+        return;
+      }
     }
     if (ref.url) {
       onOpenExternal(ref.url);
@@ -243,6 +249,43 @@ export function MessageBubble({
     </div>
   );
 
+  const sharedThreads = message.threads && message.threads.length > 0 && (
+    <div className="flex flex-wrap gap-1.5 pt-0.5">
+      {message.threads.map((t) => (
+        <button
+          key={`${t.task}-${t.room}`}
+          type="button"
+          data-testid={`anchor-thread-${t.task}`}
+          onClick={() => onNavigate({ kind: "task", taskId: t.task })}
+          className="inline-flex items-center gap-1.5 rounded-[8px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]/70 px-2.5 py-1 text-[12px] text-[var(--eh-text)] transition-colors duration-150 hover:border-[var(--eh-border)] hover:bg-[var(--eh-hover)]"
+        >
+          <Icon
+            name={t.status === "working" ? "loader" : "git-branch"}
+            className={cn(
+              "h-3.5 w-3.5 shrink-0",
+              t.status === "working" ? "animate-spin text-[var(--eh-info)]" : "text-[var(--eh-accent)]",
+            )}
+            aria-hidden="true"
+          />
+          <span className="font-mono text-[11px] font-semibold text-[var(--eh-text-muted)]">{t.key}</span>
+          <span className="max-w-[200px] truncate font-medium">{t.title}</span>
+          <Badge tone={t.status === "working" ? "info" : t.status === "waiting" ? "accent" : t.status === "done" ? "success" : "neutral"}>
+            {t.status}
+          </Badge>
+          {typeof t.planTotal === "number" && t.planTotal > 0 && (
+            <span className="font-mono text-[11px] tabular-nums text-[var(--eh-text-faint)]">
+              {t.planDone ?? 0}/{t.planTotal}
+            </span>
+          )}
+          <span className="text-[11px] text-[var(--eh-text-muted)]">
+            {t.replies} {t.replies === 1 ? "reply" : "replies"}
+          </span>
+          {(t.unread ?? 0) > 0 && <Badge tone="accent">{t.unread}</Badge>}
+        </button>
+      ))}
+    </div>
+  );
+
   const quickActionButtons = (
     <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity duration-150 group-hover:opacity-100 focus-within:opacity-100">
       <IconButton
@@ -317,6 +360,7 @@ export function MessageBubble({
               />
               {sharedAttachments}
               {sharedRefs}
+              {sharedThreads}
             </div>
           </div>
 
@@ -387,6 +431,7 @@ export function MessageBubble({
           <Markdown source={message.text} onOpenLink={handleLink} taskRefs resolveTaskTitle={resolveTaskTitle} />
           {sharedAttachments}
           {sharedRefs}
+          {sharedThreads}
         </div>
 
         <div data-testid={`message-footer-${message.id}`} className="flex items-center gap-1.5 pt-0.5">

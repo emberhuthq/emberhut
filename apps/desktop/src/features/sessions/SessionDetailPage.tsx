@@ -1,33 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import type { ChatFile, ClaudeAccount, Effort, Issue, SessionStep, UsageRow } from "@/api/types.ts";
-import {
-  ActivityLoader,
-  Badge,
-  Button,
-  Card,
-  CardBody,
-  Chip,
-  CodeBlock,
-  Markdown,
-  Popover,
-  ProgressBar,
-  Select,
-  Textarea,
-  cn,
-  useToast,
-  Icon,
-} from "@/design-system/index.ts";
-import {
-  PREVIEW_ISSUES,
-  PREVIEW_SESSION_TRANSCRIPTS,
-  fireAndForget,
-  formatElapsedSince,
-  formatRelativeTime,
-  usePhase3Client,
-} from "@/features/phase3Data.ts";
+import { useEffect, useMemo, useState } from "react";
+import type { ChatFile, ClaudeAccount, Effort, Issue, UsageRow } from "@/api/types.ts";
+import { Badge, Button, Chip, Icon, Popover, ProgressBar, Select, cn, useToast } from "@/design-system/index.ts";
+import { PREVIEW_ISSUES, PREVIEW_SESSION_TRANSCRIPTS, fireAndForget, formatElapsedSince, usePhase3Client } from "@/features/phase3Data.ts";
 import { PREVIEW_ROOM_ACCOUNT } from "@/state/previewFixtures.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import { MoveToTaskDialog } from "./MoveToTaskDialog.tsx";
+import { CompactComposerBar, SESSION_MODEL_OPTIONS, SessionTranscriptView } from "./SessionTranscriptView.tsx";
 import { createInitialSessionState, followSessionLive, reduceSessionStream, type LiveSessionState } from "./sessionStream.ts";
 
 const EMPTY_ACCOUNTS: readonly ClaudeAccount[] = [];
@@ -39,86 +17,6 @@ export interface SessionDetailPageProps {
   agentId?: string;
   isMac: boolean;
   onOpenExternal: (url: string) => void;
-}
-
-function ToolStepCard({ step, onOpenFile }: { step: SessionStep; onOpenFile?: (file: ChatFile) => void }) {
-  const defaultExpanded = Boolean(step.diff || step.error || step.todos?.length || step.questions?.length);
-  const [expanded, setExpanded] = useState(defaultExpanded);
-
-  return (
-    <div
-      data-testid={`session-tool-${step.seq}`}
-      className={cn(
-        "overflow-hidden rounded-[10px] border bg-[var(--eh-surface-raised)]/40",
-        step.error ? "border-[var(--eh-danger)]/45" : "border-[var(--eh-border)]",
-      )}
-    >
-      <button
-        type="button"
-        aria-expanded={expanded}
-        onClick={() => setExpanded((p) => !p)}
-        className="flex w-full items-center justify-between gap-3 px-3.5 py-2 text-left transition-colors hover:bg-[var(--eh-hover)]/50"
-      >
-        <div className="flex min-w-0 items-center gap-2">
-          {expanded ? (
-            <Icon name="chevron-down" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-faint)]" />
-          ) : (
-            <Icon name="chevron-right" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-faint)]" />
-          )}
-          <Icon
-            name="terminal"
-            className={cn("h-3.5 w-3.5 shrink-0", step.error ? "text-[var(--eh-danger)]" : "text-[var(--eh-accent)]")}
-          />
-          <span className="font-mono text-[12px] font-semibold text-[var(--eh-text)]">{step.name ?? "Tool"}</span>
-          {step.summary && <span className="truncate text-[12.5px] text-[var(--eh-text-muted)]">{step.summary}</span>}
-        </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-          {step.ms !== undefined && <span className="font-mono text-[11px] text-[var(--eh-text-faint)]">{step.ms}ms</span>}
-          {step.error ? <Badge tone="danger">error</Badge> : <Badge tone="success">ok</Badge>}
-        </div>
-      </button>
-
-      {expanded && (
-        <div className="flex flex-col gap-2.5 border-t border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-3.5 py-3">
-          {step.input && <CodeBlock language="bash" code={step.input} />}
-          {step.diff && <CodeBlock language="diff" code={step.diff} />}
-          {step.outcome && (
-            <pre className="m-0 max-h-60 overflow-auto rounded-[8px] border border-[var(--eh-border-subtle)] bg-[var(--eh-code-bg)] p-2.5 font-mono text-[12px] leading-relaxed text-[var(--eh-text)] select-text">
-              {step.outcome}
-            </pre>
-          )}
-          {step.todos && step.todos.length > 0 && (
-            <div className="flex flex-col gap-1">
-              {step.todos.map((todo, idx) => (
-                <div key={todo.id ?? idx} className="flex items-center gap-2 text-[12.5px]">
-                  {todo.status === "completed" ? (
-                    <>
-                      <Icon name="check-circle" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-success)]" />
-                      <span className="text-[var(--eh-text-muted)] line-through">{todo.content}</span>
-                    </>
-                  ) : todo.status === "in_progress" ? (
-                    <ActivityLoader size="sm" label={todo.activeForm ?? todo.content} data-testid="session-tool-todo-loader" />
-                  ) : (
-                    <>
-                      <Icon name="circle" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-faint)]" />
-                      <span>{todo.content}</span>
-                    </>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-          {step.files && step.files.length > 0 && (
-            <div className="flex flex-wrap gap-1.5">
-              {step.files.map((f, idx) => (
-                <Chip key={`${f.name}-${idx}`} label={f.name} onClick={f.url && onOpenFile ? () => onOpenFile(f) : undefined} />
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-    </div>
-  );
 }
 
 /** Live runner session viewer with SSE v3 deltas/thinking, expandable tool diffs, subagent filter, account/model controls, and interrupt/send. */
@@ -148,9 +46,7 @@ export function SessionDetailPage({ sessionId, agentId, isMac, onOpenExternal }:
   const [composerFiles, setComposerFiles] = useState<ChatFile[]>([]);
   const [sending, setSending] = useState(false);
   const [moveOpen, setMoveOpen] = useState(false);
-  const [thinkExpanded, setThinkExpanded] = useState(true);
   const [nowMs, setNowMs] = useState(() => Date.now());
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     setLiveState(initialSeed);
@@ -375,6 +271,17 @@ export function SessionDetailPage({ sessionId, agentId, isMac, onOpenExternal }:
           </div>
 
           <div className="flex shrink-0 flex-wrap items-center gap-2">
+            {head?.tasks?.length ? (
+              <Button
+                size="sm"
+                variant="secondary"
+                data-testid="session-open-task-thread"
+                iconLeft={<Icon name="message" className="h-3.5 w-3.5" aria-hidden="true" />}
+                onClick={() => store.getState().navigate({ kind: "task", taskId: head.tasks![0]! })}
+              >
+                {tasksList.find((t) => t.id === head.tasks![0])?.key ?? `Task #${head.tasks[0]}`} thread
+              </Button>
+            ) : null}
             <Button
               size="sm"
               variant="secondary"
@@ -438,11 +345,7 @@ export function SessionDetailPage({ sessionId, agentId, isMac, onOpenExternal }:
                 aria-label="Session model"
                 value={head?.model ?? "claude-sonnet-4-5"}
                 onChange={(m) => fireAndForget(handleSettingsChange({ model: m }))}
-                options={[
-                  { value: "claude-sonnet-4-5", label: "Claude Sonnet 4.5" },
-                  { value: "claude-opus-4-5", label: "Claude Opus 4.5" },
-                  { value: "gemini-2.5-pro", label: "Gemini 2.5 Pro" },
-                ]}
+                options={SESSION_MODEL_OPTIONS}
               />
             </div>
 
@@ -525,175 +428,35 @@ export function SessionDetailPage({ sessionId, agentId, isMac, onOpenExternal }:
 
       {/* Live Transcript Body */}
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
-        <div className="mx-auto flex max-w-[920px] flex-col gap-3.5">
-          {visibleSteps.map((step) => {
-            if (step.kind === "user") {
-              return (
-                <Card key={step.seq} className="ml-auto max-w-[82%] border-[var(--eh-accent)]/30 bg-[var(--eh-accent-soft)]/35">
-                  <CardBody className="flex flex-col gap-2 px-4 py-3">
-                    <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-[var(--eh-text-muted)]">
-                      <span className="inline-flex items-center gap-1">
-                        <Icon name="user" className="h-3 w-3" aria-hidden="true" /> You
-                      </span>
-                      {step.at && <span>{formatRelativeTime(step.at)}</span>}
-                    </div>
-                    {step.text && <p className="whitespace-pre-wrap text-[13.5px] leading-relaxed text-[var(--eh-text)]">{step.text}</p>}
-                    {step.files && step.files.length > 0 && (
-                      <div className="flex flex-wrap gap-1">
-                        {step.files.map((f, idx) => (
-                          <Chip
-                            key={`${f.name}-${idx}`}
-                            label={f.name}
-                            onClick={f.url ? () => store.getState().openFileViewer(f, "modal") : undefined}
-                          />
-                        ))}
-                      </div>
-                    )}
-                  </CardBody>
-                </Card>
-              );
-            }
-
-            if (step.kind === "tool") {
-              return <ToolStepCard key={step.seq} step={step} onOpenFile={(f) => store.getState().openFileViewer(f, "modal")} />;
-            }
-
-            if (step.kind === "assistant" && step.text) {
-              return (
-                <Card key={step.seq} elevated>
-                  <CardBody className="flex flex-col gap-1.5 px-4 py-3.5">
-                    <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-[var(--eh-text-faint)]">
-                      <span className="inline-flex items-center gap-1">
-                        <Icon name="sparkles" className="h-3 w-3 text-[var(--eh-accent)]" aria-hidden="true" /> Assistant
-                      </span>
-                      {step.at && <span>{formatRelativeTime(step.at)}</span>}
-                    </div>
-                    <Markdown source={step.text} onOpenLink={onOpenExternal} />
-                  </CardBody>
-                </Card>
-              );
-            }
-
-            return (
-              <div
-                key={step.seq}
-                className="rounded-[9px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]/35 px-3.5 py-2 text-[12.5px] text-[var(--eh-text-muted)]"
-              >
-                {step.summary ?? step.doing ?? step.text ?? step.kind}
-              </div>
-            );
-          })}
-
-          {/* Streaming Thinking + Text Deltas */}
-          {liveState.thinkingText && (
-            <div className="overflow-hidden rounded-[10px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]/45">
-              <button
-                type="button"
-                onClick={() => setThinkExpanded((p) => !p)}
-                className="flex w-full items-center justify-between px-3.5 py-2 text-left text-[12px] font-medium text-[var(--eh-text-muted)]"
-              >
-                <span className="inline-flex min-w-0 items-center gap-1.5">
-                  {thinkExpanded ? (
-                    <Icon name="chevron-down" className="h-3.5 w-3.5 shrink-0" />
-                  ) : (
-                    <Icon name="chevron-right" className="h-3.5 w-3.5 shrink-0" />
-                  )}
-                  <ActivityLoader
-                    size="sm"
-                    label="Thinking…"
-                    elapsed={liveState.thinkSince ? formatElapsedSince(liveState.thinkSince, nowMs) : null}
-                    data-testid="session-thinking-loader"
-                  />
-                </span>
-              </button>
-              {thinkExpanded && (
-                <pre className="m-0 border-t border-[var(--eh-border-subtle)] px-3.5 py-2.5 whitespace-pre-wrap font-mono text-[12px] leading-relaxed text-[var(--eh-text-muted)]">
-                  {liveState.thinkingText}
-                </pre>
-              )}
-            </div>
-          )}
-
-          {liveState.streamingText && (
-            <Card elevated data-testid="session-live-stream">
-              <CardBody className="px-4 py-3.5">
-                <Markdown source={liveState.streamingText} onOpenLink={onOpenExternal} />
-              </CardBody>
-            </Card>
-          )}
-
-          {isRunning && !liveState.thinkingText && !liveState.streamingText && (
-            <div className="px-1 py-1">
-              <ActivityLoader
-                size="md"
-                label={activeLabel}
-                elapsed={head?.since ? formatElapsedSince(head.since, nowMs) : null}
-                data-testid="session-active-loader"
-              />
-            </div>
-          )}
+        <div className="mx-auto max-w-[920px]">
+          <SessionTranscriptView
+            steps={visibleSteps}
+            thinkingText={liveState.thinkingText}
+            thinkSince={liveState.thinkSince}
+            streamingText={liveState.streamingText}
+            isRunning={isRunning}
+            activeLabel={activeLabel}
+            headSince={head?.since}
+            nowMs={nowMs}
+            onOpenFile={(f) => store.getState().openFileViewer(f, "modal")}
+            onOpenExternal={onOpenExternal}
+          />
         </div>
       </div>
 
-      {/* Session Composer Footer */}
-      <div className="shrink-0 border-t border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-6 py-3">
-        <div className="mx-auto flex max-w-[920px] flex-col gap-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap gap-1.5">
-              {composerFiles.map((f, idx) => (
-                <Chip
-                  key={`${f.name}-${idx}`}
-                  label={f.name}
-                  onRemove={() => setComposerFiles((prev) => prev.filter((_, i) => i !== idx))}
-                />
-              ))}
-            </div>
-            {(head?.queued ?? 0) > 0 && <Badge tone="warn">{head!.queued} queued</Badge>}
-          </div>
-
-          <div className="flex items-end gap-2">
-            <input
-              ref={fileInputRef}
-              type="file"
-              multiple
-              className="hidden"
-              onChange={(e) => {
-                fireAndForget(handleAttach(e.target.files));
-                e.target.value = "";
-              }}
-            />
-            <Button
-              size="sm"
-              variant="ghost"
-              aria-label="Attach file to session"
-              iconLeft={<Icon name="paperclip" className="h-4 w-4" aria-hidden="true" />}
-              onClick={() => fileInputRef.current?.click()}
-            />
-            <div className="min-w-0 flex-1">
-              <Textarea
-                aria-label="Send message to session"
-                placeholder={isRunning ? "Queue follow-up instruction for this session…" : "Send next turn to session…"}
-                value={composerText}
-                onChange={(e) => setComposerText(e.target.value)}
-                onSubmitEnter={() => fireAndForget(handleSend())}
-                rows={1}
-                maxRows={5}
-                disabled={sending}
-              />
-            </div>
-            <Button
-              size="md"
-              variant="primary"
-              loading={sending}
-              disabled={sending || (!composerText.trim() && composerFiles.length === 0)}
-              iconLeft={<Icon name="send" className="h-3.5 w-3.5" aria-hidden="true" />}
-              onClick={() => fireAndForget(handleSend())}
-            >
-              Send
-            </Button>
-          </div>
-        </div>
-      </div>
+      <CompactComposerBar
+        ariaLabel="Send message to session"
+        attachAriaLabel="Attach file to session"
+        placeholder={isRunning ? "Queue follow-up instruction for this session…" : "Send next turn to session…"}
+        text={composerText}
+        onTextChange={setComposerText}
+        files={composerFiles}
+        onRemoveFile={(idx) => setComposerFiles((prev) => prev.filter((_, i) => i !== idx))}
+        onAttachFiles={handleAttach}
+        sending={sending}
+        onSend={handleSend}
+        queuedCount={head?.queued ?? 0}
+      />
 
       <MoveToTaskDialog
         open={moveOpen}

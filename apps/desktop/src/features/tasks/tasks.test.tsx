@@ -797,4 +797,258 @@ describe("Task creation assignment, immediate kickoff, live Working SSE & idle d
       });
     });
   });
+
+  it("TaskDetailPage unifies thread messages, lazy inline traces, fetched sessions, node card/links, and composer steering", async () => {
+    const base = PREVIEW_ISSUES.find((i) => i.id === 204)!;
+    const taskPage: TaskPage = {
+      ...base,
+      id: 980,
+      key: "E-980",
+      title: "Unified thread inspection",
+      status: "working",
+      threadRoom: 9802,
+      thread: { room: 9802, parent: 1, parentName: "General", task: 980, anchor: 102, running: true },
+      sessions: [],
+      runs: [],
+      updated: "2026-12-06T00:00:00Z",
+    };
+    const steerCalls: unknown[] = [];
+    const sessionSendCalls: unknown[] = [];
+    const store = createWorkspaceStore({ demoMode: null });
+    const baseState = store.getState().state!;
+    store.setState({ connectionMode: "live", activeUrl: "http://localhost:8787" });
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+        const body: unknown = typeof init?.body === "string" ? (JSON.parse(init.body) as unknown) : undefined;
+        if (url.pathname === "/api/tasks/980") {
+          return Promise.resolve(new Response(JSON.stringify(taskPage), { status: 200 }));
+        }
+        if (url.pathname === "/api/runner/sessions") {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                sessions: [
+                  {
+                    id: "r-980",
+                    machine: "hut-1",
+                    place: "Workstation",
+                    title: "Implement thread panel",
+                    project: "Desktop",
+                    status: "running",
+                    updatedAt: "2026-12-06T00:00:00Z",
+                    doing: "Editing view",
+                    account: null,
+                    accountName: null,
+                    cwd: "/srv/app",
+                    branch: "feat/thread",
+                    ask: null,
+                    last: null,
+                    statusLine: null,
+                    since: null,
+                    direct: false,
+                    model: null,
+                    effort: null,
+                    question: null,
+                    tasks: [980],
+                    room: 9802,
+                  },
+                ],
+              }),
+              { status: 200 },
+            ),
+          );
+        }
+        if (url.pathname === "/api/runner/sessions/r-980/transcript") {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                session: {
+                  id: "r-980",
+                  title: "Implement thread panel",
+                  status: "running",
+                  running: true,
+                  place: "Workstation",
+                  tasks: [980],
+                },
+                events: [{ seq: 1, turn: "t1", at: "2026-12-06T00:00:00Z", kind: "assistant", text: "Session step ready" }],
+              }),
+              { status: 200 },
+            ),
+          );
+        }
+        if (url.pathname === "/api/runner/sessions/r-980/send") {
+          sessionSendCalls.push(body);
+          return Promise.resolve(new Response(JSON.stringify({ ok: true, queued: false }), { status: 200 }));
+        }
+        if (url.pathname === "/api/state") {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                ...baseState,
+                room: 9802,
+                chat: [
+                  {
+                    id: 501,
+                    mine: false,
+                    time: "10:00",
+                    text: "Thread reply from assistant",
+                    trace: { steps: 1, files: 1, added: 10, removed: 2, commands: 1 },
+                  },
+                ],
+                nodeCard: { room: 9802, summary: "Unified thread goal summary", updatedAt: "2026-12-06T00:00:00Z" },
+                nodeLinks: [
+                  {
+                    id: 88,
+                    from: 9802,
+                    to: 1,
+                    peer: 1,
+                    peerName: "General",
+                    kind: "informs",
+                    direction: "outgoing",
+                    note: "Reports progress",
+                    createdAt: "2026-12-06T00:00:00Z",
+                    updatedAt: "2026-12-06T00:00:00Z",
+                  },
+                ],
+              }),
+              { status: 200 },
+            ),
+          );
+        }
+        if (url.pathname === "/api/rooms/9802/card") {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                room: 9802,
+                card: { room: 9802, summary: "Unified thread goal summary", updatedAt: "2026-12-06T00:00:00Z" },
+              }),
+              { status: 200 },
+            ),
+          );
+        }
+        if (url.pathname === "/api/rooms/9802/links") {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                room: 9802,
+                links: [
+                  {
+                    id: 88,
+                    from: 9802,
+                    to: 1,
+                    peer: 1,
+                    peerName: "General",
+                    kind: "informs",
+                    direction: "outgoing",
+                    note: "Reports progress",
+                    createdAt: "2026-12-06T00:00:00Z",
+                    updatedAt: "2026-12-06T00:00:00Z",
+                  },
+                ],
+              }),
+              { status: 200 },
+            ),
+          );
+        }
+        if (url.pathname === "/api/messages/501/trace") {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                message: 501,
+                summary: { steps: 1, files: 1, added: 10, removed: 2, commands: 1 },
+                steps: [
+                  { id: "s1", kind: "run", label: "Run desktop unit tests", status: "done", detail: { command: "pnpm test", exit: 0 } },
+                ],
+              }),
+              { status: 200 },
+            ),
+          );
+        }
+        if (url.pathname === "/api/rooms/9802/steer") {
+          steerCalls.push(body);
+          return Promise.resolve(
+            new Response(JSON.stringify({ ok: true, room: 9802, task: 980, message: 502, to: "session" }), { status: 200 }),
+          );
+        }
+        return Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+      }),
+    );
+
+    renderWithProviders(<TaskDetailPage taskId={980} isMac={false} onOpenExternal={() => undefined} />, store);
+
+    expect(await screen.findByTestId("task-parent-room-pill")).toHaveTextContent("General");
+    expect(await screen.findByText("Thread reply from assistant")).toBeInTheDocument();
+    expect(await screen.findByTestId("task-linked-session-r-980")).toHaveTextContent("Implement thread panel");
+    expect(await screen.findByTestId("node-link-88")).toHaveTextContent("General");
+    expect(screen.getByTestId("task-node-context")).toHaveTextContent("Unified thread goal summary");
+
+    // Expand lazy inline glass-box trace
+    fireEvent.click(screen.getByTestId("inline-turn-trace-501"));
+    expect(await screen.findByText("Run desktop unit tests")).toBeInTheDocument();
+    expect(screen.getByText("pnpm test")).toBeInTheDocument();
+
+    // Steer active thread via shared composer
+    const composer = screen.getByLabelText("Message or steer task");
+    fireEvent.change(composer, { target: { value: "Continue verifying traces" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Send$/i }));
+    await waitFor(() => {
+      expect(steerCalls).toHaveLength(1);
+    });
+    expect(steerCalls[0]).toMatchObject({ text: "Continue verifying traces" });
+
+    // Switch to embedded session view and send directly to session
+    fireEvent.click(screen.getByTestId("task-linked-session-r-980").querySelector("button")!);
+    expect(await screen.findByText("Session step ready")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Message or steer task"), { target: { value: "Check build logs" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Send$/i }));
+    await waitFor(() => {
+      expect(sessionSendCalls).toHaveLength(1);
+    });
+    expect(sessionSendCalls[0]).toMatchObject({ text: "Check build logs" });
+  });
+
+  it("TasksPage shows running session badges, plan steps, and hides orphan sessions unless taskless sessions exist", () => {
+    const baseState = buildPreviewState(1);
+    const taskLinkedSession = { ...baseState.sessions![0]!, id: "r-linked", title: "Live worker", status: "running", tasks: [204] };
+    const idleTaskWithPlan = {
+      ...PREVIEW_ISSUES[0]!,
+      id: 299,
+      key: "E-299",
+      title: "Paused task with next step",
+      status: "todo" as const,
+      live: { state: "todo", alarm: false },
+      plan: { done: 1, total: 3, current: { id: 9, title: "Write migration notes", state: "doing" as const } },
+    };
+
+    const storeNoOrphans = createWorkspaceStore({ demoMode: null });
+    storeNoOrphans.setState({
+      state: {
+        ...baseState,
+        issues: [PREVIEW_ISSUES[0]!, PREVIEW_ISSUES[1]!, idleTaskWithPlan],
+        sessions: [taskLinkedSession],
+        mySessions: [],
+      },
+    });
+    const { unmount } = renderWithProviders(<TasksPage />, storeNoOrphans);
+    expect(screen.getByTestId("task-running-session-204")).toHaveTextContent("Live worker");
+    expect(screen.getByTestId("task-plan-step-299")).toHaveTextContent("Step: Write migration notes");
+    expect(screen.queryByTestId("tasks-orphan-sessions")).not.toBeInTheDocument();
+    unmount();
+
+    const storeWithOrphan = createWorkspaceStore({ demoMode: null });
+    storeWithOrphan.setState({
+      state: {
+        ...baseState,
+        issues: [PREVIEW_ISSUES[0]!],
+        sessions: [taskLinkedSession, { ...taskLinkedSession, id: "r-orphan", title: "Loose scratch run", tasks: [] }],
+      },
+    });
+    renderWithProviders(<TasksPage />, storeWithOrphan);
+    const orphanBox = screen.getByTestId("tasks-orphan-sessions");
+    expect(orphanBox).toHaveTextContent("Loose scratch run");
+    expect(orphanBox).toHaveTextContent("Track as task");
+  });
 });
