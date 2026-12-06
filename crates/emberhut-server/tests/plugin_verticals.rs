@@ -602,7 +602,7 @@ async fn parties_plugin_e2e_config_presets_hooks_mcp_and_sse() {
     let evt = wait_for_plugin_sse_event(&mut sse_body, PARTIES_PLUGIN_ID, "preset_upserted").await;
     assert_eq!(evt.payload["presetId"], "architect");
 
-    // Idle workspace injects zero Parties turn-context frames (<10ms).
+    // Idle workspace injects zero Parties turn-context frames within ADR 0042's 250ms budget.
     let idle_input = TurnContextInput {
         room: RoomId::MAIN,
         message_id: MessageId::new(1),
@@ -617,11 +617,8 @@ async fn parties_plugin_e2e_config_presets_hooks_mcp_and_sse() {
         .hooks()
         .before_turn_context(&idle_input)
         .await;
-    assert!(
-        t0.elapsed() < Duration::from_millis(10),
-        "before_turn_context took {:?}",
-        t0.elapsed()
-    );
+    let elapsed = t0.elapsed();
+    assert!(elapsed < Duration::from_millis(250), "elapsed: {elapsed:?}");
     assert!(
         !idle_frames
             .iter()
@@ -669,11 +666,8 @@ async fn parties_plugin_e2e_config_presets_hooks_mcp_and_sse() {
         .hooks()
         .before_turn_context(&idle_input)
         .await;
-    assert!(
-        t1.elapsed() < Duration::from_millis(10),
-        "active parties before_turn_context took {:?}",
-        t1.elapsed()
-    );
+    let elapsed = t1.elapsed();
+    assert!(elapsed < Duration::from_millis(250), "elapsed: {elapsed:?}");
     let party_frame = active_frames
         .iter()
         .find(|f| f.content.contains("Microkernel boundaries"))
@@ -922,7 +916,7 @@ async fn health_plugin_e2e_separation_walks_hooks_mcp_and_sse() {
     assert_eq!(st, 200);
     assert_eq!(h.walks.closed().len(), 1, "walk 43 must stay open");
 
-    // Prompt-gated sub-10ms before_turn_context verification.
+    // Prompt-gated before_turn_context verification within ADR 0042's 250ms phase budget.
     let unrelated = TurnContextInput {
         room: RoomId::MAIN,
         message_id: MessageId::new(1),
@@ -937,7 +931,8 @@ async fn health_plugin_e2e_separation_walks_hooks_mcp_and_sse() {
         .hooks()
         .before_turn_context(&unrelated)
         .await;
-    assert!(t0.elapsed() < Duration::from_millis(10));
+    let elapsed = t0.elapsed();
+    assert!(elapsed < Duration::from_millis(250), "elapsed: {elapsed:?}");
     assert!(!frames_off.iter().any(|f| f.content.contains("steps")));
 
     let health_q = TurnContextInput {
@@ -951,7 +946,8 @@ async fn health_plugin_e2e_separation_walks_hooks_mcp_and_sse() {
         .hooks()
         .before_turn_context(&health_q)
         .await;
-    assert!(t1.elapsed() < Duration::from_millis(10));
+    let elapsed = t1.elapsed();
+    assert!(elapsed < Duration::from_millis(250), "elapsed: {elapsed:?}");
     let h_frame = frames_on
         .iter()
         .find(|f| f.content.contains("10500/10000 steps"))
