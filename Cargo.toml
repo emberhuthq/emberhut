@@ -26,11 +26,13 @@ emberhut-plugin-focus = { path = "crates/emberhut-plugin-focus" }
 emberhut-plugin-health = { path = "crates/emberhut-plugin-health" }
 emberhut-plugin-memory = { path = "crates/emberhut-plugin-memory" }
 emberhut-plugin-parties = { path = "crates/emberhut-plugin-parties" }
+emberhut-plugin-perceive = { path = "crates/emberhut-plugin-perceive" }
 emberhut-plugin-sdk = { path = "crates/emberhut-plugin-sdk" }
 emberhut-sealed = { path = "crates/emberhut-sealed" }
 emberhut-server = { path = "crates/emberhut-server" }
 
-bunyan-focus = { git = "https://github.com/aboudzein/bunyan", rev = "5cd609325a84d97e3ffde107947ae07e8f8ccb5b", default-features = false }
+bunyan-focus = { git = "https://github.com/aboudzein/bunyan", rev = "d479b1928b97c779e711fa58961bf506f4cca052", default-features = false }
+bunyan-perceive = { git = "https://github.com/aboudzein/bunyan", rev = "d479b1928b97c779e711fa58961bf506f4cca052", default-features = false }
 anyhow = "1.0.100"
 axum = { version = "0.8.9", default-features = false }
 base64 = "0.23.1"

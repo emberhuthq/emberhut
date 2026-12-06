@@ -119,6 +119,9 @@ import type {
   PartyPage,
   PartyPresetActionRequest,
   PartyReply,
+  PerceiveConfigUpdateRequest,
+  PerceiveConfigView,
+  PerceiveSummaryResponse,
   PinMessageReply,
   PluginLiveEvent,
   PluginsPage,
@@ -615,6 +618,14 @@ export class EmberhutApiClient {
     const query: Record<string, string | number> = {};
     if (params?.limit !== undefined) query.limit = params.limit;
     return this.get<DarkRevisionsResponse>("/api/plugins/dark/revisions", query, signal ? { signal } : undefined);
+  }
+
+  getPerceivePluginSummary(signal?: AbortSignal): Promise<PerceiveSummaryResponse> {
+    return this.get<PerceiveSummaryResponse>("/api/plugins/perceive/summary", undefined, signal && { signal });
+  }
+
+  updatePerceivePluginConfig(request: PerceiveConfigUpdateRequest): Promise<PerceiveConfigView> {
+    return this.post<PerceiveConfigView>("/api/plugins/perceive/config", request);
   }
 
   postTheme(change: ThemeChange): Promise<ThemePage> {

@@ -14,7 +14,7 @@ pub(crate) async fn plugins_route_lists_registered_plugins_and_requires_sign_in(
     let reply = app.call(Call::get(paths::PLUGINS).token(&session)).await;
     assert_eq!(reply.status, 200);
     let page: PluginsPage = reply.read_as();
-    assert_eq!(page.plugins.len(), 6);
+    assert_eq!(page.plugins.len(), 7);
     for (id, prefix) in [
         ("focus", "/api/plugins/focus"),
         ("briefings", "/api/plugins/briefings"),
@@ -22,6 +22,7 @@ pub(crate) async fn plugins_route_lists_registered_plugins_and_requires_sign_in(
         ("parties", "/api/plugins/parties"),
         ("health", "/api/plugins/health"),
         ("dark", "/api/plugins/dark"),
+        ("perceive", "/api/plugins/perceive"),
     ] {
         let plugin = page.plugins.iter().find(|p| p.id == id).unwrap();
         assert!(plugin.enabled, "{id} should be enabled");

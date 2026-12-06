@@ -291,6 +291,12 @@ fn the_document_lists_the_slice_s_routes() {
         ("GET", "/api/plugins/dark/summary"),
         ("POST", "/api/plugins/dark/config"),
         ("GET", "/api/plugins/dark/revisions"),
+        ("GET", "/api/plugins/perceive/summary"),
+        ("POST", "/api/plugins/perceive/config"),
+        ("GET", "/api/plugins/perceive/decisions"),
+        ("POST", "/api/plugins/perceive/analyze"),
+        ("POST", "/api/plugins/perceive/feedback"),
+        ("GET", "/api/plugins/perceive/grammar"),
     ]
     .into_iter()
     .map(|(method, path)| (method.to_owned(), path.to_owned()))

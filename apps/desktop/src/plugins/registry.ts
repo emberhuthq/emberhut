@@ -88,6 +88,7 @@ export function registerBuiltInPluginSlots(): void {
   registerPluginSlotComponent("health", "health-settings", () => import("./health/HealthSettingsPanel.tsx"));
   registerPluginSlotComponent("health", "health-sidebar", () => import("./health/HealthSidebarSection.tsx"));
   registerPluginSlotComponent("dark", "dark-settings", () => import("./dark/DarkSettingsPanel.tsx"));
+  registerPluginSlotComponent("perceive", "perceive-settings", () => import("./perceive/PerceiveSettingsPanel.tsx"));
 }
 
 registerBuiltInPluginSlots();

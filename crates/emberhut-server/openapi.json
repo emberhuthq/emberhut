@@ -13502,6 +13502,340 @@
           }
         ]
       }
+    },
+    "/api/plugins/perceive/summary": {
+      "get": {
+        "tags": [
+          "perceive-plugin"
+        ],
+        "summary": "Perceive plugin backend status, calibration thresholds, artifact SHA-256 status, and telemetry.",
+        "operationId": "get_summary",
+        "responses": {
+          "200": {
+            "description": "Perceive plugin status, calibration, and artifact verification summary",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PerceiveSummaryResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/plugins/perceive/config": {
+      "post": {
+        "tags": [
+          "perceive-plugin"
+        ],
+        "summary": "Update Perceive backend mode, external manifest/calibration/GGUF paths, and hook toggles.",
+        "operationId": "post_config",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PerceiveConfigUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Updated Perceive configuration",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PerceiveConfigView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid configuration values or insecure endpoint URL",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/plugins/perceive/decisions": {
+      "get": {
+        "tags": [
+          "perceive-plugin"
+        ],
+        "summary": "List recent persisted dual-track perception decisions (newest first).",
+        "operationId": "get_decisions",
+        "parameters": [
+          {
+            "name": "roomId",
+            "in": "path",
+            "description": "Optional room filter (`>= 1`).",
+            "required": true,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "path",
+            "description": "Maximum rows to return (`1..=100`, defaults to `20`).",
+            "required": true,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Persisted dual-track perception decisions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PerceiveDecisionsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query parameter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/plugins/perceive/analyze": {
+      "post": {
+        "tags": [
+          "perceive-plugin"
+        ],
+        "summary": "Run an explicit dual-track perception evaluation through the configured Local or Hosted backend.",
+        "operationId": "post_analyze",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PerceiveAnalyzeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Verified dual-track perception decision and fan-out summary",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PerceiveAnalyzeResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid analysis request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Perception backend is disabled or unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/plugins/perceive/feedback": {
+      "post": {
+        "tags": [
+          "perceive-plugin"
+        ],
+        "summary": "Record operator outcome feedback to update the scope's online Platt calibrator.",
+        "operationId": "post_feedback",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PerceiveFeedbackRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Updated online Platt calibration parameters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PerceiveFeedbackResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid feedback request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Referenced decision_id not found in retained scope history",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/plugins/perceive/grammar": {
+      "get": {
+        "tags": [
+          "perceive-plugin"
+        ],
+        "summary": "Export the canonical `llama.cpp` GBNF grammar and Draft 2020-12 JSON Schema for Perceive.",
+        "operationId": "get_grammar",
+        "responses": {
+          "200": {
+            "description": "Canonical GBNF grammar and Draft 2020-12 JSON Schema",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PerceiveGrammarResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -15321,6 +15655,15 @@
             "description": "`ok`, `stale` (nothing new for too long) or `down` (an error)."
           }
         }
+      },
+      "BackendKind": {
+        "type": "string",
+        "description": "Active perception inference backend kind.",
+        "enum": [
+          "disabled",
+          "local_llama_cpp",
+          "hosted_http"
+        ]
       },
       "BackgroundTask": {
         "type": "object",
@@ -27390,6 +27733,908 @@
           "stopped"
         ]
       },
+      "PerceiveAnalyzeRequest": {
+        "type": "object",
+        "description": "Request payload for `POST /api/plugins/perceive/analyze`.",
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "roomId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Target room identifier (defaults to `1`, the main room)."
+          },
+          "senderName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Sender display name (defaults to `\"Owner\"`)."
+          },
+          "text": {
+            "type": "string",
+            "description": "Message text to perceive through the active backend."
+          },
+          "openProposals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PerceiveOpenProposalInput"
+            },
+            "description": "Optional open proposals visible for confirmation grounding."
+          },
+          "persist": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether to persist the decision into `plugin_perceive_decisions` (defaults to `true`)."
+          }
+        }
+      },
+      "PerceiveAnalyzeResponse": {
+        "type": "object",
+        "description": "Response returned by `POST /api/plugins/perceive/analyze`.",
+        "required": [
+          "decision",
+          "acceptedClaims",
+          "wakeCategory",
+          "modelId",
+          "gbnfConstrained"
+        ],
+        "properties": {
+          "decision": {
+            "$ref": "#/components/schemas/PerceiveDecisionView",
+            "description": "Verified perception decision summary."
+          },
+          "acceptedClaims": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PerceiveClaimView"
+            },
+            "description": "Verified claims cleared into `GroundHandoff::raw_claims`."
+          },
+          "wakeCategory": {
+            "type": "string",
+            "description": "Suggested salience bucket for `bunyan-wake`."
+          },
+          "modelId": {
+            "type": "string",
+            "description": "Model identifier reported by the backend."
+          },
+          "gbnfConstrained": {
+            "type": "boolean",
+            "description": "Whether strict GBNF grammar constraints were active."
+          }
+        }
+      },
+      "PerceiveArtifactStatusView": {
+        "type": "object",
+        "description": "External model weight & `SHA-256` verification summary (never bundles weights).",
+        "required": [
+          "weightsBundled",
+          "recommendedModelId",
+          "recommendedModelVersion",
+          "recommendedQuantizations",
+          "verified",
+          "manifestLoaded"
+        ],
+        "properties": {
+          "weightsBundled": {
+            "type": "boolean",
+            "description": "Always `false`: binary model weights are never bundled in the repository."
+          },
+          "recommendedModelId": {
+            "type": "string",
+            "description": "Recommended model identifier (`\"symploc/perceive-1.7b\"`)."
+          },
+          "recommendedModelVersion": {
+            "type": "string",
+            "description": "Recommended model release tag (`\"v2\"`)."
+          },
+          "recommendedQuantizations": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Recommended GGUF quantizations."
+          },
+          "modelPath": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Configured external GGUF path, if any."
+          },
+          "expectedSha256": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Expected `SHA-256` digest from config, `manifest.json`, or `calibration.json`."
+          },
+          "actualSha256": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Actual streaming `SHA-256` digest computed from `model_path`, if read."
+          },
+          "sizeBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Verified file size in bytes, if read.",
+            "minimum": 0
+          },
+          "verified": {
+            "type": "boolean",
+            "description": "`true` when a local GGUF file passed `SHA-256` verification."
+          },
+          "manifestLoaded": {
+            "type": "boolean",
+            "description": "`true` when an external `manifest.json` was loaded."
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Latest manifest/checksum verification error, if any."
+          }
+        }
+      },
+      "PerceiveBackendStatusView": {
+        "type": "object",
+        "description": "Live backend readiness status returned inside [`PerceiveSummaryResponse`].",
+        "required": [
+          "kind",
+          "label",
+          "configured",
+          "reachable",
+          "detail"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/BackendKind",
+            "description": "Active backend mode."
+          },
+          "label": {
+            "type": "string",
+            "description": "Non-sensitive human-readable backend label."
+          },
+          "configured": {
+            "type": "boolean",
+            "description": "`true` when an active local or hosted backend is configured."
+          },
+          "reachable": {
+            "type": "boolean",
+            "description": "`true` when the latest backend probe succeeded (always `false` when disabled)."
+          },
+          "detail": {
+            "type": "string",
+            "description": "Concise readiness message."
+          }
+        }
+      },
+      "PerceiveCalibrationView": {
+        "type": "object",
+        "description": "Calibration parameters currently governing the 3-way Bayes/conformal cascade.",
+        "required": [
+          "loaded",
+          "source",
+          "tauLow",
+          "tauHigh",
+          "plattSlope",
+          "plattIntercept",
+          "minMutationMargin",
+          "confidenceFeature",
+          "onlineUpdates"
+        ],
+        "properties": {
+          "loaded": {
+            "type": "boolean",
+            "description": "`true` when parameters were loaded from an external `calibration.json` artifact."
+          },
+          "source": {
+            "type": "string",
+            "description": "Source identifier (`\"calibration.json\"` or `\"bunyan-perceive-default\"`)."
+          },
+          "calibrationPath": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Filesystem path of loaded `calibration.json`, if any."
+          },
+          "tauLow": {
+            "type": "number",
+            "format": "double",
+            "description": "Lower abstention threshold (`tau_low`)."
+          },
+          "tauHigh": {
+            "type": "number",
+            "format": "double",
+            "description": "Upper local-acceptance conformal threshold (`tau_high`)."
+          },
+          "plattSlope": {
+            "type": "number",
+            "format": "double",
+            "description": "Active Platt slope."
+          },
+          "plattIntercept": {
+            "type": "number",
+            "format": "double",
+            "description": "Active Platt intercept."
+          },
+          "minMutationMargin": {
+            "type": "number",
+            "format": "double",
+            "description": "Minimum decision-token `mutation_gate_margin` floor."
+          },
+          "confidenceFeature": {
+            "type": "string",
+            "description": "Active confidence feature name (`decision_composite`, etc.)."
+          },
+          "onlineUpdates": {
+            "type": "integer",
+            "description": "Number of online Platt updates applied from operator feedback.",
+            "minimum": 0
+          }
+        }
+      },
+      "PerceiveClaimView": {
+        "type": "object",
+        "description": "Span-verified claim cleared into `GroundHandoff`.",
+        "required": [
+          "entity",
+          "attribute",
+          "value",
+          "polarity",
+          "evidenceQuote",
+          "evidenceSpanStart",
+          "evidenceSpanEnd"
+        ],
+        "properties": {
+          "entity": {
+            "type": "string",
+            "description": "Resolved canonical entity name."
+          },
+          "attribute": {
+            "type": "string",
+            "description": "Predicate/attribute key."
+          },
+          "value": {
+            "type": "string",
+            "description": "Claimed value."
+          },
+          "polarity": {
+            "type": "string",
+            "description": "Polarity (`assert` or `retract`)."
+          },
+          "evidenceQuote": {
+            "type": "string",
+            "description": "Verbatim UTF-8 source quote."
+          },
+          "evidenceSpanStart": {
+            "type": "integer",
+            "description": "Start byte offset of `evidence_quote`.",
+            "minimum": 0
+          },
+          "evidenceSpanEnd": {
+            "type": "integer",
+            "description": "End byte offset of `evidence_quote`.",
+            "minimum": 0
+          }
+        }
+      },
+      "PerceiveConfigUpdateRequest": {
+        "type": "object",
+        "description": "Partial update request for `POST /api/plugins/perceive/config`.",
+        "properties": {
+          "backend": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BackendKind",
+                "description": "Switch active perception backend (`disabled`, `local_llama_cpp`, `hosted_http`)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "injectTurnContext": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Enable or disable `before_turn_context` annotations."
+          },
+          "observeTurns": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Enable or disable asynchronous `after_turn` observation."
+          },
+          "modelId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Model identifier override."
+          },
+          "modelVersion": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Model version tag override."
+          },
+          "quantization": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional quantization tag (empty string clears)."
+          },
+          "localEndpointUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Local `llama.cpp` server URL (empty string clears)."
+          },
+          "hostedEndpointUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Hosted Perceive HTTPS URL (empty string clears)."
+          },
+          "apiKeyEnv": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Environment variable name holding optional hosted bearer token (empty string clears)."
+          },
+          "modelPath": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "External local GGUF artifact path (empty string clears)."
+          },
+          "expectedSha256": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Expected 64-hex `SHA-256` checksum (empty string clears)."
+          },
+          "manifestPath": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "External `manifest.json` path (empty string clears)."
+          },
+          "calibrationPath": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "External `calibration.json` path (empty string clears)."
+          },
+          "inferenceTimeoutMs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Inference timeout in milliseconds (`250..=30000`).",
+            "minimum": 0
+          },
+          "maxContextTokens": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Max context tokens injected by `before_turn_context` (`64..=1000`).",
+            "minimum": 0
+          }
+        }
+      },
+      "PerceiveConfigView": {
+        "type": "object",
+        "description": "Persisted configuration for `PerceivePlugin` (stores paths and env var names only, never secrets).",
+        "required": [
+          "backend",
+          "injectTurnContext",
+          "observeTurns",
+          "modelId",
+          "modelVersion",
+          "inferenceTimeoutMs",
+          "maxContextTokens"
+        ],
+        "properties": {
+          "backend": {
+            "$ref": "#/components/schemas/BackendKind",
+            "description": "Active inference backend mode (`disabled` by default on fresh installs)."
+          },
+          "injectTurnContext": {
+            "type": "boolean",
+            "description": "Whether `before_turn_context` injects cached dual-track perception context and anchors."
+          },
+          "observeTurns": {
+            "type": "boolean",
+            "description": "Whether `after_turn` evaluates completed turns asynchronously off the reply critical path."
+          },
+          "modelId": {
+            "type": "string",
+            "description": "Configured model identifier (defaults to `symploc/perceive-1.7b`)."
+          },
+          "modelVersion": {
+            "type": "string",
+            "description": "Configured model version tag (defaults to `v2`)."
+          },
+          "quantization": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional quantization tag (`Q4_K_M`, `Q8_0`, etc.)."
+          },
+          "localEndpointUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Local `llama-server` endpoint URL when `backend == \"local_llama_cpp\"`."
+          },
+          "hostedEndpointUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Symploc Hosted Perceive endpoint URL when `backend == \"hosted_http\"`."
+          },
+          "apiKeyEnv": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Environment variable name holding optional hosted bearer token (never stores raw secret)."
+          },
+          "modelPath": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "External local GGUF file path (weights are never bundled in the repository)."
+          },
+          "expectedSha256": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional expected 64-char hex `SHA-256` digest for the local GGUF artifact."
+          },
+          "manifestPath": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional path to `manifest.json` describing external GGUF artifacts."
+          },
+          "calibrationPath": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional path to `calibration.json` (`tau_low`, `tau_high`, Platt parameters)."
+          },
+          "inferenceTimeoutMs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Per-call inference timeout in milliseconds (`250..=30000`, default `2500`).",
+            "minimum": 0
+          },
+          "maxContextTokens": {
+            "type": "integer",
+            "description": "Maximum estimated tokens contributed by `before_turn_context` frames (`64..=1000`).",
+            "minimum": 0
+          }
+        }
+      },
+      "PerceiveDecisionView": {
+        "type": "object",
+        "description": "Concise persisted dual-track perception decision record.",
+        "required": [
+          "decisionId",
+          "envelopeId",
+          "scope",
+          "socialTone",
+          "summaryNotes",
+          "cascadeAction",
+          "calibratedConfidence",
+          "rawConfidenceScore",
+          "mutationGateMargin",
+          "mutatedClaims",
+          "quarantinedClaims",
+          "requiresEscalation",
+          "saturated",
+          "createdAt"
+        ],
+        "properties": {
+          "decisionId": {
+            "type": "string",
+            "description": "Unique decision identifier (`dec:...`)."
+          },
+          "envelopeId": {
+            "type": "string",
+            "description": "Originating envelope identifier."
+          },
+          "scope": {
+            "type": "string",
+            "description": "Multi-tenant scope (`room:<id>`)."
+          },
+          "roomId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Room identifier parsed from scope, if applicable."
+          },
+          "socialTone": {
+            "type": "string",
+            "description": "Unconditional Track B social tone."
+          },
+          "summaryNotes": {
+            "type": "string",
+            "description": "Unconditional Track B context summary note."
+          },
+          "dialogueAct": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Classified Track A dialogue act, if parsed cleanly."
+          },
+          "modality": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Classified Track A epistemic modality, if parsed cleanly."
+          },
+          "cascadeAction": {
+            "type": "string",
+            "description": "3-way cascade verdict (`accept_local`, `escalate`, or `abstain`)."
+          },
+          "calibratedConfidence": {
+            "type": "number",
+            "format": "double",
+            "description": "Calibrated probability in `(0, 1)`."
+          },
+          "rawConfidenceScore": {
+            "type": "number",
+            "format": "double",
+            "description": "Raw decision-token score prior to Platt scaling."
+          },
+          "mutationGateMargin": {
+            "type": "number",
+            "format": "double",
+            "description": "Semantic `mutation_gate_margin` on `should_mutate_belief`."
+          },
+          "mutatedClaims": {
+            "type": "integer",
+            "description": "Verified Track A claims cleared into `GroundHandoff::raw_claims`.",
+            "minimum": 0
+          },
+          "quarantinedClaims": {
+            "type": "integer",
+            "description": "Leaked or unverified candidate claims quarantined by the mutation gate.",
+            "minimum": 0
+          },
+          "requiresEscalation": {
+            "type": "boolean",
+            "description": "`true` when the cascade recommended frontier escalation."
+          },
+          "saturated": {
+            "type": "boolean",
+            "description": "`true` when GBNF forced-syntax saturation hid lower decision certainty."
+          },
+          "latencyMs": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Observed inference latency in milliseconds, if reported."
+          },
+          "createdAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "UTC timestamp in Unix seconds."
+          }
+        }
+      },
+      "PerceiveDecisionsResponse": {
+        "type": "object",
+        "description": "Response returned by `GET /api/plugins/perceive/decisions`.",
+        "required": [
+          "decisions"
+        ],
+        "properties": {
+          "decisions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PerceiveDecisionView"
+            },
+            "description": "Recent dual-track perception decisions, newest first."
+          }
+        }
+      },
+      "PerceiveFeedbackRequest": {
+        "type": "object",
+        "description": "Online Platt feedback update request for `POST /api/plugins/perceive/feedback`.",
+        "required": [
+          "decisionId",
+          "wasCorrect"
+        ],
+        "properties": {
+          "roomId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Room identifier owning the decision (defaults to `1`)."
+          },
+          "decisionId": {
+            "type": "string",
+            "description": "Target decision identifier (`dec:...`)."
+          },
+          "wasCorrect": {
+            "type": "boolean",
+            "description": "Ground-truth outcome (`true` if local perception was accurate)."
+          }
+        }
+      },
+      "PerceiveFeedbackResponse": {
+        "type": "object",
+        "description": "Updated online Platt calibration state returned by `POST /api/plugins/perceive/feedback`.",
+        "required": [
+          "decisionId",
+          "scope",
+          "wasCorrect",
+          "feedbackCount",
+          "plattSlope",
+          "plattIntercept"
+        ],
+        "properties": {
+          "decisionId": {
+            "type": "string",
+            "description": "Updated decision identifier."
+          },
+          "scope": {
+            "type": "string",
+            "description": "Scope where calibration updated (`room:<id>`)."
+          },
+          "wasCorrect": {
+            "type": "boolean",
+            "description": "Recorded outcome label."
+          },
+          "feedbackCount": {
+            "type": "integer",
+            "description": "Total online feedback updates in this scope.",
+            "minimum": 0
+          },
+          "plattSlope": {
+            "type": "number",
+            "format": "double",
+            "description": "Updated Platt slope."
+          },
+          "plattIntercept": {
+            "type": "number",
+            "format": "double",
+            "description": "Updated Platt intercept."
+          }
+        }
+      },
+      "PerceiveGrammarResponse": {
+        "type": "object",
+        "description": "Deterministic dual-track GBNF grammar and Draft 2020-12 JSON Schema returned by\n`GET /api/plugins/perceive/grammar`.",
+        "required": [
+          "schemaVersion",
+          "recommendedModelId",
+          "recommendedModelVersion",
+          "recommendedQuantizations",
+          "weightsBundled",
+          "gbnfGrammar",
+          "jsonSchema"
+        ],
+        "properties": {
+          "schemaVersion": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Wire schema version (`1`).",
+            "minimum": 0
+          },
+          "recommendedModelId": {
+            "type": "string",
+            "description": "Recommended model identifier (`symploc/perceive-1.7b`)."
+          },
+          "recommendedModelVersion": {
+            "type": "string",
+            "description": "Recommended model release (`v2`)."
+          },
+          "recommendedQuantizations": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Recommended GGUF quantizations."
+          },
+          "weightsBundled": {
+            "type": "boolean",
+            "description": "Always `false` (no model weights bundled in the repository)."
+          },
+          "gbnfGrammar": {
+            "type": "string",
+            "description": "`llama.cpp` GBNF grammar enforcing `track_b` before `track_a`."
+          },
+          "jsonSchema": {
+            "description": "Draft 2020-12 JSON Schema matching `gbnf_grammar`."
+          }
+        }
+      },
+      "PerceiveOpenProposalInput": {
+        "type": "object",
+        "description": "Active proposal supplied to `POST /api/plugins/perceive/analyze`.",
+        "required": [
+          "proposalId",
+          "proposer",
+          "text"
+        ],
+        "properties": {
+          "proposalId": {
+            "type": "string",
+            "description": "Unique proposal identifier."
+          },
+          "proposer": {
+            "type": "string",
+            "description": "Proposal author display name."
+          },
+          "text": {
+            "type": "string",
+            "description": "Proposal message text."
+          }
+        }
+      },
+      "PerceiveSummaryResponse": {
+        "type": "object",
+        "description": "Complete non-sensitive status payload returned by `GET /api/plugins/perceive/summary`.",
+        "required": [
+          "pluginId",
+          "config",
+          "backend",
+          "calibration",
+          "artifact",
+          "telemetry",
+          "storedDecisionsCount"
+        ],
+        "properties": {
+          "pluginId": {
+            "type": "string",
+            "description": "Canonical plugin identifier (`\"perceive\"`)."
+          },
+          "config": {
+            "$ref": "#/components/schemas/PerceiveConfigView",
+            "description": "Persisted configuration."
+          },
+          "backend": {
+            "$ref": "#/components/schemas/PerceiveBackendStatusView",
+            "description": "Live backend status and probe result."
+          },
+          "calibration": {
+            "$ref": "#/components/schemas/PerceiveCalibrationView",
+            "description": "Active calibration and conformal thresholds."
+          },
+          "artifact": {
+            "$ref": "#/components/schemas/PerceiveArtifactStatusView",
+            "description": "External artifact manifest and `SHA-256` verification state."
+          },
+          "telemetry": {
+            "$ref": "#/components/schemas/PerceiveTelemetryView",
+            "description": "Cumulative runtime telemetry."
+          },
+          "storedDecisionsCount": {
+            "type": "integer",
+            "description": "Total perception decisions stored in `plugin_perceive_decisions`.",
+            "minimum": 0
+          }
+        }
+      },
+      "PerceiveTelemetryView": {
+        "type": "object",
+        "description": "Cumulative runtime telemetry counters for `PerceivePlugin`.",
+        "required": [
+          "totalDecisions",
+          "acceptedLocal",
+          "escalated",
+          "abstained",
+          "mutatedClaims",
+          "quarantinedClaims",
+          "saturationWarnings",
+          "backendFailures",
+          "feedbackUpdates"
+        ],
+        "properties": {
+          "totalDecisions": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Total perception decisions evaluated in this process.",
+            "minimum": 0
+          },
+          "acceptedLocal": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Decisions cleared by the 3-way cascade (`AcceptLocal`).",
+            "minimum": 0
+          },
+          "escalated": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Decisions routed to escalation (`Escalate`).",
+            "minimum": 0
+          },
+          "abstained": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Decisions withheld safely (`Abstain`).",
+            "minimum": 0
+          },
+          "mutatedClaims": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Verified Track A claims cleared into `GroundHandoff::raw_claims`.",
+            "minimum": 0
+          },
+          "quarantinedClaims": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Candidate Track A claims quarantined by the strict mutation gate.",
+            "minimum": 0
+          },
+          "saturationWarnings": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Generations flagged by `diagnose_sequence_saturation` under GBNF syntax saturation.",
+            "minimum": 0
+          },
+          "backendFailures": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Backend call/timeout failures handled fail-open without blocking turns.",
+            "minimum": 0
+          },
+          "feedbackUpdates": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Online Platt feedback updates recorded.",
+            "minimum": 0
+          }
+        }
+      },
       "Permission": {
         "type": "string",
         "description": "One of: ask, dontAsk. A newer server may send another word; clients keep it as it is.",
@@ -37009,6 +38254,10 @@
     {
       "name": "dark-plugin",
       "description": "Dark Room plugin: off-the-record isolation diagnostics and local-first routing policy"
+    },
+    {
+      "name": "perceive-plugin",
+      "description": "Perceive plugin: dual-track conversational perception, calibration manifest, and local/hosted backend status"
     },
     {
       "name": "meta",

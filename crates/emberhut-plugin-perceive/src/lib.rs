@@ -1,0 +1,180 @@
+//! Built-in Emberhut microkernel plugin (`ADR 0042` Phase 2d) wrapping zero-I/O
+//! [`bunyan_perceive`] with decoupled `symploc/perceive-1.7b` `v2` manifest and
+//! `calibration.json` loading, streaming `SHA-256` verification, and clean [`PerceiveBackend`]
+//! seams for local `llama-server` and `Symploc Hosted Perceive` endpoints.
+
+pub mod backend;
+pub mod dto;
+mod hooks;
+pub mod manifest;
+mod routes;
+mod service;
+mod store;
+mod tools;
+
+use std::any::Any;
+use std::sync::Arc;
+
+use emberhut_plugin_sdk::{
+    AfterTurnHook, BeforeTurnContextHook, Capability, EmberhutPlugin, HookKind, HookRegistrar,
+    MigrationMeta, PluginContext, PluginError, PluginHealth, PluginManifest, PluginMigration,
+    PluginRouter, PluginSlotKind, PluginToolRegistrar, UiSlotDecl,
+};
+use futures_util::future::BoxFuture;
+
+use crate::backend::PerceiveBackend;
+use crate::hooks::PerceiveHooks;
+use crate::service::PerceiveService;
+
+/// Canonical plugin identifier for Perceive (`plugin_perceive_*` tables,
+/// `/api/plugins/perceive/*` routes).
+pub const PERCEIVE_PLUGIN_ID: &str = "perceive";
+
+const PERCEIVE_CAPABILITIES: &[Capability] = &[
+    Capability::ReadTurns,
+    Capability::InjectTurnContext,
+    Capability::ObserveTurns,
+    Capability::RegisterTools,
+    Capability::RegisterRoutes,
+    Capability::EmitEvents,
+    Capability::PluginStorage,
+];
+
+const PERCEIVE_HOOKS: &[HookKind] = &[HookKind::BeforeTurnContext, HookKind::AfterTurn];
+
+const PERCEIVE_MIGRATIONS: &[MigrationMeta] = &[MigrationMeta {
+    version: 1,
+    name: "perceive_tables",
+}];
+
+const PERCEIVE_UI_SLOTS: &[UiSlotDecl] = &[UiSlotDecl {
+    slot: PluginSlotKind::SettingsPanel,
+    slot_id: "perceive-settings",
+    title: "Perceive",
+    description: Some(
+        "Calibrated dual-track conversational perception (symploc/perceive-1.7b v2 manifest, \
+         Local llama-server or Symploc Hosted Perceive).",
+    ),
+    route: Some("/api/plugins/perceive/summary"),
+    priority: 55,
+}];
+
+const PERCEIVE_SETTINGS_SCHEMA: &str = r#"{"type":"object","properties":{"backend":{"type":"string","enum":["disabled","local_llama_cpp","hosted_http"],"default":"disabled"},"injectTurnContext":{"type":"boolean","default":true},"observeTurns":{"type":"boolean","default":true},"modelId":{"type":"string","default":"symploc/perceive-1.7b"},"modelVersion":{"type":"string","default":"v2"},"localEndpointUrl":{"type":"string"},"hostedEndpointUrl":{"type":"string"},"apiKeyEnv":{"type":"string"},"modelPath":{"type":"string"},"expectedSha256":{"type":"string"},"manifestPath":{"type":"string"},"calibrationPath":{"type":"string"}}}"#;
+
+/// Static microkernel manifest declared by [`PerceivePlugin`].
+pub const PERCEIVE_MANIFEST: PluginManifest = PluginManifest {
+    id: PERCEIVE_PLUGIN_ID,
+    name: "Perceive",
+    version: env!("CARGO_PKG_VERSION"),
+    description: "Calibrated dual-track conversational perception wrapping bunyan-perceive with \
+                  v2 manifest/calibration loading and Local/Hosted backend seams.",
+    capabilities: PERCEIVE_CAPABILITIES,
+    hooks: PERCEIVE_HOOKS,
+    migrations: PERCEIVE_MIGRATIONS,
+    ui_slots: PERCEIVE_UI_SLOTS,
+    settings_schema: Some(PERCEIVE_SETTINGS_SCHEMA),
+    default_enabled: true,
+};
+
+const MIGRATION_0001: &str = include_str!("../migrations/0001_perceive_tables.sql");
+
+/// Built-in Emberhut microkernel plugin wrapping [`bunyan_perceive`].
+#[derive(Clone, Debug, Default)]
+pub struct PerceivePlugin {
+    service: PerceiveService,
+}
+
+impl PerceivePlugin {
+    /// Creates a new uninitialized [`PerceivePlugin`] configured disabled-by-default (fail-open).
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            service: PerceiveService::new(),
+        }
+    }
+
+    /// Creates a [`PerceivePlugin`] pre-bound to an explicit [`PerceiveBackend`] implementation.
+    #[must_use]
+    pub fn with_backend(backend: Arc<dyn PerceiveBackend>) -> Self {
+        Self {
+            service: PerceiveService::with_custom_backend(Some(backend)),
+        }
+    }
+
+    /// Replaces or clears the runtime [`PerceiveBackend`] override.
+    pub fn set_backend_override(&self, backend: Option<Arc<dyn PerceiveBackend>>) {
+        self.service.set_backend_override(backend);
+    }
+}
+
+impl EmberhutPlugin for PerceivePlugin {
+    fn manifest(&self) -> &PluginManifest {
+        &PERCEIVE_MANIFEST
+    }
+
+    fn migrations(&self) -> Vec<PluginMigration> {
+        vec![PluginMigration::named(1, "perceive_tables", MIGRATION_0001)]
+    }
+
+    fn init<'a>(&'a self, ctx: &'a PluginContext) -> BoxFuture<'a, Result<(), PluginError>> {
+        Box::pin(async move { self.service.init(ctx).await })
+    }
+
+    fn register_tools(&self, registry: &mut PluginToolRegistrar<'_>) -> Result<(), PluginError> {
+        tools::register(registry, &self.service)
+    }
+
+    fn register_routes(&self, router: PluginRouter) -> PluginRouter {
+        router.merge(routes::router(self.service.clone()))
+    }
+
+    fn register_hooks(&self, hooks: &mut HookRegistrar<'_>) -> Result<(), PluginError> {
+        let handler = Arc::new(PerceiveHooks::new(self.service.clone()));
+        hooks.on_before_turn_context(Arc::clone(&handler) as Arc<dyn BeforeTurnContextHook>)?;
+        hooks.on_after_turn(handler as Arc<dyn AfterTurnHook>)?;
+        Ok(())
+    }
+
+    fn health(&self) -> BoxFuture<'_, PluginHealth> {
+        Box::pin(async move { self.service.health() })
+    }
+
+    fn as_any(&self) -> Option<&dyn Any> {
+        Some(self)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use emberhut_plugin_sdk::{PluginHealthStatus, is_valid_plugin_id};
+
+    use super::*;
+
+    #[test]
+    fn manifest_declares_expected_capabilities_hooks_and_slots() {
+        let plugin = PerceivePlugin::new();
+        let manifest = plugin.manifest();
+        assert_eq!(manifest.id, "perceive");
+        assert!(is_valid_plugin_id(manifest.id));
+        assert!(manifest.default_enabled);
+        assert_eq!(manifest.capabilities.len(), 7);
+        assert_eq!(manifest.hooks.len(), 2);
+        assert_eq!(manifest.ui_slots.len(), 1);
+        assert_eq!(manifest.ui_slots[0].slot_id, "perceive-settings");
+        assert_eq!(plugin.migrations().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn uninitialized_health_is_degraded_until_init_runs() {
+        let plugin = PerceivePlugin::new();
+        let health = plugin.health().await;
+        assert_eq!(health.status, PluginHealthStatus::Degraded);
+    }
+
+    #[test]
+    fn migrations_target_only_plugin_perceive_tables() {
+        assert!(MIGRATION_0001.contains("plugin_perceive_snapshots"));
+        assert!(MIGRATION_0001.contains("plugin_perceive_decisions"));
+        assert!(!MIGRATION_0001.contains("ON CONFLICT"));
+    }
+}

@@ -139,6 +139,7 @@ const BEARER: &str = "bearer";
         (name = "parties-plugin", description = "Parties plugin: multi-persona defaults, saved persona presets, and party activity telemetry"),
         (name = "health-plugin", description = "Personal Health plugin: daily health/screen-time summaries, walk-task policy, and sync audit log"),
         (name = "dark-plugin", description = "Dark Room plugin: off-the-record isolation diagnostics and local-first routing policy"),
+        (name = "perceive-plugin", description = "Perceive plugin: dual-track conversational perception, calibration manifest, and local/hosted backend status"),
         (name = "meta", description = "This document, and the server's health")
     )
 )]

@@ -794,9 +794,19 @@ checksum = "87a0cf66fd1eb2fb7b822cb78370d82303750809bc6ba855f3f58e517d3238db"
 [[package]]
 name = "bunyan-focus"
 version = "0.1.0"
-source = "git+https://github.com/aboudzein/bunyan?rev=5cd609325a84d97e3ffde107947ae07e8f8ccb5b#5cd609325a84d97e3ffde107947ae07e8f8ccb5b"
+source = "git+https://github.com/aboudzein/bunyan?rev=d479b1928b97c779e711fa58961bf506f4cca052#d479b1928b97c779e711fa58961bf506f4cca052"
 dependencies = [
  "serde",
+ "thiserror",
+]
+
+[[package]]
+name = "bunyan-perceive"
+version = "0.1.0"
+source = "git+https://github.com/aboudzein/bunyan?rev=d479b1928b97c779e711fa58961bf506f4cca052#d479b1928b97c779e711fa58961bf506f4cca052"
+dependencies = [
+ "serde",
+ "serde_json",
  "thiserror",
 ]
 
@@ -1766,6 +1776,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "emberhut-plugin-perceive"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "bunyan-perceive",
+ "emberhut-api",
+ "emberhut-core",
+ "emberhut-plugin-sdk",
+ "futures-util",
+ "garde",
+ "jiff",
+ "reqwest",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "url",
+ "utoipa",
+ "utoipa-axum",
+ "webpki-roots",
+]
+
+[[package]]
 name = "emberhut-plugin-sdk"
 version = "0.1.0"
 dependencies = [
@@ -1896,6 +1933,7 @@ dependencies = [
  "emberhut-plugin-health",
  "emberhut-plugin-memory",
  "emberhut-plugin-parties",
+ "emberhut-plugin-perceive",
  "emberhut-plugin-sdk",
  "emberhut-sealed",
  "flate2",
