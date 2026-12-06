@@ -269,139 +269,139 @@ export interface ChromeReply {
   pairing?: ChromePairing | null;
 }
 
-export type MachineState = "ok" | "warn" | "low" | "stale" | "offline" | "unknown";
+export type MachineState = "ok" | "warn" | "low" | "stale" | "offline" | "unknown" | (string & {});
 
 export interface MachineWarning {
-  level: "warn" | "low" | "critical";
+  level: "warn" | "low" | "critical" | (string & {});
   text: string;
 }
 
 export interface MachineCpu {
-  cores: number;
-  load1: number;
-  load5: number;
-  load15: number;
-  usage: number | null;
+  cores?: number | null;
+  load1?: number | null;
+  usage?: number | null;
 }
 
 export interface MachineMemory {
-  total: number;
-  available: number;
-  used: number;
-  swapTotal: number;
-  swapUsed: number;
-  pressure: "normal" | "warn" | "critical";
+  total?: number | null;
+  available?: number | null;
+  used?: number | null;
+  swapTotal?: number | null;
+  swapUsed?: number | null;
+  pressure?: "normal" | "warn" | "critical" | (string & {}) | null;
 }
 
 export interface GpuProcess {
-  pid: number;
-  name: string;
-  mem: number;
-  unit: string | null;
-  user: string | null;
+  pid?: number | null;
+  name?: string | null;
+  mem?: number | null;
+  unit?: string | null;
+  user?: string | null;
 }
 
 export interface MachineGpu {
-  index: number;
-  name: string;
-  util: number | null;
-  memUsed: number;
-  memTotal: number;
-  temp: number | null;
-  power: number | null;
-  procs: GpuProcess[];
+  index?: number | null;
+  name?: string | null;
+  util?: number | null;
+  memUsed?: number | null;
+  memTotal?: number | null;
+  temp?: number | null;
+  power?: number | null;
   cores?: number | null;
-  shared?: boolean;
+  shared?: boolean | null;
+  procs?: GpuProcess[];
 }
 
 export interface MachineDisk {
-  path: string;
-  total: number;
-  free: number;
+  path?: string | null;
+  total?: number | null;
+  free?: number | null;
 }
 
 export interface MachineBattery {
-  percent: number | null;
-  plugged: boolean;
-  state: string;
-  minutesLeft: number | null;
+  percent?: number | null;
+  plugged?: boolean | null;
+  state?: string | null;
+  minutesLeft?: number | null;
 }
 
 export interface RunnerCap {
-  name: string;
-  used: number | null;
-  high: number | null;
-  max: number | null;
-  by: string | null;
+  name?: string | null;
+  used?: number | null;
+  high?: number | null;
+  max?: number | null;
+  by?: string | null;
 }
 
 export interface MachineRunner {
-  sessions: number;
-  queued: number;
-  open: number;
-  claude: number | null;
-  claudeRss: number | null;
-  rss: number;
-  cap: RunnerCap | null;
+  sessions?: number | null;
+  queued?: number | null;
+  open?: number | null;
+  claude?: number | null;
+  claudeRss?: number | null;
+  rss?: number | null;
+  cap?: RunnerCap | null;
 }
 
 export interface MachineSession {
   id: string;
-  title: string;
-  status: string;
+  title?: string | null;
+  status?: string | null;
   running: boolean;
-  doing: string | null;
-  account: string | null;
-  accountName: string | null;
-  used5h: number | null;
-  used7d: number | null;
-  limitedUntil: Instant | null;
+  doing?: string | null;
+  account?: string | null;
+  accountName?: string | null;
+  used5h?: number | null;
+  used7d?: number | null;
+  limitedUntil?: Instant | null;
 }
 
 export interface MachinePoint {
-  at: Instant;
-  cpu: number | null;
-  load: number | null;
-  memAvail: number | null;
-  gpu: number | null;
-  vram: number | null;
-  diskFree: number | null;
+  at?: Instant | null;
+  cpu?: number | null;
+  load?: number | null;
+  memAvail?: number | null;
+  gpu?: number | null;
+  vram?: number | null;
+  diskFree?: number | null;
 }
 
 export interface Machine {
   id: string;
   name: string;
-  host: string | null;
-  platform: string | null;
+  host?: string | null;
+  platform?: string | null;
   state: MachineState;
   status: string;
-  seen: Instant | null;
-  age: number | null;
-  placeable: boolean;
-  skipWhy: string | null;
-  warnings: MachineWarning[];
-  cpu: MachineCpu | null;
-  memory: MachineMemory | null;
-  gpus: MachineGpu[];
-  disks: MachineDisk[];
-  battery: MachineBattery | null;
-  runner: MachineRunner | null;
-  sessions: MachineSession[];
-  history: MachinePoint[];
+  seen?: Instant | null;
+  age?: number | null;
+  placeable?: boolean | null;
+  skipWhy?: string | null;
+  warnings?: MachineWarning[];
+  cpu?: MachineCpu | null;
+  memory?: MachineMemory | null;
+  gpus?: MachineGpu[];
+  disks?: MachineDisk[];
+  battery?: MachineBattery | null;
+  runner?: MachineRunner | null;
+  sessions?: MachineSession[];
+  history?: MachinePoint[] | null;
+}
+
+export interface MachineThresholds {
+  minAvailableGb: number;
+  minFreeDiskGb: number;
+  maxLoadPerCore: number;
+  alertDiskGb: number;
+  warnDiskPct: number;
+  minCapRoomGb: number;
+  staleSeconds: number;
+  offlineSeconds: number;
 }
 
 export interface MachinesPage {
   at: Instant;
-  thresholds: {
-    minAvailableGb: number;
-    minFreeDiskGb: number;
-    maxLoadPerCore: number;
-    alertDiskGb: number;
-    warnDiskPct: number;
-    minCapRoomGb: number;
-    staleSeconds: number;
-    offlineSeconds: number;
-  };
+  thresholds?: MachineThresholds | null;
   machines: Machine[];
 }
 

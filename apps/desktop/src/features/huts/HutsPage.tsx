@@ -41,8 +41,8 @@ export function HutsPage() {
     return () => clearInterval(id);
   }, [loadMachines, connectionMode]);
 
-  const accounts = useMemo(() => state?.accounts ?? [], [state?.accounts]);
-  const machines = page?.machines ?? [];
+  const accounts = useMemo(() => (Array.isArray(state?.accounts) ? state.accounts : []), [state?.accounts]);
+  const machines = Array.isArray(page?.machines) ? page.machines : [];
   const asleepCount = machines.filter((m) => m.state === "offline").length;
 
   return (

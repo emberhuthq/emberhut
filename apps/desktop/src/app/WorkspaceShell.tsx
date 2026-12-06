@@ -6,9 +6,12 @@ import { SpotlightDialog } from "@/features/shell/SpotlightDialog.tsx";
 import { WorkspaceHeader } from "@/features/shell/WorkspaceHeader.tsx";
 import { UpdateBanner } from "@/features/shell/UpdateBanner.tsx";
 import { WorkspaceSidebar } from "@/features/shell/WorkspaceSidebar.tsx";
+import { listSidebarRooms } from "@/features/shell/sidebarRooms.ts";
 import type { HutStatusSnapshot, PlatformInfo, SessionTokens } from "@/shared/ipc.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
+import { RouteErrorBoundary } from "./RouteErrorBoundary.tsx";
 import { RouteOutlet } from "./RouteOutlet.tsx";
+import { routeKey, routeTitle } from "./routes.ts";
 
 export interface WorkspaceShellProps {
   isMac: boolean;
@@ -42,9 +45,16 @@ export function WorkspaceShell({
 }: WorkspaceShellProps) {
   const store = useWorkspaceStoreApi();
   const route = useWorkspace((s) => s.route);
+  const state = useWorkspace((s) => s.state);
   const sidebarOpen = useWorkspace((s) => s.sidebarOpen);
   const sidebarWidth = useWorkspace((s) => s.sidebarWidth);
   const connectionMode = useWorkspace((s) => s.connectionMode);
+
+  const handleBackToMain = () => {
+    const st = store.getState().state;
+    const { mainRoom } = listSidebarRooms(st?.rooms ?? [], st?.agents);
+    store.getState().selectRoom(mainRoom?.id ?? 1);
+  };
 
   return (
     <div
@@ -69,16 +79,18 @@ export function WorkspaceShell({
         <WorkspaceHeader isMac={isMac} platform={platform} onMinimize={onMinimize} onToggleMaximize={onToggleMaximize} onClose={onClose} />
         <UpdateBanner onOpenUpdatesPane={() => store.getState().navigate({ kind: "settings", pane: "updates" })} />
         <FileViewerHost>
-          <RouteOutlet
-            route={route}
-            isMac={isMac}
-            onStartHut={onStartHut}
-            onStopHut={onStopHut}
-            onMintLocalPairCode={onMintLocalPairCode}
-            onSaveSession={onSaveSession}
-            onOpenExternal={onOpenExternal}
-            onSyncServerTheme={onSyncServerTheme}
-          />
+          <RouteErrorBoundary key={routeKey(route)} routeLabel={routeTitle(route, state)} onBackToMain={handleBackToMain}>
+            <RouteOutlet
+              route={route}
+              isMac={isMac}
+              onStartHut={onStartHut}
+              onStopHut={onStopHut}
+              onMintLocalPairCode={onMintLocalPairCode}
+              onSaveSession={onSaveSession}
+              onOpenExternal={onOpenExternal}
+              onSyncServerTheme={onSyncServerTheme}
+            />
+          </RouteErrorBoundary>
         </FileViewerHost>
       </SplitPane>
 

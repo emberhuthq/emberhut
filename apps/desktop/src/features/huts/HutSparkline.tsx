@@ -5,6 +5,10 @@ function formatGib(bytes: number): string {
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
 }
 
+function isFiniteNum(value: number | null | undefined): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
 function buildPolylineSegments(points: readonly { x: number; y: number | null }[]): {
   paths: string[];
   singles: { x: number; y: number }[];
@@ -23,7 +27,7 @@ function buildPolylineSegments(points: readonly { x: number; y: number | null }[
   };
 
   for (const pt of points) {
-    if (pt.y === null || !Number.isFinite(pt.y)) {
+    if (!Number.isFinite(pt.x) || pt.y === null || !Number.isFinite(pt.y)) {
       flush();
     } else {
       current.push({ x: pt.x, y: pt.y });
@@ -42,42 +46,53 @@ export interface HutSparklineProps {
 /** 24-hour CPU and free memory telemetry sparkline. */
 export function HutSparkline({ history, memTotalBytes, cpuCores }: HutSparklineProps) {
   const computed = useMemo(() => {
-    if (history.length < 2) return null;
+    const timed = history
+      .map((pt) => {
+        const ms = pt.at ? new Date(pt.at).getTime() : Number.NaN;
+        return Number.isFinite(ms) ? { pt, ms } : null;
+      })
+      .filter((entry): entry is { pt: MachinePoint; ms: number } => entry !== null);
+
+    if (timed.length < 2) return null;
+
     const width = 460;
     const height = 44;
-    const maxAt = Math.max(...history.map((h) => new Date(h.at).getTime()));
+    const maxAt = Math.max(...timed.map((h) => h.ms));
     const minAt = maxAt - 24 * 3_600_000;
     const span = Math.max(1, maxAt - minAt);
-    const maxAvail = Math.max(memTotalBytes ?? 0, ...history.map((h) => h.memAvail ?? 0), 1);
+    const totalBytes = isFiniteNum(memTotalBytes) && memTotalBytes > 0 ? memTotalBytes : 0;
+    const availValues = timed.map((h) => h.pt.memAvail).filter(isFiniteNum);
+    const maxAvail = Math.max(totalBytes, ...availValues, 1);
+    const validCores = isFiniteNum(cpuCores) && cpuCores > 0 ? cpuCores : null;
 
-    const memRaw = history.map((pt) => {
-      const t = (new Date(pt.at).getTime() - minAt) / span;
+    const memRaw = timed.map(({ pt, ms }) => {
+      const t = (ms - minAt) / span;
       const x = Math.max(0, Math.min(1, t)) * width;
-      const share = pt.memAvail !== null && pt.memAvail !== undefined ? Math.max(0, Math.min(1, pt.memAvail / maxAvail)) : null;
+      const share = isFiniteNum(pt.memAvail) ? Math.max(0, Math.min(1, pt.memAvail / maxAvail)) : null;
       return { x, y: share === null ? null : height - 4 - share * (height - 8) };
     });
 
-    const cpuRaw = history.map((pt) => {
-      const t = (new Date(pt.at).getTime() - minAt) / span;
+    const cpuRaw = timed.map(({ pt, ms }) => {
+      const t = (ms - minAt) / span;
       const x = Math.max(0, Math.min(1, t)) * width;
-      const pct =
-        pt.cpu !== null && pt.cpu !== undefined
-          ? pt.cpu
-          : pt.load !== null && pt.load !== undefined && cpuCores && cpuCores > 0
-            ? pt.load / cpuCores
-            : null;
+      const pct = isFiniteNum(pt.cpu) ? pt.cpu : isFiniteNum(pt.load) && validCores !== null ? pt.load / validCores : null;
       const clamped = pct === null ? null : Math.max(0, Math.min(1, pct));
       return { x, y: clamped === null ? null : height - 4 - clamped * (height - 8) };
     });
 
-    const availValues = history.map((h) => h.memAvail).filter((v): v is number => typeof v === "number");
+    const mem = buildPolylineSegments(memRaw);
+    const cpu = buildPolylineSegments(cpuRaw);
     const leastFree = availValues.length > 0 ? Math.min(...availValues) : null;
+
+    if (mem.paths.length === 0 && mem.singles.length === 0 && cpu.paths.length === 0 && cpu.singles.length === 0 && leastFree === null) {
+      return null;
+    }
 
     return {
       width,
       height,
-      mem: buildPolylineSegments(memRaw),
-      cpu: buildPolylineSegments(cpuRaw),
+      mem,
+      cpu,
       leastFree,
     };
   }, [history, memTotalBytes, cpuCores]);

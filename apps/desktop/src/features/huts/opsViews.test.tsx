@@ -1,18 +1,22 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
+import { EmberhutApiClient } from "@/api/client.ts";
+import type { Machine, MachinePoint, MachinesPage } from "@/api/types.ts";
 import { ThemeProvider, ToastProvider } from "@/design-system/index.ts";
 import { ScheduledPage } from "@/features/scheduled/ScheduledPage.tsx";
 import { WorkingPage } from "@/features/working/WorkingPage.tsx";
 import { WorkspaceStoreProvider } from "@/state/WorkspaceContext.tsx";
 import { createWorkspaceStore } from "@/state/workspaceStore.ts";
+import { HutCard } from "./HutCard.tsx";
+import { HutSparkline } from "./HutSparkline.tsx";
 import { HutsPage } from "./HutsPage.tsx";
 
 afterEach(() => {
   cleanup();
 });
 
-function renderWithWorkspace(node: React.ReactNode) {
-  const store = createWorkspaceStore({ demoMode: "preview" });
+function renderWithWorkspace(node: React.ReactNode, options?: { demoMode?: string | null }) {
+  const store = createWorkspaceStore({ demoMode: options?.demoMode === undefined ? "preview" : options.demoMode });
   return {
     store,
     ...render(
@@ -23,6 +27,11 @@ function renderWithWorkspace(node: React.ReactNode) {
       </ThemeProvider>,
     ),
   };
+}
+
+function assertCleanRenderedText(container: HTMLElement) {
+  const text = container.textContent ?? "";
+  expect(text).not.toMatch(/\bNaN\b|\bundefined\b|pressure null/i);
 }
 
 describe("Huts, Working Jobs & Scheduled views", () => {
@@ -48,5 +57,209 @@ describe("Huts, Working Jobs & Scheduled views", () => {
     expect(screen.getByText(/Quiet hours & routines:/i)).toBeInTheDocument();
     fireEvent.click(screen.getByText("Notification prefs"));
     expect(store.getState().route).toEqual({ kind: "settings", pane: "privacy" });
+  });
+
+  it("renders Rust GET /api/machines payloads without load5/load15, omitted gpu.procs, and omitted history", () => {
+    const rustMachine: Machine = JSON.parse(
+      JSON.stringify({
+        id: "runner",
+        name: "Example machine",
+        host: "example-host",
+        platform: "linux",
+        state: "ok",
+        status: "ok",
+        seen: "2026-11-24T21:57:40.000Z",
+        age: 13,
+        placeable: true,
+        skipWhy: null,
+        warnings: [],
+        cpu: { cores: 8, load1: 1.2, usage: 0.12 },
+        memory: {
+          total: 17179869184,
+          available: 8589934592,
+          used: 8589934592,
+          swapTotal: 0,
+          swapUsed: 0,
+          pressure: null,
+        },
+        gpus: [
+          { index: 0 },
+          {
+            index: 1,
+            name: "NVIDIA GeForce RTX 4070",
+            util: 0.25,
+            memUsed: 1073741824,
+            memTotal: 8589934592,
+            procs: [
+              { pid: 42, mem: 0 },
+              { pid: 41, name: "llama-server", mem: 1073741824, unit: "example.service" },
+            ],
+          },
+        ],
+        disks: [{ path: "/data", total: 500000000000, free: 10737418240 }],
+        battery: null,
+        runner: {
+          sessions: 2,
+          queued: 0,
+          open: 2,
+          claude: 2,
+          claudeRss: 2147483648,
+          rss: 100000000,
+          cap: { name: "example.slice", used: 4294967296, high: 8589934592, max: 12884901888, by: "MemoryMax" },
+        },
+        sessions: [
+          { id: "s-1", title: "Active run", status: "running", running: true, accountName: "Work", used5h: 34.4 },
+          { id: "s-2", title: null, status: null, running: false },
+        ],
+      }),
+    ) as Machine;
+
+    const { container } = renderWithWorkspace(<HutCard machine={rustMachine} accounts={[]} defaultDetailsOpen />);
+    expect(screen.getByTestId("hut-card-runner")).toBeInTheDocument();
+    expect(screen.getByText("Load 1.2")).toBeInTheDocument();
+    expect(screen.getByText("GPU 0")).toBeInTheDocument();
+    expect(screen.getByText("RTX 4070")).toBeInTheDocument();
+    expect(screen.getByText("pid 42")).toBeInTheDocument();
+    expect(screen.getByText("llama-server (pid 41) · example.service")).toBeInTheDocument();
+    expect(screen.getByText("34% 5h")).toBeInTheDocument();
+    expect(screen.getByText("s-2")).toBeInTheDocument();
+    expect(screen.queryByText(/pressure null/i)).not.toBeInTheDocument();
+    assertCleanRenderedText(container);
+  });
+
+  it("renders sparse, unknown, and offline machines cleanly without NaN, undefined, or false warnings", () => {
+    const unknownMachine: Machine = {
+      id: "runner-unknown",
+      name: "New runner",
+      state: "unknown",
+      status: "never reported",
+    };
+
+    const offlineMachine: Machine = {
+      id: "runner-offline",
+      name: "Laptop",
+      platform: "darwin",
+      state: "offline",
+      status: "no sample",
+      seen: null,
+      age: null,
+      battery: { percent: null, plugged: false, state: null },
+      disks: [{ path: "/data" }],
+      runner: { cap: { max: 4294967296 } },
+    };
+
+    const unplaceableMachine: Machine = {
+      id: "runner-low",
+      name: "Busy box",
+      state: "warn",
+      status: "low memory",
+      placeable: false,
+      skipWhy: "low memory",
+    };
+
+    const { container } = renderWithWorkspace(
+      <div>
+        <HutCard machine={unknownMachine} accounts={[]} defaultDetailsOpen />
+        <HutCard machine={offlineMachine} accounts={[]} defaultDetailsOpen />
+        <HutCard machine={unplaceableMachine} accounts={[]} />
+      </div>,
+    );
+
+    expect(screen.getByText("Not reported yet")).toBeInTheDocument();
+    expect(screen.queryByText(/Not taking new sessions: unreachable/i)).not.toBeInTheDocument();
+    expect(screen.getByText("No additional telemetry reported yet.")).toBeInTheDocument();
+    expect(screen.getByText("Asleep")).toBeInTheDocument();
+    expect(screen.getByText("Cap 4.0 GB")).toBeInTheDocument();
+    expect(screen.getByText("Not taking new sessions: low memory")).toBeInTheDocument();
+    assertCleanRenderedText(container);
+  });
+
+  it("renders HutSparkline safely when points omit timestamps or metrics", () => {
+    const sparseHistory: MachinePoint[] = [
+      { at: undefined, cpu: 0.5 },
+      { at: "not-a-date", memAvail: 100 },
+      { at: "2026-12-01T00:00:00Z", cpu: 0.4 },
+      { at: "2026-12-01T01:00:00Z", memAvail: 4 * 1024 * 1024 * 1024 },
+    ];
+
+    const { container } = render(<HutSparkline history={sparseHistory} memTotalBytes={null} cpuCores={null} />);
+    const svg = container.querySelector("svg");
+    expect(svg).not.toBeNull();
+    for (const polyline of container.querySelectorAll("polyline")) {
+      expect(polyline.getAttribute("points")).not.toContain("NaN");
+    }
+    assertCleanRenderedText(container);
+  });
+
+  it("loads and renders live Rust GET /api/machines JSON via HutsPage without crashing", async () => {
+    const rawRustPayload = JSON.stringify({
+      at: "2026-11-24T21:57:53.410Z",
+      thresholds: {
+        minAvailableGb: 4,
+        minFreeDiskGb: 15,
+        maxLoadPerCore: 1.5,
+        alertDiskGb: 10,
+        warnDiskPct: 95,
+        minCapRoomGb: 2,
+        staleSeconds: 60,
+        offlineSeconds: 120,
+      },
+      machines: [
+        {
+          id: "runner",
+          name: "Live Workstation",
+          host: "workstation.local",
+          platform: "linux",
+          state: "ok",
+          status: "ok",
+          seen: "2026-11-24T21:57:40.000Z",
+          age: 13,
+          placeable: true,
+          warnings: [],
+          cpu: { cores: 8, load1: 1.4, usage: 0.18 },
+          memory: { total: 17179869184, available: 8589934592, used: 8589934592, pressure: null },
+          gpus: [{ index: 0, name: "NVIDIA RTX 4090", memUsed: 1073741824, memTotal: 25769803776 }],
+          disks: [{ path: "/", total: 500000000000, free: 200000000000 }],
+          sessions: [{ id: "r-live-1", title: "Live turn", status: "running", running: true, used5h: 15 }],
+        },
+        {
+          id: "runner-2",
+          name: "Sparse Laptop",
+          state: "unknown",
+          status: "never reported",
+          history: [],
+        },
+      ],
+    } satisfies MachinesPage);
+
+    const client = new EmberhutApiClient({
+      baseUrl: "http://127.0.0.1:18990",
+      fetchImpl: () =>
+        Promise.resolve(
+          new Response(rawRustPayload, {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+        ),
+    });
+
+    const store = createWorkspaceStore({ demoMode: null });
+    store.setState({ connectionMode: "live", getClient: () => client });
+
+    const { container } = render(
+      <ThemeProvider>
+        <ToastProvider>
+          <WorkspaceStoreProvider value={store}>
+            <HutsPage />
+          </WorkspaceStoreProvider>
+        </ToastProvider>
+      </ThemeProvider>,
+    );
+
+    expect(await screen.findByTestId("hut-card-runner")).toBeInTheDocument();
+    expect(screen.getByTestId("hut-card-runner-2")).toBeInTheDocument();
+    expect(screen.getByText("Load 1.4")).toBeInTheDocument();
+    expect(screen.getByText("15% 5h")).toBeInTheDocument();
+    assertCleanRenderedText(container);
   });
 });

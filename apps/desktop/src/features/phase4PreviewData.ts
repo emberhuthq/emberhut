@@ -14,6 +14,7 @@ import type {
   EnvironmentsPage,
   FactsPage,
   JobsPage,
+  MachinePoint,
   MachinesPage,
   NodeCard,
   NodeLink,
@@ -405,8 +406,8 @@ export const PREVIEW_AUTH_DEVICES: readonly AuthDevice[] = [
   },
 ];
 
-function buildMachineHistory(): MachinesPage["machines"][number]["history"] {
-  const pts: MachinesPage["machines"][number]["history"] = [];
+function buildMachineHistory(): MachinePoint[] {
+  const pts: MachinePoint[] = [];
   const now = Date.now();
   for (let i = 24; i >= 0; i -= 1) {
     pts.push({
@@ -447,7 +448,7 @@ export const PREVIEW_MACHINES: MachinesPage = {
       placeable: true,
       skipWhy: null,
       warnings: [],
-      cpu: { cores: 16, load1: 4.2, load5: 3.8, load15: 3.4, usage: 0.29 },
+      cpu: { cores: 16, load1: 4.2, usage: 0.29 },
       memory: {
         total: 64 * 1024 * 1024 * 1024,
         available: 28 * 1024 * 1024 * 1024,
@@ -519,7 +520,7 @@ export const PREVIEW_MACHINES: MachinesPage = {
       placeable: true,
       skipWhy: null,
       warnings: [{ level: "warn", text: "Root disk is 89% full (42 GB free)" }],
-      cpu: { cores: 10, load1: 2.1, load5: 2.4, load15: 2.0, usage: 0.21 },
+      cpu: { cores: 10, load1: 2.1, usage: 0.21 },
       memory: {
         total: 24 * 1024 * 1024 * 1024,
         available: 8 * 1024 * 1024 * 1024,
@@ -568,7 +569,7 @@ export const PREVIEW_MACHINES: MachinesPage = {
       placeable: false,
       skipWhy: "No heartbeat for 4 hours",
       warnings: [{ level: "low", text: "Offline" }],
-      cpu: { cores: 8, load1: 0.4, load5: 0.5, load15: 0.6, usage: 0.05 },
+      cpu: { cores: 8, load1: 0.4, usage: 0.05 },
       memory: {
         total: 32 * 1024 * 1024 * 1024,
         available: 26 * 1024 * 1024 * 1024,
