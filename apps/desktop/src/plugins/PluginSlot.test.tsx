@@ -91,7 +91,7 @@ describe("PluginSlot", () => {
       pluginId: "beta",
       topic: "beta.tick",
       payload: { ok: true },
-      timestamp: "2026-12-06T10:00:00.000Z",
+      emittedAt: "2026-12-06T10:00:00.000Z",
     };
     store.setState({
       plugins: [makePlugin("alpha", "Alpha Plugin", "a-rail", 10), makePlugin("beta", "Beta Plugin", "b-rail", 50)],

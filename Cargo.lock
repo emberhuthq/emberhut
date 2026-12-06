@@ -791,6 +791,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "87a0cf66fd1eb2fb7b822cb78370d82303750809bc6ba855f3f58e517d3238db"
 
 [[package]]
+name = "bunyan-focus"
+version = "0.1.0"
+source = "git+https://github.com/aboudzein/bunyan?rev=5cd609325a84d97e3ffde107947ae07e8f8ccb5b#5cd609325a84d97e3ffde107947ae07e8f8ccb5b"
+dependencies = [
+ "serde",
+ "thiserror",
+]
+
+[[package]]
 name = "bytecount"
 version = "0.6.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1641,6 +1650,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "emberhut-plugin-focus"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "bunyan-focus",
+ "emberhut-api",
+ "emberhut-core",
+ "emberhut-plugin-sdk",
+ "futures-util",
+ "garde",
+ "jiff",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "utoipa",
+ "utoipa-axum",
+]
+
+[[package]]
 name = "emberhut-plugin-sdk"
 version = "0.1.0"
 dependencies = [
@@ -1765,6 +1794,7 @@ dependencies = [
  "emberhut-core",
  "emberhut-db",
  "emberhut-identity",
+ "emberhut-plugin-focus",
  "emberhut-plugin-sdk",
  "emberhut-sealed",
  "flate2",

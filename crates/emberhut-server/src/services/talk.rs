@@ -1944,7 +1944,7 @@ impl TalkService {
             turn.verified_sender.clone_from(&start.verified_sender);
         }
         let prompt_message_id = said.id;
-        let prompt_preview = emberhut_core::message::preview(&said.text, 240);
+        let prompt_preview = emberhut_core::message::preview(&start.prompt, 240);
         if interrupt.is_cancelled() {
             self.inner
                 .live
@@ -2038,6 +2038,8 @@ impl TalkService {
         let plugin_context = crate::plugins::format_context_frames(&frames);
         if plugin_context.is_empty() {
             prompt
+        } else if prompt.starts_with("Event:") {
+            format!("{prompt}\n\n{plugin_context}")
         } else {
             format!("{plugin_context}\n\n{prompt}")
         }

@@ -320,6 +320,7 @@ impl TestApp {
                 local: Some((Arc::clone(&dark_local) as _, "Local".to_owned())),
             },
             family_directory: Arc::new(FakeFamily::default()),
+            plugins: emberhut_server::plugins::builtin_plugins(),
             ..Dependencies::default()
         };
         let dependencies = match change {
@@ -327,6 +328,7 @@ impl TestApp {
             None => dependencies,
         };
         let state = AppState::new(&db, dependencies, mode);
+        state.plugins().boot().await.unwrap();
         Self {
             clock,
             state,

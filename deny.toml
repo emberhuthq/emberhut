@@ -49,4 +49,7 @@ allow-wildcard-paths = true
 unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
-allow-git = []
+allow-git = [
+    # MIT/Apache-2.0 zero-I/O bunyan-focus library pinned by immutable rev per ADR 0042 Phase 1.
+    "https://github.com/aboudzein/bunyan",
+]

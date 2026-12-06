@@ -20,10 +20,12 @@ emberhut-client = { path = "crates/emberhut-client" }
 emberhut-core = { path = "crates/emberhut-core" }
 emberhut-db = { path = "crates/emberhut-db" }
 emberhut-identity = { path = "crates/emberhut-identity" }
+emberhut-plugin-focus = { path = "crates/emberhut-plugin-focus" }
 emberhut-plugin-sdk = { path = "crates/emberhut-plugin-sdk" }
 emberhut-sealed = { path = "crates/emberhut-sealed" }
 emberhut-server = { path = "crates/emberhut-server" }
 
+bunyan-focus = { git = "https://github.com/aboudzein/bunyan", rev = "5cd609325a84d97e3ffde107947ae07e8f8ccb5b", default-features = false }
 anyhow = "1.0.100"
 axum = { version = "0.8.9", default-features = false }
 base64 = "0.23.1"

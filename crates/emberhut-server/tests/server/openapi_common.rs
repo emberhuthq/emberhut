@@ -147,6 +147,7 @@ pub(crate) enum OpenApiShard {
     Server,
     Routes,
     Sealed,
+    PluginFocus,
 }
 
 /// Maps a documented `OpenAPI` path to the test binary that covers its statuses.
@@ -156,6 +157,8 @@ pub(crate) fn shard_for_path(path: &str) -> OpenApiShard {
         emberhut_api::sealed::PAIR_START | emberhut_api::sealed::PAIR_FINISH
     ) {
         OpenApiShard::Sealed
+    } else if path.starts_with("/api/plugins/focus/") {
+        OpenApiShard::PluginFocus
     } else if ROUTES_SHARD_PATHS.contains(&path) {
         OpenApiShard::Routes
     } else {

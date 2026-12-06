@@ -11912,6 +11912,301 @@
           }
         ]
       }
+    },
+    "/api/plugins/focus/state": {
+      "get": {
+        "tags": [
+          "focus"
+        ],
+        "summary": "Active Focus Stack, return stack, dual DAG steps/edges, provisional candidates, and recent\nscored signals for a room.",
+        "operationId": "get_state",
+        "parameters": [
+          {
+            "name": "room",
+            "in": "path",
+            "description": "Target room identifier (defaults to `1`, the main owner room).",
+            "required": true,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Room Focus stack and DAG state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FocusRoomStateResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid room parameter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/plugins/focus/summary": {
+      "get": {
+        "tags": [
+          "focus"
+        ],
+        "summary": "Workspace-wide Focus scopes, task frontiers, and plugin runtime metrics.",
+        "operationId": "get_summary",
+        "responses": {
+          "200": {
+            "description": "Cross-room Focus summary and task frontiers",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FocusSummaryResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/plugins/focus/frames": {
+      "post": {
+        "tags": [
+          "focus"
+        ],
+        "summary": "Create, activate/push, suspend, complete, archive, pop, or promote/dismiss candidates on a\nroom's Focus stack.",
+        "operationId": "post_frames",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FocusFrameActionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Updated Focus stack and DAG state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FocusRoomStateResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid frame action or transition",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Target frame or candidate was not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/plugins/focus/steps": {
+      "post": {
+        "tags": [
+          "focus"
+        ],
+        "summary": "Add or update a `FocusStep` inside a room's Focus DAG.",
+        "operationId": "post_steps",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FocusStepMutationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Updated Focus stack and DAG state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FocusRoomStateResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid step mutation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Owning frame or target step was not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/plugins/focus/edges": {
+      "post": {
+        "tags": [
+          "focus"
+        ],
+        "summary": "Link two Focus frames or steps via a `Precedence` or `Dominance` DAG edge, rejecting cycles\ndeterministically.",
+        "operationId": "post_edges",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FocusEdgeCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Updated Focus stack and DAG state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FocusRoomStateResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid edge or DAG cycle detected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Referenced frame or step node was not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -17850,6 +18145,142 @@
           }
         }
       },
+      "FocusCandidateView": {
+        "type": "object",
+        "description": "Provisional off-topic candidate awaiting reinforcement or manual promotion.",
+        "required": [
+          "id",
+          "provisionalTitle",
+          "keywords",
+          "reinforcements",
+          "createdAt",
+          "lastSeenAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Candidate identifier."
+          },
+          "provisionalTitle": {
+            "type": "string",
+            "description": "Synthesized provisional title."
+          },
+          "keywords": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Extracted lowercase keywords."
+          },
+          "reinforcements": {
+            "type": "integer",
+            "description": "Number of supporting turns observed.",
+            "minimum": 0
+          },
+          "createdAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Creation Unix timestamp in seconds."
+          },
+          "lastSeenAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Most recent reinforcement Unix timestamp in seconds."
+          }
+        }
+      },
+      "FocusEdgeCreateRequest": {
+        "type": "object",
+        "description": "Request body for `POST /api/plugins/focus/edges`.",
+        "required": [
+          "kind",
+          "fromId",
+          "toId"
+        ],
+        "properties": {
+          "roomId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Target room identifier (defaults to `1`)."
+          },
+          "kind": {
+            "type": "string",
+            "description": "DAG edge kind (`precedence` or `dominance`)."
+          },
+          "fromKind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Source node kind (`frame` or `step`; defaults by edge kind)."
+          },
+          "fromId": {
+            "type": "string",
+            "description": "Source node identifier (blocking step/frame for precedence, parent frame for dominance)."
+          },
+          "toKind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Target node kind (`frame` or `step`; defaults by edge kind)."
+          },
+          "toId": {
+            "type": "string",
+            "description": "Target node identifier (blocked step/frame for precedence, child frame for dominance)."
+          },
+          "weight": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Positive associative/rollup weight (`> 0.0`, defaults to `1.0`)."
+          }
+        }
+      },
+      "FocusEdgeView": {
+        "type": "object",
+        "description": "Serialized representation of one `FocusEdge` in the dual `Precedence`/`Dominance` DAG.",
+        "required": [
+          "kind",
+          "fromKind",
+          "fromId",
+          "toKind",
+          "toId",
+          "weight"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "Edge relation (`precedence` or `dominance`)."
+          },
+          "fromKind": {
+            "type": "string",
+            "description": "Source node kind (`frame` or `step`)."
+          },
+          "fromId": {
+            "type": "string",
+            "description": "Source node identifier."
+          },
+          "toKind": {
+            "type": "string",
+            "description": "Target node kind (`frame` or `step`)."
+          },
+          "toId": {
+            "type": "string",
+            "description": "Target node identifier."
+          },
+          "weight": {
+            "type": "number",
+            "format": "double",
+            "description": "Positive associative/rollup weight."
+          }
+        }
+      },
       "FocusEvent": {
         "type": "object",
         "description": "A line of a Focus item's timeline.",
@@ -17865,6 +18296,205 @@
           "text": {
             "type": "string",
             "description": "What happened."
+          }
+        }
+      },
+      "FocusFrameActionRequest": {
+        "type": "object",
+        "description": "Request body for `POST /api/plugins/focus/frames`.",
+        "required": [
+          "action"
+        ],
+        "properties": {
+          "roomId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Target room identifier (defaults to `1`)."
+          },
+          "action": {
+            "type": "string",
+            "description": "Action: `create`, `activate`, `suspend`, `complete`, `archive`, `pop`, `promote_candidate`, or `dismiss_candidate`."
+          },
+          "frameId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Frame identifier (optional on `create`, required for `activate`/`suspend`/`complete`/`archive`)."
+          },
+          "candidateId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Candidate identifier (required for `promote_candidate` and `dismiss_candidate`)."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Frame title (required for `create`)."
+          },
+          "summary": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Concise goal summary."
+          },
+          "pinned": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether the frame is pinned during MCKP packing."
+          },
+          "push": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether `create` or `promote_candidate` immediately pushes onto the stack (defaults to `true`)."
+          },
+          "targetStatus": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Target status when `action = \"pop\"` (`completed`, `suspended`, `archived`; defaults to `completed`)."
+          },
+          "keywords": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Explicit routing keywords."
+          },
+          "constraints": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Explicit frame constraints."
+          }
+        }
+      },
+      "FocusFrameView": {
+        "type": "object",
+        "description": "Serialized representation of one `FocusFrame` plus DAG progress and ACT-R activation.",
+        "required": [
+          "id",
+          "title",
+          "summary",
+          "status",
+          "priority",
+          "pinned",
+          "keywords",
+          "constraints",
+          "progress",
+          "completedWeight",
+          "totalWeight",
+          "readyStepCount",
+          "blockedStepCount",
+          "descendantCount",
+          "activation",
+          "recentTurnCount",
+          "updatedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Unique frame identifier."
+          },
+          "title": {
+            "type": "string",
+            "description": "Frame title."
+          },
+          "summary": {
+            "type": "string",
+            "description": "Goal summary."
+          },
+          "status": {
+            "type": "string",
+            "description": "Lifecycle status (`active`, `suspended`, `completed`, `archived`)."
+          },
+          "priority": {
+            "type": "number",
+            "format": "double",
+            "description": "Relative importance multiplier (`> 0.0`)."
+          },
+          "pinned": {
+            "type": "boolean",
+            "description": "Whether this frame receives a packing floor tier."
+          },
+          "keywords": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Canonical keywords used by routing."
+          },
+          "constraints": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Invariant constraints attached to the frame."
+          },
+          "progress": {
+            "type": "number",
+            "format": "double",
+            "description": "Weighted bottom-up DAG completion ratio in `[0.0, 1.0]`."
+          },
+          "completedWeight": {
+            "type": "number",
+            "format": "double",
+            "description": "Completed step + child weight."
+          },
+          "totalWeight": {
+            "type": "number",
+            "format": "double",
+            "description": "Total non-skipped step + child weight."
+          },
+          "readyStepCount": {
+            "type": "integer",
+            "description": "Count of unblocked `todo` / `doing` steps on this frame.",
+            "minimum": 0
+          },
+          "blockedStepCount": {
+            "type": "integer",
+            "description": "Count of blocked non-terminal steps on this frame.",
+            "minimum": 0
+          },
+          "descendantCount": {
+            "type": "integer",
+            "description": "Non-archived descendant frames in the `Dominance` DAG.",
+            "minimum": 0
+          },
+          "activation": {
+            "type": "number",
+            "format": "double",
+            "description": "Normalized ACT-R cognitive activation in `[0.0, 1.0]`."
+          },
+          "recentTurnCount": {
+            "type": "integer",
+            "description": "Recent turns attached to this frame.",
+            "minimum": 0
+          },
+          "updatedAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Last modification Unix timestamp in seconds."
           }
         }
       },
@@ -17979,6 +18609,497 @@
           "label": {
             "type": "string",
             "description": "In plain words."
+          }
+        }
+      },
+      "FocusRoomStateResponse": {
+        "type": "object",
+        "description": "Complete Focus Stack + DAG state returned for a room by `/api/plugins/focus/*`.",
+        "required": [
+          "roomId",
+          "scopeId",
+          "stack",
+          "returnStack",
+          "frames",
+          "steps",
+          "edges",
+          "candidates",
+          "recentSignals",
+          "updatedAt"
+        ],
+        "properties": {
+          "roomId": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Room identifier."
+          },
+          "scopeId": {
+            "type": "string",
+            "description": "Scope key (`room:<id>`)."
+          },
+          "activeFrameId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Active frame at the top of the focus stack, if any."
+          },
+          "stack": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Ordered focus stack from bottom `[0]` to top `[len - 1]`."
+          },
+          "returnStack": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FocusStackEntryView"
+            },
+            "description": "Suspended frames below the active top, ordered from next-to-resume downward."
+          },
+          "frames": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FocusFrameView"
+            },
+            "description": "All registered frames in this room."
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FocusStepView"
+            },
+            "description": "All registered steps across frames in this room."
+          },
+          "edges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FocusEdgeView"
+            },
+            "description": "All dual-DAG edges (`precedence` and `dominance`)."
+          },
+          "candidates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FocusCandidateView"
+            },
+            "description": "Provisional off-topic candidates awaiting promotion or dismissal."
+          },
+          "recentSignals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FocusSignalView"
+            },
+            "description": "Recent scored inbound signals for this room."
+          },
+          "updatedAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Last updated Unix timestamp in seconds."
+          }
+        }
+      },
+      "FocusScopeSummary": {
+        "type": "object",
+        "description": "Per-scope summary entry inside [`FocusSummaryResponse`].",
+        "required": [
+          "scopeId",
+          "frameCount",
+          "candidateCount",
+          "updatedAt"
+        ],
+        "properties": {
+          "scopeId": {
+            "type": "string",
+            "description": "Persisted scope key."
+          },
+          "roomId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Associated room ID when room-scoped."
+          },
+          "activeFrameId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Active frame ID on top of the stack, if any."
+          },
+          "activeFrameTitle": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Active frame title, if any."
+          },
+          "frameCount": {
+            "type": "integer",
+            "description": "Total frames in this scope.",
+            "minimum": 0
+          },
+          "candidateCount": {
+            "type": "integer",
+            "description": "Pending provisional candidates in this scope.",
+            "minimum": 0
+          },
+          "updatedAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Last updated Unix timestamp in seconds."
+          }
+        }
+      },
+      "FocusSignalView": {
+        "type": "object",
+        "description": "Recent inbound signal scored against a room's active Focus stack.",
+        "required": [
+          "signalId",
+          "source",
+          "kind",
+          "urgency",
+          "topAffinity",
+          "summary",
+          "scoredAt"
+        ],
+        "properties": {
+          "signalId": {
+            "type": "string",
+            "description": "Signal identifier."
+          },
+          "source": {
+            "type": "string",
+            "description": "Signal producer source."
+          },
+          "kind": {
+            "type": "string",
+            "description": "Signal kind."
+          },
+          "urgency": {
+            "type": "string",
+            "description": "Urgency (`low`, `normal`, `high`, `critical`)."
+          },
+          "topFrameId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Highest-scoring frame ID, if any frames exist."
+          },
+          "topAffinity": {
+            "type": "number",
+            "format": "double",
+            "description": "Highest affinity score in `[0.0, 1.0]`."
+          },
+          "summary": {
+            "type": "string",
+            "description": "Concise signal summary."
+          },
+          "scoredAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix timestamp in seconds when scored."
+          }
+        }
+      },
+      "FocusStackEntryView": {
+        "type": "object",
+        "description": "Summary view of a suspended or active entry on the Grosz & Sidner return stack.",
+        "required": [
+          "frameId",
+          "title",
+          "status",
+          "progress",
+          "readyStepCount",
+          "blockedStepCount"
+        ],
+        "properties": {
+          "frameId": {
+            "type": "string",
+            "description": "Frame identifier."
+          },
+          "title": {
+            "type": "string",
+            "description": "Human-readable frame title."
+          },
+          "status": {
+            "type": "string",
+            "description": "Lifecycle status (`active`, `suspended`, `completed`, `archived`)."
+          },
+          "progress": {
+            "type": "number",
+            "format": "double",
+            "description": "Weighted progress ratio in `[0.0, 1.0]`."
+          },
+          "readyStepCount": {
+            "type": "integer",
+            "description": "Number of actionable unblocked steps directly on this frame.",
+            "minimum": 0
+          },
+          "blockedStepCount": {
+            "type": "integer",
+            "description": "Number of blocked non-terminal steps directly on this frame.",
+            "minimum": 0
+          }
+        }
+      },
+      "FocusStepMutationRequest": {
+        "type": "object",
+        "description": "Request body for `POST /api/plugins/focus/steps`.",
+        "required": [
+          "action"
+        ],
+        "properties": {
+          "roomId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Target room identifier (defaults to `1`)."
+          },
+          "action": {
+            "type": "string",
+            "description": "Action: `add` or `update`."
+          },
+          "frameId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Owning frame identifier (required on `add`)."
+          },
+          "stepId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Step identifier (optional on `add`; required on `update`)."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Step title (required on `add`)."
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Step status (`todo`, `doing`, `done`, `blocked`, `skipped`)."
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional status note or blocker explanation."
+          },
+          "weight": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Optional positive progress weight (`> 0.0`)."
+          }
+        }
+      },
+      "FocusStepView": {
+        "type": "object",
+        "description": "Serialized representation of one `FocusStep` including DAG readiness and blocker IDs.",
+        "required": [
+          "id",
+          "frameId",
+          "title",
+          "status",
+          "weight",
+          "ready",
+          "blockedBy",
+          "updatedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Step identifier."
+          },
+          "frameId": {
+            "type": "string",
+            "description": "Owning frame identifier."
+          },
+          "title": {
+            "type": "string",
+            "description": "Step title."
+          },
+          "status": {
+            "type": "string",
+            "description": "Step lifecycle status (`todo`, `doing`, `done`, `blocked`, `skipped`)."
+          },
+          "weight": {
+            "type": "number",
+            "format": "double",
+            "description": "Relative progress weight."
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional status note or blocker explanation."
+          },
+          "ready": {
+            "type": "boolean",
+            "description": "True when non-terminal (`todo`/`doing`) and unblocked in the Precedence/Dominance DAG."
+          },
+          "blockedBy": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Unsatisfied blocker node references (`step:...` or `frame:...`)."
+          },
+          "updatedAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Last modification Unix timestamp in seconds."
+          }
+        }
+      },
+      "FocusSummaryResponse": {
+        "type": "object",
+        "description": "Workspace-wide Focus health and frontier summary returned by `GET /api/plugins/focus/summary`.",
+        "required": [
+          "initialized",
+          "scopes",
+          "taskFrontiers",
+          "totalFrames",
+          "activeFrames",
+          "totalCandidates",
+          "routedTurns",
+          "signalsScored",
+          "taskSyncs"
+        ],
+        "properties": {
+          "initialized": {
+            "type": "boolean",
+            "description": "Whether `FocusPlugin` has completed `init`."
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FocusScopeSummary"
+            },
+            "description": "Tracked room scopes."
+          },
+          "taskFrontiers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FocusTaskFrontier"
+            },
+            "description": "Task-linked Focus frontiers across rooms."
+          },
+          "totalFrames": {
+            "type": "integer",
+            "description": "Total frames across all persisted scopes.",
+            "minimum": 0
+          },
+          "activeFrames": {
+            "type": "integer",
+            "description": "Active frames currently at stack top across scopes.",
+            "minimum": 0
+          },
+          "totalCandidates": {
+            "type": "integer",
+            "description": "Unpromoted provisional candidates across scopes.",
+            "minimum": 0
+          },
+          "routedTurns": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Total turns routed via `after_turn` in this process.",
+            "minimum": 0
+          },
+          "signalsScored": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Total signals scored via `on_signal_event` in this process.",
+            "minimum": 0
+          },
+          "taskSyncs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Total task lifecycle syncs via `on_task_event` in this process.",
+            "minimum": 0
+          },
+          "lastRouteDecision": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Most recent Sticky-CRP routing outcome label, if any."
+          }
+        }
+      },
+      "FocusTaskFrontier": {
+        "type": "object",
+        "description": "Task-linked Focus frontier telemetry surfaced to `task.badge` and `GET /summary`.",
+        "required": [
+          "taskId",
+          "roomId",
+          "frameId",
+          "title",
+          "status",
+          "isActiveOnStack",
+          "progress",
+          "readyStepCount",
+          "blockedStepCount"
+        ],
+        "properties": {
+          "taskId": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Linked Emberhut task ID."
+          },
+          "roomId": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Room ID owning this focus frame."
+          },
+          "frameId": {
+            "type": "string",
+            "description": "Focus frame ID (`task-<id>`)."
+          },
+          "title": {
+            "type": "string",
+            "description": "Frame title."
+          },
+          "status": {
+            "type": "string",
+            "description": "Frame lifecycle status."
+          },
+          "isActiveOnStack": {
+            "type": "boolean",
+            "description": "True when this task frame currently sits on top of the room's focus stack."
+          },
+          "progress": {
+            "type": "number",
+            "format": "double",
+            "description": "Weighted DAG progress ratio in `[0.0, 1.0]`."
+          },
+          "readyStepCount": {
+            "type": "integer",
+            "description": "Ready actionable step count.",
+            "minimum": 0
+          },
+          "blockedStepCount": {
+            "type": "integer",
+            "description": "Blocked step count.",
+            "minimum": 0
           }
         }
       },
@@ -32151,6 +33272,10 @@
     {
       "name": "plugins",
       "description": "Microkernel plugins, health, routes, and declarative UI slots"
+    },
+    {
+      "name": "focus",
+      "description": "Focus plugin: discourse focus stack, Sticky-CRP turn routing, and dual task-plan DAG"
     },
     {
       "name": "meta",

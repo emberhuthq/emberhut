@@ -168,11 +168,7 @@ export function ChatRoomView({ roomId, isMac, onOpenExternal }: ChatRoomViewProp
 
           <BranchTaskDialog message={branchingMessage} onClose={() => setBranchingMessage(null)} />
         </div>
-        <PluginSlot
-          slot="chat.rightRail"
-          context={{ roomId }}
-          className="w-[300px] shrink-0 overflow-y-auto border-l border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] p-3"
-        />
+        <PluginSlot slot="chat.rightRail" context={{ roomId }} className="flex shrink-0" />
       </div>
     </ReportSplitPane>
   );

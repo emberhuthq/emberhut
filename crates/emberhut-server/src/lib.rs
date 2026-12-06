@@ -594,6 +594,7 @@ async fn dependencies(
                 .map(std::path::PathBuf::from),
         )),
         agent_bridge: bridge,
+        plugins: plugins::builtin_plugins(),
         ..Dependencies::default()
     })
 }

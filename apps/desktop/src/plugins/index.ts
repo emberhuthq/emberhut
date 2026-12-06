@@ -5,6 +5,7 @@ export {
   getPluginRegistryVersion,
   getPluginSlotComponent,
   hasPluginSlotComponent,
+  registerBuiltInPluginSlots,
   registerPluginSlotComponent,
   subscribePluginRegistry,
   unregisterPluginSlotComponent,

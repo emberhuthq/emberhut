@@ -57,5 +57,5 @@ export interface PluginLiveEvent {
   pluginId: string;
   topic: string;
   payload: unknown;
-  timestamp: string;
+  emittedAt: string;
 }

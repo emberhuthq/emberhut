@@ -218,9 +218,15 @@ export function decodeTaskLiveEvent(data: string): TaskLiveEvent | undefined {
 export function decodePluginLiveEvent(data: string): PluginLiveEvent | undefined {
   const parsed = safeJsonParse(data);
   if (!parsed || typeof parsed !== "object") return undefined;
-  const p = parsed as Partial<PluginLiveEvent>;
-  if (typeof p.pluginId !== "string" || typeof p.topic !== "string" || typeof p.timestamp !== "string" || !("payload" in p)) {
+  const p = parsed as Partial<PluginLiveEvent> & { timestamp?: unknown };
+  const emittedAt = typeof p.emittedAt === "string" ? p.emittedAt : typeof p.timestamp === "string" ? p.timestamp : undefined;
+  if (typeof p.pluginId !== "string" || typeof p.topic !== "string" || !emittedAt || !("payload" in p)) {
     return undefined;
   }
-  return p as PluginLiveEvent;
+  return {
+    pluginId: p.pluginId,
+    topic: p.topic,
+    payload: p.payload,
+    emittedAt,
+  };
 }

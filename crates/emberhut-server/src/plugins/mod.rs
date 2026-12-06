@@ -39,6 +39,12 @@ pub use hook_bus::{
 pub use readers::{DbPluginStorage, KernelRoomReader, KernelTaskReader, KernelTurnReader};
 pub use tool_registry::ToolRegistry;
 
+/// Built-in microkernel plugins registered at server startup (`ADR 0042`).
+#[must_use]
+pub fn builtin_plugins() -> Vec<Arc<dyn EmberhutPlugin>> {
+    vec![Arc::new(emberhut_plugin_focus::FocusPlugin::new())]
+}
+
 /// Per-plugin timeout for `EmberhutPlugin::health()` probes.
 const HEALTH_CHECK_TIMEOUT: Duration = Duration::from_secs(2);
 

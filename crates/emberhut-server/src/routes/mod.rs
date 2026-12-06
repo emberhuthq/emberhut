@@ -133,6 +133,7 @@ const BEARER: &str = "bearer";
         (name = "agents", description = "Configured agents, their channels, tools, accounts and policies, approvers and trusted requesters"),
         (name = "approvals", description = "Approval requests: what an agent's outward step waits on, decided once by its approver"),
         (name = "plugins", description = "Microkernel plugins, health, routes, and declarative UI slots"),
+        (name = "focus", description = "Focus plugin: discourse focus stack, Sticky-CRP turn routing, and dual task-plan DAG"),
         (name = "meta", description = "This document, and the server's health")
     )
 )]
@@ -404,10 +405,21 @@ pub(crate) fn router_for(state: &AppState) -> Router<AppState> {
     router.fallback(not_found)
 }
 
-/// The `OpenAPI` document of every route the server serves.
+/// The `OpenAPI` document of every route the server serves (including built-in plugins).
 #[must_use]
 pub fn openapi() -> Document {
-    api().split_for_parts().1
+    let mut router = api();
+    for plugin in crate::plugins::builtin_plugins() {
+        let sub = plugin.register_routes(emberhut_plugin_sdk::PluginRouter::new());
+        if !sub.is_empty() {
+            let id = plugin.manifest().id;
+            router = router.nest(
+                &format!("/api/plugins/{id}"),
+                sub.into_inner().with_state::<AppState>(()),
+            );
+        }
+    }
+    router.split_for_parts().1
 }
 
 /// The `OpenAPI` document including any mounted `/api/plugins/<id>/*` routes.
@@ -444,9 +456,6 @@ pub fn openapi_json() -> Result<&'static str, DocumentError> {
 }
 
 pub(crate) fn openapi_json_for(state: &AppState) -> Result<String, DocumentError> {
-    if !state.plugins().has_routes() {
-        return openapi_json().map(str::to_owned);
-    }
     openapi_for(state)
         .to_pretty_json()
         .map(|mut json| {

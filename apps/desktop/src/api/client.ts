@@ -54,6 +54,11 @@ import type {
   EnvironmentsPage,
   ExternalThreadActivity,
   FactsPage,
+  FocusEdgeCreateRequest,
+  FocusFrameActionRequest,
+  FocusRoomStateResponse,
+  FocusStepMutationRequest,
+  FocusSummaryResponse,
   FolderListing,
   FolderRoots,
   ForgetPreview,
@@ -449,6 +454,26 @@ export class EmberhutApiClient {
 
   getPlugins(signal?: AbortSignal): Promise<PluginsPage> {
     return this.get<PluginsPage>("/api/plugins", undefined, signal ? { signal } : undefined);
+  }
+
+  getFocusState(room = 1, signal?: AbortSignal): Promise<FocusRoomStateResponse> {
+    return this.get<FocusRoomStateResponse>("/api/plugins/focus/state", { room }, signal ? { signal } : undefined);
+  }
+
+  getFocusSummary(signal?: AbortSignal): Promise<FocusSummaryResponse> {
+    return this.get<FocusSummaryResponse>("/api/plugins/focus/summary", undefined, signal ? { signal } : undefined);
+  }
+
+  mutateFocusFrame(request: FocusFrameActionRequest): Promise<FocusRoomStateResponse> {
+    return this.post<FocusRoomStateResponse>("/api/plugins/focus/frames", request);
+  }
+
+  mutateFocusStep(request: FocusStepMutationRequest): Promise<FocusRoomStateResponse> {
+    return this.post<FocusRoomStateResponse>("/api/plugins/focus/steps", request);
+  }
+
+  createFocusEdge(request: FocusEdgeCreateRequest): Promise<FocusRoomStateResponse> {
+    return this.post<FocusRoomStateResponse>("/api/plugins/focus/edges", request);
   }
 
   postTheme(change: ThemeChange): Promise<ThemePage> {

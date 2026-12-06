@@ -1,0 +1,196 @@
+//! Inaugural Emberhut microkernel plugin (`ADR 0042` Phase 1) wrapping zero-I/O
+//! [`bunyan_focus`] with scoped SQLite persistence, all 4 lifecycle hooks, 6 dynamic MCP tools,
+//! typed `OpenApiRouter` routes under `/api/plugins/focus/*`, and live `KernelEventBus` SSE
+//! emission.
+
+pub mod dto;
+mod hooks;
+mod routes;
+mod service;
+mod store;
+mod tools;
+
+use std::sync::Arc;
+
+use emberhut_plugin_sdk::{
+    AfterTurnHook, BeforeTurnContextHook, Capability, EmberhutPlugin, HookKind, HookRegistrar,
+    MigrationMeta, OnSignalEventHook, OnTaskEventHook, PluginContext, PluginError, PluginHealth,
+    PluginManifest, PluginMigration, PluginRouter, PluginSlotKind, PluginToolRegistrar, UiSlotDecl,
+};
+use futures_util::future::BoxFuture;
+
+use crate::hooks::FocusHooks;
+use crate::service::FocusService;
+
+/// Canonical plugin identifier for Focus (`plugin_focus_*` tables, `/api/plugins/focus/*` routes).
+pub const FOCUS_PLUGIN_ID: &str = "focus";
+
+const FOCUS_CAPABILITIES: &[Capability] = &[
+    Capability::ReadTasks,
+    Capability::ReadRooms,
+    Capability::ReadTurns,
+    Capability::ReadSignals,
+    Capability::InjectTurnContext,
+    Capability::ObserveTurns,
+    Capability::RegisterTools,
+    Capability::RegisterRoutes,
+    Capability::EmitEvents,
+    Capability::PluginStorage,
+];
+
+const FOCUS_HOOKS: &[HookKind] = &[
+    HookKind::BeforeTurnContext,
+    HookKind::AfterTurn,
+    HookKind::OnTaskEvent,
+    HookKind::OnSignalEvent,
+];
+
+const FOCUS_MIGRATIONS: &[MigrationMeta] = &[MigrationMeta {
+    version: 1,
+    name: "focus_tables",
+}];
+
+const FOCUS_UI_SLOTS: &[UiSlotDecl] = &[
+    UiSlotDecl {
+        slot: PluginSlotKind::ChatRightRail,
+        slot_id: "focus-stack-rail",
+        title: "Focus Stack & Plan DAG",
+        description: Some(
+            "Active discourse focus frame, weighted DAG progress, ready/blocked steps, \
+             candidates, and suspended return stack.",
+        ),
+        route: Some("/api/plugins/focus/state"),
+        priority: 80,
+    },
+    UiSlotDecl {
+        slot: PluginSlotKind::TaskBadge,
+        slot_id: "focus-task-badge",
+        title: "Focus Frontier",
+        description: Some("Compact Focus stack and DAG readiness pill on tasks."),
+        route: Some("/api/plugins/focus/summary"),
+        priority: 60,
+    },
+    UiSlotDecl {
+        slot: PluginSlotKind::CommandPalette,
+        slot_id: "focus-commands",
+        title: "Focus Stack Actions",
+        description: Some("Jump to active Focus room or inspect and toggle the Focus rail."),
+        route: Some("/api/plugins/focus/summary"),
+        priority: 50,
+    },
+    UiSlotDecl {
+        slot: PluginSlotKind::SettingsPanel,
+        slot_id: "focus-settings",
+        title: "Focus Engine",
+        description: Some("Health, tracked scopes, and Sticky-CRP routing telemetry for Focus."),
+        route: Some("/api/plugins/focus/summary"),
+        priority: 70,
+    },
+];
+
+const FOCUS_SETTINGS_SCHEMA: &str = r#"{"type":"object","properties":{"defaultTokenBudget":{"type":"integer","minimum":120,"maximum":4000,"default":600}}}"#;
+
+/// Static microkernel manifest declared by [`FocusPlugin`].
+pub const FOCUS_MANIFEST: PluginManifest = PluginManifest {
+    id: FOCUS_PLUGIN_ID,
+    name: "Focus Stack & Plan DAG",
+    version: env!("CARGO_PKG_VERSION"),
+    description: "Zero-I/O Grosz & Sidner discourse focus stack, Sticky-CRP 3-way turn routing, \
+                  dual Precedence/Dominance task DAG, and MCKP 4-tier context packing.",
+    capabilities: FOCUS_CAPABILITIES,
+    hooks: FOCUS_HOOKS,
+    migrations: FOCUS_MIGRATIONS,
+    ui_slots: FOCUS_UI_SLOTS,
+    settings_schema: Some(FOCUS_SETTINGS_SCHEMA),
+    default_enabled: true,
+};
+
+const MIGRATION_0001: &str = include_str!("../migrations/0001_focus_tables.sql");
+
+/// Built-in Emberhut microkernel plugin wrapping [`bunyan_focus`].
+#[derive(Clone, Debug, Default)]
+pub struct FocusPlugin {
+    service: FocusService,
+}
+
+impl FocusPlugin {
+    /// Creates a new uninitialized [`FocusPlugin`] instance ready for [`EmberhutPlugin`] boot.
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            service: FocusService::new(),
+        }
+    }
+}
+
+impl EmberhutPlugin for FocusPlugin {
+    fn manifest(&self) -> &PluginManifest {
+        &FOCUS_MANIFEST
+    }
+
+    fn migrations(&self) -> Vec<PluginMigration> {
+        vec![PluginMigration::named(1, "focus_tables", MIGRATION_0001)]
+    }
+
+    fn init<'a>(&'a self, ctx: &'a PluginContext) -> BoxFuture<'a, Result<(), PluginError>> {
+        Box::pin(async move { self.service.init(ctx) })
+    }
+
+    fn register_tools(&self, registry: &mut PluginToolRegistrar<'_>) -> Result<(), PluginError> {
+        tools::register(registry, &self.service)
+    }
+
+    fn register_routes(&self, router: PluginRouter) -> PluginRouter {
+        router.merge(routes::router(self.service.clone()))
+    }
+
+    fn register_hooks(&self, hooks: &mut HookRegistrar<'_>) -> Result<(), PluginError> {
+        let handler = Arc::new(FocusHooks::new(self.service.clone()));
+        hooks.on_before_turn_context(Arc::clone(&handler) as Arc<dyn BeforeTurnContextHook>)?;
+        hooks.on_after_turn(Arc::clone(&handler) as Arc<dyn AfterTurnHook>)?;
+        hooks.on_task_event(Arc::clone(&handler) as Arc<dyn OnTaskEventHook>)?;
+        hooks.on_signal_event(handler as Arc<dyn OnSignalEventHook>)?;
+        Ok(())
+    }
+
+    fn health(&self) -> BoxFuture<'_, PluginHealth> {
+        Box::pin(async move { self.service.health() })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use emberhut_plugin_sdk::PluginHealthStatus;
+    use emberhut_plugin_sdk::is_valid_plugin_id;
+
+    use super::*;
+
+    #[test]
+    fn manifest_declares_all_capabilities_hooks_and_ui_slots() {
+        let plugin = FocusPlugin::new();
+        let manifest = plugin.manifest();
+        assert!(is_valid_plugin_id(manifest.id));
+        assert!(manifest.default_enabled);
+        assert_eq!(manifest.capabilities.len(), 10);
+        assert_eq!(manifest.hooks.len(), 4);
+        assert_eq!(manifest.ui_slots.len(), 4);
+        assert_eq!(plugin.migrations().len(), 1);
+    }
+
+    #[test]
+    fn uninitialized_health_reports_degraded_until_init_runs() {
+        let plugin = FocusPlugin::new();
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let health = rt.block_on(plugin.health());
+        assert_eq!(health.status, PluginHealthStatus::Degraded);
+    }
+
+    #[test]
+    fn migrations_target_only_plugin_focus_tables() {
+        let sql = MIGRATION_0001;
+        assert!(sql.contains("plugin_focus_snapshots"));
+        assert!(sql.contains("plugin_focus_events"));
+        assert!(sql.contains("plugin_focus_signals"));
+        assert!(!sql.contains("ON CONFLICT"));
+    }
+}

@@ -177,18 +177,18 @@ describe("SSE parser and v3 event decoder", () => {
         pluginId: "demo",
         topic: "demo.updated",
         payload: { count: 2 },
-        timestamp: "2026-12-06T10:00:00.000Z",
+        emittedAt: "2026-12-06T10:00:00.000Z",
       }),
     );
     expect(evt).toEqual({
       pluginId: "demo",
       topic: "demo.updated",
       payload: { count: 2 },
-      timestamp: "2026-12-06T10:00:00.000Z",
+      emittedAt: "2026-12-06T10:00:00.000Z",
     });
 
     expect(decodePluginLiveEvent("{bad")).toBeUndefined();
-    expect(decodePluginLiveEvent(JSON.stringify({ pluginId: "demo", topic: "t", timestamp: "now" }))).toBeUndefined();
-    expect(decodePluginLiveEvent(JSON.stringify({ pluginId: 123, topic: "t", payload: null, timestamp: "now" }))).toBeUndefined();
+    expect(decodePluginLiveEvent(JSON.stringify({ pluginId: "demo", topic: "t", emittedAt: "now" }))).toBeUndefined();
+    expect(decodePluginLiveEvent(JSON.stringify({ pluginId: 123, topic: "t", payload: null, emittedAt: "now" }))).toBeUndefined();
   });
 });

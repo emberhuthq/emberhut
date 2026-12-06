@@ -1,0 +1,351 @@
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { EmberhutApiClient } from "@/api/client.ts";
+import type { FocusRoomStateResponse, FocusSummaryResponse, PluginDescriptor, PluginLiveEvent } from "@/api/types.ts";
+import { PluginSlot } from "@/plugins/PluginSlot.tsx";
+import { clearPluginSlotRegistry, registerBuiltInPluginSlots, registerPluginSlotComponent } from "@/plugins/registry.ts";
+import { WorkspaceStoreProvider } from "@/state/WorkspaceContext.tsx";
+import { createWorkspaceStore } from "@/state/workspaceStore.ts";
+import { resetFocusSummaryCache } from "./focusSummaryCache.ts";
+
+function makeFocusDescriptor(enabled = true): PluginDescriptor {
+  return {
+    id: "focus",
+    name: "Focus Stack & Plan DAG",
+    version: "0.1.0",
+    description: "Zero-I/O Grosz & Sidner discourse focus stack and dual task DAG",
+    enabled,
+    defaultEnabled: true,
+    capabilities: ["read_tasks", "read_rooms", "read_turns", "inject_turn_context", "observe_turns", "plugin_storage"],
+    hooks: ["before_turn_context", "after_turn", "on_task_event", "on_signal_event"],
+    migrations: [{ version: 1, name: "focus_tables" }],
+    uiSlots: [
+      { slot: "chat.rightRail", slotId: "focus-stack-rail", title: "Focus Stack & Plan DAG", priority: 80 },
+      { slot: "task.badge", slotId: "focus-task-badge", title: "Focus Frontier", priority: 60 },
+      { slot: "command.palette", slotId: "focus-commands", title: "Focus Stack Actions", priority: 50 },
+      { slot: "settings.panel", slotId: "focus-settings", title: "Focus Engine", priority: 70 },
+    ],
+    routePrefix: "/api/plugins/focus",
+    settingsSchema: null,
+    health: {
+      status: enabled ? "healthy" : "disabled",
+      message: "Focus engine ready (turns=2, signals=1, tasks=1)",
+      consecutiveFailures: 0,
+      totalFailures: 0,
+    },
+  };
+}
+
+function emptyRoomState(roomId = 1): FocusRoomStateResponse {
+  return {
+    roomId,
+    scopeId: `room:${roomId}`,
+    activeFrameId: null,
+    stack: [],
+    returnStack: [],
+    frames: [],
+    steps: [],
+    edges: [],
+    candidates: [],
+    recentSignals: [],
+    updatedAt: 0,
+  };
+}
+
+function populatedRoomState(roomId = 1): FocusRoomStateResponse {
+  return {
+    roomId,
+    scopeId: `room:${roomId}`,
+    activeFrameId: "hotfix",
+    stack: ["rel-v2", "hotfix"],
+    returnStack: [
+      {
+        frameId: "rel-v2",
+        title: "Release v2",
+        status: "suspended",
+        progress: 0.25,
+        readyStepCount: 1,
+        blockedStepCount: 1,
+      },
+    ],
+    frames: [
+      {
+        id: "hotfix",
+        title: "Hotfix Latency Bug",
+        summary: "Fix p99 cache timeout",
+        status: "active",
+        priority: 1,
+        pinned: false,
+        keywords: ["hotfix", "latency"],
+        constraints: [],
+        progress: 0.5,
+        completedWeight: 1,
+        totalWeight: 2,
+        readyStepCount: 1,
+        blockedStepCount: 1,
+        descendantCount: 0,
+        activation: 0.9,
+        recentTurnCount: 2,
+        updatedAt: 1700000100,
+      },
+      {
+        id: "rel-v2",
+        title: "Release v2",
+        summary: "Ship v2 API gateway",
+        status: "suspended",
+        priority: 1,
+        pinned: true,
+        keywords: ["release"],
+        constraints: [],
+        progress: 0.25,
+        completedWeight: 1,
+        totalWeight: 4,
+        readyStepCount: 1,
+        blockedStepCount: 1,
+        descendantCount: 0,
+        activation: 0.5,
+        recentTurnCount: 1,
+        updatedAt: 1700000000,
+      },
+    ],
+    steps: [
+      {
+        id: "s-patch",
+        frameId: "hotfix",
+        title: "Patch pool timeout",
+        status: "doing",
+        weight: 1,
+        notes: null,
+        ready: true,
+        blockedBy: [],
+        updatedAt: 1700000100,
+      },
+      {
+        id: "s-verify",
+        frameId: "hotfix",
+        title: "Verify p99 drop",
+        status: "todo",
+        weight: 1,
+        notes: null,
+        ready: false,
+        blockedBy: ["step:s-patch"],
+        updatedAt: 1700000100,
+      },
+    ],
+    edges: [{ kind: "precedence", fromKind: "step", fromId: "s-patch", toKind: "step", toId: "s-verify", weight: 1 }],
+    candidates: [
+      {
+        id: "cand-1",
+        provisionalTitle: "Weekly Budget Review",
+        keywords: ["budget", "review"],
+        reinforcements: 1,
+        createdAt: 1700000090,
+        lastSeenAt: 1700000090,
+      },
+    ],
+    recentSignals: [],
+    updatedAt: 1700000100,
+  };
+}
+
+function sampleSummary(): FocusSummaryResponse {
+  return {
+    initialized: true,
+    scopes: [
+      {
+        scopeId: "room:1",
+        roomId: 1,
+        activeFrameId: "hotfix",
+        activeFrameTitle: "Hotfix Latency Bug",
+        frameCount: 2,
+        candidateCount: 1,
+        updatedAt: 1700000100,
+      },
+    ],
+    taskFrontiers: [
+      {
+        taskId: 42,
+        roomId: 1,
+        frameId: "task-42",
+        title: "Verify Focus UI",
+        status: "active",
+        isActiveOnStack: true,
+        progress: 0.65,
+        readyStepCount: 2,
+        blockedStepCount: 0,
+      },
+    ],
+    totalFrames: 2,
+    activeFrames: 1,
+    totalCandidates: 1,
+    routedTurns: 2,
+    signalsScored: 1,
+    taskSyncs: 1,
+    lastRouteDecision: "attach",
+  };
+}
+
+function createConnectedStore(mockClient: Partial<EmberhutApiClient>) {
+  const store = createWorkspaceStore({ demoMode: null });
+  store.setState({
+    connectionMode: "live",
+    plugins: [makeFocusDescriptor(true)],
+    pluginsLoaded: true,
+    getClient: () => mockClient as unknown as EmberhutApiClient,
+  });
+  return store;
+}
+
+let errorSpy: ReturnType<typeof vi.spyOn> | null = null;
+
+beforeEach(() => {
+  clearPluginSlotRegistry();
+  registerBuiltInPluginSlots();
+  resetFocusSummaryCache();
+  errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+});
+
+afterEach(() => {
+  cleanup();
+  clearPluginSlotRegistry();
+  resetFocusSummaryCache();
+  errorSpy?.mockRestore();
+  errorSpy = null;
+});
+
+describe("Focus Desktop plugin UI slots", () => {
+  it("keeps chat.rightRail cleanly collapsed when room has no focus frames and expands on user toggle", async () => {
+    const getFocusState = vi.fn().mockResolvedValue(emptyRoomState(1));
+    const store = createConnectedStore({ getFocusState });
+
+    render(
+      <WorkspaceStoreProvider value={store}>
+        <PluginSlot slot="chat.rightRail" context={{ roomId: 1 }} />
+      </WorkspaceStoreProvider>,
+    );
+
+    const rail = await screen.findByTestId("focus-right-rail");
+    expect(rail).toHaveAttribute("data-collapsed", "true");
+    expect(getFocusState).toHaveBeenCalledWith(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Expand Focus Stack" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("focus-right-rail")).toHaveAttribute("data-collapsed", "false");
+    });
+    expect(screen.getByText(/No active Focus frames/i)).toBeInTheDocument();
+  });
+
+  it("renders active frame, weighted progress, ready vs blocked steps, return stack, and updates live on SSE plugin_event", async () => {
+    const initial = populatedRoomState(1);
+    const updated: FocusRoomStateResponse = {
+      ...initial,
+      frames: initial.frames.map((f) => (f.id === "hotfix" ? { ...f, progress: 1.0, blockedStepCount: 0, readyStepCount: 0 } : f)),
+      steps: initial.steps.map((s) => ({ ...s, status: "done", ready: false, blockedBy: [] })),
+      candidates: [],
+    };
+
+    const getFocusState = vi.fn().mockResolvedValueOnce(initial).mockResolvedValueOnce(updated);
+    const mutateFocusFrame = vi.fn().mockResolvedValue(updated);
+    const mutateFocusStep = vi.fn().mockResolvedValue(updated);
+
+    const store = createConnectedStore({ getFocusState, mutateFocusFrame, mutateFocusStep });
+
+    render(
+      <WorkspaceStoreProvider value={store}>
+        <PluginSlot slot="chat.rightRail" context={{ roomId: 1 }} />
+      </WorkspaceStoreProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Hotfix Latency Bug")).toBeInTheDocument();
+    });
+
+    expect(screen.getByText("50%")).toBeInTheDocument();
+    expect(screen.getByText("Patch pool timeout")).toBeInTheDocument();
+    expect(screen.getByText("Verify p99 drop")).toBeInTheDocument();
+    expect(screen.getByText("Blocked by step:s-patch")).toBeInTheDocument();
+    expect(screen.getByText("Weekly Budget Review")).toBeInTheDocument();
+    expect(screen.getByText("Release v2")).toBeInTheDocument();
+
+    // Promote candidate calls /api/plugins/focus/frames.
+    fireEvent.click(screen.getByRole("button", { name: "Promote" }));
+    await waitFor(() => {
+      expect(mutateFocusFrame).toHaveBeenCalledWith({
+        roomId: 1,
+        action: "promote_candidate",
+        candidateId: "cand-1",
+        push: true,
+      });
+    });
+
+    // Simulate incoming SSE plugin_event -> triggers live re-fetch and updates progress to 100%.
+    const evt: PluginLiveEvent = {
+      pluginId: "focus",
+      topic: "stack_updated",
+      payload: { roomId: 1, activeFrameId: "hotfix" },
+      emittedAt: "2026-12-06T12:15:00Z",
+    };
+    store.getState().applyPluginEvent(evt);
+
+    await waitFor(() => {
+      expect(screen.getByText("100%")).toBeInTheDocument();
+    });
+  });
+
+  it("renders task.badge, command.palette, and settings.panel slots using summary telemetry", async () => {
+    const getFocusSummary = vi.fn().mockResolvedValue(sampleSummary());
+    const refreshPlugins = vi.fn().mockResolvedValue(undefined);
+    const onClose = vi.fn();
+
+    const store = createConnectedStore({ getFocusSummary });
+    store.setState({ refreshPlugins });
+
+    render(
+      <WorkspaceStoreProvider value={store}>
+        <PluginSlot slot="task.badge" inline context={{ taskId: 42 }} />
+        <PluginSlot slot="task.badge" inline context={{ taskId: 999 }} />
+        <PluginSlot slot="command.palette" context={{ query: "focus", onClose }} />
+        <PluginSlot slot="settings.panel" context={{ pane: "connections" }} />
+      </WorkspaceStoreProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("focus-task-badge-42")).toHaveTextContent("Active Focus · 65%");
+    });
+    expect(screen.queryByTestId("focus-task-badge-999")).not.toBeInTheDocument();
+
+    const palette = await screen.findByTestId("focus-command-palette");
+    expect(palette).toBeInTheDocument();
+    fireEvent.click(await screen.findByText("Jump to Focus: Hotfix Latency Bug"));
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    const settingsCard = await screen.findByTestId("focus-settings-panel");
+    expect(settingsCard).toHaveTextContent("Focus Stack & Plan DAG");
+    expect(settingsCard).toHaveTextContent("Last route: attach");
+  });
+
+  it("isolates a throwing Focus slot inside PluginErrorBoundary without crashing the host shell", async () => {
+    clearPluginSlotRegistry();
+    registerPluginSlotComponent("focus", "focus-stack-rail", () =>
+      Promise.resolve({
+        default: () => {
+          throw new Error("Simulated Focus panel failure");
+        },
+      }),
+    );
+
+    const store = createConnectedStore({ getFocusState: vi.fn().mockResolvedValue(emptyRoomState(1)) });
+
+    render(
+      <WorkspaceStoreProvider value={store}>
+        <div data-testid="chat-shell-ok">Chat Shell Alive</div>
+        <PluginSlot slot="chat.rightRail" context={{ roomId: 1 }} />
+      </WorkspaceStoreProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("plugin-slot-error-focus-focus-stack-rail")).toBeInTheDocument();
+    });
+    expect(screen.getByTestId("chat-shell-ok")).toBeInTheDocument();
+  });
+});
