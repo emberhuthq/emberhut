@@ -38,8 +38,10 @@ pub use manifest::{
 };
 pub use plugin::EmberhutPlugin;
 pub use readers::{
-    CalendarEventSummary, CalendarReader, MemoryReader, MemorySnapshot, RecallIndexStats,
-    RoomReader, RoomSummary, TaskReader, TaskSummary, TurnMessageSummary, TurnReader,
+    CalendarEventSummary, CalendarReader, DarkStatusReader, DarkStatusSnapshot, HealthReader,
+    HealthSyncSnapshot, MemoryReader, MemorySnapshot, PartiesReader, PartyWithPreview,
+    RecallIndexStats, RoomReader, RoomSummary, TaskReader, TaskSummary, TurnMessageSummary,
+    TurnReader,
 };
 pub use router::PluginRouter;
 pub use storage::{PluginStorageBackend, PluginStoreHandle, SqlParam, SqlRow};
@@ -47,6 +49,12 @@ pub use tools::{
     AnyPluginTool, NoPluginArgs, PluginTool, PluginToolContext, PluginToolOutput,
     PluginToolRegistrar, RegisteredPluginTool, ToolScope,
 };
+
+/// Formats an instant as the wire contract's UTC millisecond RFC 3339 string.
+#[must_use]
+pub fn timestamp_to_api(instant: jiff::Timestamp) -> emberhut_api::time::Timestamp {
+    emberhut_api::time::Timestamp::new(instant.strftime("%Y-%m-%dT%H:%M:%S%.3fZ").to_string())
+}
 
 #[cfg(test)]
 mod tests {
@@ -214,6 +222,21 @@ mod tests {
         }
     }
 
+    #[derive(Debug)]
+    struct DummyPartiesReader;
+
+    impl PartiesReader for DummyPartiesReader {}
+
+    #[derive(Debug)]
+    struct DummyHealthReader;
+
+    impl HealthReader for DummyHealthReader {}
+
+    #[derive(Debug)]
+    struct DummyDarkStatusReader;
+
+    impl DarkStatusReader for DummyDarkStatusReader {}
+
     #[test]
     fn context_enforces_declared_capabilities() {
         let manual_clock = Arc::new(emberhut_core::ManualClock::new(
@@ -225,6 +248,9 @@ mod tests {
             .with_task_reader(Arc::new(DummyTaskReader))
             .with_calendar_reader(Arc::new(DummyCalendarReader))
             .with_memory_reader(Arc::new(DummyMemoryReader))
+            .with_parties_reader(Arc::new(DummyPartiesReader))
+            .with_health_reader(Arc::new(DummyHealthReader))
+            .with_dark_status_reader(Arc::new(DummyDarkStatusReader))
             .build();
         assert_eq!(ctx.clock().now(), manual_clock.now());
         assert_eq!(ctx.time_zone(), &jiff::tz::TimeZone::UTC);
@@ -251,6 +277,27 @@ mod tests {
             })
         ));
         assert!(matches!(
+            ctx.parties_reader(),
+            Err(PluginError::CapabilityDenied {
+                capability: Capability::ReadParties,
+                ..
+            })
+        ));
+        assert!(matches!(
+            ctx.health_reader(),
+            Err(PluginError::CapabilityDenied {
+                capability: Capability::ReadHealth,
+                ..
+            })
+        ));
+        assert!(matches!(
+            ctx.dark_status_reader(),
+            Err(PluginError::CapabilityDenied {
+                capability: Capability::ReadDarkStatus,
+                ..
+            })
+        ));
+        assert!(matches!(
             ctx.plugin_store(),
             Err(PluginError::CapabilityDenied {
                 capability: Capability::PluginStorage,
@@ -266,15 +313,69 @@ mod tests {
         ));
 
         let extended_manifest = PluginManifest {
-            capabilities: &[Capability::ReadCalendar, Capability::ReadMemory],
+            capabilities: &[
+                Capability::ReadCalendar,
+                Capability::ReadMemory,
+                Capability::ReadParties,
+                Capability::ReadHealth,
+                Capability::ReadDarkStatus,
+            ],
             ..MINIMAL_MANIFEST
         };
         let extended_ctx = PluginContext::builder(extended_manifest)
             .with_calendar_reader(Arc::new(DummyCalendarReader))
             .with_memory_reader(Arc::new(DummyMemoryReader))
+            .with_parties_reader(Arc::new(DummyPartiesReader))
+            .with_health_reader(Arc::new(DummyHealthReader))
+            .with_dark_status_reader(Arc::new(DummyDarkStatusReader))
             .build();
         assert!(extended_ctx.calendar_reader().is_ok());
         assert!(extended_ctx.memory_reader().is_ok());
+        assert!(extended_ctx.parties_reader().is_ok());
+        assert!(extended_ctx.health_reader().is_ok());
+        assert!(extended_ctx.dark_status_reader().is_ok());
+    }
+
+    #[tokio::test]
+    async fn vertical_readers_default_methods_return_empty_snapshots() {
+        let parties = DummyPartiesReader;
+        assert_eq!(parties.list_parties(10).await.unwrap(), Vec::new());
+        assert_eq!(
+            parties
+                .get_party(emberhut_core::PartyId::new(1))
+                .await
+                .unwrap(),
+            None
+        );
+        assert_eq!(
+            parties
+                .party_messages(emberhut_core::PartyId::new(1))
+                .await
+                .unwrap(),
+            Vec::new()
+        );
+        assert_eq!(
+            parties.recent_casts(5).await.unwrap(),
+            Vec::<Vec<emberhut_core::party::Persona>>::new()
+        );
+
+        let health = DummyHealthReader;
+        assert_eq!(health.today().await.unwrap(), None);
+        assert_eq!(
+            health.recent_health_days(7).await.unwrap(),
+            Vec::<serde_json::Value>::new()
+        );
+        assert_eq!(
+            health.recent_screentime_days(7).await.unwrap(),
+            Vec::<serde_json::Value>::new()
+        );
+        assert_eq!(
+            health.sync_snapshot().await.unwrap(),
+            HealthSyncSnapshot::default()
+        );
+
+        let dark = DummyDarkStatusReader;
+        assert_eq!(dark.status().await.unwrap(), DarkStatusSnapshot::default());
     }
 
     #[tokio::test]

@@ -136,6 +136,9 @@ const BEARER: &str = "bearer";
         (name = "briefings", description = "Briefings plugin: meeting prep, nightly memory review, and workspace digests"),
         (name = "focus", description = "Focus plugin: discourse focus stack, Sticky-CRP turn routing, and dual task-plan DAG"),
         (name = "memory-plugin", description = "Memory plugin: retrieval orchestration, profile synthesis, pinned cues, and learning observations"),
+        (name = "parties-plugin", description = "Parties plugin: multi-persona defaults, saved persona presets, and party activity telemetry"),
+        (name = "health-plugin", description = "Personal Health plugin: daily health/screen-time summaries, walk-task policy, and sync audit log"),
+        (name = "dark-plugin", description = "Dark Room plugin: off-the-record isolation diagnostics and local-first routing policy"),
         (name = "meta", description = "This document, and the server's health")
     )
 )]

@@ -1,0 +1,165 @@
+import { useEffect, useSyncExternalStore } from "react";
+import type { EmberhutApiClient } from "@/api/client.ts";
+import type { PluginLiveEvent } from "@/api/types.ts";
+import { useWorkspace } from "@/state/WorkspaceContext.tsx";
+
+export interface PluginSummarySnapshot<TSummary> {
+  summary: TSummary | null;
+  loading: boolean;
+  error: string | null;
+}
+
+export interface PluginSummaryStore<TSummary, TConfig> {
+  readonly pluginId: string;
+  subscribe: (listener: () => void) => () => void;
+  getSnapshot: () => PluginSummarySnapshot<TSummary>;
+  reset: () => void;
+  setConfig: (config: TConfig) => void;
+  shouldFetch: (client: EmberhutApiClient) => boolean;
+  refresh: (client: EmberhutApiClient) => Promise<void>;
+}
+
+/** Creates an external summary cache store for a plugin slot (no hooks inside). */
+export function createPluginSummaryStore<TSummary, TConfig>(options: {
+  pluginId: string;
+  fallbackError: string;
+  fetchSummary: (client: EmberhutApiClient) => Promise<TSummary>;
+  applyConfig: (summary: TSummary, config: TConfig) => TSummary;
+}): PluginSummaryStore<TSummary, TConfig> {
+  let snapshot: PluginSummarySnapshot<TSummary> = {
+    summary: null,
+    loading: false,
+    error: null,
+  };
+  let lastClient: EmberhutApiClient | null = null;
+  let inFlight: Promise<void> | null = null;
+  const listeners = new Set<() => void>();
+
+  const emit = () => {
+    for (const listener of listeners) {
+      listener();
+    }
+  };
+
+  const subscribe = (listener: () => void): (() => void) => {
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  };
+
+  const getSnapshot = (): PluginSummarySnapshot<TSummary> => snapshot;
+
+  const reset = (): void => {
+    snapshot = { summary: null, loading: false, error: null };
+    lastClient = null;
+    inFlight = null;
+    emit();
+  };
+
+  const setConfig = (config: TConfig): void => {
+    if (!snapshot.summary) return;
+    snapshot = {
+      ...snapshot,
+      summary: options.applyConfig(snapshot.summary, config),
+    };
+    emit();
+  };
+
+  const shouldFetch = (client: EmberhutApiClient): boolean =>
+    lastClient !== client || (!snapshot.summary && !snapshot.loading && !snapshot.error);
+
+  const refresh = async (client: EmberhutApiClient): Promise<void> => {
+    if (lastClient !== client) {
+      lastClient = client;
+      inFlight = null;
+    }
+    if (inFlight) {
+      return inFlight;
+    }
+
+    snapshot = { ...snapshot, loading: true, error: null };
+    emit();
+
+    inFlight = options
+      .fetchSummary(client)
+      .then((data) => {
+        if (lastClient === client) {
+          snapshot = { summary: data, loading: false, error: null };
+        }
+      })
+      .catch((err: unknown) => {
+        if (lastClient === client) {
+          snapshot = {
+            ...snapshot,
+            loading: false,
+            error: err instanceof Error ? err.message : options.fallbackError,
+          };
+        }
+      })
+      .finally(() => {
+        inFlight = null;
+        emit();
+      });
+
+    return inFlight;
+  };
+
+  return {
+    pluginId: options.pluginId,
+    subscribe,
+    getSnapshot,
+    reset,
+    setConfig,
+    shouldFetch,
+    refresh,
+  };
+}
+
+function latestPluginEventKey(pluginId: string, events: readonly PluginLiveEvent[]): string {
+  for (let i = events.length - 1; i >= 0; i -= 1) {
+    const evt = events[i];
+    if (!evt) continue;
+    if (evt.pluginId === pluginId) {
+      return `${evt.emittedAt}:${evt.topic}:${i}`;
+    }
+  }
+  return "";
+}
+
+/** Shared React hook subscribing to a plugin summary store and refreshing on live SSE events. */
+export function usePluginSummary<TSummary, TConfig>(
+  store: PluginSummaryStore<TSummary, TConfig>,
+  events: readonly PluginLiveEvent[],
+): PluginSummarySnapshot<TSummary> {
+  const client = useWorkspace((s) => s.getClient());
+  const connectionMode = useWorkspace((s) => s.connectionMode);
+  const current = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
+  const eventKey = latestPluginEventKey(store.pluginId, events);
+
+  useEffect(() => {
+    if (!client || connectionMode === "preview") {
+      return;
+    }
+    if (store.shouldFetch(client)) {
+      store.refresh(client).catch(() => undefined);
+    }
+  }, [store, client, connectionMode]);
+
+  useEffect(() => {
+    if (!client || connectionMode === "preview" || !eventKey) {
+      return;
+    }
+    store.refresh(client).catch(() => undefined);
+  }, [store, client, connectionMode, eventKey]);
+
+  return current;
+}
+
+/** Maps plugin health status strings to design-system badge tones. */
+export function pluginHealthTone(status: string): "success" | "warn" | "danger" | "neutral" {
+  if (status === "healthy") return "success";
+  if (status === "degraded") return "warn";
+  if (status === "failed" || status === "circuit_open") return "danger";
+  return "neutral";
+}

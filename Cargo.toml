@@ -21,8 +21,11 @@ emberhut-core = { path = "crates/emberhut-core" }
 emberhut-db = { path = "crates/emberhut-db" }
 emberhut-identity = { path = "crates/emberhut-identity" }
 emberhut-plugin-briefings = { path = "crates/emberhut-plugin-briefings" }
+emberhut-plugin-dark = { path = "crates/emberhut-plugin-dark" }
 emberhut-plugin-focus = { path = "crates/emberhut-plugin-focus" }
+emberhut-plugin-health = { path = "crates/emberhut-plugin-health" }
 emberhut-plugin-memory = { path = "crates/emberhut-plugin-memory" }
+emberhut-plugin-parties = { path = "crates/emberhut-plugin-parties" }
 emberhut-plugin-sdk = { path = "crates/emberhut-plugin-sdk" }
 emberhut-sealed = { path = "crates/emberhut-sealed" }
 emberhut-server = { path = "crates/emberhut-server" }

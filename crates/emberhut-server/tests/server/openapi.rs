@@ -279,6 +279,18 @@ fn the_document_lists_the_slice_s_routes() {
         ("POST", "/api/plugins/memory/config"),
         ("POST", "/api/plugins/memory/cues"),
         ("GET", "/api/plugins/memory/observations"),
+        ("GET", "/api/plugins/parties/summary"),
+        ("POST", "/api/plugins/parties/config"),
+        ("POST", "/api/plugins/parties/presets"),
+        ("GET", "/api/plugins/parties/activity"),
+        ("GET", "/api/plugins/health/summary"),
+        ("POST", "/api/plugins/health/config"),
+        ("GET", "/api/plugins/health/days"),
+        ("GET", "/api/plugins/health/screentime"),
+        ("GET", "/api/plugins/health/sync-log"),
+        ("GET", "/api/plugins/dark/summary"),
+        ("POST", "/api/plugins/dark/config"),
+        ("GET", "/api/plugins/dark/revisions"),
     ]
     .into_iter()
     .map(|(method, path)| (method.to_owned(), path.to_owned()))

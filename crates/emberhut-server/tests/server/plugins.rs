@@ -14,20 +14,18 @@ pub(crate) async fn plugins_route_lists_registered_plugins_and_requires_sign_in(
     let reply = app.call(Call::get(paths::PLUGINS).token(&session)).await;
     assert_eq!(reply.status, 200);
     let page: PluginsPage = reply.read_as();
-    assert_eq!(page.plugins.len(), 3);
-    let focus = page.plugins.iter().find(|p| p.id == "focus").unwrap();
-    assert!(focus.enabled);
-    assert_eq!(focus.route_prefix.as_deref(), Some("/api/plugins/focus"));
-    assert_eq!(focus.health.status, PluginHealthStatus::Healthy);
-    let briefings = page.plugins.iter().find(|p| p.id == "briefings").unwrap();
-    assert!(briefings.enabled);
-    assert_eq!(
-        briefings.route_prefix.as_deref(),
-        Some("/api/plugins/briefings")
-    );
-    assert_eq!(briefings.health.status, PluginHealthStatus::Healthy);
-    let memory = page.plugins.iter().find(|p| p.id == "memory").unwrap();
-    assert!(memory.enabled);
-    assert_eq!(memory.route_prefix.as_deref(), Some("/api/plugins/memory"));
-    assert_eq!(memory.health.status, PluginHealthStatus::Healthy);
+    assert_eq!(page.plugins.len(), 6);
+    for (id, prefix) in [
+        ("focus", "/api/plugins/focus"),
+        ("briefings", "/api/plugins/briefings"),
+        ("memory", "/api/plugins/memory"),
+        ("parties", "/api/plugins/parties"),
+        ("health", "/api/plugins/health"),
+        ("dark", "/api/plugins/dark"),
+    ] {
+        let plugin = page.plugins.iter().find(|p| p.id == id).unwrap();
+        assert!(plugin.enabled, "{id} should be enabled");
+        assert_eq!(plugin.route_prefix.as_deref(), Some(prefix), "{id}");
+        assert_eq!(plugin.health.status, PluginHealthStatus::Healthy, "{id}");
+    }
 }

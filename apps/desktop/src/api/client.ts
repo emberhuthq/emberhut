@@ -50,8 +50,12 @@ import type {
   ClaudeAccount,
   ClaudeCliStatus,
   ConnectProbeResponse,
+  DarkConfigUpdateRequest,
+  DarkConfigView,
   DarkEvent,
+  DarkRevisionsResponse,
   DarkRoom,
+  DarkSummaryResponse,
   DropNodeLinkReply,
   EmberModel,
   EmberModelChange,
@@ -69,7 +73,12 @@ import type {
   FolderListing,
   FolderRoots,
   ForgetPreview,
+  HealthConfigUpdateRequest,
+  HealthConfigView,
+  HealthDaysResponse,
+  HealthPluginSummaryResponse,
   HealthResponse,
+  HealthSyncLogResponse,
   Issue,
   JobAction,
   JobsPage,
@@ -101,9 +110,14 @@ import type {
   PairRequest,
   PairingCode,
   ParsedFilter,
+  PartiesActivityResponse,
+  PartiesConfigUpdateRequest,
+  PartiesConfigView,
   PartiesPage,
+  PartiesSummaryResponse,
   PartyEvent,
   PartyPage,
+  PartyPresetActionRequest,
   PartyReply,
   PinMessageReply,
   PluginLiveEvent,
@@ -126,6 +140,7 @@ import type {
   RunnersPage,
   RunnerSession,
   ScheduledPage,
+  ScreenTimeDaysResponse,
   SessionHead,
   SessionMoved,
   SessionSendResult,
@@ -542,6 +557,64 @@ export class EmberhutApiClient {
     if (params?.kind) query.kind = params.kind;
     if (params?.limit !== undefined) query.limit = params.limit;
     return this.get<MemoryObservationsResponse>("/api/plugins/memory/observations", query, signal ? { signal } : undefined);
+  }
+
+  getPartiesPluginSummary(signal?: AbortSignal): Promise<PartiesSummaryResponse> {
+    return this.get<PartiesSummaryResponse>("/api/plugins/parties/summary", undefined, signal ? { signal } : undefined);
+  }
+
+  updatePartiesPluginConfig(request: PartiesConfigUpdateRequest): Promise<PartiesConfigView> {
+    return this.post<PartiesConfigView>("/api/plugins/parties/config", request);
+  }
+
+  mutatePartiesPreset(request: PartyPresetActionRequest): Promise<PartiesSummaryResponse> {
+    return this.post<PartiesSummaryResponse>("/api/plugins/parties/presets", request);
+  }
+
+  getPartiesPluginActivity(params?: { limit?: number }, signal?: AbortSignal): Promise<PartiesActivityResponse> {
+    const query: Record<string, string | number> = {};
+    if (params?.limit !== undefined) query.limit = params.limit;
+    return this.get<PartiesActivityResponse>("/api/plugins/parties/activity", query, signal ? { signal } : undefined);
+  }
+
+  getHealthPluginSummary(signal?: AbortSignal): Promise<HealthPluginSummaryResponse> {
+    return this.get<HealthPluginSummaryResponse>("/api/plugins/health/summary", undefined, signal ? { signal } : undefined);
+  }
+
+  updateHealthPluginConfig(request: HealthConfigUpdateRequest): Promise<HealthConfigView> {
+    return this.post<HealthConfigView>("/api/plugins/health/config", request);
+  }
+
+  getHealthPluginDays(params?: { days?: number }, signal?: AbortSignal): Promise<HealthDaysResponse> {
+    const query: Record<string, string | number> = {};
+    if (params?.days !== undefined) query.days = params.days;
+    return this.get<HealthDaysResponse>("/api/plugins/health/days", query, signal ? { signal } : undefined);
+  }
+
+  getHealthPluginScreenTime(params?: { days?: number }, signal?: AbortSignal): Promise<ScreenTimeDaysResponse> {
+    const query: Record<string, string | number> = {};
+    if (params?.days !== undefined) query.days = params.days;
+    return this.get<ScreenTimeDaysResponse>("/api/plugins/health/screentime", query, signal ? { signal } : undefined);
+  }
+
+  getHealthPluginSyncLog(params?: { limit?: number }, signal?: AbortSignal): Promise<HealthSyncLogResponse> {
+    const query: Record<string, string | number> = {};
+    if (params?.limit !== undefined) query.limit = params.limit;
+    return this.get<HealthSyncLogResponse>("/api/plugins/health/sync-log", query, signal ? { signal } : undefined);
+  }
+
+  getDarkPluginSummary(signal?: AbortSignal): Promise<DarkSummaryResponse> {
+    return this.get<DarkSummaryResponse>("/api/plugins/dark/summary", undefined, signal ? { signal } : undefined);
+  }
+
+  updateDarkPluginConfig(request: DarkConfigUpdateRequest): Promise<DarkConfigView> {
+    return this.post<DarkConfigView>("/api/plugins/dark/config", request);
+  }
+
+  getDarkPluginRevisions(params?: { limit?: number }, signal?: AbortSignal): Promise<DarkRevisionsResponse> {
+    const query: Record<string, string | number> = {};
+    if (params?.limit !== undefined) query.limit = params.limit;
+    return this.get<DarkRevisionsResponse>("/api/plugins/dark/revisions", query, signal ? { signal } : undefined);
   }
 
   postTheme(change: ThemeChange): Promise<ThemePage> {

@@ -1,16 +1,19 @@
 //! Capability-gated read-only kernel reader traits (`TaskReader`, `RoomReader`, `TurnReader`,
-//! `CalendarReader`, `MemoryReader`).
+//! `CalendarReader`, `MemoryReader`, `PartiesReader`, `HealthReader`, `DarkStatusReader`).
 
 use std::fmt;
 
+use emberhut_api::health_today::HealthToday;
 use emberhut_core::memory::facts::Fact;
 use emberhut_core::memory::forget::Tombstone;
 use emberhut_core::memory::learning::{Correction, Lesson, Trial};
 use emberhut_core::memory::recall::{Filter, Found};
+use emberhut_core::party::{Party, PartyMessage, Persona};
 use emberhut_core::task::{ProjectId, Status, TaskId};
-use emberhut_core::{MessageId, RoomId};
+use emberhut_core::{MessageId, PartyId, RoomId};
 use futures_util::future::BoxFuture;
 use jiff::Timestamp;
+use serde_json::Value;
 
 use crate::error::PluginError;
 
@@ -195,5 +198,109 @@ pub trait MemoryReader: Send + Sync + fmt::Debug {
     /// Resolves a project's display name by identifier.
     fn project_name(&self, _id: ProjectId) -> BoxFuture<'_, Result<Option<String>, PluginError>> {
         Box::pin(async { Ok(None) })
+    }
+}
+
+/// Party row paired with its formatted preview line (`Name: last text`).
+pub type PartyWithPreview = (Party, Option<String>);
+
+/// Read-only access to parties, messages, and past casts, injected on `PluginContext` for
+/// `Capability::ReadParties`.
+pub trait PartiesReader: Send + Sync + fmt::Debug {
+    /// Lists up to `limit` parties (newest updated first) along with their preview line.
+    fn list_parties(
+        &self,
+        _limit: u64,
+    ) -> BoxFuture<'_, Result<Vec<PartyWithPreview>, PluginError>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    /// Fetches a single party by identifier.
+    fn get_party(&self, _id: PartyId) -> BoxFuture<'_, Result<Option<Party>, PluginError>> {
+        Box::pin(async { Ok(None) })
+    }
+
+    /// Lists all messages said in party `id`, oldest first.
+    fn party_messages(
+        &self,
+        _id: PartyId,
+    ) -> BoxFuture<'_, Result<Vec<PartyMessage>, PluginError>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    /// Returns persona casts from the newest `limit` parties, newest first.
+    fn recent_casts(&self, _limit: u64) -> BoxFuture<'_, Result<Vec<Vec<Persona>>, PluginError>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+}
+
+/// Read-only snapshot of personal health and screen-time sync metadata exposed to plugins holding
+/// `Capability::ReadHealth`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct HealthSyncSnapshot {
+    /// RFC 3339 timestamp when the phone last sent health days.
+    pub health_at: Option<String>,
+    /// RFC 3339 timestamp when the Mac helper last sent screen time.
+    pub screentime_at: Option<String>,
+    /// Phone IANA time zone name if known.
+    pub time_zone: Option<String>,
+    /// Daily steps target currently configured.
+    pub steps_target: f64,
+    /// Optional reason why the phone last sent zero days.
+    pub not_sent_why: Option<String>,
+    /// RFC 3339 timestamp when the phone reported `not_sent_why`.
+    pub not_sent_at: Option<String>,
+    /// Count of days on which a walk has closed or logged a task.
+    pub logged_walk_days: usize,
+}
+
+/// Read-only access to personal health summaries and screen-time totals, injected on
+/// `PluginContext` for `Capability::ReadHealth`.
+pub trait HealthReader: Send + Sync + fmt::Debug {
+    /// Returns today's health summary and open walk tasks.
+    fn today(&self) -> BoxFuture<'_, Result<Option<HealthToday>, PluginError>> {
+        Box::pin(async { Ok(None) })
+    }
+
+    /// Returns up to `limit` newest daily health summary JSON objects.
+    fn recent_health_days(&self, _limit: u64) -> BoxFuture<'_, Result<Vec<Value>, PluginError>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    /// Returns screen-time entries for the last `days` UTC days.
+    fn recent_screentime_days(&self, _days: i64) -> BoxFuture<'_, Result<Vec<Value>, PluginError>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    /// Returns current sync timestamps, phone status, and steps target metadata.
+    fn sync_snapshot(&self) -> BoxFuture<'_, Result<HealthSyncSnapshot, PluginError>> {
+        Box::pin(async { Ok(HealthSyncSnapshot::default()) })
+    }
+}
+
+/// Non-sensitive operational status snapshot of the off-the-record Dark room, exposed to plugins
+/// holding `Capability::ReadDarkStatus` (never exposes chat text or message history).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DarkStatusSnapshot {
+    /// Configured cloud fallback model display label.
+    pub cloud_label: String,
+    /// Configured local model display label, if any.
+    pub local_label: Option<String>,
+    /// Whether a local model endpoint is configured.
+    pub local_configured: bool,
+    /// Whether a Dark room reply or clear operation is currently in flight.
+    pub busy: bool,
+    /// Whether the isolated `dark.db` file has been created on disk.
+    pub store_initialized: bool,
+    /// Isolated SQLite file name (`dark.db`).
+    pub isolated_file_name: String,
+}
+
+/// Read-only non-sensitive status reader for the off-the-record Dark room, injected on
+/// `PluginContext` for `Capability::ReadDarkStatus`.
+pub trait DarkStatusReader: Send + Sync + fmt::Debug {
+    /// Reads non-sensitive routing and isolation status without opening `dark.db`.
+    fn status(&self) -> BoxFuture<'_, Result<DarkStatusSnapshot, PluginError>> {
+        Box::pin(async { Ok(DarkStatusSnapshot::default()) })
     }
 }

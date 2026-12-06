@@ -22,9 +22,10 @@ use emberhut_api::time::Timestamp as ApiTimestamp;
 use emberhut_core::Clock;
 use emberhut_db::{Database, PluginMigrationInput, SettingKey};
 use emberhut_plugin_sdk::{
-    CalendarReader, Capability, EmberhutPlugin, HookRegistrar, MemoryReader, PluginContext,
-    PluginError, PluginHealth, PluginHealthStatus, PluginManifest, PluginRouter, PluginSlotKind,
-    PluginStoreHandle, PluginToolRegistrar, is_valid_plugin_id, table_prefix,
+    CalendarReader, Capability, DarkStatusReader, EmberhutPlugin, HealthReader, HookRegistrar,
+    MemoryReader, PartiesReader, PluginContext, PluginError, PluginHealth, PluginHealthStatus,
+    PluginManifest, PluginRouter, PluginSlotKind, PluginStoreHandle, PluginToolRegistrar,
+    is_valid_plugin_id, table_prefix,
 };
 use jiff::tz::TimeZone;
 use utoipa_axum::router::OpenApiRouter;
@@ -38,8 +39,8 @@ pub use hook_bus::{
     format_context_frames, pack_context_frames,
 };
 pub use readers::{
-    DbPluginStorage, KernelCalendarReader, KernelMemoryReader, KernelRoomReader, KernelTaskReader,
-    KernelTurnReader,
+    DbPluginStorage, KernelCalendarReader, KernelDarkStatusReader, KernelHealthReader,
+    KernelMemoryReader, KernelPartiesReader, KernelRoomReader, KernelTaskReader, KernelTurnReader,
 };
 pub use tool_registry::ToolRegistry;
 
@@ -50,6 +51,9 @@ pub fn builtin_plugins() -> Vec<Arc<dyn EmberhutPlugin>> {
         Arc::new(emberhut_plugin_focus::FocusPlugin::new()),
         Arc::new(emberhut_plugin_briefings::BriefingsPlugin::new()),
         Arc::new(emberhut_plugin_memory::MemoryPlugin::new()),
+        Arc::new(emberhut_plugin_parties::PartiesPlugin::new()),
+        Arc::new(emberhut_plugin_health::HealthPlugin::new()),
+        Arc::new(emberhut_plugin_dark::DarkPlugin::new()),
     ]
 }
 
@@ -76,6 +80,9 @@ pub struct PluginRegistry {
     time_zone: Arc<OnceLock<TimeZone>>,
     calendar_reader: Arc<OnceLock<Arc<dyn CalendarReader>>>,
     memory_reader: Arc<OnceLock<Arc<dyn MemoryReader>>>,
+    parties_reader: Arc<OnceLock<Arc<dyn PartiesReader>>>,
+    health_reader: Arc<OnceLock<Arc<dyn HealthReader>>>,
+    dark_status_reader: Arc<OnceLock<Arc<dyn DarkStatusReader>>>,
     plugins: Arc<Vec<Arc<dyn EmberhutPlugin>>>,
     registered: Arc<RwLock<Vec<RegisteredPlugin>>>,
     mounted_routes: Arc<RwLock<MountedRoutes>>,
@@ -136,6 +143,9 @@ impl PluginRegistry {
             time_zone: Arc::new(OnceLock::new()),
             calendar_reader: Arc::new(OnceLock::new()),
             memory_reader: Arc::new(OnceLock::new()),
+            parties_reader: Arc::new(OnceLock::new()),
+            health_reader: Arc::new(OnceLock::new()),
+            dark_status_reader: Arc::new(OnceLock::new()),
             plugins: Arc::new(plugins),
             registered: Arc::default(),
             mounted_routes: Arc::default(),
@@ -160,6 +170,22 @@ impl PluginRegistry {
     /// Binds a read-only [`MemoryReader`] for plugins declaring [`Capability::ReadMemory`].
     pub fn use_memory_reader(&self, reader: Arc<dyn MemoryReader>) {
         drop(self.memory_reader.set(reader));
+    }
+
+    /// Binds a read-only [`PartiesReader`] for plugins declaring [`Capability::ReadParties`].
+    pub fn use_parties_reader(&self, reader: Arc<dyn PartiesReader>) {
+        drop(self.parties_reader.set(reader));
+    }
+
+    /// Binds a read-only [`HealthReader`] for plugins declaring [`Capability::ReadHealth`].
+    pub fn use_health_reader(&self, reader: Arc<dyn HealthReader>) {
+        drop(self.health_reader.set(reader));
+    }
+
+    /// Binds a non-sensitive [`DarkStatusReader`] for plugins declaring
+    /// [`Capability::ReadDarkStatus`].
+    pub fn use_dark_status_reader(&self, reader: Arc<dyn DarkStatusReader>) {
+        drop(self.dark_status_reader.set(reader));
     }
 
     /// Returns a typed reference to a registered built-in plugin by `id`, if present.
@@ -354,6 +380,30 @@ impl PluginRegistry {
                 .cloned()
                 .unwrap_or_else(|| Arc::new(readers::EmptyMemoryReader));
             builder = builder.with_memory_reader(reader);
+        }
+        if manifest.has_capability(Capability::ReadParties) {
+            let reader = self
+                .parties_reader
+                .get()
+                .cloned()
+                .unwrap_or_else(|| Arc::new(readers::EmptyPartiesReader));
+            builder = builder.with_parties_reader(reader);
+        }
+        if manifest.has_capability(Capability::ReadHealth) {
+            let reader = self
+                .health_reader
+                .get()
+                .cloned()
+                .unwrap_or_else(|| Arc::new(readers::EmptyHealthReader));
+            builder = builder.with_health_reader(reader);
+        }
+        if manifest.has_capability(Capability::ReadDarkStatus) {
+            let reader = self
+                .dark_status_reader
+                .get()
+                .cloned()
+                .unwrap_or_else(|| Arc::new(readers::EmptyDarkStatusReader));
+            builder = builder.with_dark_status_reader(reader);
         }
         if manifest.has_capability(Capability::PluginStorage) {
             builder = builder.with_plugin_store(PluginStoreHandle::new(Arc::new(

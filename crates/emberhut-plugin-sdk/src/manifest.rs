@@ -83,6 +83,13 @@ pub enum Capability {
     ReadCalendar,
     /// Read memory trials, corrections, and pending facts via [`crate::readers::MemoryReader`].
     ReadMemory,
+    /// Read parties, messages, and recent casts via [`crate::readers::PartiesReader`].
+    ReadParties,
+    /// Read personal health and screen-time summaries via [`crate::readers::HealthReader`].
+    ReadHealth,
+    /// Read non-sensitive off-the-record room operational status via
+    /// [`crate::readers::DarkStatusReader`] (never chat content).
+    ReadDarkStatus,
     /// Subscribe to inbound signals via `on_signal_event`.
     ReadSignals,
     /// Inject prompt context frames via `before_turn_context`.
@@ -109,6 +116,9 @@ impl Capability {
             Self::ReadTurns => "read_turns",
             Self::ReadCalendar => "read_calendar",
             Self::ReadMemory => "read_memory",
+            Self::ReadParties => "read_parties",
+            Self::ReadHealth => "read_health",
+            Self::ReadDarkStatus => "read_dark_status",
             Self::ReadSignals => "read_signals",
             Self::InjectTurnContext => "inject_turn_context",
             Self::ObserveTurns => "observe_turns",

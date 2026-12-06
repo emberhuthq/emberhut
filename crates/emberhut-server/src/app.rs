@@ -791,6 +791,14 @@ impl AppState {
         plugins.use_calendar_reader(Arc::new(crate::plugins::KernelCalendarReader::new(
             personal.calendar.clone(),
         )));
+        if let Some(plugin) = plugins.plugin_as::<emberhut_plugin_health::HealthPlugin>(
+            emberhut_plugin_health::HEALTH_PLUGIN_ID,
+        ) {
+            personal.health_data.use_plugin(plugin.clone());
+        }
+        plugins.use_health_reader(Arc::new(crate::plugins::KernelHealthReader::new(
+            personal.health_data.clone(),
+        )));
         routines.use_hooks(plugins.hooks().clone());
         let briefings = plugins
             .plugin_as::<emberhut_plugin_briefings::BriefingsPlugin>(
@@ -1110,6 +1118,22 @@ impl AppState {
                 room_reminders,
             },
         );
+        if let Some(plugin) = plugins.plugin_as::<emberhut_plugin_parties::PartiesPlugin>(
+            emberhut_plugin_parties::PARTIES_PLUGIN_ID,
+        ) {
+            parties.use_plugin(plugin.clone());
+        }
+        if let Some(plugin) = plugins
+            .plugin_as::<emberhut_plugin_dark::DarkPlugin>(emberhut_plugin_dark::DARK_PLUGIN_ID)
+        {
+            dark.use_plugin(plugin.clone());
+        }
+        plugins.use_parties_reader(Arc::new(crate::plugins::KernelPartiesReader::new(
+            parties.clone(),
+        )));
+        plugins.use_dark_status_reader(Arc::new(crate::plugins::KernelDarkStatusReader::new(
+            dark.clone(),
+        )));
         let meeting_prep = crate::services::meeting_prep::MeetingPrep::new(
             personal.calendar.clone(),
             tasks.clone(),

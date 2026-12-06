@@ -12853,6 +12853,655 @@
           }
         ]
       }
+    },
+    "/api/plugins/parties/summary": {
+      "get": {
+        "tags": [
+          "parties-plugin"
+        ],
+        "summary": "Workspace-wide Parties status, active party telemetry, default caps, custom persona presets,\nand recent party lifecycle events.",
+        "operationId": "get_summary",
+        "responses": {
+          "200": {
+            "description": "Parties plugin status and summary",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartiesSummaryResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/plugins/parties/config": {
+      "post": {
+        "tags": [
+          "parties-plugin"
+        ],
+        "summary": "Update Parties plugin turn-context injection and default party caps/model.",
+        "operationId": "post_config",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PartiesConfigUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Updated Parties configuration",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartiesConfigView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid configuration values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/plugins/parties/presets": {
+      "post": {
+        "tags": [
+          "parties-plugin"
+        ],
+        "summary": "Create, update, or delete a saved custom persona preset.",
+        "operationId": "post_presets",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PartyPresetActionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Updated Parties summary after preset mutation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartiesSummaryResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid preset payload or action",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Target persona preset not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/plugins/parties/activity": {
+      "get": {
+        "tags": [
+          "parties-plugin"
+        ],
+        "summary": "Inspect persisted party lifecycle activity rows.",
+        "operationId": "get_activity",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "path",
+            "description": "Maximum activity entries to return (`1..=100`, defaults to `25`).",
+            "required": true,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Persisted party activity log",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartiesActivityResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query parameter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/plugins/health/summary": {
+      "get": {
+        "tags": [
+          "health-plugin"
+        ],
+        "summary": "Workspace-wide Personal Health plugin summary, today's metrics, sync timestamps, and policy.",
+        "operationId": "get_summary",
+        "responses": {
+          "200": {
+            "description": "Personal Health plugin status and summary",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthPluginSummaryResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/plugins/health/config": {
+      "post": {
+        "tags": [
+          "health-plugin"
+        ],
+        "summary": "Update Personal Health plugin context injection, walk closure policy, and steps/walk targets.",
+        "operationId": "post_config",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HealthConfigUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Updated Personal Health configuration",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthConfigView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid configuration values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/plugins/health/days": {
+      "get": {
+        "tags": [
+          "health-plugin"
+        ],
+        "summary": "Read recent daily Apple Health summaries stored by the owner's phone.",
+        "operationId": "get_days",
+        "parameters": [
+          {
+            "name": "days",
+            "in": "path",
+            "description": "Number of days to return (`1..=90`, defaults to `7`).",
+            "required": true,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Recent daily Apple Health summaries",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthDaysResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query parameter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/plugins/health/screentime": {
+      "get": {
+        "tags": [
+          "health-plugin"
+        ],
+        "summary": "Read recent Screen Time summaries per day and device from the Mac helper.",
+        "operationId": "get_screentime",
+        "parameters": [
+          {
+            "name": "days",
+            "in": "path",
+            "description": "Number of days to return (`1..=90`, defaults to `7`).",
+            "required": true,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Recent Screen Time summaries",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScreenTimeDaysResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query parameter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/plugins/health/sync-log": {
+      "get": {
+        "tags": [
+          "health-plugin"
+        ],
+        "summary": "Inspect persisted ingestion sync events and automatic walk-task closures.",
+        "operationId": "get_sync_log",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "path",
+            "description": "Maximum sync/closure rows per list (`1..=100`, defaults to `20`).",
+            "required": true,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Persisted sync and walk closure events",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthSyncLogResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query parameter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/plugins/dark/summary": {
+      "get": {
+        "tags": [
+          "dark-plugin"
+        ],
+        "summary": "Non-sensitive Dark Room isolation diagnostics, model routing status, and policy settings.",
+        "operationId": "get_summary",
+        "responses": {
+          "200": {
+            "description": "Non-sensitive Dark Room status and policy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DarkSummaryResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/plugins/dark/config": {
+      "post": {
+        "tags": [
+          "dark-plugin"
+        ],
+        "summary": "Update Dark Room local-first routing and local model sampling parameters.",
+        "operationId": "post_config",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DarkConfigUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Updated Dark Room routing policy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DarkConfigView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid configuration values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/plugins/dark/revisions": {
+      "get": {
+        "tags": [
+          "dark-plugin"
+        ],
+        "summary": "List non-sensitive Dark Room routing & sampling policy revisions.",
+        "operationId": "get_revisions",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "path",
+            "description": "Maximum number of policy revisions to return (`1..=50`, defaults to `20`).",
+            "required": true,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Dark Room policy revision history",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DarkRevisionsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query parameter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -17746,6 +18395,104 @@
           }
         }
       },
+      "DarkConfigUpdateRequest": {
+        "type": "object",
+        "description": "Partial update request for `POST /api/plugins/dark/config`.",
+        "properties": {
+          "preferLocal": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Prefer local model first when configured."
+          },
+          "allowCloudFallback": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Allow fallback to cloud model when local is offline or fails before first token."
+          },
+          "localTemperature": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Local model sampling temperature (`0.0..=2.0`)."
+          },
+          "localTopK": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Local model top-k (`1..=200`).",
+            "minimum": 0
+          },
+          "localRepeatPenalty": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Local model repetition penalty (`0.5..=2.0`)."
+          },
+          "localMaxTokens": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Local model max generation tokens (`256..=32768`).",
+            "minimum": 0
+          }
+        }
+      },
+      "DarkConfigView": {
+        "type": "object",
+        "description": "Persisted local-first routing and local-model sampling policy for `DarkPlugin`.",
+        "required": [
+          "preferLocal",
+          "allowCloudFallback",
+          "localTemperature",
+          "localTopK",
+          "localRepeatPenalty",
+          "localMaxTokens"
+        ],
+        "properties": {
+          "preferLocal": {
+            "type": "boolean",
+            "description": "Whether the local model is tried before cloud fallback when configured."
+          },
+          "allowCloudFallback": {
+            "type": "boolean",
+            "description": "Whether the cloud model is allowed when local is down or fails before writing text."
+          },
+          "localTemperature": {
+            "type": "number",
+            "format": "double",
+            "description": "Local model sampling temperature (`0.0..=2.0`, default `0.1`)."
+          },
+          "localTopK": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Local model top-k sampling (`1..=200`, default `50`).",
+            "minimum": 0
+          },
+          "localRepeatPenalty": {
+            "type": "number",
+            "format": "double",
+            "description": "Local model repetition penalty (`0.5..=2.0`, default `1.05`)."
+          },
+          "localMaxTokens": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Local model max generation tokens (`256..=32768`, default `8192`).",
+            "minimum": 0
+          }
+        }
+      },
       "DarkEvent": {
         "type": "object",
         "description": "An event of the answer's stream: one of its fields.",
@@ -17784,6 +18531,39 @@
           }
         }
       },
+      "DarkIsolationGuaranteesView": {
+        "type": "object",
+        "description": "Structural isolation guarantees enforced for the off-the-record room.",
+        "required": [
+          "isolatedFileName",
+          "excludedFromBackups",
+          "zeroAssistantTools",
+          "zeroTurnHooks",
+          "storeInitialized"
+        ],
+        "properties": {
+          "isolatedFileName": {
+            "type": "string",
+            "description": "Separate SQLite database filename (`dark.db`, excluded from backups)."
+          },
+          "excludedFromBackups": {
+            "type": "boolean",
+            "description": "Always `true`: `dark.db` is excluded from server database backups."
+          },
+          "zeroAssistantTools": {
+            "type": "boolean",
+            "description": "Always `true`: `DarkPlugin` registers zero assistant MCP tools."
+          },
+          "zeroTurnHooks": {
+            "type": "boolean",
+            "description": "Always `true`: `DarkPlugin` registers zero turn or memory lifecycle hooks."
+          },
+          "storeInitialized": {
+            "type": "boolean",
+            "description": "Whether `dark.db` currently exists on disk (checked without opening it)."
+          }
+        }
+      },
       "DarkMessage": {
         "type": "object",
         "description": "A message in the Dark room.",
@@ -17817,6 +18597,61 @@
         "format": "int64",
         "description": "A message in the Dark room."
       },
+      "DarkPolicyRevisionView": {
+        "type": "object",
+        "description": "Persisted routing policy revision row in `plugin_dark_policy_revisions`.",
+        "required": [
+          "revisionId",
+          "preferLocal",
+          "allowCloudFallback",
+          "localTemperature",
+          "localTopK",
+          "localRepeatPenalty",
+          "localMaxTokens",
+          "updatedAt"
+        ],
+        "properties": {
+          "revisionId": {
+            "type": "string",
+            "description": "Unique revision identifier."
+          },
+          "preferLocal": {
+            "type": "boolean",
+            "description": "Whether local model is tried first."
+          },
+          "allowCloudFallback": {
+            "type": "boolean",
+            "description": "Whether cloud fallback is enabled."
+          },
+          "localTemperature": {
+            "type": "number",
+            "format": "double",
+            "description": "Local sampling temperature."
+          },
+          "localTopK": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Local sampling top-k.",
+            "minimum": 0
+          },
+          "localRepeatPenalty": {
+            "type": "number",
+            "format": "double",
+            "description": "Local sampling repetition penalty."
+          },
+          "localMaxTokens": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Local max tokens.",
+            "minimum": 0
+          },
+          "updatedAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Timestamp in Unix seconds."
+          }
+        }
+      },
       "DarkRequest": {
         "type": "object",
         "description": "`POST /api/dark`: a message to the model.",
@@ -17827,6 +18662,22 @@
           "text": {
             "type": "string",
             "description": "The message; not blank."
+          }
+        }
+      },
+      "DarkRevisionsResponse": {
+        "type": "object",
+        "description": "Response returned by `GET /api/plugins/dark/revisions`.",
+        "required": [
+          "revisions"
+        ],
+        "properties": {
+          "revisions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DarkPolicyRevisionView"
+            },
+            "description": "Policy revision history, newest first."
           }
         }
       },
@@ -17868,6 +18719,111 @@
               "$ref": "#/components/schemas/DarkMessage"
             },
             "description": "What was said, oldest first."
+          }
+        }
+      },
+      "DarkRoutingStatusView": {
+        "type": "object",
+        "description": "Non-sensitive live model routing metadata for `/api/dark`.",
+        "required": [
+          "cloudLabel",
+          "localConfigured",
+          "busy"
+        ],
+        "properties": {
+          "cloudLabel": {
+            "type": "string",
+            "description": "Configured cloud fallback label."
+          },
+          "localLabel": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Configured local model label, if any."
+          },
+          "localConfigured": {
+            "type": "boolean",
+            "description": "Whether a local model endpoint is configured."
+          },
+          "busy": {
+            "type": "boolean",
+            "description": "Whether a Dark room reply or clear operation is currently running."
+          }
+        }
+      },
+      "DarkSummaryResponse": {
+        "type": "object",
+        "description": "Non-sensitive Dark Room plugin status returned by `GET /api/plugins/dark/summary`.",
+        "required": [
+          "pluginId",
+          "config",
+          "isolation",
+          "routing",
+          "telemetry",
+          "revisionsCount"
+        ],
+        "properties": {
+          "pluginId": {
+            "type": "string",
+            "description": "Canonical plugin identifier (`\"dark\"`)."
+          },
+          "config": {
+            "$ref": "#/components/schemas/DarkConfigView",
+            "description": "Current Dark Room routing & local sampling policy."
+          },
+          "isolation": {
+            "$ref": "#/components/schemas/DarkIsolationGuaranteesView",
+            "description": "Isolation invariants verified by the kernel."
+          },
+          "routing": {
+            "$ref": "#/components/schemas/DarkRoutingStatusView",
+            "description": "Non-sensitive model routing status."
+          },
+          "telemetry": {
+            "$ref": "#/components/schemas/DarkTelemetryView",
+            "description": "Aggregate in-memory counters."
+          },
+          "revisionsCount": {
+            "type": "integer",
+            "description": "Number of policy revisions stored in `plugin_dark_policy_revisions`.",
+            "minimum": 0
+          }
+        }
+      },
+      "DarkTelemetryView": {
+        "type": "object",
+        "description": "Aggregate in-memory counters (never persisted alongside prompts or chat history).",
+        "required": [
+          "localReplies",
+          "cloudFallbacks",
+          "clears",
+          "configUpdates"
+        ],
+        "properties": {
+          "localReplies": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Replies served by the local model in this process.",
+            "minimum": 0
+          },
+          "cloudFallbacks": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Replies served via cloud fallback in this process.",
+            "minimum": 0
+          },
+          "clears": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Room clears executed in this process.",
+            "minimum": 0
+          },
+          "configUpdates": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Policy revisions persisted in `plugin_dark_policy_revisions`.",
+            "minimum": 0
           }
         }
       },
@@ -20678,6 +21634,287 @@
           }
         }
       },
+      "HealthConfigUpdateRequest": {
+        "type": "object",
+        "description": "Partial update request for `POST /api/plugins/health/config`.",
+        "properties": {
+          "turnContextEnabled": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Enable or disable health context injection on health-related turns."
+          },
+          "autoCloseWalkTasks": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Enable or disable automatic walk task closure/logging on upload."
+          },
+          "stepsTarget": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Daily steps target (`500..=100_000`)."
+          },
+          "minWalkMinutes": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Minimum walk/exercise duration in minutes (`5..=240`)."
+          }
+        }
+      },
+      "HealthConfigView": {
+        "type": "object",
+        "description": "Persisted configuration switches and thresholds for `HealthPlugin`.",
+        "required": [
+          "turnContextEnabled",
+          "autoCloseWalkTasks",
+          "stepsTarget",
+          "minWalkMinutes"
+        ],
+        "properties": {
+          "turnContextEnabled": {
+            "type": "boolean",
+            "description": "Whether `before_turn_context` injects today's health numbers on health-related prompts."
+          },
+          "autoCloseWalkTasks": {
+            "type": "boolean",
+            "description": "Whether uploaded walks automatically close or log tasks in the `\"Health\"` project."
+          },
+          "stepsTarget": {
+            "type": "number",
+            "format": "double",
+            "description": "Daily step target (`500..=100_000`, defaults to `8000`)."
+          },
+          "minWalkMinutes": {
+            "type": "number",
+            "format": "double",
+            "description": "Minimum walk/exercise duration in minutes (`5..=240`, defaults to `20`)."
+          }
+        }
+      },
+      "HealthCountsView": {
+        "type": "object",
+        "description": "Aggregate plugin counters.",
+        "required": [
+          "syncEventsCount",
+          "walkClosuresCount",
+          "contextFramesServed",
+          "taskEventsObserved"
+        ],
+        "properties": {
+          "syncEventsCount": {
+            "type": "integer",
+            "description": "Recorded ingestion sync events in `plugin_health_sync_events`.",
+            "minimum": 0
+          },
+          "walkClosuresCount": {
+            "type": "integer",
+            "description": "Recorded walk task closures/logs in `plugin_health_walk_closures`.",
+            "minimum": 0
+          },
+          "contextFramesServed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Total `ContextFrame` items served via `before_turn_context` in this process.",
+            "minimum": 0
+          },
+          "taskEventsObserved": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Total task lifecycle events observed via `on_task_event` in this process.",
+            "minimum": 0
+          }
+        }
+      },
+      "HealthDaysResponse": {
+        "type": "object",
+        "description": "Response returned by `GET /api/plugins/health/days`.",
+        "required": [
+          "days"
+        ],
+        "properties": {
+          "lastSync": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Last Apple Health upload timestamp, if any."
+          },
+          "days": {
+            "type": "array",
+            "items": {},
+            "description": "Daily Health summary JSON objects, newest first."
+          }
+        }
+      },
+      "HealthPluginSummaryResponse": {
+        "type": "object",
+        "description": "Workspace-wide response returned by `GET /api/plugins/health/summary`.",
+        "required": [
+          "pluginId",
+          "config",
+          "today",
+          "sync",
+          "counts",
+          "recentSyncEvents",
+          "recentWalkClosures"
+        ],
+        "properties": {
+          "pluginId": {
+            "type": "string",
+            "description": "Canonical plugin identifier (`\"health\"`)."
+          },
+          "config": {
+            "$ref": "#/components/schemas/HealthConfigView",
+            "description": "Current Health plugin configuration."
+          },
+          "today": {
+            "$ref": "#/components/schemas/HealthTodaySnapshotView",
+            "description": "Today's health snapshot on the phone's day."
+          },
+          "sync": {
+            "$ref": "#/components/schemas/HealthSyncStatusView",
+            "description": "Sync timestamps and phone status."
+          },
+          "counts": {
+            "$ref": "#/components/schemas/HealthCountsView",
+            "description": "Telemetry counters."
+          },
+          "recentSyncEvents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HealthSyncEventView"
+            },
+            "description": "Recent upload sync events, newest first."
+          },
+          "recentWalkClosures": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HealthWalkClosureView"
+            },
+            "description": "Recent walk task closures, newest first."
+          }
+        }
+      },
+      "HealthSyncEventView": {
+        "type": "object",
+        "description": "Persisted ingestion sync event stored in `plugin_health_sync_events`.",
+        "required": [
+          "eventId",
+          "source",
+          "daysSaved",
+          "createdAt"
+        ],
+        "properties": {
+          "eventId": {
+            "type": "string",
+            "description": "Unique event identifier."
+          },
+          "source": {
+            "type": "string",
+            "description": "Upload source (`apple_health` or `screentime`)."
+          },
+          "daysSaved": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Number of valid day/device rows stored.",
+            "minimum": 0
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional status note (e.g., phone `why` or error summary)."
+          },
+          "createdAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Timestamp in Unix seconds."
+          }
+        }
+      },
+      "HealthSyncLogResponse": {
+        "type": "object",
+        "description": "Response returned by `GET /api/plugins/health/sync-log`.",
+        "required": [
+          "syncEvents",
+          "walkClosures"
+        ],
+        "properties": {
+          "syncEvents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HealthSyncEventView"
+            },
+            "description": "Recent ingestion sync events, newest first."
+          },
+          "walkClosures": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HealthWalkClosureView"
+            },
+            "description": "Recent walk task closures/logs, newest first."
+          }
+        }
+      },
+      "HealthSyncStatusView": {
+        "type": "object",
+        "description": "Sync timestamp and phone diagnostic status.",
+        "required": [
+          "loggedWalkDays"
+        ],
+        "properties": {
+          "healthAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "RFC 3339 timestamp when the phone last sent health summaries."
+          },
+          "screentimeAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "RFC 3339 timestamp when the Mac helper last sent screen time."
+          },
+          "timeZone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Phone IANA time zone if known."
+          },
+          "notSentWhy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Last reported reason why the phone sent zero days."
+          },
+          "notSentAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "RFC 3339 timestamp when `not_sent_why` was recorded."
+          },
+          "loggedWalkDays": {
+            "type": "integer",
+            "description": "Count of days whose walk closed or logged a task.",
+            "minimum": 0
+          }
+        }
+      },
       "HealthToday": {
         "type": "object",
         "description": "Today's numbers, on the phone's own day.",
@@ -20750,6 +21987,55 @@
           }
         }
       },
+      "HealthTodaySnapshotView": {
+        "type": "object",
+        "description": "Snapshot of today's personal health metrics on the phone's calendar day.",
+        "required": [
+          "date",
+          "stepsTarget",
+          "openWalkTasks"
+        ],
+        "properties": {
+          "date": {
+            "type": "string",
+            "description": "Phone calendar day (`YYYY-MM-DD`)."
+          },
+          "steps": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Steps recorded today, if uploaded."
+          },
+          "exerciseMin": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Exercise minutes recorded today, if uploaded."
+          },
+          "moveMin": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Rounded walk duration in minutes, if recorded."
+          },
+          "stepsTarget": {
+            "type": "number",
+            "format": "double",
+            "description": "Configured daily steps target."
+          },
+          "openWalkTasks": {
+            "type": "integer",
+            "description": "Number of open walk tasks linked under the `\"Health\"` project.",
+            "minimum": 0
+          }
+        }
+      },
       "HealthUpload": {
         "type": "object",
         "description": "`POST /api/health`'s body.",
@@ -20774,6 +22060,46 @@
               "null"
             ],
             "description": "The phone's time zone (`Europe/Paris`)."
+          }
+        }
+      },
+      "HealthWalkClosureView": {
+        "type": "object",
+        "description": "Persisted walk closure/log event stored in `plugin_health_walk_closures`.",
+        "required": [
+          "closureId",
+          "day",
+          "taskId",
+          "action",
+          "evidence",
+          "createdAt"
+        ],
+        "properties": {
+          "closureId": {
+            "type": "string",
+            "description": "Unique closure identifier."
+          },
+          "day": {
+            "type": "string",
+            "description": "Phone calendar day (`YYYY-MM-DD`)."
+          },
+          "taskId": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Closed or logged task identifier."
+          },
+          "action": {
+            "type": "string",
+            "description": "Action taken (`closed` or `logged`)."
+          },
+          "evidence": {
+            "type": "string",
+            "description": "Evidence string attached to the task note."
+          },
+          "createdAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Timestamp in Unix seconds."
           }
         }
       },
@@ -25180,6 +26506,143 @@
           }
         }
       },
+      "PartiesActivityResponse": {
+        "type": "object",
+        "description": "Response returned by `GET /api/plugins/parties/activity`.",
+        "required": [
+          "activity"
+        ],
+        "properties": {
+          "activity": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PartyActivityView"
+            },
+            "description": "Persisted party activity rows, newest first."
+          }
+        }
+      },
+      "PartiesConfigUpdateRequest": {
+        "type": "object",
+        "description": "Partial update request for `POST /api/plugins/parties/config`.",
+        "properties": {
+          "turnContextEnabled": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Enable or disable `before_turn_context` injection of active running parties."
+          },
+          "defaultMaxTurns": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Default turn cap (`1..=100`).",
+            "minimum": 0
+          },
+          "defaultMaxTokens": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Default token cap (`5_000..=2_000_000`).",
+            "minimum": 0
+          },
+          "defaultModel": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Default model identifier (`claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5`)."
+          }
+        }
+      },
+      "PartiesConfigView": {
+        "type": "object",
+        "description": "Persisted configuration and default caps for `PartiesPlugin`.",
+        "required": [
+          "turnContextEnabled",
+          "defaultMaxTurns",
+          "defaultMaxTokens",
+          "defaultModel"
+        ],
+        "properties": {
+          "turnContextEnabled": {
+            "type": "boolean",
+            "description": "Whether `before_turn_context` injects a compact notice of currently running parties."
+          },
+          "defaultMaxTurns": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Default turn cap (`1..=100`) advertised for newly created parties.",
+            "minimum": 0
+          },
+          "defaultMaxTokens": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Default token cap (`5_000..=2_000_000`) advertised for newly created parties.",
+            "minimum": 0
+          },
+          "defaultModel": {
+            "type": "string",
+            "description": "Default model identifier advertised for new personas."
+          }
+        }
+      },
+      "PartiesCountsView": {
+        "type": "object",
+        "description": "Aggregate counters across stored parties.",
+        "required": [
+          "total",
+          "running",
+          "paused",
+          "done",
+          "stopped",
+          "totalTokens",
+          "totalCost"
+        ],
+        "properties": {
+          "total": {
+            "type": "integer",
+            "description": "Total stored parties.",
+            "minimum": 0
+          },
+          "running": {
+            "type": "integer",
+            "description": "Currently running parties.",
+            "minimum": 0
+          },
+          "paused": {
+            "type": "integer",
+            "description": "Paused parties.",
+            "minimum": 0
+          },
+          "done": {
+            "type": "integer",
+            "description": "Completed (`done`) parties.",
+            "minimum": 0
+          },
+          "stopped": {
+            "type": "integer",
+            "description": "Stopped parties.",
+            "minimum": 0
+          },
+          "totalTokens": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Total tokens consumed across stored parties.",
+            "minimum": 0
+          },
+          "totalCost": {
+            "type": "number",
+            "format": "double",
+            "description": "Total USD cost across stored parties."
+          }
+        }
+      },
       "PartiesPage": {
         "type": "object",
         "description": "`GET /api/parties`.",
@@ -25228,6 +26691,87 @@
                 "type": "null"
               }
             ]
+          }
+        }
+      },
+      "PartiesSummaryResponse": {
+        "type": "object",
+        "description": "Response returned by `GET /api/plugins/parties/summary`.",
+        "required": [
+          "pluginId",
+          "config",
+          "counts",
+          "presetsCount",
+          "activityCount",
+          "contextFramesServed",
+          "turnsObserved",
+          "activeParties",
+          "recentParties",
+          "customPresets",
+          "recentActivity"
+        ],
+        "properties": {
+          "pluginId": {
+            "type": "string",
+            "description": "Canonical plugin identifier (`\"parties\"`)."
+          },
+          "config": {
+            "$ref": "#/components/schemas/PartiesConfigView",
+            "description": "Current Parties plugin configuration."
+          },
+          "counts": {
+            "$ref": "#/components/schemas/PartiesCountsView",
+            "description": "Aggregate counts and cost across parties."
+          },
+          "presetsCount": {
+            "type": "integer",
+            "description": "Number of custom saved persona presets.",
+            "minimum": 0
+          },
+          "activityCount": {
+            "type": "integer",
+            "description": "Number of recorded activity log entries.",
+            "minimum": 0
+          },
+          "contextFramesServed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Total `ContextFrame` items served via `before_turn_context` in this process.",
+            "minimum": 0
+          },
+          "turnsObserved": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Total turns observed via `after_turn` in this process.",
+            "minimum": 0
+          },
+          "activeParties": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PartySnapshotItem"
+            },
+            "description": "Currently active (running) parties."
+          },
+          "recentParties": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PartySnapshotItem"
+            },
+            "description": "Recent parties (up to 10, newest changed first)."
+          },
+          "customPresets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PartyPresetView"
+            },
+            "description": "Custom saved persona presets."
+          },
+          "recentActivity": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PartyActivityView"
+            },
+            "description": "Recent party lifecycle events, newest first."
           }
         }
       },
@@ -25333,6 +26877,46 @@
               "null"
             ],
             "description": "The list's preview: the last line said (`Name: text`); only in the list."
+          }
+        }
+      },
+      "PartyActivityView": {
+        "type": "object",
+        "description": "Persisted party lifecycle activity row stored in `plugin_parties_activity`.",
+        "required": [
+          "activityId",
+          "partyId",
+          "kind",
+          "title",
+          "detail",
+          "createdAt"
+        ],
+        "properties": {
+          "activityId": {
+            "type": "string",
+            "description": "Unique activity row identifier."
+          },
+          "partyId": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Target party identifier."
+          },
+          "kind": {
+            "type": "string",
+            "description": "Lifecycle kind (`created`, `paused`, `resumed`, `stopped`, `done`, `deleted`)."
+          },
+          "title": {
+            "type": "string",
+            "description": "Party title at the time of the event."
+          },
+          "detail": {
+            "type": "string",
+            "description": "Concise detail summary."
+          },
+          "createdAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Timestamp in Unix seconds."
           }
         }
       },
@@ -25604,6 +27188,99 @@
           }
         }
       },
+      "PartyPresetActionRequest": {
+        "type": "object",
+        "description": "Mutation request for `POST /api/plugins/parties/presets`.",
+        "required": [
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "Mutation action: `upsert` or `delete`."
+          },
+          "presetId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Preset identifier (required for `delete`; generated when omitted for `upsert`)."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Persona display name (required for `upsert`)."
+          },
+          "role": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Persona role description (required for `upsert`)."
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional model identifier (defaults to plugin default model)."
+          },
+          "color": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional color tag."
+          }
+        }
+      },
+      "PartyPresetView": {
+        "type": "object",
+        "description": "Custom saved persona preset stored in `plugin_parties_presets`.",
+        "required": [
+          "presetId",
+          "name",
+          "role",
+          "model",
+          "color",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "presetId": {
+            "type": "string",
+            "description": "Unique preset identifier."
+          },
+          "name": {
+            "type": "string",
+            "description": "Persona display name."
+          },
+          "role": {
+            "type": "string",
+            "description": "Persona role prompt."
+          },
+          "model": {
+            "type": "string",
+            "description": "Preferred model identifier."
+          },
+          "color": {
+            "type": "string",
+            "description": "Optional color tag."
+          },
+          "createdAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Creation timestamp in Unix seconds."
+          },
+          "updatedAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Last update timestamp in Unix seconds."
+          }
+        }
+      },
       "PartyReply": {
         "type": "object",
         "description": "The answer to a new party and to the person's controls.",
@@ -25643,6 +27320,63 @@
           "kind": {
             "$ref": "#/components/schemas/SayKind",
             "description": "What it is."
+          }
+        }
+      },
+      "PartySnapshotItem": {
+        "type": "object",
+        "description": "Compact snapshot of one party returned inside `GET /api/plugins/parties/summary`.",
+        "required": [
+          "id",
+          "title",
+          "status",
+          "turns",
+          "maxTurns",
+          "tokens",
+          "cost",
+          "personaCount"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Numeric party identifier."
+          },
+          "title": {
+            "type": "string",
+            "description": "Party title."
+          },
+          "status": {
+            "type": "string",
+            "description": "Status string (`running`, `paused`, `done`, `stopped`)."
+          },
+          "turns": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Persona turns taken so far.",
+            "minimum": 0
+          },
+          "maxTurns": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Turn cap.",
+            "minimum": 0
+          },
+          "tokens": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Total tokens spent so far.",
+            "minimum": 0
+          },
+          "cost": {
+            "type": "number",
+            "format": "double",
+            "description": "Estimated cost in USD (rounded to 4 decimals)."
+          },
+          "personaCount": {
+            "type": "integer",
+            "description": "Number of cast personas.",
+            "minimum": 0
           }
         }
       },
@@ -29286,6 +31020,27 @@
           "status": {
             "$ref": "#/components/schemas/TaskStatus",
             "description": "Where it is."
+          }
+        }
+      },
+      "ScreenTimeDaysResponse": {
+        "type": "object",
+        "description": "Response returned by `GET /api/plugins/health/screentime`.",
+        "required": [
+          "days"
+        ],
+        "properties": {
+          "lastSync": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Last Screen Time upload timestamp, if any."
+          },
+          "days": {
+            "type": "array",
+            "items": {},
+            "description": "Screen-time summary JSON objects per day and device, newest first."
           }
         }
       },
@@ -35242,6 +36997,18 @@
     {
       "name": "memory-plugin",
       "description": "Memory plugin: retrieval orchestration, profile synthesis, pinned cues, and learning observations"
+    },
+    {
+      "name": "parties-plugin",
+      "description": "Parties plugin: multi-persona defaults, saved persona presets, and party activity telemetry"
+    },
+    {
+      "name": "health-plugin",
+      "description": "Personal Health plugin: daily health/screen-time summaries, walk-task policy, and sync audit log"
+    },
+    {
+      "name": "dark-plugin",
+      "description": "Dark Room plugin: off-the-record isolation diagnostics and local-first routing policy"
     },
     {
       "name": "meta",

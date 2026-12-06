@@ -1669,6 +1669,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "emberhut-plugin-dark"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "emberhut-api",
+ "emberhut-core",
+ "emberhut-plugin-sdk",
+ "futures-util",
+ "garde",
+ "jiff",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "utoipa",
+ "utoipa-axum",
+]
+
+[[package]]
 name = "emberhut-plugin-focus"
 version = "0.1.0"
 dependencies = [
@@ -1689,7 +1708,45 @@ dependencies = [
 ]
 
 [[package]]
+name = "emberhut-plugin-health"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "emberhut-api",
+ "emberhut-core",
+ "emberhut-plugin-sdk",
+ "futures-util",
+ "garde",
+ "jiff",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "utoipa",
+ "utoipa-axum",
+]
+
+[[package]]
 name = "emberhut-plugin-memory"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "emberhut-api",
+ "emberhut-core",
+ "emberhut-plugin-sdk",
+ "futures-util",
+ "garde",
+ "jiff",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "utoipa",
+ "utoipa-axum",
+]
+
+[[package]]
+name = "emberhut-plugin-parties"
 version = "0.1.0"
 dependencies = [
  "axum",
@@ -1833,8 +1890,11 @@ dependencies = [
  "emberhut-db",
  "emberhut-identity",
  "emberhut-plugin-briefings",
+ "emberhut-plugin-dark",
  "emberhut-plugin-focus",
+ "emberhut-plugin-health",
  "emberhut-plugin-memory",
+ "emberhut-plugin-parties",
  "emberhut-plugin-sdk",
  "emberhut-sealed",
  "flate2",

@@ -71,8 +71,11 @@ emberhut-api = { workspace = true, features = ["openapi", "validate"] }
 emberhut-core = { workspace = true }
 emberhut-db = { workspace = true }
 emberhut-plugin-briefings = { workspace = true }
+emberhut-plugin-dark = { workspace = true }
 emberhut-plugin-focus = { workspace = true }
+emberhut-plugin-health = { workspace = true }
 emberhut-plugin-memory = { workspace = true }
+emberhut-plugin-parties = { workspace = true }
 emberhut-plugin-sdk = { workspace = true }
 emberhut-sealed = { workspace = true }
 emberhut-identity = { workspace = true }

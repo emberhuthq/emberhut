@@ -1,25 +1,26 @@
-//! The off-the-record room (`emberhut-core`'s [`dark`] rules): a chat with a model that the
-//! assistant never sees. It is kept in a database of its own ([`DarkStore`], beside the
-//! server's and left out of backups), opened the first time the room is used; there is no
-//! room or chat row, no event, push, memory or tool, and nothing of what is said is logged.
+//! The off-the-record room: thin backwards-compatible kernel shim delegating orchestration,
+//! local-first sampling policy, and formatting to `emberhut-plugin-dark`.
 //!
-//! A reply is written on its own task, so it is kept even when the app goes away mid-answer;
-//! its pieces go to whoever is listening. One reply at a time.
+//! Keeps its own isolated database (`DarkStore`, `dark.db`, excluded from backups), opened only
+//! when the room is used; zero room/chat rows, zero events, zero memory, zero tools, and zero
+//! logged content.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 
-use emberhut_api::dark::{DarkEvent, DarkMessage, DarkRoom};
+use emberhut_api::dark::{DarkEvent, DarkRoom};
 use emberhut_core::Clock;
 use emberhut_core::dark::{self, DarkRole};
 use emberhut_db::{DARK_FILE, DarkLine, DarkStore, DbError};
-use serde_json::{Map, Value, json};
+use emberhut_plugin_dark::DarkPlugin;
+use emberhut_plugin_dark::orchestration;
+use emberhut_plugin_sdk::DarkStatusSnapshot;
+use serde_json::{Map, Value};
 use tokio::sync::{OnceCell, mpsc};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
-use crate::convert::timestamp_to_api;
 use crate::services::chat_model::{
     ChatLine, ChatModel, ChatModelError, ChatPiece, ChatReply, ChatRequest, ChatRole, NoChatModel,
 };
@@ -61,7 +62,7 @@ pub enum DarkError {
     Database(#[from] DbError),
 }
 
-/// The off-the-record room.
+/// The off-the-record room kernel shim backed by `emberhut-plugin-dark`.
 #[derive(Clone, Debug)]
 pub struct DarkService {
     inner: Arc<Inner>,
@@ -76,6 +77,7 @@ struct Inner {
     busy: AtomicBool,
     stopping: CancellationToken,
     tracker: TaskTracker,
+    plugin: OnceLock<DarkPlugin>,
 }
 
 impl DarkService {
@@ -96,7 +98,32 @@ impl DarkService {
                 busy: AtomicBool::new(false),
                 stopping,
                 tracker: TaskTracker::new(),
+                plugin: OnceLock::new(),
             }),
+        }
+    }
+
+    /// Attaches [`DarkPlugin`] so routing policy and non-sensitive in-memory counters stay
+    /// synchronized without logging or storing chat text.
+    pub fn use_plugin(&self, plugin: DarkPlugin) {
+        drop(self.inner.plugin.set(plugin));
+    }
+
+    fn plugin(&self) -> Option<&DarkPlugin> {
+        self.inner.plugin.get()
+    }
+
+    /// Returns strictly non-sensitive routing and disk-existence metadata WITHOUT opening
+    /// `dark.db` or reading any chat lines (backing [`crate::plugins::KernelDarkStatusReader`]).
+    #[must_use]
+    pub(crate) fn status_snapshot(&self) -> DarkStatusSnapshot {
+        DarkStatusSnapshot {
+            cloud_label: self.inner.models.cloud_label.clone(),
+            local_label: self.inner.models.local.as_ref().map(|(_, l)| l.clone()),
+            local_configured: self.inner.models.local.is_some(),
+            busy: self.inner.busy.load(Ordering::SeqCst),
+            store_initialized: self.inner.path.is_file(),
+            isolated_file_name: DARK_FILE.to_owned(),
         }
     }
 
@@ -114,16 +141,9 @@ impl DarkService {
     /// [`DbError`].
     pub async fn page(&self) -> Result<DarkRoom, DbError> {
         let models = &self.inner.models;
-        let (model, place) = match &models.local {
-            Some((_, local)) => (
-                local.clone(),
-                format!(
-                    "{local} on your own machine ({} when it's offline)",
-                    models.cloud_label
-                ),
-            ),
-            None => (models.cloud_label.clone(), models.cloud_label.clone()),
-        };
+        let local_label = models.local.as_ref().map(|(_, l)| l.as_str());
+        let (model, place) =
+            orchestration::format_model_and_place(&models.cloud_label, local_label);
         Ok(DarkRoom {
             model,
             place: Some(place),
@@ -134,7 +154,14 @@ impl DarkService {
                 .lines()
                 .await?
                 .iter()
-                .map(message)
+                .map(|line| {
+                    orchestration::format_dark_message(
+                        line.id,
+                        line.role,
+                        line.text.clone(),
+                        line.at,
+                    )
+                })
                 .collect(),
         })
     }
@@ -161,6 +188,9 @@ impl DarkService {
         };
         self.inner.busy.store(false, Ordering::SeqCst);
         cleared?;
+        if let Some(plugin) = self.plugin() {
+            plugin.record_clear();
+        }
         Ok(())
     }
 
@@ -171,10 +201,9 @@ impl DarkService {
     ///
     /// [`DarkError::Blank`], [`DarkError::Busy`], [`DarkError::Database`].
     pub async fn say(&self, text: &str) -> Result<mpsc::UnboundedReceiver<DarkEvent>, DarkError> {
-        let text = text.trim();
-        if text.is_empty() {
+        let Some(text) = orchestration::validate_user_text(text) else {
             return Err(DarkError::Blank);
-        }
+        };
         if self
             .inner
             .busy
@@ -202,11 +231,13 @@ impl DarkService {
         self.inner.tracker.spawn(async move {
             let last = match service.reply(&store, &events).await {
                 Ok(line) => DarkEvent {
-                    done: Some(message(&line)),
+                    done: Some(orchestration::format_dark_message(
+                        line.id, line.role, line.text, line.at,
+                    )),
                     ..DarkEvent::default()
                 },
                 Err(error) => DarkEvent {
-                    error: Some(error.chars().take(300).collect()),
+                    error: Some(orchestration::truncate_error(&error)),
                     ..DarkEvent::default()
                 },
             };
@@ -231,10 +262,7 @@ impl DarkService {
                     DarkRole::User => ChatRole::User,
                     DarkRole::Assistant => ChatRole::Assistant,
                 },
-                content: match line.role {
-                    DarkRole::User => line.text.clone(),
-                    DarkRole::Assistant => dark::unmarked(&line.text).to_owned(),
-                },
+                content: orchestration::prepare_history_content(line.role, &line.text),
             })
             .collect();
         let emit = |event: DarkEvent| {
@@ -250,9 +278,10 @@ impl DarkService {
             .map_err(|error| error.to_string())
     }
 
-    /// The local model first when there is one and it is up; the cloud one when it is off or
-    /// fails before it has written a word (the reply then says so at its top). Once it has
-    /// written, a failure is just a failure: the person's message stays, to send again.
+    /// The local model first when there is one, `preferLocal` is enabled, and it is up; the
+    /// cloud one when it is off or fails before it has written a word (if `allowCloudFallback`
+    /// permits). Once it has written, a failure is just a failure: the person's message stays,
+    /// to send again.
     async fn ask(
         &self,
         lines: Vec<ChatLine>,
@@ -270,89 +299,96 @@ impl DarkService {
                 },
             });
         };
+        let cfg = self.plugin().filter(|p| p.is_initialized()).map_or_else(
+            orchestration::default_dark_config,
+            DarkPlugin::config_snapshot,
+        );
         let models = &self.inner.models;
         let stop = &self.inner.stopping;
         let Some((local, _)) = &models.local else {
-            return Ok(models
+            if !cfg.allow_cloud_fallback {
+                return Err(ChatModelError::Stream(
+                    "Cloud fallback is disabled by Dark Room policy and no local model is configured."
+                        .to_owned(),
+                ));
+            }
+            let text = models
                 .cloud
                 .chat(request(lines, Map::new()), &pieces, stop)
                 .await?
-                .text);
+                .text;
+            if let Some(plugin) = self.plugin() {
+                plugin.record_cloud_fallback();
+            }
+            return Ok(text);
         };
-        let up = local.is_up().await;
-        if up {
-            let lengths: Vec<usize> = lines.iter().map(|l| l.content.chars().count()).collect();
-            let fitted = lines[dark::fit(&lengths)..].to_vec();
-            let wrote = AtomicBool::new(false);
-            let local_pieces = |piece: ChatPiece| {
-                if matches!(piece, ChatPiece::Text(_)) {
-                    wrote.store(true, Ordering::SeqCst);
-                }
-                pieces(piece);
-            };
-            match local
-                .chat(request(fitted, local_sampling()), &local_pieces, stop)
-                .await
-            {
-                Ok(ChatReply { text, .. }) => return Ok(text),
-                Err(error) if wrote.load(Ordering::SeqCst) => return Err(error),
-                Err(error) => {
-                    // Only its kind and status: the error's text may quote the chat.
-                    tracing::info!(
-                        kind = error.kind(),
-                        status = error.status(),
-                        "the local model didn't answer; the cloud one does"
-                    );
+        let mut tried_up = false;
+        let mut local_err: Option<ChatModelError> = None;
+        if cfg.prefer_local {
+            tried_up = local.is_up().await;
+            if tried_up {
+                let fitted =
+                    orchestration::fit_local_history(&lines, |l| l.content.chars().count());
+                let wrote = AtomicBool::new(false);
+                let local_pieces = |piece: ChatPiece| {
+                    if matches!(piece, ChatPiece::Text(_)) {
+                        wrote.store(true, Ordering::SeqCst);
+                    }
+                    pieces(piece);
+                };
+                let sampling = orchestration::build_local_sampling(&cfg);
+                match local
+                    .chat(request(fitted, sampling), &local_pieces, stop)
+                    .await
+                {
+                    Ok(ChatReply { text, .. }) => {
+                        if let Some(plugin) = self.plugin() {
+                            plugin.record_local_reply();
+                        }
+                        return Ok(text);
+                    }
+                    Err(error) if wrote.load(Ordering::SeqCst) => return Err(error),
+                    Err(error) => {
+                        // Only its kind and status: the error's text may quote the chat.
+                        tracing::info!(
+                            kind = error.kind(),
+                            status = error.status(),
+                            "the local model didn't answer; checking fallback policy"
+                        );
+                        local_err = Some(error);
+                    }
                 }
             }
         }
-        let mark = if up {
-            dark::FALLBACK_ERROR
-        } else {
-            dark::FALLBACK
-        };
+        if !cfg.allow_cloud_fallback {
+            return Err(local_err.unwrap_or_else(|| {
+                ChatModelError::Stream(
+                    "Local model is unavailable and cloud fallback is disabled by policy."
+                        .to_owned(),
+                )
+            }));
+        }
+        let mark = orchestration::fallback_mark(tried_up);
         pieces(ChatPiece::Text(mark.to_owned()));
         let reply = models
             .cloud
             .chat(request(lines, Map::new()), &pieces, stop)
             .await?;
-        Ok(format!("{mark}{}", reply.text))
+        if let Some(plugin) = self.plugin() {
+            plugin.record_cloud_fallback();
+        }
+        Ok(orchestration::format_fallback_reply(mark, &reply.text))
     }
 }
 
 /// The request for `lines`, with the room's system prompt.
 fn request(lines: Vec<ChatLine>, sampling: Map<String, Value>) -> ChatRequest {
-    let max_tokens = sampling
-        .get("max_tokens")
-        .and_then(Value::as_u64)
-        .and_then(|n| u32::try_from(n).ok());
-    let mut sampling = sampling;
-    sampling.remove("max_tokens");
+    let (max_tokens, sampling) = orchestration::split_max_tokens(sampling);
     ChatRequest {
         model: String::new(),
         system: dark::SYSTEM.to_owned(),
         lines,
         max_tokens,
         sampling,
-    }
-}
-
-/// A small local model's sampling (low temperature, top-k 50, a light repetition penalty),
-/// with room for its reasoning before it answers.
-fn local_sampling() -> Map<String, Value> {
-    let Value::Object(sampling) = json!({
-        "temperature": 0.1, "top_k": 50, "repeat_penalty": 1.05, "max_tokens": 8192,
-    }) else {
-        return Map::new();
-    };
-    sampling
-}
-
-fn message(line: &DarkLine) -> DarkMessage {
-    DarkMessage {
-        id: emberhut_api::ids::DarkMessageId::new(line.id),
-        role: line.role.as_str().into(),
-        text: line.text.clone(),
-        at: timestamp_to_api(line.at),
     }
 }

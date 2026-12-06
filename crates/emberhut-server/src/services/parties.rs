@@ -1,15 +1,9 @@
 //! Parties: AI personas talking about the person's topic, turn by turn, while the person
-//! watches (`emberhut-core`'s [`party`] rules; the talk goes through a [`ChatModel`]).
-//!
-//! One talk runs at a time per party, on its own task: each persona's reply streams into the
-//! party's `speaking` and to the live stream as it is written, and is stored once the turn
-//! ends. Pausing lets the turn being said finish; stopping cuts it, keeping what was said. At
-//! start-up a party still marked running is paused: nothing runs a bill up on its own after a
-//! restart. A shutdown cuts the turn in flight.
+//! watches. Thin backwards-compatible kernel shim delegating orchestration, view formatting,
+//! preset resolution, and supervisor response parsing to `emberhut-plugin-parties`.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use emberhut_api::parties::PartyPage;
 use emberhut_api::party as api;
@@ -19,72 +13,17 @@ use emberhut_core::party::{
 };
 use emberhut_core::{Clock, PartyId};
 use emberhut_db::{DbError, PartyStore};
-use serde_json::{Map, Value};
+use emberhut_plugin_parties::PartiesPlugin;
+use emberhut_plugin_parties::orchestration::{self, LIST_LIMIT, RESTARTED, SPEAKING_EVERY};
+pub use emberhut_plugin_parties::orchestration::{
+    NewPartyRequest, NewPersona, SayRequest, cast_from_tool,
+};
+use serde_json::Map;
 use tokio::sync::broadcast;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
-use crate::convert::timestamp_to_api;
 use crate::services::chat_model::{ChatLine, ChatModel, ChatModelError, ChatPiece, ChatRequest};
-
-// The requests as read: leniently (the contract's typed
-// forms are `emberhut_api::party::NewParty` and `PartySay`).
-
-/// A persona the person casts.
-#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct NewPersona {
-    /// The name.
-    #[serde(default)]
-    pub name: String,
-    /// Who they are; blank gets a stock role.
-    #[serde(default)]
-    pub role: String,
-    /// The model; unknown gets the default.
-    #[serde(default)]
-    pub model: String,
-}
-
-/// `POST /api/parties`: a new party, which starts talking at once.
-#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct NewPartyRequest {
-    /// The topic or opening line (at most 4,000 characters).
-    #[serde(default)]
-    pub topic: String,
-    /// 2 to 5 personas, each with a name of its own.
-    #[serde(default)]
-    pub personas: Vec<NewPersona>,
-    /// A title; none takes the topic.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub title: Option<String>,
-    /// The turn cap, 1 to 100 (12 when left out).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub max_turns: Option<f64>,
-    /// The token cap, 5,000 to 2,000,000 (150,000 when left out).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub max_tokens: Option<f64>,
-}
-
-/// `POST /api/parties/{id}/say`: the person's words join the talk (`say`), or become a direction
-/// everyone follows (`steer`). A party that waits starts again to answer them.
-#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct SayRequest {
-    /// What they say (at most 4,000 characters).
-    #[serde(default)]
-    pub text: String,
-    /// `say` (the default) or `steer`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub kind: Option<String>,
-}
-
-/// Why a running party was paused at start-up.
-const RESTARTED: &str = "The server restarted";
-
-/// How often a turn being written is sent to the live stream, at most.
-const SPEAKING_EVERY: Duration = Duration::from_millis(120);
-
-/// How many parties the list shows.
-const LIST: u64 = 200;
 
 /// Why a party change was not made.
 #[derive(Debug, thiserror::Error)]
@@ -110,7 +49,8 @@ pub struct PartyNews {
     pub event: api::PartyEvent,
 }
 
-/// Parties: making them, the person's controls, and the talk.
+/// Parties kernel shim: persistence, live SSE broadcast, model execution, and `PartiesPlugin`
+/// synchronization.
 #[derive(Clone, Debug)]
 pub struct PartyService {
     inner: Arc<Inner>,
@@ -125,6 +65,7 @@ struct Inner {
     tracker: TaskTracker,
     feed: broadcast::Sender<PartyNews>,
     live: Mutex<Live>,
+    plugin: OnceLock<PartiesPlugin>,
 }
 
 /// What runs now: who is speaking in each party, the stop of each turn in flight, and the
@@ -155,8 +96,19 @@ impl PartyService {
                 tracker: TaskTracker::new(),
                 feed: broadcast::channel(256).0,
                 live: Mutex::default(),
+                plugin: OnceLock::new(),
             }),
         }
+    }
+
+    /// Attaches [`PartiesPlugin`] so lifecycle updates synchronize the plugin's turn-context
+    /// hot cache and activity log.
+    pub fn use_plugin(&self, plugin: PartiesPlugin) {
+        drop(self.inner.plugin.set(plugin));
+    }
+
+    fn plugin(&self) -> Option<&PartiesPlugin> {
+        self.inner.plugin.get()
     }
 
     fn live(&self) -> MutexGuard<'_, Live> {
@@ -166,16 +118,52 @@ impl PartyService {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Lists parties from storage (backing [`crate::plugins::KernelPartiesReader`]).
+    pub(crate) async fn store_list(
+        &self,
+        limit: u64,
+    ) -> Result<Vec<(Party, Option<String>)>, DbError> {
+        self.inner.store.list(limit).await
+    }
+
+    /// Reads one party from storage (backing [`crate::plugins::KernelPartiesReader`]).
+    pub(crate) async fn store_get(&self, id: PartyId) -> Result<Option<Party>, DbError> {
+        self.inner.store.get(id).await
+    }
+
+    /// Reads party messages from storage (backing [`crate::plugins::KernelPartiesReader`]).
+    pub(crate) async fn store_messages(&self, id: PartyId) -> Result<Vec<PartyMessage>, DbError> {
+        self.inner.store.messages(id).await
+    }
+
+    /// Reads recent persona casts from storage (backing [`crate::plugins::KernelPartiesReader`]).
+    pub(crate) async fn store_recent_casts(
+        &self,
+        limit: u64,
+    ) -> Result<Vec<Vec<Persona>>, DbError> {
+        self.inner.store.recent_casts(limit).await
+    }
+
     /// Pauses what was left running: at start-up.
     ///
     /// # Errors
     ///
     /// [`DbError`].
     pub async fn pause_left_running(&self) -> Result<u64, DbError> {
-        self.inner
+        let paused = self
+            .inner
             .store
             .pause_running(RESTARTED, self.inner.clock.now())
-            .await
+            .await?;
+        if paused > 0
+            && let Some(plugin) = self.plugin()
+            && let Ok(rows) = self.inner.store.list(LIST_LIMIT).await
+        {
+            for (party, _) in rows {
+                plugin.notify_party_snapshot(&party);
+            }
+        }
+        Ok(paused)
     }
 
     /// Every change in every party, as it happens.
@@ -185,37 +173,22 @@ impl PartyService {
     }
 
     fn push(&self, party: PartyId, event: api::PartyEvent) {
-        // No one listening is fine.
         let _unheard = self.inner.feed.send(PartyNews { party, event });
     }
 
-    async fn push_party(&self, id: PartyId) -> Result<(), DbError> {
-        if let Some(party) = self.inner.store.get(id).await? {
-            let party = self.view(&party, None);
-            self.push(id, api::PartyEvent::Party { party: Some(party) });
+    async fn push_party(&self, id: PartyId) -> Result<Option<Party>, DbError> {
+        let maybe = self.inner.store.get(id).await?;
+        if let Some(party) = &maybe {
+            let view = self.view(party, None);
+            self.push(id, api::PartyEvent::Party { party: Some(view) });
         }
-        Ok(())
+        Ok(maybe)
     }
 
     /// `party` as the app sees it, with who is speaking now.
     fn view(&self, party: &Party, last: Option<String>) -> api::Party {
-        api::Party {
-            id: emberhut_api::ids::PartyId::new(party.id.get()),
-            title: party.title.clone(),
-            topic: party.topic.clone(),
-            status: party.status.as_str().into(),
-            why: party.why.clone(),
-            personas: party.personas.iter().map(persona).collect(),
-            turns: party.turns,
-            max_turns: party.max_turns,
-            tokens: party.tokens,
-            max_tokens: party.max_tokens,
-            cost: (party.cost * 10_000.0).round() / 10_000.0,
-            created: timestamp_to_api(party.created),
-            updated: timestamp_to_api(party.updated),
-            speaking: self.live().speaking.get(&party.id).cloned(),
-            last,
-        }
+        let speaking = self.live().speaking.get(&party.id).cloned();
+        orchestration::format_party_view(party, speaking, last)
     }
 
     /// The list: the parties, the presets, the person's own past personas and the models.
@@ -227,60 +200,18 @@ impl PartyService {
         let parties = self
             .inner
             .store
-            .list(LIST)
+            .list(LIST_LIMIT)
             .await?
             .into_iter()
             .map(|(party, last)| self.view(&party, last))
             .collect();
-        Ok(api::PartiesPage {
-            parties,
-            presets: party::presets().iter().map(persona).collect(),
-            recent: self.recent().await?,
-            models: party::MODELS
-                .iter()
-                .map(|m| api::PartyModel {
-                    id: m.id.to_owned(),
-                    name: m.name.to_owned(),
-                    price_in: m.input,
-                    price_out: m.output,
-                    note: m.note.to_owned(),
-                })
-                .collect(),
-            defaults: Some(api::PartyDefaults {
-                max_turns: party::DEFAULT_MAX_TURNS,
-                max_tokens: party::DEFAULT_MAX_TOKENS,
-                model: party::DEFAULT_MODEL.to_owned(),
-            }),
-        })
-    }
-
-    /// The person's own personas from the last 100 parties (not the presets), newest first,
-    /// one per name, at most 12.
-    async fn recent(&self) -> Result<Vec<api::Persona>, DbError> {
-        let presets = party::presets();
-        let mut seen: HashSet<(String, String)> = presets
-            .iter()
-            .map(|p| (p.name.clone(), p.role.clone()))
-            .collect();
-        let mut names = HashSet::new();
-        let mut mine = Vec::new();
-        for cast in self.inner.store.recent_casts(100).await? {
-            for p in cast {
-                if mine.len() < 12
-                    && seen.insert((p.name.clone(), p.role.clone()))
-                    && names.insert(p.name.to_lowercase())
-                {
-                    mine.push(api::Persona {
-                        id: emberhut_api::ids::PersonaId::new(format!("recent{}", mine.len() + 1)),
-                        name: p.name,
-                        role: p.role,
-                        model: p.model,
-                        color: String::new(),
-                    });
-                }
-            }
-        }
-        Ok(mine)
+        let casts = self.inner.store.recent_casts(100).await?;
+        let recent = orchestration::collect_recent_personas(&casts);
+        let defaults = self.plugin().filter(|p| p.is_initialized()).map_or_else(
+            orchestration::default_party_defaults,
+            PartiesPlugin::defaults_override,
+        );
+        Ok(orchestration::build_parties_page(parties, recent, defaults))
     }
 
     /// Party `id` and its talk.
@@ -293,7 +224,10 @@ impl PartyService {
         let messages = self.inner.store.messages(id).await?;
         Ok(PartyPage {
             party: self.view(&party, None),
-            messages: messages.iter().map(message).collect(),
+            messages: messages
+                .iter()
+                .map(orchestration::format_party_line)
+                .collect(),
         })
     }
 
@@ -325,14 +259,20 @@ impl PartyService {
             .await?;
         tracing::info!(
             party = made.id.get(),
-            cast = %made
-                .personas
-                .iter()
-                .map(|p| format!("{} on {}", p.name, party::model_name(&p.model)))
-                .collect::<Vec<_>>()
-                .join(", "),
+            cast = %orchestration::format_cast_log(&made.personas),
             "a party started"
         );
+        if let Some(plugin) = self.plugin() {
+            plugin.notify_party_snapshot(&made);
+            plugin
+                .record_lifecycle_event(
+                    made.id.get(),
+                    "created",
+                    &made.title,
+                    &format!("Started with {} personas", made.personas.len()),
+                )
+                .await;
+        }
         if start {
             self.drive(made.id);
         }
@@ -349,11 +289,7 @@ impl PartyService {
     pub async fn say(&self, id: PartyId, text: &str, kind: &str) -> Result<api::Party, PartyError> {
         let party = self.party(id).await?;
         let text = party::said(text)?;
-        let kind = if kind == "steer" {
-            MessageKind::Steer
-        } else {
-            MessageKind::Say
-        };
+        let kind = orchestration::parse_message_kind(kind);
         let added = self
             .inner
             .store
@@ -366,7 +302,7 @@ impl PartyService {
         self.push(
             id,
             api::PartyEvent::Message {
-                message: message(&added),
+                message: orchestration::format_party_line(&added),
             },
         );
         if party.status == PartyStatus::Running {
@@ -384,11 +320,7 @@ impl PartyService {
     pub async fn pause(&self, id: PartyId) -> Result<api::Party, PartyError> {
         let party = self.party(id).await?;
         if party.status == PartyStatus::Running {
-            let why = self
-                .live()
-                .speaking
-                .get(&id)
-                .map(|s| format!("{} finishes the turn, then it waits", s.name));
+            let why = orchestration::format_pause_why(self.live().speaking.get(&id));
             self.set_status(id, PartyStatus::Paused, why.as_deref())
                 .await?;
         }
@@ -451,7 +383,11 @@ impl PartyService {
         if !self.inner.store.set_caps(id, turns, tokens).await? {
             return Err(PartyError::NotFound);
         }
-        self.push_party(id).await?;
+        if let Some(updated) = self.push_party(id).await?
+            && let Some(plugin) = self.plugin()
+        {
+            plugin.notify_party_snapshot(&updated);
+        }
         self.current(id).await
     }
 
@@ -465,6 +401,17 @@ impl PartyService {
             turn.cancel();
         }
         if self.inner.store.delete(id).await? {
+            if let Some(plugin) = self.plugin() {
+                plugin.notify_party_deleted(id);
+                plugin
+                    .record_lifecycle_event(
+                        id.get(),
+                        "deleted",
+                        &format!("Party {}", id.get()),
+                        "Deleted by owner",
+                    )
+                    .await;
+            }
             Ok(())
         } else {
             Err(PartyError::NotFound)
@@ -477,24 +424,8 @@ impl PartyService {
     ///
     /// [`DbError`].
     pub async fn list_text(&self) -> Result<String, DbError> {
-        let parties = self.inner.store.list(LIST).await?;
-        if parties.is_empty() {
-            return Ok("No parties yet.".to_owned());
-        }
-        Ok(parties
-            .iter()
-            .map(|(p, _)| {
-                format!(
-                    "Party {}: {} · {} · {} turns · ${:.2}",
-                    p.id,
-                    p.title,
-                    p.status.as_str(),
-                    p.turns,
-                    p.cost
-                )
-            })
-            .collect::<Vec<_>>()
-            .join("\n"))
+        let parties = self.inner.store.list(LIST_LIMIT).await?;
+        Ok(orchestration::format_list_text(&parties))
     }
 
     /// One party's talk in full, for the assistant.
@@ -505,20 +436,7 @@ impl PartyService {
     pub async fn party_text(&self, id: PartyId) -> Result<String, PartyError> {
         let p = self.party(id).await?;
         let said = self.inner.store.messages(id).await?;
-        let why = p
-            .why
-            .as_ref()
-            .map_or_else(String::new, |why| format!(": {why}"));
-        Ok(format!(
-            "Party {}: {} ({}{why}), {}/{} turns, ${:.2}\n\n{}",
-            p.id,
-            p.title,
-            p.status.as_str(),
-            p.turns,
-            p.max_turns,
-            p.cost,
-            party::transcript(&said, 200)
-        ))
+        Ok(orchestration::format_party_text(&p, &said))
     }
 
     async fn set_status(
@@ -531,7 +449,20 @@ impl PartyService {
             .store
             .set_status(id, status, why, self.inner.clock.now())
             .await?;
-        self.push_party(id).await
+        if let Some(updated) = self.push_party(id).await?
+            && let Some(plugin) = self.plugin()
+        {
+            plugin.notify_party_snapshot(&updated);
+            plugin
+                .record_lifecycle_event(
+                    id.get(),
+                    status.as_str(),
+                    &updated.title,
+                    why.unwrap_or(status.as_str()),
+                )
+                .await;
+        }
+        Ok(())
     }
 
     /// Starts the talk on its own task, unless it is being driven already (the loop sees the
@@ -549,10 +480,7 @@ impl PartyService {
                     Ok(Some(p)) if p.status == PartyStatus::Running
                 );
                 if running {
-                    let why = format!(
-                        "Something went wrong: {}",
-                        party::cut(&error.to_string(), 200)
-                    );
+                    let why = orchestration::format_talk_error_why(&error.to_string());
                     if let Err(error) = service
                         .set_status(id, PartyStatus::Paused, Some(&why))
                         .await
@@ -649,7 +577,7 @@ impl PartyService {
                 cost,
             )
             .await?;
-        Ok(read_pick(&reply.text, choices))
+        Ok(orchestration::read_supervisor_pick(&reply.text, choices))
     }
 
     /// One persona's turn: streamed to `speaking` as it is written, then stored and counted.
@@ -723,14 +651,10 @@ impl PartyService {
             Err(_) if stop.is_cancelled() => (0, 0, true),
             Err(error) => {
                 if !text.trim().is_empty() {
-                    let line = turn_line(who, text.trim().to_owned(), 0, 0.0, true);
+                    let line = orchestration::turn_line(who, text.trim().to_owned(), 0, 0.0, true);
                     self.add(p.id, &line).await?;
                 }
-                let why = format!(
-                    "{} couldn't speak ({})",
-                    who.name,
-                    party::cut(&party::one_line(&error.to_string()), 200)
-                );
+                let why = orchestration::format_speak_error_why(&who.name, &error.to_string());
                 return self.set_status(p.id, PartyStatus::Paused, Some(&why)).await;
             }
         };
@@ -744,10 +668,18 @@ impl PartyService {
             } else {
                 words
             };
-            self.add(p.id, &turn_line(who, words, tokens, cost, cut))
-                .await?;
+            self.add(
+                p.id,
+                &orchestration::turn_line(who, words, tokens, cost, cut),
+            )
+            .await?;
         }
-        self.push_party(p.id).await
+        if let Some(updated) = self.push_party(p.id).await?
+            && let Some(plugin) = self.plugin()
+        {
+            plugin.notify_party_snapshot(&updated);
+        }
+        Ok(())
     }
 
     async fn add(&self, id: PartyId, line: &NewPartyMessage) -> Result<(), DbError> {
@@ -759,7 +691,7 @@ impl PartyService {
         self.push(
             id,
             api::PartyEvent::Message {
-                message: message(&added),
+                message: orchestration::format_party_line(&added),
             },
         );
         Ok(())
@@ -768,7 +700,7 @@ impl PartyService {
     /// Resolves once no party is being driven (for tests).
     pub async fn idle(&self) {
         while !self.live().driving.is_empty() {
-            tokio::time::sleep(Duration::from_millis(5)).await;
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
         }
     }
 }
@@ -782,79 +714,6 @@ enum SuperviseError {
     Database(#[from] DbError),
 }
 
-/// The supervisor's answer: the JSON in it (from its first `{` to its last `}`), its `next`
-/// among `choices` and its `end`.
-fn read_pick(text: &str, choices: &[Persona]) -> (Option<Persona>, bool) {
-    let json = match (text.find('{'), text.rfind('}')) {
-        (Some(from), Some(to)) if from < to => serde_json::from_str::<Value>(&text[from..=to]).ok(),
-        _ => None,
-    };
-    let Some(json) = json else {
-        return (None, false);
-    };
-    let next = json.get("next").and_then(Value::as_str);
-    let pick = choices
-        .iter()
-        .find(|c| Some(c.id.as_str()) == next)
-        .cloned();
-    (pick, json.get("end").and_then(Value::as_bool) == Some(true))
-}
-
-fn turn_line(who: &Persona, text: String, tokens: u64, cost: f64, cut: bool) -> NewPartyMessage {
-    NewPartyMessage {
-        who: who.id.clone(),
-        name: who.name.clone(),
-        kind: MessageKind::Turn,
-        text,
-        model: Some(who.model.clone()),
-        tokens,
-        cost,
-        cut,
-    }
-}
-
-fn persona(p: &Persona) -> api::Persona {
-    api::Persona {
-        id: emberhut_api::ids::PersonaId::new(p.id.clone()),
-        name: p.name.clone(),
-        role: p.role.clone(),
-        model: p.model.clone(),
-        color: p.color.clone(),
-    }
-}
-
-fn message(m: &PartyMessage) -> api::PartyLine {
-    api::PartyLine {
-        id: emberhut_api::ids::PartyLineId::new(m.id.get()),
-        party: emberhut_api::ids::PartyId::new(m.party.get()),
-        who: emberhut_api::ids::PersonaId::new(m.who.clone()),
-        name: m.name.clone(),
-        kind: m.kind.as_str().into(),
-        text: m.text.clone(),
-        model: m.model.clone(),
-        tokens: m.tokens,
-        cost: m.cost,
-        cut: m.cut,
-        at: timestamp_to_api(m.at),
-    }
-}
-
-/// A cast from the assistant's tool: a preset's name (or id) alone takes its role.
-#[must_use]
-pub fn cast_from_tool(name: &str, role: Option<&str>, model: Option<&str>) -> party::PersonaDraft {
-    let preset = party::presets()
-        .into_iter()
-        .find(|p| p.name.eq_ignore_ascii_case(name) || p.id == name);
-    party::PersonaDraft {
-        name: preset.as_ref().map_or(name, |p| p.name.as_str()).to_owned(),
-        role: role
-            .map(str::to_owned)
-            .or_else(|| preset.map(|p| p.role))
-            .unwrap_or_default(),
-        model: model.unwrap_or(party::DEFAULT_MODEL).to_owned(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -862,11 +721,20 @@ mod tests {
     #[test]
     fn the_supervisor_s_pick_is_read_from_its_json() {
         let cast: Vec<Persona> = party::presets().into_iter().take(2).collect();
-        let (pick, end) = read_pick("Sure: {\"next\": \"skeptic\", \"end\": true} done", &cast);
+        let (pick, end) = orchestration::read_supervisor_pick(
+            "Sure: {\"next\": \"skeptic\", \"end\": true} done",
+            &cast,
+        );
         assert_eq!(pick.map(|p| p.name), Some("Victor".to_owned()));
         assert!(end);
-        assert_eq!(read_pick("no json", &cast), (None, false));
-        assert_eq!(read_pick("{\"next\": \"nobody\"}", &cast).0, None);
+        assert_eq!(
+            orchestration::read_supervisor_pick("no json", &cast),
+            (None, false)
+        );
+        assert_eq!(
+            orchestration::read_supervisor_pick("{\"next\": \"nobody\"}", &cast).0,
+            None
+        );
     }
 
     #[test]

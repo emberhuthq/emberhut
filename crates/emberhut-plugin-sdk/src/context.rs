@@ -8,7 +8,10 @@ use jiff::tz::TimeZone;
 use crate::error::PluginError;
 use crate::events::KernelEventPublisher;
 use crate::manifest::{Capability, PluginManifest};
-use crate::readers::{CalendarReader, MemoryReader, RoomReader, TaskReader, TurnReader};
+use crate::readers::{
+    CalendarReader, DarkStatusReader, HealthReader, MemoryReader, PartiesReader, RoomReader,
+    TaskReader, TurnReader,
+};
 use crate::storage::PluginStoreHandle;
 
 /// Kernel capabilities and handles injected during [`crate::plugin::EmberhutPlugin::init`].
@@ -25,6 +28,9 @@ pub struct PluginContext {
     turn_reader: Option<Arc<dyn TurnReader>>,
     calendar_reader: Option<Arc<dyn CalendarReader>>,
     memory_reader: Option<Arc<dyn MemoryReader>>,
+    parties_reader: Option<Arc<dyn PartiesReader>>,
+    health_reader: Option<Arc<dyn HealthReader>>,
+    dark_status_reader: Option<Arc<dyn DarkStatusReader>>,
     plugin_store: Option<PluginStoreHandle>,
     event_publisher: Option<KernelEventPublisher>,
 }
@@ -151,6 +157,58 @@ impl PluginContext {
         })
     }
 
+    /// Returns the read-only parties reader when [`Capability::ReadParties`] is declared.
+    ///
+    /// # Errors
+    ///
+    /// [`PluginError::CapabilityDenied`] or [`PluginError::Internal`].
+    pub fn parties_reader(&self) -> Result<&dyn PartiesReader, PluginError> {
+        if !self.manifest.has_capability(Capability::ReadParties) {
+            return Err(PluginError::CapabilityDenied {
+                plugin_id: self.manifest.id.to_owned(),
+                capability: Capability::ReadParties,
+            });
+        }
+        self.parties_reader.as_deref().ok_or_else(|| {
+            PluginError::Internal("parties reader not configured by kernel".to_owned())
+        })
+    }
+
+    /// Returns the read-only health reader when [`Capability::ReadHealth`] is declared.
+    ///
+    /// # Errors
+    ///
+    /// [`PluginError::CapabilityDenied`] or [`PluginError::Internal`].
+    pub fn health_reader(&self) -> Result<&dyn HealthReader, PluginError> {
+        if !self.manifest.has_capability(Capability::ReadHealth) {
+            return Err(PluginError::CapabilityDenied {
+                plugin_id: self.manifest.id.to_owned(),
+                capability: Capability::ReadHealth,
+            });
+        }
+        self.health_reader.as_deref().ok_or_else(|| {
+            PluginError::Internal("health reader not configured by kernel".to_owned())
+        })
+    }
+
+    /// Returns the non-sensitive Dark room status reader when [`Capability::ReadDarkStatus`] is
+    /// declared.
+    ///
+    /// # Errors
+    ///
+    /// [`PluginError::CapabilityDenied`] or [`PluginError::Internal`].
+    pub fn dark_status_reader(&self) -> Result<&dyn DarkStatusReader, PluginError> {
+        if !self.manifest.has_capability(Capability::ReadDarkStatus) {
+            return Err(PluginError::CapabilityDenied {
+                plugin_id: self.manifest.id.to_owned(),
+                capability: Capability::ReadDarkStatus,
+            });
+        }
+        self.dark_status_reader.as_deref().ok_or_else(|| {
+            PluginError::Internal("dark status reader not configured by kernel".to_owned())
+        })
+    }
+
     /// Returns the namespaced plugin storage handle when [`Capability::PluginStorage`] is
     /// declared.
     ///
@@ -199,6 +257,9 @@ pub struct PluginContextBuilder {
     turn_reader: Option<Arc<dyn TurnReader>>,
     calendar_reader: Option<Arc<dyn CalendarReader>>,
     memory_reader: Option<Arc<dyn MemoryReader>>,
+    parties_reader: Option<Arc<dyn PartiesReader>>,
+    health_reader: Option<Arc<dyn HealthReader>>,
+    dark_status_reader: Option<Arc<dyn DarkStatusReader>>,
     plugin_store: Option<PluginStoreHandle>,
     event_publisher: Option<KernelEventPublisher>,
 }
@@ -216,6 +277,9 @@ impl PluginContextBuilder {
             turn_reader: None,
             calendar_reader: None,
             memory_reader: None,
+            parties_reader: None,
+            health_reader: None,
+            dark_status_reader: None,
             plugin_store: None,
             event_publisher: None,
         }
@@ -280,6 +344,33 @@ impl PluginContextBuilder {
         self
     }
 
+    /// Supplies the parties reader only if [`Capability::ReadParties`] is declared.
+    #[must_use]
+    pub fn with_parties_reader(mut self, reader: Arc<dyn PartiesReader>) -> Self {
+        if self.manifest.has_capability(Capability::ReadParties) {
+            self.parties_reader = Some(reader);
+        }
+        self
+    }
+
+    /// Supplies the health reader only if [`Capability::ReadHealth`] is declared.
+    #[must_use]
+    pub fn with_health_reader(mut self, reader: Arc<dyn HealthReader>) -> Self {
+        if self.manifest.has_capability(Capability::ReadHealth) {
+            self.health_reader = Some(reader);
+        }
+        self
+    }
+
+    /// Supplies the Dark room status reader only if [`Capability::ReadDarkStatus`] is declared.
+    #[must_use]
+    pub fn with_dark_status_reader(mut self, reader: Arc<dyn DarkStatusReader>) -> Self {
+        if self.manifest.has_capability(Capability::ReadDarkStatus) {
+            self.dark_status_reader = Some(reader);
+        }
+        self
+    }
+
     /// Supplies the plugin store handle only if [`Capability::PluginStorage`] is declared.
     #[must_use]
     pub fn with_plugin_store(mut self, store: PluginStoreHandle) -> Self {
@@ -310,6 +401,9 @@ impl PluginContextBuilder {
             turn_reader: self.turn_reader,
             calendar_reader: self.calendar_reader,
             memory_reader: self.memory_reader,
+            parties_reader: self.parties_reader,
+            health_reader: self.health_reader,
+            dark_status_reader: self.dark_status_reader,
             plugin_store: self.plugin_store,
             event_publisher: self.event_publisher,
         }
