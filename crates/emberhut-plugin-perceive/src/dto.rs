@@ -17,7 +17,7 @@ pub struct PerceiveConfigView {
     pub inject_turn_context: bool,
     /// Whether `after_turn` evaluates completed turns asynchronously off the reply critical path.
     pub observe_turns: bool,
-    /// Configured model identifier (defaults to `symploc/perceive-1.7b`).
+    /// Configured model identifier (defaults to `perceive-1.7b`).
     pub model_id: String,
     /// Configured model version tag (defaults to `v2`).
     pub model_version: String,
@@ -27,7 +27,7 @@ pub struct PerceiveConfigView {
     /// Local `llama-server` endpoint URL when `backend == "local_llama_cpp"`.
     #[serde(default)]
     pub local_endpoint_url: Option<String>,
-    /// Symploc Hosted Perceive endpoint URL when `backend == "hosted_http"`.
+    /// Hosted Perceive endpoint URL when `backend == "hosted_http"`.
     #[serde(default)]
     pub hosted_endpoint_url: Option<String>,
     /// Environment variable name holding optional hosted bearer token (never stores raw secret).
@@ -151,7 +151,7 @@ pub struct PerceiveCalibrationView {
 pub struct PerceiveArtifactStatusView {
     /// Always `false`: binary model weights are never bundled in the repository.
     pub weights_bundled: bool,
-    /// Recommended model identifier (`"symploc/perceive-1.7b"`).
+    /// Recommended model identifier (`"perceive-1.7b"`).
     pub recommended_model_id: String,
     /// Recommended model release tag (`"v2"`).
     pub recommended_model_version: String,
@@ -403,7 +403,7 @@ pub struct PerceiveFeedbackResponse {
 pub struct PerceiveGrammarResponse {
     /// Wire schema version (`1`).
     pub schema_version: u32,
-    /// Recommended model identifier (`symploc/perceive-1.7b`).
+    /// Recommended model identifier (`perceive-1.7b`).
     pub recommended_model_id: String,
     /// Recommended model release (`v2`).
     pub recommended_model_version: String,

@@ -2,7 +2,7 @@
 //! artifact verifier (`ADR 0042` Phase 2d).
 //!
 //! Model weights are **never** bundled in this crate or repository. Instead, operators point
-//! `emberhut-plugin-perceive` at an external `symploc/perceive-1.7b` `v2` GGUF artifact, its
+//! `emberhut-plugin-perceive` at an external `perceive-1.7b` `v2` GGUF artifact, its
 //! accompanying `manifest.json` and/or `calibration.json`, or a Hosted Perceive endpoint.
 
 use std::path::{Path, PathBuf};
@@ -14,12 +14,12 @@ use thiserror::Error;
 use tokio::io::AsyncReadExt as _;
 
 /// Recommended Hugging Face / registry model identifier for local constrained perception.
-pub const RECOMMENDED_MODEL_ID: &str = "symploc/perceive-1.7b";
+pub const RECOMMENDED_MODEL_ID: &str = "perceive-1.7b";
 
 /// Recommended model family release version matching `v2` calibrated artifacts.
 pub const RECOMMENDED_MODEL_VERSION: &str = "v2";
 
-/// Recommended GGUF quantizations supported by `symploc/perceive-1.7b` `v2`.
+/// Recommended GGUF quantizations supported by `perceive-1.7b` `v2`.
 pub const RECOMMENDED_QUANTIZATIONS: &[&str] = &["Q4_K_M", "Q8_0"];
 
 /// Conventional filename for calibrated threshold / Platt artifacts alongside a GGUF file.
@@ -111,14 +111,14 @@ pub struct ModelArtifactEntry {
     pub calibration_file: Option<String>,
 }
 
-/// Decoupled model artifact manifest describing external `symploc/perceive-1.7b` `v2` weights
+/// Decoupled model artifact manifest describing external `perceive-1.7b` `v2` weights
 /// without bundling any binary weights in the repository.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ModelManifest {
     /// Optional manifest schema version.
     #[serde(default)]
     pub schema_version: Option<u32>,
-    /// Model identifier (`"symploc/perceive-1.7b"`).
+    /// Model identifier (`"perceive-1.7b"`).
     pub model_id: String,
     /// Model release version (`"v2"`).
     pub model_version: String,
@@ -237,7 +237,7 @@ pub struct CalibrationArtifact {
     /// Optional schema version (`1` or `2`).
     #[serde(default)]
     pub schema_version: Option<u32>,
-    /// Target model identifier (for example `"symploc/perceive-1.7b"`).
+    /// Target model identifier (for example `"perceive-1.7b"`).
     #[serde(default)]
     pub model_id: Option<String>,
     /// Target model release version (for example `"v2"`).
@@ -626,7 +626,7 @@ mod tests {
     fn parses_calibration_nested_and_flat_platt_formats() {
         let nested = r#"{
             "schema_version": 2,
-            "model_id": "symploc/perceive-1.7b",
+            "model_id": "perceive-1.7b",
             "model_version": "v2",
             "quantization": "Q4_K_M",
             "tau_low": 0.34,

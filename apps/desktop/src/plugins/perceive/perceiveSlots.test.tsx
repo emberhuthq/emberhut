@@ -47,7 +47,7 @@ function makeSummary(overrides?: Partial<PerceiveSummaryResponse>): PerceiveSumm
       backend: "local_llama_cpp",
       injectTurnContext: true,
       observeTurns: true,
-      modelId: "symploc/perceive-1.7b",
+      modelId: "perceive-1.7b",
       modelVersion: "v2",
       quantization: "Q4_K_M",
       localEndpointUrl: "http://127.0.0.1:8080",
@@ -75,7 +75,7 @@ function makeSummary(overrides?: Partial<PerceiveSummaryResponse>): PerceiveSumm
     },
     artifact: {
       weightsBundled: false,
-      recommendedModelId: "symploc/perceive-1.7b",
+      recommendedModelId: "perceive-1.7b",
       recommendedModelVersion: "v2",
       recommendedQuantizations: ["Q4_K_M", "Q8_0"],
       verified: true,

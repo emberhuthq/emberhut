@@ -1,5 +1,5 @@
 //! Inference backend seam (`PerceiveBackend`) supporting disabled-by-default fail-open
-//! operation, local `llama.cpp` (`llama-server`) GBNF endpoints, and `Symploc Hosted Perceive`
+//! operation, local `llama.cpp` (`llama-server`) GBNF endpoints, and `Hosted Perceive`
 //! HTTPS endpoints (`ADR 0042` Phase 2d).
 
 use std::fmt;
@@ -33,7 +33,7 @@ pub enum BackendKind {
     Disabled,
     /// Local `llama.cpp` (`llama-server`) HTTP/JSON chat-completions endpoint with GBNF + logprobs.
     LocalLlamaCpp,
-    /// Remote `Symploc Hosted Perceive` HTTPS endpoint (or loopback mock for tests).
+    /// Remote `Hosted Perceive` HTTPS endpoint (or loopback mock for tests).
     HostedHttp,
 }
 
@@ -97,7 +97,7 @@ pub enum BackendError {
 }
 
 /// Async inference seam connecting zero-I/O `bunyan-perceive` to local `llama.cpp` or
-/// Symploc Hosted Perceive endpoints.
+/// Hosted Perceive endpoints.
 pub trait PerceiveBackend: Send + Sync + fmt::Debug + 'static {
     /// Backend category implemented by this instance.
     fn kind(&self) -> BackendKind;
@@ -288,7 +288,7 @@ impl PerceiveBackend for LocalLlamaCppBackend {
     }
 }
 
-/// Hosted HTTP adapter targeting `Symploc Hosted Perceive` over TLS (`https://`, or loopback
+/// Hosted HTTP adapter targeting `Hosted Perceive` over TLS (`https://`, or loopback
 /// `http://` in local tests) with optional bearer token read from an environment variable.
 #[derive(Clone, Debug)]
 pub struct HostedHttpBackend {
@@ -432,7 +432,7 @@ pub fn validate_local_endpoint_url(raw: &str) -> Result<Url, BackendError> {
     }
 }
 
-/// Validates a `Symploc Hosted Perceive` endpoint URL (`https://` required for remote hosts;
+/// Validates a `Hosted Perceive` endpoint URL (`https://` required for remote hosts;
 /// loopback `http://` permitted for local tests and reverse proxies).
 ///
 /// # Errors
@@ -724,13 +724,13 @@ mod tests {
 
     #[test]
     fn url_and_env_validators_reject_remote_plaintext_http_and_raw_secrets() {
-        assert!(validate_hosted_endpoint_url("https://perceive.symploc.example.com").is_ok());
+        assert!(validate_hosted_endpoint_url("https://perceive.example.com").is_ok());
         assert!(validate_hosted_endpoint_url("http://127.0.0.1:8080").is_ok());
         assert!(validate_hosted_endpoint_url("http://perceive.example.com").is_err());
         assert!(validate_local_endpoint_url("http://192.0.2.10:8080").is_err());
         assert!(validate_local_endpoint_url("http://localhost:8081").is_ok());
 
-        assert!(is_valid_env_var_name("SYMPLOC_PERCEIVE_API_KEY"));
+        assert!(is_valid_env_var_name("PERCEIVE_API_KEY"));
         assert!(!is_valid_env_var_name("sk-live-secret"));
         assert!(!is_valid_env_var_name(""));
     }
@@ -813,7 +813,7 @@ mod tests {
                                 "forced_syntax_token_fraction": 0.72
                             },
                             "model_meta": {
-                                "model_id": "symploc/perceive-1.7b",
+                                "model_id": "perceive-1.7b",
                                 "model_version": "v2",
                                 "gbnf_constrained": true
                             }
@@ -847,7 +847,7 @@ mod tests {
 
         let local = LocalLlamaCppBackend::new(
             &format!("http://{addr}"),
-            "symploc/perceive-1.7b",
+            "perceive-1.7b",
             "v2",
             Some("Q4_K_M".to_owned()),
             Duration::from_secs(2),
@@ -862,7 +862,7 @@ mod tests {
         let hosted = HostedHttpBackend::new(
             &format!("http://{addr}"),
             None,
-            "symploc/perceive-1.7b",
+            "perceive-1.7b",
             "v2",
             Duration::from_secs(2),
         )

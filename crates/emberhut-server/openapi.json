@@ -27829,7 +27829,7 @@
           },
           "recommendedModelId": {
             "type": "string",
-            "description": "Recommended model identifier (`\"symploc/perceive-1.7b\"`)."
+            "description": "Recommended model identifier (`\"perceive-1.7b\"`)."
           },
           "recommendedModelVersion": {
             "type": "string",
@@ -28178,7 +28178,7 @@
           },
           "modelId": {
             "type": "string",
-            "description": "Configured model identifier (defaults to `symploc/perceive-1.7b`)."
+            "description": "Configured model identifier (defaults to `perceive-1.7b`)."
           },
           "modelVersion": {
             "type": "string",
@@ -28203,7 +28203,7 @@
               "string",
               "null"
             ],
-            "description": "Symploc Hosted Perceive endpoint URL when `backend == \"hosted_http\"`."
+            "description": "Hosted Perceive endpoint URL when `backend == \"hosted_http\"`."
           },
           "apiKeyEnv": {
             "type": [
@@ -28471,7 +28471,7 @@
           },
           "recommendedModelId": {
             "type": "string",
-            "description": "Recommended model identifier (`symploc/perceive-1.7b`)."
+            "description": "Recommended model identifier (`perceive-1.7b`)."
           },
           "recommendedModelVersion": {
             "type": "string",

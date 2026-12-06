@@ -1,7 +1,7 @@
 //! Built-in Emberhut microkernel plugin (`ADR 0042` Phase 2d) wrapping zero-I/O
-//! [`bunyan_perceive`] with decoupled `symploc/perceive-1.7b` `v2` manifest and
+//! [`bunyan_perceive`] with decoupled `perceive-1.7b` `v2` manifest and
 //! `calibration.json` loading, streaming `SHA-256` verification, and clean [`PerceiveBackend`]
-//! seams for local `llama-server` and `Symploc Hosted Perceive` endpoints.
+//! seams for local `llama-server` and `Hosted Perceive` endpoints.
 
 pub mod backend;
 pub mod dto;
@@ -52,14 +52,14 @@ const PERCEIVE_UI_SLOTS: &[UiSlotDecl] = &[UiSlotDecl {
     slot_id: "perceive-settings",
     title: "Perceive",
     description: Some(
-        "Calibrated dual-track conversational perception (symploc/perceive-1.7b v2 manifest, \
-         Local llama-server or Symploc Hosted Perceive).",
+        "Calibrated dual-track conversational perception (perceive-1.7b v2 manifest, Local \
+         llama-server or Hosted Perceive).",
     ),
     route: Some("/api/plugins/perceive/summary"),
     priority: 55,
 }];
 
-const PERCEIVE_SETTINGS_SCHEMA: &str = r#"{"type":"object","properties":{"backend":{"type":"string","enum":["disabled","local_llama_cpp","hosted_http"],"default":"disabled"},"injectTurnContext":{"type":"boolean","default":true},"observeTurns":{"type":"boolean","default":true},"modelId":{"type":"string","default":"symploc/perceive-1.7b"},"modelVersion":{"type":"string","default":"v2"},"localEndpointUrl":{"type":"string"},"hostedEndpointUrl":{"type":"string"},"apiKeyEnv":{"type":"string"},"modelPath":{"type":"string"},"expectedSha256":{"type":"string"},"manifestPath":{"type":"string"},"calibrationPath":{"type":"string"}}}"#;
+const PERCEIVE_SETTINGS_SCHEMA: &str = r#"{"type":"object","properties":{"backend":{"type":"string","enum":["disabled","local_llama_cpp","hosted_http"],"default":"disabled"},"injectTurnContext":{"type":"boolean","default":true},"observeTurns":{"type":"boolean","default":true},"modelId":{"type":"string","default":"perceive-1.7b"},"modelVersion":{"type":"string","default":"v2"},"localEndpointUrl":{"type":"string"},"hostedEndpointUrl":{"type":"string"},"apiKeyEnv":{"type":"string"},"modelPath":{"type":"string"},"expectedSha256":{"type":"string"},"manifestPath":{"type":"string"},"calibrationPath":{"type":"string"}}}"#;
 
 /// Static microkernel manifest declared by [`PerceivePlugin`].
 pub const PERCEIVE_MANIFEST: PluginManifest = PluginManifest {
