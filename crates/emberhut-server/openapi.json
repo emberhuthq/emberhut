@@ -12207,6 +12207,293 @@
           }
         ]
       }
+    },
+    "/api/plugins/briefings/summary": {
+      "get": {
+        "tags": [
+          "briefings"
+        ],
+        "summary": "Workspace-wide Briefings status, configuration, active meeting preps, recent runs, and report\ndigest telemetry.",
+        "operationId": "get_summary",
+        "responses": {
+          "200": {
+            "description": "Briefings plugin status and summary",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BriefingsSummaryResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/plugins/briefings/runs": {
+      "get": {
+        "tags": [
+          "briefings"
+        ],
+        "summary": "Persisted briefing and digest execution runs, optionally filtered by run kind.",
+        "operationId": "get_runs",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "description": "Optional run kind filter (e.g., `meeting_prep`, `nightly_review`, `morning_brief`).",
+            "required": true,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "path",
+            "description": "Maximum number of runs to return (`1..=100`, defaults to `25`).",
+            "required": true,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Persisted briefing and digest runs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BriefingsRunsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query parameter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/plugins/briefings/config": {
+      "post": {
+        "tags": [
+          "briefings"
+        ],
+        "summary": "Update Briefings plugin feature switches and turn-context token ceiling.",
+        "operationId": "post_config",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BriefingsConfigUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Updated Briefings configuration",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BriefingsConfigView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid configuration values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/plugins/briefings/digests": {
+      "post": {
+        "tags": [
+          "briefings"
+        ],
+        "summary": "Generate a typed workspace digest (`morning_brief`, `evening_wrap`, `nightly_preview`,\n`meeting_prep_preview`, `weekly_digest`, or `report_digest`).",
+        "operationId": "post_digests",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BriefingsDigestGenerateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Generated briefing digest",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BriefingsDigestResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid digest request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/plugins/briefings/preps": {
+      "post": {
+        "tags": [
+          "briefings"
+        ],
+        "summary": "Create, complete, or dismiss a tracked meeting prep item inside `plugin_briefings_preps`.",
+        "operationId": "post_preps",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BriefingsPrepActionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Updated Briefings summary after prep action",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BriefingsSummaryResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid prep action or payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Target prep item was not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -14210,6 +14497,610 @@
           "start": {
             "type": "boolean",
             "description": "Whether to start the worker immediately (default `true`)."
+          }
+        }
+      },
+      "BriefingsConfigUpdateRequest": {
+        "type": "object",
+        "description": "Request body for `POST /api/plugins/briefings/config`.",
+        "properties": {
+          "meetingPrepEnabled": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Toggle automatic meeting prep tasks."
+          },
+          "nightlyReviewEnabled": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Toggle nightly memory review orchestration."
+          },
+          "reportDigestEnabled": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Toggle auth report-mode digest aggregation."
+          },
+          "contextTokenBudget": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Context token ceiling (`64..=1200`) for `before_turn_context`.",
+            "minimum": 0
+          }
+        }
+      },
+      "BriefingsConfigView": {
+        "type": "object",
+        "description": "Effective configuration and feature switches for `BriefingsPlugin`.",
+        "required": [
+          "meetingPrepEnabled",
+          "nightlyReviewEnabled",
+          "reportDigestEnabled",
+          "contextTokenBudget"
+        ],
+        "properties": {
+          "meetingPrepEnabled": {
+            "type": "boolean",
+            "description": "Whether automatic pre-meeting preparation tasks are enabled."
+          },
+          "nightlyReviewEnabled": {
+            "type": "boolean",
+            "description": "Whether the nightly memory review orchestration is enabled."
+          },
+          "reportDigestEnabled": {
+            "type": "boolean",
+            "description": "Whether unauthenticated report-mode request summaries are exposed in digests."
+          },
+          "contextTokenBudget": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Maximum prompt token budget used when injecting briefing context on `before_turn_context`.",
+            "minimum": 0
+          },
+          "lastNightlyRunDay": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Local calendar day (`YYYY-MM-DD`) of the most recent scheduled nightly review, if recorded."
+          }
+        }
+      },
+      "BriefingsDigestGenerateRequest": {
+        "type": "object",
+        "description": "Request body for `POST /api/plugins/briefings/digests`.",
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "Digest kind: `morning_brief`, `evening_wrap`, `nightly_preview`, `meeting_prep_preview`,\n`weekly_digest`, or `report_digest`."
+          },
+          "roomId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Optional room identifier to scope recent turn context."
+          },
+          "persist": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether to persist the generated digest as a run record (defaults to `true`)."
+          },
+          "includeInContext": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether to expose the persisted run in `before_turn_context` (defaults to `false`)."
+          }
+        }
+      },
+      "BriefingsDigestResponse": {
+        "type": "object",
+        "description": "Response returned by `POST /api/plugins/briefings/digests`.",
+        "required": [
+          "kind",
+          "title",
+          "markdown",
+          "persisted",
+          "includeInContext",
+          "generatedAt"
+        ],
+        "properties": {
+          "runId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Assigned run identifier when persisted."
+          },
+          "kind": {
+            "type": "string",
+            "description": "Requested digest kind."
+          },
+          "title": {
+            "type": "string",
+            "description": "Human-readable digest title."
+          },
+          "markdown": {
+            "type": "string",
+            "description": "Generated markdown digest body."
+          },
+          "persisted": {
+            "type": "boolean",
+            "description": "Whether the digest was persisted into `plugin_briefings_runs`."
+          },
+          "includeInContext": {
+            "type": "boolean",
+            "description": "Whether the digest is included in `before_turn_context`."
+          },
+          "generatedAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Generation Unix timestamp in seconds."
+          }
+        }
+      },
+      "BriefingsPrepActionRequest": {
+        "type": "object",
+        "description": "Request body for `POST /api/plugins/briefings/preps`.",
+        "required": [
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "Mutation action: `create`, `complete`, or `dismiss`."
+          },
+          "dedupKey": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Target prep deduplication key (`<title>@<start>`); required for `complete`/`dismiss`,\noptional for `create`."
+          },
+          "meetingTitle": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Meeting title (required for `create`)."
+          },
+          "meetingStart": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Meeting start timestamp string (defaults to current time for `create`)."
+          },
+          "localTime": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Formatted local time override (e.g., `\"10:30\"`)."
+          },
+          "location": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional location label."
+          },
+          "peopleCount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Optional attendee count.",
+            "minimum": 0
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional meeting notes."
+          },
+          "taskId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Optional linked task ID."
+          }
+        }
+      },
+      "BriefingsPrepView": {
+        "type": "object",
+        "description": "Persisted meeting prep record tracked in `plugin_briefings_preps`.",
+        "required": [
+          "dedupKey",
+          "meetingTitle",
+          "meetingStart",
+          "localTime",
+          "status",
+          "briefText",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "dedupKey": {
+            "type": "string",
+            "description": "Deduplication key (`<title>@<start>`)."
+          },
+          "meetingTitle": {
+            "type": "string",
+            "description": "Meeting title."
+          },
+          "meetingStart": {
+            "type": "string",
+            "description": "Raw meeting start timestamp string."
+          },
+          "localTime": {
+            "type": "string",
+            "description": "Formatted local wall-clock time (`HH:MM`)."
+          },
+          "location": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional meeting location."
+          },
+          "peopleCount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Optional attendee count.",
+            "minimum": 0
+          },
+          "taskId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Linked Emberhut task ID when dispatched to an assistant task."
+          },
+          "status": {
+            "type": "string",
+            "description": "Lifecycle status (`active`, `done`, `dismissed`)."
+          },
+          "briefText": {
+            "type": "string",
+            "description": "Prepared task brief text."
+          },
+          "createdAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Creation Unix timestamp in seconds."
+          },
+          "updatedAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Last modification Unix timestamp in seconds."
+          }
+        }
+      },
+      "BriefingsReportDigestView": {
+        "type": "object",
+        "description": "Aggregated report-mode unauthenticated peer summary.",
+        "required": [
+          "totalNoted",
+          "totalSuppressed",
+          "uniquePeers",
+          "recent"
+        ],
+        "properties": {
+          "totalNoted": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Total distinct-window request hits noted and logged.",
+            "minimum": 0
+          },
+          "totalSuppressed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Total hits suppressed by the 1-hour per-address deduplication window.",
+            "minimum": 0
+          },
+          "uniquePeers": {
+            "type": "integer",
+            "description": "Number of distinct tracked peer addresses.",
+            "minimum": 0
+          },
+          "recent": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BriefingsReportHitView"
+            },
+            "description": "Most recent noted hits, newest first."
+          }
+        }
+      },
+      "BriefingsReportHitView": {
+        "type": "object",
+        "description": "One unauthenticated request hit recorded by report mode.",
+        "required": [
+          "address",
+          "path",
+          "notedAt"
+        ],
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "Remote IP string or `\"unknown\"`."
+          },
+          "path": {
+            "type": "string",
+            "description": "Requested HTTP path."
+          },
+          "notedAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix timestamp in seconds when noted."
+          }
+        }
+      },
+      "BriefingsRunView": {
+        "type": "object",
+        "description": "Persisted briefing or digest execution record in `plugin_briefings_runs`.",
+        "required": [
+          "runId",
+          "kind",
+          "status",
+          "title",
+          "summary",
+          "includeInContext",
+          "createdAt"
+        ],
+        "properties": {
+          "runId": {
+            "type": "string",
+            "description": "Unique run identifier."
+          },
+          "kind": {
+            "type": "string",
+            "description": "Briefing run kind (`meeting_prep`, `nightly_review`, `morning_brief`, ...)."
+          },
+          "status": {
+            "type": "string",
+            "description": "Run status (`completed`, `dispatched`, `preview`)."
+          },
+          "title": {
+            "type": "string",
+            "description": "Concise display title."
+          },
+          "summary": {
+            "type": "string",
+            "description": "Bounded markdown/plain summary."
+          },
+          "roomId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Optional target room identifier."
+          },
+          "taskId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Optional linked task identifier."
+          },
+          "includeInContext": {
+            "type": "boolean",
+            "description": "Whether this run is eligible for `before_turn_context` injection."
+          },
+          "createdAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Creation Unix timestamp in seconds."
+          }
+        }
+      },
+      "BriefingsRunsResponse": {
+        "type": "object",
+        "description": "Response returned by `GET /api/plugins/briefings/runs`.",
+        "required": [
+          "runs"
+        ],
+        "properties": {
+          "runs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BriefingsRunView"
+            },
+            "description": "Persisted briefing and digest runs, newest first."
+          }
+        }
+      },
+      "BriefingsSignalView": {
+        "type": "object",
+        "description": "Recent inbound calendar or routine trigger observed by `on_signal_event`.",
+        "required": [
+          "signalId",
+          "source",
+          "kind",
+          "urgency",
+          "summary",
+          "classifiedAs",
+          "receivedAt"
+        ],
+        "properties": {
+          "signalId": {
+            "type": "string",
+            "description": "Unique signal identifier."
+          },
+          "source": {
+            "type": "string",
+            "description": "Signal producer (`routine`, `calendar`, `wake:routine`, ...)."
+          },
+          "kind": {
+            "type": "string",
+            "description": "Producer signal kind."
+          },
+          "roomId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Optional target room identifier."
+          },
+          "urgency": {
+            "type": "string",
+            "description": "Normalized urgency (`low`, `normal`, `high`, `critical`)."
+          },
+          "summary": {
+            "type": "string",
+            "description": "Concise signal summary."
+          },
+          "classifiedAs": {
+            "type": "string",
+            "description": "Briefings classification (`routine_trigger`, `calendar_trigger`, `briefing_signal`)."
+          },
+          "receivedAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Ingestion Unix timestamp in seconds."
+          }
+        }
+      },
+      "BriefingsSummaryResponse": {
+        "type": "object",
+        "description": "Workspace-wide Briefings status and telemetry returned by `GET /api/plugins/briefings/summary`.",
+        "required": [
+          "initialized",
+          "config",
+          "activePrepsCount",
+          "totalPrepsCount",
+          "upcomingMeetingsCount",
+          "pendingTrialsCount",
+          "untriagedCandidatesCount",
+          "pendingFactsCount",
+          "recentRunsCount",
+          "signalsCount",
+          "contextFramesServed",
+          "taskEventsObserved",
+          "signalEventsObserved",
+          "reportDigest",
+          "activePreps",
+          "recentRuns",
+          "recentSignals"
+        ],
+        "properties": {
+          "initialized": {
+            "type": "boolean",
+            "description": "Whether `BriefingsPlugin` has completed `init`."
+          },
+          "config": {
+            "$ref": "#/components/schemas/BriefingsConfigView",
+            "description": "Effective configuration and feature switches."
+          },
+          "activePrepsCount": {
+            "type": "integer",
+            "description": "Count of active meeting preps (`status == \"active\"`).",
+            "minimum": 0
+          },
+          "totalPrepsCount": {
+            "type": "integer",
+            "description": "Total tracked meeting preps across all statuses.",
+            "minimum": 0
+          },
+          "upcomingMeetingsCount": {
+            "type": "integer",
+            "description": "Upcoming meetings seen in the immediate prep window via `CalendarReader`.",
+            "minimum": 0
+          },
+          "pendingTrialsCount": {
+            "type": "integer",
+            "description": "Active rules on trial seen via `MemoryReader`.",
+            "minimum": 0
+          },
+          "untriagedCandidatesCount": {
+            "type": "integer",
+            "description": "Untriaged correction candidates seen via `MemoryReader`.",
+            "minimum": 0
+          },
+          "pendingFactsCount": {
+            "type": "integer",
+            "description": "Pending facts awaiting owner confirmation seen via `MemoryReader`.",
+            "minimum": 0
+          },
+          "recentRunsCount": {
+            "type": "integer",
+            "description": "Total persisted runs returned in `recent_runs`.",
+            "minimum": 0
+          },
+          "signalsCount": {
+            "type": "integer",
+            "description": "Total persisted briefing signals returned in `recent_signals`.",
+            "minimum": 0
+          },
+          "contextFramesServed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Total `ContextFrame`s emitted via `before_turn_context` in this process.",
+            "minimum": 0
+          },
+          "taskEventsObserved": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Total task events inspected via `on_task_event` in this process.",
+            "minimum": 0
+          },
+          "signalEventsObserved": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Total signal events inspected via `on_signal_event` in this process.",
+            "minimum": 0
+          },
+          "reportDigest": {
+            "$ref": "#/components/schemas/BriefingsReportDigestView",
+            "description": "Report-mode access digest snapshot."
+          },
+          "activePreps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BriefingsPrepView"
+            },
+            "description": "Active meeting preps, newest updated first."
+          },
+          "recentRuns": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BriefingsRunView"
+            },
+            "description": "Recent briefing and digest runs, newest first."
+          },
+          "recentSignals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BriefingsSignalView"
+            },
+            "description": "Recent calendar/routine signals, newest first."
           }
         }
       },
@@ -33272,6 +34163,10 @@
     {
       "name": "plugins",
       "description": "Microkernel plugins, health, routes, and declarative UI slots"
+    },
+    {
+      "name": "briefings",
+      "description": "Briefings plugin: meeting prep, nightly memory review, and workspace digests"
     },
     {
       "name": "focus",

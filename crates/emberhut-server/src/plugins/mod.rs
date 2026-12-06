@@ -11,7 +11,7 @@ pub mod readers;
 pub mod tool_registry;
 
 use std::collections::HashSet;
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, OnceLock, RwLock};
 use std::time::Duration;
 
 use emberhut_api::plugins::{
@@ -22,10 +22,11 @@ use emberhut_api::time::Timestamp as ApiTimestamp;
 use emberhut_core::Clock;
 use emberhut_db::{Database, PluginMigrationInput, SettingKey};
 use emberhut_plugin_sdk::{
-    Capability, EmberhutPlugin, HookRegistrar, PluginContext, PluginError, PluginHealth,
-    PluginHealthStatus, PluginManifest, PluginRouter, PluginSlotKind, PluginStoreHandle,
-    PluginToolRegistrar, is_valid_plugin_id, table_prefix,
+    CalendarReader, Capability, EmberhutPlugin, HookRegistrar, MemoryReader, PluginContext,
+    PluginError, PluginHealth, PluginHealthStatus, PluginManifest, PluginRouter, PluginSlotKind,
+    PluginStoreHandle, PluginToolRegistrar, is_valid_plugin_id, table_prefix,
 };
+use jiff::tz::TimeZone;
 use utoipa_axum::router::OpenApiRouter;
 
 use crate::services::live::LiveHub;
@@ -36,13 +37,19 @@ pub use hook_bus::{
     BEFORE_TURN_PER_PLUGIN_TIMEOUT, BEFORE_TURN_TOTAL_TIMEOUT, HookBus, HookBusConfig,
     format_context_frames, pack_context_frames,
 };
-pub use readers::{DbPluginStorage, KernelRoomReader, KernelTaskReader, KernelTurnReader};
+pub use readers::{
+    DbPluginStorage, KernelCalendarReader, KernelMemoryReader, KernelRoomReader, KernelTaskReader,
+    KernelTurnReader,
+};
 pub use tool_registry::ToolRegistry;
 
 /// Built-in microkernel plugins registered at server startup (`ADR 0042`).
 #[must_use]
 pub fn builtin_plugins() -> Vec<Arc<dyn EmberhutPlugin>> {
-    vec![Arc::new(emberhut_plugin_focus::FocusPlugin::new())]
+    vec![
+        Arc::new(emberhut_plugin_focus::FocusPlugin::new()),
+        Arc::new(emberhut_plugin_briefings::BriefingsPlugin::new()),
+    ]
 }
 
 /// Per-plugin timeout for `EmberhutPlugin::health()` probes.
@@ -65,6 +72,9 @@ type MountedRoutes = Vec<(String, OpenApiRouter<()>)>;
 pub struct PluginRegistry {
     db: Database,
     clock: Arc<dyn Clock>,
+    time_zone: Arc<OnceLock<TimeZone>>,
+    calendar_reader: Arc<OnceLock<Arc<dyn CalendarReader>>>,
+    memory_reader: Arc<OnceLock<Arc<dyn MemoryReader>>>,
     plugins: Arc<Vec<Arc<dyn EmberhutPlugin>>>,
     registered: Arc<RwLock<Vec<RegisteredPlugin>>>,
     mounted_routes: Arc<RwLock<MountedRoutes>>,
@@ -122,6 +132,9 @@ impl PluginRegistry {
         Self {
             db,
             clock,
+            time_zone: Arc::new(OnceLock::new()),
+            calendar_reader: Arc::new(OnceLock::new()),
+            memory_reader: Arc::new(OnceLock::new()),
             plugins: Arc::new(plugins),
             registered: Arc::default(),
             mounted_routes: Arc::default(),
@@ -131,6 +144,30 @@ impl PluginRegistry {
             tools,
             events,
         }
+    }
+
+    /// Configures the server local time zone injected into [`PluginContext`].
+    pub fn use_time_zone(&self, zone: TimeZone) {
+        drop(self.time_zone.set(zone));
+    }
+
+    /// Binds a read-only [`CalendarReader`] for plugins declaring [`Capability::ReadCalendar`].
+    pub fn use_calendar_reader(&self, reader: Arc<dyn CalendarReader>) {
+        drop(self.calendar_reader.set(reader));
+    }
+
+    /// Binds a read-only [`MemoryReader`] for plugins declaring [`Capability::ReadMemory`].
+    pub fn use_memory_reader(&self, reader: Arc<dyn MemoryReader>) {
+        drop(self.memory_reader.set(reader));
+    }
+
+    /// Returns a typed reference to a registered built-in plugin by `id`, if present.
+    #[must_use]
+    pub fn plugin_as<T: EmberhutPlugin + 'static>(&self, id: &str) -> Option<&T> {
+        self.plugins
+            .iter()
+            .find(|plugin| plugin.manifest().id == id)
+            .and_then(|plugin| plugin.as_any()?.downcast_ref::<T>())
     }
 
     /// Validates manifests, runs `PluginMigration`s in order, initializes enabled plugins with
@@ -284,7 +321,14 @@ impl PluginRegistry {
         manifest: PluginManifest,
         store: emberhut_db::PluginStore,
     ) -> PluginContext {
-        let mut builder = PluginContext::builder(manifest);
+        let zone = self
+            .time_zone
+            .get()
+            .cloned()
+            .unwrap_or_else(TimeZone::system);
+        let mut builder = PluginContext::builder(manifest)
+            .with_clock(Arc::clone(&self.clock))
+            .with_time_zone(zone);
         if manifest.has_capability(Capability::ReadTasks) {
             builder = builder.with_task_reader(Arc::new(KernelTaskReader::new(self.db.tasks())));
         }
@@ -293,6 +337,22 @@ impl PluginRegistry {
         }
         if manifest.has_capability(Capability::ReadTurns) {
             builder = builder.with_turn_reader(Arc::new(KernelTurnReader::new(self.db.messages())));
+        }
+        if manifest.has_capability(Capability::ReadCalendar) {
+            let reader = self
+                .calendar_reader
+                .get()
+                .cloned()
+                .unwrap_or_else(|| Arc::new(readers::EmptyCalendarReader));
+            builder = builder.with_calendar_reader(reader);
+        }
+        if manifest.has_capability(Capability::ReadMemory) {
+            let reader = self
+                .memory_reader
+                .get()
+                .cloned()
+                .unwrap_or_else(|| Arc::new(readers::EmptyMemoryReader));
+            builder = builder.with_memory_reader(reader);
         }
         if manifest.has_capability(Capability::PluginStorage) {
             builder = builder.with_plugin_store(PluginStoreHandle::new(Arc::new(

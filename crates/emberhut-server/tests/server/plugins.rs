@@ -14,10 +14,16 @@ pub(crate) async fn plugins_route_lists_registered_plugins_and_requires_sign_in(
     let reply = app.call(Call::get(paths::PLUGINS).token(&session)).await;
     assert_eq!(reply.status, 200);
     let page: PluginsPage = reply.read_as();
-    assert_eq!(page.plugins.len(), 1);
-    let focus = &page.plugins[0];
-    assert_eq!(focus.id, "focus");
+    assert_eq!(page.plugins.len(), 2);
+    let focus = page.plugins.iter().find(|p| p.id == "focus").unwrap();
     assert!(focus.enabled);
     assert_eq!(focus.route_prefix.as_deref(), Some("/api/plugins/focus"));
     assert_eq!(focus.health.status, PluginHealthStatus::Healthy);
+    let briefings = page.plugins.iter().find(|p| p.id == "briefings").unwrap();
+    assert!(briefings.enabled);
+    assert_eq!(
+        briefings.route_prefix.as_deref(),
+        Some("/api/plugins/briefings")
+    );
+    assert_eq!(briefings.health.status, PluginHealthStatus::Healthy);
 }

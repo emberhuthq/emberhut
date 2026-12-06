@@ -133,6 +133,7 @@ const BEARER: &str = "bearer";
         (name = "agents", description = "Configured agents, their channels, tools, accounts and policies, approvers and trusted requesters"),
         (name = "approvals", description = "Approval requests: what an agent's outward step waits on, decided once by its approver"),
         (name = "plugins", description = "Microkernel plugins, health, routes, and declarative UI slots"),
+        (name = "briefings", description = "Briefings plugin: meeting prep, nightly memory review, and workspace digests"),
         (name = "focus", description = "Focus plugin: discourse focus stack, Sticky-CRP turn routing, and dual task-plan DAG"),
         (name = "meta", description = "This document, and the server's health")
     )

@@ -58,4 +58,10 @@ pub trait EmberhutPlugin: Send + Sync + fmt::Debug + 'static {
     fn shutdown(&self) -> BoxFuture<'_, Result<(), PluginError>> {
         Box::pin(async { Ok(()) })
     }
+
+    /// Optional typed self reference for kernel adapters delegating domain operations to a
+    /// built-in plugin without coupling the plugin to server internals.
+    fn as_any(&self) -> Option<&dyn std::any::Any> {
+        None
+    }
 }

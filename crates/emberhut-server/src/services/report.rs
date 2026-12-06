@@ -1,45 +1,39 @@
-//! Report mode's notes: which requests came without a session, so the owner can see what
-//! enforcing would refuse. Once an hour per address, so a polling client doesn't fill the log.
+//! Report mode's notes kernel shim delegating hourly peer deduplication and digest tracking to
+//! `emberhut-plugin-briefings`.
 
-use std::collections::HashMap;
 use std::net::IpAddr;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
 use emberhut_core::Clock;
-use jiff::{SignedDuration, Timestamp};
+use emberhut_plugin_briefings::report::ReportTracker;
 
-/// How long an address stays noted before its next request without a session is logged again.
-const NOTE_EVERY: SignedDuration = SignedDuration::from_hours(1);
-
-/// When each address was last noted.
+/// When each address was last noted, backed by [`ReportTracker`].
 #[derive(Clone, Debug)]
 pub struct ReportLog {
     clock: Arc<dyn Clock>,
-    noted: Arc<Mutex<HashMap<Option<IpAddr>, Timestamp>>>,
+    tracker: ReportTracker,
 }
 
 impl ReportLog {
-    /// A log that tells the time with `clock`.
+    /// A log that tells the time with `clock` using a standalone [`ReportTracker`].
     #[must_use]
     pub fn new(clock: Arc<dyn Clock>) -> Self {
-        Self {
-            clock,
-            noted: Arc::default(),
-        }
+        Self::with_tracker(clock, ReportTracker::new())
+    }
+
+    /// A log sharing `tracker` with [`emberhut_plugin_briefings::BriefingsPlugin`].
+    #[must_use]
+    pub fn with_tracker(clock: Arc<dyn Clock>, tracker: ReportTracker) -> Self {
+        Self { clock, tracker }
     }
 
     /// Notes that a request from `peer` (when known) to `path` had no session; `true` when it
     /// was logged, `false` when that address was logged within the hour.
     pub fn note(&self, peer: Option<IpAddr>, path: &str) -> bool {
         let now = self.clock.now();
-        let mut noted = self.noted.lock().unwrap_or_else(PoisonError::into_inner);
-        if noted
-            .get(&peer)
-            .is_some_and(|last| now - *last < NOTE_EVERY)
-        {
+        if !self.tracker.note_at(now, peer, path) {
             return false;
         }
-        noted.insert(peer, now);
         let address = peer.map_or_else(|| "an unknown address".to_owned(), |ip| ip.to_string());
         tracing::info!(
             %address,
@@ -55,6 +49,7 @@ mod tests {
     use std::net::Ipv4Addr;
 
     use emberhut_core::ManualClock;
+    use jiff::{SignedDuration, Timestamp};
 
     use super::*;
 

@@ -2,10 +2,13 @@
 
 use std::sync::Arc;
 
+use emberhut_core::{Clock, SystemClock};
+use jiff::tz::TimeZone;
+
 use crate::error::PluginError;
 use crate::events::KernelEventPublisher;
 use crate::manifest::{Capability, PluginManifest};
-use crate::readers::{RoomReader, TaskReader, TurnReader};
+use crate::readers::{CalendarReader, MemoryReader, RoomReader, TaskReader, TurnReader};
 use crate::storage::PluginStoreHandle;
 
 /// Kernel capabilities and handles injected during [`crate::plugin::EmberhutPlugin::init`].
@@ -15,9 +18,13 @@ use crate::storage::PluginStoreHandle;
 #[derive(Clone, Debug)]
 pub struct PluginContext {
     manifest: PluginManifest,
+    clock: Arc<dyn Clock>,
+    time_zone: TimeZone,
     task_reader: Option<Arc<dyn TaskReader>>,
     room_reader: Option<Arc<dyn RoomReader>>,
     turn_reader: Option<Arc<dyn TurnReader>>,
+    calendar_reader: Option<Arc<dyn CalendarReader>>,
+    memory_reader: Option<Arc<dyn MemoryReader>>,
     plugin_store: Option<PluginStoreHandle>,
     event_publisher: Option<KernelEventPublisher>,
 }
@@ -39,6 +46,24 @@ impl PluginContext {
     #[must_use]
     pub const fn manifest(&self) -> &PluginManifest {
         &self.manifest
+    }
+
+    /// Kernel clock (supports deterministic manual time in tests).
+    #[must_use]
+    pub fn clock(&self) -> &dyn Clock {
+        self.clock.as_ref()
+    }
+
+    /// Shared kernel clock handle.
+    #[must_use]
+    pub fn clock_arc(&self) -> Arc<dyn Clock> {
+        Arc::clone(&self.clock)
+    }
+
+    /// Server local time zone used for wall-clock schedules and formatting.
+    #[must_use]
+    pub const fn time_zone(&self) -> &TimeZone {
+        &self.time_zone
     }
 
     /// Returns the read-only task reader when [`Capability::ReadTasks`] is declared.
@@ -92,6 +117,40 @@ impl PluginContext {
             .ok_or_else(|| PluginError::Internal("turn reader not configured by kernel".to_owned()))
     }
 
+    /// Returns the read-only calendar reader when [`Capability::ReadCalendar`] is declared.
+    ///
+    /// # Errors
+    ///
+    /// [`PluginError::CapabilityDenied`] or [`PluginError::Internal`].
+    pub fn calendar_reader(&self) -> Result<&dyn CalendarReader, PluginError> {
+        if !self.manifest.has_capability(Capability::ReadCalendar) {
+            return Err(PluginError::CapabilityDenied {
+                plugin_id: self.manifest.id.to_owned(),
+                capability: Capability::ReadCalendar,
+            });
+        }
+        self.calendar_reader.as_deref().ok_or_else(|| {
+            PluginError::Internal("calendar reader not configured by kernel".to_owned())
+        })
+    }
+
+    /// Returns the read-only memory reader when [`Capability::ReadMemory`] is declared.
+    ///
+    /// # Errors
+    ///
+    /// [`PluginError::CapabilityDenied`] or [`PluginError::Internal`].
+    pub fn memory_reader(&self) -> Result<&dyn MemoryReader, PluginError> {
+        if !self.manifest.has_capability(Capability::ReadMemory) {
+            return Err(PluginError::CapabilityDenied {
+                plugin_id: self.manifest.id.to_owned(),
+                capability: Capability::ReadMemory,
+            });
+        }
+        self.memory_reader.as_deref().ok_or_else(|| {
+            PluginError::Internal("memory reader not configured by kernel".to_owned())
+        })
+    }
+
     /// Returns the namespaced plugin storage handle when [`Capability::PluginStorage`] is
     /// declared.
     ///
@@ -133,9 +192,13 @@ impl PluginContext {
 #[derive(Debug)]
 pub struct PluginContextBuilder {
     manifest: PluginManifest,
+    clock: Arc<dyn Clock>,
+    time_zone: TimeZone,
     task_reader: Option<Arc<dyn TaskReader>>,
     room_reader: Option<Arc<dyn RoomReader>>,
     turn_reader: Option<Arc<dyn TurnReader>>,
+    calendar_reader: Option<Arc<dyn CalendarReader>>,
+    memory_reader: Option<Arc<dyn MemoryReader>>,
     plugin_store: Option<PluginStoreHandle>,
     event_publisher: Option<KernelEventPublisher>,
 }
@@ -146,12 +209,30 @@ impl PluginContextBuilder {
     pub fn new(manifest: PluginManifest) -> Self {
         Self {
             manifest,
+            clock: Arc::new(SystemClock),
+            time_zone: TimeZone::system(),
             task_reader: None,
             room_reader: None,
             turn_reader: None,
+            calendar_reader: None,
+            memory_reader: None,
             plugin_store: None,
             event_publisher: None,
         }
+    }
+
+    /// Supplies the kernel clock.
+    #[must_use]
+    pub fn with_clock(mut self, clock: Arc<dyn Clock>) -> Self {
+        self.clock = clock;
+        self
+    }
+
+    /// Supplies the server local time zone.
+    #[must_use]
+    pub fn with_time_zone(mut self, time_zone: TimeZone) -> Self {
+        self.time_zone = time_zone;
+        self
     }
 
     /// Supplies the task reader only if [`Capability::ReadTasks`] is declared.
@@ -181,6 +262,24 @@ impl PluginContextBuilder {
         self
     }
 
+    /// Supplies the calendar reader only if [`Capability::ReadCalendar`] is declared.
+    #[must_use]
+    pub fn with_calendar_reader(mut self, reader: Arc<dyn CalendarReader>) -> Self {
+        if self.manifest.has_capability(Capability::ReadCalendar) {
+            self.calendar_reader = Some(reader);
+        }
+        self
+    }
+
+    /// Supplies the memory reader only if [`Capability::ReadMemory`] is declared.
+    #[must_use]
+    pub fn with_memory_reader(mut self, reader: Arc<dyn MemoryReader>) -> Self {
+        if self.manifest.has_capability(Capability::ReadMemory) {
+            self.memory_reader = Some(reader);
+        }
+        self
+    }
+
     /// Supplies the plugin store handle only if [`Capability::PluginStorage`] is declared.
     #[must_use]
     pub fn with_plugin_store(mut self, store: PluginStoreHandle) -> Self {
@@ -204,9 +303,13 @@ impl PluginContextBuilder {
     pub fn build(self) -> PluginContext {
         PluginContext {
             manifest: self.manifest,
+            clock: self.clock,
+            time_zone: self.time_zone,
             task_reader: self.task_reader,
             room_reader: self.room_reader,
             turn_reader: self.turn_reader,
+            calendar_reader: self.calendar_reader,
+            memory_reader: self.memory_reader,
             plugin_store: self.plugin_store,
             event_publisher: self.event_publisher,
         }

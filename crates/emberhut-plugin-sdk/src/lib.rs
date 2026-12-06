@@ -38,7 +38,8 @@ pub use manifest::{
 };
 pub use plugin::EmberhutPlugin;
 pub use readers::{
-    RoomReader, RoomSummary, TaskReader, TaskSummary, TurnMessageSummary, TurnReader,
+    CalendarEventSummary, CalendarReader, MemoryReader, MemorySnapshot, RoomReader, RoomSummary,
+    TaskReader, TaskSummary, TurnMessageSummary, TurnReader,
 };
 pub use router::PluginRouter;
 pub use storage::{PluginStorageBackend, PluginStoreHandle, SqlParam, SqlRow};
@@ -51,6 +52,7 @@ pub use tools::{
 mod tests {
     use std::sync::Arc;
 
+    use emberhut_core::Clock as _;
     use emberhut_core::task::{Status, TaskId};
     use emberhut_core::{MessageId, RoomId};
     use futures_util::future::BoxFuture;
@@ -190,16 +192,61 @@ mod tests {
         }
     }
 
+    #[derive(Debug)]
+    struct DummyCalendarReader;
+
+    impl CalendarReader for DummyCalendarReader {
+        fn events_starting(
+            &self,
+            _from: jiff::Timestamp,
+            _to: jiff::Timestamp,
+        ) -> BoxFuture<'_, Result<Vec<CalendarEventSummary>, PluginError>> {
+            Box::pin(async { Ok(Vec::new()) })
+        }
+    }
+
+    #[derive(Debug)]
+    struct DummyMemoryReader;
+
+    impl MemoryReader for DummyMemoryReader {
+        fn snapshot(&self) -> BoxFuture<'_, Result<MemorySnapshot, PluginError>> {
+            Box::pin(async { Ok(MemorySnapshot::default()) })
+        }
+    }
+
     #[test]
     fn context_enforces_declared_capabilities() {
+        let manual_clock = Arc::new(emberhut_core::ManualClock::new(
+            jiff::Timestamp::from_second(1_700_000_000).unwrap(),
+        ));
         let ctx = PluginContext::builder(MINIMAL_MANIFEST)
+            .with_clock(Arc::clone(&manual_clock) as Arc<dyn emberhut_core::Clock>)
+            .with_time_zone(jiff::tz::TimeZone::UTC)
             .with_task_reader(Arc::new(DummyTaskReader))
+            .with_calendar_reader(Arc::new(DummyCalendarReader))
+            .with_memory_reader(Arc::new(DummyMemoryReader))
             .build();
+        assert_eq!(ctx.clock().now(), manual_clock.now());
+        assert_eq!(ctx.time_zone(), &jiff::tz::TimeZone::UTC);
         assert!(ctx.task_reader().is_ok());
         assert!(matches!(
             ctx.room_reader(),
             Err(PluginError::CapabilityDenied {
                 capability: Capability::ReadRooms,
+                ..
+            })
+        ));
+        assert!(matches!(
+            ctx.calendar_reader(),
+            Err(PluginError::CapabilityDenied {
+                capability: Capability::ReadCalendar,
+                ..
+            })
+        ));
+        assert!(matches!(
+            ctx.memory_reader(),
+            Err(PluginError::CapabilityDenied {
+                capability: Capability::ReadMemory,
                 ..
             })
         ));
@@ -217,6 +264,17 @@ mod tests {
                 ..
             })
         ));
+
+        let extended_manifest = PluginManifest {
+            capabilities: &[Capability::ReadCalendar, Capability::ReadMemory],
+            ..MINIMAL_MANIFEST
+        };
+        let extended_ctx = PluginContext::builder(extended_manifest)
+            .with_calendar_reader(Arc::new(DummyCalendarReader))
+            .with_memory_reader(Arc::new(DummyMemoryReader))
+            .build();
+        assert!(extended_ctx.calendar_reader().is_ok());
+        assert!(extended_ctx.memory_reader().is_ok());
     }
 
     #[test]

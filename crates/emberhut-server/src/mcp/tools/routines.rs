@@ -103,20 +103,19 @@ impl Tool for SetRoutines {
             .set(routines.as_deref(), quiet.as_ref())
             .await
             .map_err(ToolError::failed)?;
-        for (switch, on) in [
-            (&crate::services::messaging::news::NEWS_WAKES, args.news),
-            (
-                &crate::services::meeting_prep::MEETING_PREP,
-                args.meeting_prep,
-            ),
-        ] {
-            if let Some(on) = on {
-                ctx.app
-                    .routines()
-                    .set_switch(switch, on)
-                    .await
-                    .map_err(ToolError::failed)?;
-            }
+        if let Some(on) = args.news {
+            ctx.app
+                .routines()
+                .set_switch(&crate::services::messaging::news::NEWS_WAKES, on)
+                .await
+                .map_err(ToolError::failed)?;
+        }
+        if let Some(on) = args.meeting_prep {
+            ctx.app
+                .meeting_prep()
+                .set_enabled(on)
+                .await
+                .map_err(ToolError::failed)?;
         }
         ctx.app
             .activity()

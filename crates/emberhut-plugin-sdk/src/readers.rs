@@ -1,7 +1,10 @@
-//! Capability-gated read-only kernel reader traits (`TaskReader`, `RoomReader`, `TurnReader`).
+//! Capability-gated read-only kernel reader traits (`TaskReader`, `RoomReader`, `TurnReader`,
+//! `CalendarReader`, `MemoryReader`).
 
 use std::fmt;
 
+use emberhut_core::memory::facts::Fact;
+use emberhut_core::memory::learning::{Correction, Trial};
 use emberhut_core::task::{ProjectId, Status, TaskId};
 use emberhut_core::{MessageId, RoomId};
 use futures_util::future::BoxFuture;
@@ -81,4 +84,56 @@ pub trait TurnReader: Send + Sync + fmt::Debug {
         room: RoomId,
         limit: usize,
     ) -> BoxFuture<'_, Result<Vec<TurnMessageSummary>, PluginError>>;
+}
+
+/// Read-only upcoming calendar event summary exposed to plugins holding `Capability::ReadCalendar`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CalendarEventSummary {
+    /// Event title.
+    pub title: String,
+    /// RFC 3339 or local start string.
+    pub start: String,
+    /// Optional end timestamp string.
+    pub end: Option<String>,
+    /// Optional calendar event kind (e.g., `"focus"`).
+    pub kind: Option<String>,
+    /// Optional event location.
+    pub location: Option<String>,
+    /// Optional attendee count.
+    pub people: Option<u32>,
+    /// Optional meeting notes.
+    pub notes: Option<String>,
+    /// Whether this event spans the whole day.
+    pub all_day: bool,
+}
+
+/// Read-only access to upcoming calendar events, injected on `PluginContext` for
+/// `Capability::ReadCalendar`.
+pub trait CalendarReader: Send + Sync + fmt::Debug {
+    /// Lists timed events starting strictly between `from` and `to`.
+    fn events_starting(
+        &self,
+        from: Timestamp,
+        to: Timestamp,
+    ) -> BoxFuture<'_, Result<Vec<CalendarEventSummary>, PluginError>>;
+}
+
+/// Read-only memory state snapshot exposed to plugins holding `Capability::ReadMemory`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MemorySnapshot {
+    /// Active rules on trial, oldest first.
+    pub trials: Vec<Trial>,
+    /// Corrections logged within the trial review lookback window.
+    pub recent_corrections: Vec<Correction>,
+    /// Noticed correction candidates awaiting triage.
+    pub untriaged_candidates: Vec<Correction>,
+    /// Facts awaiting owner confirmation.
+    pub pending_facts: Vec<Fact>,
+}
+
+/// Read-only access to memory trials, candidates, and pending facts, injected on `PluginContext`
+/// for `Capability::ReadMemory`.
+pub trait MemoryReader: Send + Sync + fmt::Debug {
+    /// Captures the current read-only memory snapshot used by review and digest plugins.
+    fn snapshot(&self) -> BoxFuture<'_, Result<MemorySnapshot, PluginError>>;
 }

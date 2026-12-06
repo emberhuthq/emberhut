@@ -774,6 +774,20 @@ impl AppState {
             Arc::clone(&clock),
             db.events(),
         );
+        plugins.use_time_zone(zone.clone());
+        plugins.use_calendar_reader(Arc::new(crate::plugins::KernelCalendarReader::new(
+            personal.calendar.clone(),
+        )));
+        plugins.use_memory_reader(Arc::new(crate::plugins::KernelMemoryReader::new(
+            learning.clone(),
+            facts.clone(),
+        )));
+        routines.use_hooks(plugins.hooks().clone());
+        let briefings = plugins
+            .plugin_as::<emberhut_plugin_briefings::BriefingsPlugin>(
+                emberhut_plugin_briefings::BRIEFINGS_PLUGIN_ID,
+            )
+            .cloned();
         let recall = RecallService::new(RecallParts {
             store: db.recall(),
             conversation: db.conversation(),
@@ -800,6 +814,10 @@ impl AppState {
                 clock: Arc::clone(&clock),
                 zone,
             });
+        let nightly = match briefings.clone() {
+            Some(plugin) => nightly.with_briefings(plugin),
+            None => nightly,
+        };
         let context = ContextService::new(db.settings(), Arc::clone(&clock));
         let RunnerArea {
             transfer,
@@ -1075,6 +1093,14 @@ impl AppState {
             db.settings(),
             Arc::clone(&clock),
         );
+        let meeting_prep = match briefings.clone() {
+            Some(plugin) => meeting_prep.with_briefings(plugin),
+            None => meeting_prep,
+        };
+        let report_log = match briefings {
+            Some(plugin) => ReportLog::with_tracker(Arc::clone(&clock), plugin.report_tracker()),
+            None => ReportLog::new(Arc::clone(&clock)),
+        };
         Self {
             inner: Arc::new(Inner {
                 auth,
@@ -1086,7 +1112,7 @@ impl AppState {
                 threads,
                 live,
                 presence,
-                report_log: ReportLog::new(Arc::clone(&clock)),
+                report_log,
                 display,
                 theme,
                 waitlist: crate::services::waitlist::WaitlistService::new(

@@ -1,16 +1,23 @@
-//! Read-only kernel reader implementations (`TaskReader`, `RoomReader`, `TurnReader`) and
-//! `PluginStorageBackend` bridging `emberhut_db::PluginStore`.
+//! Read-only kernel reader implementations (`TaskReader`, `RoomReader`, `TurnReader`,
+//! `CalendarReader`, `MemoryReader`) and `PluginStorageBackend` bridging `emberhut_db::PluginStore`.
 
 use emberhut_core::RoomId;
+use emberhut_core::memory::learning::TRIAL_DAYS;
 use emberhut_core::message::{Author, HistoryQuery};
 use emberhut_core::task::TaskId;
 use emberhut_db::{MessageStore, PluginStore, RoomStore, SqlValue, TaskStore};
 use emberhut_plugin_sdk::{
-    PluginError, PluginStorageBackend, RoomReader, RoomSummary, SqlParam, SqlRow, TaskReader,
-    TaskSummary, TurnMessageSummary, TurnReader,
+    CalendarEventSummary, CalendarReader, MemoryReader, MemorySnapshot, PluginError,
+    PluginStorageBackend, RoomReader, RoomSummary, SqlParam, SqlRow, TaskReader, TaskSummary,
+    TurnMessageSummary, TurnReader,
 };
 use futures_util::future::BoxFuture;
+use jiff::Timestamp;
 use serde_json::Value;
+
+use crate::services::calendar::{CalendarService, text_of, truthy};
+use crate::services::facts::FactService;
+use crate::services::learning::LearningService;
 
 /// Read-only adapter exposing [`TaskStore`] via [`TaskReader`].
 #[derive(Clone, Debug)]
@@ -276,5 +283,126 @@ impl PluginStorageBackend for DbPluginStorage {
                 .await
                 .map_err(|err| PluginError::Storage(err.to_string()))
         })
+    }
+}
+
+/// Read-only adapter exposing [`CalendarService`] via [`CalendarReader`].
+#[derive(Clone, Debug)]
+pub struct KernelCalendarReader {
+    calendar: CalendarService,
+}
+
+impl KernelCalendarReader {
+    /// Wraps `calendar`.
+    #[must_use]
+    pub fn new(calendar: CalendarService) -> Self {
+        Self { calendar }
+    }
+}
+
+impl CalendarReader for KernelCalendarReader {
+    fn events_starting(
+        &self,
+        from: Timestamp,
+        to: Timestamp,
+    ) -> BoxFuture<'_, Result<Vec<CalendarEventSummary>, PluginError>> {
+        Box::pin(async move {
+            let events = self
+                .calendar
+                .starting(from, to)
+                .await
+                .map_err(|err| PluginError::Storage(err.to_string()))?;
+            Ok(events
+                .iter()
+                .map(|event| CalendarEventSummary {
+                    title: text_of(event.get("title")),
+                    start: text_of(event.get("start")),
+                    end: event.get("end").and_then(Value::as_str).map(str::to_owned),
+                    kind: event.get("kind").and_then(Value::as_str).map(str::to_owned),
+                    location: truthy(event.get("location")).then(|| text_of(event.get("location"))),
+                    people: event
+                        .get("people")
+                        .and_then(Value::as_u64)
+                        .and_then(|n| u32::try_from(n).ok()),
+                    notes: truthy(event.get("notes")).then(|| text_of(event.get("notes"))),
+                    all_day: truthy(event.get("allDay")),
+                })
+                .collect())
+        })
+    }
+}
+
+/// Fallback empty [`CalendarReader`] when `PluginRegistry` boots outside `AppState`.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct EmptyCalendarReader;
+
+impl CalendarReader for EmptyCalendarReader {
+    fn events_starting(
+        &self,
+        _from: Timestamp,
+        _to: Timestamp,
+    ) -> BoxFuture<'_, Result<Vec<CalendarEventSummary>, PluginError>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+}
+
+/// Read-only adapter exposing [`LearningService`] and [`FactService`] via [`MemoryReader`].
+#[derive(Clone, Debug)]
+pub struct KernelMemoryReader {
+    learning: LearningService,
+    facts: FactService,
+}
+
+impl KernelMemoryReader {
+    /// Wraps `learning` and `facts`.
+    #[must_use]
+    pub fn new(learning: LearningService, facts: FactService) -> Self {
+        Self { learning, facts }
+    }
+}
+
+impl MemoryReader for KernelMemoryReader {
+    fn snapshot(&self) -> BoxFuture<'_, Result<MemorySnapshot, PluginError>> {
+        Box::pin(async move {
+            let trials = self
+                .learning
+                .trials()
+                .await
+                .map_err(|err| PluginError::Storage(err.to_string()))?;
+            let recent_corrections = self
+                .learning
+                .corrections(TRIAL_DAYS * 2)
+                .await
+                .map_err(|err| PluginError::Storage(err.to_string()))?;
+            let untriaged_candidates = self
+                .learning
+                .untriaged(TRIAL_DAYS)
+                .await
+                .map_err(|err| PluginError::Storage(err.to_string()))?;
+            let pending_facts = self
+                .facts
+                .facts(None)
+                .await
+                .map_err(|err| PluginError::Storage(err.to_string()))?
+                .into_iter()
+                .filter(|fact| fact.pending)
+                .collect();
+            Ok(MemorySnapshot {
+                trials,
+                recent_corrections,
+                untriaged_candidates,
+                pending_facts,
+            })
+        })
+    }
+}
+
+/// Fallback empty [`MemoryReader`] when `PluginRegistry` boots outside `AppState`.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct EmptyMemoryReader;
+
+impl MemoryReader for EmptyMemoryReader {
+    fn snapshot(&self) -> BoxFuture<'_, Result<MemorySnapshot, PluginError>> {
+        Box::pin(async { Ok(MemorySnapshot::default()) })
     }
 }

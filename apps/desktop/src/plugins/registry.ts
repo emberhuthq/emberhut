@@ -79,6 +79,8 @@ export function registerBuiltInPluginSlots(): void {
   registerPluginSlotComponent("focus", "focus-task-badge", () => import("./focus/FocusTaskBadge.tsx"));
   registerPluginSlotComponent("focus", "focus-commands", () => import("./focus/FocusCommandPalette.tsx"));
   registerPluginSlotComponent("focus", "focus-settings", () => import("./focus/FocusSettingsPanel.tsx"));
+  registerPluginSlotComponent("briefings", "briefings-settings", () => import("./briefings/BriefingsSettingsPanel.tsx"));
+  registerPluginSlotComponent("briefings", "briefings-sidebar", () => import("./briefings/BriefingsSidebarSection.tsx"));
 }
 
 registerBuiltInPluginSlots();

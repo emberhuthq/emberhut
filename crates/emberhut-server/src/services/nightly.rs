@@ -1,27 +1,16 @@
-//! The nightly memory review, built in and on by default (ADR 0034): what a weekly routine the
-//! owner had to write by hand used to do, and more, so a new install's memory keeps itself.
-//!
-//! Every night at [`AT`] in the server's time zone (a missed night runs at the next start), it:
-//! - makes the profile again (`_profile.md`);
-//! - keeps every rule on trial that ends within the day with no repeat of the mistake since
-//!   (judged by the review: `trial_by: review`); one the owner corrected the assistant on again
-//!   is put to the owner that night instead;
-//! - and, when there is something to decide, asks Main's assistant with an `Event:`: the
-//!   candidates the server noticed that may be corrections, to triage (`correction_triage`),
-//!   and on [`WEEKLY`] the weekly card, "What I learned this week", the rules on trial and the
-//!   facts waiting to be confirmed, with its advice, one answer applying all of it.
-//!
-//! `memoryNightly` turns it off.
+//! Nightly memory review kernel shim delegating scheduling and prompt synthesis to
+//! `emberhut-plugin-briefings` (`ADR 0034` + `ADR 0042` Phase 2a).
 
 use std::sync::Arc;
-use std::time::Duration;
 
-use emberhut_core::memory::cut;
-use emberhut_core::memory::forget::{Tombstone, words};
-use emberhut_core::memory::learning::{Correction, TRIAL_DAYS, Trial, TrialJudge};
+use emberhut_core::memory::learning::{TRIAL_DAYS, TrialJudge};
 use emberhut_core::{Clock, RoomId};
 use emberhut_db::{DbError, SettingKey, SettingStore};
-use jiff::SignedDuration;
+use emberhut_plugin_briefings::BriefingsPlugin;
+use emberhut_plugin_briefings::nightly::{
+    NIGHTLY_AT, NIGHTLY_WEEKLY, NightlyPlanInput, duration_until_next, is_nightly_due,
+    plan_nightly_review,
+};
 use jiff::civil::{Time, Weekday};
 use jiff::tz::TimeZone;
 use tokio_util::sync::CancellationToken;
@@ -38,13 +27,10 @@ pub const ON: SettingKey<bool> = SettingKey::new("memoryNightly");
 const LAST: SettingKey<String> = SettingKey::new("memoryNightlyAt");
 
 /// When it runs, in the server's time zone.
-pub const AT: Time = Time::constant(3, 30, 0, 0);
+pub const AT: Time = NIGHTLY_AT;
 
 /// The day the weekly card comes with it.
-pub const WEEKLY: Weekday = Weekday::Sunday;
-
-/// The most candidates asked about in one night.
-const MOST_CANDIDATES: usize = 40;
+pub const WEEKLY: Weekday = NIGHTLY_WEEKLY;
 
 /// Why a night's review stopped.
 #[derive(Debug, thiserror::Error)]
@@ -92,10 +78,11 @@ pub struct NightlyParts {
     pub zone: TimeZone,
 }
 
-/// Runs the nightly memory review.
+/// Thin kernel shim running the nightly memory review via [`BriefingsPlugin`].
 #[derive(Clone, Debug)]
 pub struct NightlyService {
     parts: Arc<NightlyParts>,
+    briefings: Option<BriefingsPlugin>,
 }
 
 impl NightlyService {
@@ -104,7 +91,15 @@ impl NightlyService {
     pub fn new(parts: NightlyParts) -> Self {
         Self {
             parts: Arc::new(parts),
+            briefings: None,
         }
+    }
+
+    /// Attaches [`BriefingsPlugin`] so config overrides and run logs stay unified.
+    #[must_use]
+    pub fn with_briefings(mut self, briefings: BriefingsPlugin) -> Self {
+        self.briefings = Some(briefings);
+        self
     }
 
     /// Whether it runs.
@@ -113,16 +108,29 @@ impl NightlyService {
     ///
     /// [`DbError`].
     pub async fn is_on(&self) -> Result<bool, DbError> {
+        if let Some(briefings) = &self.briefings
+            && briefings.is_initialized()
+            && let Ok(Some(enabled)) = briefings.nightly_review_enabled_override().await
+        {
+            return Ok(enabled);
+        }
         Ok(self.parts.settings.get(&ON).await?.unwrap_or(true))
     }
 
-    /// Turns it on or off.
+    /// Turns it on or off, synchronizing both the kernel setting and plugin config.
     ///
     /// # Errors
     ///
     /// [`DbError`].
     pub async fn set_on(&self, on: bool) -> Result<(), DbError> {
-        self.parts.settings.set(&ON, &on).await
+        self.parts.settings.set(&ON, &on).await?;
+        if let Some(briefings) = &self.briefings
+            && briefings.is_initialized()
+            && let Err(error) = briefings.sync_nightly_review_enabled(on).await
+        {
+            tracing::warn!(%error, "nightly review: failed syncing toggle to briefings plugin");
+        }
+        Ok(())
     }
 
     /// Runs one night's review now.
@@ -130,116 +138,75 @@ impl NightlyService {
     /// # Errors
     ///
     /// [`NightlyError`].
-    #[expect(
-        clippy::too_many_lines,
-        reason = "one night's steps in order, and the brief they make"
-    )]
     pub async fn run(&self) -> Result<Night, NightlyError> {
+        self.run_with_day(None).await
+    }
+
+    async fn run_with_day(&self, day: Option<&str>) -> Result<Night, NightlyError> {
         let parts = &self.parts;
         let now = parts.clock.now();
         parts.profile.profile().await?;
-        let mut night = Night::default();
+
         let corrections = parts.learning.corrections(TRIAL_DAYS * 2).await?;
-        let soon = now + SignedDuration::from_hours(26);
-        let mut trials = Vec::new();
-        for trial in parts.learning.trials().await? {
-            if trial.ends > soon {
-                trials.push(trial);
-            } else if repeated(&trial, &corrections) {
-                night.held.push(trial.id);
-                trials.push(trial);
-            } else if parts
-                .learning
-                .keep_trial(trial.id, TrialJudge::Review)
-                .await?
-                .is_some()
-            {
-                night.kept.push(trial.id);
-            }
-        }
-        let mut candidates = parts.learning.untriaged(TRIAL_DAYS).await?;
-        candidates.truncate(MOST_CANDIDATES);
-        night.triage = candidates.len();
-        let pending: Vec<_> = parts
+        let trials = parts.learning.trials().await?;
+        let untriaged = parts.learning.untriaged(TRIAL_DAYS).await?;
+        let pending_facts: Vec<_> = parts
             .facts
             .facts(None)
             .await?
             .into_iter()
             .filter(|fact| fact.pending)
             .collect();
-        let weekday = now.to_zoned_datetime(parts.zone.clone()).weekday();
-        night.weekly = weekday == WEEKLY && (!trials.is_empty() || !pending.is_empty());
-        // The card: every rule on trial and fact waiting, weekly; and any night, the rules that
-        // end today with their mistake back, so none lapses unjudged.
-        let card: Vec<&Trial> = trials
-            .iter()
-            .filter(|trial| night.weekly || night.held.contains(&trial.id))
-            .collect();
-        if candidates.is_empty() && card.is_empty() {
-            return Ok(night);
-        }
-        let mut brief: Vec<String> = vec!["Nightly memory review.".to_owned()];
-        if !candidates.is_empty() {
-            brief.push(
-                "\nThe server noticed these messages of the owner's that may be corrections of \
-                 you. For each, decide: a real correction of something you did gets \
-                 correction_triage with its id, the lesson that would have avoided it, and \
-                 lessonToOwner (that lesson as one short line to the owner, in the second \
-                 person); a bug report, a question or anything else gets correction_triage with \
-                 its id alone."
-                    .to_owned(),
-            );
-            brief.extend(candidates.iter().map(candidate_line));
-        }
-        if !card.is_empty() || night.weekly {
-            brief.push(if night.weekly {
-                "\nIt is the weekly review. Write the owner one short message, \"What I \
-                 learned this week\": each rule on trial below with your advice (keep or drop, \
-                 and why in a few words), then each fact waiting for them to confirm it, with \
-                 your advice (confirm or drop). End by asking them to reply \"yes\" to apply all \
-                 of your advice, or to say what to change. When they answer, apply it: lesson_set \
-                 with trial to keep a rule, trial_drop to drop one, fact_confirm or fact_drop \
-                 for the facts."
-                    .to_owned()
-            } else {
-                "\nThese rules on trial end today, but the owner corrected you on the same thing \
-                 since. Ask the owner in one short message whether to keep each (reworded, if \
-                 it should be) or drop it, with your advice. When they answer, apply it: \
-                 lesson_set with trial to keep a rule, trial_drop to drop one."
-                    .to_owned()
-            });
-            for trial in &card {
-                brief.push(format!(
-                    "- T{} ({}{}): {}",
-                    trial.id,
-                    trial.at.strftime("%-d %b"),
-                    if night.held.contains(&trial.id) {
-                        ", the mistake came back since"
-                    } else {
-                        ""
-                    },
-                    cut(&trial.text, 300)
-                ));
+
+        let plan = plan_nightly_review(NightlyPlanInput {
+            now,
+            zone: parts.zone.clone(),
+            trials,
+            corrections,
+            untriaged,
+            pending_facts,
+        });
+
+        let mut night = Night {
+            kept: Vec::new(),
+            held: plan.held,
+            triage: plan.triage,
+            weekly: plan.weekly,
+            asked: None,
+        };
+        for id in plan.to_keep {
+            if parts
+                .learning
+                .keep_trial(id, TrialJudge::Review)
+                .await?
+                .is_some()
+            {
+                night.kept.push(id);
             }
-            for fact in pending.iter().filter(|_| night.weekly) {
-                brief.push(format!(
-                    "- To confirm: {}: {}{}",
-                    fact.id,
-                    cut(&fact.text, 300),
-                    fact.from
-                        .as_deref()
-                        .map_or_default(|from| format!(" (from {from})"))
-                ));
-            }
-        } else {
-            brief.push("\nThen reply exactly NO_REPLY.".to_owned());
         }
-        let brief = brief.join("\n");
-        match parts.talk.post(RoomId::MAIN, brief.clone()).await {
-            Ok(_) => night.asked = Some(brief),
-            Err(error) => {
-                tracing::warn!(%error, "the nightly memory review could not ask the assistant");
+        if let Some(brief) = plan.prompt {
+            match parts.talk.post(RoomId::MAIN, brief.clone()).await {
+                Ok(_) => night.asked = Some(brief),
+                Err(error) => {
+                    tracing::warn!(%error, "the nightly memory review could not ask the assistant");
+                }
             }
+        }
+
+        if let Some(briefings) = &self.briefings
+            && briefings.is_initialized()
+            && let Err(error) = briefings
+                .record_nightly_review_run(
+                    night.kept.len(),
+                    night.held.len(),
+                    night.triage,
+                    night.weekly,
+                    night.asked.is_some(),
+                    day,
+                )
+                .await
+        {
+            tracing::warn!(%error, "nightly review: failed recording run in briefings plugin");
         }
         Ok(night)
     }
@@ -251,7 +218,7 @@ impl NightlyService {
             if let Err(error) = self.run_if_due().await {
                 tracing::warn!(%error, "the nightly memory review failed; it runs again tomorrow");
             }
-            let wait = self.until_next();
+            let wait = duration_until_next(self.parts.clock.now(), &self.parts.zone);
             tokio::select! {
                 () = stop.cancelled() => return,
                 () = tokio::time::sleep(wait) => {}
@@ -264,19 +231,12 @@ impl NightlyService {
         if !self.is_on().await? {
             return Ok(());
         }
-        let now = self
-            .parts
-            .clock
-            .now()
-            .to_zoned_datetime(self.parts.zone.clone());
-        if now.time() < AT {
+        let now = self.parts.clock.now();
+        let last = self.parts.settings.get(&LAST).await?;
+        let Some(today) = is_nightly_due(now, &self.parts.zone, last.as_deref()) else {
             return Ok(());
-        }
-        let today = now.date().to_string();
-        if self.parts.settings.get(&LAST).await?.as_deref() == Some(today.as_str()) {
-            return Ok(());
-        }
-        let night = self.run().await?;
+        };
+        let night = self.run_with_day(Some(&today)).await?;
         tracing::info!(
             kept = night.kept.len(),
             held = night.held.len(),
@@ -287,56 +247,4 @@ impl NightlyService {
         self.parts.settings.set(&LAST, &today).await?;
         Ok(())
     }
-
-    /// How long until the next [`AT`] (a minute at least, a day at most).
-    fn until_next(&self) -> Duration {
-        let now = self.parts.clock.now();
-        let zoned = now.to_zoned_datetime(self.parts.zone.clone());
-        let next = zoned
-            .date()
-            .to_datetime(AT)
-            .to_zoned_datetime(self.parts.zone.clone())
-            .ok()
-            .map(|at| at.timestamp())
-            .map_or_else(
-                || now + SignedDuration::from_hours(24),
-                |at| {
-                    if at <= now {
-                        at + SignedDuration::from_hours(24)
-                    } else {
-                        at
-                    }
-                },
-            );
-        let wait = next.duration_since(now).unsigned_abs();
-        wait.clamp(Duration::from_secs(60), Duration::from_hours(24))
-    }
-}
-
-/// Whether the owner corrected the assistant on the same thing again after `trial` started: a
-/// later correction holding two of its lesson's words (all when it has fewer).
-fn repeated(trial: &Trial, corrections: &[Correction]) -> bool {
-    let lesson = Tombstone::new("", &words(&trial.text), &[]);
-    corrections
-        .iter()
-        .filter(|correction| correction.id != trial.id && correction.at > trial.at)
-        .any(|correction| {
-            lesson.matches(&format!(
-                "{}\n{}\n{}",
-                correction.said,
-                correction.wrong,
-                correction.lesson.as_deref().unwrap_or_default()
-            ))
-        })
-}
-
-/// A candidate's line in the brief.
-fn candidate_line(candidate: &Correction) -> String {
-    format!(
-        "- #{} ({}) they said: \"{}\". {}",
-        candidate.id,
-        candidate.at.strftime("%-d %b"),
-        cut(&candidate.said, 400),
-        cut(&candidate.wrong, 400)
-    )
 }

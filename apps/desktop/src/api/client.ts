@@ -32,6 +32,13 @@ import type {
   BranchTaskReply,
   BranchTaskRequest,
   Branches,
+  BriefingsConfigUpdateRequest,
+  BriefingsConfigView,
+  BriefingsDigestGenerateRequest,
+  BriefingsDigestResponse,
+  BriefingsPrepActionRequest,
+  BriefingsRunsResponse,
+  BriefingsSummaryResponse,
   BrowserInfo,
   BrowserInput,
   BrowserSession,
@@ -474,6 +481,29 @@ export class EmberhutApiClient {
 
   createFocusEdge(request: FocusEdgeCreateRequest): Promise<FocusRoomStateResponse> {
     return this.post<FocusRoomStateResponse>("/api/plugins/focus/edges", request);
+  }
+
+  getBriefingsSummary(signal?: AbortSignal): Promise<BriefingsSummaryResponse> {
+    return this.get<BriefingsSummaryResponse>("/api/plugins/briefings/summary", undefined, signal ? { signal } : undefined);
+  }
+
+  getBriefingsRuns(params?: { kind?: string; limit?: number }, signal?: AbortSignal): Promise<BriefingsRunsResponse> {
+    const query: Record<string, string | number> = {};
+    if (params?.kind) query.kind = params.kind;
+    if (params?.limit !== undefined) query.limit = params.limit;
+    return this.get<BriefingsRunsResponse>("/api/plugins/briefings/runs", query, signal ? { signal } : undefined);
+  }
+
+  updateBriefingsConfig(request: BriefingsConfigUpdateRequest): Promise<BriefingsConfigView> {
+    return this.post<BriefingsConfigView>("/api/plugins/briefings/config", request);
+  }
+
+  generateBriefingsDigest(request: BriefingsDigestGenerateRequest): Promise<BriefingsDigestResponse> {
+    return this.post<BriefingsDigestResponse>("/api/plugins/briefings/digests", request);
+  }
+
+  mutateBriefingsPrep(request: BriefingsPrepActionRequest): Promise<BriefingsSummaryResponse> {
+    return this.post<BriefingsSummaryResponse>("/api/plugins/briefings/preps", request);
   }
 
   postTheme(change: ThemeChange): Promise<ThemePage> {

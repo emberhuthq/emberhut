@@ -7,7 +7,7 @@
 //! day on the server's clock in its time zone. Until the owner sets routines, the morning brief
 //! and the evening wrap are the routines ([`emberhut_core::briefs`]).
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use emberhut_core::briefs::{self, DEFAULT_ROUTINES};
 use emberhut_core::event::NewEvent;
@@ -53,6 +53,7 @@ pub struct RoutineService {
     events: EventStore,
     clock: Arc<dyn Clock>,
     zone: TimeZone,
+    hooks: Arc<OnceLock<crate::plugins::HookBus>>,
 }
 
 impl RoutineService {
@@ -69,7 +70,13 @@ impl RoutineService {
             events,
             clock,
             zone,
+            hooks: Arc::new(OnceLock::new()),
         }
+    }
+
+    /// Binds [`crate::plugins::HookBus`] so fired routines invoke `on_signal_event`.
+    pub fn use_hooks(&self, hooks: crate::plugins::HookBus) {
+        drop(self.hooks.set(hooks));
     }
 
     /// The routines: the owner's, or the morning brief and the evening wrap until they set
@@ -182,8 +189,32 @@ impl RoutineService {
             } else {
                 routine.what.clone()
             };
-            let event = NewEvent::new(RoomId::MAIN, "routine", text).once(key);
+            let signal_kind = if briefs::is_morning_brief(&routine.what) {
+                "morning_brief"
+            } else if briefs::is_review(&routine.what) {
+                "evening_wrap"
+            } else {
+                "routine"
+            };
+            let summary = emberhut_core::message::preview(&routine.what, 240);
+            let event = NewEvent::new(RoomId::MAIN, "routine", text).once(key.clone());
             if self.events.add(event, now).await?.is_some() {
+                if let Some(hooks) = self.hooks.get() {
+                    hooks.on_signal_event(emberhut_plugin_sdk::SignalEvent {
+                        id: key,
+                        source: "routine".to_owned(),
+                        kind: signal_kind.to_owned(),
+                        room: Some(RoomId::MAIN),
+                        actor: None,
+                        timestamp: now,
+                        urgency: emberhut_plugin_sdk::SignalUrgency::Normal,
+                        summary,
+                        payload: serde_json::json!({
+                            "at": routine.at,
+                            "day": routine.day,
+                        }),
+                    });
+                }
                 woke += 1;
             }
         }

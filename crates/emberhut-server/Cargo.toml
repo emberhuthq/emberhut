@@ -70,6 +70,7 @@ yamux = { workspace = true }
 emberhut-api = { workspace = true, features = ["openapi", "validate"] }
 emberhut-core = { workspace = true }
 emberhut-db = { workspace = true }
+emberhut-plugin-briefings = { workspace = true }
 emberhut-plugin-focus = { workspace = true }
 emberhut-plugin-sdk = { workspace = true }
 emberhut-sealed = { workspace = true }

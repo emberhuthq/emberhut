@@ -79,6 +79,10 @@ pub enum Capability {
     ReadRooms,
     /// Read room message history via [`crate::readers::TurnReader`].
     ReadTurns,
+    /// Read upcoming calendar events via [`crate::readers::CalendarReader`].
+    ReadCalendar,
+    /// Read memory trials, corrections, and pending facts via [`crate::readers::MemoryReader`].
+    ReadMemory,
     /// Subscribe to inbound signals via `on_signal_event`.
     ReadSignals,
     /// Inject prompt context frames via `before_turn_context`.
@@ -103,6 +107,8 @@ impl Capability {
             Self::ReadTasks => "read_tasks",
             Self::ReadRooms => "read_rooms",
             Self::ReadTurns => "read_turns",
+            Self::ReadCalendar => "read_calendar",
+            Self::ReadMemory => "read_memory",
             Self::ReadSignals => "read_signals",
             Self::InjectTurnContext => "inject_turn_context",
             Self::ObserveTurns => "observe_turns",
