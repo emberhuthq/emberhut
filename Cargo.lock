@@ -37,6 +37,7 @@ checksum = "0fca89247609239eeb6915e6991111866b92d7b31025e69302bbf430cc4d2c38"
 dependencies = [
  "cfg-if",
  "const-random",
+ "getrandom 0.3.4",
  "getrandom 0.4.3",
  "once_cell",
  "serde",
@@ -1448,7 +1449,7 @@ checksum = "6ebaa1a2bf1290ab3bfe5a7b771d050ebffab2711c19a81691c683a5144a25de"
 dependencies = [
  "curve25519-dalek",
  "ed25519",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "subtle",
  "zeroize",
 ]
@@ -1500,7 +1501,7 @@ dependencies = [
  "garde",
  "serde",
  "serde_json",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "thiserror",
  "unicode-segmentation",
  "utoipa",
@@ -1542,7 +1543,7 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "thiserror",
  "time",
  "tiny_http",
@@ -1565,7 +1566,7 @@ dependencies = [
  "jiff",
  "regex",
  "serde_json",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "subtle",
  "thiserror",
  "unicode-normalization",
@@ -1586,7 +1587,7 @@ dependencies = [
  "sea-orm-migration",
  "serde",
  "serde_json",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "tempfile",
  "thiserror",
  "tokio",
@@ -1619,7 +1620,7 @@ dependencies = [
  "objc2-screen-capture-kit",
  "rustix",
  "serde_json",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "subtle",
  "tempfile",
  "thiserror",
@@ -1643,7 +1644,7 @@ dependencies = [
  "proptest",
  "serde",
  "serde_json",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "subtle",
  "thiserror",
  "zeroize",
@@ -1843,7 +1844,7 @@ dependencies = [
  "sea-orm",
  "serde",
  "serde_json",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "subtle",
  "tempfile",
  "thiserror",
@@ -1869,7 +1870,7 @@ dependencies = [
  "getrandom 0.2.17",
  "hmac 0.13.0",
  "serde_json",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "snow",
  "subtle",
  "thiserror",
@@ -2924,7 +2925,7 @@ dependencies = [
  "rsa",
  "serde",
  "serde_json",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "signature",
  "zeroize",
 ]
@@ -3560,7 +3561,7 @@ dependencies = [
  "elliptic-curve",
  "primefield",
  "primeorder",
- "sha2 0.11.1",
+ "sha2 0.11.3",
 ]
 
 [[package]]
@@ -3574,7 +3575,7 @@ dependencies = [
  "fiat-crypto",
  "primefield",
  "primeorder",
- "sha2 0.11.1",
+ "sha2 0.11.3",
 ]
 
 [[package]]
@@ -4167,7 +4168,7 @@ dependencies = [
  "pkcs1",
  "pkcs8",
  "rand_core 0.10.1",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "signature",
  "spki",
  "zeroize",
@@ -4592,7 +4593,7 @@ dependencies = [
  "num",
  "once_cell",
  "serde",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "zbus",
 ]
 
@@ -4747,9 +4748,9 @@ dependencies = [
 
 [[package]]
 name = "sha2"
-version = "0.11.1"
+version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "47d7069beb7d6ac7b9acd1039986e73443f24234f41074da099d6f994ac9ad19"
+checksum = "820083d430c52864bf834423fc988cbcf61685d6f9d22a765a64e3f6cfe3521c"
 dependencies = [
  "cfg-if",
  "cpufeatures 0.3.1",
@@ -4838,7 +4839,7 @@ dependencies = [
  "curve25519-dalek",
  "getrandom 0.4.3",
  "rustc_version",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "subtle",
 ]
 
@@ -4911,7 +4912,7 @@ dependencies = [
  "rust_decimal",
  "serde",
  "serde_json",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "smallvec",
  "thiserror",
  "time",
@@ -4950,7 +4951,7 @@ dependencies = [
  "quote",
  "serde",
  "serde_json",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "sqlx-core",
  "sqlx-mysql",
  "sqlx-postgres",
@@ -4982,7 +4983,7 @@ dependencies = [
  "rust_decimal",
  "serde",
  "sha1 0.11.0",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "sqlx-core",
  "thiserror",
  "time",
@@ -5018,7 +5019,7 @@ dependencies = [
  "rust_decimal",
  "serde",
  "serde_json",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "smallvec",
  "sqlx-core",
  "stringprep",
@@ -5182,7 +5183,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
@@ -6244,7 +6245,7 @@ dependencies = [
  "minisign",
  "minisign-verify",
  "serde_json",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "tempfile",
  "url",
  "zip",
