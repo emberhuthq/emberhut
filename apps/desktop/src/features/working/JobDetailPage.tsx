@@ -56,7 +56,7 @@ export function JobDetailPage({ jobId }: JobDetailPageProps) {
           description="This job ended or is no longer present."
           action={
             <Button size="sm" variant="secondary" onClick={() => store.getState().navigate({ kind: "jobs" })}>
-              Back to Working Jobs
+              Back to Activity
             </Button>
           }
         />
@@ -109,10 +109,19 @@ export function JobDetailPage({ jobId }: JobDetailPageProps) {
                 {gone ? "Ended" : effectiveState}
               </Badge>
             </div>
-            <p className="mt-1 text-[12.5px] text-[var(--eh-text-muted)]">
-              {job.what ?? job.kind ?? "Job"} · {job.place ?? job.machine ?? "Hut"}
-              {job.exit ? ` · ${job.exit}` : ""}
-            </p>
+            <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[12.5px] text-[var(--eh-text-muted)]">
+              <span>{job.what ?? job.kind ?? "Job"}</span>
+              <span>·</span>
+              <button
+                type="button"
+                onClick={() => store.getState().navigate({ kind: "machines" })}
+                className="inline-flex items-center gap-1 rounded-full border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] px-2 py-0.5 text-[11.5px] font-medium text-[var(--eh-text-muted)] transition-colors hover:border-[var(--eh-accent)]/40 hover:text-[var(--eh-text)]"
+              >
+                <Icon name="server" className="h-3 w-3 shrink-0" aria-hidden="true" />
+                <span>{job.place ?? job.machine ?? "Hut"}</span>
+              </button>
+              {job.exit && <span>· {job.exit}</span>}
+            </div>
           </div>
 
           {!gone && (job.stop || job.clear) && (

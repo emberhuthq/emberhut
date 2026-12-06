@@ -706,4 +706,25 @@ describe("Settings, Onboarding, File Viewer & Deep Links", () => {
 
     store.getState().dispose();
   });
+
+  it("unifies Model Accounts & Quotas, Connection Diagnostics button, and Connections nav label", () => {
+    const { store } = renderInApp(
+      <SettingsPage
+        initialPane="connections"
+        isMac={false}
+        onStartHut={() => Promise.resolve({ ...NOOP_HUT, running: true })}
+        onStopHut={() => Promise.resolve(NOOP_HUT)}
+        onMintLocalPairCode={() => Promise.resolve("PAIR-1122")}
+        onSyncServerTheme={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId("settings-nav-connections")).toHaveTextContent("Connections");
+    expect(screen.getByTestId("settings-pane-connections")).toBeInTheDocument();
+    expect(screen.getByTestId("connections-accounts-card")).toBeInTheDocument();
+    expect(screen.getByTestId("connections-accounts-card")).toHaveTextContent("Work Account");
+
+    fireEvent.click(screen.getByTestId("connections-diagnostics-btn"));
+    expect(store.getState().route).toEqual({ kind: "environment" });
+  });
 });

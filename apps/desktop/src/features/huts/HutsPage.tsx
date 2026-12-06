@@ -1,18 +1,23 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { MachinesPage } from "@/api/types.ts";
-import { Button, EmptyState, Icon } from "@/design-system/index.ts";
-import { PREVIEW_MACHINES } from "@/features/phase4PreviewData.ts";
+import type { MachinesPage, RunnerRow } from "@/api/types.ts";
+import { Badge, Button, Card, CardBody, EmptyState, Icon } from "@/design-system/index.ts";
+import { PREVIEW_MACHINES, PREVIEW_RUNNERS } from "@/features/phase4PreviewData.ts";
+import { resolveMachineRole } from "@/features/settings/hutRole.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import { AddHutDialog } from "./AddHutDialog.tsx";
 import { HutCard } from "./HutCard.tsx";
 
-/** Huts & Machines page with live 10s telemetry polling and Add Hut modal. */
+/** Compute plane (Machines): this computer's role, paired hosts, hardware telemetry, and runner pairing. */
 export function HutsPage() {
   const store = useWorkspaceStoreApi();
   const state = useWorkspace((s) => s.state);
   const connectionMode = useWorkspace((s) => s.connectionMode);
+  const activeUrl = useWorkspace((s) => s.activeUrl);
+  const primaryUrl = useWorkspace((s) => s.primaryUrl);
+  const hutStatus = useWorkspace((s) => s.hutStatus);
 
   const [page, setPage] = useState<MachinesPage | null>(() => (connectionMode === "preview" ? PREVIEW_MACHINES : null));
+  const [runners, setRunners] = useState<readonly RunnerRow[]>(() => (connectionMode === "preview" ? PREVIEW_RUNNERS : []));
   const [problem, setProblem] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
 
@@ -20,15 +25,20 @@ export function HutsPage() {
     const client = store.getState().getClient();
     if (!client || connectionMode === "preview") {
       setPage(connectionMode === "preview" ? PREVIEW_MACHINES : null);
+      setRunners(connectionMode === "preview" ? PREVIEW_RUNNERS : []);
       setProblem(null);
       return;
     }
-    try {
-      const next = await client.listMachines(undefined, { history: true });
-      setPage(next);
+    const [machinesRes, runnersRes] = await Promise.allSettled([client.listMachines(undefined, { history: true }), client.listRunners()]);
+    if (machinesRes.status === "fulfilled") {
+      setPage(machinesRes.value);
       setProblem(null);
-    } catch (err) {
-      setProblem(err instanceof Error ? err.message : "Couldn't read the huts");
+    } else {
+      const err: unknown = machinesRes.reason;
+      setProblem(err instanceof Error ? err.message : "Couldn't read machines");
+    }
+    if (runnersRes.status === "fulfilled") {
+      setRunners(Array.isArray(runnersRes.value?.runners) ? runnersRes.value.runners : []);
     }
   }, [connectionMode, store]);
 
@@ -42,17 +52,30 @@ export function HutsPage() {
   }, [loadMachines, connectionMode]);
 
   const accounts = useMemo(() => (Array.isArray(state?.accounts) ? state.accounts : []), [state?.accounts]);
-  const machines = Array.isArray(page?.machines) ? page.machines : [];
+  const machines = useMemo(() => (Array.isArray(page?.machines) ? page.machines : []), [page?.machines]);
   const asleepCount = machines.filter((m) => m.state === "offline").length;
+
+  const role = useMemo(
+    () =>
+      resolveMachineRole({
+        connectionMode,
+        activeUrl,
+        primaryUrl,
+        hutStatus,
+        runners,
+        machines,
+      }),
+    [activeUrl, connectionMode, hutStatus, machines, primaryUrl, runners],
+  );
 
   return (
     <div data-testid="huts-page" className="flex flex-1 flex-col overflow-y-auto bg-[var(--eh-surface)] px-6 py-5">
       <div className="mx-auto flex w-full max-w-[920px] flex-col gap-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-[20px] font-bold tracking-[-0.02em] text-[var(--eh-text)]">Huts</h1>
+            <h1 className="text-[20px] font-bold tracking-[-0.02em] text-[var(--eh-text)]">Machines</h1>
             <p className="text-[12.5px] text-[var(--eh-text-muted)]">
-              {machines.length === 1 ? "1 hut" : `${machines.length} huts`}
+              {machines.length === 1 ? "1 machine" : `${machines.length} machines`}
               {asleepCount > 0 ? ` · ${asleepCount} asleep` : ""}
               {connectionMode !== "preview" ? " · live telemetry every 10s" : " · preview telemetry"}
             </p>
@@ -69,24 +92,53 @@ export function HutsPage() {
               Refresh
             </Button>
             <Button size="sm" variant="primary" iconLeft={<Icon name="plus" className="h-3.5 w-3.5" />} onClick={() => setAddOpen(true)}>
-              Add a hut
+              Add machine
             </Button>
           </div>
         </div>
 
+        {/* This Machine's Role compact banner */}
+        <Card data-testid="machines-role-banner" className="border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]">
+          <CardBody className="flex flex-wrap items-center justify-between gap-3 py-3">
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--eh-text-faint)]">
+                  This Machine&apos;s Role
+                </span>
+                <Badge data-testid="machines-role-badge" tone={role.tone} dot>
+                  {role.badge}
+                </Badge>
+                <span className="rounded-[var(--eh-radius-sm)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-2 py-0.5 font-mono text-[11px] text-[var(--eh-text-muted)]">
+                  {role.endpointDisplay}
+                </span>
+              </div>
+              <p className="mt-1 text-[12px] text-[var(--eh-text-muted)]">{role.description}</p>
+            </div>
+            <Button
+              size="sm"
+              variant="secondary"
+              data-testid="machines-devices-link"
+              iconLeft={<Icon name="laptop" className="h-3.5 w-3.5" />}
+              onClick={() => store.getState().navigate({ kind: "settings", pane: "devices" })}
+            >
+              Devices &amp; Local Hut
+            </Button>
+          </CardBody>
+        </Card>
+
         {!page && !problem ? (
           <div className="flex items-center gap-2 text-[13px] text-[var(--eh-text-muted)]">
             <Icon name="refresh" className="h-4 w-4 animate-spin" />
-            <span>Looking at your huts…</span>
+            <span>Looking at your machines…</span>
           </div>
         ) : machines.length === 0 ? (
           <EmptyState
             icon={<Icon name="server" className="h-5 w-5 text-[var(--eh-accent)]" />}
-            title="No huts have reported yet"
+            title="No machines have reported yet"
             description={problem ?? "Add your workstation or a remote Linux/macOS host to run sessions anywhere."}
             action={
               <Button size="sm" variant="primary" onClick={() => setAddOpen(true)}>
-                Add a hut
+                Add machine
               </Button>
             }
           />
@@ -94,7 +146,15 @@ export function HutsPage() {
           <div className="flex flex-col gap-4">
             {machines.map((machine, idx) => {
               const onMachine = accounts.filter((a) => (a.machine ?? "runner") === machine.id);
-              return <HutCard key={machine.id} machine={machine} accounts={onMachine} defaultDetailsOpen={idx === 0} />;
+              return (
+                <HutCard
+                  key={machine.id}
+                  machine={machine}
+                  accounts={onMachine}
+                  defaultDetailsOpen={idx === 0}
+                  onOpenSession={(sessionId) => store.getState().navigate({ kind: "session", sessionId })}
+                />
+              );
             })}
           </div>
         )}
@@ -110,9 +170,9 @@ export function HutsPage() {
         >
           <span className="flex items-center gap-2 text-[13px] font-medium text-[var(--eh-text)]">
             <Icon name="activity" className="h-4 w-4 text-[var(--eh-accent)]" />
-            <span>Background jobs &amp; detached units</span>
+            <span>Live sessions, workers &amp; schedules</span>
           </span>
-          <span className="text-[12px] text-[var(--eh-text-muted)]">Open Working Jobs →</span>
+          <span className="text-[12px] text-[var(--eh-text-muted)]">Open Activity →</span>
         </button>
       </div>
 

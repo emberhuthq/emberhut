@@ -108,23 +108,28 @@ export const PHASE_ROUTE_META: Record<RouteKind, RouteMeta> = {
   report: { kind: "report", label: "Weekly Report", phase: 4, summary: "Eight-week throughput trend, goal rollups, and finished work." },
   machines: {
     kind: "machines",
-    label: "Huts & Machines",
+    label: "Machines",
     phase: 4,
-    summary: "CPU, memory, GPU, disk, battery, and runner health telemetry.",
+    summary: "Compute plane: this machine's role, connected huts, hardware telemetry, and runner pairing.",
   },
   environment: {
     kind: "environment",
-    label: "Environments",
+    label: "Connection Diagnostics",
     phase: 4,
-    summary: "Connected tools, extensions, and local runtime diagnostics.",
+    summary: "Health probes, connection details, and troubleshooting actions.",
   },
-  jobs: { kind: "jobs", label: "Working Jobs", phase: 4, summary: "Active background processes, ports, resource usage, and stop actions." },
+  jobs: {
+    kind: "jobs",
+    label: "Activity",
+    phase: 4,
+    summary: "Execution plane: live sessions, workers, background services, and schedules across your machines.",
+  },
   job: { kind: "job", label: "Job Detail", phase: 4, summary: "Command, logs, ports, and lifecycle controls for a background job." },
   scheduled: {
     kind: "scheduled",
     label: "Scheduled",
     phase: 4,
-    summary: "Check-ins, watches, and recurring schedules with cancel controls.",
+    summary: "Check-ins, watches, and recurring schedules inside Activity.",
   },
   nodeDetails: { kind: "nodeDetails", label: "Node Details", phase: 4, summary: "Distilled room card and sideways node links." },
   settings: { kind: "settings", label: "Settings", phase: 4, summary: "Appearance, devices, agents, accounts, connections, and updates." },
@@ -213,6 +218,9 @@ export function routeTitle(route: DesktopRoute, state?: EmberhutState | null): s
   if (route.kind === "goal") {
     const found = state?.goals?.find((g) => g.id === route.goalId);
     return found ? found.title : `Goal #${route.goalId}`;
+  }
+  if (route.kind === "settings" && route.pane === "connections") {
+    return "Connections";
   }
   return PHASE_ROUTE_META[route.kind].label;
 }
@@ -326,6 +334,7 @@ export function parseDeepLink(rawUrl: string): ParsedDeepLink | null {
         ? { route: { kind: "settings", pane: candidate } }
         : { route: { kind: "settings" } };
     }
+    case "connections":
     case "plugins":
     case "plugin": {
       const pluginId = normalizeDeepLinkPluginId(segments[0]);
@@ -384,6 +393,7 @@ export function parseDeepLink(rawUrl: string): ParsedDeepLink | null {
       return { route: { kind: "report" } };
     case "jobs":
     case "working":
+    case "activity":
       return { route: { kind: "jobs" } };
     case "job": {
       const id = segments[0];

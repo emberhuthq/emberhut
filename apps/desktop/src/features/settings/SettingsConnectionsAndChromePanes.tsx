@@ -31,6 +31,7 @@ import {
   PREVIEW_RUNNERS,
   PREVIEW_SETUP,
   PREVIEW_SWITCHES,
+  PREVIEW_USAGE,
   PREVIEW_WHATSAPP,
 } from "@/features/phase4PreviewData.ts";
 import { getDesktopBridge } from "@/platform/bridge.ts";
@@ -128,6 +129,7 @@ export function SettingsConnectionsPane({ initialPluginId }: SettingsConnections
   const [chromePairings, setChromePairings] = useState<ChromePairing[]>(() => [...(state?.chromePairing ?? [])]);
 
   const [refreshing, setRefreshing] = useState(false);
+  const [checkingUsage, setCheckingUsage] = useState(false);
   const [checkingId, setCheckingId] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<ConnectionId | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
@@ -339,20 +341,38 @@ export function SettingsConnectionsPane({ initialPluginId }: SettingsConnections
     setSwitches(next);
   };
 
-  const handleCheckEnv = async (id: string) => {
+  const handleCheckEnv = async (id: string, kind = "check") => {
     const client = store.getState().getClient();
     if (!client || isPreview) {
-      pushToast({ title: `Checked ${id} environment health`, tone: "info" });
+      pushToast({ title: `Checked ${id} connection health`, tone: "info" });
       return;
     }
     setCheckingId(id);
     try {
-      const next = await client.checkEnvironment(id, "check");
+      const next = await client.checkEnvironment(id, kind);
       setEnvPage(next);
     } catch (err) {
-      pushToast({ title: "Environment check failed", description: err instanceof Error ? err.message : "Error", tone: "danger" });
+      pushToast({ title: "Connection health check failed", description: err instanceof Error ? err.message : "Error", tone: "danger" });
     } finally {
       setCheckingId(null);
+    }
+  };
+
+  const handleCheckUsage = async () => {
+    const client = store.getState().getClient();
+    if (!client || isPreview) {
+      pushToast({ title: "Checked model account quotas (preview)", tone: "info" });
+      return;
+    }
+    setCheckingUsage(true);
+    try {
+      await client.checkUsage();
+      await store.getState().refreshRoomState();
+      pushToast({ title: "Updated model account quotas", tone: "success" });
+    } catch (err) {
+      pushToast({ title: "Quota check failed", description: err instanceof Error ? err.message : "Error", tone: "danger" });
+    } finally {
+      setCheckingUsage(false);
     }
   };
 
@@ -868,7 +888,7 @@ export function SettingsConnectionsPane({ initialPluginId }: SettingsConnections
                 Open live pairing wizard
               </Button>
               <Button size="sm" variant="ghost" onClick={() => store.getState().navigate({ kind: "machines" })}>
-                Open Huts &amp; Runners
+                Open Machines
               </Button>
             </div>
 
@@ -964,6 +984,16 @@ export function SettingsConnectionsPane({ initialPluginId }: SettingsConnections
                       </div>
                     </div>
                     <div className="flex shrink-0 items-center gap-1.5">
+                      {item.id === "chrome" && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          data-testid="connection-chrome-profiles-link"
+                          onClick={() => store.getState().navigate({ kind: "settings", pane: "chrome" })}
+                        >
+                          Profiles ({chromeProfiles.length})
+                        </Button>
+                      )}
                       {isWhatsApp ? (
                         <Button
                           size="sm"
@@ -1007,19 +1037,26 @@ export function SettingsConnectionsPane({ initialPluginId }: SettingsConnections
     );
   };
 
+  const accountRows = useMemo(() => {
+    if (state?.usage && state.usage.length > 0) return state.usage;
+    if (state?.accounts && state.accounts.length > 0) return state.accounts;
+    return isPreview ? PREVIEW_USAGE : [];
+  }, [isPreview, state?.accounts, state?.usage]);
+  const activeAccountId = state?.assistantAccount?.pin ?? state?.assistantAccount?.on ?? null;
+
   return (
     <div className="flex flex-col gap-5" data-testid="settings-pane-connections">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-[16px] font-semibold text-[var(--eh-text)]">Plugins &amp; Connections</h2>
+            <h2 className="text-[16px] font-semibold text-[var(--eh-text)]">Connections</h2>
             <Badge data-testid="connections-summary-badge" tone="accent">
               {connectedCount} of {hubItems.length} connected
             </Badge>
             <Badge tone="info">{MCP_PLUGIN_CATALOG.length} MCP plugins</Badge>
           </div>
           <p className="text-[12.5px] text-[var(--eh-text-muted)]">
-            Search built-in integrations (zero external install) and curated MCP plugins to connect accounts, tools, and databases.
+            Capabilities plane: model accounts &amp; quotas, built-in integrations, Chrome profiles, curated MCP plugins, and skills.
           </p>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -1037,10 +1074,11 @@ export function SettingsConnectionsPane({ initialPluginId }: SettingsConnections
           <Button
             size="sm"
             variant="secondary"
+            data-testid="connections-diagnostics-btn"
             iconLeft={<Icon name="external-link" className="h-3.5 w-3.5" />}
             onClick={() => store.getState().navigate({ kind: "environment" })}
           >
-            Full Environments view
+            Connection Diagnostics
           </Button>
         </div>
       </div>
@@ -1099,6 +1137,86 @@ export function SettingsConnectionsPane({ initialPluginId }: SettingsConnections
             </Button>
           </div>
         </div>
+      )}
+
+      {/* Model Accounts & Quotas capability summary (hidden during search or MCP-only filter) */}
+      {!hasQuery && category !== "mcp" && (
+        <Card data-testid="connections-accounts-card">
+          <CardBody className="flex flex-col gap-2.5 py-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="flex items-center gap-2 text-[13.5px] font-semibold text-[var(--eh-text)]">
+                  <Icon name="user-circle" className="h-4 w-4 text-[var(--eh-accent)]" />
+                  <span>Model Accounts &amp; Quotas</span>
+                </div>
+                <div className="text-[12px] text-[var(--eh-text-muted)]">Signed-in model credentials and 5-hour / 7-day quota health.</div>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  loading={checkingUsage}
+                  iconLeft={<Icon name="refresh" className="h-3.5 w-3.5" />}
+                  onClick={() => {
+                    handleCheckUsage().catch(() => undefined);
+                  }}
+                >
+                  Check now
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => store.getState().navigate({ kind: "settings", pane: "credentials" })}>
+                  Credentials
+                </Button>
+                <Button size="sm" variant="secondary" onClick={() => store.getState().navigate({ kind: "settings", pane: "account" })}>
+                  Configure
+                </Button>
+              </div>
+            </div>
+
+            {accountRows.length === 0 ? (
+              <div className="text-[12px] text-[var(--eh-text-muted)]">
+                No model accounts configured yet. Open Configure or Credentials to sign in.
+              </div>
+            ) : (
+              <div className="flex flex-col divide-y divide-[var(--eh-border-subtle)]">
+                {accountRows.map((acct) => {
+                  const pct5 = typeof acct.used5h === "number" ? Math.round(acct.used5h) : null;
+                  const pct7 = typeof acct.used7d === "number" ? Math.round(acct.used7d) : null;
+                  const signedOut = acct.loggedIn === false;
+                  const rateLimited = Boolean(acct.limitedUntil);
+                  const highUsage = (pct5 !== null && pct5 >= 90) || (pct7 !== null && pct7 >= 90);
+                  const tone = signedOut ? "danger" : rateLimited || highUsage ? "warn" : "success";
+                  const statusLabel = signedOut ? "Signed out" : rateLimited ? "Rate limited" : highUsage ? "High usage" : "Ready";
+                  return (
+                    <div key={acct.id} className="flex flex-wrap items-center justify-between gap-2 py-2 first:pt-0.5 last:pb-0.5">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-[13px] font-medium text-[var(--eh-text)]">{acct.name}</span>
+                          <Badge tone={tone} dot>
+                            {statusLabel}
+                          </Badge>
+                          {activeAccountId === acct.id && <Badge tone="accent">Active</Badge>}
+                        </div>
+                        <div className={cn("text-[11.5px]", signedOut ? "text-[var(--eh-danger-text)]" : "text-[var(--eh-text-muted)]")}>
+                          {signedOut
+                            ? "Sign in again to resume model routing."
+                            : [pct5 !== null ? `${pct5}% 5h` : null, pct7 !== null ? `${pct7}% 7d` : null].filter(Boolean).join(" · ") ||
+                              "Quota telemetry available in Accounts & Quotas."}
+                        </div>
+                      </div>
+                      <Button
+                        size="sm"
+                        variant={signedOut ? "primary" : "ghost"}
+                        onClick={() => store.getState().navigate({ kind: "settings", pane: "account" })}
+                      >
+                        {signedOut ? "Reconnect" : "Manage"}
+                      </Button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </CardBody>
+        </Card>
       )}
 
       {/* Guided Built-in Connections */}
@@ -1203,7 +1321,7 @@ export function SettingsConnectionsPane({ initialPluginId }: SettingsConnections
         </Card>
       )}
 
-      {/* Environments groups (shown when not actively filtering) */}
+      {/* Connection Health Probes (from /api/environments, shown when not actively filtering) */}
       {!hasQuery &&
         category !== "mcp" &&
         envPage.groups.map((grp) => (
@@ -1211,43 +1329,76 @@ export function SettingsConnectionsPane({ initialPluginId }: SettingsConnections
             <CardBody className="flex flex-col gap-2.5 py-3.5">
               <div className="text-[13.5px] font-semibold text-[var(--eh-text)]">{grp.title}</div>
               <div className="flex flex-col divide-y divide-[var(--eh-border-subtle)]">
-                {grp.items.map((item) => (
-                  <div key={item.id} className="flex flex-wrap items-center justify-between gap-2.5 py-2 first:pt-0.5 last:pb-0.5">
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <span className="text-[13px] font-medium text-[var(--eh-text)]">{item.name}</span>
-                        <Badge
-                          tone={
-                            item.state === "ok" ? "success" : item.state === "warn" ? "warn" : item.state === "down" ? "danger" : "neutral"
-                          }
-                          dot
-                        >
-                          {item.status}
-                        </Badge>
+                {grp.items.map((item) => {
+                  const errText = item.error ?? item.lastError?.error;
+                  const repairAction = item.actions.find((a) => a.id !== "check" && a.id !== "unlink");
+                  const needsRepair = item.state === "down" || item.state === "warn";
+                  return (
+                    <div key={item.id} className="flex flex-wrap items-center justify-between gap-2.5 py-2 first:pt-0.5 last:pb-0.5">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <span className="text-[13px] font-medium text-[var(--eh-text)]">{item.name}</span>
+                          <Badge
+                            tone={
+                              item.state === "ok"
+                                ? "success"
+                                : item.state === "warn"
+                                  ? "warn"
+                                  : item.state === "down"
+                                    ? "danger"
+                                    : "neutral"
+                            }
+                            dot
+                          >
+                            {item.status}
+                          </Badge>
+                        </div>
+                        <div className="truncate text-[12px] text-[var(--eh-text-muted)]">{item.detail}</div>
+                        {errText && <div className="truncate text-[11.5px] text-[var(--eh-danger-text)]">{errText}</div>}
                       </div>
-                      <div className="truncate text-[12px] text-[var(--eh-text-muted)]">{item.detail}</div>
+                      <div className="flex items-center gap-1.5">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          loading={checkingId === item.id}
+                          onClick={() => {
+                            handleCheckEnv(item.id, "check").catch(() => undefined);
+                          }}
+                        >
+                          Check now
+                        </Button>
+                        {needsRepair &&
+                          (repairAction ? (
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              loading={checkingId === item.id}
+                              onClick={() => {
+                                handleCheckEnv(item.id, repairAction.id).catch(() => undefined);
+                              }}
+                            >
+                              {repairAction.label || "Reconnect"}
+                            </Button>
+                          ) : (
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              onClick={() => store.getState().navigate({ kind: "environment", environmentId: item.id })}
+                            >
+                              Configure
+                            </Button>
+                          ))}
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => store.getState().navigate({ kind: "environment", environmentId: item.id })}
+                        >
+                          Inspect
+                        </Button>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-1.5">
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        loading={checkingId === item.id}
-                        onClick={() => {
-                          handleCheckEnv(item.id).catch(() => undefined);
-                        }}
-                      >
-                        Check
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => store.getState().navigate({ kind: "environment", environmentId: item.id })}
-                      >
-                        Inspect
-                      </Button>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </CardBody>
           </Card>
@@ -1257,9 +1408,22 @@ export function SettingsConnectionsPane({ initialPluginId }: SettingsConnections
       {!hasQuery && category !== "builtin" && (
         <Card>
           <CardBody className="flex flex-col gap-2.5 py-3.5">
-            <div className="flex items-center gap-2 text-[13.5px] font-semibold text-[var(--eh-text)]">
-              <Icon name="plug" className="h-4 w-4 text-[var(--eh-accent)]" />
-              <span>MCP Servers ({switches.mcp.length})</span>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-[13.5px] font-semibold text-[var(--eh-text)]">
+                <Icon name="plug" className="h-4 w-4 text-[var(--eh-accent)]" />
+                <span>MCP Servers ({switches.mcp.length})</span>
+              </div>
+              <Button
+                size="sm"
+                variant="ghost"
+                loading={refreshing}
+                iconLeft={<Icon name="refresh" className="h-3.5 w-3.5" />}
+                onClick={() => {
+                  loadAll().catch(() => undefined);
+                }}
+              >
+                Check now
+              </Button>
             </div>
             <div className="flex flex-col divide-y divide-[var(--eh-border-subtle)]">
               {switches.mcp.map((srv) => (

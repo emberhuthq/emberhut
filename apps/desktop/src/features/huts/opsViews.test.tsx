@@ -1,9 +1,11 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { EmberhutApiClient } from "@/api/client.ts";
 import type { Machine, MachinePoint, MachinesPage } from "@/api/types.ts";
 import { ThemeProvider, ToastProvider } from "@/design-system/index.ts";
+import { renderPhase4Route } from "@/features/phase4Routes.tsx";
 import { ScheduledPage } from "@/features/scheduled/ScheduledPage.tsx";
+import { EnvironmentDetailPage } from "@/features/working/EnvironmentDetailPage.tsx";
 import { WorkingPage } from "@/features/working/WorkingPage.tsx";
 import { WorkspaceStoreProvider } from "@/state/WorkspaceContext.tsx";
 import { createWorkspaceStore } from "@/state/workspaceStore.ts";
@@ -34,21 +36,85 @@ function assertCleanRenderedText(container: HTMLElement) {
   expect(text).not.toMatch(/\bNaN\b|\bundefined\b|pressure null/i);
 }
 
-describe("Huts, Working Jobs & Scheduled views", () => {
-  it("renders HutsPage runner telemetry cards, sparkline SVG, and Add a hut dialog", () => {
-    const { container } = renderWithWorkspace(<HutsPage />);
+describe("Machines, Activity, Scheduled & Connection Diagnostics views", () => {
+  it("renders Machines page with role banner, cross-links, sparkline SVG, and Add machine dialog", () => {
+    const { container, store } = renderWithWorkspace(<HutsPage />);
     expect(screen.getByTestId("huts-page")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Machines" })).toBeInTheDocument();
+    expect(screen.getByTestId("machines-role-banner")).toBeInTheDocument();
+    expect(screen.getByTestId("machines-role-badge")).toHaveTextContent("Central Hut");
     expect(container.querySelectorAll("[data-testid^='hut-card-']").length).toBeGreaterThan(0);
-    fireEvent.click(screen.getByText("Add a hut"));
+
+    // Session cross-link inside HutCard
+    fireEvent.click(screen.getByTestId("hut-session-r-demo01"));
+    expect(store.getState().route).toEqual({ kind: "session", sessionId: "r-demo01" });
+
+    // Role banner link to Devices & Local Hut
+    fireEvent.click(screen.getByTestId("machines-devices-link"));
+    expect(store.getState().route).toEqual({ kind: "settings", pane: "devices" });
+
+    // Bottom link to Activity
+    fireEvent.click(screen.getByText("Open Activity →"));
+    expect(store.getState().route).toEqual({ kind: "jobs" });
+
+    fireEvent.click(screen.getByText("Add machine"));
     expect(screen.getAllByText(/PAIR-9241/i).length).toBeGreaterThan(0);
   });
 
-  it("renders WorkingPage active jobs and triggers confirmation modal on stop", () => {
-    const { container } = renderWithWorkspace(<WorkingPage />);
+  it("renders Activity page tabs (Running, Sessions, Services, Scheduled) and cross-links", () => {
+    const { container, store } = renderWithWorkspace(<WorkingPage />);
     expect(screen.getByTestId("working-page")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Activity" })).toBeInTheDocument();
     expect(container.querySelectorAll("[data-testid^='job-row-']").length).toBeGreaterThan(0);
     const stopButtons = screen.getAllByRole("button", { name: /stop/i });
     expect(stopButtons.length).toBeGreaterThan(0);
+
+    // Machine chip and task badge cross-links
+    fireEvent.click(screen.getByTestId("job-machine-link-unit:vite-dev"));
+    expect(store.getState().route).toEqual({ kind: "machines" });
+    fireEvent.click(screen.getByTestId("job-task-link-unit:vite-dev"));
+    expect(store.getState().route).toEqual({ kind: "task", taskId: 204 });
+
+    // Sessions tab
+    fireEvent.click(screen.getByRole("tab", { name: /Sessions/i }));
+    expect(screen.getByTestId("activity-session-row-r-demo01")).toBeInTheDocument();
+
+    // Services tab
+    fireEvent.click(screen.getByRole("tab", { name: /Services/i }));
+    expect(screen.getByTestId("job-row-service:hut")).toBeInTheDocument();
+
+    // Scheduled tab embeds ScheduledPage
+    fireEvent.click(screen.getByRole("tab", { name: /Scheduled/i }));
+    expect(screen.getByTestId("scheduled-page")).toBeInTheDocument();
+    expect(screen.getByText(/Quiet hours & routines:/i)).toBeInTheDocument();
+  });
+
+  it("routes emberhut://scheduled through renderPhase4Route into Activity Scheduled tab", async () => {
+    const node = renderPhase4Route(
+      { kind: "scheduled" },
+      {
+        isMac: false,
+        onStartHut: () => Promise.reject(new Error("unused")),
+        onStopHut: () => Promise.reject(new Error("unused")),
+        onMintLocalPairCode: () => Promise.reject(new Error("unused")),
+        onSaveSession: () => Promise.resolve(),
+        onOpenExternal: vi.fn(),
+        onSyncServerTheme: vi.fn(),
+      },
+    );
+    renderWithWorkspace(<>{node}</>);
+    expect(await screen.findByTestId("working-page")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /Scheduled/i })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByTestId("scheduled-page")).toBeInTheDocument();
+  });
+
+  it("reframes EnvironmentDetailPage as Connection Diagnostics while keeping environment-detail-page testid", () => {
+    const { store } = renderWithWorkspace(<EnvironmentDetailPage environmentId="gmail" />);
+    expect(screen.getByTestId("environment-detail-page")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Connection Diagnostics" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Environments" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("diagnostics-back-connections"));
+    expect(store.getState().route).toEqual({ kind: "settings", pane: "connections" });
   });
 
   it("renders ScheduledPage watches, routines, quiet-hours notice, and notification prefs shortcut", () => {

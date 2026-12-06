@@ -17,6 +17,7 @@ import { RoomIconBadge } from "@/features/notifications/RoomIconBadge.tsx";
 import { effectiveNotificationMode } from "@/state/roomNotifications.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import { agentSubtitle, isArchived, isPaused, listSidebarRooms } from "./sidebarRooms.ts";
+import { SystemHealthPopover } from "./SystemHealthPopover.tsx";
 
 function goalDotColor(goal: number | null | undefined): string {
   if (!goal || goal < 1) return "var(--eh-text-faint)";
@@ -35,7 +36,6 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
   const route = useWorkspace((s) => s.route);
   const activeRoom = useWorkspace((s) => s.activeRoom);
   const liveTurn = useWorkspace((s) => s.liveTurn);
-  const hutStatus = useWorkspace((s) => s.hutStatus);
   const connectionMode = useWorkspace((s) => s.connectionMode);
   const failover = useWorkspace((s) => s.failover);
   const lastError = useWorkspace((s) => s.lastError);
@@ -45,7 +45,6 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
   const [retryingPrimary, setRetryingPrimary] = useState(false);
   const navContainerRef = useRef<HTMLDivElement | null>(null);
 
-  const isLive = connectionMode === "live";
   const isDegraded =
     connectionMode === "offline" || connectionMode === "reconnecting" || connectionMode === "fallback" || connectionMode === "signed_out";
   const rooms = useMemo(() => state?.rooms ?? [], [state?.rooms]);
@@ -116,7 +115,6 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
           ? "Signed out"
           : "Offline";
   const degradedTone = connectionMode === "offline" || connectionMode === "signed_out" ? ("danger" as const) : ("warn" as const);
-  const healthyTooltip = hutStatus?.running ? "Local hut active" : isLive ? "Synced" : "Demo workspace";
 
   const mainPrefs = mainRoom ? (roomNotificationsByRoom[mainRoom.id] ?? mainRoom.notifications ?? null) : null;
   const mainMuted = effectiveNotificationMode(mainPrefs) === "muted";
@@ -152,7 +150,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
               },
               {
                 id: "machines",
-                label: "Huts & Machines",
+                label: "Machines",
                 icon: <Icon name="server" className="h-3.5 w-3.5" />,
                 onSelect: () => navigateTo({ kind: "machines" }),
               },
@@ -504,24 +502,26 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
           <ListRow
             compact
             data-testid="sidebar-nav-machines"
-            title={PHASE_ROUTE_META.machines.label}
+            title="Machines"
             selected={route.kind === "machines"}
             leading={<Icon name="server" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
             onClick={() => navigateTo({ kind: "machines" })}
           />
           <ListRow
             compact
-            title={PHASE_ROUTE_META.jobs.label}
-            selected={route.kind === "jobs" || route.kind === "job"}
+            data-testid="sidebar-nav-activity"
+            title="Activity"
+            selected={route.kind === "jobs" || route.kind === "job" || route.kind === "scheduled"}
             leading={<Icon name="activity" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
             onClick={() => navigateTo({ kind: "jobs" })}
           />
           <ListRow
             compact
-            title={PHASE_ROUTE_META.scheduled.label}
-            selected={route.kind === "scheduled"}
-            leading={<Icon name="calendar-clock" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
-            onClick={() => navigateTo({ kind: "scheduled" })}
+            data-testid="sidebar-nav-connections"
+            title="Connections"
+            selected={(route.kind === "settings" && route.pane === "connections") || route.kind === "environment"}
+            leading={<Icon name="plug-zap" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
+            onClick={() => navigateTo({ kind: "settings", pane: "connections" })}
           />
           <ListRow
             compact
@@ -529,13 +529,6 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
             selected={route.kind === "people" || route.kind === "person"}
             leading={<Icon name="users" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
             onClick={() => navigateTo({ kind: "people" })}
-          />
-          <ListRow
-            compact
-            title={PHASE_ROUTE_META.environment.label}
-            selected={route.kind === "environment"}
-            leading={<Icon name="plug-zap" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
-            onClick={() => navigateTo({ kind: "environment" })}
           />
           <ListRow
             compact
@@ -591,7 +584,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
             compact
             data-testid="sidebar-nav-settings"
             title={PHASE_ROUTE_META.settings.label}
-            selected={route.kind === "settings"}
+            selected={route.kind === "settings" && route.pane !== "connections"}
             leading={<Icon name="settings" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
             trailing={<span className="font-mono text-[10.5px] text-[var(--eh-text-faint)]">{modKey},</span>}
             onClick={() => navigateTo({ kind: "settings" })}
@@ -644,18 +637,15 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
               onClick={() => navigateTo({ kind: "settings" })}
               className="flex items-center gap-2 rounded-[7px] px-1.5 py-1 text-[12px] font-medium text-[var(--eh-text-muted)] transition-colors duration-150 hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
             >
-              <Icon name="settings" weight={route.kind === "settings" ? "duotone" : "regular"} className="h-3.5 w-3.5" aria-hidden="true" />
+              <Icon
+                name="settings"
+                weight={route.kind === "settings" && route.pane !== "connections" ? "duotone" : "regular"}
+                className="h-3.5 w-3.5"
+                aria-hidden="true"
+              />
               <span>Settings</span>
             </button>
-            <Tooltip content={healthyTooltip}>
-              <span
-                aria-label={healthyTooltip}
-                className={cn(
-                  "mr-1 h-1.5 w-1.5 rounded-full transition-colors",
-                  isLive ? "bg-[var(--eh-success)]/80" : "bg-[var(--eh-text-faint)]/45",
-                )}
-              />
-            </Tooltip>
+            <SystemHealthPopover />
           </div>
         )}
       </div>

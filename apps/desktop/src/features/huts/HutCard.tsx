@@ -81,10 +81,11 @@ export interface HutCardProps {
   machine: Machine;
   accounts: readonly ClaudeAccount[];
   defaultDetailsOpen?: boolean;
+  onOpenSession?: (sessionId: string) => void;
 }
 
 /** Live runner telemetry card with CPU/RAM/GPU/Disk/Battery, quotas, and 24h history toggle. */
-export function HutCard({ machine, accounts, defaultDetailsOpen = false }: HutCardProps) {
+export function HutCard({ machine, accounts, defaultDetailsOpen = false, onOpenSession }: HutCardProps) {
   const [detailsOpen, setDetailsOpen] = useState(defaultDetailsOpen);
   const [showSparkline, setShowSparkline] = useState(true);
 
@@ -504,16 +505,37 @@ export function HutCard({ machine, accounts, defaultDetailsOpen = false }: HutCa
                       .filter((part): part is string => part !== null)
                       .join(" · ");
 
-                    return (
-                      <div
-                        key={sess.id}
-                        className="flex items-center justify-between gap-2 rounded-[8px] border border-[var(--eh-border-subtle)] px-2.5 py-1.5 text-[12px]"
-                      >
+                    const rowContent = (
+                      <>
                         <div className="min-w-0">
                           <div className="truncate font-medium text-[var(--eh-text)]">{sess.title?.trim() || sess.id}</div>
                           {subtitle && <div className="truncate text-[11px] text-[var(--eh-text-muted)]">{subtitle}</div>}
                         </div>
-                        {used5hPct !== null && <Badge tone="neutral">{used5hPct}% 5h</Badge>}
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          {used5hPct !== null && <Badge tone="neutral">{used5hPct}% 5h</Badge>}
+                          {onOpenSession && (
+                            <Icon name="chevron-right" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-faint)]" aria-hidden="true" />
+                          )}
+                        </div>
+                      </>
+                    );
+
+                    return onOpenSession ? (
+                      <button
+                        key={sess.id}
+                        type="button"
+                        data-testid={`hut-session-${sess.id}`}
+                        onClick={() => onOpenSession(sess.id)}
+                        className="flex w-full items-center justify-between gap-2 rounded-[8px] border border-[var(--eh-border-subtle)] px-2.5 py-1.5 text-left text-[12px] transition-colors hover:bg-[var(--eh-hover)] focus-visible:outline-2 focus-visible:outline-[var(--eh-accent)]"
+                      >
+                        {rowContent}
+                      </button>
+                    ) : (
+                      <div
+                        key={sess.id}
+                        className="flex items-center justify-between gap-2 rounded-[8px] border border-[var(--eh-border-subtle)] px-2.5 py-1.5 text-[12px]"
+                      >
+                        {rowContent}
                       </div>
                     );
                   })}

@@ -1,8 +1,32 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { Job, JobsPage } from "@/api/types.ts";
-import { Badge, Button, Card, CardBody, Dialog, EmptyState, Input, SegmentedControl, cn, useToast, Icon } from "@/design-system/index.ts";
+import type { Job, JobsPage, RunnerSession } from "@/api/types.ts";
+import {
+  Badge,
+  Button,
+  Card,
+  CardBody,
+  Dialog,
+  EmptyState,
+  Icon,
+  Input,
+  SegmentedControl,
+  Tab,
+  TabList,
+  TabPanel,
+  Tabs,
+  cn,
+  useToast,
+} from "@/design-system/index.ts";
+import { PREVIEW_SESSIONS } from "@/features/phase3Data.ts";
 import { PREVIEW_JOBS } from "@/features/phase4PreviewData.ts";
+import { ScheduledPage } from "@/features/scheduled/ScheduledPage.tsx";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
+
+export type ActivityTab = "running" | "sessions" | "services" | "scheduled";
+
+export interface WorkingPageProps {
+  initialTab?: ActivityTab;
+}
 
 function formatDurationSeconds(sec: number): string {
   const s = Math.max(0, Math.floor(sec));
@@ -35,6 +59,15 @@ function jobTaskRef(job: Job): { id: number; title: string } | null {
   return null;
 }
 
+function sessionBadgeTone(status: string): "info" | "accent" | "warn" | "success" | "neutral" {
+  const s = status.toLowerCase();
+  if (s === "running" || s === "working") return "info";
+  if (s === "waiting" || s === "asking") return "accent";
+  if (s === "failed" || s === "error") return "warn";
+  if (s === "done" || s === "completed") return "success";
+  return "neutral";
+}
+
 function JobIcon({ kind, state }: { kind?: string; state: string }) {
   if (state === "failed") return <Icon name="circle-x" className="h-4 w-4 shrink-0 text-[var(--eh-danger)]" />;
   const live = state === "running" || state === "starting";
@@ -55,20 +88,24 @@ function JobIcon({ kind, state }: { kind?: string; state: string }) {
   }
 }
 
-/** Active workers, runner sessions, detached systemd/launchd units, and background jobs with quick open/stop controls. */
-export function WorkingPage() {
+/** Execution plane (Activity): live sessions, workers, background services, and schedules across machines. */
+export function WorkingPage({ initialTab }: WorkingPageProps = {}) {
   const store = useWorkspaceStoreApi();
   const { pushToast } = useToast();
   const state = useWorkspace((s) => s.state);
   const connectionMode = useWorkspace((s) => s.connectionMode);
 
+  const [activeTab, setActiveTab] = useState<ActivityTab>(initialTab ?? "running");
   const [page, setPage] = useState<JobsPage | null>(() => (connectionMode === "preview" ? PREVIEW_JOBS : null));
   const [problem, setProblem] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [kindFilter, setKindFilter] = useState<"all" | "worker" | "session" | "unit">("all");
-  const [servicesOpen, setServicesOpen] = useState(false);
   const [confirmJob, setConfirmJob] = useState<{ job: Job; action: "stop" | "clear" } | null>(null);
   const [acting, setActing] = useState(false);
+
+  useEffect(() => {
+    if (initialTab) setActiveTab(initialTab);
+  }, [initialTab]);
 
   const loadJobs = useCallback(
     async (fresh = false) => {
@@ -98,31 +135,70 @@ export function WorkingPage() {
     return () => clearInterval(id);
   }, [loadJobs, connectionMode]);
 
-  const { workJobs, serviceJobs, failedCount, runningCount } = useMemo(() => {
+  const { workJobs, serviceJobs, allWorkCount, allServiceCount, failedCount, runningCount } = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const raw = (page?.jobs ?? []).filter((job) => {
+    const allJobs = page?.jobs ?? [];
+    const isQuiet = (j: Job) => j.kind === "service" || j.kind === "server";
+
+    const matchesSearch = (job: Job) => {
+      if (!q) return true;
+      return `${job.title ?? ""} ${job.name ?? ""} ${job.command ?? ""} ${job.place ?? job.machine ?? ""}`.toLowerCase().includes(q);
+    };
+
+    const rawWork = allJobs.filter((job) => {
+      if (job.state !== "failed" && isQuiet(job)) return false;
       if (kindFilter === "worker" && job.kind !== "worker") return false;
       if (kindFilter === "session" && job.kind !== "session") return false;
       if (kindFilter === "unit" && job.kind !== "launchd" && job.kind !== "service" && job.kind !== "server") return false;
-      if (!q) return true;
-      return `${job.title ?? ""} ${job.name ?? ""} ${job.command ?? ""} ${job.place ?? job.machine ?? ""}`.toLowerCase().includes(q);
+      return matchesSearch(job);
     });
 
-    const isQuiet = (j: Job) => j.kind === "service" || j.kind === "server";
-    const work = raw
-      .filter((j) => j.state === "failed" || !isQuiet(j))
-      .sort((a, b) => Number(b.state === "failed") - Number(a.state === "failed"));
-    const services = raw.filter((j) => j.state !== "failed" && isQuiet(j));
-    const failed = work.filter((j) => j.state === "failed").length;
-    const running = (page?.jobs ?? []).filter((j) => j.state === "running" || j.state === "starting").length;
+    const work = [...rawWork].sort((a, b) => Number(b.state === "failed") - Number(a.state === "failed"));
+    const services = allJobs.filter((j) => j.state !== "failed" && isQuiet(j) && matchesSearch(j));
+    const allWork = allJobs.filter((j) => j.state === "failed" || !isQuiet(j));
+    const allServices = allJobs.filter((j) => j.state !== "failed" && isQuiet(j));
+    const failed = allWork.filter((j) => j.state === "failed").length;
+    const running = allJobs.filter((j) => j.state === "running" || j.state === "starting").length;
 
-    return { workJobs: work, serviceJobs: services, failedCount: failed, runningCount: running };
+    return {
+      workJobs: work,
+      serviceJobs: services,
+      allWorkCount: allWork.length,
+      allServiceCount: allServices.length,
+      failedCount: failed,
+      runningCount: running,
+    };
   }, [page?.jobs, query, kindFilter]);
 
   const activeWorkers = useMemo(
     () => (state?.working ?? []).filter((w) => w.state === "working" || w.state === "running"),
     [state?.working],
   );
+
+  const runnerSessions = useMemo<readonly RunnerSession[]>(() => {
+    if (Array.isArray(state?.sessions)) return state.sessions;
+    return connectionMode === "preview" ? PREVIEW_SESSIONS : [];
+  }, [state?.sessions, connectionMode]);
+
+  const filteredSessions = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return runnerSessions;
+    return runnerSessions.filter((s) =>
+      `${s.title} ${s.place} ${s.machine} ${s.project} ${s.doing ?? ""} ${s.statusLine ?? ""}`.toLowerCase().includes(q),
+    );
+  }, [runnerSessions, query]);
+
+  const extraSessionJobs = useMemo(() => {
+    const known = new Set(runnerSessions.map((s) => s.id));
+    const q = query.trim().toLowerCase();
+    return (page?.jobs ?? []).filter((j) => {
+      if (j.kind !== "session") return false;
+      const sid = j.id.replace(/^session:/, "");
+      if (known.has(sid)) return false;
+      if (!q) return true;
+      return `${j.title ?? ""} ${j.name ?? ""} ${j.place ?? j.machine ?? ""}`.toLowerCase().includes(q);
+    });
+  }, [page?.jobs, query, runnerSessions]);
 
   const executeJobAction = async (job: Job, action: "stop" | "clear") => {
     setActing(true);
@@ -173,22 +249,29 @@ export function WorkingPage() {
             : "border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] hover:bg-[var(--eh-hover)]",
         )}
       >
-        <button
-          type="button"
-          onClick={() => store.getState().navigate({ kind: "job", jobId: job.id })}
-          className="flex min-w-0 flex-1 items-start gap-2.5 text-left"
-        >
+        <div className="flex min-w-0 flex-1 items-start gap-2.5 text-left">
           <span className="mt-0.5">
             <JobIcon kind={job.kind} state={job.state} />
           </span>
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="truncate text-[13.5px] font-semibold text-[var(--eh-text)]">{job.title ?? job.name ?? job.id}</span>
+              <button
+                type="button"
+                onClick={() => store.getState().navigate({ kind: "job", jobId: job.id })}
+                className="truncate text-left text-[13.5px] font-semibold text-[var(--eh-text)] hover:text-[var(--eh-accent)] hover:underline focus-visible:outline-2 focus-visible:outline-[var(--eh-accent)]"
+              >
+                {job.title ?? job.name ?? job.id}
+              </button>
               {job.what && <Badge tone={failed ? "danger" : live ? "info" : "neutral"}>{job.what}</Badge>}
               {taskRef && (
-                <Badge tone="neutral" variant="outline">
+                <button
+                  type="button"
+                  data-testid={`job-task-link-${job.id}`}
+                  onClick={() => store.getState().navigate({ kind: "task", taskId: taskRef.id })}
+                  className="inline-flex items-center rounded-full border border-[var(--eh-border)] bg-[var(--eh-surface-raised)] px-2 py-0.5 text-[11px] font-medium text-[var(--eh-text-muted)] transition-colors hover:border-[var(--eh-accent)]/40 hover:text-[var(--eh-text)]"
+                >
                   E-{taskRef.id} · {taskRef.title}
-                </Badge>
+                </button>
               )}
             </div>
             {activity && (
@@ -207,11 +290,19 @@ export function WorkingPage() {
               </span>
               {job.cpu !== null && job.cpu !== undefined && <span>· CPU {Math.round(job.cpu)}%</span>}
               {job.memory ? <span>· {(job.memory / (1024 * 1024 * 1024)).toFixed(2)} GB</span> : null}
-              <span>· {job.place ?? job.machine ?? "Hut"}</span>
+              <button
+                type="button"
+                data-testid={`job-machine-link-${job.id}`}
+                onClick={() => store.getState().navigate({ kind: "machines" })}
+                className="inline-flex items-center gap-1 rounded-full border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] px-2 py-0.5 text-[11px] font-medium text-[var(--eh-text-muted)] transition-colors hover:border-[var(--eh-accent)]/40 hover:text-[var(--eh-text)]"
+              >
+                <Icon name="server" className="h-3 w-3 shrink-0" aria-hidden="true" />
+                <span>{job.place ?? job.machine ?? "Hut"}</span>
+              </button>
               {job.ports.length > 0 && <span>· ports {job.ports.join(", ")}</span>}
             </div>
           </div>
-        </button>
+        </div>
 
         <div className="flex shrink-0 items-center gap-1">
           <Button
@@ -243,113 +334,264 @@ export function WorkingPage() {
     );
   };
 
+  const sessionTabCount = runnerSessions.length + extraSessionJobs.length;
+
   return (
     <div data-testid="working-page" className="flex flex-1 flex-col overflow-y-auto bg-[var(--eh-surface)] px-6 py-5">
       <div className="mx-auto flex w-full max-w-[960px] flex-col gap-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-[20px] font-bold tracking-[-0.02em] text-[var(--eh-text)]">Working &amp; Background Jobs</h1>
+            <h1 className="text-[20px] font-bold tracking-[-0.02em] text-[var(--eh-text)]">Activity</h1>
             <p className="text-[12.5px] text-[var(--eh-text-muted)]">
-              {runningCount} running{failedCount > 0 ? ` · ${failedCount} failed` : ""}
+              Live sessions, workers, background processes, and schedules across your machines · {runningCount} running
+              {failedCount > 0 ? ` · ${failedCount} failed` : ""}
               {connectionMode !== "preview" ? " · live, every 10 s" : " · preview"}
             </p>
           </div>
-          <Button
-            size="sm"
-            variant="secondary"
-            iconLeft={<Icon name="refresh" className="h-3.5 w-3.5" />}
-            onClick={() => {
-              loadJobs(true).catch(() => undefined);
-            }}
-          >
-            Refresh
-          </Button>
+          {activeTab !== "scheduled" && (
+            <Button
+              size="sm"
+              variant="secondary"
+              iconLeft={<Icon name="refresh" className="h-3.5 w-3.5" />}
+              onClick={() => {
+                loadJobs(true).catch(() => undefined);
+              }}
+            >
+              Refresh
+            </Button>
+          )}
         </div>
 
-        {/* Active Task Workers */}
-        {activeWorkers.length > 0 && (
-          <Card>
-            <CardBody className="flex flex-col gap-2 py-3">
-              <div className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">
-                Active Task Workers ({activeWorkers.length})
-              </div>
-              {activeWorkers.map((w) => (
-                <div key={w.id} className="flex items-center justify-between gap-2 rounded-[8px] px-2 py-1.5 hover:bg-[var(--eh-hover)]">
-                  <div className="min-w-0">
-                    <div className="truncate text-[13px] font-medium text-[var(--eh-text)]">{w.title}</div>
-                    <div className="truncate text-[11.5px] text-[var(--eh-text-muted)]">
-                      {w.line ?? w.progress ?? w.state}
-                      {w.machine ? ` · ${w.machine}` : ""}
-                    </div>
+        <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as ActivityTab)}>
+          <TabList aria-label="Activity views">
+            <Tab
+              value="running"
+              badge={
+                allWorkCount + activeWorkers.length > 0 ? (
+                  <Badge tone={failedCount > 0 ? "danger" : "neutral"}>{allWorkCount + activeWorkers.length}</Badge>
+                ) : undefined
+              }
+            >
+              Running
+            </Tab>
+            <Tab value="sessions" badge={sessionTabCount > 0 ? <Badge tone="neutral">{sessionTabCount}</Badge> : undefined}>
+              Sessions
+            </Tab>
+            <Tab value="services" badge={allServiceCount > 0 ? <Badge tone="neutral">{allServiceCount}</Badge> : undefined}>
+              Services
+            </Tab>
+            <Tab value="scheduled">Scheduled</Tab>
+          </TabList>
+
+          <TabPanel value="running" className="flex flex-col gap-4">
+            {/* Active Task Workers */}
+            {activeWorkers.length > 0 && (
+              <Card>
+                <CardBody className="flex flex-col gap-2 py-3">
+                  <div className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">
+                    Active Task Workers ({activeWorkers.length})
                   </div>
-                  {w.task && (
-                    <Button size="sm" variant="ghost" onClick={() => store.getState().navigate({ kind: "task", taskId: w.task! })}>
-                      Open Task
+                  {activeWorkers.map((w) => (
+                    <div
+                      key={w.id}
+                      className="flex items-center justify-between gap-2 rounded-[8px] px-2 py-1.5 hover:bg-[var(--eh-hover)]"
+                    >
+                      <div className="min-w-0">
+                        <div className="truncate text-[13px] font-medium text-[var(--eh-text)]">{w.title}</div>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11.5px] text-[var(--eh-text-muted)]">
+                          <span className="truncate">{w.line ?? w.progress ?? w.state}</span>
+                          {w.machine && (
+                            <button
+                              type="button"
+                              onClick={() => store.getState().navigate({ kind: "machines" })}
+                              className="inline-flex items-center gap-1 rounded-full border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] px-2 py-0.5 text-[11px] font-medium text-[var(--eh-text-muted)] hover:border-[var(--eh-accent)]/40 hover:text-[var(--eh-text)]"
+                            >
+                              <Icon name="server" className="h-3 w-3 shrink-0" aria-hidden="true" />
+                              <span>{w.machine}</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      {w.task && (
+                        <Button size="sm" variant="ghost" onClick={() => store.getState().navigate({ kind: "task", taskId: w.task! })}>
+                          Open Task
+                        </Button>
+                      )}
+                    </div>
+                  ))}
+                </CardBody>
+              </Card>
+            )}
+
+            {/* Filter Bar */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <SegmentedControl
+                aria-label="Filter job kind"
+                size="sm"
+                value={kindFilter}
+                onChange={setKindFilter}
+                options={[
+                  { value: "all", label: "All" },
+                  { value: "worker", label: "Workers" },
+                  { value: "session", label: "Sessions" },
+                  { value: "unit", label: "Systemd / Units" },
+                ]}
+              />
+              <div className="w-[240px]">
+                <Input
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  onClear={() => setQuery("")}
+                  placeholder="Filter jobs, commands, machines…"
+                  inputSize="sm"
+                  leading={<Icon name="search" className="h-3.5 w-3.5" />}
+                />
+              </div>
+            </div>
+
+            {workJobs.length === 0 && activeWorkers.length === 0 ? (
+              <EmptyState
+                icon={<Icon name="activity" className="h-5 w-5 text-[var(--eh-accent)]" />}
+                title="No active workers or jobs running"
+                description={problem ?? "Active workers, coding sessions, and systemd units will appear here."}
+              />
+            ) : (
+              <div className="flex flex-col gap-2.5">{workJobs.map(renderJobRow)}</div>
+            )}
+          </TabPanel>
+
+          <TabPanel value="sessions" className="flex flex-col gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="w-[260px]">
+                <Input
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  onClear={() => setQuery("")}
+                  placeholder="Filter sessions, projects, machines…"
+                  inputSize="sm"
+                  leading={<Icon name="search" className="h-3.5 w-3.5" />}
+                />
+              </div>
+              <Button
+                size="sm"
+                variant="secondary"
+                iconLeft={<Icon name="terminal" className="h-3.5 w-3.5" />}
+                onClick={() => store.getState().navigate({ kind: "sessions" })}
+              >
+                Open Sessions View
+              </Button>
+            </div>
+
+            {filteredSessions.length === 0 && extraSessionJobs.length === 0 ? (
+              <EmptyState
+                icon={<Icon name="terminal" className="h-5 w-5 text-[var(--eh-accent)]" />}
+                title="No runner sessions"
+                description="Start a coding session in Sessions or from a task."
+                action={
+                  <Button size="sm" variant="primary" onClick={() => store.getState().navigate({ kind: "sessions" })}>
+                    Go to Sessions
+                  </Button>
+                }
+              />
+            ) : (
+              <div className="flex flex-col gap-2.5">
+                {filteredSessions.map((sess) => (
+                  <div
+                    key={sess.id}
+                    data-testid={`activity-session-row-${sess.id}`}
+                    className="flex items-start justify-between gap-3 rounded-[10px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-3.5 py-2.5 transition-colors hover:bg-[var(--eh-hover)]"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => store.getState().navigate({ kind: "session", sessionId: sess.id })}
+                          className="truncate text-left text-[13.5px] font-semibold text-[var(--eh-text)] hover:text-[var(--eh-accent)] hover:underline"
+                        >
+                          {sess.title}
+                        </button>
+                        <Badge tone={sessionBadgeTone(sess.status)} dot={sess.status.toLowerCase() === "running"}>
+                          {sess.status}
+                        </Badge>
+                        {sess.model && <Badge tone="neutral">{sess.model}</Badge>}
+                        {sess.tasks.map((taskId) => (
+                          <button
+                            key={taskId}
+                            type="button"
+                            data-testid={`activity-session-task-${sess.id}-${taskId}`}
+                            onClick={() => store.getState().navigate({ kind: "task", taskId })}
+                            className="inline-flex items-center rounded-full border border-[var(--eh-border)] bg-[var(--eh-surface-raised)] px-2 py-0.5 text-[11px] font-medium text-[var(--eh-text-muted)] transition-colors hover:border-[var(--eh-accent)]/40 hover:text-[var(--eh-text)]"
+                          >
+                            Task #{taskId}
+                          </button>
+                        ))}
+                      </div>
+                      {(sess.ask || sess.doing || sess.statusLine || sess.last) && (
+                        <div className="mt-0.5 truncate text-[12px] text-[var(--eh-text-muted)]">
+                          {sess.ask ?? sess.doing ?? sess.statusLine ?? sess.last}
+                        </div>
+                      )}
+                      <div className="mt-1 flex flex-wrap items-center gap-2 text-[11.5px] text-[var(--eh-text-faint)]">
+                        <button
+                          type="button"
+                          data-testid={`activity-session-machine-${sess.id}`}
+                          onClick={() => store.getState().navigate({ kind: "machines" })}
+                          className="inline-flex items-center gap-1 rounded-full border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] px-2 py-0.5 text-[11px] font-medium text-[var(--eh-text-muted)] transition-colors hover:border-[var(--eh-accent)]/40 hover:text-[var(--eh-text)]"
+                        >
+                          <Icon name="server" className="h-3 w-3 shrink-0" aria-hidden="true" />
+                          <span>{sess.place || sess.machine}</span>
+                        </button>
+                        {sess.project && <span>· {sess.project}</span>}
+                        {sess.branch && <span className="font-mono">· {sess.branch}</span>}
+                      </div>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      iconLeft={<Icon name="external-link" className="h-3.5 w-3.5" />}
+                      onClick={() => store.getState().navigate({ kind: "session", sessionId: sess.id })}
+                    >
+                      Open
                     </Button>
-                  )}
-                </div>
-              ))}
-            </CardBody>
-          </Card>
-        )}
-
-        {/* Filter Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <SegmentedControl
-            aria-label="Filter job kind"
-            size="sm"
-            value={kindFilter}
-            onChange={setKindFilter}
-            options={[
-              { value: "all", label: "All" },
-              { value: "worker", label: "Workers" },
-              { value: "session", label: "Sessions" },
-              { value: "unit", label: "Systemd / Units" },
-            ]}
-          />
-          <div className="w-[240px]">
-            <Input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onClear={() => setQuery("")}
-              placeholder="Filter jobs, commands, huts…"
-              inputSize="sm"
-              leading={<Icon name="search" className="h-3.5 w-3.5" />}
-            />
-          </div>
-        </div>
-
-        {workJobs.length === 0 && serviceJobs.length === 0 ? (
-          <EmptyState
-            icon={<Icon name="activity" className="h-5 w-5 text-[var(--eh-accent)]" />}
-            title="No background jobs running"
-            description={problem ?? "Active workers, coding sessions, and systemd units will appear here."}
-          />
-        ) : (
-          <div className="flex flex-col gap-2.5">
-            {workJobs.map(renderJobRow)}
-
-            {serviceJobs.length > 0 && (
-              <div className="mt-2 rounded-[10px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] px-3.5 py-2.5">
-                <button
-                  type="button"
-                  onClick={() => setServicesOpen((v) => !v)}
-                  className="flex w-full items-center justify-between text-left text-[12.5px] font-medium text-[var(--eh-text)]"
-                >
-                  <span>Services · {serviceJobs.length} (Always on: servers, feeds, listeners)</span>
-                  {servicesOpen ? (
-                    <Icon name="chevron-down" className="h-4 w-4 text-[var(--eh-text-faint)]" />
-                  ) : (
-                    <Icon name="chevron-right" className="h-4 w-4 text-[var(--eh-text-faint)]" />
-                  )}
-                </button>
-                {servicesOpen && <div className="mt-2.5 flex flex-col gap-2">{serviceJobs.map(renderJobRow)}</div>}
+                  </div>
+                ))}
+                {extraSessionJobs.map(renderJobRow)}
               </div>
             )}
-          </div>
-        )}
+          </TabPanel>
 
-        {problem && (
+          <TabPanel value="services" className="flex flex-col gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="text-[12.5px] text-[var(--eh-text-muted)]">Always-on servers, feeds, and listeners across your machines.</div>
+              <div className="w-[240px]">
+                <Input
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  onClear={() => setQuery("")}
+                  placeholder="Filter services…"
+                  inputSize="sm"
+                  leading={<Icon name="search" className="h-3.5 w-3.5" />}
+                />
+              </div>
+            </div>
+
+            {serviceJobs.length === 0 ? (
+              <EmptyState
+                icon={<Icon name="network" className="h-5 w-5 text-[var(--eh-accent)]" />}
+                title="No background services reported"
+                description="Always-on servers, feeds, and listeners will appear here."
+              />
+            ) : (
+              <div className="flex flex-col gap-2.5">{serviceJobs.map(renderJobRow)}</div>
+            )}
+          </TabPanel>
+
+          <TabPanel value="scheduled">
+            <ScheduledPage embedded />
+          </TabPanel>
+        </Tabs>
+
+        {problem && activeTab !== "scheduled" && (
           <div className="rounded-[8px] bg-[var(--eh-danger-soft)] px-3 py-2 text-[12px] text-[var(--eh-danger-text)]">{problem}</div>
         )}
       </div>
@@ -367,7 +609,7 @@ export function WorkingPage() {
         }
         description={
           confirmJob?.action === "stop"
-            ? "This process ends immediately on its hut and cannot be undone."
+            ? "This process ends immediately on its machine and cannot be undone."
             : "This failed job stays stopped and is only removed from the active list."
         }
         footer={

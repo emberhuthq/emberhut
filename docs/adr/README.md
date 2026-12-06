@@ -44,3 +44,4 @@ accepted ADR are allowed; a changed decision still needs a new ADR. Format:
 | [0038](0038-conversation-tree-and-hut-execution.md) | One conversation tree: rooms, task threads, a glass-box trace, and any hut's turns | Accepted |
 | [0039](0039-static-release-feeds.md) | Static release feeds on emberhut.com | Accepted |
 | [0040](0040-electron-desktop-and-design-system.md) | Electron desktop and foundational Design System | Accepted |
+| [0041](0041-three-plane-infrastructure-ux.md) | Three-plane desktop infrastructure UX: Machines, Activity, Connections, and System Health | Accepted |

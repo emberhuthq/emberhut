@@ -85,8 +85,12 @@ function KindIcon({ kind }: { kind: string }) {
   }
 }
 
+export interface ScheduledPageProps {
+  embedded?: boolean;
+}
+
 /** Running watches, scheduled check-ins, routines & quiet hours overview. */
-export function ScheduledPage() {
+export function ScheduledPage({ embedded = false }: ScheduledPageProps = {}) {
   const store = useWorkspaceStoreApi();
   const { pushToast } = useToast();
   const state = useWorkspace((s) => s.state);
@@ -209,217 +213,229 @@ export function ScheduledPage() {
   const routines = items.filter((i) => i.kind === "routine" || i.kind === "prep");
   const hasFilters = roomFilter !== "all" || kindFilter !== "all" || runsFilter !== "all";
 
-  return (
-    <div data-testid="scheduled-page" className="flex flex-1 flex-col overflow-y-auto bg-[var(--eh-surface)] px-6 py-5">
-      <div className="mx-auto flex w-full max-w-[920px] flex-col gap-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="text-[20px] font-bold tracking-[-0.02em] text-[var(--eh-text)]">Scheduled</h1>
-            <p className="text-[12.5px] text-[var(--eh-text-muted)]">
-              Every room’s watches, check-ins, and recurring routines, soonest first.
-            </p>
+  const content = (
+    <div className={cn("flex flex-col", embedded ? "gap-4" : "mx-auto w-full max-w-[920px] gap-5")}>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          {!embedded && <h1 className="text-[20px] font-bold tracking-[-0.02em] text-[var(--eh-text)]">Scheduled</h1>}
+          <p className="text-[12.5px] text-[var(--eh-text-muted)]">
+            Every room’s watches, check-ins, and recurring routines, soonest first.
+          </p>
+        </div>
+        <Button
+          size="sm"
+          variant="secondary"
+          iconLeft={<Icon name="refresh" className="h-3.5 w-3.5" />}
+          onClick={() => {
+            loadScheduled().catch(() => undefined);
+          }}
+        >
+          Refresh
+        </Button>
+      </div>
+
+      {/* Routines & Quiet Hours Overview Card */}
+      <Card className="border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]">
+        <CardBody className="flex flex-wrap items-center justify-between gap-3 py-3">
+          <div className="flex items-center gap-3">
+            <Icon name="moon" className="h-4 w-4 shrink-0 text-[var(--eh-info)]" />
+            <div className="text-[12.5px] text-[var(--eh-text)]">
+              <span className="font-semibold">Quiet hours &amp; routines:</span>{" "}
+              <span className="text-[var(--eh-text-muted)]">
+                {routines.length} active routine{routines.length === 1 ? "" : "s"} ·{" "}
+                {quietHours.enabled
+                  ? `Non-urgent wakes hold during quiet hours (${quietHours.start}–${quietHours.end})`
+                  : "Quiet hours disabled"}
+              </span>
+            </div>
           </div>
-          <Button
-            size="sm"
-            variant="secondary"
-            iconLeft={<Icon name="refresh" className="h-3.5 w-3.5" />}
-            onClick={() => {
-              loadScheduled().catch(() => undefined);
-            }}
-          >
-            Refresh
+          <Button size="sm" variant="ghost" onClick={() => store.getState().navigate({ kind: "settings", pane: "privacy" })}>
+            Notification prefs
           </Button>
-        </div>
+        </CardBody>
+      </Card>
 
-        {/* Routines & Quiet Hours Overview Card */}
-        <Card className="border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]">
-          <CardBody className="flex flex-wrap items-center justify-between gap-3 py-3">
-            <div className="flex items-center gap-3">
-              <Icon name="moon" className="h-4 w-4 shrink-0 text-[var(--eh-info)]" />
-              <div className="text-[12.5px] text-[var(--eh-text)]">
-                <span className="font-semibold">Quiet hours &amp; routines:</span>{" "}
-                <span className="text-[var(--eh-text-muted)]">
-                  {routines.length} active routine{routines.length === 1 ? "" : "s"} ·{" "}
-                  {quietHours.enabled
-                    ? `Non-urgent wakes hold during quiet hours (${quietHours.start}–${quietHours.end})`
-                    : "Quiet hours disabled"}
-                </span>
-              </div>
-            </div>
-            <Button size="sm" variant="ghost" onClick={() => store.getState().navigate({ kind: "settings", pane: "privacy" })}>
-              Notification prefs
-            </Button>
-          </CardBody>
-        </Card>
-
-        {/* Filter Bar */}
-        <div className="flex flex-wrap items-center gap-2.5">
-          {distinctRooms.length > 0 && (
-            <div className="w-[180px]">
-              <Select
-                value={roomFilter}
-                onChange={setRoomFilter}
-                options={[
-                  { value: "all", label: "Room: All" },
-                  ...distinctRooms.map((id) => ({ value: String(id), label: roomsById.get(id) ?? `Room ${id}` })),
-                ]}
-              />
-            </div>
-          )}
-          <div className="w-[165px]">
+      {/* Filter Bar */}
+      <div className="flex flex-wrap items-center gap-2.5">
+        {distinctRooms.length > 0 && (
+          <div className="w-[180px]">
             <Select
-              value={kindFilter}
-              onChange={setKindFilter}
+              value={roomFilter}
+              onChange={setRoomFilter}
               options={[
-                { value: "all", label: "Kind: All" },
-                { value: "watch", label: "Watch" },
-                { value: "checkin", label: "Check-in" },
-                { value: "routine", label: "Routine" },
-                { value: "prep", label: "Meeting prep" },
-                { value: "unit", label: "Timer unit" },
+                { value: "all", label: "Room: All" },
+                ...distinctRooms.map((id) => ({ value: String(id), label: roomsById.get(id) ?? `Room ${id}` })),
               ]}
             />
-          </div>
-          <div className="w-[160px]">
-            <Select
-              value={runsFilter}
-              onChange={setRunsFilter}
-              options={[
-                { value: "all", label: "Runs: Anytime" },
-                { value: "today", label: "Today" },
-                { value: "week", label: "This week" },
-                { value: "month", label: "This month" },
-              ]}
-            />
-          </div>
-          {hasFilters && (
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => {
-                setRoomFilter("all");
-                setKindFilter("all");
-                setRunsFilter("all");
-              }}
-            >
-              Clear filters
-            </Button>
-          )}
-        </div>
-
-        {filtered.length === 0 ? (
-          <EmptyState
-            icon={<Icon name="calendar-clock" className="h-5 w-5 text-[var(--eh-accent)]" />}
-            title={hasFilters ? "Nothing here for this filter" : "Nothing scheduled"}
-            description={
-              hasFilters
-                ? "Clear a filter to see the rest of your scheduled watches and check-ins."
-                : "Ember’s running watches, check-ins, and routines appear here, soonest first."
-            }
-          />
-        ) : (
-          <div className="flex flex-col gap-5">
-            {BUCKETS.map((bucket) => {
-              const rows = grouped.get(bucket.key) ?? [];
-              if (rows.length === 0) return null;
-              return (
-                <div key={bucket.key} className="flex flex-col gap-2">
-                  <div className="flex items-center gap-2 text-[12px] font-semibold uppercase tracking-[0.04em]">
-                    <span className={bucket.key === "next_hour" ? "text-[var(--eh-info)]" : "text-[var(--eh-text-faint)]"}>
-                      {bucket.label}
-                    </span>
-                    <span className="tabular-nums text-[var(--eh-text-faint)]">{rows.length}</span>
-                  </div>
-                  <div className="flex flex-col gap-2">
-                    {rows.map((item) => {
-                      const timeCell = formatTimeCell(item.nextAt);
-                      const roomLabel = roomsById.get(item.room) ?? `Room ${item.room}`;
-                      const kindLabel = KIND_LABELS[item.kind] ?? item.kind;
-                      return (
-                        <Card key={item.id} data-testid={`scheduled-row-${item.id}`}>
-                          <CardBody className="flex items-start justify-between gap-3 py-3">
-                            <div className="flex min-w-0 flex-1 items-start gap-3.5">
-                              <div className="w-[88px] shrink-0 pt-0.5 tabular-nums">
-                                <div className="text-[12.5px] font-semibold text-[var(--eh-text)]">{timeCell.primary}</div>
-                                {timeCell.relative && (
-                                  <div
-                                    className={cn(
-                                      "text-[11px]",
-                                      timeCell.soon ? "font-medium text-[var(--eh-info)]" : "text-[var(--eh-text-faint)]",
-                                    )}
-                                  >
-                                    {timeCell.relative}
-                                  </div>
-                                )}
-                              </div>
-
-                              <div className="min-w-0 flex-1">
-                                <div className="flex items-center gap-2">
-                                  <KindIcon kind={item.kind} />
-                                  <span className="truncate text-[13.5px] font-semibold text-[var(--eh-text)]">{item.title}</span>
-                                </div>
-                                <div className="mt-0.5 text-[12px] text-[var(--eh-text-muted)]">
-                                  {kindLabel} · {item.repeat ?? "once"} · {roomLabel}
-                                </div>
-                                {item.note && item.kind !== "unit" && (
-                                  <div className="mt-1 line-clamp-2 text-[12px] text-[var(--eh-text)]">{item.note}</div>
-                                )}
-                                {item.tasks.length > 0 && (
-                                  <div className="mt-1.5 flex flex-wrap gap-1.5">
-                                    {item.tasks.map((t) => (
-                                      <button
-                                        key={t.id}
-                                        type="button"
-                                        onClick={() => store.getState().navigate({ kind: "task", taskId: t.id })}
-                                        className="rounded-full border border-[var(--eh-border)] bg-[var(--eh-surface-raised)] px-2 py-0.5 text-[11px] text-[var(--eh-text-muted)] hover:text-[var(--eh-text)]"
-                                      >
-                                        {t.key} · {t.title}
-                                      </button>
-                                    ))}
-                                  </div>
-                                )}
-                              </div>
-                            </div>
-
-                            <div className="flex shrink-0 items-center gap-1.5">
-                              {item.watch && (
-                                <Button
-                                  size="sm"
-                                  variant="danger"
-                                  loading={busyId === item.id}
-                                  iconLeft={<Icon name="square" className="h-3 w-3" />}
-                                  onClick={() => {
-                                    stopWatch(item).catch(() => undefined);
-                                  }}
-                                >
-                                  Stop watch
-                                </Button>
-                              )}
-                              {item.checkin && (
-                                <Button
-                                  size="sm"
-                                  variant="secondary"
-                                  loading={busyId === item.id}
-                                  iconLeft={<Icon name="x" className="h-3.5 w-3.5" />}
-                                  onClick={() => {
-                                    cancelCheckin(item).catch(() => undefined);
-                                  }}
-                                >
-                                  Cancel
-                                </Button>
-                              )}
-                            </div>
-                          </CardBody>
-                        </Card>
-                      );
-                    })}
-                  </div>
-                </div>
-              );
-            })}
           </div>
         )}
+        <div className="w-[165px]">
+          <Select
+            value={kindFilter}
+            onChange={setKindFilter}
+            options={[
+              { value: "all", label: "Kind: All" },
+              { value: "watch", label: "Watch" },
+              { value: "checkin", label: "Check-in" },
+              { value: "routine", label: "Routine" },
+              { value: "prep", label: "Meeting prep" },
+              { value: "unit", label: "Timer unit" },
+            ]}
+          />
+        </div>
+        <div className="w-[160px]">
+          <Select
+            value={runsFilter}
+            onChange={setRunsFilter}
+            options={[
+              { value: "all", label: "Runs: Anytime" },
+              { value: "today", label: "Today" },
+              { value: "week", label: "This week" },
+              { value: "month", label: "This month" },
+            ]}
+          />
+        </div>
+        {hasFilters && (
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              setRoomFilter("all");
+              setKindFilter("all");
+              setRunsFilter("all");
+            }}
+          >
+            Clear filters
+          </Button>
+        )}
       </div>
+
+      {filtered.length === 0 ? (
+        <EmptyState
+          icon={<Icon name="calendar-clock" className="h-5 w-5 text-[var(--eh-accent)]" />}
+          title={hasFilters ? "Nothing here for this filter" : "Nothing scheduled"}
+          description={
+            hasFilters
+              ? "Clear a filter to see the rest of your scheduled watches and check-ins."
+              : "Ember’s running watches, check-ins, and routines appear here, soonest first."
+          }
+        />
+      ) : (
+        <div className="flex flex-col gap-5">
+          {BUCKETS.map((bucket) => {
+            const rows = grouped.get(bucket.key) ?? [];
+            if (rows.length === 0) return null;
+            return (
+              <div key={bucket.key} className="flex flex-col gap-2">
+                <div className="flex items-center gap-2 text-[12px] font-semibold uppercase tracking-[0.04em]">
+                  <span className={bucket.key === "next_hour" ? "text-[var(--eh-info)]" : "text-[var(--eh-text-faint)]"}>
+                    {bucket.label}
+                  </span>
+                  <span className="tabular-nums text-[var(--eh-text-faint)]">{rows.length}</span>
+                </div>
+                <div className="flex flex-col gap-2">
+                  {rows.map((item) => {
+                    const timeCell = formatTimeCell(item.nextAt);
+                    const roomLabel = roomsById.get(item.room) ?? `Room ${item.room}`;
+                    const kindLabel = KIND_LABELS[item.kind] ?? item.kind;
+                    return (
+                      <Card key={item.id} data-testid={`scheduled-row-${item.id}`}>
+                        <CardBody className="flex items-start justify-between gap-3 py-3">
+                          <div className="flex min-w-0 flex-1 items-start gap-3.5">
+                            <div className="w-[88px] shrink-0 pt-0.5 tabular-nums">
+                              <div className="text-[12.5px] font-semibold text-[var(--eh-text)]">{timeCell.primary}</div>
+                              {timeCell.relative && (
+                                <div
+                                  className={cn(
+                                    "text-[11px]",
+                                    timeCell.soon ? "font-medium text-[var(--eh-info)]" : "text-[var(--eh-text-faint)]",
+                                  )}
+                                >
+                                  {timeCell.relative}
+                                </div>
+                              )}
+                            </div>
+
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-2">
+                                <KindIcon kind={item.kind} />
+                                <span className="truncate text-[13.5px] font-semibold text-[var(--eh-text)]">{item.title}</span>
+                              </div>
+                              <div className="mt-0.5 text-[12px] text-[var(--eh-text-muted)]">
+                                {kindLabel} · {item.repeat ?? "once"} · {roomLabel}
+                              </div>
+                              {item.note && item.kind !== "unit" && (
+                                <div className="mt-1 line-clamp-2 text-[12px] text-[var(--eh-text)]">{item.note}</div>
+                              )}
+                              {item.tasks.length > 0 && (
+                                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                                  {item.tasks.map((t) => (
+                                    <button
+                                      key={t.id}
+                                      type="button"
+                                      onClick={() => store.getState().navigate({ kind: "task", taskId: t.id })}
+                                      className="rounded-full border border-[var(--eh-border)] bg-[var(--eh-surface-raised)] px-2 py-0.5 text-[11px] text-[var(--eh-text-muted)] hover:text-[var(--eh-text)]"
+                                    >
+                                      {t.key} · {t.title}
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            {item.watch && (
+                              <Button
+                                size="sm"
+                                variant="danger"
+                                loading={busyId === item.id}
+                                iconLeft={<Icon name="square" className="h-3 w-3" />}
+                                onClick={() => {
+                                  stopWatch(item).catch(() => undefined);
+                                }}
+                              >
+                                Stop watch
+                              </Button>
+                            )}
+                            {item.checkin && (
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                loading={busyId === item.id}
+                                iconLeft={<Icon name="x" className="h-3.5 w-3.5" />}
+                                onClick={() => {
+                                  cancelCheckin(item).catch(() => undefined);
+                                }}
+                              >
+                                Cancel
+                              </Button>
+                            )}
+                          </div>
+                        </CardBody>
+                      </Card>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+
+  if (embedded) {
+    return (
+      <div data-testid="scheduled-page" className="flex flex-col">
+        {content}
+      </div>
+    );
+  }
+
+  return (
+    <div data-testid="scheduled-page" className="flex flex-1 flex-col overflow-y-auto bg-[var(--eh-surface)] px-6 py-5">
+      {content}
     </div>
   );
 }

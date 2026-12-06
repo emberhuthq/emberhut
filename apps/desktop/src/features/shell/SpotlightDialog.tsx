@@ -240,6 +240,17 @@ export function SpotlightDialog({ isMac, devToolsEnabled = false }: SpotlightDia
           close();
         },
       },
+      {
+        id: "view-connections",
+        section: "Views",
+        label: "Connections",
+        subtitle: "Capability plane: model accounts, apps, plugins, Chrome profiles, and MCP servers.",
+        icon: <Icon name="plug-zap" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />,
+        run: () => {
+          store.getState().navigate({ kind: "settings", pane: "connections" });
+          close();
+        },
+      },
     );
 
     const simpleViews: Array<{ kind: RouteKind; route: DesktopRoute }> = [

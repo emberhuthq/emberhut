@@ -17,7 +17,6 @@ const NodeDetailsView = lazy(() => import("./projects/NodeDetailsView.tsx").then
 const ProjectDetailPage = lazy(() => import("./projects/ProjectDetailPage.tsx").then((m) => ({ default: m.ProjectDetailPage })));
 const ProjectsPage = lazy(() => import("./projects/ProjectsPage.tsx").then((m) => ({ default: m.ProjectsPage })));
 const QuickNoteView = lazy(() => import("./quickNote/QuickNoteModal.tsx").then((m) => ({ default: m.QuickNoteView })));
-const ScheduledPage = lazy(() => import("./scheduled/ScheduledPage.tsx").then((m) => ({ default: m.ScheduledPage })));
 const SettingsPage = lazy(() => import("./settings/SettingsPage.tsx").then((m) => ({ default: m.SettingsPage })));
 const WeeklyReportPage = lazy(() => import("./weekly/WeeklyReportPage.tsx").then((m) => ({ default: m.WeeklyReportPage })));
 const EnvironmentDetailPage = lazy(() => import("./working/EnvironmentDetailPage.tsx").then((m) => ({ default: m.EnvironmentDetailPage })));
@@ -56,11 +55,11 @@ export function renderPhase4Route(route: DesktopRoute, ctx: Phase4RouteContext):
     case "environment":
       return <EnvironmentDetailPage environmentId={route.environmentId} />;
     case "jobs":
-      return <WorkingPage />;
+      return <WorkingPage initialTab="running" />;
     case "job":
       return <JobDetailPage jobId={route.jobId} />;
     case "scheduled":
-      return <ScheduledPage />;
+      return <WorkingPage initialTab="scheduled" />;
     case "nodeDetails":
       return <NodeDetailsView roomId={route.roomId} />;
     case "settings":

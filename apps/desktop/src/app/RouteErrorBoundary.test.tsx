@@ -101,7 +101,7 @@ describe("RouteErrorBoundary", () => {
     store.getState().navigate({ kind: "machines" });
 
     expect(await screen.findByTestId("route-error-boundary")).toBeInTheDocument();
-    expect(screen.getByText("Couldn't display Huts & Machines")).toBeInTheDocument();
+    expect(screen.getByText("Couldn't display Machines")).toBeInTheDocument();
     expect(screen.getByText("Simulated Huts render failure")).toBeInTheDocument();
     expect(screen.getByTestId("workspace-sidebar")).toBeInTheDocument();
 

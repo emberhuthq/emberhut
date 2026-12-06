@@ -163,7 +163,7 @@ export function SettingsDevicesPane({ onStartHut, onStopHut, onMintLocalPairCode
             iconLeft={<Icon name="server" className="h-3.5 w-3.5" />}
             onClick={() => store.getState().navigate({ kind: "machines" })}
           >
-            Huts &amp; Runners
+            Machines
           </Button>
         </div>
       </div>

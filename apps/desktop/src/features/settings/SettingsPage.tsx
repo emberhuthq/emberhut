@@ -56,7 +56,7 @@ const SETTINGS_NAV: readonly NavMeta[] = [
   {
     id: "connections",
     group: "Runtime",
-    label: "Plugins & Connections",
+    label: "Connections",
     keywords:
       "plugins connections hub slack gmail whatsapp calendar chrome mac hands runners environments data sources mcp tools skills github linear notion filesystem postgres brave search bunyan memory qr reconnect",
     icon: <Icon name="plug" className="h-4 w-4" />,

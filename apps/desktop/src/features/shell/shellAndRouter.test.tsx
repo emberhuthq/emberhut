@@ -1,12 +1,13 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseDeepLink, PHASE_ROUTE_META, routeKey, routeTitle } from "@/app/routes.ts";
 import { WorkspaceShell } from "@/app/WorkspaceShell.tsx";
-import { ThemeProvider, ToastProvider } from "@/design-system/index.ts";
+import { builtInTheme, ThemeProvider, ToastProvider } from "@/design-system/index.ts";
 import { WorkspaceStoreProvider } from "@/state/WorkspaceContext.tsx";
 import { createWorkspaceStore } from "@/state/workspaceStore.ts";
 import { agentSubtitle, foldedRooms, listSidebarRooms, openRooms, splitAgentRooms } from "./sidebarRooms.ts";
 import { SpotlightDialog } from "./SpotlightDialog.tsx";
+import { collectSystemHealthIssues } from "./SystemHealthPopover.tsx";
 import { WorkspaceSidebar } from "./WorkspaceSidebar.tsx";
 import type { AgentRow, EmberhutState, RoomRow } from "@/api/types.ts";
 
@@ -314,7 +315,7 @@ describe("WorkspaceSidebar external agent separation", () => {
     expect(within(menu).getByText("⌘K")).toBeInTheDocument();
     expect(within(menu).getByText("Quick Note")).toBeInTheDocument();
     expect(within(menu).getByText("⇧⌘N")).toBeInTheDocument();
-    expect(within(menu).getByText("Huts & Machines")).toBeInTheDocument();
+    expect(within(menu).getByText("Machines")).toBeInTheDocument();
     expect(within(menu).getByText("Settings…")).toBeInTheDocument();
     expect(within(menu).getByText("⌘,")).toBeInTheDocument();
 
@@ -327,5 +328,216 @@ describe("WorkspaceSidebar external agent separation", () => {
     fireEvent.click(settingsItem);
     expect(store.getState().route).toEqual({ kind: "settings" });
     expect(screen.queryByRole("menu", { name: "Workspace actions" })).not.toBeInTheDocument();
+  });
+
+  it("renders the 3-plane More navigation (Machines, Activity, Connections) and preserves backwards-compatible deep links", () => {
+    expect(routeTitle({ kind: "machines" }, null)).toBe("Machines");
+    expect(routeTitle({ kind: "jobs" }, null)).toBe("Activity");
+    expect(routeTitle({ kind: "environment" }, null)).toBe("Connection Diagnostics");
+    expect(routeTitle({ kind: "settings", pane: "connections" }, null)).toBe("Connections");
+
+    expect(parseDeepLink("emberhut://machines")).toEqual({ route: { kind: "machines" } });
+    expect(parseDeepLink("emberhut://huts")).toEqual({ route: { kind: "machines" } });
+    expect(parseDeepLink("emberhut://working")).toEqual({ route: { kind: "jobs" } });
+    expect(parseDeepLink("emberhut://jobs")).toEqual({ route: { kind: "jobs" } });
+    expect(parseDeepLink("emberhut://activity")).toEqual({ route: { kind: "jobs" } });
+    expect(parseDeepLink("emberhut://scheduled")).toEqual({ route: { kind: "scheduled" } });
+    expect(parseDeepLink("emberhut://environments")).toEqual({ route: { kind: "environment" } });
+    expect(parseDeepLink("emberhut://environment/gmail")).toEqual({ route: { kind: "environment", environmentId: "gmail" } });
+    expect(parseDeepLink("emberhut://connections")).toEqual({ route: { kind: "settings", pane: "connections" } });
+    expect(parseDeepLink("emberhut://plugins")).toEqual({ route: { kind: "settings", pane: "connections" } });
+    expect(parseDeepLink("emberhut://plugin/whatsapp")).toEqual({
+      route: { kind: "settings", pane: "connections", pluginId: "whatsapp" },
+    });
+
+    const store = createWorkspaceStore({ demoMode: null });
+    render(
+      <ThemeProvider>
+        <ToastProvider>
+          <WorkspaceStoreProvider value={store}>
+            <WorkspaceSidebar isMac={false} />
+          </WorkspaceStoreProvider>
+        </ToastProvider>
+      </ThemeProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /More/i }));
+    const sidebar = screen.getByTestId("workspace-sidebar");
+    expect(within(sidebar).queryByText("Huts & Machines")).not.toBeInTheDocument();
+    expect(within(sidebar).queryByText("Working Jobs")).not.toBeInTheDocument();
+    expect(within(sidebar).queryByText("Scheduled")).not.toBeInTheDocument();
+    expect(within(sidebar).queryByText("Environments")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("sidebar-nav-machines"));
+    expect(store.getState().route).toEqual({ kind: "machines" });
+
+    fireEvent.click(screen.getByTestId("sidebar-nav-activity"));
+    expect(store.getState().route).toEqual({ kind: "jobs" });
+
+    fireEvent.click(screen.getByTestId("sidebar-nav-connections"));
+    expect(store.getState().route).toEqual({ kind: "settings", pane: "connections" });
+  });
+
+  it("aggregates System Health issues across Machines, Activity, and Connections and navigates in 1 click", async () => {
+    const emptyIssues = collectSystemHealthIssues({ state: null, machines: [], environments: null, jobs: [] });
+    expect(emptyIssues).toEqual([]);
+
+    let machineState: "ok" | "offline" = "offline";
+    let envChecks = 0;
+
+    const fetchImpl: typeof fetch = (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const pathname = new URL(url).pathname;
+
+      if (pathname === "/api/state") {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              room: 1,
+              rooms: [{ id: 1, name: "Emberhut", active: true, unread: 0, needs: 0, busy: false }],
+              on: true,
+              busy: false,
+              chat: [],
+              earlier: false,
+              usage: [{ id: "acct-1", name: "Work Account", loggedIn: false, used5h: 10, used7d: 20 }],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      if (pathname === "/api/theme") {
+        return Promise.resolve(
+          new Response(JSON.stringify(builtInTheme), { status: 200, headers: { "Content-Type": "application/json" } }),
+        );
+      }
+      if (pathname === "/api/machines") {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              at: new Date().toISOString(),
+              machines:
+                machineState === "offline"
+                  ? [
+                      {
+                        id: "build-box",
+                        name: "Archive Node",
+                        state: "offline",
+                        status: "Asleep",
+                        placeable: false,
+                        skipWhy: "No heartbeat",
+                      },
+                    ]
+                  : [{ id: "build-box", name: "Archive Node", state: "ok", status: "ok", placeable: true }],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      if (pathname === "/api/jobs") {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              at: new Date().toISOString(),
+              jobs:
+                machineState === "offline"
+                  ? [
+                      {
+                        id: "job-fail-1",
+                        name: "nightly-index",
+                        title: "Nightly index",
+                        state: "failed",
+                        exit: "exit 1",
+                        ports: [],
+                        stop: false,
+                        clear: true,
+                      },
+                    ]
+                  : [],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      if (pathname === "/api/environments") {
+        envChecks += 1;
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              at: new Date().toISOString(),
+              summary: { ok: machineState === "offline" ? 0 : 1, warn: 0, down: machineState === "offline" ? 1 : 0 },
+              groups: [
+                {
+                  id: "connections",
+                  title: "Apps",
+                  items: [
+                    {
+                      id: "gmail",
+                      group: "connections",
+                      name: "Gmail",
+                      icon: "mail",
+                      tint: "orange",
+                      state: machineState === "offline" ? "down" : "ok",
+                      status: machineState === "offline" ? "Token expired" : "Connected",
+                      detail: "Inbox sync",
+                      error: machineState === "offline" ? "OAuth refresh failed" : undefined,
+                      facts: [],
+                      lists: [],
+                      actions: [{ id: "check", label: "Check now" }],
+                    },
+                  ],
+                },
+              ],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      return Promise.resolve(new Response(JSON.stringify({}), { status: 200, headers: { "Content-Type": "application/json" } }));
+    };
+
+    const store = createWorkspaceStore({ fetchImpl });
+    await store.getState().connect({ primaryUrl: "http://127.0.0.1:18990", accessToken: "tok" });
+
+    render(
+      <ThemeProvider>
+        <ToastProvider>
+          <WorkspaceStoreProvider value={store}>
+            <WorkspaceSidebar isMac={false} />
+          </WorkspaceStoreProvider>
+        </ToastProvider>
+      </ThemeProvider>,
+    );
+
+    const trigger = await screen.findByTestId("system-health-trigger");
+    await waitFor(() => {
+      expect(trigger).toHaveTextContent("4 issues");
+    });
+
+    fireEvent.click(trigger);
+    const popover = await screen.findByTestId("system-health-popover");
+    expect(within(popover).getByTestId("health-group-machines")).toHaveTextContent("Archive Node");
+    expect(within(popover).getByTestId("health-group-activity")).toHaveTextContent("Nightly index");
+    expect(within(popover).getByTestId("health-group-connections")).toHaveTextContent("Gmail");
+    expect(within(popover).getByTestId("health-group-connections")).toHaveTextContent("Work Account");
+
+    // 1-click jump to Connection Diagnostics
+    fireEvent.click(within(popover).getByTestId("health-issue-env:gmail"));
+    expect(store.getState().route).toEqual({ kind: "environment", environmentId: "gmail" });
+
+    // Re-open, trigger Check now after recovery -> calm healthy dot
+    machineState = "ok";
+    store.setState((s) => ({
+      ...s,
+      state: s.state ? { ...s.state, usage: [{ id: "acct-1", name: "Work Account", loggedIn: true, used5h: 10, used7d: 20 }] } : s.state,
+    }));
+    const prevChecks = envChecks;
+    fireEvent.click(screen.getByTestId("system-health-trigger"));
+    fireEvent.click(await screen.findByTestId("system-health-check-now"));
+    await waitFor(() => expect(envChecks).toBeGreaterThan(prevChecks));
+    await waitFor(() => {
+      expect(screen.getByTestId("system-health-trigger")).toHaveAttribute("aria-label", "System Health: All systems healthy");
+    });
+
+    store.getState().dispose();
   });
 });
