@@ -14,23 +14,13 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import type { LiveActivityGroup, LiveStep, LiveSubagent } from "@/api";
-import { useEmberTint } from "@/features/ember/useEmberTint";
 import { inBackground } from "@/log";
 import { useTheme } from "@/theme";
-import { ActivityGlyph, ActivityLoader, Icon, Text } from "@/ui";
-import { chronicleHeaderLabel, resolveActivityGroups, stepMark, stepSpoken, stepsWord, visibleTrailSteps } from "./liveSteps";
+import { Icon, Text } from "@/ui";
+import { HelperChip, PhaseWord } from "./AgentMarks";
+import { helperIdentity, helperStatusWord, phaseWord } from "./agentSurfaces";
+import { resolveActivityGroups, stepMark, stepSpoken, stepsWord, visibleTrailSteps } from "./liveSteps";
 import { stepDetailSubline } from "./trace";
-
-function formatElapsed(startedAt: string | null | undefined, nowMs: number): string | null {
-  if (!startedAt) return null;
-  const startedMs = Date.parse(startedAt);
-  if (Number.isNaN(startedMs)) return null;
-  const secs = Math.max(0, Math.floor((nowMs - startedMs) / 1_000));
-  if (secs < 60) return `${secs}s`;
-  const mins = Math.floor(secs / 60);
-  const rem = secs % 60;
-  return `${mins}m ${String(rem).padStart(2, "0")}s`;
-}
 
 function selectionFeedback() {
   if (Platform.OS === "ios" || Platform.OS === "android") {
@@ -52,9 +42,8 @@ export interface WorkingProps {
 }
 
 /**
- * Direction 3 Chronicle Spine: single calm header (Living Ember Mark + deduplicated status or
- * thinking heading + elapsed timer + one disclosure), compact subagent rails, and grouped
- * work activity that gently pre-folds as reply text starts streaming.
+ * The working turn: one phase word beside the dotted live mark (no timer), one disclosure for the steps, helper chips
+ * (hue disc + glyph + a plain status word), and grouped work activity that pre-folds as reply text starts streaming.
  */
 export function Working({
   doing,
@@ -63,25 +52,16 @@ export function Working({
   subagents = [],
   thinking = null,
   thinkingHeading = null,
-  startedAt = null,
   turnId = null,
   hasStreamText = false,
 }: WorkingProps) {
   const { spacing, colors, radius } = useTheme();
-  const tint = useEmberTint();
   const reduced = useReducedMotion();
   const [foldState, setFoldState] = useState<{
     turnId: number | null | undefined;
     open: boolean;
     pinnedAfterStream: boolean;
   }>({ turnId, open: false, pinnedAfterStream: false });
-  const [nowMs, setNowMs] = useState(() => Date.now());
-
-  useEffect(() => {
-    if (!startedAt) return;
-    const id = setInterval(() => setNowMs(Date.now()), 1_000);
-    return () => clearInterval(id);
-  }, [startedAt]);
 
   const expanded = foldState.turnId === turnId && (!hasStreamText || foldState.pinnedAfterStream) && foldState.open;
 
@@ -89,8 +69,7 @@ export function Working({
   const activityGroups = useMemo(() => resolveActivityGroups(groups, steps), [groups, steps]);
   const stepById = useMemo(() => new Map(cleanSteps.map((s) => [s.id, s])), [cleanSteps]);
 
-  const headerLabel = chronicleHeaderLabel(doing, thinkingHeading);
-  const elapsed = formatElapsed(startedAt, nowMs);
+  const label = phaseWord(doing, thinkingHeading);
   const hasThinkingBody = thinking !== null && thinking.trim() !== "";
   const canExpand = activityGroups.length > 0 || hasThinkingBody;
 
@@ -104,16 +83,9 @@ export function Working({
   return (
     <Animated.View layout={reduced ? undefined : LinearTransition.duration(160)} style={{ paddingVertical: spacing.xs, gap: 6 }}>
       <View style={[styles.row, { gap: spacing.sm }]}>
-        <ActivityLoader
-          size="md"
-          label={headerLabel}
-          elapsed={elapsed}
-          tint={tint}
-          reducedMotion={reduced}
-          accessibilityLabel={`Emberhut is working: ${headerLabel}${elapsed ? `, ${elapsed}` : ""}`}
-          style={[styles.shrink, styles.fill]}
-          testID="working-activity-loader"
-        />
+        <View style={[styles.shrink, styles.fill]}>
+          <PhaseWord label={label} />
+        </View>
         {canExpand && badgeText !== null && (
           <Pressable
             onPress={() => {
@@ -142,10 +114,11 @@ export function Working({
       </View>
 
       {subagents.length > 0 ? (
-        <View style={{ paddingLeft: 18 + spacing.sm, gap: 6 }}>
-          {subagents.map((sub) => (
-            <SubagentRail key={sub.id} subagent={sub} nowMs={nowMs} reduced={reduced} tint={tint} />
-          ))}
+        <View testID="working-helpers" style={[styles.wrap, { columnGap: spacing.lg, rowGap: spacing.sm }]}>
+          {subagents.map((sub) => {
+            const id = helperIdentity(sub.id);
+            return <HelperChip key={sub.id} name={sub.role} hue={id.hue} glyph={id.glyph} status={helperStatusWord(sub.status)} />;
+          })}
         </View>
       ) : null}
 
@@ -266,89 +239,6 @@ function GroupRow({ group, stepById, reduced }: { group: LiveActivityGroup; step
   );
 }
 
-function SubagentRail({ subagent, nowMs, reduced, tint }: { subagent: LiveSubagent; nowMs: number; reduced: boolean; tint: string }) {
-  const { spacing, colors, radius } = useTheme();
-  const [open, setOpen] = useState(false);
-  const running = subagent.status === "running";
-  const failed = subagent.status === "failed";
-  const elapsed = formatElapsed(subagent.startedAt, subagent.finishedAt ? Date.parse(subagent.finishedAt) : nowMs);
-
-  const recent = subagent.recentSteps ?? [];
-  const toolCount = subagent.toolCount ?? 0;
-
-  return (
-    <Pressable
-      onPress={() => {
-        if (recent.length === 0) return;
-        selectionFeedback();
-        setOpen((was) => !was);
-      }}
-      style={[
-        styles.subagentCard,
-        {
-          backgroundColor: colors.surfaceRaised,
-          borderColor: colors.border,
-          borderRadius: radius.sm,
-          paddingHorizontal: spacing.sm,
-          paddingVertical: 6,
-          gap: 3,
-        },
-      ]}
-      accessibilityLabel={`Helper ${subagent.role}, ${subagent.status}${subagent.currentStep ? `, ${subagent.currentStep}` : ""}`}
-    >
-      <View style={[styles.row, { gap: spacing.xs }]}>
-        {running ? (
-          <ActivityGlyph size={13} tint={tint} reducedMotion={reduced} />
-        ) : failed ? (
-          <Text variant="caption" tone="danger" weight="700">
-            !
-          </Text>
-        ) : (
-          <Icon name="checkmark" size={12} color={colors.done} />
-        )}
-        <Text variant="caption" weight="600" numberOfLines={1} style={styles.shrink}>
-          {subagent.role}
-        </Text>
-        {subagent.model ? (
-          <View style={[styles.modelPill, { backgroundColor: colors.background, borderRadius: radius.pill }]}>
-            <Text variant="caption" tone="tertiary" numberOfLines={1}>
-              {subagent.model}
-            </Text>
-          </View>
-        ) : null}
-        {elapsed ? (
-          <Text variant="caption" tone="tertiary" style={styles.timer}>
-            {elapsed}
-          </Text>
-        ) : null}
-      </View>
-
-      {subagent.currentStep || toolCount > 0 ? (
-        <View style={[styles.row, { gap: spacing.xs }]}>
-          <Text variant="caption" tone="secondary" numberOfLines={1} style={styles.shrink}>
-            {subagent.currentStep ?? "Working…"}
-          </Text>
-          {toolCount > 0 ? (
-            <Text variant="caption" tone="tertiary" style={styles.timer}>
-              · {toolCount} {toolCount === 1 ? "step" : "steps"}
-            </Text>
-          ) : null}
-        </View>
-      ) : null}
-
-      {open && recent.length > 0 ? (
-        <View style={{ paddingTop: 2, gap: 2 }}>
-          {recent.map((line, index) => (
-            <Text key={`${subagent.id}-step-${index}`} variant="caption" tone="tertiary" numberOfLines={1}>
-              · {line}
-            </Text>
-          ))}
-        </View>
-      ) : null}
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center" },
   rowStart: { flexDirection: "row", alignItems: "flex-start" },
@@ -356,8 +246,6 @@ const styles = StyleSheet.create({
   shrink: { flexShrink: 1, minWidth: 0 },
   mark: { width: 12, alignItems: "center", justifyContent: "center" },
   dot: { width: 6, height: 6, borderRadius: 3 },
-  timer: { fontVariant: ["tabular-nums"] },
   spineDrawer: { borderLeftWidth: StyleSheet.hairlineWidth },
-  subagentCard: { borderWidth: StyleSheet.hairlineWidth },
-  modelPill: { paddingHorizontal: 6, paddingVertical: 1 },
+  wrap: { flexDirection: "row", flexWrap: "wrap", alignItems: "center" },
 });

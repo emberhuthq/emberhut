@@ -13,9 +13,9 @@ export interface OpaqueDockSurfaceStyle {
   paddingVertical: number;
 }
 
-/** Corner radius matching the floating composer field. */
-export function composerFieldRadius(radius: Pick<typeof tokensRadius, "lg">): number {
-  return radius.lg + 4;
+/** The composer capsule's corner: the house composer radius (28 in the balanced shape). */
+export function composerFieldRadius(radius: Pick<typeof tokensRadius, "composer">): number {
+  return radius.composer;
 }
 
 /** True when a theme color is an opaque 6-digit hex fill (no alpha or transparency). */
@@ -56,7 +56,7 @@ export function quoteCardSurfaceStyle(
 /** Opaque card surface for the reply quote preview floating above the composer. */
 export function replyBarSurfaceStyle(
   colors: Pick<Palette, "surfaceRaised" | "border">,
-  radius: Pick<typeof tokensRadius, "lg">,
+  radius: Pick<typeof tokensRadius, "composer">,
   spacing: Pick<typeof tokensSpacing, "sm" | "md">,
   borderWidth = 1,
 ): OpaqueDockSurfaceStyle {

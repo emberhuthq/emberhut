@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useState, type DragEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
 import type { ChatMsg, PinnedMessage, PluginDescriptor, QueuedMessage } from "@/api/types.ts";
 import { cn, useToast, Icon } from "@/design-system/index.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import type { FailedOutgoing } from "@/state/workspaceStore.ts";
 import { PluginSlot } from "@/plugins/PluginSlot.tsx";
+import { AskHome } from "./agent/AskHome.tsx";
+import { RoomAsks } from "./agent/RoomAsks.tsx";
 import { Composer, classifyAttachmentKind } from "./Composer.tsx";
 import { BranchTaskDialog } from "./BranchTaskDialog.tsx";
 import { LivePlanDock } from "./LivePlanDock.tsx";
@@ -98,6 +100,34 @@ export function ChatRoomView({ roomId, isMac, onOpenExternal }: ChatRoomViewProp
   const authorLabel = roomAgent?.name ?? state?.emberName?.name ?? "Ember";
   const isWorking = Boolean(liveTurn || (state?.room === roomId && state.busy));
   const pinnedIds = new Set(pinned.map((p) => p.id));
+  const isEmptyRoom = messages.length === 0 && !liveTurn && failedSends.length === 0;
+  const composerInputRef = useRef<HTMLTextAreaElement | null>(null);
+
+  // Suggestions, templates and card escapes only ever prefill the composer; sending stays with the user.
+  const prefillComposer = useCallback(
+    (text: string) => {
+      store.getState().setDraft(roomId, text);
+      requestAnimationFrame(() => {
+        const el = composerInputRef.current;
+        if (!el) return;
+        el.focus();
+        el.setSelectionRange(text.length, text.length);
+      });
+    },
+    [store, roomId],
+  );
+
+  const composer = (
+    <Composer
+      roomId={roomId}
+      roomName={roomName}
+      isMac={isMac}
+      isWorking={isWorking}
+      voiceSupported={state?.voice !== false}
+      variant={isEmptyRoom ? "stacked" : "compact"}
+      inputRef={composerInputRef}
+    />
+  );
 
   const handleDragOver = (e: DragEvent<HTMLDivElement>) => {
     if (e.dataTransfer?.types?.includes("Files")) {
@@ -156,84 +186,102 @@ export function ChatRoomView({ roomId, isMac, onOpenExternal }: ChatRoomViewProp
             </div>
           )}
 
-          <MessageList
-            roomId={roomId}
-            roomName={roomName}
-            authorLabel={authorLabel}
-            messages={messages}
-            pinnedIds={pinnedIds}
-            queued={queued}
-            liveTurn={liveTurn}
-            failedSends={failedSends}
-            hasEarlier={hasEarlier}
-            loadingEarlier={loadingEarlier}
-            jumpRequest={jumpRequest}
-            onClearJumpRequest={() => store.getState().clearJumpRequest()}
-            onLoadEarlier={() => store.getState().loadEarlier(roomId)}
-            onReply={(target) => store.getState().addReplyTarget(roomId, target)}
-            onJumpToMessage={(messageId) => {
-              store
-                .getState()
-                .jumpToMessage(roomId, messageId)
-                .catch(() => undefined);
-            }}
-            onPinToggle={async (messageId, currentlyPinned) => {
-              if (currentlyPinned) {
-                await store.getState().unpinMessage(roomId, messageId);
-              } else {
-                await store.getState().pinMessage(roomId, messageId);
+          {isEmptyRoom ? (
+            <AskHome
+              roomId={roomId}
+              roomName={roomName}
+              onPrefill={prefillComposer}
+              composer={
+                <>
+                  <RoomAsks roomId={roomId} onPrefill={prefillComposer} />
+                  {composer}
+                </>
               }
-            }}
-            onRetryFailed={(localId) => {
-              store
-                .getState()
-                .retryFailedSend(roomId, localId)
-                .catch((err) => {
-                  pushToast({ title: "Retry failed", description: err instanceof Error ? err.message : "Error", tone: "danger" });
-                });
-            }}
-            onDismissFailed={(localId) => store.getState().dismissFailedSend(roomId, localId)}
-            onOpenReport={(title, url) => {
-              store
-                .getState()
-                .openReport(title, url)
-                .catch(() => undefined);
-            }}
-            onOpenTrace={(messageId) => {
-              store
-                .getState()
-                .openTrace(messageId)
-                .catch(() => undefined);
-            }}
-            onBranchAsTask={(msg) => setBranchingMessage(msg)}
-            onExplainSimply={(prompt) => {
-              store
-                .getState()
-                .sendPrompt(roomId, prompt)
-                .catch((err) => {
-                  pushToast({
-                    title: "Could not send explanation request",
-                    description: err instanceof Error ? err.message : "Error",
-                    tone: "danger",
-                  });
-                });
-            }}
-            onNavigate={(target) => store.getState().navigate(target)}
-            onOpenExternal={onOpenExternal}
-            onConnectHut={() => store.getState().navigate({ kind: "connect" })}
-            connectionMode={connectionMode}
-            isMac={isMac}
-          />
+            />
+          ) : (
+            <>
+              <MessageList
+                roomId={roomId}
+                roomName={roomName}
+                authorLabel={authorLabel}
+                messages={messages}
+                pinnedIds={pinnedIds}
+                queued={queued}
+                liveTurn={liveTurn}
+                failedSends={failedSends}
+                hasEarlier={hasEarlier}
+                loadingEarlier={loadingEarlier}
+                jumpRequest={jumpRequest}
+                onClearJumpRequest={() => store.getState().clearJumpRequest()}
+                onLoadEarlier={() => store.getState().loadEarlier(roomId)}
+                onReply={(target) => store.getState().addReplyTarget(roomId, target)}
+                onJumpToMessage={(messageId) => {
+                  store
+                    .getState()
+                    .jumpToMessage(roomId, messageId)
+                    .catch(() => undefined);
+                }}
+                onPinToggle={async (messageId, currentlyPinned) => {
+                  if (currentlyPinned) {
+                    await store.getState().unpinMessage(roomId, messageId);
+                  } else {
+                    await store.getState().pinMessage(roomId, messageId);
+                  }
+                }}
+                onRetryFailed={(localId) => {
+                  store
+                    .getState()
+                    .retryFailedSend(roomId, localId)
+                    .catch((err) => {
+                      pushToast({ title: "Retry failed", description: err instanceof Error ? err.message : "Error", tone: "danger" });
+                    });
+                }}
+                onDismissFailed={(localId) => store.getState().dismissFailedSend(roomId, localId)}
+                onOpenReport={(title, url) => {
+                  store
+                    .getState()
+                    .openReport(title, url)
+                    .catch(() => undefined);
+                }}
+                onOpenTrace={(messageId) => {
+                  store
+                    .getState()
+                    .openTrace(messageId)
+                    .catch(() => undefined);
+                }}
+                onBranchAsTask={(msg) => setBranchingMessage(msg)}
+                onExplainSimply={(prompt) => {
+                  store
+                    .getState()
+                    .sendPrompt(roomId, prompt)
+                    .catch((err) => {
+                      pushToast({
+                        title: "Could not send explanation request",
+                        description: err instanceof Error ? err.message : "Error",
+                        tone: "danger",
+                      });
+                    });
+                }}
+                onNavigate={(target) => store.getState().navigate(target)}
+                onOpenExternal={onOpenExternal}
+                onConnectHut={() => store.getState().navigate({ kind: "connect" })}
+                connectionMode={connectionMode}
+                isMac={isMac}
+              />
 
-          {liveTurn?.plan && liveTurn.plan.length > 0 && <LivePlanDock items={liveTurn.plan} />}
+              {liveTurn?.plan && liveTurn.plan.length > 0 && <LivePlanDock items={liveTurn.plan} />}
 
-          <QueuedMessagesTray
-            queued={queued}
-            onRunNow={(id) => store.getState().runQueuedNow(roomId, id)}
-            onCancel={(id) => store.getState().cancelQueued(roomId, id)}
-          />
+              <QueuedMessagesTray
+                queued={queued}
+                onRunNow={(id) => store.getState().runQueuedNow(roomId, id)}
+                onCancel={(id) => store.getState().cancelQueued(roomId, id)}
+              />
 
-          <Composer roomId={roomId} roomName={roomName} isMac={isMac} isWorking={isWorking} voiceSupported={state?.voice !== false} />
+              <RoomAsks roomId={roomId} onPrefill={prefillComposer} />
+
+              {composer}
+            </>
+          )}
 
           <TraceDrawer />
 

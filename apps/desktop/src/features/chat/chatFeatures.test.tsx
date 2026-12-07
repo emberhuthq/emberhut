@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ToastProvider, ThemeProvider } from "@/design-system/index.ts";
 import { WorkspaceStoreProvider } from "@/state/WorkspaceContext.tsx";
@@ -101,7 +101,7 @@ describe("Native DOM text-selection quoting", () => {
 });
 
 describe("Flagship Chat UI surfaces", () => {
-  it("renders Chronicle Spine drawer, Subagent cards, and collapsible Plan Dock", () => {
+  it("renders one phase word, helper chips, the step trail, and the collapsible Plan Dock", () => {
     render(
       <ThemeProvider initialReducedMotion={true}>
         <div>
@@ -137,14 +137,15 @@ describe("Flagship Chat UI surfaces", () => {
       </ThemeProvider>,
     );
 
-    expect(screen.getByText("Verifying SSE handoff")).toBeInTheDocument();
-    const loader = screen.getByTestId("live-turn-activity-loader");
-    expect(loader).toHaveAttribute("data-reduced-motion", "true");
-    expect(screen.getByText("Verifying SSE handoff")).toHaveAttribute("data-shimmer", "false");
-    expect(screen.getByText("API Reviewer")).toBeInTheDocument();
+    const phase = screen.getByTestId("live-turn-phase");
+    expect(phase).toHaveTextContent("Verifying SSE handoff");
+    expect(phase.querySelector("[data-slot=phase]")).toHaveClass("eh-phase-shimmer");
+    const chip = screen.getByTestId("helper-chip");
+    expect(chip).toHaveTextContent("API Reviewer");
+    expect(chip).toHaveTextContent("working");
     expect(screen.getByText("All invariants verified cleanly.")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /1 groups/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Show 1 step/i }));
     expect(screen.getByTestId("chronicle-spine-drawer")).toBeInTheDocument();
     expect(screen.getByText("Read 2 files")).toBeInTheDocument();
 
@@ -152,7 +153,7 @@ describe("Flagship Chat UI surfaces", () => {
     expect(screen.getByText("Wire API client")).toBeInTheDocument();
   });
 
-  it("renders streaming markdown inside streaming-bubble without a stray pulsing dot underneath", async () => {
+  it("shows the phase word without a ticking timer and streams markdown without a stray pulsing dot", async () => {
     render(
       <ThemeProvider initialReducedMotion={false}>
         <LiveTurnView
@@ -167,11 +168,11 @@ describe("Flagship Chat UI surfaces", () => {
       </ThemeProvider>,
     );
 
-    const loader = screen.getByTestId("live-turn-activity-loader");
-    expect(loader).toHaveAttribute("data-reduced-motion", "false");
-    const statusLabel = screen.getByText("Running: vitest");
-    expect(statusLabel).toHaveClass("eh-activity-shimmer");
-    expect(loader.querySelector('[data-slot="elapsed"]')).not.toBeNull();
+    const phase = screen.getByTestId("live-turn-phase");
+    expect(phase).toHaveTextContent("Running: vitest");
+    expect(phase.querySelector("[data-slot=phase]")).toHaveClass("eh-phase-shimmer");
+    expect(phase.textContent).not.toMatch(/\d+s\b/);
+    expect(screen.queryByTestId("live-turn-activity-loader")).toBeNull();
 
     const bubble = await waitFor(() => {
       const el = screen.getByTestId("streaming-bubble");
@@ -463,7 +464,7 @@ describe("EventBatch folding, rollup separation & MessageBubble footer", () => {
     expect(screen.getByText("Completed storage migration cleanly.")).toBeInTheDocument();
   });
 
-  it("places the N steps trace button before quick actions on the left of assistant message footers", () => {
+  it("folds the trace into a Worked for recap above the prose and keeps quiet time/copy/quote actions below", () => {
     const onOpenTrace = vi.fn();
     renderWithProviders(
       <MessageBubble
@@ -490,11 +491,20 @@ describe("EventBatch folding, rollup separation & MessageBubble footer", () => {
     );
 
     const footer = screen.getByTestId("message-footer-501");
+    expect(footer).toHaveTextContent("09:15");
+    expect(within(footer).getByRole("button", { name: "Copy message" })).toBeInTheDocument();
+    expect(within(footer).getByRole("button", { name: "Quote in reply" })).toBeInTheDocument();
+    expect(screen.queryByTestId("live-turn-phase")).toBeNull();
+
+    // No duration is known here, so the recap counts steps; the trace sits inside it.
+    const recap = screen.getByRole("button", { name: /Worked through 2 steps/ });
+    expect(recap).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByTestId("message-trace-501")).toBeNull();
+    fireEvent.click(recap);
+    expect(recap).toHaveAttribute("aria-expanded", "true");
     const traceBtn = screen.getByTestId("message-trace-501");
-    const replyBtn = screen.getByRole("button", { name: "Reply to message" });
-    expect(traceBtn).toHaveTextContent("2 steps");
-    expect(footer.firstElementChild).toBe(traceBtn);
-    expect(Boolean(traceBtn.compareDocumentPosition(replyBtn) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+    expect(screen.getByTestId("worked-recap-steps")).toHaveTextContent("Touched 1 file (+10 −2)");
+    expect(Boolean(traceBtn.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
 
     fireEvent.click(traceBtn);
     expect(onOpenTrace).toHaveBeenCalledWith(501);
@@ -696,7 +706,7 @@ describe("QueuedMessagesTray standalone", () => {
     expect(onOpenExternal).not.toHaveBeenCalled();
   });
 
-  it("renders Slack-style anchor thread pills while keeping message-trace first in footer, and branches directly to task view", async () => {
+  it("renders Slack-style anchor thread pills under a Worked recap, and branches directly to task view", async () => {
     const store = createWorkspaceStore({ demoMode: null });
     const onNavigate = vi.fn();
     renderWithProviders(
@@ -737,8 +747,8 @@ describe("QueuedMessagesTray standalone", () => {
       { reducedMotion: true },
     );
 
-    const footer = screen.getByTestId("message-footer-803");
-    expect(footer.firstElementChild).toBe(screen.getByTestId("message-trace-803"));
+    expect(screen.getByRole("button", { name: /Worked through 3 steps/ })).toBeInTheDocument();
+    expect(screen.getByTestId("message-footer-803")).toHaveTextContent("10:15");
 
     const pill = screen.getByTestId("anchor-thread-204");
     expect(pill).toHaveTextContent("E-204");

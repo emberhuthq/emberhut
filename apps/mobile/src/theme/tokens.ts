@@ -55,6 +55,8 @@ export const type = {
   headline: { fontSize: 17, lineHeight: 22, fontWeight: "600" },
   body: { fontSize: 17, lineHeight: 22, fontWeight: "400" },
   callout: { fontSize: 15, lineHeight: 20, fontWeight: "400" },
+  /** The chat voice: the assistant's prose and your bubble, 16/26 on every platform. */
+  chat: { fontSize: 16, lineHeight: 26, fontWeight: "400" },
   footnote: { fontSize: 13, lineHeight: 18, fontWeight: "400" },
   caption: { fontSize: 12, lineHeight: 16, fontWeight: "400" },
 } as const satisfies Record<string, TextStyle>;
@@ -95,6 +97,7 @@ export function typeFor(os: string, font: ThemeFont = "sans"): TypeScale {
     headline: { ...base.headline, fontFamily: family },
     body: { ...base.body, fontFamily: family },
     callout: { ...base.callout, fontFamily: family },
+    chat: { ...base.chat, fontFamily: family },
     footnote: { ...base.footnote, fontFamily: family },
     caption: { ...base.caption, fontFamily: family },
   };

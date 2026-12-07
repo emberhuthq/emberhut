@@ -2,13 +2,13 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ChatMsg, Live, QueuedMessage } from "@/api/types.ts";
 import { parseDeepLink, type DesktopRoute } from "@/app/routes.ts";
-import { Button, EmptyState, IconButton, Icon, type IconName } from "@/design-system/index.ts";
-import { listSidebarRooms } from "@/features/shell/sidebarRooms.ts";
+import { Button, EmptyState, IconButton, Icon } from "@/design-system/index.ts";
 import { EmberMark } from "@/ui/EmberMark.tsx";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import type { ConnectionMode, FailedOutgoing, ReplyTarget } from "@/state/workspaceStore.ts";
 import { EventBatch } from "./EventBatch.tsx";
 import { buildRows, type Row } from "./eventRows.ts";
+import { workedDurationMs } from "./agent/agentSurfaces.ts";
 import { LiveTurnView } from "./LiveTurnView.tsx";
 import { MessageBubble, isHtmlReportTarget } from "./MessageBubble.tsx";
 import { readDomMessageSelection, type DomMessageSelection } from "./quoteSelection.ts";
@@ -39,44 +39,15 @@ export interface MessageListProps {
   onNavigate: (route: DesktopRoute) => void;
   onOpenExternal: (url: string) => void;
   onConnectHut: () => void;
-  onStarterPrompt?: (prompt: string) => void;
   connectionMode?: ConnectionMode;
   isMac: boolean;
 }
 
-export interface WelcomeStarterChip {
-  id: string;
-  icon: IconName;
-  label: string;
-  prompt: string;
+/** A generous 40px after the user's turns, 24px after the assistant's, tighter after event batches. */
+function rowGap(row: Row): string {
+  if (row.kind === "events") return "pb-3.5";
+  return row.msg.mine ? "pb-[40px]" : "pb-[24px]";
 }
-
-export const MAIN_ROOM_STARTER_CHIPS: readonly WelcomeStarterChip[] = [
-  {
-    id: "plan-day",
-    icon: "calendar",
-    label: "Plan my day",
-    prompt: "Help me prioritize my top 3 tasks for today and draft a calm focus schedule.",
-  },
-  {
-    id: "summarize-doc",
-    icon: "file-text",
-    label: "Summarize a file or note",
-    prompt: "I want to share notes or a document — ask me to paste or drop it, then summarize the key points and action items.",
-  },
-  {
-    id: "draft-reply",
-    icon: "square-pen",
-    label: "Draft a clear reply",
-    prompt: "Help me write a concise, thoughtful reply to a message or email. Ask me for the context and tone.",
-  },
-  {
-    id: "explore-code",
-    icon: "code",
-    label: "Review or explain code",
-    prompt: "Help me understand or debug a piece of code — ask me what I am working on and what looks off.",
-  },
-];
 
 /** Virtualized message list supporting pagination, jump-to highlight, LiveTurnV3 tail, and floating Quote selection pill. */
 export function MessageList({
@@ -105,30 +76,27 @@ export function MessageList({
   onNavigate,
   onOpenExternal,
   onConnectHut,
-  onStarterPrompt,
   connectionMode = "preview",
   isMac,
 }: MessageListProps) {
   const store = useWorkspaceStoreApi();
   const issues = useWorkspace((s) => s.state?.issues);
-  const rooms = useWorkspace((s) => s.state?.rooms);
-  const agents = useWorkspace((s) => s.state?.agents);
   const resolveTaskTitle = useCallback((taskId: number) => issues?.find((issue) => issue.id === taskId)?.title, [issues]);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [atBottom, setAtBottom] = useState(true);
   const [highlightedId, setHighlightedId] = useState<number | null>(null);
   const [selectionQuote, setSelectionQuote] = useState<DomMessageSelection | null>(null);
-  const [sendingChipId, setSendingChipId] = useState<string | null>(null);
-
-  const mainRoomId = useMemo(() => {
-    if (!rooms || rooms.length === 0) return 1;
-    const { mainRoom } = listSidebarRooms(rooms, agents);
-    return mainRoom?.id ?? 1;
-  }, [rooms, agents]);
-  const isMainRoom = roomId === mainRoomId;
 
   const queuedIds = new Set(queued.map((q) => q.id));
   const rows = useMemo(() => buildRows(messages), [messages]);
+  const workedById = useMemo(() => {
+    const out = new Map<number, number>();
+    messages.forEach((m, i) => {
+      const ms = workedDurationMs(messages, i);
+      if (ms !== null) out.set(m.id, ms);
+    });
+    return out;
+  }, [messages]);
 
   const virtualizer = useVirtualizer({
     count: rows.length,
@@ -250,82 +218,8 @@ export function MessageList({
     setSelectionQuote(null);
   };
 
-  const handleStarterChipClick = async (chip: WelcomeStarterChip) => {
-    if (sendingChipId) return;
-    if (onStarterPrompt) {
-      onStarterPrompt(chip.prompt);
-      return;
-    }
-    if (connectionMode === "offline" || connectionMode === "signed_out") {
-      store.getState().setDraft(roomId, chip.prompt);
-      return;
-    }
-    setSendingChipId(chip.id);
-    try {
-      const sent = await store.getState().sendPrompt(roomId, chip.prompt);
-      if (!sent) {
-        store.getState().setDraft(roomId, chip.prompt);
-      }
-    } catch {
-      store.getState().setDraft(roomId, chip.prompt);
-    } finally {
-      setSendingChipId(null);
-    }
-  };
-
+  // Empty rooms normally open on Ask Home (ChatRoomView); this is the quiet fallback.
   if (messages.length === 0 && !liveTurn && failedSends.length === 0) {
-    if (isMainRoom) {
-      return (
-        <div className="flex flex-1 items-center justify-center overflow-y-auto bg-[var(--eh-surface)] px-6 py-10">
-          <div data-testid="main-room-welcome" className="flex w-full max-w-[540px] flex-col items-center text-center">
-            <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-full border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]">
-              <EmberMark variant="welcome" size={52} state="idle" alt={authorLabel} />
-            </div>
-            <h2 className="text-section-title font-semibold tracking-[-0.02em] text-[var(--eh-text)]">Hi, I&apos;m {authorLabel}</h2>
-            <p className="mt-1.5 max-w-[400px] text-list leading-relaxed text-[var(--eh-text-muted)]">
-              Start a conversation below, drop files to review, or pick a starter.
-            </p>
-
-            <div className="mt-6 grid w-full grid-cols-1 gap-2.5 sm:grid-cols-2" role="group" aria-label="Starter suggestions">
-              {MAIN_ROOM_STARTER_CHIPS.map((chip) => {
-                const busy = sendingChipId === chip.id;
-                return (
-                  <button
-                    key={chip.id}
-                    type="button"
-                    data-starter-chip=""
-                    data-testid={`welcome-starter-chip-${chip.id}`}
-                    disabled={Boolean(sendingChipId)}
-                    onClick={() => {
-                      handleStarterChipClick(chip).catch(() => undefined);
-                    }}
-                    className="group flex items-start gap-2.5 rounded-[var(--eh-radius-md)] border border-[var(--eh-border)] bg-[var(--eh-surface-raised)] px-3.5 py-3 text-left transition-colors hover:border-[var(--eh-accent)] hover:bg-[var(--eh-surface-hover)] disabled:opacity-60"
-                  >
-                    <Icon
-                      name={chip.icon}
-                      className="mt-0.5 h-4 w-4 shrink-0 text-[var(--eh-text-muted)] transition-colors group-hover:text-[var(--eh-accent)]"
-                    />
-                    <div className="min-w-0 flex-1">
-                      <div className="text-list font-medium text-[var(--eh-text)]">{busy ? "Sending…" : chip.label}</div>
-                      <div className="mt-0.5 line-clamp-2 text-caption leading-snug text-[var(--eh-text-faint)]">{chip.prompt}</div>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-
-            {connectionMode === "offline" && (
-              <div className="mt-5">
-                <Button variant="secondary" size="sm" onClick={onConnectHut}>
-                  Reconnect to this computer
-                </Button>
-              </div>
-            )}
-          </div>
-        </div>
-      );
-    }
-
     return (
       <div className="flex flex-1 items-center justify-center bg-[var(--eh-surface)] px-6">
         <EmptyState
@@ -361,6 +255,7 @@ export function MessageList({
       onExplainSimply={onExplainSimply}
       onNavigate={onNavigate}
       onOpenExternal={onOpenExternal}
+      workedMs={workedById.get(msg.id) ?? null}
     />
   );
 
@@ -412,7 +307,7 @@ export function MessageList({
         onMouseUp={refreshSelection}
         onKeyUp={refreshSelection}
         data-testid="chat-message-list"
-        className="flex-1 overflow-y-auto px-5 pt-5 pb-6"
+        className="flex-1 overflow-y-auto px-4 pt-7 pb-2"
       >
         <div className="mx-auto flex w-full max-w-column flex-col">
           {/* Earlier History Pagination Button */}
@@ -450,7 +345,7 @@ export function MessageList({
                       width: "100%",
                       transform: `translateY(${vRow.start}px)`,
                     }}
-                    className={row.kind === "events" ? "pb-3.5" : "pb-5"}
+                    className={rowGap(row)}
                   >
                     {renderRow(row)}
                   </div>
@@ -458,9 +353,11 @@ export function MessageList({
               })}
             </div>
           ) : (
-            <div className="flex flex-col gap-5">
+            <div className="flex flex-col">
               {rows.slice(-40).map((row) => (
-                <div key={row.key}>{renderRow(row)}</div>
+                <div key={row.key} className={rowGap(row)}>
+                  {renderRow(row)}
+                </div>
               ))}
             </div>
           )}

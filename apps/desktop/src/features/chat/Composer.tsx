@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type ClipboardEvent } from "react";
+import { useEffect, useRef, useState, type ClipboardEvent, type Ref } from "react";
 import type { BusySendMode, ChatFile } from "@/api/types.ts";
-import { Button, Chip, IconButton, Textarea, Tooltip, cn, useToast, Icon } from "@/design-system/index.ts";
+import { Button, Chip, DropdownMenu, IconButton, Textarea, Tooltip, cn, useToast, Icon, type IconName } from "@/design-system/index.ts";
 import { isHeicFile } from "@/features/fileViewer/heicClient.ts";
 import { getDesktopBridge } from "@/platform/bridge.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
@@ -19,7 +19,41 @@ export interface ComposerProps {
   isWorking: boolean;
   voiceSupported: boolean;
   onPickFilesRequest?: () => Promise<void>;
+  /** `stacked`: the 128px Ask Home composer. `compact` (default): the 52px single-row thread composer. */
+  variant?: "stacked" | "compact";
+  placeholder?: string;
+  inputRef?: Ref<HTMLTextAreaElement>;
 }
+
+export interface ComposerTemplate {
+  id: string;
+  icon: IconName;
+  label: string;
+  prompt: string;
+}
+
+/** Templates prefill the composer; they never send on their own. */
+export const COMPOSER_TEMPLATES: readonly ComposerTemplate[] = [
+  {
+    id: "plan-day",
+    icon: "calendar",
+    label: "Plan my day",
+    prompt: "Help me prioritize my top 3 tasks for today and draft a calm focus schedule.",
+  },
+  {
+    id: "summarize",
+    icon: "file-text",
+    label: "Summarize a file or note",
+    prompt: "Summarize the key points and action items from the file or note I attach.",
+  },
+  {
+    id: "draft-reply",
+    icon: "square-pen",
+    label: "Draft a clear reply",
+    prompt: "Help me write a concise, thoughtful reply. Here is the message: ",
+  },
+  { id: "review-code", icon: "code", label: "Review or explain code", prompt: "Review this code and explain anything that looks off: " },
+];
 
 export function classifyAttachmentKind(name: string, mime?: string): ChatFile["kind"] {
   const lower = name.toLowerCase();
@@ -137,8 +171,17 @@ function ComposerAttachmentItem({ attachment, onRemove }: { attachment: Composer
   );
 }
 
-/** Elevated 2-zone card composer supporting integrated quote/attachment strip, auto-grow textarea, inline runtime selector, dictation, and Queue/Interrupt toggle. */
-export function Composer({ roomId, roomName, isMac = false, isWorking, voiceSupported }: ComposerProps) {
+/** The r28 composer (stacked on Ask Home, single-row in threads) supporting integrated quote/attachment strip, auto-grow textarea, inline runtime selector, dictation, and Queue/Interrupt toggle. */
+export function Composer({
+  roomId,
+  roomName,
+  isMac = false,
+  isWorking,
+  voiceSupported,
+  variant = "compact",
+  placeholder,
+  inputRef,
+}: ComposerProps) {
   const store = useWorkspaceStoreApi();
   const bridge = getDesktopBridge();
   const { pushToast } = useToast();
@@ -351,6 +394,211 @@ export function Composer({ roomId, roomName, isMac = false, isWorking, voiceSupp
   const uploadingAny = attachments.some((a) => a.uploading);
   const canSubmit = (draft.trim().length > 0 || hasReadyUpload) && !sending && !uploadingAny;
   const submitLabel = !isWorking ? "Send" : busySendMode === "interrupt" ? "Interrupt & send" : "Queue";
+  const stacked = variant === "stacked";
+  const resolvedPlaceholder = placeholder ?? (isWorking ? "Add a follow-up…" : stacked ? "Work on anything" : `Reply to ${roomName}…`);
+
+  const iconButtonClass =
+    "inline-flex h-[36px] w-[36px] shrink-0 items-center justify-center rounded-full text-[var(--eh-text-tertiary)] transition-colors duration-150 hover:bg-[var(--eh-control-fill)] hover:text-[var(--eh-text-primary)] disabled:opacity-45";
+
+  const attachButton = (
+    <Tooltip content="Attach files">
+      <button
+        type="button"
+        aria-label="Attach files"
+        onClick={() => {
+          handleAttachButton().catch(() => undefined);
+        }}
+        className={iconButtonClass}
+      >
+        <Icon name="plus" className="h-[20px] w-[20px]" aria-hidden="true" />
+      </button>
+    </Tooltip>
+  );
+
+  const templatesButton = (
+    <DropdownMenu
+      aria-label="Templates"
+      side="top"
+      items={COMPOSER_TEMPLATES.map((t) => ({
+        id: t.id,
+        label: t.label,
+        icon: <Icon name={t.icon} className="h-4 w-4" />,
+        onSelect: () => store.getState().setDraft(roomId, t.prompt),
+      }))}
+      trigger={({ toggle, ...aria }) => (
+        <Tooltip content="Templates">
+          <button
+            type="button"
+            aria-label="Templates"
+            data-testid="composer-templates"
+            onClick={toggle}
+            className={iconButtonClass}
+            {...aria}
+          >
+            <Icon name="layout-grid" className="h-[20px] w-[20px]" aria-hidden="true" />
+          </button>
+        </Tooltip>
+      )}
+    />
+  );
+
+  const dictateButton = (
+    <Tooltip content={transcribing ? "Transcribing…" : "Voice dictation"}>
+      <button
+        type="button"
+        aria-label="Dictate"
+        disabled={transcribing}
+        onClick={() => {
+          startDictation().catch(() => undefined);
+        }}
+        className={iconButtonClass}
+      >
+        {transcribing ? (
+          <Icon name="loader" className="h-[20px] w-[20px] animate-spin" aria-hidden="true" />
+        ) : (
+          <Icon name="mic" className="h-[20px] w-[20px]" aria-hidden="true" />
+        )}
+      </button>
+    </Tooltip>
+  );
+
+  const busyToggle = (
+    <>
+      {isWorking && (
+        <Tooltip
+          content={
+            busySendMode === "queue"
+              ? "Queue next message behind turn (click for Interrupt)"
+              : "Interrupt current turn when sending (click for Queue)"
+          }
+        >
+          <button
+            type="button"
+            data-testid="busy-send-mode-toggle"
+            aria-label={busySendMode === "interrupt" ? "Switch busy send mode to queue" : "Switch busy send mode to interrupt"}
+            onClick={toggleBusyMode}
+            className="inline-flex h-7 items-center gap-0.5 rounded-full border border-[var(--eh-border-light)] bg-[var(--eh-bg)] p-0.5 transition-colors duration-150 hover:border-[var(--eh-border-default)]"
+          >
+            <span
+              className={cn(
+                "inline-flex h-5.5 w-6 items-center justify-center rounded-full transition-colors duration-150",
+                busySendMode === "queue" ? "bg-[var(--eh-control-fill)] text-[var(--eh-text-primary)]" : "text-[var(--eh-text-tertiary)]",
+              )}
+            >
+              <Icon name="list-end" className="h-3 w-3" aria-hidden="true" />
+            </span>
+            <span
+              className={cn(
+                "inline-flex h-5.5 w-6 items-center justify-center rounded-full transition-colors duration-150",
+                busySendMode === "interrupt" ? "bg-[var(--eh-warn-soft)] text-[var(--eh-warn)]" : "text-[var(--eh-text-tertiary)]",
+              )}
+            >
+              <Icon name="zap" weight={busySendMode === "interrupt" ? "fill" : "regular"} className="h-3 w-3" aria-hidden="true" />
+            </span>
+          </button>
+        </Tooltip>
+      )}
+
+      {!isWorking && busySendMode === "interrupt" && (
+        <Tooltip content="Busy mode: Interrupt (click to switch to Queue)">
+          <button
+            type="button"
+            data-testid="busy-send-mode-toggle"
+            aria-label="Busy mode: Interrupt, click to switch to Queue"
+            onClick={toggleBusyMode}
+            className="inline-flex h-7 w-7 items-center justify-center rounded-full text-[var(--eh-warn)] transition-colors duration-150 hover:bg-[var(--eh-warn-soft)]"
+          >
+            <Icon name="zap" className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        </Tooltip>
+      )}
+    </>
+  );
+
+  // One filled ink circle: Send at rest, a Stop square while the turn streams (unless a follow-up is typed).
+  const primaryAction =
+    isWorking && !canSubmit ? (
+      <Tooltip content="Stop current turn">
+        <button
+          type="button"
+          data-testid="stop-turn-button"
+          aria-label="Stop"
+          onClick={handleStopTurn}
+          className="inline-flex h-[36px] w-[36px] shrink-0 items-center justify-center rounded-full bg-[var(--eh-text-primary)] text-[var(--eh-bg-primary)] transition-[opacity,transform] duration-150 hover:opacity-90 active:scale-[0.96]"
+        >
+          <Icon name="square" weight="fill" className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
+      </Tooltip>
+    ) : (
+      <>
+        {isWorking && (
+          <Tooltip content="Stop current turn">
+            <button
+              type="button"
+              data-testid="stop-turn-button"
+              aria-label="Stop"
+              onClick={handleStopTurn}
+              className="inline-flex h-[36px] w-[36px] shrink-0 items-center justify-center rounded-full border border-[var(--eh-border-default)] text-[var(--eh-text-secondary)] transition-colors duration-150 hover:bg-[var(--eh-control-fill)] hover:text-[var(--eh-text-primary)]"
+            >
+              <Icon name="square" weight="fill" className="h-3 w-3" aria-hidden="true" />
+            </button>
+          </Tooltip>
+        )}
+        <Tooltip content={submitLabel}>
+          <button
+            type="button"
+            data-testid="send-message-button"
+            aria-label={submitLabel}
+            disabled={!canSubmit}
+            onClick={() => {
+              store
+                .getState()
+                .sendMessage(roomId)
+                .catch(() => undefined);
+            }}
+            className={cn(
+              "inline-flex h-[36px] w-[36px] shrink-0 items-center justify-center rounded-full transition-[opacity,transform,background-color] duration-150",
+              canSubmit
+                ? "bg-[var(--eh-text-primary)] text-[var(--eh-bg-primary)] hover:opacity-90 active:scale-[0.96]"
+                : "cursor-not-allowed bg-[var(--eh-bg-tertiary)] text-[var(--eh-text-tertiary)]",
+            )}
+          >
+            {sending ? (
+              <Icon name="loader" className="h-4 w-4 animate-spin" aria-hidden="true" />
+            ) : isWorking && busySendMode === "interrupt" ? (
+              <Icon name="zap" weight="fill" className="h-4 w-4" aria-hidden="true" />
+            ) : (
+              <Icon name="arrow-up" weight="bold" className="h-[18px] w-[18px]" aria-hidden="true" />
+            )}
+          </button>
+        </Tooltip>
+      </>
+    );
+
+  const input = (
+    <Textarea
+      ref={inputRef}
+      data-testid="composer-input"
+      aria-label={`Message ${roomName}`}
+      placeholder={resolvedPlaceholder}
+      rows={1}
+      maxRows={60}
+      value={draft}
+      onChange={(e) => store.getState().setDraft(roomId, e.target.value)}
+      onSubmitEnter={() => {
+        store
+          .getState()
+          .sendMessage(roomId)
+          .catch(() => undefined);
+      }}
+      className={cn(
+        "min-w-0 flex-1 gap-0 [&_textarea]:max-h-[40vh] [&_textarea]:overflow-y-auto [&_textarea]:rounded-none [&_textarea]:border-0 [&_textarea]:bg-transparent [&_textarea]:text-chat [&_textarea]:text-[var(--eh-text-primary)] [&_textarea]:shadow-none [&_textarea]:placeholder:text-[var(--eh-text-tertiary)] [&_textarea]:focus:ring-0 [&_textarea]:focus-visible:outline-none",
+        stacked
+          ? "[&_textarea]:min-h-[70px] [&_textarea]:px-[9px] [&_textarea]:pt-1.5 [&_textarea]:pb-0"
+          : "[&_textarea]:min-h-[36px] [&_textarea]:px-[8px] [&_textarea]:py-[5px]",
+      )}
+    />
+  );
 
   return (
     <div
@@ -364,7 +612,8 @@ export function Composer({ roomId, roomName, isMac = false, isWorking, voiceSupp
           store.getState().clearReplyTargets(roomId);
         }
       }}
-      className="shrink-0 bg-[var(--eh-surface)] px-5 pt-2 pb-5"
+      data-composer-variant={variant}
+      className={cn("shrink-0", stacked ? "relative z-[1] w-full" : "bg-[var(--eh-surface)] px-[16px] pt-[8px] pb-[24px]")}
     >
       <input
         ref={fileInputRef}
@@ -379,10 +628,16 @@ export function Composer({ roomId, roomName, isMac = false, isWorking, voiceSupp
         }}
       />
 
-      <div className="mx-auto flex w-full max-w-column flex-col rounded-[20px] border border-[var(--eh-composer-border)] bg-[var(--eh-composer-bg)] shadow-[var(--eh-shadow-composer)] transition-[border-color,box-shadow] duration-150 focus-within:border-[var(--eh-composer-focus-border)] focus-within:shadow-[var(--eh-shadow-composer-focus)]">
-        {/* Horizontal multi-quote card strip inside top of composer */}
+      {/* r28 shell, 8px padding, a 1px hairline ring and no focus glow; it grows to 40% of the window, then scrolls. */}
+      <div
+        data-testid="composer-shell"
+        className={cn(
+          "mx-auto flex w-full max-w-column flex-col rounded-[var(--eh-radius-composer)] bg-[var(--eh-composer-bg)] p-[8px] shadow-[0_0_0_1px_var(--eh-composer-border)]",
+          stacked ? "min-h-[128px]" : "min-h-[52px]",
+        )}
+      >
         {replies.length > 0 && (
-          <div data-testid="composer-reply-strip" className="flex items-start gap-2 px-3 pt-3 pb-0.5">
+          <div data-testid="composer-reply-strip" className="flex items-start gap-2 px-1 pt-1 pb-1.5">
             <div
               data-testid="composer-reply-list"
               className="flex min-w-0 flex-1 flex-nowrap items-stretch gap-2 overflow-x-auto pb-1 [scrollbar-width:thin]"
@@ -404,7 +659,7 @@ export function Composer({ roomId, roomName, isMac = false, isWorking, voiceSupp
                 data-testid="composer-clear-all-quotes"
                 aria-label="Clear all quotes"
                 onClick={() => store.getState().clearReplyTargets(roomId)}
-                className="mt-0.5 shrink-0 rounded-full px-2 py-1 text-micro font-medium text-[var(--eh-text-faint)] transition-colors duration-150 hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
+                className="mt-0.5 shrink-0 rounded-full px-2 py-1 text-micro font-medium text-[var(--eh-text-tertiary)] transition-colors duration-150 hover:bg-[var(--eh-control-fill)] hover:text-[var(--eh-text-primary)]"
               >
                 Clear
               </button>
@@ -413,16 +668,15 @@ export function Composer({ roomId, roomName, isMac = false, isWorking, voiceSupp
         )}
 
         {attachments.length > 0 && (
-          <div data-testid="composer-attachments-strip" className="flex flex-wrap items-center gap-2 px-3.5 pt-2.5 pb-1">
+          <div data-testid="composer-attachments-strip" className="flex flex-wrap items-center gap-2 px-1.5 pt-1 pb-2">
             {attachments.map((att) => (
               <ComposerAttachmentItem key={att.id} attachment={att} onRemove={() => store.getState().removeAttachment(roomId, att.id)} />
             ))}
           </div>
         )}
 
-        {/* Active Recording Mode OR 2-Zone Input + Toolbar */}
         {recording ? (
-          <div data-testid="dictation-recording-bar" className="flex items-center justify-between gap-3 px-4 py-3.5">
+          <div data-testid="dictation-recording-bar" className="flex min-h-9 items-center justify-between gap-3 px-1">
             <IconButton
               size="sm"
               variant="ghost"
@@ -441,180 +695,32 @@ export function Composer({ roomId, roomName, isMac = false, isWorking, voiceSupp
               Transcribe
             </Button>
           </div>
-        ) : (
+        ) : stacked ? (
           <>
-            {/* Zone 1: Spacious auto-growing text input */}
-            <Textarea
-              data-testid="composer-input"
-              aria-label={`Message ${roomName}`}
-              placeholder={isWorking ? "Add a follow-up…" : `Message ${roomName}…`}
-              rows={1}
-              maxRows={8}
-              value={draft}
-              onChange={(e) => store.getState().setDraft(roomId, e.target.value)}
-              onSubmitEnter={() => {
-                store
-                  .getState()
-                  .sendMessage(roomId)
-                  .catch(() => undefined);
-              }}
-              className="w-full [&_textarea]:min-h-[38px] [&_textarea]:border-0 [&_textarea]:bg-transparent [&_textarea]:px-4 [&_textarea]:pt-3.5 [&_textarea]:pb-1.5 [&_textarea]:text-body [&_textarea]:leading-[1.55] [&_textarea]:focus:ring-0 [&_textarea]:focus-visible:outline-none"
-            />
-
-            {/* Zone 2: Minimal bottom toolbar with quiet icons + circular primary action */}
-            <div className="flex items-center justify-between gap-2 px-2.5 pt-1 pb-2.5">
-              <div className="flex min-w-0 items-center gap-0.5">
-                <Tooltip content="Attach files">
-                  <button
-                    type="button"
-                    aria-label="Attach files"
-                    onClick={() => {
-                      handleAttachButton().catch(() => undefined);
-                    }}
-                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--eh-text-muted)] transition-colors duration-150 hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
-                  >
-                    <Icon name="plus" className="h-4 w-4" aria-hidden="true" />
-                  </button>
-                </Tooltip>
-
-                <Tooltip content={transcribing ? "Transcribing…" : "Voice dictation"}>
-                  <button
-                    type="button"
-                    aria-label="Dictate"
-                    disabled={transcribing}
-                    onClick={() => {
-                      startDictation().catch(() => undefined);
-                    }}
-                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--eh-text-muted)] transition-colors duration-150 hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)] disabled:opacity-45"
-                  >
-                    {transcribing ? (
-                      <Icon name="loader" className="h-4 w-4 animate-spin" aria-hidden="true" />
-                    ) : (
-                      <Icon name="mic" className="h-4 w-4" aria-hidden="true" />
-                    )}
-                  </button>
-                </Tooltip>
-
-                <span aria-hidden="true" className="mx-1 h-4 w-px shrink-0 bg-[var(--eh-border-subtle)]" />
-
-                <RuntimeCapsule roomId={roomId} isMac={isMac} variant="inline" popoverSide="top" />
-              </div>
-
-              <div className="flex shrink-0 items-center gap-1.5">
-                <ContextIndicator roomId={roomId} />
-                {isWorking && (
-                  <Tooltip
-                    content={
-                      busySendMode === "queue"
-                        ? "Queue next message behind turn (click for Interrupt)"
-                        : "Interrupt current turn when sending (click for Queue)"
-                    }
-                  >
-                    <button
-                      type="button"
-                      data-testid="busy-send-mode-toggle"
-                      aria-label={busySendMode === "interrupt" ? "Switch busy send mode to queue" : "Switch busy send mode to interrupt"}
-                      onClick={toggleBusyMode}
-                      className="inline-flex h-7 items-center gap-0.5 rounded-full border border-[var(--eh-border-subtle)] bg-[var(--eh-bg)] p-0.5 transition-colors duration-150 hover:border-[var(--eh-border)]"
-                    >
-                      <span
-                        className={cn(
-                          "inline-flex h-5.5 w-6 items-center justify-center rounded-full transition-colors duration-150",
-                          busySendMode === "queue"
-                            ? "bg-[var(--eh-composer-bg)] text-[var(--eh-text)] shadow-[var(--eh-shadow-xs)] ring-1 ring-[var(--eh-border-subtle)]"
-                            : "text-[var(--eh-text-faint)]",
-                        )}
-                      >
-                        <Icon
-                          name="list-end"
-                          weight={busySendMode === "queue" ? "duotone" : "regular"}
-                          className="h-3 w-3"
-                          aria-hidden="true"
-                        />
-                      </span>
-                      <span
-                        className={cn(
-                          "inline-flex h-5.5 w-6 items-center justify-center rounded-full transition-colors duration-150",
-                          busySendMode === "interrupt" ? "bg-[var(--eh-warn-soft)] text-[var(--eh-warn)]" : "text-[var(--eh-text-faint)]",
-                        )}
-                      >
-                        <Icon
-                          name="zap"
-                          weight={busySendMode === "interrupt" ? "fill" : "regular"}
-                          className="h-3 w-3"
-                          aria-hidden="true"
-                        />
-                      </span>
-                    </button>
-                  </Tooltip>
-                )}
-
-                {!isWorking && busySendMode === "interrupt" && (
-                  <Tooltip content="Busy mode: Interrupt (click to switch to Queue)">
-                    <button
-                      type="button"
-                      data-testid="busy-send-mode-toggle"
-                      aria-label="Busy mode: Interrupt, click to switch to Queue"
-                      onClick={toggleBusyMode}
-                      className="inline-flex h-7 w-7 items-center justify-center rounded-full text-[var(--eh-warn)] transition-colors duration-150 hover:bg-[var(--eh-warn-soft)]"
-                    >
-                      <Icon name="zap" className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
-                  </Tooltip>
-                )}
-
-                {isWorking && (
-                  <Tooltip content="Stop current turn">
-                    <button
-                      type="button"
-                      data-testid="stop-turn-button"
-                      aria-label="Stop"
-                      onClick={handleStopTurn}
-                      className={cn(
-                        "inline-flex h-8 w-8 items-center justify-center rounded-full transition-all duration-150 active:scale-[0.96]",
-                        canSubmit
-                          ? "border border-[var(--eh-border)] bg-[var(--eh-surface)] text-[var(--eh-text-muted)] hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
-                          : "bg-[var(--eh-text)] text-[var(--eh-surface)] shadow-[var(--eh-shadow-xs)] hover:opacity-90",
-                      )}
-                    >
-                      <Icon name="square" weight="fill" className="h-3 w-3" aria-hidden="true" />
-                    </button>
-                  </Tooltip>
-                )}
-
-                {(!isWorking || canSubmit) && (
-                  <Tooltip content={submitLabel}>
-                    <button
-                      type="button"
-                      data-testid="send-message-button"
-                      aria-label={submitLabel}
-                      disabled={!canSubmit}
-                      onClick={() => {
-                        store
-                          .getState()
-                          .sendMessage(roomId)
-                          .catch(() => undefined);
-                      }}
-                      className={cn(
-                        "inline-flex h-8 w-8 items-center justify-center rounded-full transition-all duration-150",
-                        canSubmit
-                          ? "bg-[var(--eh-accent)] text-[var(--eh-on-accent)] shadow-[var(--eh-shadow-xs)] hover:brightness-105 active:scale-[0.96]"
-                          : "cursor-not-allowed bg-[var(--eh-hover)] text-[var(--eh-text-faint)]",
-                      )}
-                    >
-                      {sending ? (
-                        <Icon name="loader" className="h-4 w-4 animate-spin" aria-hidden="true" />
-                      ) : isWorking && busySendMode === "interrupt" ? (
-                        <Icon name="zap" weight="fill" className="h-3.5 w-3.5" aria-hidden="true" />
-                      ) : (
-                        <Icon name="arrow-up" weight="bold" className="h-4 w-4" aria-hidden="true" />
-                      )}
-                    </button>
-                  </Tooltip>
-                )}
-              </div>
+            {input}
+            <div className="mt-1 flex items-center gap-1">
+              {attachButton}
+              {templatesButton}
+              <span className="flex-1" />
+              <RuntimeCapsule roomId={roomId} isMac={isMac} variant="inline" popoverSide="top" />
+              <ContextIndicator roomId={roomId} />
+              {busyToggle}
+              {dictateButton}
+              {primaryAction}
             </div>
           </>
+        ) : (
+          <div className="flex items-end gap-1">
+            {attachButton}
+            {input}
+            <div className="flex shrink-0 items-center gap-1">
+              <RuntimeCapsule roomId={roomId} isMac={isMac} variant="inline" popoverSide="top" />
+              <ContextIndicator roomId={roomId} />
+              {busyToggle}
+              {dictateButton}
+              {primaryAction}
+            </div>
+          </div>
         )}
       </div>
     </div>

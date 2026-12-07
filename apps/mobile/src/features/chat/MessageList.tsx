@@ -18,6 +18,7 @@ import type { Pending } from "@/state/talk";
 import { useTheme } from "@/theme";
 import { ActionSheet, Button, Icon, Loading, Text, type SheetAction } from "@/ui";
 import { copyText } from "@/ui/markdownParse";
+import { USER_TURN_GAP, workedDurationMs } from "./agentSurfaces";
 import { AssistantBubble, Stamp, UserBubble } from "./Bubbles";
 import { SCROLL_TO_BOTTOM_GAP } from "./composerSurface";
 import { EventBatch } from "./EventBatch";
@@ -254,6 +255,14 @@ export function MessageList(props: MessageListProps) {
   }, [toGo, hold, toNewest]);
 
   const rows = useMemo(() => buildRows(chat ?? []), [chat]);
+  const workedById = useMemo(() => {
+    const out = new Map<number, number>();
+    (chat ?? []).forEach((m, i) => {
+      const ms = workedDurationMs(chat ?? [], i);
+      if (ms !== null) out.set(m.id, ms);
+    });
+    return out;
+  }, [chat]);
   const hasStreamText = liveText.trim() !== "";
   const items = useMemo<Item[]>(() => {
     const top: Item[] = [];
@@ -400,6 +409,7 @@ export function MessageList(props: MessageListProps) {
             reply={m.reply}
             quotes={m.quotes}
             trace={m.trace}
+            workedMs={workedById.get(m.id) ?? null}
             refs={m.refs}
             rollup={m.rollup}
             threads={m.threads}
@@ -412,8 +422,9 @@ export function MessageList(props: MessageListProps) {
             highlighted={highlightedId === m.id}
           />
         );
+        // A generous 40pt after your turns (the list's own gap counts toward it).
         const content = (
-          <View style={{ gap: spacing.xs }}>
+          <View style={[{ gap: spacing.xs }, m.mine && { paddingBottom: Math.max(0, USER_TURN_GAP - (spacing.sm + 2)) }]}>
             {item.stamp && <Stamp date={item.stamp} />}
             <SwipeReplyRow enabled={canSwipeReplyMessage(m)} onReply={() => props.onReply(m)} reducedMotion={reduced}>
               {bubble}

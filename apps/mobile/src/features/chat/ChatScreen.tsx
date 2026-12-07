@@ -51,6 +51,7 @@ import { isDefaultRoomNotificationPrefs, isRoomMuted } from "@/features/notifica
 import { ConnectionPill, useConnectionStatus } from "@/features/connection/ConnectionPill";
 import { EmberLiteView, LiteRepliesTray } from "@/features/lite/EmberLiteView";
 import { HandoffBanner, PausedBanner } from "./Banners";
+import { roomApprovalAsk } from "./agentSurfaces";
 import { BranchSheet } from "./BranchSheet";
 import { chatHeaderLeftState, countUnreadOtherRooms } from "./chatHeader";
 import { ChatTitle } from "./ChatTitle";
@@ -62,6 +63,7 @@ import { computeChatBottomInset } from "./composerSurface";
 import { setDraft } from "./composerText";
 import { LivePlanDock } from "./LivePlanDock";
 import { MessageList } from "./MessageList";
+import { NeedsYouInline } from "./NeedsYouInline";
 import { NodeDetailsSheet } from "./NodeDetailsSheet";
 import { computeChatTopInset } from "./pinnedMessages";
 import { PinnedMessagesBar } from "./PinnedMessagesBar";
@@ -123,6 +125,11 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
 
   const current = data?.rooms?.find((r) => r.id === room);
   const agent = useMemo(() => agentsByRoom(data?.agents).get(room), [data?.agents, room]);
+  // The request waiting on you that asks in this room, inline above the composer (task threads keep theirs).
+  const inlineAsk = useMemo(
+    () => (thread ? undefined : roomApprovalAsk(data?.approvals, data?.agents, room, mainRoom)),
+    [thread, data?.approvals, data?.agents, room],
+  );
   const name = thread
     ? `${threadIssue?.key ?? taskKey(thread.task)} · ${threadIssue?.title ?? current?.name ?? "Task thread"}`
     : chatTitle({ main: room === mainRoom, name: current?.name }, agent ? visible(agent.name) : undefined, customEmberName(data));
@@ -475,6 +482,14 @@ export function ChatScreen({ route, navigation }: TabScreenProps<"Chat">) {
           {handoff && <HandoffBanner line={handoff} onOpen={() => navigation.navigate("Browser")} />}
           {live?.plan && live.plan.length > 0 ? <LivePlanDock items={live.plan} /> : null}
           {emberLiteActive && chat !== undefined ? <LiteRepliesTray onOpenAccount={() => navigation.navigate("Account")} /> : null}
+          {inlineAsk ? (
+            <NeedsYouInline
+              key={inlineAsk.id}
+              approval={inlineAsk}
+              agents={data?.agents ?? []}
+              onReview={(id) => navigation.navigate("Approval", { id })}
+            />
+          ) : null}
           {queued.length > 0 ? (
             <QueuedTray
               items={queued}

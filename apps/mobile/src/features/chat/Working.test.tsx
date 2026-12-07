@@ -55,6 +55,7 @@ vi.mock("react-native-reanimated", () => {
     useAnimatedStyle: (fn: () => Record<string, unknown>) => fn(),
     useReducedMotion: () => state.reduced,
     useSharedValue: (v: number) => ({ value: v }),
+    withDelay: (_d: number, v: unknown) => v,
     withRepeat: (v: unknown) => v,
     withSequence: (...args: unknown[]) => args[0],
     withTiming: (v: number) => v,
@@ -90,6 +91,13 @@ vi.mock("@/theme", () => ({
       bubbleTheirs: "#181A1F",
       bubbleTheirsEdge: "#23262E",
       done: "#4ADE80",
+      surfaceL3: "#22242A",
+      agentHue1: "#E07A5F",
+      agentHue2: "#D4A24C",
+      agentHue3: "#7FA36B",
+      agentHue4: "#5E8FB8",
+      agentHue5: "#9A7EC2",
+      agentHue6: "#C46F9A",
     },
     spacing: { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 },
     radius: { sm: 8, md: 12, lg: 16, pill: 999 },
@@ -97,6 +105,7 @@ vi.mock("@/theme", () => ({
       caption: { fontSize: 12, lineHeight: 16, fontWeight: "400" },
       footnote: { fontSize: 13, lineHeight: 18, fontWeight: "400" },
       callout: { fontSize: 15, lineHeight: 20, fontWeight: "400" },
+      chat: { fontSize: 16, lineHeight: 26, fontWeight: "400" },
     },
   }),
 }));
@@ -130,7 +139,7 @@ beforeEach(() => {
 });
 
 describe("Mobile Chat Working & StreamingBubble", () => {
-  it("renders Working Chronicle Spine header using ActivityLoader with elapsed timer and subagent glyph", () => {
+  it("renders one phase word beside the live mark with no timer, and helper chips with a status word", () => {
     const html = renderToStaticMarkup(
       <Working
         doing="Thinking…"
@@ -141,12 +150,15 @@ describe("Mobile Chat Working & StreamingBubble", () => {
       />,
     );
 
-    expect(html).toContain('data-testid="working-activity-loader"');
+    expect(html).toContain('data-testid="phase-word"');
     expect(html).toContain("Auditing design tokens");
-    expect(html).toContain("tabular-nums");
+    expect(html).not.toContain("tabular-nums");
+    expect(html).not.toMatch(/\b22s\b/);
     expect(html).toContain("1 step");
+    expect(html).toContain('data-testid="helper-chip"');
     expect(html).toContain("Token Auditor");
-    expect(html).toContain("<svg");
+    expect(html).toContain("working");
+    expect(html).not.toContain("working-activity-loader");
   });
 
   it("renders StreamingBubble markdown cleanly with zero stray pulsing dot underneath", () => {

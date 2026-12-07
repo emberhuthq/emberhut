@@ -7,6 +7,7 @@ import { Icon, Markdown, Text } from "@/ui";
 import { parseBlocks } from "@/ui/markdownParse";
 import { AnchorThreadLine } from "./AnchorThreadLine";
 import { Attachments } from "./Attachments";
+import { userBubbleSurface } from "./agentSurfaces";
 import { assistantSurfaceStyle, bubbleRadii } from "./chatSurface";
 import { QuoteView } from "./QuoteView";
 import { messageQuotesOf } from "./quoteSelection";
@@ -94,7 +95,7 @@ function BubbleQuotesStrip({
   );
 }
 
-/** Your words: in your color, on the right; the message it answers quoted on top. */
+/** Your words: an r22 bubble on the right, at most 70% wide, in the 16/26 chat voice; the message it answers quoted on top. */
 export const UserBubble = memo(function UserBubble({
   text,
   files,
@@ -110,7 +111,7 @@ export const UserBubble = memo(function UserBubble({
   highlighted,
 }: BubbleProps) {
   const { colors, radius, spacing } = useTheme();
-  const { outer, tail } = bubbleRadii(radius);
+  const outer = radius.bubble;
   const words = text.trim() !== "";
   const quoteItems = useMemo(() => messageQuotesOf({ reply, quotes }), [reply, quotes]);
   const hasQuotes = quoteItems.length > 0;
@@ -140,17 +141,11 @@ export const UserBubble = memo(function UserBubble({
           onLongPress={onMenu}
           delayLongPress={350}
           accessibilityHint={onMenu ? "Long press to pin, reply or copy" : undefined}
-          style={{
-            gap: spacing.sm,
-            backgroundColor: colors.bubbleMine,
-            borderRadius: outer,
-            borderBottomRightRadius: tail,
-            paddingHorizontal: spacing.md + 2,
-            paddingVertical: spacing.sm + 1,
-          }}
+          testID="user-bubble"
+          style={[userBubbleSurface(colors, radius), { gap: spacing.sm }]}
         >
           {hasQuotes && <BubbleQuotesStrip quotes={quoteItems} onBubble onQuote={onQuote} />}
-          {words && <Markdown text={text} color={colors.onBubbleMine} breaks taskRefs onLink={onLink} image={inlineImage} />}
+          {words && <Markdown text={text} variant="chat" color={colors.onBubbleMine} breaks taskRefs onLink={onLink} image={inlineImage} />}
         </Pressable>
       ) : null}
       {threads && threads.length > 0 && onOpenThread
@@ -173,6 +168,8 @@ export interface AssistantBubbleProps extends BubbleProps {
   refs?: readonly MessageRef[] | null;
   rollup?: RollupMeta | null;
   taskStatus: (id: number) => TaskStatus | undefined;
+  /** How long the agent worked on this reply, for the "Worked for" recap, when known. */
+  workedMs?: number | null;
 }
 
 function rollupToneColor(trigger: RollupMeta["trigger"], colors: ReturnType<typeof useTheme>["colors"]): string {
@@ -202,6 +199,7 @@ export const AssistantBubble = memo(function AssistantBubble({
   taskStatus,
   pinned,
   highlighted,
+  workedMs,
 }: AssistantBubbleProps) {
   const theme = useTheme();
   const { colors, radius, spacing } = theme;
@@ -247,10 +245,10 @@ export const AssistantBubble = memo(function AssistantBubble({
           accessibilityHint={onMenu ? "Long press to pin, reply or copy" : undefined}
           style={surface.surface}
         >
-          <Markdown text={text} split taskRefs onLink={onLink} image={inlineImage} />
+          <Markdown text={text} variant="chat" split taskRefs onLink={onLink} image={inlineImage} />
         </Pressable>
       )}
-      {hasTrace ? <TraceRow messageId={messageId} summary={trace} /> : null}
+      {hasTrace ? <TraceRow messageId={messageId} summary={trace} workedMs={workedMs} /> : null}
       {refs && refs.length > 0 && <RefChips refs={refs} taskStatus={taskStatus} />}
       {threads && threads.length > 0 && onOpenThread
         ? threads.map((t) => <AnchorThreadLine key={t.room} thread={t} align="left" onOpen={onOpenThread} />)
@@ -283,10 +281,10 @@ function dayWord(date: Date, now: Date): string {
 }
 
 const styles = StyleSheet.create({
-  mine: { alignSelf: "flex-end", alignItems: "flex-end", maxWidth: "80%" },
-  // A bubble holding a list, a quote or code gets the full 80%: sized to its words, its rows would be measured at one
+  mine: { alignSelf: "flex-end", alignItems: "flex-end", maxWidth: "70%" },
+  // A bubble holding a list, a quote or code gets the full 70%: sized to its words, its rows would be measured at one
   // width and drawn at another, and lines would spill out of it.
-  mineWide: { width: "80%", alignItems: "stretch" },
+  mineWide: { width: "70%", alignItems: "stretch" },
   rollupBadge: {
     alignSelf: "flex-start",
     borderRadius: 999,

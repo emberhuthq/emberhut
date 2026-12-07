@@ -513,3 +513,97 @@
     radial-gradient(90% 80% at 95% 15%, hsl(182 45% 45% / 0.35), transparent 60%),
     radial-gradient(120% 90% at 45% 120%, hsl(28 40% 55% / 0.3), transparent 62%);
 }
+
+/*
+ * Agent surfaces. While a turn runs the thread shows one phase word with a 2.2s linear shimmer
+ * beside a quiet dotted live mark (a 2s opacity wave, never a timer). Ask Home suggestions rise
+ * in with a 0.45s ease and a 0.06s stagger; helper chips enter from x -8, y 4 at 92% scale. The theme sets
+ * data-reduced-motion from the system setting too, so one selector stills them all.
+ */
+@keyframes eh-phase-shimmer {
+  from {
+    background-position: 120% center;
+  }
+  to {
+    background-position: -20% center;
+  }
+}
+
+.eh-phase-shimmer {
+  background-image: linear-gradient(
+    90deg,
+    var(--eh-text-tertiary) 0%,
+    var(--eh-text-tertiary) 40%,
+    var(--eh-text-primary) 50%,
+    var(--eh-text-tertiary) 60%,
+    var(--eh-text-tertiary) 100%
+  );
+  background-size: 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+  animation: eh-phase-shimmer 2.2s linear infinite;
+}
+
+@keyframes eh-live-wave {
+  0%,
+  100% {
+    opacity: 0.22;
+  }
+  35% {
+    opacity: 0.92;
+  }
+}
+
+.eh-live-mark circle {
+  fill: var(--eh-text-tertiary);
+}
+
+.eh-live-mark[data-working="true"] circle {
+  fill: var(--eh-text-primary);
+  animation: eh-live-wave 2s ease-in-out infinite;
+}
+
+@keyframes eh-rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.eh-rise-in {
+  animation: eh-rise-in 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes eh-chip-in {
+  from {
+    opacity: 0;
+    transform: translate(-8px, 4px) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.eh-chip-in {
+  animation: eh-chip-in 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+:root[data-reduced-motion="true"] .eh-phase-shimmer,
+:root[data-reduced-motion="true"] .eh-live-mark[data-working="true"] circle,
+:root[data-reduced-motion="true"] .eh-rise-in,
+:root[data-reduced-motion="true"] .eh-chip-in {
+  animation: none;
+}
+
+:root[data-reduced-motion="true"] .eh-phase-shimmer {
+  -webkit-text-fill-color: currentColor;
+  color: var(--eh-text-secondary);
+  background-image: none;
+}

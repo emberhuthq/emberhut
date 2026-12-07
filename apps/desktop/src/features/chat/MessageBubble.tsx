@@ -1,9 +1,11 @@
 import { useCallback, useState } from "react";
 import type { ChatFile, ChatMsg, MessageRef } from "@/api/types.ts";
 import { parseDeepLink, type DesktopRoute } from "@/app/routes.ts";
-import { Badge, ContextMenu, IconButton, LivingEmberMark, Markdown, cn, useToast, type MenuEntry, Icon } from "@/design-system/index.ts";
+import { Badge, ContextMenu, IconButton, Markdown, cn, useToast, type MenuEntry, Icon } from "@/design-system/index.ts";
 import type { ReplyTarget } from "@/state/workspaceStore.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
+import { CHAT_PROSE, recapLabel } from "./agent/agentSurfaces.ts";
+import { RecapLine, WorkedRecap } from "./agent/ThreadMarks.tsx";
 import { MessageAttachments } from "./MessageAttachments.tsx";
 import { EventBatch } from "./EventBatch.tsx";
 import { isRollup } from "./eventRows.ts";
@@ -32,9 +34,11 @@ export interface MessageBubbleProps {
   onExplainSimply?: (prompt: string) => void;
   onNavigate: (route: DesktopRoute) => void;
   onOpenExternal: (url: string) => void;
+  /** How long the agent worked on this reply (for the "Worked for" recap), when known. */
+  workedMs?: number | null;
 }
 
-/** Editorial chat turn row: calm open-canvas markdown for assistant replies and refined warm bubbles for user prompts. */
+/** A chat turn: avatar-less 16/26 prose for the assistant (with its "Worked for" recap), an r22 bubble for the user. */
 export function MessageBubble({
   message,
   authorLabel,
@@ -50,6 +54,7 @@ export function MessageBubble({
   onExplainSimply,
   onNavigate,
   onOpenExternal,
+  workedMs,
 }: MessageBubbleProps) {
   const store = useWorkspaceStoreApi();
   const issues = useWorkspace((s) => s.state?.issues);
@@ -286,52 +291,61 @@ export function MessageBubble({
     </div>
   );
 
-  const quickActionButtons = (
-    <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity duration-150 group-hover:opacity-100 focus-within:opacity-100">
-      <IconButton
-        size="sm"
-        variant="ghost"
-        aria-label="Reply to message"
-        tooltip="Reply"
-        icon={<Icon name="reply" className="h-3.5 w-3.5" />}
-        onClick={replyWhole}
-      />
-      <IconButton
-        size="sm"
-        variant="ghost"
-        aria-label={isPinned ? "Unpin message" : "Pin message"}
-        tooltip={isPinned ? "Unpin" : "Pin"}
-        icon={isPinned ? <Icon name="pin-off" className="h-3.5 w-3.5" /> : <Icon name="pin" className="h-3.5 w-3.5" />}
-        onClick={() => {
-          onPinToggle(message.id, isPinned).catch((err) => {
-            pushToast({
-              title: isPinned ? "Failed to unpin" : "Failed to pin",
-              description: err instanceof Error ? err.message : "Request failed",
-              tone: "danger",
-            });
-          });
-        }}
-      />
+  const statusBadges = (isPinned || isQueued || message.rollup) && (
+    <div className="flex flex-wrap items-center gap-1.5">
+      {message.rollup && (
+        <Badge
+          tone={
+            message.rollup.trigger === "done"
+              ? "success"
+              : message.rollup.trigger === "blocked" || message.rollup.trigger === "ask"
+                ? "warn"
+                : "accent"
+          }
+          variant="soft"
+          data-testid={`rollup-badge-${message.id}`}
+        >
+          {`Roll-up · ${message.rollup.key} · ${message.rollup.trigger}`}
+        </Badge>
+      )}
+      {isPinned && (
+        <Badge tone="accent" variant="soft" data-testid={`pinned-badge-${message.id}`}>
+          <Icon name="pin" weight="fill" className="mr-1 h-2.5 w-2.5" />
+          Pinned
+        </Badge>
+      )}
+      {isQueued && (
+        <Badge tone="warn" variant="soft" data-testid={`queued-badge-${message.id}`}>
+          Queued
+        </Badge>
+      )}
+    </div>
+  );
+
+  // Quiet actions (time, copy, quote): persisted turns only, revealed on hover or focus. Pin and
+  // branch live in the context menu.
+  const quietActions = (
+    <div
+      data-testid={`message-footer-${message.id}`}
+      className="flex items-center gap-0.5 opacity-0 transition-opacity duration-150 group-hover:opacity-100 focus-within:opacity-100"
+    >
+      <span className="mr-1.5 text-micro text-[var(--eh-text-tertiary)] tabular-nums">{message.time}</span>
       <IconButton
         size="sm"
         variant="ghost"
         aria-label="Copy message"
         tooltip={copied ? "Copied" : "Copy"}
-        icon={
-          copied ? <Icon name="check" className="h-3.5 w-3.5 text-[var(--eh-success)]" /> : <Icon name="copy" className="h-3.5 w-3.5" />
-        }
+        icon={copied ? <Icon name="check" className="h-4 w-4 text-[var(--eh-success)]" /> : <Icon name="copy" className="h-4 w-4" />}
         onClick={copyFullText}
       />
-      {onBranchAsTask && (
-        <IconButton
-          size="sm"
-          variant="ghost"
-          aria-label="Branch as task"
-          tooltip="Branch as task"
-          icon={<Icon name="git-branch" className="h-3.5 w-3.5" />}
-          onClick={() => onBranchAsTask(message)}
-        />
-      )}
+      <IconButton
+        size="sm"
+        variant="ghost"
+        aria-label="Quote in reply"
+        tooltip="Quote"
+        icon={<Icon name="quote" className="h-4 w-4" />}
+        onClick={replyWhole}
+      />
     </div>
   );
 
@@ -343,41 +357,22 @@ export function MessageBubble({
           data-chat-role="user"
           data-testid={`chat-message-${message.id}`}
           className={cn(
-            "group flex flex-col items-end gap-1 rounded-[12px] py-0.5 transition-all duration-200",
+            "group flex flex-col items-end gap-1 rounded-[var(--eh-radius-md)] transition-all duration-200",
             isHighlighted && "bg-[var(--eh-accent-soft)] px-2 ring-2 ring-[var(--eh-accent)]",
           )}
         >
-          <div className="flex max-w-[78%] min-w-0 items-end gap-1.5">
-            {quickActionButtons}
-            <div className="flex min-w-0 flex-col gap-2 rounded-[18px] rounded-br-[6px] border border-[var(--eh-bubble-mine-edge)] bg-[var(--eh-bubble-mine)] px-4 py-2.5 text-body leading-[1.58] text-[var(--eh-on-bubble-mine)] shadow-[var(--eh-shadow-xs)]">
-              {sharedQuoteBlock}
-              <Markdown
-                source={message.text}
-                onOpenLink={handleLink}
-                taskRefs
-                resolveTaskTitle={resolveTaskTitle}
-                className="text-body leading-[1.58]"
-              />
-              {sharedAttachments}
-              {sharedRefs}
-              {sharedThreads}
-            </div>
+          <div
+            data-testid={`user-bubble-${message.id}`}
+            className="flex max-w-[70%] min-w-0 flex-col gap-2 rounded-[var(--eh-radius-bubble)] border border-[var(--eh-bubble-mine-edge)] bg-[var(--eh-bubble-mine)] px-[16px] py-[10px] text-[var(--eh-on-bubble-mine)]"
+          >
+            {sharedQuoteBlock}
+            <Markdown source={message.text} onOpenLink={handleLink} taskRefs resolveTaskTitle={resolveTaskTitle} className={CHAT_PROSE} />
+            {sharedAttachments}
+            {sharedRefs}
+            {sharedThreads}
           </div>
-
-          <div className="flex flex-wrap items-center justify-end gap-2 px-1 text-micro tabular-nums text-[var(--eh-text-faint)]">
-            {isPinned && (
-              <Badge tone="accent" variant="soft" data-testid={`pinned-badge-${message.id}`}>
-                <Icon name="pin" weight="fill" className="mr-1 h-2.5 w-2.5" />
-                Pinned
-              </Badge>
-            )}
-            {isQueued && (
-              <Badge tone="warn" variant="soft" data-testid={`queued-badge-${message.id}`}>
-                Queued
-              </Badge>
-            )}
-            <span className="opacity-70 transition-opacity duration-150 group-hover:opacity-100">{message.time}</span>
-          </div>
+          {statusBadges}
+          {quietActions}
         </div>
       </ContextMenu>
     );
@@ -390,64 +385,49 @@ export function MessageBubble({
         data-chat-role="assistant"
         data-testid={`chat-message-${message.id}`}
         className={cn(
-          "group flex w-full flex-col items-start gap-1.5 rounded-[12px] py-1 transition-all duration-200",
+          "group flex w-full flex-col items-start gap-2 rounded-[var(--eh-radius-md)] transition-all duration-200",
           isHighlighted && "bg-[var(--eh-accent-soft)] px-2.5 ring-2 ring-[var(--eh-accent)]",
         )}
       >
-        <div className="flex w-full items-center gap-2">
-          <LivingEmberMark size={15} state="idle" />
-          <span className="text-caption font-semibold tracking-[-0.01em] text-[var(--eh-text)]">{authorLabel}</span>
-          <span className="text-micro tabular-nums text-[var(--eh-text-faint)]">{message.time}</span>
-          {message.rollup && (
-            <Badge
-              tone={
-                message.rollup.trigger === "done"
-                  ? "success"
-                  : message.rollup.trigger === "blocked" || message.rollup.trigger === "ask"
-                    ? "warn"
-                    : "accent"
-              }
-              variant="soft"
-              data-testid={`rollup-badge-${message.id}`}
+        {message.trace && (
+          <WorkedRecap label={recapLabel(workedMs ?? null, message.trace.steps)}>
+            <RecapLine icon="list-checks">
+              {message.trace.steps} {message.trace.steps === 1 ? "step" : "steps"}
+            </RecapLine>
+            {message.trace.files > 0 && (
+              <RecapLine icon="file-text">
+                Touched {message.trace.files} {message.trace.files === 1 ? "file" : "files"} (+{message.trace.added} −
+                {message.trace.removed})
+              </RecapLine>
+            )}
+            {message.trace.commands > 0 && (
+              <RecapLine icon="terminal">
+                Ran {message.trace.commands} {message.trace.commands === 1 ? "command" : "commands"}
+              </RecapLine>
+            )}
+            <button
+              type="button"
+              data-testid={`message-trace-${message.id}`}
+              onClick={() => onOpenTrace(message.id)}
+              className="inline-flex items-center gap-2 self-start text-[var(--eh-text-secondary)] transition-colors hover:text-[var(--eh-text-primary)]"
             >
-              {`Roll-up · ${message.rollup.key} · ${message.rollup.trigger}`}
-            </Badge>
-          )}
-          {isPinned && (
-            <Badge tone="accent" variant="soft" data-testid={`pinned-badge-${message.id}`}>
-              <Icon name="pin" weight="fill" className="mr-1 h-2.5 w-2.5" />
-              Pinned
-            </Badge>
-          )}
-          {isQueued && (
-            <Badge tone="warn" variant="soft" data-testid={`queued-badge-${message.id}`}>
-              Queued
-            </Badge>
-          )}
-        </div>
+              <Icon name="activity" className="h-3.5 w-3.5" />
+              Inspect the trace
+            </button>
+          </WorkedRecap>
+        )}
 
-        <div className="flex w-full min-w-0 flex-col gap-2 text-[var(--eh-text)]">
+        {statusBadges}
+
+        <div className="flex w-full min-w-0 flex-col gap-2 text-[var(--eh-text-primary)]">
           {sharedQuoteBlock}
-          <Markdown source={message.text} onOpenLink={handleLink} taskRefs resolveTaskTitle={resolveTaskTitle} />
+          <Markdown source={message.text} onOpenLink={handleLink} taskRefs resolveTaskTitle={resolveTaskTitle} className={CHAT_PROSE} />
           {sharedAttachments}
           {sharedRefs}
           {sharedThreads}
         </div>
 
-        <div data-testid={`message-footer-${message.id}`} className="flex items-center gap-1.5 pt-0.5">
-          {message.trace && (
-            <button
-              type="button"
-              data-testid={`message-trace-${message.id}`}
-              onClick={() => onOpenTrace(message.id)}
-              className="-ml-1.5 inline-flex items-center gap-1 rounded-[6px] px-1.5 py-0.5 text-micro text-[var(--eh-text-faint)] transition-colors duration-150 hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
-            >
-              <Icon name="activity" className="h-3 w-3" />
-              <span>{message.trace.steps} steps</span>
-            </button>
-          )}
-          {quickActionButtons}
-        </div>
+        <div className="-ml-1.5">{quietActions}</div>
       </div>
     </ContextMenu>
   );

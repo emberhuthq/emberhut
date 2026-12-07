@@ -535,7 +535,8 @@ const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center" },
   fill: { flex: 1 },
   center: { alignItems: "center", justifyContent: "center" },
-  field: { flexDirection: "row", alignItems: "flex-end", minHeight: 40, paddingHorizontal: 4, paddingVertical: 4 },
+  // 44 + 2×4: the 52pt single-row capsule.
+  field: { flexDirection: "row", alignItems: "flex-end", minHeight: 44, paddingHorizontal: 4, paddingVertical: 4 },
   input: { flex: 1, maxHeight: 140, paddingTop: 6, paddingBottom: 6, paddingHorizontal: 4 },
   inline: { width: inlineSize, height: inlineSize, alignItems: "center", justifyContent: "center" },
   send: { width: inlineSize, height: inlineSize, borderRadius: inlineSize / 2, alignItems: "center", justifyContent: "center" },

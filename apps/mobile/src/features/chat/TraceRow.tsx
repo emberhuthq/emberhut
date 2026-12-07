@@ -6,21 +6,23 @@ import { useMessageTrace } from "@/state/queries";
 import { monoFont, useTheme } from "@/theme";
 import { Icon, Text } from "@/ui";
 import { stepMark } from "./liveSteps";
+import { recapLabel } from "./agentSurfaces";
 import { classifyDiffLine, traceLayout, traceSummaryLine } from "./trace";
 
 const maxDiffLines = 60;
 const maxOutputLines = 20;
 
 /**
- * Collapsible inline execution trace rendered collapsed by default underneath an assistant answer
- * (`▸ N steps · M files changed +X −Y · K commands`). Tapping fetches `GET /api/messages/{id}/trace` lazily.
+ * The turn's recap, folded by default: "Worked for 1m 4s ▾" (or "Worked through N steps" when the time is unknown).
+ * Opening it fetches `GET /api/messages/{id}/trace` lazily and shows the steps.
  */
-export function TraceRow({ messageId, summary }: { messageId: number; summary: TraceSummary }) {
+export function TraceRow({ messageId, summary, workedMs }: { messageId: number; summary: TraceSummary; workedMs?: number | null }) {
   const { colors, radius, spacing } = useTheme();
   const reduced = useReducedMotion();
   const [open, setOpen] = useState(false);
   const query = useMessageTrace(messageId, open);
-  const label = traceSummaryLine(summary);
+  const label = recapLabel(workedMs, summary.steps);
+  const detail = traceSummaryLine(summary);
 
   return (
     <Animated.View layout={reduced ? undefined : LinearTransition.duration(160)} style={[traceLayout.root, { gap: spacing.xs }]}>
@@ -29,7 +31,7 @@ export function TraceRow({ messageId, summary }: { messageId: number; summary: T
         hitSlop={6}
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
-        accessibilityLabel={`${label}, ${open ? "collapse trace" : "expand trace"}`}
+        accessibilityLabel={`${label}, ${detail}, ${open ? "hide the steps" : "show the steps"}`}
         style={({ pressed }) => [
           traceLayout.toggle,
           {
@@ -41,10 +43,10 @@ export function TraceRow({ messageId, summary }: { messageId: number; summary: T
           },
         ]}
       >
-        <Icon name={open ? "chevron-down" : "chevron-forward"} size={12} color={colors.textTertiary} />
-        <Text variant="footnote" tone="secondary" numberOfLines={1} style={traceLayout.wrapText}>
+        <Text variant="chat" tone="secondary" numberOfLines={1} style={traceLayout.wrapText}>
           {label}
         </Text>
+        <Icon name={open ? "chevron-up" : "chevron-down"} size={14} color={colors.textSecondary} />
       </Pressable>
 
       {open ? (
@@ -63,6 +65,9 @@ export function TraceRow({ messageId, summary }: { messageId: number; summary: T
             },
           ]}
         >
+          <Text variant="footnote" tone="tertiary" style={traceLayout.wrapText}>
+            {detail}
+          </Text>
           {query.data ? (
             <TraceDetailBody trace={query.data} />
           ) : query.isError ? (

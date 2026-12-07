@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { Live, LiveActivityGroup, LiveSubagent } from "@/api/types.ts";
+import type { Live, LiveActivityGroup } from "@/api/types.ts";
 import { LIVE_STEP_KIND } from "@/api/wire.ts";
-import { ActivityLoader, Badge, Markdown, cn, useTheme, Icon } from "@/design-system/index.ts";
-import { TextPacer, chronicleHeaderLabel, formatElapsedSince } from "./pacer.ts";
+import { Markdown, cn, useTheme, Icon } from "@/design-system/index.ts";
+import { CHAT_PROSE, helperIdentity, helperStatusWord, phaseWord } from "./agent/agentSurfaces.ts";
+import { HelperChip, PhaseWord } from "./agent/ThreadMarks.tsx";
+import { TextPacer } from "./pacer.ts";
 
 export interface LiveTurnViewProps {
   live: Live;
@@ -14,64 +16,24 @@ function groupIcon(kind: LiveActivityGroup["kind"]) {
   switch (kind) {
     case "read":
     case "edit":
-      return <Icon name="file-text" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" aria-hidden="true" />;
+      return <Icon name="file-text" className="h-3.5 w-3.5 text-[var(--eh-text-tertiary)]" aria-hidden="true" />;
     case "search":
-      return <Icon name="search" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" aria-hidden="true" />;
+      return <Icon name="search" className="h-3.5 w-3.5 text-[var(--eh-text-tertiary)]" aria-hidden="true" />;
     case "run":
-      return <Icon name="terminal" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" aria-hidden="true" />;
+      return <Icon name="terminal" className="h-3.5 w-3.5 text-[var(--eh-text-tertiary)]" aria-hidden="true" />;
     case "web":
-      return <Icon name="globe" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" aria-hidden="true" />;
+      return <Icon name="globe" className="h-3.5 w-3.5 text-[var(--eh-text-tertiary)]" aria-hidden="true" />;
     case "subagent":
-      return <Icon name="bot" className="h-3.5 w-3.5 text-[var(--eh-accent)]" aria-hidden="true" />;
+      return <Icon name="bot" className="h-3.5 w-3.5 text-[var(--eh-text-tertiary)]" aria-hidden="true" />;
     default:
-      return <Icon name="wrench" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" aria-hidden="true" />;
+      return <Icon name="wrench" className="h-3.5 w-3.5 text-[var(--eh-text-tertiary)]" aria-hidden="true" />;
   }
 }
 
-function SubagentCard({ agent, expanded, onToggle }: { agent: LiveSubagent; expanded: boolean; onToggle: () => void }) {
-  const tone = agent.status === "failed" ? "danger" : agent.status === "done" ? "success" : "info";
-  return (
-    <div
-      data-testid={`subagent-card-${agent.id}`}
-      className="rounded-[12px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]/65 p-2.5 transition-colors duration-150"
-    >
-      <button type="button" onClick={onToggle} aria-expanded={expanded} className="flex w-full items-center gap-2 text-left">
-        <Badge tone={tone} dot>
-          {agent.status === "running" ? "Running" : agent.status === "done" ? "Done" : "Failed"}
-        </Badge>
-        <span className="min-w-0 flex-1 truncate text-caption font-semibold text-[var(--eh-text)]">{agent.role}</span>
-        {typeof agent.toolCount === "number" && (
-          <span className="text-micro tabular-nums text-[var(--eh-text-faint)]">{agent.toolCount} tools</span>
-        )}
-        {expanded ? (
-          <Icon name="chevron-down" className="h-3.5 w-3.5 text-[var(--eh-text-faint)]" />
-        ) : (
-          <Icon name="chevron-right" className="h-3.5 w-3.5 text-[var(--eh-text-faint)]" />
-        )}
-      </button>
-
-      {agent.currentStep && <p className="mt-1 truncate text-caption text-[var(--eh-text-muted)]">{agent.currentStep}</p>}
-
-      {expanded && (
-        <div className="mt-2 flex flex-col gap-1 border-t border-[var(--eh-border-subtle)] pt-1.5 text-micro text-[var(--eh-text-faint)]">
-          {agent.model && <span className="font-mono">Model: {agent.model}</span>}
-          {(agent.recentSteps ?? []).map((step, i) => (
-            <div key={`${agent.id}-s-${i}`} className="truncate">
-              • {step}
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-/** Chronicle Spine + frame-paced progressive reply stream for active SSE v3 turns. */
+/** The working turn: one phase word, helper chips, an optional step trail, and the frame-paced reply stream. */
 export function LiveTurnView({ live, onOpenLink, resolveTaskTitle }: LiveTurnViewProps) {
   const { reducedMotion } = useTheme();
   const [trailOpen, setTrailOpen] = useState(false);
-  const [openSubagents, setOpenSubagents] = useState<Record<string, boolean>>({});
-  const [nowMs, setNowMs] = useState(() => Date.now());
   const pacerRef = useRef<TextPacer | null>(null);
   if (!pacerRef.current) pacerRef.current = new TextPacer();
 
@@ -79,11 +41,6 @@ export function LiveTurnView({ live, onOpenLink, resolveTaskTitle }: LiveTurnVie
     pacerRef.current!.sync(live.turn ?? null, live.text, reducedMotion);
     return pacerRef.current!.visible();
   });
-
-  useEffect(() => {
-    const id = setInterval(() => setNowMs(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, []);
 
   useEffect(() => {
     const pacer = pacerRef.current!;
@@ -103,107 +60,67 @@ export function LiveTurnView({ live, onOpenLink, resolveTaskTitle }: LiveTurnVie
     return () => cancelAnimationFrame(rafId);
   }, [live.turn, live.text, reducedMotion]);
 
-  const headerLabel = chronicleHeaderLabel(live.doing, live.thinkingHeading);
-  const elapsed = formatElapsedSince(live.startedAt, nowMs);
+  const label = phaseWord(live);
   const visibleSteps = useMemo(() => (live.steps ?? []).filter((s) => s.kind !== LIVE_STEP_KIND.thinking), [live.steps]);
   const groups = live.groups ?? [];
   const subagents = live.subagents ?? [];
   const hasDetails = Boolean(live.thinking?.trim()) || groups.length > 0 || visibleSteps.length > 0;
+  const detailCount = groups.length > 0 ? groups.length : visibleSteps.length;
 
   return (
-    <div data-testid="live-turn-spine" className="flex w-full flex-col gap-2.5 py-1">
-      {/* Whisper-quiet Chronicle Spine Header + Expandable Trail */}
-      <div className="flex flex-col gap-2">
-        <div className="flex items-center justify-between gap-2 rounded-[10px] px-1.5 py-1 transition-colors duration-150 hover:bg-[var(--eh-hover)]">
-          <ActivityLoader
-            size="md"
-            label={headerLabel}
-            elapsed={elapsed}
-            className="min-w-0 flex-1"
-            data-testid="live-turn-activity-loader"
-          />
-          {hasDetails && (
-            <button
-              type="button"
-              onClick={() => setTrailOpen((v) => !v)}
-              aria-expanded={trailOpen}
-              className="inline-flex shrink-0 items-center gap-1 rounded-[7px] px-2 py-0.5 text-micro font-medium text-[var(--eh-text-faint)] transition-colors duration-150 hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
-            >
-              <span>{groups.length > 0 ? `${groups.length} groups` : `${visibleSteps.length} steps`}</span>
-              {trailOpen ? <Icon name="chevron-down" className="h-3 w-3" /> : <Icon name="chevron-right" className="h-3 w-3" />}
-            </button>
-          )}
-        </div>
-
-        {/* Subagent Branch Cards */}
-        {subagents.length > 0 && (
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {subagents.map((sub) => (
-              <SubagentCard
-                key={sub.id}
-                agent={sub}
-                expanded={Boolean(openSubagents[sub.id])}
-                onToggle={() => setOpenSubagents((prev) => ({ ...prev, [sub.id]: !prev[sub.id] }))}
-              />
-            ))}
-          </div>
-        )}
-
-        {/* Chronicle Spine Drawer */}
-        {trailOpen && hasDetails && (
-          <div
-            data-testid="chronicle-spine-drawer"
-            className="ml-2 flex flex-col gap-1.5 border-l-2 border-[var(--eh-border-subtle)] pl-3 text-caption"
+    <div data-testid="live-turn-spine" className="flex w-full flex-col gap-3">
+      {/* One shimmering phase word beside the quiet live mark; no timer while working. */}
+      <div className="flex items-center gap-2">
+        <PhaseWord label={label} testId="live-turn-phase" className="min-w-0 flex-1" />
+        {hasDetails && (
+          <button
+            type="button"
+            onClick={() => setTrailOpen((v) => !v)}
+            aria-expanded={trailOpen}
+            aria-label={`${trailOpen ? "Hide" : "Show"} ${detailCount} ${detailCount === 1 ? "step" : "steps"}`}
+            className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-caption text-[var(--eh-text-tertiary)] transition-colors duration-150 hover:bg-[var(--eh-control-fill)] hover:text-[var(--eh-text-primary)]"
           >
-            {live.thinking?.trim() && (
-              <div className="rounded-[9px] bg-[var(--eh-surface-raised)]/60 px-3 py-2">
-                <div className="mb-1 flex items-center gap-1.5 text-micro font-semibold uppercase tracking-[0.04em] text-[var(--eh-text-faint)]">
-                  <Icon name="sparkles" className="h-3 w-3 text-[var(--eh-info)]" />
-                  <span>{live.thinkingHeading ?? "Reasoning"}</span>
-                </div>
-                <p className="whitespace-pre-wrap text-caption leading-[1.5] text-[var(--eh-text-muted)]">{live.thinking}</p>
-              </div>
-            )}
-
-            {groups.length > 0
-              ? groups.map((g) => (
-                  <div
-                    key={g.id}
-                    className="flex items-start justify-between gap-2 rounded-[8px] px-2.5 py-1.5 transition-colors hover:bg-[var(--eh-hover)]"
-                  >
-                    <div className="flex min-w-0 items-center gap-2">
-                      {groupIcon(g.kind)}
-                      <span className="truncate text-[var(--eh-text)]">{g.summary}</span>
-                    </div>
-                    <Badge tone={g.status === "failed" ? "danger" : g.status === "done" ? "success" : "info"} variant="soft">
-                      {g.count}
-                    </Badge>
-                  </div>
-                ))
-              : visibleSteps.map((step) => (
-                  <div
-                    key={step.id}
-                    className="flex items-start justify-between gap-2 rounded-[8px] px-2.5 py-1.5 transition-colors hover:bg-[var(--eh-hover)]"
-                  >
-                    <span
-                      className={cn(
-                        "min-w-0 flex-1 truncate",
-                        step.status === "done" ? "text-[var(--eh-text-muted)]" : "text-[var(--eh-text)]",
-                      )}
-                    >
-                      {step.label}
-                    </span>
-                    <span className="shrink-0 text-micro text-[var(--eh-text-faint)]">{step.status}</span>
-                  </div>
-                ))}
-          </div>
+            <span className="tabular-nums">{detailCount}</span>
+            <Icon name="chevron-down" className={cn("h-3 w-3 transition-transform duration-200", trailOpen && "rotate-180")} />
+          </button>
         )}
       </div>
 
-      {/* Streaming Assistant Editorial Canvas Reply */}
+      {/* Helpers: hue disc + glyph identity, a plain status word. */}
+      {subagents.length > 0 && (
+        <div data-testid="live-turn-helpers" className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          {subagents.map((sub) => {
+            const id = helperIdentity(sub.id);
+            return <HelperChip key={sub.id} name={sub.role} hue={id.hue} glyph={id.glyph} status={helperStatusWord(sub)} />;
+          })}
+        </div>
+      )}
+
+      {trailOpen && hasDetails && (
+        <div
+          data-testid="chronicle-spine-drawer"
+          className="ml-[9px] flex flex-col gap-2 border-l border-[var(--eh-border-default)] py-0.5 pl-[18px] text-body text-[var(--eh-text-tertiary)]"
+        >
+          {live.thinking?.trim() && <p className="line-clamp-4 whitespace-pre-wrap">{live.thinking}</p>}
+          {groups.length > 0
+            ? groups.map((g) => (
+                <div key={g.id} className="flex min-w-0 items-center gap-2">
+                  {groupIcon(g.kind)}
+                  <span className="truncate">{g.summary}</span>
+                  {g.count > 1 && <span className="shrink-0 text-caption tabular-nums">{g.count}</span>}
+                </div>
+              ))
+            : visibleSteps.map((step) => (
+                <div key={step.id} className={cn("truncate", step.status !== "done" && "text-[var(--eh-text-secondary)]")}>
+                  {step.label}
+                </div>
+              ))}
+        </div>
+      )}
+
       {revealedText.length > 0 && (
-        <div data-testid="streaming-bubble" className="w-full py-0.5 text-body text-[var(--eh-text)]">
-          <Markdown source={revealedText} onOpenLink={onOpenLink} taskRefs resolveTaskTitle={resolveTaskTitle} />
+        <div data-testid="streaming-bubble" className="w-full text-[var(--eh-text-primary)]">
+          <Markdown source={revealedText} onOpenLink={onOpenLink} taskRefs resolveTaskTitle={resolveTaskTitle} className={CHAT_PROSE} />
         </div>
       )}
     </div>

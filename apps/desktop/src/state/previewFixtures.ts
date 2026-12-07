@@ -1,4 +1,5 @@
 import type {
+  Approval,
   ChatMsg,
   EmberModel,
   EmberhutState,
@@ -8,6 +9,7 @@ import type {
   RoomAccountPage,
   RoomRow,
   RoomTargetPage,
+  WorkRow,
 } from "@/api/types.ts";
 import {
   PREVIEW_ACCOUNTS,
@@ -242,12 +244,12 @@ export const PREVIEW_PINNED_BY_ROOM: Record<number, readonly PinnedMessage[]> = 
 
 export const PREVIEW_LIVE_TURN: Live = {
   turn: 14,
-  doing: "Inspecting Chronicle Spine & SplitPane layout metrics",
-  thinkingHeading: "Verifying Chronicle Spine and plan dock alignment",
+  doing: "Running the layout checks",
+  thinkingHeading: "Checking the plan dock alignment",
   thinking:
     "Checking header deduplication when a thinking heading matches generic working copy, verifying subagent cards stay compact at 2-column width, and confirming frame-paced streaming reveals smoothly.",
   startedAt: new Date(Date.now() - 28_000).toISOString(),
-  text: "Auditing the live stream components now:\n\n- **Chronicle Spine**: header shows the active thinking heading with an elapsed clock.\n- **Plan Dock**: tracks structured step progress directly above the composer.",
+  text: "Auditing the live stream components now:\n\n- **Phase word**: one shimmering word beside the live mark, with no clock.\n- **Plan Dock**: tracks structured step progress directly above the composer.",
   steps: [
     {
       id: "step-1",
@@ -309,6 +311,45 @@ export const PREVIEW_LIVE_TURN: Live = {
     { id: "p2", title: "Render Chronicle Spine & Plan Dock", status: "in_progress", activeLabel: "Checking subagent cards & pacing" },
     { id: "p3", title: "Verify quoting, pinning, and queue controls", status: "pending" },
   ],
+};
+
+/** `?demo=approval`: a pending approval that asks in the main room. */
+export const PREVIEW_INLINE_APPROVAL: Approval = {
+  id: 7101,
+  agent: "ember",
+  agentName: "Ember",
+  kind: "post",
+  target: "#design-review",
+  summary: "Post the release notes to #design-review",
+  text: "Shares the alpha 14 notes with the design channel; nothing else is sent.",
+  payloadHash: "sha256:5a1c0b7e2f9d4c3a8b6e1f0d2c4b6a8e9f1d3c5b7a9e0f2d4c6b8a0e1f3d5c7b",
+  approver: "owner",
+  state: "pending",
+  createdAt: "2026-12-03T06:40:00Z",
+};
+
+/** `?demo=approval`: the reply that asks for it, finished after 1m 4s of work. */
+export const PREVIEW_RECAP_REPLY: ChatMsg = {
+  id: 104,
+  mine: false,
+  time: "09:42",
+  at: "2026-12-03T06:42:04Z",
+  text: "Done. The release notes are drafted and the changelog is grouped by area.\n\n- **Desktop**: Ask Home, the phase word and the inline cards.\n- **Mobile**: matching bubbles, recap and the Needs you card.\n\nPosting them needs your approval below.",
+  trace: { steps: 5, files: 3, added: 96, removed: 14, commands: 2 },
+};
+
+/** `?demo=question`: a task that asks the owner to pick between options. */
+export const PREVIEW_INLINE_QUESTION: WorkRow = {
+  id: "task-7201",
+  kind: "task",
+  task: 7201,
+  title: "Choose the composer placeholder",
+  who: "Ember",
+  state: "needs_you",
+  ask: "Which placeholder should the Ask Home composer use?",
+  options: ["Work on anything", "What's on your mind?", "Ask, plan or hand off a task"],
+  need: "choose",
+  asked: "2026-12-03T06:41:00Z",
 };
 
 export const PREVIEW_QUEUED: readonly QueuedMessage[] = [
@@ -416,7 +457,10 @@ export const PREVIEW_ROOM_ACCOUNT: RoomAccountPage = {
 
 export function buildPreviewState(roomId = 1, demoMode: string | null = null): EmberhutState {
   const showLiveDemo = demoMode === "live" || demoMode === "queue";
-  const baseChat = [...(PREVIEW_MESSAGES_BY_ROOM[roomId] ?? [])];
+  const baseChat =
+    demoMode === "ask"
+      ? []
+      : [...(PREVIEW_MESSAGES_BY_ROOM[roomId] ?? []), ...(demoMode === "approval" && roomId === 1 ? [PREVIEW_RECAP_REPLY] : [])];
   const queuedMessages: ChatMsg[] =
     demoMode === "queue" && roomId === 1
       ? PREVIEW_QUEUED.map((q) => ({
@@ -465,6 +509,8 @@ export function buildPreviewState(roomId = 1, demoMode: string | null = null): E
     roomNotifications: PREVIEW_ROOMS.find((r) => r.id === roomId)?.notifications ?? null,
     voice: true,
     needs: { total: 3, tasks: 2, sessions: 0, approvals: 1, later: 1 },
+    ...(demoMode === "approval" ? { approvals: [PREVIEW_INLINE_APPROVAL] } : {}),
+    ...(demoMode === "question" ? { working: [PREVIEW_INLINE_QUESTION] } : {}),
     projects: [...PREVIEW_EXTRA_PROJECTS],
     areas: [...PREVIEW_AREAS],
     todos: [...PREVIEW_TODOS],

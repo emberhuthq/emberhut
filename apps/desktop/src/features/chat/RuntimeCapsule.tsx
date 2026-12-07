@@ -120,8 +120,9 @@ export function RuntimeCapsule({ roomId, isMac, variant = "capsule", popoverSide
       )}
       <span
         className={cn(
-          "max-w-[160px] truncate text-caption font-medium",
-          unavailableModel ? "text-[var(--eh-warn)]" : isInline ? "text-[var(--eh-text-muted)]" : "text-[var(--eh-text)]",
+          "max-w-[160px] truncate font-medium",
+          isInline ? "text-body" : "text-caption",
+          unavailableModel ? "text-[var(--eh-warn)]" : isInline ? "text-[var(--eh-text-secondary)]" : "text-[var(--eh-text)]",
         )}
       >
         {model?.label ?? "Default model"}
@@ -142,7 +143,7 @@ export function RuntimeCapsule({ roomId, isMac, variant = "capsule", popoverSide
       open={open}
       onOpenChange={(next) => store.getState().setRuntimePopoverOpen(next)}
       side={popoverSide}
-      align={isInline ? "start" : "end"}
+      align="end"
       trigger={({ toggle, ...aria }) => (
         <Tooltip content={`Model & runtime (${isMac ? "⌘." : "Ctrl+."})`}>
           <button
@@ -150,18 +151,18 @@ export function RuntimeCapsule({ roomId, isMac, variant = "capsule", popoverSide
             data-testid="room-runtime-capsule"
             onClick={toggle}
             className={cn(
-              "inline-flex h-7 items-center rounded-[8px] transition-colors duration-150",
+              "inline-flex items-center transition-colors duration-150",
               isInline
                 ? cn(
-                    "px-2",
+                    "h-[36px] rounded-full px-[12px]",
                     limitedAccount
                       ? "bg-[var(--eh-danger-soft)]"
                       : offlineHut || unavailableModel
                         ? "bg-[var(--eh-warn-soft)]"
-                        : "hover:bg-[var(--eh-hover)]",
+                        : "hover:bg-[var(--eh-control-fill)]",
                   )
                 : cn(
-                    "border px-2.5",
+                    "h-7 rounded-[8px] border px-2.5",
                     limitedAccount
                       ? "border-[var(--eh-danger)] bg-[var(--eh-danger-soft)]"
                       : offlineHut || unavailableModel
