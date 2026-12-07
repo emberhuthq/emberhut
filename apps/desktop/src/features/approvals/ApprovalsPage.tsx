@@ -313,7 +313,7 @@ export function ApprovalsPage() {
               <EmptyState
                 icon={<Icon name="shield-check" className="h-5 w-5" />}
                 title="Select an approval to inspect"
-                description="Choose any agent request on the left to review its exact text, checksums, and authorization controls."
+                description="Choose any request on the left to review what it asks to do and approve or reject it."
               />
             )}
           </div>

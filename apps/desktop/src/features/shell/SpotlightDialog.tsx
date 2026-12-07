@@ -85,8 +85,8 @@ export function SpotlightDialog({ isMac, devToolsEnabled = false }: SpotlightDia
       {
         id: "cmd-theme",
         section: "Commands",
-        label: scheme === "dark" ? "Switch to Paper Light" : "Switch to Paper Dark",
-        subtitle: "Toggle light/dark appearance",
+        label: scheme === "dark" ? "Switch to light theme" : "Switch to dark theme",
+        subtitle: "Toggle light or dark appearance",
         icon:
           scheme === "dark" ? (
             <Icon name="sun" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />
@@ -106,7 +106,7 @@ export function SpotlightDialog({ isMac, devToolsEnabled = false }: SpotlightDia
       {
         id: "cmd-busy-mode",
         section: "Commands",
-        label: `Busy Send Mode: ${busySendMode === "interrupt" ? "Switch to Queue" : "Switch to Interrupt & send"}`,
+        label: `Message queue mode: ${busySendMode === "interrupt" ? "Switch to Queue" : "Switch to Interrupt & send"}`,
         subtitle: "Control what Enter does while an answer is streaming",
         icon: <Icon name="command" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />,
         run: () => {
@@ -120,8 +120,8 @@ export function SpotlightDialog({ isMac, devToolsEnabled = false }: SpotlightDia
       {
         id: "cmd-context-indicator",
         section: "Commands",
-        label: `Context Indicator: ${showContextIndicator ? "Hide" : "Show"}`,
-        subtitle: "Toggle the compact context window ring in the room composer",
+        label: `Context indicator: ${showContextIndicator ? "Hide" : "Show"}`,
+        subtitle: "Toggle the compact context window ring in the composer",
         icon: <Icon name="command" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />,
         run: () => {
           store
@@ -134,8 +134,8 @@ export function SpotlightDialog({ isMac, devToolsEnabled = false }: SpotlightDia
       {
         id: "cmd-connect",
         section: "Commands",
-        label: "Connect or Switch Hut…",
-        subtitle: "Open connection settings & local hut sidecar controls",
+        label: "Connect or switch device…",
+        subtitle: "Open device pairing and local service settings",
         icon: <Icon name="plug-zap" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />,
         run: () => {
           store.getState().navigate({ kind: "connect" });
@@ -245,7 +245,7 @@ export function SpotlightDialog({ isMac, devToolsEnabled = false }: SpotlightDia
         id: "view-connections",
         section: "Views",
         label: "Connections",
-        subtitle: "Capability plane: model accounts, apps, plugins, Chrome profiles, and MCP servers.",
+        subtitle: "Connected apps, model accounts, plugins, and integrations.",
         icon: <Icon name="plug-zap" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />,
         run: () => {
           store.getState().navigate({ kind: "settings", pane: "connections" });
@@ -300,12 +300,29 @@ export function SpotlightDialog({ isMac, devToolsEnabled = false }: SpotlightDia
 
   const filtered = useMemo(() => {
     const trimmed = query.trim();
-    const matched = allItems.filter((item) => fuzzyMatch(trimmed, [item.label, item.subtitle, item.section, item.badge]));
     if (!trimmed) {
-      return matched.slice(0, 14);
+      const preferredIds = devToolsEnabled
+        ? ["room-1", "view-needs", "view-tasks", "view-machines", "view-note", "view-dark", "view-settings", "cmd-gallery"]
+        : ["room-1", "view-needs", "view-tasks", "view-machines", "view-note", "view-dark", "view-settings", "cmd-sidebar"];
+      const byId = new Map(allItems.map((item) => [item.id, item]));
+      const curated: SpotlightEntry[] = [];
+      for (const id of preferredIds) {
+        const hit = byId.get(id);
+        if (hit) curated.push(hit);
+      }
+      if (curated.length < 8) {
+        for (const item of allItems) {
+          if (curated.length >= 8) break;
+          if (!curated.some((c) => c.id === item.id)) {
+            curated.push(item);
+          }
+        }
+      }
+      return curated.slice(0, 8);
     }
+    const matched = allItems.filter((item) => fuzzyMatch(trimmed, [item.label, item.subtitle, item.section, item.badge]));
     return matched.slice(0, 24);
-  }, [allItems, query]);
+  }, [allItems, devToolsEnabled, query]);
 
   const safeIdx = filtered.length === 0 ? -1 : Math.min(selectedIdx, filtered.length - 1);
 
@@ -414,7 +431,7 @@ export function SpotlightDialog({ isMac, devToolsEnabled = false }: SpotlightDia
               );
             })
           )}
-          <PluginSlot slot="command.palette" context={{ query, onClose: close }} className="mt-2" />
+          {query.trim().length > 0 && <PluginSlot slot="command.palette" context={{ query, onClose: close }} className="mt-2" />}
         </div>
 
         <div className="flex items-center justify-between border-t border-[var(--eh-border-subtle)] px-3.5 py-2 text-[11px] text-[var(--eh-text-faint)]">

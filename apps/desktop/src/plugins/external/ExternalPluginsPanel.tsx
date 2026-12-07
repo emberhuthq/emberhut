@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ExternalPluginRecord, PluginDescriptor, PluginLiveEvent } from "@/api/types/plugins.ts";
-import { Badge, Button, Card, CardBody, CardDescription, CardHeader, CardTitle, Icon, Input } from "@/design-system/index.ts";
+import { Badge, Button, Card, CardBody, CardDescription, CardHeader, CardTitle, EmptyState, Icon, Input } from "@/design-system/index.ts";
 import { PluginSettingsCard } from "@/plugins/PluginSettingsKit.tsx";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 
@@ -242,6 +242,32 @@ export default function ExternalPluginsPanel() {
           )}
         </CardBody>
       </Card>
+
+      {!loadingList && records.length === 0 && !preview && (
+        <Card data-testid="external-plugins-empty">
+          <CardBody className="py-5">
+            <EmptyState
+              icon={<Icon name="plug" className="h-5 w-5 text-[var(--eh-accent)]" />}
+              title="No external plugins attached yet"
+              description="Enter a local loopback plugin endpoint above and run Probe preview to inspect its permissions before installing."
+              action={
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => {
+                    if (!endpointUrl.trim()) {
+                      setEndpointUrl("http://127.0.0.1:43120");
+                    }
+                    loadList().catch(() => undefined);
+                  }}
+                >
+                  Refresh plugin list
+                </Button>
+              }
+            />
+          </CardBody>
+        </Card>
+      )}
 
       {records.map((r) => (
         <PluginSettingsCard

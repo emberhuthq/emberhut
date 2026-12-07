@@ -790,6 +790,11 @@ export function NeedsYouPage({ onOpenExternal }: NeedsYouPageProps) {
   const focusedLaterCount = activeSingleProjectKey
     ? allItems.filter((it) => it.horizon === "later" && it.projectKey === activeSingleProjectKey).length
     : 0;
+  const isCompletelyEmpty = allItems.length === 0 && !isFocused;
+  const showProjectPillsBar =
+    (!isCompletelyEmpty && (activeProjectPills.length > 1 || projectFilter !== "all" || isFocused)) || approvalsSummary.total > 0;
+  const showLeftQueueAside =
+    Boolean(activeSingleProjectKey) || splitSections.orderedActiveItems.length > 0 || splitSections.laterItems.length > 0;
 
   const closeSweep = useCallback(() => {
     setFocusSweepOpen(false);
@@ -840,10 +845,19 @@ export function NeedsYouPage({ onOpenExternal }: NeedsYouPageProps) {
     <div data-testid="needs-you-page" className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-[var(--eh-surface)]">
       {/* Unified Header Toolbar */}
       <div className={cn(BAR_CLS, "flex-wrap gap-2 pr-4")}>
-        <div className="flex min-w-0 items-center justify-between gap-3 border-r border-[var(--eh-border-subtle)] px-4 py-2.5 md:w-[344px] md:shrink-0">
+        <div
+          className={cn(
+            "flex min-w-0 items-center justify-between gap-3 px-4 py-2.5",
+            showLeftQueueAside && "border-r border-[var(--eh-border-subtle)] md:w-[344px] md:shrink-0",
+          )}
+        >
           <div className="flex items-center gap-2">
             <h1 className="text-[14.5px] font-semibold tracking-[-0.015em] text-[var(--eh-text)]">Needs you</h1>
-            {isFocused ? (
+            {isCompletelyEmpty ? (
+              <Badge tone="success" dot data-testid="header-urgent-count">
+                All clear
+              </Badge>
+            ) : isFocused ? (
               <Badge tone="accent" data-testid="header-urgent-count">
                 {splitSections.orderedActiveItems.length} in focus
               </Badge>
@@ -857,161 +871,167 @@ export function NeedsYouPage({ onOpenExternal }: NeedsYouPageProps) {
               </Badge>
             )}
           </div>
-          <span className="text-[11px] text-[var(--eh-text-faint)] tabular-nums">
-            {isFocused
-              ? focusedProjectMeta?.name
-              : totalLaterCount > 0
-                ? `${totalActiveCount} active · ${totalLaterCount} later`
-                : `${totalActiveCount} active`}
-          </span>
+          {!isCompletelyEmpty && (
+            <span className="text-[11px] text-[var(--eh-text-faint)] tabular-nums">
+              {isFocused
+                ? focusedProjectMeta?.name
+                : totalLaterCount > 0
+                  ? `${totalActiveCount} active · ${totalLaterCount} later`
+                  : `${totalActiveCount} active`}
+            </span>
+          )}
         </div>
 
-        <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2 px-4 py-2">
-          <span className="text-[11.5px] text-[var(--eh-text-faint)] tabular-nums">
-            {selectedActiveIndex >= 0
-              ? `${selectedActiveIndex + 1} of ${splitSections.orderedActiveItems.length} ${isFocused ? "in focus" : "active"}`
-              : singleProjectCleared && focusedProjectMeta
-                ? `${focusedProjectMeta.name} clear`
-                : `${splitSections.orderedActiveItems.length} active`}
-          </span>
+        {!isCompletelyEmpty && (
+          <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2 px-4 py-2">
+            <span className="text-[11.5px] text-[var(--eh-text-faint)] tabular-nums">
+              {selectedActiveIndex >= 0
+                ? `${selectedActiveIndex + 1} of ${splitSections.orderedActiveItems.length} ${isFocused ? "in focus" : "active"}`
+                : singleProjectCleared && focusedProjectMeta
+                  ? `${focusedProjectMeta.name} clear`
+                  : `${splitSections.orderedActiveItems.length} active`}
+            </span>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <SegmentedControl
-              size="sm"
-              aria-label="Filter by decision weight"
-              value={weightFilter}
-              onChange={(next) => {
-                setWeightFilter(next);
-                setSelectedItemId(null);
-              }}
-              options={[
-                { value: "all", label: "All" },
-                { value: "quick", label: "Quick approvals" },
-                { value: "choices", label: "Choices" },
-                { value: "only-you", label: "Only you" },
-              ]}
-            />
+            <div className="flex flex-wrap items-center gap-2">
+              <SegmentedControl
+                size="sm"
+                aria-label="Filter by decision weight"
+                value={weightFilter}
+                onChange={(next) => {
+                  setWeightFilter(next);
+                  setSelectedItemId(null);
+                }}
+                options={[
+                  { value: "all", label: "All" },
+                  { value: "quick", label: "Quick approvals" },
+                  { value: "choices", label: "Choices" },
+                  { value: "only-you", label: "Only you" },
+                ]}
+              />
 
-            <Button
-              size="sm"
-              variant="secondary"
-              shortcut="F"
-              data-testid="focus-sweep-btn"
-              iconLeft={<Icon name="target" className="h-3.5 w-3.5" aria-hidden="true" />}
-              onClick={() => {
-                setFocusSweepIdx(0);
-                setFocusSweepOpen(true);
-                setHoldNotice(null);
-              }}
-            >
-              {isFocused && focusedProjectMeta ? `Sweep ${focusedProjectMeta.name}` : "Focus Sweep"}
-            </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                shortcut="F"
+                data-testid="focus-sweep-btn"
+                iconLeft={<Icon name="target" className="h-3.5 w-3.5" aria-hidden="true" />}
+                onClick={() => {
+                  setFocusSweepIdx(0);
+                  setFocusSweepOpen(true);
+                  setHoldNotice(null);
+                }}
+              >
+                {isFocused && focusedProjectMeta ? `Sweep ${focusedProjectMeta.name}` : "Focus Sweep"}
+              </Button>
+            </div>
           </div>
-        </div>
+        )}
       </div>
 
       {/* Active-Only Project Filter Pills Bar + Compact Approvals Banner Trigger */}
-      <div className={cn(BAR_CLS, "min-h-[40px] flex-wrap gap-2 px-4 py-1.5")}>
-        <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto" role="group" aria-label="Filter by project">
-          <button
-            type="button"
-            data-testid="project-pill-all"
-            onClick={() => {
-              setFocusedProjectKey(null);
-              setProjectFilter("all");
-              setSelectedItemId(null);
-            }}
-            className={cn(
-              PILL_BASE_CLS,
-              "shrink-0 rounded-full",
-              !isFocused && projectFilter === "all" ? PILL_ACTIVE_CLS : PILL_IDLE_CLS,
-              isFocused && "opacity-55",
-            )}
-          >
-            <span>All</span>
-            {!isFocused && <span className="text-[10.5px] text-[var(--eh-text-faint)] tabular-nums">{totalActiveInWeight}</span>}
-          </button>
-
-          {activeProjectPills.map((proj) => {
-            const focusedPill = focusedProjectKey === proj.projectKey;
-            const filteredPill = !isFocused && projectFilter === proj.projectKey;
-            const mutedPill = isFocused && !focusedPill;
-            return (
-              <div key={proj.projectKey} className="inline-flex shrink-0 items-center">
-                <button
-                  type="button"
-                  data-testid={`project-pill-${proj.projectKey}`}
-                  onClick={() => {
-                    if (isFocused) {
-                      enterProjectFocus(proj.projectKey);
-                    } else {
-                      setProjectFilter(proj.projectKey);
-                      setSelectedItemId(null);
-                    }
-                  }}
-                  className={cn(
-                    PILL_BASE_CLS,
-                    filteredPill ? "rounded-l-full" : "rounded-full",
-                    focusedPill
-                      ? "border-[var(--eh-accent)]/40 bg-[var(--eh-accent-soft)] font-semibold text-[var(--eh-accent)]"
-                      : filteredPill
-                        ? PILL_ACTIVE_CLS
-                        : PILL_IDLE_CLS,
-                    mutedPill && "opacity-55 hover:opacity-90",
-                  )}
-                >
-                  <span aria-hidden="true" style={{ backgroundColor: goalDotVar(proj.goalId) }} className="h-1.5 w-1.5 rounded-[2px]" />
-                  <span>{proj.name}</span>
-                  {!mutedPill && <span className="text-[10.5px] text-[var(--eh-text-faint)] tabular-nums">{proj.items.length}</span>}
-                </button>
-                {filteredPill && (
-                  <button
-                    type="button"
-                    data-testid={`focus-project-pill-${proj.projectKey}`}
-                    aria-label={`Focus ${proj.name}`}
-                    title={`Lock into Project Focus Mode for ${proj.name}`}
-                    onClick={() => enterProjectFocus(proj.projectKey)}
-                    className="inline-flex h-6.5 w-6 items-center justify-center rounded-r-full border border-l-0 border-[var(--eh-border)] bg-[var(--eh-surface-raised)] text-[var(--eh-text-faint)] transition-colors hover:bg-[var(--eh-accent-soft)] hover:text-[var(--eh-accent)]"
-                  >
-                    <Icon name="target" className="h-3 w-3" aria-hidden="true" />
-                  </button>
-                )}
-              </div>
-            );
-          })}
-        </div>
-
-        <div className="flex shrink-0 items-center gap-2">
-          {!isFocused && projectFilter !== "all" && focusedProjectMeta && (
-            <Button
-              size="sm"
-              variant="secondary"
-              data-testid="focus-selected-project-btn"
-              iconLeft={<Icon name="target" className="h-3 w-3" aria-hidden="true" />}
-              onClick={() => enterProjectFocus(projectFilter)}
-            >
-              Focus {focusedProjectMeta.name}
-            </Button>
-          )}
-          {approvalsSummary.total > 0 && (
+      {showProjectPillsBar && (
+        <div className={cn(BAR_CLS, "min-h-[40px] flex-wrap gap-2 px-4 py-1.5")}>
+          <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto" role="group" aria-label="Filter by project">
             <button
               type="button"
-              data-testid="needs-approvals-banner"
-              onClick={() => store.getState().navigate({ kind: "approvals" })}
+              data-testid="project-pill-all"
+              onClick={() => {
+                setFocusedProjectKey(null);
+                setProjectFilter("all");
+                setSelectedItemId(null);
+              }}
               className={cn(
-                "inline-flex h-6.5 items-center gap-1.5 rounded-full border px-2.5 text-[11.5px] font-medium transition-colors",
-                approvalsSummary.yours > 0
-                  ? "border-[var(--eh-danger)]/35 bg-[var(--eh-danger-soft)]/70 text-[var(--eh-danger-text)] hover:bg-[var(--eh-danger-soft)]"
-                  : "border-[var(--eh-border)] bg-[var(--eh-surface-raised)] text-[var(--eh-text-muted)] hover:bg-[var(--eh-hover)]",
+                PILL_BASE_CLS,
+                "shrink-0 rounded-full",
+                !isFocused && projectFilter === "all" ? PILL_ACTIVE_CLS : PILL_IDLE_CLS,
+                isFocused && "opacity-55",
               )}
             >
-              <Icon name="shield-alert" className="h-3 w-3 shrink-0" aria-hidden="true" />
-              <span>Approvals · {approvalsSummary.yours}</span>
-              <Icon name="chevron-right" className="h-3 w-3 shrink-0" aria-hidden="true" />
+              <span>All</span>
+              {!isFocused && <span className="text-[10.5px] text-[var(--eh-text-faint)] tabular-nums">{totalActiveInWeight}</span>}
             </button>
-          )}
+
+            {activeProjectPills.map((proj) => {
+              const focusedPill = focusedProjectKey === proj.projectKey;
+              const filteredPill = !isFocused && projectFilter === proj.projectKey;
+              const mutedPill = isFocused && !focusedPill;
+              return (
+                <div key={proj.projectKey} className="inline-flex shrink-0 items-center">
+                  <button
+                    type="button"
+                    data-testid={`project-pill-${proj.projectKey}`}
+                    onClick={() => {
+                      if (isFocused) {
+                        enterProjectFocus(proj.projectKey);
+                      } else {
+                        setProjectFilter(proj.projectKey);
+                        setSelectedItemId(null);
+                      }
+                    }}
+                    className={cn(
+                      PILL_BASE_CLS,
+                      filteredPill ? "rounded-l-full" : "rounded-full",
+                      focusedPill
+                        ? "border-[var(--eh-accent)]/40 bg-[var(--eh-accent-soft)] font-semibold text-[var(--eh-accent)]"
+                        : filteredPill
+                          ? PILL_ACTIVE_CLS
+                          : PILL_IDLE_CLS,
+                      mutedPill && "opacity-55 hover:opacity-90",
+                    )}
+                  >
+                    <span aria-hidden="true" style={{ backgroundColor: goalDotVar(proj.goalId) }} className="h-1.5 w-1.5 rounded-[2px]" />
+                    <span>{proj.name}</span>
+                    {!mutedPill && <span className="text-[10.5px] text-[var(--eh-text-faint)] tabular-nums">{proj.items.length}</span>}
+                  </button>
+                  {filteredPill && (
+                    <button
+                      type="button"
+                      data-testid={`focus-project-pill-${proj.projectKey}`}
+                      aria-label={`Focus ${proj.name}`}
+                      title={`Lock into Project Focus Mode for ${proj.name}`}
+                      onClick={() => enterProjectFocus(proj.projectKey)}
+                      className="inline-flex h-6.5 w-6 items-center justify-center rounded-r-full border border-l-0 border-[var(--eh-border)] bg-[var(--eh-surface-raised)] text-[var(--eh-text-faint)] transition-colors hover:bg-[var(--eh-accent-soft)] hover:text-[var(--eh-accent)]"
+                    >
+                      <Icon name="target" className="h-3 w-3" aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="flex shrink-0 items-center gap-2">
+            {!isFocused && projectFilter !== "all" && focusedProjectMeta && (
+              <Button
+                size="sm"
+                variant="secondary"
+                data-testid="focus-selected-project-btn"
+                iconLeft={<Icon name="target" className="h-3 w-3" aria-hidden="true" />}
+                onClick={() => enterProjectFocus(projectFilter)}
+              >
+                Focus {focusedProjectMeta.name}
+              </Button>
+            )}
+            {approvalsSummary.total > 0 && (
+              <button
+                type="button"
+                data-testid="needs-approvals-banner"
+                onClick={() => store.getState().navigate({ kind: "approvals" })}
+                className={cn(
+                  "inline-flex h-6.5 items-center gap-1.5 rounded-full border px-2.5 text-[11.5px] font-medium transition-colors",
+                  approvalsSummary.yours > 0
+                    ? "border-[var(--eh-danger)]/35 bg-[var(--eh-danger-soft)]/70 text-[var(--eh-danger-text)] hover:bg-[var(--eh-danger-soft)]"
+                    : "border-[var(--eh-border)] bg-[var(--eh-surface-raised)] text-[var(--eh-text-muted)] hover:bg-[var(--eh-hover)]",
+                )}
+              >
+                <Icon name="shield-alert" className="h-3 w-3 shrink-0" aria-hidden="true" />
+                <span>Approvals · {approvalsSummary.yours}</span>
+                <Icon name="chevron-right" className="h-3 w-3 shrink-0" aria-hidden="true" />
+              </button>
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Project Focus Mode Banner */}
       {isFocused && focusedProjectMeta && (
@@ -1108,109 +1128,111 @@ export function NeedsYouPage({ onOpenExternal }: NeedsYouPageProps) {
       {/* Split-Queue Body */}
       <div className="flex min-h-0 flex-1 overflow-hidden">
         {/* Left Queue Column */}
-        <aside
-          aria-label="Project-blocked decision queue"
-          className="flex h-full w-[320px] shrink-0 flex-col gap-3.5 overflow-y-auto border-r border-[var(--eh-border-subtle)] bg-[var(--eh-bg)] px-2.5 py-3 md:w-[344px]"
-        >
-          {/* Blocking Now group (in All view) */}
-          {!activeSingleProjectKey && splitSections.blockingItems.length > 0 && (
-            <div data-testid="needs-group-blocking" className="flex flex-col gap-1">
-              <div className="flex items-center justify-between px-2 py-1 text-[10.5px] font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">
-                <span className="inline-flex items-center gap-1.5">
-                  <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[var(--eh-warn)]" />
-                  <span>Blocking now</span>
-                </span>
-                <span className="tabular-nums">{splitSections.blockingItems.length}</span>
+        {showLeftQueueAside && (
+          <aside
+            aria-label="Project-blocked decision queue"
+            className="flex h-full w-[320px] shrink-0 flex-col gap-3.5 overflow-y-auto border-r border-[var(--eh-border-subtle)] bg-[var(--eh-bg)] px-2.5 py-3 md:w-[344px]"
+          >
+            {/* Blocking Now group (in All view) */}
+            {!activeSingleProjectKey && splitSections.blockingItems.length > 0 && (
+              <div data-testid="needs-group-blocking" className="flex flex-col gap-1">
+                <div className="flex items-center justify-between px-2 py-1 text-[10.5px] font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[var(--eh-warn)]" />
+                    <span>Blocking now</span>
+                  </span>
+                  <span className="tabular-nums">{splitSections.blockingItems.length}</span>
+                </div>
+                {splitSections.blockingItems.map(renderQueueRow)}
               </div>
-              {splitSections.blockingItems.map(renderQueueRow)}
-            </div>
-          )}
+            )}
 
-          {/* Project Blocks */}
-          {activeSingleProjectKey ? (
-            <div data-testid="focused-queue-block" className="flex flex-col gap-1">
-              <div className="flex items-center justify-between px-2 py-1">
-                <span className={SECTION_HEAD_CLS}>
-                  <span aria-hidden="true" style={{ backgroundColor: goalDotVar(focusedProjectMeta?.goalId) }} className={GOAL_DOT_CLS} />
-                  <span className="truncate">{focusedProjectMeta?.name}</span>
-                </span>
-                {isFocused ? (
-                  <Badge tone={splitSections.orderedActiveItems.length === 0 ? "success" : "accent"} className="px-1.5 py-0 text-[10px]">
-                    {splitSections.orderedActiveItems.length === 0 ? "Clear" : `${splitSections.orderedActiveItems.length} left`}
-                  </Badge>
+            {/* Project Blocks */}
+            {activeSingleProjectKey ? (
+              <div data-testid="focused-queue-block" className="flex flex-col gap-1">
+                <div className="flex items-center justify-between px-2 py-1">
+                  <span className={SECTION_HEAD_CLS}>
+                    <span aria-hidden="true" style={{ backgroundColor: goalDotVar(focusedProjectMeta?.goalId) }} className={GOAL_DOT_CLS} />
+                    <span className="truncate">{focusedProjectMeta?.name}</span>
+                  </span>
+                  {isFocused ? (
+                    <Badge tone={splitSections.orderedActiveItems.length === 0 ? "success" : "accent"} className="px-1.5 py-0 text-[10px]">
+                      {splitSections.orderedActiveItems.length === 0 ? "Clear" : `${splitSections.orderedActiveItems.length} left`}
+                    </Badge>
+                  ) : (
+                    renderFocusHeaderBtn(activeSingleProjectKey)
+                  )}
+                </div>
+
+                {splitSections.orderedActiveItems.length > 0 ? (
+                  splitSections.orderedActiveItems.map(renderQueueRow)
+                ) : focusedHandledDecisions.length > 0 ? (
+                  focusedHandledDecisions.map((d) => (
+                    <div key={d.id} className="flex flex-col gap-1 rounded-[8px] px-2.5 py-2 opacity-75">
+                      <div className="flex items-center justify-between text-[11px] text-[var(--eh-text-faint)]">
+                        <span className="inline-flex items-center gap-1.5 font-mono">
+                          <Icon name="check-circle" className="h-3 w-3 text-[var(--eh-success)]" aria-hidden="true" />
+                          <span>{d.key}</span>
+                        </span>
+                        <Icon name="check" className="h-3 w-3 text-[var(--eh-success)]" aria-hidden="true" />
+                      </div>
+                      <div className="truncate text-[12.5px] font-medium text-[var(--eh-text)]">{d.title}</div>
+                      <div className="truncate text-[11px] text-[var(--eh-text-muted)]">{d.outcomeLabel}</div>
+                    </div>
+                  ))
                 ) : (
-                  renderFocusHeaderBtn(activeSingleProjectKey)
+                  <div className="px-2.5 py-2 text-[12px] text-[var(--eh-text-muted)]">No matching items in this filter.</div>
                 )}
               </div>
-
-              {splitSections.orderedActiveItems.length > 0 ? (
-                splitSections.orderedActiveItems.map(renderQueueRow)
-              ) : focusedHandledDecisions.length > 0 ? (
-                focusedHandledDecisions.map((d) => (
-                  <div key={d.id} className="flex flex-col gap-1 rounded-[8px] px-2.5 py-2 opacity-75">
-                    <div className="flex items-center justify-between text-[11px] text-[var(--eh-text-faint)]">
-                      <span className="inline-flex items-center gap-1.5 font-mono">
-                        <Icon name="check-circle" className="h-3 w-3 text-[var(--eh-success)]" aria-hidden="true" />
-                        <span>{d.key}</span>
+            ) : (
+              splitSections.projectBlocks.map((block) => (
+                <div key={block.projectKey} data-testid={`project-block-${block.projectKey}`} className="group/proj flex flex-col gap-1">
+                  <div className="flex items-center justify-between gap-2 px-2 py-1">
+                    <span className={SECTION_HEAD_CLS}>
+                      <span aria-hidden="true" style={{ backgroundColor: goalDotVar(block.goalId) }} className={GOAL_DOT_CLS} />
+                      <span className="truncate">{block.name}</span>
+                      <span className="font-normal text-[var(--eh-text-faint)] tabular-nums">
+                        {block.nonBlockers.length}
+                        {block.blockingCount > 0 ? ` · +${block.blockingCount} blocking` : ""}
                       </span>
-                      <Icon name="check" className="h-3 w-3 text-[var(--eh-success)]" aria-hidden="true" />
-                    </div>
-                    <div className="truncate text-[12.5px] font-medium text-[var(--eh-text)]">{d.title}</div>
-                    <div className="truncate text-[11px] text-[var(--eh-text-muted)]">{d.outcomeLabel}</div>
-                  </div>
-                ))
-              ) : (
-                <div className="px-2.5 py-2 text-[12px] text-[var(--eh-text-muted)]">No matching items in this filter.</div>
-              )}
-            </div>
-          ) : (
-            splitSections.projectBlocks.map((block) => (
-              <div key={block.projectKey} data-testid={`project-block-${block.projectKey}`} className="group/proj flex flex-col gap-1">
-                <div className="flex items-center justify-between gap-2 px-2 py-1">
-                  <span className={SECTION_HEAD_CLS}>
-                    <span aria-hidden="true" style={{ backgroundColor: goalDotVar(block.goalId) }} className={GOAL_DOT_CLS} />
-                    <span className="truncate">{block.name}</span>
-                    <span className="font-normal text-[var(--eh-text-faint)] tabular-nums">
-                      {block.nonBlockers.length}
-                      {block.blockingCount > 0 ? ` · +${block.blockingCount} blocking` : ""}
                     </span>
-                  </span>
-                  {renderFocusHeaderBtn(block.projectKey, true)}
+                    {renderFocusHeaderBtn(block.projectKey, true)}
+                  </div>
+                  {block.nonBlockers.map(renderQueueRow)}
                 </div>
-                {block.nonBlockers.map(renderQueueRow)}
-              </div>
-            ))
-          )}
+              ))
+            )}
 
-          {/* Folded Later Accordion */}
-          {!isFocused && splitSections.laterItems.length > 0 && (
-            <div className="overflow-hidden rounded-[9px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)]">
-              <button
-                type="button"
-                data-testid="later-accordion"
-                aria-expanded={laterOpen}
-                onClick={() => setLaterOpen((prev) => !prev)}
-                className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-[12px] font-medium text-[var(--eh-text-muted)] transition-colors hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
-              >
-                <span>Later ({splitSections.laterItems.length})</span>
-                <span className="inline-flex items-center gap-1.5">
-                  <Badge tone="neutral" className="px-1.5 py-0 text-[10px]">
-                    Quiet
-                  </Badge>
-                  <Icon name={laterOpen ? "chevron-down" : "chevron-right"} className="h-3.5 w-3.5" aria-hidden="true" />
-                </span>
-              </button>
-              {laterOpen && (
-                <div
-                  data-testid="later-body"
-                  className="flex flex-col gap-1 border-t border-[var(--eh-border-subtle)] bg-[var(--eh-bg)] p-1.5"
+            {/* Folded Later Accordion */}
+            {!isFocused && splitSections.laterItems.length > 0 && (
+              <div className="overflow-hidden rounded-[9px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)]">
+                <button
+                  type="button"
+                  data-testid="later-accordion"
+                  aria-expanded={laterOpen}
+                  onClick={() => setLaterOpen((prev) => !prev)}
+                  className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-[12px] font-medium text-[var(--eh-text-muted)] transition-colors hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
                 >
-                  {splitSections.laterItems.map(renderQueueRow)}
-                </div>
-              )}
-            </div>
-          )}
-        </aside>
+                  <span>Later ({splitSections.laterItems.length})</span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <Badge tone="neutral" className="px-1.5 py-0 text-[10px]">
+                      Quiet
+                    </Badge>
+                    <Icon name={laterOpen ? "chevron-down" : "chevron-right"} className="h-3.5 w-3.5" aria-hidden="true" />
+                  </span>
+                </button>
+                {laterOpen && (
+                  <div
+                    data-testid="later-body"
+                    className="flex flex-col gap-1 border-t border-[var(--eh-border-subtle)] bg-[var(--eh-bg)] p-1.5"
+                  >
+                    {splitSections.laterItems.map(renderQueueRow)}
+                  </div>
+                )}
+              </div>
+            )}
+          </aside>
+        )}
 
         {/* Right Detail Stage */}
         <section aria-label="Decision surface" className="min-w-0 flex-1 overflow-y-auto bg-[var(--eh-surface)] px-7 py-5">

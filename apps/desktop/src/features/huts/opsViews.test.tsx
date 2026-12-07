@@ -36,20 +36,21 @@ function assertCleanRenderedText(container: HTMLElement) {
   expect(text).not.toMatch(/\bNaN\b|\bundefined\b|pressure null/i);
 }
 
-describe("Machines, Activity, Scheduled & Connection Diagnostics views", () => {
-  it("renders Machines page with role banner, cross-links, sparkline SVG, and Add machine dialog", () => {
+describe("Devices, Activity, Scheduled & Connection Diagnostics views", () => {
+  it("renders Devices page with Home badge, role banner, cross-links, sparkline SVG, and Add device dialog", () => {
     const { container, store } = renderWithWorkspace(<HutsPage />);
     expect(screen.getByTestId("huts-page")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Machines" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Devices" })).toBeInTheDocument();
     expect(screen.getByTestId("machines-role-banner")).toBeInTheDocument();
-    expect(screen.getByTestId("machines-role-badge")).toHaveTextContent("Central Hut");
+    expect(screen.getByTestId("machines-role-badge")).toHaveTextContent("Home");
     expect(container.querySelectorAll("[data-testid^='hut-card-']").length).toBeGreaterThan(0);
+    expect(container.querySelectorAll("[data-testid^='device-home-badge-']").length).toBe(1);
 
     // Session cross-link inside HutCard
     fireEvent.click(screen.getByTestId("hut-session-r-demo01"));
     expect(store.getState().route).toEqual({ kind: "session", sessionId: "r-demo01" });
 
-    // Role banner link to Devices & Local Hut
+    // Role banner link to Device settings
     fireEvent.click(screen.getByTestId("machines-devices-link"));
     expect(store.getState().route).toEqual({ kind: "settings", pane: "devices" });
 
@@ -57,7 +58,7 @@ describe("Machines, Activity, Scheduled & Connection Diagnostics views", () => {
     fireEvent.click(screen.getByText("Open Activity →"));
     expect(store.getState().route).toEqual({ kind: "jobs" });
 
-    fireEvent.click(screen.getByText("Add machine"));
+    fireEvent.click(screen.getByText("Add device"));
     expect(screen.getAllByText(/PAIR-9241/i).length).toBeGreaterThan(0);
   });
 

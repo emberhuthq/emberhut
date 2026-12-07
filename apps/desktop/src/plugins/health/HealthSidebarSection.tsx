@@ -40,21 +40,35 @@ export function HealthSidebarSection({ events }: PluginSlotComponentProps) {
       }
     >
       {summary ? (
-        <ListRow
-          compact
-          data-testid="health-sidebar-today"
-          title={stepsLabel}
-          subtitle={exerciseLabel}
-          leading={<Icon name="activity" className="h-3.5 w-3.5 text-[var(--eh-accent)]" />}
-          trailing={
-            <Badge tone="neutral" variant="outline">
-              {summary.today.date}
-            </Badge>
-          }
-          onClick={() => store.getState().navigate({ kind: "settings", pane: "connections", pluginId: "health" })}
-        />
+        summary.today.steps === null && openWalks === 0 ? (
+          <div className="flex flex-col items-start gap-1.5 px-2.5 py-1.5 text-[11.5px] text-[var(--eh-text-faint)]">
+            <span>No health metrics synced today.</span>
+            <button
+              type="button"
+              data-testid="health-sidebar-empty-action"
+              onClick={() => store.getState().navigate({ kind: "settings", pane: "connections", pluginId: "health" })}
+              className="text-[11px] font-medium text-[var(--eh-accent)] hover:underline"
+            >
+              Configure health
+            </button>
+          </div>
+        ) : (
+          <ListRow
+            compact
+            data-testid="health-sidebar-today"
+            title={stepsLabel}
+            subtitle={exerciseLabel}
+            leading={<Icon name="activity" className="h-3.5 w-3.5 text-[var(--eh-accent)]" />}
+            trailing={
+              <Badge tone="neutral" variant="outline">
+                {summary.today.date}
+              </Badge>
+            }
+            onClick={() => store.getState().navigate({ kind: "settings", pane: "connections", pluginId: "health" })}
+          />
+        )
       ) : (
-        <div className="px-2.5 py-1 text-[11.5px] text-[var(--eh-text-faint)]">Loading health…</div>
+        <div className="px-2.5 py-1 text-[11.5px] text-[var(--eh-text-faint)]">Checking health…</div>
       )}
     </Section>
   );

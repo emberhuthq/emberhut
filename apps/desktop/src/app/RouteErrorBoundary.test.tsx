@@ -101,12 +101,12 @@ describe("RouteErrorBoundary", () => {
     store.getState().navigate({ kind: "machines" });
 
     expect(await screen.findByTestId("route-error-boundary")).toBeInTheDocument();
-    expect(screen.getByText("Couldn't display Machines")).toBeInTheDocument();
+    expect(screen.getByText("Couldn't display Devices")).toBeInTheDocument();
     expect(screen.getByText("Simulated Huts render failure")).toBeInTheDocument();
     expect(screen.getByTestId("workspace-sidebar")).toBeInTheDocument();
 
     // Clicking another sidebar item immediately resets the keyed boundary.
-    fireEvent.click(screen.getByText("Needs you"));
+    fireEvent.click(screen.getByText("Needs You"));
     expect(store.getState().route).toEqual({ kind: "needs" });
     expect(await screen.findByTestId("needs-you-page")).toBeInTheDocument();
     expect(screen.queryByTestId("route-error-boundary")).not.toBeInTheDocument();

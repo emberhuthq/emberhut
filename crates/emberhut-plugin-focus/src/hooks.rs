@@ -34,7 +34,16 @@ impl AfterTurnHook for FocusHooks {
         &'a self,
         event: &'a TurnCompletedEvent,
     ) -> BoxFuture<'a, Result<(), PluginError>> {
-        Box::pin(async move { self.service.after_turn(event).await })
+        Box::pin(async move {
+            if matches!(
+                event.outcome,
+                emberhut_plugin_sdk::TurnOutcome::Stopped
+                    | emberhut_plugin_sdk::TurnOutcome::Failed
+            ) {
+                return Ok(());
+            }
+            self.service.after_turn(event).await
+        })
     }
 }
 

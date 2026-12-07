@@ -241,4 +241,21 @@ describe("Briefings Desktop plugin UI slots", () => {
     expect(screen.getByText(/Briefings & Digests failed to render/i)).toBeInTheDocument();
     expect(screen.getByText(/boom in briefings panel/i)).toBeInTheDocument();
   });
+
+  it("renders action-oriented empty state in Briefings sidebar section and navigates on click", async () => {
+    const getBriefingsSummary = vi.fn().mockResolvedValue(makeSummary({ activePreps: [], activePrepsCount: 0 }));
+    const store = createConnectedStore({ getBriefingsSummary });
+
+    render(
+      <WorkspaceStoreProvider value={store}>
+        <PluginSlot slot="sidebar.section" context={{ route: { kind: "room", roomId: 1 } }} />
+      </WorkspaceStoreProvider>,
+    );
+
+    await screen.findByTestId("briefings-sidebar-section");
+    fireEvent.click(screen.getByRole("button", { name: /Briefings/i }));
+    const cta = await screen.findByTestId("briefings-sidebar-empty-action");
+    fireEvent.click(cta);
+    expect(store.getState().route).toEqual({ kind: "settings", pane: "connections", pluginId: "briefings" });
+  });
 });

@@ -77,4 +77,23 @@ describe("Calendar, Diary, QuickNote, DarkRoom & Browser views", () => {
     fireEvent.click(takeOver);
     expect(screen.getByTestId("browser-handback-btn")).toBeInTheDocument();
   });
+
+  it("avoids trailing dot in DarkRoom header when model is blank and collapses idle live browser chrome", () => {
+    renderWithWorkspace(<DarkRoomPage />, (store) => {
+      store.setState({ connectionMode: "live" });
+    });
+    expect(screen.getByText("· Off the record")).toBeInTheDocument();
+    cleanup();
+
+    renderWithWorkspace(<BrowserPage />, (store) => {
+      const base = store.getState().state!;
+      store.setState({
+        connectionMode: "live",
+        state: { ...base, browser: undefined },
+      });
+    });
+    expect(screen.getByTestId("browser-idle-state")).toBeInTheDocument();
+    expect(screen.getByTestId("browser-start-session-btn")).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Browser address bar" })).not.toBeInTheDocument();
+  });
 });

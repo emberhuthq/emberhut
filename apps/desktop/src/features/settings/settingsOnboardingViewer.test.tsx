@@ -7,7 +7,7 @@ import { OnboardingFlow } from "@/features/onboarding/OnboardingFlow.tsx";
 import { PREVIEW_SAMPLE_FILES } from "@/features/phase4PreviewData.ts";
 import { WorkspaceStoreProvider } from "@/state/WorkspaceContext.tsx";
 import { createWorkspaceStore } from "@/state/workspaceStore.ts";
-import { SettingsAppearancePane } from "./SettingsEmberAndAppearancePanes.tsx";
+import { SettingsAppearancePane, SettingsEmberPane } from "./SettingsEmberAndAppearancePanes.tsx";
 import { SettingsConnectionsPane } from "./SettingsConnectionsAndChromePanes.tsx";
 import { SettingsDevicesPane } from "./SettingsDevicesAndHutPanes.tsx";
 import { SettingsPage } from "./SettingsPage.tsx";
@@ -333,7 +333,7 @@ describe("Settings, Onboarding, File Viewer & Deep Links", () => {
     });
   });
 
-  it("resolves Central Hut, Central Hut + Local Runner, and Remote Client roles and opens Runner pairing in SettingsDevicesPane", async () => {
+  it("resolves Home and remote device roles, hides single-device clutter, and opens pairing in SettingsDevicesPane", async () => {
     expect(
       resolveMachineRole({
         connectionMode: "live",
@@ -342,7 +342,7 @@ describe("Settings, Onboarding, File Viewer & Deep Links", () => {
         hutStatus: { ...NOOP_HUT, running: true },
         runners: [],
       }).badge,
-    ).toBe("Central Hut");
+    ).toBe("Home");
 
     expect(
       resolveMachineRole({
@@ -352,7 +352,7 @@ describe("Settings, Onboarding, File Viewer & Deep Links", () => {
         hutStatus: { ...NOOP_HUT, running: true },
         runners: [{ name: "runner", place: "This computer", platform: "linux", connected: true }],
       }).badge,
-    ).toBe("Central Hut + Local Runner");
+    ).toBe("Home");
 
     expect(
       resolveMachineRole({
@@ -362,7 +362,7 @@ describe("Settings, Onboarding, File Viewer & Deep Links", () => {
         hutStatus: NOOP_HUT,
         runners: [],
       }).badge,
-    ).toBe("Remote Client connected to hut.example.com");
+    ).toBe("Connected to hut.example.com");
 
     const fetchImpl: typeof fetch = (input) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
@@ -444,13 +444,25 @@ describe("Settings, Onboarding, File Viewer & Deep Links", () => {
 
     expect(screen.getByTestId("machine-role-card")).toBeInTheDocument();
     await waitFor(() => {
-      expect(screen.getByTestId("machine-role-badge")).toHaveTextContent("Central Hut + Local Runner");
+      expect(screen.getByTestId("machine-role-badge")).toHaveTextContent("Home");
     });
-    expect(screen.getByTestId("pair-runner-guidance")).toHaveTextContent("Pair another computer as a Runner / Worker");
+    expect(screen.getByTestId("pair-runner-guidance")).toHaveTextContent("Add another computer");
+    expect(screen.queryByTestId("settings-switch-hut")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Failover/i)).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId("settings-pair-runner-btn"));
     expect(await screen.findByText("PAIR-7788")).toBeInTheDocument();
     store.getState().dispose();
+  });
+
+  it("toggles Show all sidebar sections in SettingsEmberPane and persists to localStorage", () => {
+    const { store } = renderInApp(<SettingsEmberPane />);
+    const toggle = screen.getByRole("switch", { name: "Show all sidebar sections" });
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(toggle);
+    expect(store.getState().showAllSidebarSections).toBe(true);
+    expect(localStorage.getItem("emberhut:sidebar-show-all")).toBe("true");
+    localStorage.clear();
   });
 
   it("renders Connections Hub live statuses, tool unlock descriptions, and interactive inline connect flows", async () => {

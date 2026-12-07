@@ -80,12 +80,13 @@ function metricTone(ratio: number): "info" | "warn" | "danger" {
 export interface HutCardProps {
   machine: Machine;
   accounts: readonly ClaudeAccount[];
+  isHome?: boolean;
   defaultDetailsOpen?: boolean;
   onOpenSession?: (sessionId: string) => void;
 }
 
-/** Live runner telemetry card with CPU/RAM/GPU/Disk/Battery, quotas, and 24h history toggle. */
-export function HutCard({ machine, accounts, defaultDetailsOpen = false, onOpenSession }: HutCardProps) {
+/** Live device telemetry card with CPU/RAM/GPU/Disk/Battery, quotas, and 24h history toggle. */
+export function HutCard({ machine, accounts, isHome = false, defaultDetailsOpen = false, onOpenSession }: HutCardProps) {
   const [detailsOpen, setDetailsOpen] = useState(defaultDetailsOpen);
   const [showSparkline, setShowSparkline] = useState(true);
 
@@ -172,6 +173,11 @@ export function HutCard({ machine, accounts, defaultDetailsOpen = false, onOpenS
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="truncate text-[15px] font-bold text-[var(--eh-text)]">{machine.name}</h2>
+              {isHome && (
+                <Badge tone="accent" data-testid={`device-home-badge-${machine.id}`}>
+                  Home
+                </Badge>
+              )}
               <Badge tone={presence.tone} dot>
                 {presence.label}
               </Badge>
@@ -290,7 +296,7 @@ export function HutCard({ machine, accounts, defaultDetailsOpen = false, onOpenS
         {/* Account Quota Bars */}
         {accounts.length > 0 && (
           <div className="flex flex-col gap-2 rounded-[10px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] p-3">
-            <div className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--eh-text-faint)]">Accounts on this hut</div>
+            <div className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--eh-text-faint)]">Accounts on this device</div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {accounts.map((acct) => {
                 const used5hPct = formatUsagePct(acct.used5h);
@@ -467,7 +473,7 @@ export function HutCard({ machine, accounts, defaultDetailsOpen = false, onOpenS
                     <div className="flex flex-col gap-1 rounded-[8px] border border-[var(--eh-border-subtle)] px-3 py-2 text-[12px]">
                       {runnerRss !== null && (
                         <div className="flex items-center justify-between">
-                          <span className="font-medium text-[var(--eh-text)]">Runner RSS</span>
+                          <span className="font-medium text-[var(--eh-text)]">Worker memory</span>
                           <span className="tabular-nums text-[var(--eh-text-muted)]">{formatBytesGb(runnerRss)}</span>
                         </div>
                       )}

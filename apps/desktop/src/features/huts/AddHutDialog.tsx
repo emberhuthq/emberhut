@@ -132,7 +132,7 @@ export function AddHutDialog({ open, onOpenChange, onJoined }: AddHutDialogProps
       open={open}
       onOpenChange={onOpenChange}
       size="md"
-      title="Add a hut"
+      title="Add a device"
       description="Pair another Mac, Linux workstation, or server so Ember can run coding sessions there."
       footer={
         <>
@@ -141,8 +141,8 @@ export function AddHutDialog({ open, onOpenChange, onJoined }: AddHutDialogProps
               size="sm"
               variant="secondary"
               onClick={() => {
-                setStage({ kind: "joined", name: "preview-runner" });
-                pushToast({ title: "Simulated runner joined", tone: "success" });
+                setStage({ kind: "joined", name: "preview-device" });
+                pushToast({ title: "Simulated device joined", tone: "success" });
               }}
             >
               Simulate Join
@@ -171,7 +171,9 @@ export function AddHutDialog({ open, onOpenChange, onJoined }: AddHutDialogProps
             {!stage.code.reachable && (
               <div className="flex items-start gap-2 rounded-[9px] bg-[var(--eh-warn-soft)] px-3 py-2 text-[12px] text-[var(--eh-warn-text)]">
                 <Icon name="triangle-alert" className="mt-0.5 h-4 w-4 shrink-0" />
-                <span>Right now only this computer can reach your hut. Put both machines on the same network or tailnet first.</span>
+                <span>
+                  Only this computer can reach your Home device right now. Connect both devices to the same network or tailnet first.
+                </span>
               </div>
             )}
 
@@ -184,7 +186,7 @@ export function AddHutDialog({ open, onOpenChange, onJoined }: AddHutDialogProps
                 Code <strong className="font-mono text-[var(--eh-text)]">{stage.code.code}</strong> works once for 10 minutes.
               </span>
               <Badge tone="info" dot>
-                Waiting for hut…
+                Waiting for device…
               </Badge>
             </div>
           </>
@@ -193,14 +195,14 @@ export function AddHutDialog({ open, onOpenChange, onJoined }: AddHutDialogProps
         {stage.kind === "paired" && (
           <div className="flex items-center gap-2 text-[13px] text-[var(--eh-text)]">
             <Icon name="refresh" className="h-4 w-4 animate-spin text-[var(--eh-info)]" />
-            <span>{stage.name} paired. Waiting for runner service to connect…</span>
+            <span>{stage.name} paired. Waiting for device service to connect…</span>
           </div>
         )}
 
         {stage.kind === "joined" && (
           <div className="flex items-center gap-2 rounded-[9px] bg-[var(--eh-success-soft)] px-3 py-2.5 text-[13px] text-[var(--eh-success-text)]">
             <Icon name="check-circle" className="h-4 w-4 shrink-0" />
-            <span>{stage.name} joined and is online as one of your huts.</span>
+            <span>{stage.name} joined and is online as one of your devices.</span>
           </div>
         )}
 
@@ -208,9 +210,9 @@ export function AddHutDialog({ open, onOpenChange, onJoined }: AddHutDialogProps
           <div className="flex flex-col gap-3">
             <div className="rounded-[9px] bg-[var(--eh-warn-soft)] px-3 py-2 text-[12.5px] text-[var(--eh-warn-text)]">
               {stage.kind === "expired"
-                ? "The pairing code expired before a hut joined."
+                ? "The pairing code expired before a device joined."
                 : stage.kind === "notStarted"
-                  ? `${stage.name} paired, but hasn't started yet. Check emberhut-runner service status on that machine.`
+                  ? `${stage.name} paired, but hasn't started yet. Check the device service status on that computer.`
                   : stage.error}
             </div>
             <div>

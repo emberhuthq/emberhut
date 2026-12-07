@@ -173,4 +173,25 @@ describe("Health Desktop plugin UI slots", () => {
       expect(screen.queryByTestId("health-sidebar-section")).not.toBeInTheDocument();
     });
   });
+
+  it("renders action-oriented empty state in Health sidebar section when no steps or walks exist", async () => {
+    const base = makeSummary();
+    const getHealthPluginSummary = vi.fn().mockResolvedValue({
+      ...base,
+      today: { ...base.today, steps: null, openWalkTasks: 0 },
+    });
+    const store = createConnectedStore({ getHealthPluginSummary }, true);
+
+    render(
+      <WorkspaceStoreProvider value={store}>
+        <PluginSlot slot="sidebar.section" />
+      </WorkspaceStoreProvider>,
+    );
+
+    await screen.findByTestId("health-sidebar-section");
+    fireEvent.click(screen.getByRole("button", { name: /Health/i }));
+    const cta = await screen.findByTestId("health-sidebar-empty-action");
+    fireEvent.click(cta);
+    expect(store.getState().route).toEqual({ kind: "settings", pane: "connections", pluginId: "health" });
+  });
 });

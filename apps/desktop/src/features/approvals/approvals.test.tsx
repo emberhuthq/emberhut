@@ -78,6 +78,29 @@ describe("ApprovalDetailPanel & ApprovalsPage", () => {
     fireEvent.click(screen.getByRole("tab", { name: /Approved/i }));
     expect(screen.getByTestId("approval-row-402")).toBeInTheDocument();
   });
+
+  it("uses calm plain-language copy without checksums jargon in empty state", () => {
+    const store = createWorkspaceStore({ demoMode: null });
+    const baseState = store.getState().state!;
+    store.setState({
+      connectionMode: "live",
+      state: {
+        ...baseState,
+        approvals: [],
+      },
+    });
+    render(
+      <ThemeProvider>
+        <ToastProvider>
+          <WorkspaceStoreProvider value={store}>
+            <ApprovalsPage />
+          </WorkspaceStoreProvider>
+        </ToastProvider>
+      </ThemeProvider>,
+    );
+    expect(screen.getByText("Select an approval to inspect")).toBeInTheDocument();
+    expect(screen.queryByText(/checksums/i)).not.toBeInTheDocument();
+  });
 });
 
 describe("Phase 3 token compliance", () => {

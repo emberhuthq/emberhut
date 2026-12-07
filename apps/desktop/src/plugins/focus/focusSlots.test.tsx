@@ -2,6 +2,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EmberhutApiClient } from "@/api/client.ts";
 import type { FocusRoomStateResponse, FocusSummaryResponse, PluginDescriptor, PluginLiveEvent } from "@/api/types.ts";
+import { ThemeProvider, ToastProvider } from "@/design-system/index.ts";
+import { ChatRoomView } from "@/features/chat/ChatRoomView.tsx";
 import { PluginSlot } from "@/plugins/PluginSlot.tsx";
 import { clearPluginSlotRegistry, registerBuiltInPluginSlots, registerPluginSlotComponent } from "@/plugins/registry.ts";
 import { WorkspaceStoreProvider } from "@/state/WorkspaceContext.tsx";
@@ -209,6 +211,7 @@ afterEach(() => {
   cleanup();
   clearPluginSlotRegistry();
   resetFocusSummaryCache();
+  localStorage.clear();
   errorSpy?.mockRestore();
   errorSpy = null;
 });
@@ -347,5 +350,39 @@ describe("Focus Desktop plugin UI slots", () => {
       expect(screen.getByTestId("plugin-slot-error-focus-focus-stack-rail")).toBeInTheDocument();
     });
     expect(screen.getByTestId("chat-shell-ok")).toBeInTheDocument();
+  });
+
+  it("hides Focus right rail in ChatRoomView behind a persisted opt-in toggle and applies scroll bounds", async () => {
+    const getFocusState = vi.fn().mockResolvedValue(populatedRoomState(1));
+    const store = createConnectedStore({ getFocusState });
+
+    render(
+      <ThemeProvider>
+        <ToastProvider>
+          <WorkspaceStoreProvider value={store}>
+            <div className="flex h-[600px]">
+              <ChatRoomView roomId={1} isMac={false} onOpenExternal={vi.fn()} />
+            </div>
+          </WorkspaceStoreProvider>
+        </ToastProvider>
+      </ThemeProvider>,
+    );
+
+    const toggle = screen.getByTestId("chat-inspector-toggle");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByTestId("focus-right-rail")).not.toBeInTheDocument();
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(localStorage.getItem("emberhut:chat-focus-inspector")).toBe("true");
+
+    const rail = await screen.findByTestId("focus-right-rail");
+    expect(rail).toHaveAttribute("data-collapsed", "false");
+    expect(rail.className).toContain("h-full");
+    expect(rail.className).toContain("min-h-0");
+    expect(rail.className).toContain("overflow-y-auto");
+    expect(rail.parentElement?.className).toContain("h-full");
+    expect(rail.parentElement?.className).toContain("min-h-0");
+    expect(rail.parentElement?.className).toContain("overflow-hidden");
   });
 });

@@ -45,6 +45,9 @@ function latestRoomEventKey(events: readonly PluginLiveEvent[], roomId: number):
  * ready vs. blocked steps, provisional candidates, and suspended return stack. */
 export function FocusRightRail({ context, events }: PluginSlotComponentProps) {
   const roomId = typeof context?.roomId === "number" ? context.roomId : 1;
+  const forceExpanded = context?.forceExpanded === true;
+  const initialOpenCreate = context?.openCreate === true;
+  const onClose = typeof context?.onClose === "function" ? (context.onClose as () => void) : null;
   const client = useWorkspace((s) => s.getClient());
   const connectionMode = useWorkspace((s) => s.connectionMode);
 
@@ -54,16 +57,16 @@ export function FocusRightRail({ context, events }: PluginSlotComponentProps) {
   const [error, setError] = useState<string | null>(null);
   const [collapsedOverride, setCollapsedOverride] = useState<boolean | null>(null);
 
-  const [showCreateForm, setShowCreateForm] = useState(false);
+  const [showCreateForm, setShowCreateForm] = useState(initialOpenCreate);
   const [newTitle, setNewTitle] = useState("");
   const [newSummary, setNewSummary] = useState("");
   const [newStepTitle, setNewStepTitle] = useState("");
 
   useEffect(() => {
     setCollapsedOverride(null);
-    setShowCreateForm(false);
+    setShowCreateForm(initialOpenCreate);
     setError(null);
-  }, [roomId]);
+  }, [initialOpenCreate, roomId]);
 
   const loadState = useCallback(async () => {
     if (!client || connectionMode === "preview") {
@@ -200,7 +203,7 @@ export function FocusRightRail({ context, events }: PluginSlotComponentProps) {
   );
 
   const hasContent = Boolean(roomState && (roomState.frames.length > 0 || roomState.candidates.length > 0));
-  const isExpanded = collapsedOverride !== null ? !collapsedOverride : hasContent;
+  const isExpanded = forceExpanded ? collapsedOverride !== true : collapsedOverride !== null ? !collapsedOverride : hasContent;
 
   if (!isExpanded) {
     const count = (roomState?.frames.filter((f) => f.status !== "archived").length ?? 0) + (roomState?.candidates.length ?? 0);
@@ -209,7 +212,7 @@ export function FocusRightRail({ context, events }: PluginSlotComponentProps) {
         data-testid="focus-right-rail"
         data-collapsed="true"
         aria-label="Focus Stack Rail (Collapsed)"
-        className="flex w-10 shrink-0 flex-col items-center gap-2 border-l border-[var(--eh-border-subtle)] bg-[var(--eh-surface-subtle)] py-2.5"
+        className="flex h-full min-h-0 w-10 shrink-0 flex-col items-center gap-2 border-l border-[var(--eh-border-subtle)] bg-[var(--eh-surface-subtle)] py-2.5"
       >
         <IconButton
           aria-label="Expand Focus Stack"
@@ -238,7 +241,7 @@ export function FocusRightRail({ context, events }: PluginSlotComponentProps) {
       data-testid="focus-right-rail"
       data-collapsed="false"
       aria-label="Focus Stack Rail"
-      className="flex w-[300px] shrink-0 flex-col gap-3 overflow-y-auto border-l border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] p-3 text-[var(--eh-text)]"
+      className="flex h-full min-h-0 w-[300px] shrink-0 flex-col gap-3 overflow-y-auto border-l border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] p-3 text-[var(--eh-text)]"
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
@@ -259,7 +262,13 @@ export function FocusRightRail({ context, events }: PluginSlotComponentProps) {
             tooltip="Collapse Focus rail"
             icon={<Icon name="chevron-right" className="h-3.5 w-3.5" />}
             size="sm"
-            onClick={() => setCollapsedOverride(true)}
+            onClick={() => {
+              if (onClose) {
+                onClose();
+              } else {
+                setCollapsedOverride(true);
+              }
+            }}
           />
         </div>
       </div>
@@ -306,9 +315,9 @@ export function FocusRightRail({ context, events }: PluginSlotComponentProps) {
       )}
 
       {!hasContent && !showCreateForm && (
-        <div className="flex flex-col gap-2 rounded-[var(--eh-radius-lg)] border border-dashed border-[var(--eh-border)] bg-[var(--eh-surface-subtle)] p-3 text-[12px] text-[var(--eh-text-muted)]">
+        <div className="flex flex-col gap-2.5 rounded-[var(--eh-radius-lg)] border border-dashed border-[var(--eh-border)] bg-[var(--eh-surface-subtle)] p-3 text-[12px] text-[var(--eh-text-muted)]">
           <p className="leading-relaxed">
-            No active Focus frames in this room yet. Push a focus goal or keep chatting to let topics emerge.
+            No active Focus frames in this room yet. Start a frame below to pin your current goal and plan, or keep chatting.
           </p>
           <Button
             size="sm"

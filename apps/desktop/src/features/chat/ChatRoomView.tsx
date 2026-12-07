@@ -1,6 +1,6 @@
-import { useState, type DragEvent } from "react";
-import type { ChatMsg, PinnedMessage, QueuedMessage } from "@/api/types.ts";
-import { useToast, Icon } from "@/design-system/index.ts";
+import { useCallback, useEffect, useState, type DragEvent } from "react";
+import type { ChatMsg, PinnedMessage, PluginDescriptor, QueuedMessage } from "@/api/types.ts";
+import { cn, useToast, Icon } from "@/design-system/index.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import type { FailedOutgoing } from "@/state/workspaceStore.ts";
 import { PluginSlot } from "@/plugins/PluginSlot.tsx";
@@ -16,6 +16,27 @@ const EMPTY_MESSAGES: readonly ChatMsg[] = [];
 const EMPTY_PINNED: readonly PinnedMessage[] = [];
 const EMPTY_QUEUED: readonly QueuedMessage[] = [];
 const EMPTY_FAILED: readonly FailedOutgoing[] = [];
+const EMPTY_PLUGINS: readonly PluginDescriptor[] = [];
+const FOCUS_INSPECTOR_OPEN_KEY = "emberhut:chat-focus-inspector";
+
+function readFocusInspectorOpen(): boolean {
+  try {
+    if (typeof localStorage === "undefined") return false;
+    return localStorage.getItem(FOCUS_INSPECTOR_OPEN_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+function writeFocusInspectorOpen(open: boolean): void {
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(FOCUS_INSPECTOR_OPEN_KEY, open ? "true" : "false");
+    }
+  } catch {
+    // Ignore storage unavailability in restricted contexts.
+  }
+}
 
 export interface ChatRoomViewProps {
   roomId: number;
@@ -38,9 +59,38 @@ export function ChatRoomView({ roomId, isMac, onOpenExternal }: ChatRoomViewProp
   const hasEarlier = useWorkspace((s) => Boolean(s.roomHasEarlier[roomId]));
   const loadingEarlier = useWorkspace((s) => Boolean(s.loadingEarlier[roomId]));
   const jumpRequest = useWorkspace((s) => s.jumpRequest);
+  const plugins = useWorkspace((s) => s.plugins ?? EMPTY_PLUGINS);
 
   const [dragOver, setDragOver] = useState(false);
   const [branchingMessage, setBranchingMessage] = useState<ChatMsg | null>(null);
+  const [focusInspectorOpen, setFocusInspectorOpen] = useState<boolean>(() => readFocusInspectorOpen());
+  const [focusCreateRequested, setFocusCreateRequested] = useState(false);
+
+  const hasRightRailPlugin = plugins.some(
+    (p) => p.enabled && Array.isArray(p.uiSlots) && p.uiSlots.some((slot) => slot.slot === "chat.rightRail"),
+  );
+
+  const toggleFocusInspector = useCallback((nextOpen: boolean) => {
+    writeFocusInspectorOpen(nextOpen);
+    setFocusInspectorOpen(nextOpen);
+    if (!nextOpen) {
+      setFocusCreateRequested(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const handler = (evt: Event) => {
+      const custom = evt as CustomEvent<{ roomId?: number; openCreate?: boolean }>;
+      if (!custom.detail?.roomId || custom.detail.roomId === roomId) {
+        toggleFocusInspector(true);
+        if (custom.detail?.openCreate) {
+          setFocusCreateRequested(true);
+        }
+      }
+    };
+    window.addEventListener("emberhut:focus-rail-open", handler);
+    return () => window.removeEventListener("emberhut:focus-rail-open", handler);
+  }, [roomId, toggleFocusInspector]);
 
   const room = state?.rooms?.find((r) => r.id === roomId) ?? state?.rooms?.[0];
   const roomName = room?.name ?? (roomId === 1 ? "Emberhut" : `Room #${roomId}`);
@@ -78,6 +128,27 @@ export function ChatRoomView({ roomId, isMac, onOpenExternal }: ChatRoomViewProp
           onDrop={handleDrop}
           className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-[var(--eh-surface)]"
         >
+          {hasRightRailPlugin && (
+            <div className="pointer-events-none absolute top-2.5 right-3 z-20 flex justify-end">
+              <button
+                type="button"
+                data-testid="chat-inspector-toggle"
+                aria-expanded={focusInspectorOpen}
+                aria-label={focusInspectorOpen ? "Hide Focus rail" : "Show Focus rail"}
+                onClick={() => toggleFocusInspector(!focusInspectorOpen)}
+                className={cn(
+                  "pointer-events-auto inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[11.5px] font-medium shadow-xs backdrop-blur-xs transition-colors",
+                  focusInspectorOpen
+                    ? "border-[var(--eh-accent)]/40 bg-[var(--eh-accent-soft)] text-[var(--eh-accent-text)]"
+                    : "border-[var(--eh-border-subtle)] bg-[var(--eh-surface)]/90 text-[var(--eh-text-muted)] hover:border-[var(--eh-border)] hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]",
+                )}
+              >
+                <Icon name="layers" className="h-3.5 w-3.5 shrink-0" />
+                <span>Focus</span>
+              </button>
+            </div>
+          )}
+
           {dragOver && (
             <div className="pointer-events-none absolute inset-3 z-40 flex flex-col items-center justify-center gap-2 rounded-[16px] border-2 border-dashed border-[var(--eh-accent)] bg-[var(--eh-surface-popover)]/95 text-[var(--eh-text)]">
               <Icon name="upload" className="h-6 w-6 text-[var(--eh-accent)]" />
@@ -168,7 +239,18 @@ export function ChatRoomView({ roomId, isMac, onOpenExternal }: ChatRoomViewProp
 
           <BranchTaskDialog message={branchingMessage} onClose={() => setBranchingMessage(null)} />
         </div>
-        <PluginSlot slot="chat.rightRail" context={{ roomId }} className="flex shrink-0" />
+        {focusInspectorOpen && (
+          <PluginSlot
+            slot="chat.rightRail"
+            context={{
+              roomId,
+              forceExpanded: true,
+              openCreate: focusCreateRequested,
+              onClose: () => toggleFocusInspector(false),
+            }}
+            className="flex h-full min-h-0 shrink-0 overflow-hidden"
+          />
+        )}
       </div>
     </ReportSplitPane>
   );

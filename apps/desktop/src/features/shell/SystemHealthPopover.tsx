@@ -24,7 +24,7 @@ export interface CollectSystemHealthInput {
 }
 
 const PLANE_GROUPS: ReadonlyArray<{ key: HealthPlane; label: string }> = [
-  { key: "machines", label: "Machines" },
+  { key: "machines", label: "Devices" },
   { key: "activity", label: "Activity" },
   { key: "connections", label: "Connections" },
 ];
@@ -321,7 +321,7 @@ export function SystemHealthPopover() {
           {issues.length === 0 ? (
             <div className="flex flex-col gap-3 px-3 py-3">
               <div className="text-[12px] text-[var(--eh-text-muted)]">
-                All systems healthy — no machine, activity, or connection issues detected.
+                All systems healthy — no device, activity, or connection issues detected.
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
                 <Button
@@ -333,7 +333,7 @@ export function SystemHealthPopover() {
                     close();
                   }}
                 >
-                  Machines
+                  Devices
                 </Button>
                 <Button
                   size="sm"

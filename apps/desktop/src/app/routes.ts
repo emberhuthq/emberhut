@@ -59,7 +59,12 @@ export interface RouteMeta {
 
 export const PHASE_ROUTE_META: Record<RouteKind, RouteMeta> = {
   room: { kind: "room", label: "Chat Room", phase: 2, summary: "Flagship streaming chat, chronicle spine, quoting, pinning, and queue." },
-  connect: { kind: "connect", label: "Connect Hut", phase: 1, summary: "Local hut sidecar, remote server pairing, and credentials vault." },
+  connect: {
+    kind: "connect",
+    label: "Connect Device",
+    phase: 1,
+    summary: "Local background service, remote device pairing, and credentials vault.",
+  },
   gallery: { kind: "gallery", label: "Design System", phase: 1, summary: "Live design tokens and primitive component gallery." },
   needs: {
     kind: "needs",
@@ -78,7 +83,7 @@ export const PHASE_ROUTE_META: Record<RouteKind, RouteMeta> = {
     kind: "sessions",
     label: "Sessions",
     phase: 3,
-    summary: "Runner coding sessions, external threads, and new session launcher.",
+    summary: "Device coding sessions, external threads, and new session launcher.",
   },
   session: {
     kind: "session",
@@ -107,9 +112,9 @@ export const PHASE_ROUTE_META: Record<RouteKind, RouteMeta> = {
   report: { kind: "report", label: "Weekly Report", phase: 4, summary: "Eight-week throughput trend, goal rollups, and finished work." },
   machines: {
     kind: "machines",
-    label: "Machines",
+    label: "Devices",
     phase: 4,
-    summary: "Compute plane: this machine's role, connected huts, hardware telemetry, and runner pairing.",
+    summary: "Your Home device status, connected computers, hardware telemetry, and device pairing.",
   },
   environment: {
     kind: "environment",
@@ -121,7 +126,7 @@ export const PHASE_ROUTE_META: Record<RouteKind, RouteMeta> = {
     kind: "jobs",
     label: "Activity",
     phase: 4,
-    summary: "Execution plane: live sessions, workers, background services, and schedules across your machines.",
+    summary: "Execution plane: live sessions, workers, background services, and schedules across your devices.",
   },
   job: { kind: "job", label: "Job Detail", phase: 4, summary: "Command, logs, ports, and lifecycle controls for a background job." },
   scheduled: {
@@ -146,7 +151,7 @@ export const PHASE_ROUTE_META: Record<RouteKind, RouteMeta> = {
     kind: "onboarding",
     label: "Setup Wizard",
     phase: 4,
-    summary: "Guided setup for local Hut sidecar, remote pairing, model provider, and mobile reach.",
+    summary: "Guided setup for your Home device, remote pairing, model provider, and mobile reach.",
   },
 };
 
@@ -315,6 +320,7 @@ export function parseDeepLink(rawUrl: string): ParsedDeepLink | null {
       return { route: { kind: "tasks", owner: "assistant" } };
     case "my-tasks":
       return { route: { kind: "tasks", owner: "owner" } };
+    case "devices":
     case "machines":
     case "huts":
       return { route: { kind: "machines" } };

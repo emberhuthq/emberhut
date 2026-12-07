@@ -41,6 +41,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
   const failover = useWorkspace((s) => s.failover);
   const lastError = useWorkspace((s) => s.lastError);
   const roomNotificationsByRoom = useWorkspace((s) => s.roomNotificationsByRoom);
+  const showAllSidebarSections = useWorkspace((s) => s.showAllSidebarSections);
 
   const [roomFilter, setRoomFilter] = useState("");
   const [retryingPrimary, setRetryingPrimary] = useState(false);
@@ -151,8 +152,8 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
               },
               {
                 id: "machines",
-                label: "Machines",
-                icon: <Icon name="server" className="h-3.5 w-3.5" />,
+                label: "Devices",
+                icon: <Icon name="laptop" className="h-3.5 w-3.5" />,
                 onSelect: () => navigateTo({ kind: "machines" }),
               },
               {
@@ -198,7 +199,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
           <ListRow
             compact
             data-testid="sidebar-nav-home"
-            title={mainRoom?.name ?? emberName}
+            title={showAllSidebarSections ? (mainRoom?.name ?? emberName) : "Chat"}
             subtitle={emberDoing}
             leading={
               !emberBusy && mainPrefs?.icon ? (
@@ -217,13 +218,15 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
             }
             onClick={() => store.getState().selectRoom(mainRoomId)}
           />
-          <div className="px-2.5 pt-1.5 pb-0.5 text-[10.5px] font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">
-            Workspace
-          </div>
+          {showAllSidebarSections && (
+            <div className="px-2.5 pt-1.5 pb-0.5 text-[10.5px] font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">
+              Workspace
+            </div>
+          )}
           <ListRow
             compact
             data-testid="sidebar-nav-needs"
-            title="Needs you"
+            title="Needs You"
             selected={activeRouteKey === "needs"}
             leading={
               <Icon
@@ -241,124 +244,138 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
             }
             onClick={() => navigateTo({ kind: "needs" })}
           />
-          <ListRow
-            compact
-            data-testid="sidebar-nav-with-agent"
-            title={`With ${emberName}`}
-            selected={route.kind === "tasks" && route.owner === "assistant"}
-            leading={<Icon name="flame" weight={runningDelegated ? "duotone" : "regular"} className="h-3.5 w-3.5 text-[var(--eh-warn)]" />}
-            trailing={
-              delegatedCount > 0 || runningDelegated ? (
-                <span className="inline-flex items-center gap-1.5">
-                  {runningDelegated && (
-                    <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[var(--eh-warn)]" title="Active agent work" />
-                  )}
-                  {delegatedCount > 0 && <span className="text-[11px] tabular-nums text-[var(--eh-text-faint)]">{delegatedCount}</span>}
-                </span>
-              ) : undefined
-            }
-            onClick={() => navigateTo({ kind: "tasks", owner: "assistant" })}
-          />
+          {showAllSidebarSections && (
+            <ListRow
+              compact
+              data-testid="sidebar-nav-with-agent"
+              title={`With ${emberName}`}
+              selected={route.kind === "tasks" && route.owner === "assistant"}
+              leading={
+                <Icon name="flame" weight={runningDelegated ? "duotone" : "regular"} className="h-3.5 w-3.5 text-[var(--eh-warn)]" />
+              }
+              trailing={
+                delegatedCount > 0 || runningDelegated ? (
+                  <span className="inline-flex items-center gap-1.5">
+                    {runningDelegated && (
+                      <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[var(--eh-warn)]" title="Active agent work" />
+                    )}
+                    {delegatedCount > 0 && <span className="text-[11px] tabular-nums text-[var(--eh-text-faint)]">{delegatedCount}</span>}
+                  </span>
+                ) : undefined
+              }
+              onClick={() => navigateTo({ kind: "tasks", owner: "assistant" })}
+            />
+          )}
           <ListRow
             compact
             data-testid="sidebar-nav-tasks"
-            title="My Tasks"
-            selected={(route.kind === "tasks" && route.owner !== "assistant") || route.kind === "task"}
+            title={showAllSidebarSections ? "My Tasks" : "Tasks"}
+            selected={(route.kind === "tasks" && (showAllSidebarSections ? route.owner !== "assistant" : true)) || route.kind === "task"}
             leading={<Icon name="check-square" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
             trailing={
-              myTasksCount > 0 ? <span className="text-[11px] tabular-nums text-[var(--eh-text-faint)]">{myTasksCount}</span> : undefined
-            }
-            onClick={() => navigateTo({ kind: "tasks", owner: "owner" })}
-          />
-          <ListRow
-            compact
-            data-testid="sidebar-nav-sessions"
-            title="Sessions"
-            selected={route.kind === "sessions" || route.kind === "session"}
-            leading={<Icon name="terminal" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
-            trailing={
-              state?.sessions && state.sessions.length > 0 ? (
-                <span className="text-[11px] tabular-nums text-[var(--eh-text-faint)]">{state.sessions.length}</span>
+              (showAllSidebarSections ? myTasksCount : openIssues.length) > 0 ? (
+                <span className="text-[11px] tabular-nums text-[var(--eh-text-faint)]">
+                  {showAllSidebarSections ? myTasksCount : openIssues.length}
+                </span>
               ) : undefined
             }
-            onClick={() => navigateTo({ kind: "sessions" })}
+            onClick={() => navigateTo(showAllSidebarSections ? { kind: "tasks", owner: "owner" } : { kind: "tasks" })}
           />
-          <ListRow
-            compact
-            data-testid="sidebar-nav-approvals"
-            title="Approvals"
-            selected={route.kind === "approvals" || route.kind === "approval"}
-            leading={<Icon name="shield-check" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
-            trailing={
-              pendingApprovals > 0 ? (
-                <Badge tone="warn" variant="soft">
-                  {pendingApprovals}
-                </Badge>
-              ) : undefined
-            }
-            onClick={() => navigateTo({ kind: "approvals" })}
-          />
+          {showAllSidebarSections && (
+            <>
+              <ListRow
+                compact
+                data-testid="sidebar-nav-sessions"
+                title="Sessions"
+                selected={route.kind === "sessions" || route.kind === "session"}
+                leading={<Icon name="terminal" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
+                trailing={
+                  state?.sessions && state.sessions.length > 0 ? (
+                    <span className="text-[11px] tabular-nums text-[var(--eh-text-faint)]">{state.sessions.length}</span>
+                  ) : undefined
+                }
+                onClick={() => navigateTo({ kind: "sessions" })}
+              />
+              <ListRow
+                compact
+                data-testid="sidebar-nav-approvals"
+                title="Approvals"
+                selected={route.kind === "approvals" || route.kind === "approval"}
+                leading={<Icon name="shield-check" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
+                trailing={
+                  pendingApprovals > 0 ? (
+                    <Badge tone="warn" variant="soft">
+                      {pendingApprovals}
+                    </Badge>
+                  ) : undefined
+                }
+                onClick={() => navigateTo({ kind: "approvals" })}
+              />
+            </>
+          )}
         </div>
 
         {/* Rooms Section */}
-        <Section title="Rooms" count={regularRooms.length} collapsible data-testid="sidebar-rooms-section">
-          {regularRooms.length > 5 && (
-            <div className="mb-1 px-0.5">
-              <Input
-                value={roomFilter}
-                onChange={(e) => setRoomFilter(e.target.value)}
-                placeholder="Filter rooms…"
-                aria-label="Filter rooms"
-                leading={<Icon name="search" className="h-3 w-3" />}
-                onClear={() => setRoomFilter("")}
-                inputSize="sm"
-                className="text-[12px]"
-              />
-            </div>
-          )}
-          {filteredRooms.map((room) => {
-            const roomPrefs = roomNotificationsByRoom[room.id] ?? room.notifications ?? null;
-            const isMuted = effectiveNotificationMode(roomPrefs) === "muted";
-            const shortcutIndex = regularRooms.indexOf(room);
-            return (
-              <ListRow
-                key={room.id}
-                compact
-                data-testid={`sidebar-room-${room.id}`}
-                title={room.name}
-                subtitle={room.doing ?? (isPaused(room) ? "Paused" : undefined)}
-                selected={route.kind === "room" && room.id === activeRoom}
-                unread={room.unread > 0}
-                leading={
-                  room.busy ? (
-                    <LivingEmberMark size={13} state="working" />
-                  ) : roomPrefs?.icon ? (
-                    <RoomIconBadge icon={roomPrefs.icon} roomName={room.name} size="xs" />
-                  ) : (
-                    <span aria-hidden="true" style={{ backgroundColor: goalDotColor(room.goal) }} className="h-2 w-2 rounded-full" />
-                  )
-                }
-                trailing={
-                  <div className="flex items-center gap-1.5">
-                    {isMuted && <Icon name="bell-off" className="h-3 w-3 shrink-0 text-[var(--eh-text-faint)]" aria-label="Muted" />}
-                    {room.needs > 0 && (
-                      <Badge tone="accent" variant="soft">
-                        {room.needs}
-                      </Badge>
-                    )}
-                    {shortcutIndex >= 0 && shortcutIndex < 9 && (
-                      <span className="font-mono text-[10.5px] text-[var(--eh-text-faint)]">
-                        {modKey}
-                        {shortcutIndex + 1}
-                      </span>
-                    )}
-                  </div>
-                }
-                onClick={() => store.getState().selectRoom(room.id)}
-              />
-            );
-          })}
-        </Section>
+        {(showAllSidebarSections || regularRooms.length > 0) && (
+          <Section title="Rooms" count={regularRooms.length} collapsible data-testid="sidebar-rooms-section">
+            {regularRooms.length > 5 && (
+              <div className="mb-1 px-0.5">
+                <Input
+                  value={roomFilter}
+                  onChange={(e) => setRoomFilter(e.target.value)}
+                  placeholder="Filter rooms…"
+                  aria-label="Filter rooms"
+                  leading={<Icon name="search" className="h-3 w-3" />}
+                  onClear={() => setRoomFilter("")}
+                  inputSize="sm"
+                  className="text-[12px]"
+                />
+              </div>
+            )}
+            {filteredRooms.map((room) => {
+              const roomPrefs = roomNotificationsByRoom[room.id] ?? room.notifications ?? null;
+              const isMuted = effectiveNotificationMode(roomPrefs) === "muted";
+              const shortcutIndex = regularRooms.indexOf(room);
+              return (
+                <ListRow
+                  key={room.id}
+                  compact
+                  data-testid={`sidebar-room-${room.id}`}
+                  title={room.name}
+                  subtitle={room.doing ?? (isPaused(room) ? "Paused" : undefined)}
+                  selected={route.kind === "room" && room.id === activeRoom}
+                  unread={room.unread > 0}
+                  leading={
+                    room.busy ? (
+                      <LivingEmberMark size={13} state="working" />
+                    ) : roomPrefs?.icon ? (
+                      <RoomIconBadge icon={roomPrefs.icon} roomName={room.name} size="xs" />
+                    ) : (
+                      <span aria-hidden="true" style={{ backgroundColor: goalDotColor(room.goal) }} className="h-2 w-2 rounded-full" />
+                    )
+                  }
+                  trailing={
+                    <div className="flex items-center gap-1.5">
+                      {isMuted && <Icon name="bell-off" className="h-3 w-3 shrink-0 text-[var(--eh-text-faint)]" aria-label="Muted" />}
+                      {room.needs > 0 && (
+                        <Badge tone="accent" variant="soft">
+                          {room.needs}
+                        </Badge>
+                      )}
+                      {shortcutIndex >= 0 && shortcutIndex < 9 && (
+                        <span className="font-mono text-[10.5px] text-[var(--eh-text-faint)]">
+                          {modKey}
+                          {shortcutIndex + 1}
+                        </span>
+                      )}
+                    </div>
+                  }
+                  onClick={() => store.getState().selectRoom(room.id)}
+                />
+              );
+            })}
+          </Section>
+        )}
 
         {/* Dedicated External Agents Section */}
         {agentRooms.length > 0 && (
@@ -430,8 +447,8 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
           </Section>
         )}
 
-        {/* Projects & Goals when present */}
-        {!state?.ui?.hideProjects && projects.length > 0 && (
+        {/* Projects & Goals when power-user sections enabled */}
+        {showAllSidebarSections && !state?.ui?.hideProjects && projects.length > 0 && (
           <Section
             title="Projects"
             count={projects.length}
@@ -461,7 +478,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
           </Section>
         )}
 
-        {!state?.ui?.hideGoals && goals.length > 0 && (
+        {showAllSidebarSections && !state?.ui?.hideGoals && goals.length > 0 && (
           <Section
             title="Goals"
             count={goals.length}
@@ -490,10 +507,105 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
           </Section>
         )}
 
-        <PluginSlot slot="sidebar.section" context={{ route, activeRoom }} />
+        {showAllSidebarSections && <PluginSlot slot="sidebar.section" context={{ route, activeRoom }} />}
 
-        {/* More Secondary Views */}
+        {/* Grouped More Secondary Views */}
         <Section title="More" collapsible defaultExpanded={false}>
+          <div className="px-2.5 pt-1 pb-0.5 text-[10px] font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">
+            Organize
+          </div>
+          {!showAllSidebarSections && (
+            <>
+              <ListRow
+                compact
+                data-testid="sidebar-nav-with-agent"
+                title={`With ${emberName}`}
+                selected={route.kind === "tasks" && route.owner === "assistant"}
+                leading={
+                  <Icon name="flame" weight={runningDelegated ? "duotone" : "regular"} className="h-3.5 w-3.5 text-[var(--eh-warn)]" />
+                }
+                trailing={
+                  delegatedCount > 0 || runningDelegated ? (
+                    <span className="inline-flex items-center gap-1.5">
+                      {runningDelegated && (
+                        <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[var(--eh-warn)]" title="Active agent work" />
+                      )}
+                      {delegatedCount > 0 && <span className="text-[11px] tabular-nums text-[var(--eh-text-faint)]">{delegatedCount}</span>}
+                    </span>
+                  ) : undefined
+                }
+                onClick={() => navigateTo({ kind: "tasks", owner: "assistant" })}
+              />
+              <ListRow
+                compact
+                data-testid="sidebar-nav-sessions"
+                title="Sessions"
+                selected={route.kind === "sessions" || route.kind === "session"}
+                leading={<Icon name="terminal" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
+                trailing={
+                  state?.sessions && state.sessions.length > 0 ? (
+                    <span className="text-[11px] tabular-nums text-[var(--eh-text-faint)]">{state.sessions.length}</span>
+                  ) : undefined
+                }
+                onClick={() => navigateTo({ kind: "sessions" })}
+              />
+              <ListRow
+                compact
+                data-testid="sidebar-nav-approvals"
+                title="Approvals"
+                selected={route.kind === "approvals" || route.kind === "approval"}
+                leading={<Icon name="shield-check" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
+                trailing={
+                  pendingApprovals > 0 ? (
+                    <Badge tone="warn" variant="soft">
+                      {pendingApprovals}
+                    </Badge>
+                  ) : undefined
+                }
+                onClick={() => navigateTo({ kind: "approvals" })}
+              />
+            </>
+          )}
+          <ListRow
+            compact
+            title="Projects"
+            selected={route.kind === "projects" || route.kind === "project"}
+            leading={<Icon name="folder-kanban" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
+            trailing={
+              projects.length > 0 ? (
+                <span className="text-[11px] tabular-nums text-[var(--eh-text-faint)]">{projects.length}</span>
+              ) : undefined
+            }
+            onClick={() => navigateTo({ kind: "projects" })}
+          />
+          <ListRow
+            compact
+            title="Goals"
+            selected={route.kind === "goals" || route.kind === "goal"}
+            leading={<Icon name="target" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
+            trailing={
+              goals.length > 0 ? <span className="text-[11px] tabular-nums text-[var(--eh-text-faint)]">{goals.length}</span> : undefined
+            }
+            onClick={() => navigateTo({ kind: "goals" })}
+          />
+          <ListRow
+            compact
+            title={PHASE_ROUTE_META.people.label}
+            selected={route.kind === "people" || route.kind === "person"}
+            leading={<Icon name="users" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
+            onClick={() => navigateTo({ kind: "people" })}
+          />
+          <ListRow
+            compact
+            title={PHASE_ROUTE_META.report.label}
+            selected={route.kind === "report"}
+            leading={<Icon name="compass" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
+            onClick={() => navigateTo({ kind: "report" })}
+          />
+
+          <div className="px-2.5 pt-2 pb-0.5 text-[10px] font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">
+            Devices & System
+          </div>
           <ListRow
             compact
             data-testid="sidebar-nav-agents"
@@ -505,9 +617,9 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
           <ListRow
             compact
             data-testid="sidebar-nav-machines"
-            title="Machines"
+            title="Devices"
             selected={route.kind === "machines"}
-            leading={<Icon name="server" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
+            leading={<Icon name="laptop" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
             onClick={() => navigateTo({ kind: "machines" })}
           />
           <ListRow
@@ -528,18 +640,15 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
           />
           <ListRow
             compact
-            title={PHASE_ROUTE_META.people.label}
-            selected={route.kind === "people" || route.kind === "person"}
-            leading={<Icon name="users" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
-            onClick={() => navigateTo({ kind: "people" })}
+            data-testid="sidebar-nav-settings"
+            title={PHASE_ROUTE_META.settings.label}
+            selected={route.kind === "settings" && route.pane !== "connections"}
+            leading={<Icon name="settings" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
+            trailing={<span className="font-mono text-[10.5px] text-[var(--eh-text-faint)]">{modKey},</span>}
+            onClick={() => navigateTo({ kind: "settings" })}
           />
-          <ListRow
-            compact
-            title={PHASE_ROUTE_META.report.label}
-            selected={route.kind === "report"}
-            leading={<Icon name="compass" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
-            onClick={() => navigateTo({ kind: "report" })}
-          />
+
+          <div className="px-2.5 pt-2 pb-0.5 text-[10px] font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-faint)]">Tools</div>
           <ListRow
             compact
             title={PHASE_ROUTE_META.calendar.label}
@@ -576,15 +685,6 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
             leading={<Icon name="globe" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
             onClick={() => navigateTo({ kind: "browser" })}
           />
-          <ListRow
-            compact
-            data-testid="sidebar-nav-settings"
-            title={PHASE_ROUTE_META.settings.label}
-            selected={route.kind === "settings" && route.pane !== "connections"}
-            leading={<Icon name="settings" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
-            trailing={<span className="font-mono text-[10.5px] text-[var(--eh-text-faint)]">{modKey},</span>}
-            onClick={() => navigateTo({ kind: "settings" })}
-          />
         </Section>
       </div>
 
@@ -603,7 +703,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
                 onClick={() => navigateTo({ kind: "connect" })}
                 className="text-[11.5px] font-medium text-[var(--eh-accent)] hover:underline"
               >
-                {connectionMode === "signed_out" ? "Pair again" : "Switch hut"}
+                {connectionMode === "signed_out" ? "Pair again" : "Switch device"}
               </button>
             </div>
             {connectionMode === "fallback" && (

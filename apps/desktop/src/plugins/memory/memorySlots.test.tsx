@@ -249,4 +249,21 @@ describe("Memory Desktop plugin UI slots", () => {
     expect(screen.getByText(/Memory & Retrieval failed to render/i)).toBeInTheDocument();
     expect(screen.getByText(/boom in memory panel/i)).toBeInTheDocument();
   });
+
+  it("renders action-oriented empty state in Memory sidebar section and navigates on click", async () => {
+    const getMemorySummary = vi.fn().mockResolvedValue(makeSummary({ activeCues: [], cuesCount: 0 }));
+    const store = createConnectedStore({ getMemorySummary });
+
+    render(
+      <WorkspaceStoreProvider value={store}>
+        <PluginSlot slot="sidebar.section" context={{ route: { kind: "room", roomId: 1 } }} />
+      </WorkspaceStoreProvider>,
+    );
+
+    await screen.findByTestId("memory-sidebar-section");
+    fireEvent.click(screen.getByRole("button", { name: /Memory Cues/i }));
+    const cta = await screen.findByTestId("memory-sidebar-empty-action");
+    fireEvent.click(cta);
+    expect(store.getState().route).toEqual({ kind: "settings", pane: "connections", pluginId: "memory" });
+  });
 });

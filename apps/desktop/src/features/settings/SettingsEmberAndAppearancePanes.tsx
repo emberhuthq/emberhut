@@ -84,6 +84,7 @@ export function SettingsEmberPane() {
   const connectionMode = useWorkspace((s) => s.connectionMode);
   const busySendMode = useWorkspace((s) => s.busySendMode);
   const showContextIndicator = useWorkspace((s) => s.showContextIndicator);
+  const showAllSidebarSections = useWorkspace((s) => s.showAllSidebarSections);
 
   const [emberName, setEmberName] = useState(state?.emberName?.name ?? "Ember");
   const [savingName, setSavingName] = useState(false);
@@ -257,7 +258,7 @@ export function SettingsEmberPane() {
                 handleToggleOnDuty(checked).catch(() => undefined);
               }}
               label="Ember on duty"
-              description="Pause scheduled check-ins and proactive wakes without shutting down the Hut server."
+              description="Pause scheduled check-ins and proactive wakes without shutting down the host service."
             />
           </div>
         </CardBody>
@@ -382,6 +383,16 @@ export function SettingsEmberPane() {
           <div className="flex items-center gap-2 text-[13.5px] font-semibold text-[var(--eh-text)]">
             <Icon name="sliders" weight="duotone" className="h-4 w-4 text-[var(--eh-text-muted)]" />
             <span>Sidebar Sections</span>
+          </div>
+          <div data-testid="settings-show-all-sidebar-sections">
+            <Switch
+              checked={showAllSidebarSections}
+              onCheckedChange={(checked) => {
+                store.getState().setShowAllSidebarSections(checked);
+              }}
+              label="Show all sidebar sections"
+              description="Display With Ember, Sessions, Approvals, Projects, Goals, and plugin panels directly in the sidebar instead of the simplified Core-3 layout."
+            />
           </div>
           <Switch
             checked={!hideProjects}

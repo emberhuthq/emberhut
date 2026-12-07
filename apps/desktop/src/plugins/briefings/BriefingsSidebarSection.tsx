@@ -57,8 +57,18 @@ export function BriefingsSidebarSection({ events }: PluginSlotComponentProps) {
           />
         ))
       ) : (
-        <div className="px-2.5 py-1 text-[11.5px] text-[var(--eh-text-faint)]">
-          {summary ? `${summary.recentRunsCount} digest runs · no active preps` : "Loading briefings…"}
+        <div className="flex flex-col items-start gap-1.5 px-2.5 py-1.5 text-[11.5px] text-[var(--eh-text-faint)]">
+          <span>{summary ? "No upcoming meeting briefs scheduled yet." : "Checking briefings…"}</span>
+          {summary && (
+            <button
+              type="button"
+              data-testid="briefings-sidebar-empty-action"
+              onClick={() => store.getState().navigate({ kind: "settings", pane: "connections", pluginId: "briefings" })}
+              className="text-[11px] font-medium text-[var(--eh-accent)] hover:underline"
+            >
+              Configure briefings
+            </button>
+          )}
         </div>
       )}
     </Section>

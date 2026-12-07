@@ -6,7 +6,7 @@ import { PREVIEW_AUTH_DEVICES, PREVIEW_MACHINES, PREVIEW_RUNNERS } from "@/featu
 import { getDesktopBridge } from "@/platform/bridge.ts";
 import type { HutStatusSnapshot } from "@/shared/ipc.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
-import { resolveMachineRole } from "./hutRole.ts";
+import { isSingleLocalDevice, resolveMachineRole } from "./hutRole.ts";
 import { QrMatrixSvg } from "./QrMatrixSvg.tsx";
 
 export interface SettingsDevicesPaneProps {
@@ -73,6 +73,20 @@ export function SettingsDevicesPane({ onStartHut, onStopHut, onMintLocalPairCode
         machines,
       }),
     [activeUrl, connectionMode, hutStatus, machines, primaryUrl, runners],
+  );
+
+  const singleLocalDevice = useMemo(
+    () =>
+      isSingleLocalDevice({
+        connectionMode,
+        activeUrl,
+        primaryUrl,
+        fallbackUrl,
+        hutStatus,
+        runners,
+        machines,
+      }),
+    [activeUrl, connectionMode, fallbackUrl, hutStatus, machines, primaryUrl, runners],
   );
 
   const refreshLogs = useCallback(async () => {
@@ -143,37 +157,39 @@ export function SettingsDevicesPane({ onStartHut, onStopHut, onMintLocalPairCode
     <div className="flex flex-col gap-5" data-testid="settings-pane-devices">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <h2 className="text-[16px] font-semibold text-[var(--eh-text)]">Devices, Hut &amp; Runners</h2>
+          <h2 className="text-[16px] font-semibold text-[var(--eh-text)]">Devices</h2>
           <p className="text-[12.5px] text-[var(--eh-text-muted)]">
-            Inspect this machine&apos;s role, pair Remote Client devices, add Runner/Worker machines, and control your local Hut.
+            Check this computer&apos;s status, pair companion devices, add extra computers, and manage your local background service.
           </p>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
+          {!singleLocalDevice && (
+            <Button
+              size="sm"
+              variant="secondary"
+              data-testid="settings-switch-hut"
+              onClick={() => store.getState().navigate({ kind: "connect" })}
+            >
+              Switch Device
+            </Button>
+          )}
           <Button
             size="sm"
             variant="secondary"
-            data-testid="settings-switch-hut"
-            onClick={() => store.getState().navigate({ kind: "connect" })}
-          >
-            Switch Hut
-          </Button>
-          <Button
-            size="sm"
-            variant="secondary"
-            iconLeft={<Icon name="server" className="h-3.5 w-3.5" />}
+            iconLeft={<Icon name="laptop" className="h-3.5 w-3.5" />}
             onClick={() => store.getState().navigate({ kind: "machines" })}
           >
-            Machines
+            All devices
           </Button>
         </div>
       </div>
 
-      {/* This Machine's Role */}
+      {/* This Device */}
       <Card data-testid="machine-role-card" elevated>
         <CardBody className="flex flex-col gap-3.5 py-4">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div className="flex flex-col gap-1">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--eh-text-faint)]">This Machine&apos;s Role</div>
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--eh-text-faint)]">This device</div>
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-[15px] font-semibold text-[var(--eh-text)]">{role.headline}</span>
                 <Badge data-testid="machine-role-badge" tone={role.tone} dot>
@@ -181,33 +197,37 @@ export function SettingsDevicesPane({ onStartHut, onStopHut, onMintLocalPairCode
                 </Badge>
               </div>
             </div>
-            <span className="rounded-[var(--eh-radius-sm)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-2.5 py-1 font-mono text-[11.5px] text-[var(--eh-text-muted)]">
-              {role.endpointDisplay}
-            </span>
+            {!singleLocalDevice && (
+              <span className="rounded-[var(--eh-radius-sm)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-2.5 py-1 font-mono text-[11.5px] text-[var(--eh-text-muted)]">
+                {role.endpointDisplay}
+              </span>
+            )}
           </div>
 
           <p className="text-[12.5px] leading-relaxed text-[var(--eh-text-muted)]">{role.description}</p>
 
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-            <div className="rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] p-2.5">
-              <div className="text-[12px] font-semibold text-[var(--eh-text)]">Central Hut</div>
-              <div className="mt-0.5 text-[11.5px] text-[var(--eh-text-muted)]">
-                Your always-on server and brain (rooms, memory, tasks, and local agent turns).
+          {!singleLocalDevice && (
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <div className="rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] p-2.5">
+                <div className="text-[12px] font-semibold text-[var(--eh-text)]">Home Device</div>
+                <div className="mt-0.5 text-[11.5px] text-[var(--eh-text-muted)]">
+                  Your primary computer and workspace brain (rooms, memory, tasks, and local turns).
+                </div>
+              </div>
+              <div className="rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] p-2.5">
+                <div className="text-[12px] font-semibold text-[var(--eh-text)]">Companion Device</div>
+                <div className="mt-0.5 text-[11.5px] text-[var(--eh-text-muted)]">
+                  A phone or second laptop signed into your Home device.
+                </div>
+              </div>
+              <div className="rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] p-2.5">
+                <div className="text-[12px] font-semibold text-[var(--eh-text)]">Compute Device</div>
+                <div className="mt-0.5 text-[11.5px] text-[var(--eh-text-muted)]">
+                  An extra workstation paired to execute coding sessions and builds remotely.
+                </div>
               </div>
             </div>
-            <div className="rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] p-2.5">
-              <div className="text-[12px] font-semibold text-[var(--eh-text)]">Remote Client</div>
-              <div className="mt-0.5 text-[11.5px] text-[var(--eh-text-muted)]">
-                A phone or companion computer window connected to your Central Hut.
-              </div>
-            </div>
-            <div className="rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] p-2.5">
-              <div className="text-[12px] font-semibold text-[var(--eh-text)]">Runner / Worker</div>
-              <div className="mt-0.5 text-[11.5px] text-[var(--eh-text-muted)]">
-                An extra computer paired to execute coding sessions and builds remotely.
-              </div>
-            </div>
-          </div>
+          )}
 
           <div
             data-testid="pair-runner-guidance"
@@ -215,15 +235,15 @@ export function SettingsDevicesPane({ onStartHut, onStopHut, onMintLocalPairCode
           >
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2 text-[13px] font-semibold text-[var(--eh-text)]">
-                <span>Pair another computer as a Runner / Worker</span>
+                <span>Add another computer</span>
                 {runners.length > 0 && (
                   <Badge tone="neutral">
-                    {runners.length} runner{runners.length === 1 ? "" : "s"} paired
+                    {runners.length} {runners.length === 1 ? "device" : "devices"} paired
                   </Badge>
                 )}
               </div>
               <div className="mt-0.5 text-[12px] text-[var(--eh-text-muted)]">
-                Run coding sessions and builds on another Mac, Linux workstation, or server while keeping your Central Hut as the brain.
+                Run coding sessions and builds on another Mac, Linux workstation, or server while keeping this Home device in sync.
               </div>
             </div>
             <div className="flex shrink-0 items-center gap-2">
@@ -234,7 +254,7 @@ export function SettingsDevicesPane({ onStartHut, onStopHut, onMintLocalPairCode
                 iconLeft={<Icon name="plus" className="h-3.5 w-3.5" />}
                 onClick={() => setAddRunnerOpen(true)}
               >
-                Pair a Runner / Worker
+                Add device
               </Button>
             </div>
           </div>
@@ -246,7 +266,7 @@ export function SettingsDevicesPane({ onStartHut, onStopHut, onMintLocalPairCode
         <CardBody className="flex flex-col gap-3.5 py-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <div className="text-[13.5px] font-semibold text-[var(--eh-text)]">Pair another device (Remote Client)</div>
+              <div className="text-[13.5px] font-semibold text-[var(--eh-text)]">Pair a companion device</div>
               <div className="text-[12px] text-[var(--eh-text-muted)]">
                 One-time code valid for 10 minutes over encrypted session pairing for phones or companion laptops.
               </div>
@@ -335,50 +355,52 @@ export function SettingsDevicesPane({ onStartHut, onStopHut, onMintLocalPairCode
         </CardBody>
       </Card>
 
-      {/* Servers & Failover */}
-      <Card>
-        <CardBody className="flex flex-col gap-3 py-3.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <div className="text-[13.5px] font-semibold text-[var(--eh-text)]">Hut Servers &amp; Failover</div>
-              <div className="text-[12px] text-[var(--eh-text-muted)]">
-                Active endpoint: <span className="font-mono text-[var(--eh-text)]">{activeUrl ?? primaryUrl ?? "Preview sandbox"}</span>
+      {/* Multi-device Connections & Failover */}
+      {!singleLocalDevice && (
+        <Card>
+          <CardBody className="flex flex-col gap-3 py-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="text-[13.5px] font-semibold text-[var(--eh-text)]">Device Connections &amp; Failover</div>
+                <div className="text-[12px] text-[var(--eh-text-muted)]">
+                  Active endpoint: <span className="font-mono text-[var(--eh-text)]">{activeUrl ?? primaryUrl ?? "Preview sandbox"}</span>
+                </div>
+              </div>
+              {fallbackUrl && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  loading={tryingPrimary}
+                  onClick={() => {
+                    setTryingPrimary(true);
+                    store
+                      .getState()
+                      .tryPrimary()
+                      .finally(() => setTryingPrimary(false))
+                      .catch(() => undefined);
+                  }}
+                >
+                  Try primary
+                </Button>
+              )}
+            </div>
+            <div className="grid grid-cols-1 gap-2 text-[12px] sm:grid-cols-2">
+              <div className="rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] p-2.5">
+                <div className="text-[11px] uppercase tracking-wide text-[var(--eh-text-faint)]">Primary</div>
+                <div className="truncate font-mono text-[var(--eh-text)]">{primaryUrl ?? "http://127.0.0.1:18990"}</div>
+              </div>
+              <div className="rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] p-2.5">
+                <div className="text-[11px] uppercase tracking-wide text-[var(--eh-text-faint)]">Fallback</div>
+                <div className="truncate font-mono text-[var(--eh-text)]">
+                  {fallbackUrl ?? "None configured"} {failover?.role === "fallback" ? "(Active)" : ""}
+                </div>
               </div>
             </div>
-            {fallbackUrl && (
-              <Button
-                size="sm"
-                variant="secondary"
-                loading={tryingPrimary}
-                onClick={() => {
-                  setTryingPrimary(true);
-                  store
-                    .getState()
-                    .tryPrimary()
-                    .finally(() => setTryingPrimary(false))
-                    .catch(() => undefined);
-                }}
-              >
-                Try primary
-              </Button>
-            )}
-          </div>
-          <div className="grid grid-cols-1 gap-2 text-[12px] sm:grid-cols-2">
-            <div className="rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] p-2.5">
-              <div className="text-[11px] uppercase tracking-wide text-[var(--eh-text-faint)]">Primary</div>
-              <div className="truncate font-mono text-[var(--eh-text)]">{primaryUrl ?? "http://127.0.0.1:18990"}</div>
-            </div>
-            <div className="rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] p-2.5">
-              <div className="text-[11px] uppercase tracking-wide text-[var(--eh-text-faint)]">Fallback</div>
-              <div className="truncate font-mono text-[var(--eh-text)]">
-                {fallbackUrl ?? "None configured"} {failover?.role === "fallback" ? "(Active)" : ""}
-              </div>
-            </div>
-          </div>
-        </CardBody>
-      </Card>
+          </CardBody>
+        </Card>
+      )}
 
-      {/* Local Hut Sidecar & Logs */}
+      {/* Local Background Service & Logs */}
       <Card>
         <CardBody className="flex flex-col gap-3.5 py-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -386,7 +408,7 @@ export function SettingsDevicesPane({ onStartHut, onStopHut, onMintLocalPairCode
               <Icon name="terminal" className="h-4 w-4 text-[var(--eh-accent)]" />
               <div>
                 <div className="flex items-center gap-2 text-[13.5px] font-semibold text-[var(--eh-text)]">
-                  <span>Local Hut Sidecar</span>
+                  <span>Local Background Service</span>
                   <Badge tone={hutStatus?.running ? "success" : hutStatus?.available ? "warn" : "neutral"} dot>
                     {hutStatus?.running ? "Running" : hutStatus?.available ? "Stopped" : "External / Unavailable"}
                   </Badge>
@@ -412,7 +434,7 @@ export function SettingsDevicesPane({ onStartHut, onStopHut, onMintLocalPairCode
                       .catch(() => undefined);
                   }}
                 >
-                  Stop Hut
+                  Stop service
                 </Button>
               ) : (
                 <Button
@@ -428,7 +450,7 @@ export function SettingsDevicesPane({ onStartHut, onStopHut, onMintLocalPairCode
                       .catch(() => undefined);
                   }}
                 >
-                  Start Hut
+                  Start service
                 </Button>
               )}
             </div>
@@ -440,28 +462,28 @@ export function SettingsDevicesPane({ onStartHut, onStopHut, onMintLocalPairCode
               onCheckedChange={(checked) => {
                 handleSetKeepLit({ whenClosed: checked }).catch(() => undefined);
               }}
-              label="Keep the Hut lit when window closes"
-              description="Leave your local server running in the background after closing the desktop window."
+              label="Keep service running when window closes"
+              description="Leave your local service active in the background after closing the desktop window."
             />
             <Switch
               checked={hutStatus?.keep.atLogin ?? false}
               onCheckedChange={(checked) => {
                 handleSetKeepLit({ atLogin: checked }).catch(() => undefined);
               }}
-              label="Launch Hut automatically at login"
+              label="Start automatically at login"
               description="Register OS background agent so tasks and watches stay responsive on startup."
             />
           </div>
 
           <div className="flex flex-col gap-2 border-t border-[var(--eh-border-subtle)] pt-3">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[12px] font-medium text-[var(--eh-text-muted)]">Recent Sidecar Logs</span>
+              <span className="text-[12px] font-medium text-[var(--eh-text-muted)]">Recent Service Logs</span>
               <div className="flex items-center gap-1.5">
                 <Button
                   size="sm"
                   variant="ghost"
                   iconLeft={<Icon name="copy" className="h-3.5 w-3.5" />}
-                  onClick={() => copyText(logs, "hut logs")}
+                  onClick={() => copyText(logs, "service logs")}
                 >
                   Copy
                 </Button>

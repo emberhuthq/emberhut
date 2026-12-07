@@ -2,14 +2,15 @@
 //! capability-gated kernel readers, and `KernelEventPublisher`.
 
 use std::borrow::Cow;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use bunyan_focus::{
-    CandidateId, EdgeKind, FocusEdge, FocusEngine, FocusError, FocusFrame, FocusStatus, FocusStep,
-    FrameId, HeuristicCandidateExtractor, LexicalTurnScorer, NodeRef, RouteDecision, ScopeId,
-    StepId, StepStatus, Timestamp as FocusTimestamp, TurnRecord, TurnScorer as _, estimate_tokens,
+    CandidateId, CandidateSignal, CandidateSignalExtractor, EdgeKind, FocusEdge, FocusEngine,
+    FocusError, FocusFrame, FocusStatus, FocusStep, FrameId, LexicalTurnScorer, NodeRef,
+    RouteDecision, RouteReceipt, ScopeId, StepId, StepStatus, Timestamp as FocusTimestamp,
+    TurnRecord, TurnScorer as _, estimate_tokens,
 };
 use emberhut_core::RoomId;
 use emberhut_core::task::Status as CoreTaskStatus;
@@ -38,6 +39,612 @@ const MIN_CONTEXT_BUDGET: usize = 24;
 
 /// Maximum recent signals returned inside room state responses.
 const RECENT_SIGNALS_LIMIT: i64 = 12;
+
+/// Minimum substantive (non-stopword, non-filler) tokens before a turn can seed or promote a Focus frame.
+const MIN_SUBSTANTIVE_TOKENS: usize = 4;
+
+/// Minimum shared substantive keywords required between a reinforcement turn and a candidate before promoting to an active frame.
+const MIN_PROMOTION_SHARED_KEYWORDS: usize = 2;
+
+/// Maximum characters allowed for synthesized candidate titles before trimming cleanly on a word boundary.
+const MAX_CANDIDATE_TITLE_CHARS: usize = 64;
+
+const TRIVIAL_ACK_PHRASES: &[&str] = &[
+    "yes",
+    "yes please",
+    "yes perfect",
+    "yeah",
+    "yep",
+    "yup",
+    "no",
+    "nope",
+    "no thanks",
+    "ok",
+    "okay",
+    "k",
+    "kk",
+    "sure",
+    "thanks",
+    "thank you",
+    "thx",
+    "ty",
+    "sounds good",
+    "looks good",
+    "lgtm",
+    "got it",
+    "makes sense",
+    "all good",
+    "perfect",
+    "awesome",
+    "great",
+    "cool",
+    "nice",
+    "done",
+    "go ahead",
+    "please go ahead",
+    "do it",
+    "proceed",
+    "continue",
+    "carry on",
+    "right",
+    "agreed",
+    "fine",
+    "alright",
+    "of course",
+    "no problem",
+    "np",
+];
+
+const ACK_ONLY_WORDS: &[&str] = &[
+    "yes", "yeah", "yep", "yup", "no", "nope", "ok", "okay", "k", "kk", "sure", "thanks", "thank",
+    "you", "thx", "ty", "please", "pls", "perfect", "awesome", "great", "cool", "nice", "good",
+    "fine", "alright", "right", "agreed", "done", "sounds", "looks", "lgtm", "got", "it", "makes",
+    "sense", "all", "go", "ahead", "do", "proceed", "continue", "carry", "on", "of", "course",
+    "problem", "np",
+];
+
+const STOP_AND_FILLER_WORDS: &[&str] = &[
+    "a",
+    "about",
+    "above",
+    "actually",
+    "after",
+    "again",
+    "against",
+    "all",
+    "almost",
+    "already",
+    "also",
+    "am",
+    "an",
+    "and",
+    "any",
+    "anything",
+    "are",
+    "aren",
+    "around",
+    "as",
+    "at",
+    "awesome",
+    "basically",
+    "be",
+    "because",
+    "been",
+    "before",
+    "being",
+    "below",
+    "between",
+    "both",
+    "but",
+    "by",
+    "can",
+    "cant",
+    "cool",
+    "could",
+    "did",
+    "didn",
+    "do",
+    "does",
+    "doesn",
+    "doing",
+    "don",
+    "done",
+    "down",
+    "during",
+    "each",
+    "either",
+    "enough",
+    "etc",
+    "even",
+    "ever",
+    "every",
+    "everything",
+    "feel",
+    "feels",
+    "few",
+    "fine",
+    "for",
+    "from",
+    "further",
+    "get",
+    "gets",
+    "go",
+    "going",
+    "good",
+    "got",
+    "great",
+    "had",
+    "has",
+    "have",
+    "having",
+    "he",
+    "her",
+    "here",
+    "hers",
+    "herself",
+    "hey",
+    "hi",
+    "him",
+    "himself",
+    "his",
+    "how",
+    "i",
+    "if",
+    "in",
+    "into",
+    "is",
+    "isn",
+    "it",
+    "its",
+    "itself",
+    "just",
+    "kind",
+    "know",
+    "let",
+    "lets",
+    "like",
+    "literally",
+    "ll",
+    "look",
+    "looks",
+    "made",
+    "make",
+    "makes",
+    "many",
+    "maybe",
+    "me",
+    "might",
+    "more",
+    "most",
+    "much",
+    "must",
+    "my",
+    "myself",
+    "need",
+    "needs",
+    "nice",
+    "no",
+    "nope",
+    "nor",
+    "not",
+    "now",
+    "of",
+    "off",
+    "ok",
+    "okay",
+    "on",
+    "once",
+    "only",
+    "or",
+    "other",
+    "our",
+    "ours",
+    "ourselves",
+    "out",
+    "over",
+    "own",
+    "perfect",
+    "please",
+    "pls",
+    "re",
+    "really",
+    "right",
+    "same",
+    "see",
+    "seem",
+    "seems",
+    "she",
+    "should",
+    "so",
+    "some",
+    "something",
+    "sort",
+    "sounds",
+    "stuff",
+    "such",
+    "sure",
+    "take",
+    "than",
+    "thank",
+    "thanks",
+    "that",
+    "thats",
+    "the",
+    "their",
+    "theirs",
+    "them",
+    "themselves",
+    "then",
+    "there",
+    "these",
+    "they",
+    "thing",
+    "things",
+    "think",
+    "this",
+    "those",
+    "through",
+    "thx",
+    "to",
+    "too",
+    "ty",
+    "under",
+    "until",
+    "up",
+    "us",
+    "ve",
+    "very",
+    "want",
+    "wants",
+    "was",
+    "we",
+    "well",
+    "were",
+    "what",
+    "when",
+    "where",
+    "which",
+    "while",
+    "who",
+    "whom",
+    "why",
+    "will",
+    "with",
+    "would",
+    "yeah",
+    "yep",
+    "yes",
+    "you",
+    "your",
+    "yours",
+    "yourself",
+    "yup",
+    "alright",
+];
+
+const SHORT_DOMAIN_TOKENS: &[&str] = &[
+    "api", "ci", "cd", "db", "pr", "sql", "ui", "ux", "q1", "q2", "q3", "q4", "v1", "v2", "v3",
+];
+
+fn normalize_phrase_words(text: &str) -> Vec<String> {
+    text.split(|c: char| !c.is_alphanumeric() && c != '\'' && c != '-')
+        .filter_map(|raw| {
+            let trimmed = raw.trim_matches(|c: char| !c.is_alphanumeric());
+            if trimmed.is_empty() {
+                None
+            } else {
+                Some(trimmed.to_ascii_lowercase())
+            }
+        })
+        .collect()
+}
+
+fn is_trivial_acknowledgement(text: &str) -> bool {
+    let words = normalize_phrase_words(text);
+    if words.is_empty() {
+        return true;
+    }
+    let joined = words.join(" ");
+    if TRIVIAL_ACK_PHRASES.contains(&joined.as_str()) {
+        return true;
+    }
+    words.len() <= 5 && words.iter().all(|w| ACK_ONLY_WORDS.contains(&w.as_str()))
+}
+
+fn is_substantive_token(token: &str) -> bool {
+    if token.is_empty() || token.chars().all(|c| c.is_ascii_digit()) {
+        return false;
+    }
+    if STOP_AND_FILLER_WORDS.contains(&token) {
+        return false;
+    }
+    token.len() >= 3 || SHORT_DOMAIN_TOKENS.contains(&token)
+}
+
+fn extract_substantive_tokens(text: &str) -> Vec<String> {
+    let mut seen = BTreeSet::new();
+    let mut ordered = Vec::new();
+    for raw in text.split(|c: char| !c.is_alphanumeric() && c != '-' && c != '_') {
+        let token = raw
+            .trim_matches(|c: char| !c.is_alphanumeric())
+            .to_ascii_lowercase();
+        if is_substantive_token(&token) && seen.insert(token.clone()) {
+            ordered.push(token);
+        }
+    }
+    ordered
+}
+
+fn normalize_stem(tok: &str) -> &str {
+    if tok.len() > 4 && tok.ends_with('s') {
+        &tok[..tok.len() - 1]
+    } else {
+        tok
+    }
+}
+
+fn strip_leading_discourse_fillers(segment: &str) -> &str {
+    const LEADING_PREFIXES: &[&str] = &[
+        "by the way",
+        "on another note",
+        "on a side note",
+        "side note",
+        "switching to",
+        "quick question",
+        "btw",
+        "okay",
+        "ok",
+        "alright",
+        "also",
+        "please",
+        "hey",
+        "so",
+        "well",
+        "wait",
+        "actually",
+    ];
+    let mut current = segment.trim();
+    loop {
+        let lower = current.to_ascii_lowercase();
+        let mut advanced = false;
+        for prefix in LEADING_PREFIXES {
+            if let Some(after) = lower.strip_prefix(prefix)
+                && (after.is_empty() || after.starts_with([' ', ',', ':', ';', '-', '—']))
+            {
+                let rest = &current[prefix.len()..];
+                current = rest.trim_start_matches([' ', ',', ':', ';', '-', '—']);
+                advanced = true;
+                break;
+            }
+        }
+        if !advanced {
+            break;
+        }
+    }
+    current.trim()
+}
+
+fn synthesize_clean_title(text: &str, substantive: &[String]) -> String {
+    let clause = text
+        .split(['\n', '.', '!', '?', ';'])
+        .map(strip_leading_discourse_fillers)
+        .find(|seg| extract_substantive_tokens(seg).len() >= 2)
+        .or_else(|| {
+            let trimmed = strip_leading_discourse_fillers(text);
+            (!trimmed.is_empty()).then_some(trimmed)
+        })
+        .unwrap_or_default();
+
+    let mut words: Vec<&str> = clause.split_whitespace().collect();
+    while words.len() > 1 {
+        let last_norm = words.last().map_or_default(|w| {
+            w.trim_matches(|c: char| !c.is_alphanumeric())
+                .to_ascii_lowercase()
+        });
+        if matches!(
+            last_norm.as_str(),
+            "a" | "an"
+                | "the"
+                | "and"
+                | "or"
+                | "for"
+                | "with"
+                | "to"
+                | "of"
+                | "in"
+                | "on"
+                | "nice"
+                | "good"
+                | "please"
+                | "okay"
+        ) {
+            words.pop();
+        } else {
+            break;
+        }
+    }
+
+    let candidate_phrase = if words.len() >= 2 && words.len() <= 10 {
+        words.join(" ")
+    } else if words.len() > 10 {
+        let mut chosen = Vec::new();
+        for w in words {
+            if chosen.len() >= 8 {
+                let norm = w
+                    .trim_matches(|c: char| !c.is_alphanumeric())
+                    .to_ascii_lowercase();
+                if STOP_AND_FILLER_WORDS.contains(&norm.as_str()) {
+                    break;
+                }
+            }
+            chosen.push(w);
+            if chosen.len() >= 10 {
+                break;
+            }
+        }
+        chosen.join(" ")
+    } else {
+        substantive
+            .iter()
+            .take(5)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+
+    let cleaned = candidate_phrase
+        .trim()
+        .trim_end_matches([',', ':', ';', '-', '—', '.']);
+    if cleaned.is_empty() {
+        return substantive
+            .iter()
+            .take(4)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(" ");
+    }
+
+    let clipped = if cleaned.len() > MAX_CANDIDATE_TITLE_CHARS {
+        let boundary = cleaned
+            .char_indices()
+            .take_while(|(idx, _)| *idx <= MAX_CANDIDATE_TITLE_CHARS)
+            .filter_map(|(idx, ch)| ch.is_whitespace().then_some(idx))
+            .last()
+            .unwrap_or(MAX_CANDIDATE_TITLE_CHARS);
+        cleaned[..boundary].trim_end()
+    } else {
+        cleaned
+    };
+
+    let mut chars = clipped.chars();
+    match chars.next() {
+        Some(first) => format!("{}{}", first.to_uppercase(), chars.as_str()),
+        None => String::new(),
+    }
+}
+
+struct SubstantiveCandidateExtractor;
+
+impl CandidateSignalExtractor for SubstantiveCandidateExtractor {
+    fn extract(&self, turn: &TurnRecord) -> CandidateSignal {
+        if is_trivial_acknowledgement(&turn.text) {
+            return CandidateSignal {
+                suggested_title: String::new(),
+                keywords: BTreeSet::new(),
+                explicit_switch_cue: false,
+                explicit_return_cue: false,
+                content_token_count: 0,
+            };
+        }
+
+        let mut substantive = extract_substantive_tokens(&turn.text);
+        for tag in &turn.tags {
+            for tok in extract_substantive_tokens(tag) {
+                if !substantive.contains(&tok) {
+                    substantive.push(tok);
+                }
+            }
+        }
+
+        let lower = turn.text.to_ascii_lowercase();
+        let explicit_return_cue = ["back to", "returning to", "resuming"]
+            .iter()
+            .any(|cue| lower.contains(cue));
+
+        if substantive.len() < MIN_SUBSTANTIVE_TOKENS {
+            return CandidateSignal {
+                suggested_title: String::new(),
+                keywords: BTreeSet::new(),
+                explicit_switch_cue: false,
+                explicit_return_cue,
+                content_token_count: 0,
+            };
+        }
+
+        let explicit_switch_cue = [
+            "by the way",
+            "switching to",
+            "separate topic",
+            "new topic",
+            "side note",
+            "unrelated",
+            "off-topic",
+        ]
+        .iter()
+        .any(|cue| lower.contains(cue));
+
+        let keywords: BTreeSet<String> = substantive.iter().cloned().collect();
+        let suggested_title = synthesize_clean_title(&turn.text, &substantive);
+
+        CandidateSignal {
+            suggested_title,
+            keywords,
+            explicit_switch_cue,
+            explicit_return_cue,
+            content_token_count: substantive.len(),
+        }
+    }
+}
+
+pub(crate) fn route_turn_with_hygiene(
+    engine: &mut FocusEngine,
+    turn: TurnRecord,
+) -> Result<Option<RouteReceipt>, FocusError> {
+    let trimmed = turn.text.trim();
+    if trimmed.is_empty() || trimmed.starts_with("Event:") || is_trivial_acknowledgement(trimmed) {
+        return Ok(None);
+    }
+
+    let substantive = extract_substantive_tokens(trimmed);
+    let has_frames = engine.frames().next().is_some();
+    if substantive.len() < MIN_SUBSTANTIVE_TOKENS && !has_frames {
+        return Ok(None);
+    }
+
+    let before = engine.export_snapshot();
+    let prior_candidates: Vec<(CandidateId, BTreeSet<String>)> = engine
+        .candidates()
+        .map(|c| (c.id.clone(), c.keywords.clone()))
+        .collect();
+    let turn_stems: BTreeSet<&str> = substantive.iter().map(|t| normalize_stem(t)).collect();
+
+    let receipt = engine.route_turn_with(
+        turn,
+        &LexicalTurnScorer::new(),
+        &SubstantiveCandidateExtractor,
+    )?;
+
+    match &receipt.decision {
+        RouteDecision::CreateCandidate {
+            candidate_id,
+            promoted_frame_id,
+            ..
+        } => {
+            if substantive.len() < MIN_SUBSTANTIVE_TOKENS {
+                *engine = FocusEngine::from_snapshot(before)?;
+                return Ok(None);
+            }
+            if promoted_frame_id.is_some() {
+                let coherent = prior_candidates
+                    .iter()
+                    .find(|(id, _)| id == candidate_id)
+                    .is_some_and(|(_, kws)| {
+                        let cand_stems: BTreeSet<&str> =
+                            kws.iter().map(|t| normalize_stem(t)).collect();
+                        cand_stems.intersection(&turn_stems).count()
+                            >= MIN_PROMOTION_SHARED_KEYWORDS
+                    });
+                if !coherent {
+                    *engine = FocusEngine::from_snapshot(before)?;
+                    return Ok(None);
+                }
+            }
+        }
+        RouteDecision::Attach { .. } | RouteDecision::Abstain { .. } => {}
+    }
+
+    Ok(Some(receipt))
+}
 
 /// Structured domain/infrastructure error mapped to HTTP status codes or MCP refusals.
 #[derive(Debug)]
@@ -431,13 +1038,11 @@ impl FocusService {
             text,
             ts,
         );
-        let receipt = engine
-            .route_turn_with(
-                turn,
-                &LexicalTurnScorer::new(),
-                &HeuristicCandidateExtractor::new(),
-            )
-            .map_err(|err| PluginError::HookFailed(err.to_string()))?;
+        let Some(receipt) = route_turn_with_hygiene(&mut engine, turn)
+            .map_err(|err| PluginError::HookFailed(err.to_string()))?
+        else {
+            return Ok(());
+        };
 
         let (topic, decision_label, payload) =
             route_outcome_details(&engine, event.room, &scope, &receipt.decision);
@@ -894,6 +1499,7 @@ fn render_turn_context(
 
     let candidates: Vec<String> = engine
         .candidates()
+        .filter(|c| c.reinforcements >= 2 && c.keywords.len() >= 3)
         .take(2)
         .map(|c| format!("{} (x{})", c.provisional_title, c.reinforcements))
         .collect();
@@ -1484,4 +2090,174 @@ fn build_candidate_views(engine: &FocusEngine) -> Vec<FocusCandidateView> {
             last_seen_at: c.last_seen_at.as_secs(),
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use bunyan_focus::{FocusEngine, FocusFrame, FrameId, ScopeId, Timestamp, TurnRecord};
+
+    use super::*;
+
+    fn test_scope() -> ScopeId {
+        ScopeId::new("room:test")
+    }
+
+    #[test]
+    fn trivial_acknowledgements_and_fillers_never_create_focus_or_candidates()
+    -> Result<(), FocusError> {
+        let scope = test_scope();
+        let mut engine = FocusEngine::new(scope.clone());
+
+        let trivial_inputs = [
+            "yes please",
+            "yes",
+            "yes perfect",
+            "ok",
+            "okay",
+            "sure",
+            "thanks",
+            "sounds good",
+            "okay also you designed a nice",
+        ];
+
+        for (idx, text) in trivial_inputs.iter().enumerate() {
+            let turn = TurnRecord::new(
+                format!("msg-trivial-{idx}"),
+                scope.clone(),
+                (*text).to_owned(),
+                Timestamp::new(1_700_000_000 + i64::try_from(idx).unwrap_or(0) * 10),
+            );
+            let receipt = route_turn_with_hygiene(&mut engine, turn)?;
+            assert!(
+                receipt.is_none(),
+                "expected trivial turn '{text}' to be ignored"
+            );
+        }
+
+        // Repeating conversational filler still must not create or promote a noisy frame/candidate.
+        let repeat_turn = TurnRecord::new(
+            "msg-repeat-filler",
+            scope,
+            "okay also you designed a nice".to_owned(),
+            Timestamp::new(1_700_000_500),
+        );
+        let repeat_receipt = route_turn_with_hygiene(&mut engine, repeat_turn)?;
+        assert!(repeat_receipt.is_none());
+        assert_eq!(engine.frames().count(), 0);
+        assert_eq!(engine.candidates().count(), 0);
+        assert!(engine.active_frame().is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn substantive_coherent_turns_promote_without_mid_sentence_chopping() -> Result<(), FocusError>
+    {
+        let scope = test_scope();
+        let mut engine = FocusEngine::new(scope.clone());
+
+        let first = TurnRecord::new(
+            "msg-1",
+            scope.clone(),
+            "Okay, let's deploy the API gateway canary rate limiter config across staging"
+                .to_owned(),
+            Timestamp::new(1_700_001_000),
+        );
+        let first_receipt = route_turn_with_hygiene(&mut engine, first)?;
+        assert!(matches!(
+            first_receipt.as_ref().map(|r| &r.decision),
+            Some(RouteDecision::CreateCandidate {
+                promoted_frame_id: None,
+                ..
+            })
+        ));
+        let candidate = engine.candidates().next();
+        assert!(candidate.is_some());
+        if let Some(c) = candidate {
+            assert!(!c.provisional_title.to_ascii_lowercase().starts_with("okay"));
+            assert!(!c.provisional_title.ends_with(" a"));
+        }
+
+        let second = TurnRecord::new(
+            "msg-2",
+            scope,
+            "Verify the API gateway canary rate limiter config metrics in staging".to_owned(),
+            Timestamp::new(1_700_001_030),
+        );
+        let second_receipt = route_turn_with_hygiene(&mut engine, second)?;
+        assert!(matches!(
+            second_receipt.as_ref().map(|r| &r.decision),
+            Some(RouteDecision::CreateCandidate {
+                promoted_frame_id: Some(_),
+                ..
+            })
+        ));
+        assert!(engine.active_frame().is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn incoherent_unrelated_turns_stay_unpromoted_until_coherent() -> Result<(), FocusError> {
+        let scope = test_scope();
+        let mut engine = FocusEngine::new(scope.clone());
+
+        let first = TurnRecord::new(
+            "msg-a",
+            scope.clone(),
+            "Audit database backup retention policy before archival migration".to_owned(),
+            Timestamp::new(1_700_001_500),
+        );
+        let first_receipt = route_turn_with_hygiene(&mut engine, first)?;
+        assert!(first_receipt.is_some());
+        assert_eq!(engine.candidates().count(), 1);
+        assert!(engine.active_frame().is_none());
+
+        let unrelated = TurnRecord::new(
+            "msg-b",
+            scope,
+            "Schedule quarterly dental appointment next Thursday afternoon".to_owned(),
+            Timestamp::new(1_700_001_520),
+        );
+        let _second_receipt = route_turn_with_hygiene(&mut engine, unrelated)?;
+        assert!(engine.active_frame().is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn competing_frames_preserve_abstain_even_on_short_queries() -> Result<(), FocusError> {
+        let scope = test_scope();
+        let mut engine = FocusEngine::new(scope.clone());
+        let now = Timestamp::new(1_700_002_000);
+
+        let mut alpha = FocusFrame::new(
+            FrameId::new("alpha"),
+            scope.clone(),
+            "Alpha gateway cache",
+            now,
+        );
+        alpha.keywords = ["alpha", "gateway", "cache"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        engine.create_frame(alpha, true)?;
+
+        let mut beta = FocusFrame::new(
+            FrameId::new("beta"),
+            scope.clone(),
+            "Beta gateway cache",
+            now,
+        );
+        beta.keywords = ["beta", "gateway", "cache"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        engine.create_frame(beta, true)?;
+
+        let turn = TurnRecord::new("msg-ambig", scope, "gateway cache".to_owned(), now);
+        let receipt = route_turn_with_hygiene(&mut engine, turn)?;
+        assert!(matches!(
+            receipt.as_ref().map(|r| &r.decision),
+            Some(RouteDecision::Abstain { .. })
+        ));
+        Ok(())
+    }
 }

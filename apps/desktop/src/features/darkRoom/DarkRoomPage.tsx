@@ -168,7 +168,9 @@ export function DarkRoomPage() {
         <div className="flex items-center gap-2">
           <Icon name="lock" className="h-4 w-4 text-[var(--eh-accent)]" />
           <span className="text-[14px] font-bold">Dark</span>
-          <span className="text-[12px] text-[var(--eh-text-muted)]">· Off the record · {room.model}</span>
+          <span className="text-[12px] text-[var(--eh-text-muted)]">
+            · Off the record{room.model?.trim() ? ` · ${room.model.trim()}` : ""}
+          </span>
         </div>
         <div className="flex items-center gap-2">
           <Button
@@ -203,7 +205,7 @@ export function DarkRoomPage() {
               <h2 className="text-[18px] font-bold text-[var(--eh-text)]">Off the record</h2>
               <p className="max-w-[460px] text-[13px] leading-relaxed text-[var(--eh-text-muted)]">
                 Emberhut can’t see this room, and the model here has none of your data or tools. What you write goes to{" "}
-                {room.where ?? room.model} and stays only until you clear it.
+                {room.where?.trim() || room.model?.trim() || "the private model"} and stays only until you clear it.
               </p>
             </div>
           ) : (

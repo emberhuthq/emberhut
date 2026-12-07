@@ -387,4 +387,23 @@ describe("ExternalPluginsPanel & Safe Declarative Slot Renderer", () => {
     });
     expect(screen.getByTestId("sibling-host")).toBeInTheDocument();
   });
+
+  it("renders action-oriented empty state in ExternalPluginsPanel when no external plugins are installed", async () => {
+    const mock = createMockExternalFetch();
+    const store = createWorkspaceStore({ fetchImpl: mock.fetchImpl });
+    await store.getState().connect({ primaryUrl: "http://127.0.0.1:18990", accessToken: "tok" });
+
+    render(
+      <ThemeProvider>
+        <ToastProvider>
+          <WorkspaceStoreProvider value={store}>
+            <ExternalPluginsPanel />
+          </WorkspaceStoreProvider>
+        </ToastProvider>
+      </ThemeProvider>,
+    );
+
+    expect(await screen.findByTestId("external-plugins-empty")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Refresh plugin list" })).toBeInTheDocument();
+  });
 });

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { MachinesPage, RunnerRow } from "@/api/types.ts";
 import { Badge, Button, Card, CardBody, EmptyState, Icon } from "@/design-system/index.ts";
 import { PREVIEW_MACHINES, PREVIEW_RUNNERS } from "@/features/phase4PreviewData.ts";
-import { resolveMachineRole } from "@/features/settings/hutRole.ts";
+import { isSingleLocalDevice, resolveHomeDeviceId, resolveMachineRole } from "@/features/settings/hutRole.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import { AddHutDialog } from "./AddHutDialog.tsx";
 import { HutCard } from "./HutCard.tsx";
@@ -14,6 +14,7 @@ export function HutsPage() {
   const connectionMode = useWorkspace((s) => s.connectionMode);
   const activeUrl = useWorkspace((s) => s.activeUrl);
   const primaryUrl = useWorkspace((s) => s.primaryUrl);
+  const fallbackUrl = useWorkspace((s) => s.fallbackUrl);
   const hutStatus = useWorkspace((s) => s.hutStatus);
 
   const [page, setPage] = useState<MachinesPage | null>(() => (connectionMode === "preview" ? PREVIEW_MACHINES : null));
@@ -35,7 +36,7 @@ export function HutsPage() {
       setProblem(null);
     } else {
       const err: unknown = machinesRes.reason;
-      setProblem(err instanceof Error ? err.message : "Couldn't read machines");
+      setProblem(err instanceof Error ? err.message : "Couldn't read devices");
     }
     if (runnersRes.status === "fulfilled") {
       setRunners(Array.isArray(runnersRes.value?.runners) ? runnersRes.value.runners : []);
@@ -68,14 +69,33 @@ export function HutsPage() {
     [activeUrl, connectionMode, hutStatus, machines, primaryUrl, runners],
   );
 
+  const singleLocal = useMemo(
+    () =>
+      isSingleLocalDevice({
+        connectionMode,
+        activeUrl,
+        primaryUrl,
+        fallbackUrl,
+        hutStatus,
+        runners,
+        machines,
+      }),
+    [activeUrl, connectionMode, fallbackUrl, hutStatus, machines, primaryUrl, runners],
+  );
+
+  const homeDeviceId = useMemo(
+    () => resolveHomeDeviceId(machines, runners, activeUrl ?? primaryUrl ?? hutStatus?.url),
+    [activeUrl, hutStatus?.url, machines, primaryUrl, runners],
+  );
+
   return (
     <div data-testid="huts-page" className="flex flex-1 flex-col overflow-y-auto bg-[var(--eh-surface)] px-6 py-5">
       <div className="mx-auto flex w-full max-w-[920px] flex-col gap-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-[20px] font-bold tracking-[-0.02em] text-[var(--eh-text)]">Machines</h1>
+            <h1 className="text-[20px] font-bold tracking-[-0.02em] text-[var(--eh-text)]">Devices</h1>
             <p className="text-[12.5px] text-[var(--eh-text-muted)]">
-              {machines.length === 1 ? "1 machine" : `${machines.length} machines`}
+              {machines.length === 1 ? "1 device" : `${machines.length} devices`}
               {asleepCount > 0 ? ` · ${asleepCount} asleep` : ""}
               {connectionMode !== "preview" ? " · live telemetry every 10s" : " · preview telemetry"}
             </p>
@@ -92,25 +112,25 @@ export function HutsPage() {
               Refresh
             </Button>
             <Button size="sm" variant="primary" iconLeft={<Icon name="plus" className="h-3.5 w-3.5" />} onClick={() => setAddOpen(true)}>
-              Add machine
+              Add device
             </Button>
           </div>
         </div>
 
-        {/* This Machine's Role compact banner */}
+        {/* This Device Role compact banner */}
         <Card data-testid="machines-role-banner" className="border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]">
           <CardBody className="flex flex-wrap items-center justify-between gap-3 py-3">
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--eh-text-faint)]">
-                  This Machine&apos;s Role
-                </span>
+                <span className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--eh-text-faint)]">This device</span>
                 <Badge data-testid="machines-role-badge" tone={role.tone} dot>
                   {role.badge}
                 </Badge>
-                <span className="rounded-[var(--eh-radius-sm)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-2 py-0.5 font-mono text-[11px] text-[var(--eh-text-muted)]">
-                  {role.endpointDisplay}
-                </span>
+                {!singleLocal && (
+                  <span className="rounded-[var(--eh-radius-sm)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-2 py-0.5 font-mono text-[11px] text-[var(--eh-text-muted)]">
+                    {role.endpointDisplay}
+                  </span>
+                )}
               </div>
               <p className="mt-1 text-[12px] text-[var(--eh-text-muted)]">{role.description}</p>
             </div>
@@ -121,7 +141,7 @@ export function HutsPage() {
               iconLeft={<Icon name="laptop" className="h-3.5 w-3.5" />}
               onClick={() => store.getState().navigate({ kind: "settings", pane: "devices" })}
             >
-              Devices &amp; Local Hut
+              Device settings
             </Button>
           </CardBody>
         </Card>
@@ -129,16 +149,16 @@ export function HutsPage() {
         {!page && !problem ? (
           <div className="flex items-center gap-2 text-[13px] text-[var(--eh-text-muted)]">
             <Icon name="refresh" className="h-4 w-4 animate-spin" />
-            <span>Looking at your machines…</span>
+            <span>Looking at your devices…</span>
           </div>
         ) : machines.length === 0 ? (
           <EmptyState
-            icon={<Icon name="server" className="h-5 w-5 text-[var(--eh-accent)]" />}
-            title="No machines have reported yet"
-            description={problem ?? "Add your workstation or a remote Linux/macOS host to run sessions anywhere."}
+            icon={<Icon name="laptop" className="h-5 w-5 text-[var(--eh-accent)]" />}
+            title="No devices connected yet"
+            description={problem ?? "Add your workstation or a remote Linux/macOS computer to run sessions anywhere."}
             action={
               <Button size="sm" variant="primary" onClick={() => setAddOpen(true)}>
-                Add machine
+                Add device
               </Button>
             }
           />
@@ -151,6 +171,7 @@ export function HutsPage() {
                   key={machine.id}
                   machine={machine}
                   accounts={onMachine}
+                  isHome={machine.id === homeDeviceId}
                   defaultDetailsOpen={idx === 0}
                   onOpenSession={(sessionId) => store.getState().navigate({ kind: "session", sessionId })}
                 />

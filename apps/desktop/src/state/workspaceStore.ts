@@ -103,6 +103,28 @@ export interface FailedOutgoing {
   at: string;
 }
 
+/** Local persistence key for power-user expanded sidebar sections. */
+const SIDEBAR_SHOW_ALL_KEY = "emberhut:sidebar-show-all";
+
+function readShowAllSidebarSections(): boolean {
+  try {
+    if (typeof localStorage === "undefined") return false;
+    return localStorage.getItem(SIDEBAR_SHOW_ALL_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+function writeShowAllSidebarSections(value: boolean): void {
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(SIDEBAR_SHOW_ALL_KEY, value ? "true" : "false");
+    }
+  } catch {
+    // Ignore storage unavailability in restricted contexts.
+  }
+}
+
 export interface OpenReportState {
   title: string;
   url: string;
@@ -150,6 +172,7 @@ export interface WorkspaceState {
   history: DesktopRoute[];
   sidebarOpen: boolean;
   sidebarWidth: number;
+  showAllSidebarSections: boolean;
   spotlightOpen: boolean;
   runtimePopoverOpen: boolean;
 
@@ -196,6 +219,7 @@ export interface WorkspaceState {
   setSidebarOpen: (open: boolean) => void;
   toggleSidebar: () => void;
   setSidebarWidth: (width: number) => void;
+  setShowAllSidebarSections: (showAll: boolean) => void;
   setSpotlightOpen: (open: boolean) => void;
   setRuntimePopoverOpen: (open: boolean) => void;
 
@@ -782,6 +806,7 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
       history: [],
       sidebarOpen: true,
       sidebarWidth: 260,
+      showAllSidebarSections: readShowAllSidebarSections(),
       spotlightOpen: options.demoMode === "spotlight",
       runtimePopoverOpen: false,
 
@@ -834,6 +859,10 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
       setSidebarOpen: (sidebarOpen) => set({ sidebarOpen }),
       toggleSidebar: () => set((s) => ({ sidebarOpen: !s.sidebarOpen })),
       setSidebarWidth: (sidebarWidth) => set({ sidebarWidth }),
+      setShowAllSidebarSections: (showAllSidebarSections) => {
+        writeShowAllSidebarSections(showAllSidebarSections);
+        set({ showAllSidebarSections });
+      },
       setSpotlightOpen: (spotlightOpen) => set({ spotlightOpen }),
       setRuntimePopoverOpen: (runtimePopoverOpen) => set({ runtimePopoverOpen }),
 

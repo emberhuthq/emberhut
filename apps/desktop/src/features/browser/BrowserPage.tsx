@@ -54,6 +54,7 @@ export function BrowserPage() {
   const [typeDraft, setTypeDraft] = useState("");
   const [lastForwardedInput, setLastForwardedInput] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [showIdleControls, setShowIdleControls] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -226,6 +227,7 @@ export function BrowserPage() {
 
   const tabs = info.tabs ?? [];
   const secureSessionUrl = session?.url && /^https:\/\//i.test(session.url) ? session.url : null;
+  const isIdleEmpty = !isPreview && !info.connected && !frameUrl && !secureSessionUrl && !isMine && !isUnclaimed && !showIdleControls;
   const statusCopy = isMine
     ? "You're driving"
     : isUnclaimed
@@ -238,352 +240,389 @@ export function BrowserPage() {
 
   return (
     <div data-testid="browser-page" className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[var(--eh-surface)]">
-      {/* Browser Navigation Toolbar */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] px-3.5 py-2">
-        <div className="flex items-center gap-1">
-          <IconButton
-            size="sm"
-            variant="ghost"
-            aria-label="Back"
-            disabled={!isMine}
-            icon={<Icon name="arrow-left" className="h-3.5 w-3.5" />}
-            onClick={() => {
-              sendInput({ kind: "back" }).catch(() => undefined);
-            }}
-          />
-          <IconButton
-            size="sm"
-            variant="ghost"
-            aria-label="Forward"
-            disabled={!isMine}
-            icon={<Icon name="arrow-right" className="h-3.5 w-3.5" />}
-            onClick={() => {
-              sendInput({ kind: "forward" }).catch(() => undefined);
-            }}
-          />
-          <IconButton
-            size="sm"
-            variant="ghost"
-            aria-label="Reload"
-            disabled={!isMine}
-            icon={<Icon name="refresh" className="h-3.5 w-3.5" />}
-            onClick={() => {
-              sendInput({ kind: "reload" }).catch(() => undefined);
-            }}
-          />
-        </div>
-
-        {/* Address Bar */}
-        <form
-          className="flex min-w-[240px] flex-1 max-w-[600px] items-center"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (isMine && urlInput.trim()) {
-              sendInput({ kind: "go", url: urlInput.trim() }).catch(() => undefined);
-            }
-          }}
-        >
-          <Input
-            inputSize="sm"
-            value={isMine ? (addressFocused ? urlInput : info.url) : info.url}
-            readOnly={!isMine}
-            leading={
-              info.url.startsWith("https://") ? (
-                <Icon name="lock" className="h-3.5 w-3.5 text-[var(--eh-success)]" />
-              ) : (
-                <Icon name="globe" className="h-3.5 w-3.5" />
-              )
-            }
-            onFocus={() => {
-              setAddressFocused(true);
-              setUrlInput(info.url === "about:blank" ? "" : info.url);
-            }}
-            onBlur={() => setAddressFocused(false)}
-            onChange={(e) => setUrlInput(e.target.value)}
-            placeholder="Search or enter website"
-          />
-        </form>
-
-        {/* Tabs, More, Takeover/Give back */}
-        <div className="flex items-center gap-1.5">
-          <DropdownMenu
-            align="end"
-            aria-label="Browser tabs"
-            trigger={({ toggle, ...aria }) => (
-              <Button
-                size="sm"
-                variant="secondary"
-                disabled={!isMine}
-                iconLeft={<Icon name="layers" className="h-3.5 w-3.5" />}
-                onClick={toggle}
-                {...aria}
-              >
-                {Math.max(1, Math.min(50, tabs.length))}
-              </Button>
-            )}
-            items={[
-              ...tabs.map((tab) => ({
-                id: `tab-${tab.id}`,
-                label: `${tab.active ? "✓ " : ""}${tab.title || tab.url}`,
-                onSelect: () => {
-                  sendInput({ kind: "tab", id: tab.id }).catch(() => undefined);
-                },
-              })),
-              {
-                id: "newtab",
-                label: "New tab",
-                onSelect: () => {
-                  sendInput({ kind: "newtab" }).catch(() => undefined);
-                },
-              },
-              {
-                id: "closetab",
-                label: "Close current tab",
-                onSelect: () => {
-                  const active = tabs.find((t) => t.active);
-                  sendInput({ kind: "closetab", id: active?.id }).catch(() => undefined);
-                },
-              },
-            ]}
-          />
-
-          <DropdownMenu
-            align="end"
-            aria-label="Browser options"
-            trigger={({ toggle, ...aria }) => (
-              <IconButton
-                size="sm"
-                variant="ghost"
-                aria-label="Browser options"
-                icon={<Icon name="more-horizontal" className="h-4 w-4" />}
-                onClick={toggle}
-                {...aria}
-              />
-            )}
-            items={[
-              {
-                id: "chrome-ui",
-                label: info.chromeUI ? "Hide Chrome controls" : "Show Chrome controls",
-                disabled: !isMine,
-                onSelect: () => {
-                  sendInput({ kind: "chrome", show: !info.chromeUI }).catch(() => undefined);
-                },
-              },
-              {
-                id: "open-external",
-                label: "Open live view in system browser",
-                disabled: !secureSessionUrl,
-                onSelect: () => {
-                  if (secureSessionUrl)
-                    getDesktopBridge()
-                      .shell.openExternal(secureSessionUrl)
-                      .catch(() => undefined);
-                },
-              },
-            ]}
-          />
-
-          {isMine ? (
+      {isIdleEmpty ? (
+        <div data-testid="browser-idle-state" className="flex flex-1 flex-col items-center justify-center gap-4 px-6 py-12 text-center">
+          <div className="flex h-12 w-12 items-center justify-center rounded-full border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]">
+            <Icon name="globe" className="h-5 w-5 text-[var(--eh-accent)]" />
+          </div>
+          <div className="flex max-w-[420px] flex-col gap-1.5">
+            <h2 className="text-[16px] font-semibold text-[var(--eh-text)]">No browser session active</h2>
+            <p className="text-[12.5px] leading-relaxed text-[var(--eh-text-muted)]">
+              Start a live browser session when you want Ember to browse alongside you or hand off a page for you to drive.
+            </p>
+          </div>
+          {problem && (
+            <div className="rounded-[var(--eh-radius-md)] bg-[var(--eh-danger-soft)] px-3 py-1.5 text-[12px] text-[var(--eh-danger-text)]">
+              {problem}
+            </div>
+          )}
+          <div className="flex flex-wrap items-center justify-center gap-2">
             <Button
               size="sm"
               variant="primary"
-              data-testid="browser-handback-btn"
-              iconLeft={<Icon name="undo" className="h-3.5 w-3.5" />}
-              onClick={() => {
-                sendInput({ kind: "handback" }).catch(() => undefined);
-              }}
-            >
-              Give back
-            </Button>
-          ) : (
-            <Button
-              size="sm"
-              variant="primary"
-              data-testid="browser-takeover-btn"
-              iconLeft={<Icon name="hand" className="h-3.5 w-3.5" />}
+              data-testid="browser-start-session-btn"
+              iconLeft={<Icon name="play" className="h-3.5 w-3.5" />}
               onClick={() => {
                 sendInput({ kind: "takeover", device: deviceId }).catch(() => undefined);
               }}
             >
-              Take over
+              Start browser session
             </Button>
-          )}
-        </div>
-      </div>
-
-      {/* Status + Handoff + File Request Row */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--eh-border-subtle)] bg-[var(--eh-bg)] px-4 py-1.5 text-[12px]">
-        <div className="flex items-center gap-2">
-          <Badge tone={isMine || isUnclaimed ? "accent" : info.driver ? "info" : "neutral"} dot>
-            {statusCopy}
-          </Badge>
-          {isMine && info.handoff && <span className="text-[var(--eh-text)]">Ask: {info.handoff} · Give back when done</span>}
-          {lastForwardedInput && isMine && (
-            <Badge tone="neutral" variant="outline">
-              <Icon name="pointer-click" className="mr-1 h-3 w-3" />
-              {lastForwardedInput}
-            </Badge>
-          )}
-        </div>
-
-        {info.fileRequest && (
-          <div className="flex items-center gap-2">
-            <Icon name="paperclip" className="h-3.5 w-3.5 text-[var(--eh-accent)]" />
-            <span className="text-[var(--eh-text)]">The page wants a file</span>
-            <input
-              ref={fileInputRef}
-              type="file"
-              className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) handleFileUpload(file).catch(() => undefined);
-              }}
-            />
-            <Button size="sm" variant="secondary" onClick={() => fileInputRef.current?.click()}>
-              Choose…
+            <Button size="sm" variant="ghost" onClick={() => setShowIdleControls(true)}>
+              Show controls
             </Button>
           </div>
-        )}
-      </div>
-
-      {problem && (
-        <div className="flex items-center gap-2 bg-[var(--eh-danger-soft)] px-4 py-1.5 text-[12px] text-[var(--eh-danger-text)]">
-          <Icon name="triangle-alert" className="h-3.5 w-3.5" />
-          <span>{problem}</span>
         </div>
-      )}
-
-      {/* Viewport */}
-      <div
-        onClick={handleViewportClick}
-        onWheel={handleViewportWheel}
-        className="relative flex min-h-0 flex-1 flex-col items-center justify-center overflow-hidden bg-[var(--eh-bg)] p-4"
-      >
-        {secureSessionUrl ? (
-          <iframe
-            title="Live Remote Browser"
-            src={secureSessionUrl}
-            className="h-full w-full rounded-[10px] border border-[var(--eh-border)] bg-[var(--eh-surface)]"
-          />
-        ) : frameUrl ? (
-          <img
-            src={frameUrl}
-            alt="Remote browser frame"
-            className="max-h-full max-w-full rounded-[10px] border border-[var(--eh-border)] object-contain shadow-[var(--eh-shadow-md)]"
-          />
-        ) : (
-          <div className="flex h-full w-full max-w-[960px] flex-col overflow-hidden rounded-[12px] border border-[var(--eh-border)] bg-[var(--eh-surface)] shadow-[var(--eh-shadow-md)]">
-            <div className="flex items-center justify-between border-b border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] px-3.5 py-2 text-[12px]">
-              <div className="flex items-center gap-2 truncate">
-                <Icon name="globe" className="h-3.5 w-3.5 text-[var(--eh-accent)]" />
-                <span className="truncate font-semibold text-[var(--eh-text)]">{info.title}</span>
-                <span className="truncate font-mono text-[11px] text-[var(--eh-text-faint)]">{info.url}</span>
-              </div>
-              <div className="flex items-center gap-1">
-                {tabs.map((t) => (
-                  <button
-                    key={t.id}
-                    type="button"
-                    disabled={!isMine}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      sendInput({ kind: "tab", id: t.id }).catch(() => undefined);
-                    }}
-                    className={cn(
-                      "inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px]",
-                      t.active
-                        ? "bg-[var(--eh-accent-soft)] text-[var(--eh-accent)] font-medium"
-                        : "text-[var(--eh-text-muted)] hover:bg-[var(--eh-hover)]",
-                    )}
-                  >
-                    <span className="max-w-[110px] truncate">{t.title}</span>
-                    {tabs.length > 1 && isMine && (
-                      <Icon
-                        name="x"
-                        className="h-3 w-3 opacity-70"
-                        onClick={(ev) => {
-                          ev.stopPropagation();
-                          sendInput({ kind: "closetab", id: t.id }).catch(() => undefined);
-                        }}
-                      />
-                    )}
-                  </button>
-                ))}
-              </div>
+      ) : (
+        <>
+          {/* Browser Navigation Toolbar */}
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] px-3.5 py-2">
+            <div className="flex items-center gap-1">
+              <IconButton
+                size="sm"
+                variant="ghost"
+                aria-label="Back"
+                disabled={!isMine}
+                icon={<Icon name="arrow-left" className="h-3.5 w-3.5" />}
+                onClick={() => {
+                  sendInput({ kind: "back" }).catch(() => undefined);
+                }}
+              />
+              <IconButton
+                size="sm"
+                variant="ghost"
+                aria-label="Forward"
+                disabled={!isMine}
+                icon={<Icon name="arrow-right" className="h-3.5 w-3.5" />}
+                onClick={() => {
+                  sendInput({ kind: "forward" }).catch(() => undefined);
+                }}
+              />
+              <IconButton
+                size="sm"
+                variant="ghost"
+                aria-label="Reload"
+                disabled={!isMine}
+                icon={<Icon name="refresh" className="h-3.5 w-3.5" />}
+                onClick={() => {
+                  sendInput({ kind: "reload" }).catch(() => undefined);
+                }}
+              />
             </div>
 
-            <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
-              <Icon name="globe" className="h-8 w-8 text-[var(--eh-accent)]" />
-              <div className="text-[15px] font-semibold text-[var(--eh-text)]">{info.title}</div>
-              <p className="max-w-[460px] text-[12.5px] text-[var(--eh-text-muted)]">
-                {!info.connected && !isPreview
-                  ? "No remote browser session is active right now. Start a browser task or use Take over to launch one."
-                  : isMine
-                    ? "You have control of the remote browser. Use the WebRTC viewer or toolbar navigation controls above."
-                    : "Live remote Chromium stream attaches here over HTTPS WebRTC or 3s authenticated JPEG frames."}
-              </p>
-              {session?.url && !secureSessionUrl && (
+            {/* Address Bar */}
+            <form
+              className="flex min-w-[240px] flex-1 max-w-[600px] items-center"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (isMine && urlInput.trim()) {
+                  sendInput({ kind: "go", url: urlInput.trim() }).catch(() => undefined);
+                }
+              }}
+            >
+              <Input
+                inputSize="sm"
+                value={isMine ? (addressFocused ? urlInput : info.url) : info.url}
+                readOnly={!isMine}
+                leading={
+                  info.url.startsWith("https://") ? (
+                    <Icon name="lock" className="h-3.5 w-3.5 text-[var(--eh-success)]" />
+                  ) : (
+                    <Icon name="globe" className="h-3.5 w-3.5" />
+                  )
+                }
+                onFocus={() => {
+                  setAddressFocused(true);
+                  setUrlInput(info.url === "about:blank" ? "" : info.url);
+                }}
+                onBlur={() => setAddressFocused(false)}
+                onChange={(e) => setUrlInput(e.target.value)}
+                placeholder="Search or enter website"
+              />
+            </form>
+
+            {/* Tabs, More, Takeover/Give back */}
+            <div className="flex items-center gap-1.5">
+              <DropdownMenu
+                align="end"
+                aria-label="Browser tabs"
+                trigger={({ toggle, ...aria }) => (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={!isMine}
+                    iconLeft={<Icon name="layers" className="h-3.5 w-3.5" />}
+                    onClick={toggle}
+                    {...aria}
+                  >
+                    {Math.max(1, Math.min(50, tabs.length))}
+                  </Button>
+                )}
+                items={[
+                  ...tabs.map((tab) => ({
+                    id: `tab-${tab.id}`,
+                    label: `${tab.active ? "✓ " : ""}${tab.title || tab.url}`,
+                    onSelect: () => {
+                      sendInput({ kind: "tab", id: tab.id }).catch(() => undefined);
+                    },
+                  })),
+                  {
+                    id: "newtab",
+                    label: "New tab",
+                    onSelect: () => {
+                      sendInput({ kind: "newtab" }).catch(() => undefined);
+                    },
+                  },
+                  {
+                    id: "closetab",
+                    label: "Close current tab",
+                    onSelect: () => {
+                      const active = tabs.find((t) => t.active);
+                      sendInput({ kind: "closetab", id: active?.id }).catch(() => undefined);
+                    },
+                  },
+                ]}
+              />
+
+              <DropdownMenu
+                align="end"
+                aria-label="Browser options"
+                trigger={({ toggle, ...aria }) => (
+                  <IconButton
+                    size="sm"
+                    variant="ghost"
+                    aria-label="Browser options"
+                    icon={<Icon name="more-horizontal" className="h-4 w-4" />}
+                    onClick={toggle}
+                    {...aria}
+                  />
+                )}
+                items={[
+                  {
+                    id: "chrome-ui",
+                    label: info.chromeUI ? "Hide Chrome controls" : "Show Chrome controls",
+                    disabled: !isMine,
+                    onSelect: () => {
+                      sendInput({ kind: "chrome", show: !info.chromeUI }).catch(() => undefined);
+                    },
+                  },
+                  {
+                    id: "open-external",
+                    label: "Open live view in system browser",
+                    disabled: !secureSessionUrl,
+                    onSelect: () => {
+                      if (secureSessionUrl)
+                        getDesktopBridge()
+                          .shell.openExternal(secureSessionUrl)
+                          .catch(() => undefined);
+                    },
+                  },
+                ]}
+              />
+
+              {isMine ? (
                 <Button
                   size="sm"
-                  variant="secondary"
-                  iconLeft={<Icon name="external-link" className="h-3.5 w-3.5" />}
+                  variant="primary"
+                  data-testid="browser-handback-btn"
+                  iconLeft={<Icon name="undo" className="h-3.5 w-3.5" />}
                   onClick={() => {
-                    getDesktopBridge()
-                      .shell.openExternal(session.url!)
-                      .catch(() => undefined);
+                    sendInput({ kind: "handback" }).catch(() => undefined);
                   }}
                 >
-                  Open stream URL externally
+                  Give back
+                </Button>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="primary"
+                  data-testid="browser-takeover-btn"
+                  iconLeft={<Icon name="hand" className="h-3.5 w-3.5" />}
+                  onClick={() => {
+                    sendInput({ kind: "takeover", device: deviceId }).catch(() => undefined);
+                  }}
+                >
+                  Take over
                 </Button>
               )}
             </div>
+          </div>
 
-            {/* Interactive Input Forwarding Bar in Preview mode only (live sessions stream via WebRTC) */}
-            {isPreview && isMine && (
-              <div
-                onClick={(e) => e.stopPropagation()}
-                className="flex flex-wrap items-center gap-2 border-t border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] px-3.5 py-2"
-              >
-                <form
-                  className="flex min-w-[220px] flex-1 items-center gap-2"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (!typeDraft.trim()) return;
-                    setLastForwardedInput(`Typed "${typeDraft.trim()}"`);
-                    setTypeDraft("");
+          {/* Status + Handoff + File Request Row */}
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--eh-border-subtle)] bg-[var(--eh-bg)] px-4 py-1.5 text-[12px]">
+            <div className="flex items-center gap-2">
+              <Badge tone={isMine || isUnclaimed ? "accent" : info.driver ? "info" : "neutral"} dot>
+                {statusCopy}
+              </Badge>
+              {isMine && info.handoff && <span className="text-[var(--eh-text)]">Ask: {info.handoff} · Give back when done</span>}
+              {lastForwardedInput && isMine && (
+                <Badge tone="neutral" variant="outline">
+                  <Icon name="pointer-click" className="mr-1 h-3 w-3" />
+                  {lastForwardedInput}
+                </Badge>
+              )}
+            </div>
+
+            {info.fileRequest && (
+              <div className="flex items-center gap-2">
+                <Icon name="paperclip" className="h-3.5 w-3.5 text-[var(--eh-accent)]" />
+                <span className="text-[var(--eh-text)]">The page wants a file</span>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) handleFileUpload(file).catch(() => undefined);
                   }}
-                >
-                  <Input
-                    inputSize="sm"
-                    value={typeDraft}
-                    onChange={(e) => setTypeDraft(e.target.value)}
-                    placeholder="Forward text input to focused remote element…"
-                  />
-                  <Button type="submit" size="sm" variant="secondary" disabled={!typeDraft.trim()}>
-                    Type
-                  </Button>
-                </form>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  iconLeft={<Icon name="chevron-up" className="h-3.5 w-3.5" />}
-                  onClick={() => setLastForwardedInput("Scroll up (-240px)")}
-                >
-                  Scroll Up
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  iconLeft={<Icon name="chevron-down" className="h-3.5 w-3.5" />}
-                  onClick={() => setLastForwardedInput("Scroll down (+240px)")}
-                >
-                  Scroll Down
+                />
+                <Button size="sm" variant="secondary" onClick={() => fileInputRef.current?.click()}>
+                  Choose…
                 </Button>
               </div>
             )}
           </div>
-        )}
-      </div>
+
+          {problem && (
+            <div className="flex items-center gap-2 bg-[var(--eh-danger-soft)] px-4 py-1.5 text-[12px] text-[var(--eh-danger-text)]">
+              <Icon name="triangle-alert" className="h-3.5 w-3.5" />
+              <span>{problem}</span>
+            </div>
+          )}
+
+          {/* Viewport */}
+          <div
+            onClick={handleViewportClick}
+            onWheel={handleViewportWheel}
+            className="relative flex min-h-0 flex-1 flex-col items-center justify-center overflow-hidden bg-[var(--eh-bg)] p-4"
+          >
+            {secureSessionUrl ? (
+              <iframe
+                title="Live Remote Browser"
+                src={secureSessionUrl}
+                className="h-full w-full rounded-[10px] border border-[var(--eh-border)] bg-[var(--eh-surface)]"
+              />
+            ) : frameUrl ? (
+              <img
+                src={frameUrl}
+                alt="Remote browser frame"
+                className="max-h-full max-w-full rounded-[10px] border border-[var(--eh-border)] object-contain shadow-[var(--eh-shadow-md)]"
+              />
+            ) : (
+              <div className="flex h-full w-full max-w-[960px] flex-col overflow-hidden rounded-[12px] border border-[var(--eh-border)] bg-[var(--eh-surface)] shadow-[var(--eh-shadow-md)]">
+                <div className="flex items-center justify-between border-b border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] px-3.5 py-2 text-[12px]">
+                  <div className="flex items-center gap-2 truncate">
+                    <Icon name="globe" className="h-3.5 w-3.5 text-[var(--eh-accent)]" />
+                    <span className="truncate font-semibold text-[var(--eh-text)]">{info.title}</span>
+                    <span className="truncate font-mono text-[11px] text-[var(--eh-text-faint)]">{info.url}</span>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    {tabs.map((t) => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        disabled={!isMine}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          sendInput({ kind: "tab", id: t.id }).catch(() => undefined);
+                        }}
+                        className={cn(
+                          "inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px]",
+                          t.active
+                            ? "bg-[var(--eh-accent-soft)] text-[var(--eh-accent)] font-medium"
+                            : "text-[var(--eh-text-muted)] hover:bg-[var(--eh-hover)]",
+                        )}
+                      >
+                        <span className="max-w-[110px] truncate">{t.title}</span>
+                        {tabs.length > 1 && isMine && (
+                          <Icon
+                            name="x"
+                            className="h-3 w-3 opacity-70"
+                            onClick={(ev) => {
+                              ev.stopPropagation();
+                              sendInput({ kind: "closetab", id: t.id }).catch(() => undefined);
+                            }}
+                          />
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
+                  <Icon name="globe" className="h-8 w-8 text-[var(--eh-accent)]" />
+                  <div className="text-[15px] font-semibold text-[var(--eh-text)]">{info.title}</div>
+                  <p className="max-w-[460px] text-[12.5px] text-[var(--eh-text-muted)]">
+                    {!info.connected && !isPreview
+                      ? "No remote browser session is active right now. Start a browser task or use Take over to launch one."
+                      : isMine
+                        ? "You have control of the remote browser. Use the WebRTC viewer or toolbar navigation controls above."
+                        : "Live remote Chromium stream attaches here over HTTPS WebRTC or 3s authenticated JPEG frames."}
+                  </p>
+                  {session?.url && !secureSessionUrl && (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      iconLeft={<Icon name="external-link" className="h-3.5 w-3.5" />}
+                      onClick={() => {
+                        getDesktopBridge()
+                          .shell.openExternal(session.url!)
+                          .catch(() => undefined);
+                      }}
+                    >
+                      Open stream URL externally
+                    </Button>
+                  )}
+                </div>
+
+                {/* Interactive Input Forwarding Bar in Preview mode only (live sessions stream via WebRTC) */}
+                {isPreview && isMine && (
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    className="flex flex-wrap items-center gap-2 border-t border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] px-3.5 py-2"
+                  >
+                    <form
+                      className="flex min-w-[220px] flex-1 items-center gap-2"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        if (!typeDraft.trim()) return;
+                        setLastForwardedInput(`Typed "${typeDraft.trim()}"`);
+                        setTypeDraft("");
+                      }}
+                    >
+                      <Input
+                        inputSize="sm"
+                        value={typeDraft}
+                        onChange={(e) => setTypeDraft(e.target.value)}
+                        placeholder="Forward text input to focused remote element…"
+                      />
+                      <Button type="submit" size="sm" variant="secondary" disabled={!typeDraft.trim()}>
+                        Type
+                      </Button>
+                    </form>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      iconLeft={<Icon name="chevron-up" className="h-3.5 w-3.5" />}
+                      onClick={() => setLastForwardedInput("Scroll up (-240px)")}
+                    >
+                      Scroll Up
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      iconLeft={<Icon name="chevron-down" className="h-3.5 w-3.5" />}
+                      onClick={() => setLastForwardedInput("Scroll down (+240px)")}
+                    >
+                      Scroll Down
+                    </Button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </>
+      )}
     </div>
   );
 }

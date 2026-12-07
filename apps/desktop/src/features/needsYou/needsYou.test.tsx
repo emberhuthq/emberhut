@@ -560,4 +560,27 @@ describe("HoldToConfirmButton, DecisionCard & NeedsYouPage interactions", () => 
       ).toBe(true);
     });
   });
+
+  it("collapses weight filter, Focus Sweep, project pills bar, and empty queue column when nothing waits on the user", () => {
+    const store = createWorkspaceStore({ demoMode: null });
+    const baseState = store.getState().state!;
+    store.setState({
+      connectionMode: "live",
+      state: {
+        ...baseState,
+        projects: [],
+        issues: [],
+        working: [],
+        approvals: [],
+      },
+    });
+
+    renderWithProviders(<NeedsYouPage onOpenExternal={() => undefined} />, store);
+    expect(screen.getByTestId("header-urgent-count")).toHaveTextContent("All clear");
+    expect(screen.queryByRole("radiogroup", { name: "Filter by decision weight" })).not.toBeInTheDocument();
+    expect(screen.queryByTestId("focus-sweep-btn")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("project-pill-all")).not.toBeInTheDocument();
+    expect(screen.queryByRole("complementary", { name: "Project-blocked decision queue" })).not.toBeInTheDocument();
+    expect(screen.getByText("Nothing waiting on you")).toBeInTheDocument();
+  });
 });

@@ -33,18 +33,18 @@ export function isLoopbackUrl(url?: string | null): boolean {
   }
 }
 
-/** Extracts a concise host:port label from a Hut server URL. */
+/** Extracts a concise host:port label from a Home device URL. */
 export function formatHutHost(url?: string | null): string {
   const trimmed = url?.trim();
-  if (!trimmed) return "remote hut";
+  if (!trimmed) return "remote device";
   try {
     return new URL(trimmed).host || trimmed;
   } catch {
-    return trimmed.replace(/^https?:\/\//i, "").replace(/\/+$/, "") || "remote hut";
+    return trimmed.replace(/^https?:\/\//i, "").replace(/\/+$/, "") || "remote device";
   }
 }
 
-/** Returns true when the connected Hut also has a local Runner/Worker attached on the host machine. */
+/** Returns true when the connected Home device also has a local coding worker attached on this computer. */
 export function hasLocalRunnerConnection(runners: readonly RunnerRow[] = [], machines: readonly Machine[] = []): boolean {
   const runnerMatch = runners.some((runner) => {
     if (!runner.connected) return false;
@@ -61,7 +61,71 @@ export function hasLocalRunnerConnection(runners: readonly RunnerRow[] = [], mac
   });
 }
 
-/** Classifies whether this desktop app is acting as a Central Hut, Central Hut + Local Runner, or Remote Client. */
+/** Picks the single device that hosts the Home workspace so exactly one card carries the Home badge. */
+export function resolveHomeDeviceId(
+  machines: readonly Machine[] = [],
+  runners: readonly RunnerRow[] = [],
+  endpoint?: string | null,
+): string | null {
+  if (machines.length === 0) return null;
+
+  let endpointHost = "";
+  if (endpoint?.trim()) {
+    try {
+      endpointHost = new URL(endpoint).hostname.trim().toLowerCase();
+    } catch {
+      endpointHost = endpoint.trim().toLowerCase();
+    }
+  }
+
+  const byEndpoint = endpointHost
+    ? machines.find((m) => (m.host ?? "").trim().toLowerCase() === endpointHost || m.name.trim().toLowerCase() === endpointHost)
+    : undefined;
+  if (byEndpoint) return byEndpoint.id;
+
+  const byLoopback = machines.find((m) => isLoopbackHost(m.host));
+  if (byLoopback) return byLoopback.id;
+
+  const byLocalId = machines.find((m) => {
+    const id = m.id.trim().toLowerCase();
+    return id === "home" || id === "local" || id === "runner" || id === "hub" || id === "main";
+  });
+  if (byLocalId) return byLocalId.id;
+
+  const localRunner = runners.find((r) => {
+    const place = (r.place ?? "").trim().toLowerCase();
+    const name = r.name.trim().toLowerCase();
+    return place.includes("this computer") || place.includes("local") || name === "local" || name === "runner";
+  });
+  if (localRunner) {
+    const matched = machines.find((m) => m.id === localRunner.name || m.name === localRunner.name);
+    if (matched) return matched.id;
+  }
+
+  return machines[0]?.id ?? null;
+}
+
+/** Returns true when only a single local device exists with no remote endpoint or fallback failover configured. */
+export function isSingleLocalDevice(input: {
+  connectionMode: ConnectionMode;
+  activeUrl: string | null;
+  primaryUrl: string | null;
+  fallbackUrl?: string | null;
+  hutStatus: HutStatusSnapshot | null;
+  machines?: readonly Machine[];
+  runners?: readonly RunnerRow[];
+}): boolean {
+  if (input.fallbackUrl?.trim()) return false;
+  const endpoint = input.activeUrl ?? input.primaryUrl ?? (input.hutStatus?.running ? input.hutStatus.url : null);
+  const localSidecarMatchesEndpoint = Boolean(input.hutStatus?.running && input.hutStatus.url && input.hutStatus.url === endpoint);
+  const isRemote = Boolean(endpoint) && !isLoopbackUrl(endpoint) && !localSidecarMatchesEndpoint;
+  if (isRemote) return false;
+  if ((input.machines?.length ?? 0) > 1) return false;
+  if ((input.runners?.length ?? 0) > 1) return false;
+  return true;
+}
+
+/** Classifies whether this desktop app runs the user's Home device (with or without local worker) or connects remotely. */
 export function resolveMachineRole(input: {
   connectionMode: ConnectionMode;
   activeUrl: string | null;
@@ -78,11 +142,11 @@ export function resolveMachineRole(input: {
     const host = formatHutHost(endpoint);
     return {
       kind: "remote_client",
-      badge: `Remote Client connected to ${host}`,
+      badge: `Connected to ${host}`,
       tone: "info",
-      headline: `Remote Client connected to ${host}`,
+      headline: `Connected to ${host}`,
       description:
-        "This desktop app connects to your Central Hut on another machine. Your rooms, memory, and tasks live there; pair this computer as a Runner/Worker if you also want coding sessions to run locally here.",
+        "This app connects to your Home device on another computer. Your rooms, memory, and tasks live there; pair this device if you also want coding sessions to run locally.",
       endpointDisplay: endpoint,
       localHutRunning: Boolean(input.hutStatus?.running),
     };
@@ -94,11 +158,11 @@ export function resolveMachineRole(input: {
   if (localRunner) {
     return {
       kind: "central_hut_and_runner",
-      badge: "Central Hut + Local Runner",
+      badge: "Home",
       tone: "success",
-      headline: "Central Hut + Local Runner",
+      headline: "This computer is your Home device",
       description:
-        "This computer runs your Central Hut server (rooms, memory, tasks) and executes local Runner/Worker coding sessions. Your phone and other computers connect to this machine.",
+        "Your rooms, memory, tasks, and local coding sessions run on this device. Companion phones and other computers connect here.",
       endpointDisplay,
       localHutRunning: Boolean(input.hutStatus?.running),
     };
@@ -106,11 +170,11 @@ export function resolveMachineRole(input: {
 
   return {
     kind: "central_hut",
-    badge: "Central Hut",
+    badge: "Home",
     tone: input.hutStatus?.running || input.connectionMode === "live" ? "success" : "accent",
-    headline: "This computer is your Central Hut",
+    headline: "This computer is your Home device",
     description:
-      "Your central server and brain live here — rooms, memory, tasks, and local agent sessions run on this machine. Pair phones as Remote Clients or add other computers as Runners/Workers.",
+      "Your workspace, memory, tasks, and local agent turns run on this computer. Pair companion phones or add another device whenever you need more compute.",
     endpointDisplay,
     localHutRunning: Boolean(input.hutStatus?.running),
   };

@@ -49,8 +49,8 @@ const SETTINGS_NAV: readonly NavMeta[] = [
   {
     id: "devices",
     group: "Runtime",
-    label: "Devices, Hut & Runners",
-    keywords: "role central hut remote client runner worker pairing qr code failover primary fallback sidecar keep lit hut logs",
+    label: "Devices",
+    keywords: "device home remote companion worker pairing qr code failover primary fallback sidecar keep running logs",
     icon: <Icon name="laptop" className="h-4 w-4" />,
   },
   {

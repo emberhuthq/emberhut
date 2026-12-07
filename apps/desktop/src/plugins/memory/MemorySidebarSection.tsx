@@ -55,8 +55,24 @@ export function MemorySidebarSection({ events }: PluginSlotComponentProps) {
           />
         ))
       ) : (
-        <div className="px-2.5 py-1 text-[11.5px] text-[var(--eh-text-faint)]">
-          {summary ? `${summary.facts.confirmed} confirmed facts · ${summary.recall.indexedDocs} indexed` : "Loading memory…"}
+        <div className="flex flex-col items-start gap-1.5 px-2.5 py-1.5 text-[11.5px] text-[var(--eh-text-faint)]">
+          <span>
+            {summary
+              ? summary.facts.confirmed > 0
+                ? `${summary.facts.confirmed} remembered facts · no pinned cues`
+                : "No pinned memory cues yet."
+              : "Checking memory…"}
+          </span>
+          {summary && (
+            <button
+              type="button"
+              data-testid="memory-sidebar-empty-action"
+              onClick={() => store.getState().navigate({ kind: "settings", pane: "connections", pluginId: "memory" })}
+              className="text-[11px] font-medium text-[var(--eh-accent)] hover:underline"
+            >
+              Manage memory
+            </button>
+          )}
         </div>
       )}
     </Section>

@@ -92,24 +92,30 @@ describe("SpotlightDialog & WorkspaceShell navigation", () => {
       </ThemeProvider>,
     );
 
-    fireEvent.click(screen.getByText("Needs you"));
+    // Core-3 Day-0 default: Chat, Needs You, Tasks at top level
+    expect(screen.getByTestId("sidebar-nav-home")).toHaveTextContent("Chat");
+    expect(screen.queryByTestId("sidebar-nav-with-agent")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("Needs You"));
     expect(store.getState().route).toEqual({ kind: "needs" });
     expect(screen.getByTestId("needs-you-page")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
     expect(store.getState().route).toEqual({ kind: "room", roomId: 1 });
 
-    // Locus of Control navigation split: With <AgentName> and My Tasks
-    fireEvent.click(screen.getByTestId("sidebar-nav-with-agent"));
+    // Enable power-user Show all sidebar sections toggle -> reveals With Ember & My Tasks split
+    store.getState().setShowAllSidebarSections(true);
+    fireEvent.click(await screen.findByTestId("sidebar-nav-with-agent"));
     expect(store.getState().route).toEqual({ kind: "tasks", owner: "assistant" });
     expect(await screen.findByTestId("tasks-page")).toHaveAttribute("data-owner-scope", "assistant");
 
     fireEvent.click(screen.getByTestId("sidebar-nav-tasks"));
     expect(store.getState().route).toEqual({ kind: "tasks", owner: "owner" });
     expect(await screen.findByTestId("tasks-page")).toHaveAttribute("data-owner-scope", "owner");
+    localStorage.clear();
   });
 
-  it("gates Design System Gallery in Spotlight behind devToolsEnabled and strips dev badges from consumer workspace chrome", () => {
+  it("caps empty-query Spotlight to Top-8 plain commands and gates Design System Gallery behind devToolsEnabled", () => {
     const storeHidden = createWorkspaceStore({ demoMode: "spotlight" });
     render(
       <ThemeProvider>
@@ -121,6 +127,7 @@ describe("SpotlightDialog & WorkspaceShell navigation", () => {
       </ThemeProvider>,
     );
     expect(screen.queryByText("Open Design System Gallery")).not.toBeInTheDocument();
+    expect(screen.getByText("8 shown")).toBeInTheDocument();
     cleanup();
 
     const storeShown = createWorkspaceStore({ demoMode: "spotlight" });
@@ -314,7 +321,7 @@ describe("WorkspaceSidebar external agent separation", () => {
     expect(within(menu).getByText("⌘K")).toBeInTheDocument();
     expect(within(menu).getByText("Quick Note")).toBeInTheDocument();
     expect(within(menu).getByText("⇧⌘N")).toBeInTheDocument();
-    expect(within(menu).getByText("Machines")).toBeInTheDocument();
+    expect(within(menu).getByText("Devices")).toBeInTheDocument();
     expect(within(menu).getByText("Settings…")).toBeInTheDocument();
     expect(within(menu).getByText("⌘,")).toBeInTheDocument();
 
@@ -329,12 +336,13 @@ describe("WorkspaceSidebar external agent separation", () => {
     expect(screen.queryByRole("menu", { name: "Workspace actions" })).not.toBeInTheDocument();
   });
 
-  it("renders the 3-plane More navigation (Machines, Activity, Connections) and preserves backwards-compatible deep links", () => {
-    expect(routeTitle({ kind: "machines" }, null)).toBe("Machines");
+  it("renders grouped More navigation (Organize, Devices & System, Tools) and preserves backwards-compatible deep links", () => {
+    expect(routeTitle({ kind: "machines" }, null)).toBe("Devices");
     expect(routeTitle({ kind: "jobs" }, null)).toBe("Activity");
     expect(routeTitle({ kind: "environment" }, null)).toBe("Connection Diagnostics");
     expect(routeTitle({ kind: "settings", pane: "connections" }, null)).toBe("Connections");
 
+    expect(parseDeepLink("emberhut://devices")).toEqual({ route: { kind: "machines" } });
     expect(parseDeepLink("emberhut://machines")).toEqual({ route: { kind: "machines" } });
     expect(parseDeepLink("emberhut://huts")).toEqual({ route: { kind: "machines" } });
     expect(parseDeepLink("emberhut://working")).toEqual({ route: { kind: "jobs" } });
@@ -362,6 +370,9 @@ describe("WorkspaceSidebar external agent separation", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /More/i }));
     const sidebar = screen.getByTestId("workspace-sidebar");
+    expect(within(sidebar).getByText("Organize")).toBeInTheDocument();
+    expect(within(sidebar).getByText("Devices & System")).toBeInTheDocument();
+    expect(within(sidebar).getByText("Tools")).toBeInTheDocument();
     expect(within(sidebar).queryByText("Huts & Machines")).not.toBeInTheDocument();
     expect(within(sidebar).queryByText("Working Jobs")).not.toBeInTheDocument();
     expect(within(sidebar).queryByText("Scheduled")).not.toBeInTheDocument();
