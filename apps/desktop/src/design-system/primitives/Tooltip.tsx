@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { cn } from "../utils/cn.ts";
 import type { FloatingSide } from "./floatingPosition.ts";
 import { floatingStyle, renderPortal, useFloatingPosition } from "./useFloatingPosition.ts";
@@ -6,7 +6,8 @@ import { floatingStyle, renderPortal, useFloatingPosition } from "./useFloatingP
 export interface TooltipProps {
   content: ReactNode;
   shortcut?: string;
-  side?: FloatingSide;
+  /** Above or below the trigger, or `right` of it (rail icons). */
+  side?: FloatingSide | "right";
   delayMs?: number;
   children: ReactNode;
   className?: string;
@@ -19,7 +20,29 @@ export function Tooltip({ content, shortcut, side = "top", delayMs = 220, childr
   const triggerRef = useRef<HTMLSpanElement | null>(null);
   const panelRef = useRef<HTMLSpanElement | null>(null);
   const id = useId();
-  const position = useFloatingPosition({ open: visible, anchorRef: triggerRef, panelRef, side, align: "center" });
+  const sideways = side === "right";
+  const position = useFloatingPosition({
+    open: visible && !sideways,
+    anchorRef: triggerRef,
+    panelRef,
+    side: sideways ? "top" : side,
+    align: "center",
+  });
+  const [sideStyle, setSideStyle] = useState<CSSProperties | null>(null);
+
+  // `right`: 8px past the trigger's right edge, centred on it, kept inside the viewport.
+  useLayoutEffect(() => {
+    if (!visible || !sideways) {
+      setSideStyle(null);
+      return;
+    }
+    const anchor = triggerRef.current?.getBoundingClientRect();
+    const panel = panelRef.current?.getBoundingClientRect();
+    if (!anchor) return;
+    const height = panel?.height ?? 0;
+    const top = Math.max(8, Math.min(anchor.top + anchor.height / 2 - height / 2, window.innerHeight - height - 8));
+    setSideStyle({ left: Math.round(anchor.right + 8), top: Math.round(top) });
+  }, [visible, sideways]);
 
   useEffect(() => {
     return () => {
@@ -42,8 +65,8 @@ export function Tooltip({ content, shortcut, side = "top", delayMs = 220, childr
       id={id}
       ref={panelRef}
       role="tooltip"
-      data-floating-side={position?.side ?? side}
-      style={floatingStyle(position)}
+      data-floating-side={sideways ? "right" : (position?.side ?? side)}
+      style={sideways ? (sideStyle ?? { left: -9999, top: -9999 }) : floatingStyle(position)}
       className="eh-no-drag pointer-events-none fixed z-[80] flex items-center gap-1.5 whitespace-nowrap rounded-[7px] border border-[var(--eh-border)] bg-[var(--eh-surface-popover)] px-2 py-1 text-caption font-medium text-[var(--eh-text)] shadow-[var(--eh-shadow-md)]"
     >
       <span>{content}</span>

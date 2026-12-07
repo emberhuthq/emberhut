@@ -21,7 +21,7 @@ export interface SplitPaneProps {
   contentClassName?: string;
 }
 
-/** Resizable two-pane layout with pointer-capture sash dragging, double-click reset, and keyboard sizing. */
+/** Resizable two-pane layout: a 1px hairline divider with a 12px hit area, pointer dragging, double-click reset, and keyboard sizing. */
 export function SplitPane({
   side = "left",
   widthPx,
@@ -134,16 +134,16 @@ export function SplitPane({
       }}
       onKeyDown={handleKeyDown}
       className={cn(
-        "group relative z-20 flex w-[5px] -mx-[2px] shrink-0 cursor-col-resize select-none items-center justify-center",
+        "group relative z-20 -mx-[6px] flex w-[12px] shrink-0 cursor-col-resize select-none items-center justify-center",
         "focus-visible:outline-none",
       )}
     >
       <div
         className={cn(
-          "h-full w-px transition-colors duration-100",
+          "h-full w-px transition-colors duration-150",
           dragging
-            ? "w-[2px] bg-[var(--eh-accent)]"
-            : "bg-[var(--eh-border)] group-hover:w-[2px] group-hover:bg-[var(--eh-accent)]/70 group-focus-visible:w-[2px] group-focus-visible:bg-[var(--eh-accent)]",
+            ? "bg-[var(--eh-border-heavy)]"
+            : "bg-[var(--eh-border-default)] group-hover:bg-[var(--eh-border-heavy)] group-focus-visible:bg-[var(--eh-border-heavy)]",
         )}
       />
     </div>

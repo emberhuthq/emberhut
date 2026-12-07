@@ -107,3 +107,25 @@ export function dividerWidthFor(contrast: ThemeContrastMode = "standard", hairli
 
 /** The smallest a tap target gets. */
 export const minTap = 44;
+
+/**
+ * The phone shell, matched to the desktop's: a 48px top bar (plus the status bar), a 288px navigation drawer from the
+ * left over a black/80 scrim that opens in 500ms and closes in 300ms, and solid tonal surfaces (no blur on Android).
+ */
+export const shellChrome = {
+  topBarHeight: 48,
+  drawerWidth: 288,
+  /** At most this share of a narrow screen, so a sliver of the page stays in view to tap closed. */
+  drawerMaxShare: 0.85,
+  drawerScrim: "rgba(0, 0, 0, 0.8)",
+  drawerInMs: 500,
+  drawerOutMs: 300,
+  /** The reading column the composer and prose share on wide screens (tablets), as on the desktop. */
+  contentColumn: 768,
+} as const;
+
+/** The drawer's width on a screen `screenWidth` wide: 288, or less on a very narrow phone. */
+export function drawerWidthFor(screenWidth: number): number {
+  if (!Number.isFinite(screenWidth) || screenWidth <= 0) return shellChrome.drawerWidth;
+  return Math.min(shellChrome.drawerWidth, Math.round(screenWidth * shellChrome.drawerMaxShare));
+}

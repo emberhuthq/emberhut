@@ -26,7 +26,7 @@ export interface WorkspaceHeaderProps {
   onClose?: () => void;
 }
 
-/** Unified 40px native drag header: collapsed sidebar restore, room/page title, quiet inline pins, search trigger, and appearance popover. */
+/** Borderless 52px drag header on the inset panel: back, room/page title, quiet inline pins, search trigger, and appearance popover. */
 export function WorkspaceHeader({ isMac, platform, onMinimize, onToggleMaximize, onClose }: WorkspaceHeaderProps) {
   const store = useWorkspaceStoreApi();
   const route = useWorkspace((s) => s.route);
@@ -57,7 +57,6 @@ export function WorkspaceHeader({ isMac, platform, onMinimize, onToggleMaximize,
 
   const isWin = Boolean(platform?.isElectron && platform.platform === "win32");
   const isLinuxElectron = Boolean(platform?.isElectron && platform.platform === "linux");
-  const sidebarShortcut = isMac ? "⌃⌘S" : "Ctrl+Shift+S";
 
   const degradedBadge =
     connectionMode === "offline"
@@ -71,25 +70,13 @@ export function WorkspaceHeader({ isMac, platform, onMinimize, onToggleMaximize,
   return (
     <header
       className={cn(
-        "eh-drag-region flex h-10 shrink-0 select-none items-center justify-between gap-3 border-b border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-3.5",
+        "eh-drag-region relative z-20 flex h-[52px] shrink-0 select-none items-center justify-between gap-3 bg-[var(--eh-surface)] px-4",
         isWin && "pr-[140px]",
       )}
     >
       <div className="eh-no-drag flex min-w-0 items-center gap-2">
-        {!sidebarOpen && (
-          <>
-            {isMac && <div className="w-[72px] shrink-0" aria-hidden="true" />}
-            <IconButton
-              size="sm"
-              variant="ghost"
-              aria-label="Show sidebar"
-              tooltip="Show sidebar"
-              shortcut={sidebarShortcut}
-              onClick={() => store.getState().toggleSidebar()}
-              icon={<Icon name="panel-left" className="h-4 w-4" />}
-            />
-          </>
-        )}
+        {/* The 52px rail leaves the macOS window buttons reaching past it into the header. */}
+        {isMac && !sidebarOpen && <div className="w-5 shrink-0" aria-hidden="true" />}
 
         {canGoBack && (
           <IconButton
@@ -108,7 +95,7 @@ export function WorkspaceHeader({ isMac, platform, onMinimize, onToggleMaximize,
           <span aria-hidden="true" style={{ backgroundColor: goalDotColor(room.goal) }} className="h-2 w-2 shrink-0 rounded-full" />
         ) : null}
 
-        <h2 className="truncate text-list font-semibold tracking-[-0.012em] text-[var(--eh-text)]">{titleText}</h2>
+        <h2 className="truncate text-body font-semibold tracking-[-0.012em] text-[var(--eh-text)]">{titleText}</h2>
 
         {isRoom && pinned.length > 0 && (
           <PinnedMessagesBar
@@ -145,11 +132,11 @@ export function WorkspaceHeader({ isMac, platform, onMinimize, onToggleMaximize,
           aria-label="Search workspace"
           data-testid="titlebar-spotlight-trigger"
           onClick={() => store.getState().setSpotlightOpen(true)}
-          className="inline-flex h-7 items-center gap-1.5 rounded-[8px] border border-[var(--eh-border-subtle)] bg-[var(--eh-bg)]/80 px-2 text-caption text-[var(--eh-text-faint)] transition-colors duration-150 hover:border-[var(--eh-border)] hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text-muted)]"
+          className="inline-flex h-8 items-center gap-2 rounded-full bg-[var(--eh-control-fill)] pr-2 pl-3 text-caption text-[var(--eh-text-tertiary)] transition-colors duration-150 hover:bg-[var(--eh-control-fill-hover)] hover:text-[var(--eh-text-secondary)]"
         >
-          <Icon name="search" className="h-3 w-3 shrink-0" aria-hidden="true" />
+          <Icon name="search" className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span className="hidden sm:inline">Search…</span>
-          <kbd className="hidden rounded border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-1 py-0.5 font-mono text-micro leading-none sm:inline">
+          <kbd className="hidden rounded-[4px] bg-[var(--eh-surface)] px-1.5 py-0.5 font-mono text-micro leading-none sm:inline">
             {isMac ? "⌘K" : "Ctrl+K"}
           </kbd>
         </button>
@@ -196,7 +183,7 @@ export function WorkspaceHeader({ isMac, platform, onMinimize, onToggleMaximize,
         <ThemePopover />
 
         {isLinuxElectron && (
-          <div className="ml-1 flex items-center gap-0.5 border-l border-[var(--eh-border-subtle)] pl-1.5">
+          <div className="ml-1 flex items-center gap-0.5 pl-1.5">
             <IconButton
               size="sm"
               variant="ghost"

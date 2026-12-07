@@ -136,7 +136,7 @@ export function ApprovalDetailPage({ approvalId }: ApprovalDetailPageProps) {
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
-        <div className="mx-auto max-w-[780px]">
+        <div className="mx-auto max-w-column">
           {approval ? (
             <ApprovalDetailPanel
               approval={approval}

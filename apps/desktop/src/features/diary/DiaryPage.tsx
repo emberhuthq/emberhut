@@ -207,7 +207,7 @@ export function DiaryPage() {
 
   return (
     <div data-testid="diary-page" className="flex flex-1 flex-col overflow-y-auto bg-[var(--eh-surface)] px-6 py-5">
-      <div className="mx-auto flex w-full max-w-[780px] flex-col gap-5">
+      <div className="mx-auto flex w-full max-w-column flex-col gap-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-section-title font-semibold tracking-[-0.02em] text-[var(--eh-text)]">Diary</h1>

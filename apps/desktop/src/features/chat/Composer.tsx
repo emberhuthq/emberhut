@@ -379,7 +379,7 @@ export function Composer({ roomId, roomName, isMac = false, isWorking, voiceSupp
         }}
       />
 
-      <div className="mx-auto flex w-full max-w-[760px] flex-col rounded-[20px] border border-[var(--eh-composer-border)] bg-[var(--eh-composer-bg)] shadow-[var(--eh-shadow-composer)] transition-[border-color,box-shadow] duration-150 focus-within:border-[var(--eh-composer-focus-border)] focus-within:shadow-[var(--eh-shadow-composer-focus)]">
+      <div className="mx-auto flex w-full max-w-column flex-col rounded-[20px] border border-[var(--eh-composer-border)] bg-[var(--eh-composer-bg)] shadow-[var(--eh-shadow-composer)] transition-[border-color,box-shadow] duration-150 focus-within:border-[var(--eh-composer-focus-border)] focus-within:shadow-[var(--eh-shadow-composer-focus)]">
         {/* Horizontal multi-quote card strip inside top of composer */}
         {replies.length > 0 && (
           <div data-testid="composer-reply-strip" className="flex items-start gap-2 px-3 pt-3 pb-0.5">

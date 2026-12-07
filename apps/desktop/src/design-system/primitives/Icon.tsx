@@ -70,6 +70,7 @@ import { GitBranchIcon } from "@phosphor-icons/react/dist/csr/GitBranch";
 import { GlobeIcon } from "@phosphor-icons/react/dist/csr/Globe";
 import { GraphIcon } from "@phosphor-icons/react/dist/csr/Graph";
 import { HandPalmIcon } from "@phosphor-icons/react/dist/csr/HandPalm";
+import { HashIcon } from "@phosphor-icons/react/dist/csr/Hash";
 import { HandshakeIcon } from "@phosphor-icons/react/dist/csr/Handshake";
 import { HardDriveIcon } from "@phosphor-icons/react/dist/csr/HardDrive";
 import { HardDrivesIcon } from "@phosphor-icons/react/dist/csr/HardDrives";
@@ -235,6 +236,7 @@ export const ICON_MAP = {
   "git-branch": { component: GitBranchIcon },
   globe: { component: GlobeIcon },
   hand: { component: HandPalmIcon },
+  hash: { component: HashIcon },
   "hard-drive": { component: HardDriveIcon },
   "heart-handshake": { component: HandshakeIcon },
   history: { component: ClockCounterClockwiseIcon },

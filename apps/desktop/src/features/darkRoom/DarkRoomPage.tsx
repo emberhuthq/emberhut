@@ -196,7 +196,7 @@ export function DarkRoomPage() {
 
       {/* Transcript */}
       <div className="flex-1 overflow-y-auto px-5 py-6">
-        <div className="mx-auto flex w-full max-w-[740px] flex-col gap-4">
+        <div className="mx-auto flex w-full max-w-column flex-col gap-4">
           {room.chat.length === 0 && writing === null ? (
             <div className="flex flex-col items-center gap-3 py-16 text-center">
               <div className="flex h-12 w-12 items-center justify-center rounded-full border border-[var(--eh-border)] bg-[var(--eh-surface-raised)]">
@@ -264,7 +264,7 @@ export function DarkRoomPage() {
 
       {/* Composer */}
       <div className="shrink-0 px-5 pb-5 pt-2">
-        <div className="mx-auto flex w-full max-w-[740px] items-end gap-2 rounded-[16px] border border-[var(--eh-border)] bg-[var(--eh-surface)] p-2">
+        <div className="mx-auto flex w-full max-w-column items-end gap-2 rounded-[16px] border border-[var(--eh-border)] bg-[var(--eh-surface)] p-2">
           <Textarea
             rows={1}
             maxRows={8}

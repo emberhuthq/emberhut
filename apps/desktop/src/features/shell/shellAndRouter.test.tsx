@@ -4,7 +4,8 @@ import { parseDeepLink, PHASE_ROUTE_META, routeKey, routeTitle } from "@/app/rou
 import { WorkspaceShell } from "@/app/WorkspaceShell.tsx";
 import { builtInTheme, ThemeProvider, ToastProvider } from "@/design-system/index.ts";
 import { WorkspaceStoreProvider } from "@/state/WorkspaceContext.tsx";
-import { createWorkspaceStore } from "@/state/workspaceStore.ts";
+import { createWorkspaceStore, readSidebarOpen } from "@/state/workspaceStore.ts";
+import { CANVAS_SHARE_DEFAULT, CANVAS_SHARE_MAX, CANVAS_SHARE_MIN, clampCanvasShare } from "@/features/chat/ReportSplitPane.tsx";
 import { agentSubtitle, foldedRooms, listSidebarRooms, openRooms, splitAgentRooms } from "./sidebarRooms.ts";
 import { SpotlightDialog } from "./SpotlightDialog.tsx";
 import { collectSystemHealthIssues } from "./SystemHealthPopover.tsx";
@@ -13,6 +14,7 @@ import type { AgentRow, EmberhutState, RoomRow } from "@/api/types.ts";
 
 afterEach(() => {
   cleanup();
+  localStorage.clear();
 });
 
 describe("Desktop router & emberhut:// deep links", () => {
@@ -209,7 +211,7 @@ describe("WorkspaceSidebar external agent separation", () => {
     expect(agentSubtitle(agents[1]!, { ...split.agents[0]!.room, busy: true, doing: "Triaging inbox" })).toBe("Triaging inbox");
   });
 
-  it("renders external agents in their own collapsible External Agents section and keeps Cmd/Ctrl+1..9 for regular rooms", () => {
+  it("renders external agents in their own collapsible External Agents section and keeps room rows free of shortcut hints", () => {
     const store = createWorkspaceStore({ demoMode: null });
     const baseState: EmberhutState = store.getState().state!;
 
@@ -244,8 +246,9 @@ describe("WorkspaceSidebar external agent separation", () => {
     expect(within(roomsSection).getByText("2")).toBeInTheDocument();
     expect(within(roomsSection).getByText("Desktop Shell")).toBeInTheDocument();
     expect(within(roomsSection).getByText("Design System")).toBeInTheDocument();
-    expect(within(roomsSection).getByText("Ctrl+1")).toBeInTheDocument();
-    expect(within(roomsSection).getByText("Ctrl+2")).toBeInTheDocument();
+    expect(within(roomsSection).queryByText("Ctrl+1")).not.toBeInTheDocument();
+    expect(within(roomsSection).queryByText("Ctrl+2")).not.toBeInTheDocument();
+    expect(screen.getByTestId("sidebar-room-2")).toHaveClass("h-[36px]");
     expect(within(roomsSection).queryByText("Support Bot")).not.toBeInTheDocument();
     expect(within(roomsSection).queryByText("Support Room")).not.toBeInTheDocument();
     expect(within(roomsSection).queryByText("Ops Helper")).not.toBeInTheDocument();
@@ -268,7 +271,7 @@ describe("WorkspaceSidebar external agent separation", () => {
     expect(store.getState().route).toEqual({ kind: "settings", pane: "agents" });
   });
 
-  it("hides External Agents when only the main agent is configured and keeps Agents reachable in More", () => {
+  it("hides External Agents when only the main agent is configured and keeps Agents reachable in Vault", () => {
     const store = createWorkspaceStore({ demoMode: null });
     const baseState: EmberhutState = store.getState().state!;
 
@@ -291,7 +294,7 @@ describe("WorkspaceSidebar external agent separation", () => {
 
     expect(screen.queryByTestId("sidebar-external-agents-section")).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /More/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Vault/ }));
     fireEvent.click(screen.getByTestId("sidebar-nav-agents"));
     expect(store.getState().route).toEqual({ kind: "settings", pane: "agents" });
   });
@@ -336,7 +339,7 @@ describe("WorkspaceSidebar external agent separation", () => {
     expect(screen.queryByRole("menu", { name: "Workspace actions" })).not.toBeInTheDocument();
   });
 
-  it("renders grouped More navigation (Organize, Devices & System, Tools) and preserves backwards-compatible deep links", () => {
+  it("renders quiet Work, Vault and Tools groups instead of a More toggle and preserves backwards-compatible deep links", () => {
     expect(routeTitle({ kind: "machines" }, null)).toBe("Devices");
     expect(routeTitle({ kind: "jobs" }, null)).toBe("Activity");
     expect(routeTitle({ kind: "environment" }, null)).toBe("Connection Diagnostics");
@@ -368,11 +371,17 @@ describe("WorkspaceSidebar external agent separation", () => {
       </ThemeProvider>,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /More/i }));
     const sidebar = screen.getByTestId("workspace-sidebar");
-    expect(within(sidebar).getByText("Organize")).toBeInTheDocument();
-    expect(within(sidebar).getByText("Devices & System")).toBeInTheDocument();
-    expect(within(sidebar).getByText("Tools")).toBeInTheDocument();
+    expect(within(sidebar).queryByRole("button", { name: /^More/ })).not.toBeInTheDocument();
+    // Day-0 calm: the secondary groups start folded.
+    expect(screen.queryByTestId("sidebar-nav-machines")).not.toBeInTheDocument();
+    for (const group of ["Work", "Vault", "Tools"]) {
+      const toggle = within(sidebar).getByRole("button", { name: new RegExp(`^${group}$`) });
+      expect(toggle).toHaveAttribute("aria-expanded", "false");
+      fireEvent.click(toggle);
+      expect(toggle).toHaveAttribute("aria-expanded", "true");
+    }
+    expect(within(screen.getByTestId("sidebar-vault-group")).getByText("Memory")).toBeInTheDocument();
     expect(within(sidebar).queryByText("Huts & Machines")).not.toBeInTheDocument();
     expect(within(sidebar).queryByText("Working Jobs")).not.toBeInTheDocument();
     expect(within(sidebar).queryByText("Scheduled")).not.toBeInTheDocument();
@@ -549,5 +558,104 @@ describe("WorkspaceSidebar external agent separation", () => {
     });
 
     store.getState().dispose();
+  });
+});
+
+function renderShell(store: ReturnType<typeof createWorkspaceStore>) {
+  return render(
+    <ThemeProvider>
+      <ToastProvider>
+        <WorkspaceStoreProvider value={store}>
+          <WorkspaceShell
+            isMac={false}
+            onStartHut={() => Promise.reject(new Error("unused"))}
+            onStopHut={() => Promise.reject(new Error("unused"))}
+            onMintLocalPairCode={() => Promise.reject(new Error("unused"))}
+            onSaveSession={() => Promise.resolve()}
+            onOpenExternal={vi.fn()}
+            onSyncServerTheme={vi.fn()}
+          />
+        </WorkspaceStoreProvider>
+      </ToastProvider>
+    </ThemeProvider>,
+  );
+}
+
+describe("Quiet shell geometry", () => {
+  it("collapses the 260px sidebar to a 52px icon rail and back, remembering the choice", () => {
+    const store = createWorkspaceStore({ demoMode: null });
+    renderShell(store);
+
+    const frame = screen.getByTestId("workspace-sidebar-frame");
+    expect(frame).toHaveAttribute("data-state", "open");
+    expect(frame.style.width).toBe("260px");
+    expect(frame.className).toContain("duration-200");
+    expect(screen.getByTestId("workspace-panel").className).toContain("rounded-tl-[12px]");
+    expect(screen.getByRole("separator", { name: "Resize workspace sidebar" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+    expect(store.getState().sidebarOpen).toBe(false);
+    expect(localStorage.getItem("emberhut:sidebar-open")).toBe("false");
+    expect(frame).toHaveAttribute("data-state", "rail");
+    expect(frame.style.width).toBe("52px");
+    expect(screen.queryByTestId("workspace-sidebar")).not.toBeInTheDocument();
+
+    const rail = screen.getByTestId("workspace-rail");
+    for (const label of ["Search", "Chat", "Needs You", "Tasks", "Settings"]) {
+      expect(within(rail).getByRole("button", { name: new RegExp(`^${label}`) })).toBeInTheDocument();
+    }
+    fireEvent.click(within(rail).getByRole("button", { name: /^Tasks/ }));
+    expect(store.getState().route).toEqual({ kind: "tasks" });
+
+    fireEvent.click(screen.getByTestId("rail-open-sidebar"));
+    expect(store.getState().sidebarOpen).toBe(true);
+    expect(localStorage.getItem("emberhut:sidebar-open")).toBe("true");
+    expect(screen.getByTestId("workspace-sidebar")).toBeInTheDocument();
+  });
+
+  it("opens the sidebar by default on wide windows and as a rail below 1024px unless a choice was stored", () => {
+    const width = window.innerWidth;
+    try {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: 900 });
+      expect(readSidebarOpen()).toBe(false);
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: 1440 });
+      expect(readSidebarOpen()).toBe(true);
+      localStorage.setItem("emberhut:sidebar-open", "false");
+      expect(readSidebarOpen()).toBe(false);
+    } finally {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
+    }
+  });
+
+  it("shows Settings as one full-window overlay with a single rail, and Escape returns to the page underneath", async () => {
+    const store = createWorkspaceStore({ demoMode: null });
+    renderShell(store);
+
+    store.getState().navigate({ kind: "needs" });
+    store.getState().navigate({ kind: "settings", pane: "appearance" });
+
+    const overlay = await screen.findByTestId("settings-overlay");
+    expect(overlay.className).toContain("z-40");
+    expect(await within(overlay).findByTestId("settings-rail")).toBeInTheDocument();
+    expect(within(overlay).getByTestId("settings-island").className).toContain("rounded-[16px]");
+    expect(within(overlay).queryByTestId("workspace-sidebar")).not.toBeInTheDocument();
+    // The workspace sidebar stays mounted under the overlay but out of reach.
+    expect(screen.getByTestId("workspace-sidebar-frame")).toHaveAttribute("inert");
+
+    fireEvent.click(within(overlay).getByTestId("settings-nav-updates"));
+    expect(store.getState().route).toEqual({ kind: "settings", pane: "updates" });
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByTestId("settings-overlay")).not.toBeInTheDocument());
+    expect(store.getState().route).toEqual({ kind: "needs" });
+    expect(store.getState().history.some((h) => h.kind === "settings")).toBe(false);
+  });
+
+  it("keeps the canvas split between 32% and 67% and defaults it to 60%", () => {
+    expect(CANVAS_SHARE_DEFAULT).toBe(0.6);
+    expect(clampCanvasShare(0.1)).toBe(CANVAS_SHARE_MIN);
+    expect(clampCanvasShare(0.9)).toBe(CANVAS_SHARE_MAX);
+    expect(clampCanvasShare(Number.NaN)).toBe(CANVAS_SHARE_DEFAULT);
+    expect(clampCanvasShare(0.5)).toBe(0.5);
   });
 });

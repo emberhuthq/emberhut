@@ -210,7 +210,7 @@ function buildWindowOptions(): BrowserWindowConstructorOptions {
     return {
       ...base,
       titleBarStyle: "hiddenInset",
-      trafficLightPosition: { x: 16, y: 15 },
+      trafficLightPosition: { x: 18, y: 28 },
     };
   }
 
@@ -236,7 +236,7 @@ function installAppMenu(): void {
   const viewSubmenu: MenuItemConstructorOptions[] = [
     {
       label: sidebarLabel,
-      accelerator: process.platform === "darwin" ? "Control+Command+S" : "Control+Shift+S",
+      accelerator: "CommandOrControl+B",
       click: () => sendMenuAction({ kind: "toggleSidebar" }),
     },
     { type: "separator" },

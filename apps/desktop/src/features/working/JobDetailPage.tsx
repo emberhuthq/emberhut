@@ -100,7 +100,7 @@ export function JobDetailPage({ jobId }: JobDetailPageProps) {
 
   return (
     <div data-testid="job-detail-page" className="flex flex-1 flex-col overflow-y-auto bg-[var(--eh-surface)] px-6 py-5">
-      <div className="mx-auto flex w-full max-w-[780px] flex-col gap-5">
+      <div className="mx-auto flex w-full max-w-column flex-col gap-5">
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--eh-border-subtle)] pb-4">
           <div>
             <div className="flex flex-wrap items-center gap-2">

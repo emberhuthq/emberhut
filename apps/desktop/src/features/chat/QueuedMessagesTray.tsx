@@ -17,7 +17,7 @@ export function QueuedMessagesTray({ queued, onRunNow, onCancel }: QueuedMessage
     <div className="shrink-0 px-5 pt-1.5 pb-1">
       <div
         data-testid="queued-messages-tray"
-        className="mx-auto flex w-full max-w-[760px] flex-col gap-1.5 rounded-[14px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]/65 px-3 py-2"
+        className="mx-auto flex w-full max-w-column flex-col gap-1.5 rounded-[14px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]/65 px-3 py-2"
       >
         <div className="flex items-center gap-1.5 px-1 text-micro font-medium text-[var(--eh-text-faint)]">
           <Icon name="clock" className="h-3 w-3 text-[var(--eh-accent)]" aria-hidden="true" />

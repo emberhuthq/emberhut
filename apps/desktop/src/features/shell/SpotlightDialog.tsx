@@ -75,7 +75,7 @@ export function SpotlightDialog({ isMac, devToolsEnabled = false }: SpotlightDia
         section: "Commands",
         label: "Toggle sidebar",
         subtitle: "Collapse or reveal the navigation sidebar",
-        badge: isMac ? "⌃⌘S" : "Ctrl+Shift+S",
+        badge: isMac ? "⌘B" : "Ctrl+B",
         icon: <Icon name="panel-left" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />,
         run: () => {
           store.getState().toggleSidebar();
@@ -356,7 +356,7 @@ export function SpotlightDialog({ isMac, devToolsEnabled = false }: SpotlightDia
         if (!next) close();
       }}
       size="lg"
-      className="mt-[70px] max-w-[620px] self-start [&>div:last-child]:max-h-none [&>div:last-child]:p-0"
+      className="eh-palette-enter mt-[calc(20vh-1rem)] self-start shadow-2xl! [&>div:last-child]:max-h-none [&>div:last-child]:p-0"
     >
       <div onKeyDown={handleKeyDown} data-testid="spotlight-dialog" className="flex flex-col">
         <div className="border-b border-[var(--eh-border-subtle)] p-2.5">
@@ -369,7 +369,7 @@ export function SpotlightDialog({ isMac, devToolsEnabled = false }: SpotlightDia
             }}
             placeholder="Search rooms, commands, tasks, projects, and views…"
             aria-label="Search rooms, commands, tasks, projects, and views"
-            leading={<Icon name="search" weight="duotone" className="h-4 w-4 text-[var(--eh-accent)]" />}
+            leading={<Icon name="search" className="h-4 w-4 text-[var(--eh-text-muted)]" />}
             onClear={() => {
               setQuery("");
               setSelectedIdx(0);
@@ -378,7 +378,7 @@ export function SpotlightDialog({ isMac, devToolsEnabled = false }: SpotlightDia
           />
         </div>
 
-        <div ref={listRef} className="max-h-[380px] overflow-y-auto p-2" role="listbox" aria-label="Spotlight results">
+        <div ref={listRef} className="max-h-[min(420px,55vh)] overflow-y-auto p-2" role="listbox" aria-label="Spotlight results">
           {filtered.length === 0 ? (
             <div className="px-4 py-8 text-center text-list text-[var(--eh-text-faint)]">No matches for “{query.trim()}”.</div>
           ) : (
@@ -405,9 +405,9 @@ export function SpotlightDialog({ isMac, devToolsEnabled = false }: SpotlightDia
                           onMouseEnter={() => setSelectedIdx(idx)}
                           onClick={item.run}
                           className={cn(
-                            "flex w-full items-center gap-3 rounded-[9px] px-2.5 py-2 text-left transition-colors",
+                            "flex min-h-8 w-full items-center gap-3 rounded-[var(--eh-radius-field)] px-2.5 py-1.5 text-left transition-colors",
                             active
-                              ? "bg-[var(--eh-selected)] text-[var(--eh-text)]"
+                              ? "bg-[var(--eh-brand-accent-bg)] text-[var(--eh-text)]"
                               : "text-[var(--eh-text-muted)] hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]",
                           )}
                         >

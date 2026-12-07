@@ -94,7 +94,7 @@ export function GoalDetailPage({ goalId }: GoalDetailPageProps) {
 
   return (
     <div data-testid="goal-detail-page" className="flex flex-1 flex-col overflow-y-auto bg-[var(--eh-surface)] px-6 py-5">
-      <div className="mx-auto flex w-full max-w-[780px] flex-col gap-5">
+      <div className="mx-auto flex w-full max-w-column flex-col gap-5">
         <div className="flex items-center gap-4 border-b border-[var(--eh-border-subtle)] pb-4">
           <ProgressRing
             value={doneCount}

@@ -249,7 +249,7 @@ export function PeoplePage({ initialPersonId }: PeoplePageProps) {
             description="Choose someone from the directory to view their 'Now' card, linked chats, and remembered facts."
           />
         ) : (
-          <div className="mx-auto flex w-full max-w-[740px] flex-col gap-5">
+          <div className="mx-auto flex w-full max-w-column flex-col gap-5">
             <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[var(--eh-border-subtle)] pb-4">
               <div className="flex items-center gap-3.5">
                 <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[var(--eh-accent-soft)] text-chat font-semibold text-[var(--eh-accent)]">

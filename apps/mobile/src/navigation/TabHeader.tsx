@@ -1,6 +1,7 @@
 import type { ParamListBase } from "@react-navigation/native";
 import {
   createNativeStackNavigator,
+  type NativeStackHeaderProps,
   type NativeStackNavigationOptions,
   type NativeStackNavigationProp,
 } from "@react-navigation/native-stack";
@@ -8,11 +9,12 @@ import { useMemo, type ComponentType } from "react";
 import { Platform } from "react-native";
 import { useTheme } from "@/theme";
 import { SolidHeader } from "@/ui";
+import { TopBar } from "./TopBar";
 import type { TabParamList, TabScreenProps } from "./types";
 
 /**
  * A tab's screen under a native header: UIKit's navigation bar on iOS (a large title where Apple's own apps have one,
- * its own material over what scrolls under it), Material's top app bar on Android. The screen keeps its tab's route and navigation
+ * its own material over what scrolls under it), and on Android the 48px tonal top bar (TopBar.tsx) with the drawer. The screen keeps its tab's route and navigation
  * (its params, the room a link opens), and only its header options go to the stack that draws the header.
  */
 export function withHeader<Name extends keyof TabParamList>(
@@ -43,7 +45,8 @@ export function withHeader<Name extends keyof TabParamList>(
           ...(ios
             ? // The bar's own material: Liquid Glass's scroll-edge effect on iOS 26, the standard bar before it.
               { headerTransparent: !solid }
-            : { headerStyle: { backgroundColor: colors.surface } }),
+            : // Android: the 48px tonal top bar with the navigation drawer behind its menu button (TopBar.tsx).
+              { header: (props: NativeStackHeaderProps) => <TopBar {...props} menu /> }),
           contentStyle: { backgroundColor: colors.background },
         }}
       >

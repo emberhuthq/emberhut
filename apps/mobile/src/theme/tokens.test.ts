@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_APPEARANCE_OPTIONS, resolveThemeOptions } from "./builtIn";
-import { dividerWidthFor, fontFamilyFor, radiusFor, spacingFor, type, typeFor } from "./tokens";
+import { dividerWidthFor, drawerWidthFor, fontFamilyFor, radiusFor, shellChrome, spacingFor, type, typeFor } from "./tokens";
 
 describe("type scale", () => {
   it("sets body at iOS's 17 on iOS and Material's 16 on Android, the rest alike", () => {
@@ -82,5 +82,23 @@ describe("spacing, radius, contrast, and option normalization", () => {
       ...DEFAULT_APPEARANCE_OPTIONS,
       chatStyle: "bubbles",
     });
+  });
+});
+
+describe("phone shell chrome", () => {
+  it("matches the desktop shell: a 48px top bar, a 288px drawer over a black/80 scrim, 500ms in and 300ms out", () => {
+    expect(shellChrome.topBarHeight).toBe(48);
+    expect(shellChrome.drawerWidth).toBe(288);
+    expect(shellChrome.drawerScrim).toBe("rgba(0, 0, 0, 0.8)");
+    expect(shellChrome.drawerInMs).toBe(500);
+    expect(shellChrome.drawerOutMs).toBe(300);
+    expect(shellChrome.contentColumn).toBe(768);
+  });
+
+  it("keeps the drawer at 288px and leaves a sliver of a very narrow screen to tap closed", () => {
+    expect(drawerWidthFor(390)).toBe(288);
+    expect(drawerWidthFor(320)).toBe(272);
+    expect(drawerWidthFor(0)).toBe(288);
+    expect(drawerWidthFor(Number.NaN)).toBe(288);
   });
 });

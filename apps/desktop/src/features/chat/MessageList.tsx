@@ -414,7 +414,7 @@ export function MessageList({
         data-testid="chat-message-list"
         className="flex-1 overflow-y-auto px-5 pt-5 pb-6"
       >
-        <div className="mx-auto flex w-full max-w-[760px] flex-col">
+        <div className="mx-auto flex w-full max-w-column flex-col">
           {/* Earlier History Pagination Button */}
           {hasEarlier && (
             <div className="mb-3 flex justify-center">

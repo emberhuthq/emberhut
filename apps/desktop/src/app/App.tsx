@@ -315,8 +315,10 @@ function AppInner({ startup }: { startup: StartupParams }) {
       const mod = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
       const lower = e.key.toLowerCase();
 
-      // Sidebar toggle: Ctrl+Cmd+S (macOS) / Ctrl+Shift+S (Win/Linux)
-      const toggleSidebar = isMac ? e.ctrlKey && e.metaKey && lower === "s" : e.ctrlKey && e.shiftKey && lower === "s";
+      // Sidebar open / 52px rail: Cmd/Ctrl+B, plus the earlier Ctrl+Cmd+S (macOS) / Ctrl+Shift+S (Win/Linux)
+      const toggleSidebar =
+        (mod && !e.shiftKey && !e.altKey && lower === "b") ||
+        (isMac ? e.ctrlKey && e.metaKey && lower === "s" : e.ctrlKey && e.shiftKey && lower === "s");
       if (toggleSidebar) {
         e.preventDefault();
         store.getState().toggleSidebar();

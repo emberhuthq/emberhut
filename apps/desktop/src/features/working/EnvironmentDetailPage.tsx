@@ -159,7 +159,7 @@ export function EnvironmentDetailPage({ environmentId }: EnvironmentDetailPagePr
             description="Inspect connected apps, data sources, and runtime diagnostics."
           />
         ) : (
-          <div className="mx-auto flex w-full max-w-[740px] flex-col gap-4">
+          <div className="mx-auto flex w-full max-w-column flex-col gap-4">
             <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--eh-border-subtle)] pb-4">
               <div>
                 <div className="flex items-center gap-2">

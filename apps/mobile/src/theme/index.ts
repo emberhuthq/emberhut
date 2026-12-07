@@ -26,7 +26,9 @@ export { fontFamily, fontFamilyFor, monoFont } from "./fonts";
 export { goalColors, type GoalPalette } from "./goalColors";
 export {
   dividerWidthFor,
+  drawerWidthFor,
   minTap,
+  shellChrome,
   radius,
   radiusFor,
   spacing,

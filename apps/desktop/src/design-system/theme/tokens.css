@@ -19,6 +19,9 @@
   --text-caption--line-height: 16px;
   --text-micro: 11px;
   --text-micro--line-height: 14px;
+
+  /* The one reading column (chat, prose pages, composer): `max-w-column`. */
+  --container-column: 768px;
 }
 
 :root {
@@ -135,6 +138,44 @@
 :root[data-theme="liquid-glass"] .eh-overlay-surface {
   -webkit-backdrop-filter: blur(28px) saturate(160%);
   backdrop-filter: blur(28px) saturate(160%);
+}
+
+/*
+ * Shell motion: the Settings overlay fades in over 200ms; the command palette fades and zooms from 95% over 150ms.
+ */
+@keyframes eh-fade-zoom-in {
+  from {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes eh-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.eh-settings-enter {
+  animation: eh-fade-in 200ms ease-out both;
+}
+
+.eh-palette-enter {
+  animation: eh-fade-zoom-in 150ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .eh-settings-enter,
+  .eh-palette-enter {
+    animation: none;
+  }
 }
 
 /* Electron frameless titlebar drag helpers */

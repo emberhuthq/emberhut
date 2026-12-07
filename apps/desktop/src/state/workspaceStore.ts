@@ -125,6 +125,31 @@ function writeShowAllSidebarSections(value: boolean): void {
   }
 }
 
+/** Local persistence key for the sidebar's open (260px) or rail (52px) state. */
+const SIDEBAR_OPEN_KEY = "emberhut:sidebar-open";
+
+/** Below this window width a fresh window opens with the sidebar as its 52px rail. */
+export const SIDEBAR_RAIL_BREAKPOINT_PX = 1024;
+
+/** The stored open/rail choice, else open on wide windows and the rail on narrow ones. */
+export function readSidebarOpen(): boolean {
+  try {
+    const stored = typeof localStorage === "undefined" ? null : localStorage.getItem(SIDEBAR_OPEN_KEY);
+    if (stored === "true" || stored === "false") return stored === "true";
+  } catch {
+    // Fall through to the width default.
+  }
+  return typeof window === "undefined" || window.innerWidth >= SIDEBAR_RAIL_BREAKPOINT_PX;
+}
+
+function writeSidebarOpen(value: boolean): void {
+  try {
+    if (typeof localStorage !== "undefined") localStorage.setItem(SIDEBAR_OPEN_KEY, value ? "true" : "false");
+  } catch {
+    // Ignore storage unavailability in restricted contexts.
+  }
+}
+
 export interface OpenReportState {
   title: string;
   url: string;
@@ -218,6 +243,8 @@ export interface WorkspaceState {
   setHutStatus: (status: HutStatusSnapshot | null) => void;
   setSidebarOpen: (open: boolean) => void;
   toggleSidebar: () => void;
+  /** Leaves the full-window Settings overlay for the page it was opened over. */
+  closeSettings: () => void;
   setSidebarWidth: (width: number) => void;
   setShowAllSidebarSections: (showAll: boolean) => void;
   setSpotlightOpen: (open: boolean) => void;
@@ -804,7 +831,7 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
       activeRoom: initialRoomId,
       route: options.initialRoute ?? { kind: "room", roomId: 1 },
       history: [],
-      sidebarOpen: true,
+      sidebarOpen: readSidebarOpen(),
       sidebarWidth: 260,
       showAllSidebarSections: readShowAllSidebarSections(),
       spotlightOpen: options.demoMode === "spotlight",
@@ -856,8 +883,15 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
       setQuickNoteOpen: (quickNoteOpen) => set({ quickNoteOpen }),
 
       setHutStatus: (hutStatus) => set({ hutStatus }),
-      setSidebarOpen: (sidebarOpen) => set({ sidebarOpen }),
-      toggleSidebar: () => set((s) => ({ sidebarOpen: !s.sidebarOpen })),
+      setSidebarOpen: (sidebarOpen) => {
+        writeSidebarOpen(sidebarOpen);
+        set({ sidebarOpen });
+      },
+      toggleSidebar: () =>
+        set((s) => {
+          writeSidebarOpen(!s.sidebarOpen);
+          return { sidebarOpen: !s.sidebarOpen };
+        }),
       setSidebarWidth: (sidebarWidth) => set({ sidebarWidth }),
       setShowAllSidebarSections: (showAllSidebarSections) => {
         writeShowAllSidebarSections(showAllSidebarSections);
@@ -883,6 +917,21 @@ export function createWorkspaceStore(options: CreateWorkspaceStoreOptions = {}):
         if (history.length === 0) return;
         const prev = history[history.length - 1]!;
         const rest = history.slice(0, -1);
+        if (prev.kind === "room") {
+          set({ route: prev, history: rest, activeRoom: prev.roomId });
+          get().selectRoom(prev.roomId);
+        } else {
+          set({ route: prev, history: rest });
+        }
+      },
+
+      closeSettings: () => {
+        const { route, history, activeRoom } = get();
+        if (route.kind !== "settings") return;
+        let idx = history.length - 1;
+        while (idx >= 0 && history[idx]!.kind === "settings") idx -= 1;
+        const prev = idx >= 0 ? history[idx]! : ({ kind: "room", roomId: activeRoom } as const);
+        const rest = idx >= 0 ? history.slice(0, idx) : history.filter((h) => h.kind !== "settings");
         if (prev.kind === "room") {
           set({ route: prev, history: rest, activeRoom: prev.roomId });
           get().selectRoom(prev.roomId);

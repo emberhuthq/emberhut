@@ -1,5 +1,5 @@
 import type { LinkingOptions } from "@react-navigation/native";
-import { createNativeStackNavigator } from "@react-navigation/native-stack";
+import { createNativeStackNavigator, type NativeStackHeaderProps } from "@react-navigation/native-stack";
 import { Platform } from "react-native";
 import { linkSchemes } from "@/config";
 import { accountConfig } from "@/config/account";
@@ -40,6 +40,7 @@ import { notificationLinking } from "@/push/native";
 import { useLite, useSession } from "@/state/hooks";
 import { useTheme } from "@/theme";
 import { Tabs } from "./Tabs";
+import { TopBar } from "./TopBar";
 import type { RootStackParamList } from "./types";
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -93,6 +94,8 @@ export function RootStack() {
       screenOptions={{
         headerStyle: { backgroundColor: colors.surface },
         headerTintColor: colors.text,
+        // Android: the same 48px tonal top bar as the tabs, with a back button (TopBar.tsx).
+        ...(Platform.OS === "android" ? { header: (props: NativeStackHeaderProps) => <TopBar {...props} /> } : {}),
         contentStyle: { backgroundColor: colors.background },
         // iOS would title the back button after the screen below ("Tabs" from a task): the arrow alone says it.
         headerBackButtonDisplayMode: "minimal",

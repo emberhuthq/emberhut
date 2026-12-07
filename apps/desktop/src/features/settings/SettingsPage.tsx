@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { SettingsPane } from "@/app/routes.ts";
 import type { ThemePage } from "@/design-system/theme/types.ts";
-import { Icon, IconScope, Input, cn } from "@/design-system/index.ts";
+import { Icon, IconButton, IconScope, Input, cn } from "@/design-system/index.ts";
 import type { HutStatusSnapshot } from "@/shared/ipc.ts";
 import { useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import { SettingsConnectionsPane, SettingsChromePane } from "./SettingsConnectionsAndChromePanes.tsx";
@@ -132,7 +132,7 @@ export interface SettingsPageProps {
   onSyncServerTheme: (page: ThemePage) => void;
 }
 
-/** Complete Settings workspace across all 13 `SettingsPane` sections with live search & route sync. */
+/** Settings, drawn inside the full-window overlay: one 256px rail beside one floating content island (768px column, 1024px for wide panes). */
 export function SettingsPage({
   initialPane,
   initialPluginId,
@@ -164,70 +164,112 @@ export function SettingsPage({
     store.getState().navigate({ kind: "settings", pane: next });
   };
 
-  return (
-    <div data-testid="settings-page" className="flex min-h-0 flex-1 overflow-hidden bg-[var(--eh-bg)]">
-      {/* Left Navigation Rail */}
-      <aside className="flex w-[240px] shrink-0 flex-col gap-3 overflow-y-auto border-r border-[var(--eh-border-subtle)] bg-[var(--eh-sidebar-bg)] p-3">
-        <Input
-          leading={<Icon name="search" className="h-3.5 w-3.5" />}
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search settings..."
-          aria-label="Search settings"
-        />
+  const active = SETTINGS_NAV.find((n) => n.id === pane) ?? SETTINGS_NAV[0]!;
+  const wide = pane === "connections" || pane === "agents";
+  const close = () => store.getState().closeSettings();
 
-        {GROUPS.map((group) => {
-          const items = filteredNav.filter((n) => n.group === group);
-          if (items.length === 0) return null;
-          return (
-            <div key={group} className="flex flex-col gap-0.5">
-              <div className="px-2 py-1 text-micro font-semibold uppercase tracking-wider text-[var(--eh-text-faint)]">{group}</div>
-              {items.map((item) => {
-                const active = pane === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    data-testid={`settings-nav-${item.id}`}
-                    onClick={() => selectPane(item.id)}
-                    className={cn(
-                      "flex items-center gap-2.5 rounded-[var(--eh-radius-md)] px-2.5 py-1.5 text-left text-list font-medium transition-colors",
-                      active
-                        ? "bg-[var(--eh-surface-raised)] text-[var(--eh-text)] shadow-xs"
-                        : "text-[var(--eh-text-muted)] hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]",
-                    )}
-                  >
-                    <span className={active ? "text-[var(--eh-accent)]" : "text-[var(--eh-text-muted)]"}>
-                      <IconScope weight={active ? "duotone" : "regular"}>{item.icon}</IconScope>
-                    </span>
-                    <span className="truncate">{item.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          );
-        })}
+  return (
+    <div data-testid="settings-page" className="flex min-h-0 flex-1 overflow-hidden">
+      {/* The one Settings rail (256px) on the window frame. */}
+      <aside data-testid="settings-rail" className="flex w-[256px] shrink-0 flex-col">
+        <div className="eh-drag-region flex h-[60px] shrink-0 items-end gap-1 px-3 pb-1.5">
+          {isMac && <div className="w-[64px] shrink-0 self-stretch" aria-hidden="true" />}
+          <button
+            type="button"
+            data-testid="settings-back"
+            onClick={close}
+            className="eh-no-drag flex h-[36px] items-center gap-2 rounded-[var(--eh-radius-row)] px-2.5 text-list font-medium text-[var(--eh-text-secondary)] transition-colors hover:bg-[var(--eh-nav-hover)] hover:text-[var(--eh-text)] focus-visible:outline-2 focus-visible:outline-[var(--eh-focus-ring)]"
+          >
+            <Icon name="arrow-left" className="h-4 w-4" aria-hidden="true" />
+            <span>Back to app</span>
+          </button>
+        </div>
+        <div className="px-3 pt-2 pb-3">
+          <Input
+            leading={<Icon name="search" className="h-3.5 w-3.5" />}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search settings..."
+            aria-label="Search settings"
+            inputSize="sm"
+          />
+        </div>
+
+        <nav aria-label="Settings sections" className="flex flex-1 flex-col gap-4 overflow-y-auto px-3 pb-4">
+          {GROUPS.map((group) => {
+            const items = filteredNav.filter((n) => n.group === group);
+            if (items.length === 0) return null;
+            return (
+              <div key={group} className="flex flex-col gap-px">
+                <div className="px-2.5 pb-1 text-micro font-medium tracking-[0.06em] text-[var(--eh-text-tertiary)] uppercase">{group}</div>
+                {items.map((item) => {
+                  const isActive = pane === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      data-testid={`settings-nav-${item.id}`}
+                      aria-current={isActive ? "page" : undefined}
+                      onClick={() => selectPane(item.id)}
+                      className={cn(
+                        "flex h-[36px] items-center gap-2.5 rounded-[var(--eh-radius-row)] px-2.5 text-left text-list font-medium transition-colors focus-visible:outline-2 focus-visible:outline-[var(--eh-focus-ring)]",
+                        isActive
+                          ? "bg-[var(--eh-brand-accent-bg)] text-[var(--eh-text)]"
+                          : "text-[var(--eh-text-secondary)] hover:bg-[var(--eh-nav-hover)] hover:text-[var(--eh-text)]",
+                      )}
+                    >
+                      <span className={isActive ? "text-[var(--eh-text)]" : "text-[var(--eh-text-muted)]"}>
+                        <IconScope weight={isActive ? "duotone" : "regular"}>{item.icon}</IconScope>
+                      </span>
+                      <span className="truncate">{item.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            );
+          })}
+        </nav>
       </aside>
 
-      {/* Active Pane Content */}
-      <div className="flex-1 overflow-y-auto px-6 py-5">
-        <div className="mx-auto w-full max-w-[780px] pb-10">
-          {pane === "ember" && <SettingsEmberPane />}
-          {pane === "appearance" && <SettingsAppearancePane onSyncServerTheme={onSyncServerTheme} />}
-          {pane === "account" && <SettingsAccountPane />}
-          {pane === "devices" && (
-            <SettingsDevicesPane onStartHut={onStartHut} onStopHut={onStopHut} onMintLocalPairCode={onMintLocalPairCode} />
-          )}
-          {pane === "connections" && <SettingsConnectionsPane initialPluginId={initialPluginId} />}
-          {pane === "chrome" && <SettingsChromePane />}
-          {pane === "credentials" && <SettingsCredentialsPane />}
-          {pane === "agents" && <SettingsAgentsPane />}
-          {pane === "aboutYou" && <SettingsAboutYouPane />}
-          {pane === "privacy" && <SettingsPrivacyPane />}
-          {pane === "sharing" && <SettingsSharingPane />}
-          {pane === "advanced" && <SettingsAdvancedPane isMac={isMac} />}
-          {pane === "updates" && <SettingsUpdatesPane />}
-        </div>
+      {/* One floating content island. */}
+      <div className="flex min-w-0 flex-1 flex-col py-3 pr-3">
+        <section
+          data-testid="settings-island"
+          aria-label={active.label}
+          className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[16px] border border-[var(--eh-border-light)] bg-[var(--eh-surface)] shadow-xl"
+        >
+          <header className="eh-drag-region flex h-[52px] shrink-0 items-center justify-between gap-3 border-b border-[var(--eh-border-light)] px-6">
+            <h1 className="truncate text-body font-semibold text-[var(--eh-text)]">{active.label}</h1>
+            <IconButton
+              className="eh-no-drag"
+              variant="ghost"
+              aria-label="Close settings"
+              tooltip="Close settings"
+              shortcut="Esc"
+              onClick={close}
+              icon={<Icon name="x" className="h-4 w-4" />}
+            />
+          </header>
+          <div className="min-h-0 flex-1 overflow-y-auto px-6 py-6">
+            <div className={cn("mx-auto w-full pb-10", wide ? "max-w-[1024px]" : "max-w-column")}>
+              {pane === "ember" && <SettingsEmberPane />}
+              {pane === "appearance" && <SettingsAppearancePane onSyncServerTheme={onSyncServerTheme} />}
+              {pane === "account" && <SettingsAccountPane />}
+              {pane === "devices" && (
+                <SettingsDevicesPane onStartHut={onStartHut} onStopHut={onStopHut} onMintLocalPairCode={onMintLocalPairCode} />
+              )}
+              {pane === "connections" && <SettingsConnectionsPane initialPluginId={initialPluginId} />}
+              {pane === "chrome" && <SettingsChromePane />}
+              {pane === "credentials" && <SettingsCredentialsPane />}
+              {pane === "agents" && <SettingsAgentsPane />}
+              {pane === "aboutYou" && <SettingsAboutYouPane />}
+              {pane === "privacy" && <SettingsPrivacyPane />}
+              {pane === "sharing" && <SettingsSharingPane />}
+              {pane === "advanced" && <SettingsAdvancedPane isMac={isMac} />}
+              {pane === "updates" && <SettingsUpdatesPane />}
+            </div>
+          </div>
+        </section>
       </div>
     </div>
   );
