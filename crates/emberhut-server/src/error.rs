@@ -29,6 +29,7 @@ use emberhut_core::pairing::PairingRefusal;
 use jiff::SignedDuration;
 
 pub use crate::extract::Invalid;
+use crate::plugins::ExternalPluginError;
 use crate::services::agent_provider::ProviderError;
 use crate::services::auth::AuthError;
 use crate::services::backup::BackupError;
@@ -112,6 +113,9 @@ pub enum ApiError {
     /// Pinning or unpinning a message failed or was refused.
     #[error(transparent)]
     Pin(#[from] emberhut_db::PinError),
+    /// Out-of-process external plugin validation, lifecycle, SSRF guard, or proxy failure.
+    #[error(transparent)]
+    ExternalPlugin(#[from] ExternalPluginError),
 }
 
 impl ApiError {
@@ -134,14 +138,35 @@ impl ApiError {
             | Self::Provider(ProviderError::Malformed(_))
             | Self::TaskThread(TaskThreadError::Refused(_))
             | Self::Node(NodeError::Refused(_))
-            | Self::Pin(emberhut_db::PinError::EventNotPinnable) => StatusCode::BAD_REQUEST,
+            | Self::Pin(emberhut_db::PinError::EventNotPinnable)
+            | Self::ExternalPlugin(
+                ExternalPluginError::InvalidUrl(_)
+                | ExternalPluginError::SsrfBlocked(_)
+                | ExternalPluginError::InvalidManifest(_)
+                | ExternalPluginError::InvalidPath(_)
+                | ExternalPluginError::InvalidConfig(_)
+                | ExternalPluginError::UndeclaredCapability(_),
+            ) => StatusCode::BAD_REQUEST,
+            Self::ExternalPlugin(
+                ExternalPluginError::NotApproved(_)
+                | ExternalPluginError::Disabled(_)
+                | ExternalPluginError::CapabilityDenied { .. },
+            ) => StatusCode::FORBIDDEN,
+            Self::ExternalPlugin(ExternalPluginError::AlreadyInstalled(_)) => StatusCode::CONFLICT,
             Self::Provider(ProviderError::Refused(_)) => StatusCode::UNPROCESSABLE_ENTITY,
-            Self::Provider(ProviderError::Unreachable { .. }) => StatusCode::BAD_GATEWAY,
+            Self::Provider(ProviderError::Unreachable { .. })
+            | Self::ExternalPlugin(
+                ExternalPluginError::RedirectBlocked(_)
+                | ExternalPluginError::ResponseTooLarge { .. }
+                | ExternalPluginError::UpstreamUnreachable(_)
+                | ExternalPluginError::UpstreamFailed { .. },
+            ) => StatusCode::BAD_GATEWAY,
             Self::Talk(TalkError::Busy) => StatusCode::TOO_MANY_REQUESTS,
             Self::NotFound
             | Self::TaskThread(TaskThreadError::NotFound)
             | Self::Node(NodeError::NotFound)
-            | Self::Pin(emberhut_db::PinError::NotFound) => StatusCode::NOT_FOUND,
+            | Self::Pin(emberhut_db::PinError::NotFound)
+            | Self::ExternalPlugin(ExternalPluginError::NotFound(_)) => StatusCode::NOT_FOUND,
             Self::Timeout
             | Self::ShuttingDown
             | Self::Talk(TalkError::ShuttingDown)
@@ -161,7 +186,10 @@ impl ApiError {
             | Self::Provider(_)
             | Self::TaskThread(TaskThreadError::Database(_))
             | Self::Node(NodeError::Database(_))
-            | Self::Pin(_) => StatusCode::INTERNAL_SERVER_ERROR,
+            | Self::Pin(_)
+            | Self::ExternalPlugin(ExternalPluginError::Storage(_)) => {
+                StatusCode::INTERNAL_SERVER_ERROR
+            }
         }
     }
 
@@ -187,7 +215,8 @@ impl ApiError {
             Self::Upload(UploadError::Interrupted(_)) => {
                 "The file did not arrive whole. Try again."
             }
-            Self::Upload(UploadError::Database(_)) => FAULT,
+            Self::Upload(UploadError::Database(_))
+            | Self::ExternalPlugin(ExternalPluginError::Storage(_)) => FAULT,
             Self::Upload(_) => "The file could not be stored.",
             Self::Talk(TalkError::Blank) => "Say something.",
             Self::Talk(TalkError::Busy) => {
@@ -199,7 +228,8 @@ impl ApiError {
             Self::NotFound
             | Self::TaskThread(TaskThreadError::NotFound)
             | Self::Node(NodeError::NotFound)
-            | Self::Pin(emberhut_db::PinError::NotFound) => "not found",
+            | Self::Pin(emberhut_db::PinError::NotFound)
+            | Self::ExternalPlugin(ExternalPluginError::NotFound(_)) => "not found",
             Self::Pin(emberhut_db::PinError::EventNotPinnable) => {
                 "Event messages cannot be pinned."
             }
@@ -215,6 +245,7 @@ impl ApiError {
             | Self::Node(NodeError::Refused(why)) => {
                 return why.clone().into();
             }
+            Self::ExternalPlugin(other) => return other.to_string().into(),
             Self::Provider(ProviderError::Unreachable { provider, .. }) => {
                 return format!(
                     "{provider} couldn't be reached to check it, so nothing was saved. Check \

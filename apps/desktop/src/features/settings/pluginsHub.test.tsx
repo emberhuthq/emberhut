@@ -283,6 +283,12 @@ function createMockHubFetch(opts: MockServerOptions = {}) {
       }
     }
 
+    if (pathname === "/api/plugins/external" && method === "GET") {
+      return Promise.resolve(
+        new Response(JSON.stringify({ plugins: [] }), { status: 200, headers: { "Content-Type": "application/json" } }),
+      );
+    }
+
     if (pathname === "/api/talk" && method === "POST") {
       const body = JSON.parse(typeof init?.body === "string" ? init.body : "{}") as { text?: string };
       if (body.text) talkPrompts.push(body.text);

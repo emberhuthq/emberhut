@@ -13,6 +13,7 @@ mod store;
 mod tools;
 
 use std::any::Any;
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use emberhut_plugin_sdk::{
@@ -44,18 +45,18 @@ const PERCEIVE_HOOKS: &[HookKind] = &[HookKind::BeforeTurnContext, HookKind::Aft
 
 const PERCEIVE_MIGRATIONS: &[MigrationMeta] = &[MigrationMeta {
     version: 1,
-    name: "perceive_tables",
+    name: Cow::Borrowed("perceive_tables"),
 }];
 
 const PERCEIVE_UI_SLOTS: &[UiSlotDecl] = &[UiSlotDecl {
     slot: PluginSlotKind::SettingsPanel,
-    slot_id: "perceive-settings",
-    title: "Perceive",
-    description: Some(
+    slot_id: Cow::Borrowed("perceive-settings"),
+    title: Cow::Borrowed("Perceive"),
+    description: Some(Cow::Borrowed(
         "Calibrated dual-track conversational perception (perceive-1.7b v2 manifest, Local \
          llama-server or Hosted Perceive).",
-    ),
-    route: Some("/api/plugins/perceive/summary"),
+    )),
+    route: Some(Cow::Borrowed("/api/plugins/perceive/summary")),
     priority: 55,
 }];
 
@@ -63,16 +64,18 @@ const PERCEIVE_SETTINGS_SCHEMA: &str = r#"{"type":"object","properties":{"backen
 
 /// Static microkernel manifest declared by [`PerceivePlugin`].
 pub const PERCEIVE_MANIFEST: PluginManifest = PluginManifest {
-    id: PERCEIVE_PLUGIN_ID,
-    name: "Perceive",
-    version: env!("CARGO_PKG_VERSION"),
-    description: "Calibrated dual-track conversational perception wrapping bunyan-perceive with \
+    id: Cow::Borrowed(PERCEIVE_PLUGIN_ID),
+    name: Cow::Borrowed("Perceive"),
+    version: Cow::Borrowed(env!("CARGO_PKG_VERSION")),
+    description: Cow::Borrowed(
+        "Calibrated dual-track conversational perception wrapping bunyan-perceive with \
                   v2 manifest/calibration loading and Local/Hosted backend seams.",
-    capabilities: PERCEIVE_CAPABILITIES,
-    hooks: PERCEIVE_HOOKS,
-    migrations: PERCEIVE_MIGRATIONS,
-    ui_slots: PERCEIVE_UI_SLOTS,
-    settings_schema: Some(PERCEIVE_SETTINGS_SCHEMA),
+    ),
+    capabilities: Cow::Borrowed(PERCEIVE_CAPABILITIES),
+    hooks: Cow::Borrowed(PERCEIVE_HOOKS),
+    migrations: Cow::Borrowed(PERCEIVE_MIGRATIONS),
+    ui_slots: Cow::Borrowed(PERCEIVE_UI_SLOTS),
+    settings_schema: Some(Cow::Borrowed(PERCEIVE_SETTINGS_SCHEMA)),
     default_enabled: true,
 };
 
@@ -155,7 +158,7 @@ mod tests {
         let plugin = PerceivePlugin::new();
         let manifest = plugin.manifest();
         assert_eq!(manifest.id, "perceive");
-        assert!(is_valid_plugin_id(manifest.id));
+        assert!(is_valid_plugin_id(&manifest.id));
         assert!(manifest.default_enabled);
         assert_eq!(manifest.capabilities.len(), 7);
         assert_eq!(manifest.hooks.len(), 2);

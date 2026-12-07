@@ -1,5 +1,6 @@
 //! Profile synthesis and fast in-memory `before_turn_context` matching (`ADR 0034` & `0042`).
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 
 use emberhut_core::memory::cut;
@@ -215,7 +216,7 @@ pub fn build_turn_context_frame(
     let estimated_tokens = u32::try_from(tokens(&content)).unwrap_or(u32::MAX);
     Some(ContextFrame {
         id: format!("memory-room-{}", input.room.get()),
-        source_plugin: MEMORY_PLUGIN_ID,
+        source_plugin: Cow::Borrowed(MEMORY_PLUGIN_ID),
         priority: TURN_CONTEXT_PRIORITY,
         estimated_tokens,
         content,

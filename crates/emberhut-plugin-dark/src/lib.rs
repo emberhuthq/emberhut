@@ -9,6 +9,7 @@ mod service;
 mod store;
 
 use std::any::Any;
+use std::borrow::Cow;
 
 use emberhut_plugin_sdk::{
     Capability, EmberhutPlugin, HookKind, MigrationMeta, PluginContext, PluginError, PluginHealth,
@@ -33,15 +34,17 @@ const DARK_HOOKS: &[HookKind] = &[];
 
 const DARK_MIGRATIONS: &[MigrationMeta] = &[MigrationMeta {
     version: 1,
-    name: "dark_tables",
+    name: Cow::Borrowed("dark_tables"),
 }];
 
 const DARK_UI_SLOTS: &[UiSlotDecl] = &[UiSlotDecl {
     slot: PluginSlotKind::SettingsPanel,
-    slot_id: "dark-settings",
-    title: "Dark Room",
-    description: Some("Off-the-record isolation guarantees and local-first model routing policy."),
-    route: Some("/api/plugins/dark/summary"),
+    slot_id: Cow::Borrowed("dark-settings"),
+    title: Cow::Borrowed("Dark Room"),
+    description: Some(Cow::Borrowed(
+        "Off-the-record isolation guarantees and local-first model routing policy.",
+    )),
+    route: Some(Cow::Borrowed("/api/plugins/dark/summary")),
     priority: 50,
 }];
 
@@ -49,16 +52,18 @@ const DARK_SETTINGS_SCHEMA: &str = r#"{"type":"object","properties":{"preferLoca
 
 /// Static microkernel manifest declared by [`DarkPlugin`].
 pub const DARK_MANIFEST: PluginManifest = PluginManifest {
-    id: DARK_PLUGIN_ID,
-    name: "Dark Room",
-    version: env!("CARGO_PKG_VERSION"),
-    description: "Off-the-record private model chat kept in an isolated database with zero \
+    id: Cow::Borrowed(DARK_PLUGIN_ID),
+    name: Cow::Borrowed("Dark Room"),
+    version: Cow::Borrowed(env!("CARGO_PKG_VERSION")),
+    description: Cow::Borrowed(
+        "Off-the-record private model chat kept in an isolated database with zero \
                   assistant tools and zero turn hooks.",
-    capabilities: DARK_CAPABILITIES,
-    hooks: DARK_HOOKS,
-    migrations: DARK_MIGRATIONS,
-    ui_slots: DARK_UI_SLOTS,
-    settings_schema: Some(DARK_SETTINGS_SCHEMA),
+    ),
+    capabilities: Cow::Borrowed(DARK_CAPABILITIES),
+    hooks: Cow::Borrowed(DARK_HOOKS),
+    migrations: Cow::Borrowed(DARK_MIGRATIONS),
+    ui_slots: Cow::Borrowed(DARK_UI_SLOTS),
+    settings_schema: Some(Cow::Borrowed(DARK_SETTINGS_SCHEMA)),
     default_enabled: true,
 };
 
@@ -145,10 +150,10 @@ mod tests {
     fn manifest_enforces_zero_tools_and_zero_hooks_invariants() {
         let plugin = DarkPlugin::new();
         let manifest = plugin.manifest();
-        assert!(is_valid_plugin_id(manifest.id));
+        assert!(is_valid_plugin_id(&manifest.id));
         assert_eq!(manifest.id, "dark");
         assert!(manifest.default_enabled);
-        assert_eq!(manifest.hooks, []);
+        assert!(manifest.hooks.is_empty());
         assert!(!manifest.has_capability(Capability::RegisterTools));
         assert!(!manifest.has_capability(Capability::InjectTurnContext));
         assert!(!manifest.has_capability(Capability::ObserveTurns));

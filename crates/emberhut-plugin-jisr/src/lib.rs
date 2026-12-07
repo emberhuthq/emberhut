@@ -13,6 +13,7 @@ mod store;
 mod tools;
 
 use std::any::Any;
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use emberhut_plugin_sdk::{
@@ -42,18 +43,18 @@ const JISR_HOOKS: &[HookKind] = &[HookKind::BeforeTurnContext];
 
 const JISR_MIGRATIONS: &[MigrationMeta] = &[MigrationMeta {
     version: 1,
-    name: "jisr_tables",
+    name: Cow::Borrowed("jisr_tables"),
 }];
 
 const JISR_UI_SLOTS: &[UiSlotDecl] = &[UiSlotDecl {
     slot: PluginSlotKind::SettingsPanel,
-    slot_id: "jisr-settings",
-    title: "Jisr Bridges",
-    description: Some(
+    slot_id: Cow::Borrowed("jisr-settings"),
+    title: Cow::Borrowed("Jisr Bridges"),
+    description: Some(Cow::Borrowed(
         "Strictly inbound external connector bridge (GitHub webhooks, ETag cursor polling, and \
          SQLite resume).",
-    ),
-    route: Some("/api/plugins/jisr/status"),
+    )),
+    route: Some(Cow::Borrowed("/api/plugins/jisr/status")),
     priority: 60,
 }];
 
@@ -61,16 +62,18 @@ const JISR_SETTINGS_SCHEMA: &str = r#"{"type":"object","properties":{"enabled":{
 
 /// Static microkernel manifest declared by [`JisrPlugin`].
 pub const JISR_MANIFEST: PluginManifest = PluginManifest {
-    id: JISR_PLUGIN_ID,
-    name: "Jisr Bridges",
-    version: env!("CARGO_PKG_VERSION"),
-    description: "Strictly inbound-only external connector bridge wrapping jisr-core, \
+    id: Cow::Borrowed(JISR_PLUGIN_ID),
+    name: Cow::Borrowed("Jisr Bridges"),
+    version: Cow::Borrowed(env!("CARGO_PKG_VERSION")),
+    description: Cow::Borrowed(
+        "Strictly inbound-only external connector bridge wrapping jisr-core, \
                   jisr-runtime, and jisr-github with SQLite resume.",
-    capabilities: JISR_CAPABILITIES,
-    hooks: JISR_HOOKS,
-    migrations: JISR_MIGRATIONS,
-    ui_slots: JISR_UI_SLOTS,
-    settings_schema: Some(JISR_SETTINGS_SCHEMA),
+    ),
+    capabilities: Cow::Borrowed(JISR_CAPABILITIES),
+    hooks: Cow::Borrowed(JISR_HOOKS),
+    migrations: Cow::Borrowed(JISR_MIGRATIONS),
+    ui_slots: Cow::Borrowed(JISR_UI_SLOTS),
+    settings_schema: Some(Cow::Borrowed(JISR_SETTINGS_SCHEMA)),
     default_enabled: true,
 };
 
@@ -302,7 +305,7 @@ mod tests {
         let plugin = JisrPlugin::new();
         let manifest = plugin.manifest();
         assert_eq!(manifest.id, "jisr");
-        assert!(is_valid_plugin_id(manifest.id));
+        assert!(is_valid_plugin_id(&manifest.id));
         assert!(manifest.default_enabled);
         assert_eq!(manifest.capabilities.len(), 5);
         assert_eq!(manifest.hooks.len(), 1);

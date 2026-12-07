@@ -1,4 +1,4 @@
-import { Suspense, useMemo, useSyncExternalStore } from "react";
+import { lazy, Suspense, useMemo, useSyncExternalStore } from "react";
 import type { PluginDescriptor, PluginLiveEvent, PluginSlotKind, PluginUiSlot } from "@/api/types/plugins.ts";
 import { cn } from "@/design-system/index.ts";
 import { useWorkspace } from "@/state/WorkspaceContext.tsx";
@@ -14,6 +14,7 @@ export interface PluginSlotProps {
 
 const EMPTY_PLUGINS: readonly PluginDescriptor[] = [];
 const EMPTY_EVENTS: readonly PluginLiveEvent[] = [];
+const LazyExternalSlotView = lazy(() => import("./external/ExternalSlotView.tsx"));
 
 interface ResolvedSlotEntry {
   plugin: PluginDescriptor;
@@ -37,7 +38,10 @@ export function PluginSlot({ slot, context, inline = false, className }: PluginS
       if (!plugin.enabled) continue;
       for (const uiSlot of plugin.uiSlots) {
         if (uiSlot.slot !== slot) continue;
-        const Component = getPluginSlotComponent(plugin.id, uiSlot.slotId);
+        const registered = getPluginSlotComponent(plugin.id, uiSlot.slotId);
+        const Component =
+          registered ??
+          (plugin.source === "external" && uiSlot.slot !== "settings.panel" && Boolean(uiSlot.route) ? LazyExternalSlotView : undefined);
         if (!Component) continue;
         matched.push({ plugin, uiSlot, Component });
       }

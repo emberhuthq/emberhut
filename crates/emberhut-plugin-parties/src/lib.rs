@@ -11,6 +11,7 @@ mod store;
 mod tools;
 
 use std::any::Any;
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use emberhut_api::party::PartyDefaults;
@@ -43,26 +44,26 @@ const PARTIES_HOOKS: &[HookKind] = &[HookKind::BeforeTurnContext, HookKind::Afte
 
 const PARTIES_MIGRATIONS: &[MigrationMeta] = &[MigrationMeta {
     version: 1,
-    name: "parties_tables",
+    name: Cow::Borrowed("parties_tables"),
 }];
 
 const PARTIES_UI_SLOTS: &[UiSlotDecl] = &[
     UiSlotDecl {
         slot: PluginSlotKind::SettingsPanel,
-        slot_id: "parties-settings",
-        title: "Parties",
-        description: Some(
+        slot_id: Cow::Borrowed("parties-settings"),
+        title: Cow::Borrowed("Parties"),
+        description: Some(Cow::Borrowed(
             "Multi-persona turn defaults, active party telemetry, and saved persona presets.",
-        ),
-        route: Some("/api/plugins/parties/summary"),
+        )),
+        route: Some(Cow::Borrowed("/api/plugins/parties/summary")),
         priority: 60,
     },
     UiSlotDecl {
         slot: PluginSlotKind::SidebarSection,
-        slot_id: "parties-sidebar",
-        title: "Parties",
-        description: Some("Running multi-persona debates and quick launch."),
-        route: Some("/api/plugins/parties/summary"),
+        slot_id: Cow::Borrowed("parties-sidebar"),
+        title: Cow::Borrowed("Parties"),
+        description: Some(Cow::Borrowed("Running multi-persona debates and quick launch.")),
+        route: Some(Cow::Borrowed("/api/plugins/parties/summary")),
         priority: 45,
     },
 ];
@@ -71,16 +72,18 @@ const PARTIES_SETTINGS_SCHEMA: &str = r#"{"type":"object","properties":{"turnCon
 
 /// Static microkernel manifest declared by [`PartiesPlugin`].
 pub const PARTIES_MANIFEST: PluginManifest = PluginManifest {
-    id: PARTIES_PLUGIN_ID,
-    name: "Parties",
-    version: env!("CARGO_PKG_VERSION"),
-    description: "Multi-persona collaborative AI rooms with live turn controls, custom persona \
+    id: Cow::Borrowed(PARTIES_PLUGIN_ID),
+    name: Cow::Borrowed("Parties"),
+    version: Cow::Borrowed(env!("CARGO_PKG_VERSION")),
+    description: Cow::Borrowed(
+        "Multi-persona collaborative AI rooms with live turn controls, custom persona \
                   presets, and active-party awareness.",
-    capabilities: PARTIES_CAPABILITIES,
-    hooks: PARTIES_HOOKS,
-    migrations: PARTIES_MIGRATIONS,
-    ui_slots: PARTIES_UI_SLOTS,
-    settings_schema: Some(PARTIES_SETTINGS_SCHEMA),
+    ),
+    capabilities: Cow::Borrowed(PARTIES_CAPABILITIES),
+    hooks: Cow::Borrowed(PARTIES_HOOKS),
+    migrations: Cow::Borrowed(PARTIES_MIGRATIONS),
+    ui_slots: Cow::Borrowed(PARTIES_UI_SLOTS),
+    settings_schema: Some(Cow::Borrowed(PARTIES_SETTINGS_SCHEMA)),
     default_enabled: true,
 };
 
@@ -187,7 +190,7 @@ mod tests {
     fn manifest_declares_expected_id_capabilities_hooks_and_slots() {
         let plugin = PartiesPlugin::new();
         let manifest = plugin.manifest();
-        assert!(is_valid_plugin_id(manifest.id));
+        assert!(is_valid_plugin_id(&manifest.id));
         assert_eq!(manifest.id, "parties");
         assert!(manifest.default_enabled);
         assert!(manifest.has_capability(Capability::ReadParties));

@@ -52,6 +52,7 @@ mod m20261204_000001_plan_step_hygiene;
 mod m20261204_000002_message_quotes;
 mod m20261205_000001_rooms_archived;
 mod m20261206_000001_plugin_migrations;
+mod m20261207_000001_external_plugins;
 
 /// Every migration of the server's database.
 #[derive(Debug)]
@@ -104,6 +105,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261204_000002_message_quotes::Migration),
             Box::new(m20261205_000001_rooms_archived::Migration),
             Box::new(m20261206_000001_plugin_migrations::Migration),
+            Box::new(m20261207_000001_external_plugins::Migration),
         ]
     }
 }

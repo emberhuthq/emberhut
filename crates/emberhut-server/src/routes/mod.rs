@@ -55,6 +55,7 @@ mod pair_sealed;
 mod parties;
 mod pins;
 mod plugins;
+mod plugins_external;
 mod push;
 mod room_account;
 mod room_notifications;
@@ -345,7 +346,16 @@ fn api() -> OpenApiRouter<AppState> {
         .routes(routes!(approvals::use_approval))
         .routes(routes!(approvals::webhook_answer))
         .routes(routes!(approve::page_of, approve::decide))
-        .routes(routes!(plugins::list));
+        .routes(routes!(plugins::list))
+        .routes(routes!(plugins_external::list))
+        .routes(routes!(plugins_external::install))
+        .routes(routes!(plugins_external::approve))
+        .routes(routes!(
+            plugins_external::update,
+            plugins_external::remove
+        ))
+        .routes(routes!(plugins_external::probe))
+        .routes(routes!(plugins_external::proxy));
     family::routes(router)
 }
 
@@ -429,7 +439,7 @@ pub fn openapi() -> Document {
     for plugin in crate::plugins::builtin_plugins() {
         let sub = plugin.register_routes(emberhut_plugin_sdk::PluginRouter::new());
         if !sub.is_empty() {
-            let id = plugin.manifest().id;
+            let id = plugin.manifest().id.clone();
             router = router.nest(
                 &format!("/api/plugins/{id}"),
                 sub.into_inner().with_state::<AppState>(()),

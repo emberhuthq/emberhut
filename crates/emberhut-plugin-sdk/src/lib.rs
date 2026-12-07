@@ -58,6 +58,7 @@ pub fn timestamp_to_api(instant: jiff::Timestamp) -> emberhut_api::time::Timesta
 
 #[cfg(test)]
 mod tests {
+    use std::borrow::Cow;
     use std::sync::Arc;
 
     use emberhut_core::Clock as _;
@@ -71,21 +72,21 @@ mod tests {
     use super::*;
 
     const MINIMAL_MANIFEST: PluginManifest = PluginManifest {
-        id: "demo-plugin",
-        name: "Demo Plugin",
-        version: "0.1.0",
-        description: "Test plugin manifest",
-        capabilities: &[Capability::ReadTasks, Capability::RegisterTools],
-        hooks: &[HookKind::OnTaskEvent],
-        migrations: &[],
-        ui_slots: &[UiSlotDecl {
+        id: Cow::Borrowed("demo-plugin"),
+        name: Cow::Borrowed("Demo Plugin"),
+        version: Cow::Borrowed("0.1.0"),
+        description: Cow::Borrowed("Test plugin manifest"),
+        capabilities: Cow::Borrowed(&[Capability::ReadTasks, Capability::RegisterTools]),
+        hooks: Cow::Borrowed(&[HookKind::OnTaskEvent]),
+        migrations: Cow::Borrowed(&[]),
+        ui_slots: Cow::Borrowed(&[UiSlotDecl {
             slot: PluginSlotKind::ChatRightRail,
-            slot_id: "demo-rail",
-            title: "Demo Rail",
+            slot_id: Cow::Borrowed("demo-rail"),
+            title: Cow::Borrowed("Demo Rail"),
             description: None,
             route: None,
             priority: 10,
-        }],
+        }]),
         settings_schema: None,
         default_enabled: true,
     };
@@ -313,13 +314,13 @@ mod tests {
         ));
 
         let extended_manifest = PluginManifest {
-            capabilities: &[
+            capabilities: Cow::Borrowed(&[
                 Capability::ReadCalendar,
                 Capability::ReadMemory,
                 Capability::ReadParties,
                 Capability::ReadHealth,
                 Capability::ReadDarkStatus,
-            ],
+            ]),
             ..MINIMAL_MANIFEST
         };
         let extended_ctx = PluginContext::builder(extended_manifest)
@@ -417,8 +418,8 @@ mod tests {
         ));
 
         let missing_cap_manifest = PluginManifest {
-            capabilities: &[],
-            hooks: &[HookKind::OnTaskEvent],
+            capabilities: Cow::Borrowed(&[]),
+            hooks: Cow::Borrowed(&[HookKind::OnTaskEvent]),
             ..MINIMAL_MANIFEST
         };
         let mut bad_reg = HookRegistrar::new(&missing_cap_manifest);

@@ -31,6 +31,33 @@ pub enum ToolScope {
     Worker,
 }
 
+impl ToolScope {
+    /// Canonical `snake_case` scope name.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Room => "room",
+            Self::Runner => "runner",
+            Self::Family => "family",
+            Self::Agent => "agent",
+            Self::Worker => "worker",
+        }
+    }
+
+    /// Parses a `snake_case` tool scope name.
+    #[must_use]
+    pub fn from_str_name(value: &str) -> Option<Self> {
+        match value {
+            "room" => Some(Self::Room),
+            "runner" => Some(Self::Runner),
+            "family" => Some(Self::Family),
+            "agent" => Some(Self::Agent),
+            "worker" => Some(Self::Worker),
+            _ => None,
+        }
+    }
+}
+
 /// Execution context supplied when a plugin MCP tool is invoked.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PluginToolContext {
@@ -112,10 +139,10 @@ pub trait PluginTool: Send + Sync + fmt::Debug + 'static {
 /// Type-erased plugin MCP tool stored in `ToolRegistry`.
 pub trait AnyPluginTool: Send + Sync + fmt::Debug {
     /// Wire tool name.
-    fn name(&self) -> &'static str;
+    fn name(&self) -> &str;
 
     /// Description exposed to agents.
-    fn description(&self) -> &'static str;
+    fn description(&self) -> &str;
 
     /// Standalone JSON Schema object for the tool's arguments.
     fn input_schema(&self) -> Value;
@@ -137,11 +164,11 @@ impl<T: PluginTool> fmt::Debug for TypedPluginTool<T> {
 }
 
 impl<T: PluginTool> AnyPluginTool for TypedPluginTool<T> {
-    fn name(&self) -> &'static str {
+    fn name(&self) -> &str {
         self.0.name()
     }
 
-    fn description(&self) -> &'static str {
+    fn description(&self) -> &str {
         self.0.description()
     }
 
@@ -222,7 +249,7 @@ fn point_refs_at_defs(value: &mut Value) {
 #[derive(Clone, Debug)]
 pub struct RegisteredPluginTool {
     /// Owning plugin identifier.
-    pub plugin_id: &'static str,
+    pub plugin_id: String,
     /// Scopes where this tool is exposed.
     pub scopes: Vec<ToolScope>,
     /// Type-erased tool implementation.
@@ -233,7 +260,7 @@ pub struct RegisteredPluginTool {
 #[derive(Debug)]
 pub struct PluginToolRegistrar<'a> {
     manifest: &'a PluginManifest,
-    seen_names: HashSet<&'static str>,
+    seen_names: HashSet<String>,
     tools: Vec<RegisteredPluginTool>,
 }
 
@@ -248,7 +275,8 @@ impl<'a> PluginToolRegistrar<'a> {
         }
     }
 
-    /// Registers a tool under the specified `scopes` (requires [`Capability::RegisterTools`]).
+    /// Registers a statically typed tool under the specified `scopes` (requires
+    /// [`Capability::RegisterTools`]).
     ///
     /// # Errors
     ///
@@ -258,31 +286,44 @@ impl<'a> PluginToolRegistrar<'a> {
         scopes: &[ToolScope],
         tool: T,
     ) -> Result<(), PluginError> {
+        self.register_dynamic(scopes, Arc::new(TypedPluginTool(tool)))
+    }
+
+    /// Registers a dynamically constructed [`AnyPluginTool`] under `scopes` (requires
+    /// [`Capability::RegisterTools`]).
+    ///
+    /// # Errors
+    ///
+    /// [`PluginError::CapabilityDenied`], [`PluginError::ToolInvalid`], or [`PluginError::DuplicateTool`].
+    pub fn register_dynamic(
+        &mut self,
+        scopes: &[ToolScope],
+        tool: Arc<dyn AnyPluginTool>,
+    ) -> Result<(), PluginError> {
         if !self.manifest.has_capability(Capability::RegisterTools) {
             return Err(PluginError::CapabilityDenied {
-                plugin_id: self.manifest.id.to_owned(),
+                plugin_id: self.manifest.id.to_string(),
                 capability: Capability::RegisterTools,
             });
         }
+        let name = tool.name().to_owned();
         if scopes.is_empty() {
             return Err(PluginError::ToolInvalid(format!(
-                "tool '{}' must declare at least one scope",
-                tool.name()
+                "tool '{name}' must declare at least one scope",
             )));
         }
-        let name = tool.name();
         if name.trim().is_empty() {
             return Err(PluginError::ToolInvalid(
                 "plugin tool name cannot be empty".to_owned(),
             ));
         }
-        if !self.seen_names.insert(name) {
-            return Err(PluginError::DuplicateTool(name.to_owned()));
+        if !self.seen_names.insert(name.clone()) {
+            return Err(PluginError::DuplicateTool(name));
         }
         self.tools.push(RegisteredPluginTool {
-            plugin_id: self.manifest.id,
+            plugin_id: self.manifest.id.to_string(),
             scopes: scopes.to_vec(),
-            tool: Arc::new(TypedPluginTool(tool)),
+            tool,
         });
         Ok(())
     }

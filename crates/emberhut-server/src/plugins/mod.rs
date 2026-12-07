@@ -5,6 +5,7 @@
 //! graceful `SIGTERM` drain.
 
 pub mod event_bus;
+pub mod external;
 pub mod health;
 pub mod hook_bus;
 pub mod readers;
@@ -16,7 +17,7 @@ use std::time::Duration;
 
 use emberhut_api::plugins::{
     PluginDescriptor, PluginHealthInfo, PluginHealthStatus as ApiHealthStatus, PluginMigrationInfo,
-    PluginSlotKind as ApiSlotKind, PluginUiSlot,
+    PluginSlotKind as ApiSlotKind, PluginSource, PluginUiSlot,
 };
 use emberhut_api::time::Timestamp as ApiTimestamp;
 use emberhut_core::Clock;
@@ -33,6 +34,9 @@ use utoipa_axum::router::OpenApiRouter;
 use crate::services::live::LiveHub;
 
 pub use event_bus::{KernelEvent, KernelEventBus};
+pub use external::adapter::ExternalPluginAdapter;
+pub use external::ssrf::ExternalPluginError;
+pub use external::ExternalPluginManager;
 pub use health::PluginHealthTracker;
 pub use hook_bus::{
     BEFORE_TURN_PER_PLUGIN_TIMEOUT, BEFORE_TURN_TOTAL_TIMEOUT, HookBus, HookBusConfig,
@@ -68,6 +72,7 @@ const SHUTDOWN_TIMEOUT_PER_PLUGIN: Duration = Duration::from_secs(2);
 #[derive(Clone, Debug)]
 struct RegisteredPlugin {
     plugin: Arc<dyn EmberhutPlugin>,
+    source: PluginSource,
     enabled: bool,
     route_prefix: Option<String>,
 }
@@ -93,6 +98,7 @@ pub struct PluginRegistry {
     hooks: HookBus,
     tools: ToolRegistry,
     events: KernelEventBus,
+    external: ExternalPluginManager,
 }
 
 impl std::fmt::Debug for PluginRegistry {
@@ -130,6 +136,11 @@ impl PluginRegistry {
         plugins: Vec<Arc<dyn EmberhutPlugin>>,
         hook_config: HookBusConfig,
     ) -> Self {
+        let per_plugin_timeout = hook_config.per_plugin_timeout;
+        let builtin_ids: HashSet<String> = plugins
+            .iter()
+            .map(|plugin| plugin.manifest().id.to_string())
+            .collect();
         let events = KernelEventBus::new(live, Arc::clone(&clock));
         let health = PluginHealthTracker::new(
             hook_config.circuit_threshold,
@@ -139,6 +150,12 @@ impl PluginRegistry {
         );
         let hooks = HookBus::new(hook_config, health.clone(), events.clone());
         let tools = ToolRegistry::new();
+        let external = ExternalPluginManager::new(
+            db.clone(),
+            Arc::clone(&clock),
+            builtin_ids,
+            per_plugin_timeout,
+        );
         Self {
             db,
             clock,
@@ -156,6 +173,7 @@ impl PluginRegistry {
             hooks,
             tools,
             events,
+            external,
         }
     }
 
@@ -216,15 +234,15 @@ impl PluginRegistry {
         let mut seen_prefixes = HashSet::new();
         for plugin in self.plugins.iter() {
             let manifest = plugin.manifest();
-            if !is_valid_plugin_id(manifest.id) {
-                return Err(PluginError::InvalidId(manifest.id.to_owned()));
+            if !is_valid_plugin_id(&manifest.id) {
+                return Err(PluginError::InvalidId(manifest.id.to_string()));
             }
-            if !seen_ids.insert(manifest.id) {
-                return Err(PluginError::DuplicatePlugin(manifest.id.to_owned()));
+            if !seen_ids.insert(manifest.id.to_string()) {
+                return Err(PluginError::DuplicatePlugin(manifest.id.to_string()));
             }
-            let prefix = table_prefix(manifest.id);
+            let prefix = table_prefix(&manifest.id);
             if !seen_prefixes.insert(prefix) {
-                return Err(PluginError::DuplicatePlugin(manifest.id.to_owned()));
+                return Err(PluginError::DuplicatePlugin(manifest.id.to_string()));
             }
         }
 
@@ -232,27 +250,32 @@ impl PluginRegistry {
         let mut mounted_routes = Vec::new();
 
         for plugin in self.plugins.iter() {
-            let manifest = *plugin.manifest();
-            let enabled = self.is_enabled(manifest).await?;
+            let manifest = plugin.manifest().clone();
+            let enabled = self.is_enabled(&manifest).await?;
             if !enabled {
-                self.health.mark_disabled(manifest.id);
+                self.health.mark_disabled(&manifest.id);
                 booted_entries.push(RegisteredPlugin {
                     plugin: Arc::clone(plugin),
+                    source: PluginSource::Builtin,
                     enabled: false,
                     route_prefix: None,
                 });
                 continue;
             }
 
+            let id = manifest.id.to_string();
             let entry = match self.boot_one(plugin, manifest, &mut mounted_routes).await {
                 Ok(entry) => entry,
                 Err(err) => {
-                    self.health.mark_boot_failed(manifest.id, err.to_string());
+                    self.health.mark_boot_failed(&id, err.to_string());
                     return Err(err);
                 }
             };
             booted_entries.push(entry);
         }
+
+        self.boot_external_plugins(&seen_ids, &mut booted_entries)
+            .await?;
 
         *self
             .registered
@@ -267,7 +290,7 @@ impl PluginRegistry {
         Ok(())
     }
 
-    async fn is_enabled(&self, manifest: PluginManifest) -> Result<bool, PluginError> {
+    async fn is_enabled(&self, manifest: &PluginManifest) -> Result<bool, PluginError> {
         let key: SettingKey<bool> = SettingKey::named(format!("plugin:{}:enabled", manifest.id));
         self.db
             .settings()
@@ -282,19 +305,20 @@ impl PluginRegistry {
         manifest: PluginManifest,
         mounted_routes: &mut Vec<(String, OpenApiRouter<()>)>,
     ) -> Result<RegisteredPlugin, PluginError> {
+        let id = manifest.id.to_string();
         let migrations = plugin.migrations();
         if (!migrations.is_empty() || !manifest.migrations.is_empty())
             && !manifest.has_capability(Capability::PluginStorage)
         {
             return Err(PluginError::CapabilityDenied {
-                plugin_id: manifest.id.to_owned(),
+                plugin_id: id,
                 capability: Capability::PluginStorage,
             });
         }
 
         let store = self
             .db
-            .plugin_store(manifest.id)
+            .plugin_store(&id)
             .map_err(|err| PluginError::Storage(err.to_string()))?;
         if !migrations.is_empty() {
             let db_migrations: Vec<PluginMigrationInput> = migrations
@@ -311,13 +335,13 @@ impl PluginRegistry {
                 .map_err(|err| PluginError::Migration(err.to_string()))?;
         }
 
-        let ctx = self.build_context(manifest, store);
+        let ctx = self.build_context(&manifest, store);
         plugin.init(&ctx).await?;
 
         let mut hook_registrar = HookRegistrar::new(&manifest);
         plugin.register_hooks(&mut hook_registrar)?;
         self.hooks
-            .register_from(manifest.id, hook_registrar.into_registrations());
+            .register_from(id.as_str(), hook_registrar.into_registrations());
 
         let mut tool_registrar = PluginToolRegistrar::new(&manifest);
         plugin.register_tools(&mut tool_registrar)?;
@@ -330,24 +354,207 @@ impl PluginRegistry {
         } else {
             if !manifest.has_capability(Capability::RegisterRoutes) {
                 return Err(PluginError::CapabilityDenied {
-                    plugin_id: manifest.id.to_owned(),
+                    plugin_id: id,
                     capability: Capability::RegisterRoutes,
                 });
             }
-            mounted_routes.push((manifest.id.to_owned(), router.into_inner()));
-            Some(format!("/api/plugins/{}", manifest.id))
+            mounted_routes.push((id.clone(), router.into_inner()));
+            Some(format!("/api/plugins/{id}"))
         };
 
         Ok(RegisteredPlugin {
             plugin: Arc::clone(plugin),
+            source: PluginSource::Builtin,
             enabled: true,
             route_prefix,
         })
     }
 
+    async fn boot_external_plugins(
+        &self,
+        builtin_ids: &HashSet<String>,
+        booted_entries: &mut Vec<RegisteredPlugin>,
+    ) -> Result<(), PluginError> {
+        let rows = self
+            .db
+            .external_plugins()
+            .list()
+            .await
+            .map_err(|err| PluginError::Storage(err.to_string()))?;
+        for row in rows {
+            if builtin_ids.contains(&row.id) {
+                tracing::warn!(
+                    plugin = %row.id,
+                    "ignoring persisted external plugin colliding with built-in plugin id"
+                );
+                continue;
+            }
+            let adapter = match self.external.adapter_from_stored(&row) {
+                Ok(adapter) => Arc::new(adapter),
+                Err(err) => {
+                    tracing::warn!(plugin = %row.id, %err, "failed to load external plugin from DB");
+                    self.health.mark_boot_failed(&row.id, err.to_string());
+                    continue;
+                }
+            };
+            let activate = row.capabilities_approved && row.enabled;
+            if !activate {
+                self.health.mark_disabled(&row.id);
+                booted_entries.push(RegisteredPlugin {
+                    plugin: adapter,
+                    source: PluginSource::External,
+                    enabled: false,
+                    route_prefix: None,
+                });
+                continue;
+            }
+            match self
+                .activate_external_entry(Arc::clone(&adapter))
+                .await
+            {
+                Ok(entry) => booted_entries.push(entry),
+                Err(err) => {
+                    tracing::warn!(plugin = %row.id, %err, "external plugin activation failed");
+                    self.health.mark_boot_failed(&row.id, err.to_string());
+                    booted_entries.push(RegisteredPlugin {
+                        plugin: adapter,
+                        source: PluginSource::External,
+                        enabled: false,
+                        route_prefix: None,
+                    });
+                }
+            }
+        }
+        Ok(())
+    }
+
+    async fn activate_external_entry(
+        &self,
+        adapter: Arc<ExternalPluginAdapter>,
+    ) -> Result<RegisteredPlugin, PluginError> {
+        let manifest = adapter.manifest().clone();
+        let id = manifest.id.to_string();
+        let plugin: Arc<dyn EmberhutPlugin> = adapter;
+        let store = self
+            .db
+            .plugin_store(&id)
+            .map_err(|err| PluginError::Storage(err.to_string()))?;
+        let ctx = self.build_context(&manifest, store);
+        plugin.init(&ctx).await?;
+
+        let mut hook_registrar = HookRegistrar::new(&manifest);
+        plugin.register_hooks(&mut hook_registrar)?;
+        self.hooks
+            .register_from(id.as_str(), hook_registrar.into_registrations());
+
+        let mut tool_registrar = PluginToolRegistrar::new(&manifest);
+        if let Err(err) = plugin
+            .register_tools(&mut tool_registrar)
+            .and_then(|()| self.tools.register_plugin_tools(tool_registrar.into_tools()))
+        {
+            self.hooks.unregister_plugin(&id);
+            return Err(err);
+        }
+
+        self.health.mark_enabled(&id);
+        let route_prefix = manifest
+            .has_capability(Capability::RegisterRoutes)
+            .then(|| format!("/api/plugins/external/{id}/proxy"));
+        Ok(RegisteredPlugin {
+            plugin,
+            source: PluginSource::External,
+            enabled: true,
+            route_prefix,
+        })
+    }
+
+    /// Installs, updates, activates, or deactivates a runtime external plugin adapter inside the
+    /// live microkernel host.
+    ///
+    /// # Errors
+    ///
+    /// [`PluginError`] if initializing hooks or registering MCP tools fails.
+    pub(crate) async fn upsert_external_adapter(
+        &self,
+        adapter: Arc<ExternalPluginAdapter>,
+        activate: bool,
+    ) -> Result<(), PluginError> {
+        let id = adapter.manifest().id.to_string();
+        self.hooks.unregister_plugin(&id);
+        self.tools.unregister_plugin(&id);
+
+        if activate {
+            match self.activate_external_entry(Arc::clone(&adapter)).await {
+                Ok(entry) => {
+                    self.replace_external_entry(entry);
+                    Ok(())
+                }
+                Err(err) => {
+                    self.health.mark_boot_failed(&id, err.to_string());
+                    self.replace_external_entry(RegisteredPlugin {
+                        plugin: adapter,
+                        source: PluginSource::External,
+                        enabled: false,
+                        route_prefix: None,
+                    });
+                    Err(err)
+                }
+            }
+        } else {
+            self.health.mark_disabled(&id);
+            self.replace_external_entry(RegisteredPlugin {
+                plugin: adapter,
+                source: PluginSource::External,
+                enabled: false,
+                route_prefix: None,
+            });
+            Ok(())
+        }
+    }
+
+    /// Unmounts hooks, MCP tools, health state, and discovery metadata for an uninstalled external
+    /// plugin, invoking best-effort shutdown if currently active.
+    pub(crate) async fn remove_external_adapter(&self, id: &str) {
+        let existing = {
+            let mut guard = self
+                .registered
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let pos = guard
+                .iter()
+                .position(|entry| entry.source == PluginSource::External && entry.plugin.manifest().id == id);
+            pos.map(|idx| guard.remove(idx))
+        };
+        self.hooks.unregister_plugin(id);
+        self.tools.unregister_plugin(id);
+        self.health.remove(id);
+        if let Some(entry) = existing
+            && entry.enabled
+        {
+            let plugin = Arc::clone(&entry.plugin);
+            let task = tokio::spawn(async move { plugin.shutdown().await });
+            drop(tokio::time::timeout(SHUTDOWN_TIMEOUT_PER_PLUGIN, task).await);
+        }
+    }
+
+    fn replace_external_entry(&self, entry: RegisteredPlugin) {
+        let target_id = entry.plugin.manifest().id.to_string();
+        let mut guard = self
+            .registered
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(slot) = guard.iter_mut().find(|existing| {
+            existing.source == PluginSource::External && existing.plugin.manifest().id == target_id
+        }) {
+            *slot = entry;
+        } else {
+            guard.push(entry);
+        }
+    }
+
     fn build_context(
         &self,
-        manifest: PluginManifest,
+        manifest: &PluginManifest,
         store: emberhut_db::PluginStore,
     ) -> PluginContext {
         let zone = self
@@ -355,7 +562,7 @@ impl PluginRegistry {
             .get()
             .cloned()
             .unwrap_or_else(TimeZone::system);
-        let mut builder = PluginContext::builder(manifest)
+        let mut builder = PluginContext::builder(manifest.clone())
             .with_clock(Arc::clone(&self.clock))
             .with_time_zone(zone);
         if manifest.has_capability(Capability::ReadTasks) {
@@ -413,7 +620,8 @@ impl PluginRegistry {
             )));
         }
         if manifest.has_capability(Capability::EmitEvents) {
-            builder = builder.with_event_publisher(self.events.publisher_for(manifest.id));
+            let publisher = self.events.publisher_for(&manifest.id);
+            builder = builder.with_event_publisher(publisher);
         }
         builder.build()
     }
@@ -461,6 +669,12 @@ impl PluginRegistry {
         &self.health
     }
 
+    /// Out-of-process external plugin host manager.
+    #[must_use]
+    pub fn external(&self) -> &ExternalPluginManager {
+        &self.external
+    }
+
     /// Lists all registered plugins, their manifests, mounted route prefixes, UI slot
     /// descriptors, and live merged `PluginHealth` for `GET /api/plugins`.
     pub async fn list(&self) -> Vec<PluginDescriptor> {
@@ -474,6 +688,7 @@ impl PluginRegistry {
                     .iter()
                     .map(|plugin| RegisteredPlugin {
                         plugin: Arc::clone(plugin),
+                        source: PluginSource::Builtin,
                         enabled: plugin.manifest().default_enabled,
                         route_prefix: None,
                     })
@@ -491,12 +706,13 @@ impl PluginRegistry {
             } else {
                 PluginHealth::disabled()
             };
-            let merged = self.health.merge_health(manifest.id, reported);
+            let merged = self.health.merge_health(&manifest.id, reported);
             descriptors.push(PluginDescriptor {
-                id: manifest.id.to_owned(),
-                name: manifest.name.to_owned(),
-                version: manifest.version.to_owned(),
-                description: manifest.description.to_owned(),
+                id: manifest.id.to_string(),
+                name: manifest.name.to_string(),
+                version: manifest.version.to_string(),
+                description: manifest.description.to_string(),
+                source: entry.source,
                 enabled: entry.enabled,
                 default_enabled: manifest.default_enabled,
                 capabilities: manifest
@@ -514,7 +730,7 @@ impl PluginRegistry {
                     .iter()
                     .map(|m| PluginMigrationInfo {
                         version: m.version,
-                        name: m.name.to_owned(),
+                        name: m.name.to_string(),
                     })
                     .collect(),
                 ui_slots: manifest
@@ -522,15 +738,15 @@ impl PluginRegistry {
                     .iter()
                     .map(|s| PluginUiSlot {
                         slot: map_slot_kind(s.slot),
-                        slot_id: s.slot_id.to_owned(),
-                        title: s.title.to_owned(),
-                        description: s.description.map(str::to_owned),
-                        route: s.route.map(str::to_owned),
+                        slot_id: s.slot_id.to_string(),
+                        title: s.title.to_string(),
+                        description: s.description.as_deref().map(str::to_owned),
+                        route: s.route.as_deref().map(str::to_owned),
                         priority: s.priority,
                     })
                     .collect(),
                 route_prefix: entry.route_prefix,
-                settings_schema: manifest.settings_schema.map(str::to_owned),
+                settings_schema: manifest.settings_schema.as_deref().map(str::to_owned),
                 health: map_health(merged),
             });
         }
@@ -550,19 +766,19 @@ impl PluginRegistry {
             if !entry.enabled {
                 continue;
             }
-            let id = entry.plugin.manifest().id;
+            let id = entry.plugin.manifest().id.to_string();
             let plugin = Arc::clone(&entry.plugin);
             let task = tokio::spawn(async move { plugin.shutdown().await });
             match tokio::time::timeout(SHUTDOWN_TIMEOUT_PER_PLUGIN, task).await {
                 Ok(Ok(Ok(()))) => {}
                 Ok(Ok(Err(err))) => {
-                    tracing::warn!(plugin = id, %err, "plugin shutdown returned error");
+                    tracing::warn!(plugin = %id, %err, "plugin shutdown returned error");
                 }
                 Ok(Err(join_err)) => {
-                    tracing::error!(plugin = id, error = %join_err, "plugin shutdown panicked");
+                    tracing::error!(plugin = %id, error = %join_err, "plugin shutdown panicked");
                 }
                 Err(_) => {
-                    tracing::warn!(plugin = id, "plugin shutdown timed out");
+                    tracing::warn!(plugin = %id, "plugin shutdown timed out");
                 }
             }
         }

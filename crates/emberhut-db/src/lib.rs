@@ -37,6 +37,7 @@ mod dark;
 mod device_keys;
 mod entity;
 mod events;
+mod external_plugins;
 mod family;
 mod files;
 mod health_data;
@@ -94,6 +95,10 @@ pub use corrections::{CorrectionStore, TrialEnd};
 pub use dark::{DARK_FILE, DarkLine, DarkStore};
 pub use device_keys::{DeviceKeyStore, KeyChange};
 pub use events::EventStore;
+pub use external_plugins::{
+    ExternalPluginProbeUpdate, ExternalPluginStore, ExternalPluginStoreError, NewExternalPlugin,
+    StoredExternalPlugin,
+};
 pub use family::{FamilyStore, HOME_ROOM};
 pub use files::FileStore;
 pub use health_data::HealthStore;
@@ -635,6 +640,12 @@ impl Database {
     /// [`PluginStoreError::InvalidPluginId`] when `plugin_id` violates `[a-z0-9][a-z0-9_-]*`.
     pub fn plugin_store(&self, plugin_id: &str) -> Result<PluginStore, PluginStoreError> {
         PluginStore::new(self.conn.clone(), plugin_id)
+    }
+
+    /// Store of installed out-of-process external plugins and explicit capability approvals.
+    #[must_use]
+    pub fn external_plugins(&self) -> ExternalPluginStore {
+        ExternalPluginStore::new(self.conn.clone())
     }
 
     /// Closes every connection, after the ones in use are returned.

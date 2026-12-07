@@ -31,6 +31,7 @@ pub(crate) mod device;
 pub(crate) mod doc;
 pub(crate) mod doc_vector;
 pub(crate) mod event;
+pub(crate) mod external_plugin;
 pub(crate) mod family_device;
 pub(crate) mod family_room;
 pub(crate) mod fcm_device;

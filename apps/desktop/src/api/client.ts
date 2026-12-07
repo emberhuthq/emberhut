@@ -23,6 +23,7 @@ import type {
   ApprovalsEvent,
   ApprovalsPage,
   ApprovalsQuery,
+  ApproveExternalPluginRequest,
   Approver,
   ApproverChange,
   ApproversPage,
@@ -56,6 +57,7 @@ import type {
   DarkRevisionsResponse,
   DarkRoom,
   DarkSummaryResponse,
+  DeleteExternalPluginResponse,
   DropNodeLinkReply,
   EmberModel,
   EmberModelChange,
@@ -63,6 +65,10 @@ import type {
   EmberNameReply,
   EmberhutState,
   EnvironmentsPage,
+  ExternalPluginProxyRequest,
+  ExternalPluginProxyResponse,
+  ExternalPluginRecord,
+  ExternalPluginsPage,
   ExternalThreadActivity,
   FactsPage,
   FocusEdgeCreateRequest,
@@ -79,6 +85,8 @@ import type {
   HealthPluginSummaryResponse,
   HealthResponse,
   HealthSyncLogResponse,
+  InstallExternalPluginRequest,
+  InstallExternalPluginResponse,
   Issue,
   JisrConfigUpdateRequest,
   JisrConfigView,
@@ -129,6 +137,7 @@ import type {
   PluginLiveEvent,
   PluginsPage,
   PoliciesRequest,
+  ProbeExternalPluginResponse,
   ProviderRequest,
   ProviderTest,
   Reply,
@@ -180,6 +189,7 @@ import type {
   TrackSessionReply,
   TrackSessionRequest,
   TrustedRequestersPage,
+  UpdateExternalPluginRequest,
   WaitlistEntry,
   WhatsAppLink,
   WhatsAppRequest,
@@ -637,6 +647,34 @@ export class EmberhutApiClient {
 
   updateJisrPluginConfig(request: JisrConfigUpdateRequest): Promise<JisrConfigView> {
     return this.post<JisrConfigView>("/api/plugins/jisr/config", request);
+  }
+
+  getExternalPlugins(signal?: AbortSignal): Promise<ExternalPluginsPage> {
+    return this.get<ExternalPluginsPage>("/api/plugins/external", undefined, signal && { signal });
+  }
+
+  installExternalPlugin(request: InstallExternalPluginRequest): Promise<InstallExternalPluginResponse> {
+    return this.post<InstallExternalPluginResponse>("/api/plugins/external/install", request);
+  }
+
+  approveExternalPlugin(id: string, request: ApproveExternalPluginRequest = {}): Promise<ExternalPluginRecord> {
+    return this.post<ExternalPluginRecord>(`/api/plugins/external/${encodeURIComponent(id)}/approve`, request);
+  }
+
+  updateExternalPlugin(id: string, request: UpdateExternalPluginRequest): Promise<ExternalPluginRecord> {
+    return this.patch<ExternalPluginRecord>(`/api/plugins/external/${encodeURIComponent(id)}`, request);
+  }
+
+  probeExternalPlugin(id: string): Promise<ProbeExternalPluginResponse> {
+    return this.post<ProbeExternalPluginResponse>(`/api/plugins/external/${encodeURIComponent(id)}/probe`);
+  }
+
+  deleteExternalPlugin(id: string): Promise<DeleteExternalPluginResponse> {
+    return this.del<DeleteExternalPluginResponse>(`/api/plugins/external/${encodeURIComponent(id)}`);
+  }
+
+  proxyExternalPlugin(id: string, request: ExternalPluginProxyRequest): Promise<ExternalPluginProxyResponse> {
+    return this.post<ExternalPluginProxyResponse>(`/api/plugins/external/${encodeURIComponent(id)}/proxy`, request);
   }
 
   postTheme(change: ThemeChange): Promise<ThemePage> {

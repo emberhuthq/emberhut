@@ -1,6 +1,7 @@
 //! Stateful coordinator for `PartiesPlugin` over `PluginStoreHandle`, read-only
 //! `PartiesReader`, zero-I/O `before_turn_context` cache, and `KernelEventPublisher`.
 
+use std::borrow::Cow;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, PoisonError, RwLock};
 
@@ -298,7 +299,7 @@ impl PartiesPluginService {
             .fetch_add(1, Ordering::Relaxed);
         vec![ContextFrame {
             id: "parties-active".to_owned(),
-            source_plugin: PARTIES_PLUGIN_ID,
+            source_plugin: Cow::Borrowed(PARTIES_PLUGIN_ID),
             priority: 45,
             estimated_tokens,
             content,

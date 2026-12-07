@@ -62,12 +62,57 @@ impl PluginHealthTracker {
         self.states.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Marks `plugin_id` as disabled at startup.
+    /// Marks `plugin_id` as disabled at startup or after disabling.
     pub fn mark_disabled(&self, plugin_id: &str) {
         let mut guard = self.lock();
         let entry = guard.entry(plugin_id.to_owned()).or_default();
         entry.disabled = true;
         entry.checked_at = Some(self.clock.now());
+    }
+
+    /// Clears disabled and boot-failure markers when `plugin_id` is activated.
+    pub fn mark_enabled(&self, plugin_id: &str) {
+        let mut guard = self.lock();
+        let entry = guard.entry(plugin_id.to_owned()).or_default();
+        entry.disabled = false;
+        entry.boot_error = None;
+        entry.checked_at = Some(self.clock.now());
+    }
+
+    /// Clears circuit-breaker failure state after a successful live probe.
+    pub fn reset_circuit(&self, plugin_id: &str) {
+        let now = self.clock.now();
+        let mut changed = false;
+        {
+            let mut guard = self.lock();
+            let entry = guard.entry(plugin_id.to_owned()).or_default();
+            if entry.consecutive_failures > 0
+                || entry.circuit_open_until.is_some()
+                || entry.boot_error.is_some()
+                || entry.last_error.is_some()
+            {
+                changed = true;
+            }
+            entry.consecutive_failures = 0;
+            entry.circuit_open_until = None;
+            entry.boot_error = None;
+            entry.last_error = None;
+            entry.checked_at = Some(now);
+        }
+        if changed {
+            let health = self.merge_health(plugin_id, PluginHealth::healthy());
+            self.events
+                .publish_kernel(KernelEvent::PluginHealthChanged {
+                    plugin_id: plugin_id.to_owned(),
+                    health,
+                });
+        }
+    }
+
+    /// Removes all tracked health state when a dynamic plugin is uninstalled.
+    pub fn remove(&self, plugin_id: &str) {
+        let mut guard = self.lock();
+        guard.remove(plugin_id);
     }
 
     /// Records a boot-level failure for `plugin_id`.

@@ -1,6 +1,7 @@
 //! Core stateful `JisrService` coordinating `PluginStoreHandle`, `JisrSqliteStore`, `jisr-github`,
 //! `jisr-runtime`, `EnvOrMemorySecretStore`, `KernelEventPublisher`, and lifecycle hooks.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::path::{Component, Path};
 use std::sync::atomic::Ordering;
@@ -801,7 +802,7 @@ impl JisrService {
 
         vec![ContextFrame {
             id: "jisr:recent_signals".to_owned(),
-            source_plugin: JISR_PLUGIN_ID,
+            source_plugin: Cow::Borrowed(JISR_PLUGIN_ID),
             priority: 45,
             estimated_tokens: est,
             content,

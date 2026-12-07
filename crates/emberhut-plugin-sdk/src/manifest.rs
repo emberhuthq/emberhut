@@ -1,5 +1,7 @@
 //! Static plugin manifest, capabilities, hook kinds, UI slot declarations, and health types.
 
+use std::borrow::Cow;
+
 use serde::{Deserialize, Serialize};
 
 /// Maximum length in bytes of a valid plugin identifier.
@@ -31,26 +33,26 @@ pub fn table_prefix(plugin_id: &str) -> String {
 }
 
 /// Static declaration read by the kernel at startup and exposed via `GET /api/plugins`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PluginManifest {
     /// Unique lowercase identifier (`[a-z0-9_-]+`, e.g., `"focus"`).
-    pub id: &'static str,
+    pub id: Cow<'static, str>,
     /// Human-readable plugin title.
-    pub name: &'static str,
+    pub name: Cow<'static, str>,
     /// Semantic version string.
-    pub version: &'static str,
+    pub version: Cow<'static, str>,
     /// Concise description shown in discovery and Connections UI.
-    pub description: &'static str,
+    pub description: Cow<'static, str>,
     /// Kernel capabilities granted to this plugin.
-    pub capabilities: &'static [Capability],
+    pub capabilities: Cow<'static, [Capability]>,
     /// Lifecycle hooks this plugin subscribes to.
-    pub hooks: &'static [HookKind],
+    pub hooks: Cow<'static, [HookKind]>,
     /// Ordered storage migrations declared by this plugin.
-    pub migrations: &'static [MigrationMeta],
+    pub migrations: Cow<'static, [MigrationMeta]>,
     /// Declarative UI slot contributions hosted by client shells.
-    pub ui_slots: &'static [UiSlotDecl],
+    pub ui_slots: Cow<'static, [UiSlotDecl]>,
     /// Optional JSON Schema string describing plugin settings.
-    pub settings_schema: Option<&'static str>,
+    pub settings_schema: Option<Cow<'static, str>>,
     /// Whether this plugin is enabled when no explicit setting overrides it.
     pub default_enabled: bool,
 }
@@ -128,6 +130,29 @@ impl Capability {
             Self::PluginStorage => "plugin_storage",
         }
     }
+
+    /// Parses a canonical `snake_case` capability wire name.
+    #[must_use]
+    pub fn from_str_name(value: &str) -> Option<Self> {
+        match value {
+            "read_tasks" => Some(Self::ReadTasks),
+            "read_rooms" => Some(Self::ReadRooms),
+            "read_turns" => Some(Self::ReadTurns),
+            "read_calendar" => Some(Self::ReadCalendar),
+            "read_memory" => Some(Self::ReadMemory),
+            "read_parties" => Some(Self::ReadParties),
+            "read_health" => Some(Self::ReadHealth),
+            "read_dark_status" => Some(Self::ReadDarkStatus),
+            "read_signals" => Some(Self::ReadSignals),
+            "inject_turn_context" => Some(Self::InjectTurnContext),
+            "observe_turns" => Some(Self::ObserveTurns),
+            "register_tools" => Some(Self::RegisterTools),
+            "register_routes" => Some(Self::RegisterRoutes),
+            "emit_events" => Some(Self::EmitEvents),
+            "plugin_storage" => Some(Self::PluginStorage),
+            _ => None,
+        }
+    }
 }
 
 /// Typed kernel lifecycle hooks a plugin can declare.
@@ -155,15 +180,38 @@ impl HookKind {
             Self::OnSignalEvent => "on_signal_event",
         }
     }
+
+    /// Parses a canonical `snake_case` hook wire name.
+    #[must_use]
+    pub fn from_str_name(value: &str) -> Option<Self> {
+        match value {
+            "before_turn_context" => Some(Self::BeforeTurnContext),
+            "after_turn" => Some(Self::AfterTurn),
+            "on_task_event" => Some(Self::OnTaskEvent),
+            "on_signal_event" => Some(Self::OnSignalEvent),
+            _ => None,
+        }
+    }
+
+    /// Kernel capability required to register this hook.
+    #[must_use]
+    pub const fn required_capability(self) -> Capability {
+        match self {
+            Self::BeforeTurnContext => Capability::InjectTurnContext,
+            Self::AfterTurn => Capability::ObserveTurns,
+            Self::OnTaskEvent => Capability::ReadTasks,
+            Self::OnSignalEvent => Capability::ReadSignals,
+        }
+    }
 }
 
 /// Static metadata for one declared plugin storage migration.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MigrationMeta {
     /// Strictly positive monotonically increasing version number.
     pub version: u32,
     /// Short migration name.
-    pub name: &'static str,
+    pub name: Cow<'static, str>,
 }
 
 /// Versioned SQL migration supplied by a plugin before `init`.
@@ -231,21 +279,34 @@ impl PluginSlotKind {
             Self::SettingsPanel => "settings.panel",
         }
     }
+
+    /// Parses a canonical dot-separated UI slot anchor identifier.
+    #[must_use]
+    pub fn from_str_name(value: &str) -> Option<Self> {
+        match value {
+            "chat.rightRail" => Some(Self::ChatRightRail),
+            "sidebar.section" => Some(Self::SidebarSection),
+            "task.badge" => Some(Self::TaskBadge),
+            "command.palette" => Some(Self::CommandPalette),
+            "settings.panel" => Some(Self::SettingsPanel),
+            _ => None,
+        }
+    }
 }
 
 /// Static declaration of one UI slot contributed by a plugin.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UiSlotDecl {
     /// Host anchor where this UI slot mounts.
     pub slot: PluginSlotKind,
     /// Plugin-unique slot identifier mapped by frontend slot registries.
-    pub slot_id: &'static str,
+    pub slot_id: Cow<'static, str>,
     /// Display title for headers, navigation items, or cards.
-    pub title: &'static str,
+    pub title: Cow<'static, str>,
     /// Optional concise subtitle or help text.
-    pub description: Option<&'static str>,
+    pub description: Option<Cow<'static, str>>,
     /// Optional deep-link or plugin-relative route path.
-    pub route: Option<&'static str>,
+    pub route: Option<Cow<'static, str>>,
     /// Ordering hint (higher sorts earlier within the same anchor).
     pub priority: i16,
 }

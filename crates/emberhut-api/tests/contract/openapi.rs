@@ -14,7 +14,11 @@ use emberhut_api::node::{
     SetNodeCardRequest, SetNodeLinkReply, SetNodeLinkRequest,
 };
 use emberhut_api::plugins::{
-    PluginDescriptor, PluginHealthInfo, PluginLiveEvent, PluginUiSlot, PluginsPage,
+    ApproveExternalPluginRequest, DeleteExternalPluginResponse, ExternalPluginProxyRequest,
+    ExternalPluginProxyResponse, ExternalPluginRecord, ExternalPluginToolInfo, ExternalPluginsPage,
+    ExternalSlotPayload, InstallExternalPluginRequest, InstallExternalPluginResponse,
+    PluginDescriptor, PluginHealthInfo, PluginLiveEvent, PluginSource, PluginUiSlot, PluginsPage,
+    ProbeExternalPluginResponse, UpdateExternalPluginRequest,
 };
 use emberhut_api::releases::ReleaseFeed;
 use emberhut_api::room_account::{RoomAccountBadge, RoomAccountChange, RoomAccountPage};
@@ -110,10 +114,23 @@ fn document() -> Value {
     components = with::<ClaudeCliStatus>(components);
     components = with::<TaskIdle>(components);
     components = with::<PluginHealthInfo>(components);
+    components = with::<PluginSource>(components);
     components = with::<PluginUiSlot>(components);
     components = with::<PluginDescriptor>(components);
     components = with::<PluginsPage>(components);
     components = with::<PluginLiveEvent>(components);
+    components = with::<ExternalPluginToolInfo>(components);
+    components = with::<ExternalPluginRecord>(components);
+    components = with::<ExternalPluginsPage>(components);
+    components = with::<InstallExternalPluginRequest>(components);
+    components = with::<InstallExternalPluginResponse>(components);
+    components = with::<ApproveExternalPluginRequest>(components);
+    components = with::<UpdateExternalPluginRequest>(components);
+    components = with::<ProbeExternalPluginResponse>(components);
+    components = with::<DeleteExternalPluginResponse>(components);
+    components = with::<ExternalPluginProxyRequest>(components);
+    components = with::<ExternalSlotPayload>(components);
+    components = with::<ExternalPluginProxyResponse>(components);
     components = with::<TaskLiveEvent>(components);
     let json = OpenApiBuilder::new()
         .components(Some(components.build()))
@@ -242,6 +259,7 @@ fn plugin_schemas_use_the_wire_names() {
         "name",
         "version",
         "description",
+        "source",
         "enabled",
         "defaultEnabled",
         "capabilities",
@@ -259,6 +277,43 @@ fn plugin_schemas_use_the_wire_names() {
     for key in ["pluginId", "topic", "payload", "emittedAt"] {
         assert!(
             properties(&document, "PluginLiveEvent").contains_key(key),
+            "{key}"
+        );
+    }
+    for key in [
+        "endpointUrl",
+        "mcpEndpointUrl",
+        "declaredCapabilities",
+        "approvedCapabilities",
+        "capabilitiesApproved",
+        "enabled",
+        "uiSlots",
+        "tools",
+        "installedAt",
+        "approvedAt",
+        "updatedAt",
+        "lastProbedAt",
+    ] {
+        assert!(
+            properties(&document, "ExternalPluginRecord").contains_key(key),
+            "{key}"
+        );
+    }
+    for key in ["installed", "plugin"] {
+        assert!(
+            properties(&document, "InstallExternalPluginResponse").contains_key(key),
+            "{key}"
+        );
+    }
+    for key in ["plugin", "capabilitiesChanged", "reachable", "latencyMs"] {
+        assert!(
+            properties(&document, "ProbeExternalPluginResponse").contains_key(key),
+            "{key}"
+        );
+    }
+    for key in ["status", "body", "slotPayload"] {
+        assert!(
+            properties(&document, "ExternalPluginProxyResponse").contains_key(key),
             "{key}"
         );
     }

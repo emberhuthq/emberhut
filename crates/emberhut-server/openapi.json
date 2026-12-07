@@ -11841,6 +11841,491 @@
         ]
       }
     },
+    "/api/plugins/external": {
+      "get": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Lists installed external out-of-process plugins, their approval states, capabilities, and\nlive health snapshots.",
+        "operationId": "list",
+        "responses": {
+          "200": {
+            "description": "Installed external plugins, capabilities, approval state, and health",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalPluginsPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is enforced and there is no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/plugins/external/install": {
+      "post": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Probes a loopback external plugin manifest and either returns a preview (`probeOnly`) or\npersists the plugin fail-closed (`enabled = false`, `capabilitiesApproved = false`).",
+        "operationId": "install",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstallExternalPluginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Probed manifest preview or fail-closed installed external plugin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstallExternalPluginResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid loopback URL, SSRF violation, or invalid plugin manifest",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No signed-in device",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "External plugin identifier is already installed or reserved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Loopback endpoint unreachable, returned redirect, or failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/plugins/external/{id}/approve": {
+      "post": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Explicitly approves declared capabilities for an installed external plugin.",
+        "operationId": "approve",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Installed external plugin identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveExternalPluginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Capabilities approved; plugin ready to enable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalPluginRecord"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Requested undeclared capability or malformed body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No signed-in device",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "External plugin not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/plugins/external/{id}": {
+      "delete": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Cleanly tears down and uninstalls an external plugin.",
+        "operationId": "remove",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Installed external plugin identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "External plugin unmounted and deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteExternalPluginResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No signed-in device",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "External plugin not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Enables, disables, or updates configuration for an installed external plugin. Enabling is\nrefused (`403`) until capabilities are explicitly approved.",
+        "operationId": "update",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Installed external plugin identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateExternalPluginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Updated external plugin state and configuration",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalPluginRecord"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed update body or invalid config object",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No signed-in device",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Cannot enable before explicit capability approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "External plugin not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/plugins/external/{id}/probe": {
+      "post": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Runs a live loopback manifest + `/health` probe for an installed external plugin, revoking\napproval fail-closed if new capabilities appear or recovering an open circuit breaker when\nhealthy.",
+        "operationId": "probe",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Installed external plugin identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Probe outcome, reachability, latency, and updated health",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProbeExternalPluginResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No signed-in device",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "External plugin not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/plugins/external/{id}/proxy": {
+      "post": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Capability-checked scoped HTTP proxy to an enabled, approved external plugin's loopback\nendpoint, returning upstream JSON and any validated declarative UI slot payload.",
+        "operationId": "proxy",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Installed external plugin identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExternalPluginProxyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Proxied response and validated declarative UI slot payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalPluginProxyResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid relative path or malformed proxy request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No signed-in device",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Plugin disabled, unapproved, or lacking declared capability",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "External plugin not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Loopback endpoint unreachable, returned redirect, or exceeded response cap",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/family/{route}": {
       "get": {
         "tags": [
@@ -15560,6 +16045,29 @@
               "$ref": "#/components/schemas/Approval"
             },
             "description": "The requests."
+          }
+        }
+      },
+      "ApproveExternalPluginRequest": {
+        "type": "object",
+        "description": "Request body of `POST /api/plugins/external/{id}/approve`.",
+        "properties": {
+          "capabilities": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Optional subset of declared capabilities to approve (defaults to all declared capabilities)."
+          },
+          "enable": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Optionally enable or keep disabled immediately after approval."
           }
         }
       },
@@ -19792,6 +20300,24 @@
           }
         }
       },
+      "DeleteExternalPluginResponse": {
+        "type": "object",
+        "description": "Response body of `DELETE /api/plugins/external/{id}`.",
+        "required": [
+          "id",
+          "removed"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Uninstalled plugin identifier."
+          },
+          "removed": {
+            "type": "boolean",
+            "description": "`true` when removed."
+          }
+        }
+      },
       "Density": {
         "type": "string",
         "description": "One of: compact, comfortable, spacious. A newer server may send another word; clients keep it as it is.",
@@ -20625,6 +21151,557 @@
             "description": "The exemptions."
           }
         }
+      },
+      "ExternalPluginProxyRequest": {
+        "type": "object",
+        "description": "Request body of `POST /api/plugins/external/{id}/proxy`.",
+        "required": [
+          "path"
+        ],
+        "properties": {
+          "method": {
+            "$ref": "#/components/schemas/ExternalProxyMethod",
+            "description": "Forwarded HTTP method."
+          },
+          "path": {
+            "type": "string",
+            "description": "Plugin-relative HTTP path beginning with `/` (no `..`, query string, or scheme)."
+          },
+          "query": {
+            "type": "object",
+            "description": "Optional query parameters encoded onto the loopback request.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "capability": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional specific capability required by this call (checked against approved capabilities)."
+          },
+          "body": {
+            "description": "Optional JSON request body forwarded to the external plugin."
+          }
+        }
+      },
+      "ExternalPluginProxyResponse": {
+        "type": "object",
+        "description": "Response body of `POST /api/plugins/external/{id}/proxy`.",
+        "required": [
+          "status",
+          "body"
+        ],
+        "properties": {
+          "status": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Upstream HTTP status returned by the loopback external plugin.",
+            "minimum": 0
+          },
+          "body": {
+            "description": "JSON body (or `{ \"text\": ... }` wrapper for non-JSON text responses) returned by upstream."
+          },
+          "slotPayload": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ExternalSlotPayload",
+                "description": "Validated declarative UI slot payload when `body` conforms to [`ExternalSlotPayload`] v1."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "ExternalPluginRecord": {
+        "type": "object",
+        "description": "Installed out-of-process external plugin record returned by `/api/plugins/external/*`.",
+        "required": [
+          "id",
+          "name",
+          "version",
+          "description",
+          "endpointUrl",
+          "transport",
+          "capabilitiesApproved",
+          "enabled",
+          "config",
+          "health",
+          "installedAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Unique plugin identifier (`[a-z0-9_-]+`)."
+          },
+          "name": {
+            "type": "string",
+            "description": "Display title."
+          },
+          "version": {
+            "type": "string",
+            "description": "Semantic version string."
+          },
+          "description": {
+            "type": "string",
+            "description": "Concise summary."
+          },
+          "endpointUrl": {
+            "type": "string",
+            "description": "Validated loopback base URL."
+          },
+          "mcpEndpointUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional validated loopback MCP endpoint URL."
+          },
+          "transport": {
+            "type": "string",
+            "description": "Transport kind (`\"loopback_http\"`)."
+          },
+          "declaredCapabilities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Capabilities requested by the probed manifest."
+          },
+          "approvedCapabilities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Capabilities explicitly approved by the owner."
+          },
+          "capabilitiesApproved": {
+            "type": "boolean",
+            "description": "Whether the owner explicitly approved capabilities."
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether the plugin is currently active."
+          },
+          "hooks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Declared lifecycle hooks (`before_turn_context`, ...)."
+          },
+          "uiSlots": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginUiSlot"
+            },
+            "description": "Declared UI slot contributions."
+          },
+          "tools": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExternalPluginToolInfo"
+            },
+            "description": "Declared or discovered MCP tools."
+          },
+          "settingsSchema": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional JSON Schema string describing plugin configuration."
+          },
+          "config": {
+            "description": "Persisted JSON configuration object for this external plugin."
+          },
+          "health": {
+            "$ref": "#/components/schemas/PluginHealthInfo",
+            "description": "Merged operational health snapshot."
+          },
+          "installedAt": {
+            "$ref": "#/components/schemas/Timestamp",
+            "description": "Timestamp when installed."
+          },
+          "approvedAt": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp",
+                "description": "Timestamp when capabilities were last approved, if approved."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "updatedAt": {
+            "$ref": "#/components/schemas/Timestamp",
+            "description": "Timestamp when the record was last updated."
+          },
+          "lastProbedAt": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp",
+                "description": "Timestamp when the endpoint was last probed, if recorded."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "ExternalPluginToolInfo": {
+        "type": "object",
+        "description": "MCP tool descriptor advertised by an external plugin.",
+        "required": [
+          "name",
+          "description"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Wire tool name exposed to agents."
+          },
+          "description": {
+            "type": "string",
+            "description": "Tool description shown in MCP `tools/list`."
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Target MCP scopes (`room`, `runner`, `family`, `agent`, `worker`)."
+          }
+        }
+      },
+      "ExternalPluginsPage": {
+        "type": "object",
+        "description": "Response body of `GET /api/plugins/external`.",
+        "properties": {
+          "plugins": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExternalPluginRecord"
+            },
+            "description": "Installed external plugins, ordered by installation time."
+          }
+        }
+      },
+      "ExternalProxyMethod": {
+        "type": "string",
+        "description": "HTTP method forwarded by `POST /api/plugins/external/{id}/proxy`.",
+        "enum": [
+          "GET",
+          "POST",
+          "PUT",
+          "PATCH",
+          "DELETE"
+        ]
+      },
+      "ExternalSlotBadge": {
+        "type": "object",
+        "description": "Declarative badge rendered inside a safe external UI slot.",
+        "required": [
+          "label"
+        ],
+        "properties": {
+          "label": {
+            "type": "string",
+            "description": "Short badge label."
+          },
+          "tone": {
+            "$ref": "#/components/schemas/ExternalSlotTone",
+            "description": "Visual tone."
+          }
+        }
+      },
+      "ExternalSlotBlock": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "Plain-text paragraph.",
+            "required": [
+              "text",
+              "kind"
+            ],
+            "properties": {
+              "text": {
+                "type": "string",
+                "description": "Plain text content (rendered escaped, never HTML)."
+              },
+              "muted": {
+                "type": "boolean",
+                "description": "Use muted secondary text color."
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "text"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Compact KPI metrics grid.",
+            "required": [
+              "items",
+              "kind"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ExternalSlotMetric"
+                },
+                "description": "Metric tiles."
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "metrics"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Structured item list.",
+            "required": [
+              "items",
+              "kind"
+            ],
+            "properties": {
+              "title": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Optional list section heading."
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ExternalSlotListItem"
+                },
+                "description": "Rows in display order."
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "list"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Badge strip.",
+            "required": [
+              "items",
+              "kind"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ExternalSlotBadge"
+                },
+                "description": "Badges in display order."
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "badges"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Highlighted status notice box.",
+            "required": [
+              "tone",
+              "text",
+              "kind"
+            ],
+            "properties": {
+              "tone": {
+                "$ref": "#/components/schemas/ExternalSlotTone",
+                "description": "Semantic tone."
+              },
+              "text": {
+                "type": "string",
+                "description": "Plain text notice."
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "notice"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Button triggering a capability-checked proxy action.",
+            "required": [
+              "label",
+              "path",
+              "kind"
+            ],
+            "properties": {
+              "label": {
+                "type": "string",
+                "description": "Button label."
+              },
+              "path": {
+                "type": "string",
+                "description": "Relative plugin proxy path beginning with `/`."
+              },
+              "method": {
+                "$ref": "#/components/schemas/ExternalProxyMethod",
+                "description": "HTTP method to dispatch."
+              },
+              "capability": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Optional required capability name checked by the kernel proxy."
+              },
+              "payload": {
+                "description": "Optional JSON body sent with the action."
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "action"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "Structured, zero-script UI block rendered exclusively by trusted React primitives."
+      },
+      "ExternalSlotListItem": {
+        "type": "object",
+        "description": "List row rendered inside a declarative external UI slot.",
+        "required": [
+          "label"
+        ],
+        "properties": {
+          "label": {
+            "type": "string",
+            "description": "Row headline."
+          },
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional secondary detail line."
+          },
+          "badge": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional inline badge text."
+          },
+          "tone": {
+            "$ref": "#/components/schemas/ExternalSlotTone",
+            "description": "Optional badge tone."
+          }
+        }
+      },
+      "ExternalSlotMetric": {
+        "type": "object",
+        "description": "Key-value metric tile inside a declarative external UI slot.",
+        "required": [
+          "label",
+          "value"
+        ],
+        "properties": {
+          "label": {
+            "type": "string",
+            "description": "Metric label."
+          },
+          "value": {
+            "type": "string",
+            "description": "Formatted metric value."
+          },
+          "tone": {
+            "$ref": "#/components/schemas/ExternalSlotTone",
+            "description": "Optional semantic tone."
+          }
+        }
+      },
+      "ExternalSlotPayload": {
+        "type": "object",
+        "description": "Safe declarative JSON payload returned by external plugin UI slot endpoints (`version == 1`).",
+        "required": [
+          "version"
+        ],
+        "properties": {
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Schema version (`1`).",
+            "minimum": 0
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional card title."
+          },
+          "subtitle": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional subtitle."
+          },
+          "badge": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ExternalSlotBadge",
+                "description": "Optional header status badge."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "blocks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExternalSlotBlock"
+            },
+            "description": "Ordered declarative UI blocks."
+          }
+        }
+      },
+      "ExternalSlotTone": {
+        "type": "string",
+        "description": "Semantic token tone for safe declarative external UI slot blocks.",
+        "enum": [
+          "neutral",
+          "accent",
+          "success",
+          "warning",
+          "danger"
+        ]
       },
       "ExternalThread": {
         "type": "object",
@@ -23084,6 +24161,48 @@
               "null"
             ],
             "description": "Why it did not, when it did not."
+          }
+        }
+      },
+      "InstallExternalPluginRequest": {
+        "type": "object",
+        "description": "Request body of `POST /api/plugins/external/install`.",
+        "required": [
+          "endpointUrl"
+        ],
+        "properties": {
+          "endpointUrl": {
+            "type": "string",
+            "description": "Loopback HTTP(S) base URL of the external plugin host (`127.0.0.1`, `[::1]`, or `localhost`)."
+          },
+          "mcpEndpointUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional loopback MCP endpoint URL overriding manifest `mcpEndpoint`."
+          },
+          "probeOnly": {
+            "type": "boolean",
+            "description": "When `true`, probes and previews the manifest without persisting or registering the plugin."
+          }
+        }
+      },
+      "InstallExternalPluginResponse": {
+        "type": "object",
+        "description": "Response body of `POST /api/plugins/external/install`.",
+        "required": [
+          "installed",
+          "plugin"
+        ],
+        "properties": {
+          "installed": {
+            "type": "boolean",
+            "description": "`true` when persisted; `false` when `probeOnly` preview was requested."
+          },
+          "plugin": {
+            "$ref": "#/components/schemas/ExternalPluginRecord",
+            "description": "Probed (and, when `installed == true`, persisted fail-closed) plugin record."
           }
         }
       },
@@ -30385,6 +31504,10 @@
             "type": "string",
             "description": "Concise summary."
           },
+          "source": {
+            "$ref": "#/components/schemas/PluginSource",
+            "description": "Hosting boundary (`builtin` or `external`)."
+          },
           "enabled": {
             "type": "boolean",
             "description": "Whether the plugin is currently active."
@@ -30558,6 +31681,14 @@
           "task.badge",
           "command.palette",
           "settings.panel"
+        ]
+      },
+      "PluginSource": {
+        "type": "string",
+        "description": "One of: builtin, external. A newer server may send another word; clients keep it as it is.",
+        "examples": [
+          "builtin",
+          "external"
         ]
       },
       "PluginUiSlot": {
@@ -30797,6 +31928,36 @@
           "signature": {
             "type": "string",
             "description": "The machine's signature over the `emberhut probe v1` statement, base64url without padding."
+          }
+        }
+      },
+      "ProbeExternalPluginResponse": {
+        "type": "object",
+        "description": "Response body of `POST /api/plugins/external/{id}/probe`.",
+        "required": [
+          "plugin",
+          "capabilitiesChanged",
+          "reachable",
+          "latencyMs"
+        ],
+        "properties": {
+          "plugin": {
+            "$ref": "#/components/schemas/ExternalPluginRecord",
+            "description": "Updated external plugin record after probing."
+          },
+          "capabilitiesChanged": {
+            "type": "boolean",
+            "description": "`true` when the probe discovered newly added capabilities (approval revoked fail-closed)."
+          },
+          "reachable": {
+            "type": "boolean",
+            "description": "Whether the loopback plugin host responded cleanly."
+          },
+          "latencyMs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Measured round-trip probe duration in milliseconds.",
+            "minimum": 0
           }
         }
       },
@@ -37934,6 +39095,22 @@
           "why": {
             "type": "string",
             "description": "Why not, in one plain line (`The workstation's runner has no ACP agent`)."
+          }
+        }
+      },
+      "UpdateExternalPluginRequest": {
+        "type": "object",
+        "description": "Request body of `PATCH /api/plugins/external/{id}`.",
+        "properties": {
+          "enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Enable or disable the plugin (enabling fails with 403 until capabilities are approved)."
+          },
+          "config": {
+            "description": "Replacement JSON object configuration for the plugin."
           }
         }
       },

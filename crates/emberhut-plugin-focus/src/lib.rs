@@ -10,6 +10,7 @@ mod service;
 mod store;
 mod tools;
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use emberhut_plugin_sdk::{
@@ -47,43 +48,43 @@ const FOCUS_HOOKS: &[HookKind] = &[
 
 const FOCUS_MIGRATIONS: &[MigrationMeta] = &[MigrationMeta {
     version: 1,
-    name: "focus_tables",
+    name: Cow::Borrowed("focus_tables"),
 }];
 
 const FOCUS_UI_SLOTS: &[UiSlotDecl] = &[
     UiSlotDecl {
         slot: PluginSlotKind::ChatRightRail,
-        slot_id: "focus-stack-rail",
-        title: "Focus Stack & Plan DAG",
-        description: Some(
+        slot_id: Cow::Borrowed("focus-stack-rail"),
+        title: Cow::Borrowed("Focus Stack & Plan DAG"),
+        description: Some(Cow::Borrowed(
             "Active discourse focus frame, weighted DAG progress, ready/blocked steps, \
              candidates, and suspended return stack.",
-        ),
-        route: Some("/api/plugins/focus/state"),
+        )),
+        route: Some(Cow::Borrowed("/api/plugins/focus/state")),
         priority: 80,
     },
     UiSlotDecl {
         slot: PluginSlotKind::TaskBadge,
-        slot_id: "focus-task-badge",
-        title: "Focus Frontier",
-        description: Some("Compact Focus stack and DAG readiness pill on tasks."),
-        route: Some("/api/plugins/focus/summary"),
+        slot_id: Cow::Borrowed("focus-task-badge"),
+        title: Cow::Borrowed("Focus Frontier"),
+        description: Some(Cow::Borrowed("Compact Focus stack and DAG readiness pill on tasks.")),
+        route: Some(Cow::Borrowed("/api/plugins/focus/summary")),
         priority: 60,
     },
     UiSlotDecl {
         slot: PluginSlotKind::CommandPalette,
-        slot_id: "focus-commands",
-        title: "Focus Stack Actions",
-        description: Some("Jump to active Focus room or inspect and toggle the Focus rail."),
-        route: Some("/api/plugins/focus/summary"),
+        slot_id: Cow::Borrowed("focus-commands"),
+        title: Cow::Borrowed("Focus Stack Actions"),
+        description: Some(Cow::Borrowed("Jump to active Focus room or inspect and toggle the Focus rail.")),
+        route: Some(Cow::Borrowed("/api/plugins/focus/summary")),
         priority: 50,
     },
     UiSlotDecl {
         slot: PluginSlotKind::SettingsPanel,
-        slot_id: "focus-settings",
-        title: "Focus Engine",
-        description: Some("Health, tracked scopes, and Sticky-CRP routing telemetry for Focus."),
-        route: Some("/api/plugins/focus/summary"),
+        slot_id: Cow::Borrowed("focus-settings"),
+        title: Cow::Borrowed("Focus Engine"),
+        description: Some(Cow::Borrowed("Health, tracked scopes, and Sticky-CRP routing telemetry for Focus.")),
+        route: Some(Cow::Borrowed("/api/plugins/focus/summary")),
         priority: 70,
     },
 ];
@@ -92,16 +93,18 @@ const FOCUS_SETTINGS_SCHEMA: &str = r#"{"type":"object","properties":{"defaultTo
 
 /// Static microkernel manifest declared by [`FocusPlugin`].
 pub const FOCUS_MANIFEST: PluginManifest = PluginManifest {
-    id: FOCUS_PLUGIN_ID,
-    name: "Focus Stack & Plan DAG",
-    version: env!("CARGO_PKG_VERSION"),
-    description: "Zero-I/O Grosz & Sidner discourse focus stack, Sticky-CRP 3-way turn routing, \
+    id: Cow::Borrowed(FOCUS_PLUGIN_ID),
+    name: Cow::Borrowed("Focus Stack & Plan DAG"),
+    version: Cow::Borrowed(env!("CARGO_PKG_VERSION")),
+    description: Cow::Borrowed(
+        "Zero-I/O Grosz & Sidner discourse focus stack, Sticky-CRP 3-way turn routing, \
                   dual Precedence/Dominance task DAG, and MCKP 4-tier context packing.",
-    capabilities: FOCUS_CAPABILITIES,
-    hooks: FOCUS_HOOKS,
-    migrations: FOCUS_MIGRATIONS,
-    ui_slots: FOCUS_UI_SLOTS,
-    settings_schema: Some(FOCUS_SETTINGS_SCHEMA),
+    ),
+    capabilities: Cow::Borrowed(FOCUS_CAPABILITIES),
+    hooks: Cow::Borrowed(FOCUS_HOOKS),
+    migrations: Cow::Borrowed(FOCUS_MIGRATIONS),
+    ui_slots: Cow::Borrowed(FOCUS_UI_SLOTS),
+    settings_schema: Some(Cow::Borrowed(FOCUS_SETTINGS_SCHEMA)),
     default_enabled: true,
 };
 
@@ -169,7 +172,7 @@ mod tests {
     fn manifest_declares_all_capabilities_hooks_and_ui_slots() {
         let plugin = FocusPlugin::new();
         let manifest = plugin.manifest();
-        assert!(is_valid_plugin_id(manifest.id));
+        assert!(is_valid_plugin_id(&manifest.id));
         assert!(manifest.default_enabled);
         assert_eq!(manifest.capabilities.len(), 10);
         assert_eq!(manifest.hooks.len(), 4);

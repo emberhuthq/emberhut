@@ -44,8 +44,8 @@ impl PluginContext {
 
     /// Owning plugin identifier.
     #[must_use]
-    pub fn plugin_id(&self) -> &'static str {
-        self.manifest.id
+    pub fn plugin_id(&self) -> &str {
+        self.manifest.id.as_ref()
     }
 
     /// Plugin manifest.
@@ -80,7 +80,7 @@ impl PluginContext {
     pub fn task_reader(&self) -> Result<&dyn TaskReader, PluginError> {
         if !self.manifest.has_capability(Capability::ReadTasks) {
             return Err(PluginError::CapabilityDenied {
-                plugin_id: self.manifest.id.to_owned(),
+                plugin_id: self.manifest.id.to_string(),
                 capability: Capability::ReadTasks,
             });
         }
@@ -97,7 +97,7 @@ impl PluginContext {
     pub fn room_reader(&self) -> Result<&dyn RoomReader, PluginError> {
         if !self.manifest.has_capability(Capability::ReadRooms) {
             return Err(PluginError::CapabilityDenied {
-                plugin_id: self.manifest.id.to_owned(),
+                plugin_id: self.manifest.id.to_string(),
                 capability: Capability::ReadRooms,
             });
         }
@@ -114,7 +114,7 @@ impl PluginContext {
     pub fn turn_reader(&self) -> Result<&dyn TurnReader, PluginError> {
         if !self.manifest.has_capability(Capability::ReadTurns) {
             return Err(PluginError::CapabilityDenied {
-                plugin_id: self.manifest.id.to_owned(),
+                plugin_id: self.manifest.id.to_string(),
                 capability: Capability::ReadTurns,
             });
         }
@@ -131,7 +131,7 @@ impl PluginContext {
     pub fn calendar_reader(&self) -> Result<&dyn CalendarReader, PluginError> {
         if !self.manifest.has_capability(Capability::ReadCalendar) {
             return Err(PluginError::CapabilityDenied {
-                plugin_id: self.manifest.id.to_owned(),
+                plugin_id: self.manifest.id.to_string(),
                 capability: Capability::ReadCalendar,
             });
         }
@@ -148,7 +148,7 @@ impl PluginContext {
     pub fn memory_reader(&self) -> Result<&dyn MemoryReader, PluginError> {
         if !self.manifest.has_capability(Capability::ReadMemory) {
             return Err(PluginError::CapabilityDenied {
-                plugin_id: self.manifest.id.to_owned(),
+                plugin_id: self.manifest.id.to_string(),
                 capability: Capability::ReadMemory,
             });
         }
@@ -165,7 +165,7 @@ impl PluginContext {
     pub fn parties_reader(&self) -> Result<&dyn PartiesReader, PluginError> {
         if !self.manifest.has_capability(Capability::ReadParties) {
             return Err(PluginError::CapabilityDenied {
-                plugin_id: self.manifest.id.to_owned(),
+                plugin_id: self.manifest.id.to_string(),
                 capability: Capability::ReadParties,
             });
         }
@@ -182,7 +182,7 @@ impl PluginContext {
     pub fn health_reader(&self) -> Result<&dyn HealthReader, PluginError> {
         if !self.manifest.has_capability(Capability::ReadHealth) {
             return Err(PluginError::CapabilityDenied {
-                plugin_id: self.manifest.id.to_owned(),
+                plugin_id: self.manifest.id.to_string(),
                 capability: Capability::ReadHealth,
             });
         }
@@ -200,7 +200,7 @@ impl PluginContext {
     pub fn dark_status_reader(&self) -> Result<&dyn DarkStatusReader, PluginError> {
         if !self.manifest.has_capability(Capability::ReadDarkStatus) {
             return Err(PluginError::CapabilityDenied {
-                plugin_id: self.manifest.id.to_owned(),
+                plugin_id: self.manifest.id.to_string(),
                 capability: Capability::ReadDarkStatus,
             });
         }
@@ -218,7 +218,7 @@ impl PluginContext {
     pub fn plugin_store(&self) -> Result<&PluginStoreHandle, PluginError> {
         if !self.manifest.has_capability(Capability::PluginStorage) {
             return Err(PluginError::CapabilityDenied {
-                plugin_id: self.manifest.id.to_owned(),
+                plugin_id: self.manifest.id.to_string(),
                 capability: Capability::PluginStorage,
             });
         }
@@ -235,7 +235,7 @@ impl PluginContext {
     pub fn event_publisher(&self) -> Result<&KernelEventPublisher, PluginError> {
         if !self.manifest.has_capability(Capability::EmitEvents) {
             return Err(PluginError::CapabilityDenied {
-                plugin_id: self.manifest.id.to_owned(),
+                plugin_id: self.manifest.id.to_string(),
                 capability: Capability::EmitEvents,
             });
         }

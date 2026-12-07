@@ -14,6 +14,7 @@ mod store;
 mod tools;
 
 use std::any::Any;
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use emberhut_plugin_sdk::{
@@ -54,27 +55,27 @@ const BRIEFINGS_HOOKS: &[HookKind] = &[
 
 const BRIEFINGS_MIGRATIONS: &[MigrationMeta] = &[MigrationMeta {
     version: 1,
-    name: "briefings_tables",
+    name: Cow::Borrowed("briefings_tables"),
 }];
 
 const BRIEFINGS_UI_SLOTS: &[UiSlotDecl] = &[
     UiSlotDecl {
         slot: PluginSlotKind::SettingsPanel,
-        slot_id: "briefings-settings",
-        title: "Briefings & Digests",
-        description: Some(
+        slot_id: Cow::Borrowed("briefings-settings"),
+        title: Cow::Borrowed("Briefings & Digests"),
+        description: Some(Cow::Borrowed(
             "Meeting prep orchestration, nightly memory review, auth report digest, and \
              on-demand morning/evening briefings.",
-        ),
-        route: Some("/api/plugins/briefings/summary"),
+        )),
+        route: Some(Cow::Borrowed("/api/plugins/briefings/summary")),
         priority: 65,
     },
     UiSlotDecl {
         slot: PluginSlotKind::SidebarSection,
-        slot_id: "briefings-sidebar",
-        title: "Briefings",
-        description: Some("Active meeting prep queue and recent workspace digests."),
-        route: Some("/api/plugins/briefings/summary"),
+        slot_id: Cow::Borrowed("briefings-sidebar"),
+        title: Cow::Borrowed("Briefings"),
+        description: Some(Cow::Borrowed("Active meeting prep queue and recent workspace digests.")),
+        route: Some(Cow::Borrowed("/api/plugins/briefings/summary")),
         priority: 60,
     },
 ];
@@ -83,16 +84,18 @@ const BRIEFINGS_SETTINGS_SCHEMA: &str = r#"{"type":"object","properties":{"meeti
 
 /// Static microkernel manifest declared by [`BriefingsPlugin`].
 pub const BRIEFINGS_MANIFEST: PluginManifest = PluginManifest {
-    id: BRIEFINGS_PLUGIN_ID,
-    name: "Briefings & Digests",
-    version: env!("CARGO_PKG_VERSION"),
-    description: "Pre-meeting preparation tasks, nightly memory review orchestration, \
+    id: Cow::Borrowed(BRIEFINGS_PLUGIN_ID),
+    name: Cow::Borrowed("Briefings & Digests"),
+    version: Cow::Borrowed(env!("CARGO_PKG_VERSION")),
+    description: Cow::Borrowed(
+        "Pre-meeting preparation tasks, nightly memory review orchestration, \
                   report-mode access digests, and bounded turn-context briefings.",
-    capabilities: BRIEFINGS_CAPABILITIES,
-    hooks: BRIEFINGS_HOOKS,
-    migrations: BRIEFINGS_MIGRATIONS,
-    ui_slots: BRIEFINGS_UI_SLOTS,
-    settings_schema: Some(BRIEFINGS_SETTINGS_SCHEMA),
+    ),
+    capabilities: Cow::Borrowed(BRIEFINGS_CAPABILITIES),
+    hooks: Cow::Borrowed(BRIEFINGS_HOOKS),
+    migrations: Cow::Borrowed(BRIEFINGS_MIGRATIONS),
+    ui_slots: Cow::Borrowed(BRIEFINGS_UI_SLOTS),
+    settings_schema: Some(Cow::Borrowed(BRIEFINGS_SETTINGS_SCHEMA)),
     default_enabled: true,
 };
 
@@ -256,7 +259,7 @@ mod tests {
     fn manifest_declares_expected_capabilities_hooks_and_ui_slots() {
         let plugin = BriefingsPlugin::new();
         let manifest = plugin.manifest();
-        assert!(is_valid_plugin_id(manifest.id));
+        assert!(is_valid_plugin_id(&manifest.id));
         assert_eq!(manifest.id, "briefings");
         assert!(manifest.default_enabled);
         assert_eq!(manifest.capabilities.len(), 11);

@@ -1,5 +1,7 @@
 //! Token-budgeted `ContextFrame` builder and markdown digest formatters for `BriefingsPlugin`.
 
+use std::borrow::Cow;
+
 use emberhut_core::memory::cut;
 use emberhut_plugin_sdk::{
     CalendarEventSummary, ContextFrame, MemorySnapshot, TaskSummary, TurnContextInput,
@@ -103,7 +105,7 @@ pub(crate) fn build_context_frame(
 
     Some(ContextFrame {
         id: "briefings-active".to_owned(),
-        source_plugin: BRIEFINGS_PLUGIN_ID,
+        source_plugin: Cow::Borrowed(BRIEFINGS_PLUGIN_ID),
         priority: BRIEFINGS_CONTEXT_PRIORITY,
         estimated_tokens,
         content: joined,

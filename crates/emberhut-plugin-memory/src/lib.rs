@@ -14,6 +14,7 @@ mod store;
 mod tools;
 
 use std::any::Any;
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use emberhut_core::memory::facts::Fact;
@@ -54,26 +55,26 @@ const MEMORY_HOOKS: &[HookKind] = &[
 
 const MEMORY_MIGRATIONS: &[MigrationMeta] = &[MigrationMeta {
     version: 1,
-    name: "memory_tables",
+    name: Cow::Borrowed("memory_tables"),
 }];
 
 const MEMORY_UI_SLOTS: &[UiSlotDecl] = &[
     UiSlotDecl {
         slot: PluginSlotKind::SettingsPanel,
-        slot_id: "memory-settings",
-        title: "Memory & Retrieval",
-        description: Some(
+        slot_id: Cow::Borrowed("memory-settings"),
+        title: Cow::Borrowed("Memory & Retrieval"),
+        description: Some(Cow::Borrowed(
             "Fact trust health, recall index metrics, learning rules, and turn-context toggles.",
-        ),
-        route: Some("/api/plugins/memory/summary"),
+        )),
+        route: Some(Cow::Borrowed("/api/plugins/memory/summary")),
         priority: 70,
     },
     UiSlotDecl {
         slot: PluginSlotKind::SidebarSection,
-        slot_id: "memory-sidebar",
-        title: "Memory Cues",
-        description: Some("Pinned memory cues and profile status."),
-        route: Some("/api/plugins/memory/summary"),
+        slot_id: Cow::Borrowed("memory-sidebar"),
+        title: Cow::Borrowed("Memory Cues"),
+        description: Some(Cow::Borrowed("Pinned memory cues and profile status.")),
+        route: Some(Cow::Borrowed("/api/plugins/memory/summary")),
         priority: 55,
     },
 ];
@@ -82,16 +83,18 @@ const MEMORY_SETTINGS_SCHEMA: &str = r#"{"type":"object","properties":{"turnCont
 
 /// Static microkernel manifest declared by [`MemoryPlugin`].
 pub const MEMORY_MANIFEST: PluginManifest = PluginManifest {
-    id: MEMORY_PLUGIN_ID,
-    name: "Memory & Retrieval",
-    version: env!("CARGO_PKG_VERSION"),
-    description: "ADR 0034 fact trust, prompt profile synthesis, hybrid recall, learning rules, \
+    id: Cow::Borrowed(MEMORY_PLUGIN_ID),
+    name: Cow::Borrowed("Memory & Retrieval"),
+    version: Cow::Borrowed(env!("CARGO_PKG_VERSION")),
+    description: Cow::Borrowed(
+        "ADR 0034 fact trust, prompt profile synthesis, hybrid recall, learning rules, \
                   and sub-10ms turn-context cues.",
-    capabilities: MEMORY_CAPABILITIES,
-    hooks: MEMORY_HOOKS,
-    migrations: MEMORY_MIGRATIONS,
-    ui_slots: MEMORY_UI_SLOTS,
-    settings_schema: Some(MEMORY_SETTINGS_SCHEMA),
+    ),
+    capabilities: Cow::Borrowed(MEMORY_CAPABILITIES),
+    hooks: Cow::Borrowed(MEMORY_HOOKS),
+    migrations: Cow::Borrowed(MEMORY_MIGRATIONS),
+    ui_slots: Cow::Borrowed(MEMORY_UI_SLOTS),
+    settings_schema: Some(Cow::Borrowed(MEMORY_SETTINGS_SCHEMA)),
     default_enabled: true,
 };
 

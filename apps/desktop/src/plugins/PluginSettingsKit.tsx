@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import type { PluginDescriptor } from "@/api/types.ts";
 import {
   Badge,
@@ -46,6 +46,9 @@ export interface PluginSettingsCardProps {
   kpis: readonly PluginKpiSpec[];
   toggles: readonly PluginToggleSpec[];
   badges: readonly PluginBadgeSpec[];
+  refreshLabel?: string;
+  headerActions?: ReactNode;
+  children?: ReactNode;
 }
 
 /** Shared compact card shell for plugin `settings.panel` slots using `--eh-*` tokens. */
@@ -59,6 +62,9 @@ export function PluginSettingsCard({
   kpis,
   toggles,
   badges,
+  refreshLabel = "Refresh",
+  headerActions,
+  children,
 }: PluginSettingsCardProps) {
   const store = useWorkspaceStoreApi();
   const [updatingKey, setUpdatingKey] = useState<string | null>(null);
@@ -85,15 +91,18 @@ export function PluginSettingsCard({
           </div>
           <CardDescription>{plugin.description}</CardDescription>
         </div>
-        <Button
-          size="sm"
-          variant="secondary"
-          loading={loading}
-          iconLeft={<Icon name="refresh" className="h-3.5 w-3.5" />}
-          onClick={handleRefresh}
-        >
-          Refresh
-        </Button>
+        <div className="flex shrink-0 items-center gap-2">
+          {headerActions}
+          <Button
+            size="sm"
+            variant="secondary"
+            loading={loading}
+            iconLeft={<Icon name="refresh" className="h-3.5 w-3.5" />}
+            onClick={handleRefresh}
+          >
+            {refreshLabel}
+          </Button>
+        </div>
       </CardHeader>
 
       <CardBody className="flex flex-col gap-3 pt-1">
@@ -147,6 +156,8 @@ export function PluginSettingsCard({
             ))}
           </div>
         )}
+
+        {children}
 
         <div className="flex flex-wrap items-center gap-1.5">
           {plugin.uiSlots.map((slot) => (

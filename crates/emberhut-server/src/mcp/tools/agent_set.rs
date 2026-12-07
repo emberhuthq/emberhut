@@ -200,7 +200,7 @@ mod tests {
         }
     }
 
-    fn names(set: &ToolSet) -> Vec<&'static str> {
+    fn names(set: &ToolSet) -> Vec<&str> {
         set.iter().map(AnyTool::name).collect()
     }
 

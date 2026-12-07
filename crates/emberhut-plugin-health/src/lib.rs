@@ -12,6 +12,7 @@ mod store;
 mod tools;
 
 use std::any::Any;
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use emberhut_api::health_today::HealthToday;
@@ -43,26 +44,26 @@ const HEALTH_HOOKS: &[HookKind] = &[HookKind::BeforeTurnContext, HookKind::OnTas
 
 const HEALTH_MIGRATIONS: &[MigrationMeta] = &[MigrationMeta {
     version: 1,
-    name: "health_tables",
+    name: Cow::Borrowed("health_tables"),
 }];
 
 const HEALTH_UI_SLOTS: &[UiSlotDecl] = &[
     UiSlotDecl {
         slot: PluginSlotKind::SettingsPanel,
-        slot_id: "health-settings",
-        title: "Personal Health",
-        description: Some(
+        slot_id: Cow::Borrowed("health-settings"),
+        title: Cow::Borrowed("Personal Health"),
+        description: Some(Cow::Borrowed(
             "Apple Health & Screen Time sync status, walk-task automation, and daily step goals.",
-        ),
-        route: Some("/api/plugins/health/summary"),
+        )),
+        route: Some(Cow::Borrowed("/api/plugins/health/summary")),
         priority: 55,
     },
     UiSlotDecl {
         slot: PluginSlotKind::SidebarSection,
-        slot_id: "health-sidebar",
-        title: "Health Today",
-        description: Some("Daily steps, exercise minutes, and walk targets."),
-        route: Some("/api/plugins/health/summary"),
+        slot_id: Cow::Borrowed("health-sidebar"),
+        title: Cow::Borrowed("Health Today"),
+        description: Some(Cow::Borrowed("Daily steps, exercise minutes, and walk targets.")),
+        route: Some(Cow::Borrowed("/api/plugins/health/summary")),
         priority: 40,
     },
 ];
@@ -71,16 +72,18 @@ const HEALTH_SETTINGS_SCHEMA: &str = r#"{"type":"object","properties":{"turnCont
 
 /// Static microkernel manifest declared by [`HealthPlugin`].
 pub const HEALTH_MANIFEST: PluginManifest = PluginManifest {
-    id: HEALTH_PLUGIN_ID,
-    name: "Personal Health",
-    version: env!("CARGO_PKG_VERSION"),
-    description: "Daily Apple Health summaries, Mac Screen Time totals, automatic walk-task \
+    id: Cow::Borrowed(HEALTH_PLUGIN_ID),
+    name: Cow::Borrowed("Personal Health"),
+    version: Cow::Borrowed(env!("CARGO_PKG_VERSION")),
+    description: Cow::Borrowed(
+        "Daily Apple Health summaries, Mac Screen Time totals, automatic walk-task \
                   closure, and optional turn-context cues.",
-    capabilities: HEALTH_CAPABILITIES,
-    hooks: HEALTH_HOOKS,
-    migrations: HEALTH_MIGRATIONS,
-    ui_slots: HEALTH_UI_SLOTS,
-    settings_schema: Some(HEALTH_SETTINGS_SCHEMA),
+    ),
+    capabilities: Cow::Borrowed(HEALTH_CAPABILITIES),
+    hooks: Cow::Borrowed(HEALTH_HOOKS),
+    migrations: Cow::Borrowed(HEALTH_MIGRATIONS),
+    ui_slots: Cow::Borrowed(HEALTH_UI_SLOTS),
+    settings_schema: Some(Cow::Borrowed(HEALTH_SETTINGS_SCHEMA)),
     default_enabled: true,
 };
 
@@ -196,7 +199,7 @@ mod tests {
     fn manifest_declares_expected_id_capabilities_hooks_and_slots() {
         let plugin = HealthPlugin::new();
         let manifest = plugin.manifest();
-        assert!(is_valid_plugin_id(manifest.id));
+        assert!(is_valid_plugin_id(&manifest.id));
         assert_eq!(manifest.id, "health");
         assert!(manifest.default_enabled);
         assert!(manifest.has_capability(Capability::ReadHealth));

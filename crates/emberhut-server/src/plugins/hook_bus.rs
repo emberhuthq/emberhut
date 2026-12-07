@@ -48,14 +48,14 @@ impl Default for HookBusConfig {
 }
 
 struct HookEntry<T: ?Sized> {
-    plugin_id: &'static str,
+    plugin_id: Arc<str>,
     hook: Arc<T>,
 }
 
 impl<T: ?Sized> Clone for HookEntry<T> {
     fn clone(&self) -> Self {
         Self {
-            plugin_id: self.plugin_id,
+            plugin_id: Arc::clone(&self.plugin_id),
             hook: Arc::clone(&self.hook),
         }
     }
@@ -101,25 +101,57 @@ impl HookBus {
     }
 
     /// Registers validated hook implementations belonging to `plugin_id`.
-    pub fn register_from(&self, plugin_id: &'static str, registrations: HookRegistrations) {
+    pub fn register_from(&self, plugin_id: impl Into<Arc<str>>, registrations: HookRegistrations) {
+        let plugin_id: Arc<str> = plugin_id.into();
         let mut slots = self
             .slots
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         for hook in registrations.before_turn_context {
-            slots
-                .before_turn_context
-                .push(HookEntry { plugin_id, hook });
+            slots.before_turn_context.push(HookEntry {
+                plugin_id: Arc::clone(&plugin_id),
+                hook,
+            });
         }
         for hook in registrations.after_turn {
-            slots.after_turn.push(HookEntry { plugin_id, hook });
+            slots.after_turn.push(HookEntry {
+                plugin_id: Arc::clone(&plugin_id),
+                hook,
+            });
         }
         for hook in registrations.on_task_event {
-            slots.on_task_event.push(HookEntry { plugin_id, hook });
+            slots.on_task_event.push(HookEntry {
+                plugin_id: Arc::clone(&plugin_id),
+                hook,
+            });
         }
         for hook in registrations.on_signal_event {
-            slots.on_signal_event.push(HookEntry { plugin_id, hook });
+            slots.on_signal_event.push(HookEntry {
+                plugin_id: Arc::clone(&plugin_id),
+                hook,
+            });
         }
+    }
+
+    /// Removes all hook registrations belonging to `plugin_id` (used when disabling or
+    /// uninstalling a dynamic plugin).
+    pub fn unregister_plugin(&self, plugin_id: &str) {
+        let mut slots = self
+            .slots
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        slots
+            .before_turn_context
+            .retain(|entry| entry.plugin_id.as_ref() != plugin_id);
+        slots
+            .after_turn
+            .retain(|entry| entry.plugin_id.as_ref() != plugin_id);
+        slots
+            .on_task_event
+            .retain(|entry| entry.plugin_id.as_ref() != plugin_id);
+        slots
+            .on_signal_event
+            .retain(|entry| entry.plugin_id.as_ref() != plugin_id);
     }
 
     /// Returns `true` when at least one `before_turn_context` hook is registered.
@@ -187,12 +219,12 @@ impl HookBus {
         let mut pending_plugins = std::collections::HashSet::new();
 
         for entry in entries {
-            if self.health.is_circuit_open(entry.plugin_id) {
+            if self.health.is_circuit_open(entry.plugin_id.as_ref()) {
                 continue;
             }
-            pending_plugins.insert(entry.plugin_id);
+            pending_plugins.insert(Arc::clone(&entry.plugin_id));
             let input_clone = input.clone();
-            let plugin_id = entry.plugin_id;
+            let plugin_id = Arc::clone(&entry.plugin_id);
             let hook = Arc::clone(&entry.hook);
             set.spawn(async move {
                 let inner =
@@ -215,14 +247,14 @@ impl HookBus {
                 while let Some(res) = set.join_next().await {
                     match res {
                         Ok((plugin_id, Ok(frames))) => {
-                            pending_plugins.remove(plugin_id);
-                            self.health.record_success(plugin_id);
+                            pending_plugins.remove(plugin_id.as_ref());
+                            self.health.record_success(plugin_id.as_ref());
                             collected.extend(frames);
                         }
                         Ok((plugin_id, Err(reason))) => {
-                            pending_plugins.remove(plugin_id);
-                            tracing::warn!(plugin = plugin_id, %reason, "before_turn_context hook failed");
-                            self.health.record_failure(plugin_id, reason);
+                            pending_plugins.remove(plugin_id.as_ref());
+                            tracing::warn!(plugin = %plugin_id, %reason, "before_turn_context hook failed");
+                            self.health.record_failure(plugin_id.as_ref(), reason);
                         }
                         Err(join_err) => {
                             tracing::error!(error = %join_error_text(join_err), "before_turn_context wrapper task failed");
@@ -237,11 +269,11 @@ impl HookBus {
             set.abort_all();
             for plugin_id in pending_plugins {
                 tracing::warn!(
-                    plugin = plugin_id,
+                    plugin = %plugin_id,
                     "before_turn_context exceeded total phase cap"
                 );
                 self.health
-                    .record_failure(plugin_id, "before_turn_context exceeded total phase cap");
+                    .record_failure(plugin_id.as_ref(), "before_turn_context exceeded total phase cap");
             }
         }
 
@@ -265,25 +297,25 @@ impl HookBus {
         }
         let shared = Arc::new(event);
         for entry in entries {
-            if self.health.is_circuit_open(entry.plugin_id) {
+            if self.health.is_circuit_open(entry.plugin_id.as_ref()) {
                 continue;
             }
-            let plugin_id = entry.plugin_id;
+            let plugin_id = Arc::clone(&entry.plugin_id);
             let hook = Arc::clone(&entry.hook);
             let event = Arc::clone(&shared);
             let health = self.health.clone();
             self.tracker.spawn(async move {
                 let res = tokio::spawn(async move { hook.after_turn(&event).await }).await;
                 match res {
-                    Ok(Ok(())) => health.record_success(plugin_id),
+                    Ok(Ok(())) => health.record_success(plugin_id.as_ref()),
                     Ok(Err(err)) => {
-                        tracing::warn!(plugin = plugin_id, %err, "after_turn hook failed");
-                        health.record_failure(plugin_id, err.to_string());
+                        tracing::warn!(plugin = %plugin_id, %err, "after_turn hook failed");
+                        health.record_failure(plugin_id.as_ref(), err.to_string());
                     }
                     Err(join_err) => {
                         let msg = format!("after_turn panicked: {}", join_error_text(join_err));
-                        tracing::error!(plugin = plugin_id, %msg);
-                        health.record_failure(plugin_id, msg);
+                        tracing::error!(plugin = %plugin_id, %msg);
+                        health.record_failure(plugin_id.as_ref(), msg);
                     }
                 }
             });
@@ -306,25 +338,25 @@ impl HookBus {
         }
         let shared = Arc::new(event);
         for entry in entries {
-            if self.health.is_circuit_open(entry.plugin_id) {
+            if self.health.is_circuit_open(entry.plugin_id.as_ref()) {
                 continue;
             }
-            let plugin_id = entry.plugin_id;
+            let plugin_id = Arc::clone(&entry.plugin_id);
             let hook = Arc::clone(&entry.hook);
             let event = Arc::clone(&shared);
             let health = self.health.clone();
             self.tracker.spawn(async move {
                 let res = tokio::spawn(async move { hook.on_task_event(&event).await }).await;
                 match res {
-                    Ok(Ok(())) => health.record_success(plugin_id),
+                    Ok(Ok(())) => health.record_success(plugin_id.as_ref()),
                     Ok(Err(err)) => {
-                        tracing::warn!(plugin = plugin_id, %err, "on_task_event hook failed");
-                        health.record_failure(plugin_id, err.to_string());
+                        tracing::warn!(plugin = %plugin_id, %err, "on_task_event hook failed");
+                        health.record_failure(plugin_id.as_ref(), err.to_string());
                     }
                     Err(join_err) => {
                         let msg = format!("on_task_event panicked: {}", join_error_text(join_err));
-                        tracing::error!(plugin = plugin_id, %msg);
-                        health.record_failure(plugin_id, msg);
+                        tracing::error!(plugin = %plugin_id, %msg);
+                        health.record_failure(plugin_id.as_ref(), msg);
                     }
                 }
             });
@@ -347,26 +379,26 @@ impl HookBus {
         }
         let shared = Arc::new(event);
         for entry in entries {
-            if self.health.is_circuit_open(entry.plugin_id) {
+            if self.health.is_circuit_open(entry.plugin_id.as_ref()) {
                 continue;
             }
-            let plugin_id = entry.plugin_id;
+            let plugin_id = Arc::clone(&entry.plugin_id);
             let hook = Arc::clone(&entry.hook);
             let event = Arc::clone(&shared);
             let health = self.health.clone();
             self.tracker.spawn(async move {
                 let res = tokio::spawn(async move { hook.on_signal_event(&event).await }).await;
                 match res {
-                    Ok(Ok(())) => health.record_success(plugin_id),
+                    Ok(Ok(())) => health.record_success(plugin_id.as_ref()),
                     Ok(Err(err)) => {
-                        tracing::warn!(plugin = plugin_id, %err, "on_signal_event hook failed");
-                        health.record_failure(plugin_id, err.to_string());
+                        tracing::warn!(plugin = %plugin_id, %err, "on_signal_event hook failed");
+                        health.record_failure(plugin_id.as_ref(), err.to_string());
                     }
                     Err(join_err) => {
                         let msg =
                             format!("on_signal_event panicked: {}", join_error_text(join_err));
-                        tracing::error!(plugin = plugin_id, %msg);
-                        health.record_failure(plugin_id, msg);
+                        tracing::error!(plugin = %plugin_id, %msg);
+                        health.record_failure(plugin_id.as_ref(), msg);
                     }
                 }
             });
@@ -395,7 +427,7 @@ pub fn pack_context_frames(mut frames: Vec<ContextFrame>, budget: u32) -> Vec<Co
     frames.sort_by(|a, b| {
         b.priority
             .cmp(&a.priority)
-            .then_with(|| a.source_plugin.cmp(b.source_plugin))
+            .then_with(|| a.source_plugin.cmp(&b.source_plugin))
             .then_with(|| a.id.cmp(&b.id))
     });
     let mut used = 0_u32;
@@ -425,7 +457,7 @@ pub fn format_context_frames(frames: &[ContextFrame]) -> String {
     let mut out = String::from("[Plugin Context]");
     for frame in frames {
         out.push_str("\n- (");
-        out.push_str(frame.source_plugin);
+        out.push_str(frame.source_plugin.as_ref());
         out.push(':');
         out.push_str(&frame.id);
         out.push_str(") ");

@@ -106,6 +106,27 @@ impl ToolRegistry {
         Ok(())
     }
 
+    /// Removes every registered tool owned by `plugin_id` (used when disabling or uninstalling
+    /// a dynamic plugin).
+    pub fn unregister_plugin(&self, plugin_id: &str) {
+        let mut guard = self
+            .state
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let removed_names: Vec<String> = guard
+            .registered
+            .iter()
+            .filter(|entry| entry.plugin_id == plugin_id)
+            .map(|entry| entry.tool.name().to_owned())
+            .collect();
+        guard
+            .registered
+            .retain(|entry| entry.plugin_id != plugin_id);
+        for name in removed_names {
+            guard.known_names.remove(&name);
+        }
+    }
+
     fn tools_for_scope(&self, scope: ToolScope) -> Vec<Box<dyn AnyTool>> {
         let guard = self
             .state
@@ -204,11 +225,11 @@ impl std::fmt::Debug for PluginToolAdapter {
 }
 
 impl AnyTool for PluginToolAdapter {
-    fn name(&self) -> &'static str {
+    fn name(&self) -> &str {
         self.inner.name()
     }
 
-    fn description(&self) -> &'static str {
+    fn description(&self) -> &str {
         self.inner.description()
     }
 

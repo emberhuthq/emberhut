@@ -1,6 +1,7 @@
 //! Stateful service coordinating `bunyan_focus::FocusEngine`, scoped SQLite persistence,
 //! capability-gated kernel readers, and `KernelEventPublisher`.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -393,7 +394,7 @@ impl FocusService {
 
         Ok(vec![ContextFrame {
             id: format!("focus-room-{}", input.room.get()),
-            source_plugin: FOCUS_PLUGIN_ID,
+            source_plugin: Cow::Borrowed(FOCUS_PLUGIN_ID),
             priority: 200,
             estimated_tokens: estimated,
             content,

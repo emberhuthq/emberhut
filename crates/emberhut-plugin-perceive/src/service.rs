@@ -2,6 +2,7 @@
 //! decoupled `calibration.json` / `SHA-256` manifest loading, `PerceiveBackend` (`LocalLlamaCpp`
 //! / `HostedHttp`), scoped SQLite persistence, and `KernelEventPublisher`.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -407,7 +408,7 @@ impl PerceiveService {
 
         Ok(vec![ContextFrame {
             id: format!("perceive-room-{}", input.room.get()),
-            source_plugin: PERCEIVE_PLUGIN_ID,
+            source_plugin: Cow::Borrowed(PERCEIVE_PLUGIN_ID),
             priority: 160,
             estimated_tokens: estimated,
             content,

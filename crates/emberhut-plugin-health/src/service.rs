@@ -1,6 +1,7 @@
 //! Stateful coordinator for `HealthPlugin` over `PluginStoreHandle`, read-only
 //! `HealthReader`, zero-I/O `before_turn_context` cache, and `KernelEventPublisher`.
 
+use std::borrow::Cow;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, PoisonError, RwLock};
 
@@ -310,7 +311,7 @@ impl HealthPluginService {
             .fetch_add(1, Ordering::Relaxed);
         vec![ContextFrame {
             id: "health-today".to_owned(),
-            source_plugin: HEALTH_PLUGIN_ID,
+            source_plugin: Cow::Borrowed(HEALTH_PLUGIN_ID),
             priority: 40,
             estimated_tokens,
             content,

@@ -7,6 +7,7 @@
     reason = "integration test assertions exercise multiple end-to-end plugin flows concisely"
 )]
 
+use std::borrow::Cow;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -68,22 +69,22 @@ const DEMO_HOOKS: &[HookKind] = &[
 
 const DEMO_MIGRATIONS: &[MigrationMeta] = &[MigrationMeta {
     version: 1,
-    name: "create_notes",
+    name: Cow::Borrowed("create_notes"),
 }];
 
 const DEMO_UI_SLOTS: &[UiSlotDecl] = &[
     UiSlotDecl {
         slot: PluginSlotKind::ChatRightRail,
-        slot_id: "demo-rail",
-        title: "Demo Context Rail",
-        description: Some("Displays demo plugin insights next to chat."),
-        route: Some("/api/plugins/demo/ping"),
+        slot_id: Cow::Borrowed("demo-rail"),
+        title: Cow::Borrowed("Demo Context Rail"),
+        description: Some(Cow::Borrowed("Displays demo plugin insights next to chat.")),
+        route: Some(Cow::Borrowed("/api/plugins/demo/ping")),
         priority: 20,
     },
     UiSlotDecl {
         slot: PluginSlotKind::TaskBadge,
-        slot_id: "demo-badge",
-        title: "Demo Task Badge",
+        slot_id: Cow::Borrowed("demo-badge"),
+        title: Cow::Borrowed("Demo Task Badge"),
         description: None,
         route: None,
         priority: 10,
@@ -91,15 +92,17 @@ const DEMO_UI_SLOTS: &[UiSlotDecl] = &[
 ];
 
 const DEMO_MANIFEST: PluginManifest = PluginManifest {
-    id: "demo",
-    name: "Demo Plugin",
-    version: "0.1.0",
-    description: "End-to-end fixture plugin exercising every microkernel primitive.",
-    capabilities: DEMO_CAPABILITIES,
-    hooks: DEMO_HOOKS,
-    migrations: DEMO_MIGRATIONS,
-    ui_slots: DEMO_UI_SLOTS,
-    settings_schema: Some(r#"{"type":"object","properties":{"label":{"type":"string"}}}"#),
+    id: Cow::Borrowed("demo"),
+    name: Cow::Borrowed("Demo Plugin"),
+    version: Cow::Borrowed("0.1.0"),
+    description: Cow::Borrowed("End-to-end fixture plugin exercising every microkernel primitive."),
+    capabilities: Cow::Borrowed(DEMO_CAPABILITIES),
+    hooks: Cow::Borrowed(DEMO_HOOKS),
+    migrations: Cow::Borrowed(DEMO_MIGRATIONS),
+    ui_slots: Cow::Borrowed(DEMO_UI_SLOTS),
+    settings_schema: Some(Cow::Borrowed(
+        r#"{"type":"object","properties":{"label":{"type":"string"}}}"#,
+    )),
     default_enabled: true,
 };
 
@@ -146,7 +149,7 @@ impl BeforeTurnContextHook for DemoHooks {
             Ok(vec![
                 ContextFrame {
                     id: "b-low".to_owned(),
-                    source_plugin: "demo",
+                    source_plugin: Cow::Borrowed("demo"),
                     priority: 10,
                     estimated_tokens: 150,
                     content: "Secondary demo frame".to_owned(),
@@ -154,7 +157,7 @@ impl BeforeTurnContextHook for DemoHooks {
                 },
                 ContextFrame {
                     id: "a-high".to_owned(),
-                    source_plugin: "demo",
+                    source_plugin: Cow::Borrowed("demo"),
                     priority: 90,
                     estimated_tokens: 50,
                     content: "Primary demo frame".to_owned(),
@@ -162,7 +165,7 @@ impl BeforeTurnContextHook for DemoHooks {
                 },
                 ContextFrame {
                     id: "c-too-big".to_owned(),
-                    source_plugin: "demo",
+                    source_plugin: Cow::Borrowed("demo"),
                     priority: 5,
                     estimated_tokens: 50_000,
                     content: "Should exceed budget".to_owned(),
@@ -440,14 +443,14 @@ struct SlowContextPlugin {
 const SLOW_CAPS: &[Capability] = &[Capability::InjectTurnContext];
 const SLOW_HOOKS: &[HookKind] = &[HookKind::BeforeTurnContext];
 const SLOW_MANIFEST: PluginManifest = PluginManifest {
-    id: "slow-ctx",
-    name: "Slow Context",
-    version: "0.1.0",
-    description: "Sleeps past per_plugin_timeout.",
-    capabilities: SLOW_CAPS,
-    hooks: SLOW_HOOKS,
-    migrations: &[],
-    ui_slots: &[],
+    id: Cow::Borrowed("slow-ctx"),
+    name: Cow::Borrowed("Slow Context"),
+    version: Cow::Borrowed("0.1.0"),
+    description: Cow::Borrowed("Sleeps past per_plugin_timeout."),
+    capabilities: Cow::Borrowed(SLOW_CAPS),
+    hooks: Cow::Borrowed(SLOW_HOOKS),
+    migrations: Cow::Borrowed(&[]),
+    ui_slots: Cow::Borrowed(&[]),
     settings_schema: None,
     default_enabled: true,
 };
@@ -464,7 +467,7 @@ impl BeforeTurnContextHook for SlowHook {
             tokio::time::sleep(self.0).await;
             Ok(vec![ContextFrame {
                 id: "late".to_owned(),
-                source_plugin: "slow-ctx",
+                source_plugin: Cow::Borrowed("slow-ctx"),
                 priority: 100,
                 estimated_tokens: 10,
                 content: "Too late".to_owned(),
@@ -494,14 +497,14 @@ struct AlphaFastContextPlugin;
 const ALPHA_CAPS: &[Capability] = &[Capability::InjectTurnContext];
 const ALPHA_HOOKS: &[HookKind] = &[HookKind::BeforeTurnContext];
 const ALPHA_MANIFEST: PluginManifest = PluginManifest {
-    id: "alpha-ctx",
-    name: "Alpha Context",
-    version: "0.1.0",
-    description: "Fast high-priority peer for tie-break ordering.",
-    capabilities: ALPHA_CAPS,
-    hooks: ALPHA_HOOKS,
-    migrations: &[],
-    ui_slots: &[],
+    id: Cow::Borrowed("alpha-ctx"),
+    name: Cow::Borrowed("Alpha Context"),
+    version: Cow::Borrowed("0.1.0"),
+    description: Cow::Borrowed("Fast high-priority peer for tie-break ordering."),
+    capabilities: Cow::Borrowed(ALPHA_CAPS),
+    hooks: Cow::Borrowed(ALPHA_HOOKS),
+    migrations: Cow::Borrowed(&[]),
+    ui_slots: Cow::Borrowed(&[]),
     settings_schema: None,
     default_enabled: true,
 };
@@ -517,7 +520,7 @@ impl BeforeTurnContextHook for AlphaHook {
         Box::pin(async {
             Ok(vec![ContextFrame {
                 id: "z-same-prio".to_owned(),
-                source_plugin: "alpha-ctx",
+                source_plugin: Cow::Borrowed("alpha-ctx"),
                 priority: 90,
                 estimated_tokens: 20,
                 content: "Alpha equal-priority context".to_owned(),
@@ -547,14 +550,14 @@ struct PanickingAfterTurnPlugin;
 const PANIC_CAPS: &[Capability] = &[Capability::ObserveTurns];
 const PANIC_HOOKS: &[HookKind] = &[HookKind::AfterTurn];
 const PANIC_MANIFEST: PluginManifest = PluginManifest {
-    id: "panic-after",
-    name: "Panic After Turn",
-    version: "0.1.0",
-    description: "Panics in after_turn to test containment and health tracking.",
-    capabilities: PANIC_CAPS,
-    hooks: PANIC_HOOKS,
-    migrations: &[],
-    ui_slots: &[],
+    id: Cow::Borrowed("panic-after"),
+    name: Cow::Borrowed("Panic After Turn"),
+    version: Cow::Borrowed("0.1.0"),
+    description: Cow::Borrowed("Panics in after_turn to test containment and health tracking."),
+    capabilities: Cow::Borrowed(PANIC_CAPS),
+    hooks: Cow::Borrowed(PANIC_HOOKS),
+    migrations: Cow::Borrowed(&[]),
+    ui_slots: Cow::Borrowed(&[]),
     settings_schema: None,
     default_enabled: true,
 };
@@ -620,14 +623,14 @@ struct DuplicateToolPlugin {
 
 const DUP_TOOL_CAPS: &[Capability] = &[Capability::RegisterTools];
 const DUP_TOOL_MANIFEST: PluginManifest = PluginManifest {
-    id: "dup-tool",
-    name: "Dup Tool",
-    version: "0.1.0",
-    description: "Registers a colliding tool name.",
-    capabilities: DUP_TOOL_CAPS,
-    hooks: &[],
-    migrations: &[],
-    ui_slots: &[],
+    id: Cow::Borrowed("dup-tool"),
+    name: Cow::Borrowed("Dup Tool"),
+    version: Cow::Borrowed("0.1.0"),
+    description: Cow::Borrowed("Registers a colliding tool name."),
+    capabilities: Cow::Borrowed(DUP_TOOL_CAPS),
+    hooks: Cow::Borrowed(&[]),
+    migrations: Cow::Borrowed(&[]),
+    ui_slots: Cow::Borrowed(&[]),
     settings_schema: None,
     default_enabled: true,
 };
@@ -673,14 +676,14 @@ impl EmberhutPlugin for DuplicateToolPlugin {
 struct UndeclaredRoutesPlugin;
 
 const UNDECLARED_MANIFEST: PluginManifest = PluginManifest {
-    id: "undeclared",
-    name: "Undeclared",
-    version: "0.1.0",
-    description: "Tries to mount routes without RegisterRoutes capability.",
-    capabilities: &[],
-    hooks: &[],
-    migrations: &[],
-    ui_slots: &[],
+    id: Cow::Borrowed("undeclared"),
+    name: Cow::Borrowed("Undeclared"),
+    version: Cow::Borrowed("0.1.0"),
+    description: Cow::Borrowed("Tries to mount routes without RegisterRoutes capability."),
+    capabilities: Cow::Borrowed(&[]),
+    hooks: Cow::Borrowed(&[]),
+    migrations: Cow::Borrowed(&[]),
+    ui_slots: Cow::Borrowed(&[]),
     settings_schema: None,
     default_enabled: true,
 };
@@ -774,17 +777,17 @@ async fn plugin_registry_rejects_bad_ddl_undeclared_capabilities_and_duplicate_t
     // Unprefixed SQL DDL is rejected during boot migrations.
     let bad_unprefixed = Arc::new(BadDdlPlugin {
         manifest: PluginManifest {
-            id: "bad-ddl",
-            name: "Bad DDL",
-            version: "0.1.0",
-            description: "Creates unprefixed table",
-            capabilities: &[Capability::PluginStorage],
-            hooks: &[],
-            migrations: &[MigrationMeta {
+            id: Cow::Borrowed("bad-ddl"),
+            name: Cow::Borrowed("Bad DDL"),
+            version: Cow::Borrowed("0.1.0"),
+            description: Cow::Borrowed("Creates unprefixed table"),
+            capabilities: Cow::Borrowed(&[Capability::PluginStorage]),
+            hooks: Cow::Borrowed(&[]),
+            migrations: Cow::Borrowed(&[MigrationMeta {
                 version: 1,
-                name: "bad",
-            }],
-            ui_slots: &[],
+                name: Cow::Borrowed("bad"),
+            }]),
+            ui_slots: Cow::Borrowed(&[]),
             settings_schema: None,
             default_enabled: true,
         },
@@ -807,17 +810,17 @@ async fn plugin_registry_rejects_bad_ddl_undeclared_capabilities_and_duplicate_t
     // Foreign plugin prefix DDL is also rejected.
     let bad_foreign = Arc::new(BadDdlPlugin {
         manifest: PluginManifest {
-            id: "bad-foreign",
-            name: "Bad Foreign DDL",
-            version: "0.1.0",
-            description: "Creates another plugin's table",
-            capabilities: &[Capability::PluginStorage],
-            hooks: &[],
-            migrations: &[MigrationMeta {
+            id: Cow::Borrowed("bad-foreign"),
+            name: Cow::Borrowed("Bad Foreign DDL"),
+            version: Cow::Borrowed("0.1.0"),
+            description: Cow::Borrowed("Creates another plugin's table"),
+            capabilities: Cow::Borrowed(&[Capability::PluginStorage]),
+            hooks: Cow::Borrowed(&[]),
+            migrations: Cow::Borrowed(&[MigrationMeta {
                 version: 1,
-                name: "bad",
-            }],
-            ui_slots: &[],
+                name: Cow::Borrowed("bad"),
+            }]),
+            ui_slots: Cow::Borrowed(&[]),
             settings_schema: None,
             default_enabled: true,
         },
@@ -928,7 +931,7 @@ async fn before_turn_context_enforces_timeouts_budget_ordering_and_injects_into_
     // 50_000-token frame is excluded; slow-ctx frame is dropped on timeout.
     let ordered: Vec<(&str, &str)> = frames
         .iter()
-        .map(|f| (f.source_plugin, f.id.as_str()))
+        .map(|f| (f.source_plugin.as_ref(), f.id.as_str()))
         .collect();
     assert_eq!(
         ordered,

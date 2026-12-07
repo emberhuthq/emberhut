@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   ChromePairing,
   ChromeProfile,
@@ -35,6 +35,8 @@ import {
   PREVIEW_WHATSAPP,
 } from "@/features/phase4PreviewData.ts";
 import { getDesktopBridge } from "@/platform/bridge.ts";
+const LazyExternalPluginsPanel = lazy(() => import("@/plugins/external/ExternalPluginsPanel.tsx"));
+import { PluginErrorBoundary } from "@/plugins/PluginErrorBoundary.tsx";
 import { PluginSlot } from "@/plugins/PluginSlot.tsx";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 import {
@@ -1504,6 +1506,15 @@ export function SettingsConnectionsPane({ initialPluginId }: SettingsConnections
           </CardBody>
         </Card>
       )}
+
+      {(category === "all" || category === "mcp") &&
+        (!hasQuery || "external plugins loopback out-of-process".includes(searchQuery.trim().toLowerCase())) && (
+          <PluginErrorBoundary pluginId="external-plugins" pluginName="External Plugins" slotId="connections-external-plugins">
+            <Suspense fallback={null}>
+              <LazyExternalPluginsPanel />
+            </Suspense>
+          </PluginErrorBoundary>
+        )}
 
       <PluginSlot slot="settings.panel" context={{ pane: "connections" }} />
 

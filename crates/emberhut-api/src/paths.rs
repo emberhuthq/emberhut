@@ -524,6 +524,24 @@ pub const APPROVALS_SLACK: &str = "/api/approvals/slack";
 pub const APPROVE_PAGE: &str = "/approve/{token}";
 /// `GET`: registered microkernel plugins, their health, routes, and UI slots ([`crate::plugins::PluginsPage`]).
 pub const PLUGINS: &str = "/api/plugins";
+/// `GET`: installed external out-of-process plugins ([`crate::plugins::ExternalPluginsPage`]).
+pub const EXTERNAL_PLUGINS: &str = "/api/plugins/external";
+/// `POST`: probe a loopback external plugin manifest and optionally install it fail-closed
+/// ([`crate::plugins::InstallExternalPluginRequest`] → [`crate::plugins::InstallExternalPluginResponse`]).
+pub const EXTERNAL_PLUGIN_INSTALL: &str = "/api/plugins/external/install";
+/// `PATCH`: enable/disable or update config of an installed external plugin
+/// ([`crate::plugins::UpdateExternalPluginRequest`] → [`crate::plugins::ExternalPluginRecord`]);
+/// `DELETE`: uninstall it ([`crate::plugins::DeleteExternalPluginResponse`]).
+pub const EXTERNAL_PLUGIN: &str = "/api/plugins/external/{id}";
+/// `POST`: explicitly approve declared capabilities for an external plugin
+/// ([`crate::plugins::ApproveExternalPluginRequest`] → [`crate::plugins::ExternalPluginRecord`]).
+pub const EXTERNAL_PLUGIN_APPROVE: &str = "/api/plugins/external/{id}/approve";
+/// `POST`: run a live loopback health & manifest probe for an installed external plugin
+/// ([`crate::plugins::ProbeExternalPluginResponse`]).
+pub const EXTERNAL_PLUGIN_PROBE: &str = "/api/plugins/external/{id}/probe";
+/// `POST`: capability-checked scoped HTTP proxy to an enabled, approved external plugin
+/// ([`crate::plugins::ExternalPluginProxyRequest`] → [`crate::plugins::ExternalPluginProxyResponse`]).
+pub const EXTERNAL_PLUGIN_PROXY: &str = "/api/plugins/external/{id}/proxy";
 
 /// [`AGENT`] for agent `id`.
 #[must_use]
@@ -566,4 +584,28 @@ pub fn approval_withdraw(id: crate::ids::ApprovalId) -> String {
 #[must_use]
 pub fn approval_use(id: crate::ids::ApprovalId) -> String {
     format!("{APPROVALS}/{id}/use")
+}
+
+/// [`EXTERNAL_PLUGIN`] for plugin `id`.
+#[must_use]
+pub fn external_plugin(id: &str) -> String {
+    format!("{EXTERNAL_PLUGINS}/{id}")
+}
+
+/// [`EXTERNAL_PLUGIN_APPROVE`] for plugin `id`.
+#[must_use]
+pub fn external_plugin_approve(id: &str) -> String {
+    format!("{EXTERNAL_PLUGINS}/{id}/approve")
+}
+
+/// [`EXTERNAL_PLUGIN_PROBE`] for plugin `id`.
+#[must_use]
+pub fn external_plugin_probe(id: &str) -> String {
+    format!("{EXTERNAL_PLUGINS}/{id}/probe")
+}
+
+/// [`EXTERNAL_PLUGIN_PROXY`] for plugin `id`.
+#[must_use]
+pub fn external_plugin_proxy(id: &str) -> String {
+    format!("{EXTERNAL_PLUGINS}/{id}/proxy")
 }

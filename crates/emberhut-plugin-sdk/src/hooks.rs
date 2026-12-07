@@ -1,5 +1,6 @@
 //! Typed lifecycle hook payloads, traits, and capability-checked `HookRegistrar`.
 
+use std::borrow::Cow;
 use std::fmt;
 use std::sync::Arc;
 
@@ -34,7 +35,7 @@ pub struct ContextFrame {
     /// Plugin-unique frame identifier used for deterministic tie-breaking.
     pub id: String,
     /// Contributing plugin identifier.
-    pub source_plugin: &'static str,
+    pub source_plugin: Cow<'static, str>,
     /// Priority score (higher packs earlier into `remaining_token_budget`).
     pub priority: u16,
     /// Estimated token cost checked against `remaining_token_budget`.
@@ -225,13 +226,13 @@ impl<'a> HookRegistrar<'a> {
     fn require(&self, hook: HookKind, capability: Capability) -> Result<(), PluginError> {
         if !self.manifest.has_hook(hook) {
             return Err(PluginError::HookNotDeclared {
-                plugin_id: self.manifest.id.to_owned(),
+                plugin_id: self.manifest.id.to_string(),
                 hook,
             });
         }
         if !self.manifest.has_capability(capability) {
             return Err(PluginError::CapabilityDenied {
-                plugin_id: self.manifest.id.to_owned(),
+                plugin_id: self.manifest.id.to_string(),
                 capability,
             });
         }

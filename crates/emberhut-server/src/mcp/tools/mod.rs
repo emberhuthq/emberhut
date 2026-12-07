@@ -417,9 +417,9 @@ impl ToolError {
 /// A tool of any argument type, as the endpoint lists and calls it.
 pub(crate) trait AnyTool: Send + Sync {
     /// Its name.
-    fn name(&self) -> &'static str;
+    fn name(&self) -> &str;
     /// Its description.
-    fn description(&self) -> &'static str;
+    fn description(&self) -> &str;
     /// Its arguments' JSON Schema.
     fn input_schema(&self) -> Value;
     /// Reads `args` as its arguments and runs it.
@@ -444,11 +444,11 @@ pub(crate) fn tool<T: Tool>(tool: T) -> Box<dyn AnyTool> {
 struct Typed<T>(T);
 
 impl<T: Tool> AnyTool for Typed<T> {
-    fn name(&self) -> &'static str {
+    fn name(&self) -> &str {
         self.0.name()
     }
 
-    fn description(&self) -> &'static str {
+    fn description(&self) -> &str {
         self.0.description()
     }
 
@@ -600,7 +600,8 @@ mod tests {
 
     #[test]
     fn a_family_room_gets_only_the_family_tools() {
-        let names: Vec<&str> = family_tools().iter().map(AnyTool::name).collect();
+        let tools = family_tools();
+        let names: Vec<&str> = tools.iter().map(AnyTool::name).collect();
         let mut sorted = names.clone();
         sorted.sort_unstable();
         let mut want = FAMILY_TOOLS.to_vec();
@@ -610,7 +611,8 @@ mod tests {
 
     #[test]
     fn a_runner_session_gets_only_its_task_and_plan_tools() {
-        let names: Vec<&str> = runner_tools().iter().map(AnyTool::name).collect();
+        let tools = runner_tools();
+        let names: Vec<&str> = tools.iter().map(AnyTool::name).collect();
         let mut sorted = names.clone();
         sorted.sort_unstable();
         let mut want = RUNNER_ROOM_TOOLS.to_vec();

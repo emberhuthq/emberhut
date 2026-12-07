@@ -145,6 +145,7 @@ function katexWoff2OnlyPlugin(): Plugin {
 
 export default defineConfig({
   base: "./",
+  esbuild: { target: "es2022", legalComments: "none" },
   plugins: [react(), tailwindcss(), phosphorCompactDefsPlugin(), katexWoff2OnlyPlugin()],
   resolve: {
     alias: {
@@ -153,6 +154,7 @@ export default defineConfig({
   },
   build: {
     outDir: "dist/renderer",
+    target: "es2022",
     emptyOutDir: true,
     sourcemap: false,
     assetsInlineLimit: (filePath) => (filePath.endsWith(".woff2") ? false : undefined),
