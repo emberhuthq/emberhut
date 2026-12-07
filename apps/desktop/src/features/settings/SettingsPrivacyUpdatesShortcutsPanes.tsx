@@ -257,7 +257,7 @@ export function SettingsAboutYouPane() {
             {factsPage.trials.map((trial) => (
               <div
                 key={trial.id}
-                className="flex flex-wrap items-center justify-between gap-2 rounded border border-[var(--eh-border-subtle)] p-2.5"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--eh-radius-md)] bg-[var(--eh-surface-raised)] p-2.5"
               >
                 <div className="min-w-0 flex-1">
                   <div className="text-list font-medium text-[var(--eh-text)]">{trial.text}</div>

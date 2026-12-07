@@ -45,7 +45,7 @@ export function AnchorThreadLine({ thread, align = "left", onOpen }: AnchorThrea
       </Text>
       {unread ? (
         <View style={[styles.badge, { backgroundColor: colors.accent }]}>
-          <Text variant="caption" weight="700" style={{ color: colors.onAccent }}>
+          <Text variant="caption" weight="600" style={{ color: colors.onAccent }}>
             {thread.unread}
           </Text>
         </View>

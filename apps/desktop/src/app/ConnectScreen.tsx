@@ -304,14 +304,14 @@ export function ConnectScreen({
             </Button>
 
             {statusMessage && (
-              <div className="flex items-center gap-2 rounded-[8px] bg-[var(--eh-success-soft)] px-3 py-2 text-caption text-[var(--eh-success-text)]">
+              <div className="flex items-center gap-2 rounded-[var(--eh-radius-md)] bg-[var(--eh-success-soft)] px-3 py-2 text-caption text-[var(--eh-success-text)]">
                 <Icon name="check-circle" className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>{statusMessage}</span>
               </div>
             )}
 
             {errorMessage && (
-              <div className="rounded-[8px] bg-[var(--eh-danger-soft)] px-3 py-2 text-caption text-[var(--eh-danger-text)]">
+              <div className="rounded-[var(--eh-radius-md)] bg-[var(--eh-danger-soft)] px-3 py-2 text-caption text-[var(--eh-danger-text)]">
                 {errorMessage}
               </div>
             )}

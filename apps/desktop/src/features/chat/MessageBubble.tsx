@@ -244,7 +244,7 @@ export function MessageBubble({
           key={`${ref.label}-${idx}`}
           type="button"
           onClick={() => handleRefClick(ref)}
-          className="inline-flex items-center gap-1.5 rounded-[8px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]/70 px-2.5 py-1 text-caption font-medium text-[var(--eh-accent)] transition-colors duration-150 hover:border-[var(--eh-border)] hover:bg-[var(--eh-hover)]"
+          className="inline-flex items-center gap-1.5 rounded-full border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]/70 px-2.5 py-1 text-caption font-medium text-[var(--eh-accent)] transition-colors duration-150 hover:border-[var(--eh-border)] hover:bg-[var(--eh-hover)]"
         >
           <Icon name="file-code" className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span>{ref.title ?? ref.label}</span>
@@ -262,7 +262,7 @@ export function MessageBubble({
           type="button"
           data-testid={`anchor-thread-${t.task}`}
           onClick={() => onNavigate({ kind: "task", taskId: t.task })}
-          className="inline-flex items-center gap-1.5 rounded-[8px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]/70 px-2.5 py-1 text-caption text-[var(--eh-text)] transition-colors duration-150 hover:border-[var(--eh-border)] hover:bg-[var(--eh-hover)]"
+          className="inline-flex items-center gap-1.5 rounded-full border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]/70 px-2.5 py-1 text-caption text-[var(--eh-text)] transition-colors duration-150 hover:border-[var(--eh-border)] hover:bg-[var(--eh-hover)]"
         >
           <Icon
             name={t.status === "working" ? "loader" : "git-branch"}

@@ -94,7 +94,7 @@ function TreeItemRow({
         type="button"
         onClick={() => onOpenTask(node.id)}
         style={{ paddingLeft: `${10 + depth * 18}px` }}
-        className="flex items-start gap-2 rounded-[8px] py-1.5 pr-2.5 text-left transition-colors hover:bg-[var(--eh-hover)]"
+        className="flex items-start gap-2 rounded-[var(--eh-radius-row)] py-1.5 pr-2.5 text-left transition-colors hover:bg-[var(--eh-hover)]"
       >
         <span className="mt-0.5">
           <AreaStageIcon state={node.state} scheduled={scheduledIds.has(node.id)} />
@@ -191,7 +191,7 @@ export function AreaTreeView({ area, stageFilter, ownerFilter, scheduledIds, onO
       )}
 
       {area.findings.total > 0 && (
-        <div className="mt-1 rounded-[9px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] px-2.5 py-2">
+        <div className="mt-1 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] px-2.5 py-2">
           <button
             type="button"
             onClick={() => setFindingsOpen((v) => !v)}
@@ -258,7 +258,7 @@ export function AreaTreeView({ area, stageFilter, ownerFilter, scheduledIds, onO
                           key={f.id}
                           type="button"
                           onClick={() => onOpenTask(f.id)}
-                          className="flex items-center justify-between gap-2 rounded-[7px] px-2 py-1 text-left transition-colors hover:bg-[var(--eh-hover)]"
+                          className="flex items-center justify-between gap-2 rounded-[var(--eh-radius-sm)] px-2 py-1 text-left transition-colors hover:bg-[var(--eh-hover)]"
                         >
                           <div className="min-w-0 flex-1">
                             <div className="truncate text-caption text-[var(--eh-text)]">{f.title}</div>

@@ -127,7 +127,7 @@ export function GoalDetailPage({ goalId }: GoalDetailPageProps) {
                   return (
                     <div
                       key={todo.id}
-                      className="flex items-center justify-between gap-2 rounded-[8px] px-2 py-1.5 hover:bg-[var(--eh-hover)]"
+                      className="flex items-center justify-between gap-2 rounded-[var(--eh-radius-row)] px-2 py-1.5 hover:bg-[var(--eh-hover)]"
                     >
                       <div className="flex min-w-0 flex-1 items-center gap-2.5">
                         {mine ? (

@@ -145,7 +145,7 @@ export function HoldToConfirmButton({
             <View
               style={[styles.badge, { borderRadius: radius.pill, backgroundColor: `${colors.danger}26`, paddingHorizontal: spacing.sm }]}
             >
-              <Text variant="caption" weight="700" style={[styles.tnums, { color: colors.danger }]}>
+              <Text variant="caption" weight="600" style={[styles.tnums, { color: colors.danger }]}>
                 {durationLabel}
               </Text>
             </View>

@@ -13,7 +13,7 @@ function FileAttachmentChip({ file, mine, onClick }: { file: ChatFile; mine: boo
       type="button"
       onClick={onClick}
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-[8px] border px-2 py-1 text-caption font-medium transition-opacity hover:opacity-85",
+        "inline-flex items-center gap-1.5 rounded-full border px-2 py-1 text-caption font-medium transition-opacity hover:opacity-85",
         mine ? "border-white/25 bg-black/15 text-current" : "border-[var(--eh-border)] bg-[var(--eh-surface-raised)] text-[var(--eh-text)]",
       )}
     >

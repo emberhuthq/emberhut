@@ -202,7 +202,7 @@ describe("Question card", () => {
     const first = screen.getByTestId("question-option-1");
     fireEvent.click(first);
     expect(first).toHaveAttribute("aria-checked", "true");
-    expect(first.querySelector("span")?.className).toContain("bg-[var(--eh-text-primary)]");
+    expect(first.querySelector("span")?.className).toContain("bg-[var(--eh-brand)]");
 
     fireEvent.keyDown(document.body, { key: "2" });
     expect(screen.getByTestId("question-option-2")).toHaveAttribute("aria-checked", "true");

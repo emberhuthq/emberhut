@@ -75,7 +75,7 @@ export function LocusBar({ locus, agentName, counts, onChange }: LocusBarProps) 
             </Text>
             <Text
               variant="caption"
-              weight={selected ? "700" : "500"}
+              weight={selected ? "600" : "500"}
               style={[styles.count, { color: selected ? colors.text : colors.textTertiary }]}
             >
               {item.count}

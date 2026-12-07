@@ -49,7 +49,7 @@ export function TraceStepsList({ steps, cut, sessionId, onOpenSession }: TraceSt
             </div>
 
             {step.detail?.command && (
-              <div className="mt-2 flex items-center gap-1.5 rounded-[7px] bg-[var(--eh-bg)] px-2.5 py-1.5 font-mono text-caption text-[var(--eh-text)]">
+              <div className="mt-2 flex items-center gap-1.5 rounded-[var(--eh-radius-sm)] bg-[var(--eh-bg)] px-2.5 py-1.5 font-mono text-caption text-[var(--eh-text)]">
                 <Icon name="terminal" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-text-faint)]" />
                 <span className="truncate">{step.detail.command}</span>
                 {typeof step.detail.exit === "number" && (
@@ -86,7 +86,7 @@ export function TraceStepsList({ steps, cut, sessionId, onOpenSession }: TraceSt
                   {diffOpen ? "Hide diff" : "Show diff"}
                 </button>
                 {diffOpen && (
-                  <pre className="mt-1.5 max-h-40 overflow-auto rounded-[7px] bg-[var(--eh-bg)] p-2 font-mono text-micro text-[var(--eh-text-muted)]">
+                  <pre className="mt-1.5 max-h-40 overflow-auto rounded-[var(--eh-radius-sm)] bg-[var(--eh-bg)] p-2 font-mono text-micro text-[var(--eh-text-muted)]">
                     {step.detail?.diff}
                   </pre>
                 )}
@@ -94,7 +94,7 @@ export function TraceStepsList({ steps, cut, sessionId, onOpenSession }: TraceSt
             )}
 
             {step.detail?.output && (
-              <pre className="mt-2 max-h-40 overflow-auto rounded-[7px] bg-[var(--eh-bg)] p-2 font-mono text-micro text-[var(--eh-text-muted)]">
+              <pre className="mt-2 max-h-40 overflow-auto rounded-[var(--eh-radius-sm)] bg-[var(--eh-bg)] p-2 font-mono text-micro text-[var(--eh-text-muted)]">
                 {step.detail.output}
               </pre>
             )}

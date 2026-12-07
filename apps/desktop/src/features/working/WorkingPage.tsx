@@ -394,7 +394,7 @@ export function WorkingPage({ initialTab }: WorkingPageProps = {}) {
                   {activeWorkers.map((w) => (
                     <div
                       key={w.id}
-                      className="flex items-center justify-between gap-2 rounded-[8px] px-2 py-1.5 hover:bg-[var(--eh-hover)]"
+                      className="flex items-center justify-between gap-2 rounded-[var(--eh-radius-row)] px-2 py-1.5 hover:bg-[var(--eh-hover)]"
                     >
                       <div className="min-w-0">
                         <div className="truncate text-list font-medium text-[var(--eh-text)]">{w.title}</div>
@@ -592,7 +592,9 @@ export function WorkingPage({ initialTab }: WorkingPageProps = {}) {
         </Tabs>
 
         {problem && activeTab !== "scheduled" && (
-          <div className="rounded-[8px] bg-[var(--eh-danger-soft)] px-3 py-2 text-caption text-[var(--eh-danger-text)]">{problem}</div>
+          <div className="rounded-[var(--eh-radius-md)] bg-[var(--eh-danger-soft)] px-3 py-2 text-caption text-[var(--eh-danger-text)]">
+            {problem}
+          </div>
         )}
       </div>
 

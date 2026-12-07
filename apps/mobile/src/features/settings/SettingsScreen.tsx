@@ -245,7 +245,7 @@ function marked(row: Row, accent: string) {
     if (start < at) continue;
     parts.push(row.title.slice(at, start));
     parts.push(
-      <Text key={start} weight="700" style={{ color: accent }}>
+      <Text key={start} weight="600" style={{ color: accent }}>
         {row.title.slice(start, end)}
       </Text>,
     );

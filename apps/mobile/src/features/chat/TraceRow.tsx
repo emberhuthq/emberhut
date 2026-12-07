@@ -115,7 +115,7 @@ function TraceStepItem({ step }: { step: LiveStep }) {
           {mark === "done" ? (
             <Icon name="checkmark" size={12} color={colors.done} />
           ) : mark === "failed" ? (
-            <Text variant="caption" tone="danger" weight="700">
+            <Text variant="caption" tone="danger" weight="600">
               !
             </Text>
           ) : (

@@ -63,7 +63,6 @@ import { FolderIcon } from "@phosphor-icons/react/dist/csr/Folder";
 import { FolderOpenIcon } from "@phosphor-icons/react/dist/csr/FolderOpen";
 import { FolderPlusIcon } from "@phosphor-icons/react/dist/csr/FolderPlus";
 import { FrameCornersIcon } from "@phosphor-icons/react/dist/csr/FrameCorners";
-import { FunnelIcon } from "@phosphor-icons/react/dist/csr/Funnel";
 import { GearIcon } from "@phosphor-icons/react/dist/csr/Gear";
 import { GearSixIcon } from "@phosphor-icons/react/dist/csr/GearSix";
 import { GitBranchIcon } from "@phosphor-icons/react/dist/csr/GitBranch";
@@ -118,7 +117,6 @@ import { QuotesIcon } from "@phosphor-icons/react/dist/csr/Quotes";
 import { RadioButtonIcon } from "@phosphor-icons/react/dist/csr/RadioButton";
 import { RepeatIcon } from "@phosphor-icons/react/dist/csr/Repeat";
 import { RobotIcon } from "@phosphor-icons/react/dist/csr/Robot";
-import { RowsIcon } from "@phosphor-icons/react/dist/csr/Rows";
 import { SealCheckIcon } from "@phosphor-icons/react/dist/csr/SealCheck";
 import { ShareNetworkIcon } from "@phosphor-icons/react/dist/csr/ShareNetwork";
 import { ShieldIcon } from "@phosphor-icons/react/dist/csr/Shield";
@@ -202,7 +200,6 @@ export const ICON_MAP = {
   "circle-dashed": { component: CircleDashedIcon },
   "circle-dot": { component: RadioButtonIcon },
   "circle-help": { component: QuestionIcon },
-  "circle-minus": { component: MinusCircleIcon },
   "circle-user": { component: UserCircleIcon },
   "circle-x": { component: XCircleIcon },
   clock: { component: ClockIcon },
@@ -253,7 +250,6 @@ export const ICON_MAP = {
   list: { component: ListBulletsIcon },
   "list-checks": { component: ListChecksIcon },
   "list-end": { component: QueueIcon },
-  "list-filter": { component: FunnelIcon },
   loader: { component: CircleNotchIcon },
   lock: { component: LockIcon },
   "log-out": { component: SignOutIcon },
@@ -291,7 +287,6 @@ export const ICON_MAP = {
   repeat: { component: RepeatIcon },
   reply: { component: ArrowBendUpLeftIcon },
   "rotate-ccw": { component: ArrowCounterClockwiseIcon },
-  rows: { component: RowsIcon },
   search: { component: MagnifyingGlassIcon },
   send: { component: PaperPlaneRightIcon },
   server: { component: HardDrivesIcon },
@@ -323,7 +318,6 @@ export const ICON_MAP = {
   volume: { component: SpeakerHighIcon },
   "volume-x": { component: SpeakerSlashIcon },
   wand: { component: MagicWandIcon },
-  "wand-sparkles": { component: MagicWandIcon },
   "wifi-off": { component: WifiSlashIcon },
   wrench: { component: WrenchIcon },
   x: { component: XIcon },

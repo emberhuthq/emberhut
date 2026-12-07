@@ -73,6 +73,11 @@
     text-rendering: optimizeLegibility;
   }
 
+  /* Table headers take their row's weight (600 at most) instead of the browser's bold. */
+  th {
+    font-weight: inherit;
+  }
+
   ::selection {
     background-color: var(--eh-selection);
     color: var(--eh-text);
@@ -169,13 +174,6 @@
 
 .eh-palette-enter {
   animation: eh-fade-zoom-in 150ms ease-out both;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .eh-settings-enter,
-  .eh-palette-enter {
-    animation: none;
-  }
 }
 
 /* Electron frameless titlebar drag helpers */
@@ -593,13 +591,6 @@
 
 .eh-chip-in {
   animation: eh-chip-in 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-:root[data-reduced-motion="true"] .eh-phase-shimmer,
-:root[data-reduced-motion="true"] .eh-live-mark[data-working="true"] circle,
-:root[data-reduced-motion="true"] .eh-rise-in,
-:root[data-reduced-motion="true"] .eh-chip-in {
-  animation: none;
 }
 
 :root[data-reduced-motion="true"] .eh-phase-shimmer {

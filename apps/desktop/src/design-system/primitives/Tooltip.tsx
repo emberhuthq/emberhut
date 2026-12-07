@@ -67,7 +67,7 @@ export function Tooltip({ content, shortcut, side = "top", delayMs = 220, childr
       role="tooltip"
       data-floating-side={sideways ? "right" : (position?.side ?? side)}
       style={sideways ? (sideStyle ?? { left: -9999, top: -9999 }) : floatingStyle(position)}
-      className="eh-no-drag pointer-events-none fixed z-[80] flex items-center gap-1.5 whitespace-nowrap rounded-[7px] border border-[var(--eh-border)] bg-[var(--eh-surface-popover)] px-2 py-1 text-caption font-medium text-[var(--eh-text)] shadow-[var(--eh-shadow-md)]"
+      className="eh-no-drag pointer-events-none fixed z-[80] flex items-center gap-1.5 whitespace-nowrap rounded-[var(--eh-radius-sm)] border border-[var(--eh-border)] bg-[var(--eh-surface-popover)] px-2 py-1 text-caption font-medium text-[var(--eh-text)] shadow-[var(--eh-shadow-md)]"
     >
       <span>{content}</span>
       {shortcut && (

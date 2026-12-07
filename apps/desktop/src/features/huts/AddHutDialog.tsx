@@ -169,7 +169,7 @@ export function AddHutDialog({ open, onOpenChange, onJoined }: AddHutDialogProps
         {stage.kind === "waiting" && (
           <>
             {!stage.code.reachable && (
-              <div className="flex items-start gap-2 rounded-[9px] bg-[var(--eh-warn-soft)] px-3 py-2 text-caption text-[var(--eh-warn-text)]">
+              <div className="flex items-start gap-2 rounded-[var(--eh-radius-md)] bg-[var(--eh-warn-soft)] px-3 py-2 text-caption text-[var(--eh-warn-text)]">
                 <Icon name="triangle-alert" className="mt-0.5 h-4 w-4 shrink-0" />
                 <span>
                   Only this computer can reach your Home device right now. Connect both devices to the same network or tailnet first.
@@ -200,7 +200,7 @@ export function AddHutDialog({ open, onOpenChange, onJoined }: AddHutDialogProps
         )}
 
         {stage.kind === "joined" && (
-          <div className="flex items-center gap-2 rounded-[9px] bg-[var(--eh-success-soft)] px-3 py-2.5 text-list text-[var(--eh-success-text)]">
+          <div className="flex items-center gap-2 rounded-[var(--eh-radius-md)] bg-[var(--eh-success-soft)] px-3 py-2.5 text-list text-[var(--eh-success-text)]">
             <Icon name="check-circle" className="h-4 w-4 shrink-0" />
             <span>{stage.name} joined and is online as one of your devices.</span>
           </div>
@@ -208,7 +208,7 @@ export function AddHutDialog({ open, onOpenChange, onJoined }: AddHutDialogProps
 
         {(stage.kind === "expired" || stage.kind === "notStarted" || stage.kind === "failed") && (
           <div className="flex flex-col gap-3">
-            <div className="rounded-[9px] bg-[var(--eh-warn-soft)] px-3 py-2 text-caption text-[var(--eh-warn-text)]">
+            <div className="rounded-[var(--eh-radius-md)] bg-[var(--eh-warn-soft)] px-3 py-2 text-caption text-[var(--eh-warn-text)]">
               {stage.kind === "expired"
                 ? "The pairing code expired before a device joined."
                 : stage.kind === "notStarted"

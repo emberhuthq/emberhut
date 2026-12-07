@@ -324,7 +324,7 @@ export function Appearance() {
                   <View style={[styles.tintRing, { borderColor: tint.selected ? colors.accent : "transparent" }]}>
                     <Face size={36} tint={tint.id} />
                   </View>
-                  <Text variant="caption" weight={tint.selected ? "700" : "400"} tone={tint.selected ? "primary" : "secondary"}>
+                  <Text variant="caption" weight={tint.selected ? "600" : "400"} tone={tint.selected ? "primary" : "secondary"}>
                     {tint.name}
                   </Text>
                 </Pressable>

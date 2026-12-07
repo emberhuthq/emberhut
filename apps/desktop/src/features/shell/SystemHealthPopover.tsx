@@ -255,7 +255,7 @@ export function SystemHealthPopover() {
                 data-testid="system-health-trigger"
                 aria-label="System Health: All systems healthy"
                 onClick={toggle}
-                className="flex h-6 w-6 items-center justify-center rounded-[7px] transition-colors duration-150 hover:bg-[var(--eh-hover)] focus-visible:outline-2 focus-visible:outline-[var(--eh-accent)]"
+                className="flex h-6 w-6 items-center justify-center rounded-[var(--eh-radius-sm)] transition-colors duration-150 hover:bg-[var(--eh-hover)] focus-visible:outline-2 focus-visible:outline-[var(--eh-accent)]"
                 {...aria}
               >
                 <span
@@ -378,7 +378,7 @@ export function SystemHealthPopover() {
                           store.getState().navigate(issue.target);
                           close();
                         }}
-                        className="flex w-full items-center justify-between gap-2 rounded-[8px] px-2 py-1.5 text-left transition-colors hover:bg-[var(--eh-hover)] focus-visible:outline-2 focus-visible:outline-[var(--eh-accent)]"
+                        className="flex w-full items-center justify-between gap-2 rounded-[var(--eh-radius-row)] px-2 py-1.5 text-left transition-colors hover:bg-[var(--eh-hover)] focus-visible:outline-2 focus-visible:outline-[var(--eh-accent)]"
                       >
                         <div className="flex min-w-0 flex-1 items-start gap-2">
                           <span

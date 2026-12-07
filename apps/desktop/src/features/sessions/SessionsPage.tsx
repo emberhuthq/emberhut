@@ -338,7 +338,7 @@ export function SessionsPage({ isMac }: SessionsPageProps) {
                         .getState()
                         .navigate(agent.viewer ? { kind: "session", sessionId: agent.viewer } : { kind: "task", taskId: agent.task })
                     }
-                    className="flex items-start justify-between gap-3 rounded-[11px] border border-[var(--eh-info)]/35 bg-[var(--eh-info-soft)]/35 px-3.5 py-2.5 text-left transition-colors hover:bg-[var(--eh-hover)]"
+                    className="flex items-start justify-between gap-3 rounded-[var(--eh-radius-md)] border border-[var(--eh-info)]/35 bg-[var(--eh-info-soft)]/35 px-3.5 py-2.5 text-left transition-colors hover:bg-[var(--eh-hover)]"
                   >
                     <div className="flex min-w-0 items-start gap-2.5">
                       <Icon name="bot" className="mt-0.5 h-4 w-4 shrink-0 text-[var(--eh-info)]" aria-hidden="true" />

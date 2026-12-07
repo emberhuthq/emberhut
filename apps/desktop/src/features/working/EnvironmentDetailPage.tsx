@@ -207,21 +207,21 @@ export function EnvironmentDetailPage({ environmentId }: EnvironmentDetailPagePr
             </div>
 
             {selected.hint && (
-              <div className="flex items-start gap-2 rounded-[9px] bg-[var(--eh-warn-soft)] px-3.5 py-2.5 text-caption text-[var(--eh-warn-text)]">
+              <div className="flex items-start gap-2 rounded-[var(--eh-radius-md)] bg-[var(--eh-warn-soft)] px-3.5 py-2.5 text-caption text-[var(--eh-warn-text)]">
                 <Icon name="info" className="mt-0.5 h-4 w-4 shrink-0" />
                 <span>{selected.hint}</span>
               </div>
             )}
 
             {outcomeNote && (
-              <div className="flex items-center gap-2 rounded-[9px] bg-[var(--eh-success-soft)] px-3.5 py-2 text-caption text-[var(--eh-success-text)]">
+              <div className="flex items-center gap-2 rounded-[var(--eh-radius-md)] bg-[var(--eh-success-soft)] px-3.5 py-2 text-caption text-[var(--eh-success-text)]">
                 <Icon name="check" className="h-4 w-4 shrink-0" />
                 <span>{outcomeNote}</span>
               </div>
             )}
 
             {outcomeLink && /^https?:\/\//i.test(outcomeLink) && (
-              <div className="flex items-center justify-between gap-2 rounded-[9px] border border-[var(--eh-border)] bg-[var(--eh-surface-raised)] px-3 py-2 text-caption">
+              <div className="flex items-center justify-between gap-2 rounded-[var(--eh-radius-md)] border border-[var(--eh-border)] bg-[var(--eh-surface-raised)] px-3 py-2 text-caption">
                 <span className="truncate font-mono text-[var(--eh-text)]">{outcomeLink}</span>
                 <div className="flex shrink-0 gap-1.5">
                   <Button

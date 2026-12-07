@@ -627,7 +627,7 @@ export function SettingsAgentsPane() {
             {approvers.map((app) => (
               <div
                 key={app.id}
-                className="flex items-center justify-between gap-2 rounded border border-[var(--eh-border-subtle)] px-2.5 py-1.5"
+                className="flex items-center justify-between gap-2 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] px-2.5 py-1.5"
               >
                 <div className="min-w-0">
                   <div className="truncate text-caption font-medium text-[var(--eh-text)]">{app.name}</div>
@@ -676,7 +676,7 @@ export function SettingsAgentsPane() {
             {requesters.map((req, idx) => (
               <div
                 key={`${req.requester}-${idx}`}
-                className="flex items-center justify-between gap-2 rounded border border-[var(--eh-border-subtle)] px-2.5 py-1.5"
+                className="flex items-center justify-between gap-2 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] px-2.5 py-1.5"
               >
                 <div className="min-w-0">
                   <div className="truncate text-caption font-medium text-[var(--eh-text)]">{req.requester}</div>

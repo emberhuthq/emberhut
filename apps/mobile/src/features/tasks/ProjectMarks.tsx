@@ -10,7 +10,7 @@ export function PriorityMark({ priority }: { priority: number }) {
   return (
     <Text
       variant="callout"
-      weight="700"
+      weight="600"
       tone={priority === 1 ? "danger" : priority === 2 ? "accent" : "secondary"}
       accessibilityLabel={priorityNames[priority]}
     >

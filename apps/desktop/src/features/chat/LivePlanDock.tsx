@@ -37,7 +37,7 @@ export function LivePlanDock({ items }: LivePlanDockProps) {
     <div className="shrink-0 px-5 pt-1 pb-1">
       <div
         data-testid="live-plan-dock"
-        className="mx-auto w-full max-w-column rounded-[14px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]/65 px-3.5 py-2"
+        className="mx-auto w-full max-w-column rounded-[var(--eh-radius-card)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]/65 px-3.5 py-2"
       >
         <button
           type="button"
@@ -67,7 +67,7 @@ export function LivePlanDock({ items }: LivePlanDockProps) {
               <li
                 key={item.id}
                 className={cn(
-                  "flex items-start gap-2 rounded-[8px] px-2 py-1 text-caption",
+                  "flex items-start gap-2 rounded-[var(--eh-radius-row)] px-2 py-1 text-caption",
                   item.status === "in_progress" && "bg-[var(--eh-accent-soft)]",
                 )}
               >

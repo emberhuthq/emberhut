@@ -97,8 +97,8 @@ export function RuntimeBar({
           <View style={[styles.right, { gap: spacing.xs }]}>
             {summary.showMeters ? (
               summary.limited ? (
-                <View style={[styles.limitedPill, { backgroundColor: `${colors.danger}24`, borderRadius: radius.pill }]}>
-                  <Text variant="caption" weight="600" style={{ color: colors.danger }}>
+                <View style={[styles.limitedPill, { backgroundColor: colors.statusErrorBg, borderRadius: radius.pill }]}>
+                  <Text variant="caption" weight="600" style={{ color: colors.statusErrorText }}>
                     Limited
                   </Text>
                 </View>

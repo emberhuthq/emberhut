@@ -75,7 +75,7 @@ const PILL_IDLE_CLS = "border-transparent text-[var(--eh-text-muted)] hover:bg-[
 const SECTION_HEAD_CLS =
   "inline-flex min-w-0 items-center gap-1.5 text-micro font-semibold uppercase tracking-[0.05em] text-[var(--eh-text-muted)]";
 const PARKED_ROW_CLS =
-  "flex w-full items-center justify-between gap-2 rounded-[7px] px-2 py-1.5 text-left text-caption transition-colors hover:bg-[var(--eh-hover)]";
+  "flex w-full items-center justify-between gap-2 rounded-[var(--eh-radius-sm)] px-2 py-1.5 text-left text-caption transition-colors hover:bg-[var(--eh-hover)]";
 const GOAL_DOT_CLS = "h-2 w-2 shrink-0 rounded-[2px]";
 const BAR_CLS = "flex items-center justify-between border-b border-[var(--eh-border-subtle)] bg-[var(--eh-surface)]";
 const PROG_FILL_CLS = "h-full rounded-full bg-[var(--eh-accent)] transition-[width] duration-200";
@@ -738,7 +738,7 @@ export function NeedsYouPage({ onOpenExternal }: NeedsYouPageProps) {
           setHoldNotice(null);
         }}
         className={cn(
-          "flex w-full shrink-0 flex-col gap-1 rounded-[8px] border border-transparent px-2.5 py-2 text-left transition-[background-color,border-color,box-shadow] duration-100",
+          "flex w-full shrink-0 flex-col gap-1 rounded-[var(--eh-radius-row)] border border-transparent px-2.5 py-2 text-left transition-[background-color,border-color,box-shadow] duration-100",
           "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--eh-accent)]",
           selected
             ? "border-[var(--eh-accent)]/40 bg-[var(--eh-surface-raised)] shadow-[var(--eh-shadow-xs)]"
@@ -1081,7 +1081,7 @@ export function NeedsYouPage({ onOpenExternal }: NeedsYouPageProps) {
             {parkedSwitcherOpen && (
               <div
                 data-testid="parked-switcher-popover"
-                className="absolute top-full right-0 z-30 mt-1.5 flex w-72 flex-col gap-1 rounded-[11px] border border-[var(--eh-outline)] bg-[var(--eh-surface-popover)] p-1.5 shadow-[var(--eh-shadow-lg)]"
+                className="absolute top-full right-0 z-30 mt-1.5 flex w-72 flex-col gap-1 rounded-[var(--eh-radius-md)] border border-[var(--eh-outline)] bg-[var(--eh-surface-popover)] p-1.5 shadow-[var(--eh-shadow-lg)]"
               >
                 <div className="px-2 py-1 text-micro font-semibold uppercase tracking-[0.045em] text-[var(--eh-text-faint)]">
                   Switch focused project
@@ -1168,7 +1168,7 @@ export function NeedsYouPage({ onOpenExternal }: NeedsYouPageProps) {
                   splitSections.orderedActiveItems.map(renderQueueRow)
                 ) : focusedHandledDecisions.length > 0 ? (
                   focusedHandledDecisions.map((d) => (
-                    <div key={d.id} className="flex flex-col gap-1 rounded-[8px] px-2.5 py-2 opacity-75">
+                    <div key={d.id} className="flex flex-col gap-1 rounded-[var(--eh-radius-row)] px-2.5 py-2 opacity-75">
                       <div className="flex items-center justify-between text-micro text-[var(--eh-text-faint)]">
                         <span className="inline-flex items-center gap-1.5 font-mono">
                           <Icon name="check-circle" className="h-3 w-3 text-[var(--eh-success)]" aria-hidden="true" />
@@ -1205,7 +1205,7 @@ export function NeedsYouPage({ onOpenExternal }: NeedsYouPageProps) {
 
             {/* Folded Later Accordion */}
             {!isFocused && splitSections.laterItems.length > 0 && (
-              <div className="overflow-hidden rounded-[9px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)]">
+              <div className="overflow-hidden rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)]">
                 <button
                   type="button"
                   data-testid="later-accordion"

@@ -429,7 +429,7 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
                   onClick={() => {
                     if (row.task) store.getState().navigate({ kind: "task", taskId: row.task });
                   }}
-                  className="flex items-center justify-between gap-2 rounded-[8px] px-2 py-1.5 text-left hover:bg-[var(--eh-hover)]"
+                  className="flex items-center justify-between gap-2 rounded-[var(--eh-radius-row)] px-2 py-1.5 text-left hover:bg-[var(--eh-hover)]"
                 >
                   <div className="min-w-0">
                     <div className="truncate text-list font-medium text-[var(--eh-text)]">{row.action ?? row.ask ?? row.title}</div>
@@ -465,7 +465,7 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
                       key={task.id}
                       type="button"
                       onClick={() => store.getState().navigate({ kind: "task", taskId: task.id })}
-                      className="flex items-center justify-between gap-2 rounded-[8px] px-2 py-1.5 text-left hover:bg-[var(--eh-hover)]"
+                      className="flex items-center justify-between gap-2 rounded-[var(--eh-radius-row)] px-2 py-1.5 text-left hover:bg-[var(--eh-hover)]"
                     >
                       <span className={cn("truncate text-list", task.status === "done" && "text-[var(--eh-text-faint)] line-through")}>
                         {task.title}
@@ -530,7 +530,7 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
                                 return (
                                   <div
                                     key={card.id}
-                                    className="flex flex-col gap-1.5 rounded-[8px] border border-[var(--eh-border)] bg-[var(--eh-surface)] p-2.5 shadow-[var(--eh-shadow-sm)]"
+                                    className="flex flex-col gap-1.5 rounded-[var(--eh-radius-md)] border border-[var(--eh-border)] bg-[var(--eh-surface)] p-2.5 shadow-[var(--eh-shadow-sm)]"
                                   >
                                     <button
                                       type="button"

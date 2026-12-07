@@ -207,7 +207,7 @@ export function SessionsScreen({
                 {section.title}
               </Text>
               {section.count > 0 && (
-                <Text variant="caption" weight="700" tone="done">
+                <Text variant="caption" weight="600" tone="done">
                   {section.count}
                 </Text>
               )}

@@ -68,7 +68,7 @@ export function RoomNotificationsOverviewCard() {
           </p>
 
           {rooms.length === 0 ? (
-            <div className="rounded-[8px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-3 py-2 text-caption text-[var(--eh-text-muted)]">
+            <div className="rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-3 py-2 text-caption text-[var(--eh-text-muted)]">
               No active rooms loaded yet.
             </div>
           ) : (

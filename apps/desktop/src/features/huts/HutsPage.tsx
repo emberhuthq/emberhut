@@ -181,7 +181,9 @@ export function HutsPage() {
         )}
 
         {problem && page && (
-          <div className="rounded-[8px] bg-[var(--eh-danger-soft)] px-3 py-2 text-caption text-[var(--eh-danger-text)]">{problem}</div>
+          <div className="rounded-[var(--eh-radius-md)] bg-[var(--eh-danger-soft)] px-3 py-2 text-caption text-[var(--eh-danger-text)]">
+            {problem}
+          </div>
         )}
 
         <button

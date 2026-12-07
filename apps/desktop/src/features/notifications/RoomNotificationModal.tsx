@@ -526,7 +526,7 @@ export function RoomNotificationModal({ roomId, open, onOpenChange }: RoomNotifi
                       aria-pressed={selected}
                       onClick={() => handleMutePreset(preset.id, preset.durationSecs)}
                       className={cn(
-                        "rounded-[7px] border px-2.5 py-1 text-caption font-medium transition-colors",
+                        "rounded-[var(--eh-radius-sm)] border px-2.5 py-1 text-caption font-medium transition-colors",
                         selected
                           ? "border-[var(--eh-accent)] bg-[var(--eh-accent-soft)] text-[var(--eh-accent)]"
                           : "border-[var(--eh-border)] bg-[var(--eh-surface-raised)] text-[var(--eh-text-muted)] hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]",
@@ -633,7 +633,7 @@ export function RoomNotificationModal({ roomId, open, onOpenChange }: RoomNotifi
                         aria-pressed={selected}
                         onClick={() => setBadgeGlyph(glyph)}
                         className={cn(
-                          "flex h-8 w-8 items-center justify-center rounded-[8px] border text-chat transition-colors",
+                          "flex h-8 w-8 items-center justify-center rounded-[var(--eh-radius-sm)] border text-chat transition-colors",
                           selected
                             ? "border-[var(--eh-accent)] bg-[var(--eh-accent-soft)]"
                             : "border-[var(--eh-border)] bg-[var(--eh-surface-raised)] hover:bg-[var(--eh-hover)]",
@@ -748,7 +748,7 @@ export function RoomNotificationModal({ roomId, open, onOpenChange }: RoomNotifi
         {submitError && (
           <div
             role="alert"
-            className="rounded-[8px] border border-[var(--eh-danger)]/35 bg-[var(--eh-danger-soft)] px-3 py-2 text-caption text-[var(--eh-danger-text)]"
+            className="rounded-[var(--eh-radius-md)] border border-[var(--eh-danger)]/35 bg-[var(--eh-danger-soft)] px-3 py-2 text-caption text-[var(--eh-danger-text)]"
           >
             {submitError}
           </div>

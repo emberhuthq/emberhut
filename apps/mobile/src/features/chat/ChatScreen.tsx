@@ -609,7 +609,7 @@ function useChatHeader(
         <Icon name="terminal-outline" size={ios ? undefined : 24} color={colors.text} weight={running > 0 ? "duotone" : "regular"} />
         {running > 0 && (
           <View style={[ios ? styles.badge : styles.actionBadge, { backgroundColor: colors.done, borderColor: colors.surface }]}>
-            <Text variant="caption" weight="700" style={[!ios && styles.badgeText, { color: colors.background }]}>
+            <Text variant="caption" weight="600" style={[!ios && styles.badgeText, { color: colors.background }]}>
               {running}
             </Text>
           </View>
@@ -632,7 +632,7 @@ function useChatHeader(
         />
         {waiting > 0 && (
           <View style={[ios ? styles.badge : styles.actionBadge, { backgroundColor: colors.needsYou, borderColor: colors.surface }]}>
-            <Text variant="caption" weight="700" style={[!ios && styles.badgeText, { color: colors.onAccent }]}>
+            <Text variant="caption" weight="600" style={[!ios && styles.badgeText, { color: colors.onAccent }]}>
               {waiting}
             </Text>
           </View>
@@ -650,7 +650,7 @@ function useChatHeader(
         <Icon name="layers-outline" size={ios ? undefined : 24} color={colors.text} weight={linksCount > 0 ? "duotone" : "regular"} />
         {linksCount > 0 && (
           <View style={[ios ? styles.badge : styles.actionBadge, { backgroundColor: colors.accent, borderColor: colors.surface }]}>
-            <Text variant="caption" weight="700" style={[!ios && styles.badgeText, { color: colors.onAccent }]}>
+            <Text variant="caption" weight="600" style={[!ios && styles.badgeText, { color: colors.onAccent }]}>
               {linksCount}
             </Text>
           </View>
@@ -721,7 +721,7 @@ function useChatHeader(
                 </Text>
                 {leftState.kind === "rooms" && leftState.unreadCount > 0 ? (
                   <View style={[styles.roomsUnreadBadge, { backgroundColor: colors.accent }]}>
-                    <Text variant="caption" weight="700" style={[styles.badgeText, { color: colors.onAccent }]}>
+                    <Text variant="caption" weight="600" style={[styles.badgeText, { color: colors.onAccent }]}>
                       {leftState.unreadCount > 99 ? "99+" : leftState.unreadCount}
                     </Text>
                   </View>

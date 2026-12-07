@@ -27,7 +27,7 @@ export function PinnedMessagesBar({ pinned, variant = "pill", onJumpToMessage, o
         {pinned.map((entry) => (
           <div
             key={entry.id}
-            className="flex flex-col gap-1.5 rounded-[9px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] p-2.5"
+            className="flex flex-col gap-1.5 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] p-2.5"
           >
             <div className="flex items-center justify-between text-micro text-[var(--eh-text-faint)]">
               <span>{entry.mine ? "You" : "Ember"}</span>
@@ -105,7 +105,7 @@ export function PinnedMessagesBar({ pinned, variant = "pill", onJumpToMessage, o
             type="button"
             onClick={toggle}
             aria-label={`View ${pinned.length} pinned message${pinned.length === 1 ? "" : "s"}`}
-            className="flex min-w-0 flex-1 items-center gap-2 rounded-[7px] px-1.5 py-0.5 text-left transition-colors hover:bg-[var(--eh-hover)]"
+            className="flex min-w-0 flex-1 items-center gap-2 rounded-[var(--eh-radius-sm)] px-1.5 py-0.5 text-left transition-colors hover:bg-[var(--eh-hover)]"
             {...aria}
           >
             <Icon name="pin" weight="fill" className="h-3.5 w-3.5 shrink-0 text-[var(--eh-accent)]" aria-hidden="true" />

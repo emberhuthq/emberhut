@@ -204,7 +204,7 @@ function GroupRow({ group, stepById, reduced }: { group: LiveActivityGroup; step
           {mark === "done" ? (
             <Icon name="checkmark" size={12} color={colors.textTertiary} />
           ) : mark === "failed" ? (
-            <Text variant="caption" tone="danger" weight="700">
+            <Text variant="caption" tone="danger" weight="600">
               !
             </Text>
           ) : (

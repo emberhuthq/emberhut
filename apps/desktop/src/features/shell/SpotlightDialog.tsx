@@ -378,7 +378,12 @@ export function SpotlightDialog({ isMac, devToolsEnabled = false }: SpotlightDia
           />
         </div>
 
-        <div ref={listRef} className="max-h-[min(420px,55vh)] overflow-y-auto p-2" role="listbox" aria-label="Spotlight results">
+        <div
+          ref={listRef}
+          className="max-h-[min(420px,55vh)] scroll-py-2 overflow-y-auto overscroll-contain p-2"
+          role="listbox"
+          aria-label="Spotlight results"
+        >
           {filtered.length === 0 ? (
             <div className="px-4 py-8 text-center text-list text-[var(--eh-text-faint)]">No matches for “{query.trim()}”.</div>
           ) : (

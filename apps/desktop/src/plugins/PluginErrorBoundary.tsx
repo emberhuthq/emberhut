@@ -42,7 +42,7 @@ export class PluginErrorBoundary extends Component<PluginErrorBoundaryProps, Plu
         <span
           role="alert"
           data-testid={`plugin-slot-error-${pluginId}-${slotId}`}
-          className="inline-flex items-center gap-1 rounded-[6px] border border-[var(--eh-danger)]/40 bg-[var(--eh-danger-soft)] px-1.5 py-0.5 text-micro font-medium text-[var(--eh-danger-text)]"
+          className="inline-flex items-center gap-1 rounded-[var(--eh-radius-sm)] border border-[var(--eh-danger)]/40 bg-[var(--eh-danger-soft)] px-1.5 py-0.5 text-micro font-medium text-[var(--eh-danger-text)]"
         >
           <span>{pluginName} error</span>
           <button type="button" onClick={this.handleRetry} className="underline hover:opacity-80">

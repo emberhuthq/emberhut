@@ -403,7 +403,7 @@ export function PeoplePage({ initialPersonId }: PeoplePageProps) {
                         key={task.id}
                         type="button"
                         onClick={() => store.getState().navigate({ kind: "task", taskId: task.id })}
-                        className="flex items-center justify-between gap-2 rounded-[8px] px-2.5 py-2 text-left hover:bg-[var(--eh-hover)]"
+                        className="flex items-center justify-between gap-2 rounded-[var(--eh-radius-row)] px-2.5 py-2 text-left hover:bg-[var(--eh-hover)]"
                       >
                         <div className="min-w-0">
                           <div className="truncate text-list font-medium text-[var(--eh-text)]">{task.title}</div>

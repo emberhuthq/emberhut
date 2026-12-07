@@ -109,7 +109,7 @@ export function AskHome({ roomId, roomName, composer, onPrefill }: AskHomeProps)
                 data-testid={`ask-suggestion-${s.id}`}
                 onClick={() => onPrefill(s.text)}
                 style={{ animationDelay: `${i * 0.06}s` }}
-                className="eh-rise-in flex min-h-[52px] w-full items-center gap-[12px] rounded-[var(--eh-radius-sm)] py-[12px] pr-[8px] pl-[14px] text-left text-chat text-[var(--eh-text-primary)] transition-colors duration-150 hover:bg-[var(--eh-control-fill)]"
+                className="eh-rise-in flex min-h-[52px] w-full items-center gap-[12px] rounded-[var(--eh-radius-md)] py-[12px] pr-[8px] pl-[14px] text-left text-chat text-[var(--eh-text-primary)] transition-colors duration-150 hover:bg-[var(--eh-control-fill)]"
               >
                 <Icon name={s.icon} className="h-[24px] w-[24px] text-[var(--eh-text-tertiary)]" />
                 <span className="min-w-0 flex-1">{s.text}</span>

@@ -109,7 +109,7 @@ function InlineTurnTrace({
         data-testid={`inline-turn-trace-${msg.id}`}
         aria-expanded={open}
         onClick={() => fireAndForget(toggle())}
-        className="inline-flex items-center gap-1.5 rounded-[6px] px-1.5 py-0.5 text-caption font-medium text-[var(--eh-text-muted)] transition-colors hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
+        className="inline-flex items-center gap-1.5 rounded-[var(--eh-radius-sm)] px-1.5 py-0.5 text-caption font-medium text-[var(--eh-text-muted)] transition-colors hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
       >
         <Icon name={open ? "chevron-down" : "chevron-right"} className="h-3 w-3 shrink-0" />
         <Icon name="activity" className="h-3 w-3 shrink-0 text-[var(--eh-accent)]" />
@@ -362,7 +362,7 @@ export function TaskThreadPanel({
                   key={sess.id}
                   data-testid={`task-linked-session-${sess.id}`}
                   className={cn(
-                    "inline-flex items-center gap-1.5 rounded-[8px] border px-2 py-1 text-caption",
+                    "inline-flex items-center gap-1.5 rounded-full border px-2 py-1 text-caption",
                     selected
                       ? "border-[var(--eh-accent)] bg-[var(--eh-accent-soft)]/50"
                       : "border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]/60",
@@ -457,7 +457,7 @@ export function TaskThreadPanel({
                   <div
                     key={msg.id}
                     data-testid={`task-thread-msg-${msg.id}`}
-                    className="ml-auto flex max-w-[82%] flex-col gap-1 rounded-[14px] rounded-br-[6px] border border-[var(--eh-bubble-mine-edge)] bg-[var(--eh-bubble-mine)] px-3.5 py-2.5 text-list text-[var(--eh-on-bubble-mine)]"
+                    className="ml-auto flex max-w-[82%] flex-col gap-1 rounded-[var(--eh-radius-card)] rounded-br-[6px] border border-[var(--eh-bubble-mine-edge)] bg-[var(--eh-bubble-mine)] px-3.5 py-2.5 text-list text-[var(--eh-on-bubble-mine)]"
                   >
                     <Markdown source={msg.text} onOpenLink={onOpenExternal} />
                     <span className="text-right text-micro opacity-70">{msg.time}</span>

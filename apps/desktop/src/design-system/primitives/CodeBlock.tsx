@@ -40,7 +40,7 @@ export function CodeBlock({ code, language, className }: CodeBlockProps) {
           type="button"
           onClick={handleCopy}
           aria-label={copied ? "Copied code" : "Copy code"}
-          className="inline-flex items-center gap-1 rounded-[6px] px-2 py-0.5 text-micro font-medium text-[var(--eh-text-muted)] transition-colors duration-150 hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
+          className="inline-flex items-center gap-1 rounded-[var(--eh-radius-sm)] px-2 py-0.5 text-micro font-medium text-[var(--eh-text-muted)] transition-colors duration-150 hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
         >
           {copied ? (
             <>

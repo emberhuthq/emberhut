@@ -75,10 +75,10 @@ export function TaskThreadBar({ thread, stateIssue, onStop, onOpenTask, onOpenFi
             accessibilityLabel="Stop worker"
             style={({ pressed }) => [
               styles.pill,
-              { backgroundColor: `${colors.danger}20`, paddingHorizontal: spacing.sm, opacity: pressed ? 0.65 : 1 },
+              { backgroundColor: colors.statusErrorBg, paddingHorizontal: spacing.sm, opacity: pressed ? 0.65 : 1 },
             ]}
           >
-            <Text variant="caption" weight="600" style={{ color: colors.danger }}>
+            <Text variant="caption" weight="600" style={{ color: colors.statusErrorText }}>
               Stop
             </Text>
           </Pressable>
@@ -142,6 +142,6 @@ const styles = StyleSheet.create({
   container: { borderBottomWidth: StyleSheet.hairlineWidth },
   row: { flexDirection: "row", alignItems: "center" },
   fill: { flex: 1 },
-  pill: { paddingVertical: 4, borderRadius: 8 },
+  pill: { paddingVertical: 4, borderRadius: 999 },
   chips: { flexDirection: "row", flexWrap: "wrap" },
 });

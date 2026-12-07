@@ -64,7 +64,7 @@ export function MachineCard({
             </Text>
           ) : null}
           {machine.warnings.map((w, i) => (
-            <Text key={i} variant="footnote" tone={levelTone[warningLevel(w)]} weight={w.level === "critical" ? "700" : "500"}>
+            <Text key={i} variant="footnote" tone={levelTone[warningLevel(w)]} weight={w.level === "critical" ? "600" : "500"}>
               {w.text}
             </Text>
           ))}

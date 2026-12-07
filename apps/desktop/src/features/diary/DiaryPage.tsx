@@ -249,7 +249,7 @@ export function DiaryPage() {
         </div>
 
         {problem && (
-          <div className="flex items-center gap-2 rounded-[9px] bg-[var(--eh-danger-soft)] px-3 py-2 text-caption text-[var(--eh-danger-text)]">
+          <div className="flex items-center gap-2 rounded-[var(--eh-radius-md)] bg-[var(--eh-danger-soft)] px-3 py-2 text-caption text-[var(--eh-danger-text)]">
             <Icon name="triangle-alert" className="h-4 w-4 shrink-0" />
             <span>{problem}</span>
           </div>
@@ -310,7 +310,7 @@ export function DiaryPage() {
                   return (
                     <div
                       key={note.uid}
-                      className="group flex items-start gap-3 rounded-[9px] px-2.5 py-2 transition-colors hover:bg-[var(--eh-hover)]"
+                      className="group flex items-start gap-3 rounded-[var(--eh-radius-md)] px-2.5 py-2 transition-colors hover:bg-[var(--eh-hover)]"
                     >
                       <span className="w-[68px] shrink-0 pt-0.5 text-caption tabular-nums text-[var(--eh-text-faint)]">
                         {new Date(note.at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}

@@ -32,7 +32,7 @@ export function ProjectClosureCard({
     <div
       data-testid="project-closure-screen"
       className={cn(
-        "mx-auto flex w-full max-w-[660px] flex-col items-center gap-4 rounded-[14px] border border-[var(--eh-border)] bg-[var(--eh-surface-raised)] text-center shadow-[var(--eh-shadow-sm)]",
+        "mx-auto flex w-full max-w-[660px] flex-col items-center gap-4 rounded-[var(--eh-radius-card)] border border-[var(--eh-border)] bg-[var(--eh-surface-raised)] text-center shadow-[var(--eh-shadow-sm)]",
         compact ? "p-5" : "my-3 px-7 py-8",
       )}
     >

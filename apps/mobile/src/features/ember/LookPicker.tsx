@@ -208,7 +208,7 @@ function TintButton({ tint, named, onPress }: { tint: TintChoice; named: boolean
         <Face size={named ? 36 : 32} tint={tint.id} />
       </View>
       {named ? (
-        <Text variant="caption" weight={tint.selected ? "700" : "400"} tone={tint.selected ? "primary" : "secondary"}>
+        <Text variant="caption" weight={tint.selected ? "600" : "400"} tone={tint.selected ? "primary" : "secondary"}>
           {tint.name}
         </Text>
       ) : null}

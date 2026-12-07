@@ -253,7 +253,7 @@ export function NeedsCard({
           .join(" · ")}
       </Text>
 
-      <Text variant="headline" weight="700" numberOfLines={isDeck ? undefined : focusMode ? 4 : 3}>
+      <Text variant="headline" weight="600" numberOfLines={isDeck ? undefined : focusMode ? 4 : 3}>
         {item.headline}
       </Text>
 
@@ -282,7 +282,7 @@ export function NeedsCard({
       >
         {evidence.map((sec) => (
           <View key={sec.title} style={{ gap: 2 }}>
-            <Text variant="caption" weight="700" tone="tertiary" style={styles.upper}>
+            <Text variant="caption" weight="600" tone="tertiary" style={styles.upper}>
               {sec.title}
             </Text>
             {sec.lines.map((line, i) => (
@@ -362,16 +362,16 @@ export function NeedsCard({
           style={[
             styles.tier3Banner,
             {
-              backgroundColor: `${colors.danger}1A`,
-              borderBottomColor: `${colors.danger}33`,
+              backgroundColor: colors.statusErrorBg,
+              borderBottomColor: colors.borderLight,
               paddingHorizontal: spacing.lg,
               paddingVertical: spacing.xs + 2,
               gap: spacing.xs,
             },
           ]}
         >
-          <Icon name="alert-circle" size={14} color={colors.danger} />
-          <Text variant="caption" weight="700" tone="danger" style={styles.flex} numberOfLines={1}>
+          <Icon name="alert-circle" size={14} color={colors.statusErrorText} />
+          <Text variant="caption" weight="600" style={[styles.flex, { color: colors.statusErrorText }]} numberOfLines={1}>
             Tier 3 · High-stakes action (1.2s hold required)
           </Text>
         </View>
@@ -822,7 +822,7 @@ function DraftPreviewBox({
       ]}
     >
       <View style={styles.rowBetween}>
-        <Text variant="caption" weight="700" tone="accent">
+        <Text variant="caption" weight="600" tone="accent">
           {label}
         </Text>
         <Pressable onPress={onCopy} hitSlop={8} accessibilityRole="button" accessibilityLabel="Copy draft text">

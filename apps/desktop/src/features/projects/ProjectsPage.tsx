@@ -350,7 +350,7 @@ export function ProjectsPage() {
                     />
 
                     {projectAreas.length > 0 && (
-                      <div className="flex flex-col gap-1 rounded-[9px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] p-2">
+                      <div className="flex flex-col gap-1 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] p-2">
                         <div className="flex items-center justify-between text-micro font-semibold uppercase tracking-[0.04em] text-[var(--eh-text-faint)]">
                           <span>Areas ({projectAreas.length})</span>
                           {findingsCount > 0 && <span className="text-[var(--eh-warn)]">{findingsCount} open findings</span>}
@@ -364,7 +364,7 @@ export function ProjectsPage() {
                                 key={area.id}
                                 type="button"
                                 onClick={() => store.getState().navigate({ kind: "project", projectId: project.id })}
-                                className="inline-flex items-center gap-1.5 rounded-[7px] border border-[var(--eh-border)] bg-[var(--eh-surface)] px-2 py-1 text-caption text-[var(--eh-text)] transition-colors hover:bg-[var(--eh-hover)]"
+                                className="inline-flex items-center gap-1.5 rounded-[var(--eh-radius-sm)] border border-[var(--eh-border)] bg-[var(--eh-surface)] px-2 py-1 text-caption text-[var(--eh-text)] transition-colors hover:bg-[var(--eh-hover)]"
                               >
                                 <span className="truncate font-medium">{area.name}</span>
                                 <span className="tabular-nums text-micro text-[var(--eh-text-faint)]">{areaOpen}</span>

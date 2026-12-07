@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DarkMessage, DarkRoom } from "@/api/types.ts";
 import {
   ActivityLoader,
-  builtInTheme,
+  MONOCHROME_PRESET,
+  QUIET_PRESET_IDS,
   tokensToCssVars,
+  useTheme,
   Button,
   Dialog,
   Markdown,
@@ -12,6 +14,7 @@ import {
   useToast,
   Icon,
 } from "@/design-system/index.ts";
+import { CHAT_PROSE } from "@/features/chat/agent/agentSurfaces.ts";
 import { PREVIEW_DARK_ROOM } from "@/features/phase4PreviewData.ts";
 import { useWorkspace, useWorkspaceStoreApi } from "@/state/WorkspaceContext.tsx";
 
@@ -44,8 +47,15 @@ export function DarkRoomPage() {
   const [copiedId, setCopiedId] = useState<number | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
 
-  // Scoped always-dark tokens derived directly from Design System (zero hardcoded hex literals).
-  const darkVars = useMemo(() => tokensToCssVars(builtInTheme.tokens.dark, "dark") as CSSProperties, []);
+  // Always dark: a dark theme already is, so the room keeps it (Warm Dark, Pure Black or Liquid Glass);
+  // over Light it scopes Warm Dark (or the accent preset's own dark) with the person's shape and type.
+  const theme = useTheme();
+  const darkVars = useMemo(() => {
+    if (theme.scheme === "dark") return undefined;
+    const preset = QUIET_PRESET_IDS.includes(theme.choice.preset) ? MONOCHROME_PRESET : theme.choice.preset;
+    const { density, radius, font, contrast, chatStyle } = theme;
+    return tokensToCssVars(theme.page.tokens.dark, "dark", { density, radius, font, contrast, chatStyle, preset });
+  }, [theme]);
 
   const loadDarkRoom = useCallback(async () => {
     const client = store.getState().getClient();
@@ -214,12 +224,12 @@ export function DarkRoomPage() {
               return (
                 <div key={msg.id} className={cn("group flex flex-col gap-1", mine ? "items-end" : "items-start")}>
                   {mine ? (
-                    <div className="max-w-[82%] rounded-[18px] bg-[var(--eh-surface-raised)] px-4 py-2.5 text-list text-[var(--eh-text)]">
+                    <div className="max-w-[70%] rounded-[var(--eh-radius-bubble)] border border-[var(--eh-bubble-mine-edge)] bg-[var(--eh-bubble-mine)] px-[16px] py-[10px] text-chat whitespace-pre-wrap break-words text-[var(--eh-on-bubble-mine)]">
                       {msg.text}
                     </div>
                   ) : (
                     <div className="flex w-full items-start justify-between gap-2">
-                      <div className="min-w-0 flex-1 text-body leading-relaxed text-[var(--eh-text)]">
+                      <div className={cn("min-w-0 flex-1 text-[var(--eh-text)]", CHAT_PROSE)}>
                         <Markdown source={msg.text} />
                       </div>
                       <Button
@@ -257,14 +267,18 @@ export function DarkRoomPage() {
             </div>
           )}
 
-          {error && <div className="rounded-[9px] bg-[var(--eh-warn-soft)] px-3 py-2 text-caption text-[var(--eh-warn-text)]">{error}</div>}
+          {error && (
+            <div className="rounded-[var(--eh-radius-md)] bg-[var(--eh-warn-soft)] px-3 py-2 text-caption text-[var(--eh-warn-text)]">
+              {error}
+            </div>
+          )}
           <div ref={endRef} />
         </div>
       </div>
 
       {/* Composer */}
       <div className="shrink-0 px-5 pb-5 pt-2">
-        <div className="mx-auto flex w-full max-w-column items-end gap-2 rounded-[16px] border border-[var(--eh-border)] bg-[var(--eh-surface)] p-2">
+        <div className="mx-auto flex w-full max-w-column items-end gap-2 rounded-[var(--eh-radius-composer)] border border-[var(--eh-border)] bg-[var(--eh-surface)] py-2 pr-2 pl-3">
           <Textarea
             rows={1}
             maxRows={8}

@@ -293,7 +293,7 @@ function PairingScreen({ role, onPaired }: { role: PairRole; onPaired?: () => vo
               returnKeyType="go"
               onSubmitEditing={ready ? pair : undefined}
               accessibilityLabel="Pairing code"
-              style={{ fontSize: 26, lineHeight: 32, letterSpacing: 4, textAlign: "center", fontWeight: "700", minHeight: 56 }}
+              style={{ fontSize: 26, lineHeight: 32, letterSpacing: 4, textAlign: "center", fontWeight: "600", minHeight: 56 }}
             />
             <Text variant="footnote" weight="600" tone="secondary">
               This phone’s name in Emberhut

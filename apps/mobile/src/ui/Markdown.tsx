@@ -82,7 +82,7 @@ export function BlockView({
     case "para":
       return inline(block.text, direction(block.text));
     case "heading":
-      return inline(block.text, { fontWeight: block.level <= 2 ? "700" : "600", ...direction(block.text) });
+      return inline(block.text, { fontWeight: "600", ...direction(block.text) });
     case "item":
       return (
         <View style={[styles.row, { gap: spacing.sm, paddingLeft: block.depth * 18 }]}>
@@ -240,7 +240,7 @@ function SpanText({
   onLink: (url: string) => void;
 }) {
   const style: TextStyle = {
-    ...(span.bold ? { fontWeight: "700" } : {}),
+    ...(span.bold ? { fontWeight: "600" } : {}),
     ...(span.italic ? { fontStyle: "italic" } : {}),
     ...(span.code ? { fontFamily: monoFont, backgroundColor: codeFill } : {}),
     ...(span.link ? { color: linkColor, textDecorationLine: "underline" } : {}),

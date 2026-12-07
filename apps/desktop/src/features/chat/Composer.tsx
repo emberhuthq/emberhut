@@ -524,7 +524,7 @@ export function Composer({
           data-testid="stop-turn-button"
           aria-label="Stop"
           onClick={handleStopTurn}
-          className="inline-flex h-[36px] w-[36px] shrink-0 items-center justify-center rounded-full bg-[var(--eh-text-primary)] text-[var(--eh-bg-primary)] transition-[opacity,transform] duration-150 hover:opacity-90 active:scale-[0.96]"
+          className="inline-flex h-[36px] w-[36px] shrink-0 items-center justify-center rounded-full bg-[var(--eh-brand)] text-[var(--eh-brand-fg)] transition-[opacity,transform] duration-150 hover:opacity-90 active:scale-[0.96]"
         >
           <Icon name="square" weight="fill" className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
@@ -559,7 +559,7 @@ export function Composer({
             className={cn(
               "inline-flex h-[36px] w-[36px] shrink-0 items-center justify-center rounded-full transition-[opacity,transform,background-color] duration-150",
               canSubmit
-                ? "bg-[var(--eh-text-primary)] text-[var(--eh-bg-primary)] hover:opacity-90 active:scale-[0.96]"
+                ? "bg-[var(--eh-brand)] text-[var(--eh-brand-fg)] hover:opacity-90 active:scale-[0.96]"
                 : "cursor-not-allowed bg-[var(--eh-bg-tertiary)] text-[var(--eh-text-tertiary)]",
             )}
           >

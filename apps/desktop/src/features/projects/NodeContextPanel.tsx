@@ -210,7 +210,9 @@ export function NodeContextPanel({ roomId, compact = false, initialCard, initial
   return (
     <div data-testid={compact ? "task-node-context" : undefined} className="flex flex-col gap-3">
       {problem && (
-        <div className="rounded-[9px] bg-[var(--eh-danger-soft)] px-3 py-2 text-caption text-[var(--eh-danger-text)]">{problem}</div>
+        <div className="rounded-[var(--eh-radius-md)] bg-[var(--eh-danger-soft)] px-3 py-2 text-caption text-[var(--eh-danger-text)]">
+          {problem}
+        </div>
       )}
 
       <Card>
@@ -300,7 +302,7 @@ export function NodeContextPanel({ roomId, compact = false, initialCard, initial
                 <div
                   key={link.id}
                   data-testid={`node-link-${link.id}`}
-                  className="flex items-center justify-between gap-2 rounded-[9px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] px-3 py-2"
+                  className="flex items-center justify-between gap-2 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] px-3 py-2"
                 >
                   <button type="button" onClick={() => openPeer(link)} className="flex min-w-0 flex-1 items-center gap-2.5 text-left">
                     <Badge tone="accent" variant="soft">

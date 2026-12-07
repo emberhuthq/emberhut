@@ -207,7 +207,7 @@ export function HutCard({ machine, accounts, isHome = false, defaultDetailsOpen 
         {!presence.asleep && (notPlaceable || warnings.length > 0) && (
           <div className="flex flex-col gap-1.5">
             {notPlaceable && (
-              <div className="flex items-center gap-2 rounded-[8px] bg-[var(--eh-danger-soft)] px-3 py-1.5 text-caption text-[var(--eh-danger-text)]">
+              <div className="flex items-center gap-2 rounded-[var(--eh-radius-md)] bg-[var(--eh-danger-soft)] px-3 py-1.5 text-caption text-[var(--eh-danger-text)]">
                 <Icon name="triangle-alert" className="h-3.5 w-3.5 shrink-0" />
                 <span>Not taking new sessions: {machine.skipWhy?.trim() || "unreachable"}</span>
               </div>
@@ -216,7 +216,7 @@ export function HutCard({ machine, accounts, isHome = false, defaultDetailsOpen 
               <div
                 key={i}
                 className={cn(
-                  "flex items-center gap-2 rounded-[8px] px-3 py-1.5 text-caption",
+                  "flex items-center gap-2 rounded-[var(--eh-radius-md)] px-3 py-1.5 text-caption",
                   w.level === "warn"
                     ? "bg-[var(--eh-warn-soft)] text-[var(--eh-warn-text)]"
                     : "bg-[var(--eh-danger-soft)] text-[var(--eh-danger-text)]",
@@ -233,7 +233,7 @@ export function HutCard({ machine, accounts, isHome = false, defaultDetailsOpen 
         {(showCpuCard || showMemoryCard || showDiskCard) && (
           <div className={cn("grid grid-cols-1 gap-2.5 sm:grid-cols-3", presence.asleep && "opacity-65")}>
             {showCpuCard && (
-              <div className="rounded-[9px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] p-2.5">
+              <div className="rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] p-2.5">
                 <div className="mb-1 flex items-center justify-between text-caption">
                   <span className="font-medium text-[var(--eh-text-muted)]">
                     {cpuCores !== null ? `CPU (${Number.isInteger(cpuCores) ? cpuCores : cpuCores.toFixed(1)} cores)` : "CPU"}
@@ -250,7 +250,7 @@ export function HutCard({ machine, accounts, isHome = false, defaultDetailsOpen 
             )}
 
             {showMemoryCard && (
-              <div className="rounded-[9px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] p-2.5">
+              <div className="rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] p-2.5">
                 <div className="mb-1 flex items-center justify-between text-caption">
                   <span className="font-medium text-[var(--eh-text-muted)]">RAM</span>
                   {(memUsed !== null || memTotal !== null) && (
@@ -277,7 +277,7 @@ export function HutCard({ machine, accounts, isHome = false, defaultDetailsOpen 
             )}
 
             {showDiskCard && (
-              <div className="rounded-[9px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] p-2.5">
+              <div className="rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] p-2.5">
                 <div className="mb-1 flex items-center justify-between text-caption">
                   <span className="font-medium text-[var(--eh-text-muted)]">{diskPath ? `Disk (${diskPath})` : "Disk"}</span>
                   {diskFree !== null && (
@@ -304,7 +304,7 @@ export function HutCard({ machine, accounts, isHome = false, defaultDetailsOpen 
                 return (
                   <div
                     key={acct.id}
-                    className="flex flex-col gap-1.5 rounded-[8px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] p-2.5"
+                    className="flex flex-col gap-1.5 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] p-2.5"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div className="min-w-0">
@@ -347,7 +347,7 @@ export function HutCard({ machine, accounts, isHome = false, defaultDetailsOpen 
           <button
             type="button"
             onClick={() => setDetailsOpen((v) => !v)}
-            className="flex w-full items-center justify-between rounded-[8px] px-2 py-1.5 text-left text-caption font-medium text-[var(--eh-text-muted)] hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
+            className="flex w-full items-center justify-between rounded-[var(--eh-radius-row)] px-2 py-1.5 text-left text-caption font-medium text-[var(--eh-text-muted)] hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
           >
             <span className="flex items-center gap-1.5">
               {detailsOpen ? <Icon name="chevron-down" className="h-3.5 w-3.5" /> : <Icon name="chevron-right" className="h-3.5 w-3.5" />}
@@ -398,7 +398,7 @@ export function HutCard({ machine, accounts, isHome = false, defaultDetailsOpen 
                 return (
                   <div
                     key={gpu.index ?? gpuIdx}
-                    className="flex flex-col gap-2 rounded-[9px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] p-3"
+                    className="flex flex-col gap-2 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] p-3"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2 text-caption font-semibold text-[var(--eh-text)]">
@@ -458,7 +458,7 @@ export function HutCard({ machine, accounts, isHome = false, defaultDetailsOpen 
                     return (
                       <div
                         key={disk.path ?? `disk-${idx + 1}`}
-                        className="flex items-center justify-between rounded-[8px] border border-[var(--eh-border-subtle)] px-3 py-2 text-caption"
+                        className="flex items-center justify-between rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] px-3 py-2 text-caption"
                       >
                         <span className="flex items-center gap-1.5 font-mono text-[var(--eh-text)]">
                           <Icon name="hard-drive" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />
@@ -470,7 +470,7 @@ export function HutCard({ machine, accounts, isHome = false, defaultDetailsOpen 
                   })}
 
                   {showRunnerCard && (
-                    <div className="flex flex-col gap-1 rounded-[8px] border border-[var(--eh-border-subtle)] px-3 py-2 text-caption">
+                    <div className="flex flex-col gap-1 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] px-3 py-2 text-caption">
                       {runnerRss !== null && (
                         <div className="flex items-center justify-between">
                           <span className="font-medium text-[var(--eh-text)]">Worker memory</span>
@@ -532,14 +532,14 @@ export function HutCard({ machine, accounts, isHome = false, defaultDetailsOpen 
                         type="button"
                         data-testid={`hut-session-${sess.id}`}
                         onClick={() => onOpenSession(sess.id)}
-                        className="flex w-full items-center justify-between gap-2 rounded-[8px] border border-[var(--eh-border-subtle)] px-2.5 py-1.5 text-left text-caption transition-colors hover:bg-[var(--eh-hover)] focus-visible:outline-2 focus-visible:outline-[var(--eh-accent)]"
+                        className="flex w-full items-center justify-between gap-2 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] px-2.5 py-1.5 text-left text-caption transition-colors hover:bg-[var(--eh-hover)] focus-visible:outline-2 focus-visible:outline-[var(--eh-accent)]"
                       >
                         {rowContent}
                       </button>
                     ) : (
                       <div
                         key={sess.id}
-                        className="flex items-center justify-between gap-2 rounded-[8px] border border-[var(--eh-border-subtle)] px-2.5 py-1.5 text-caption"
+                        className="flex items-center justify-between gap-2 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] px-2.5 py-1.5 text-caption"
                       >
                         {rowContent}
                       </div>

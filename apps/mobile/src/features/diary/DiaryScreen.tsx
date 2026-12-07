@@ -114,7 +114,7 @@ export function DiaryScreen({ navigation }: RootScreenProps<"Diary">) {
         renderSectionHeader={({ section }) => (
           <Text
             variant="headline"
-            weight="700"
+            weight="600"
             accessibilityRole="header"
             style={{ paddingHorizontal: spacing.xs, paddingTop: spacing.lg, paddingBottom: spacing.sm }}
           >

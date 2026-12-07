@@ -276,7 +276,7 @@ export function DesignSystemGallery() {
               return (
                 <div
                   key={item.name}
-                  className="flex flex-col overflow-hidden rounded-[9px] border border-[var(--eh-border)] bg-[var(--eh-surface-raised)]"
+                  className="flex flex-col overflow-hidden rounded-[var(--eh-radius-md)] border border-[var(--eh-border)] bg-[var(--eh-surface-raised)]"
                 >
                   <div style={{ backgroundColor: item.value }} className="h-11 w-full border-b border-[var(--eh-border-subtle)]" />
                   <div className="flex flex-col gap-0.5 px-2.5 py-2">
@@ -778,7 +778,7 @@ export function DesignSystemGallery() {
             {(["regular", "duotone", "fill", "bold"] as const).map((weight) => (
               <div
                 key={weight}
-                className="flex items-center gap-3 rounded-[9px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] px-3 py-2.5"
+                className="flex items-center gap-3 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] px-3 py-2.5"
               >
                 <Icon name="sparkles" weight={weight} className="h-5 w-5 text-[var(--eh-accent)]" />
                 <div className="flex flex-col">

@@ -89,7 +89,7 @@ export function HelperChip({ name, hue, glyph, status, className }: HelperChipPr
           aria-hidden="true"
           data-hue={hue}
           style={{ backgroundColor: `var(--eh-agent-hue-${hue})` }}
-          className="inline-grid h-[16px] w-[16px] shrink-0 place-items-center rounded-full text-[var(--eh-bg-primary)]"
+          className="inline-grid h-[16px] w-[16px] shrink-0 place-items-center rounded-full text-[var(--eh-brand-fg)]"
         >
           <Icon name={glyph} weight="fill" className="h-[10px] w-[10px]" />
         </span>

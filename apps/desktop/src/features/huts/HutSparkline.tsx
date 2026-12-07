@@ -100,7 +100,7 @@ export function HutSparkline({ history, memTotalBytes, cpuCores }: HutSparklineP
   if (!computed) return null;
 
   return (
-    <div className="flex flex-col gap-1.5 rounded-[9px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] p-2.5">
+    <div className="flex flex-col gap-1.5 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] p-2.5">
       <div className="flex items-center justify-between text-caption">
         <span className="font-semibold text-[var(--eh-text)]">Last 24 h</span>
         <div className="flex items-center gap-3 text-micro text-[var(--eh-text-muted)]">
@@ -117,7 +117,7 @@ export function HutSparkline({ history, memTotalBytes, cpuCores }: HutSparklineP
 
       <svg
         viewBox={`0 0 ${computed.width} ${computed.height}`}
-        className="h-11 w-full rounded-[6px] bg-[var(--eh-surface)]"
+        className="h-11 w-full rounded-[var(--eh-radius-sm)] bg-[var(--eh-surface)]"
         role="img"
         aria-label="24-hour memory free and CPU trend"
       >

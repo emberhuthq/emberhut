@@ -194,7 +194,7 @@ export function JobDetailPage({ jobId }: JobDetailPageProps) {
             {job.command && (
               <div className="sm:col-span-2">
                 <div className="text-micro uppercase tracking-[0.04em] text-[var(--eh-text-faint)]">Command</div>
-                <pre className="mt-1 overflow-x-auto rounded-[8px] bg-[var(--eh-code-bg)] p-2.5 font-mono text-caption text-[var(--eh-text)]">
+                <pre className="mt-1 overflow-x-auto rounded-[var(--eh-radius-md)] bg-[var(--eh-code-bg)] p-2.5 font-mono text-caption text-[var(--eh-text)]">
                   {job.command}
                 </pre>
               </div>

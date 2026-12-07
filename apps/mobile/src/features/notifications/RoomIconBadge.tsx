@@ -41,7 +41,7 @@ export function RoomIconBadge({ icon, roomName, size = 36, muted = false, accent
         ]}
       >
         <Text
-          weight="700"
+          weight="600"
           numberOfLines={1}
           style={{
             color: fg,
@@ -111,7 +111,7 @@ export function RoomIconBadge({ icon, roomName, size = 36, muted = false, accent
       {muted ? (
         <Icon name="notifications-off-outline" size={Math.max(14, Math.round(size * 0.46))} color={colors.textTertiary} />
       ) : (
-        <Text weight="700" style={{ color: fallbackColor, fontSize: initialSize, lineHeight: Math.round(initialSize * 1.15) }}>
+        <Text weight="600" style={{ color: fallbackColor, fontSize: initialSize, lineHeight: Math.round(initialSize * 1.15) }}>
           {roomBadgeFallback(roomName)}
         </Text>
       )}

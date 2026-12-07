@@ -141,7 +141,7 @@ export function UndoToast() {
                 },
               ]}
             >
-              <Text variant="footnote" weight="700" tone="accent">
+              <Text variant="footnote" weight="600" tone="accent">
                 Undo
               </Text>
             </Pressable>

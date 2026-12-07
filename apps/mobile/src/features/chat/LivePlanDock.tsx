@@ -55,12 +55,16 @@ export function LivePlanDock({ items }: { items: readonly LivePlanItem[] }) {
           style={[
             styles.badge,
             {
-              backgroundColor: summary.allDone ? `${colors.done}22` : `${colors.accent}20`,
+              backgroundColor: summary.allDone ? colors.statusSuccessBg : colors.selected,
               borderRadius: radius.pill,
             },
           ]}
         >
-          <Text variant="caption" weight="700" style={[styles.tabular, { color: summary.allDone ? colors.done : colors.accent }]}>
+          <Text
+            variant="caption"
+            weight="600"
+            style={[styles.tabular, { color: summary.allDone ? colors.statusSuccessText : colors.accent }]}
+          >
             {summary.done}/{summary.total}
           </Text>
         </View>
@@ -85,7 +89,7 @@ export function LivePlanDock({ items }: { items: readonly LivePlanItem[] }) {
                   ) : active ? (
                     <View style={[styles.activeDot, { backgroundColor: colors.accent }]} />
                   ) : failed ? (
-                    <Text variant="caption" weight="700" tone="danger">
+                    <Text variant="caption" weight="600" tone="danger">
                       !
                     </Text>
                   ) : skipped ? (

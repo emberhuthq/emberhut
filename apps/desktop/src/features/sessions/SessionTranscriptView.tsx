@@ -58,7 +58,7 @@ export function ToolStepCard({ step, onOpenFile }: { step: SessionStep; onOpenFi
           {step.input && <CodeBlock language="bash" code={step.input} />}
           {step.diff && <CodeBlock language="diff" code={step.diff} />}
           {step.outcome && (
-            <pre className="m-0 max-h-60 overflow-auto rounded-[8px] border border-[var(--eh-border-subtle)] bg-[var(--eh-code-bg)] p-2.5 font-mono text-caption leading-relaxed text-[var(--eh-text)] select-text">
+            <pre className="m-0 max-h-60 overflow-auto rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-code-bg)] p-2.5 font-mono text-caption leading-relaxed text-[var(--eh-text)] select-text">
               {step.outcome}
             </pre>
           )}
@@ -250,7 +250,7 @@ export function SessionTranscriptView({
         return (
           <div
             key={step.seq}
-            className="rounded-[9px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]/35 px-3.5 py-2 text-caption text-[var(--eh-text-muted)]"
+            className="rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]/35 px-3.5 py-2 text-caption text-[var(--eh-text-muted)]"
           >
             {step.summary ?? step.doing ?? step.text ?? step.kind}
           </div>

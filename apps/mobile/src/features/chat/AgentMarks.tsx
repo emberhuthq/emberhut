@@ -1,5 +1,5 @@
-import { useEffect, useState, type ReactNode } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { useEffect } from "react";
+import { StyleSheet, View } from "react-native";
 import Animated, {
   Easing,
   cancelAnimation,
@@ -116,33 +116,6 @@ export function HelperChip({ name, hue, glyph, status }: { name: string; hue: nu
   );
 }
 
-/** "Worked for 1m 4s ▾": the turn's recap, folded until tapped. */
-export function WorkedRecap({ label, children, onOpen }: { label: string; children?: ReactNode; onOpen?: () => void }) {
-  const { colors } = useTheme();
-  const [open, setOpen] = useState(false);
-  return (
-    <View testID="worked-recap" style={styles.recap}>
-      <Pressable
-        onPress={() => {
-          if (!open) onOpen?.();
-          setOpen((was) => !was);
-        }}
-        hitSlop={6}
-        accessibilityRole="button"
-        accessibilityState={{ expanded: open }}
-        accessibilityLabel={`${label}, ${open ? "hide the steps" : "show the steps"}`}
-        style={styles.row}
-      >
-        <Text variant="chat" tone="secondary">
-          {label}
-        </Text>
-        <Icon name={open ? "chevron-up" : "chevron-down"} size={14} color={colors.textSecondary} />
-      </Pressable>
-      {open && children ? <View style={[styles.recapBody, { borderLeftColor: colors.border }]}>{children}</View> : null}
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: 8 },
   shrink: { flexShrink: 1, minWidth: 0 },
@@ -161,6 +134,4 @@ const styles = StyleSheet.create({
     paddingRight: 8,
   },
   disc: { width: 16, height: 16, borderRadius: 8, alignItems: "center", justifyContent: "center" },
-  recap: { gap: 8 },
-  recapBody: { marginLeft: 7, paddingLeft: 18, borderLeftWidth: StyleSheet.hairlineWidth, gap: 8 },
 });

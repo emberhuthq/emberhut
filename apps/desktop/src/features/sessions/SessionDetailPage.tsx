@@ -386,7 +386,7 @@ export function SessionDetailPage({ sessionId, agentId, isMac, onOpenExternal }:
                         type="button"
                         onClick={() => fireAndForget(handleUseAccount(acc.id, acc.name, close))}
                         className={cn(
-                          "flex flex-col gap-1 rounded-[8px] px-2.5 py-2 text-left transition-colors hover:bg-[var(--eh-hover)]",
+                          "flex flex-col gap-1 rounded-[var(--eh-radius-row)] px-2.5 py-2 text-left transition-colors hover:bg-[var(--eh-hover)]",
                           selected && "bg-[var(--eh-accent-soft)]",
                         )}
                       >

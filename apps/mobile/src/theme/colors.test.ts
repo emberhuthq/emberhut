@@ -173,7 +173,7 @@ describe("palette from the theme's tokens", () => {
     const warm = paletteFrom(mono.dark, "dark", "standard", "monochrome");
     expect(warm).toMatchObject({
       brand: QUIET_TONES["warm-dark"].brand,
-      surfaceL4: "#4C4C48",
+      surfaceL4: "#464642",
       selected: QUIET_TONES["warm-dark"].brandAccentBg,
     });
     const pure = builtInTheme.presets.find((p) => p.id === "pure-black")!;
@@ -185,6 +185,20 @@ describe("palette from the theme's tokens", () => {
       expect(ratio(tones.statusWarningText, tones.statusWarningBg)).toBeGreaterThanOrEqual(4.5);
       expect(ratio(tones.statusErrorText, tones.statusErrorBg)).toBeGreaterThanOrEqual(4.5);
       expect(ratio(tones.statusInfoText, tones.statusInfoBg)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("keeps every ink at 4.5:1 on each step of the quiet tonal ladder, selection included", () => {
+    for (const id of ["monochrome", "pure-black", "liquid-glass"]) {
+      const preset = builtInTheme.presets.find((p) => p.id === id)!;
+      for (const scheme of ["light", "dark"] as const) {
+        const p = paletteFrom(preset[scheme], scheme, "standard", id);
+        for (const ground of [p.surfaceL1, p.surfaceL2, p.surfaceL3, p.surfaceL4, p.track, p.raised]) {
+          for (const ink of [p.text, p.textSecondary, p.textTertiary]) {
+            expect(ratio(ink, ground), `${id} ${scheme} ${ink} on ${ground}`).toBeGreaterThanOrEqual(4.5);
+          }
+        }
+      }
     }
   });
 });

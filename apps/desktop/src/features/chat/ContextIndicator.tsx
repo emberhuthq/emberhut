@@ -104,7 +104,7 @@ export function ContextIndicator({ roomId }: ContextIndicatorProps) {
             onClick={toggle}
             {...aria}
             className={cn(
-              "inline-flex h-7 items-center gap-1.5 rounded-[8px] px-2 transition-colors duration-150",
+              "inline-flex h-7 items-center gap-1.5 rounded-[var(--eh-radius-sm)] px-2 transition-colors duration-150",
               "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--eh-accent)]",
               BG_TINT_CLASSES[severity],
             )}
@@ -153,7 +153,7 @@ export function ContextIndicator({ roomId }: ContextIndicatorProps) {
           </div>
 
           {hasBreakdown && (
-            <div className="flex flex-col gap-1 rounded-[8px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]/60 px-2.5 py-2 text-caption">
+            <div className="flex flex-col gap-1 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]/60 px-2.5 py-2 text-caption">
               {usage.inputTokens != null && (
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[var(--eh-text-muted)]">Input</span>
@@ -193,7 +193,7 @@ export function ContextIndicator({ roomId }: ContextIndicatorProps) {
           )}
 
           {pct >= 80 && (
-            <div className="rounded-[8px] border border-[var(--eh-warn)]/30 bg-[var(--eh-warn-soft)] px-2.5 py-1.5 text-caption leading-snug text-[var(--eh-warn-text)]">
+            <div className="rounded-[var(--eh-radius-md)] border border-[var(--eh-warn)]/30 bg-[var(--eh-warn-soft)] px-2.5 py-1.5 text-caption leading-snug text-[var(--eh-warn-text)]">
               Approaching context limit — earlier messages will compact automatically.
             </div>
           )}

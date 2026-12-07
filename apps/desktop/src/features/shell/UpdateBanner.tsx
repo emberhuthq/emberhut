@@ -89,7 +89,7 @@ export function UpdateBanner({ onOpenUpdatesPane }: { onOpenUpdatesPane: () => v
           type="button"
           aria-label="Dismiss update notification"
           onClick={() => setDismissedVersion(status.availableVersion)}
-          className="rounded p-1 text-[var(--eh-text-muted)] hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
+          className="rounded-[var(--eh-radius-sm)] p-1 text-[var(--eh-text-muted)] hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)]"
         >
           <Icon name="x" className="h-3.5 w-3.5" aria-hidden="true" />
         </button>

@@ -161,7 +161,7 @@ export function BranchTaskDialog({ message, onClose, onBranched }: BranchTaskDia
         {error && (
           <div
             data-testid="branch-task-error"
-            className="rounded-[8px] bg-[var(--eh-danger-soft)] px-3 py-2 text-caption text-[var(--eh-danger-text)]"
+            className="rounded-[var(--eh-radius-md)] bg-[var(--eh-danger-soft)] px-3 py-2 text-caption text-[var(--eh-danger-text)]"
           >
             {error}
           </div>

@@ -492,7 +492,7 @@ export function FileViewerHost({ children }: { children: ReactNode }) {
       className={cn(
         "flex flex-col overflow-hidden bg-[var(--eh-surface)] text-[var(--eh-text)]",
         fileViewer.mode === "modal"
-          ? "h-[85vh] w-[min(92vw,1120px)] rounded-[14px] border border-[var(--eh-border)] shadow-[var(--eh-shadow-lg)]"
+          ? "h-[85vh] w-[min(92vw,1120px)] rounded-[var(--eh-radius-card)] border border-[var(--eh-border)] shadow-[var(--eh-shadow-lg)]"
           : "h-full w-full",
       )}
     >

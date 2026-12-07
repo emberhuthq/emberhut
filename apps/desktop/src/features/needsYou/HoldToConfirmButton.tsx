@@ -130,7 +130,7 @@ export function HoldToConfirmButton({
       onKeyUp={handleKeyUp}
       onBlur={() => stopHold(false)}
       className={cn(
-        "relative inline-flex h-9 select-none items-center justify-between gap-3 overflow-hidden rounded-[9px] border px-3.5 text-caption font-semibold",
+        "relative inline-flex h-9 select-none items-center justify-between gap-3 overflow-hidden rounded-[var(--eh-radius-md)] border px-3.5 text-caption font-semibold",
         "border-[var(--eh-danger)]/55 bg-[var(--eh-danger-soft)] text-[var(--eh-danger-text)] shadow-[var(--eh-shadow-xs)]",
         "transition-[border-color,transform] duration-120 hover:border-[var(--eh-danger)] active:scale-[0.99]",
         "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--eh-danger)]",

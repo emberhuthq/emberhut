@@ -299,7 +299,7 @@ export function AccountSignInPanel({
         {auth?.error && (
           <div
             data-testid="cloud-account-error"
-            className="rounded-[8px] bg-[var(--eh-danger-soft)] px-3 py-2 text-caption text-[var(--eh-danger-text)]"
+            className="rounded-[var(--eh-radius-md)] bg-[var(--eh-danger-soft)] px-3 py-2 text-caption text-[var(--eh-danger-text)]"
           >
             {auth.error}
           </div>
@@ -323,7 +323,7 @@ export function AccountSignInPanel({
                 <div className="flex flex-wrap items-center gap-2.5">
                   <code
                     data-testid="cloud-account-user-code"
-                    className="rounded-[8px] border border-[var(--eh-border)] bg-[var(--eh-surface)] px-3 py-1.5 font-mono text-section-title font-semibold tracking-wider text-[var(--eh-text)]"
+                    className="rounded-[var(--eh-radius-md)] border border-[var(--eh-border)] bg-[var(--eh-surface)] px-3 py-1.5 font-mono text-section-title font-semibold tracking-wider text-[var(--eh-text)]"
                   >
                     {auth.signIn.userCode}
                   </code>

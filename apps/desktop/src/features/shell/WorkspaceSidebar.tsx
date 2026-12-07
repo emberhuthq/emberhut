@@ -69,7 +69,7 @@ function SidebarGroup({ id, title, count, defaultOpen = true, action, children, 
             writeGroupOpen(id, !open);
             setOpen(!open);
           }}
-          className="flex min-w-0 flex-1 items-center gap-1 rounded-[6px] text-left text-caption font-medium text-[var(--eh-text-tertiary)] transition-colors hover:text-[var(--eh-text-secondary)] focus-visible:outline-2 focus-visible:outline-[var(--eh-focus-ring)]"
+          className="flex min-w-0 flex-1 items-center gap-1 rounded-[var(--eh-radius-sm)] text-left text-caption font-medium text-[var(--eh-text-tertiary)] transition-colors hover:text-[var(--eh-text-secondary)] focus-visible:outline-2 focus-visible:outline-[var(--eh-focus-ring)]"
         >
           <span className="truncate">{title}</span>
           {count !== undefined && count > 0 && <span className="tabular-nums opacity-70">{count}</span>}
@@ -404,7 +404,7 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
                 type="button"
                 data-testid="sidebar-manage-agents"
                 onClick={() => navigateTo({ kind: "settings", pane: "agents" })}
-                className="rounded-[6px] px-1.5 py-0.5 text-caption text-[var(--eh-text-tertiary)] hover:bg-[var(--eh-nav-hover)] hover:text-[var(--eh-text)]"
+                className="rounded-[var(--eh-radius-sm)] px-1.5 py-0.5 text-caption text-[var(--eh-text-tertiary)] hover:bg-[var(--eh-nav-hover)] hover:text-[var(--eh-text)]"
               >
                 Manage
               </button>

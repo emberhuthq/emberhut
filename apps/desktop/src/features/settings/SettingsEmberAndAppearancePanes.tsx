@@ -534,7 +534,10 @@ function QuietThemeTile({ option, active, onSelect }: QuietThemeTileProps) {
           <div className="h-2.5 rounded-[4px]" style={{ background: p.brandAccentBg }} />
           <div className="h-1.5 w-2/3 rounded-full" style={{ background: p.textTertiary, opacity: 0.35 }} />
         </div>
-        <div className="m-1 ml-0 flex flex-1 flex-col justify-between rounded-[6px] p-1.5" style={{ background: p.desktopContent }}>
+        <div
+          className="m-1 ml-0 flex flex-1 flex-col justify-between rounded-[var(--eh-radius-sm)] p-1.5"
+          style={{ background: p.desktopContent }}
+        >
           <div className="ml-auto h-2.5 w-1/2 rounded-full" style={{ background: p.surfaceL3 }} />
           <div className="h-1.5 w-3/4 rounded-full" style={{ background: p.textSecondary, opacity: 0.6 }} />
           <div

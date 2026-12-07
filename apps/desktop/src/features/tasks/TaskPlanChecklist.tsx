@@ -67,7 +67,7 @@ function StepRow({
     <div
       data-testid={`plan-step-${step.id}`}
       className={cn(
-        "flex items-start gap-2.5 rounded-[8px] px-2.5 py-1.5 transition-colors",
+        "flex items-start gap-2.5 rounded-[var(--eh-radius-row)] px-2.5 py-1.5 transition-colors",
         indented && "ml-6 border-l border-[var(--eh-border-subtle)] pl-3",
         isActiveDoing && "border border-[var(--eh-accent)]/35 bg-[var(--eh-accent-soft)]/45",
         isPausedDoing && "border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)]/40",
@@ -106,7 +106,7 @@ function StepRow({
               <button
                 type="button"
                 onClick={() => onOpenExternal(step.link!)}
-                className="inline-flex items-center gap-1 rounded-[6px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] px-2 py-0.5 text-micro font-medium text-[var(--eh-accent)] transition-colors hover:bg-[var(--eh-hover)]"
+                className="inline-flex items-center gap-1 rounded-[var(--eh-radius-sm)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface-raised)] px-2 py-0.5 text-micro font-medium text-[var(--eh-accent)] transition-colors hover:bg-[var(--eh-hover)]"
               >
                 <span>Output</span>
                 <Icon name="external-link" className="h-2.5 w-2.5" aria-hidden="true" />

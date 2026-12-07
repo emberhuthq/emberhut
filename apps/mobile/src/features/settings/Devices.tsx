@@ -99,7 +99,7 @@ export function PairAnother() {
               style={{
                 fontSize: 34,
                 lineHeight: 42,
-                fontWeight: "700",
+                fontWeight: "600",
                 letterSpacing: 4,
                 fontVariant: ["tabular-nums"],
                 color: colors.text,

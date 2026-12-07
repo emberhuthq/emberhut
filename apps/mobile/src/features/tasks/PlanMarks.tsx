@@ -80,7 +80,7 @@ export function BlockedMark({ size = 15 }: { size?: number }) {
   const { colors } = useTheme();
   return (
     <View style={[styles.center, { width: size, height: size, borderRadius: size / 2, backgroundColor: colors.danger }]}>
-      <Text weight="700" style={{ color: colors.surface, fontSize: size * 0.68, lineHeight: size }}>
+      <Text weight="600" style={{ color: colors.surface, fontSize: size * 0.68, lineHeight: size }}>
         !
       </Text>
     </View>

@@ -261,7 +261,7 @@ export function CreateTaskDialog({ open, onOpenChange, projects, goals, defaultO
               type="date"
               value={deadline}
               onChange={(e) => setDeadline(e.target.value)}
-              className="h-9 rounded-[9px] border border-[var(--eh-border)] bg-[var(--eh-surface)] px-2.5 text-list text-[var(--eh-text)] focus:border-[var(--eh-accent)] focus:outline-none focus:ring-2 focus:ring-[var(--eh-focus-ring)]"
+              className="h-9 rounded-[var(--eh-radius-md)] border border-[var(--eh-border)] bg-[var(--eh-surface)] px-2.5 text-list text-[var(--eh-text)] focus:border-[var(--eh-accent)] focus:outline-none focus:ring-2 focus:ring-[var(--eh-focus-ring)]"
             />
           </div>
         </div>

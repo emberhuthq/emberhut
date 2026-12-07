@@ -162,7 +162,7 @@ export function RuntimeCapsule({ roomId, isMac, variant = "capsule", popoverSide
                         : "hover:bg-[var(--eh-control-fill)]",
                   )
                 : cn(
-                    "h-7 rounded-[8px] border px-2.5",
+                    "h-7 rounded-[var(--eh-radius-sm)] border px-2.5",
                     limitedAccount
                       ? "border-[var(--eh-danger)] bg-[var(--eh-danger-soft)]"
                       : offlineHut || unavailableModel
@@ -214,7 +214,7 @@ export function RuntimeCapsule({ roomId, isMac, variant = "capsule", popoverSide
                       .catch((err: unknown) => pushToast({ title: "Could not switch model", description: errMsg(err), tone: "danger" }));
                   }}
                   className={cn(
-                    "flex items-center justify-between gap-2 rounded-[8px] px-2.5 py-1.5 text-left text-caption transition-colors",
+                    "flex items-center justify-between gap-2 rounded-[var(--eh-radius-row)] px-2.5 py-1.5 text-left text-caption transition-colors",
                     selected
                       ? "bg-[var(--eh-selected)] font-medium text-[var(--eh-text)]"
                       : "text-[var(--eh-text-muted)] hover:bg-[var(--eh-hover)] hover:text-[var(--eh-text)] disabled:opacity-50",
@@ -274,7 +274,7 @@ export function RuntimeCapsule({ roomId, isMac, variant = "capsule", popoverSide
                           );
                       }}
                       className={cn(
-                        "flex flex-col gap-1 rounded-[8px] border px-2.5 py-1.5 text-left transition-colors",
+                        "flex flex-col gap-1 rounded-[var(--eh-radius-md)] border px-2.5 py-1.5 text-left transition-colors",
                         selected
                           ? "border-[var(--eh-accent)] bg-[var(--eh-selected)]"
                           : "border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] hover:bg-[var(--eh-hover)]",
@@ -299,7 +299,7 @@ export function RuntimeCapsule({ roomId, isMac, variant = "capsule", popoverSide
                 })}
               </div>
             ) : (
-              <div className="flex items-center justify-between rounded-[8px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-2.5 py-2 text-caption">
+              <div className="flex items-center justify-between rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-2.5 py-2 text-caption">
                 <span className="text-[var(--eh-text)]">{accountPage.providerInfo?.label ?? accountPage.current.label}</span>
                 <Badge tone="neutral" variant="soft">
                   {accountPage.providerInfo?.status ?? "connected"}
@@ -340,7 +340,7 @@ export function RuntimeCapsule({ roomId, isMac, variant = "capsule", popoverSide
                     .catch(() => undefined);
                 }}
                 className={cn(
-                  "flex items-center justify-between rounded-[8px] px-2.5 py-1.5 text-left text-caption",
+                  "flex items-center justify-between rounded-[var(--eh-radius-row)] px-2.5 py-1.5 text-left text-caption",
                   targetPage.target === "auto"
                     ? "bg-[var(--eh-selected)] font-medium text-[var(--eh-text)]"
                     : "text-[var(--eh-text-muted)] hover:bg-[var(--eh-hover)]",
@@ -365,7 +365,7 @@ export function RuntimeCapsule({ roomId, isMac, variant = "capsule", popoverSide
                         .catch(() => undefined);
                     }}
                     className={cn(
-                      "flex items-center justify-between rounded-[8px] px-2.5 py-1.5 text-left text-caption",
+                      "flex items-center justify-between rounded-[var(--eh-radius-row)] px-2.5 py-1.5 text-left text-caption",
                       pinned
                         ? "bg-[var(--eh-selected)] font-medium text-[var(--eh-text)]"
                         : "text-[var(--eh-text-muted)] hover:bg-[var(--eh-hover)] disabled:opacity-50",

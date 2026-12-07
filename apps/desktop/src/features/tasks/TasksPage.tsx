@@ -519,7 +519,7 @@ export function TasksPage({ initialViewId, initialOwner }: TasksPageProps) {
         <div
           data-testid={`task-row-${issue.id}`}
           className={cn(
-            "group flex flex-col gap-1 rounded-[9px] border border-transparent px-3 py-2 transition-colors",
+            "group flex flex-col gap-1 rounded-[var(--eh-radius-md)] border border-transparent px-3 py-2 transition-colors",
             "hover:border-[var(--eh-border-subtle)] hover:bg-[var(--eh-hover)]/65",
           )}
         >
@@ -682,7 +682,7 @@ export function TasksPage({ initialViewId, initialOwner }: TasksPageProps) {
               <div
                 key={sub.id}
                 data-testid={`subtask-row-${sub.id}`}
-                className="flex items-center justify-between gap-2 rounded-[7px] px-2.5 py-1.5 text-caption transition-colors hover:bg-[var(--eh-hover)]/50"
+                className="flex items-center justify-between gap-2 rounded-[var(--eh-radius-row)] px-2.5 py-1.5 text-caption transition-colors hover:bg-[var(--eh-hover)]/50"
               >
                 <div className="flex min-w-0 flex-1 items-center gap-2">
                   <StatusGlyph state={deriveTaskState(sub)} />
@@ -929,7 +929,7 @@ export function TasksPage({ initialViewId, initialOwner }: TasksPageProps) {
               <div
                 key={proj.projectId ?? "unassigned"}
                 data-testid={`task-project-${proj.projectId ?? "none"}`}
-                className="flex flex-col gap-3 rounded-[14px] border border-[var(--eh-border)] bg-[var(--eh-surface-raised)]/35 p-4"
+                className="flex flex-col gap-3 rounded-[var(--eh-radius-card)] border border-[var(--eh-border)] bg-[var(--eh-surface-raised)]/35 p-4"
               >
                 {/* Project Header with Rollups */}
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--eh-border-subtle)] pb-2.5">
@@ -951,7 +951,7 @@ export function TasksPage({ initialViewId, initialOwner }: TasksPageProps) {
                     <div
                       key={`${proj.projectId ?? "none"}-${area.areaId ?? "general"}`}
                       data-testid={`task-area-${area.areaId ?? "general"}`}
-                      className="flex flex-col gap-1.5 rounded-[10px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] p-3"
+                      className="flex flex-col gap-1.5 rounded-[var(--eh-radius-md)] bg-[var(--eh-surface)] p-3"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2 px-1">
                         <div className="flex min-w-0 flex-col">
@@ -1004,7 +1004,7 @@ export function TasksPage({ initialViewId, initialOwner }: TasksPageProps) {
                   {orphanSessions.map((sess) => (
                     <div
                       key={sess.id}
-                      className="flex items-center justify-between gap-3 rounded-[8px] px-3 py-2 transition-colors hover:bg-[var(--eh-hover)]"
+                      className="flex items-center justify-between gap-3 rounded-[var(--eh-radius-row)] px-3 py-2 transition-colors hover:bg-[var(--eh-hover)]"
                     >
                       <button
                         type="button"

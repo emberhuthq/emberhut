@@ -181,7 +181,7 @@ export function ApprovalDetailPanel({
             </div>
           )}
 
-          <dl className="grid grid-cols-1 gap-x-4 gap-y-2 rounded-[9px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-3.5 py-3 text-caption sm:grid-cols-2">
+          <dl className="grid grid-cols-1 gap-x-4 gap-y-2 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-3.5 py-3 text-caption sm:grid-cols-2">
             <div className="flex flex-col gap-0.5">
               <dt className="text-micro font-medium uppercase tracking-[0.04em] text-[var(--eh-text-faint)]">Target</dt>
               <dd className="font-mono text-caption font-medium text-[var(--eh-text)] break-all">{approval.target}</dd>
@@ -330,7 +330,7 @@ export function ApprovalDetailPanel({
               <div className="flex items-center gap-2">
                 {canWithdraw &&
                   (confirmWithdraw ? (
-                    <div className="inline-flex items-center gap-1.5 rounded-[8px] border border-[var(--eh-warn)]/40 bg-[var(--eh-warn-soft)] px-2.5 py-1">
+                    <div className="inline-flex items-center gap-1.5 rounded-full border border-[var(--eh-warn)]/40 bg-[var(--eh-warn-soft)] px-2.5 py-1">
                       <span className="text-caption font-medium text-[var(--eh-warn-text)]">Withdraw authorization?</span>
                       <Button
                         size="sm"

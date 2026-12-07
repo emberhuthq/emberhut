@@ -480,7 +480,7 @@ export function CalendarPage() {
                             key={`ci-${idx}`}
                             type="button"
                             onClick={() => openItemTarget(it)}
-                            className="flex items-center gap-1 truncate rounded-[6px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-1.5 py-0.5 text-left text-micro font-medium text-[var(--eh-text)] hover:bg-[var(--eh-hover)]"
+                            className="flex items-center gap-1 truncate rounded-[var(--eh-radius-sm)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-1.5 py-0.5 text-left text-micro font-medium text-[var(--eh-text)] hover:bg-[var(--eh-hover)]"
                           >
                             <Badge tone={itemBadgeTone(it)} variant="soft">
                               {itemIcon(it)}
@@ -493,7 +493,7 @@ export function CalendarPage() {
                             key={ev.id}
                             type="button"
                             onClick={() => setSelectedEvent(ev)}
-                            className="truncate rounded-[6px] bg-[var(--eh-accent-soft)] px-1.5 py-0.5 text-left text-micro font-medium text-[var(--eh-accent)]"
+                            className="truncate rounded-[var(--eh-radius-sm)] bg-[var(--eh-accent-soft)] px-1.5 py-0.5 text-left text-micro font-medium text-[var(--eh-accent)]"
                           >
                             {ev.title}
                           </button>
@@ -566,7 +566,7 @@ export function CalendarPage() {
                                   width: `calc(${p.widthPct}% - 4px)`,
                                 }}
                                 className={cn(
-                                  "absolute z-10 ml-0.5 flex overflow-hidden rounded-[7px] border border-[var(--eh-border)] text-left shadow-[var(--eh-shadow-sm)] transition-opacity hover:opacity-95",
+                                  "absolute z-10 ml-0.5 flex overflow-hidden rounded-[var(--eh-radius-sm)] border border-[var(--eh-border)] text-left shadow-[var(--eh-shadow-sm)] transition-opacity hover:opacity-95",
                                   tone.surface,
                                 )}
                               >

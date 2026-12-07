@@ -174,7 +174,7 @@ export function NeedsTopBar({
           <Icon name="options-outline" size={17} color={activeFilterCount > 0 ? colors.accent : colors.text} />
           {activeFilterCount > 0 ? (
             <View testID="filters-badge" style={[styles.badgeDot, { backgroundColor: colors.accent }]}>
-              <Text variant="caption" weight="700" style={[styles.badgeText, { color: colors.onAccent }]}>
+              <Text variant="caption" weight="600" style={[styles.badgeText, { color: colors.onAccent }]}>
                 {activeFilterCount}
               </Text>
             </View>
@@ -387,7 +387,7 @@ function PickerQueueSection({
   return (
     <View>
       <View testID={testID} style={styles.sectionHeaderRow}>
-        <Text variant="caption" weight="700" tone="tertiary" style={styles.sectionHeaderTitle}>
+        <Text variant="caption" weight="600" tone="tertiary" style={styles.sectionHeaderTitle}>
           {title}
         </Text>
         <Text variant="caption" weight="600" tone="tertiary" style={styles.sectionHeaderCol}>

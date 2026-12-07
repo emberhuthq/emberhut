@@ -673,7 +673,7 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
 
             {isRunning &&
               (confirmStop ? (
-                <div className="inline-flex items-center gap-1 rounded-[8px] border border-[var(--eh-danger)]/40 bg-[var(--eh-danger-soft)] px-2 py-1">
+                <div className="inline-flex items-center gap-1 rounded-full border border-[var(--eh-danger)]/40 bg-[var(--eh-danger-soft)] px-2 py-1">
                   <span className="text-caption font-medium text-[var(--eh-danger-text)]">Stop worker?</span>
                   <Button size="sm" variant="danger" onClick={() => fireAndForget(handleStopWorker())}>
                     Stop
@@ -931,7 +931,7 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
                   type="date"
                   value={task.deadline ?? ""}
                   onChange={(e) => fireAndForget(handleTaskSet({ deadline: e.target.value || null }))}
-                  className="h-9 rounded-[9px] border border-[var(--eh-border)] bg-[var(--eh-surface)] px-2.5 text-list text-[var(--eh-text)] focus:border-[var(--eh-accent)] focus:outline-none focus:ring-2 focus:ring-[var(--eh-focus-ring)]"
+                  className="h-9 rounded-[var(--eh-radius-md)] border border-[var(--eh-border)] bg-[var(--eh-surface)] px-2.5 text-list text-[var(--eh-text)] focus:border-[var(--eh-accent)] focus:outline-none focus:ring-2 focus:ring-[var(--eh-focus-ring)]"
                 />
               </div>
 
@@ -999,7 +999,7 @@ export function TaskDetailPage({ taskId, isMac, onOpenExternal }: TaskDetailPage
                         onClick={() => {
                           if (ag.viewer) store.getState().navigate({ kind: "session", sessionId: ag.viewer });
                         }}
-                        className="flex items-center justify-between gap-2 rounded-[8px] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-3 py-2 text-left transition-colors hover:bg-[var(--eh-hover)]"
+                        className="flex items-center justify-between gap-2 rounded-[var(--eh-radius-md)] border border-[var(--eh-border-subtle)] bg-[var(--eh-surface)] px-3 py-2 text-left transition-colors hover:bg-[var(--eh-hover)]"
                       >
                         <div className="min-w-0">
                           <div className="truncate text-caption font-semibold text-[var(--eh-text)]">{ag.name ?? "Agent"}</div>

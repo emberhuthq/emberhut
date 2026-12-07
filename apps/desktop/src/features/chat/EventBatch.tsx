@@ -34,7 +34,7 @@ export function EventBatch({ text, noticer, ids, isHighlighted = false }: EventB
         aria-expanded={canExpand ? open : undefined}
         aria-label={`${noticer} noticed: ${summary}`}
         className={cn(
-          "inline-flex max-w-[520px] items-center gap-1 rounded-[6px] px-1.5 py-0.5 text-caption leading-[1.4] text-[var(--eh-text-faint)] transition-colors duration-150",
+          "inline-flex max-w-[520px] items-center gap-1 rounded-[var(--eh-radius-sm)] px-1.5 py-0.5 text-caption leading-[1.4] text-[var(--eh-text-faint)] transition-colors duration-150",
           canExpand ? "cursor-pointer hover:text-[var(--eh-text-muted)]" : "cursor-default",
         )}
       >

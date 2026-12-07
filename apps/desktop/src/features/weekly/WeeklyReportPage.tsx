@@ -160,7 +160,7 @@ export function WeeklyReportPage() {
                             key={rp.id}
                             type="button"
                             onClick={() => store.getState().navigate({ kind: "project", projectId: rp.id })}
-                            className="flex items-center justify-between gap-2 rounded-[7px] px-2 py-1.5 text-left hover:bg-[var(--eh-hover)]"
+                            className="flex items-center justify-between gap-2 rounded-[var(--eh-radius-sm)] px-2 py-1.5 text-left hover:bg-[var(--eh-hover)]"
                           >
                             <span className="flex items-center gap-2 text-caption text-[var(--eh-text)]">
                               <span
@@ -212,7 +212,7 @@ export function WeeklyReportPage() {
                     key={item.id}
                     type="button"
                     onClick={() => store.getState().navigate({ kind: "task", taskId: item.id })}
-                    className="flex items-start justify-between gap-2 rounded-[8px] px-2 py-1.5 text-left hover:bg-[var(--eh-hover)]"
+                    className="flex items-start justify-between gap-2 rounded-[var(--eh-radius-row)] px-2 py-1.5 text-left hover:bg-[var(--eh-hover)]"
                   >
                     <div className="min-w-0 flex-1">
                       <div className="text-caption font-medium text-[var(--eh-text)]">{item.title}</div>
@@ -246,7 +246,7 @@ export function WeeklyReportPage() {
                     key={proj.id}
                     type="button"
                     onClick={() => store.getState().navigate({ kind: "project", projectId: proj.id })}
-                    className="flex items-center justify-between gap-2 rounded-[8px] px-2.5 py-2 text-left hover:bg-[var(--eh-hover)]"
+                    className="flex items-center justify-between gap-2 rounded-[var(--eh-radius-row)] px-2.5 py-2 text-left hover:bg-[var(--eh-hover)]"
                   >
                     <div className="min-w-0">
                       <div className="truncate text-list font-medium text-[var(--eh-text)]">{proj.name}</div>

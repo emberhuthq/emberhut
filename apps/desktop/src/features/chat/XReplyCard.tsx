@@ -150,7 +150,7 @@ export function XReplyCard({ artifact, compact = false, onOpenExternal, onMarkPo
 
       {/* Pre-post verification callout */}
       {!posted && post.check && (
-        <div className="flex items-start gap-1.5 rounded-[8px] bg-[var(--eh-warn-soft)] px-2.5 py-2 text-caption font-medium text-[var(--eh-warn-text)]">
+        <div className="flex items-start gap-1.5 rounded-[var(--eh-radius-md)] bg-[var(--eh-warn-soft)] px-2.5 py-2 text-caption font-medium text-[var(--eh-warn-text)]">
           <Icon name="alert-triangle" className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span>{post.check}</span>
         </div>
