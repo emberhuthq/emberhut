@@ -4,9 +4,6 @@ import { ThemeProvider, ToastProvider } from "@/design-system/index.ts";
 import { BrowserPage } from "@/features/browser/BrowserPage.tsx";
 import { DarkRoomPage } from "@/features/darkRoom/DarkRoomPage.tsx";
 import { DiaryPage } from "@/features/diary/DiaryPage.tsx";
-import { PartyPage } from "@/features/party/PartyPage.tsx";
-import { PartyRoomView } from "@/features/party/PartyRoomView.tsx";
-import { PREVIEW_PARTIES } from "@/features/phase4PreviewData.ts";
 import { QuickNoteModal } from "@/features/quickNote/QuickNoteModal.tsx";
 import { WorkspaceStoreProvider } from "@/state/WorkspaceContext.tsx";
 import { createWorkspaceStore } from "@/state/workspaceStore.ts";
@@ -37,7 +34,7 @@ function renderWithWorkspace(node: React.ReactNode, customize?: (store: ReturnTy
   };
 }
 
-describe("Calendar, Diary, QuickNote, Party, DarkRoom & Browser views", () => {
+describe("Calendar, Diary, QuickNote, DarkRoom & Browser views", () => {
   it("renders CalendarPage with conflict badge and opens Add Event dialog", () => {
     renderWithWorkspace(<CalendarPage />);
     expect(screen.getByTestId("calendar-page")).toBeInTheDocument();
@@ -57,31 +54,6 @@ describe("Calendar, Diary, QuickNote, Party, DarkRoom & Browser views", () => {
     expect(screen.getByText("Quick note")).toBeInTheDocument();
     fireEvent.click(screen.getAllByRole("button", { name: /^Close$/i })[0]!);
     expect(store.getState().quickNoteOpen).toBe(false);
-  });
-
-  it("renders PartyPage conversation list and opens PartyRoomView transcript with kinetic ActivityLoader", () => {
-    renderWithWorkspace(<PartyPage />);
-    expect(screen.getByTestId("party-page")).toBeInTheDocument();
-    const rowButton = screen.getByTestId("party-row-1").querySelector("button");
-    expect(rowButton).not.toBeNull();
-    fireEvent.click(rowButton!);
-    expect(screen.getByTestId("party-room-view")).toBeInTheDocument();
-
-    cleanup();
-    const baseParty = PREVIEW_PARTIES.parties[0]!;
-    renderWithWorkspace(
-      <PartyRoomView
-        initialParty={{
-          ...baseParty,
-          status: "running",
-          speaking: { who: "p1", name: "Systems Engineer", text: "" },
-        }}
-        onBack={() => undefined}
-        onPartyUpdated={() => undefined}
-      />,
-    );
-    const partyLoader = screen.getByTestId("party-activity-loader");
-    expect(partyLoader).toHaveTextContent("Thinking…");
   });
 
   it("renders DarkRoomPage, shows ActivityLoader while thinking, and toggles Zen mode", () => {

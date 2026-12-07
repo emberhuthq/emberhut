@@ -34,7 +34,7 @@ describe("Desktop router & emberhut:// deep links", () => {
     expect(routeTitle({ kind: "tasks", owner: "owner" }, null)).toBe("My Tasks");
   });
 
-  it("parses deep links across chat, tasks, approvals, sessions, calendar, diary, party, dark, browser", () => {
+  it("parses deep links across chat, tasks, approvals, sessions, calendar, diary, dark, browser", () => {
     expect(parseDeepLink("emberhut://chat?room=3&text=hello%20world")).toEqual({
       route: { kind: "room", roomId: 3 },
       draftText: "hello world",
@@ -43,7 +43,6 @@ describe("Desktop router & emberhut:// deep links", () => {
     expect(parseDeepLink("emberhut://approval/9")).toEqual({ route: { kind: "approval", approvalId: 9 } });
     expect(parseDeepLink("emberhut://sessions")).toEqual({ route: { kind: "sessions" } });
     expect(parseDeepLink("emberhut://dark")).toEqual({ route: { kind: "dark" } });
-    expect(parseDeepLink("emberhut://party/4")).toEqual({ route: { kind: "party", partyId: 4 } });
     expect(parseDeepLink("emberhut://with-agent")).toEqual({ route: { kind: "tasks", owner: "assistant" } });
     expect(parseDeepLink("emberhut://my-tasks")).toEqual({ route: { kind: "tasks", owner: "owner" } });
     expect(parseDeepLink("emberhut://tasks?owner=assistant")).toEqual({ route: { kind: "tasks", owner: "assistant" } });

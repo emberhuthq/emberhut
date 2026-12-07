@@ -74,14 +74,6 @@ row_id!(
     /// A one-time secret link.
     SecretLinkId
 );
-row_id!(
-    /// A party: AI personas talking about a topic.
-    PartyId
-);
-row_id!(
-    /// One line said in a party.
-    PartyMessageId
-);
 
 row_id!(
     /// An approval request.

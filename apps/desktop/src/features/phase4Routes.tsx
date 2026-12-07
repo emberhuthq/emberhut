@@ -11,7 +11,6 @@ const GoalDetailPage = lazy(() => import("./goals/GoalDetailPage.tsx").then((m) 
 const GoalsPage = lazy(() => import("./goals/GoalsPage.tsx").then((m) => ({ default: m.GoalsPage })));
 const HutsPage = lazy(() => import("./huts/HutsPage.tsx").then((m) => ({ default: m.HutsPage })));
 const OnboardingFlow = lazy(() => import("./onboarding/OnboardingFlow.tsx").then((m) => ({ default: m.OnboardingFlow })));
-const PartyPage = lazy(() => import("./party/PartyPage.tsx").then((m) => ({ default: m.PartyPage })));
 const PeoplePage = lazy(() => import("./people/PeoplePage.tsx").then((m) => ({ default: m.PeoplePage })));
 const NodeDetailsView = lazy(() => import("./projects/NodeDetailsView.tsx").then((m) => ({ default: m.NodeDetailsView })));
 const ProjectDetailPage = lazy(() => import("./projects/ProjectDetailPage.tsx").then((m) => ({ default: m.ProjectDetailPage })));
@@ -80,8 +79,6 @@ export function renderPhase4Route(route: DesktopRoute, ctx: Phase4RouteContext):
       return <DiaryPage />;
     case "note":
       return <QuickNoteView />;
-    case "party":
-      return <PartyPage partyId={route.partyId} />;
     case "dark":
       return <DarkRoomPage />;
     case "browser":

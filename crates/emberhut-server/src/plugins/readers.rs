@@ -1,22 +1,21 @@
 //! Read-only kernel reader implementations (`TaskReader`, `RoomReader`, `TurnReader`,
-//! `CalendarReader`, `MemoryReader`, `PartiesReader`, `HealthReader`, `DarkStatusReader`) and
+//! `CalendarReader`, `MemoryReader`, `HealthReader`, `DarkStatusReader`) and
 //! `PluginStorageBackend` bridging `emberhut_db::PluginStore`.
 
 use emberhut_api::health_today::HealthToday;
+use emberhut_core::RoomId;
 use emberhut_core::memory::facts::Fact;
 use emberhut_core::memory::forget::Tombstone;
 use emberhut_core::memory::learning::{Lesson, TRIAL_DAYS};
 use emberhut_core::memory::recall::{Filter, Found};
 use emberhut_core::message::{Author, HistoryQuery};
-use emberhut_core::party::{Party, PartyMessage, Persona};
 use emberhut_core::task::{ProjectId, TaskId};
-use emberhut_core::{PartyId, RoomId};
 use emberhut_db::{MessageStore, PluginStore, ProjectStore, RoomStore, SqlValue, TaskStore};
 use emberhut_plugin_sdk::{
     CalendarEventSummary, CalendarReader, DarkStatusReader, DarkStatusSnapshot, HealthReader,
-    HealthSyncSnapshot, MemoryReader, MemorySnapshot, PartiesReader, PartyWithPreview, PluginError,
-    PluginStorageBackend, RecallIndexStats, RoomReader, RoomSummary, SqlParam, SqlRow, TaskReader,
-    TaskSummary, TurnMessageSummary, TurnReader,
+    HealthSyncSnapshot, MemoryReader, MemorySnapshot, PluginError, PluginStorageBackend,
+    RecallIndexStats, RoomReader, RoomSummary, SqlParam, SqlRow, TaskReader, TaskSummary,
+    TurnMessageSummary, TurnReader,
 };
 use futures_util::future::BoxFuture;
 use jiff::Timestamp;
@@ -27,7 +26,6 @@ use crate::services::dark::DarkService;
 use crate::services::facts::FactService;
 use crate::services::health_data::HealthDataService;
 use crate::services::learning::LearningService;
-use crate::services::parties::PartyService;
 use crate::services::recall::RecallService;
 
 /// Read-only adapter exposing [`TaskStore`] via [`TaskReader`].
@@ -511,67 +509,6 @@ impl MemoryReader for EmptyMemoryReader {
         Box::pin(async { Ok(MemorySnapshot::default()) })
     }
 }
-
-/// Read-only adapter exposing [`PartyService`] via [`PartiesReader`].
-#[derive(Clone, Debug)]
-pub struct KernelPartiesReader {
-    parties: PartyService,
-}
-
-impl KernelPartiesReader {
-    /// Wraps `parties`.
-    #[must_use]
-    pub fn new(parties: PartyService) -> Self {
-        Self { parties }
-    }
-}
-
-impl PartiesReader for KernelPartiesReader {
-    fn list_parties(
-        &self,
-        limit: u64,
-    ) -> BoxFuture<'_, Result<Vec<PartyWithPreview>, PluginError>> {
-        Box::pin(async move {
-            self.parties
-                .store_list(limit)
-                .await
-                .map_err(|err| PluginError::Storage(err.to_string()))
-        })
-    }
-
-    fn get_party(&self, id: PartyId) -> BoxFuture<'_, Result<Option<Party>, PluginError>> {
-        Box::pin(async move {
-            self.parties
-                .store_get(id)
-                .await
-                .map_err(|err| PluginError::Storage(err.to_string()))
-        })
-    }
-
-    fn party_messages(&self, id: PartyId) -> BoxFuture<'_, Result<Vec<PartyMessage>, PluginError>> {
-        Box::pin(async move {
-            self.parties
-                .store_messages(id)
-                .await
-                .map_err(|err| PluginError::Storage(err.to_string()))
-        })
-    }
-
-    fn recent_casts(&self, limit: u64) -> BoxFuture<'_, Result<Vec<Vec<Persona>>, PluginError>> {
-        Box::pin(async move {
-            self.parties
-                .store_recent_casts(limit)
-                .await
-                .map_err(|err| PluginError::Storage(err.to_string()))
-        })
-    }
-}
-
-/// Fallback empty [`PartiesReader`] when `PluginRegistry` boots outside `AppState`.
-#[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct EmptyPartiesReader;
-
-impl PartiesReader for EmptyPartiesReader {}
 
 /// Read-only adapter exposing [`HealthDataService`] via [`HealthReader`].
 #[derive(Clone, Debug)]

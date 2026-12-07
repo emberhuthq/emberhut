@@ -1,4 +1,4 @@
-//! Scripted `ChatModel` fake for parties and dark-model tests.
+//! Scripted `ChatModel` fake for dark-model tests.
 #![expect(clippy::unwrap_used, reason = "tests: a failure fails the test")]
 
 use std::collections::VecDeque;
@@ -11,9 +11,8 @@ use futures_util::future::BoxFuture;
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
-/// The model of the tests: each persona's turn answers with the next scripted reply (or a
-/// stock line), the supervisor with its scripted pick; a held turn says half a word and waits
-/// to be stopped.
+/// The model of the tests: each turn answers with the next scripted reply (or a stock line);
+/// a held turn says half a word and waits to be stopped.
 #[derive(Debug, Default)]
 pub(crate) struct FakeModel {
     state: Mutex<FakeState>,
@@ -26,7 +25,6 @@ pub(crate) struct FakeModel {
 struct FakeState {
     requests: Vec<ChatRequest>,
     replies: VecDeque<Result<String, String>>,
-    supervisor: Option<String>,
     held: bool,
     down: bool,
 }
@@ -38,11 +36,6 @@ impl FakeModel {
             .iter()
             .map(|r| r.map(str::to_owned).map_err(str::to_owned))
             .collect();
-    }
-
-    /// The supervisor answers this.
-    pub(crate) fn supervisor(&self, answer: &str) {
-        self.state.lock().unwrap().supervisor = Some(answer.to_owned());
     }
 
     /// The next turns say half a word and wait until stopped.
@@ -75,25 +68,14 @@ impl ChatModel for FakeModel {
         stop: &'a CancellationToken,
     ) -> BoxFuture<'a, Result<ChatReply, ChatModelError>> {
         Box::pin(async move {
-            let supervising = request.model == emberhut_core::party::SUPERVISOR_MODEL
-                && request
-                    .system
-                    .starts_with("You run a lively group conversation");
             let (held, reply) = {
                 let mut state = self.state.lock().unwrap();
                 state.requests.push(request);
-                let reply = if supervising {
-                    Ok(state
-                        .supervisor
-                        .clone()
-                        .unwrap_or_else(|| "{\"next\": \"p1\"}".to_owned()))
-                } else {
-                    state
-                        .replies
-                        .pop_front()
-                        .unwrap_or_else(|| Ok("A fine point, and here is mine.".to_owned()))
-                };
-                (state.held && !supervising, reply)
+                let reply = state
+                    .replies
+                    .pop_front()
+                    .unwrap_or_else(|| Ok("A fine point, and here is mine.".to_owned()));
+                (state.held, reply)
             };
             if held {
                 pieces(ChatPiece::Text("Half a tho".to_owned()));

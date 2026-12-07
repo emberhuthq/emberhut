@@ -53,7 +53,6 @@ mod migration;
 mod notes;
 mod paired_runners;
 mod pairing;
-mod parties;
 mod pinned_messages;
 mod plugins;
 mod projects;
@@ -112,7 +111,6 @@ pub use messaging::{MailStore, SlackStore, VoiceNoteStore, WhatsAppStore};
 pub use notes::{NoteStore, OwnerNote};
 pub use paired_runners::{PairedRunner, PairedRunnerStore, RunnerPairing, RunnerRedemption};
 pub use pairing::{PairingStore, Redemption};
-pub use parties::PartyStore;
 pub use pinned_messages::{PinError, PinnedMessageStore};
 pub use plugins::{
     AppliedPluginMigration, PluginMigrationInput, PluginStore, PluginStoreError, SettingNamespace,
@@ -625,12 +623,6 @@ impl Database {
     #[must_use]
     pub fn family(&self) -> FamilyStore {
         FamilyStore::new(self.conn.clone())
-    }
-
-    /// The store of parties: AI personas talking, and what they said.
-    #[must_use]
-    pub fn parties(&self) -> PartyStore {
-        PartyStore::new(self.conn.clone())
     }
 
     /// Namespace-isolated SQL and settings store bound to `plugin_id`'s `plugin_<id>_*` tables.

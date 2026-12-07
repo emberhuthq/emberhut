@@ -108,7 +108,6 @@ import type {
   MemorySummaryResponse,
   MessageTrace,
   NewAgentRequest,
-  NewPartyRequest,
   NewSessionRequest,
   NewSessionResult,
   NewTaskView,
@@ -121,15 +120,6 @@ import type {
   PairRequest,
   PairingCode,
   ParsedFilter,
-  PartiesActivityResponse,
-  PartiesConfigUpdateRequest,
-  PartiesConfigView,
-  PartiesPage,
-  PartiesSummaryResponse,
-  PartyEvent,
-  PartyPage,
-  PartyPresetActionRequest,
-  PartyReply,
   PerceiveConfigUpdateRequest,
   PerceiveConfigView,
   PerceiveSummaryResponse,
@@ -573,24 +563,6 @@ export class EmberhutApiClient {
     if (params?.kind) query.kind = params.kind;
     if (params?.limit !== undefined) query.limit = params.limit;
     return this.get<MemoryObservationsResponse>("/api/plugins/memory/observations", query, signal ? { signal } : undefined);
-  }
-
-  getPartiesPluginSummary(signal?: AbortSignal): Promise<PartiesSummaryResponse> {
-    return this.get<PartiesSummaryResponse>("/api/plugins/parties/summary", undefined, signal ? { signal } : undefined);
-  }
-
-  updatePartiesPluginConfig(request: PartiesConfigUpdateRequest): Promise<PartiesConfigView> {
-    return this.post<PartiesConfigView>("/api/plugins/parties/config", request);
-  }
-
-  mutatePartiesPreset(request: PartyPresetActionRequest): Promise<PartiesSummaryResponse> {
-    return this.post<PartiesSummaryResponse>("/api/plugins/parties/presets", request);
-  }
-
-  getPartiesPluginActivity(params?: { limit?: number }, signal?: AbortSignal): Promise<PartiesActivityResponse> {
-    const query: Record<string, string | number> = {};
-    if (params?.limit !== undefined) query.limit = params.limit;
-    return this.get<PartiesActivityResponse>("/api/plugins/parties/activity", query, signal ? { signal } : undefined);
   }
 
   getHealthPluginSummary(signal?: AbortSignal): Promise<HealthPluginSummaryResponse> {
@@ -1189,7 +1161,7 @@ export class EmberhutApiClient {
   }
 
   // ---------------------------------------------------------------------------
-  // Phase 4 Domains (Machines, Jobs, Scheduled, Calendar, Notes, Party, Dark, Browser, Agents)
+  // Phase 4 Domains (Machines, Jobs, Scheduled, Calendar, Notes, Dark, Browser, Agents)
   // ---------------------------------------------------------------------------
 
   listMachines(signal?: AbortSignal, options: { history?: boolean } = {}): Promise<MachinesPage> {
@@ -1248,74 +1220,6 @@ export class EmberhutApiClient {
     return this.del<AgentsPage>(`/api/agents/${encodeURIComponent(id)}`);
   }
 
-  async followPartyLive(options: {
-    partyId: number;
-    signal: AbortSignal;
-    onConnection?: (connected: boolean) => void;
-    onEvent?: (event: PartyEvent) => void;
-    onError?: (status: number | null, message: string) => void;
-  }): Promise<void> {
-    const delays = [2_000, 4_000, 8_000, 16_000, 30_000];
-    let failures = 0;
-    let retriedRenewal = false;
-
-    while (!options.signal.aborted) {
-      let connected = false;
-      try {
-        const token = this.getAccessToken();
-        const res = await this.fetchFn(this.resolveUrl(`/api/parties/${options.partyId}/live`), {
-          headers: this.headers({ Accept: "text/event-stream" }, token),
-          signal: options.signal,
-        });
-        if (!res.ok || !res.body) {
-          if (!retriedRenewal && (await this.renewAfter(res, token))) {
-            retriedRenewal = true;
-            continue;
-          }
-          const err = await this.readError(res);
-          if (err.status >= 400 && err.status < 500 && err.status !== 408 && err.status !== 429) {
-            options.onError?.(err.status, err.message);
-            return;
-          }
-          throw err;
-        }
-        for await (const msg of parseSse(res.body, { signal: options.signal })) {
-          if (!connected) {
-            connected = true;
-            failures = 0;
-            retriedRenewal = false;
-            options.onConnection?.(true);
-          }
-          try {
-            const parsed = JSON.parse(msg.data) as PartyEvent;
-            options.onEvent?.(parsed);
-          } catch {
-            // Ignore malformed party frame
-          }
-        }
-      } catch (err) {
-        if (options.signal.aborted) return;
-        const msg = err instanceof Error ? err.message : "Reconnecting…";
-        options.onError?.(err instanceof ApiError ? err.status : null, msg);
-        failures += 1;
-      } finally {
-        if (connected) options.onConnection?.(false);
-      }
-
-      if (options.signal.aborted) return;
-      const waitMs = delays[Math.min(failures, delays.length - 1)] ?? 30_000;
-      await new Promise<void>((resolve) => {
-        const timer = setTimeout(done, waitMs);
-        options.signal.addEventListener("abort", done, { once: true });
-        function done() {
-          clearTimeout(timer);
-          options.signal.removeEventListener("abort", done);
-          resolve();
-        }
-      });
-    }
-  }
-
   async streamDarkMessage(text: string, options: { signal?: AbortSignal; onEvent: (evt: DarkEvent) => void }): Promise<void> {
     const res = await this.request("/api/dark", {
       method: "POST",
@@ -1363,42 +1267,6 @@ export class EmberhutApiClient {
 
   saveNote(note: NoteSave): Promise<NoteSaved> {
     return this.post<NoteSaved>("/api/notes", note);
-  }
-
-  listParties(signal?: AbortSignal): Promise<PartiesPage> {
-    return this.get<PartiesPage>("/api/parties", undefined, { signal });
-  }
-
-  getParty(id: number, signal?: AbortSignal): Promise<PartyPage> {
-    return this.get<PartyPage>(`/api/parties/${id}`, undefined, { signal });
-  }
-
-  startParty(request: NewPartyRequest): Promise<PartyReply> {
-    return this.post<PartyReply>("/api/parties", request, { timeoutMs: 30_000 });
-  }
-
-  sayInParty(id: number, text: string, kind: "say" | "steer"): Promise<PartyReply> {
-    return this.post<PartyReply>(`/api/parties/${id}/say`, { text, kind });
-  }
-
-  pauseParty(id: number): Promise<PartyReply> {
-    return this.post<PartyReply>(`/api/parties/${id}/pause`, {});
-  }
-
-  resumeParty(id: number): Promise<PartyReply> {
-    return this.post<PartyReply>(`/api/parties/${id}/resume`, {});
-  }
-
-  stopParty(id: number): Promise<PartyReply> {
-    return this.post<PartyReply>(`/api/parties/${id}/stop`, {});
-  }
-
-  setPartyCaps(id: number, caps: { maxTurns?: number; maxTokens?: number }): Promise<PartyReply> {
-    return this.post<PartyReply>(`/api/parties/${id}/caps`, caps);
-  }
-
-  deleteParty(id: number): Promise<Reply> {
-    return this.post<Reply>(`/api/parties/${id}/delete`, {});
   }
 
   getDarkRoom(signal?: AbortSignal): Promise<DarkRoom> {

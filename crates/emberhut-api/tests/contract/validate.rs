@@ -340,23 +340,9 @@ fn a_chrome_name_and_a_pause_of_up_to_ten_minutes_pass() {
 }
 
 #[test]
-fn a_new_party_needs_a_topic_and_two_to_five_named_personas() {
+fn a_dark_request_needs_text() {
     use emberhut_api::dark::DarkRequest;
-    use emberhut_api::party::{NewParty, PartySay};
 
-    read::<NewParty>("party_new.json").validate().unwrap();
-    fails::<NewParty>("party_new.json", "topic", &json!("  "));
-    fails::<NewParty>("party_new.json", "maxTurns", &json!(0));
-    fails::<NewParty>("party_new.json", "maxTokens", &json!(100));
-    let one = json!([{ "name": "Nora", "role": "", "model": "claude-opus-5-5" }]);
-    fails::<NewParty>("party_new.json", "personas", &one);
-    let unnamed = json!([
-        { "name": "Nora", "role": "", "model": "claude-opus-5-5" },
-        { "name": " ", "role": "", "model": "claude-opus-5-5" }
-    ]);
-    fails::<NewParty>("party_new.json", "personas", &unnamed);
-    read::<PartySay>("party_say.json").validate().unwrap();
-    fails::<PartySay>("party_say.json", "text", &json!(""));
     read::<DarkRequest>("dark_request.json").validate().unwrap();
     fails::<DarkRequest>("dark_request.json", "text", &json!("\n"));
 }

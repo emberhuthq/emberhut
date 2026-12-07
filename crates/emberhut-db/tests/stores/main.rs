@@ -16,7 +16,6 @@ mod message_traces;
 mod messaging;
 mod paired_runners;
 mod pairing;
-mod parties;
 mod pinned_messages;
 mod plugins;
 mod push;

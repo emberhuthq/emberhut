@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { followParty, followRoomLive, followSession, type Live, type PartyLiveEvent, type SessionLiveEvent } from "@/api";
+import { followRoomLive, followSession, type Live, type SessionLiveEvent } from "@/api";
 import { parseSse, type SseMessage } from "@/api/sse";
 import { fakeApi, streamBody } from "@/test/fakes";
 
@@ -150,32 +150,6 @@ describe("followSession", () => {
 
     expect(server.to("/api/runner/sessions/r-1a2b/live").map((r) => r.url.searchParams.get("after"))).toEqual(["10", "11"]);
     expect(events.map((e) => e.type)).toEqual(["step", "delta"]);
-  });
-});
-
-describe("followParty", () => {
-  it("hands over each event, skips what isn't one, and opens the stream again after a drop", async () => {
-    const { server, http } = fakeApi();
-    const streams: ReturnType<typeof streamBody>[] = [];
-    server.on("GET", "/api/parties/3/live", () => {
-      const s = streamBody();
-      streams.push(s);
-      return sse(s.body);
-    });
-    const events: PartyLiveEvent[] = [];
-    const controller = new AbortController();
-    const done = followParty(http, 3, (e) => events.push(e), { signal: controller.signal, retryMs: 5 });
-
-    await until(() => streams.length === 1);
-    streams[0]!.write(": ping\n\ndata: not json\n\ndata: null\n\n");
-    streams[0]!.write('data: {"type":"speaking","speaking":{"who":"p1","name":"Nora","text":"Hi"}}\n\n');
-    await until(() => events.length === 1);
-    streams[0]!.end();
-    await until(() => streams.length === 2);
-    controller.abort();
-    await done;
-
-    expect(events).toEqual([{ type: "speaking", speaking: { who: "p1", name: "Nora", text: "Hi" } }]);
   });
 });
 

@@ -42,7 +42,6 @@ export type DesktopRoute =
   | { kind: "calendar" }
   | { kind: "diary" }
   | { kind: "note" }
-  | { kind: "party"; partyId?: number }
   | { kind: "dark" }
   | { kind: "browser" }
   | { kind: "onboarding" }
@@ -136,7 +135,6 @@ export const PHASE_ROUTE_META: Record<RouteKind, RouteMeta> = {
   calendar: { kind: "calendar", label: "Calendar", phase: 4, summary: "Day, week, and month view of calendar events and task deadlines." },
   diary: { kind: "diary", label: "Diary", phase: 4, summary: "Daily notes and assistant journal entries." },
   note: { kind: "note", label: "Quick Note", phase: 4, summary: "Fast distraction-free note capture saved directly to the diary." },
-  party: { kind: "party", label: "Party", phase: 4, summary: "Multi-persona collaborative AI room with live turns and caps." },
   dark: { kind: "dark", label: "Dark Room", phase: 4, summary: "Private ephemeral conversation excluded from long-term memory." },
   browser: {
     kind: "browser",
@@ -181,8 +179,6 @@ export function routeKey(route: DesktopRoute): string {
     case "settings":
       if (route.pane && route.pluginId) return `settings:${route.pane}:${route.pluginId}`;
       return route.pane ? `settings:${route.pane}` : "settings";
-    case "party":
-      return route.partyId !== undefined ? `party:${route.partyId}` : "party";
     default:
       return route.kind;
   }
@@ -366,10 +362,6 @@ export function parseDeepLink(rawUrl: string): ParsedDeepLink | null {
       return { route: { kind: "diary" } };
     case "note":
       return { route: { kind: "note" } };
-    case "party": {
-      const id = parsePositiveInt(segments[0]);
-      return id ? { route: { kind: "party", partyId: id } } : { route: { kind: "party" } };
-    }
     case "projects":
       return { route: { kind: "projects" } };
     case "project": {

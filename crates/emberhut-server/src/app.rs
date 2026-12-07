@@ -57,7 +57,6 @@ use crate::services::browser::surface::{BrowserLog, Kit};
 use crate::services::browser::{BrowserParts, BrowserService};
 use crate::services::calendar::CalendarService;
 use crate::services::calls::CallService;
-use crate::services::chat_model::{ChatModel, NoChatModel};
 use crate::services::chrome::{ChromeParts, ChromeService};
 use crate::services::coding_app::{CodingThreadApp, NoCodingApp};
 use crate::services::context::ContextService;
@@ -86,7 +85,6 @@ use crate::services::nodes::NodeService;
 use crate::services::notes::NoteService;
 use crate::services::paired_runners::PairedRunners;
 use crate::services::pairing::PairingService;
-use crate::services::parties::PartyService;
 use crate::services::personal::{PersonalDependencies, PersonalServices};
 use crate::services::plan::PlanService;
 use crate::services::presence::Presence;
@@ -216,7 +214,6 @@ struct Inner {
     worker_tokens: crate::mcp::worker_tokens::WorkerTokens,
     browser: BrowserService,
     hands: HandsService,
-    parties: PartyService,
     dark: DarkService,
     family: FamilyService,
     machine: Option<Arc<Machine>>,
@@ -323,8 +320,6 @@ pub struct Dependencies {
     pub chrome_extension_zip: Option<PathBuf>,
     /// The address the owner's Chrome profiles reach the server at; none: `public_url`.
     pub chrome_url: Option<String>,
-    /// The model parties talk through.
-    pub party_model: Arc<dyn ChatModel>,
     /// The models the off-the-record room talks with.
     pub dark: DarkModels,
     /// Who a family member's device key belongs to.
@@ -400,7 +395,7 @@ impl Default for GuardDeps {
 impl Default for Dependencies {
     /// The system's clock and randomness, the silent stand-in assistant, no push services,
     /// `secrets` for the secrets, the default listen address for links, no Mac helper and no
-    /// coding-thread app, no model for parties or the off-the-record room, no family members,
+    /// coding-thread app, no model for the off-the-record room, no family members,
     /// no check-ins, and no identity of the machine's own.
     fn default() -> Self {
         Self {
@@ -441,7 +436,6 @@ impl Default for Dependencies {
             browser_home: None,
             chrome_extension_zip: None,
             chrome_url: None,
-            party_model: Arc::new(NoChatModel),
             dark: DarkModels::default(),
             family_directory: Arc::new(NoFamily),
             room_reminders: Arc::new(NoReminders),
@@ -504,7 +498,6 @@ impl AppState {
             browser_home,
             chrome_extension_zip,
             chrome_url,
-            party_model,
             dark,
             family_directory,
             room_reminders,
@@ -1106,31 +1099,22 @@ impl AppState {
         });
         guard.use_messaging(messaging.clone());
         messaging.use_hooks(plugins.hooks().clone());
-        let (parties, dark, family) = side_apps(
+        let (dark, family) = side_apps(
             db,
             &clock,
             &stopping,
             &theme,
             SideParts {
-                party_model,
                 dark,
                 family_directory,
                 room_reminders,
             },
         );
-        if let Some(plugin) = plugins.plugin_as::<emberhut_plugin_parties::PartiesPlugin>(
-            emberhut_plugin_parties::PARTIES_PLUGIN_ID,
-        ) {
-            parties.use_plugin(plugin.clone());
-        }
         if let Some(plugin) = plugins
             .plugin_as::<emberhut_plugin_dark::DarkPlugin>(emberhut_plugin_dark::DARK_PLUGIN_ID)
         {
             dark.use_plugin(plugin.clone());
         }
-        plugins.use_parties_reader(Arc::new(crate::plugins::KernelPartiesReader::new(
-            parties.clone(),
-        )));
         plugins.use_dark_status_reader(Arc::new(crate::plugins::KernelDarkStatusReader::new(
             dark.clone(),
         )));
@@ -1231,7 +1215,6 @@ impl AppState {
                 worker_tokens,
                 browser,
                 hands,
-                parties,
                 dark,
                 family,
                 machine,
@@ -1791,12 +1774,6 @@ impl AppState {
         self.inner.browser.chrome()
     }
 
-    /// Parties: AI personas talking about a topic.
-    #[must_use]
-    pub fn parties(&self) -> &PartyService {
-        &self.inner.parties
-    }
-
     /// Family members' rooms, theme and phones.
     #[must_use]
     pub fn family(&self) -> &FamilyService {
@@ -2040,13 +2017,12 @@ fn browser_service(
 
 /// What the side apps are built from, besides the database, clock and theme.
 struct SideParts {
-    party_model: Arc<dyn ChatModel>,
     dark: DarkModels,
     family_directory: Arc<dyn FamilyDirectory>,
     room_reminders: Arc<dyn RoomReminders>,
 }
 
-/// The side apps: parties, the off-the-record room (kept beside the database) and family
+/// The side apps: the off-the-record room (kept beside the database) and family
 /// members' rooms.
 fn side_apps(
     db: &Database,
@@ -2054,13 +2030,7 @@ fn side_apps(
     stopping: &CancellationToken,
     theme: &ThemeService,
     parts: SideParts,
-) -> (PartyService, DarkService, FamilyService) {
-    let parties = PartyService::new(
-        db.parties(),
-        Arc::clone(clock),
-        parts.party_model,
-        stopping.clone(),
-    );
+) -> (DarkService, FamilyService) {
     let folder = db.path().parent().unwrap_or_else(|| Path::new(""));
     let dark = DarkService::new(folder, Arc::clone(clock), parts.dark, stopping.clone());
     let family = FamilyService::new(
@@ -2070,7 +2040,7 @@ fn side_apps(
         parts.room_reminders,
         theme.clone(),
     );
-    (parties, dark, family)
+    (dark, family)
 }
 
 /// The whole HTTP app: every route, behind the middleware every request goes through.

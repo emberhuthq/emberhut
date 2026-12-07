@@ -1823,25 +1823,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "emberhut-plugin-parties"
-version = "0.1.0"
-dependencies = [
- "axum",
- "emberhut-api",
- "emberhut-core",
- "emberhut-plugin-sdk",
- "futures-util",
- "garde",
- "jiff",
- "serde",
- "serde_json",
- "tokio",
- "tracing",
- "utoipa",
- "utoipa-axum",
-]
-
-[[package]]
 name = "emberhut-plugin-perceive"
 version = "0.1.0"
 dependencies = [
@@ -1999,7 +1980,6 @@ dependencies = [
  "emberhut-plugin-health",
  "emberhut-plugin-jisr",
  "emberhut-plugin-memory",
- "emberhut-plugin-parties",
  "emberhut-plugin-perceive",
  "emberhut-plugin-sdk",
  "emberhut-sealed",

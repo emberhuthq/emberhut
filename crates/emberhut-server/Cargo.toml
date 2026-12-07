@@ -76,7 +76,6 @@ emberhut-plugin-focus = { workspace = true }
 emberhut-plugin-health = { workspace = true }
 emberhut-plugin-jisr = { workspace = true }
 emberhut-plugin-memory = { workspace = true }
-emberhut-plugin-parties = { workspace = true }
 emberhut-plugin-perceive = { workspace = true }
 emberhut-plugin-sdk = { workspace = true }
 emberhut-sealed = { workspace = true }

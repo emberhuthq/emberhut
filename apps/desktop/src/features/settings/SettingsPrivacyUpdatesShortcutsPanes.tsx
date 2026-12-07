@@ -1022,7 +1022,6 @@ export function SettingsAdvancedPane({ isMac }: { isMac: boolean }) {
       { category: "Quick Capture", combo: `${mod}+Shift+D`, action: "Open Daily Notes / Diary" },
       { category: "Views", combo: `${mod}+Shift+Y`, action: "Open Calendar & Deadlines" },
       { category: "Views", combo: `${mod}+Shift+T`, action: "Open Runner Sessions" },
-      { category: "Views", combo: `${mod}+Shift+P`, action: "Open Multi-Agent Party" },
       { category: "Chat & Panels", combo: `${mod}.`, action: "Toggle Runtime (Model/Machine/Account) popover" },
       { category: "Chat & Panels", combo: `${mod}+Shift+Enter`, action: "Expand or restore HTML Report pane" },
       { category: "Chat & Panels", combo: `${mod}+Shift+L`, action: "Lock Emberhut" },

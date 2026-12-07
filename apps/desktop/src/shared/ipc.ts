@@ -247,7 +247,6 @@ export type MenuAction =
   | { kind: "quickNote" }
   | { kind: "diary" }
   | { kind: "calendar" }
-  | { kind: "party" }
   | { kind: "toggleSidebar" }
   | { kind: "room0" }
   | { kind: "needs" }

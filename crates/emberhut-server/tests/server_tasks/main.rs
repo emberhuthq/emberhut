@@ -1,4 +1,4 @@
-//! Task, thread, node-card, pin, party, and dark-mode route and `OpenAPI` integration tests
+//! Task, thread, node-card, pin, and dark-mode route and `OpenAPI` integration tests
 //! (`server_tasks`), split from `tests/server` and sharing its harness so every integration test
 //! binary stays well below the macOS linker's 16 MB `__eh_frame` compact-unwind limit.
 
@@ -75,7 +75,6 @@ mod dark;
 mod message_queue;
 mod nodes_openapi;
 mod openapi;
-mod parties;
 mod pins;
 mod room_context;
 mod task_rename;

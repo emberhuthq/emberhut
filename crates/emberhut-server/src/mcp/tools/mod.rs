@@ -41,7 +41,6 @@ mod mac;
 mod messages;
 mod nodes;
 mod notes;
-mod parties;
 mod plan;
 mod recall;
 mod rooms;
@@ -182,8 +181,6 @@ pub(crate) fn room_tools() -> ToolSet {
         tool(mac::AppType),
         tool(mac::AppMenu),
         tool(mac::Screen),
-        tool(parties::PartyStart),
-        tool(parties::Parties),
         tool(approvals::ApprovalRequest),
         tool(approvals::ApprovalStatus),
         tool(approvals::ApprovalWithdraw),

@@ -7,8 +7,6 @@ describe("emberhutLink", () => {
     expect(emberhutLink("emberhut://project/4")).toEqual({ screen: "Project", id: 4 });
     expect(emberhutLink("emberhut://session/r-ab%3A1")).toEqual({ screen: "Session", id: "r-ab:1" });
     expect(emberhutLink("emberhut://browser")).toEqual({ screen: "Browser" });
-    expect(emberhutLink("emberhut://party")).toEqual({ screen: "Parties" });
-    expect(emberhutLink("emberhut://party/7")).toEqual({ screen: "Party", id: 7 });
     expect(emberhutLink("emberhut://approvals")).toEqual({ screen: "Approvals" });
     expect(emberhutLink("emberhut://approval/12")).toEqual({ screen: "Approval", id: 12 });
     expect(emberhutLink("emberhut://diary")).toEqual({ screen: "Diary" });
@@ -21,7 +19,8 @@ describe("emberhutLink", () => {
     expect(emberhutLink("other://task/1")).toBeNull();
     expect(emberhutLink("emberhut://task/")).toBeNull();
     expect(emberhutLink("emberhut://task/abc")).toBeNull();
-    expect(emberhutLink("emberhut://party/x")).toBeNull();
+    expect(emberhutLink("emberhut://party")).toBeNull();
+    expect(emberhutLink("emberhut://party/7")).toBeNull();
     expect(emberhutLink("emberhut://approval")).toBeNull();
     expect(emberhutLink("emberhut://approvalsfoo")).toBeNull();
     expect(emberhutLink("emberhut://approvals/7")).toBeNull();

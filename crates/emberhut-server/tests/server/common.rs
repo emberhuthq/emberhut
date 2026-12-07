@@ -168,8 +168,6 @@ pub(crate) struct TestApp {
     pub(crate) browser: Arc<FakeBrowser>,
     /// The tasks, as the browser and the Mac tools reach them.
     pub(crate) desk: Arc<FakeDesk>,
-    /// The model parties talk through.
-    pub(crate) party_model: Arc<FakeModel>,
     /// The off-the-record room's cloud model.
     pub(crate) dark_cloud: Arc<FakeModel>,
     /// The off-the-record room's local model, tried first.
@@ -286,7 +284,6 @@ impl TestApp {
         let workers = Arc::new(FakeWorkers::default());
         let browser = Arc::new(FakeBrowser::default());
         let desk = Arc::new(FakeDesk::default());
-        let party_model = Arc::new(FakeModel::default());
         let dark_cloud = Arc::new(FakeModel::default());
         let dark_local = Arc::new(FakeModel::default());
         let dependencies = Dependencies {
@@ -313,7 +310,6 @@ impl TestApp {
             desk: Arc::clone(&desk) as _,
             chrome_extension_zip: Some(dir.path().join("extension.zip")),
             browser_view: Some("https://view.example.test/".to_owned()),
-            party_model: Arc::clone(&party_model) as _,
             dark: DarkModels {
                 cloud: Arc::clone(&dark_cloud) as _,
                 cloud_label: "Cloud".to_owned(),
@@ -342,7 +338,6 @@ impl TestApp {
             root: dir.path().to_path_buf(),
             browser,
             desk,
-            party_model,
             dark_cloud,
             dark_local,
             folder: dir,

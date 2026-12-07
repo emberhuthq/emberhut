@@ -381,22 +381,6 @@ pub fn job_action(action: crate::jobs::JobAction) -> String {
     format!("{JOBS}/{}", action.as_str())
 }
 
-/// `GET`: the parties, the ready-made personas and the models; `POST`: a new party
-/// ([`crate::party::NewParty`]).
-pub const PARTIES: &str = "/api/parties";
-
-/// `GET`: party `id`'s live stream, as server-sent events ([`crate::party::PartyEvent`]).
-#[must_use]
-pub fn party_live(id: crate::ids::PartyId) -> String {
-    format!("{PARTIES}/{id}/live")
-}
-
-/// `POST`: one of the person's controls on party `id` ([`crate::party::PartyAction`]).
-#[must_use]
-pub fn party_action(id: crate::ids::PartyId, action: &crate::party::PartyAction) -> String {
-    format!("{PARTIES}/{id}/{}", action.route())
-}
-
 /// `GET`: the Dark room; `POST`: a message, answered as server-sent events; `DELETE`: clear it.
 pub const DARK: &str = "/api/dark";
 

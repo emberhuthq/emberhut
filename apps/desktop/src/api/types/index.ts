@@ -13,7 +13,6 @@ export * from "./focus.ts";
 export * from "./health.ts";
 export * from "./jisr.ts";
 export * from "./memory.ts";
-export * from "./parties.ts";
 export * from "./perceive.ts";
 export * from "./workspace.ts";
 export * from "./state.ts";

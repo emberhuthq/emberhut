@@ -26,7 +26,6 @@ This matrix inventories every screen, store slice, keyboard shortcut, menu item,
 | `browser/*` | `WindowKind::Browser` live remote browser + Take over / Give back (`Cmd/Ctrl+Esc`) | Single-window `BrowserRoute` | Phase 4 |
 | `calendar/*` | `WindowKind::Calendar` Day/Week/Month read-only events & deadlines | Single-window `CalendarRoute` | Phase 4 |
 | `diary/*` | `WindowKind::Diary` & `WindowKind::QuickNote` daily notes + quick capture modal | `DiaryRoute` & `QuickNoteDialog` | Phase 4 |
-| `party/*` | `WindowKind::Party` multi-persona group chat | `PartyRoute` | Phase 4 |
 | `dark/*` | `WindowKind::Dark` off-the-record room | `DarkRoomRoute` | Phase 4 |
 | `viewer/*`, `inline_video/*`, `heic.rs` | Image zoom (`Cmd+`/`-`/`0`), HEIC/HEIF conversion, multi-page PDF viewer, inline chat video player, download to disk | `FileViewerModal`, `InlineVideoPlayer`, `electron/heic.ts`, `heicClient.ts` | Phase 4 -> Phase 6 |
 | `pause.rs`, `branch_task.rs`, `move_to_task.rs`, `x_reply.rs`, `update_dialog.rs`, `update_bar.rs`, `lock.rs`, `toast.rs`, `fallback_bar.rs` | Modal sheets, Branch as task modal, X reply cards, update bar/dialog, Touch ID app lock cover, toast stack, fallback banner | `BranchTaskDialog`, `XReplyCard`, `LockScreen`, `electron/lock.ts`, Design System `Dialog` / `Toast` | Phase 1–6 |
@@ -65,7 +64,7 @@ This matrix inventories every screen, store slice, keyboard shortcut, menu item,
 | `sessions/*`, `traces.rs` | Runner sessions, external threads, live session stream, traces | Phase 3 |
 | `approvals/*` | Pending approvals, policy context, approve/deny mutations | Phase 3 |
 | `projects.rs`, `goals.rs`, `reports.rs`, `machines.rs`, `working/*`, `scheduled/*`, `nodes.rs` | Projects, goals, weekly reports, machines, environments, jobs, scheduled watches, node cards | Phase 4 |
-| `calendar/*`, `diary/*`, `party/*`, `dark.rs`, `browser/*`, `x_posts.rs` | Calendar layout, diary notes, party rooms, dark room, remote browser frames, X reply cards (Needs You, Task Detail, Chat) | Phase 4 & Phase 6 |
+| `calendar/*`, `diary/*`, `dark.rs`, `browser/*`, `x_posts.rs` | Calendar layout, diary notes, dark room, remote browser frames, X reply cards (Needs You, Task Detail, Chat) | Phase 4 & Phase 6 |
 | `settings/*`, `devices.rs`, `files/*`, `images.rs`, `stills.rs`, `updates.rs`, `gate.rs`, `fallback.rs`, `disk.rs`, `on_disk.rs`, `metrics.rs` | All settings feeds, device management, file/image/video/HEIC decoding, updater, owner-only (`0600`) cold-start disk cache & live reconciliation | Phase 4–6 |
 | `lock/*`, `account/*` | Biometric Touch ID / idle / cover app lock, OIDC PKCE (Apple/Google/GitHub/Email) + RFC 8628 device grant + `safeStorage` multi-account vault + self-service account deletion + directory switching | Phase 6 |
 
@@ -84,7 +83,7 @@ This matrix inventories every screen, store slice, keyboard shortcut, menu item,
 | `Esc` | `Esc` | Layered dismiss: popover/modal -> expanded report -> report panel -> side column | Phase 1–2 |
 | `Cmd+D` / `Cmd+L` / `Ctrl+Cmd+A` | `Ctrl+D` / `Ctrl+L` / `Ctrl+Alt+A` | Task primary action / Not now / Archive | Phase 3 |
 | `Shift+Cmd+N` / `Shift+Cmd+T` | `Ctrl+Shift+N` / `Ctrl+Shift+T` | New Session / Open Sessions view | Phase 3 |
-| `Cmd+Shift+Y` / `Cmd+Shift+P` | `Ctrl+Shift+Y` / `Ctrl+Shift+P` | Open Calendar / Open Party | Phase 4 |
+| `Cmd+Shift+Y` | `Ctrl+Shift+Y` | Open Calendar | Phase 4 |
 | `Cmd+T` / `Cmd+Left` / `Cmd+Right` | `Ctrl+T` / `Ctrl+Left` / `Ctrl+Right` | Calendar Today / Previous / Next | Phase 4 |
 | `Cmd+S` / `Cmd+=` / `Cmd+-` / `Cmd+0` | `Ctrl+S` / `Ctrl+=` / `Ctrl+-` / `Ctrl+0` | File viewer Save / Zoom In / Zoom Out / Fit | Phase 4 |
 | `Cmd+Esc` | `Ctrl+Esc` | Browser Give back | Phase 4 |
@@ -92,7 +91,7 @@ This matrix inventories every screen, store slice, keyboard shortcut, menu item,
 
 Native macOS menu bar items (`apps/desktop/electron/main.ts`):
 - **Emberhut**: About, Check for Updates…, Settings…, Lock Emberhut (`Cmd+Shift+L`), Services, Hide, Hide Others, Show All, Quit.
-- **File**: New Window (`Cmd+N` focuses/resets workspace in single-window architecture or opens route), Quick Note, Diary, Calendar, Party, Close.
+- **File**: New Window (`Cmd+N` focuses/resets workspace in single-window architecture or opens route), Quick Note, Diary, Calendar, Close.
 - **Edit**: Undo, Redo, Cut, Copy, Paste, Delete, Select All.
 - **View**: Hide/Show Sidebar (`Ctrl+Cmd+S`), active Ember room (`Cmd+0`), Needs you, Tasks, Huts, Back, Search… (`Cmd+K`), Full Screen.
 - **Task**: Main Action, Not Now, Archive, Back.
@@ -104,7 +103,7 @@ Native macOS menu bar items (`apps/desktop/electron/main.ts`):
 - **Deep links (`apps/desktop/electron/main.ts`):**
   - `emberhut://chat`, `emberhut://chat?room=N`, `emberhut://chat?text=...` (pre-fills composer up to `10_000` chars)
   - `emberhut://task/N`, `emberhut://needs`, `emberhut://tasks`, `emberhut://machines`, `emberhut://settings`, `emberhut://scheduled`, `emberhut://approvals`, `emberhut://approval/N`
-  - `emberhut://browser`, `emberhut://calendar`, `emberhut://sessions`, `emberhut://dark`, `emberhut://diary`, `emberhut://party`, `emberhut://party/N`, `emberhut://note`
+  - `emberhut://browser`, `emberhut://calendar`, `emberhut://sessions`, `emberhut://dark`, `emberhut://diary`, `emberhut://note`
 - **Native capabilities:**
   - Local `emberhut-server` sidecar lifecycle (spawn, port scan `18990..19010`, `/api/connect/probe` verification, `pair --json`, `hut.json`, `SIGTERM` drain, launchd/systemd Keep Lit management).
   - Encrypted device & cloud account vaults via Electron `safeStorage` (owner-only `0600` backing files, multi-account OIDC PKCE & device-grant sign-in, directory lookup).

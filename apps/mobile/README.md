@@ -344,7 +344,7 @@ src/
 app is in front (every second while failing, and "Can't reach Emberhut" only after 5 s of failures). The
 state carries an ETag: the next poll sends it back as `If-None-Match`, and a 304 returns the same object, so nothing
 re-renders. The looking header (`LOOKING_HEADER` in `src/api/wire.ts`), set to the room, rides along while the app is in front, so the server holds that room's pushes.
-Smaller pages (`useTask`, `useTasks`, `useFacts`, `useSwitches`, `useEnvironments`, `useMachines`, `useParties`,
+Smaller pages (`useTask`, `useTasks`, `useFacts`, `useSwitches`, `useEnvironments`, `useMachines`,
 `useApprovals`, `useApproval`, `useAgents`, all in `state/queries.ts`) have their own keys in `state/query.ts`. The Huts page (More, Huts; `MachinesScreen`) polls `GET /api/machines`
 every 10 s only while it's on screen and takes each hut's accounts and their room from the state's `accounts` (by their `machine`); a 404 means the server is on older code and isn't asked again. Changes go through `useApplySettings()` (`POST /api/settings`), which refreshes the
 states after.
@@ -413,9 +413,8 @@ request's words read without showing themselves (Unicode's format characters, su
 characters, and control characters but a line break and a tab) are written out as `[U+202E]`, as on the server's link
 page and in Slack (`visible` in `features/approvals/model.ts`).
 
-**Live streams.** `GET /api/live?room=`, `GET /api/runner/sessions/<id>/live?after=` and a party's
-`GET /api/parties/<id>/live` are server-sent events, read with expo/fetch's streaming bodies and parsed by
-`api/sse.ts`. `followRoomLive`, `followSession` and `followParty` keep a stream open while a screen wants it, reconnect
+**Live streams.** `GET /api/live?room=` and `GET /api/runner/sessions/<id>/live?after=` are server-sent events, read with expo/fetch's streaming bodies and parsed by
+`api/sse.ts`. `followRoomLive` and `followSession` keep a stream open while a screen wants it, reconnect
 2 s after a drop and drop a connection that goes 45 s without a byte (the server pings every 15 s). A session's stream
 asks only for the steps after the last one seen when it reconnects. When a room's turn ends (its stream sends `null`),
 `useRoomLive` fetches the state again so the answer and the end of the working sign arrive together. Its stream's

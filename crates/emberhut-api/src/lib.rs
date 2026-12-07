@@ -77,8 +77,6 @@ pub mod machines;
 pub mod mcp;
 pub mod node;
 pub mod notes;
-pub mod parties;
-pub mod party;
 pub mod patch;
 pub mod paths;
 pub mod plan;

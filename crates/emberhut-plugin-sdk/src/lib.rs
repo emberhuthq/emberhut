@@ -39,9 +39,8 @@ pub use manifest::{
 pub use plugin::EmberhutPlugin;
 pub use readers::{
     CalendarEventSummary, CalendarReader, DarkStatusReader, DarkStatusSnapshot, HealthReader,
-    HealthSyncSnapshot, MemoryReader, MemorySnapshot, PartiesReader, PartyWithPreview,
-    RecallIndexStats, RoomReader, RoomSummary, TaskReader, TaskSummary, TurnMessageSummary,
-    TurnReader,
+    HealthSyncSnapshot, MemoryReader, MemorySnapshot, RecallIndexStats, RoomReader, RoomSummary,
+    TaskReader, TaskSummary, TurnMessageSummary, TurnReader,
 };
 pub use router::PluginRouter;
 pub use storage::{PluginStorageBackend, PluginStoreHandle, SqlParam, SqlRow};
@@ -224,11 +223,6 @@ mod tests {
     }
 
     #[derive(Debug)]
-    struct DummyPartiesReader;
-
-    impl PartiesReader for DummyPartiesReader {}
-
-    #[derive(Debug)]
     struct DummyHealthReader;
 
     impl HealthReader for DummyHealthReader {}
@@ -249,7 +243,6 @@ mod tests {
             .with_task_reader(Arc::new(DummyTaskReader))
             .with_calendar_reader(Arc::new(DummyCalendarReader))
             .with_memory_reader(Arc::new(DummyMemoryReader))
-            .with_parties_reader(Arc::new(DummyPartiesReader))
             .with_health_reader(Arc::new(DummyHealthReader))
             .with_dark_status_reader(Arc::new(DummyDarkStatusReader))
             .build();
@@ -274,13 +267,6 @@ mod tests {
             ctx.memory_reader(),
             Err(PluginError::CapabilityDenied {
                 capability: Capability::ReadMemory,
-                ..
-            })
-        ));
-        assert!(matches!(
-            ctx.parties_reader(),
-            Err(PluginError::CapabilityDenied {
-                capability: Capability::ReadParties,
                 ..
             })
         ));
@@ -317,7 +303,6 @@ mod tests {
             capabilities: Cow::Borrowed(&[
                 Capability::ReadCalendar,
                 Capability::ReadMemory,
-                Capability::ReadParties,
                 Capability::ReadHealth,
                 Capability::ReadDarkStatus,
             ]),
@@ -326,40 +311,17 @@ mod tests {
         let extended_ctx = PluginContext::builder(extended_manifest)
             .with_calendar_reader(Arc::new(DummyCalendarReader))
             .with_memory_reader(Arc::new(DummyMemoryReader))
-            .with_parties_reader(Arc::new(DummyPartiesReader))
             .with_health_reader(Arc::new(DummyHealthReader))
             .with_dark_status_reader(Arc::new(DummyDarkStatusReader))
             .build();
         assert!(extended_ctx.calendar_reader().is_ok());
         assert!(extended_ctx.memory_reader().is_ok());
-        assert!(extended_ctx.parties_reader().is_ok());
         assert!(extended_ctx.health_reader().is_ok());
         assert!(extended_ctx.dark_status_reader().is_ok());
     }
 
     #[tokio::test]
     async fn vertical_readers_default_methods_return_empty_snapshots() {
-        let parties = DummyPartiesReader;
-        assert_eq!(parties.list_parties(10).await.unwrap(), Vec::new());
-        assert_eq!(
-            parties
-                .get_party(emberhut_core::PartyId::new(1))
-                .await
-                .unwrap(),
-            None
-        );
-        assert_eq!(
-            parties
-                .party_messages(emberhut_core::PartyId::new(1))
-                .await
-                .unwrap(),
-            Vec::new()
-        );
-        assert_eq!(
-            parties.recent_casts(5).await.unwrap(),
-            Vec::<Vec<emberhut_core::party::Persona>>::new()
-        );
-
         let health = DummyHealthReader;
         assert_eq!(health.today().await.unwrap(), None);
         assert_eq!(

@@ -52,7 +52,6 @@ mod mcp;
 mod memory;
 mod nodes;
 mod pair_sealed;
-mod parties;
 mod pins;
 mod plugins;
 mod plugins_external;
@@ -128,7 +127,6 @@ const BEARER: &str = "bearer";
         (name = "health", description = "The owner's health and screen time, sent in by their devices"),
         (name = "messaging", description = "The owner's messages from outside the app, and the assistant's own WhatsApp number"),
         (name = "browser", description = "The browser the assistant drives, and the owner's Chrome profiles"),
-        (name = "parties", description = "AI personas talking about a topic, turn by turn"),
         (name = "dark", description = "The off-the-record room, which the assistant never sees"),
         (name = "family", description = "A family member's own rooms, through the household server"),
         (name = "agents", description = "Configured agents, their channels, tools, accounts and policies, approvers and trusted requesters"),
@@ -137,7 +135,6 @@ const BEARER: &str = "bearer";
         (name = "briefings", description = "Briefings plugin: meeting prep, nightly memory review, and workspace digests"),
         (name = "focus", description = "Focus plugin: discourse focus stack, Sticky-CRP turn routing, and dual task-plan DAG"),
         (name = "memory-plugin", description = "Memory plugin: retrieval orchestration, profile synthesis, pinned cues, and learning observations"),
-        (name = "parties-plugin", description = "Parties plugin: multi-persona defaults, saved persona presets, and party activity telemetry"),
         (name = "health-plugin", description = "Personal Health plugin: daily health/screen-time summaries, walk-task policy, and sync audit log"),
         (name = "dark-plugin", description = "Dark Room plugin: off-the-record isolation diagnostics and local-first routing policy"),
         (name = "perceive-plugin", description = "Perceive plugin: dual-track conversational perception, calibration manifest, and local/hosted backend status"),
@@ -312,15 +309,6 @@ fn api() -> OpenApiRouter<AppState> {
         .routes(routes!(browser::pair_page))
         .routes(routes!(browser::pair_status))
         .routes(routes!(browser::emberhut_extension_zip))
-        .routes(routes!(parties::list, parties::create))
-        .routes(routes!(parties::get))
-        .routes(routes!(parties::live))
-        .routes(routes!(parties::say))
-        .routes(routes!(parties::pause))
-        .routes(routes!(parties::resume))
-        .routes(routes!(parties::stop))
-        .routes(routes!(parties::caps))
-        .routes(routes!(parties::delete))
         .routes(routes!(dark::page, dark::say, dark::clear))
         .routes(routes!(agents::list, agents::create))
         .routes(routes!(agents::page, agents::change, agents::delete))

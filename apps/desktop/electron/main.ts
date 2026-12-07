@@ -317,11 +317,6 @@ function installAppMenu(): void {
           accelerator: "CommandOrControl+Shift+Y",
           click: () => sendMenuAction({ kind: "calendar" }),
         },
-        {
-          label: "Party",
-          accelerator: "CommandOrControl+Shift+P",
-          click: () => sendMenuAction({ kind: "party" }),
-        },
         { type: "separator" },
         ...(process.platform !== "darwin"
           ? [

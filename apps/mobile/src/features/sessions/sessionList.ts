@@ -169,7 +169,7 @@ export interface SessionModel {
   name: string;
 }
 
-/** Only for a server that names no models (GET /api/parties' `models` missing or empty): what it took when written. */
+/** Default models when the server does not list session models explicitly. */
 export const fallbackModels: readonly SessionModel[] = [
   { id: "claude-opus-5-5", name: "Opus 5.5" },
   { id: "claude-fable-5-1", name: "Fable 5.1" },
@@ -178,7 +178,7 @@ export const fallbackModels: readonly SessionModel[] = [
   { id: "gemini-pro-orchestrator-neon", name: "Gemini Neon" },
 ];
 
-/** The models a session can run: the server's list (GET /api/parties' `models`), else the fallback. */
+/** The models a session can run: the server's list when provided, else the fallback. */
 export const sessionModels = (server: readonly SessionModel[] | null | undefined): readonly SessionModel[] =>
   server && server.length > 0 ? server.map(({ id, name }) => ({ id, name: name || id })) : fallbackModels;
 

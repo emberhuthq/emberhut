@@ -23,6 +23,8 @@ mod choices;
 mod composer;
 #[cfg(test)]
 mod connect;
+#[cfg(test)]
+mod dark;
 mod days;
 #[cfg(test)]
 mod ember_model;
@@ -43,8 +45,6 @@ mod node;
 #[cfg(test)]
 #[cfg(feature = "openapi")]
 mod openapi;
-#[cfg(test)]
-mod party;
 #[cfg(test)]
 mod places;
 #[cfg(test)]

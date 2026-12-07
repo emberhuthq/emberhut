@@ -49,7 +49,6 @@ pub mod nodes;
 pub mod notes;
 pub mod paired_runners;
 pub mod pairing;
-pub mod parties;
 pub mod personal;
 pub mod personal_tasks;
 pub mod plan;

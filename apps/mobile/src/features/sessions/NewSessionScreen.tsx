@@ -10,7 +10,7 @@ import { inBackground } from "@/log";
 import type { RootScreenProps } from "@/navigation/types";
 import { api } from "@/services";
 import { usePrefs } from "@/state/hooks";
-import { useMachineSummary, useParties, useEmberhutState, useTasksModel } from "@/state/queries";
+import { useMachineSummary, useEmberhutState, useTasksModel } from "@/state/queries";
 import { queryKeys } from "@/state/query";
 import { useTheme } from "@/theme";
 import {
@@ -54,10 +54,10 @@ export function NewSessionScreen({ navigation }: RootScreenProps<"NewSession">) 
   const [existing, setExisting] = useState(false);
   const [branch, setBranch] = useState("");
   const [account, setAccount] = useState("");
-  // The models are the server's (the parties page names them) and the tasks' (Gemini Neon); the default tasks model
+  // The models are the built-in session fallback options merged with the tasks' (Gemini Neon); the default tasks model
   // (else the first) is the default until one is picked.
   const tasksModel = useTasksModel();
-  const models = withTasksModels(sessionModels(useParties().data?.models), tasksModel.data);
+  const models = withTasksModels(sessionModels(undefined), tasksModel.data);
   const [pickedModel, setModel] = useState<string | null>(null);
   const model = models.find((m) => m.id === (pickedModel ?? tasksModel.data?.default?.model))?.id ?? models[0]?.id ?? "";
   const [effort, setEffort] = useState<Effort>("high");

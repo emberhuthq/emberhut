@@ -14,7 +14,6 @@ import type {
   LiveSubagentEvent,
   LiveThink,
   LiveTurnEnd,
-  PartyLiveEvent,
   RoomContextEvent,
   RoomContextUsage,
   RoomNotificationsEvent,
@@ -260,23 +259,6 @@ export function followSession(
       if (event.type === "step") after = Math.max(after, event.step.seq);
       const shown = agentEvent(id, from.agent, event);
       if (shown !== null) onEvent(shown);
-    },
-    options,
-  );
-}
-
-/** A party's live talk (GET /api/parties/<id>/live): a snapshot on each connection, then each change. */
-export function followParty(
-  http: EmberhutHttp,
-  id: number,
-  onEvent: (event: PartyLiveEvent) => void,
-  options: FollowOptions,
-): Promise<void> {
-  return follow(
-    (signal) => openStream(http, `/api/parties/${id}/live`, {}, { signal, idleMs: options.idleMs }),
-    (message) => {
-      const event = parseJson<PartyLiveEvent>(http, message.data);
-      if (typeof event === "object" && event !== null && "type" in event) onEvent(event);
     },
     options,
   );

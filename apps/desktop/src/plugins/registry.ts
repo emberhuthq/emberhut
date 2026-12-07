@@ -83,8 +83,6 @@ export function registerBuiltInPluginSlots(): void {
   registerPluginSlotComponent("briefings", "briefings-sidebar", () => import("./briefings/BriefingsSidebarSection.tsx"));
   registerPluginSlotComponent("memory", "memory-settings", () => import("./memory/MemorySettingsPanel.tsx"));
   registerPluginSlotComponent("memory", "memory-sidebar", () => import("./memory/MemorySidebarSection.tsx"));
-  registerPluginSlotComponent("parties", "parties-settings", () => import("./parties/PartiesSettingsPanel.tsx"));
-  registerPluginSlotComponent("parties", "parties-sidebar", () => import("./parties/PartiesSidebarSection.tsx"));
   registerPluginSlotComponent("health", "health-settings", () => import("./health/HealthSettingsPanel.tsx"));
   registerPluginSlotComponent("health", "health-sidebar", () => import("./health/HealthSidebarSection.tsx"));
   registerPluginSlotComponent("dark", "dark-settings", () => import("./dark/DarkSettingsPanel.tsx"));

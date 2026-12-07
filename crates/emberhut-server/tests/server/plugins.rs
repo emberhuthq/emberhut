@@ -14,12 +14,11 @@ pub(crate) async fn plugins_route_lists_registered_plugins_and_requires_sign_in(
     let reply = app.call(Call::get(paths::PLUGINS).token(&session)).await;
     assert_eq!(reply.status, 200);
     let page: PluginsPage = reply.read_as();
-    assert_eq!(page.plugins.len(), 8);
+    assert_eq!(page.plugins.len(), 7);
     for (id, prefix) in [
         ("focus", "/api/plugins/focus"),
         ("briefings", "/api/plugins/briefings"),
         ("memory", "/api/plugins/memory"),
-        ("parties", "/api/plugins/parties"),
         ("health", "/api/plugins/health"),
         ("dark", "/api/plugins/dark"),
         ("perceive", "/api/plugins/perceive"),

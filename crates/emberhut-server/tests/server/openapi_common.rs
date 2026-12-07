@@ -39,19 +39,10 @@ pub(crate) fn documented_statuses() -> BTreeSet<(String, String, u16)> {
 }
 
 /// Paths assigned to the `server_tasks` `OpenAPI` integration test shard (tasks, task views,
-/// task threads, node cards/links, pins, parties, and dark mode).
+/// task threads, node cards/links, pins, and dark mode).
 const TASKS_SHARD_PATHS: &[&str] = &[
     "/api/dark",
     "/api/messages/{id}/pin",
-    "/api/parties",
-    "/api/parties/{id}",
-    "/api/parties/{id}/caps",
-    "/api/parties/{id}/delete",
-    "/api/parties/{id}/live",
-    "/api/parties/{id}/pause",
-    "/api/parties/{id}/resume",
-    "/api/parties/{id}/say",
-    "/api/parties/{id}/stop",
     "/api/rooms/{id}/card",
     "/api/rooms/{id}/links",
     "/api/rooms/{id}/links/{link_id}",
@@ -194,7 +185,6 @@ pub(crate) enum OpenApiShard {
     PluginBriefings,
     PluginFocus,
     PluginMemory,
-    PluginParties,
     PluginHealth,
     PluginDark,
     PluginPerceive,
@@ -215,8 +205,6 @@ pub(crate) fn shard_for_path(path: &str) -> OpenApiShard {
         OpenApiShard::PluginFocus
     } else if path.starts_with("/api/plugins/memory/") {
         OpenApiShard::PluginMemory
-    } else if path.starts_with("/api/plugins/parties/") {
-        OpenApiShard::PluginParties
     } else if path.starts_with("/api/plugins/health/") {
         OpenApiShard::PluginHealth
     } else if path.starts_with("/api/plugins/dark/") {

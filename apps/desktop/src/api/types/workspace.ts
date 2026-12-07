@@ -1,6 +1,6 @@
 import type { Author } from "../wire.ts";
 import type { BusySendMode, QueueTarget } from "./chat.ts";
-import type { Day, Instant, Reply } from "./common.ts";
+import type { Day, Instant } from "./common.ts";
 import type { AssistantAccount, UsageRow } from "./runtime.ts";
 import type { RoomNotificationPrefs } from "./roomNotifications.ts";
 import type { Issue, TaskArtifact, TaskLive, NeedKind } from "./tasks.ts";
@@ -547,87 +547,6 @@ export interface NoteSaved {
   note: Note | null;
 }
 
-export type PartyStatus = "running" | "paused" | "done" | "stopped";
-export type PartyColor = "blue" | "orange" | "green" | "purple" | "pink";
-
-export interface PartyPersona {
-  id: string;
-  name: string;
-  role: string;
-  model: string;
-  color?: PartyColor | "";
-}
-
-export interface PartyModel {
-  id: string;
-  name: string;
-  in: number;
-  out: number;
-  note: string;
-}
-
-export interface PartySpeaking {
-  who: string;
-  name: string;
-  text: string;
-}
-
-export interface Party {
-  id: number;
-  title: string;
-  topic: string;
-  status: PartyStatus;
-  why: string | null;
-  personas: PartyPersona[];
-  turns: number;
-  maxTurns: number;
-  tokens: number;
-  maxTokens: number;
-  cost: number;
-  created: Instant;
-  updated: Instant;
-  speaking: PartySpeaking | null;
-  last: string | null;
-}
-
-export interface PartyMessage {
-  id: number;
-  party: number;
-  who: string;
-  name: string;
-  kind: "turn" | "say" | "steer";
-  text: string;
-  model: string | null;
-  tokens: number;
-  cost: number;
-  cut: boolean;
-  at: Instant;
-}
-
-export interface PartiesPage {
-  parties: Party[];
-  presets: PartyPersona[];
-  recent: PartyPersona[];
-  models: PartyModel[];
-  defaults: { maxTurns: number; maxTokens: number; model: string };
-}
-
-export interface PartyPage {
-  party: Party;
-  messages: PartyMessage[];
-}
-
-export interface NewPartyRequest {
-  topic: string;
-  personas: { name: string; role: string; model: string }[];
-  maxTurns?: number;
-  maxTokens?: number;
-}
-
-export interface PartyReply extends Reply {
-  party: Party;
-}
-
 export interface DarkMessage {
   id: number;
   mine?: boolean;
@@ -635,12 +554,6 @@ export interface DarkMessage {
   text: string;
   at: Instant;
 }
-
-export type PartyEvent =
-  | { type: "snapshot"; party: Party | null; messages: PartyMessage[] }
-  | { type: "party"; party: Party | null }
-  | { type: "message"; message: PartyMessage }
-  | { type: "speaking"; speaking: PartySpeaking | null };
 
 export interface RunnerRow {
   name: string;

@@ -564,13 +564,6 @@ export function WorkspaceSidebar({ isMac }: WorkspaceSidebarProps) {
           />
           <ListRow
             compact
-            title={PHASE_ROUTE_META.party.label}
-            selected={route.kind === "party"}
-            leading={<Icon name="users" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}
-            onClick={() => navigateTo({ kind: "party" })}
-          />
-          <ListRow
-            compact
             title={PHASE_ROUTE_META.dark.label}
             selected={route.kind === "dark"}
             leading={<Icon name="moon-star" className="h-3.5 w-3.5 text-[var(--eh-text-muted)]" />}

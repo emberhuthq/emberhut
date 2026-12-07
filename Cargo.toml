@@ -26,7 +26,6 @@ emberhut-plugin-focus = { path = "crates/emberhut-plugin-focus" }
 emberhut-plugin-health = { path = "crates/emberhut-plugin-health" }
 emberhut-plugin-jisr = { path = "crates/emberhut-plugin-jisr" }
 emberhut-plugin-memory = { path = "crates/emberhut-plugin-memory" }
-emberhut-plugin-parties = { path = "crates/emberhut-plugin-parties" }
 emberhut-plugin-perceive = { path = "crates/emberhut-plugin-perceive" }
 emberhut-plugin-sdk = { path = "crates/emberhut-plugin-sdk" }
 emberhut-sealed = { path = "crates/emberhut-sealed" }

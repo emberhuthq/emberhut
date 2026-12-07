@@ -1,5 +1,5 @@
-//! A language model to chat with, streamed: what the side apps (parties, the off-the-record
-//! room) talk through. Each sends a system prompt and a conversation, hears the answer as it is
+//! A language model to chat with, streamed: what the off-the-record
+//! room talks through. Each sends a system prompt and a conversation, hears the answer as it is
 //! written, and gets the whole text and its token counts at the end.
 //!
 //! The model is behind the [`ChatModel`] trait. The server's implementation is

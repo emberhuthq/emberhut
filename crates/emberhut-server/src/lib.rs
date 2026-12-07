@@ -237,10 +237,6 @@ pub async fn serve(config: &ServeConfig, stop: impl Future<Output = ()>) -> Resu
     };
     // The paired runners are read before anything reaches a runner or a runner reports.
     state.runner_pairing().load().await?;
-    let paused = state.parties().pause_left_running().await?;
-    if paused > 0 {
-        tracing::info!(paused, "parties left running were paused");
-    }
     tracing::info!(push = state.push().ready().await, "push services");
     // The coding threads are polled by the wake rule, so a followed thread's end wakes Main.
     let collecting = tokio::spawn(
@@ -562,7 +558,6 @@ async fn dependencies(
         browser_home: config.browser.home.clone(),
         chrome_extension_zip: config.browser.extension_zip.clone(),
         chrome_url: config.browser.chrome_url.clone(),
-        party_model: party_model(config, http.clone()),
         dark: dark_models(config, &http),
         family_directory: match &config.family_directory {
             Some(url) => Arc::new(HttpFamilyDirectory::new(http.clone(), url.clone())),
@@ -1198,15 +1193,6 @@ fn browser_engine(
         }
         None => Arc::new(services::browser::engine::NoBrowser),
     }
-}
-
-/// The parties' model `config` names, or none.
-fn party_model(config: &ServeConfig, http: reqwest::Client) -> Arc<dyn ChatModel> {
-    let Some(url) = &config.side_models.party_url else {
-        return Arc::new(NoChatModel);
-    };
-    let key = config.secrets_dir.join(config::PARTY_MODEL_KEY);
-    Arc::new(OpenAiChat::new(http, url, Some(key)))
 }
 
 /// The off-the-record room's models `config` names: the cloud one (or none) and a local one

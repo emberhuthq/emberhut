@@ -2,18 +2,17 @@ import { linkSchemes } from "@/config/constants";
 
 /**
  * An app link (emberhut://) as the screen it opens: a task, a project, a session, the browser,
- * the parties or one party, the pending approvals or one request, the diary or a quick note.
+ * the pending approvals or one request, the diary or a quick note.
  */
 export type EmberhutLink =
-  | { screen: "Task" | "Project" | "Party" | "Approval"; id: number }
+  | { screen: "Task" | "Project" | "Approval"; id: number }
   | { screen: "Session"; id: string }
   | { screen: "Browser" }
-  | { screen: "Parties" }
   | { screen: "Approvals" }
   | { screen: "Diary" }
   | { screen: "QuickNote" };
 
-const numbered = { task: "Task", project: "Project", party: "Party", approval: "Approval" } as const;
+const numbered = { task: "Task", project: "Project", approval: "Approval" } as const;
 
 /** Path under the app scheme used as Clerk's OAuth callback redirect (`emberhut://sso-callback`). */
 export const SSO_CALLBACK_PATH = "sso-callback";
@@ -32,13 +31,10 @@ export function emberhutLink(url: string): EmberhutLink | null {
   const scheme = linkSchemes.find((s) => url.startsWith(s));
   if (scheme === undefined) return null;
   // The kind ends at the path's end, a slash, a query or a fragment: `approvalsfoo` is no kind.
-  const match = /^(task|project|session|browser|party|approvals|approval|diary|note)(?=$|[/?#])(?:\/([^?#]+))?/.exec(
-    url.slice(scheme.length),
-  );
+  const match = /^(task|project|session|browser|approvals|approval|diary|note)(?=$|[/?#])(?:\/([^?#]+))?/.exec(url.slice(scheme.length));
   if (!match) return null;
   const [, kind, rest] = match;
   if (kind === "browser") return { screen: "Browser" };
-  if (kind === "party" && !rest) return { screen: "Parties" };
   if (kind === "approvals") return rest ? null : { screen: "Approvals" };
   if (kind === "diary") return rest ? null : { screen: "Diary" };
   if (kind === "note") return rest ? null : { screen: "QuickNote" };

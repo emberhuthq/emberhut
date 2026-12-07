@@ -368,22 +368,6 @@ text_id! {
 }
 
 numeric_id! {
-    /// A party: personas talking about the person's topic.
-    PartyId
-}
-
-numeric_id! {
-    /// A line said in a party.
-    PartyLineId
-}
-
-text_id! {
-    /// A persona: `p1` to `p5` in a party, a ready-made one's own id (`skeptic`) among the
-    /// presets, `recent1`… among the person's own from earlier parties.
-    PersonaId
-}
-
-numeric_id! {
     /// A message in the Dark room.
     DarkMessageId
 }

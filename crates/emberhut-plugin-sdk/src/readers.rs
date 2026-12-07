@@ -1,5 +1,5 @@
 //! Capability-gated read-only kernel reader traits (`TaskReader`, `RoomReader`, `TurnReader`,
-//! `CalendarReader`, `MemoryReader`, `PartiesReader`, `HealthReader`, `DarkStatusReader`).
+//! `CalendarReader`, `MemoryReader`, `HealthReader`, `DarkStatusReader`).
 
 use std::fmt;
 
@@ -8,9 +8,8 @@ use emberhut_core::memory::facts::Fact;
 use emberhut_core::memory::forget::Tombstone;
 use emberhut_core::memory::learning::{Correction, Lesson, Trial};
 use emberhut_core::memory::recall::{Filter, Found};
-use emberhut_core::party::{Party, PartyMessage, Persona};
 use emberhut_core::task::{ProjectId, Status, TaskId};
-use emberhut_core::{MessageId, PartyId, RoomId};
+use emberhut_core::{MessageId, RoomId};
 use futures_util::future::BoxFuture;
 use jiff::Timestamp;
 use serde_json::Value;
@@ -198,39 +197,6 @@ pub trait MemoryReader: Send + Sync + fmt::Debug {
     /// Resolves a project's display name by identifier.
     fn project_name(&self, _id: ProjectId) -> BoxFuture<'_, Result<Option<String>, PluginError>> {
         Box::pin(async { Ok(None) })
-    }
-}
-
-/// Party row paired with its formatted preview line (`Name: last text`).
-pub type PartyWithPreview = (Party, Option<String>);
-
-/// Read-only access to parties, messages, and past casts, injected on `PluginContext` for
-/// `Capability::ReadParties`.
-pub trait PartiesReader: Send + Sync + fmt::Debug {
-    /// Lists up to `limit` parties (newest updated first) along with their preview line.
-    fn list_parties(
-        &self,
-        _limit: u64,
-    ) -> BoxFuture<'_, Result<Vec<PartyWithPreview>, PluginError>> {
-        Box::pin(async { Ok(Vec::new()) })
-    }
-
-    /// Fetches a single party by identifier.
-    fn get_party(&self, _id: PartyId) -> BoxFuture<'_, Result<Option<Party>, PluginError>> {
-        Box::pin(async { Ok(None) })
-    }
-
-    /// Lists all messages said in party `id`, oldest first.
-    fn party_messages(
-        &self,
-        _id: PartyId,
-    ) -> BoxFuture<'_, Result<Vec<PartyMessage>, PluginError>> {
-        Box::pin(async { Ok(Vec::new()) })
-    }
-
-    /// Returns persona casts from the newest `limit` parties, newest first.
-    fn recent_casts(&self, _limit: u64) -> BoxFuture<'_, Result<Vec<Vec<Persona>>, PluginError>> {
-        Box::pin(async { Ok(Vec::new()) })
     }
 }
 

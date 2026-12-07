@@ -32,7 +32,6 @@ pub mod memory;
 pub mod message;
 pub mod messaging;
 pub mod pairing;
-pub mod party;
 pub mod plan;
 pub mod private_network;
 pub mod push;
@@ -62,8 +61,8 @@ pub use clock::{Clock, ManualClock, SystemClock};
 pub use device::DeviceDetails;
 pub use etag::ETag;
 pub use ids::{
-    ApprovalId, DeviceId, EventId, FileId, LogLineId, MessageId, PairingCodeId, PartyId,
-    PartyMessageId, RoomId, SecretLinkId,
+    ApprovalId, DeviceId, EventId, FileId, LogLineId, MessageId, PairingCodeId, RoomId,
+    SecretLinkId,
 };
 pub use random::{OsRandom, RandomError, RandomSource};
 pub use secret::SecretHash;

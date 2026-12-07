@@ -10,7 +10,6 @@ import { fileEndpoints } from "./endpoints/files";
 import { healthDataEndpoints } from "./endpoints/healthData";
 import { machineEndpoints } from "./endpoints/machines";
 import { noteEndpoints } from "./endpoints/notes";
-import { partyEndpoints } from "./endpoints/parties";
 import { roomNotificationEndpoints } from "./endpoints/roomNotifications";
 import { sessionEndpoints } from "./endpoints/sessions";
 import { settingsEndpoints } from "./endpoints/settings";
@@ -36,7 +35,6 @@ export function createApi(http: EmberhutHttp) {
     devices: deviceEndpoints(http),
     healthData: healthDataEndpoints(http),
     machines: machineEndpoints(http),
-    parties: partyEndpoints(http),
     theme: themeEndpoints(http),
     ember: emberEndpoints(http),
     agents: agentEndpoints(http),
@@ -125,7 +123,6 @@ export {
   THINK_EVENT,
   TURN_END_EVENT,
   decodeRoomStreamEvent,
-  followParty,
   followRoomLive,
   followSession,
   type RoomLiveOptions,

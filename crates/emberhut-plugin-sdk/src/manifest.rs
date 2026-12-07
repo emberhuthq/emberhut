@@ -85,8 +85,6 @@ pub enum Capability {
     ReadCalendar,
     /// Read memory trials, corrections, and pending facts via [`crate::readers::MemoryReader`].
     ReadMemory,
-    /// Read parties, messages, and recent casts via [`crate::readers::PartiesReader`].
-    ReadParties,
     /// Read personal health and screen-time summaries via [`crate::readers::HealthReader`].
     ReadHealth,
     /// Read non-sensitive off-the-record room operational status via
@@ -118,7 +116,6 @@ impl Capability {
             Self::ReadTurns => "read_turns",
             Self::ReadCalendar => "read_calendar",
             Self::ReadMemory => "read_memory",
-            Self::ReadParties => "read_parties",
             Self::ReadHealth => "read_health",
             Self::ReadDarkStatus => "read_dark_status",
             Self::ReadSignals => "read_signals",
@@ -140,7 +137,6 @@ impl Capability {
             "read_turns" => Some(Self::ReadTurns),
             "read_calendar" => Some(Self::ReadCalendar),
             "read_memory" => Some(Self::ReadMemory),
-            "read_parties" => Some(Self::ReadParties),
             "read_health" => Some(Self::ReadHealth),
             "read_dark_status" => Some(Self::ReadDarkStatus),
             "read_signals" => Some(Self::ReadSignals),

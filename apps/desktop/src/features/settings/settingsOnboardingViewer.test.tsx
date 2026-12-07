@@ -149,7 +149,6 @@ describe("Settings, Onboarding, File Viewer & Deep Links", () => {
     expect(parseDeepLink("emberhut://calendar")?.route).toEqual({ kind: "calendar" });
     expect(parseDeepLink("emberhut://diary")?.route).toEqual({ kind: "diary" });
     expect(parseDeepLink("emberhut://note")?.route).toEqual({ kind: "note" });
-    expect(parseDeepLink("emberhut://party/3")?.route).toEqual({ kind: "party", partyId: 3 });
     expect(parseDeepLink("emberhut://dark")?.route).toEqual({ kind: "dark" });
     expect(parseDeepLink("emberhut://browser")?.route).toEqual({ kind: "browser" });
     expect(parseDeepLink("emberhut://onboarding")?.route).toEqual({ kind: "onboarding" });

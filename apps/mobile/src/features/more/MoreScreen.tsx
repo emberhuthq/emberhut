@@ -13,7 +13,7 @@ import { ListRow, Screen, Section } from "@/ui";
 
 /**
  * Everything without a tab of its own: Today, the Sessions list while the server keeps task plans (Tasks shows the work
- * running then), your diary, what your ember knows about you, Emberhut's browser, the rooms, the huts, Party and Settings, and
+ * running then), your diary, what your ember knows about you, Emberhut's browser, the rooms, the huts and Settings, and
  * the emberhut.com account in builds that have it.
  */
 export function MoreScreen({ navigation }: TabScreenProps<"More">) {
@@ -98,14 +98,6 @@ export function MoreScreen({ navigation }: TabScreenProps<"More">) {
           title="Huts"
           subtitle="Your computers: online or asleep, accounts' room, what runs there"
           onPress={() => navigation.navigate("Machines")}
-        />
-        <ListRow
-          key="party"
-          icon="people-outline"
-          iconWeight="duotone"
-          title="Party"
-          subtitle="AI personas talking to each other about your topic"
-          onPress={() => navigation.navigate("Parties")}
         />
       </Section>
       <Section>

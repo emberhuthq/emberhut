@@ -1,5 +1,5 @@
-//! End-to-end integration tests for Phase 2c built-in vertical plugins (`emberhut-plugin-parties`,
-//! `emberhut-plugin-health`, `emberhut-plugin-dark`) in a standalone test binary so `tests/server`,
+//! End-to-end integration tests for Phase 2c built-in vertical plugins
+//! (`emberhut-plugin-health`, `emberhut-plugin-dark`) in a standalone test binary so `tests/server`,
 //! `tests/server_routes`, and `tests/services` unwind tables remain small.
 #![expect(
     clippy::unwrap_used,
@@ -15,10 +15,9 @@ use axum::Router;
 use axum::body::Body;
 use axum::http::{Method, Request};
 use emberhut_api::health::Health;
-use emberhut_api::mcp::{CallToolResult, InitializeResult, RpcResponse, ToolsList};
-use emberhut_api::party::{PartiesPage, PartyReply};
+use emberhut_api::mcp::{CallToolResult, RpcResponse, ToolsList};
 use emberhut_api::paths;
-use emberhut_api::plugins::{PluginHealthStatus, PluginLiveEvent, PluginSlotKind, PluginsPage};
+use emberhut_api::plugins::{PluginHealthStatus, PluginLiveEvent, PluginsPage};
 use emberhut_core::{DeviceDetails, ManualClock, MessageId, OsRandom, RoomId};
 use emberhut_db::{Database, DatabaseUrl, SettingKey};
 use emberhut_plugin_dark::DARK_PLUGIN_ID;
@@ -27,10 +26,6 @@ use emberhut_plugin_health::HEALTH_PLUGIN_ID;
 use emberhut_plugin_health::dto::{
     HealthConfigView, HealthDaysResponse, HealthPluginSummaryResponse, HealthSyncLogResponse,
     ScreenTimeDaysResponse,
-};
-use emberhut_plugin_parties::PARTIES_PLUGIN_ID;
-use emberhut_plugin_parties::dto::{
-    PartiesActivityResponse, PartiesConfigView, PartiesSummaryResponse,
 };
 use emberhut_plugin_sdk::TurnContextInput;
 use emberhut_server::app::{AppState, Dependencies};
@@ -48,31 +43,22 @@ use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use serde_json::{Value, json};
 use tempfile::TempDir;
-use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 use tower::ServiceExt as _;
 
 #[derive(Debug, Default)]
 struct FakeChatModel {
     state: Mutex<FakeModelState>,
-    speaking: Notify,
-    released: Notify,
 }
 
 #[derive(Debug, Default)]
 struct FakeModelState {
     requests: Vec<ChatRequest>,
     replies: VecDeque<Result<String, String>>,
-    supervisor: Option<String>,
-    held: bool,
     down: bool,
 }
 
 impl FakeChatModel {
-    fn hold(&self, held: bool) {
-        self.state.lock().unwrap().held = held;
-    }
-
     fn down(&self, down: bool) {
         self.state.lock().unwrap().down = down;
     }
@@ -87,49 +73,20 @@ impl ChatModel for FakeChatModel {
         &'a self,
         request: ChatRequest,
         pieces: Pieces<'a>,
-        stop: &'a CancellationToken,
+        _stop: &'a CancellationToken,
     ) -> BoxFuture<'a, Result<ChatReply, ChatModelError>> {
         Box::pin(async move {
-            let supervising = request.model == emberhut_core::party::SUPERVISOR_MODEL
-                && request
-                    .system
-                    .starts_with("You run a lively group conversation");
-            let (held, down, reply) = {
+            let (down, reply) = {
                 let mut state = self.state.lock().unwrap();
                 state.requests.push(request);
-                let reply = if supervising {
-                    Ok(state
-                        .supervisor
-                        .clone()
-                        .unwrap_or_else(|| "{\"next\": \"p1\"}".to_owned()))
-                } else {
-                    state
-                        .replies
-                        .pop_front()
-                        .unwrap_or_else(|| Ok("Local model reply.".to_owned()))
-                };
-                (
-                    state.held && !supervising,
-                    state.down && !supervising,
-                    reply,
-                )
+                let reply = state
+                    .replies
+                    .pop_front()
+                    .unwrap_or_else(|| Ok("Local model reply.".to_owned()));
+                (state.down, reply)
             };
             if down {
                 return Err(ChatModelError::Stream("local model offline".to_owned()));
-            }
-            if held {
-                pieces(ChatPiece::Text("Half a tho".to_owned()));
-                self.speaking.notify_one();
-                tokio::select! {
-                    () = stop.cancelled() => return Err(ChatModelError::Cancelled),
-                    () = self.released.notified() => {
-                        return Ok(ChatReply {
-                            text: "Half a tho".to_owned(),
-                            tokens_in: 10,
-                            tokens_out: 1,
-                        });
-                    }
-                }
             }
             match reply {
                 Ok(text) => {
@@ -215,7 +172,6 @@ impl WalkTasks for FakeWalkTasks {
 struct TestHarness {
     dir: TempDir,
     clock: Arc<ManualClock>,
-    party_model: Arc<FakeChatModel>,
     dark_local: Arc<FakeChatModel>,
     dark_cloud: Arc<FakeChatModel>,
     walks: Arc<FakeWalkTasks>,
@@ -234,7 +190,6 @@ async fn setup_app_with(disable_plugins: &[&str]) -> TestHarness {
         db.settings().set(&key, &false).await.unwrap();
     }
 
-    let party_model = Arc::new(FakeChatModel::default());
     let dark_local = Arc::new(FakeChatModel::default());
     let dark_cloud = Arc::new(FakeChatModel::default());
     let walks = Arc::new(FakeWalkTasks::default());
@@ -244,7 +199,6 @@ async fn setup_app_with(disable_plugins: &[&str]) -> TestHarness {
         random: Arc::new(OsRandom),
         secrets_dir: dir.path().join("secrets"),
         home: Some(dir.path().join("home")),
-        party_model: Arc::clone(&party_model) as _,
         dark: DarkModels {
             cloud: Arc::clone(&dark_cloud) as _,
             cloud_label: "Cloud".to_owned(),
@@ -265,7 +219,6 @@ async fn setup_app_with(disable_plugins: &[&str]) -> TestHarness {
     TestHarness {
         dir,
         clock,
-        party_model,
         dark_local,
         dark_cloud,
         walks,
@@ -400,7 +353,7 @@ async fn wait_for_plugin_sse_event(
 }
 
 #[tokio::test]
-async fn all_six_builtin_plugins_register_and_verticals_toggle_independently() {
+async fn all_seven_builtin_plugins_register_and_verticals_toggle_independently() {
     let h = setup_app_with(&[]).await;
     let bearer = sign_in_bearer(&h.state).await;
     let router = emberhut_server::app::router(h.state.clone(), Duration::from_secs(10));
@@ -408,12 +361,11 @@ async fn all_six_builtin_plugins_register_and_verticals_toggle_independently() {
     let (st, body) = get_json(&router, paths::PLUGINS, &bearer).await;
     assert_eq!(st, 200);
     let page: PluginsPage = serde_json::from_str(&body).unwrap();
-    assert_eq!(page.plugins.len(), 8);
+    assert_eq!(page.plugins.len(), 7);
     for id in [
         "focus",
         "briefings",
         "memory",
-        "parties",
         "health",
         "dark",
         "perceive",
@@ -432,29 +384,6 @@ async fn all_six_builtin_plugins_register_and_verticals_toggle_independently() {
             p.health
         );
     }
-
-    let parties = page
-        .plugins
-        .iter()
-        .find(|p| p.id == PARTIES_PLUGIN_ID)
-        .unwrap();
-    assert_eq!(
-        parties.route_prefix.as_deref(),
-        Some("/api/plugins/parties")
-    );
-    assert_eq!(parties.ui_slots.len(), 2);
-    assert!(
-        parties
-            .ui_slots
-            .iter()
-            .any(|s| s.slot == PluginSlotKind::SettingsPanel && s.slot_id == "parties-settings")
-    );
-    assert!(
-        parties
-            .ui_slots
-            .iter()
-            .any(|s| s.slot == PluginSlotKind::SidebarSection && s.slot_id == "parties-sidebar")
-    );
 
     let health = page
         .plugins
@@ -477,7 +406,7 @@ async fn all_six_builtin_plugins_register_and_verticals_toggle_independently() {
 
     // Disabling each Phase 2c plugin independently disables only that plugin while leaving
     // sibling plugins and legacy endpoints operational.
-    for disabled_id in [PARTIES_PLUGIN_ID, HEALTH_PLUGIN_ID, DARK_PLUGIN_ID] {
+    for disabled_id in [HEALTH_PLUGIN_ID, DARK_PLUGIN_ID] {
         let disabled = setup_app_with(&[disabled_id]).await;
         let tok = sign_in_bearer(&disabled.state).await;
         let r = emberhut_server::app::router(disabled.state.clone(), Duration::from_secs(10));
@@ -519,18 +448,14 @@ async fn all_six_builtin_plugins_register_and_verticals_toggle_independently() {
         .await;
         let tools: ToolsList = serde_json::from_value(list_val).unwrap();
         let names: Vec<&str> = tools.tools.iter().map(|t| t.name.as_str()).collect();
-        if disabled_id == PARTIES_PLUGIN_ID {
-            assert!(!names.contains(&"parties_summary"));
-            assert!(names.contains(&"health_plugin_summary"));
-        } else if disabled_id == HEALTH_PLUGIN_ID {
+        if disabled_id == HEALTH_PLUGIN_ID {
             assert!(!names.contains(&"health_plugin_summary"));
-            assert!(names.contains(&"parties_summary"));
+        } else {
+            assert!(names.contains(&"health_plugin_summary"));
         }
 
         let (legacy_health_st, _) = get_json(&r, paths::HEALTH, &tok).await;
         assert_eq!(legacy_health_st, 200);
-        let (legacy_parties_st, _) = get_json(&r, paths::PARTIES, &tok).await;
-        assert_eq!(legacy_parties_st, 200);
         let (legacy_dark_st, _) = get_json(&r, paths::DARK, &tok).await;
         assert_eq!(legacy_dark_st, 200);
 
@@ -540,255 +465,6 @@ async fn all_six_builtin_plugins_register_and_verticals_toggle_independently() {
             .shutdown(Duration::from_secs(2))
             .await;
     }
-}
-
-#[tokio::test]
-async fn parties_plugin_e2e_config_presets_hooks_mcp_and_sse() {
-    let h = setup_app_with(&[]).await;
-    let bearer = sign_in_bearer(&h.state).await;
-    let router = emberhut_server::app::router(h.state.clone(), Duration::from_secs(10));
-
-    // Update defaults via plugin config and verify legacy GET /api/parties reflects them.
-    let (st, cfg_body) = post_json(
-        &router,
-        "/api/plugins/parties/config",
-        &bearer,
-        json!({
-            "turnContextEnabled": true,
-            "defaultMaxTurns": 16,
-            "defaultMaxTokens": 200_000,
-            "defaultModel": "claude-sonnet-5-5"
-        }),
-    )
-    .await;
-    assert_eq!(st, 200);
-    let cfg: PartiesConfigView = serde_json::from_str(&cfg_body).unwrap();
-    assert_eq!(cfg.default_max_turns, 16);
-    assert_eq!(cfg.default_max_tokens, 200_000);
-    assert_eq!(cfg.default_model, "claude-sonnet-5-5");
-
-    let (st, legacy_body) = get_json(&router, paths::PARTIES, &bearer).await;
-    assert_eq!(st, 200);
-    let legacy_page: PartiesPage = serde_json::from_str(&legacy_body).unwrap();
-    let defaults = legacy_page.defaults.expect("party defaults present");
-    assert_eq!(defaults.max_turns, 16);
-    assert_eq!(defaults.max_tokens, 200_000);
-    assert_eq!(defaults.model, "claude-sonnet-5-5");
-
-    // Subscribe to LiveHub SSE before mutating a custom preset.
-    let sse_resp = router
-        .clone()
-        .oneshot(
-            Request::get("/api/live?room=1&v=3")
-                .header("authorization", &bearer)
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(sse_resp.status(), 200);
-    let mut sse_body = sse_resp.into_body();
-
-    let (st, upsert_body) = post_json(
-        &router,
-        "/api/plugins/parties/presets",
-        &bearer,
-        json!({
-            "action": "upsert",
-            "presetId": "architect",
-            "name": "Systems Architect",
-            "role": "Challenge scalability bottlenecks rigorously.",
-            "model": "claude-opus-5-5",
-            "color": "#2563EB"
-        }),
-    )
-    .await;
-    assert_eq!(st, 200);
-    let sum_after_upsert: PartiesSummaryResponse = serde_json::from_str(&upsert_body).unwrap();
-    assert_eq!(sum_after_upsert.presets_count, 1);
-    assert_eq!(sum_after_upsert.custom_presets[0].preset_id, "architect");
-
-    let evt = wait_for_plugin_sse_event(&mut sse_body, PARTIES_PLUGIN_ID, "preset_upserted").await;
-    assert_eq!(evt.payload["presetId"], "architect");
-
-    // Idle workspace injects zero Parties turn-context frames within ADR 0042's 250ms budget.
-    let idle_input = TurnContextInput {
-        room: RoomId::MAIN,
-        message_id: MessageId::new(1),
-        prompt_preview: "Check deployment logs".to_owned(),
-        active_task_id: None,
-        remaining_token_budget: 256,
-    };
-    let t0 = Instant::now();
-    let idle_frames = h
-        .state
-        .plugins()
-        .hooks()
-        .before_turn_context(&idle_input)
-        .await;
-    let elapsed = t0.elapsed();
-    assert!(elapsed < Duration::from_millis(250), "elapsed: {elapsed:?}");
-    assert!(
-        !idle_frames
-            .iter()
-            .any(|f| f.content.contains("Active party"))
-    );
-
-    // Start a party while holding model replies so it stays Running in memory and DB.
-    h.party_model.hold(true);
-    let (st, created_body) = post_json(
-        &router,
-        paths::PARTIES,
-        &bearer,
-        json!({
-            "title": "Microkernel boundaries",
-            "topic": "Should vertical domains isolate storage?",
-            "personas": [
-                { "name": "Ada", "role": "Kernel purist", "model": "claude-opus-5-5" },
-                { "name": "Ben", "role": "Pragmatist", "model": "claude-sonnet-5-5" }
-            ]
-        }),
-    )
-    .await;
-    assert_eq!(st, 200, "create party failed: {created_body}");
-    let created: PartyReply = serde_json::from_str(&created_body).unwrap();
-    let party_id = created.party.unwrap().id.get();
-
-    tokio::time::timeout(Duration::from_secs(3), h.party_model.speaking.notified())
-        .await
-        .unwrap();
-
-    let (st, running_sum_body) = get_json(&router, "/api/plugins/parties/summary", &bearer).await;
-    assert_eq!(st, 200);
-    let running_sum: PartiesSummaryResponse = serde_json::from_str(&running_sum_body).unwrap();
-    assert_eq!(running_sum.counts.running, 1);
-    assert_eq!(running_sum.active_parties.len(), 1);
-    assert_eq!(
-        running_sum.active_parties[0].title,
-        "Microkernel boundaries"
-    );
-
-    let t1 = Instant::now();
-    let active_frames = h
-        .state
-        .plugins()
-        .hooks()
-        .before_turn_context(&idle_input)
-        .await;
-    let elapsed = t1.elapsed();
-    assert!(elapsed < Duration::from_millis(250), "elapsed: {elapsed:?}");
-    let party_frame = active_frames
-        .iter()
-        .find(|f| f.content.contains("Microkernel boundaries"))
-        .expect("expected active party turn-context frame");
-    assert!(party_frame.content.contains("Active multi-persona parties"));
-    assert!(party_frame.content.contains("turns)"));
-
-    // Stop and delete party via legacy endpoints, verifying activity sync and empty turn frame.
-    let (st, _) = post_json(
-        &router,
-        &format!("{}/{party_id}/stop", paths::PARTIES),
-        &bearer,
-        json!({}),
-    )
-    .await;
-    assert_eq!(st, 200);
-    h.party_model.hold(false);
-    let (st, _) = post_json(
-        &router,
-        &format!("{}/{party_id}/delete", paths::PARTIES),
-        &bearer,
-        json!({}),
-    )
-    .await;
-    assert_eq!(st, 200);
-
-    let after_stop = h
-        .state
-        .plugins()
-        .hooks()
-        .before_turn_context(&idle_input)
-        .await;
-    assert!(
-        !after_stop
-            .iter()
-            .any(|f| f.content.contains("Microkernel boundaries"))
-    );
-
-    let (st, act_body) = get_json(&router, "/api/plugins/parties/activity?limit=10", &bearer).await;
-    assert_eq!(st, 200);
-    let act: PartiesActivityResponse = serde_json::from_str(&act_body).unwrap();
-    assert!(act.activity.iter().any(|a| a.kind == "created"));
-    assert!(act.activity.iter().any(|a| a.kind == "stopped"));
-    assert!(act.activity.iter().any(|a| a.kind == "deleted"));
-
-    // MCP tool discovery & invocation without colliding with legacy `party_start`/`parties`.
-    let room_bearer = format!(
-        "Bearer {}",
-        h.state
-            .agent_tokens()
-            .for_room(RoomId::MAIN)
-            .unwrap()
-            .as_str()
-    );
-    let _: InitializeResult = serde_json::from_value(
-        mcp_call_at(
-            &router,
-            paths::MCP_ROOM,
-            &room_bearer,
-            1,
-            "initialize",
-            json!({
-                "protocolVersion": "2025-03-26",
-                "capabilities": {},
-                "clientInfo": { "name": "test", "version": "0.1.0" }
-            }),
-        )
-        .await,
-    )
-    .unwrap();
-    let list: ToolsList = serde_json::from_value(
-        mcp_call_at(
-            &router,
-            paths::MCP_ROOM,
-            &room_bearer,
-            2,
-            "tools/list",
-            json!({}),
-        )
-        .await,
-    )
-    .unwrap();
-    let unique: BTreeSet<&str> = list.tools.iter().map(|t| t.name.as_str()).collect();
-    assert_eq!(unique.len(), list.tools.len(), "duplicate MCP tools found");
-    for tool in [
-        "party_start",
-        "parties",
-        "parties_summary",
-        "parties_preset_action",
-        "parties_configure",
-    ] {
-        assert!(unique.contains(tool), "missing expected tool {tool}");
-    }
-
-    let tool_res: CallToolResult = serde_json::from_value(
-        mcp_call_at(
-            &router,
-            paths::MCP_ROOM,
-            &room_bearer,
-            3,
-            "tools/call",
-            json!({
-                "name": "parties_preset_action",
-                "arguments": { "action": "delete", "presetId": "architect" }
-            }),
-        )
-        .await,
-    )
-    .unwrap();
-    assert_ne!(tool_res.is_error, Some(true));
-
-    h.state.plugins().shutdown(Duration::from_secs(2)).await;
 }
 
 #[tokio::test]
@@ -1182,10 +858,7 @@ async fn vertical_plugins_openapi_routes_cover_every_documented_status() {
     let doc: Value = serde_json::to_value(emberhut_server::openapi()).unwrap();
     let mut expected_statuses = BTreeSet::new();
     for (path, item) in doc["paths"].as_object().unwrap() {
-        if !(path.starts_with("/api/plugins/parties/")
-            || path.starts_with("/api/plugins/health/")
-            || path.starts_with("/api/plugins/dark/"))
-        {
+        if !(path.starts_with("/api/plugins/health/") || path.starts_with("/api/plugins/dark/")) {
             continue;
         }
         for (method, op) in item.as_object().unwrap() {
@@ -1228,12 +901,8 @@ async fn vertical_plugins_openapi_routes_cover_every_documented_status() {
         }
     };
 
-    // Unauthenticated 401 on all 12 vertical plugin endpoints.
+    // Unauthenticated 401 on all 8 vertical plugin endpoints.
     for (method, path) in [
-        ("GET", "/api/plugins/parties/summary"),
-        ("POST", "/api/plugins/parties/config"),
-        ("POST", "/api/plugins/parties/presets"),
-        ("GET", "/api/plugins/parties/activity"),
         ("GET", "/api/plugins/health/summary"),
         ("POST", "/api/plugins/health/config"),
         ("GET", "/api/plugins/health/days"),
@@ -1252,69 +921,6 @@ async fn vertical_plugins_openapi_routes_cover_every_documented_status() {
         assert_eq!(st, 401, "{method} {path} expected 401");
         check(method, path, st, &body);
     }
-
-    // Parties 200, 400, 404
-    let (st, body) = get_json(&router, "/api/plugins/parties/summary", &bearer).await;
-    assert_eq!(st, 200);
-    check("GET", "/api/plugins/parties/summary", st, &body);
-
-    let (st, body) = post_json(
-        &router,
-        "/api/plugins/parties/config",
-        &bearer,
-        json!({ "defaultMaxTurns": 10 }),
-    )
-    .await;
-    assert_eq!(st, 200);
-    check("POST", "/api/plugins/parties/config", st, &body);
-
-    let (st, body) = post_json(
-        &router,
-        "/api/plugins/parties/config",
-        &bearer,
-        json!({ "defaultMaxTurns": 0 }),
-    )
-    .await;
-    assert_eq!(st, 400);
-    check("POST", "/api/plugins/parties/config", st, &body);
-
-    let (st, body) = post_json(
-        &router,
-        "/api/plugins/parties/presets",
-        &bearer,
-        json!({ "action": "upsert", "presetId": "oa", "name": "QA", "role": "Review schemas" }),
-    )
-    .await;
-    assert_eq!(st, 200);
-    check("POST", "/api/plugins/parties/presets", st, &body);
-
-    let (st, body) = post_json(
-        &router,
-        "/api/plugins/parties/presets",
-        &bearer,
-        json!({ "action": "invalid" }),
-    )
-    .await;
-    assert_eq!(st, 400);
-    check("POST", "/api/plugins/parties/presets", st, &body);
-
-    let (st, body) = post_json(
-        &router,
-        "/api/plugins/parties/presets",
-        &bearer,
-        json!({ "action": "delete", "presetId": "nonexistent" }),
-    )
-    .await;
-    assert_eq!(st, 404);
-    check("POST", "/api/plugins/parties/presets", st, &body);
-
-    let (st, body) = get_json(&router, "/api/plugins/parties/activity", &bearer).await;
-    assert_eq!(st, 200);
-    check("GET", "/api/plugins/parties/activity", st, &body);
-
-    let (st, body) = get_json(&router, "/api/plugins/parties/activity?limit=0", &bearer).await;
-    assert_eq!(st, 400);
-    check("GET", "/api/plugins/parties/activity", st, &body);
 
     // Health 200, 400
     let (st, body) = get_json(&router, "/api/plugins/health/summary", &bearer).await;

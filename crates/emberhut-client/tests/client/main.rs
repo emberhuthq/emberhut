@@ -14,6 +14,8 @@ mod browser;
 #[cfg(test)]
 mod composer;
 #[cfg(test)]
+mod dark;
+#[cfg(test)]
 mod endpoints;
 #[cfg(test)]
 mod health;
@@ -21,8 +23,6 @@ mod health;
 mod live;
 #[cfg(test)]
 mod pairing;
-#[cfg(test)]
-mod party;
 #[cfg(test)]
 mod releases;
 #[cfg(test)]

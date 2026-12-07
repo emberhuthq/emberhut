@@ -297,7 +297,7 @@ pub struct ServeConfig {
         value_parser = helper_url
     )]
     pub family_directory: Option<reqwest::Url>,
-    /// The models the side apps talk through (parties, the off-the-record room).
+    /// The model config for the off-the-record room.
     #[command(flatten)]
     pub side_models: SideModelsConfig,
     /// The machine's key.
@@ -711,17 +711,10 @@ pub struct InvalidRunnerName;
 
 /// The language models the side apps talk through, each an OpenAI-style chat completions
 /// endpoint (`https://gateway.example/v1`). A key, when the endpoint needs one, is a file in the
-/// secrets directory ([`PARTY_MODEL_KEY`], [`DARK_MODEL_KEY`], [`DARK_LOCAL_KEY`]), read at every
-/// call. Without an endpoint, that app answers that no model is set up.
+/// secrets directory ([`DARK_MODEL_KEY`], [`DARK_LOCAL_KEY`]), read at every call. Without an
+/// endpoint, that app answers that no model is set up.
 #[derive(Clone, Debug, Default, Args)]
 pub struct SideModelsConfig {
-    /// Where parties' personas talk (the persona's model id is sent as it is).
-    #[arg(
-        long = "party-model-url",
-        env = "EMBERHUT_PARTY_MODEL_URL",
-        value_name = "URL"
-    )]
-    pub party_url: Option<String>,
     /// The off-the-record room's model endpoint.
     #[arg(
         long = "dark-model-url",
@@ -756,8 +749,6 @@ pub struct SideModelsConfig {
     pub dark_local_label: String,
 }
 
-/// The parties' model key, in the secrets directory.
-pub const PARTY_MODEL_KEY: &str = "party-model-key";
 /// The off-the-record room's model key, in the secrets directory.
 pub const DARK_MODEL_KEY: &str = "dark-model-key";
 /// The off-the-record room's local model key, in the secrets directory.

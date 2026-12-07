@@ -24,9 +24,9 @@ use emberhut_core::Clock;
 use emberhut_db::{Database, PluginMigrationInput, SettingKey};
 use emberhut_plugin_sdk::{
     CalendarReader, Capability, DarkStatusReader, EmberhutPlugin, HealthReader, HookRegistrar,
-    MemoryReader, PartiesReader, PluginContext, PluginError, PluginHealth, PluginHealthStatus,
-    PluginManifest, PluginRouter, PluginSlotKind, PluginStoreHandle, PluginToolRegistrar,
-    is_valid_plugin_id, table_prefix,
+    MemoryReader, PluginContext, PluginError, PluginHealth, PluginHealthStatus, PluginManifest,
+    PluginRouter, PluginSlotKind, PluginStoreHandle, PluginToolRegistrar, is_valid_plugin_id,
+    table_prefix,
 };
 use jiff::tz::TimeZone;
 use utoipa_axum::router::OpenApiRouter;
@@ -44,7 +44,7 @@ pub use hook_bus::{
 };
 pub use readers::{
     DbPluginStorage, KernelCalendarReader, KernelDarkStatusReader, KernelHealthReader,
-    KernelMemoryReader, KernelPartiesReader, KernelRoomReader, KernelTaskReader, KernelTurnReader,
+    KernelMemoryReader, KernelRoomReader, KernelTaskReader, KernelTurnReader,
 };
 pub use tool_registry::ToolRegistry;
 
@@ -55,7 +55,6 @@ pub fn builtin_plugins() -> Vec<Arc<dyn EmberhutPlugin>> {
         Arc::new(emberhut_plugin_focus::FocusPlugin::new()),
         Arc::new(emberhut_plugin_briefings::BriefingsPlugin::new()),
         Arc::new(emberhut_plugin_memory::MemoryPlugin::new()),
-        Arc::new(emberhut_plugin_parties::PartiesPlugin::new()),
         Arc::new(emberhut_plugin_health::HealthPlugin::new()),
         Arc::new(emberhut_plugin_dark::DarkPlugin::new()),
         Arc::new(emberhut_plugin_perceive::PerceivePlugin::new()),
@@ -87,7 +86,6 @@ pub struct PluginRegistry {
     time_zone: Arc<OnceLock<TimeZone>>,
     calendar_reader: Arc<OnceLock<Arc<dyn CalendarReader>>>,
     memory_reader: Arc<OnceLock<Arc<dyn MemoryReader>>>,
-    parties_reader: Arc<OnceLock<Arc<dyn PartiesReader>>>,
     health_reader: Arc<OnceLock<Arc<dyn HealthReader>>>,
     dark_status_reader: Arc<OnceLock<Arc<dyn DarkStatusReader>>>,
     plugins: Arc<Vec<Arc<dyn EmberhutPlugin>>>,
@@ -162,7 +160,6 @@ impl PluginRegistry {
             time_zone: Arc::new(OnceLock::new()),
             calendar_reader: Arc::new(OnceLock::new()),
             memory_reader: Arc::new(OnceLock::new()),
-            parties_reader: Arc::new(OnceLock::new()),
             health_reader: Arc::new(OnceLock::new()),
             dark_status_reader: Arc::new(OnceLock::new()),
             plugins: Arc::new(plugins),
@@ -190,11 +187,6 @@ impl PluginRegistry {
     /// Binds a read-only [`MemoryReader`] for plugins declaring [`Capability::ReadMemory`].
     pub fn use_memory_reader(&self, reader: Arc<dyn MemoryReader>) {
         drop(self.memory_reader.set(reader));
-    }
-
-    /// Binds a read-only [`PartiesReader`] for plugins declaring [`Capability::ReadParties`].
-    pub fn use_parties_reader(&self, reader: Arc<dyn PartiesReader>) {
-        drop(self.parties_reader.set(reader));
     }
 
     /// Binds a read-only [`HealthReader`] for plugins declaring [`Capability::ReadHealth`].
@@ -586,14 +578,6 @@ impl PluginRegistry {
                 .cloned()
                 .unwrap_or_else(|| Arc::new(readers::EmptyMemoryReader));
             builder = builder.with_memory_reader(reader);
-        }
-        if manifest.has_capability(Capability::ReadParties) {
-            let reader = self
-                .parties_reader
-                .get()
-                .cloned()
-                .unwrap_or_else(|| Arc::new(readers::EmptyPartiesReader));
-            builder = builder.with_parties_reader(reader);
         }
         if manifest.has_capability(Capability::ReadHealth) {
             let reader = self

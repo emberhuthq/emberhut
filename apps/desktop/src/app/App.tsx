@@ -242,9 +242,6 @@ function AppInner({ startup }: { startup: StartupParams }) {
         case "calendar":
           st.navigate({ kind: "calendar" });
           break;
-        case "party":
-          st.navigate({ kind: "party" });
-          break;
         case "toggleSidebar":
           st.toggleSidebar();
           break;
@@ -379,23 +376,11 @@ function AppInner({ startup }: { startup: StartupParams }) {
           store.getState().navigate({ kind: "calendar" });
           return;
         }
-        if (lower === "p") {
-          e.preventDefault();
-          store.getState().navigate({ kind: "party" });
-          return;
-        }
         if (lower === "t") {
           e.preventDefault();
           store.getState().navigate({ kind: "sessions" });
           return;
         }
-      }
-
-      // Party shortcut: Alt+Cmd/Ctrl+N
-      if (mod && e.altKey && !e.shiftKey && lower === "n") {
-        e.preventDefault();
-        store.getState().navigate({ kind: "party" });
-        return;
       }
 
       // Windows/Linux fullscreen toggle: F11

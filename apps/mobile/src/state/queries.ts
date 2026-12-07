@@ -438,19 +438,6 @@ export function useMachineSummary(staleTime = 5 * 60_000) {
 }
 
 /**
- * Your parties, the presets and the models; every 5 s while `polling` (the list in front), for the running ones' last lines.
- * A 404 (a server on older code) isn't asked again until the screen opens again.
- */
-export function useParties(polling = false) {
-  return useQuery({
-    queryKey: queryKeys.parties,
-    queryFn: ({ signal }) => api.parties.list(signal),
-    refetchInterval: (query) => (polling && !notThere(query.state.error) ? 5_000 : false),
-    retry: (failures, error) => !notThere(error) && failures < 2,
-  });
-}
-
-/**
  * Approval requests (GET /api/approvals), every 10 s while `polling` (the list in front) and at once on the live stream's
  * `approvals` event. A 404 (a server without agents) isn't asked again until the screen opens again.
  */

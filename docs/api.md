@@ -1246,46 +1246,6 @@ sessions via `EMBERHUT_MCP_TOKEN`. `send_file` on a hut pulls non-secret files v
 `GET /files` and stores them under uploads. Tokens are revoked when the room's target changes,
 when the runner is forgotten, or on server restart (`401`).
 
-## Party
-
-Two to five AI personas talk about the person's topic turn by turn; the person jumps in, steers,
-pauses, resumes and stops them (`emberhut_api::party`).
-
-### GET /api/parties
-
-`PartiesPage`: `{ parties: [Party], presets: [Persona], recent: [Persona], models: [{ id, name,
-in, out, note }], defaults: { maxTurns, maxTokens, model } }`. Parties come the one changed last
-first; `recent` is the person's own personas from earlier parties, one per name. A `Party` is
-`{ id, title, topic, status (running | paused | done | stopped), why, personas, turns, maxTurns,
-tokens, maxTokens, cost, created, updated, speaking, last }`; a `Persona` `{ id, name, role,
-model, color }` (`p1`…`p5` and a colour in a party, empty elsewhere); `speaking` is `{ who, name,
-text }` while a persona speaks; `last` (the list only) is `Name: what they said`.
-
-### POST /api/parties
-
-```json
-{ "topic": "Tea or coffee", "maxTurns": 12, "maxTokens": 150000,
-  "personas": [{ "name": "Nora", "role": "An optimist.", "model": "claude-opus-5-5" }] }
-```
-
-`NewParty`, started at once. 200 `{ "ok": true, "party": Party }`; 400 `{ "ok": false, "error" }`
-for no topic, a topic over 4,000 characters, other than 2 to 5 named personas, or two of one name.
-The server keeps `maxTurns` within 1 to 100 and `maxTokens` within 5,000 to 2,000,000.
-
-### GET /api/parties/{id}/live
-
-Server-sent events (`PartyEvent`, by `type`): `snapshot { party, messages }` first, then `party
-{ party }`, `message { message }` and `speaking { speaking }` (a persona's words so far, every
-120 ms at most), with a `: ping` comment every 15 s. A line is `{ id, party, who, name, kind
-(turn | say | steer), text, model, tokens, cost, cut, at }`. 404 for a party the server lacks.
-
-### POST /api/parties/{id}/say, /pause, /resume, /stop, /delete
-
-`say` takes `{ "text", "kind": "say" | "steer" }` (a party that waits starts again to answer);
-the others take `{}`. 200 `{ "ok": true, "party": Party }` (`null` after `delete`); 400 or 404
-`{ "ok": false, "error" }`. `resume` gives a party at its caps 10 more turns and half its token cap
-again.
-
 ## The Dark room
 
 A plain chat with a model off the record: the assistant never sees it (`emberhut_api::dark`).
@@ -2088,41 +2048,6 @@ day). The first sends the browser on to Google's consent screen (302). The secon
 Google sends it back: 200 once the account's sign-in is saved on the server; 400 when Google
 refused, the reading scope wasn't allowed, or another address signed in; 404 for a link that
 expired or was used; 500 when the sign-in couldn't be saved.
-
-## Parties
-
-Two to five AI personas talking about a topic, turn by turn, through the model at
-`--party-model-url` (ADR 0022). Every route needs a session, and the ones that change a party
-(`POST`) a signed-in device in either auth mode; a refusal is `{ ok: false, error }`,
-400 for what the rules don't take and 404 `"no such party"`.
-
-### GET /api/parties
-
-`PartiesPage`: `{ parties, presets, recent, models, defaults: { maxTurns, maxTokens, model } }`.
-A `Party` is `{ id, title, topic, status (running | paused | done | stopped), why, personas:
-[{ id (p1…p5), name, role, model, color }], turns, maxTurns, tokens, maxTokens, cost (USD, 4
-places), created, updated, speaking: { who, name, text } | null, last }` (`last`, the list's
-preview, only in the list).
-
-### POST /api/parties
-
-`{ topic, personas: [{ name, role, model }], title?, maxTurns?, maxTokens? }`: it starts talking
-at once. 200 `{ ok: true, party }`; 400 `"a party needs a topic or an opening line"`, `"a party
-has 2 to 5 personas"`, `"each persona needs a name of its own"`.
-
-### GET /api/parties/{id} and GET /api/parties/{id}/live
-
-`{ party, messages }`, a message `{ id, party, who ("owner" for the person, or a persona's id),
-name, kind (turn | say | steer), text, model, tokens, cost, cut, at }`. The live stream sends
-`{ type: "snapshot", party, messages }` first, then `{ type: "party", party }`,
-`{ type: "message", message }` and `{ type: "speaking", speaking }`.
-
-### POST /api/parties/{id}/say, pause, resume, stop, caps, delete
-
-`say { text, kind: say | steer }` (a party that waits talks again), `pause` (after the turn
-being said), `resume` (an ended one gets 10 more turns and half its token cap again), `stop`
-(cuts the turn in flight), `caps { maxTurns?, maxTokens? }`, `delete`: 200
-`{ ok: true, party }` (`party: null` after a delete).
 
 ## The off-the-record room
 

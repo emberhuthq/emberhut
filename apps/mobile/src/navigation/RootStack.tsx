@@ -22,9 +22,6 @@ import { FileScreen } from "@/features/files/FileScreen";
 import { MachinesScreen } from "@/features/machines/MachinesScreen";
 import { NotificationsSettingsScreen } from "@/features/notifications/NotificationsSettingsScreen";
 import { RoomNotificationsScreen } from "@/features/notifications/RoomNotificationsScreen";
-import { NewPartyScreen } from "@/features/party/NewPartyScreen";
-import { PartiesScreen } from "@/features/party/PartiesScreen";
-import { PartyScreen } from "@/features/party/PartyScreen";
 import { NewSessionScreen } from "@/features/sessions/NewSessionScreen";
 import { MoveToTaskScreen } from "@/features/sessions/MoveToTaskScreen";
 import { SessionScreen } from "@/features/sessions/SessionScreen";
@@ -57,7 +54,7 @@ const AccountScreen = process.env.EXPO_PUBLIC_EMBERHUT_CLERK_PUBLISHABLE_KEY
   : null;
 
 /**
- * emberhut://chat?room=4 is what a push opens; tasks, sessions, parties (emberhut://party, emberhut://party/3) and approvals
+ * emberhut://chat?room=4 is what a push opens; tasks, sessions, and approvals
  * (emberhut://approvals, emberhut://approval/7) have links of their own, as do the diary (emberhut://diary) and a quick
  * note (emberhut://note).
  */
@@ -72,8 +69,6 @@ export const linking: LinkingOptions<RootStackParamList> = {
       Session: "session/:id",
       Browser: "browser",
       Machines: "machines",
-      Parties: "party",
-      Party: { path: "party/:id", parse: { id: Number } },
       Approvals: "approvals",
       Approval: { path: "approval/:id", parse: { id: Number } },
       Diary: "diary",
@@ -172,9 +167,6 @@ export function RootStack() {
             })}
           />
           <Stack.Screen name="Machines" component={MachinesScreen} options={{ title: "Huts" }} />
-          <Stack.Screen name="Parties" component={PartiesScreen} options={{ title: "Party" }} />
-          <Stack.Screen name="Party" component={PartyScreen} options={({ route }) => ({ title: route.params.title ?? "Party" })} />
-          <Stack.Screen name="NewParty" component={NewPartyScreen} options={{ title: "New party", presentation: "modal" }} />
           {account}
           <Stack.Screen name="Approvals" component={ApprovalsScreen} options={{ title: "Approvals" }} />
           <Stack.Screen name="Approval" component={ApprovalScreen} options={{ title: "Approval" }} />
