@@ -1,9 +1,9 @@
-import "./shared/reveal.js?v=26c0f0b755";
-import "./shared/copy.js?v=26c0f0b755";
-import "./shared/download.js?v=26c0f0b755";
-import { mountAll, hop, rest } from "./shared/ember.js?v=26c0f0b755";
-import { demo } from "./shared/demo.js?v=26c0f0b755";
-import { mountPlugins } from "./shared/plugins.js?v=26c0f0b755";
+import "./shared/reveal.js?v=23b5ef4dcf";
+import "./shared/copy.js?v=23b5ef4dcf";
+import "./shared/download.js?v=23b5ef4dcf";
+import { mountAll, hop, rest } from "./shared/ember.js?v=23b5ef4dcf";
+import { demo } from "./shared/demo.js?v=23b5ef4dcf";
+import { mountPlugins } from "./shared/plugins.js?v=23b5ef4dcf";
 
 mountAll();
 

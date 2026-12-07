@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
 <title>Download · Emberhut by Symploc</title>
-<meta name="description" content="Download Emberhut for Mac and Windows, or the hut on its own as a server for Linux, macOS and Windows. Every build is on GitHub with checksums and a signature.">
+<meta name="description" content="Download Emberhut for Mac and Windows, or the standalone server for Linux, macOS and Windows. Free and open source, with checksums and signatures on GitHub.">
 <link rel="canonical" href="https://emberhut.com/download/">
 <meta name="author" content="Symploc">
 <meta property="og:type" content="website">
@@ -19,12 +19,12 @@
 <link rel="icon" href="/favicon.ico" sizes="32x32">
 <link rel="icon" href="/shared/brand/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/shared/brand/apple-touch-icon.png">
-<link rel="stylesheet" href="/shared/cbase.css?v=26c0f0b755">
-<link rel="stylesheet" href="/shared/ember.css?v=26c0f0b755">
-<link rel="stylesheet" href="/shared/app.css?v=26c0f0b755">
-<link rel="stylesheet" href="/shared/cta.css?v=26c0f0b755">
-<link rel="stylesheet" href="/site.css?v=26c0f0b755">
-<script src="/shared/theme.js?v=26c0f0b755"></script>
+<link rel="stylesheet" href="/shared/cbase.css?v=23b5ef4dcf">
+<link rel="stylesheet" href="/shared/ember.css?v=23b5ef4dcf">
+<link rel="stylesheet" href="/shared/app.css?v=23b5ef4dcf">
+<link rel="stylesheet" href="/shared/cta.css?v=23b5ef4dcf">
+<link rel="stylesheet" href="/site.css?v=23b5ef4dcf">
+<script src="/shared/theme.js?v=23b5ef4dcf"></script>
 </head>
 <body class="doc">
 <a class="skip" href="#main">Skip to content</a>
@@ -55,43 +55,84 @@
 <article class="doc-body">
 <h1>Download</h1>
 <p class="updated">Alpha · every build is a GitHub release, with checksums and a signature</p>
-<p class="lede">The desktop app for Mac and Windows, with the hut inside it, and the hut on its own as a server. Install it on the computer your agent should live on; your phone and other devices pair with it.</p>
+<p class="lede">Free and open source. The desktop app for Mac and Windows has the local engine built in, and you can also run the standalone server on Linux. Install it on your computer; your phone and other devices pair with it.</p>
 <div class="dl-card" id="download" data-download>
   <span class="tape t3" aria-hidden="true"></span>
   <div data-dl-body aria-live="polite">
     <p class="dl-ver"><span class="badge soon">Alpha</span><span>Builds are published on GitHub, with their checksums.</span></p>
-    <p class="dl-honest">Early and changing fast. Expect rough edges; your data stays on your own hut.</p>
+    <p class="dl-honest">Early and changing fast. Expect rough edges; your data stays on your own computer.</p>
     <div class="ctas dl-main"><a class="cta-main" href="https://github.com/emberhuthq/emberhut/releases">Download Emberhut <span class="arrow" aria-hidden="true">→</span></a></div>
-    <p class="dl-note">Mac: Apple silicon and Intel · macOS 13+. Windows: 10 and 11 · 64-bit.</p>
-    <p class="dl-links"><a href="https://github.com/emberhuthq/emberhut/releases">Alpha release notes and checksums</a><span aria-hidden="true"> · </span><a href="https://github.com/emberhuthq/emberhut/blob/main/docs/install.md">Installing the alpha</a></p>
+    <p class="dl-note">Mac: Apple Silicon (arm64) and Intel (x64) · macOS 13+. Windows: 10 and 11 · x64. Linux: standalone server.</p>
+    <details class="dl-all">
+      <summary>All platforms &amp; SHA256SUMS</summary>
+      <div class="dl-all-body">
+        <ul class="dl-all-list">
+          <li><a href="https://github.com/emberhuthq/emberhut/releases">Browse all installers &amp; server archives on GitHub</a></li>
+        </ul>
+        <div class="dl-all-sums"><a href="https://github.com/emberhuthq/emberhut/releases">SHA256SUMS on GitHub</a><span aria-hidden="true"> · </span><a href="#check-download">Verify checksums</a></div>
+      </div>
+    </details>
+    <p class="dl-links"><a href="https://github.com/emberhuthq/emberhut/releases">Alpha release notes and checksums</a><span aria-hidden="true"> · </span><a href="/docs/install/">Installing the alpha</a></p>
   </div>
   <p class="dl-wait"><a href="mailto:hello@emberhut.com?subject=Emberhut%20beta&amp;body=Please%20let%20me%20know%20when%20the%20Emberhut%20beta%20is%20out.">Not ready for alpha? Get notified for beta</a></p>
 </div>
 
+<section class="dl-expect" id="models" aria-labelledby="models-h">
+  <h2 id="models-h">Free &amp; open source — bring your own AI</h2>
+  <p>Emberhut is free and open source under MIT or Apache-2.0, with no Emberhut subscription required.</p>
+  <ul>
+    <li><b>Built-in Ember Lite:</b> greets you on first launch and walks you through setup right away.</li>
+    <li><b>Your own Claude:</b> connect your Claude subscription (Pro or Max) or Anthropic API key for full agent work. Your credentials stay on your own computer.</li>
+  </ul>
+</section>
+
+<section class="mobile-card" id="mobile" data-mobile-card aria-labelledby="mobile-h">
+  <h2 id="mobile-h">Mobile (iPhone &amp; Android)</h2>
+  <p class="mobile-lede">Pair your phone with Emberhut on your Mac, Windows PC, or Linux computer to chat, answer approvals, and follow tasks on the go.</p>
+  <div class="mobile-grid">
+    <div class="mobile-item">
+      <div class="mobile-item-head">
+        <h3>Android</h3>
+        <span class="badge ok">Google Play testing</span>
+      </div>
+      <p>Install directly via Google Play's testing track and pair with your computer.</p>
+      <a class="mobile-btn" data-mobile-android href="https://play.google.com/apps/internaltest/4701039477728004495" target="_blank" rel="noopener noreferrer">Join Android testing track <span class="arrow" aria-hidden="true">→</span></a>
+    </div>
+    <div class="mobile-item">
+      <div class="mobile-item-head">
+        <h3>iPhone</h3>
+        <span class="badge soon">TestFlight</span>
+      </div>
+      <p>Install via Apple TestFlight and pair with your computer.</p>
+      <div class="mobile-slot" data-mobile-ios-slot>
+        <span class="mobile-pending">TestFlight public invite — coming ahead of Dec 12</span>
+        <a class="mobile-notify" href="mailto:hello@emberhut.com?subject=Emberhut%20iPhone%20TestFlight&amp;body=Please%20send%20me%20the%20Emberhut%20iPhone%20TestFlight%20link%20when%20it%20opens.">Get notified when TestFlight opens</a>
+      </div>
+    </div>
+  </div>
+</section>
+
 <h2>What's in a release</h2>
-<p>Each release on <a href="https://github.com/emberhuthq/emberhut/releases">GitHub</a> holds these files, where <code>V</code> is its version. Emberhut is in alpha: a version like <code>0.1.0-alpha.1</code> is early and changing fast, so expect rough edges; your data stays on your own hut. Betas (<code>0.1.0-beta.1</code>) and release candidates (<code>0.1.0-rc.1</code>) come next, and a plain <code>0.1.0</code> is stable.</p>
+<p>Each release on <a href="https://github.com/emberhuthq/emberhut/releases">GitHub</a> holds these files, where <code>V</code> is its version. Emberhut is in alpha: a version like <code>0.1.0-alpha.12</code> is early and changing fast, so expect rough edges; your data stays on your own computer. Betas (<code>0.1.0-beta.1</code>) and release candidates (<code>0.1.0-rc.1</code>) come next, and a plain <code>0.1.0</code> is stable.</p>
 <table>
 <thead><tr><th>File</th><th>What it is</th></tr></thead>
 <tbody>
-<tr><td><code>Emberhut-V-macos-arm64.dmg</code>, <code>Emberhut-V-macos-x64.dmg</code></td><td>The Mac app, with the hut inside. Apple silicon (<code>arm64</code>) and Intel (<code>x64</code>), macOS 13 or later. Signed and notarized by Apple.</td></tr>
-<tr><td><code>Emberhut-V-windows-x64.exe</code></td><td>The Windows app, with the hut inside. Windows 10 and 11, 64-bit. Installs for you alone, with no admin prompt. Not code-signed yet.</td></tr>
-<tr><td><code>emberhut-server-V-linux-x64.tar.gz</code>, <code>…-linux-arm64.tar.gz</code>, <code>…-macos-universal.tar.gz</code>, <code>…-windows-x64.zip</code></td><td>The hut on its own, as a server, for a computer that stays on.</td></tr>
+<tr><td><code>Emberhut-V-macos-arm64.dmg</code>, <code>Emberhut-V-macos-x64.dmg</code></td><td>The Mac app, with the local engine built in. Apple Silicon (<code>arm64</code>) and Intel (<code>x64</code>), macOS 13 or later. Signed and notarized by Apple.</td></tr>
+<tr><td><code>Emberhut-V-windows-x64.exe</code></td><td>The Windows app, with the local engine built in. Windows 10 and 11, 64-bit. Installs for you alone, with no admin prompt. Not code-signed yet.</td></tr>
+<tr><td><code>emberhut-server-V-linux-x64.tar.gz</code>, <code>…-linux-arm64.tar.gz</code>, <code>…-macos-universal.tar.gz</code>, <code>…-windows-x64.zip</code></td><td>The standalone local engine as a server, for Linux or an always-on computer.</td></tr>
 <tr><td><code>SHA256SUMS</code>, <code>SHA256SUMS.minisig</code></td><td>The checksum of every file, and their signature.</td></tr>
 </tbody>
 </table>
 
 <h2 id="windows">Windows, while the installer isn't signed</h2>
-<p>The Windows installer doesn't have a code-signing certificate yet, so Windows SmartScreen may stop it with "Windows protected your PC". To install it anyway:</p>
+<p>The Windows installer (including <code>v0.1.0-alpha.12</code>) doesn't have a code-signing certificate yet, so Windows SmartScreen may stop it with "Windows protected your PC". To install it anyway:</p>
 <ol>
   <li>Check the download against <code>SHA256SUMS</code> first (below).</li>
   <li>Open the <code>.exe</code> installer. If SmartScreen warns, choose <b>More info</b>, then <b>Run anyway</b>.</li>
   <li>It installs for your user under <code>%LOCALAPPDATA%\Programs</code> and adds Emberhut to the Start menu. Remove it from Settings → Apps.</li>
 </ol>
 
-<h2>The phone</h2>
-<p>The iPhone and Android apps are in testing, through TestFlight and Google Play's testing track, and not in the stores yet. They pair with the hut on your Mac or PC. <a href="mailto:hello@emberhut.com?subject=Emberhut%20phone%20apps&amp;body=Please%20let%20me%20know%20when%20the%20phone%20apps%20are%20out.">Join the waitlist for the phone apps</a>.</p>
-
-<h2>Check a download</h2>
+<h2 id="check-download">Check a download</h2>
 <p>Compare a file's SHA-256 with its line in <code>SHA256SUMS</code>:</p>
 <pre><code>shasum -a 256 Emberhut-V-macos-arm64.dmg          # macOS
 certutil -hashfile Emberhut-V-windows-x64.exe SHA256  # Windows
@@ -113,6 +154,6 @@ sha256sum -c SHA256SUMS --ignore-missing              # Linux</code></pre>
     <span class="foot-links"><a href="/download/">Download</a><a href="/docs/">Docs</a><a href="/research/">Research</a><a href="/privacy/">Privacy</a><a href="/terms/">Terms</a><a href="/trademarks/">Trademarks</a><a href="https://github.com/emberhuthq/emberhut">GitHub</a><a href="mailto:hello@emberhut.com">Contact</a><button type="button" class="theme-toggle" data-theme-toggle aria-pressed="false">Dark paper</button></span>
   </div>
 </footer>
-<script type="module" src="/shared/doc.js?v=26c0f0b755"></script>
+<script type="module" src="/shared/doc.js?v=23b5ef4dcf"></script>
 </body>
 </html>

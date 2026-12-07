@@ -1,7 +1,7 @@
 // Working model of the Emberhut desktop & synced mobile apps: rooms, live plan checklist ticks,
 // agent status, and synchronized approval card ("Go ahead" / "Stop") across Desktop and Phone.
 // Respects prefers-reduced-motion and stops auto-cycling immediately on any user interaction.
-import { mount, rest, hop } from "./ember.js?v=26c0f0b755";
+import { mount, rest, hop } from "./ember.js?v=23b5ef4dcf";
 
 const still = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : { matches: false };
 const wait = (ms) => new Promise((r) => setTimeout(r, still.matches ? 0 : ms));
@@ -48,7 +48,7 @@ export const ROOMS = {
     ],
     script: [
       ["you", "Check the unread WhatsApp thread about Thursday's workshop and draft a reply."],
-      ["work", "Reading unread WhatsApp messages on your hut"],
+      ["work", "Reading unread WhatsApp messages on your computer"],
       ["work", "Checking Thursday 2:00–5:00 PM in Google Calendar"],
       ["agent", "They asked if 3:00 PM Thursday works. You're open 2:30–5:00 PM — reply drafted below."],
     ],
@@ -73,7 +73,7 @@ export const ROOMS = {
       "Compile today's schedule & priorities",
     ],
     script: [
-      ["meta", "Scheduled routine · 8:30 AM on your local hut"],
+      ["meta", "Scheduled routine · 8:30 AM · This Mac (Home)"],
       ["work", "Reading Gmail (read-only) and Slack"],
       ["work", "Checking today's Google Calendar"],
       ["agent", "Good morning. Two emails need a reply, Design asked in Slack about the preview link, and your first call is at 10:30."],
